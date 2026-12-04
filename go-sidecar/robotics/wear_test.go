@@ -51,7 +51,7 @@ func TestWearInteropVector(t *testing.T) {
 	}
 
 	pub := ed25519FromJWK(t, v["robot_public_key_jwk"].(map[string]any))
-	chainOK, latest := VerifyWearChain(chain, pub)
+	chainOK, latest := VerifyWearChain(chain, AnyDID(pub), time.Time{})
 	if !chainOK {
 		t.Fatal("expected the Python-minted wear chain to verify in Go")
 	}
@@ -83,7 +83,7 @@ func TestWearAttestationVerifies(t *testing.T) {
 	robot := newRobot(t, "did:web:robot-a.example.com")
 	att := newWearAttestation(t, robot, 0.2, "")
 
-	ok, subject := VerifyWearAttestation(att, robot.PublicKeyEd25519())
+	ok, subject := VerifyWearAttestation(att, kd(att, robot.PublicKeyEd25519()), time.Time{})
 	if !ok {
 		t.Fatal("expected the wear attestation to verify")
 	}
@@ -101,7 +101,7 @@ func TestWearAttestationWrongKeyRejected(t *testing.T) {
 	other := newRobot(t, "did:web:robot-b.example.com")
 	att := newWearAttestation(t, robot, 0.2, "")
 
-	if ok, _ := VerifyWearAttestation(att, other.PublicKeyEd25519()); ok {
+	if ok, _ := VerifyWearAttestation(att, kd(att, other.PublicKeyEd25519()), time.Time{}); ok {
 		t.Fatal("expected an attestation checked under the wrong key to be rejected")
 	}
 }
@@ -123,7 +123,7 @@ func TestWearAttestationTamperedLevelRejected(t *testing.T) {
 	subject := att["credentialSubject"].(map[string]any)
 	subject["wearLevel"] = 0.9
 
-	if ok, _ := VerifyWearAttestation(att, robot.PublicKeyEd25519()); ok {
+	if ok, _ := VerifyWearAttestation(att, kd(att, robot.PublicKeyEd25519()), time.Time{}); ok {
 		t.Fatal("expected a tampered wear level to fail verification")
 	}
 }
@@ -142,7 +142,7 @@ func TestWearChainLinksByProof(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ok, latest := VerifyWearChain([]map[string]any{a, b}, robot.PublicKeyEd25519())
+	ok, latest := VerifyWearChain([]map[string]any{a, b}, AnyDID(robot.PublicKeyEd25519()), time.Time{})
 	if !ok {
 		t.Fatal("expected the wear chain to verify")
 	}
@@ -164,7 +164,7 @@ func TestWearChainBrokenLinkRejected(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if ok, _ := VerifyWearChain([]map[string]any{a, b}, robot.PublicKeyEd25519()); ok {
+	if ok, _ := VerifyWearChain([]map[string]any{a, b}, AnyDID(robot.PublicKeyEd25519()), time.Time{}); ok {
 		t.Fatal("expected a broken chain link to be rejected")
 	}
 }

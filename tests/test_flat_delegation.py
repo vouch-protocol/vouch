@@ -1,6 +1,6 @@
 """Flat delegation chains: grant digests, sub-grants that name their parent
 grant, grant chains, and the binding rule the signer, the verifiers and the
-fleet check share (vouch.grant_chain).
+fleet check share (vouch.delegation.grants).
 
 Adversarial by default: spliced chains (one delegate holding grants from two
 roots), truncated and padded chains, digests in other spellings, binding
@@ -21,18 +21,19 @@ from pathlib import Path
 import pytest
 
 import vouch
-from vouch import Agent, GrantDigestError, Signer, cli, generate_identity, grant_chain, grant_digest
-from vouch import multikey, vc
-from vouch.async_verifier import AsyncVerifier
-from vouch.attenuation import encoded_size, json_nesting_exceeds
-from vouch.fleet import verify_delegated_chain
-from vouch.grant_chain import (
+from vouch import Agent, Signer, cli, generate_identity, grant_chain, grant_digest
+from vouch.delegation.grants import GrantDigestError
+from vouch.crypto import multikey
+from vouch import credential as vc
+from vouch.delegation.attenuation import encoded_size, json_nesting_exceeds
+from vouch.identity.fleet import verify_delegated_chain
+from vouch.delegation.grants import (
     NAMES_PARENT_GRANT,
     REASON_PARENT_MISMATCH,
     chain_binding_problem,
     presented_chain_problem,
 )
-from vouch.jcs import canonicalize
+from vouch.crypto.jcs import canonicalize
 from vouch.signer import _parent_proof_binding_value
 from vouch.verifier import MAX_CHAIN_BYTES, REASON_BUDGET, Verifier, verify_delegation_chain
 
@@ -93,8 +94,12 @@ def _verify_all(cred, holder: Signer, roots):
     )
 
     async def run():
-        return await AsyncVerifier(allow_did_resolution=False).verify(
-            cred, public_key=holder.get_public_key_multikey(), trusted_roots=roots
+        return await Verifier.averify(
+            cred,
+            public_key=holder.get_public_key_multikey(),
+            trusted_roots=roots,
+            allow_did_resolution=False,
+            replay_store=False,
         )
 
     async_ok = asyncio.run(run())
@@ -163,7 +168,7 @@ def test_a_grant_without_a_jcs_form_is_malformed_in_the_binding_rule(chain):
 
 
 def chain_links_for(grants):
-    from vouch.grant_chain import chain_links
+    from vouch.delegation.grants import chain_links
 
     return copy.deepcopy(chain_links(grants, _read()))
 
@@ -286,7 +291,7 @@ def test_signing_under_an_older_nested_grant_copies_its_chain_verbatim(parties):
     g2 = vc.build_vouch_credential(
         issuer_did=a.did, intent=_grant_intent(b.did), valid_seconds=3000, delegation_chain=nested
     )
-    from vouch import data_integrity
+    from vouch.crypto import data_integrity
 
     g2["proof"] = data_integrity.build_proof(g2, a._raw_priv, a.verification_method_id())
     # A credential under the older grant alone reads as before.
@@ -433,12 +438,13 @@ def test_agent_delegate_takes_a_parent(parties):
 
 
 def test_autosign_signs_under_a_grant_chain(parties, chain):
-    """A tool wrapped with protect(parent=...) takes the grant chain it was
-    handed, and fills target and resource from the last grant."""
+    """A tool wrapped with sign_tools(parent=...) takes the grant chain it was
+    handed, and fills target from the last grant. The resource is the call's
+    own, never the grant's by default."""
     b = parties["b"]
     calls = []
 
-    @vouch.signed(action="read", signer=b, parent=chain["b_chain"])
+    @vouch.signed(action="read", signer=b, parent=chain["b_chain"], resource=CAL)
     def read_calendar(vouch_credential=None):
         calls.append(vouch_credential)
 
@@ -503,7 +509,7 @@ def test_the_first_grant_must_be_a_root_grant(parties, chain):
 
 def _with_subject(signer: Signer, intent, **fields):
     """A grant by `signer` whose credentialSubject carries `fields` as given."""
-    from vouch import data_integrity
+    from vouch.crypto import data_integrity
 
     cred = vc.build_vouch_credential(issuer_did=signer.did, intent=intent, valid_seconds=600)
     cred["credentialSubject"].update(fields)
@@ -684,9 +690,9 @@ def test_fleet_refuses_a_digest_that_is_not_a_string(parties):
 def test_fleet_reads_a_credential_without_a_digest_as_before(parties):
     """A device's action under a root grant, the original fleet shape."""
     root, a = parties["root"], parties["a"]
-    grant = vouch.enroll_device(
-        root, device_did=a.did, action="read", target="calendar", resource=CAL
-    )
+    from vouch.identity.fleet import enroll_device
+
+    grant = enroll_device(root, device_did=a.did, action="read", target="calendar", resource=CAL)
     action = a.sign(intent=_read(), parent_credential=grant)
     roots = {root.did: root.get_public_key_multikey()}
     assert verify_delegated_chain([grant, action], trusted_roots=roots, replay_store=False).ok

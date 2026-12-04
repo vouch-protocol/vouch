@@ -10,12 +10,12 @@
  * and verifies in the other.
  */
 
-import * as crypto from 'crypto';
-
-import { verifyProof } from '../data-integrity';
 import { canonicalize } from '../jcs';
 import type { Signer } from '../signer';
 import { VC_CONTEXT_V2, VOUCH_CONTEXT_V1 } from '../vc';
+
+import { type Keys, MAX_CREDENTIAL_BYTES, verifyRoboticsCredential } from './verify';
+import { lifetimeMs } from '../lifetime';
 
 export const ROBOT_PASSPORT_TYPE = 'RobotPassport';
 export const PASSPORT_URI_SCHEME = 'vouch-passport:';
@@ -65,7 +65,7 @@ export async function buildPassport(
     credentialSubject: subject,
   };
   if (opts.validSeconds !== undefined) {
-    credential.validUntil = iso(new Date(issued.getTime() + opts.validSeconds * 1000));
+    credential.validUntil = iso(new Date(issued.getTime() + lifetimeMs(opts.validSeconds)));
   }
   return signer.attachProof(credential);
 }
@@ -80,9 +80,19 @@ export function encodePassport(passport: Record<string, unknown>): string {
 export function decodePassport(uri: string): Record<string, unknown> {
   if (!uri.startsWith(PASSPORT_URI_SCHEME)) throw new PassportError(`not a ${PASSPORT_URI_SCHEME} URI`);
   const body = uri.slice(PASSPORT_URI_SCHEME.length);
+  if (body.length > 2 * MAX_CREDENTIAL_BYTES) throw new PassportError('passport URI too large');
   if (!body.startsWith('u')) throw new PassportError("expected multibase 'u' payload");
   const raw = Buffer.from(body.slice(1), 'base64url');
-  return JSON.parse(raw.toString('utf8'));
+  let decoded: unknown;
+  try {
+    decoded = JSON.parse(raw.toString('utf8'));
+  } catch {
+    throw new PassportError('passport decode failed');
+  }
+  if (decoded === null || typeof decoded !== 'object' || Array.isArray(decoded)) {
+    throw new PassportError('passport payload is not an object');
+  }
+  return decoded as Record<string, unknown>;
 }
 
 export interface PassportSummary {
@@ -93,17 +103,22 @@ export interface PassportSummary {
   authorizedActions: string[];
   certification?: string;
   status?: string;
+  /** The verified issuer DID. */
+  issuer?: string;
 }
 
 /**
- * Verify a passport (a credential object or a vouch-passport: URI). A suspended
- * or decommissioned status still verifies but is surfaced in the summary so a
- * scanner can refuse cooperation. An expired passport fails.
+ * Verify a passport (a credential object or a vouch-passport: URI): the proof
+ * bound to the issuer (`keys` is a `{did: key}` source, or the bare key of a
+ * did:key issuer), validFrom present and the window current (strict times),
+ * `authorizedActions` (when present) a list of strings, and (when given) the
+ * issuer in `trustedIssuers`. A suspended or decommissioned status still
+ * verifies but is surfaced in the summary so a scanner can refuse cooperation.
  */
 export function verifyPassport(
   passport: Record<string, any> | string,
-  publicKey: crypto.KeyObject,
-  opts: { now?: Date } = {}
+  keys: Keys,
+  opts: { now?: Date | string; trustedIssuers?: Set<string> } = {}
 ): { ok: boolean; summary?: PassportSummary } {
   let p: Record<string, any>;
   if (typeof passport === 'string') {
@@ -115,22 +130,17 @@ export function verifyPassport(
   } else {
     p = passport;
   }
-
-  const types = Array.isArray(p.type) ? p.type : [p.type];
-  if (!types.includes(ROBOT_PASSPORT_TYPE)) return { ok: false };
-  try {
-    if (!verifyProof(p, publicKey)) return { ok: false };
-  } catch {
+  const r = verifyRoboticsCredential(p, keys, ROBOT_PASSPORT_TYPE, {
+    window: 'from_required',
+    now: opts.now,
+    trustedIssuers: opts.trustedIssuers,
+  });
+  if (!r.ok) return { ok: false };
+  const s = r.subject as Record<string, any>;
+  const actions = s.authorizedActions;
+  if (actions !== undefined && !(Array.isArray(actions) && actions.every((a) => typeof a === 'string'))) {
     return { ok: false };
   }
-
-  const now = opts.now ?? new Date();
-  if (p.validUntil) {
-    const vu = new Date(p.validUntil);
-    if (!Number.isNaN(vu.getTime()) && now > vu) return { ok: false };
-  }
-
-  const s = (p.credentialSubject ?? {}) as Record<string, any>;
   return {
     ok: true,
     summary: {
@@ -138,9 +148,10 @@ export function verifyPassport(
       make: s.make,
       model: s.model,
       owner: s.owner,
-      authorizedActions: s.authorizedActions ?? [],
+      authorizedActions: actions ?? [],
       certification: s.certification,
       status: s.status,
+      issuer: r.issuer,
     },
   };
 }

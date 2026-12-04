@@ -20,12 +20,14 @@
 
 import * as crypto from 'crypto';
 
-import { verifyProof } from '../data-integrity';
 import type { Signer } from '../signer';
 import { VC_CONTEXT_V2, VOUCH_CONTEXT_V1 } from '../vc';
 
-import { GENESIS_PREV_HASH, entryHash, verifyBlackboxChain } from './blackbox';
+import { type Keys, selfAttested, verifyBound } from './verify';
+
+import { GENESIS_PREV_HASH, entryHash, verifyBlackboxChain, verifyChainAgainstHead } from './blackbox';
 import { RoboticsError } from './identity';
+import { lifetimeMs } from '../lifetime';
 
 export const PERCEPTION_TYPE = 'PerceptionProvenanceCredential';
 export const PERCEPTION_LOG_VERSION = '1.0';
@@ -127,6 +129,10 @@ export class PerceptionLog {
     return this._head;
   }
 
+  count(): number {
+    return this._entries.length;
+  }
+
   entries(): Array<Record<string, unknown>> {
     return this._entries.map((e) => ({ ...e }));
   }
@@ -147,6 +153,8 @@ export interface BuildPerceptionAttestationOptions {
   frameHash: string;
   capturedAt?: Date;
   logHead?: string;
+  /** The number of log entries up to `logHead`, so a verifier can tell a segment was not cut short. */
+  logCount?: number;
   validSeconds?: number;
   validFrom?: Date;
 }
@@ -180,6 +188,12 @@ export async function buildPerceptionAttestation(
   if (opts.logHead !== undefined) {
     subject.logHead = opts.logHead;
   }
+  if (opts.logCount !== undefined) {
+    if (!Number.isSafeInteger(opts.logCount) || opts.logCount < 0) {
+      throw new RoboticsError('logCount must be a non-negative integer');
+    }
+    subject.logCount = opts.logCount;
+  }
 
   const credential: Record<string, unknown> = {
     '@context': [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
@@ -189,44 +203,31 @@ export async function buildPerceptionAttestation(
     credentialSubject: subject,
   };
   if (opts.validSeconds !== undefined) {
-    credential.validUntil = iso(new Date(issued.getTime() + opts.validSeconds * 1000));
+    credential.validUntil = iso(new Date(issued.getTime() + lifetimeMs(opts.validSeconds)));
   }
   return signer.attachProof(credential);
 }
 
 /**
- * Verify a PerceptionProvenanceCredential: the robot's proof and, when the raw
- * `frame` is supplied, that its hash reproduces the attested frameHash. Returns
- * { ok, subject }.
+ * Verify a PerceptionProvenanceCredential: the proof bound to the robot as
+ * issuer (who must also be credentialSubject.id), validFrom present and the
+ * window current at `now`, a non-empty frameHash and a known modality, and,
+ * when the raw `frame` is supplied, that its hash reproduces frameHash.
+ * Returns { ok, subject }.
  */
 export function verifyPerceptionAttestation(
   credential: Record<string, unknown>,
-  publicKey: crypto.KeyObject,
-  opts: { frame?: Uint8Array } = {}
+  keys: Keys,
+  opts: { frame?: Uint8Array; now?: Date | string } = {}
 ): { ok: boolean; subject?: Record<string, unknown> } {
-  const typeField = credential.type;
-  const types = Array.isArray(typeField) ? typeField : [typeField];
-  if (!types.includes(PERCEPTION_TYPE)) return { ok: false };
-
-  if (publicKey === null || publicKey === undefined) return { ok: false };
-  try {
-    if (!verifyProof(credential, publicKey)) return { ok: false };
-  } catch {
-    return { ok: false };
-  }
-
-  const subject = (credential.credentialSubject ?? {}) as Record<string, unknown>;
+  const r = verifyBound(credential, keys, PERCEPTION_TYPE, 'from_required', opts.now);
+  if (!selfAttested(r)) return { ok: false };
+  const subject = r.subject;
   const frameHash = subject.frameHash;
   const modality = subject.modality;
-  if (
-    typeof frameHash !== 'string' ||
-    !frameHash ||
-    typeof modality !== 'string' ||
-    !MODALITIES.has(modality)
-  ) {
+  if (typeof frameHash !== 'string' || !frameHash || typeof modality !== 'string' || !MODALITIES.has(modality)) {
     return { ok: false };
   }
-
   if (opts.frame !== undefined) {
     try {
       if (hashFrame(opts.frame) !== frameHash) return { ok: false };
@@ -235,6 +236,24 @@ export function verifyPerceptionAttestation(
       throw e;
     }
   }
-
   return { ok: true, subject };
+}
+
+/**
+ * Verify a perception log segment against a signed attestation that anchors
+ * it: the attestation must verify and carry logHead and logCount, and the
+ * entries must link and end at that head with exactly that many entries.
+ */
+export function verifyPerceptionSegment(
+  entries: Array<Record<string, unknown>>,
+  attestation: Record<string, unknown>,
+  keys: Keys,
+  opts: { genesisPrevHash?: string; now?: Date | string } = {}
+): { ok: boolean; reason?: string } {
+  const res = verifyPerceptionAttestation(attestation, keys, { now: opts.now });
+  if (!res.ok || !res.subject) return { ok: false, reason: 'attestation does not verify' };
+  if (res.subject.logHead === undefined || res.subject.logCount === undefined) {
+    return { ok: false, reason: 'attestation does not anchor a log head and count' };
+  }
+  return verifyChainAgainstHead(entries, res.subject.logHead, res.subject.logCount, opts.genesisPrevHash);
 }

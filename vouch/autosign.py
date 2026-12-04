@@ -15,7 +15,7 @@ effort.
 
 Three tiers of effort, smallest first::
 
-    protect([charge_invoice, send_email])   # one line: wrap a list of tools
+    sign_tools([charge_invoice, send_email])   # one line: wrap a list of tools
     @signed                                  # one decorator: annotate one tool
     <framework>.autosign()                   # near-zero: sign every tool, framework-wide
 
@@ -24,7 +24,7 @@ first, then the on-disk keystore (``~/.vouch/keys``), then (opt-in) an ephemeral
 key. Configure it once and forget it, exactly like ``vouch git init``.
 
 This is the issuance (signing) half. The verification half already exists:
-``vouch.shield.Shield`` and ``vouch.Verifier.verify`` consume the
+``vouch.guard.Guard`` and ``vouch.verify`` consume the
 credentials produced here.
 """
 
@@ -36,8 +36,11 @@ import inspect
 import json
 import logging
 import os
+import re
+import sys
+import warnings
 from contextvars import ContextVar
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple, Union
 
 from vouch.keys import (
     IdentityDamagedError,
@@ -72,6 +75,23 @@ NO_IDENTITY_PROBLEM = "no identity is saved: run `vouch init`"
 # declares them, so a tool body can opt in to seeing its own credential.
 INJECT_CREDENTIAL_KW = "vouch_credential"
 
+#: What ``on_signed=`` receives: the credential signed for one call.
+OnSigned = Callable[[Dict[str, Any]], Any]
+
+#: How an intent field (``target`` or ``resource``) can be given: a fixed
+#: string, a template such as ``"invoices/{invoice_id}"`` filled from the
+#: call's arguments, or a function of the call's arguments.
+IntentField = Union[str, Callable[[Dict[str, Any]], str]]
+
+
+class SigningRefusedError(PermissionError):
+    """A call made under a delegation grant could not be signed under it.
+
+    The call is not run. This happens when the call reaches outside the grant
+    (another action, target or resource than the grant allows), or when no
+    identity is available to sign it.
+    """
+
 
 def reset_default_signer() -> None:
     """Forget the cached auto-resolved signer (mainly for tests)."""
@@ -88,8 +108,9 @@ def identity_problem() -> Optional[str]:
     It is set when no identity can be used: none is saved ("no identity is
     saved: run `vouch init`"), several are saved and VOUCH_DID names none of
     them, VOUCH_DID names one that is not saved, the identity is locked and no
-    passphrase is set, it is damaged, or VOUCH_PRIVATE_KEY and VOUCH_DID
-    cannot sign together (a did:key of a different key).
+    passphrase is set, it is damaged, VOUCH_KEY names no usable key, or the
+    key VOUCH_KEY names and VOUCH_DID cannot sign together (a did:key of a
+    different key).
     """
     resolve_signer()
     return _IDENTITY_PROBLEM
@@ -109,15 +130,15 @@ def resolve_signer(signer: Optional[Signer] = None) -> Optional[Signer]:
     provision identity:
 
       1. An explicit ``signer`` argument.
-      2. ``VOUCH_PRIVATE_KEY`` + ``VOUCH_DID`` environment variables.
-      3. The on-disk keystore at ``~/.vouch/keys``: the identity ``VOUCH_DID``
-         names, else the only one saved. With several saved and no
-         ``VOUCH_DID``, none is picked (see :func:`identity_problem`). A
-         locked identity opens with ``VOUCH_KEY_PASSPHRASE`` (or
-         ``VOUCH_KEY_PASSWORD``).
-      4. If ``VOUCH_AUTO_IDENTITY`` is truthy, a freshly generated ephemeral
-         key (logged loudly, because ephemeral identities are not auditable
-         across restarts).
+      2. ``VOUCH_KEY``: a key inline, in a key file or in the OS keyring
+         (``keyring:<did>``), with ``VOUCH_DID``, or the DID the key file
+         names, or the key's did:key; or ``ephemeral[:<domain>]`` (a freshly generated
+         key, logged loudly, because ephemeral identities are not auditable
+         across restarts). See :mod:`vouch.keys.source`.
+      3. The on-disk keystore at ``$VOUCH_DIR/keys``: the identity
+         ``VOUCH_DID`` names, else the only one saved. With several saved and
+         no ``VOUCH_DID``, none is picked (see :func:`identity_problem`). A
+         locked identity opens with ``VOUCH_KEY_PASSPHRASE``.
 
     Returns ``None`` if no identity can be resolved and auto-provisioning is
     off, so callers can degrade gracefully rather than crash a whole agent run.
@@ -183,7 +204,9 @@ def _keystore_damaged(paths: List[str]) -> bool:
     return damaged
 
 
-def _signer_from_keystore(km: KeyManager, paths: List[str]) -> Tuple[Optional[Signer], bool]:
+def _signer_from_keystore(
+    km: KeyManager, paths: List[str], wanted_did: Optional[str] = None
+) -> Tuple[Optional[Signer], bool]:
     """The saved identity to sign as, and whether to stop looking.
 
     That is the identity VOUCH_DID names, else the only one in the keystore.
@@ -199,7 +222,7 @@ def _signer_from_keystore(km: KeyManager, paths: List[str]) -> Tuple[Optional[Si
         )
         return None, True
     saved = sorted({entry["did"] for entry in km.list_identities()})
-    wanted = os.getenv("VOUCH_DID") or None
+    wanted = wanted_did or os.getenv("VOUCH_DID") or None
     if wanted and not saved:
         # Nothing is saved at all: the usual "no identity" path applies.
         return None, False
@@ -263,21 +286,49 @@ def _signer_from_keystore(km: KeyManager, paths: List[str]) -> Tuple[Optional[Si
 
 def _build_default_signer() -> Optional[Signer]:
     global _IDENTITY_PROBLEM
-    # 2. Environment variables (the existing convention every integration used).
-    private_key = os.getenv("VOUCH_PRIVATE_KEY")
-    did = os.getenv("VOUCH_DID")
-    if private_key and did:
+    from vouch.keys.source import KeySourceError, did_key_for, key_spec, load_private_key
+
+    # 2. VOUCH_KEY: where the key is.
+    try:
+        spec = key_spec()
+    except KeySourceError as e:
+        _refuse_identity(str(e))
+        return None
+    wanted_did: Optional[str] = None
+    if spec is not None and spec.kind == "ephemeral":
+        from vouch.keys import generate_identity
+
+        kp = generate_identity(domain=spec.value or "ephemeral.agent.local")
+        logger.warning(
+            "Vouch autosign generated an EPHEMERAL identity (%s). It is not "
+            "persisted; run `vouch init` for a stable, auditable identity.",
+            kp.did,
+        )
+        return Signer(private_key=kp.private_key_jwk, did=kp.did)
+    if spec is not None and spec.kind == "kms":
+        _refuse_identity(
+            "VOUCH_KEY names a cloud key (kms:), which only `vouch sidecar` signs with; "
+            "run the sidecar and sign through it"
+        )
+        return None
+    if spec is not None:
+        try:
+            private_key, file_did = load_private_key(spec, passphrase_from_env())
+        except KeySourceError as e:
+            _refuse_identity(str(e))
+            return None
+        did = os.getenv("VOUCH_DID") or file_did or did_key_for(private_key)
         try:
             signer = Signer(private_key=private_key, did=did)
         except ValueError as e:
             # Never fall back to another identity: the environment names the
             # one to sign as (for example a did:key of a different key).
-            _refuse_identity(f"VOUCH_PRIVATE_KEY and VOUCH_DID cannot sign: {e}")
+            _refuse_identity(f"VOUCH_KEY and VOUCH_DID cannot sign: {e}")
             return None
         else:
-            # The environment holds the Ed25519 key only. When the keystore
-            # holds the same identity, unlocked, its saved post-quantum key is
-            # used, so post-quantum proofs carry the same key on every run.
+            # VOUCH_KEY holds the Ed25519 key only. When the keystore holds
+            # the same identity, unlocked, its saved post-quantum key is used,
+            # so post-quantum proofs carry the same key on every run.
             try:
                 km = KeyManager()
                 stored = km.get_public_key(did)
@@ -291,7 +342,7 @@ def _build_default_signer() -> Optional[Signer]:
                 logger.debug("No saved post-quantum key for %s: %s", did, e)
             if not signer.has_saved_mldsa44_key():
                 logger.info(
-                    "Vouch autosign: %s comes from VOUCH_PRIVATE_KEY, which carries no "
+                    "Vouch autosign: %s comes from VOUCH_KEY, which carries no "
                     "post-quantum key. A post-quantum proof would use a key made for this "
                     "process only, so use the identity `vouch init` saved for those.",
                     did,
@@ -308,28 +359,14 @@ def _build_default_signer() -> Optional[Signer]:
         # written). There is no saved identity to sign as.
         logger.debug("Keystore unavailable: %s", e)
     else:
-        signer, damaged = _signer_from_keystore(km, paths)
+        signer, damaged = _signer_from_keystore(km, paths, wanted_did)
         if signer is not None or damaged:
             return signer
 
-    # 4. Opt-in ephemeral identity.
-    if _truthy(os.getenv("VOUCH_AUTO_IDENTITY")):
-        from vouch.keys import generate_identity
-
-        domain = os.getenv("VOUCH_AUTO_IDENTITY_DOMAIN", "ephemeral.agent.local")
-        kp = generate_identity(domain=domain)
-        logger.warning(
-            "Vouch autosign generated an EPHEMERAL identity (%s). It is not "
-            "persisted; run `vouch init` for a stable, auditable identity.",
-            kp.did,
-        )
-        return Signer(private_key=kp.private_key_jwk, did=kp.did)
-
     _IDENTITY_PROBLEM = NO_IDENTITY_PROBLEM
     logger.warning(
-        "Vouch autosign found no identity (no VOUCH_PRIVATE_KEY/VOUCH_DID, no "
-        "keystore identity, VOUCH_AUTO_IDENTITY unset). Tool calls will run "
-        "UNSIGNED. Run `vouch init` to fix."
+        "Vouch autosign found no identity (no VOUCH_KEY, no keystore identity). "
+        "Tool calls will run UNSIGNED. Run `vouch init` to fix, or set VOUCH_KEY."
     )
     return None
 
@@ -344,7 +381,7 @@ def current_credential() -> Optional[Dict[str, Any]]:
     return _current_credential.get()
 
 
-def current_token_header(header: str = "Vouch-Token") -> Dict[str, str]:
+def current_token_header(header: str = "Vouch-Credential") -> Dict[str, str]:
     """A ready-to-attach HTTP header dict for the current credential.
 
     Empty if nothing has been signed in this context yet. Lets a tool body do::
@@ -368,6 +405,7 @@ def sign_intent(
     extra: Optional[Dict[str, Any]] = None,
     parent: Optional[ParentCredential] = None,
     publish: bool = True,
+    valid_seconds: Optional[int] = None,
 ) -> Optional[Dict[str, Any]]:
     """Sign a single intent and (by default) publish it as the current credential.
 
@@ -381,15 +419,20 @@ def sign_intent(
     the protocol's resource-narrowing rule (§9.3) is enforced - a child can
     only narrow the granted authority.
 
+    With ``publish`` on, the current credential is cleared first, so when
+    signing fails (no identity, or a call outside the grant) no earlier
+    credential is left looking like this call's.
+
     Returns the signed Verifiable Credential dict, or ``None`` if no identity
     could be resolved (the call still proceeds - unsigned, loudly logged).
+
+    Raises:
+      ValueError: the intent reaches outside ``parent`` (the narrowing rule).
     """
+    if publish:
+        _current_credential.set(None)
     resolved = resolve_signer(signer)
     if resolved is None:
-        if publish:
-            # Nothing was signed for this call, so no earlier credential is
-            # left looking like this call's.
-            _current_credential.set(None)
         return None
 
     intent: Dict[str, Any] = {
@@ -402,7 +445,7 @@ def sign_intent(
         for k, v in extra.items():
             intent.setdefault(k, v)
 
-    credential = resolved.sign(intent, parent_credential=parent)
+    credential = resolved.sign(intent, parent_credential=parent, valid_seconds=valid_seconds)
     if publish:
         _current_credential.set(credential)
     return credential
@@ -433,7 +476,7 @@ def delegate(
 
     The principal (resolved signer) authorizes ``action`` on ``target`` /
     ``resource`` for the agent named by ``to``. Hand the returned grant to that
-    agent and pass it as ``parent=`` to :func:`protect` / :func:`signed` /
+    agent and pass it as ``parent=`` to :func:`sign_tools` / :func:`signed` /
     :func:`sign_intent`; every action the agent signs is then chained under
     this grant and can only *narrow* the authority, never widen it, on action,
     target, resource, time, rate and policy (Specification §9.3)::
@@ -441,7 +484,12 @@ def delegate(
         grant = vouch.delegate(action="charge", target="api.bank",
                                resource="https://api.bank/invoices",
                                to=agent.get_did(), signer=principal)
-        agent_tools = protect([charge_invoice], parent=grant)
+        agent_tools = sign_tools([charge_invoice], parent=grant, action="charge",
+                              resource="https://api.bank/invoices/{invoice_id}")
+
+    Each call is signed for its own resource (here filled from its
+    ``invoice_id`` argument). A call outside the grant is refused with
+    :class:`SigningRefusedError` and does not run.
 
     ``to`` is the delegatee's DID, and an agent can only chain under a grant
     that names it. The grant records it as ``intent.delegatee``; the agent's
@@ -471,28 +519,147 @@ def delegate(
     )
 
 
-def _derive_target(args: tuple, kwargs: Dict[str, Any]) -> str:
+def call_arguments(
+    func: Callable[..., Any],
+    args: Sequence[Any],
+    kwargs: Dict[str, Any],
+    *,
+    skip: Iterable[str] = (),
+) -> Dict[str, Any]:
+    """Name every argument of one call by its parameter.
+
+    ``f("Paris")`` and ``f(city="Paris")`` both give ``{"city": "Paris"}``, so
+    a positional call binds the same intent as a keyword call. Defaults the
+    call did not pass are left out, ``**kwargs`` are spread into the result,
+    ``*args`` stay a list under their parameter name, and the names in
+    ``skip`` (plus ``vouch_credential``) are dropped. When the call does not
+    fit the signature, the keyword arguments are kept as given and the
+    positional ones go under ``"args"``; the call itself then fails as usual.
+    """
+    dropped = set(skip)
+    dropped.add(INJECT_CREDENTIAL_KW)
+    bound = None
+    params: Dict[str, inspect.Parameter] = {}
+    try:
+        sig = inspect.signature(func)
+        params = dict(sig.parameters)
+        bound = sig.bind_partial(*args, **kwargs)
+    except (TypeError, ValueError):
+        bound = None
+    out: Dict[str, Any] = {}
+    if bound is None:
+        out.update(kwargs)
+        if args:
+            out["args"] = list(args)
+    else:
+        for name, value in bound.arguments.items():
+            kind = params[name].kind
+            if kind == inspect.Parameter.VAR_KEYWORD:
+                out.update(value)
+            elif kind == inspect.Parameter.VAR_POSITIONAL:
+                if value:
+                    out[name] = list(value)
+            else:
+                out[name] = value
+    for name in dropped:
+        out.pop(name, None)
+    return out
+
+
+_TEMPLATE_FIELD = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
+
+
+def fill_template(template: str, arguments: Dict[str, Any]) -> str:
+    """Fill ``{name}`` fields in ``template`` from a call's arguments.
+
+    Only plain ``{name}`` fields are filled, each with ``str()`` of the named
+    argument, so a template can never reach into an argument's attributes.
+
+    Raises:
+      ValueError: the template names an argument the call does not pass.
+    """
+
+    def fill(match: "re.Match[str]") -> str:
+        name = match.group(1)
+        if name not in arguments:
+            raise ValueError(
+                f"the template {template!r} names {{{name}}}, which this call does not pass"
+            )
+        return str(arguments[name])
+
+    return _TEMPLATE_FIELD.sub(fill, template)
+
+
+def _intent_field(spec: Optional[IntentField], arguments: Dict[str, Any]) -> Optional[str]:
+    """The value of an intent field given as a string, template or function."""
+    if spec is None:
+        return None
+    if callable(spec):
+        value = spec(dict(arguments))
+        if not isinstance(value, str) or not value:
+            raise ValueError("a target= or resource= function must return a non-empty string")
+        return value
+    return fill_template(spec, arguments)
+
+
+def _derive_target(arguments: Dict[str, Any]) -> Optional[str]:
     for key in ("target", "url", "endpoint", "to", "host", "service"):
-        if key in kwargs and isinstance(kwargs[key], str):
-            return kwargs[key]
-    return "agent:tool-call"
+        if isinstance(arguments.get(key), str):
+            return arguments[key]
+    return None
 
 
-def _derive_resource(args: tuple, kwargs: Dict[str, Any], action: str) -> str:
+def _derive_resource(arguments: Dict[str, Any], action: str) -> str:
     for key in ("resource", "path", "id", "invoice_id", "query", "table"):
-        if key in kwargs and kwargs[key] is not None:
-            return str(kwargs[key])
+        if arguments.get(key) is not None:
+            return str(arguments[key])
     return action
+
+
+def is_async_callable(func: Any) -> bool:
+    """True when calling ``func`` gives a coroutine to await."""
+    if inspect.iscoroutinefunction(func):
+        return True
+    if inspect.isroutine(func) or inspect.isclass(func):
+        return False
+    call = type(func).__dict__.get("__call__") if callable(func) else None
+    return inspect.iscoroutinefunction(call)
+
+
+def _set_injected(
+    func: Callable[..., Any], args: tuple, kwargs: Dict[str, Any], credential: Any
+) -> Tuple[tuple, Dict[str, Any]]:
+    """Put ``credential`` in the call's ``vouch_credential`` argument.
+
+    Whatever the caller put there is replaced: the body only ever sees the
+    credential signed for this call, never one a caller (or a model) chose.
+    """
+    try:
+        sig = inspect.signature(func)
+        bound = sig.bind_partial(*args, **kwargs)
+    except (TypeError, ValueError):
+        kwargs = dict(kwargs)
+        kwargs[INJECT_CREDENTIAL_KW] = credential
+        return args, kwargs
+    if INJECT_CREDENTIAL_KW in sig.parameters:
+        bound.arguments[INJECT_CREDENTIAL_KW] = credential
+        return tuple(bound.args), dict(bound.kwargs)
+    kwargs = dict(kwargs)
+    kwargs[INJECT_CREDENTIAL_KW] = credential
+    return args, kwargs
 
 
 def signed(
     fn: Optional[Callable] = None,
     *,
     action: Optional[str] = None,
-    target: Optional[str] = None,
-    resource: Optional[str] = None,
+    target: Optional[IntentField] = None,
+    resource: Optional[IntentField] = None,
     signer: Optional[Signer] = None,
     parent: Optional[ParentCredential] = None,
+    on_signed: Optional[OnSigned] = None,
+    valid_seconds: Optional[int] = None,
+    skip_arguments: Iterable[str] = (),
 ):
     """Wrap a callable so every invocation is signed before it runs.
 
@@ -504,30 +671,52 @@ def signed(
         @signed(action="charge", target="api.payments.example.com")
         def charge_invoice(invoice_id, amount): ...
 
-    On each call it derives ``action`` (explicit, else the function name),
-    ``target`` and ``resource`` (explicit, else inferred from the call's
-    keyword arguments), signs a credential, publishes it via
-    :func:`current_credential`, optionally injects it as a ``vouch_credential``
-    keyword if the wrapped function declares that parameter, then runs the
-    function unchanged. Signing failures never block the underlying call.
+    On each call it names the call's arguments by parameter (so positional and
+    keyword calls bind alike), then signs an intent:
+
+    * ``action``: explicit, else the function name.
+    * ``target``: explicit, else the granted target when ``parent`` is given,
+      else a ``target`` / ``url`` / ``endpoint`` / ``to`` / ``host`` /
+      ``service`` argument, else ``"agent:tool-call"``.
+    * ``resource``: explicit, else a ``resource`` / ``path`` / ``id`` /
+      ``invoice_id`` / ``query`` / ``table`` argument, else the action. It is
+      always this call's own resource, never the grant's.
+
+    ``target`` and ``resource`` take a fixed string, a template such as
+    ``"invoices/{invoice_id}"`` filled from the call's arguments, or a
+    function of the call's arguments (a dict) that returns the string.
+
+    The credential is published via :func:`current_credential`, passed to
+    ``on_signed`` (a function of one argument, the credential), and given to
+    the body as ``vouch_credential`` when the function declares that
+    parameter. Then the function runs unchanged. An ``async def`` stays a
+    coroutine function: it is signed when awaited.
+
+    Without ``parent``, a signing failure is logged and the call runs
+    unsigned. With ``parent`` (a delegation grant), a call that cannot be
+    signed under the grant is not run: :class:`SigningRefusedError` is raised.
     """
 
     def decorate(func: Callable) -> Callable:
         wants_injection = _accepts_kwarg(func, INJECT_CREDENTIAL_KW)
-        resolved_action = action or getattr(func, "__name__", "tool_call")
-
-        # When delegating, default target/resource to the granted scope so the
-        # chain validates by default; an explicit narrower value still wins.
+        resolved_action = action or getattr(func, "__name__", None) or "tool_call"
         granted = _parent_intent(parent)
+        skipped = tuple(skip_arguments)
 
-        @functools.wraps(func)
-        def wrapper(*args, **kwargs):
+        def sign_call(args: tuple, kwargs: Dict[str, Any]) -> Tuple[tuple, Dict[str, Any]]:
+            # Nothing signed yet for this call: no earlier credential may stand in for it.
+            _current_credential.set(None)
+            cred: Optional[Dict[str, Any]] = None
             try:
-                eff_target = target or granted.get("target") or _derive_target(args, kwargs)
-                eff_resource = (
-                    resource
-                    or granted.get("resource")
-                    or _derive_resource(args, kwargs, resolved_action)
+                arguments = call_arguments(func, args, kwargs, skip=skipped)
+                eff_target = (
+                    _intent_field(target, arguments)
+                    or granted.get("target")
+                    or _derive_target(arguments)
+                    or "agent:tool-call"
+                )
+                eff_resource = _intent_field(resource, arguments) or _derive_resource(
+                    arguments, resolved_action
                 )
                 cred = sign_intent(
                     resolved_action,
@@ -535,23 +724,89 @@ def signed(
                     resource=eff_resource,
                     signer=signer,
                     parent=parent,
+                    valid_seconds=valid_seconds,
                 )
-            except Exception as e:  # never let signing break the tool
+            except Exception as e:
+                if parent is not None:
+                    hint = (
+                        ""
+                        if resource is not None
+                        else ". Pass resource= (for example 'invoices/{invoice_id}') to say "
+                        "which resource this call acts on"
+                    )
+                    raise SigningRefusedError(
+                        f"{resolved_action} was not run: it cannot be signed under the grant "
+                        f"({e}){hint}"
+                    ) from e
                 logger.warning("Vouch autosign failed for %s: %s", resolved_action, e)
                 cred = None
+            if cred is None and parent is not None:
+                raise SigningRefusedError(
+                    f"{resolved_action} was not run: there is no identity to sign it under "
+                    f"the grant ({identity_problem() or NO_IDENTITY_PROBLEM})"
+                )
+            if cred is not None and on_signed is not None:
+                on_signed(cred)
+            if wants_injection:
+                return _set_injected(func, args, kwargs, cred)
+            return args, kwargs
 
-            if wants_injection and INJECT_CREDENTIAL_KW not in kwargs:
-                kwargs[INJECT_CREDENTIAL_KW] = cred
+        if is_async_callable(func):
 
-            return func(*args, **kwargs)
+            @functools.wraps(func)
+            async def async_wrapper(*args, **kwargs):
+                args, kwargs = sign_call(args, kwargs)
+                return await func(*args, **kwargs)
 
-        wrapper.__vouch_signed__ = True  # type: ignore[attr-defined]
+            wrapper: Callable = async_wrapper
+        else:
+
+            @functools.wraps(func)
+            def sync_wrapper(*args, **kwargs):
+                args, kwargs = sign_call(args, kwargs)
+                return func(*args, **kwargs)
+
+            wrapper = sync_wrapper
+
+        mark_signed(wrapper, func)
         return wrapper
 
     # Support both @signed and @signed(...)
     if fn is not None and callable(fn):
         return decorate(fn)
     return decorate
+
+
+def mark_signed(wrapper: Any, original: Any) -> None:
+    """Mark ``wrapper`` as a Vouch Protocol signing wrapper of ``original``."""
+    wrapper.__vouch_signed__ = True
+    wrapper.__vouch_original__ = original
+    wrapper.__wrapped__ = original
+
+
+def has_options(*values: Any, **named: Any) -> bool:
+    """True when any signing option was actually given (not None or empty)."""
+    return any(v not in (None, "", (), []) for v in list(values) + list(named.values()))
+
+
+def to_wrap(fn: Any, options: bool) -> Optional[Any]:
+    """What to sign-wrap for ``fn``, or None to keep ``fn`` as it is.
+
+    A function that is not signed yet is wrapped. One that is already signed is
+    kept when no options are given (sign_tools is idempotent). When options are
+    given (a grant, a signer, an intent field, a hook), they must apply, so the
+    signing wrapper is replaced: the original function is wrapped again with
+    them. A tool made by an autosign()-ed decorator then still honours
+    ``parent=``.
+    """
+    if not getattr(fn, "__vouch_signed__", False):
+        return fn
+    if not options:
+        return None
+    original = getattr(fn, "__vouch_original__", None)
+    if original is not None and getattr(fn, "__wrapped__", None) is original:
+        return original
+    return fn
 
 
 def _accepts_kwarg(func: Callable, name: str) -> bool:
@@ -567,11 +822,46 @@ def _accepts_kwarg(func: Callable, name: str) -> bool:
     return False
 
 
+def _rebind_decorator(original: Any, patched: Any, family: Sequence[str], what: str) -> List[str]:
+    """Point the framework's own aliases of a tool decorator at the patched one.
+
+    A framework often re-exports its decorator from several modules. Every
+    module whose name starts with one of ``family`` is switched to the patched
+    decorator. Any other module still holding the original was imported before
+    autosign() ran; those are returned and warned about, because tools made
+    there are not signed.
+    """
+    stale: List[str] = []
+    for mod_name, mod in list(sys.modules.items()):
+        namespace = getattr(mod, "__dict__", None)
+        if not isinstance(namespace, dict):
+            continue
+        for key, value in list(namespace.items()):
+            if value is not original:
+                continue
+            if any(mod_name == f or mod_name.startswith(f + ".") for f in family):
+                setattr(mod, key, patched)
+            else:
+                stale.append(f"{mod_name}.{key}")
+    if stale:
+        message = (
+            f"Vouch autosign(): {', '.join(sorted(stale))} took {what} before autosign() "
+            "ran, so tools made with it there are NOT signed. Call autosign() before that "
+            "import, or wrap those tools with sign_tools([...])."
+        )
+        logger.warning(message)
+        warnings.warn(message, RuntimeWarning, stacklevel=3)
+    return stale
+
+
 def install_decorator_autosign(
     module: Any,
     attr: str,
     *,
     signer: Optional[Signer] = None,
+    wrap_tool: Optional[Callable[[Any], Any]] = None,
+    is_tool: Optional[Callable[[Any], bool]] = None,
+    family: Sequence[str] = (),
 ) -> bool:
     """Monkeypatch a framework's tool-*decorator* so every tool it produces is
     sign-wrapped.
@@ -582,6 +872,15 @@ def install_decorator_autosign(
       * bare        ``@tool`` applied straight to a function, and
       * factory     ``@tool("name", ...)`` that returns a decorator.
 
+    With ``wrap_tool`` and ``is_tool``, the tool object the decorator makes is
+    handed to ``wrap_tool`` (the framework's ``sign_tools``), so the action is the
+    tool's own name and async tools stay async. Without them, the function is
+    sign-wrapped before the decorator sees it.
+
+    Modules named by ``family`` (the framework's own packages) that re-export
+    the decorator are switched too. Any other module that already imported
+    the decorator is named in a warning: tools made there are not signed.
+
     Idempotent: patching an already-patched decorator is a no-op. Returns
     ``True`` if it patched, ``False`` if it was already patched.
 
@@ -589,29 +888,50 @@ def install_decorator_autosign(
     LangChain, AutoGPT) can use this. AutoGen has no decorator but registers
     tools through a call, so it uses :func:`install_callable_arg_autosign`
     instead. Frameworks whose tools are plain functions with no global hook
-    (Vertex AI, Google, ADK) use ``protect([...])`` - the one-line equivalent.
+    (Vertex AI, Google, ADK) use ``sign_tools([...])`` - the one-line equivalent.
     """
     original = getattr(module, attr)
     if getattr(original, "__vouch_autosign__", False):
         return False
 
-    @functools.wraps(original)
-    def patched(*args, **kwargs):
-        # Bare use: the decorator is applied directly to the function.
-        if len(args) == 1 and not kwargs and callable(args[0]):
-            return original(signed(args[0], signer=signer))
+    if wrap_tool is not None and is_tool is not None:
 
-        # Factory use: calling the decorator returns the real decorator, which
-        # we wrap so it sign-wraps the function it receives.
-        decorator = original(*args, **kwargs)
+        def finish(result: Any) -> Any:
+            if is_tool(result):
+                return wrap_tool(result)
+            if callable(result) and not inspect.isclass(result):
+                # A factory call: the result is the real decorator.
+                @functools.wraps(result)
+                def decorator(*args: Any, **kwargs: Any) -> Any:
+                    return finish(result(*args, **kwargs))
 
-        def wrapping(func):
-            return decorator(signed(func, signer=signer))
+                return decorator
+            return result
 
-        return wrapping
+        @functools.wraps(original)
+        def patched(*args, **kwargs):
+            return finish(original(*args, **kwargs))
+
+    else:
+
+        @functools.wraps(original)
+        def patched(*args, **kwargs):
+            # Bare use: the decorator is applied directly to the function.
+            if len(args) == 1 and not kwargs and callable(args[0]):
+                return original(signed(args[0], signer=signer))
+
+            # Factory use: calling the decorator returns the real decorator, which
+            # we wrap so it sign-wraps the function it receives.
+            decorator = original(*args, **kwargs)
+
+            def wrapping(func):
+                return decorator(signed(func, signer=signer))
+
+            return wrapping
 
     patched.__vouch_autosign__ = True  # type: ignore[attr-defined]
     setattr(module, attr, patched)
+    _rebind_decorator(original, patched, tuple(family), f"`{attr}`")
     return True
 
 
@@ -621,6 +941,7 @@ def install_callable_arg_autosign(
     *,
     signer: Optional[Signer] = None,
     arg_index: int = 0,
+    action_kwarg: Optional[str] = None,
 ) -> bool:
     """Monkeypatch a module-level function that *takes a tool function as an
     argument* so the tool is sign-wrapped before it is used.
@@ -628,7 +949,9 @@ def install_callable_arg_autosign(
     This is the engine behind frameworks that register tools through a call
     rather than a decorator - e.g. ``autogen.register_function(fn, caller=...,
     executor=...)``. The function at ``arg_index`` (positional) is wrapped with
-    :func:`signed`; everything else is passed through untouched.
+    :func:`signed`; everything else is passed through untouched. When
+    ``action_kwarg`` names a keyword (``name`` for AutoGen) and the call passes
+    it, that is the action signed, as it is the name the tool is called by.
 
     Idempotent; returns ``True`` if it patched, ``False`` if already patched.
     """
@@ -644,46 +967,103 @@ def install_callable_arg_autosign(
             and callable(args_list[arg_index])
             and not getattr(args_list[arg_index], "__vouch_signed__", False)
         ):
-            args_list[arg_index] = signed(args_list[arg_index], signer=signer)
+            name = kwargs.get(action_kwarg) if action_kwarg else None
+            args_list[arg_index] = signed(
+                args_list[arg_index],
+                signer=signer,
+                action=name if isinstance(name, str) and name else None,
+            )
         return original(*args_list, **kwargs)
 
     patched.__vouch_autosign__ = True  # type: ignore[attr-defined]
     setattr(module, attr, patched)
+    _rebind_decorator(original, patched, (), f"`{attr}`")
     return True
 
 
-def protect(
-    tools: Sequence[Callable],
+def _framework_protect(tool: Any) -> Optional[Callable[..., List[Any]]]:
+    """The framework adapter's ``sign_tools`` for a framework tool object, or None
+    for a plain function (or anything else)."""
+    if inspect.isroutine(tool) or isinstance(tool, functools.partial):
+        return None
+    roots = {(cls.__module__ or "").split(".")[0] for cls in type(tool).__mro__}
+    names = {cls.__name__ for cls in type(tool).__mro__}
+    if roots & {"langchain_core", "langchain", "langchain_community"} and "BaseTool" in names:
+        from vouch.integrations.langchain import sign_tools as lc_protect
+
+        return lc_protect
+    if "crewai" in roots and "BaseTool" in names:
+        from vouch.integrations.crewai import sign_tools as crew_protect
+
+        return crew_protect
+    if "agents" in roots and "FunctionTool" in names:
+        from vouch.integrations.openai import sign_tools as openai_protect
+
+        return openai_protect
+    if roots & {"autogen_core", "autogen_ext", "autogen_agentchat"} and hasattr(tool, "run_json"):
+        from vouch.integrations.autogen import sign_tools as autogen_protect
+
+        return autogen_protect
+    return None
+
+
+def sign_tools(
+    tools: Sequence[Any],
     *,
     signer: Optional[Signer] = None,
     parent: Optional[ParentCredential] = None,
     **signed_kwargs: Any,
-) -> List[Callable]:
-    """Sign-wrap a list of plain callable tools, preserving their signatures.
+) -> List[Any]:
+    """Sign-wrap a list of tools, preserving their signatures.
 
-    The framework-agnostic counterpart to the per-framework ``protect``
-    adapters. For frameworks whose tools are plain functions (AutoGen, AutoGPT,
-    Vertex AI, Google) this is all that is needed::
+    The framework-agnostic counterpart to the per-framework ``sign_tools``
+    adapters. Plain functions (sync or ``async def``) are wrapped with
+    :func:`signed`. Tool objects from LangChain, CrewAI, the OpenAI Agents SDK
+    and AutoGen are handed to that framework's ``sign_tools``, which signs them in
+    place. Anything else raises ``TypeError``: a tool is never passed through
+    unsigned::
 
-        agent.tools = protect([search_db, send_email])
+        agent.tools = sign_tools([search_db, send_email])
 
     Pass ``parent`` (a grant from :func:`delegate`) to chain every call under a
-    delegation, narrowing-enforced::
+    delegation, narrowing-enforced; a call outside the grant raises
+    :class:`SigningRefusedError` and does not run::
 
-        agent.tools = protect([charge_invoice], parent=grant)
+        agent.tools = sign_tools([charge_invoice], parent=grant,
+                              resource="invoices/{invoice_id}")
+
+    Pass ``on_signed=`` (a function of one argument) to receive each
+    credential, for example ``on_signed=seen.append``. It reaches you even
+    where :func:`current_credential` cannot, such as after a LangChain or
+    LangGraph tool call, which runs in a copied context.
     """
-    out: List[Callable] = []
+    options = has_options(signer, parent, **signed_kwargs)
+    out: List[Any] = []
     for tool in tools:
-        if getattr(tool, "__vouch_signed__", False):
+        adapter = _framework_protect(tool)
+        if adapter is not None:
+            out.append(adapter([tool], signer=signer, parent=parent, **signed_kwargs)[0])
+            continue
+        target = to_wrap(tool, options)
+        if target is None:
             out.append(tool)  # already wrapped - idempotent
+        elif callable(target):
+            out.append(signed(target, signer=signer, parent=parent, **signed_kwargs))
         else:
-            out.append(signed(tool, signer=signer, parent=parent, **signed_kwargs))
+            raise TypeError(
+                f"vouch sign_tools() cannot sign a {type(tool).__name__}: it is not a function "
+                "or a tool object it knows. Pass the tool's function instead."
+            )
     return out
 
 
 __all__ = [
     "signed",
-    "protect",
+    "sign_tools",
+    "SigningRefusedError",
+    "call_arguments",
+    "fill_template",
+    "is_async_callable",
     "delegate",
     "install_decorator_autosign",
     "install_callable_arg_autosign",

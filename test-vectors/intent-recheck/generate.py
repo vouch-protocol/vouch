@@ -31,14 +31,14 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from vouch import Signer
-from vouch.intent_recheck import (
+from vouch.heartbeat.intent import (
     TIER_CRITICAL,
     TIER_HIGH,
     TIER_ROUTINE,
     default_requirement,
     verify_intent_freshness,
 )
-from vouch.reasoning import (
+from vouch.profiles.reasoning import (
     artifact_digest,
     build_escrow_receipt,
     build_justification,
@@ -92,7 +92,7 @@ def _anchor():
 
 def _resign(doc, signer):
     """Sign `doc` again after a field was written by hand."""
-    from vouch import data_integrity
+    from vouch.crypto import data_integrity
 
     unsigned = {k: v for k, v in doc.items() if k != "proof"}
     unsigned["proof"] = data_integrity.build_proof(
@@ -119,6 +119,7 @@ def _case(
     receipt_digest=None,
     escrow=None,
     null_receipt=False,
+    receipt_proof_context=False,
     expected_freshness,
     expected_check,
 ):
@@ -137,6 +138,10 @@ def _case(
             receipt["validFrom"] = deposited_at
             receipt["credentialSubject"]["depositedAt"] = deposited_at
             receipt = _resign(receipt, escrow or ESCROW)
+        if receipt_proof_context:
+            # The same signed receipt with the document's @context copied into
+            # its proof. An escrow never writes one, so every SDK refuses it.
+            receipt["proof"]["@context"] = list(receipt["@context"])
     cred = sign_reasoned_action(
         AGENT,
         intent=INTENT,
@@ -406,6 +411,18 @@ def main():
             expected_freshness="escrow_receipt_invalid",
             expected_check="escrow_receipt_invalid",
         ),
+        _case(
+            "reject_receipt_with_proof_context",
+            TIER_HIGH,
+            "2026-08-02T10:00:20Z",
+            "2026-08-02T10:00:20Z",
+            "urn:uuid:00000000-0000-4000-8000-000000000021",
+            sealed_at="2026-08-02T10:00:10Z",
+            deposited_at="2026-08-02T10:00:10Z",
+            receipt_proof_context=True,
+            expected_freshness="escrow_receipt_invalid",
+            expected_check="escrow_receipt_invalid",
+        ),
     ]
     vector = {
         "description": (
@@ -427,9 +444,10 @@ def main():
             "intent_execution_not_current:valid_from=<validFrom>; then the seal-freshness "
             "rule with depositedAt (intent_seal_stale / intent_seal_expired). Every time "
             "comparison uses full nanosecond precision. An escrowReceipt that is present "
-            "but null is escrow_receipt_invalid in both functions."
+            "but null is escrow_receipt_invalid in both functions. An escrow receipt "
+            "whose proof carries an @context is escrow_receipt_invalid in both functions."
         ),
-        "module": "vouch.intent_recheck",
+        "module": "vouch.heartbeat.intent",
         "spec_reference": "Specification 11.9",
         "version": "2.1",
         "public_key_hex": AGENT_PUB.hex(),

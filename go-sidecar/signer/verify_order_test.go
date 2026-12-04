@@ -1,0 +1,120 @@
+package signer
+
+import (
+	"crypto/ed25519"
+	"errors"
+	"testing"
+)
+
+// A chained credential's delegation chain is checked from its trusted root
+// down before the credential issuer's own key is looked up, as in the Python
+// reference: each grant issuer's key is asked for only after the grant naming
+// that issuer has verified.
+
+// orderChain is a did:web leaf under one root grant. With forged set, the root
+// grant no longer matches its signature.
+func orderChain(t *testing.T, root, leaf *Signer, forged bool) map[string]any {
+	t.Helper()
+	grant := mustSign(t, root, SignOptions{Intent: grantTo(leaf.DID(), nil), ValidSeconds: 3600})
+	if forged {
+		grant = jsonRoundTrip(t, grant)
+		grant["id"] = "urn:uuid:00000000-0000-4000-8000-0000000000ff"
+	}
+	return forge(t, leaf, chainLinksFor(t, []map[string]any{grant}))
+}
+
+// recordingResolver answers for the leaf and records every DID it is asked.
+func recordingResolver(leaf *Signer, asked *[]string) KeyResolver {
+	return func(did string) (ed25519.PublicKey, error) {
+		*asked = append(*asked, did)
+		if did == leaf.DID() {
+			return leaf.PublicKeyEd25519(), nil
+		}
+		return nil, errors.New("unknown DID")
+	}
+}
+
+func TestVerifyWithDoesNotAskForAnIssuerWhoseRootGrantFails(t *testing.T) {
+	root := didKeySigner(t)
+	leaf := newTestSigner(t, "did:web:agent.example")
+	cred := orderChain(t, root, leaf, true)
+	roots := []string{root.DID()}
+
+	var asked []string
+	ok, _, err := VerifyWith(cred, WithTrustedRoots(roots...), WithKeyResolver(recordingResolver(leaf, &asked)), WithoutReplayStore())
+	if ok || err != nil {
+		t.Fatalf("verify = %v, %v; want false, nil", ok, err)
+	}
+	for _, did := range asked {
+		if did == leaf.DID() {
+			t.Fatalf("the issuer's key was asked for before its chain verified: %v", asked)
+		}
+	}
+	if reason := VerifyDelegationChain(cred, nowISO(), 30, nil, roots); reason != reasonSignatureInvalid {
+		t.Fatalf("chain reason = %q, want %q", reason, reasonSignatureInvalid)
+	}
+
+	// With no key source for the issuer at all, the chain still decides:
+	// refused as invalid, never ErrNoVerificationKey.
+	if ok, _, err := VerifyWith(cred, WithTrustedRoots(roots...), WithoutReplayStore()); ok || err != nil {
+		t.Fatalf("no issuer key: verify = %v, %v; want false, nil", ok, err)
+	}
+}
+
+func TestVerifyWithAsksForTheIssuerAfterItsRootGrantVerifies(t *testing.T) {
+	root := didKeySigner(t)
+	leaf := newTestSigner(t, "did:web:agent.example")
+	cred := orderChain(t, root, leaf, false)
+
+	var asked []string
+	ok, _, err := VerifyWith(cred, WithTrustedRoots(root.DID()), WithKeyResolver(recordingResolver(leaf, &asked)), WithoutReplayStore())
+	if !ok || err != nil {
+		t.Fatalf("verify = %v, %v; want true, nil", ok, err)
+	}
+	if len(asked) != 2 || asked[0] != root.DID() || asked[1] != leaf.DID() {
+		t.Fatalf("keys asked for = %v, want the root, then the issuer", asked)
+	}
+	// A genuine chain with no key for the issuer is a caller error, as before.
+	if _, _, err := VerifyWith(cred, WithTrustedRoots(root.DID()), WithoutReplayStore()); !errors.Is(err, ErrNoVerificationKey) {
+		t.Fatalf("err = %v, want ErrNoVerificationKey", err)
+	}
+}
+
+func TestVerifyWithBrokenChainAndBrokenIssuerProofIsDecidedByTheChain(t *testing.T) {
+	var base map[string]any
+	for _, c := range loadDelegationChainCases(t) {
+		if c["name"] == "forged_grant_signature" {
+			base = c
+		}
+	}
+	if base == nil {
+		t.Fatal("vector case forged_grant_signature not found")
+	}
+	now, _ := base["now"].(string)
+	var roots []string
+	for _, r := range base["trustedRoots"].([]any) {
+		roots = append(roots, asString(r))
+	}
+	cred := jsonRoundTrip(t, base["credential"].(map[string]any))
+	// The issuer's own proof no longer matches either.
+	cred["id"] = "urn:uuid:00000000-0000-4000-8000-0000000000ff"
+	issuer := issuerOf(cred)
+
+	if reason := VerifyDelegationChain(cred, now, 30, nil, roots); reason != reasonSignatureInvalid {
+		t.Fatalf("chain reason = %q, want %q", reason, reasonSignatureInvalid)
+	}
+	var asked []string
+	resolver := func(did string) (ed25519.PublicKey, error) {
+		asked = append(asked, did)
+		return nil, errors.New("unknown DID")
+	}
+	ok, _, err := VerifyWith(cred, WithNow(now), WithTrustedRoots(roots...), WithKeyResolver(resolver), WithoutReplayStore())
+	if ok || err != nil {
+		t.Fatalf("verify = %v, %v; want false, nil", ok, err)
+	}
+	for _, did := range asked {
+		if did == issuer {
+			t.Fatalf("the issuer's key was asked for before its chain verified: %v", asked)
+		}
+	}
+}

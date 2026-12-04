@@ -168,6 +168,31 @@ pub fn iso_to_epoch_seconds(s: &str) -> Result<i64> {
     Ok(ns.div_euclid(NS_PER_SECOND) as i64)
 }
 
+/// Format whole seconds since the Unix epoch as `YYYY-MM-DDTHH:MM:SSZ`, the
+/// inverse of [`iso_to_epoch_seconds`] for whole-second UTC instants. The
+/// wrappers use it to turn the host clock into the `now` a verifier passes to
+/// the core.
+pub fn epoch_seconds_to_iso(epoch: i64) -> String {
+    let days = epoch.div_euclid(86_400);
+    let secs = epoch.rem_euclid(86_400);
+    // Howard Hinnant's civil-from-days.
+    let z = days + 719_468;
+    let era = (if z >= 0 { z } else { z - 146_096 }) / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
+        secs / 3600,
+        (secs % 3600) / 60,
+        secs % 60
+    )
+}
+
 /// Return the clock skew in nanoseconds when it is an allowed value (0 to
 /// [`MAX_CLOCK_SKEW_SECONDS`] seconds), else an error.
 pub fn check_clock_skew(clock_skew_seconds: i64) -> Result<i128> {
@@ -277,6 +302,20 @@ fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn epoch_seconds_to_iso_round_trips() {
+        for iso in [
+            "1970-01-01T00:00:00Z",
+            "2000-02-29T23:59:59Z",
+            "2026-12-03T09:54:03Z",
+            "2100-03-01T00:00:00Z",
+            "9999-12-31T23:59:59Z",
+        ] {
+            let secs = iso_to_epoch_seconds(iso).unwrap();
+            assert_eq!(epoch_seconds_to_iso(secs), iso);
+        }
+    }
 
     #[test]
     fn parses_known_instants() {

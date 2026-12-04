@@ -7,13 +7,13 @@ the developer's behalf via the hosted Vouch agent.
 
 ## Files
 
-- `name.txt` — display name to paste into the builder
-- `description.txt` — short description (under 300 chars)
-- `instructions.md` — the system prompt
-- `conversation-starters.md` — four starters for the builder
-- `actions.yaml` — OpenAPI schema for ChatGPT Actions (optional)
-- `actions-auth.md` — auth setup for Actions
-- `knowledge/` — files to upload as the GPT's Knowledge
+- `name.txt` - display name to paste into the builder
+- `description.txt` - short description (under 300 chars)
+- `instructions.md` - the system prompt
+- `conversation-starters.md` - four starters for the builder
+- `actions.yaml` - OpenAPI schema for ChatGPT Actions (optional)
+- `actions-auth.md` - auth setup for Actions
+- `knowledge/` - files to upload as the GPT's Knowledge
 
 ## Creating the GPT
 
@@ -34,8 +34,8 @@ the developer's behalf via the hosted Vouch agent.
 
 Whenever the protocol changes:
 
-1. Refresh `knowledge/` with current docs (the same content as the
-   Claude skill's `reference/` folder).
+1. Refresh `knowledge/vouch-knowledge.md` with current docs (one section per
+   topic, the same content as the Claude skill's `reference/` folder).
 2. Re-upload to the GPT (the builder replaces files by name).
 3. Bump the version note in `instructions.md` so users can tell.
 

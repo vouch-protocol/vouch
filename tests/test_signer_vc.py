@@ -21,7 +21,8 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from jwcrypto import jwk
 
-from vouch import data_integrity, grant_chain, grant_digest, multikey, vc
+from vouch.crypto import data_integrity, multikey
+from vouch import grant_chain, grant_digest, credential as vc
 from vouch.signer import Signer
 
 

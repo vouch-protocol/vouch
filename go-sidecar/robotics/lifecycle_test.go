@@ -14,7 +14,7 @@ func TestLifecycleInteropVectors(t *testing.T) {
 	// (a) ownership transfer verifies under its owner key.
 	ownerPub := ed25519FromJWK(t, v["ownership_transfer_owner_key"].(map[string]any))
 	transfer := v["ownership_transfer_credential"].(map[string]any)
-	if ok, subject := VerifyOwnershipTransfer(transfer, ownerPub); !ok {
+	if ok, subject := VerifyOwnershipTransfer(transfer, kd(transfer, ownerPub), "", noTime); !ok {
 		t.Fatal("expected the Python-minted ownership transfer to verify in Go")
 	} else if subject["toOwner"] != "did:web:owner-b.example.com" {
 		t.Fatalf("unexpected toOwner: %v", subject["toOwner"])
@@ -23,7 +23,7 @@ func TestLifecycleInteropVectors(t *testing.T) {
 	// (b) key rotation verifies under the robot (old) key.
 	robotPub := ed25519FromJWK(t, v["robot_public_key_jwk"].(map[string]any))
 	rotation := v["key_rotation_credential"].(map[string]any)
-	if ok, subject := VerifyKeyRotation(rotation, robotPub); !ok {
+	if ok, subject := VerifyKeyRotation(rotation, BareKey(robotPub), "", noTime); !ok {
 		t.Fatal("expected the Python-minted key rotation to verify in Go")
 	} else if subject["newKey"] == "" {
 		t.Fatal("key rotation subject missing newKey")
@@ -32,7 +32,7 @@ func TestLifecycleInteropVectors(t *testing.T) {
 	// (c) decommission verifies under the authority key.
 	authPub := ed25519FromJWK(t, v["decommission_authority_key"].(map[string]any))
 	decommission := v["decommission_credential"].(map[string]any)
-	if ok, subject := VerifyDecommission(decommission, authPub, VerifyDecommissionOptions{}); !ok {
+	if ok, subject := VerifyDecommission(decommission, kd(decommission, authPub), VerifyDecommissionOptions{}); !ok {
 		t.Fatal("expected the Python-minted decommission to verify in Go")
 	} else if subject["reason"] != "end of service life" {
 		t.Fatalf("unexpected reason: %v", subject["reason"])
@@ -51,7 +51,7 @@ func TestOwnershipTransferRoundTrip(t *testing.T) {
 	if !hasType(cred["type"], OwnershipTransferType) {
 		t.Fatal("missing RobotOwnershipTransferCredential type")
 	}
-	ok, subject := VerifyOwnershipTransfer(cred, owner.PublicKeyEd25519())
+	ok, subject := VerifyOwnershipTransfer(cred, kd(cred, owner.PublicKeyEd25519()), "", noTime)
 	if !ok {
 		t.Fatal("ownership-transfer round-trip verify failed")
 	}
@@ -73,7 +73,7 @@ func TestOwnershipTransferRejectsIssuerNotFromOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Issuer is owner-a but fromOwner claims someone-else: must be rejected.
-	if ok, _ := VerifyOwnershipTransfer(cred, owner.PublicKeyEd25519()); ok {
+	if ok, _ := VerifyOwnershipTransfer(cred, kd(cred, owner.PublicKeyEd25519()), "", noTime); ok {
 		t.Fatal("expected a transfer whose issuer is not the fromOwner to be rejected")
 	}
 }
@@ -90,7 +90,7 @@ func TestCustodyChainAcceptAndBrokenLink(t *testing.T) {
 	t2, err := BuildOwnershipTransfer(b, BuildOwnershipTransferOptions{
 		RobotDID:       robot,
 		ToOwner:        "did:web:owner-c.example.com",
-		PrevTransferID: "transfer-1",
+		PrevTransferID: t1["id"].(string),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -100,7 +100,7 @@ func TestCustodyChainAcceptAndBrokenLink(t *testing.T) {
 		a.DID(): a.PublicKeyEd25519(),
 		b.DID(): b.PublicKeyEd25519(),
 	}
-	ok, current := VerifyCustodyChain([]map[string]any{t1, t2}, keys, VerifyCustodyChainOptions{OriginOwner: a.DID()})
+	ok, current := VerifyCustodyChain([]map[string]any{t1, t2}, keys, VerifyCustodyChainOptions{OriginOwner: a.DID(), RobotDID: robot})
 	if !ok {
 		t.Fatal("expected a well-formed custody chain to verify")
 	}
@@ -110,8 +110,20 @@ func TestCustodyChainAcceptAndBrokenLink(t *testing.T) {
 
 	// Broken link: the second transfer's fromOwner (b) does not match the first
 	// link's toOwner once we inject a mismatched origin start.
-	if ok, _ := VerifyCustodyChain([]map[string]any{t2, t1}, keys, VerifyCustodyChainOptions{OriginOwner: a.DID()}); ok {
+	if ok, _ := VerifyCustodyChain([]map[string]any{t2, t1}, keys, VerifyCustodyChainOptions{OriginOwner: a.DID(), RobotDID: robot}); ok {
 		t.Fatal("expected an out-of-order custody chain to be rejected")
+	}
+	// A spliced link (no prevTransferId naming the previous transfer) breaks it.
+	t2b, err := BuildOwnershipTransfer(b, BuildOwnershipTransferOptions{RobotDID: robot, ToOwner: "did:web:owner-c.example.com", PrevTransferID: "urn:uuid:not-t1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := VerifyCustodyChain([]map[string]any{t1, t2b}, keys, VerifyCustodyChainOptions{OriginOwner: a.DID(), RobotDID: robot}); ok {
+		t.Fatal("a spliced custody chain verified")
+	}
+	// A chain for another robot is refused.
+	if ok, _ := VerifyCustodyChain([]map[string]any{t1, t2}, keys, VerifyCustodyChainOptions{OriginOwner: a.DID(), RobotDID: "did:web:other.example.com"}); ok {
+		t.Fatal("a custody chain verified for the wrong robot")
 	}
 }
 
@@ -130,7 +142,7 @@ func TestKeyRotationRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ok, subject := VerifyKeyRotation(cred, robot.PublicKeyEd25519())
+	ok, subject := VerifyKeyRotation(cred, BareKey(robot.PublicKeyEd25519()), "", noTime)
 	if !ok {
 		t.Fatal("key-rotation round-trip verify failed")
 	}
@@ -158,11 +170,7 @@ func TestKeyHistoryChain(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	keys := map[string]ed25519.PublicKey{
-		mb0: k0.PublicKeyEd25519(),
-		mb1: k1.PublicKeyEd25519(),
-	}
-	ok, current := VerifyKeyHistory([]map[string]any{r1, r2}, mb0, keys)
+	ok, current := VerifyKeyHistory([]map[string]any{r1, r2}, mb0, "", noTime)
 	if !ok {
 		t.Fatal("expected a well-formed key history to verify")
 	}
@@ -171,7 +179,7 @@ func TestKeyHistoryChain(t *testing.T) {
 	}
 
 	// Wrong origin breaks the first previousKey match.
-	if ok, _ := VerifyKeyHistory([]map[string]any{r1, r2}, mb1, keys); ok {
+	if ok, _ := VerifyKeyHistory([]map[string]any{r1, r2}, mb1, "", noTime); ok {
 		t.Fatal("expected a key history with the wrong origin key to be rejected")
 	}
 }
@@ -193,13 +201,13 @@ func TestDecommissionRoundTripAndAuthorityEnforcement(t *testing.T) {
 
 	// Trusted authority is in the set: accepted.
 	trusted := VerifyDecommissionOptions{TrustedAuthorities: map[string]bool{authority.DID(): true}}
-	if ok, _ := VerifyDecommission(cred, authority.PublicKeyEd25519(), trusted); !ok {
+	if ok, _ := VerifyDecommission(cred, kd(cred, authority.PublicKeyEd25519()), trusted); !ok {
 		t.Fatal("expected a decommission from a trusted authority to verify")
 	}
 
 	// Issuer not in the trusted set: rejected.
 	untrusted := VerifyDecommissionOptions{TrustedAuthorities: map[string]bool{"did:web:other.example.com": true}}
-	if ok, _ := VerifyDecommission(cred, authority.PublicKeyEd25519(), untrusted); ok {
+	if ok, _ := VerifyDecommission(cred, kd(cred, authority.PublicKeyEd25519()), untrusted); ok {
 		t.Fatal("expected a decommission from an untrusted issuer to be rejected")
 	}
 }

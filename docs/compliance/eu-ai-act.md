@@ -1,4 +1,4 @@
-# EU AI Act (Regulation 2024/1689) — Vouch Protocol™ mapping
+# EU AI Act (Regulation 2024/1689) - Vouch Protocol™ mapping
 
 **Status:** Skeleton. The mappings below are draft and require legal
 review for any production compliance claim.
@@ -6,18 +6,18 @@ review for any production compliance claim.
 ## Summary
 
 **Where Vouch helps:**
-- **Article 12 — Record-keeping (high-risk AI systems):** Vouch
+- **Article 12 - Record-keeping (high-risk AI systems):** Vouch
   credentials are an automatically generated, tamper-evident record of
   every action a high-risk AI system takes.
-- **Article 13 — Transparency and provision of information to deployers:**
+- **Article 13 - Transparency and provision of information to deployers:**
   The credential's `intent` field documents what the agent is being
   asked to do; the delegation chain documents who authorised it.
-- **Article 14 — Human oversight:** Trusted-principal anchoring places
+- **Article 14 - Human oversight:** Trusted-principal anchoring places
   a human (or human-controlled key) at the root of every chain.
-- **Article 15 — Accuracy, robustness, cybersecurity:** Per-action
+- **Article 15 - Accuracy, robustness, cybersecurity:** Per-action
   signing + Sidecar capability bounds + Heartbeat continuous attestation
   collectively contribute to the cybersecurity requirement.
-- **Article 50 — Transparency obligations for certain AI systems:**
+- **Article 50 - Transparency obligations for certain AI systems:**
   Vouch credentials provide a verifiable claim of "this action was taken
   by an AI agent" rather than a human.
 
@@ -26,7 +26,7 @@ review for any production compliance claim.
   is determined by its use case, not by the identity protocol.
 - Bias mitigation, fairness assessment, training data quality.
 - Conformity assessment procedures (Article 43).
-- Post-market monitoring (Article 72) — Vouch provides per-action
+- Post-market monitoring (Article 72) - Vouch provides per-action
   records that *feed* post-market monitoring but is not itself a
   monitoring framework.
 
@@ -42,7 +42,7 @@ under Article 6(2). L2 may be sufficient for limited-risk systems.
 | 13(1) | High-risk AI systems designed and developed so deployers can interpret output | Credential's `intent` field describes the action in deployer-readable terms | §5.4 |
 | 14(1) | Designed to be effectively overseen by natural persons | Trusted-principal anchoring; revocation invalidates compromised agents | §9 (root anchoring), §11 |
 | 15(1) | Appropriate level of accuracy, robustness, cybersecurity | Cryptographic per-action attestation; Identity Sidecar capability bound | §6, §10 |
-| 15(5) | Resilience against unauthorised third-party attempts | Sidecar + allow-list + delegation narrowing + heartbeat | §10, §9, §15 |
+| 15(5) | Resilience against unauthorised third-party attempts | Sidecar + policy rules + delegation narrowing + heartbeat | §10, §9, §15 |
 | 50(1) | Persons exposed to AI must be informed | Credential's issuer DID + intent provide machine-verifiable AI attribution | §5, §7 |
 
 ## Deployment checklist

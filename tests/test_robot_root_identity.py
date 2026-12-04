@@ -3,13 +3,13 @@
 import unittest
 
 from vouch import Signer
-from vouch.root_of_trust import (
+from vouch.identity.root_of_trust import (
     ACTION_ISSUE_AGENT_IDENTITY,
     build_agent_identity,
     build_recognized_issuer,
     generate_did_key_identity,
 )
-from vouch.robotics import (
+from vouch.profiles.robotics import (
     ACTION_ISSUE_ROBOT_IDENTITY,
     SoftwareRootOfTrust,
     build_robot_identity,
@@ -48,7 +48,11 @@ def _scenario(recognized_actions=None):
     )
     robot_key_mb = robot.get_public_key_multikey()
     authority = build_robot_identity(
-        manufacturer, robot_did=robot.did, hardware_key_multibase=robot_key_mb, attributes=ATTRS
+        manufacturer,
+        robot_did=robot.did,
+        hardware_key_multibase=robot_key_mb,
+        attributes=ATTRS,
+        hardware_root_key_multibase=hw_root.public_key_multibase(),
     )
     return {
         "root": root,

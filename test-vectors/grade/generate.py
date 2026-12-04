@@ -3,7 +3,7 @@ Generate the shared test vectors for the grader's evidence checks.
 
 Each case gives a DID, its DID document, the documents a fetcher would return
 by URL (status lists), the agent cards found, and the signals every
-implementation must produce: `vouch.grade.evidence_signals` in Python and
+implementation must produce: `vouch.profiles.reputation.grade.evidence_signals` in Python and
 `evidenceSignals` in agent-trust-index/grader-worker/evidence.js. The reasons
 are part of the contract, so both implementations print the same text.
 
@@ -24,10 +24,10 @@ from pathlib import Path
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from vouch import data_integrity, multikey
-from vouch.data_integrity_hybrid import generate_mldsa44_keypair
-from vouch.grade import evidence_signals
-from vouch.status_list import StatusList
+from vouch.crypto import data_integrity, multikey
+from vouch.crypto.data_integrity_hybrid import generate_mldsa44_keypair
+from vouch.profiles.reputation.grade import evidence_signals
+from vouch.status.list import StatusList
 
 DID = "did:web:grade.example"
 OTHER = "did:web:other.example"

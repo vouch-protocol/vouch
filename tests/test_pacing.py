@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from vouch import Signer, generate_identity
-from vouch.pacing import (
+from vouch.profiles.pacing import (
     AdmissionController,
     AuthorshipGraph,
     CheckpointedHashChain,
@@ -82,17 +82,27 @@ from vouch.pacing import (
     work_record,
     workload_commitment,
 )
-from vouch.pacing import census as census_mod
-from vouch.pacing import custody as custody_mod
-from vouch.pacing import disclosure as disclosure_mod
-from vouch.pacing import fuse as fuse_mod
-from vouch.pacing import load_auth as load_mod
-from vouch.pacing import oversight as oversight_mod
-from vouch.pacing import pace as pace_mod
-from vouch.pacing import prereg as prereg_mod
-from vouch.pacing import recursion as recursion_mod
-from vouch.pacing import redline as redline_mod
-from vouch.pacing import restraint as restraint_mod
+from vouch.profiles.pacing import (
+    ORDERING_PROVEN,
+    RestraintPolicy,
+    TrustedLog,
+    evidence_key,
+    log_evidence,
+    scan_evidence,
+)
+from vouch.profiles.pacing import census as census_mod
+from vouch.profiles.pacing import custody as custody_mod
+from vouch.profiles.pacing import disclosure as disclosure_mod
+from vouch.profiles.pacing import fuse as fuse_mod
+from vouch.profiles.pacing import load_auth as load_mod
+from vouch.profiles.pacing import oversight as oversight_mod
+from vouch.profiles.pacing import pace as pace_mod
+from vouch.profiles.pacing import prereg as prereg_mod
+from vouch.profiles.pacing import recursion as recursion_mod
+from vouch.profiles.pacing import redline as redline_mod
+from vouch.profiles.pacing import restraint as restraint_mod
+
+from vouch.accountability.transparency import TransparencyLog, sign_tree_head
 
 T0 = datetime(2026, 9, 1, tzinfo=timezone.utc)
 
@@ -287,6 +297,25 @@ class TestCensusAndRestraint:
         plan = [(workload_commitment("run-%d" % index, salt), 10) for index in range(4)]
         accounting, per_record = self._period(census, devices, plan)
         openings = build_openings(accounting, per_record)
+        # The verifier commits to a one-time seed before the period's records,
+        # then fixes the head that closes the period, then reveals the seed.
+        log_kp, log_signer = identity("log.example.net")
+        log = TransparencyLog()
+        verifier_seed = restraint_mod.new_sample_seed()
+        entries = [restraint_mod.seed_commitment(verifier_seed, period=accounting.period)]
+        entries += list(accounting.records.values())
+        # Once the period is complete below the head, the reveal is logged.
+        entries.append(restraint_mod.seed_reveal(verifier_seed, period=accounting.period))
+        for entry in entries:
+            log.append(entry)
+        head = sign_tree_head(log_signer, log, log_id=log_signer.get_did())
+        trusted = TrustedLog(log_kp.public_key_jwk, log_id=log_signer.get_did(), head=head)
+        device_keys = {signer.get_did(): keypair.public_key_jwk for keypair, signer in devices}
+        seed = restraint_mod.sample_seed_for(
+            verifier_seed,
+            period=accounting.period,
+            period_root=accounting.period_root(),
+        )
         attestation = attest_restraint(
             operator,
             accounting,
@@ -294,10 +323,22 @@ class TestCensusAndRestraint:
             quota=1000,
             mode=restraint_mod.MODE_SAMPLED,
             openings=openings,
-            seed_root="uLOGROOT",
+            seed_root=seed,
             sample_size=2,
         )
-        assert verify_restraint(attestation, operator_kp.public_key_jwk, accounting) == []
+        assert (
+            verify_restraint(
+                attestation,
+                operator_kp.public_key_jwk,
+                accounting,
+                policy=RestraintPolicy(min_sample_fraction=0.5),
+                sample_seed=verifier_seed,
+                log=trusted,
+                log_entries=entries,
+                device_public_keys=device_keys,
+            )
+            == []
+        )
         forged = dict(attestation)
         subject = dict(forged["credentialSubject"])
         subject["seedRoot"] = "uDIFFERENT"
@@ -310,7 +351,7 @@ class TestCensusAndRestraint:
         operator_kp, operator, devices, _, census = self._fleet()
         salt = secrets.token_bytes(16)
         handle = workload_commitment("run-alpha", salt)
-        accounting, _ = self._period(census, devices, [(handle, 10)] * 4)
+        accounting, per_record = self._period(census, devices, [(handle, 10)] * 4)
         restraint_mod.clear_proof_backends()
         attestation = attest_restraint(
             operator,
@@ -319,16 +360,23 @@ class TestCensusAndRestraint:
             quota=100,
             mode=restraint_mod.MODE_EXTERNAL_PROOF,
             external_proof={"backend": "test-range-proof", "opaque": "proof-bytes"},
+            total_opening=build_openings(accounting, per_record)[handle],
         )
+        trusting = RestraintPolicy(allowed_backends=frozenset({"test-range-proof"}))
         assert restraint_mod.REASON_NO_PROOF_BACKEND in verify_restraint(
-            attestation, operator_kp.public_key_jwk, accounting
+            attestation, operator_kp.public_key_jwk, accounting, policy=trusting
         )
         restraint_mod.register_proof_backend("test-range-proof", lambda proof, params: True)
         try:
-            assert verify_restraint(attestation, operator_kp.public_key_jwk, accounting) == []
+            assert (
+                verify_restraint(
+                    attestation, operator_kp.public_key_jwk, accounting, policy=trusting
+                )
+                == []
+            )
             restraint_mod.register_proof_backend("test-range-proof", lambda p, q: False)
             assert restraint_mod.REASON_PROOF_REJECTED in verify_restraint(
-                attestation, operator_kp.public_key_jwk, accounting
+                attestation, operator_kp.public_key_jwk, accounting, policy=trusting
             )
         finally:
             restraint_mod.clear_proof_backends()
@@ -341,6 +389,7 @@ class TestCensusAndRestraint:
         )
         next_census, reasons = chain_census(
             census,
+            period="2026-Q4",
             enrollments=[],
             decommissions=[retirement],
             prior_enrollments=enrollments,
@@ -350,6 +399,7 @@ class TestCensusAndRestraint:
         assert next_census.cardinality == 3
         _, again = chain_census(
             census,
+            period="2026-Q4",
             enrollments=[],
             decommissions=[retirement, retirement],
             prior_enrollments=enrollments,
@@ -358,7 +408,7 @@ class TestCensusAndRestraint:
         assert census_mod.REASON_UNKNOWN_DEVICE in again
 
     def test_continuity_chain_detects_a_parked_device(self):
-        from vouch.canary import compute_commitment
+        from vouch.heartbeat.canary import compute_commitment
 
         _, _, devices, _, census = self._fleet()
         secret = secrets.token_bytes(32)
@@ -543,8 +593,14 @@ class TestRecursionCeiling:
 
 
 class TestPreRegistration:
+    """
+    The registrations are signed now, so the scheduler's clock in these tests
+    starts from ``SEEN``, the moment the scheduler first saw the registration.
+    """
+
     CONFIG = {"scale": "tier-3", "objective": "lm", "dataRoot": "uDATA"}
     PLAN = {"evaluations": ["cyber", "bio", "autonomy"], "thresholds": {"cyber": 0.4}}
+    SEEN = datetime.now(timezone.utc) + timedelta(seconds=5)
 
     def _registered(self, operator, peer_did, min_seconds=3600):
         return register_step(
@@ -568,7 +624,8 @@ class TestPreRegistration:
                 registration,
                 self.CONFIG,
                 operator_kp.public_key_jwk,
-                now=T0 + timedelta(hours=2),
+                first_seen=self.SEEN,
+                now=self.SEEN + timedelta(hours=2),
             )
             is None
         )
@@ -578,7 +635,8 @@ class TestPreRegistration:
                 registration,
                 self.CONFIG,
                 operator_kp.public_key_jwk,
-                now=T0 + timedelta(minutes=5),
+                first_seen=self.SEEN,
+                now=self.SEEN + timedelta(minutes=5),
             )
             == prereg_mod.REASON_WINDOW_NOT_ELAPSED
         )
@@ -596,7 +654,8 @@ class TestPreRegistration:
                 registration,
                 swapped,
                 operator_kp.public_key_jwk,
-                now=T0 + timedelta(hours=2),
+                first_seen=self.SEEN,
+                now=self.SEEN + timedelta(hours=2),
             )
             == prereg_mod.REASON_CONFIG_MISMATCH
         )
@@ -617,7 +676,8 @@ class TestPreRegistration:
                 operator_kp.public_key_jwk,
                 objections=[objection],
                 objection_public_keys={peer.get_did(): peer_kp.public_key_jwk},
-                now=T0 + timedelta(hours=2),
+                first_seen=self.SEEN,
+                now=self.SEEN + timedelta(hours=2),
             )
             == prereg_mod.REASON_OBJECTED
         )
@@ -637,7 +697,8 @@ class TestPreRegistration:
                 operator_kp.public_key_jwk,
                 objections=[objection],
                 objection_public_keys={rogue.get_did(): rogue_kp.public_key_jwk},
-                now=T0 + timedelta(hours=2),
+                first_seen=self.SEEN,
+                now=self.SEEN + timedelta(hours=2),
             )
             is None
         )
@@ -729,6 +790,7 @@ class TestComputeCustody:
                 operator_public_key=operator_kp.public_key_jwk,
                 provider_public_keys={provider.get_did(): provider_kp.public_key_jwk},
                 mandate=mandate,
+                mandate_public_key=operator_kp.public_key_jwk,
             )
             == []
         )
@@ -749,6 +811,7 @@ class TestComputeCustody:
             operator_public_key=operator_kp.public_key_jwk,
             provider_public_keys={provider.get_did(): provider_kp.public_key_jwk},
             mandate=mandate,
+            mandate_public_key=operator_kp.public_key_jwk,
         )
         assert [item.kind for item in divergences] == [custody_mod.DIVERGENCE_UNDECLARED_ALLOCATION]
         assert divergences[0].workload == "w2"
@@ -772,6 +835,7 @@ class TestComputeCustody:
             operator_public_key=operator_kp.public_key_jwk,
             provider_public_keys={provider.get_did(): provider_kp.public_key_jwk},
             mandate=mandate,
+            mandate_public_key=operator_kp.public_key_jwk,
         )
         assert [item.kind for item in divergences] == [custody_mod.DIVERGENCE_UNBACKED_DECLARATION]
 
@@ -790,6 +854,7 @@ class TestComputeCustody:
             operator_public_key=operator_kp.public_key_jwk,
             provider_public_keys={provider.get_did(): provider_kp.public_key_jwk},
             mandate=mandate,
+            mandate_public_key=operator_kp.public_key_jwk,
         )
         assert divergences[0].kind == custody_mod.DIVERGENCE_MAGNITUDE_MISMATCH
         assert divergences[0].declared_magnitude == 5
@@ -823,6 +888,7 @@ class TestComputeCustody:
             operator_public_key=operator_kp.public_key_jwk,
             provider_public_keys={provider.get_did(): None},
             mandate=mandate,
+            mandate_public_key=operator_kp.public_key_jwk,
         )
         assert custody_mod.DIVERGENCE_INVALID_ENTRY in [item.kind for item in divergences]
 
@@ -1168,30 +1234,46 @@ class TestRedLines:
     def test_ordering_comes_from_the_log_not_the_clock(self):
         operator_kp, operator = identity("operator.example.com")
         evaluator_kp, evaluator = identity("evaluator.example.org")
+        log_kp, log_signer = identity("log.example.org")
+        log = TransparencyLog()
         commitment = self._policy()
-        published = publish_policy(operator, commitment, log_index=100)
+        published = publish_policy(operator, commitment)
+        log.append(published)
         measurement = measurement_record(
             evaluator,
             measurement="cyber-uplift",
             value=0.52,
             subject_of_measurement="model-x",
-            log_index=140,
         )
-        assert (
-            check_ordering(
-                published, measurement, operator_kp.public_key_jwk, evaluator_kp.public_key_jwk
-            )
-            == []
-        )
+        log.append(measurement)
         late = publish_policy(
             operator,
             commit_policy([Threshold("cyber", "cyber-uplift", ">=", 0.95, "halt")]),
-            log_index=200,
             supersedes=commitment.root,
-            supersedes_index=100,
         )
+        log.append(late)
+        head = sign_tree_head(log_signer, log, log_id=log_signer.get_did())
+        trusted = TrustedLog(
+            public_key=log_kp.public_key_jwk, log_id=log_signer.get_did(), head=head
+        )
+        entries = [published, measurement, late]
+        result = check_ordering(
+            published,
+            measurement,
+            operator_kp.public_key_jwk,
+            evaluator_kp.public_key_jwk,
+            log=trusted,
+            log_entries=entries,
+        )
+        assert result == []
+        assert result.ordering == ORDERING_PROVEN
         assert redline_mod.REASON_ORDER_VIOLATION in check_ordering(
-            late, measurement, operator_kp.public_key_jwk, evaluator_kp.public_key_jwk
+            late,
+            measurement,
+            operator_kp.public_key_jwk,
+            evaluator_kp.public_key_jwk,
+            log=trusted,
+            log_entries=entries,
         )
 
     def test_an_amendment_chain_must_be_complete_and_ordered(self):
@@ -1203,12 +1285,16 @@ class TestRedLines:
             operator, second, log_index=200, supersedes=first.root, supersedes_index=100
         )
         assert (
-            verify_amendment_chain([published_first, published_second], keypair.public_key_jwk)
+            verify_amendment_chain(
+                [published_first, published_second],
+                keypair.public_key_jwk,
+                allow_asserted_ordering=True,
+            )
             == []
         )
         orphan = publish_policy(operator, second, log_index=300, supersedes="uWRONG")
         assert redline_mod.REASON_CHAIN_BROKEN in verify_amendment_chain(
-            [published_first, orphan], keypair.public_key_jwk
+            [published_first, orphan], keypair.public_key_jwk, allow_asserted_ordering=True
         )
 
     def test_an_amendment_cannot_be_backdated_in_the_log(self):
@@ -1220,7 +1306,7 @@ class TestRedLines:
             operator, second, log_index=100, supersedes=first.root, supersedes_index=200
         )
         assert redline_mod.REASON_CHAIN_BROKEN in verify_amendment_chain(
-            [published_first, backdated], keypair.public_key_jwk
+            [published_first, backdated], keypair.public_key_jwk, allow_asserted_ordering=True
         )
 
     def test_a_threshold_knows_when_it_is_crossed(self):
@@ -1542,7 +1628,7 @@ class TestLoadAuthorization:
 
 
 class TestSealedDissent:
-    def _registered(self, conditions=None, threshold=None, time_lock=None):
+    def _registered(self, conditions=None, threshold=None, time_lock=None, max_gap=None):
         private, public = escrow_keypair()
         salt = secrets.token_bytes(32)
         concern = concern_object(
@@ -1552,6 +1638,7 @@ class TestSealedDissent:
             release_conditions=conditions or [dissent_author()],
             corroboration_threshold=threshold,
             time_lock=time_lock,
+            max_gap_seconds=max_gap,
         )
         registration = register_concern(concern, escrow_public_key=public, registry_salt=salt)
         return private, public, salt, concern, registration
@@ -1625,33 +1712,19 @@ class TestSealedDissent:
 
     def test_a_lapsed_liveness_chain_releases(self):
         _, _, _, concern, _ = self._registered(
-            conditions=[dissent_author(), "author-liveness-lapse"]
+            conditions=[dissent_author(), "author-liveness-lapse"], max_gap=86400
         )
         chain = LivenessChain()
         first, second = secrets.token_bytes(32), secrets.token_bytes(32)
         assert chain.pulse(first, second, at_time=T0) is True
         assert (
-            evaluate_release(
-                concern,
-                liveness=chain,
-                max_gap_seconds=86400,
-                at_time=T0 + timedelta(hours=1),
-            )[0]
-            is False
+            evaluate_release(concern, liveness=chain, at_time=T0 + timedelta(hours=1))[0] is False
         )
-        assert (
-            evaluate_release(
-                concern,
-                liveness=chain,
-                max_gap_seconds=86400,
-                at_time=T0 + timedelta(days=10),
-            )[0]
-            is True
-        )
+        assert evaluate_release(concern, liveness=chain, at_time=T0 + timedelta(days=10))[0] is True
 
     def test_the_same_subject_tags_alike_and_different_subjects_do_not(self):
         salt = secrets.token_bytes(32)
-        from vouch.pacing import subject_tag
+        from vouch.profiles.pacing import subject_tag
 
         assert subject_tag("subject-a", salt) == subject_tag("subject-a", salt)
         assert subject_tag("subject-a", salt) != subject_tag("subject-b", salt)
@@ -1665,7 +1738,7 @@ class TestSealedDissent:
 
 def dissent_author():
     """The author-release condition constant, imported lazily for readability."""
-    from vouch.pacing.dissent import RELEASE_AUTHOR
+    from vouch.profiles.pacing.dissent import RELEASE_AUTHOR
 
     return RELEASE_AUTHOR
 
@@ -1725,6 +1798,7 @@ class TestComparativeDisclosure:
             participant_public_keys=keys,
             convenor_public_key=convenor_kp.public_key_jwk,
             log_size=210,
+            allow_asserted_ordering=True,
         )
         result = evaluate_predicate(descriptor, state)
         assert result["result"][0] == dids["beta"]
@@ -1754,6 +1828,7 @@ class TestComparativeDisclosure:
             participant_public_keys=keys,
             convenor_public_key=convenor_kp.public_key_jwk,
             log_size=210,
+            allow_asserted_ordering=True,
         )
         assert disclosure_mod.REASON_REVEAL_MISMATCH in state.reasons
         assert state.states[dids["beta"]] == disclosure_mod.STATE_UNREVEALED
@@ -1774,6 +1849,7 @@ class TestComparativeDisclosure:
             participant_public_keys=keys,
             convenor_public_key=convenor_kp.public_key_jwk,
             log_size=210,
+            allow_asserted_ordering=True,
         )
         assert disclosure_mod.REASON_LATE_COMMITMENT in state.reasons
         assert state.states[dids["gamma"]] == disclosure_mod.STATE_NOT_COMMITTED
@@ -1802,6 +1878,7 @@ class TestComparativeDisclosure:
             participant_public_keys=keys,
             convenor_public_key=convenor_kp.public_key_jwk,
             log_size=210,
+            allow_asserted_ordering=True,
         )
         record = closure_record(
             parties["alpha"][1], descriptor=descriptor, state=state, log_size=210
@@ -1819,6 +1896,7 @@ class TestComparativeDisclosure:
             participant_public_keys=keys,
             convenor_public_key=convenor_kp.public_key_jwk,
             log_size=50,
+            allow_asserted_ordering=True,
         )
         with pytest.raises(PacingError):
             closure_record(parties["alpha"][1], descriptor=descriptor, state=state, log_size=50)
@@ -1862,6 +1940,7 @@ class TestComparativeDisclosure:
             participant_public_keys=keys,
             convenor_public_key=convenor_kp.public_key_jwk,
             log_size=210,
+            allow_asserted_ordering=True,
         )
         result = evaluate_predicate(descriptor, state)
         assert result["result"][0] == dids["beta"]
@@ -1974,13 +2053,15 @@ class TestPacingProfileComposition:
             opens_at=T0,
         )
         execution = issue_execution(operator, registration=registration, log_index=20)
+        seen = datetime.now(timezone.utc) + timedelta(seconds=5)
         assert (
             check_admission(
                 execution,
                 registration,
                 configuration,
                 operator_kp.public_key_jwk,
-                now=T0 + timedelta(hours=2),
+                first_seen=seen,
+                now=seen + timedelta(hours=2),
             )
             is None
         )
@@ -1995,7 +2076,8 @@ class TestPacingProfileComposition:
                 operator_kp.public_key_jwk,
                 objections=[objection],
                 objection_public_keys={peer.get_did(): peer_kp.public_key_jwk},
-                now=T0 + timedelta(hours=2),
+                first_seen=seen,
+                now=seen + timedelta(hours=2),
             )
             == prereg_mod.REASON_OBJECTED
         )

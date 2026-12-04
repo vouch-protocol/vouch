@@ -16,7 +16,8 @@ from pathlib import Path
 
 import pytest
 
-from vouch import did_webvh, timefmt
+from vouch.did import webvh as did_webvh
+from vouch import timefmt
 
 FOLDER = Path(__file__).resolve().parent.parent / "test-vectors" / "did-webvh"
 VECTOR = json.loads((FOLDER / "vector.json").read_text(encoding="utf-8"))
@@ -134,7 +135,7 @@ def test_the_example_log_lists_an_assertion_key():
     did = example["expected"]["did"]
     result = did_webvh.verify_did_webvh_log(did, log)
     raw = result.document.assertion_key(did, did + "#key-1", "Ed25519")
-    from vouch import multikey
+    from vouch.crypto import multikey
 
     assert (
         multikey.encode_ed25519_public(raw)

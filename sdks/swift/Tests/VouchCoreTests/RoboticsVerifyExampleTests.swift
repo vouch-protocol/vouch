@@ -34,21 +34,32 @@ final class RoboticsVerifyExampleTests: XCTestCase {
     // The Ed25519 public key that seed derives (base64url-no-pad).
     private let assessorPub = "7UkoxijRwsbq6QM4kFmVYSlZJzpcY_k2NsFGFKyHN9E"
 
-    private let scope = """
-        {"maxForceN":80.0,"maxSpeedMps":1.5,"maxSpeedNearHumansMps":0.5,"allowedZones":["cell-3"]}
-        """
+    private let assessorDid = "did:web:assessor.example.com"
+    private let robotDid = "did:web:robot.example.com"
+
+    // The gate checks a SIGNED scope credential, bound to the assessor.
+    private func signedScope() throws -> String {
+        try VouchRobotics.buildScope(
+            signerSeed: assessorSeed,
+            paramsJson: """
+                {"issuerDid":"did:web:assessor.example.com","subjectDid":"did:web:robot.example.com",\
+                "maxForceN":80.0,"maxSpeedMps":1.5,"maxSpeedNearHumansMps":0.5,\
+                "allowedZones":["cell-3"],"validFrom":"2026-01-01T00:00:00Z"}
+                """
+        )
+    }
 
     func testVerifiesTheRobotBeforeTrustingIt() throws {
         let v = try vector()
         let credential = try jsonString(v["robot_identity_credential"]!)
         let robotKey = try jwkPublicKey(v["robot_public_key_jwk"]!)
 
-        let subject = try VouchRobotics.verifyIdentity(credential, robotPublicKey: robotKey)
+        let subject = try VouchRobotics.verifyIdentity(credential, robotPublicKey: robotKey, issuerDid: robotDid)
         XCTAssertNotEqual(subject, "null", "the Python-minted identity must verify")
         XCTAssertTrue(subject.contains("\"make\":\"Acme Robotics\""))
 
         XCTAssertTrue(
-            try VouchRobotics.verifyRobotCredential(credential, ed25519Public: robotKey),
+            try VouchRobotics.verifyRobotCredential(credential, ed25519Public: robotKey, issuerDid: robotDid),
             "the identity credential proof must verify under the robot key"
         )
     }
@@ -117,42 +128,58 @@ final class RoboticsVerifyExampleTests: XCTestCase {
 
             let subject = try VouchRobotics.verifyConformanceAttestation(
                 attestation,
-                publicKey: assessorKey
+                publicKey: assessorKey,
+                issuerDid: assessorDid
             )
             XCTAssertNotEqual(subject, "null", "\(pid) attestation must verify")
             XCTAssertTrue(subject.contains("\"profileId\":\"\(pid)\""))
 
             // A wrong key must not verify the attestation.
             XCTAssertEqual(
-                try VouchRobotics.verifyConformanceAttestation(attestation, publicKey: robotKey),
+                try VouchRobotics.verifyConformanceAttestation(
+                    attestation, publicKey: robotKey, issuerDid: assessorDid),
                 "null"
             )
         }
     }
 
     func testVlaGateAllowsSafeAndDeniesUnsafeActions() throws {
+        let scope = try signedScope()
+        let assessorKey = base64urlDecode(assessorPub)
         let pick = try VouchRobotics.checkAction(
-            scopeJson: scope,
-            actionJson: "{\"forceN\":20.0,\"speedMps\":0.3,\"nearHumans\":true,\"zone\":\"cell-3\"}"
+            scopeCredentialJson: scope,
+            actionJson: "{\"forceN\":20.0,\"speedMps\":0.3,\"nearHumans\":true,\"zone\":\"cell-3\"}",
+            publicKey: assessorKey,
+            issuerDid: assessorDid,
+            robotDid: robotDid
         )
         XCTAssertTrue(pick.contains("\"ok\":true"), "safe pick should pass: \(pick)")
 
         let hand = try VouchRobotics.checkAction(
-            scopeJson: scope,
-            actionJson: "{\"forceN\":10.0,\"speedMps\":0.2,\"nearHumans\":true,\"zone\":\"cell-3\"}"
+            scopeCredentialJson: scope,
+            actionJson: "{\"forceN\":10.0,\"speedMps\":0.2,\"nearHumans\":true,\"zone\":\"cell-3\"}",
+            publicKey: assessorKey,
+            issuerDid: assessorDid,
+            robotDid: robotDid
         )
         XCTAssertTrue(hand.contains("\"ok\":true"), "safe handover should pass: \(hand)")
 
         let sprint = try VouchRobotics.checkAction(
-            scopeJson: scope,
-            actionJson: "{\"speedMps\":2.5,\"nearHumans\":true,\"zone\":\"cell-3\"}"
+            scopeCredentialJson: scope,
+            actionJson: "{\"speedMps\":2.5,\"nearHumans\":true,\"zone\":\"cell-3\"}",
+            publicKey: assessorKey,
+            issuerDid: assessorDid,
+            robotDid: robotDid
         )
         XCTAssertTrue(sprint.contains("\"ok\":false"), "over-speed sprint should fail: \(sprint)")
         XCTAssertTrue(sprint.contains("speed_exceeded"))
 
         let fetch = try VouchRobotics.checkAction(
-            scopeJson: scope,
-            actionJson: "{\"forceN\":15.0,\"speedMps\":0.5,\"zone\":\"loading-bay\"}"
+            scopeCredentialJson: scope,
+            actionJson: "{\"forceN\":15.0,\"speedMps\":0.5,\"zone\":\"loading-bay\"}",
+            publicKey: assessorKey,
+            issuerDid: assessorDid,
+            robotDid: robotDid
         )
         XCTAssertTrue(fetch.contains("\"ok\":false"), "out-of-zone fetch should fail: \(fetch)")
         XCTAssertTrue(fetch.contains("zone_not_allowed"))

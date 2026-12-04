@@ -16,7 +16,7 @@ import shutil
 from pathlib import Path
 from datetime import datetime, timezone
 
-from vouch.media.native import (
+from vouch.profiles.media.native import (
     # Core functions
     sign_image_native,
     verify_image_native,
@@ -211,9 +211,10 @@ class TestSignFlow:
         assert sig.email == "test@example.com"
         assert sig.did.startswith("did:key:")
 
-    def test_signature_has_version_2(self, signed_image):
-        """Signature uses version 2.0."""
-        assert signed_image.signature.version == "2.0"
+    def test_signature_has_version_3(self, signed_image):
+        """Signature uses version 3.2 (every field signed, key tied to the DID,
+        digest covers the whole file)."""
+        assert signed_image.signature.version == "3.2"
 
 
 # =============================================================================

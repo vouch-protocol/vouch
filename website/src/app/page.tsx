@@ -56,7 +56,7 @@ const FEATURES: Array<{ num: string; title: string; body: string; spec: string; 
     num: 'ix.',
     title: 'Agent Security & Accountability',
     body: 'A lethal-trifecta linter that refuses a capability set holding private data, untrusted input, and an exfiltration vector at once; signed tool descriptors with rug-pull detection; a tamper-evident audit trail; and a budget credential that checks a payment against an AP2 mandate or x402 challenge.',
-    spec: 'Shield & Accountability',
+    spec: 'Guards & Accountability',
   },
   {
     num: 'x.',
@@ -79,9 +79,16 @@ const FEATURES: Array<{ num: string; title: string; body: string; spec: string; 
   {
     num: 'xiii.',
     title: 'Drops Into Your Agent Framework',
-    body: "Standalone packages that sign each tool call in the stack you already use. vouch-langchain and vouch-langgraph sign tool calls and graph nodes, vouch-crewai adds supervisor-to-worker delegation that can only narrow authority, vouch-a2a binds an A2A Agent Card to a Vouch identity, and vouch-goose registers the Vouch MCP server as an extension for Block's Goose agent.",
+    body: "One install extra per framework, so it signs each tool call in the stack you already use. pip install \"vouch-protocol[langchain]\" and [langgraph] sign tool calls and graph nodes, [crewai] adds supervisor-to-worker delegation that can only narrow authority, [a2a] binds an A2A Agent Card to a Vouch identity, and [goose] registers the Vouch MCP signer as an extension for Block's Goose agent. The receiving side runs one guard engine and one policy file, vouch-policy.json.",
     spec: 'Framework integrations',
     href: '/tools/',
+  },
+  {
+    num: 'xiv.',
+    title: 'One Guard, One Policy File',
+    body: 'Every check on the receiving side runs one guard engine: MCP servers, FastAPI routes, Hasura webhooks, OpenAI tool calls and A2A agent cards all apply the same rules. One file, vouch-policy.json, says who may sign, what each caller may do and how fresh its trust must be, and it is read by the guards, the MCP signer, the validator, the sidecar and the media server. vouch policy check validates it before anything runs.',
+    spec: 'Guards & policy',
+    href: '/faq/#shield',
   },
 ];
 
@@ -90,7 +97,7 @@ const LANGUAGE_TILES = [
     name: 'Python',
     install: 'pip install vouch-protocol',
     repoPath: 'vouch/',
-    note: 'Reference SDK. Signer, verifier, async verifier, KMS, reputation, revocation, cache, rate-limit, metrics, CLI.',
+    note: 'Reference SDK. Signer, verifier (sync and async), guards and policy file, KMS, reputation, revocation, cache, rate-limit, metrics, CLI. One install extra per integration.',
   },
   {
     name: 'TypeScript / Browser',
@@ -102,7 +109,7 @@ const LANGUAGE_TILES = [
     name: 'Go',
     install: 'go install github.com/vouch-protocol/vouch/go-sidecar/cmd/vouch-sidecar',
     repoPath: 'go-sidecar/',
-    note: 'Long-running daemon for the Identity Sidecar pattern. HTTP /sign endpoint, ed25519 and post-quantum signing.',
+    note: 'The one sidecar, for every language. A long-running daemon for the Identity Sidecar pattern, with an HTTP /sign endpoint, ed25519 and post-quantum signing, driven by a policy file.',
   },
   {
     name: 'Swift (iOS / macOS)',
@@ -375,7 +382,7 @@ export default function HomePage() {
           </div>
           <p className="text-ink-soft max-w-prose mb-8 leading-relaxed">
             One line makes an agent sign every tool call. The Python reference SDK wraps
-            your tools with <code>protect([...])</code> and verifies with{' '}
+            your tools with <code>sign_tools([...])</code> and verifies with{' '}
             <code>vouch.verify(...)</code>, and the same credential verifies byte-identically
             across every SDK, so pick your language.
           </p>
@@ -386,13 +393,13 @@ export default function HomePage() {
                 language: 'python',
                 code: `# One line makes an agent sign every tool call.
 # Run \`vouch init --yes\` once; identity is resolved automatically.
-from vouch import protect, verify, current_credential
+from vouch import sign_tools, verify, current_credential
 
 def submit_claim(claim_id, amount):
     return charge_api(claim_id, amount)
 
 # The one line: every call is signed in Python before it runs.
-agent_tools = protect([submit_claim])
+agent_tools = sign_tools([submit_claim])
 agent_tools[0]("HC-001", 250)
 
 # Verify on the receiving side, also one line.
@@ -429,7 +436,8 @@ console.log(signed.proof.proofValue); // z-base58-encoded Ed25519 signature
                 language: 'go',
                 code: `// The Go sidecar holds the key and signs over localhost HTTP,
 // so the signing key never enters your agent's process.
-// Start it with: vouch-sidecar --did did:web:agent.example.com --port 8877 --dev
+// Start it with: vouch-sidecar --did did:web:agent.example.com --policy vouch-policy.json --port 8877 --dev
+// (the policy's rules say which actions this DID may sign: vouch policy init writes a starter)
 package main
 
 import (
@@ -441,7 +449,6 @@ import (
 
 func main() {
 	body, _ := json.Marshal(map[string]any{
-		"subjectDid": "did:web:agent.example.com",
 		"intent": map[string]string{
 			"action":   "submit_claim",
 			"target":   "claim:HC-001",

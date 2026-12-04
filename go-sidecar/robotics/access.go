@@ -19,7 +19,6 @@
 package robotics
 
 import (
-	"crypto/ed25519"
 	"errors"
 	"time"
 
@@ -57,6 +56,10 @@ func BuildAccessGrant(operatorSigner *signer.Signer, opts BuildAccessGrantOption
 	if len(opts.Operations) == 0 {
 		return nil, errors.New("robotics: operations must be a non-empty list")
 	}
+	// An access grant always ends, so its lifetime has no "not set" zero.
+	if opts.ValidSeconds <= 0 {
+		return nil, signer.ErrInvalidValidSeconds
+	}
 
 	issued := opts.GrantedAt
 	if issued.IsZero() {
@@ -88,27 +91,37 @@ func BuildAccessGrant(operatorSigner *signer.Signer, opts BuildAccessGrantOption
 }
 
 // VerifyAccessGrantOptions configures VerifyAccessGrant. A zero Now uses the
-// current time.
+// current time; a non-nil TrustedOperators requires the issuer to be in it.
+// With no operator key source, a did:key operator verifies only when it is in
+// a non-empty TrustedOperators set.
 type VerifyAccessGrantOptions struct {
-	Now time.Time
+	Now              time.Time
+	TrustedOperators map[string]bool
 }
 
-// VerifyAccessGrant verifies an access grant: the operator's proof and that the
-// grant is within its validity window at Now. Returns (ok, subject).
-func VerifyAccessGrant(grant map[string]any, operatorPub ed25519.PublicKey, opts VerifyAccessGrantOptions) (bool, map[string]any) {
-	ok, subject := verifyTyped(grant, operatorPub, AccessGrantType)
-	if !ok {
+// VerifyAccessGrant verifies an access grant: the proof bound to the operator
+// as issuer, both window bounds present and current at Now, a non-empty
+// resource and a non-empty list of string operations. Returns (ok, subject).
+func VerifyAccessGrant(grant map[string]any, operatorKeys Keys, opts VerifyAccessGrantOptions) (bool, map[string]any) {
+	r := VerifyRoboticsCredential(grant, operatorKeys, AccessGrantType, VerifyOptions{
+		Window: WindowRequired, Now: opts.Now, TrustedIssuers: opts.TrustedOperators,
+	})
+	if !r.OK {
 		return false, nil
 	}
-	resource, _ := subject["resource"].(string)
-	operations, _ := subject["operations"].([]any)
-	if resource == "" || len(operations) == 0 {
+	if nonEmptyStr(r.Subject, "resource") == "" {
 		return false, nil
 	}
-	if !withinWindow(grant, opts.Now) {
+	ops, ok := r.Subject["operations"].([]any)
+	if !ok || len(ops) == 0 {
 		return false, nil
 	}
-	return true, subject
+	for _, o := range ops {
+		if _, ok := o.(string); !ok {
+			return false, nil
+		}
+	}
+	return true, r.Subject
 }
 
 // ---------------------------------------------------------------------------
@@ -116,30 +129,39 @@ func VerifyAccessGrant(grant map[string]any, operatorPub ed25519.PublicKey, opts
 // ---------------------------------------------------------------------------
 
 // BuildAccessRequestOptions configures BuildAccessRequest. A zero RequestedAt
-// uses now.
+// uses now; an empty Nonce generates one.
 type BuildAccessRequestOptions struct {
 	RobotDID    string
 	Resource    string
 	Operation   string
+	Nonce       string
 	RequestedAt time.Time
 }
 
 // BuildAccessRequest builds a signed access request: the robot requests to
 // perform Operation on Resource. Signed by the robot. The issuer is RobotDID.
+// The request carries a one-time nonce the resource remembers to refuse a replay.
 func BuildAccessRequest(robotSigner *signer.Signer, opts BuildAccessRequestOptions) (map[string]any, error) {
 	if opts.RobotDID == "" || opts.Resource == "" || opts.Operation == "" {
 		return nil, errors.New("robotics: robot_did, resource, and operation are required")
 	}
-
 	issued := opts.RequestedAt
 	if issued.IsZero() {
 		issued = time.Now().UTC()
 	}
-
+	nonce := opts.Nonce
+	if nonce == "" {
+		u, err := uuidV4()
+		if err != nil {
+			return nil, err
+		}
+		nonce = u
+	}
 	subject := map[string]any{
 		"id":        opts.RobotDID,
 		"resource":  opts.Resource,
 		"operation": opts.Operation,
+		"nonce":     nonce,
 	}
 	cred := map[string]any{
 		"@context":          []any{vcContextV2, vouchContextV1},
@@ -158,36 +180,78 @@ type AuthorizeResult struct {
 	Reasons []string
 }
 
+// DefaultMaxRequestAgeSeconds is how old an access request may be by default.
+const DefaultMaxRequestAgeSeconds = 60
+
 // AuthorizeAccessOptions configures AuthorizeAccess. A zero Now uses the current
-// time.
+// time. SeenNonces is required: a request whose nonce is in it is a replay, and
+// the nonce is added when access is allowed. MaxRequestAgeSeconds (0 = 60) and
+// ClockSkewSeconds (nil = 30) bound the request's age.
 type AuthorizeAccessOptions struct {
-	Now time.Time
+	Now                  time.Time
+	SeenNonces           map[string]bool
+	MaxRequestAgeSeconds int64
+	ClockSkewSeconds     *int64
+	// TrustedOperators, when non-nil, must contain the grant's issuer. With no
+	// operator key source it is the only way a did:key operator verifies.
+	TrustedOperators map[string]bool
 }
 
 // AuthorizeAccess decides, offline, whether to allow the requested access. The
-// grant must verify under the operator's key and be in window, the request must
-// verify under the robot's key, the grant and request must name the same robot
-// and resource, and the requested operation must be permitted by the grant.
-// Returns an AuthorizeResult with the reasons for any refusal.
-func AuthorizeAccess(grant, request map[string]any, operatorPub, robotPub ed25519.PublicKey, opts AuthorizeAccessOptions) AuthorizeResult {
+// grant must verify bound to the operator and be in window; the request must
+// verify bound to the robot as issuer (and name it as subject), be no older than
+// the age limit and not from the future, and carry an unseen nonce; the grant
+// and request must name the same robot and resource; and the requested
+// operation must be permitted by the grant. Returns an AuthorizeResult with the
+// reasons for any refusal.
+func AuthorizeAccess(grant, request map[string]any, operatorKeys, robotKeys Keys, opts AuthorizeAccessOptions) AuthorizeResult {
 	reasons := []string{}
-
-	grantOK, grantSubject := VerifyAccessGrant(grant, operatorPub, VerifyAccessGrantOptions{Now: opts.Now})
+	if opts.SeenNonces == nil {
+		return AuthorizeResult{Ok: false, Reasons: []string{"a seen-nonce set is required"}}
+	}
+	now := opts.Now
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	grantOK, grantSubject := VerifyAccessGrant(grant, operatorKeys, VerifyAccessGrantOptions{Now: now, TrustedOperators: opts.TrustedOperators})
 	if !grantOK {
-		reasons = append(reasons, "grant invalid or out of window")
+		return AuthorizeResult{Ok: false, Reasons: []string{"grant invalid or out of window"}}
+	}
+	// With no robot key, only the robot the verified grant names may sign.
+	if granted, ok := grantSubject["id"].(string); ok && NoKeySource(robotKeys) && robotKeys.Pinned == "" {
+		robotKeys.Pinned = granted
+	}
+	r := verifyBound(request, robotKeys, AccessRequestType, WindowFromRequired, now)
+	if !selfAttested(r) {
+		return AuthorizeResult{Ok: false, Reasons: []string{"request invalid"}}
+	}
+	reqSubject := r.Subject
+	maxAge := opts.MaxRequestAgeSeconds
+	if maxAge == 0 {
+		maxAge = DefaultMaxRequestAgeSeconds
+	}
+	skew := int64(30)
+	if opts.ClockSkewSeconds != nil {
+		skew = *opts.ClockSkewSeconds
+	}
+	skewD := time.Duration(skew) * time.Second
+	if issued, ok := TimeOf(request["validFrom"]); !ok || issued.After(now.Add(skewD)) {
+		reasons = append(reasons, "request is dated in the future")
+	} else if now.Sub(issued) > time.Duration(maxAge)*time.Second+skewD {
+		reasons = append(reasons, "request is too old")
+	}
+	nonce := nonEmptyStr(reqSubject, "nonce")
+	switch {
+	case nonce == "":
+		reasons = append(reasons, "request carries no nonce")
+	case opts.SeenNonces[nonce]:
+		reasons = append(reasons, "request was already used (replay)")
+	}
+	if len(reasons) > 0 {
 		return AuthorizeResult{Ok: false, Reasons: reasons}
 	}
-
-	reqOK, reqSubject := verifyTyped(request, robotPub, AccessRequestType)
-	reqIssuer, _ := request["issuer"].(string)
 	reqID, _ := reqSubject["id"].(string)
-	if !reqOK || reqIssuer != reqID {
-		reasons = append(reasons, "request invalid")
-		return AuthorizeResult{Ok: false, Reasons: reasons}
-	}
-
-	grantID, _ := grantSubject["id"].(string)
-	if grantID != reqID {
+	if grantSubject["id"] != reqID {
 		reasons = append(reasons, "grant and request name different robots")
 	}
 	grantResource, _ := grantSubject["resource"].(string)
@@ -198,7 +262,9 @@ func AuthorizeAccess(grant, request map[string]any, operatorPub, robotPub ed2551
 	if !operationPermitted(reqSubject["operation"], grantSubject["operations"]) {
 		reasons = append(reasons, "operation not permitted by the grant")
 	}
-
+	if len(reasons) == 0 {
+		opts.SeenNonces[nonce] = true
+	}
 	return AuthorizeResult{Ok: len(reasons) == 0, Reasons: reasons}
 }
 
@@ -234,29 +300,6 @@ func AttenuatesGrant(parent, child map[string]any) bool {
 // ---------------------------------------------------------------------------
 // Shared helpers
 // ---------------------------------------------------------------------------
-
-// withinWindow reports whether the moment falls inside the credential's validFrom
-// and validUntil window. An absent or unparsable bound is treated as no
-// constraint.
-func withinWindow(cred map[string]any, now time.Time) bool {
-	moment := now
-	if moment.IsZero() {
-		moment = time.Now().UTC()
-	}
-	moment = moment.UTC()
-
-	if vf, ok := cred["validFrom"].(string); ok && vf != "" {
-		if start, err := parseISO(vf); err == nil && moment.Before(start) {
-			return false
-		}
-	}
-	if vu, ok := cred["validUntil"].(string); ok && vu != "" {
-		if end, err := parseISO(vu); err == nil && moment.After(end) {
-			return false
-		}
-	}
-	return true
-}
 
 // operationPermitted reports whether the requested operation is one of the
 // operations named by the grant.

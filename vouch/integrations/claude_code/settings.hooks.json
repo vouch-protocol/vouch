@@ -1,0 +1,27 @@
+{
+  "//": "Vouch attribution hooks for Claude Code. Merge the `hooks` block into your project's .claude/settings.json (or ~/.claude/settings.json). They record every edit the assistant makes (Edit, Write, MultiEdit, NotebookEdit, and files changed by its shell commands) so the AI's lines can be attributed to the AI's own key. The PreToolUse hook takes a snapshot before each shell command, so only the command's own changes are credited to the AI. Requires `pip install vouch-protocol`.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "vouch attribute hook"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "vouch attribute hook"
+          }
+        ]
+      }
+    ]
+  }
+}

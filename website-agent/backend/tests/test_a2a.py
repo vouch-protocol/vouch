@@ -13,8 +13,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 from vouch import Verifier
-from vouch.did_web import DIDDocument, did_web_to_url
-from vouch.integrations.a2a import verify_agent_card
+from vouch.did.web import DIDDocument, did_web_to_url
+from vouch.crypto import multikey
+from vouch.guard import Guard
+from vouch.guard.a2a import check_agent_card
+from vouch.policy import Policy
+from vouch.replay import MemoryNonceTracker
 
 from tests.conftest import DID
 from tests.test_signing_flow import _fake_llm
@@ -49,6 +53,29 @@ def _resolve(client: TestClient) -> DIDDocument:
     return DIDDocument.from_json(resp.json())
 
 
+def _card_guard(client: TestClient) -> Guard:
+    """A guard that trusts the assistant's DID, with the key its DID document serves."""
+    key = multikey.encode_ed25519_public(
+        _resolve(client).get_ed25519_public_key().public_bytes_raw()
+    )
+    policy = Policy.from_dict(
+        {
+            "version": 1,
+            "trust": {"keys": {DID: key}},
+            "rules": [
+                {
+                    "did": "*",
+                    "allow": [{"action": "operate", "target": "*", "resource": "a2a:agent-card"}],
+                }
+            ],
+            "checks": {"revocation": False},
+            "credential": {"maxPresentationLifetime": "100d"},
+        },
+        env={},
+    )
+    return Guard(policy)
+
+
 def test_default_did_is_served_by_the_app() -> None:
     assert DID == "did:web:agent.vouch-protocol.com"
     from vouch_agent.config import Config
@@ -69,7 +96,7 @@ def test_message_send_answers_with_a_reply_signed_by_the_resolved_did(
     credential = message["metadata"]["vouchCredential"]
     assert credential["issuer"] == DID
     key = _resolve(wired).get_ed25519_public_key()
-    ok, _ = Verifier.verify(credential, public_key=key)
+    ok, _ = Verifier.verify(credential, public_key=key, replay_store=MemoryNonceTracker())
     assert ok
     intent = credential["credentialSubject"]["intent"]
     assert intent["action"] == "answer_question"
@@ -83,7 +110,11 @@ def test_tampered_reply_credential_fails(
     credential = _send(wired, "q")["result"]["metadata"]["vouchCredential"]
     forged = copy.deepcopy(credential)
     forged["credentialSubject"]["intent"]["outputDigest"] = signer.digest("something else")
-    ok, _ = Verifier.verify(forged, public_key=_resolve(wired).get_ed25519_public_key())
+    ok, _ = Verifier.verify(
+        forged,
+        public_key=_resolve(wired).get_ed25519_public_key(),
+        replay_store=MemoryNonceTracker(),
+    )
     assert not ok
 
 
@@ -169,8 +200,7 @@ def test_agent_card_is_signed_by_the_did_and_bound_to_the_endpoint(wired: TestCl
     credential = signed["vouchCredential"]
     assert credential["issuer"] == DID
     assert credential["credentialSubject"]["intent"]["target"] == signed["url"]
-    ok, _ = verify_agent_card(signed, public_key=_resolve(wired).get_ed25519_public_key())
-    assert ok
+    assert check_agent_card(_card_guard(wired), signed).allowed
 
 
 def test_agent_card_validity_is_ninety_days(sidecar_key: str) -> None:
@@ -184,11 +214,9 @@ def test_agent_card_validity_is_ninety_days(sidecar_key: str) -> None:
 
 def test_edited_agent_card_fails(wired: TestClient) -> None:
     signed = wired.get("/.well-known/agent-card.json").json()
-    key = _resolve(wired).get_ed25519_public_key()
     forged = copy.deepcopy(signed)
     forged["vouchCredential"]["credentialSubject"]["intent"]["target"] = "https://evil.example/a2a"
-    ok, _ = verify_agent_card(forged, public_key=key)
-    assert not ok
+    assert not check_agent_card(_card_guard(wired), forged).allowed
 
 
 def test_agent_card_is_404_when_no_sidecar(

@@ -19,7 +19,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from vouch import Signer, generate_identity, grant_chain, multikey
+from vouch import Signer, generate_identity, grant_chain
+from vouch.crypto import multikey
 from vouch.verifier import Verifier, verify_delegation_chain
 
 CAL = "https://calendar.example.com/team"
@@ -505,13 +506,17 @@ def test_autosign_widened_action_or_target_mints_nothing(autosign_env, parties, 
 
     grant = _grant(parties["root"], autosign_env.did)
     autosign._current_credential.set(None)
+    ran = []
 
     @signed(action=action, target=target, resource=CAL, parent=grant)
     def overreach():
+        ran.append(1)
         return "ran"
 
-    assert overreach() == "ran"  # autosign is fail-open by design
-    assert current_credential() is None  # but no widened credential exists
+    with pytest.raises(autosign.SigningRefusedError):
+        overreach()  # a call outside the grant is not run
+    assert ran == []
+    assert current_credential() is None  # and no widened credential exists
 
 
 def test_autosign_in_scope_call_is_chained_and_verifies(autosign_env, parties):
@@ -559,14 +564,11 @@ def test_a_chain_with_no_trusted_roots_anywhere_is_refused(parties, chain, monke
     )
 
 
-def test_a_chain_takes_its_roots_from_the_environment(parties, chain, monkeypatch):
+def test_a_chain_never_takes_its_roots_from_the_environment(parties, chain, monkeypatch):
     leaf = chain["leaf"]
     monkeypatch.setenv("VOUCH_TRUSTED_ROOTS", "did:web:other.example, " + parties["root"].did)
-    assert verify_delegation_chain(leaf) is None
-    assert Verifier.verify(leaf, public_key=_key(parties["b"]))[0] is True
-    # Set but naming someone else: refused, even with a saved list elsewhere.
-    monkeypatch.setenv("VOUCH_TRUSTED_ROOTS", "did:web:other.example")
     assert verify_delegation_chain(leaf) == "untrusted_principal"
+    assert verify_delegation_chain(leaf, trusted_roots=[parties["root"].did]) is None
 
 
 def test_the_passport_links_come_from_the_signed_grants(parties, chain):

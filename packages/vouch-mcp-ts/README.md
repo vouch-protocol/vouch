@@ -1,16 +1,18 @@
-# @vouch-protocol-official/mcp
+# @vouch-protocol-official/mcp-guard
+
+This package was called `@vouch-protocol-official/mcp` before release 4.0.
 
 A Vouch-protected MCP server. Change one import and every tool checks a
 credential before it acts.
 
 ```ts
-import { McpServer } from '@vouch-protocol-official/mcp';
+import { McpServer } from '@vouch-protocol-official/mcp-guard';
 // was: import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 ```
 
 Every tool registered on that server is protected. Before a tool body runs, the
 call must arrive with a Vouch Credential that verifies, comes from a trusted
-issuer, authorises *this exact call*, and passes your Shield rules. Any failure
+issuer, authorises *this exact call*, and passes your policy's rules. Any failure
 is refused through the protocol's error path and the body is never entered.
 
 Each short-lived credential is accepted once. A call that is refused for the
@@ -24,13 +26,15 @@ work happens.
 ## Install
 
 ```bash
-npm install @vouch-protocol-official/mcp @modelcontextprotocol/sdk zod
+npm install @vouch-protocol-official/mcp-guard @vouch-protocol-official/sdk @modelcontextprotocol/sdk zod
 ```
+
+It depends on `@vouch-protocol-official/sdk` 5.0 or newer (the guard engine lives in the SDK, and this package is the MCP adapter over it).
 
 ## Use
 
 ```ts
-import { McpServer } from '@vouch-protocol-official/mcp';
+import { McpServer } from '@vouch-protocol-official/mcp-guard';
 import { z } from 'zod';
 
 const server = new McpServer({ name: 'files', version: '1.0.0' });
@@ -47,32 +51,63 @@ server.registerTool(
 );
 ```
 
-The wrapper adds a required `credential` argument to each tool's schema and
-consumes it before your function runs, so your function body is unchanged.
+The wrapper adds a `credential` argument to each tool's schema and consumes it
+before your function runs, so your function body is unchanged. A client can
+send the credential in the request's `_meta` instead, under
+`com.vouch-protocol/credential`, which keeps it out of the model-visible
+arguments. The guard reads `_meta` first, then the `credential` argument. A call
+with neither is refused.
 
 ## Configuration
 
-| Variable | Required | Meaning |
-|---|---|---|
-| `VOUCH_RULES` | yes | Path to the Shield rules file |
-| `VOUCH_TRUSTED_ISSUERS` | yes | Comma-separated DIDs whose credentials are accepted |
-| `VOUCH_TARGET` | no | `intent.target` to require. Defaults to the server name |
+One policy file, `vouch-policy.json`, found from `{ policy }` (a loaded policy, or a file path), then `VOUCH_POLICY`, then `./vouch-policy.json`. It holds `target`, `trust` (issuers, keys, roots), `credential`, `checks` and `rules`. Or pass `{ guard }` with a `Guard` you built.
 
-All three can be passed to the constructor instead. A server missing what it
-needs **refuses to start**. It never starts unprotected.
+```ts
+import { McpServer } from '@vouch-protocol-official/mcp-guard';
+
+const server = new McpServer({ name: 'files', version: '1.0.0' }, { policy: './vouch-policy.json' });
+```
+
+The guard's options (`statusFetch` to supply your own status list fetcher, `replayStore` to share one replay store) go to the `Guard` you pass. Each guard keeps its own in-memory replay store unless you pass one, and a Redis `network.replayStore` in the policy is refused here: pass a store object instead. A server missing what it needs **refuses to start**. It never starts unprotected.
+
+## Refusals
+
+A refusal always carries one of these fixed reasons, never text fetched from a
+verifier: `no credential`, `untrusted issuer`, `credential does not match
+request`, `credential did not verify`, `credential revoked`, `credential
+suspended`, `revocation status unavailable`, `credential already used`, `grant
+revoked`, `grant suspended`, `grant status unavailable`, plus the rules' own
+reasons. A replay store that cannot answer refuses with `credential did not
+verify` (detail `replay store unavailable`). When your rules refuse a call before
+its credential is checked, the guard still verifies the credential without using
+it up. A genuine credential gets the rules' own reason, such as `resource outside
+scope`, and a credential that does not verify gets the ordinary refusal for that
+failure, so a forged one learns nothing about your rules. The decision log line
+shows a digest of the arguments, not the arguments.
+
+## Large integers
+
+A tool argument that is an integer above 2^53 cannot be verified here. The
+signer's canonical form keeps such a number exact, but JavaScript parses it to
+the nearest double, so the resource string differs and the call is refused (it
+fails closed, never open). Pass large numbers as strings.
 
 ## Rules
 
-Rules match the same three fields a credential binds: `action`, `target`, and
-`resource`.
+Rules live in the policy's `rules` section and match the same three fields a credential binds: `action`, `target`, and `resource`.
 
-```yaml
-version: 2
-rules:
-  - did: did:web:agent.example.com
-    allow:
-      - { action: read_file, target: files, resource: "reports/**" }
-deny_default: true
+```json
+{
+  "version": 1,
+  "target": "files",
+  "trust": { "issuers": ["did:web:agent.example.com"] },
+  "rules": [
+    {
+      "did": "did:web:agent.example.com",
+      "allow": [{ "action": "read_file", "resource": "reports/**" }]
+    }
+  ]
+}
 ```
 
 A segment is the text between `/` separators. `*` matches exactly one segment
@@ -102,9 +137,9 @@ server.registerTool('health', { unprotected: true }, async () => ({
 Logs a warning at registration and on every call. Anything reachable without a
 credential should be something you are happy for anyone to call.
 
-## Refusals
+## How a refusal reaches the client
 
-A refused call throws `VouchRefusedError`, which the MCP protocol reports to the
+A refused call throws `VouchRefusedError` (its `.decision` and `.tool` say why), which the MCP protocol reports to the
 client with `isError` set. A refusal is never returned as an ordinary value: a
 returned object looks like a result, which a model can read straight past, and
 an error cannot be mistaken for data.
@@ -131,7 +166,7 @@ unchanged.
 
 ## Not using `McpServer`?
 
-`protect(server)` applies the same checks to a server this package did not
+`guardServer(server, { guard })` applies the same checks to a server this package did not
 construct. It cannot add a `credential` parameter to a schema it does not own,
 so the tool has to accept one already. Prefer `McpServer` where you can: a
 wrapper someone has to remember to apply is a wrapper someone will forget.
@@ -139,7 +174,7 @@ wrapper someone has to remember to apply is a wrapper someone will forget.
 ## Related
 
 - `examples/mcp_server_ts/` in the repository, a working filesystem server.
-- The Python equivalent is `vouch.mcp.FastMCP` in `vouch-protocol`.
-- `test-vectors/shield/` is the cross-language contract both implementations meet.
+- The Python equivalent is `vouch.guard.mcp.FastMCP` in `vouch-protocol[mcp]`.
+- `test-vectors/shield/` is the cross-language contract the rules matcher meets in both implementations.
 
 Apache-2.0.

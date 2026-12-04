@@ -122,7 +122,7 @@ func TestKillswitchBuildVerify(t *testing.T) {
 		t.Fatal(err)
 	}
 	trusted := map[string]bool{"did:web:safety.example.com": true}
-	ok, subject := VerifyKillswitchCredential(cred, authority.PublicKeyEd25519(), trusted)
+	ok, subject := VerifyKillswitchCredential(cred, kd(cred, authority.PublicKeyEd25519()), trusted, noTime)
 	if !ok {
 		t.Fatal("a trusted authority's kill switch should verify")
 	}
@@ -141,7 +141,7 @@ func TestKillswitchUntrustedAuthorityRejected(t *testing.T) {
 	}
 	trusted := map[string]bool{"did:web:safety.example.com": true}
 	// Signature is valid, but the issuer is not an attested authority.
-	if ok, _ := VerifyKillswitchCredential(cred, authority.PublicKeyEd25519(), trusted); ok {
+	if ok, _ := VerifyKillswitchCredential(cred, kd(cred, authority.PublicKeyEd25519()), trusted, noTime); ok {
 		t.Fatal("expected an untrusted authority's kill switch to be rejected")
 	}
 }
@@ -155,7 +155,7 @@ func TestKillswitchWrongTypeRejected(t *testing.T) {
 		t.Fatal(err)
 	}
 	cred["type"] = []any{"VerifiableCredential"}
-	if ok, _ := VerifyKillswitchCredential(cred, authority.PublicKeyEd25519(), nil); ok {
+	if ok, _ := VerifyKillswitchCredential(cred, kd(cred, authority.PublicKeyEd25519()), nil, noTime); ok {
 		t.Fatal("expected a non-killswitch type to be rejected")
 	}
 }

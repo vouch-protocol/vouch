@@ -28,6 +28,10 @@ jobs:
         include:
           - { name: vouch-protocol, dir: "." }
           - { name: vouch-api-client, dir: "sdks/clients/python" }
+          # The MCP signer server's install name (code in vouch-protocol).
+          - { name: vouch-mcp-signer, dir: "packages/vouch-mcp-signer" }
+          # Retired names: one last release each that only points to the
+          # replacement (vouch-mcp-signer, or a vouch-protocol extra).
           - { name: vouch-mcp, dir: "packages/vouch-mcp" }
           - { name: vouch-a2a, dir: "packages/vouch-a2a" }
           - { name: vouch-langchain, dir: "packages/vouch-langchain" }

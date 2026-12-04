@@ -12,8 +12,8 @@ import pytest
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from vouch import ed25519_check as E
-from vouch import multikey
+from vouch.crypto import ed25519_check as E
+from vouch.crypto import multikey
 from vouch.verifier import Verifier, _coerce_ed25519_public_key
 
 VECTOR = json.loads(

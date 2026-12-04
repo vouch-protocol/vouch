@@ -69,13 +69,6 @@ func TestBase64URLPaddingMustBeCanonical(t *testing.T) {
 			t.Fatalf("%q: %v", text, err)
 		}
 	}
-	jwk := privateJWK(t, seedOf(5))
-	for d, ok := range map[string]bool{jwk["d"]: true, jwk["d"] + "=": true, jwk["d"] + "==": false} {
-		raw := mustJSON(t, map[string]string{"kty": "OKP", "crv": "Ed25519", "d": d})
-		if _, _, _, err := identityFromKeyFile(raw); (err == nil) != ok {
-			t.Fatalf("d %q: %v", d, err)
-		}
-	}
 }
 
 func TestContentTypeTrimsOnlySpacesAndTabs(t *testing.T) {
@@ -134,13 +127,13 @@ func TestShortBodiesAndLongLengths(t *testing.T) {
 
 func TestKeyFilePrivateKeyNullAndPaths(t *testing.T) {
 	raw := editedIdentity(t, func(d map[string]any) { d["private_key"] = nil })
-	if _, _, _, err := identityFromKeyFile(raw); err == nil || err.Error() != "the key must be an Ed25519 JWK (kty OKP, crv Ed25519)" {
+	if _, _, _, err := identityFromKeyFile(raw); err == nil || !strings.Contains(err.Error(), "its Ed25519 key cannot be read") {
 		t.Fatalf("private_key null: %v", err)
 	}
 
 	dir := t.TempDir()
 	path := filepath.Join(dir, "key.json")
-	os.WriteFile(path, identityFile(t, testDID, seedOf(5)), 0o600)
+	os.WriteFile(path, multikeyFile(t, testDID, seedOf(5)), 0o600)
 	for _, p := range []string{path + "/", path + "//"} {
 		if id, err := resolveIdentity(keyOptions{keyPath: p}); err != nil || id.did != testDID {
 			t.Fatalf("%q: %v", p, err)

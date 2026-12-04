@@ -29,54 +29,83 @@ function pubKey(): crypto.KeyObject {
 
 const v3 = (v: unknown): Vec3 => v as Vec3;
 
+const NOW = '2026-07-19T12:00:00Z';
+
 describe('disconnected-edge interop', () => {
   it('verifies every Python-signed DTN credential', () => {
     const pk = pubKey();
-    for (const entry of VECTOR.credentials as Obj[]) {
+    const keys = { [VECTOR.issuerDid as string]: pk };
+    const creds = VECTOR.credentials as Obj[];
+    // A bare key never verifies a did:web issuer.
+    expect(dtn.verifyConditionalRevocation(creds[3].credential as Obj, pk, NOW)).toBeUndefined();
+    for (const entry of creds) {
       const cred = entry.credential as Obj;
+      const sub = cred.credentialSubject as Obj;
       const v = entry.verify as Obj;
       const kind = v.kind as string;
       let ok = false;
       switch (kind) {
         case 'freshness_token':
-          ok = !!dtn.verifyFreshnessToken(cred, pk, { verifierEpoch: v.verifierEpoch as number, tier: v.tier as string });
+          ok = !!dtn.verifyFreshnessToken(cred, keys, {
+            expectedSubject: sub.id as string,
+            replay: { verifierEpoch: v.verifierEpoch as number, tier: v.tier as string, expectedNonce: 'fx' },
+            now: NOW,
+          });
           break;
         case 'presence':
-          ok = !!dtn.verifyPresenceAttestation(cred, pk, { verifierPosition: v3(v.verifierPosition), expectedNonce: v.expectedNonce as string });
+          ok = !!dtn.verifyPresenceAttestation(cred, keys, {
+            verifierPosition: v3(v.verifierPosition),
+            replay: { verifierEpoch: 0, expectedNonce: v.expectedNonce as string },
+            now: NOW,
+          });
           break;
         case 'geoscope': {
-          const sub = dtn.verifyGeoscopedGrant(cred, pk);
-          ok = !!sub && dtn.geoscopePermits(sub, v3(v.position));
+          const g = dtn.verifyGeoscopedGrant(cred, keys, undefined, NOW);
+          ok = !!g && dtn.geoscopePermits(g, v3(v.position));
           break;
         }
         case 'conditional_revocation':
-          ok = !!dtn.verifyConditionalRevocation(cred, pk);
+          ok = !!dtn.verifyConditionalRevocation(cred, keys, NOW);
           break;
         case 'range_observation':
-          ok = !!dtn.verifyRangeObservation(cred, pk);
+          ok = !!dtn.verifyRangeObservation(cred, keys, NOW);
           break;
         case 'beam_presence':
-          ok = !!dtn.verifyBeamPresence(cred, pk, { peerDirection: v3(v.peerDirection), expectedNonce: v.expectedNonce as string });
+          ok = !!dtn.verifyBeamPresence(cred, keys, {
+            peerDirection: v3(v.peerDirection),
+            replay: { verifierEpoch: 0, expectedNonce: v.expectedNonce as string },
+            now: NOW,
+          });
           break;
         case 'distress':
-          ok = !!dtn.verifyDistressAttestation(cred, pk);
+          ok = !!dtn.verifyDistressAttestation(cred, keys, NOW);
           break;
         case 'trust_state_update':
-          ok = !!dtn.verifyTrustStateUpdate(cred, pk);
+          ok = !!dtn.verifyTrustStateUpdate(cred, keys, NOW);
           break;
         case 'time_quality': {
-          const sub = dtn.verifyTimeQualityAttestation(cred, pk);
-          ok = !!sub && dtn.timeQualityPermits(sub, v.tier as string);
+          const t = dtn.verifyTimeQualityAttestation(cred, keys, {
+            replay: { verifierEpoch: sub.epoch as number, expectedNonce: sub.nonce as string },
+            now: NOW,
+          });
+          ok = !!t && dtn.timeQualityPermits(t, v.tier as string);
           break;
         }
         case 'integrity_risk':
-          ok = !!dtn.verifyIntegrityRiskAttestation(cred, pk);
+          ok = !!dtn.verifyIntegrityRiskAttestation(cred, keys, {
+            replay: { verifierEpoch: sub.epoch as number, expectedNonce: sub.nonce as string },
+            now: NOW,
+          });
           break;
         case 'perception_claim':
-          ok = !!dtn.verifyPerceptionClaim(cred, pk);
+          ok = !!dtn.verifyPerceptionClaim(cred, keys, NOW);
           break;
         case 'bundle':
-          ok = !!dtn.verifyBundleTrust(cred, pk, v.payloadHash as string);
+          ok = !!dtn.verifyBundleTrust(cred, keys, {
+            payloadHash: v.payloadHash as string,
+            replay: { verifierEpoch: sub.epoch as number, tier: dtn.CONSEQUENCE_ROUTINE, expectedNonce: sub.nonce as string },
+            now: NOW,
+          });
           break;
         default:
           throw new Error(`unknown verify kind: ${kind}`);
@@ -87,13 +116,23 @@ describe('disconnected-edge interop', () => {
 
   it('reproduces the sparse-Merkle root and verifies proofs', () => {
     const pk = pubKey();
+    const keys = { [VECTOR.issuerDid as string]: pk };
     const acc = VECTOR.accumulator as Obj;
     const tree = new dtn.SparseMerkleTree();
     for (const cid of acc.revokedIds as string[]) tree.revoke(cid);
     expect(tree.rootMultibase()).toBe(acc.rootMultibase as string);
 
     const signed = acc.signedRoot as Obj;
-    expect(dtn.verifyNonRevocation(acc.nonRevokedId as string, acc.nonRevokedProof as Obj, signed, pk)).toBe(true);
-    expect(dtn.verifyNonRevocation(acc.revokedId as string, acc.revokedProof as Obj, signed, pk)).toBe(false);
+    const epoch = (signed.credentialSubject as Obj).epoch as number;
+    const opts = { verifierEpoch: 42, tier: dtn.CONSEQUENCE_CRITICAL, now: NOW };
+    expect(dtn.verifyNonRevocation(acc.nonRevokedId as string, acc.nonRevokedProof as Obj, signed, keys, opts)).toEqual({
+      ok: true,
+      epoch,
+    });
+    expect(dtn.verifyNonRevocation(acc.revokedId as string, acc.revokedProof as Obj, signed, keys, opts).ok).toBe(false);
+    // A root older than one already accepted is a rollback.
+    expect(
+      dtn.verifyNonRevocation(acc.nonRevokedId as string, acc.nonRevokedProof as Obj, signed, keys, { ...opts, seenEpoch: epoch + 1 }).ok
+    ).toBe(false);
   });
 });

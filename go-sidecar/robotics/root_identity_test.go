@@ -84,10 +84,15 @@ func buildRobotScenarioSeed(t *testing.T, recognizedActions []string, base byte)
 	if err != nil {
 		t.Fatalf("PublicKeyMultikey: %v", err)
 	}
+	hwRootMB, err := hwRoot.PublicKeyMultibase()
+	if err != nil {
+		t.Fatalf("hardware root key: %v", err)
+	}
 	authority, err := BuildRobotIdentity(manufacturer, BuildRobotIdentityOptions{
-		RobotDID:             robot.DID(),
-		HardwareKeyMultibase: robotKeyMB,
-		Attributes:           robotAttrs,
+		RobotDID:                 robot.DID(),
+		HardwareKeyMultibase:     robotKeyMB,
+		Attributes:               robotAttrs,
+		HardwareRootKeyMultibase: hwRootMB,
 	})
 	if err != nil {
 		t.Fatalf("BuildRobotIdentity: %v", err)
@@ -265,13 +270,46 @@ func TestRobotIdentityInteropVector(t *testing.T) {
 	if !r.Ok {
 		t.Fatalf("expected the Python-minted robot chain to verify in Go, reason %q", r.Reason)
 	}
-	if !r.HardwareRooted {
-		t.Fatal("expected HardwareRooted true")
+	if r.HardwareRooted != v.Expected.HardwareRooted || !r.HardwareRooted {
+		t.Fatalf("HardwareRooted = %v, vector expects %v", r.HardwareRooted, v.Expected.HardwareRooted)
 	}
 	if r.RobotDID != v.Expected.RobotDid {
 		t.Fatalf("robot DID mismatch\n expected: %s\n got:      %s", v.Expected.RobotDid, r.RobotDID)
 	}
 	if r.IssuerDID != v.Expected.RobotIssuerDid {
 		t.Fatalf("issuer DID mismatch\n expected: %s\n got:      %s", v.Expected.RobotIssuerDid, r.IssuerDID)
+	}
+}
+
+// The manufacturer pins the robot's hardware root: an attestation from any
+// other secure element is hardware_root_mismatch, and a chain with no pinned
+// root verifies but is never hardware-rooted.
+func TestRobotIdentityHardwareRootPinned(t *testing.T) {
+	s := buildRobotScenario(t, nil)
+	other, err := NewSoftwareRoot(filled(0x77), "TPM")
+	if err != nil {
+		t.Fatal(err)
+	}
+	forged, err := MintRobotIdentity(s.robot, other, MintOptions{Make: "Acme Robotics", Model: "AR-7", Serial: "SN-000123"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.robotHWCred = forged
+	if r := s.verify(); r.Ok || r.Reason != "hardware_root_mismatch" {
+		t.Fatalf("expected hardware_root_mismatch, got ok=%v reason=%q", r.Ok, r.Reason)
+	}
+
+	plain := buildRobotScenario(t, nil)
+	unpinned, err := BuildRobotIdentity(plain.manufacturer, BuildRobotIdentityOptions{
+		RobotDID:             plain.robot.DID(),
+		HardwareKeyMultibase: plain.robotKeyMB,
+		Attributes:           map[string]any{"make": "Acme Robotics"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain.authority = unpinned
+	if r := plain.verify(); !r.Ok || r.HardwareRooted {
+		t.Fatalf("an unpinned chain: ok=%v hardwareRooted=%v reason=%q", r.Ok, r.HardwareRooted, r.Reason)
 	}
 }

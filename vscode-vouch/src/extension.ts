@@ -49,9 +49,9 @@ verifier = Verifier(
     trusted_roots={identity.did: identity.public_key_jwk},
     allow_did_resolution=False,
 )
-ok, passport = verifier.check_vouch(token)
+ok, passport = verifier.check_vouch_credential(token)
 assert ok, "verification failed"
-print("verified:", passport.payload)
+print("verified:", passport.intent)
 `;
 
 const QUICKSTART_TYPESCRIPT = `import {
@@ -174,7 +174,7 @@ async function insertLocalQuickstart(): Promise<void> {
   const snippet = quickstartFor(choice.value);
 
   if (!editor) {
-    // No active editor — open a fresh untitled buffer in the chosen language.
+    // No active editor - open a fresh untitled buffer in the chosen language.
     const langId = choice.value === 'typescript' ? 'typescript' : choice.value;
     const doc = await vscode.workspace.openTextDocument({
       content: snippet,

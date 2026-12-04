@@ -6,14 +6,14 @@ PerceptionProvenanceCredential.
 import pytest
 
 from vouch import Signer, generate_identity
-from vouch.robotics import (
+from vouch.profiles.robotics import (
     PerceptionLog,
     build_perception_attestation,
     hash_frame,
     verify_perception_attestation,
     verify_perception_log,
 )
-from vouch.robotics.identity import RoboticsError
+from vouch.profiles.robotics.identity import RoboticsError
 
 ROBOT = "did:web:robot.example.com"
 
@@ -99,7 +99,7 @@ class TestPerceptionAttestation:
             s, robot_did=ROBOT, sensor_id="cam-front", modality="camera", frame_hash=fh
         )
         assert "PerceptionProvenanceCredential" in att["type"]
-        ok, subject = verify_perception_attestation(att, kp.public_key_jwk)
+        ok, subject = verify_perception_attestation(att, {kp.did: kp.public_key_jwk})
         assert ok is True
         assert subject["sensorId"] == "cam-front"
         assert subject["frameHash"] == fh
@@ -110,7 +110,7 @@ class TestPerceptionAttestation:
         att = build_perception_attestation(
             s, robot_did=ROBOT, sensor_id="cam", modality="camera", frame_hash=hash_frame(frame)
         )
-        ok, _ = verify_perception_attestation(att, kp.public_key_jwk, frame=frame)
+        ok, _ = verify_perception_attestation(att, {kp.did: kp.public_key_jwk}, frame=frame)
         assert ok is True
 
     def test_wrong_frame_fails(self, robot):
@@ -118,7 +118,7 @@ class TestPerceptionAttestation:
         att = build_perception_attestation(
             s, robot_did=ROBOT, sensor_id="cam", modality="camera", frame_hash=hash_frame(b"real")
         )
-        ok, subject = verify_perception_attestation(att, kp.public_key_jwk, frame=b"fake")
+        ok, subject = verify_perception_attestation(att, {kp.did: kp.public_key_jwk}, frame=b"fake")
         assert ok is False
         assert subject is None
 
@@ -128,7 +128,7 @@ class TestPerceptionAttestation:
             s, robot_did=ROBOT, sensor_id="cam", modality="camera", frame_hash=hash_frame(b"real")
         )
         att["credentialSubject"]["frameHash"] = hash_frame(b"swapped")
-        ok, _ = verify_perception_attestation(att, kp.public_key_jwk)
+        ok, _ = verify_perception_attestation(att, {kp.did: kp.public_key_jwk})
         assert ok is False
 
     def test_wrong_key_fails(self, robot):
@@ -137,7 +137,7 @@ class TestPerceptionAttestation:
         att = build_perception_attestation(
             s, robot_did=ROBOT, sensor_id="cam", modality="camera", frame_hash=hash_frame(b"real")
         )
-        ok, _ = verify_perception_attestation(att, other.public_key_jwk)
+        ok, _ = verify_perception_attestation(att, {other.did: other.public_key_jwk})
         assert ok is False
 
     def test_anchors_log_head(self, robot):
@@ -153,6 +153,6 @@ class TestPerceptionAttestation:
             frame_hash=last["frameHash"],
             log_head=log.head(),
         )
-        ok, subject = verify_perception_attestation(att, kp.public_key_jwk)
+        ok, subject = verify_perception_attestation(att, {kp.did: kp.public_key_jwk})
         assert ok is True
         assert subject["logHead"] == log.head()

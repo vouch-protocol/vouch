@@ -27,9 +27,9 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
-from vouch.shield.rules import (
-    Decision,
+from vouch.policy.rules import (
     Rule,
+    RuleDecision as Decision,
     RuleSet,
     normalize_pattern,
 )
@@ -314,7 +314,7 @@ class AatGate:
 
     Usage::
 
-        chain = verify_chain_file("leaf.json")
+        chain = verify_chain_file("leaf.json", expected_root=ROOT_KEY_PEM)
         gate = AatGate(chain, holder_key=key, did="did:web:agent.example.com")
         decision = gate.check("read_file", {"path": "reports/q3.txt"})
         if decision.allowed:
@@ -343,8 +343,10 @@ class AatGate:
                 each call itself. That is a convenience for local and demo use:
                 in a real deployment the PoP is produced by the caller holding
                 the key and passed to ``check`` as ``signature``.
-            shield: Optional external ``vouch.shield.Shield``. When given, its
-                verdict is combined with the others and all must allow.
+            shield: Optional external rules (a ``vouch.policy.rules.RuleSet``,
+                or anything with the same ``check(did, action, target,
+                resource)``). When given, its verdict is combined with the
+                others and all must allow.
             did: DID the AAT-derived rules are written for.
             target: Rule ``target`` for the derived rules.
             resource_arg: Force which argument carries the resource.
@@ -436,14 +438,10 @@ class AatGate:
 
         # 3. An externally supplied Shield, when configured. All layers must allow.
         if self._shield is not None:
-            result = self._shield.intercept(
-                tool=tool,
-                args=args,
-                did=self._did,
-                target=self.rules.target,
-                resource=self._resource_for(tool, args),
+            result = self._shield.check(
+                self._did, tool, self.rules.target, self._resource_for(tool, args)
             )
-            if not result.allowed:
+            if not result.allow:
                 return deny(f"Shield denied: {result.reason}", failure="ShieldDenied", by="shield")
 
         # 4. The AAT reference implementation: every argument constraint,

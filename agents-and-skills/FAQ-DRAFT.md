@@ -24,13 +24,17 @@ deterministically in code.
 
 **Q: How do I verify on the receiving side?**
 A: `vouch.verify(credential)` in one line (it auto-resolves the issuer key), or
-for a web service add the FastAPI `VouchGate` dependency, which rejects unsigned
-or wrong-intent callers before your handler runs.
+for a web service add the FastAPI `VouchGate` dependency, built with who may call
+it (`trusted_keys=`, `public_key=`, `expected_issuer=`, `trusted_roots=` or
+`allow_any_issuer=True`), which rejects unsigned or wrong-intent callers before
+your handler runs.
 
 **Q: How do I let a human or supervisor delegate to an agent?**
 A: `grant = vouch.delegate(action=..., target=..., resource=..., to=agent_did,
-signer=principal_signer)`, then `agent.tools = vouch.protect([tool], parent=grant)`.
-The protocol enforces that the agent can only narrow the granted authority,
+signer=principal_signer)`, then `agent.tools = vouch.protect([tool],
+parent=grant, action=..., target=..., resource="orders/{order_id}")`, where the
+resource template sits under the grant's resource. A call outside the grant is
+not run. The protocol enforces that the agent can only narrow the granted authority,
 never widen it.
 
 **Q: How do I use one identity across my devices without copying my private key?**

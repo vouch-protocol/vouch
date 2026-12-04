@@ -2,7 +2,7 @@
 
 import pytest
 
-from vouch import did_web
+from vouch.did import web as did_web
 
 MK = "z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"
 DID = "did:web:example.com"

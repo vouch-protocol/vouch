@@ -36,9 +36,9 @@ type EnrollDeviceOptions struct {
 // on part of its scope signs a sub-grant with ParentCredential: grant and
 // hands on GrantChain([]map[string]any{grant}, sub).
 func EnrollDevice(root *Signer, opts EnrollDeviceOptions) (map[string]any, error) {
-	validSeconds := opts.ValidSeconds
-	if validSeconds <= 0 {
-		validSeconds = 86400
+	validSeconds, err := lifetimeOrDefault(opts.ValidSeconds, 86400)
+	if err != nil {
+		return nil, err
 	}
 	intent := map[string]any{
 		"action":    opts.Action,

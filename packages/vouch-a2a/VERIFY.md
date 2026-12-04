@@ -1,45 +1,38 @@
-# vouch-a2a: your verification checklist (do this before publishing)
+# vouch-a2a (retired): your verification checklist
 
-Nothing here has been published. Run these yourself, confirm each, then decide.
+This package is retired. Its code now ships in the main Vouch Protocol package as the
+`a2a` extra, and its tests moved into the main suite (`tests/test_integration_a2a_smoke.py`).
 
-## 1. Clean install
+## 1. Clean install of the replacement
 
 ```bash
 python -m venv /tmp/vouch-a2a-test && source /tmp/vouch-a2a-test/bin/activate
-pip install -e packages/vouch-a2a   # pulls vouch-protocol
+pip install "vouch-protocol[a2a]"
+python -c "import vouch.integrations.a2a"
 ```
 
-## 2. Smoke tests
+Expect: the import succeeds.
+
+## 2. The retired package
+
+```bash
+pip install packages/vouch-a2a
+python -c "import vouch_a2a"
+```
+
+Expect: the install pulls in `vouch-protocol[a2a]`, and the import raises an `ImportError`
+that names the extra and the new import path. The package holds no code.
+
+## 3. Smoke tests
 
 ```bash
 pip install pytest
-pytest packages/vouch-a2a/tests -q
+pytest tests/test_integration_a2a_smoke.py -q
 ```
-
-Expect: 4 passed. They check exports, sign-and-verify of an Agent Card, that an
-unsigned card fails closed, and that a delegation chain on a card verifies.
-
-## 3. Real A2A card (recommended)
-
-Take an actual Agent Card from your A2A deployment, sign it with
-`sign_agent_card`, serve it, and confirm a peer using `verify_agent_card`
-accepts it and rejects a tampered or unsigned one.
 
 ## 4. Build
 
 ```bash
 pip install build && python -m build packages/vouch-a2a
-unzip -l packages/vouch-a2a/dist/*.whl   # confirm only vouch_a2a is packaged
+unzip -l packages/vouch-a2a/dist/*.whl   # confirm only the stub module is packaged
 ```
-
-## 5. Only after the above
-
-- [ ] Publish to PyPI under your account.
-- [ ] Open a proposal/issue on `a2aproject/A2A` for an optional signed-identity
-      extension on Agent Cards, citing this package as the reference.
-- [ ] List the agent in the A2A directory once signed.
-
-Design note: v0.1 binds the credential to the card's `url` (stable agent
-identity), not a hash of the full card, so routine capability/skill updates do
-not invalidate it. If you want tamper-evidence of the whole card, we can add an
-optional content-digest binding in a later version.

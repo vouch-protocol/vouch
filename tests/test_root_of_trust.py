@@ -1,5 +1,5 @@
 """
-Tests for the Root of Trust for Machine Identity (vouch.root_of_trust).
+Tests for the Root of Trust for Machine Identity (vouch.identity.root_of_trust).
 
 Covers the happy-path chain (root -> recognized issuer -> agent identity ->
 action) plus the forgery vectors the model is designed to stop: a fake root,
@@ -12,8 +12,8 @@ import copy
 import pytest
 
 from vouch.signer import Signer
-from vouch.vc import VC_CONTEXT_V2, VOUCH_CONTEXT_V1, VC_TYPE
-from vouch.root_of_trust import (
+from vouch.credential import VC_CONTEXT_V2, VOUCH_CONTEXT_V1, VC_TYPE
+from vouch.identity.root_of_trust import (
     ACTION_ISSUE_AGENT_IDENTITY,
     ACTION_ISSUE_ROBOT_IDENTITY,
     AGENT_IDENTITY_TYPE,

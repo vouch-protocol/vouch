@@ -79,6 +79,7 @@ func TestRootOfTrustVerifyPythonChain(t *testing.T) {
 	vec := loadRootOfTrustVector(t)
 
 	res := VerifyIdentityChain(VerifyIdentityChainOptions{
+		RequiredAction:             ActionIssueAgentIdentity,
 		IdentityCredential:         vec.AgentIdentity,
 		RecognizedIssuerCredential: vec.RecognizedIssuer,
 		RootCredential:             vec.RootOfTrust,
@@ -174,6 +175,7 @@ func TestRootOfTrustReproduceVector(t *testing.T) {
 	// The rebuilt chain must also verify and anchor to the same root, proving
 	// the freshly built credentials interoperate with the verifier.
 	res := VerifyIdentityChain(VerifyIdentityChainOptions{
+		RequiredAction:             ActionIssueAgentIdentity,
 		IdentityCredential:         identity,
 		RecognizedIssuerCredential: recognized,
 		RootCredential:             root,
@@ -205,6 +207,7 @@ func TestRootOfTrustRejectsTamperedIdentity(t *testing.T) {
 	tampered["proof"] = proof
 
 	res := VerifyIdentityChain(VerifyIdentityChainOptions{
+		RequiredAction:             ActionIssueAgentIdentity,
 		IdentityCredential:         tampered,
 		RecognizedIssuerCredential: vec.RecognizedIssuer,
 		RootCredential:             vec.RootOfTrust,
@@ -239,6 +242,7 @@ func TestIdentityChainActionAcceptedOnce(t *testing.T) {
 	}
 	chain := func(action map[string]any, store ReplayStore, without bool) IdentityChainResult {
 		return VerifyIdentityChain(VerifyIdentityChainOptions{
+			RequiredAction:     ActionIssueAgentIdentity,
 			IdentityCredential: ident, RecognizedIssuerCredential: rec, TrustedRoot: root.DID(),
 			ActionCredential: action, ReplayStore: store, WithoutReplay: without,
 		})
@@ -290,4 +294,30 @@ func proofValue(t *testing.T, credential map[string]any) string {
 		t.Fatal("proof has no proofValue")
 	}
 	return pv
+}
+
+func TestIdentityChainRefusesASkewOutsideZeroTo120(t *testing.T) {
+	vec := loadRootOfTrustVector(t)
+	for _, skew := range []int64{-1, 121, 300, 1_000_000_000} {
+		res := VerifyIdentityChain(VerifyIdentityChainOptions{
+			IdentityCredential:         vec.AgentIdentity,
+			RecognizedIssuerCredential: vec.RecognizedIssuer,
+			RootCredential:             vec.RootOfTrust,
+			TrustedRoot:                vec.TrustedRoot,
+			ClockSkewSeconds:           ClockSkew(skew),
+			RequiredAction:             ActionIssueAgentIdentity,
+		})
+		if res.Ok || res.Reason != "invalid_clock_skew" {
+			t.Errorf("skew %d: got ok=%v reason=%q", skew, res.Ok, res.Reason)
+		}
+	}
+}
+
+func TestIdentityChainCountsDistinctTrustTypes(t *testing.T) {
+	if got := countTrustTypes([]any{VCType, AgentIdentityType, AgentIdentityType}); got != 1 {
+		t.Fatalf("a repeated trust type is one type, got %d", got)
+	}
+	if got := countTrustTypes([]any{VCType, AgentIdentityType, RecognizedIssuerType}); got != 2 {
+		t.Fatalf("two different trust types, got %d", got)
+	}
 }

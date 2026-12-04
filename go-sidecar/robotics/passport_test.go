@@ -25,7 +25,7 @@ func buildSamplePassport(t *testing.T) (map[string]any, []byte) {
 
 func TestPassportBuildVerify(t *testing.T) {
 	pass, pub := buildSamplePassport(t)
-	ok, summary := VerifyPassport(pass, pub, time.Time{})
+	ok, summary := VerifyPassport(pass, kd(pass, pub), VerifyPassportOptions{Now: time.Time{}})
 	if !ok {
 		t.Fatal("passport should verify")
 	}
@@ -56,7 +56,7 @@ func TestPassportEncodeDecodeVerify(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ok, summary := VerifyPassport(decoded, pub, time.Time{})
+	ok, summary := VerifyPassport(decoded, kd(decoded, pub), VerifyPassportOptions{Now: time.Time{}})
 	if !ok {
 		t.Fatal("decoded passport should verify")
 	}
@@ -64,7 +64,7 @@ func TestPassportEncodeDecodeVerify(t *testing.T) {
 		t.Fatalf("actions lost across decode: %v", summary.AuthorizedActions)
 	}
 	// And the convenience URI verifier agrees.
-	if ok, _ := VerifyPassportURI(uri, pub, time.Time{}); !ok {
+	if ok, _ := VerifyPassportURI(uri, AnyDID(pub), VerifyPassportOptions{Now: time.Time{}}); !ok {
 		t.Fatal("VerifyPassportURI should verify a freshly encoded passport")
 	}
 }
@@ -82,11 +82,11 @@ func TestPassportExpired(t *testing.T) {
 	}
 	pub := robot.PublicKeyEd25519()
 	// Within the window: valid.
-	if ok, _ := VerifyPassport(pass, pub, issued.Add(30*time.Second)); !ok {
+	if ok, _ := VerifyPassport(pass, kd(pass, pub), VerifyPassportOptions{Now: issued.Add(30 * time.Second)}); !ok {
 		t.Fatal("passport should be valid inside its window")
 	}
 	// Past validUntil: expired.
-	if ok, _ := VerifyPassport(pass, pub, issued.Add(120*time.Second)); ok {
+	if ok, _ := VerifyPassport(pass, kd(pass, pub), VerifyPassportOptions{Now: issued.Add(120 * time.Second)}); ok {
 		t.Fatal("expired passport should fail")
 	}
 }
@@ -101,7 +101,7 @@ func TestPassportSuspendedStillVerifies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ok, summary := VerifyPassport(pass, robot.PublicKeyEd25519(), time.Time{})
+	ok, summary := VerifyPassport(pass, kd(pass, robot.PublicKeyEd25519()), VerifyPassportOptions{Now: time.Time{}})
 	if !ok {
 		t.Fatal("a suspended passport still verifies (status surfaced, not rejected)")
 	}
@@ -114,7 +114,7 @@ func TestPassportTamperRejected(t *testing.T) {
 	pass, pub := buildSamplePassport(t)
 	// Change the owner after signing.
 	pass["credentialSubject"].(map[string]any)["owner"] = "did:web:attacker.example.com"
-	if ok, _ := VerifyPassport(pass, pub, time.Time{}); ok {
+	if ok, _ := VerifyPassport(pass, kd(pass, pub), VerifyPassportOptions{Now: time.Time{}}); ok {
 		t.Fatal("a tampered passport must fail verification")
 	}
 }
@@ -122,7 +122,7 @@ func TestPassportTamperRejected(t *testing.T) {
 func TestPassportWrongTypeRejected(t *testing.T) {
 	pass, pub := buildSamplePassport(t)
 	pass["type"] = []any{"VerifiableCredential"}
-	if ok, _ := VerifyPassport(pass, pub, time.Time{}); ok {
+	if ok, _ := VerifyPassport(pass, kd(pass, pub), VerifyPassportOptions{Now: time.Time{}}); ok {
 		t.Fatal("a non-passport type must be rejected")
 	}
 }

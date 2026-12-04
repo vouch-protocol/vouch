@@ -5,8 +5,8 @@ import copy
 import pytest
 
 from vouch import Signer, generate_identity
-from vouch.attribution import _pub_from_jwk
-from vouch import tool_registry as tr
+from vouch.profiles.media.attribution import _pub_from_jwk
+from vouch.tools import tool_registry as tr
 
 
 @pytest.fixture

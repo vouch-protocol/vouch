@@ -25,7 +25,7 @@ from typing import Any, Dict
 
 from vouch import Signer
 from vouch.keys import KeyManager, generate_identity
-from vouch.status_list import FilesystemStatusListStore, StatusList, build_status_list_entry
+from vouch.status.list import FilesystemStatusListStore, StatusList, build_status_list_entry
 
 # Where the company publishes its signed revocation list. In a real deployment
 # this is an https URL the company serves. Here the list is a file in
@@ -140,24 +140,20 @@ def setup(folder: Path) -> Dict[str, Any]:
     write_json(folder / "agent" / "grant.json", grant)
 
     # 4. The calendar server. It trusts the company as the root of every
-    #    grant. Its rules say what it lets this agent call at most: both
+    #    grant. Its policy says what it lets this agent call at most: both
     #    tools, on any calendar. The grant is what narrows that down.
     server = folder / "server"
     write_json(
-        server / "rules.json",
+        server / "vouch-policy.json",
         {
-            "version": 2,
-            "deny_default": True,
+            "version": 1,
+            "target": "calendar",
+            "trust": {"issuers": [agent.did], "roots": [company.did]},
             "rules": [
                 {
                     "did": agent.did,
                     "allow": [
-                        {
-                            "id": "calendar-tools",
-                            "action": tool,
-                            "target": "calendar",
-                            "resource": "calendar/**",
-                        }
+                        {"id": "calendar-tools", "action": tool, "resource": "calendar/**"}
                         for tool in ("read_events", "add_event")
                     ],
                 }
@@ -167,10 +163,7 @@ def setup(folder: Path) -> Dict[str, Any]:
     write_json(server / "calendars.json", sample_calendars())
     settings = {
         "HOME": server,
-        "VOUCH_RULES": server / "rules.json",
-        "VOUCH_TRUSTED_ISSUERS": agent.did,
-        "VOUCH_TRUSTED_ROOTS": company.did,
-        "VOUCH_TARGET": "calendar",
+        "VOUCH_POLICY": server / "vouch-policy.json",
         "STATUS_LIST_URL": STATUS_LIST_URL,
         "STATUS_LIST_FILE": folder / "published" / STATUS_LIST_FILE,
         "CALENDAR_DATA": server / "calendars.json",

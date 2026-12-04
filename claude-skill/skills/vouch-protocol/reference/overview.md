@@ -1,12 +1,12 @@
 # Vouch Protocol Overview
 
-Vouch is an open protocol for AI agent identity and signed action.
+Vouch Protocol is an open protocol for AI agent identity and signed action.
 Agents have DIDs (Decentralized Identifiers); every action they take
 on a real system is issued as a Verifiable Credential signed by the
 agent's key. Verifiers check the signature, the agent's authorization,
 and the action's freshness before executing.
 
-## What problem does Vouch solve?
+## What problem does Vouch Protocol solve?
 
 LLM-based agents are increasingly making real-world decisions: opening
 tickets, submitting claims, moving money, writing code. Today, the only
@@ -15,7 +15,7 @@ named bot-prod did it." That key is shared, rotated rarely, and gives
 zero attribution about which prompt or which orchestrator or which
 agent generation produced the action.
 
-Vouch replaces "bot-prod did it" with "did:web:claims-agent issued a
+Vouch Protocol replaces "bot-prod did it" with "did:web:claims-agent issued a
 signed credential at 14:02:18 UTC, authorizing action=submit_claim,
 target=HC-001, with an Ed25519 proof and an ML-DSA-44 proof, verifiable
 against the agent's published DID Document, with the issuer's DID
@@ -23,8 +23,8 @@ present in the registry of trusted principals and not revoked."
 
 ## Layers
 
-1. **Credential layer**: Verifiable Credentials 2.0 with Vouch-specific
-   intent fields. Signed with Ed25519 by default; a post-quantum
+1. **Credential layer**: Verifiable Credentials 2.0 with intent fields specific to the protocol.
+   Signed with Ed25519 by default; a post-quantum
    profile is available for forward-looking deployments.
 2. **State Verifiability layer**: SessionVoucher credentials that
    carry a decaying trust score. Agents renew with a Heartbeat
@@ -51,14 +51,39 @@ present in the registry of trusted principals and not revoked."
   document. Each proof verifies on its own, and both must verify for the
   credential to be accepted.
 
+## Release 4.0
+
+Release 4.0 is a simplification. The protocol is the same, and there are fewer
+ways to do each thing:
+
+- **One guard engine.** `Guard(policy).check(credential, Call(...))` sits behind
+  every receiving side: plain functions, MCP servers, web routes, Hasura, OpenAI
+  tool calls and A2A agent cards. Every guard keeps a credential to one hour by
+  default, binds it to the exact call, accepts it once, and always applies the
+  rules.
+- **One policy file.** `vouch-policy.json` says who may call, what each caller may
+  do, how old a credential may be and what the network settings are. Every guard,
+  the MCP signer, the validator, the sidecar and the media server read it.
+  `vouch policy init` writes a starter and `vouch policy check` checks one.
+- **One sidecar.** The Go `vouch-sidecar` is the signing sidecar for every
+  language. `vouch sidecar` and `vouch-sidecar-ts` find and start it.
+- **One key variable.** `VOUCH_KEY` names the signing key: a key file,
+  `keyring:<did>`, `kms:aws:<key>`, the key itself, or `ephemeral`.
+- **One package, small import.** `pip install vouch-protocol` is the core, and
+  each profile, server, guard adapter and framework integration is an extra of
+  the same name. `import vouch` gives you 42 names. The rest lives under
+  `vouch.crypto`, `vouch.did`, `vouch.keys`, `vouch.identity`, `vouch.delegation`,
+  `vouch.status`, `vouch.heartbeat`, `vouch.accountability`, `vouch.profiles`,
+  `vouch.servers`, `vouch.tools` and `vouch.integrations`.
+
 ## SDKs
 
 One canonical Rust core (`vouch-core`) does the cryptography once, and every
 platform is a thin wrapper over it, so a credential signed anywhere verifies
 everywhere, byte for byte.
 
-- Python: `pip install vouch-protocol`
-- TypeScript and Go: the existing reference SDKs
+- Python: `pip install vouch-protocol` (extras such as `[langchain]` or `[fastapi]` add what you use)
+- TypeScript and Go: the existing reference SDKs (`@vouch-protocol-official/sdk`, and the Go `vouch-sidecar`)
 - Browser and Node.js (WebAssembly): `npm install @vouch-protocol-official/core-wasm`
 - Swift (iOS and macOS): the `VouchCore` Swift package, over the core via UniFFI
 - JVM (Java and Kotlin): the `io.github.vouch-protocol:vouch-core` Gradle module
@@ -73,8 +98,9 @@ install it.
 
 For LLM-driven agents, run the signer in a separate process. The LLM
 process has no access to the private key; prompt injection cannot
-exfiltrate what isn't there. Reference implementations exist in Go
-(production) and Python (development).
+exfiltrate what isn't there. There is one sidecar, the Go `vouch-sidecar`
+binary, and it reads the policy file. Python (`vouch sidecar`) and TypeScript
+(`vouch-sidecar-ts`) only find and start it, and each has a small client.
 
 ## Repository
 
@@ -89,11 +115,11 @@ https://github.com/vouch-protocol/vouch
 
 Five modules bound and record what an already-authorized agent does, so harm is
 hard to hide even for a misaligned agent: Reasoned Action Proofs
-(`vouch.reasoning`, the agent states why and cannot fabricate or rewrite it),
-Proof of Deliberation (`vouch.deliberation`, irreversible actions wait out a
-challenge window a human can veto), Executable Caveats (`vouch.caveats`, live
+(`vouch.profiles.reasoning`, the agent states why and cannot fabricate or rewrite it),
+Proof of Deliberation (`vouch.profiles.reasoning.deliberation`, irreversible actions wait out a
+challenge window a human can veto), Executable Caveats (`vouch.profiles.reasoning.caveats`, live
 conditions that bind every descendant of a delegation and cannot be dropped),
-Inference Provenance (`vouch.provenance`, the output is bound to the model and
+Inference Provenance (`vouch.profiles.media.provenance`, the output is bound to the model and
 context that produced it, and is reproducible), and Action Transparency
-(`vouch.transparency`, an append-only RFC 6962 log so an action cannot be
+(`vouch.accountability.transparency`, an append-only RFC 6962 log so an action cannot be
 omitted or rewritten). See `accountable-autonomy.md`.

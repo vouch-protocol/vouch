@@ -2,7 +2,7 @@
  * Tests for the developer-experience and secure key-custody surface ported from
  * the Python SDK: Agent, top-level sign/verify, named-argument intent,
  * Signer.fromKeypair / fromBackend, the sign callback, did:key resolution, the
- * Credential wrapper, key stores, and the requireSigned / guardMcp guards.
+ * Credential wrapper and key stores (the guards are in guard-engine.test.ts).
  */
 
 import * as crypto from 'crypto';
@@ -17,9 +17,6 @@ import {
   buildProof,
   buildVouchCredential,
   generateIdentity,
-  guardMcp,
-  guardTools,
-  requireSigned,
   sign,
   verify,
 } from '../src';
@@ -299,74 +296,3 @@ describe('key stores', () => {
 // Guards
 // ---------------------------------------------------------------------------
 
-describe('requireSigned and guardMcp', () => {
-  test('allows a trusted signed call and rejects others', async () => {
-    const agent = await Agent.create(undefined, { persist: false }); // did:key
-    const signed = await agent.sign(INTENT);
-    const other = await Agent.create(undefined, { persist: false });
-    const fromOther = await other.sign(INTENT);
-
-    const writeFile = requireSigned(
-      async (args: { path: string }) => `wrote ${args.path}`,
-      { trustedDids: [agent.did] }
-    );
-
-    expect(await writeFile({ path: '/x', vouchCredential: signed } as never)).toBe('wrote /x');
-    await expect(writeFile({ path: '/x' } as never)).rejects.toThrow();
-    await expect(
-      writeFile({ path: '/x', vouchCredential: fromOther } as never)
-    ).rejects.toThrow();
-  });
-
-  test('intent policy', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
-    const good = await agent.sign(INTENT);
-    const bad = await agent.sign({ action: 'delete', target: 't', resource: 'r' });
-    const handler = requireSigned(async () => 'ok', {
-      trustedDids: [agent.did],
-      requireAction: 'read',
-    });
-    expect(await handler({ vouchCredential: good } as never)).toBe('ok');
-    await expect(handler({ vouchCredential: bad } as never)).rejects.toThrow();
-  });
-
-  test('onReject null returns null', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
-    const handler = requireSigned(async () => 'ran', {
-      trustedDids: [agent.did],
-      onReject: 'null',
-    });
-    expect(await handler({} as never)).toBeNull();
-  });
-
-  test('guardTools wraps a list', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
-    const signed = await agent.sign(INTENT);
-    const [t1] = guardTools([async (args: { x: string }) => args.x], {
-      trustedDids: [agent.did],
-    });
-    expect(await t1({ x: 'hi', vouchCredential: signed } as never)).toBe('hi');
-    await expect(t1({ x: 'hi' } as never)).rejects.toThrow();
-  });
-
-  test('guardMcp patches a tool-registration hook', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
-    const signed = await agent.sign(INTENT);
-
-    const registered: Record<string, (args: never) => unknown> = {};
-    const server = {
-      tool(name: string, handler: (args: never) => unknown) {
-        registered[name] = handler;
-      },
-    };
-    guardMcp(server, { trustedDids: [agent.did] });
-    server.tool('do_thing', async (args: { x: string }) => `did ${args.x}`);
-
-    expect(await registered.do_thing({ x: 'y', vouchCredential: signed } as never)).toBe('did y');
-    await expect(registered.do_thing({ x: 'y' } as never)).rejects.toThrow();
-  });
-
-  test('guardMcp throws without a hook', () => {
-    expect(() => guardMcp({} as never, { trustedDids: ['did:web:x'] })).toThrow();
-  });
-});

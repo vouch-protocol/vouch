@@ -24,6 +24,7 @@ import {
   buildSafetyEvidence,
   verifySafetyEvidence,
 } from '../src';
+import { kd } from './robotics-test-keys';
 
 const KEY = new Uint8Array(32).fill(9);
 const HALOS_STACK = {
@@ -64,7 +65,7 @@ async function scenario() {
 describe('Halos safety evidence', () => {
   it('seals and verifies (happy path)', async () => {
     const s = await scenario();
-    const { ok, subject } = verifySafetyEvidence(s.evidence, s.robot.pub, {
+    const { ok, subject } = verifySafetyEvidence(s.evidence, kd(s.evidence, s.robot.pub), {
       entries: s.rec.entries(),
     });
     expect(ok).toBe(true);
@@ -82,7 +83,7 @@ describe('Halos safety evidence', () => {
 
   it('verifies on the signature-only path without entries', async () => {
     const s = await scenario();
-    const { ok, subject } = verifySafetyEvidence(s.evidence, s.robot.pub);
+    const { ok, subject } = verifySafetyEvidence(s.evidence, kd(s.evidence, s.robot.pub));
     expect(ok).toBe(true);
     expect(subject?.entryCount).toBe(4);
   });
@@ -96,13 +97,13 @@ describe('Halos safety evidence', () => {
     const s = await scenario();
     const entries = s.rec.entries();
     entries[1].event = 'forged_event';
-    expect(verifySafetyEvidence(s.evidence, s.robot.pub, { entries }).ok).toBe(false);
+    expect(verifySafetyEvidence(s.evidence, kd(s.evidence, s.robot.pub), { entries }).ok).toBe(false);
   });
 
   it('rejects a truncated record', async () => {
     const s = await scenario();
     const entries = s.rec.entries().slice(0, -1);
-    expect(verifySafetyEvidence(s.evidence, s.robot.pub, { entries }).ok).toBe(false);
+    expect(verifySafetyEvidence(s.evidence, kd(s.evidence, s.robot.pub), { entries }).ok).toBe(false);
   });
 
   it('rejects a record appended after the seal', async () => {
@@ -110,7 +111,7 @@ describe('Halos safety evidence', () => {
     // Seal, then keep recording: the presented log no longer matches the seal.
     s.rec.record('operator', 'resume', { by: 'operator-7' });
     expect(
-      verifySafetyEvidence(s.evidence, s.robot.pub, { entries: s.rec.entries() }).ok
+      verifySafetyEvidence(s.evidence, kd(s.evidence, s.robot.pub), { entries: s.rec.entries() }).ok
     ).toBe(false);
   });
 
@@ -120,14 +121,14 @@ describe('Halos safety evidence', () => {
     const tmp = entries[0];
     entries[0] = entries[2];
     entries[2] = tmp;
-    expect(verifySafetyEvidence(s.evidence, s.robot.pub, { entries }).ok).toBe(false);
+    expect(verifySafetyEvidence(s.evidence, kd(s.evidence, s.robot.pub), { entries }).ok).toBe(false);
   });
 
   it('rejects the wrong robot key', async () => {
     const s = await scenario();
     const other = await robotParty();
     expect(
-      verifySafetyEvidence(s.evidence, other.pub, { entries: s.rec.entries() }).ok
+      verifySafetyEvidence(s.evidence, kd(s.evidence, other.pub), { entries: s.rec.entries() }).ok
     ).toBe(false);
   });
 
@@ -143,7 +144,7 @@ describe('Halos safety evidence', () => {
       entryCount: s.rec.count(),
     });
     expect(
-      verifySafetyEvidence(forged, s.robot.pub, { entries: s.rec.entries() }).ok
+      verifySafetyEvidence(forged, kd(forged, s.robot.pub), { entries: s.rec.entries() }).ok
     ).toBe(false);
   });
 
@@ -156,7 +157,7 @@ describe('Halos safety evidence', () => {
       entryCount: s.rec.count(),
     });
     expect(
-      verifySafetyEvidence(bad, s.robot.pub, { entries: s.rec.entries() }).ok
+      verifySafetyEvidence(bad, kd(bad, s.robot.pub), { entries: s.rec.entries() }).ok
     ).toBe(false);
   });
 
@@ -280,7 +281,7 @@ const PY_VECTOR = {
 describe('Halos safety evidence (cross-language interop)', () => {
   it('verifies a Python-produced credential with its entries', () => {
     const robotKey = publicKeyFromJwk(PY_VECTOR.robot_public_key_jwk);
-    const { ok, subject } = verifySafetyEvidence(PY_VECTOR.credential, robotKey, {
+    const { ok, subject } = verifySafetyEvidence(PY_VECTOR.credential, kd(PY_VECTOR.credential, robotKey), {
       entries: PY_VECTOR.entries.map((e) => ({ ...e })),
     });
     expect(ok).toBe(true);
@@ -294,7 +295,7 @@ describe('Halos safety evidence (cross-language interop)', () => {
     const robotKey = publicKeyFromJwk(PY_VECTOR.robot_public_key_jwk);
     const entries = PY_VECTOR.entries.map((e) => ({ ...e }));
     entries[2].event = 'tampered_event';
-    expect(verifySafetyEvidence(PY_VECTOR.credential, robotKey, { entries }).ok).toBe(
+    expect(verifySafetyEvidence(PY_VECTOR.credential, kd(PY_VECTOR.credential, robotKey), { entries }).ok).toBe(
       false
     );
   });

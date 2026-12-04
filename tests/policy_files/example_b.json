@@ -1,0 +1,94 @@
+{
+  "$schema": "https://vouch-protocol.com/schemas/vouch-policy-1.json",
+  "version": 1,
+  "description": "Payments API and its heartbeat validator.",
+  "target": "payments",
+  "trust": {
+    "issuers": [
+      "did:web:agents.example.org:billing"
+    ],
+    "keys": {
+      "did:web:agents.example.org:payer": {
+        "ed25519": "z6Mkquat9yPx8dohzrSF8Z6Lac4bYdQ9fak9pGy1RW7CgwbJ",
+        "mldsa44": "z4sdrbiV7UJz64L5Q8ppirinJE1LmKPixnuqmhZ2fpFevFr7uYJRMhuYKaz36byTPHYQ6MuqiQHRVtwBMDT2TS8E3kXQpk3DRTWFRxfqhW74W46AyUKX5kRhFwxZ8naqE1nd5Di5veiLS23BKFamoJod4Q8fJ9wmMUNXuWgCaAViXafeteGEz9zP9rUns1gxxqPx16drhsv2pL2SyEsUtNALsE3waEHBJK2W9Kr8Je61ugRooPVdxC1hF2AWpwuS1tiznFBs2CP3UMEheHJenL5aBXFoNE2q8TXan9MHTSy5CXcwfwEtdmN5WeBkqCGvWNp9Y2HYsptYaVsHGoE3XnYJZfePXk988cvWorDxX13hbYZkDbuuVGoK9xKUanpr81Mnd85MCYLaMq9Ya2hjZfqDy2pNYvBNpGHeU5F71qStdsMVESazxpUK7KTUmRdhwKKajqJt9nXots1XxSqpcFYG8jesA61WXYp7wmAJR9EFu21USBqPUXxEURTTZMZpyAzqhzTdnAizRvfuMm3bp17cWGyG5ue7cRsZ5eVBBLwu91R9e1p4rxWrKq5R6df1Y5ymMcvi87WqzHrQDmJHndLDRxNqhAFxQUtUXsK6i5vbhkHgL8TruXpxncnm2oeoFYwzTtTBy2wjqvboTPS94A8iG6ELKxHNAobRdwARyT6oMFp3v2sa3SDdmTqdudZBAXeW8KVrbs84BVoM8DeX49VKAu1qLMXLW9EaNrrfBTB7ofrRdGq8dkfzp9mfsggGetHDyQobRqjjhk2cqejU5mnYzafmjEshfsR8iKxT5RUsR7S8MFYU4vifnQxiFZNvcDqYfqfyAZwzkTsvZRUgzN9isqiHt6iULdsokDzV5T37idmrVjHoZ36dK1ohrZsoZgW6zzTBrPqz8wRhzFzHBRfu1Unit6D39f1Pv32n93L91EBJPGZnvf3DKsVUHmFyd634rWxfwHBtCqUce3qcLZGJ56m69DjXvVHY8ze4BoFviBaRq6RV2wcLPmHRQeR9TLT3mwS3sw7Mw6Ak3NvwbQxaqgpbZyKep2hzN6WUgdRmvUp38KXnF5s76o5kweWq3NnNCLy2DyHgoF5FTaDkGMPjTXRJmT7i4q9U7mAMRbsH3618fSiAk2kRSnVraRXdugWy5K8eXCn8BUBqUfdPwBDSGneVTZLz5mwyExrzjpD1DPoZC5pw2mnRgx3WWEE3fDvVoCqDznf1HvCTrbx96CPmntC6YgQf8pHm2nDdwSs6E4M3urk33LcQrJtPwS6h2QTiLqUAFwkMkMPFeSV4qDxyFKw9qpc9YJyTg71osekvxt44JptEaLNg32dt5s71Xo3GDWapZUriuPj8JLWWVMU27Q5BrtRiYGfkWjYrJFc93KiobaaKcxHcbg3bt2T3hw9UUG1StvuRZ255MHA1Ks1NeD3EU9qeySMcg1J33umnf5LZnnuMCK8WAU23djbNG7Kypc7HksQ1t1MeD3SjTuUgqwVScEKM2TNYZtVuUaZPJpjFSTgcYPKrJS4h5PbboNVopFnkHXrmMCe7zaUikj3ZgNMPmwteh4LexsuYF3EQ9Z9MnrC2LHhSuPAB4nfUEsVXZmLjQAFDHYX2dxxArvRXyWwdzngohpQzYC3KQkU6hEYqUKW16vyyCgah7GP4hWChaDjw4yftnRYQ4xP26tuVLAHaY1t96dQ8MxfZg1HwysGzdUup4fJSc7jkwhdSTUw8vAtUB6khZ2ch7wG9keHhDRpchmh86npcqTmpEf7TENPLzzTsTmaRbQSH4mdx8wKR"
+      },
+      "did:web:validator.example.org": "z6MkwSLrSh4gKCCa9ceVpRRe6AMnfU7K35u1fErjVKpiqWyx"
+    }
+  },
+  "credential": {
+    "maxLifetime": "2m",
+    "clockSkew": "10s",
+    "requirePostQuantum": false
+  },
+  "checks": {
+    "revocation": true,
+    "chain": "optional"
+  },
+  "rules": [
+    {
+      "did": "did:web:agents.example.org:billing",
+      "allow": [
+        {
+          "id": "billing-reads-invoices",
+          "action": "get_invoice",
+          "resource": "https://pay.example.org/invoices/*"
+        }
+      ]
+    },
+    {
+      "did": "did:web:agents.example.org:payer",
+      "allow": [
+        {
+          "id": "payer-reads-invoices",
+          "action": "get_invoice",
+          "resource": "https://pay.example.org/invoices/*"
+        },
+        {
+          "id": "payer-pays",
+          "action": "pay_invoice",
+          "resource": "https://pay.example.org/invoices/*/pay",
+          "tier": "critical"
+        }
+      ]
+    }
+  ],
+  "freshness": {
+    "defaultTier": "routine",
+    "tiers": {
+      "critical": {
+        "statusMaxAge": "15m",
+        "requireSession": true,
+        "trustThreshold": 0.9,
+        "authority": {
+          "enforceEpoch": true,
+          "requireLiveCosign": false
+        }
+      }
+    }
+  },
+  "network": {
+    "replayStore": "memory",
+    "didResolution": true,
+    "allowedHosts": [
+      "validator.example.org"
+    ],
+    "workers": 16,
+    "maxPending": 256
+  },
+  "heartbeat": {
+    "trustedValidators": [
+      "did:web:validator.example.org"
+    ],
+    "quorum": 1,
+    "validator": {
+      "agents": [
+        "did:web:agents.example.org:billing",
+        "did:web:agents.example.org:payer"
+      ],
+      "interval": "30s",
+      "maxMissed": 2,
+      "voucherValidity": "45s",
+      "requireAudience": true
+    }
+  }
+}

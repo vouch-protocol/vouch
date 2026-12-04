@@ -13,7 +13,8 @@ the ones you revoke. `verify_delegated_chain` then refuses every chain issued
 by or delegated to a revoked device:
 
 ```python
-from vouch import Agent, DeviceRegistry, enroll_device, verify_delegated_chain
+from vouch import Agent
+from vouch.identity.fleet import DeviceRegistry, enroll_device, verify_delegated_chain
 
 root = Agent(persist=False)     # your root identity (a did:key)
 phone = Agent(persist=False)    # a device, with its own key
@@ -49,7 +50,8 @@ it:
 
 ```python
 import vouch
-from vouch import Signer, StatusList, build_status_list_entry, generate_identity
+from vouch import Signer, StatusList, generate_identity
+from vouch.status.list import build_status_list_entry
 
 issuer = Signer.from_keypair(generate_identity())   # a did:key issuer
 LIST_URL = "https://issuer.example/status/1"         # where the list would be served
@@ -81,7 +83,8 @@ the whole DID. Every credential issued under that DID becomes invalid.
 
 ```python
 import redis.asyncio as redis
-from vouch import RevocationRegistry, RedisRevocationStore
+from vouch import RevocationRegistry
+from vouch.status.registry import RedisRevocationStore
 
 registry = RevocationRegistry(
     local_store=RedisRevocationStore(redis.from_url("redis://prod:6379")),
@@ -101,17 +104,26 @@ if await registry.is_revoked(agent_did):
 its domain publishes at `/.well-known/did-revocations.json` (fetched through
 the safe fetcher and cached for 300 seconds, `remote_cache_ttl=`). It fails
 closed: when the store or the published list cannot answer, it raises
-`vouch.revocation.RevocationUnavailable`, and the caller refuses. A failure is
+`vouch.status.registry.RevocationUnavailable`, and the caller refuses. A failure is
 never cached.
 
-`vouch.trust_check.verify_agent_call_async(credential, revocation=registry,
-...)` runs this check for you and refuses with `issuer_revoked`, or with
-`revocation_unavailable` when the registry cannot answer.
+A guard runs this check for you. Give the registry to the guard and it asks
+about the credential's issuer and every DID in its chain before it marks the
+credential used:
+
+```python
+from vouch import Guard
+
+guard = Guard(policy, revocation_registry=registry)   # policy: a Policy from load_policy()
+```
+
+A revoked DID refuses with `credential revoked`. A registry that cannot answer
+refuses with `revocation status unavailable`.
 
 Backends: `MemoryRevocationStore`, `RedisRevocationStore`, plus an
 abstract `RevocationStoreInterface` for custom backends.
 
-The reference validator server (`vouch.validator_server`) exposes
+The reference validator server (`vouch.servers.validator.server`) exposes
 `POST /revoke`, and accepts it only from an authorized caller. Configure
 `revoke_token` (sent as `Authorization: Bearer <token>`) or a
 `revoke_authorizer` callable. With neither set, revocation over HTTP is
@@ -129,10 +141,8 @@ bitstring at a stable URL, one bit per credential.
 Maintain a single `StatusList` per status purpose (revocation, or optionally suspension):
 
 ```python
-from vouch import (
-    generate_identity, Signer, StatusList, FilesystemStatusListStore,
-    build_status_list_entry,
-)
+from vouch import generate_identity, Signer, StatusList
+from vouch.status.list import FilesystemStatusListStore, build_status_list_entry
 
 # Load or create the status list
 store = FilesystemStatusListStore("status-1.json")  # any folder your service can write to
@@ -198,13 +208,16 @@ the credential with `revoked` or `suspended`. Anything that cannot be fetched
 or checked refuses it with `status_unavailable`. Delegation grants that carry
 `credentialStatus` are checked the same way.
 
+A guard makes this check for every credential it accepts, and its refusals read
+`credential revoked`, `credential suspended` and `revocation status unavailable`.
+
 `check_status=False` turns this off, which means a revoked credential still
 verifies. `status_fetch=` lets you supply your own `url -> list` fetcher.
 
 Fetched lists are cached by `StatusListFetcher` for 300 seconds
 (`cache_ttl_seconds`), and never past the list's own `validUntil`. To fetch a
 fresh copy, call `fetcher.get(url, force_refresh=True)`. A custom verifier
-built on the lower-level pieces calls `vouch.status_list.check_credential_status`,
+built on the lower-level pieces calls `vouch.status.list.check_credential_status`,
 which runs the whole check; `verify_status` alone only reads the bit.
 
 ## Persistence (issuer)
@@ -253,7 +266,7 @@ Plan list rotation accordingly.
 
 All three SDKs ship BitstringStatusList:
 
-- Python: `vouch.status_list`
+- Python: `vouch.status.list`
 - TypeScript: `packages/sdk-ts/src/status-list.ts`
 - Go: `go-sidecar/signer/status_list.go`
 
@@ -287,7 +300,7 @@ the list cached.
 For a tighter bound, shorten the TTL and hand the fetcher to the verifier:
 
 ```python
-from vouch import StatusListFetcher
+from vouch.net.fetch import StatusListFetcher
 
 fetcher = StatusListFetcher(cache_ttl_seconds=60)
 ok, passport = vouch.verify(signed_credential, status_fetch=fetcher.get)
@@ -361,7 +374,8 @@ registry itself is `revocation-registry-worker/` in the repository.
   not match the list's, or a `statusListIndex` that is not a plain number in
   a string), or the entry is of a type the verifier cannot check.
 - **`revocation_unavailable`**: a DID revocation registry could not answer
-  (`verify_agent_call_async`, the validator service). The call is refused.
+  (a guard given `revocation_registry=`, or the validator service). The call
+  is refused.
 - **Issuer re-allocates the same index after restart**: the issuer
   didn't persist `nextIndex`. Restore from `to_state_dict` / `from_state_dict`
   pattern or use `FilesystemStatusListStore`.
@@ -374,12 +388,12 @@ holds a snapshot synced at last contact, so a credential revoked after that sync
 still looks valid. Revocation there is a *freshness* problem, not a *signature*
 problem.
 
-`vouch.status_list.evaluate_freshness` closes this by weighing the age of the
+`vouch.status.list.evaluate_freshness` closes this by weighing the age of the
 snapshot against the consequence of the action, and failing closed when the view
 is too old.
 
 ```python
-from vouch.status_list import evaluate_freshness, CONSEQUENCE_CRITICAL
+from vouch.status.list import evaluate_freshness, CONSEQUENCE_CRITICAL
 
 verdict = evaluate_freshness(tier=CONSEQUENCE_CRITICAL, snapshot=snapshot, now=now)
 if verdict.allow and not revoked_bit:

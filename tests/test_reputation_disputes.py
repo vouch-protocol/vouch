@@ -3,8 +3,8 @@
 import pytest
 
 from vouch import Signer, generate_identity
-from vouch.receipts import RELIABILITY, build_state_receipt
-from vouch.reputation_disputes import (
+from vouch.profiles.reputation.receipts import RELIABILITY, build_state_receipt
+from vouch.profiles.reputation.disputes import (
     DISPUTE_RESOLUTION_TYPE,
     DISPUTE_TYPE,
     build_dispute,
@@ -12,7 +12,7 @@ from vouch.reputation_disputes import (
     verify_dispute,
     verify_dispute_resolution,
 )
-from vouch.reputation_ledger import LedgerError, ReputationLedger
+from vouch.profiles.reputation.ledger import LedgerError, ReputationLedger
 
 AGENT = "did:web:agent.example.com"
 

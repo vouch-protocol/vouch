@@ -1,4 +1,4 @@
-# HIPAA (US Health Insurance Portability and Accountability Act) — Vouch Protocol™ mapping
+# HIPAA (US Health Insurance Portability and Accountability Act) - Vouch Protocol™ mapping
 
 **Status:** Skeleton. The mappings below are draft and require legal
 review for any production compliance claim. HIPAA enforcement is
@@ -40,7 +40,7 @@ may be sufficient for human-in-the-loop deployments.
 |---|---|---|---|
 | §164.308(a)(1)(ii)(A) | Risk analysis | Credential audit trail supports analysis of who/what/when | §5, §15.4 |
 | §164.308(a)(3) | Workforce security; sanctions for unauthorised access | Trusted-principal anchoring + delegation chain identifies actor; revocation enforces sanction | §9, §11 |
-| §164.308(a)(4)(ii)(C) | Access establishment and modification | Sidecar allow-list + delegation scope manage access at agent-action granularity | §10, §9 |
+| §164.308(a)(4)(ii)(C) | Access establishment and modification | Sidecar rules + delegation scope manage access at agent-action granularity | §10, §9 |
 | §164.312(a)(1) | Unique user identification | DID + verification method per agent and principal | §7 |
 | §164.312(b) | Audit controls | Per-action signed credentials with cryptographic integrity | §5 |
 | §164.312(c)(1) | Integrity controls | Data Integrity proof over JCS-canonicalised payloads | §6 |
@@ -51,7 +51,7 @@ may be sufficient for human-in-the-loop deployments.
 - [ ] Deploy at conformance Level 3
 - [ ] Map agent action vocabulary to PHI categories (read PHI, write PHI, transmit PHI, etc.)
 - [ ] Configure delegation chains with the principal (covered entity) at root, agent and sub-agents as leaves
-- [ ] Enforce minimum-necessary at the Sidecar allow-list (deny default; explicit allow per action class)
+- [ ] Enforce minimum-necessary in the sidecar's rules (deny default; explicit allow per action class)
 - [ ] Retain credentials for the audit period mandated by §164.316(b) (six years)
 - [ ] Pair Vouch with the deployment's existing PHI encryption-at-rest (Vouch does not encrypt PHI itself)
 - [ ] Document the Business Associate Agreement coverage of the Vouch deployment, if any

@@ -47,8 +47,13 @@ const GROUPS: Group[] = [
             },
             {
                 name: 'vouch sidecar',
-                blurb: 'Keep the signing key in a separate local process. Your agent asks it to sign each action and never holds the key.',
-                start: 'vouch sidecar',
+                blurb: 'Keep the signing key in a separate local process. Your agent asks it to sign each action and never holds the key. This starts the Go sidecar.',
+                start: 'vouch sidecar --policy vouch-policy.json',
+            },
+            {
+                name: 'vouch policy',
+                blurb: 'Write a starter policy file, or check one and see exactly what it will allow. Every guard, the MCP signer, the validator and the sidecar read it.',
+                start: 'vouch policy check',
             },
             {
                 name: 'vouch run',
@@ -78,22 +83,23 @@ const GROUPS: Group[] = [
         intro: 'The runtime pieces that let an agent prove who it is and stay within its bounds.',
         tools: [
             {
-                name: 'MCP server',
-                blurb: 'A standalone Model Context Protocol server. Any MCP client (Claude Desktop, Cursor, any agent) can create an identity, sign and verify credentials, scan for leaked keys, and decode DIDs, with no extra setup.',
-                start: 'vouch-mcp',
+                name: 'MCP signer',
+                blurb: 'A standalone Model Context Protocol server. Any MCP client (Claude Desktop, Cursor, any agent) can create an identity, sign and verify credentials, scan for leaked keys, and decode DIDs, with no extra setup. It reads the same policy file as every guard.',
+                start: 'pip install vouch-mcp-signer\nvouch-mcp-signer',
             },
             {
-                name: 'Bridge server',
-                blurb: 'A standalone HTTP service (vouch-bridge) for media: C2PA image signing, QR badge overlay, and audio watermarking, behind a simple sign and verify API.',
-                start: 'vouch-bridge',
+                name: 'Media server',
+                blurb: 'A standalone HTTP service (port 21001) for media: C2PA image signing, QR badge overlay, and audio watermarking, behind a simple sign and verify API.',
+                start: 'vouch media serve',
             },
             {
                 name: 'Identity Sidecar',
-                blurb: 'Holds signing keys outside the model context, so a prompt injection cannot read or misuse them.',
+                blurb: 'Holds signing keys outside the model context, so a prompt injection cannot read or misuse them. One Go binary serves every language, and a policy file says what it may sign.',
             },
             {
-                name: 'Vouch Shield',
-                blurb: 'A runtime check that inspects every tool call against your rules, like a customs officer at the door.',
+                name: 'Guards and the policy file',
+                blurb: 'One guard engine checks every tool call against your rules before it runs, like a customs officer at the door. MCP servers, FastAPI routes, Hasura webhooks, OpenAI tool calls and A2A agent cards all read one file, vouch-policy.json. vouch policy check validates it.',
+                start: 'vouch policy init',
             },
             {
                 name: 'Continuous trust',
@@ -118,7 +124,7 @@ const GROUPS: Group[] = [
     {
         eyebrow: 'Robots and embodied agents',
         title: 'Trust that reaches into the physical world',
-        intro: 'The same Verifiable Credentials, extended to robots: a hardware-rooted identity, signed model and safety provenance, and physical limits enforced as capability. Built, tested, and shipped in vouch.robotics.',
+        intro: 'The same Verifiable Credentials, extended to robots: a hardware-rooted identity, signed model and safety provenance, and physical limits enforced as capability. Built, tested, and shipped in vouch.profiles.robotics.',
         tools: [
             {
                 name: 'Hardware-rooted identity',
@@ -152,16 +158,17 @@ const GROUPS: Group[] = [
     {
         eyebrow: 'Framework integrations',
         title: 'Drop Vouch into the framework you already use',
-        intro: 'Standalone packages that issue a verifiable credential for each tool call, with optional delegation back to a human principal. New in v1.6.2.',
+        intro: 'One install extra per framework. Each signs the tool calls your agent makes, with optional delegation back to a human principal.',
         tools: [
-            { name: 'vouch-langchain', blurb: 'A LangChain tool that signs each tool call before it leaves the agent.', start: 'pip install vouch-langchain', tag: 'New' },
-            { name: 'vouch-langgraph', blurb: 'Signs LangGraph tool calls and graph nodes, so a signed trail runs across the whole graph.', start: 'pip install vouch-langgraph', tag: 'New' },
-            { name: 'vouch-crewai', blurb: 'A CrewAI tool, with supervisor-to-worker delegation that can only narrow authority, never widen it.', start: 'pip install vouch-crewai', tag: 'New' },
-            { name: 'vouch-a2a', blurb: 'Binds an A2A (Agent2Agent) Agent Card to a Vouch identity, so two agents can verify each other before they collaborate.', start: 'pip install vouch-a2a', tag: 'New' },
-            { name: 'vouch-goose', blurb: "Registers the Vouch MCP server as an extension for Block's Goose agent, so a Goose session can sign and verify out of the box.", start: 'pip install vouch-goose', tag: 'New' },
-            { name: 'vouch-openai', blurb: 'Signs the tool calls an OpenAI agent makes, so each function call carries a verifiable identity. Works with the OpenAI SDK function calling (Chat Completions and the Responses API) and the OpenAI Agents SDK.', start: 'pip install vouch-openai', tag: 'New' },
-            { name: 'vouch-mlflow', blurb: 'Signs an MLflow model artifact at registration time, bound to a content digest so any change to the weights breaks the signature.', start: 'pip install vouch-mlflow', tag: 'New' },
-            { name: 'vouch-safetensors', blurb: 'Embeds a credential in a .safetensors header, complementary to OpenSSF Model Signing, so a model carries who produced it.', start: 'pip install vouch-safetensors', tag: 'New' },
+            { name: 'LangChain', blurb: 'A LangChain tool that signs each tool call before it leaves the agent.', start: 'pip install "vouch-protocol[langchain]"' },
+            { name: 'LangGraph', blurb: 'Signs LangGraph tool calls and graph nodes, so a signed trail runs across the whole graph.', start: 'pip install "vouch-protocol[langgraph]"' },
+            { name: 'CrewAI', blurb: 'A CrewAI tool, with supervisor-to-worker delegation that can only narrow authority, never widen it.', start: 'pip install "vouch-protocol[crewai]"' },
+            { name: 'A2A', blurb: 'Binds an A2A (Agent2Agent) Agent Card to a Vouch identity, so two agents can verify each other before they collaborate.', start: 'pip install "vouch-protocol[a2a]"' },
+            { name: 'Goose', blurb: "Registers the Vouch MCP signer as an extension for Block's Goose agent, so a Goose session can sign and verify out of the box.", start: 'pip install "vouch-protocol[goose]"' },
+            { name: 'OpenAI', blurb: 'Signs the tool calls an OpenAI agent makes, so each function call carries a verifiable identity. Works with the OpenAI SDK function calling (Chat Completions and the Responses API) and the OpenAI Agents SDK.', start: 'pip install "vouch-protocol[openai]"' },
+            { name: 'MLflow', blurb: 'Signs an MLflow model artifact at registration time, bound to a content digest so any change to the weights breaks the signature.', start: 'pip install "vouch-protocol[mlflow]"' },
+            { name: 'safetensors', blurb: 'Embeds a credential in a .safetensors header, complementary to OpenSSF Model Signing, so a model carries who produced it.', start: 'pip install "vouch-protocol[safetensors]"' },
+            { name: 'MCP server guard', blurb: 'Change one import and every tool on your MCP server checks a credential before it runs. In Python it is vouch.guard.mcp; in TypeScript it is the mcp-guard package.', start: 'npm install @vouch-protocol-official/mcp-guard' },
         ],
     },
     {
@@ -171,7 +178,7 @@ const GROUPS: Group[] = [
         tools: [
             { name: 'Python', blurb: 'The full reference implementation.', start: 'pip install vouch-protocol' },
             { name: 'TypeScript', blurb: 'For the browser and Node.', start: 'npm i @vouch-protocol-official/sdk' },
-            { name: 'Go', blurb: 'A high-throughput signing sidecar.', start: 'go install github.com/vouch-protocol/vouch/go-sidecar/cmd/vouch-sidecar@latest' },
+            { name: 'Go', blurb: 'The one signing sidecar, for every language.', start: 'go install github.com/vouch-protocol/vouch/go-sidecar/cmd/vouch-sidecar@latest' },
             { name: 'Rust', blurb: 'The shared core that every wrapper is built on.', start: 'cargo add vouch-core' },
             { name: 'Java and Kotlin', blurb: 'On the JVM.', start: 'io.github.vouch-protocol:vouch-core' },
             { name: '.NET', blurb: 'For C#.', start: 'VouchProtocol.Core', tag: 'Preview' },

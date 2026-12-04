@@ -33,7 +33,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from vouch.data_integrity import sign_vc as _sign_vc_eddsa
+from vouch.crypto import data_integrity
 from vouch.signer import Signer
 
 logger = logging.getLogger(__name__)
@@ -112,11 +112,12 @@ def attest_decision(
     }
 
     if cryptosuite == "eddsa-jcs-2022":
-        signed = _sign_vc_eddsa(vc, signer)
+        signed = dict(vc)
+        signed["proof"] = data_integrity.build_proof(
+            vc, signer._credential_signer(), signer.verification_method_id()
+        )
     elif cryptosuite == "hybrid-eddsa-mldsa44-jcs-2026":
-        from vouch.data_integrity_hybrid import sign_vc_hybrid as _sign_vc_hybrid
-
-        signed = _sign_vc_hybrid(vc, signer)
+        signed = signer.attach_hybrid_proof(vc)
     else:
         raise ValueError(f"unsupported cryptosuite: {cryptosuite}")
 

@@ -21,6 +21,8 @@ import {
   checkNoFork,
   EMBODIMENT_TYPE,
 } from '../src';
+import { kd } from './robotics-test-keys';
+import { anyDid } from '../src/robotics/verify';
 
 const VECTOR = JSON.parse(
   fs.readFileSync(
@@ -47,7 +49,7 @@ const BODY_B = 'did:web:body-b.example.com';
 describe('embodiment continuity (cross-language interop)', () => {
   it('verifies the Python-signed continuity chain under one agent key', () => {
     const agentKey = publicKeyFromJwk(VECTOR.embodiment_agent_key);
-    const res = verifyContinuityChain(VECTOR.embodiment_chain, agentKey);
+    const res = verifyContinuityChain(VECTOR.embodiment_chain, anyDid(agentKey));
     expect(res.ok).toBe(true);
     expect(res.currentBody).toBe(BODY_B);
   });
@@ -72,7 +74,7 @@ describe('embodiment round-trip', () => {
     expect(subject.id).toBe(AGENT);
     expect(subject.body).toBe(BODY_A);
     expect(subject.bodyHardwareRoot).toBe('uROOTA');
-    const res = verifyEmbodiment(cred, agent.pub);
+    const res = verifyEmbodiment(cred, kd(cred, agent.pub));
     expect(res.ok).toBe(true);
   });
 
@@ -86,7 +88,7 @@ describe('embodiment round-trip', () => {
       bodyHardwareRoot: 'uROOTA',
     });
     (cred.credentialSubject as Record<string, unknown>).id = 'did:web:other.example.com';
-    const res = verifyEmbodiment(cred, agent.pub);
+    const res = verifyEmbodiment(cred, kd(cred, agent.pub));
     expect(res.ok).toBe(false);
   });
 });
@@ -94,19 +96,23 @@ describe('embodiment round-trip', () => {
 describe('continuity chain', () => {
   it('accepts an ordered chain that walks A -> B under one agent key', async () => {
     const agent = await newSigner(AGENT);
+    // A clean handover: the first body's window ends when the second begins.
+    const t0 = new Date(Date.now() - 120_000);
     const e1 = await buildEmbodiment(agent.signer, {
       agentDid: AGENT,
       bodyDid: BODY_A,
       bodyHardwareRoot: 'uROOTA',
-      validSeconds: 3600,
+      embodiedAt: t0,
+      validSeconds: 60,
     });
     const e2 = await buildEmbodiment(agent.signer, {
       agentDid: AGENT,
       bodyDid: BODY_B,
       bodyHardwareRoot: 'uROOTB',
       fromBody: BODY_A,
+      embodiedAt: new Date(t0.getTime() + 60_000),
     });
-    const res = verifyContinuityChain([e1, e2], agent.pub);
+    const res = verifyContinuityChain([e1, e2], anyDid(agent.pub));
     expect(res.ok).toBe(true);
     expect(res.currentBody).toBe(BODY_B);
   });
@@ -126,7 +132,7 @@ describe('continuity chain', () => {
       bodyHardwareRoot: 'uROOTB',
       fromBody: 'did:web:body-z.example.com',
     });
-    const res = verifyContinuityChain([e1, e2], agent.pub);
+    const res = verifyContinuityChain([e1, e2], anyDid(agent.pub));
     expect(res.ok).toBe(false);
   });
 
@@ -146,7 +152,7 @@ describe('continuity chain', () => {
       bodyHardwareRoot: 'uROOTB',
       fromBody: BODY_A,
     });
-    const res = verifyContinuityChain([e1, e2], agent.pub);
+    const res = verifyContinuityChain([e1, e2], anyDid(agent.pub));
     expect(res.ok).toBe(false);
   });
 });

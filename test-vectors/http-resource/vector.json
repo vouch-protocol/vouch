@@ -1,0 +1,90 @@
+{
+  "description": "The default resource an HTTP guard binds a request to, shared by every Vouch Protocol implementation: the upper-case method, a space and the request URL. For POST, PUT and PATCH, and for DELETE with a non-empty body, the URL is followed by '#sha256:' and the lowercase hex SHA-256 of the body bytes (an absent POST, PUT or PATCH body counts as zero bytes). bodyHex null means no body was given. For each case, compute resource from method, url and body.",
+  "version": "1.0",
+  "cases": [
+    {
+      "name": "GET without a body",
+      "method": "GET",
+      "url": "https://api.example/items?page=2",
+      "bodyHex": null,
+      "resource": "GET https://api.example/items?page=2"
+    },
+    {
+      "name": "lower-case method",
+      "method": "get",
+      "url": "https://api.example/items",
+      "bodyHex": null,
+      "resource": "GET https://api.example/items"
+    },
+    {
+      "name": "HEAD",
+      "method": "HEAD",
+      "url": "https://api.example/items",
+      "bodyHex": null,
+      "resource": "HEAD https://api.example/items"
+    },
+    {
+      "name": "POST with a body",
+      "method": "POST",
+      "url": "https://api.example/charge",
+      "bodyHex": "7b22616d6f756e74223a20357d",
+      "resource": "POST https://api.example/charge#sha256:ba0045583c6e765a5ba6d529a963e2fda41f894a79277f5f94b51f8184a3936a"
+    },
+    {
+      "name": "POST with an empty body",
+      "method": "POST",
+      "url": "https://api.example/charge",
+      "bodyHex": "",
+      "resource": "POST https://api.example/charge#sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "POST with no body given",
+      "method": "POST",
+      "url": "https://api.example/charge",
+      "bodyHex": null,
+      "resource": "POST https://api.example/charge#sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "PUT with a body",
+      "method": "PUT",
+      "url": "https://api.example/charge",
+      "bodyHex": "78",
+      "resource": "PUT https://api.example/charge#sha256:2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"
+    },
+    {
+      "name": "PATCH with a body",
+      "method": "PATCH",
+      "url": "https://api.example/charge",
+      "bodyHex": "7b226e6f7465223a20226c617465227d",
+      "resource": "PATCH https://api.example/charge#sha256:05e103eb644ac57b47e49bfccd44053b94dc34ce0fe975cfc9fe6b5e16e8d57c"
+    },
+    {
+      "name": "PATCH with an empty body",
+      "method": "PATCH",
+      "url": "https://api.example/charge",
+      "bodyHex": "",
+      "resource": "PATCH https://api.example/charge#sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "DELETE without a body",
+      "method": "DELETE",
+      "url": "https://api.example/charge",
+      "bodyHex": null,
+      "resource": "DELETE https://api.example/charge"
+    },
+    {
+      "name": "DELETE with an empty body",
+      "method": "DELETE",
+      "url": "https://api.example/charge",
+      "bodyHex": "",
+      "resource": "DELETE https://api.example/charge"
+    },
+    {
+      "name": "DELETE with a body",
+      "method": "DELETE",
+      "url": "https://api.example/charge",
+      "bodyHex": "7b22726561736f6e223a2022647570227d",
+      "resource": "DELETE https://api.example/charge#sha256:0cc035805a821ac0f4db14d9a6d97fe5ff259e7ec07b09d0bc8472a20df9def5"
+    }
+  ]
+}

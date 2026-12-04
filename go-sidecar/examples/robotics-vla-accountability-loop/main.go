@@ -82,7 +82,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	ok, subject := robotics.VerifyProvenanceAttestation(attestation, robotPub, vlaConfig)
+	ok, subject := robotics.VerifyProvenanceAttestation(attestation, robotics.KeyFor(robotDID, robotPub), vlaConfig, robotics.HostNow())
 	vla, _ := subject["vla"].(map[string]any)
 	fmt.Printf("provenance verifies: %v  model=%v\n", ok, vla["modelName"])
 	if !ok {

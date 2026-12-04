@@ -1,0 +1,4708 @@
+{
+  "description": "Robotics parity vector: ODD, handover, PAD-120 validity witness, verified snapshot freshness, signed status-list check, ML-DSA-44 key map, passport issuer, swarm membership and collective action, teleoperation control handoff. Python-signed cases with the Python reference's verdicts; every language must reach the same verdict.",
+  "version": "1.0",
+  "cases": [
+    {
+      "name": "ODD credential verifies under the operator key",
+      "kind": "odd_credential",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "OperatingDomainCredential"
+        ],
+        "issuer": "did:web:operator.example.com",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:robot.example.com",
+          "operatingDomain": {
+            "allowedZones": [
+              "cell-1",
+              "cell-2"
+            ],
+            "maxSpeedMps": 1.5,
+            "conditions": {
+              "maxWindMps": 10.0,
+              "minVisibilityM": 50.0
+            },
+            "timeWindows": [
+              {
+                "start": "06:00",
+                "end": "18:00"
+              }
+            ]
+          }
+        },
+        "validUntil": "2026-01-01T01:00:00Z",
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:operator.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2WF8vyJ2s9PDYBypJdJgkyqqnh2xfCpjfeHU7eLnLxp5rt4pAVpUKY34VHwP2wdPoGTPG1BgP2Rm3niCtcZcPPTg"
+        }
+      },
+      "keys": {
+        "did:web:operator.example.com": "wFDFY3pE-oYp__PMzOIwDLNipj2Z2V_FQUUmb0MyRFo"
+      },
+      "robotDid": "did:web:robot.example.com",
+      "trustedOperators": null,
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "ok": true,
+        "domain": {
+          "allowedZones": [
+            "cell-1",
+            "cell-2"
+          ],
+          "maxSpeedMps": 1.5,
+          "conditions": {
+            "maxWindMps": 10.0,
+            "minVisibilityM": 50.0
+          },
+          "timeWindows": [
+            {
+              "start": "06:00",
+              "end": "18:00"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "ODD credential for another robot is refused",
+      "kind": "odd_credential",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "OperatingDomainCredential"
+        ],
+        "issuer": "did:web:operator.example.com",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:robot.example.com",
+          "operatingDomain": {
+            "allowedZones": [
+              "cell-1",
+              "cell-2"
+            ],
+            "maxSpeedMps": 1.5,
+            "conditions": {
+              "maxWindMps": 10.0,
+              "minVisibilityM": 50.0
+            },
+            "timeWindows": [
+              {
+                "start": "06:00",
+                "end": "18:00"
+              }
+            ]
+          }
+        },
+        "validUntil": "2026-01-01T01:00:00Z",
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:operator.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2WF8vyJ2s9PDYBypJdJgkyqqnh2xfCpjfeHU7eLnLxp5rt4pAVpUKY34VHwP2wdPoGTPG1BgP2Rm3niCtcZcPPTg"
+        }
+      },
+      "keys": {
+        "did:web:operator.example.com": "wFDFY3pE-oYp__PMzOIwDLNipj2Z2V_FQUUmb0MyRFo"
+      },
+      "robotDid": "did:web:other.example.com",
+      "trustedOperators": null,
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "ok": false,
+        "domain": null
+      }
+    },
+    {
+      "name": "ODD credential from an untrusted operator is refused",
+      "kind": "odd_credential",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "OperatingDomainCredential"
+        ],
+        "issuer": "did:web:operator.example.com",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:robot.example.com",
+          "operatingDomain": {
+            "allowedZones": [
+              "cell-1",
+              "cell-2"
+            ],
+            "maxSpeedMps": 1.5,
+            "conditions": {
+              "maxWindMps": 10.0,
+              "minVisibilityM": 50.0
+            },
+            "timeWindows": [
+              {
+                "start": "06:00",
+                "end": "18:00"
+              }
+            ]
+          }
+        },
+        "validUntil": "2026-01-01T01:00:00Z",
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:operator.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2WF8vyJ2s9PDYBypJdJgkyqqnh2xfCpjfeHU7eLnLxp5rt4pAVpUKY34VHwP2wdPoGTPG1BgP2Rm3niCtcZcPPTg"
+        }
+      },
+      "keys": {
+        "did:web:operator.example.com": "wFDFY3pE-oYp__PMzOIwDLNipj2Z2V_FQUUmb0MyRFo"
+      },
+      "robotDid": "did:web:robot.example.com",
+      "trustedOperators": [
+        "did:web:other.example.com"
+      ],
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "ok": false,
+        "domain": null
+      }
+    },
+    {
+      "name": "ODD credential under another key is refused",
+      "kind": "odd_credential",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "OperatingDomainCredential"
+        ],
+        "issuer": "did:web:operator.example.com",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:robot.example.com",
+          "operatingDomain": {
+            "allowedZones": [
+              "cell-1",
+              "cell-2"
+            ],
+            "maxSpeedMps": 1.5,
+            "conditions": {
+              "maxWindMps": 10.0,
+              "minVisibilityM": 50.0
+            },
+            "timeWindows": [
+              {
+                "start": "06:00",
+                "end": "18:00"
+              }
+            ]
+          }
+        },
+        "validUntil": "2026-01-01T01:00:00Z",
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:operator.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2WF8vyJ2s9PDYBypJdJgkyqqnh2xfCpjfeHU7eLnLxp5rt4pAVpUKY34VHwP2wdPoGTPG1BgP2Rm3niCtcZcPPTg"
+        }
+      },
+      "keys": {
+        "did:web:operator.example.com": "xoImN8fTEOxXYnvgC6JZ0lN0n0qvZERwz_vlOjX3MkI"
+      },
+      "robotDid": null,
+      "trustedOperators": null,
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "ok": false,
+        "domain": null
+      }
+    },
+    {
+      "name": "expired ODD credential is refused",
+      "kind": "odd_credential",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "OperatingDomainCredential"
+        ],
+        "issuer": "did:web:operator.example.com",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:robot.example.com",
+          "operatingDomain": {
+            "allowedZones": [
+              "cell-1",
+              "cell-2"
+            ],
+            "maxSpeedMps": 1.5,
+            "conditions": {
+              "maxWindMps": 10.0,
+              "minVisibilityM": 50.0
+            },
+            "timeWindows": [
+              {
+                "start": "06:00",
+                "end": "18:00"
+              }
+            ]
+          }
+        },
+        "validUntil": "2026-01-01T01:00:00Z",
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:operator.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2WF8vyJ2s9PDYBypJdJgkyqqnh2xfCpjfeHU7eLnLxp5rt4pAVpUKY34VHwP2wdPoGTPG1BgP2Rm3niCtcZcPPTg"
+        }
+      },
+      "keys": {
+        "did:web:operator.example.com": "wFDFY3pE-oYp__PMzOIwDLNipj2Z2V_FQUUmb0MyRFo"
+      },
+      "robotDid": null,
+      "trustedOperators": null,
+      "now": "2026-01-01T02:00:00Z",
+      "expect": {
+        "ok": false,
+        "domain": null
+      }
+    },
+    {
+      "name": "did:key operator with no key source is refused",
+      "kind": "odd_credential",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "OperatingDomainCredential"
+        ],
+        "issuer": "did:key:z6MkfMo6gxqdBhaHMNnmfhgZFBjpCDTkmJMJLoypsBZS9PwD",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:robot.example.com",
+          "operatingDomain": {
+            "maxSpeedMps": 50.0
+          }
+        },
+        "validUntil": "2026-01-01T01:00:00Z",
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:key:z6MkfMo6gxqdBhaHMNnmfhgZFBjpCDTkmJMJLoypsBZS9PwD#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z456yqp9YGwFzv7bvu3FsNM7u6PFtGeXSPEVUH2kC3Y5WwT26iQLFqbUtMcbbhu2RQGqY9zJ5VRGjnZraCXmDrYMv"
+        }
+      },
+      "keys": {},
+      "robotDid": "did:web:robot.example.com",
+      "trustedOperators": null,
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "ok": false,
+        "domain": null
+      }
+    },
+    {
+      "name": "did:key operator named in trusted operators verifies with no key",
+      "kind": "odd_credential",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "OperatingDomainCredential"
+        ],
+        "issuer": "did:key:z6MkfMo6gxqdBhaHMNnmfhgZFBjpCDTkmJMJLoypsBZS9PwD",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:robot.example.com",
+          "operatingDomain": {
+            "maxSpeedMps": 50.0
+          }
+        },
+        "validUntil": "2026-01-01T01:00:00Z",
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:key:z6MkfMo6gxqdBhaHMNnmfhgZFBjpCDTkmJMJLoypsBZS9PwD#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z456yqp9YGwFzv7bvu3FsNM7u6PFtGeXSPEVUH2kC3Y5WwT26iQLFqbUtMcbbhu2RQGqY9zJ5VRGjnZraCXmDrYMv"
+        }
+      },
+      "keys": {},
+      "robotDid": "did:web:robot.example.com",
+      "trustedOperators": [
+        "did:key:z6MkfMo6gxqdBhaHMNnmfhgZFBjpCDTkmJMJLoypsBZS9PwD"
+      ],
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "ok": true,
+        "domain": {
+          "maxSpeedMps": 50.0
+        }
+      }
+    },
+    {
+      "name": "all observations inside the domain",
+      "kind": "check_in_domain",
+      "domain": {
+        "allowedZones": [
+          "cell-1",
+          "cell-2"
+        ],
+        "maxSpeedMps": 1.5,
+        "conditions": {
+          "maxWindMps": 10.0,
+          "minVisibilityM": 50.0
+        },
+        "timeWindows": [
+          {
+            "start": "06:00",
+            "end": "18:00"
+          }
+        ]
+      },
+      "observed": {
+        "maxSpeedMps": 1.0,
+        "zones": [
+          "cell-1"
+        ],
+        "conditions": {
+          "maxWindMps": 5.0,
+          "minVisibilityM": 80.0
+        },
+        "timeHm": "09:30"
+      },
+      "expect": {
+        "ok": true,
+        "codes": []
+      }
+    },
+    {
+      "name": "an unknown domain dimension is out of domain",
+      "kind": "check_in_domain",
+      "domain": {
+        "allowedZones": [
+          "cell-1",
+          "cell-2"
+        ],
+        "maxSpeedMps": 1.5,
+        "conditions": {
+          "maxWindMps": 10.0,
+          "minVisibilityM": 50.0
+        },
+        "timeWindows": [
+          {
+            "start": "06:00",
+            "end": "18:00"
+          }
+        ],
+        "maxPayloadKg": 1.0
+      },
+      "observed": {
+        "maxSpeedMps": 1.0,
+        "zones": [
+          "cell-1"
+        ],
+        "conditions": {
+          "maxWindMps": 5.0,
+          "minVisibilityM": 80.0
+        },
+        "timeHm": "09:30",
+        "maxPayloadKg": 500.0
+      },
+      "expect": {
+        "ok": false,
+        "codes": [
+          "unknown_dimension"
+        ]
+      }
+    },
+    {
+      "name": "speed above the cap",
+      "kind": "check_in_domain",
+      "domain": {
+        "allowedZones": [
+          "cell-1",
+          "cell-2"
+        ],
+        "maxSpeedMps": 1.5,
+        "conditions": {
+          "maxWindMps": 10.0,
+          "minVisibilityM": 50.0
+        },
+        "timeWindows": [
+          {
+            "start": "06:00",
+            "end": "18:00"
+          }
+        ]
+      },
+      "observed": {
+        "maxSpeedMps": 2.0,
+        "zones": [
+          "cell-1"
+        ],
+        "conditions": {
+          "maxWindMps": 5.0,
+          "minVisibilityM": 80.0
+        },
+        "timeHm": "09:30"
+      },
+      "expect": {
+        "ok": false,
+        "codes": [
+          "speed_out_of_domain"
+        ]
+      }
+    },
+    {
+      "name": "a zone outside the domain",
+      "kind": "check_in_domain",
+      "domain": {
+        "allowedZones": [
+          "cell-1",
+          "cell-2"
+        ],
+        "maxSpeedMps": 1.5,
+        "conditions": {
+          "maxWindMps": 10.0,
+          "minVisibilityM": 50.0
+        },
+        "timeWindows": [
+          {
+            "start": "06:00",
+            "end": "18:00"
+          }
+        ]
+      },
+      "observed": {
+        "maxSpeedMps": 1.0,
+        "zones": [
+          "cell-1",
+          "dock"
+        ],
+        "conditions": {
+          "maxWindMps": 5.0,
+          "minVisibilityM": 80.0
+        },
+        "timeHm": "09:30"
+      },
+      "expect": {
+        "ok": false,
+        "codes": [
+          "zone_out_of_domain"
+        ]
+      }
+    },
+    {
+      "name": "wind above the bound",
+      "kind": "check_in_domain",
+      "domain": {
+        "allowedZones": [
+          "cell-1",
+          "cell-2"
+        ],
+        "maxSpeedMps": 1.5,
+        "conditions": {
+          "maxWindMps": 10.0,
+          "minVisibilityM": 50.0
+        },
+        "timeWindows": [
+          {
+            "start": "06:00",
+            "end": "18:00"
+          }
+        ]
+      },
+      "observed": {
+        "maxSpeedMps": 1.0,
+        "zones": [
+          "cell-1"
+        ],
+        "conditions": {
+          "maxWindMps": 12.0,
+          "minVisibilityM": 80.0
+        },
+        "timeHm": "09:30"
+      },
+      "expect": {
+        "ok": false,
+        "codes": [
+          "condition_out_of_domain"
+        ]
+      }
+    },
+    {
+      "name": "visibility below the bound",
+      "kind": "check_in_domain",
+      "domain": {
+        "allowedZones": [
+          "cell-1",
+          "cell-2"
+        ],
+        "maxSpeedMps": 1.5,
+        "conditions": {
+          "maxWindMps": 10.0,
+          "minVisibilityM": 50.0
+        },
+        "timeWindows": [
+          {
+            "start": "06:00",
+            "end": "18:00"
+          }
+        ]
+      },
+      "observed": {
+        "maxSpeedMps": 1.0,
+        "zones": [
+          "cell-1"
+        ],
+        "conditions": {
+          "maxWindMps": 5.0,
+          "minVisibilityM": 10.0
+        },
+        "timeHm": "09:30"
+      },
+      "expect": {
+        "ok": false,
+        "codes": [
+          "condition_out_of_domain"
+        ]
+      }
+    },
+    {
+      "name": "time outside every window",
+      "kind": "check_in_domain",
+      "domain": {
+        "allowedZones": [
+          "cell-1",
+          "cell-2"
+        ],
+        "maxSpeedMps": 1.5,
+        "conditions": {
+          "maxWindMps": 10.0,
+          "minVisibilityM": 50.0
+        },
+        "timeWindows": [
+          {
+            "start": "06:00",
+            "end": "18:00"
+          }
+        ]
+      },
+      "observed": {
+        "maxSpeedMps": 1.0,
+        "zones": [
+          "cell-1"
+        ],
+        "conditions": {
+          "maxWindMps": 5.0,
+          "minVisibilityM": 80.0
+        },
+        "timeHm": "20:00"
+      },
+      "expect": {
+        "ok": false,
+        "codes": [
+          "time_out_of_domain"
+        ]
+      }
+    },
+    {
+      "name": "a constrained dimension not observed",
+      "kind": "check_in_domain",
+      "domain": {
+        "allowedZones": [
+          "cell-1",
+          "cell-2"
+        ],
+        "maxSpeedMps": 1.5,
+        "conditions": {
+          "maxWindMps": 10.0,
+          "minVisibilityM": 50.0
+        },
+        "timeWindows": [
+          {
+            "start": "06:00",
+            "end": "18:00"
+          }
+        ]
+      },
+      "observed": {
+        "zones": [
+          "cell-1"
+        ]
+      },
+      "expect": {
+        "ok": false,
+        "codes": [
+          "not_observed",
+          "not_observed",
+          "not_observed"
+        ]
+      }
+    },
+    {
+      "name": "a malformed observation",
+      "kind": "check_in_domain",
+      "domain": {
+        "allowedZones": [
+          "cell-1",
+          "cell-2"
+        ],
+        "maxSpeedMps": 1.5,
+        "conditions": {
+          "maxWindMps": 10.0,
+          "minVisibilityM": 50.0
+        },
+        "timeWindows": [
+          {
+            "start": "06:00",
+            "end": "18:00"
+          }
+        ]
+      },
+      "observed": {
+        "maxSpeedMps": "fast",
+        "zones": [
+          "cell-1"
+        ],
+        "conditions": {
+          "maxWindMps": 5.0,
+          "minVisibilityM": 80.0
+        },
+        "timeHm": "9:30"
+      },
+      "expect": {
+        "ok": false,
+        "codes": [
+          "observed_malformed",
+          "observed_malformed"
+        ]
+      }
+    },
+    {
+      "name": "a malformed domain",
+      "kind": "check_in_domain",
+      "domain": {
+        "maxSpeedMps": -1,
+        "allowedZones": "cell-1",
+        "conditions": {
+          "windMps": 3
+        },
+        "timeWindows": [
+          {
+            "start": "18:00",
+            "end": "06:00"
+          }
+        ]
+      },
+      "observed": {
+        "maxSpeedMps": 1.0,
+        "zones": [
+          "cell-1"
+        ],
+        "conditions": {
+          "maxWindMps": 5.0,
+          "minVisibilityM": 80.0
+        },
+        "timeHm": "09:30"
+      },
+      "expect": {
+        "ok": false,
+        "codes": [
+          "domain_malformed",
+          "domain_malformed",
+          "domain_malformed",
+          "domain_malformed"
+        ]
+      }
+    },
+    {
+      "name": "an empty time-window list allows nothing",
+      "kind": "check_in_domain",
+      "domain": {
+        "timeWindows": []
+      },
+      "observed": {
+        "timeHm": "10:00"
+      },
+      "expect": {
+        "ok": false,
+        "codes": [
+          "time_out_of_domain"
+        ]
+      }
+    },
+    {
+      "name": "an unconstrained domain allows anything",
+      "kind": "check_in_domain",
+      "domain": {},
+      "observed": {},
+      "expect": {
+        "ok": true,
+        "codes": []
+      }
+    },
+    {
+      "name": "a boolean is not a speed",
+      "kind": "check_in_domain",
+      "domain": {
+        "maxSpeedMps": 2.0
+      },
+      "observed": {
+        "maxSpeedMps": true
+      },
+      "expect": {
+        "ok": false,
+        "codes": [
+          "observed_malformed"
+        ]
+      }
+    },
+    {
+      "name": "in-domain conformance verifies",
+      "kind": "odd_conformance",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "ODDConformanceAttestation"
+        ],
+        "issuer": "did:web:robot.example.com",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:robot.example.com",
+          "intervalIndex": 1,
+          "observed": {
+            "maxSpeedMps": 1.0,
+            "zones": [
+              "cell-1"
+            ],
+            "conditions": {
+              "maxWindMps": 5.0,
+              "minVisibilityM": 80.0
+            },
+            "timeHm": "09:30"
+          },
+          "inDomain": true,
+          "reasons": []
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:robot.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2fRc9XDtZzvWFHB2mkKcTHbyv1iLMJ2MGvrq5WkHrmPqLkYWf9d4mKFtyrEASgPGVisM9ts1EanpM78vQu53eUs2"
+        }
+      },
+      "keys": {
+        "did:web:robot.example.com": "IBLLkMpg6OXY2vZuInLSIz4EhtVX6MZhQe2JIBd9frc"
+      },
+      "domain": {
+        "allowedZones": [
+          "cell-1",
+          "cell-2"
+        ],
+        "maxSpeedMps": 1.5,
+        "conditions": {
+          "maxWindMps": 10.0,
+          "minVisibilityM": 50.0
+        },
+        "timeWindows": [
+          {
+            "start": "06:00",
+            "end": "18:00"
+          }
+        ]
+      },
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "ok": true,
+        "inDomain": true
+      }
+    },
+    {
+      "name": "out-of-domain conformance verifies with inDomain false",
+      "kind": "odd_conformance",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "ODDConformanceAttestation"
+        ],
+        "issuer": "did:web:robot.example.com",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:robot.example.com",
+          "intervalIndex": 2,
+          "observed": {
+            "maxSpeedMps": 3.0,
+            "zones": [
+              "cell-1"
+            ],
+            "conditions": {
+              "maxWindMps": 5.0,
+              "minVisibilityM": 80.0
+            },
+            "timeHm": "09:30"
+          },
+          "inDomain": false,
+          "reasons": [
+            "speed_out_of_domain: 3.0 > 1.5"
+          ]
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:robot.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "zNgfwGqpPLALHgPhG5zkSjfuRLF4EdAgfBsypdbLtQPeX4YWN4Z7ghkKqmREiGaTXyBGVXUYsb5CUwtmHwKPRq79"
+        }
+      },
+      "keys": {
+        "did:web:robot.example.com": "IBLLkMpg6OXY2vZuInLSIz4EhtVX6MZhQe2JIBd9frc"
+      },
+      "domain": {
+        "allowedZones": [
+          "cell-1",
+          "cell-2"
+        ],
+        "maxSpeedMps": 1.5,
+        "conditions": {
+          "maxWindMps": 10.0,
+          "minVisibilityM": 50.0
+        },
+        "timeWindows": [
+          {
+            "start": "06:00",
+            "end": "18:00"
+          }
+        ]
+      },
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "ok": true,
+        "inDomain": false
+      }
+    },
+    {
+      "name": "a robot claiming in-domain against its own observations is refused",
+      "kind": "odd_conformance",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "ODDConformanceAttestation"
+        ],
+        "issuer": "did:web:robot.example.com",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:robot.example.com",
+          "intervalIndex": 2,
+          "observed": {
+            "maxSpeedMps": 3.0,
+            "zones": [
+              "cell-1"
+            ],
+            "conditions": {
+              "maxWindMps": 5.0,
+              "minVisibilityM": 80.0
+            },
+            "timeHm": "09:30"
+          },
+          "inDomain": true,
+          "reasons": [
+            "speed_out_of_domain: 3.0 > 1.5"
+          ]
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:robot.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z4DMmoLYpCPjKFSmwacLpXeKD8ckCLJma2qvjhHiyeRVANf1MzfaVtbdtTp6H9eD4bDz4gt2JAQECeLC1CFdpEYvu"
+        }
+      },
+      "keys": {
+        "did:web:robot.example.com": "IBLLkMpg6OXY2vZuInLSIz4EhtVX6MZhQe2JIBd9frc"
+      },
+      "domain": {
+        "allowedZones": [
+          "cell-1",
+          "cell-2"
+        ],
+        "maxSpeedMps": 1.5,
+        "conditions": {
+          "maxWindMps": 10.0,
+          "minVisibilityM": 50.0
+        },
+        "timeWindows": [
+          {
+            "start": "06:00",
+            "end": "18:00"
+          }
+        ]
+      },
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "ok": false,
+        "inDomain": null
+      }
+    },
+    {
+      "name": "a stricter verifier domain refuses the robot's verdict",
+      "kind": "odd_conformance",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "ODDConformanceAttestation"
+        ],
+        "issuer": "did:web:robot.example.com",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:robot.example.com",
+          "intervalIndex": 1,
+          "observed": {
+            "maxSpeedMps": 1.0,
+            "zones": [
+              "cell-1"
+            ],
+            "conditions": {
+              "maxWindMps": 5.0,
+              "minVisibilityM": 80.0
+            },
+            "timeHm": "09:30"
+          },
+          "inDomain": true,
+          "reasons": []
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:robot.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2fRc9XDtZzvWFHB2mkKcTHbyv1iLMJ2MGvrq5WkHrmPqLkYWf9d4mKFtyrEASgPGVisM9ts1EanpM78vQu53eUs2"
+        }
+      },
+      "keys": {
+        "did:web:robot.example.com": "IBLLkMpg6OXY2vZuInLSIz4EhtVX6MZhQe2JIBd9frc"
+      },
+      "domain": {
+        "allowedZones": [
+          "cell-1",
+          "cell-2"
+        ],
+        "maxSpeedMps": 0.5,
+        "conditions": {
+          "maxWindMps": 10.0,
+          "minVisibilityM": 50.0
+        },
+        "timeWindows": [
+          {
+            "start": "06:00",
+            "end": "18:00"
+          }
+        ]
+      },
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "ok": false,
+        "inDomain": null
+      }
+    },
+    {
+      "name": "a conformance attestation about another robot is refused",
+      "kind": "odd_conformance",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "ODDConformanceAttestation"
+        ],
+        "issuer": "did:web:robot.example.com",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:other.example.com",
+          "intervalIndex": 1,
+          "observed": {
+            "maxSpeedMps": 1.0,
+            "zones": [
+              "cell-1"
+            ],
+            "conditions": {
+              "maxWindMps": 5.0,
+              "minVisibilityM": 80.0
+            },
+            "timeHm": "09:30"
+          },
+          "inDomain": true,
+          "reasons": []
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:robot.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z5YPZegrwx7Tvn9LPNxkqY1HNR9Q6pDYn1Kcjq9Xxu8Ck68RLNW3iBvGMPXNhNW6RV7oL17b5J1NX2QF1n6Jhrwq3"
+        }
+      },
+      "keys": {
+        "did:web:robot.example.com": "IBLLkMpg6OXY2vZuInLSIz4EhtVX6MZhQe2JIBd9frc"
+      },
+      "domain": {
+        "allowedZones": [
+          "cell-1",
+          "cell-2"
+        ],
+        "maxSpeedMps": 1.5,
+        "conditions": {
+          "maxWindMps": 10.0,
+          "minVisibilityM": 50.0
+        },
+        "timeWindows": [
+          {
+            "start": "06:00",
+            "end": "18:00"
+          }
+        ]
+      },
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "ok": false,
+        "inDomain": null
+      }
+    },
+    {
+      "name": "in-envelope handover verifies",
+      "kind": "human_handover",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "HumanHandoverCredential"
+        ],
+        "issuer": "did:web:robot.example.com",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:robot.example.com",
+          "recipient": "did:web:person.example.com",
+          "objectId": "cup-7",
+          "envelope": {
+            "forceN": 5.0,
+            "speedMps": 0.2
+          },
+          "inEnvelope": true
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:robot.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "zj1Zh6YqM4sEB6KeTECyUPN8CbSVRqbosfMqntL5GZhv3qy6ELtAgQPoJv8hyzgkhS3u9EQubCDmwxjLu4JRQL53"
+        }
+      },
+      "keys": {
+        "did:web:robot.example.com": "IBLLkMpg6OXY2vZuInLSIz4EhtVX6MZhQe2JIBd9frc"
+      },
+      "scope": {
+        "maxForceN": 20.0,
+        "maxSpeedMps": 1.0,
+        "maxSpeedNearHumansMps": 0.25
+      },
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "an honestly out-of-envelope handover verifies",
+      "kind": "human_handover",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "HumanHandoverCredential"
+        ],
+        "issuer": "did:web:robot.example.com",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:robot.example.com",
+          "recipient": "did:web:person.example.com",
+          "objectId": "cup-8",
+          "envelope": {
+            "forceN": 5.0,
+            "speedMps": 0.5
+          },
+          "inEnvelope": false
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:robot.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "zYSfJikUiBucxZVBHNp5nnwYAL3rTDfvtcqkodvBvTHsVmmHCzsSDuQNsewp5Ft1gYkvNyPHCDuv5wtt8QnvKuAr"
+        }
+      },
+      "keys": {
+        "did:web:robot.example.com": "IBLLkMpg6OXY2vZuInLSIz4EhtVX6MZhQe2JIBd9frc"
+      },
+      "scope": {
+        "maxForceN": 20.0,
+        "maxSpeedMps": 1.0,
+        "maxSpeedNearHumansMps": 0.25
+      },
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "a handover with no verdict outside the verifier scope is refused",
+      "kind": "human_handover",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "HumanHandoverCredential"
+        ],
+        "issuer": "did:web:robot.example.com",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:robot.example.com",
+          "recipient": "did:web:person.example.com",
+          "objectId": "cup-9",
+          "envelope": {
+            "forceN": 5.0,
+            "speedMps": 0.5
+          }
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:robot.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3fNVR9qY7icnrvhzRLRHgwNexBc37C9ukk3tYJokNk5JZR1rbCtMS1zrPaFPKFkG3cFfgDW8cUqCU1pN4MWtv8qT"
+        }
+      },
+      "keys": {
+        "did:web:robot.example.com": "IBLLkMpg6OXY2vZuInLSIz4EhtVX6MZhQe2JIBd9frc"
+      },
+      "scope": {
+        "maxForceN": 20.0,
+        "maxSpeedMps": 1.0,
+        "maxSpeedNearHumansMps": 0.25
+      },
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "ok": false
+      }
+    },
+    {
+      "name": "a handover with no verdict verifies without a scope",
+      "kind": "human_handover",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "HumanHandoverCredential"
+        ],
+        "issuer": "did:web:robot.example.com",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:robot.example.com",
+          "recipient": "did:web:person.example.com",
+          "objectId": "cup-9",
+          "envelope": {
+            "forceN": 5.0,
+            "speedMps": 0.5
+          }
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:robot.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3fNVR9qY7icnrvhzRLRHgwNexBc37C9ukk3tYJokNk5JZR1rbCtMS1zrPaFPKFkG3cFfgDW8cUqCU1pN4MWtv8qT"
+        }
+      },
+      "keys": {
+        "did:web:robot.example.com": "IBLLkMpg6OXY2vZuInLSIz4EhtVX6MZhQe2JIBd9frc"
+      },
+      "scope": null,
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "a false in-envelope claim is refused",
+      "kind": "human_handover",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "HumanHandoverCredential"
+        ],
+        "issuer": "did:web:robot.example.com",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:robot.example.com",
+          "recipient": "did:web:person.example.com",
+          "objectId": "cup-8",
+          "envelope": {
+            "forceN": 5.0,
+            "speedMps": 0.5
+          },
+          "inEnvelope": true
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:robot.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2fmXMSG8GK4y1HtiqNwwKvEU1g4XTE2zx6vkAg1rKmovrgNDQDsVXFbzBRFs1f47unVNRZ8uZY3FCzN5gnnP96yd"
+        }
+      },
+      "keys": {
+        "did:web:robot.example.com": "IBLLkMpg6OXY2vZuInLSIz4EhtVX6MZhQe2JIBd9frc"
+      },
+      "scope": {
+        "maxForceN": 20.0,
+        "maxSpeedMps": 1.0,
+        "maxSpeedNearHumansMps": 0.25
+      },
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "ok": false
+      }
+    },
+    {
+      "name": "a malformed verifier scope fails closed",
+      "kind": "human_handover",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "HumanHandoverCredential"
+        ],
+        "issuer": "did:web:robot.example.com",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:robot.example.com",
+          "recipient": "did:web:person.example.com",
+          "objectId": "cup-7",
+          "envelope": {
+            "forceN": 5.0,
+            "speedMps": 0.2
+          },
+          "inEnvelope": true
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:robot.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "zj1Zh6YqM4sEB6KeTECyUPN8CbSVRqbosfMqntL5GZhv3qy6ELtAgQPoJv8hyzgkhS3u9EQubCDmwxjLu4JRQL53"
+        }
+      },
+      "keys": {
+        "did:web:robot.example.com": "IBLLkMpg6OXY2vZuInLSIz4EhtVX6MZhQe2JIBd9frc"
+      },
+      "scope": {
+        "maxForceN": "20"
+      },
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "ok": false
+      }
+    },
+    {
+      "name": "the recipient's acknowledgement verifies",
+      "kind": "handover_ack",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "HandoverAcknowledgement"
+        ],
+        "issuer": "did:web:person.example.com",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:person.example.com",
+          "handoverRef": "zj1Zh6YqM4sEB6KeTECyUPN8CbSVRqbosfMqntL5GZhv3qy6ELtAgQPoJv8hyzgkhS3u9EQubCDmwxjLu4JRQL53",
+          "objectId": "cup-7"
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:person.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z4AEs8kt48WHCEjkmmSxD9Ng8s36GVmofygzd1oHE4JWqhJyazTo3s8CfvuYR6dxvwiVvC26NXB3bvbrmkdU44PDr"
+        }
+      },
+      "keys": {
+        "did:web:person.example.com": "-AzM3OSuHAeuIIoq35mjEK5CB-Awb6AjYRCwaCe7uNA",
+        "did:web:other.example.com": "xoImN8fTEOxXYnvgC6JZ0lN0n0qvZERwz_vlOjX3MkI"
+      },
+      "handover": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "HumanHandoverCredential"
+        ],
+        "issuer": "did:web:robot.example.com",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:robot.example.com",
+          "recipient": "did:web:person.example.com",
+          "objectId": "cup-7",
+          "envelope": {
+            "forceN": 5.0,
+            "speedMps": 0.2
+          },
+          "inEnvelope": true
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:robot.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "zj1Zh6YqM4sEB6KeTECyUPN8CbSVRqbosfMqntL5GZhv3qy6ELtAgQPoJv8hyzgkhS3u9EQubCDmwxjLu4JRQL53"
+        }
+      },
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "an acknowledgement reused for another handover is refused",
+      "kind": "handover_ack",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "HandoverAcknowledgement"
+        ],
+        "issuer": "did:web:person.example.com",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:person.example.com",
+          "handoverRef": "zj1Zh6YqM4sEB6KeTECyUPN8CbSVRqbosfMqntL5GZhv3qy6ELtAgQPoJv8hyzgkhS3u9EQubCDmwxjLu4JRQL53",
+          "objectId": "cup-7"
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:person.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z4AEs8kt48WHCEjkmmSxD9Ng8s36GVmofygzd1oHE4JWqhJyazTo3s8CfvuYR6dxvwiVvC26NXB3bvbrmkdU44PDr"
+        }
+      },
+      "keys": {
+        "did:web:person.example.com": "-AzM3OSuHAeuIIoq35mjEK5CB-Awb6AjYRCwaCe7uNA",
+        "did:web:other.example.com": "xoImN8fTEOxXYnvgC6JZ0lN0n0qvZERwz_vlOjX3MkI"
+      },
+      "handover": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "HumanHandoverCredential"
+        ],
+        "issuer": "did:web:robot.example.com",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:robot.example.com",
+          "recipient": "did:web:person.example.com",
+          "objectId": "cup-8",
+          "envelope": {
+            "forceN": 5.0,
+            "speedMps": 0.5
+          },
+          "inEnvelope": false
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:robot.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "zYSfJikUiBucxZVBHNp5nnwYAL3rTDfvtcqkodvBvTHsVmmHCzsSDuQNsewp5Ft1gYkvNyPHCDuv5wtt8QnvKuAr"
+        }
+      },
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "ok": false
+      }
+    },
+    {
+      "name": "an acknowledgement from someone other than the recipient is refused",
+      "kind": "handover_ack",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "HandoverAcknowledgement"
+        ],
+        "issuer": "did:web:other.example.com",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:other.example.com",
+          "handoverRef": "zj1Zh6YqM4sEB6KeTECyUPN8CbSVRqbosfMqntL5GZhv3qy6ELtAgQPoJv8hyzgkhS3u9EQubCDmwxjLu4JRQL53",
+          "objectId": "cup-7"
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:other.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2oHiYDK4B7GH3sRt2bnG9GgoLTM4k9Yg27BafTJjPxKjz2YV2PExWbAKSpBDHJ93yj5Vse9DC35kHRW6Kx5fv99v"
+        }
+      },
+      "keys": {
+        "did:web:person.example.com": "-AzM3OSuHAeuIIoq35mjEK5CB-Awb6AjYRCwaCe7uNA",
+        "did:web:other.example.com": "xoImN8fTEOxXYnvgC6JZ0lN0n0qvZERwz_vlOjX3MkI"
+      },
+      "handover": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "HumanHandoverCredential"
+        ],
+        "issuer": "did:web:robot.example.com",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:robot.example.com",
+          "recipient": "did:web:person.example.com",
+          "objectId": "cup-7",
+          "envelope": {
+            "forceN": 5.0,
+            "speedMps": 0.2
+          },
+          "inEnvelope": true
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:robot.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "zj1Zh6YqM4sEB6KeTECyUPN8CbSVRqbosfMqntL5GZhv3qy6ELtAgQPoJv8hyzgkhS3u9EQubCDmwxjLu4JRQL53"
+        }
+      },
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "ok": false
+      }
+    },
+    {
+      "name": "a valid credential's witness verifies",
+      "kind": "validity_witness",
+      "witness": {
+        "credentialId": "urn:cred:3",
+        "leafIndex": 3,
+        "steps": [
+          {
+            "sibling": "uJlzEXZlHhCwbH6mjnWAjI2UfXdCWiiA-HL36p93fpNw",
+            "isRight": false
+          },
+          {
+            "sibling": "ugDPASvUUnNfN8fHD6TNF2BpJHRejB8CbiffVYkGrYdc",
+            "isRight": false
+          },
+          {
+            "sibling": "uFvO7I5lOK3fZZaRiDCxkj_xtNc-P18_CYebXJGKplSs",
+            "isRight": true
+          },
+          {
+            "sibling": "u0UkW_pjMfnUHtQPtPwHmZEB4jJ0b2vzCQ8SAbH7IrnA",
+            "isRight": true
+          }
+        ]
+      },
+      "signedRoot": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "ValiditySetRootCredential"
+        ],
+        "issuer": "did:web:authority.example.com",
+        "credentialSubject": {
+          "id": "did:web:authority.example.com",
+          "epoch": 40,
+          "validSetRoot": "u0LPoK5KE0kcUPW__D1YaXUtOSpi6ZScd4ixjbDYb-BI",
+          "validSetSize": 9
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:authority.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z4AujD7vVixgF7pP4zZu5Nd8ws3nXUYxsGLaLPVm7tEvYvpyJRBmEj5GTR3Dz7htLCizR59zoRrwuXadsj1SnGiir"
+        }
+      },
+      "keys": {
+        "did:web:authority.example.com": "n0lDnp2wlbxBEe0l01eV2DG8VaBH9LHX9q7jd3u0EiA"
+      },
+      "credentialId": "urn:cred:3",
+      "verifierEpoch": 41,
+      "tier": "critical",
+      "maxEpochGap": null,
+      "seenEpoch": null,
+      "expect": {
+        "ok": true,
+        "epoch": 40
+      }
+    },
+    {
+      "name": "a root signed by a did:key attacker with no key source is refused",
+      "kind": "validity_witness",
+      "witness": {
+        "credentialId": "urn:cred:3",
+        "leafIndex": 3,
+        "steps": [
+          {
+            "sibling": "uJlzEXZlHhCwbH6mjnWAjI2UfXdCWiiA-HL36p93fpNw",
+            "isRight": false
+          },
+          {
+            "sibling": "ugDPASvUUnNfN8fHD6TNF2BpJHRejB8CbiffVYkGrYdc",
+            "isRight": false
+          },
+          {
+            "sibling": "uFvO7I5lOK3fZZaRiDCxkj_xtNc-P18_CYebXJGKplSs",
+            "isRight": true
+          },
+          {
+            "sibling": "u0UkW_pjMfnUHtQPtPwHmZEB4jJ0b2vzCQ8SAbH7IrnA",
+            "isRight": true
+          }
+        ]
+      },
+      "signedRoot": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "ValiditySetRootCredential"
+        ],
+        "issuer": "did:key:z6MkfMo6gxqdBhaHMNnmfhgZFBjpCDTkmJMJLoypsBZS9PwD",
+        "credentialSubject": {
+          "id": "did:key:z6MkfMo6gxqdBhaHMNnmfhgZFBjpCDTkmJMJLoypsBZS9PwD",
+          "epoch": 40,
+          "validSetRoot": "u0LPoK5KE0kcUPW__D1YaXUtOSpi6ZScd4ixjbDYb-BI",
+          "validSetSize": 9
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:key:z6MkfMo6gxqdBhaHMNnmfhgZFBjpCDTkmJMJLoypsBZS9PwD#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "zutXuW8kdRronG8iiT1kfcW7A7P9DsDX2VNkrBQwKDX3t6jwsVhJe3fkL3oyYqQPsVHim9fz1XBc2wXcqzTgVWWN"
+        }
+      },
+      "keys": {},
+      "credentialId": "urn:cred:3",
+      "verifierEpoch": 41,
+      "tier": "critical",
+      "maxEpochGap": null,
+      "seenEpoch": null,
+      "expect": {
+        "ok": false,
+        "epoch": null
+      }
+    },
+    {
+      "name": "a witness presented for another credential is refused",
+      "kind": "validity_witness",
+      "witness": {
+        "credentialId": "urn:cred:3",
+        "leafIndex": 3,
+        "steps": [
+          {
+            "sibling": "uJlzEXZlHhCwbH6mjnWAjI2UfXdCWiiA-HL36p93fpNw",
+            "isRight": false
+          },
+          {
+            "sibling": "ugDPASvUUnNfN8fHD6TNF2BpJHRejB8CbiffVYkGrYdc",
+            "isRight": false
+          },
+          {
+            "sibling": "uFvO7I5lOK3fZZaRiDCxkj_xtNc-P18_CYebXJGKplSs",
+            "isRight": true
+          },
+          {
+            "sibling": "u0UkW_pjMfnUHtQPtPwHmZEB4jJ0b2vzCQ8SAbH7IrnA",
+            "isRight": true
+          }
+        ]
+      },
+      "signedRoot": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "ValiditySetRootCredential"
+        ],
+        "issuer": "did:web:authority.example.com",
+        "credentialSubject": {
+          "id": "did:web:authority.example.com",
+          "epoch": 40,
+          "validSetRoot": "u0LPoK5KE0kcUPW__D1YaXUtOSpi6ZScd4ixjbDYb-BI",
+          "validSetSize": 9
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:authority.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z4AujD7vVixgF7pP4zZu5Nd8ws3nXUYxsGLaLPVm7tEvYvpyJRBmEj5GTR3Dz7htLCizR59zoRrwuXadsj1SnGiir"
+        }
+      },
+      "keys": {
+        "did:web:authority.example.com": "n0lDnp2wlbxBEe0l01eV2DG8VaBH9LHX9q7jd3u0EiA"
+      },
+      "credentialId": "urn:cred:4",
+      "verifierEpoch": 41,
+      "tier": "critical",
+      "maxEpochGap": null,
+      "seenEpoch": null,
+      "expect": {
+        "ok": false,
+        "epoch": null
+      }
+    },
+    {
+      "name": "a stale root is refused",
+      "kind": "validity_witness",
+      "witness": {
+        "credentialId": "urn:cred:3",
+        "leafIndex": 3,
+        "steps": [
+          {
+            "sibling": "uJlzEXZlHhCwbH6mjnWAjI2UfXdCWiiA-HL36p93fpNw",
+            "isRight": false
+          },
+          {
+            "sibling": "ugDPASvUUnNfN8fHD6TNF2BpJHRejB8CbiffVYkGrYdc",
+            "isRight": false
+          },
+          {
+            "sibling": "uFvO7I5lOK3fZZaRiDCxkj_xtNc-P18_CYebXJGKplSs",
+            "isRight": true
+          },
+          {
+            "sibling": "u0UkW_pjMfnUHtQPtPwHmZEB4jJ0b2vzCQ8SAbH7IrnA",
+            "isRight": true
+          }
+        ]
+      },
+      "signedRoot": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "ValiditySetRootCredential"
+        ],
+        "issuer": "did:web:authority.example.com",
+        "credentialSubject": {
+          "id": "did:web:authority.example.com",
+          "epoch": 40,
+          "validSetRoot": "u0LPoK5KE0kcUPW__D1YaXUtOSpi6ZScd4ixjbDYb-BI",
+          "validSetSize": 9
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:authority.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z4AujD7vVixgF7pP4zZu5Nd8ws3nXUYxsGLaLPVm7tEvYvpyJRBmEj5GTR3Dz7htLCizR59zoRrwuXadsj1SnGiir"
+        }
+      },
+      "keys": {
+        "did:web:authority.example.com": "n0lDnp2wlbxBEe0l01eV2DG8VaBH9LHX9q7jd3u0EiA"
+      },
+      "credentialId": "urn:cred:3",
+      "verifierEpoch": 45,
+      "tier": "critical",
+      "maxEpochGap": null,
+      "seenEpoch": null,
+      "expect": {
+        "ok": false,
+        "epoch": null
+      }
+    },
+    {
+      "name": "a routine tier tolerates an older root",
+      "kind": "validity_witness",
+      "witness": {
+        "credentialId": "urn:cred:3",
+        "leafIndex": 3,
+        "steps": [
+          {
+            "sibling": "uJlzEXZlHhCwbH6mjnWAjI2UfXdCWiiA-HL36p93fpNw",
+            "isRight": false
+          },
+          {
+            "sibling": "ugDPASvUUnNfN8fHD6TNF2BpJHRejB8CbiffVYkGrYdc",
+            "isRight": false
+          },
+          {
+            "sibling": "uFvO7I5lOK3fZZaRiDCxkj_xtNc-P18_CYebXJGKplSs",
+            "isRight": true
+          },
+          {
+            "sibling": "u0UkW_pjMfnUHtQPtPwHmZEB4jJ0b2vzCQ8SAbH7IrnA",
+            "isRight": true
+          }
+        ]
+      },
+      "signedRoot": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "ValiditySetRootCredential"
+        ],
+        "issuer": "did:web:authority.example.com",
+        "credentialSubject": {
+          "id": "did:web:authority.example.com",
+          "epoch": 40,
+          "validSetRoot": "u0LPoK5KE0kcUPW__D1YaXUtOSpi6ZScd4ixjbDYb-BI",
+          "validSetSize": 9
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:authority.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z4AujD7vVixgF7pP4zZu5Nd8ws3nXUYxsGLaLPVm7tEvYvpyJRBmEj5GTR3Dz7htLCizR59zoRrwuXadsj1SnGiir"
+        }
+      },
+      "keys": {
+        "did:web:authority.example.com": "n0lDnp2wlbxBEe0l01eV2DG8VaBH9LHX9q7jd3u0EiA"
+      },
+      "credentialId": "urn:cred:3",
+      "verifierEpoch": 45,
+      "tier": "routine",
+      "maxEpochGap": null,
+      "seenEpoch": null,
+      "expect": {
+        "ok": true,
+        "epoch": 40
+      }
+    },
+    {
+      "name": "a rolled-back root is refused",
+      "kind": "validity_witness",
+      "witness": {
+        "credentialId": "urn:cred:3",
+        "leafIndex": 3,
+        "steps": [
+          {
+            "sibling": "uJlzEXZlHhCwbH6mjnWAjI2UfXdCWiiA-HL36p93fpNw",
+            "isRight": false
+          },
+          {
+            "sibling": "ugDPASvUUnNfN8fHD6TNF2BpJHRejB8CbiffVYkGrYdc",
+            "isRight": false
+          },
+          {
+            "sibling": "uFvO7I5lOK3fZZaRiDCxkj_xtNc-P18_CYebXJGKplSs",
+            "isRight": true
+          },
+          {
+            "sibling": "u0UkW_pjMfnUHtQPtPwHmZEB4jJ0b2vzCQ8SAbH7IrnA",
+            "isRight": true
+          }
+        ]
+      },
+      "signedRoot": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "ValiditySetRootCredential"
+        ],
+        "issuer": "did:web:authority.example.com",
+        "credentialSubject": {
+          "id": "did:web:authority.example.com",
+          "epoch": 40,
+          "validSetRoot": "u0LPoK5KE0kcUPW__D1YaXUtOSpi6ZScd4ixjbDYb-BI",
+          "validSetSize": 9
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:authority.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z4AujD7vVixgF7pP4zZu5Nd8ws3nXUYxsGLaLPVm7tEvYvpyJRBmEj5GTR3Dz7htLCizR59zoRrwuXadsj1SnGiir"
+        }
+      },
+      "keys": {
+        "did:web:authority.example.com": "n0lDnp2wlbxBEe0l01eV2DG8VaBH9LHX9q7jd3u0EiA"
+      },
+      "credentialId": "urn:cred:3",
+      "verifierEpoch": 41,
+      "tier": "critical",
+      "maxEpochGap": null,
+      "seenEpoch": 41,
+      "expect": {
+        "ok": false,
+        "epoch": null
+      }
+    },
+    {
+      "name": "a root under another key is refused",
+      "kind": "validity_witness",
+      "witness": {
+        "credentialId": "urn:cred:3",
+        "leafIndex": 3,
+        "steps": [
+          {
+            "sibling": "uJlzEXZlHhCwbH6mjnWAjI2UfXdCWiiA-HL36p93fpNw",
+            "isRight": false
+          },
+          {
+            "sibling": "ugDPASvUUnNfN8fHD6TNF2BpJHRejB8CbiffVYkGrYdc",
+            "isRight": false
+          },
+          {
+            "sibling": "uFvO7I5lOK3fZZaRiDCxkj_xtNc-P18_CYebXJGKplSs",
+            "isRight": true
+          },
+          {
+            "sibling": "u0UkW_pjMfnUHtQPtPwHmZEB4jJ0b2vzCQ8SAbH7IrnA",
+            "isRight": true
+          }
+        ]
+      },
+      "signedRoot": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "ValiditySetRootCredential"
+        ],
+        "issuer": "did:web:authority.example.com",
+        "credentialSubject": {
+          "id": "did:web:authority.example.com",
+          "epoch": 40,
+          "validSetRoot": "u0LPoK5KE0kcUPW__D1YaXUtOSpi6ZScd4ixjbDYb-BI",
+          "validSetSize": 9
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:authority.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z4AujD7vVixgF7pP4zZu5Nd8ws3nXUYxsGLaLPVm7tEvYvpyJRBmEj5GTR3Dz7htLCizR59zoRrwuXadsj1SnGiir"
+        }
+      },
+      "keys": {
+        "did:web:authority.example.com": "xoImN8fTEOxXYnvgC6JZ0lN0n0qvZERwz_vlOjX3MkI"
+      },
+      "credentialId": "urn:cred:3",
+      "verifierEpoch": 41,
+      "tier": "critical",
+      "maxEpochGap": null,
+      "seenEpoch": null,
+      "expect": {
+        "ok": false,
+        "epoch": null
+      }
+    },
+    {
+      "name": "a witness longer than 64 steps is refused",
+      "kind": "validity_witness",
+      "witness": {
+        "credentialId": "urn:cred:3",
+        "leafIndex": 3,
+        "steps": [
+          {
+            "sibling": "uJlzEXZlHhCwbH6mjnWAjI2UfXdCWiiA-HL36p93fpNw",
+            "isRight": false
+          },
+          {
+            "sibling": "ugDPASvUUnNfN8fHD6TNF2BpJHRejB8CbiffVYkGrYdc",
+            "isRight": false
+          },
+          {
+            "sibling": "uFvO7I5lOK3fZZaRiDCxkj_xtNc-P18_CYebXJGKplSs",
+            "isRight": true
+          },
+          {
+            "sibling": "u0UkW_pjMfnUHtQPtPwHmZEB4jJ0b2vzCQ8SAbH7IrnA",
+            "isRight": true
+          },
+          {
+            "sibling": "uJlzEXZlHhCwbH6mjnWAjI2UfXdCWiiA-HL36p93fpNw",
+            "isRight": false
+          },
+          {
+            "sibling": "ugDPASvUUnNfN8fHD6TNF2BpJHRejB8CbiffVYkGrYdc",
+            "isRight": false
+          },
+          {
+            "sibling": "uFvO7I5lOK3fZZaRiDCxkj_xtNc-P18_CYebXJGKplSs",
+            "isRight": true
+          },
+          {
+            "sibling": "u0UkW_pjMfnUHtQPtPwHmZEB4jJ0b2vzCQ8SAbH7IrnA",
+            "isRight": true
+          },
+          {
+            "sibling": "uJlzEXZlHhCwbH6mjnWAjI2UfXdCWiiA-HL36p93fpNw",
+            "isRight": false
+          },
+          {
+            "sibling": "ugDPASvUUnNfN8fHD6TNF2BpJHRejB8CbiffVYkGrYdc",
+            "isRight": false
+          },
+          {
+            "sibling": "uFvO7I5lOK3fZZaRiDCxkj_xtNc-P18_CYebXJGKplSs",
+            "isRight": true
+          },
+          {
+            "sibling": "u0UkW_pjMfnUHtQPtPwHmZEB4jJ0b2vzCQ8SAbH7IrnA",
+            "isRight": true
+          },
+          {
+            "sibling": "uJlzEXZlHhCwbH6mjnWAjI2UfXdCWiiA-HL36p93fpNw",
+            "isRight": false
+          },
+          {
+            "sibling": "ugDPASvUUnNfN8fHD6TNF2BpJHRejB8CbiffVYkGrYdc",
+            "isRight": false
+          },
+          {
+            "sibling": "uFvO7I5lOK3fZZaRiDCxkj_xtNc-P18_CYebXJGKplSs",
+            "isRight": true
+          },
+          {
+            "sibling": "u0UkW_pjMfnUHtQPtPwHmZEB4jJ0b2vzCQ8SAbH7IrnA",
+            "isRight": true
+          },
+          {
+            "sibling": "uJlzEXZlHhCwbH6mjnWAjI2UfXdCWiiA-HL36p93fpNw",
+            "isRight": false
+          },
+          {
+            "sibling": "ugDPASvUUnNfN8fHD6TNF2BpJHRejB8CbiffVYkGrYdc",
+            "isRight": false
+          },
+          {
+            "sibling": "uFvO7I5lOK3fZZaRiDCxkj_xtNc-P18_CYebXJGKplSs",
+            "isRight": true
+          },
+          {
+            "sibling": "u0UkW_pjMfnUHtQPtPwHmZEB4jJ0b2vzCQ8SAbH7IrnA",
+            "isRight": true
+          },
+          {
+            "sibling": "uJlzEXZlHhCwbH6mjnWAjI2UfXdCWiiA-HL36p93fpNw",
+            "isRight": false
+          },
+          {
+            "sibling": "ugDPASvUUnNfN8fHD6TNF2BpJHRejB8CbiffVYkGrYdc",
+            "isRight": false
+          },
+          {
+            "sibling": "uFvO7I5lOK3fZZaRiDCxkj_xtNc-P18_CYebXJGKplSs",
+            "isRight": true
+          },
+          {
+            "sibling": "u0UkW_pjMfnUHtQPtPwHmZEB4jJ0b2vzCQ8SAbH7IrnA",
+            "isRight": true
+          },
+          {
+            "sibling": "uJlzEXZlHhCwbH6mjnWAjI2UfXdCWiiA-HL36p93fpNw",
+            "isRight": false
+          },
+          {
+            "sibling": "ugDPASvUUnNfN8fHD6TNF2BpJHRejB8CbiffVYkGrYdc",
+            "isRight": false
+          },
+          {
+            "sibling": "uFvO7I5lOK3fZZaRiDCxkj_xtNc-P18_CYebXJGKplSs",
+            "isRight": true
+          },
+          {
+            "sibling": "u0UkW_pjMfnUHtQPtPwHmZEB4jJ0b2vzCQ8SAbH7IrnA",
+            "isRight": true
+          },
+          {
+            "sibling": "uJlzEXZlHhCwbH6mjnWAjI2UfXdCWiiA-HL36p93fpNw",
+            "isRight": false
+          },
+          {
+            "sibling": "ugDPASvUUnNfN8fHD6TNF2BpJHRejB8CbiffVYkGrYdc",
+            "isRight": false
+          },
+          {
+            "sibling": "uFvO7I5lOK3fZZaRiDCxkj_xtNc-P18_CYebXJGKplSs",
+            "isRight": true
+          },
+          {
+            "sibling": "u0UkW_pjMfnUHtQPtPwHmZEB4jJ0b2vzCQ8SAbH7IrnA",
+            "isRight": true
+          },
+          {
+            "sibling": "uJlzEXZlHhCwbH6mjnWAjI2UfXdCWiiA-HL36p93fpNw",
+            "isRight": false
+          },
+          {
+            "sibling": "ugDPASvUUnNfN8fHD6TNF2BpJHRejB8CbiffVYkGrYdc",
+            "isRight": false
+          },
+          {
+            "sibling": "uFvO7I5lOK3fZZaRiDCxkj_xtNc-P18_CYebXJGKplSs",
+            "isRight": true
+          },
+          {
+            "sibling": "u0UkW_pjMfnUHtQPtPwHmZEB4jJ0b2vzCQ8SAbH7IrnA",
+            "isRight": true
+          },
+          {
+            "sibling": "uJlzEXZlHhCwbH6mjnWAjI2UfXdCWiiA-HL36p93fpNw",
+            "isRight": false
+          },
+          {
+            "sibling": "ugDPASvUUnNfN8fHD6TNF2BpJHRejB8CbiffVYkGrYdc",
+            "isRight": false
+          },
+          {
+            "sibling": "uFvO7I5lOK3fZZaRiDCxkj_xtNc-P18_CYebXJGKplSs",
+            "isRight": true
+          },
+          {
+            "sibling": "u0UkW_pjMfnUHtQPtPwHmZEB4jJ0b2vzCQ8SAbH7IrnA",
+            "isRight": true
+          },
+          {
+            "sibling": "uJlzEXZlHhCwbH6mjnWAjI2UfXdCWiiA-HL36p93fpNw",
+            "isRight": false
+          },
+          {
+            "sibling": "ugDPASvUUnNfN8fHD6TNF2BpJHRejB8CbiffVYkGrYdc",
+            "isRight": false
+          },
+          {
+            "sibling": "uFvO7I5lOK3fZZaRiDCxkj_xtNc-P18_CYebXJGKplSs",
+            "isRight": true
+          },
+          {
+            "sibling": "u0UkW_pjMfnUHtQPtPwHmZEB4jJ0b2vzCQ8SAbH7IrnA",
+            "isRight": true
+          },
+          {
+            "sibling": "uJlzEXZlHhCwbH6mjnWAjI2UfXdCWiiA-HL36p93fpNw",
+            "isRight": false
+          },
+          {
+            "sibling": "ugDPASvUUnNfN8fHD6TNF2BpJHRejB8CbiffVYkGrYdc",
+            "isRight": false
+          },
+          {
+            "sibling": "uFvO7I5lOK3fZZaRiDCxkj_xtNc-P18_CYebXJGKplSs",
+            "isRight": true
+          },
+          {
+            "sibling": "u0UkW_pjMfnUHtQPtPwHmZEB4jJ0b2vzCQ8SAbH7IrnA",
+            "isRight": true
+          },
+          {
+            "sibling": "uJlzEXZlHhCwbH6mjnWAjI2UfXdCWiiA-HL36p93fpNw",
+            "isRight": false
+          },
+          {
+            "sibling": "ugDPASvUUnNfN8fHD6TNF2BpJHRejB8CbiffVYkGrYdc",
+            "isRight": false
+          },
+          {
+            "sibling": "uFvO7I5lOK3fZZaRiDCxkj_xtNc-P18_CYebXJGKplSs",
+            "isRight": true
+          },
+          {
+            "sibling": "u0UkW_pjMfnUHtQPtPwHmZEB4jJ0b2vzCQ8SAbH7IrnA",
+            "isRight": true
+          },
+          {
+            "sibling": "uJlzEXZlHhCwbH6mjnWAjI2UfXdCWiiA-HL36p93fpNw",
+            "isRight": false
+          },
+          {
+            "sibling": "ugDPASvUUnNfN8fHD6TNF2BpJHRejB8CbiffVYkGrYdc",
+            "isRight": false
+          },
+          {
+            "sibling": "uFvO7I5lOK3fZZaRiDCxkj_xtNc-P18_CYebXJGKplSs",
+            "isRight": true
+          },
+          {
+            "sibling": "u0UkW_pjMfnUHtQPtPwHmZEB4jJ0b2vzCQ8SAbH7IrnA",
+            "isRight": true
+          },
+          {
+            "sibling": "uJlzEXZlHhCwbH6mjnWAjI2UfXdCWiiA-HL36p93fpNw",
+            "isRight": false
+          },
+          {
+            "sibling": "ugDPASvUUnNfN8fHD6TNF2BpJHRejB8CbiffVYkGrYdc",
+            "isRight": false
+          },
+          {
+            "sibling": "uFvO7I5lOK3fZZaRiDCxkj_xtNc-P18_CYebXJGKplSs",
+            "isRight": true
+          },
+          {
+            "sibling": "u0UkW_pjMfnUHtQPtPwHmZEB4jJ0b2vzCQ8SAbH7IrnA",
+            "isRight": true
+          },
+          {
+            "sibling": "uJlzEXZlHhCwbH6mjnWAjI2UfXdCWiiA-HL36p93fpNw",
+            "isRight": false
+          },
+          {
+            "sibling": "ugDPASvUUnNfN8fHD6TNF2BpJHRejB8CbiffVYkGrYdc",
+            "isRight": false
+          },
+          {
+            "sibling": "uFvO7I5lOK3fZZaRiDCxkj_xtNc-P18_CYebXJGKplSs",
+            "isRight": true
+          },
+          {
+            "sibling": "u0UkW_pjMfnUHtQPtPwHmZEB4jJ0b2vzCQ8SAbH7IrnA",
+            "isRight": true
+          },
+          {
+            "sibling": "uJlzEXZlHhCwbH6mjnWAjI2UfXdCWiiA-HL36p93fpNw",
+            "isRight": false
+          },
+          {
+            "sibling": "ugDPASvUUnNfN8fHD6TNF2BpJHRejB8CbiffVYkGrYdc",
+            "isRight": false
+          },
+          {
+            "sibling": "uFvO7I5lOK3fZZaRiDCxkj_xtNc-P18_CYebXJGKplSs",
+            "isRight": true
+          },
+          {
+            "sibling": "u0UkW_pjMfnUHtQPtPwHmZEB4jJ0b2vzCQ8SAbH7IrnA",
+            "isRight": true
+          },
+          {
+            "sibling": "uJlzEXZlHhCwbH6mjnWAjI2UfXdCWiiA-HL36p93fpNw",
+            "isRight": false
+          },
+          {
+            "sibling": "ugDPASvUUnNfN8fHD6TNF2BpJHRejB8CbiffVYkGrYdc",
+            "isRight": false
+          },
+          {
+            "sibling": "uFvO7I5lOK3fZZaRiDCxkj_xtNc-P18_CYebXJGKplSs",
+            "isRight": true
+          },
+          {
+            "sibling": "u0UkW_pjMfnUHtQPtPwHmZEB4jJ0b2vzCQ8SAbH7IrnA",
+            "isRight": true
+          },
+          {
+            "sibling": "uJlzEXZlHhCwbH6mjnWAjI2UfXdCWiiA-HL36p93fpNw",
+            "isRight": false
+          },
+          {
+            "sibling": "ugDPASvUUnNfN8fHD6TNF2BpJHRejB8CbiffVYkGrYdc",
+            "isRight": false
+          },
+          {
+            "sibling": "uFvO7I5lOK3fZZaRiDCxkj_xtNc-P18_CYebXJGKplSs",
+            "isRight": true
+          },
+          {
+            "sibling": "u0UkW_pjMfnUHtQPtPwHmZEB4jJ0b2vzCQ8SAbH7IrnA",
+            "isRight": true
+          },
+          {
+            "sibling": "uJlzEXZlHhCwbH6mjnWAjI2UfXdCWiiA-HL36p93fpNw",
+            "isRight": false
+          },
+          {
+            "sibling": "ugDPASvUUnNfN8fHD6TNF2BpJHRejB8CbiffVYkGrYdc",
+            "isRight": false
+          },
+          {
+            "sibling": "uFvO7I5lOK3fZZaRiDCxkj_xtNc-P18_CYebXJGKplSs",
+            "isRight": true
+          },
+          {
+            "sibling": "u0UkW_pjMfnUHtQPtPwHmZEB4jJ0b2vzCQ8SAbH7IrnA",
+            "isRight": true
+          },
+          {
+            "sibling": "uJlzEXZlHhCwbH6mjnWAjI2UfXdCWiiA-HL36p93fpNw",
+            "isRight": false
+          },
+          {
+            "sibling": "ugDPASvUUnNfN8fHD6TNF2BpJHRejB8CbiffVYkGrYdc",
+            "isRight": false
+          },
+          {
+            "sibling": "uFvO7I5lOK3fZZaRiDCxkj_xtNc-P18_CYebXJGKplSs",
+            "isRight": true
+          },
+          {
+            "sibling": "u0UkW_pjMfnUHtQPtPwHmZEB4jJ0b2vzCQ8SAbH7IrnA",
+            "isRight": true
+          },
+          {
+            "sibling": "uJlzEXZlHhCwbH6mjnWAjI2UfXdCWiiA-HL36p93fpNw",
+            "isRight": false
+          },
+          {
+            "sibling": "ugDPASvUUnNfN8fHD6TNF2BpJHRejB8CbiffVYkGrYdc",
+            "isRight": false
+          },
+          {
+            "sibling": "uFvO7I5lOK3fZZaRiDCxkj_xtNc-P18_CYebXJGKplSs",
+            "isRight": true
+          },
+          {
+            "sibling": "u0UkW_pjMfnUHtQPtPwHmZEB4jJ0b2vzCQ8SAbH7IrnA",
+            "isRight": true
+          },
+          {
+            "sibling": "uJlzEXZlHhCwbH6mjnWAjI2UfXdCWiiA-HL36p93fpNw",
+            "isRight": false
+          },
+          {
+            "sibling": "ugDPASvUUnNfN8fHD6TNF2BpJHRejB8CbiffVYkGrYdc",
+            "isRight": false
+          },
+          {
+            "sibling": "uFvO7I5lOK3fZZaRiDCxkj_xtNc-P18_CYebXJGKplSs",
+            "isRight": true
+          },
+          {
+            "sibling": "u0UkW_pjMfnUHtQPtPwHmZEB4jJ0b2vzCQ8SAbH7IrnA",
+            "isRight": true
+          },
+          {
+            "sibling": "uJlzEXZlHhCwbH6mjnWAjI2UfXdCWiiA-HL36p93fpNw",
+            "isRight": false
+          },
+          {
+            "sibling": "ugDPASvUUnNfN8fHD6TNF2BpJHRejB8CbiffVYkGrYdc",
+            "isRight": false
+          },
+          {
+            "sibling": "uFvO7I5lOK3fZZaRiDCxkj_xtNc-P18_CYebXJGKplSs",
+            "isRight": true
+          },
+          {
+            "sibling": "u0UkW_pjMfnUHtQPtPwHmZEB4jJ0b2vzCQ8SAbH7IrnA",
+            "isRight": true
+          },
+          {
+            "sibling": "uJlzEXZlHhCwbH6mjnWAjI2UfXdCWiiA-HL36p93fpNw",
+            "isRight": false
+          },
+          {
+            "sibling": "ugDPASvUUnNfN8fHD6TNF2BpJHRejB8CbiffVYkGrYdc",
+            "isRight": false
+          },
+          {
+            "sibling": "uFvO7I5lOK3fZZaRiDCxkj_xtNc-P18_CYebXJGKplSs",
+            "isRight": true
+          },
+          {
+            "sibling": "u0UkW_pjMfnUHtQPtPwHmZEB4jJ0b2vzCQ8SAbH7IrnA",
+            "isRight": true
+          },
+          {
+            "sibling": "uJlzEXZlHhCwbH6mjnWAjI2UfXdCWiiA-HL36p93fpNw",
+            "isRight": false
+          },
+          {
+            "sibling": "ugDPASvUUnNfN8fHD6TNF2BpJHRejB8CbiffVYkGrYdc",
+            "isRight": false
+          },
+          {
+            "sibling": "uFvO7I5lOK3fZZaRiDCxkj_xtNc-P18_CYebXJGKplSs",
+            "isRight": true
+          },
+          {
+            "sibling": "u0UkW_pjMfnUHtQPtPwHmZEB4jJ0b2vzCQ8SAbH7IrnA",
+            "isRight": true
+          },
+          {
+            "sibling": "uJlzEXZlHhCwbH6mjnWAjI2UfXdCWiiA-HL36p93fpNw",
+            "isRight": false
+          },
+          {
+            "sibling": "ugDPASvUUnNfN8fHD6TNF2BpJHRejB8CbiffVYkGrYdc",
+            "isRight": false
+          },
+          {
+            "sibling": "uFvO7I5lOK3fZZaRiDCxkj_xtNc-P18_CYebXJGKplSs",
+            "isRight": true
+          },
+          {
+            "sibling": "u0UkW_pjMfnUHtQPtPwHmZEB4jJ0b2vzCQ8SAbH7IrnA",
+            "isRight": true
+          },
+          {
+            "sibling": "uJlzEXZlHhCwbH6mjnWAjI2UfXdCWiiA-HL36p93fpNw",
+            "isRight": false
+          },
+          {
+            "sibling": "ugDPASvUUnNfN8fHD6TNF2BpJHRejB8CbiffVYkGrYdc",
+            "isRight": false
+          },
+          {
+            "sibling": "uFvO7I5lOK3fZZaRiDCxkj_xtNc-P18_CYebXJGKplSs",
+            "isRight": true
+          },
+          {
+            "sibling": "u0UkW_pjMfnUHtQPtPwHmZEB4jJ0b2vzCQ8SAbH7IrnA",
+            "isRight": true
+          },
+          {
+            "sibling": "uJlzEXZlHhCwbH6mjnWAjI2UfXdCWiiA-HL36p93fpNw",
+            "isRight": false
+          },
+          {
+            "sibling": "ugDPASvUUnNfN8fHD6TNF2BpJHRejB8CbiffVYkGrYdc",
+            "isRight": false
+          },
+          {
+            "sibling": "uFvO7I5lOK3fZZaRiDCxkj_xtNc-P18_CYebXJGKplSs",
+            "isRight": true
+          },
+          {
+            "sibling": "u0UkW_pjMfnUHtQPtPwHmZEB4jJ0b2vzCQ8SAbH7IrnA",
+            "isRight": true
+          },
+          {
+            "sibling": "uJlzEXZlHhCwbH6mjnWAjI2UfXdCWiiA-HL36p93fpNw",
+            "isRight": false
+          },
+          {
+            "sibling": "ugDPASvUUnNfN8fHD6TNF2BpJHRejB8CbiffVYkGrYdc",
+            "isRight": false
+          },
+          {
+            "sibling": "uFvO7I5lOK3fZZaRiDCxkj_xtNc-P18_CYebXJGKplSs",
+            "isRight": true
+          },
+          {
+            "sibling": "u0UkW_pjMfnUHtQPtPwHmZEB4jJ0b2vzCQ8SAbH7IrnA",
+            "isRight": true
+          }
+        ]
+      },
+      "signedRoot": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "ValiditySetRootCredential"
+        ],
+        "issuer": "did:web:authority.example.com",
+        "credentialSubject": {
+          "id": "did:web:authority.example.com",
+          "epoch": 40,
+          "validSetRoot": "u0LPoK5KE0kcUPW__D1YaXUtOSpi6ZScd4ixjbDYb-BI",
+          "validSetSize": 9
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:authority.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z4AujD7vVixgF7pP4zZu5Nd8ws3nXUYxsGLaLPVm7tEvYvpyJRBmEj5GTR3Dz7htLCizR59zoRrwuXadsj1SnGiir"
+        }
+      },
+      "keys": {
+        "did:web:authority.example.com": "n0lDnp2wlbxBEe0l01eV2DG8VaBH9LHX9q7jd3u0EiA"
+      },
+      "credentialId": "urn:cred:3",
+      "verifierEpoch": 41,
+      "tier": "critical",
+      "maxEpochGap": null,
+      "seenEpoch": null,
+      "expect": {
+        "ok": false,
+        "epoch": null
+      }
+    },
+    {
+      "name": "a step side that is not a boolean is refused",
+      "kind": "validity_witness",
+      "witness": {
+        "credentialId": "urn:cred:3",
+        "leafIndex": 3,
+        "steps": [
+          {
+            "sibling": "uJlzEXZlHhCwbH6mjnWAjI2UfXdCWiiA-HL36p93fpNw",
+            "isRight": 1
+          },
+          {
+            "sibling": "ugDPASvUUnNfN8fHD6TNF2BpJHRejB8CbiffVYkGrYdc",
+            "isRight": false
+          },
+          {
+            "sibling": "uFvO7I5lOK3fZZaRiDCxkj_xtNc-P18_CYebXJGKplSs",
+            "isRight": true
+          },
+          {
+            "sibling": "u0UkW_pjMfnUHtQPtPwHmZEB4jJ0b2vzCQ8SAbH7IrnA",
+            "isRight": true
+          }
+        ]
+      },
+      "signedRoot": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "ValiditySetRootCredential"
+        ],
+        "issuer": "did:web:authority.example.com",
+        "credentialSubject": {
+          "id": "did:web:authority.example.com",
+          "epoch": 40,
+          "validSetRoot": "u0LPoK5KE0kcUPW__D1YaXUtOSpi6ZScd4ixjbDYb-BI",
+          "validSetSize": 9
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:authority.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z4AujD7vVixgF7pP4zZu5Nd8ws3nXUYxsGLaLPVm7tEvYvpyJRBmEj5GTR3Dz7htLCizR59zoRrwuXadsj1SnGiir"
+        }
+      },
+      "keys": {
+        "did:web:authority.example.com": "n0lDnp2wlbxBEe0l01eV2DG8VaBH9LHX9q7jd3u0EiA"
+      },
+      "credentialId": "urn:cred:3",
+      "verifierEpoch": 41,
+      "tier": "critical",
+      "maxEpochGap": null,
+      "seenEpoch": null,
+      "expect": {
+        "ok": false,
+        "epoch": null
+      }
+    },
+    {
+      "name": "a root naming another subject is refused",
+      "kind": "validity_witness",
+      "witness": {
+        "credentialId": "urn:cred:3",
+        "leafIndex": 3,
+        "steps": [
+          {
+            "sibling": "uJlzEXZlHhCwbH6mjnWAjI2UfXdCWiiA-HL36p93fpNw",
+            "isRight": false
+          },
+          {
+            "sibling": "ugDPASvUUnNfN8fHD6TNF2BpJHRejB8CbiffVYkGrYdc",
+            "isRight": false
+          },
+          {
+            "sibling": "uFvO7I5lOK3fZZaRiDCxkj_xtNc-P18_CYebXJGKplSs",
+            "isRight": true
+          },
+          {
+            "sibling": "u0UkW_pjMfnUHtQPtPwHmZEB4jJ0b2vzCQ8SAbH7IrnA",
+            "isRight": true
+          }
+        ]
+      },
+      "signedRoot": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "ValiditySetRootCredential"
+        ],
+        "issuer": "did:web:authority.example.com",
+        "credentialSubject": {
+          "id": "did:web:other.example.com",
+          "epoch": 40,
+          "validSetRoot": "u0LPoK5KE0kcUPW__D1YaXUtOSpi6ZScd4ixjbDYb-BI",
+          "validSetSize": 9
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:authority.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z66Km6H1WdeW2dKygwrFSY1MgzafoUKqBXvsjZ34iqEFZSNkD57Hc2taKGTgJDZHSmrjiQuyj86T8dWHkxMTkS4B1"
+        }
+      },
+      "keys": {
+        "did:web:authority.example.com": "n0lDnp2wlbxBEe0l01eV2DG8VaBH9LHX9q7jd3u0EiA"
+      },
+      "credentialId": "urn:cred:3",
+      "verifierEpoch": 41,
+      "tier": "critical",
+      "maxEpochGap": null,
+      "seenEpoch": null,
+      "expect": {
+        "ok": false,
+        "epoch": null
+      }
+    },
+    {
+      "name": "a tampered sibling is refused",
+      "kind": "validity_witness",
+      "witness": {
+        "credentialId": "urn:cred:3",
+        "leafIndex": 3,
+        "steps": [
+          {
+            "sibling": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "isRight": false
+          },
+          {
+            "sibling": "ugDPASvUUnNfN8fHD6TNF2BpJHRejB8CbiffVYkGrYdc",
+            "isRight": false
+          },
+          {
+            "sibling": "uFvO7I5lOK3fZZaRiDCxkj_xtNc-P18_CYebXJGKplSs",
+            "isRight": true
+          },
+          {
+            "sibling": "u0UkW_pjMfnUHtQPtPwHmZEB4jJ0b2vzCQ8SAbH7IrnA",
+            "isRight": true
+          }
+        ]
+      },
+      "signedRoot": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "ValiditySetRootCredential"
+        ],
+        "issuer": "did:web:authority.example.com",
+        "credentialSubject": {
+          "id": "did:web:authority.example.com",
+          "epoch": 40,
+          "validSetRoot": "u0LPoK5KE0kcUPW__D1YaXUtOSpi6ZScd4ixjbDYb-BI",
+          "validSetSize": 9
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:authority.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z4AujD7vVixgF7pP4zZu5Nd8ws3nXUYxsGLaLPVm7tEvYvpyJRBmEj5GTR3Dz7htLCizR59zoRrwuXadsj1SnGiir"
+        }
+      },
+      "keys": {
+        "did:web:authority.example.com": "n0lDnp2wlbxBEe0l01eV2DG8VaBH9LHX9q7jd3u0EiA"
+      },
+      "credentialId": "urn:cred:3",
+      "verifierEpoch": 41,
+      "tier": "critical",
+      "maxEpochGap": null,
+      "seenEpoch": null,
+      "expect": {
+        "ok": false,
+        "epoch": null
+      }
+    },
+    {
+      "name": "a fresh verified snapshot with a clear bit allows a critical action",
+      "kind": "snapshot_freshness",
+      "tier": "critical",
+      "credentialStatus": {
+        "id": "https://authority.example.com/status/1#3",
+        "type": "BitstringStatusListEntry",
+        "statusPurpose": "revocation",
+        "statusListIndex": "3",
+        "statusListCredential": "https://authority.example.com/status/1"
+      },
+      "snapshot": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2"
+        ],
+        "id": "https://authority.example.com/status/1",
+        "type": [
+          "VerifiableCredential",
+          "BitstringStatusListCredential"
+        ],
+        "issuer": "did:web:authority.example.com",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "validUntil": "2026-01-01T01:00:00Z",
+        "credentialSubject": {
+          "id": "https://authority.example.com/status/1#list",
+          "type": "BitstringStatusList",
+          "statusPurpose": "revocation",
+          "encodedList": "uH4sIAAAAAAAC_-3BIQEAAAACIP1_2hkWoAEAAAAAAAAAAAAAAAAAAADeBjn7xTYAQAAA"
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:authority.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3FdCRWsJnngy4J69u9jYh9KH4pJu9c1mueKseKS7opeM29zQ2FdRwQYCcTwfw4AovCETVH5jw1ZSe8XGqasxDSpC"
+        }
+      },
+      "credentialIssuer": "did:web:authority.example.com",
+      "keys": {
+        "did:web:authority.example.com": "n0lDnp2wlbxBEe0l01eV2DG8VaBH9LHX9q7jd3u0EiA",
+        "did:web:other.example.com": "xoImN8fTEOxXYnvgC6JZ0lN0n0qvZERwz_vlOjX3MkI"
+      },
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "allow": true,
+        "tier": "critical",
+        "stalenessSeconds": 120
+      }
+    },
+    {
+      "name": "a set bit always denies",
+      "kind": "snapshot_freshness",
+      "tier": "routine",
+      "credentialStatus": {
+        "id": "https://authority.example.com/status/1#7",
+        "type": "BitstringStatusListEntry",
+        "statusPurpose": "revocation",
+        "statusListIndex": "7",
+        "statusListCredential": "https://authority.example.com/status/1"
+      },
+      "snapshot": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2"
+        ],
+        "id": "https://authority.example.com/status/1",
+        "type": [
+          "VerifiableCredential",
+          "BitstringStatusListCredential"
+        ],
+        "issuer": "did:web:authority.example.com",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "validUntil": "2026-01-01T01:00:00Z",
+        "credentialSubject": {
+          "id": "https://authority.example.com/status/1#list",
+          "type": "BitstringStatusList",
+          "statusPurpose": "revocation",
+          "encodedList": "uH4sIAAAAAAAC_-3BIQEAAAACIP1_2hkWoAEAAAAAAAAAAAAAAAAAAADeBjn7xTYAQAAA"
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:authority.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3FdCRWsJnngy4J69u9jYh9KH4pJu9c1mueKseKS7opeM29zQ2FdRwQYCcTwfw4AovCETVH5jw1ZSe8XGqasxDSpC"
+        }
+      },
+      "credentialIssuer": "did:web:authority.example.com",
+      "keys": {
+        "did:web:authority.example.com": "n0lDnp2wlbxBEe0l01eV2DG8VaBH9LHX9q7jd3u0EiA",
+        "did:web:other.example.com": "xoImN8fTEOxXYnvgC6JZ0lN0n0qvZERwz_vlOjX3MkI"
+      },
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "allow": false,
+        "tier": "routine",
+        "stalenessSeconds": null
+      }
+    },
+    {
+      "name": "an entry that does not fit the snapshot denies",
+      "kind": "snapshot_freshness",
+      "tier": "routine",
+      "credentialStatus": {
+        "id": "https://authority.example.com/status/1#999999",
+        "type": "BitstringStatusListEntry",
+        "statusPurpose": "revocation",
+        "statusListIndex": "999999",
+        "statusListCredential": "https://authority.example.com/status/1"
+      },
+      "snapshot": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2"
+        ],
+        "id": "https://authority.example.com/status/1",
+        "type": [
+          "VerifiableCredential",
+          "BitstringStatusListCredential"
+        ],
+        "issuer": "did:web:authority.example.com",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "validUntil": "2026-01-01T01:00:00Z",
+        "credentialSubject": {
+          "id": "https://authority.example.com/status/1#list",
+          "type": "BitstringStatusList",
+          "statusPurpose": "revocation",
+          "encodedList": "uH4sIAAAAAAAC_-3BIQEAAAACIP1_2hkWoAEAAAAAAAAAAAAAAAAAAADeBjn7xTYAQAAA"
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:authority.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3FdCRWsJnngy4J69u9jYh9KH4pJu9c1mueKseKS7opeM29zQ2FdRwQYCcTwfw4AovCETVH5jw1ZSe8XGqasxDSpC"
+        }
+      },
+      "credentialIssuer": "did:web:authority.example.com",
+      "keys": {
+        "did:web:authority.example.com": "n0lDnp2wlbxBEe0l01eV2DG8VaBH9LHX9q7jd3u0EiA",
+        "did:web:other.example.com": "xoImN8fTEOxXYnvgC6JZ0lN0n0qvZERwz_vlOjX3MkI"
+      },
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "allow": false,
+        "tier": "routine",
+        "stalenessSeconds": null
+      }
+    },
+    {
+      "name": "a snapshot older than the critical budget denies",
+      "kind": "snapshot_freshness",
+      "tier": "critical",
+      "credentialStatus": {
+        "id": "https://authority.example.com/status/1#3",
+        "type": "BitstringStatusListEntry",
+        "statusPurpose": "revocation",
+        "statusListIndex": "3",
+        "statusListCredential": "https://authority.example.com/status/1"
+      },
+      "snapshot": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2"
+        ],
+        "id": "https://authority.example.com/status/1",
+        "type": [
+          "VerifiableCredential",
+          "BitstringStatusListCredential"
+        ],
+        "issuer": "did:web:authority.example.com",
+        "validFrom": "2025-12-27T00:00:00Z",
+        "validUntil": "2026-01-26T00:00:00Z",
+        "credentialSubject": {
+          "id": "https://authority.example.com/status/1#list",
+          "type": "BitstringStatusList",
+          "statusPurpose": "revocation",
+          "encodedList": "uH4sIAAAAAAAC_-3BIQEAAAACIP1_2hkWoAEAAAAAAAAAAAAAAAAAAADeBjn7xTYAQAAA"
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2025-12-27T00:00:00Z",
+          "verificationMethod": "did:web:authority.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2FeF8AyNx6Uy4HnWomNpGhPCybhoNZTbZqwbdK1XRD4PoMrrYVz8DZWRFEKmRSngejAnwiGmKGwizCxAf7JRrigc"
+        }
+      },
+      "credentialIssuer": "did:web:authority.example.com",
+      "keys": {
+        "did:web:authority.example.com": "n0lDnp2wlbxBEe0l01eV2DG8VaBH9LHX9q7jd3u0EiA",
+        "did:web:other.example.com": "xoImN8fTEOxXYnvgC6JZ0lN0n0qvZERwz_vlOjX3MkI"
+      },
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "allow": false,
+        "tier": "critical",
+        "stalenessSeconds": 432120
+      }
+    },
+    {
+      "name": "the same old snapshot is fine for routine",
+      "kind": "snapshot_freshness",
+      "tier": "routine",
+      "credentialStatus": {
+        "id": "https://authority.example.com/status/1#3",
+        "type": "BitstringStatusListEntry",
+        "statusPurpose": "revocation",
+        "statusListIndex": "3",
+        "statusListCredential": "https://authority.example.com/status/1"
+      },
+      "snapshot": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2"
+        ],
+        "id": "https://authority.example.com/status/1",
+        "type": [
+          "VerifiableCredential",
+          "BitstringStatusListCredential"
+        ],
+        "issuer": "did:web:authority.example.com",
+        "validFrom": "2025-12-27T00:00:00Z",
+        "validUntil": "2026-01-26T00:00:00Z",
+        "credentialSubject": {
+          "id": "https://authority.example.com/status/1#list",
+          "type": "BitstringStatusList",
+          "statusPurpose": "revocation",
+          "encodedList": "uH4sIAAAAAAAC_-3BIQEAAAACIP1_2hkWoAEAAAAAAAAAAAAAAAAAAADeBjn7xTYAQAAA"
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2025-12-27T00:00:00Z",
+          "verificationMethod": "did:web:authority.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2FeF8AyNx6Uy4HnWomNpGhPCybhoNZTbZqwbdK1XRD4PoMrrYVz8DZWRFEKmRSngejAnwiGmKGwizCxAf7JRrigc"
+        }
+      },
+      "credentialIssuer": "did:web:authority.example.com",
+      "keys": {
+        "did:web:authority.example.com": "n0lDnp2wlbxBEe0l01eV2DG8VaBH9LHX9q7jd3u0EiA",
+        "did:web:other.example.com": "xoImN8fTEOxXYnvgC6JZ0lN0n0qvZERwz_vlOjX3MkI"
+      },
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "allow": true,
+        "tier": "routine",
+        "stalenessSeconds": 432120
+      }
+    },
+    {
+      "name": "a snapshot from another issuer counts as none (critical)",
+      "kind": "snapshot_freshness",
+      "tier": "critical",
+      "credentialStatus": {
+        "id": "https://authority.example.com/status/1#3",
+        "type": "BitstringStatusListEntry",
+        "statusPurpose": "revocation",
+        "statusListIndex": "3",
+        "statusListCredential": "https://authority.example.com/status/1"
+      },
+      "snapshot": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2"
+        ],
+        "id": "https://authority.example.com/status/1",
+        "type": [
+          "VerifiableCredential",
+          "BitstringStatusListCredential"
+        ],
+        "issuer": "did:web:other.example.com",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "validUntil": "2026-01-01T01:00:00Z",
+        "credentialSubject": {
+          "id": "https://authority.example.com/status/1#list",
+          "type": "BitstringStatusList",
+          "statusPurpose": "revocation",
+          "encodedList": "uH4sIAAAAAAAC_-3BIQEAAAACIP1_2hkWoAEAAAAAAAAAAAAAAAAAAADeBjn7xTYAQAAA"
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:other.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "zP78waYwibQK9SqvVEtMVDRWqtVkaFMbrQySVjYGZAKVJFQeRnMg21ppsrfcFSmxfXGZSzeXy4RhdzJsYsgY86T5"
+        }
+      },
+      "credentialIssuer": "did:web:authority.example.com",
+      "keys": {
+        "did:web:authority.example.com": "n0lDnp2wlbxBEe0l01eV2DG8VaBH9LHX9q7jd3u0EiA",
+        "did:web:other.example.com": "xoImN8fTEOxXYnvgC6JZ0lN0n0qvZERwz_vlOjX3MkI"
+      },
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "allow": false,
+        "tier": "critical",
+        "stalenessSeconds": null
+      }
+    },
+    {
+      "name": "a snapshot from another issuer counts as none (routine)",
+      "kind": "snapshot_freshness",
+      "tier": "routine",
+      "credentialStatus": {
+        "id": "https://authority.example.com/status/1#3",
+        "type": "BitstringStatusListEntry",
+        "statusPurpose": "revocation",
+        "statusListIndex": "3",
+        "statusListCredential": "https://authority.example.com/status/1"
+      },
+      "snapshot": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2"
+        ],
+        "id": "https://authority.example.com/status/1",
+        "type": [
+          "VerifiableCredential",
+          "BitstringStatusListCredential"
+        ],
+        "issuer": "did:web:other.example.com",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "validUntil": "2026-01-01T01:00:00Z",
+        "credentialSubject": {
+          "id": "https://authority.example.com/status/1#list",
+          "type": "BitstringStatusList",
+          "statusPurpose": "revocation",
+          "encodedList": "uH4sIAAAAAAAC_-3BIQEAAAACIP1_2hkWoAEAAAAAAAAAAAAAAAAAAADeBjn7xTYAQAAA"
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:other.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "zP78waYwibQK9SqvVEtMVDRWqtVkaFMbrQySVjYGZAKVJFQeRnMg21ppsrfcFSmxfXGZSzeXy4RhdzJsYsgY86T5"
+        }
+      },
+      "credentialIssuer": "did:web:authority.example.com",
+      "keys": {
+        "did:web:authority.example.com": "n0lDnp2wlbxBEe0l01eV2DG8VaBH9LHX9q7jd3u0EiA",
+        "did:web:other.example.com": "xoImN8fTEOxXYnvgC6JZ0lN0n0qvZERwz_vlOjX3MkI"
+      },
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "allow": true,
+        "tier": "routine",
+        "stalenessSeconds": null
+      }
+    },
+    {
+      "name": "a re-dated snapshot no longer verifies",
+      "kind": "snapshot_freshness",
+      "tier": "critical",
+      "credentialStatus": {
+        "id": "https://authority.example.com/status/1#3",
+        "type": "BitstringStatusListEntry",
+        "statusPurpose": "revocation",
+        "statusListIndex": "3",
+        "statusListCredential": "https://authority.example.com/status/1"
+      },
+      "snapshot": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2"
+        ],
+        "id": "https://authority.example.com/status/1",
+        "type": [
+          "VerifiableCredential",
+          "BitstringStatusListCredential"
+        ],
+        "issuer": "did:web:authority.example.com",
+        "validFrom": "2026-01-01T00:01:00Z",
+        "validUntil": "2026-01-01T01:00:00Z",
+        "credentialSubject": {
+          "id": "https://authority.example.com/status/1#list",
+          "type": "BitstringStatusList",
+          "statusPurpose": "revocation",
+          "encodedList": "uH4sIAAAAAAAC_-3BIQEAAAACIP1_2hkWoAEAAAAAAAAAAAAAAAAAAADeBjn7xTYAQAAA"
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:authority.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3FdCRWsJnngy4J69u9jYh9KH4pJu9c1mueKseKS7opeM29zQ2FdRwQYCcTwfw4AovCETVH5jw1ZSe8XGqasxDSpC"
+        }
+      },
+      "credentialIssuer": "did:web:authority.example.com",
+      "keys": {
+        "did:web:authority.example.com": "n0lDnp2wlbxBEe0l01eV2DG8VaBH9LHX9q7jd3u0EiA",
+        "did:web:other.example.com": "xoImN8fTEOxXYnvgC6JZ0lN0n0qvZERwz_vlOjX3MkI"
+      },
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "allow": false,
+        "tier": "critical",
+        "stalenessSeconds": null
+      }
+    },
+    {
+      "name": "no snapshot denies a sensitive action",
+      "kind": "snapshot_freshness",
+      "tier": "sensitive",
+      "credentialStatus": null,
+      "snapshot": null,
+      "credentialIssuer": "did:web:authority.example.com",
+      "keys": {
+        "did:web:authority.example.com": "n0lDnp2wlbxBEe0l01eV2DG8VaBH9LHX9q7jd3u0EiA",
+        "did:web:other.example.com": "xoImN8fTEOxXYnvgC6JZ0lN0n0qvZERwz_vlOjX3MkI"
+      },
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "allow": false,
+        "tier": "sensitive",
+        "stalenessSeconds": null
+      }
+    },
+    {
+      "name": "an unknown tier is critical",
+      "kind": "snapshot_freshness",
+      "tier": "urgent",
+      "credentialStatus": {
+        "id": "https://authority.example.com/status/1#3",
+        "type": "BitstringStatusListEntry",
+        "statusPurpose": "revocation",
+        "statusListIndex": "3",
+        "statusListCredential": "https://authority.example.com/status/1"
+      },
+      "snapshot": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2"
+        ],
+        "id": "https://authority.example.com/status/1",
+        "type": [
+          "VerifiableCredential",
+          "BitstringStatusListCredential"
+        ],
+        "issuer": "did:web:authority.example.com",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "validUntil": "2026-01-01T01:00:00Z",
+        "credentialSubject": {
+          "id": "https://authority.example.com/status/1#list",
+          "type": "BitstringStatusList",
+          "statusPurpose": "revocation",
+          "encodedList": "uH4sIAAAAAAAC_-3BIQEAAAACIP1_2hkWoAEAAAAAAAAAAAAAAAAAAADeBjn7xTYAQAAA"
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:authority.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3FdCRWsJnngy4J69u9jYh9KH4pJu9c1mueKseKS7opeM29zQ2FdRwQYCcTwfw4AovCETVH5jw1ZSe8XGqasxDSpC"
+        }
+      },
+      "credentialIssuer": "did:web:authority.example.com",
+      "keys": {
+        "did:web:authority.example.com": "n0lDnp2wlbxBEe0l01eV2DG8VaBH9LHX9q7jd3u0EiA",
+        "did:web:other.example.com": "xoImN8fTEOxXYnvgC6JZ0lN0n0qvZERwz_vlOjX3MkI"
+      },
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "allow": true,
+        "tier": "critical",
+        "stalenessSeconds": 120
+      }
+    },
+    {
+      "name": "a snapshot dated in the future is unusable",
+      "kind": "snapshot_freshness",
+      "tier": "critical",
+      "credentialStatus": {
+        "id": "https://authority.example.com/status/1#3",
+        "type": "BitstringStatusListEntry",
+        "statusPurpose": "revocation",
+        "statusListIndex": "3",
+        "statusListCredential": "https://authority.example.com/status/1"
+      },
+      "snapshot": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2"
+        ],
+        "id": "https://authority.example.com/status/1",
+        "type": [
+          "VerifiableCredential",
+          "BitstringStatusListCredential"
+        ],
+        "issuer": "did:web:authority.example.com",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "validUntil": "2026-01-01T01:00:00Z",
+        "credentialSubject": {
+          "id": "https://authority.example.com/status/1#list",
+          "type": "BitstringStatusList",
+          "statusPurpose": "revocation",
+          "encodedList": "uH4sIAAAAAAAC_-3BIQEAAAACIP1_2hkWoAEAAAAAAAAAAAAAAAAAAADeBjn7xTYAQAAA"
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:authority.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3FdCRWsJnngy4J69u9jYh9KH4pJu9c1mueKseKS7opeM29zQ2FdRwQYCcTwfw4AovCETVH5jw1ZSe8XGqasxDSpC"
+        }
+      },
+      "credentialIssuer": "did:web:authority.example.com",
+      "keys": {
+        "did:web:authority.example.com": "n0lDnp2wlbxBEe0l01eV2DG8VaBH9LHX9q7jd3u0EiA",
+        "did:web:other.example.com": "xoImN8fTEOxXYnvgC6JZ0lN0n0qvZERwz_vlOjX3MkI"
+      },
+      "now": "2025-12-31T23:55:00Z",
+      "expect": {
+        "allow": false,
+        "tier": "critical",
+        "stalenessSeconds": null
+      }
+    },
+    {
+      "name": "a set bit in a signed list is revoked",
+      "kind": "status_check",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "RobotIdentityCredential"
+        ],
+        "issuer": "did:web:authority.example.com",
+        "credentialSubject": {
+          "id": "did:web:robot.example.com"
+        },
+        "credentialStatus": {
+          "id": "https://authority.example.com/status/1#7",
+          "type": "BitstringStatusListEntry",
+          "statusPurpose": "revocation",
+          "statusListIndex": "7",
+          "statusListCredential": "https://authority.example.com/status/1"
+        }
+      },
+      "statusList": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2"
+        ],
+        "id": "https://authority.example.com/status/1",
+        "type": [
+          "VerifiableCredential",
+          "BitstringStatusListCredential"
+        ],
+        "issuer": "did:web:authority.example.com",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "validUntil": "2026-01-01T01:00:00Z",
+        "credentialSubject": {
+          "id": "https://authority.example.com/status/1#list",
+          "type": "BitstringStatusList",
+          "statusPurpose": "revocation",
+          "encodedList": "uH4sIAAAAAAAC_-3BIQEAAAACIP1_2hkWoAEAAAAAAAAAAAAAAAAAAADeBjn7xTYAQAAA"
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:authority.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3FdCRWsJnngy4J69u9jYh9KH4pJu9c1mueKseKS7opeM29zQ2FdRwQYCcTwfw4AovCETVH5jw1ZSe8XGqasxDSpC"
+        }
+      },
+      "keys": {
+        "did:web:authority.example.com": "n0lDnp2wlbxBEe0l01eV2DG8VaBH9LHX9q7jd3u0EiA",
+        "did:web:other.example.com": "xoImN8fTEOxXYnvgC6JZ0lN0n0qvZERwz_vlOjX3MkI"
+      },
+      "expect": {
+        "result": true,
+        "error": false
+      }
+    },
+    {
+      "name": "a clear bit in a signed list is not revoked",
+      "kind": "status_check",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "RobotIdentityCredential"
+        ],
+        "issuer": "did:web:authority.example.com",
+        "credentialSubject": {
+          "id": "did:web:robot.example.com"
+        },
+        "credentialStatus": {
+          "id": "https://authority.example.com/status/1#3",
+          "type": "BitstringStatusListEntry",
+          "statusPurpose": "revocation",
+          "statusListIndex": "3",
+          "statusListCredential": "https://authority.example.com/status/1"
+        }
+      },
+      "statusList": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2"
+        ],
+        "id": "https://authority.example.com/status/1",
+        "type": [
+          "VerifiableCredential",
+          "BitstringStatusListCredential"
+        ],
+        "issuer": "did:web:authority.example.com",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "validUntil": "2026-01-01T01:00:00Z",
+        "credentialSubject": {
+          "id": "https://authority.example.com/status/1#list",
+          "type": "BitstringStatusList",
+          "statusPurpose": "revocation",
+          "encodedList": "uH4sIAAAAAAAC_-3BIQEAAAACIP1_2hkWoAEAAAAAAAAAAAAAAAAAAADeBjn7xTYAQAAA"
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:authority.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3FdCRWsJnngy4J69u9jYh9KH4pJu9c1mueKseKS7opeM29zQ2FdRwQYCcTwfw4AovCETVH5jw1ZSe8XGqasxDSpC"
+        }
+      },
+      "keys": {
+        "did:web:authority.example.com": "n0lDnp2wlbxBEe0l01eV2DG8VaBH9LHX9q7jd3u0EiA",
+        "did:web:other.example.com": "xoImN8fTEOxXYnvgC6JZ0lN0n0qvZERwz_vlOjX3MkI"
+      },
+      "expect": {
+        "result": false,
+        "error": false
+      }
+    },
+    {
+      "name": "an edited list fails its signature check",
+      "kind": "status_check",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "RobotIdentityCredential"
+        ],
+        "issuer": "did:web:authority.example.com",
+        "credentialSubject": {
+          "id": "did:web:robot.example.com"
+        },
+        "credentialStatus": {
+          "id": "https://authority.example.com/status/1#7",
+          "type": "BitstringStatusListEntry",
+          "statusPurpose": "revocation",
+          "statusListIndex": "7",
+          "statusListCredential": "https://authority.example.com/status/1"
+        }
+      },
+      "statusList": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2"
+        ],
+        "id": "https://authority.example.com/status/1",
+        "type": [
+          "VerifiableCredential",
+          "BitstringStatusListCredential"
+        ],
+        "issuer": "did:web:authority.example.com",
+        "validFrom": "2026-01-01T00:01:00Z",
+        "validUntil": "2026-01-01T01:00:00Z",
+        "credentialSubject": {
+          "id": "https://authority.example.com/status/1#list",
+          "type": "BitstringStatusList",
+          "statusPurpose": "revocation",
+          "encodedList": "uH4sIAAAAAAAC_-3BIQEAAAACIP1_2hkWoAEAAAAAAAAAAAAAAAAAAADeBjn7xTYAQAAA"
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:authority.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3FdCRWsJnngy4J69u9jYh9KH4pJu9c1mueKseKS7opeM29zQ2FdRwQYCcTwfw4AovCETVH5jw1ZSe8XGqasxDSpC"
+        }
+      },
+      "keys": {
+        "did:web:authority.example.com": "n0lDnp2wlbxBEe0l01eV2DG8VaBH9LHX9q7jd3u0EiA",
+        "did:web:other.example.com": "xoImN8fTEOxXYnvgC6JZ0lN0n0qvZERwz_vlOjX3MkI"
+      },
+      "expect": {
+        "result": null,
+        "error": true
+      }
+    },
+    {
+      "name": "an edited list is read when no keys are given",
+      "kind": "status_check",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "RobotIdentityCredential"
+        ],
+        "issuer": "did:web:authority.example.com",
+        "credentialSubject": {
+          "id": "did:web:robot.example.com"
+        },
+        "credentialStatus": {
+          "id": "https://authority.example.com/status/1#7",
+          "type": "BitstringStatusListEntry",
+          "statusPurpose": "revocation",
+          "statusListIndex": "7",
+          "statusListCredential": "https://authority.example.com/status/1"
+        }
+      },
+      "statusList": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2"
+        ],
+        "id": "https://authority.example.com/status/1",
+        "type": [
+          "VerifiableCredential",
+          "BitstringStatusListCredential"
+        ],
+        "issuer": "did:web:authority.example.com",
+        "validFrom": "2026-01-01T00:01:00Z",
+        "validUntil": "2026-01-01T01:00:00Z",
+        "credentialSubject": {
+          "id": "https://authority.example.com/status/1#list",
+          "type": "BitstringStatusList",
+          "statusPurpose": "revocation",
+          "encodedList": "uH4sIAAAAAAAC_-3BIQEAAAACIP1_2hkWoAEAAAAAAAAAAAAAAAAAAADeBjn7xTYAQAAA"
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:authority.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3FdCRWsJnngy4J69u9jYh9KH4pJu9c1mueKseKS7opeM29zQ2FdRwQYCcTwfw4AovCETVH5jw1ZSe8XGqasxDSpC"
+        }
+      },
+      "keys": null,
+      "expect": {
+        "result": true,
+        "error": false
+      }
+    },
+    {
+      "name": "a list from another issuer is an error",
+      "kind": "status_check",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "RobotIdentityCredential"
+        ],
+        "issuer": "did:web:authority.example.com",
+        "credentialSubject": {
+          "id": "did:web:robot.example.com"
+        },
+        "credentialStatus": {
+          "id": "https://authority.example.com/status/1#7",
+          "type": "BitstringStatusListEntry",
+          "statusPurpose": "revocation",
+          "statusListIndex": "7",
+          "statusListCredential": "https://authority.example.com/status/1"
+        }
+      },
+      "statusList": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2"
+        ],
+        "id": "https://authority.example.com/status/1",
+        "type": [
+          "VerifiableCredential",
+          "BitstringStatusListCredential"
+        ],
+        "issuer": "did:web:other.example.com",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "validUntil": "2026-01-01T01:00:00Z",
+        "credentialSubject": {
+          "id": "https://authority.example.com/status/1#list",
+          "type": "BitstringStatusList",
+          "statusPurpose": "revocation",
+          "encodedList": "uH4sIAAAAAAAC_-3BIQEAAAACIP1_2hkWoAEAAAAAAAAAAAAAAAAAAADeBjn7xTYAQAAA"
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:other.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "zP78waYwibQK9SqvVEtMVDRWqtVkaFMbrQySVjYGZAKVJFQeRnMg21ppsrfcFSmxfXGZSzeXy4RhdzJsYsgY86T5"
+        }
+      },
+      "keys": {
+        "did:web:authority.example.com": "n0lDnp2wlbxBEe0l01eV2DG8VaBH9LHX9q7jd3u0EiA",
+        "did:web:other.example.com": "xoImN8fTEOxXYnvgC6JZ0lN0n0qvZERwz_vlOjX3MkI"
+      },
+      "expect": {
+        "result": null,
+        "error": true
+      }
+    },
+    {
+      "name": "no entry for the purpose is not revoked",
+      "kind": "status_check",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "RobotIdentityCredential"
+        ],
+        "issuer": "did:web:authority.example.com",
+        "credentialSubject": {
+          "id": "did:web:robot.example.com"
+        }
+      },
+      "statusList": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2"
+        ],
+        "id": "https://authority.example.com/status/1",
+        "type": [
+          "VerifiableCredential",
+          "BitstringStatusListCredential"
+        ],
+        "issuer": "did:web:authority.example.com",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "validUntil": "2026-01-01T01:00:00Z",
+        "credentialSubject": {
+          "id": "https://authority.example.com/status/1#list",
+          "type": "BitstringStatusList",
+          "statusPurpose": "revocation",
+          "encodedList": "uH4sIAAAAAAAC_-3BIQEAAAACIP1_2hkWoAEAAAAAAAAAAAAAAAAAAADeBjn7xTYAQAAA"
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:authority.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3FdCRWsJnngy4J69u9jYh9KH4pJu9c1mueKseKS7opeM29zQ2FdRwQYCcTwfw4AovCETVH5jw1ZSe8XGqasxDSpC"
+        }
+      },
+      "keys": {
+        "did:web:authority.example.com": "n0lDnp2wlbxBEe0l01eV2DG8VaBH9LHX9q7jd3u0EiA",
+        "did:web:other.example.com": "xoImN8fTEOxXYnvgC6JZ0lN0n0qvZERwz_vlOjX3MkI"
+      },
+      "expect": {
+        "result": false,
+        "error": false
+      }
+    },
+    {
+      "name": "an ML-DSA-44 key map keyed by the issuer verifies",
+      "kind": "pq_mldsa_map",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "RobotIdentityCredential"
+        ],
+        "issuer": "did:web:robot.example.com",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:robot.example.com",
+          "make": "Acme Robotics",
+          "model": "AR-7",
+          "serial": "SN-000123",
+          "hardwareRoot": {
+            "kind": "TPM",
+            "publicKeyMultibase": "z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+            "attestation": "uCb669zDVKNUssuYMSMauxIWC7DQKCPFBU6K0o_XCEuInfJTDoC_tZuG0Ea4AGkQhk7TwNKMQmA7w4myFbbDLDg"
+          },
+          "lifecycle": [
+            {
+              "event": "manufactured",
+              "timestamp": "2026-01-01T00:00:00Z"
+            }
+          ],
+          "owner": "did:web:owner.example.com"
+        },
+        "proof": [
+          {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-03T10:46:26Z",
+            "verificationMethod": "did:web:robot.example.com#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z3xkYxxjnxNx8Whb4J3x5SN9Yeh33k19CUcS1HQZxF7Qo2jrsG4NKNAECWbMrz98eKsogGMRrfLRsjopBWcYHv48W"
+          },
+          {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "mldsa44-jcs-2024",
+            "created": "2026-12-03T10:46:26Z",
+            "verificationMethod": "did:web:robot.example.com#key-2",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "utxrsNFyvT9BGmTfjKyo4Z-IdjX03j9F9YXaYHDytxoNu78v-OS7HHpBpfcfGQqVgG2eJoKVPq9-CF_zkDdMWIyChFndj484MRtwjB7QkvSz78zzw9NOj7yPy1x7ldL3aBunM8YikRKGYVq-NjjxO3_TTnPQd9w_B14mPKji3kBM0rW0CaBTMLdVVUZI9hEVcQoQtfcI3Ra4tofLQUejfeU5jbgvjkMfALqCQRFAWO6YwS-sMHVg72hVA9ZKrOOVYIlLdWUE1huKfa5l-o6es8CsOwx0ZD5d7ZQvafk9pEqFqR5toBZxCd7axoKTNl_wySKXPpvtLlhulAtvGGITID2qqzgDUFsYY2Bha2uFVt02CiOxWAe21anW-mQYwMZfEK-2KtoFueE_tw7e1nX4DAcd6ksPvzQYIX3GepDruioHtR_TNRsGGHTxOauvnUp4fNcGnIdBD61-a62WqeS6-52UCiTl21U3xvmRegbiu-sy-g9QtPX8-aDd4iD-ckQ6UtMpUM5FRpdF7YohCeZ1lAc4d-vnSIaGvE5_pcOWLyFmPk4i3-Cbmi66lh6d4_IietlrWRhwagIzqP4gjyuHgLNaAl6bZ0FEkv9eAqBQhyaFW486EhN5sBXF3H9-ijDD5_gtNVw0ZC1H9T6DfMPlwOSf0tEkOHJpC27UvChb1wjc8ykm1D8_AnDk4aS3410Sy5r2quf5iNQhXe4-rFqB9das4vtL6M9_Meyf3X_P8Tcr6vj8g28rXh2mngZ-ilGgk-rXFc73MlB6NWc1Sjo7jk2ywX4mfjm2CL1qEBEw1eNyESjS1DadKASx6qt6eIe_7-BT2uxCplIAwqlvdFTypINDPUwrg6LcXgb_ek89U3Po4UQzmMtzn_9CMS9SEJJGVnYGXuEILvJzOawVgG07ZQi6-gRnLFcigFIRgNa-e3nhm3hZdf1lgfsU2i2AP7jBWWUcbm1XFm-9Fwnym6OmyR1IaPiP23gORU-ZqtHR7qBUfwFVEHP-i8HAy4BAc-cK07pDz3bAsXtOE-vdgjQPj2aKPLxJJycM8iT-R5cN7jo_YpMXM2o_PnKb8YHqXGTt_fXnmNOesm6RBEbQXxg9NIitVzGQn_TKGaibrbM7R_5fGG_5cg6MIJsM33Go8xBZ46A6hQphKi7BP5S-jqEH_yCjgMBgLaT4spv1dKTOYpJ6vJhY6houlibhj3rWUvMneX6rsRiVdfgEWPyMOAuNOXYkxlTBua9aqk1BZuKyZxP0n9i5qjpwfe6J3w5TPDB9giCY8IcZnAIA8LIJ9I70Q0SDVR-fOxowmZ9qTVe4Hv_broyxNXeHBHfeTAOSgrd9uJKhHb32wxmGdjCJOfsNFRyFVwunsK4yidAmEhJJHZufo1aUQpF4GpoAGk363uYshNDzgYzvlvg4zfpSbXKyS221fnp-HSawRuXFVZtWoZY0gxYBln0GP8NoUeIiD7QTpxDkolBhxAru9IYaJjy9vef1_bfwNCDcnT83RvOc8Phx8SbiEu8rLKt8m7Y9wKkgOioJhZmi90YtyHgRhgdfzeuq0cqkV8qU1Upsw4aoYnBL3W5klAggZqALJaxAhE4GLGqSzsMZrbZ92V3pfoUZlIjuHgcRNjse4eR_8XiZnbVc10HdAfPy-EceYi6InjK6JXvILRP_mardCZ3JrxJZ4_xG9Yi-CxN419PEFDOmPM6F4Im4EPttFKTbYcd19ld3pLUpjSTuBRrd-k-s7QI4MvoG-Ccu9EZBWzf6_z8RY0ZdV4KkWFxL0NR-lvt8F3M2IBKpUQC-rn7nmBpXZK-TwmVqalHW2s8q-yA9Z-RYm0qNcstnnmGgBpTpp7Q0dpvMcd_VwmAHFuR0ocrQ37SwGXXoMka-2jRyO7If_g6eiV2PrImpCbXYE4Sj3yoKKFXUWC0frAHt-6zB4a3a3Wa6qGfzejGUUABp8L3em-YlmeEymDbk3ZavkWqFcz4XHa_fmQXMpEtZW18YpOHkvVDsEPUhxoOsyTbmUjh2AdRKDONDkJJNr6SBUptF5SXnwp7RESe8V7a29AdWz2Olmxtwq2HON5oNNHKb8HUxffQN258I0aDk5pbGjB77uRFOPu7iOPiBupYRN7EJD3F2PV2uHIASQMJmp7b8LyAxdA3kDb01g2YDAzrrD0skxhWnAN7HqqsJNx090ZqVLv3AkmrWl1u8EKFF4y4ziNBiuZmZLQdnxmkgW1hSVXYZAPMDjTCuyMw_m9bEUIoEsOFeiqqcqxqiQxT7J2ad8EqHTvOgoU3pobK7ILpa9tKT99zRLjYEz1NIvGNAPwf-FftbtmPDcKkiqtEJaNp-GA4p3lCxpb2RelkSTMxDSqAZGBiF97r0BolgdF0bqeLb_XlB3qNhml4UxJ8PXf-BI20jJ_lrqurlhK4Plm1TXM8ib7gEtLih8JEYnb2uNNZpwa5WG-kmDxdYOrbkaU10N8vB23Ue3R56GYCY3tjbwT4BwaIq4xhyS5b9eZo2buOtGebd6ctxwbSHtaITdKkG4LlOmfEPzgBeDgK5n9ZyRdPDbYkJgqZ9L8zMvFKuccH3aOTPMb6udoeCG4aXZ-YxYfBaEWC5Ko_4wShMq_tjEW9LZEBvsm9W2_LsgMl0fiBzwFO_3_pN2slcpICiQ6BkBwZj9CR2n0k7tjnZ8SGwkSzflibhPohX1UcmnDd4UCY7CWew8qlT1rlzBLOt94-cUNzNs8vgKFc6S3OguZMvl6a8up6SSRLhHoo-sq8FFy4FW48gyrNGXZghmJYloVjyT717cgbruvjze6S5teW5AzdLQR_Z3JwMh5VdyXhESwnPvQR-2kjmnVbHCYmyYSYZSxvvu8_ytw49qIvPKdlaZNbIAJNBlRZ4KwZ8wXkMeegf8c4qsL3ufmsFeXvINeDBLlXMo8dVLFsQuxXmKmdBlfFbI8Vo4X2xc2yVTVvqtqkcD7mwA_gJClSeD2o-_vSic66NgmGqUrGo6_T06W0m1MoTUAioJ4s7oxbz_N8vUxqQu5Eu6h4ATKzPSiDN0ot16n-TrlrSokfD7x6s7KUP58DSVo5yKHgJofJVK2gZj5j2eHGiMCf-m3-6XBuoBym3z9C-MFpXvLy0ZGh4rUFlcXmhrk6GlrrfO1eXs8vwNI2d6j5WWnaKswc3U9P4kKz4_WWJrboiYrL7Ezfn7ARETFR4uMDNRVFZZXW1-h7vA0dPb5AAAAAAAABUkNEo"
+          }
+        ]
+      },
+      "edKeys": {
+        "did:web:robot.example.com": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg"
+      },
+      "mldsaKeys": {
+        "did:web:robot.example.com": "z4sdex9eVWRv7wpWnUk8AujFZXN5NCxbAMtVbQZyQTjQRXkXpbMYssP3wiPbzF9YXjYKRG53Aoxj3QjX6uAvf3EAzz7kBvY1n4VgzBmWHzw17mHT19madjDWApZfQxzfJ3wgPPjJtEkWPNxoWcaDenAU26oP2e1EX7PbGkYcNkxtJHKoNURaQFX2FVQ8Tx2CUzuiZzQujKrKQEh6tkGmbN34TMePDuzJKiSoXWnEE8smPFTzJAF9Ve7rQc31EUYcRZdiXm8rR7xFTLx85T54upXURt7jeoBKHcuBuKcP9AWuFaWwRHABQjJeNK8XC4fAT3LPk3KYEBiWJpVhHeuJAkDfHQHYzGHPPdqUZkHQGbM9qD6bPSCCnWs5LgqbsFtSADNiBbTxtbVW6THPDTy8TN7sB8VGp68xpTE9QmkdddN6279XBfhGJCnng5jSBfBwqMNjD3pVLeovguJbLhsszY1XqDzYqMVTS7AZB9ZA3KHJGam5jEKmJafUMUvxcnLjPi7S6v95B4iZ7TA1Dytg3tuzBaMDYwAX6qi7p4yh2jHBLzgzRFtuu6BAiAzZzNaPtCJ8c1efc4ZFCn1ZTkMS6HiL9XYKA4FRcLWHWKsEQGTjrJ126Yqh2U6H8FE4owbhjPNg27QsH4eKxyE5NrpssNoqwUjwUXoSK9A6XCL4RHGecTDMxWhH2SuEkFcvSpwpgYMLAC1BWo2srWkWUrH4sQzMKwJJs28VcTZHFAyHQ3azjJ4hbdq5WaSGvD5WQ8jGWr4CUvCJLFmYSvhkCdgg47JdJ367XtSNGFrTDCJ2a5GLEFghfWEBU2toSJDybjgG4qhT8iqEXV51YiZupLHvVgfzSy4Vd2YWP1vRouGNwitFbuWBfPMsdWpKmV5JY5TiSmWSg3N2DqMNz4qHRuWzgiLh9AtkPhRPdhySDApY4CuDsPkZPVEzc26ppju8HK4uuCezd3wpjeqEcyEm92UwqS1aYVuVia36zRe3Uss3bMb7hYPsF7gnTq84ZyoLo1GkwMHsS1KdoDgpwTApBduFvxcUGbLDMAVQh6TG8v8UaZNbQznfp4RSL2kVRHG9FiQTzkhQNW94jrEQQ95NW97qCVugVLHreGNLCMmCvcNkqovWgto56BvSnGYXq4vyMgaiA2TBzEn8TD1Re1ohqRrF2RqddydNG4vuP7bsTDYGiKWjQfcGkCTErntAQgr6oxsaLNgx7Akv2ephSFnQAYcpSaJ9RtugXB7zF1wfNQFtUjXGzHHagaBA3Yx3xGrVrVwTiTXoMLU7xYra375NHGfXHHqUWArVCoaZDKmqegt4TTRcbV2YtvnfLLm5fpou2uMcBzRdjkNoUkS74gdxh5HZCtcNfdkLh9tJpAoN2iBNru6kUa3zBkN3chXBL2Dec6qp4YrMyZh1qfePXV4DMN3CDWxT5Yy6Uy211HFiuRha2HeG2Y1FAkR6xd3aiK6hUZ6azkBUkPWoA3dsQXxm3yWo2hWEpUXYtSbm5umUvKDFQ72F6mz2xx7usczz9BaYmoq1cbk3Z2SecDfLE991G2zvWYJkkMDreui3usSHBeezF8RGjfNdbN3UHjU6gkanCzmeTaaprXedxYTGxhcXiLnn4Do3DT6wnvaNNRTuvReRCKiW7r2MtkzjE5DgksSPegFrAT3TjHEr6Xig7h1RZiNE9FHrESLoex59rsRsbSec3JciZCo9CNxbiP1ir96SqfUwKxRwG8CGHoNsQRaDgMaCw7iPFB1E2HAmwYB9CdMW3sr4WQtyR4T5hd1krj4q3kFWr9K1"
+      },
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "an ML-DSA-44 key map for another DID is refused",
+      "kind": "pq_mldsa_map",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "RobotIdentityCredential"
+        ],
+        "issuer": "did:web:robot.example.com",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:robot.example.com",
+          "make": "Acme Robotics",
+          "model": "AR-7",
+          "serial": "SN-000123",
+          "hardwareRoot": {
+            "kind": "TPM",
+            "publicKeyMultibase": "z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+            "attestation": "uCb669zDVKNUssuYMSMauxIWC7DQKCPFBU6K0o_XCEuInfJTDoC_tZuG0Ea4AGkQhk7TwNKMQmA7w4myFbbDLDg"
+          },
+          "lifecycle": [
+            {
+              "event": "manufactured",
+              "timestamp": "2026-01-01T00:00:00Z"
+            }
+          ],
+          "owner": "did:web:owner.example.com"
+        },
+        "proof": [
+          {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-03T10:46:26Z",
+            "verificationMethod": "did:web:robot.example.com#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z3xkYxxjnxNx8Whb4J3x5SN9Yeh33k19CUcS1HQZxF7Qo2jrsG4NKNAECWbMrz98eKsogGMRrfLRsjopBWcYHv48W"
+          },
+          {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "mldsa44-jcs-2024",
+            "created": "2026-12-03T10:46:26Z",
+            "verificationMethod": "did:web:robot.example.com#key-2",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "utxrsNFyvT9BGmTfjKyo4Z-IdjX03j9F9YXaYHDytxoNu78v-OS7HHpBpfcfGQqVgG2eJoKVPq9-CF_zkDdMWIyChFndj484MRtwjB7QkvSz78zzw9NOj7yPy1x7ldL3aBunM8YikRKGYVq-NjjxO3_TTnPQd9w_B14mPKji3kBM0rW0CaBTMLdVVUZI9hEVcQoQtfcI3Ra4tofLQUejfeU5jbgvjkMfALqCQRFAWO6YwS-sMHVg72hVA9ZKrOOVYIlLdWUE1huKfa5l-o6es8CsOwx0ZD5d7ZQvafk9pEqFqR5toBZxCd7axoKTNl_wySKXPpvtLlhulAtvGGITID2qqzgDUFsYY2Bha2uFVt02CiOxWAe21anW-mQYwMZfEK-2KtoFueE_tw7e1nX4DAcd6ksPvzQYIX3GepDruioHtR_TNRsGGHTxOauvnUp4fNcGnIdBD61-a62WqeS6-52UCiTl21U3xvmRegbiu-sy-g9QtPX8-aDd4iD-ckQ6UtMpUM5FRpdF7YohCeZ1lAc4d-vnSIaGvE5_pcOWLyFmPk4i3-Cbmi66lh6d4_IietlrWRhwagIzqP4gjyuHgLNaAl6bZ0FEkv9eAqBQhyaFW486EhN5sBXF3H9-ijDD5_gtNVw0ZC1H9T6DfMPlwOSf0tEkOHJpC27UvChb1wjc8ykm1D8_AnDk4aS3410Sy5r2quf5iNQhXe4-rFqB9das4vtL6M9_Meyf3X_P8Tcr6vj8g28rXh2mngZ-ilGgk-rXFc73MlB6NWc1Sjo7jk2ywX4mfjm2CL1qEBEw1eNyESjS1DadKASx6qt6eIe_7-BT2uxCplIAwqlvdFTypINDPUwrg6LcXgb_ek89U3Po4UQzmMtzn_9CMS9SEJJGVnYGXuEILvJzOawVgG07ZQi6-gRnLFcigFIRgNa-e3nhm3hZdf1lgfsU2i2AP7jBWWUcbm1XFm-9Fwnym6OmyR1IaPiP23gORU-ZqtHR7qBUfwFVEHP-i8HAy4BAc-cK07pDz3bAsXtOE-vdgjQPj2aKPLxJJycM8iT-R5cN7jo_YpMXM2o_PnKb8YHqXGTt_fXnmNOesm6RBEbQXxg9NIitVzGQn_TKGaibrbM7R_5fGG_5cg6MIJsM33Go8xBZ46A6hQphKi7BP5S-jqEH_yCjgMBgLaT4spv1dKTOYpJ6vJhY6houlibhj3rWUvMneX6rsRiVdfgEWPyMOAuNOXYkxlTBua9aqk1BZuKyZxP0n9i5qjpwfe6J3w5TPDB9giCY8IcZnAIA8LIJ9I70Q0SDVR-fOxowmZ9qTVe4Hv_broyxNXeHBHfeTAOSgrd9uJKhHb32wxmGdjCJOfsNFRyFVwunsK4yidAmEhJJHZufo1aUQpF4GpoAGk363uYshNDzgYzvlvg4zfpSbXKyS221fnp-HSawRuXFVZtWoZY0gxYBln0GP8NoUeIiD7QTpxDkolBhxAru9IYaJjy9vef1_bfwNCDcnT83RvOc8Phx8SbiEu8rLKt8m7Y9wKkgOioJhZmi90YtyHgRhgdfzeuq0cqkV8qU1Upsw4aoYnBL3W5klAggZqALJaxAhE4GLGqSzsMZrbZ92V3pfoUZlIjuHgcRNjse4eR_8XiZnbVc10HdAfPy-EceYi6InjK6JXvILRP_mardCZ3JrxJZ4_xG9Yi-CxN419PEFDOmPM6F4Im4EPttFKTbYcd19ld3pLUpjSTuBRrd-k-s7QI4MvoG-Ccu9EZBWzf6_z8RY0ZdV4KkWFxL0NR-lvt8F3M2IBKpUQC-rn7nmBpXZK-TwmVqalHW2s8q-yA9Z-RYm0qNcstnnmGgBpTpp7Q0dpvMcd_VwmAHFuR0ocrQ37SwGXXoMka-2jRyO7If_g6eiV2PrImpCbXYE4Sj3yoKKFXUWC0frAHt-6zB4a3a3Wa6qGfzejGUUABp8L3em-YlmeEymDbk3ZavkWqFcz4XHa_fmQXMpEtZW18YpOHkvVDsEPUhxoOsyTbmUjh2AdRKDONDkJJNr6SBUptF5SXnwp7RESe8V7a29AdWz2Olmxtwq2HON5oNNHKb8HUxffQN258I0aDk5pbGjB77uRFOPu7iOPiBupYRN7EJD3F2PV2uHIASQMJmp7b8LyAxdA3kDb01g2YDAzrrD0skxhWnAN7HqqsJNx090ZqVLv3AkmrWl1u8EKFF4y4ziNBiuZmZLQdnxmkgW1hSVXYZAPMDjTCuyMw_m9bEUIoEsOFeiqqcqxqiQxT7J2ad8EqHTvOgoU3pobK7ILpa9tKT99zRLjYEz1NIvGNAPwf-FftbtmPDcKkiqtEJaNp-GA4p3lCxpb2RelkSTMxDSqAZGBiF97r0BolgdF0bqeLb_XlB3qNhml4UxJ8PXf-BI20jJ_lrqurlhK4Plm1TXM8ib7gEtLih8JEYnb2uNNZpwa5WG-kmDxdYOrbkaU10N8vB23Ue3R56GYCY3tjbwT4BwaIq4xhyS5b9eZo2buOtGebd6ctxwbSHtaITdKkG4LlOmfEPzgBeDgK5n9ZyRdPDbYkJgqZ9L8zMvFKuccH3aOTPMb6udoeCG4aXZ-YxYfBaEWC5Ko_4wShMq_tjEW9LZEBvsm9W2_LsgMl0fiBzwFO_3_pN2slcpICiQ6BkBwZj9CR2n0k7tjnZ8SGwkSzflibhPohX1UcmnDd4UCY7CWew8qlT1rlzBLOt94-cUNzNs8vgKFc6S3OguZMvl6a8up6SSRLhHoo-sq8FFy4FW48gyrNGXZghmJYloVjyT717cgbruvjze6S5teW5AzdLQR_Z3JwMh5VdyXhESwnPvQR-2kjmnVbHCYmyYSYZSxvvu8_ytw49qIvPKdlaZNbIAJNBlRZ4KwZ8wXkMeegf8c4qsL3ufmsFeXvINeDBLlXMo8dVLFsQuxXmKmdBlfFbI8Vo4X2xc2yVTVvqtqkcD7mwA_gJClSeD2o-_vSic66NgmGqUrGo6_T06W0m1MoTUAioJ4s7oxbz_N8vUxqQu5Eu6h4ATKzPSiDN0ot16n-TrlrSokfD7x6s7KUP58DSVo5yKHgJofJVK2gZj5j2eHGiMCf-m3-6XBuoBym3z9C-MFpXvLy0ZGh4rUFlcXmhrk6GlrrfO1eXs8vwNI2d6j5WWnaKswc3U9P4kKz4_WWJrboiYrL7Ezfn7ARETFR4uMDNRVFZZXW1-h7vA0dPb5AAAAAAAABUkNEo"
+          }
+        ]
+      },
+      "edKeys": {
+        "did:web:robot.example.com": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg"
+      },
+      "mldsaKeys": {
+        "did:web:other.example.com": "z4sdex9eVWRv7wpWnUk8AujFZXN5NCxbAMtVbQZyQTjQRXkXpbMYssP3wiPbzF9YXjYKRG53Aoxj3QjX6uAvf3EAzz7kBvY1n4VgzBmWHzw17mHT19madjDWApZfQxzfJ3wgPPjJtEkWPNxoWcaDenAU26oP2e1EX7PbGkYcNkxtJHKoNURaQFX2FVQ8Tx2CUzuiZzQujKrKQEh6tkGmbN34TMePDuzJKiSoXWnEE8smPFTzJAF9Ve7rQc31EUYcRZdiXm8rR7xFTLx85T54upXURt7jeoBKHcuBuKcP9AWuFaWwRHABQjJeNK8XC4fAT3LPk3KYEBiWJpVhHeuJAkDfHQHYzGHPPdqUZkHQGbM9qD6bPSCCnWs5LgqbsFtSADNiBbTxtbVW6THPDTy8TN7sB8VGp68xpTE9QmkdddN6279XBfhGJCnng5jSBfBwqMNjD3pVLeovguJbLhsszY1XqDzYqMVTS7AZB9ZA3KHJGam5jEKmJafUMUvxcnLjPi7S6v95B4iZ7TA1Dytg3tuzBaMDYwAX6qi7p4yh2jHBLzgzRFtuu6BAiAzZzNaPtCJ8c1efc4ZFCn1ZTkMS6HiL9XYKA4FRcLWHWKsEQGTjrJ126Yqh2U6H8FE4owbhjPNg27QsH4eKxyE5NrpssNoqwUjwUXoSK9A6XCL4RHGecTDMxWhH2SuEkFcvSpwpgYMLAC1BWo2srWkWUrH4sQzMKwJJs28VcTZHFAyHQ3azjJ4hbdq5WaSGvD5WQ8jGWr4CUvCJLFmYSvhkCdgg47JdJ367XtSNGFrTDCJ2a5GLEFghfWEBU2toSJDybjgG4qhT8iqEXV51YiZupLHvVgfzSy4Vd2YWP1vRouGNwitFbuWBfPMsdWpKmV5JY5TiSmWSg3N2DqMNz4qHRuWzgiLh9AtkPhRPdhySDApY4CuDsPkZPVEzc26ppju8HK4uuCezd3wpjeqEcyEm92UwqS1aYVuVia36zRe3Uss3bMb7hYPsF7gnTq84ZyoLo1GkwMHsS1KdoDgpwTApBduFvxcUGbLDMAVQh6TG8v8UaZNbQznfp4RSL2kVRHG9FiQTzkhQNW94jrEQQ95NW97qCVugVLHreGNLCMmCvcNkqovWgto56BvSnGYXq4vyMgaiA2TBzEn8TD1Re1ohqRrF2RqddydNG4vuP7bsTDYGiKWjQfcGkCTErntAQgr6oxsaLNgx7Akv2ephSFnQAYcpSaJ9RtugXB7zF1wfNQFtUjXGzHHagaBA3Yx3xGrVrVwTiTXoMLU7xYra375NHGfXHHqUWArVCoaZDKmqegt4TTRcbV2YtvnfLLm5fpou2uMcBzRdjkNoUkS74gdxh5HZCtcNfdkLh9tJpAoN2iBNru6kUa3zBkN3chXBL2Dec6qp4YrMyZh1qfePXV4DMN3CDWxT5Yy6Uy211HFiuRha2HeG2Y1FAkR6xd3aiK6hUZ6azkBUkPWoA3dsQXxm3yWo2hWEpUXYtSbm5umUvKDFQ72F6mz2xx7usczz9BaYmoq1cbk3Z2SecDfLE991G2zvWYJkkMDreui3usSHBeezF8RGjfNdbN3UHjU6gkanCzmeTaaprXedxYTGxhcXiLnn4Do3DT6wnvaNNRTuvReRCKiW7r2MtkzjE5DgksSPegFrAT3TjHEr6Xig7h1RZiNE9FHrESLoex59rsRsbSec3JciZCo9CNxbiP1ir96SqfUwKxRwG8CGHoNsQRaDgMaCw7iPFB1E2HAmwYB9CdMW3sr4WQtyR4T5hd1krj4q3kFWr9K1"
+      },
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "ok": false
+      }
+    },
+    {
+      "name": "a bare ML-DSA-44 key still verifies",
+      "kind": "pq_mldsa_map",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "RobotIdentityCredential"
+        ],
+        "issuer": "did:web:robot.example.com",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:robot.example.com",
+          "make": "Acme Robotics",
+          "model": "AR-7",
+          "serial": "SN-000123",
+          "hardwareRoot": {
+            "kind": "TPM",
+            "publicKeyMultibase": "z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z",
+            "attestation": "uCb669zDVKNUssuYMSMauxIWC7DQKCPFBU6K0o_XCEuInfJTDoC_tZuG0Ea4AGkQhk7TwNKMQmA7w4myFbbDLDg"
+          },
+          "lifecycle": [
+            {
+              "event": "manufactured",
+              "timestamp": "2026-01-01T00:00:00Z"
+            }
+          ],
+          "owner": "did:web:owner.example.com"
+        },
+        "proof": [
+          {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-12-03T10:46:26Z",
+            "verificationMethod": "did:web:robot.example.com#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z3xkYxxjnxNx8Whb4J3x5SN9Yeh33k19CUcS1HQZxF7Qo2jrsG4NKNAECWbMrz98eKsogGMRrfLRsjopBWcYHv48W"
+          },
+          {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "mldsa44-jcs-2024",
+            "created": "2026-12-03T10:46:26Z",
+            "verificationMethod": "did:web:robot.example.com#key-2",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "utxrsNFyvT9BGmTfjKyo4Z-IdjX03j9F9YXaYHDytxoNu78v-OS7HHpBpfcfGQqVgG2eJoKVPq9-CF_zkDdMWIyChFndj484MRtwjB7QkvSz78zzw9NOj7yPy1x7ldL3aBunM8YikRKGYVq-NjjxO3_TTnPQd9w_B14mPKji3kBM0rW0CaBTMLdVVUZI9hEVcQoQtfcI3Ra4tofLQUejfeU5jbgvjkMfALqCQRFAWO6YwS-sMHVg72hVA9ZKrOOVYIlLdWUE1huKfa5l-o6es8CsOwx0ZD5d7ZQvafk9pEqFqR5toBZxCd7axoKTNl_wySKXPpvtLlhulAtvGGITID2qqzgDUFsYY2Bha2uFVt02CiOxWAe21anW-mQYwMZfEK-2KtoFueE_tw7e1nX4DAcd6ksPvzQYIX3GepDruioHtR_TNRsGGHTxOauvnUp4fNcGnIdBD61-a62WqeS6-52UCiTl21U3xvmRegbiu-sy-g9QtPX8-aDd4iD-ckQ6UtMpUM5FRpdF7YohCeZ1lAc4d-vnSIaGvE5_pcOWLyFmPk4i3-Cbmi66lh6d4_IietlrWRhwagIzqP4gjyuHgLNaAl6bZ0FEkv9eAqBQhyaFW486EhN5sBXF3H9-ijDD5_gtNVw0ZC1H9T6DfMPlwOSf0tEkOHJpC27UvChb1wjc8ykm1D8_AnDk4aS3410Sy5r2quf5iNQhXe4-rFqB9das4vtL6M9_Meyf3X_P8Tcr6vj8g28rXh2mngZ-ilGgk-rXFc73MlB6NWc1Sjo7jk2ywX4mfjm2CL1qEBEw1eNyESjS1DadKASx6qt6eIe_7-BT2uxCplIAwqlvdFTypINDPUwrg6LcXgb_ek89U3Po4UQzmMtzn_9CMS9SEJJGVnYGXuEILvJzOawVgG07ZQi6-gRnLFcigFIRgNa-e3nhm3hZdf1lgfsU2i2AP7jBWWUcbm1XFm-9Fwnym6OmyR1IaPiP23gORU-ZqtHR7qBUfwFVEHP-i8HAy4BAc-cK07pDz3bAsXtOE-vdgjQPj2aKPLxJJycM8iT-R5cN7jo_YpMXM2o_PnKb8YHqXGTt_fXnmNOesm6RBEbQXxg9NIitVzGQn_TKGaibrbM7R_5fGG_5cg6MIJsM33Go8xBZ46A6hQphKi7BP5S-jqEH_yCjgMBgLaT4spv1dKTOYpJ6vJhY6houlibhj3rWUvMneX6rsRiVdfgEWPyMOAuNOXYkxlTBua9aqk1BZuKyZxP0n9i5qjpwfe6J3w5TPDB9giCY8IcZnAIA8LIJ9I70Q0SDVR-fOxowmZ9qTVe4Hv_broyxNXeHBHfeTAOSgrd9uJKhHb32wxmGdjCJOfsNFRyFVwunsK4yidAmEhJJHZufo1aUQpF4GpoAGk363uYshNDzgYzvlvg4zfpSbXKyS221fnp-HSawRuXFVZtWoZY0gxYBln0GP8NoUeIiD7QTpxDkolBhxAru9IYaJjy9vef1_bfwNCDcnT83RvOc8Phx8SbiEu8rLKt8m7Y9wKkgOioJhZmi90YtyHgRhgdfzeuq0cqkV8qU1Upsw4aoYnBL3W5klAggZqALJaxAhE4GLGqSzsMZrbZ92V3pfoUZlIjuHgcRNjse4eR_8XiZnbVc10HdAfPy-EceYi6InjK6JXvILRP_mardCZ3JrxJZ4_xG9Yi-CxN419PEFDOmPM6F4Im4EPttFKTbYcd19ld3pLUpjSTuBRrd-k-s7QI4MvoG-Ccu9EZBWzf6_z8RY0ZdV4KkWFxL0NR-lvt8F3M2IBKpUQC-rn7nmBpXZK-TwmVqalHW2s8q-yA9Z-RYm0qNcstnnmGgBpTpp7Q0dpvMcd_VwmAHFuR0ocrQ37SwGXXoMka-2jRyO7If_g6eiV2PrImpCbXYE4Sj3yoKKFXUWC0frAHt-6zB4a3a3Wa6qGfzejGUUABp8L3em-YlmeEymDbk3ZavkWqFcz4XHa_fmQXMpEtZW18YpOHkvVDsEPUhxoOsyTbmUjh2AdRKDONDkJJNr6SBUptF5SXnwp7RESe8V7a29AdWz2Olmxtwq2HON5oNNHKb8HUxffQN258I0aDk5pbGjB77uRFOPu7iOPiBupYRN7EJD3F2PV2uHIASQMJmp7b8LyAxdA3kDb01g2YDAzrrD0skxhWnAN7HqqsJNx090ZqVLv3AkmrWl1u8EKFF4y4ziNBiuZmZLQdnxmkgW1hSVXYZAPMDjTCuyMw_m9bEUIoEsOFeiqqcqxqiQxT7J2ad8EqHTvOgoU3pobK7ILpa9tKT99zRLjYEz1NIvGNAPwf-FftbtmPDcKkiqtEJaNp-GA4p3lCxpb2RelkSTMxDSqAZGBiF97r0BolgdF0bqeLb_XlB3qNhml4UxJ8PXf-BI20jJ_lrqurlhK4Plm1TXM8ib7gEtLih8JEYnb2uNNZpwa5WG-kmDxdYOrbkaU10N8vB23Ue3R56GYCY3tjbwT4BwaIq4xhyS5b9eZo2buOtGebd6ctxwbSHtaITdKkG4LlOmfEPzgBeDgK5n9ZyRdPDbYkJgqZ9L8zMvFKuccH3aOTPMb6udoeCG4aXZ-YxYfBaEWC5Ko_4wShMq_tjEW9LZEBvsm9W2_LsgMl0fiBzwFO_3_pN2slcpICiQ6BkBwZj9CR2n0k7tjnZ8SGwkSzflibhPohX1UcmnDd4UCY7CWew8qlT1rlzBLOt94-cUNzNs8vgKFc6S3OguZMvl6a8up6SSRLhHoo-sq8FFy4FW48gyrNGXZghmJYloVjyT717cgbruvjze6S5teW5AzdLQR_Z3JwMh5VdyXhESwnPvQR-2kjmnVbHCYmyYSYZSxvvu8_ytw49qIvPKdlaZNbIAJNBlRZ4KwZ8wXkMeegf8c4qsL3ufmsFeXvINeDBLlXMo8dVLFsQuxXmKmdBlfFbI8Vo4X2xc2yVTVvqtqkcD7mwA_gJClSeD2o-_vSic66NgmGqUrGo6_T06W0m1MoTUAioJ4s7oxbz_N8vUxqQu5Eu6h4ATKzPSiDN0ot16n-TrlrSokfD7x6s7KUP58DSVo5yKHgJofJVK2gZj5j2eHGiMCf-m3-6XBuoBym3z9C-MFpXvLy0ZGh4rUFlcXmhrk6GlrrfO1eXs8vwNI2d6j5WWnaKswc3U9P4kKz4_WWJrboiYrL7Ezfn7ARETFR4uMDNRVFZZXW1-h7vA0dPb5AAAAAAAABUkNEo"
+          }
+        ]
+      },
+      "edKeys": {
+        "did:web:robot.example.com": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg"
+      },
+      "mldsaKeys": "z4sdex9eVWRv7wpWnUk8AujFZXN5NCxbAMtVbQZyQTjQRXkXpbMYssP3wiPbzF9YXjYKRG53Aoxj3QjX6uAvf3EAzz7kBvY1n4VgzBmWHzw17mHT19madjDWApZfQxzfJ3wgPPjJtEkWPNxoWcaDenAU26oP2e1EX7PbGkYcNkxtJHKoNURaQFX2FVQ8Tx2CUzuiZzQujKrKQEh6tkGmbN34TMePDuzJKiSoXWnEE8smPFTzJAF9Ve7rQc31EUYcRZdiXm8rR7xFTLx85T54upXURt7jeoBKHcuBuKcP9AWuFaWwRHABQjJeNK8XC4fAT3LPk3KYEBiWJpVhHeuJAkDfHQHYzGHPPdqUZkHQGbM9qD6bPSCCnWs5LgqbsFtSADNiBbTxtbVW6THPDTy8TN7sB8VGp68xpTE9QmkdddN6279XBfhGJCnng5jSBfBwqMNjD3pVLeovguJbLhsszY1XqDzYqMVTS7AZB9ZA3KHJGam5jEKmJafUMUvxcnLjPi7S6v95B4iZ7TA1Dytg3tuzBaMDYwAX6qi7p4yh2jHBLzgzRFtuu6BAiAzZzNaPtCJ8c1efc4ZFCn1ZTkMS6HiL9XYKA4FRcLWHWKsEQGTjrJ126Yqh2U6H8FE4owbhjPNg27QsH4eKxyE5NrpssNoqwUjwUXoSK9A6XCL4RHGecTDMxWhH2SuEkFcvSpwpgYMLAC1BWo2srWkWUrH4sQzMKwJJs28VcTZHFAyHQ3azjJ4hbdq5WaSGvD5WQ8jGWr4CUvCJLFmYSvhkCdgg47JdJ367XtSNGFrTDCJ2a5GLEFghfWEBU2toSJDybjgG4qhT8iqEXV51YiZupLHvVgfzSy4Vd2YWP1vRouGNwitFbuWBfPMsdWpKmV5JY5TiSmWSg3N2DqMNz4qHRuWzgiLh9AtkPhRPdhySDApY4CuDsPkZPVEzc26ppju8HK4uuCezd3wpjeqEcyEm92UwqS1aYVuVia36zRe3Uss3bMb7hYPsF7gnTq84ZyoLo1GkwMHsS1KdoDgpwTApBduFvxcUGbLDMAVQh6TG8v8UaZNbQznfp4RSL2kVRHG9FiQTzkhQNW94jrEQQ95NW97qCVugVLHreGNLCMmCvcNkqovWgto56BvSnGYXq4vyMgaiA2TBzEn8TD1Re1ohqRrF2RqddydNG4vuP7bsTDYGiKWjQfcGkCTErntAQgr6oxsaLNgx7Akv2ephSFnQAYcpSaJ9RtugXB7zF1wfNQFtUjXGzHHagaBA3Yx3xGrVrVwTiTXoMLU7xYra375NHGfXHHqUWArVCoaZDKmqegt4TTRcbV2YtvnfLLm5fpou2uMcBzRdjkNoUkS74gdxh5HZCtcNfdkLh9tJpAoN2iBNru6kUa3zBkN3chXBL2Dec6qp4YrMyZh1qfePXV4DMN3CDWxT5Yy6Uy211HFiuRha2HeG2Y1FAkR6xd3aiK6hUZ6azkBUkPWoA3dsQXxm3yWo2hWEpUXYtSbm5umUvKDFQ72F6mz2xx7usczz9BaYmoq1cbk3Z2SecDfLE991G2zvWYJkkMDreui3usSHBeezF8RGjfNdbN3UHjU6gkanCzmeTaaprXedxYTGxhcXiLnn4Do3DT6wnvaNNRTuvReRCKiW7r2MtkzjE5DgksSPegFrAT3TjHEr6Xig7h1RZiNE9FHrESLoex59rsRsbSec3JciZCo9CNxbiP1ir96SqfUwKxRwG8CGHoNsQRaDgMaCw7iPFB1E2HAmwYB9CdMW3sr4WQtyR4T5hd1krj4q3kFWr9K1",
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "a passport summary names its verified issuer",
+      "kind": "passport_issuer",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "RobotPassport"
+        ],
+        "issuer": "did:web:operator.example.com",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:robot.example.com",
+          "make": "Acme",
+          "model": "AR-7",
+          "owner": "did:web:owner.example.com",
+          "authorizedActions": [
+            "carry"
+          ],
+          "status": "active"
+        },
+        "validUntil": "2026-01-01T01:00:00Z",
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:operator.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z65CQJZfWjzC2REgpFZLnff6AoWXwDfPgxnAPPGpqw6LapJhnyYh8Ph2JCbmZWCkeDo9JXkMWFrQW61HWRvAmV4CR"
+        }
+      },
+      "keys": {
+        "did:web:operator.example.com": "wFDFY3pE-oYp__PMzOIwDLNipj2Z2V_FQUUmb0MyRFo"
+      },
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "ok": true,
+        "issuer": "did:web:operator.example.com"
+      }
+    },
+    {
+      "name": "a swarm membership verifies",
+      "kind": "swarm_membership",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "SwarmMembershipCredential"
+        ],
+        "issuer": "did:web:coordinator.example.com",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:robot.example.com",
+          "swarmId": "swarm-1",
+          "role": "scout"
+        },
+        "validUntil": "2026-01-01T01:00:00Z",
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:coordinator.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z4wxRZky2bv3kDVSkPx92tyTVwpP1LJoW3XHD6fU1qxv4SJK535sRHEzSvV2MyADW2yWAgKH7J4LcWDcaPa6v5bc8"
+        }
+      },
+      "keys": {
+        "did:web:coordinator.example.com": "iN9VZBNTiwAgFelhmwG9tcxIxyFWRXklY_VGD3MHp2M"
+      },
+      "swarmId": "swarm-1",
+      "coordinatorDid": "did:web:coordinator.example.com",
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "a membership in another swarm is refused",
+      "kind": "swarm_membership",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "SwarmMembershipCredential"
+        ],
+        "issuer": "did:web:coordinator.example.com",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:robot.example.com",
+          "swarmId": "swarm-1",
+          "role": "scout"
+        },
+        "validUntil": "2026-01-01T01:00:00Z",
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:coordinator.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z4wxRZky2bv3kDVSkPx92tyTVwpP1LJoW3XHD6fU1qxv4SJK535sRHEzSvV2MyADW2yWAgKH7J4LcWDcaPa6v5bc8"
+        }
+      },
+      "keys": {
+        "did:web:coordinator.example.com": "iN9VZBNTiwAgFelhmwG9tcxIxyFWRXklY_VGD3MHp2M"
+      },
+      "swarmId": "swarm-2",
+      "coordinatorDid": null,
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "ok": false
+      }
+    },
+    {
+      "name": "a membership from another coordinator is refused",
+      "kind": "swarm_membership",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "SwarmMembershipCredential"
+        ],
+        "issuer": "did:web:coordinator.example.com",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:robot.example.com",
+          "swarmId": "swarm-1",
+          "role": "scout"
+        },
+        "validUntil": "2026-01-01T01:00:00Z",
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:coordinator.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z4wxRZky2bv3kDVSkPx92tyTVwpP1LJoW3XHD6fU1qxv4SJK535sRHEzSvV2MyADW2yWAgKH7J4LcWDcaPa6v5bc8"
+        }
+      },
+      "keys": {
+        "did:web:coordinator.example.com": "iN9VZBNTiwAgFelhmwG9tcxIxyFWRXklY_VGD3MHp2M"
+      },
+      "swarmId": null,
+      "coordinatorDid": "did:web:other.example.com",
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "ok": false
+      }
+    },
+    {
+      "name": "a did:key coordinator with no key source is refused",
+      "kind": "swarm_membership",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "SwarmMembershipCredential"
+        ],
+        "issuer": "did:key:z6MkfMo6gxqdBhaHMNnmfhgZFBjpCDTkmJMJLoypsBZS9PwD",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:robot.example.com",
+          "swarmId": "swarm-1"
+        },
+        "validUntil": "2026-01-01T01:00:00Z",
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:key:z6MkfMo6gxqdBhaHMNnmfhgZFBjpCDTkmJMJLoypsBZS9PwD#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "zGon5ddJUFHnVfpxYTA595KgmUcvTvtCG9ynNJbfPyM8LpjErScEn423iu7vYuki2AVFV45nU1PtWiFtDSZfigRM"
+        }
+      },
+      "keys": {},
+      "swarmId": "swarm-1",
+      "coordinatorDid": null,
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "ok": false
+      }
+    },
+    {
+      "name": "a did:key coordinator named by coordinatorDid verifies with no key",
+      "kind": "swarm_membership",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "SwarmMembershipCredential"
+        ],
+        "issuer": "did:key:z6MkfMo6gxqdBhaHMNnmfhgZFBjpCDTkmJMJLoypsBZS9PwD",
+        "validFrom": "2026-01-01T00:00:00Z",
+        "credentialSubject": {
+          "id": "did:web:robot.example.com",
+          "swarmId": "swarm-1"
+        },
+        "validUntil": "2026-01-01T01:00:00Z",
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:key:z6MkfMo6gxqdBhaHMNnmfhgZFBjpCDTkmJMJLoypsBZS9PwD#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "zGon5ddJUFHnVfpxYTA595KgmUcvTvtCG9ynNJbfPyM8LpjErScEn423iu7vYuki2AVFV45nU1PtWiFtDSZfigRM"
+        }
+      },
+      "keys": {},
+      "swarmId": "swarm-1",
+      "coordinatorDid": "did:key:z6MkfMo6gxqdBhaHMNnmfhgZFBjpCDTkmJMJLoypsBZS9PwD",
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "ok": true
+      }
+    },
+    {
+      "name": "a collective action by members verifies",
+      "kind": "collective_action",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "CollectiveActionAttestation"
+        ],
+        "issuer": "did:web:coordinator.example.com",
+        "validFrom": "2026-01-01T00:01:00Z",
+        "credentialSubject": {
+          "swarmId": "swarm-1",
+          "action": "lift-beam",
+          "participants": [
+            "did:web:robot.example.com",
+            "did:web:person.example.com"
+          ]
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:coordinator.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3gtJpiu8PybTMp6WisMahcSXa1TvzieFtBZHcuonp4Bz7pw89xzBgSveNs963vtQGcnPfVZTUf8GHMeNUHeiNkxF"
+        }
+      },
+      "keys": {
+        "did:web:coordinator.example.com": "iN9VZBNTiwAgFelhmwG9tcxIxyFWRXklY_VGD3MHp2M"
+      },
+      "memberships": [
+        {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "SwarmMembershipCredential"
+          ],
+          "issuer": "did:web:coordinator.example.com",
+          "validFrom": "2026-01-01T00:00:00Z",
+          "credentialSubject": {
+            "id": "did:web:robot.example.com",
+            "swarmId": "swarm-1",
+            "role": "scout"
+          },
+          "validUntil": "2026-01-01T01:00:00Z",
+          "proof": {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-01-01T00:00:00Z",
+            "verificationMethod": "did:web:coordinator.example.com#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z4wxRZky2bv3kDVSkPx92tyTVwpP1LJoW3XHD6fU1qxv4SJK535sRHEzSvV2MyADW2yWAgKH7J4LcWDcaPa6v5bc8"
+          }
+        },
+        {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "SwarmMembershipCredential"
+          ],
+          "issuer": "did:web:coordinator.example.com",
+          "validFrom": "2026-01-01T00:00:00Z",
+          "credentialSubject": {
+            "id": "did:web:person.example.com",
+            "swarmId": "swarm-1"
+          },
+          "validUntil": "2026-01-01T01:00:00Z",
+          "proof": {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-01-01T00:00:00Z",
+            "verificationMethod": "did:web:coordinator.example.com#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z4LTFJcbWcuqGRas554oQiUi55LMp84odhh6iHhiuuSRWZMgceVp1GGjgYoiM23bikd97SbqT4EE8BiHCE34vGpz2"
+          }
+        }
+      ],
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "ok": true,
+        "unverified": []
+      }
+    },
+    {
+      "name": "a participant from another swarm is unverified",
+      "kind": "collective_action",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "CollectiveActionAttestation"
+        ],
+        "issuer": "did:web:coordinator.example.com",
+        "validFrom": "2026-01-01T00:01:00Z",
+        "credentialSubject": {
+          "swarmId": "swarm-1",
+          "action": "lift-beam",
+          "participants": [
+            "did:web:robot.example.com",
+            "did:web:other.example.com"
+          ]
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:coordinator.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z2HMufGTE264PNRkr3Ttze1hRPgFeFMLA5VgeUc5CNJDJnAeDUogc81dJQcVqe1qTTfYezVfFN5jfGFfVffoeaijE"
+        }
+      },
+      "keys": {
+        "did:web:coordinator.example.com": "iN9VZBNTiwAgFelhmwG9tcxIxyFWRXklY_VGD3MHp2M"
+      },
+      "memberships": [
+        {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "SwarmMembershipCredential"
+          ],
+          "issuer": "did:web:coordinator.example.com",
+          "validFrom": "2026-01-01T00:00:00Z",
+          "credentialSubject": {
+            "id": "did:web:robot.example.com",
+            "swarmId": "swarm-1",
+            "role": "scout"
+          },
+          "validUntil": "2026-01-01T01:00:00Z",
+          "proof": {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-01-01T00:00:00Z",
+            "verificationMethod": "did:web:coordinator.example.com#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z4wxRZky2bv3kDVSkPx92tyTVwpP1LJoW3XHD6fU1qxv4SJK535sRHEzSvV2MyADW2yWAgKH7J4LcWDcaPa6v5bc8"
+          }
+        },
+        {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "SwarmMembershipCredential"
+          ],
+          "issuer": "did:web:coordinator.example.com",
+          "validFrom": "2026-01-01T00:00:00Z",
+          "credentialSubject": {
+            "id": "did:web:person.example.com",
+            "swarmId": "swarm-1"
+          },
+          "validUntil": "2026-01-01T01:00:00Z",
+          "proof": {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-01-01T00:00:00Z",
+            "verificationMethod": "did:web:coordinator.example.com#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z4LTFJcbWcuqGRas554oQiUi55LMp84odhh6iHhiuuSRWZMgceVp1GGjgYoiM23bikd97SbqT4EE8BiHCE34vGpz2"
+          }
+        },
+        {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": [
+            "VerifiableCredential",
+            "SwarmMembershipCredential"
+          ],
+          "issuer": "did:web:coordinator.example.com",
+          "validFrom": "2026-01-01T00:00:00Z",
+          "credentialSubject": {
+            "id": "did:web:other.example.com",
+            "swarmId": "swarm-2"
+          },
+          "validUntil": "2026-01-01T01:00:00Z",
+          "proof": {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-01-01T00:00:00Z",
+            "verificationMethod": "did:web:coordinator.example.com#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z5KmCdC7i6UEBpjSMnYcpE55fPT9qGofkJkTaWjY6KgRrM8Y62NPg9vBnNftYuJqAqMpx4P6Jq37eyZRQMYWgwV2W"
+          }
+        }
+      ],
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "ok": false,
+        "unverified": [
+          "did:web:other.example.com"
+        ]
+      }
+    },
+    {
+      "name": "without memberships only the proof is checked",
+      "kind": "collective_action",
+      "credential": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": [
+          "VerifiableCredential",
+          "CollectiveActionAttestation"
+        ],
+        "issuer": "did:web:coordinator.example.com",
+        "validFrom": "2026-01-01T00:01:00Z",
+        "credentialSubject": {
+          "swarmId": "swarm-1",
+          "action": "lift-beam",
+          "participants": [
+            "did:web:robot.example.com",
+            "did:web:person.example.com"
+          ]
+        },
+        "proof": {
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-01-01T00:00:00Z",
+          "verificationMethod": "did:web:coordinator.example.com#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3gtJpiu8PybTMp6WisMahcSXa1TvzieFtBZHcuonp4Bz7pw89xzBgSveNs963vtQGcnPfVZTUf8GHMeNUHeiNkxF"
+        }
+      },
+      "keys": {
+        "did:web:coordinator.example.com": "iN9VZBNTiwAgFelhmwG9tcxIxyFWRXklY_VGD3MHp2M"
+      },
+      "memberships": null,
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "ok": true,
+        "unverified": []
+      }
+    },
+    {
+      "name": "a control chain verifies and names the current controller",
+      "kind": "control_chain",
+      "handoffs": [
+        {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "id": "urn:uuid:ctl-1",
+          "type": [
+            "VerifiableCredential",
+            "ControlHandoffCredential"
+          ],
+          "issuer": "did:web:pilot-a.example.com",
+          "validFrom": "2026-01-01T00:00:00Z",
+          "credentialSubject": {
+            "id": "did:web:robot.example.com",
+            "fromController": "did:web:autopilot",
+            "toController": "did:web:pilot-a.example.com",
+            "mode": "teleoperated"
+          },
+          "proof": {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-01-01T00:00:00Z",
+            "verificationMethod": "did:web:pilot-a.example.com#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z64dwXrhJz2AvhiVrEbxFMEy3zmoUbj35Hiow2Qn2B6Nqz4BUZ4W7sokk4qaontnVCSQPmv8ZXdS8eSG3nN3B8uTP"
+          }
+        },
+        {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "id": "urn:uuid:ctl-2",
+          "type": [
+            "VerifiableCredential",
+            "ControlHandoffCredential"
+          ],
+          "issuer": "did:web:pilot-b.example.com",
+          "validFrom": "2026-01-01T00:00:30Z",
+          "credentialSubject": {
+            "id": "did:web:robot.example.com",
+            "fromController": "did:web:pilot-a.example.com",
+            "toController": "did:web:pilot-b.example.com",
+            "mode": "shared",
+            "prevHandoffId": "urn:uuid:ctl-1"
+          },
+          "proof": {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-01-01T00:00:00Z",
+            "verificationMethod": "did:web:pilot-b.example.com#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z5KD4bwzzTw2JXGzFrhiUi2zeVB2e1EKkfok26awom2RT2Bsjz2kRzsqmroFPTbaWmeQkXrjQ4CvBCUeFT7qA1z9c"
+          }
+        }
+      ],
+      "keys": {
+        "did:web:pilot-a.example.com": "yEBp-iIWxu3B1SyoOqEcJn3VRAr6UmCQykPr0MqGqc8",
+        "did:web:pilot-b.example.com": "2sMevKFZ0oP4NB_ZDX-hzZW_XsyrZX95UmYuZ-Vq--M"
+      },
+      "robotDid": "did:web:robot.example.com",
+      "originController": "did:web:autopilot",
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "ok": true,
+        "currentController": "did:web:pilot-b.example.com",
+        "controllerAt": "did:web:pilot-a.example.com",
+        "continuous": true
+      }
+    },
+    {
+      "name": "a spliced control chain is refused",
+      "kind": "control_chain",
+      "handoffs": [
+        {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "id": "urn:uuid:ctl-1",
+          "type": [
+            "VerifiableCredential",
+            "ControlHandoffCredential"
+          ],
+          "issuer": "did:web:pilot-a.example.com",
+          "validFrom": "2026-01-01T00:00:00Z",
+          "credentialSubject": {
+            "id": "did:web:robot.example.com",
+            "fromController": "did:web:autopilot",
+            "toController": "did:web:pilot-a.example.com",
+            "mode": "teleoperated"
+          },
+          "proof": {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-01-01T00:00:00Z",
+            "verificationMethod": "did:web:pilot-a.example.com#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z64dwXrhJz2AvhiVrEbxFMEy3zmoUbj35Hiow2Qn2B6Nqz4BUZ4W7sokk4qaontnVCSQPmv8ZXdS8eSG3nN3B8uTP"
+          }
+        },
+        {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "id": "urn:uuid:ctl-3",
+          "type": [
+            "VerifiableCredential",
+            "ControlHandoffCredential"
+          ],
+          "issuer": "did:web:pilot-b.example.com",
+          "validFrom": "2026-01-01T00:00:30Z",
+          "credentialSubject": {
+            "id": "did:web:robot.example.com",
+            "fromController": "did:web:pilot-a.example.com",
+            "toController": "did:web:pilot-b.example.com",
+            "mode": "shared",
+            "prevHandoffId": "urn:uuid:other"
+          },
+          "proof": {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-01-01T00:00:00Z",
+            "verificationMethod": "did:web:pilot-b.example.com#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z4NdoxZ9ABJzPuUr2zRCRaNWAvyFnohE4889rEV4D1eh9jksaAgCFW5CEr8tWsHHy7Z6CLniJHHkb8gKv1gDuJKBQ"
+          }
+        }
+      ],
+      "keys": {
+        "did:web:pilot-a.example.com": "yEBp-iIWxu3B1SyoOqEcJn3VRAr6UmCQykPr0MqGqc8",
+        "did:web:pilot-b.example.com": "2sMevKFZ0oP4NB_ZDX-hzZW_XsyrZX95UmYuZ-Vq--M"
+      },
+      "robotDid": "did:web:robot.example.com",
+      "originController": null,
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "ok": false,
+        "currentController": null,
+        "controllerAt": "did:web:pilot-a.example.com",
+        "continuous": true
+      }
+    },
+    {
+      "name": "a control chain for another robot is refused",
+      "kind": "control_chain",
+      "handoffs": [
+        {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "id": "urn:uuid:ctl-1",
+          "type": [
+            "VerifiableCredential",
+            "ControlHandoffCredential"
+          ],
+          "issuer": "did:web:pilot-a.example.com",
+          "validFrom": "2026-01-01T00:00:00Z",
+          "credentialSubject": {
+            "id": "did:web:robot.example.com",
+            "fromController": "did:web:autopilot",
+            "toController": "did:web:pilot-a.example.com",
+            "mode": "teleoperated"
+          },
+          "proof": {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-01-01T00:00:00Z",
+            "verificationMethod": "did:web:pilot-a.example.com#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z64dwXrhJz2AvhiVrEbxFMEy3zmoUbj35Hiow2Qn2B6Nqz4BUZ4W7sokk4qaontnVCSQPmv8ZXdS8eSG3nN3B8uTP"
+          }
+        },
+        {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "id": "urn:uuid:ctl-2",
+          "type": [
+            "VerifiableCredential",
+            "ControlHandoffCredential"
+          ],
+          "issuer": "did:web:pilot-b.example.com",
+          "validFrom": "2026-01-01T00:00:30Z",
+          "credentialSubject": {
+            "id": "did:web:robot.example.com",
+            "fromController": "did:web:pilot-a.example.com",
+            "toController": "did:web:pilot-b.example.com",
+            "mode": "shared",
+            "prevHandoffId": "urn:uuid:ctl-1"
+          },
+          "proof": {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-01-01T00:00:00Z",
+            "verificationMethod": "did:web:pilot-b.example.com#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z5KD4bwzzTw2JXGzFrhiUi2zeVB2e1EKkfok26awom2RT2Bsjz2kRzsqmroFPTbaWmeQkXrjQ4CvBCUeFT7qA1z9c"
+          }
+        }
+      ],
+      "keys": {
+        "did:web:pilot-a.example.com": "yEBp-iIWxu3B1SyoOqEcJn3VRAr6UmCQykPr0MqGqc8",
+        "did:web:pilot-b.example.com": "2sMevKFZ0oP4NB_ZDX-hzZW_XsyrZX95UmYuZ-Vq--M"
+      },
+      "robotDid": "did:web:other.example.com",
+      "originController": null,
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "ok": false,
+        "currentController": null,
+        "controllerAt": "did:web:pilot-a.example.com",
+        "continuous": true
+      }
+    },
+    {
+      "name": "a control chain out of order is refused",
+      "kind": "control_chain",
+      "handoffs": [
+        {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "id": "urn:uuid:ctl-2",
+          "type": [
+            "VerifiableCredential",
+            "ControlHandoffCredential"
+          ],
+          "issuer": "did:web:pilot-b.example.com",
+          "validFrom": "2026-01-01T00:00:30Z",
+          "credentialSubject": {
+            "id": "did:web:robot.example.com",
+            "fromController": "did:web:pilot-a.example.com",
+            "toController": "did:web:pilot-b.example.com",
+            "mode": "shared",
+            "prevHandoffId": "urn:uuid:ctl-1"
+          },
+          "proof": {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-01-01T00:00:00Z",
+            "verificationMethod": "did:web:pilot-b.example.com#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z5KD4bwzzTw2JXGzFrhiUi2zeVB2e1EKkfok26awom2RT2Bsjz2kRzsqmroFPTbaWmeQkXrjQ4CvBCUeFT7qA1z9c"
+          }
+        },
+        {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "id": "urn:uuid:ctl-1",
+          "type": [
+            "VerifiableCredential",
+            "ControlHandoffCredential"
+          ],
+          "issuer": "did:web:pilot-a.example.com",
+          "validFrom": "2026-01-01T00:00:00Z",
+          "credentialSubject": {
+            "id": "did:web:robot.example.com",
+            "fromController": "did:web:autopilot",
+            "toController": "did:web:pilot-a.example.com",
+            "mode": "teleoperated"
+          },
+          "proof": {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-01-01T00:00:00Z",
+            "verificationMethod": "did:web:pilot-a.example.com#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z64dwXrhJz2AvhiVrEbxFMEy3zmoUbj35Hiow2Qn2B6Nqz4BUZ4W7sokk4qaontnVCSQPmv8ZXdS8eSG3nN3B8uTP"
+          }
+        }
+      ],
+      "keys": {
+        "did:web:pilot-a.example.com": "yEBp-iIWxu3B1SyoOqEcJn3VRAr6UmCQykPr0MqGqc8",
+        "did:web:pilot-b.example.com": "2sMevKFZ0oP4NB_ZDX-hzZW_XsyrZX95UmYuZ-Vq--M"
+      },
+      "robotDid": "did:web:robot.example.com",
+      "originController": null,
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "ok": false,
+        "currentController": null,
+        "controllerAt": "did:web:pilot-a.example.com",
+        "continuous": false
+      }
+    },
+    {
+      "name": "a control chain with no origin controller is refused",
+      "kind": "control_chain",
+      "handoffs": [
+        {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "id": "urn:uuid:ctl-1",
+          "type": [
+            "VerifiableCredential",
+            "ControlHandoffCredential"
+          ],
+          "issuer": "did:web:pilot-a.example.com",
+          "validFrom": "2026-01-01T00:00:00Z",
+          "credentialSubject": {
+            "id": "did:web:robot.example.com",
+            "fromController": "did:web:autopilot",
+            "toController": "did:web:pilot-a.example.com",
+            "mode": "teleoperated"
+          },
+          "proof": {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-01-01T00:00:00Z",
+            "verificationMethod": "did:web:pilot-a.example.com#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z64dwXrhJz2AvhiVrEbxFMEy3zmoUbj35Hiow2Qn2B6Nqz4BUZ4W7sokk4qaontnVCSQPmv8ZXdS8eSG3nN3B8uTP"
+          }
+        },
+        {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "id": "urn:uuid:ctl-2",
+          "type": [
+            "VerifiableCredential",
+            "ControlHandoffCredential"
+          ],
+          "issuer": "did:web:pilot-b.example.com",
+          "validFrom": "2026-01-01T00:00:30Z",
+          "credentialSubject": {
+            "id": "did:web:robot.example.com",
+            "fromController": "did:web:pilot-a.example.com",
+            "toController": "did:web:pilot-b.example.com",
+            "mode": "shared",
+            "prevHandoffId": "urn:uuid:ctl-1"
+          },
+          "proof": {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-01-01T00:00:00Z",
+            "verificationMethod": "did:web:pilot-b.example.com#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z5KD4bwzzTw2JXGzFrhiUi2zeVB2e1EKkfok26awom2RT2Bsjz2kRzsqmroFPTbaWmeQkXrjQ4CvBCUeFT7qA1z9c"
+          }
+        }
+      ],
+      "keys": {
+        "did:web:pilot-a.example.com": "yEBp-iIWxu3B1SyoOqEcJn3VRAr6UmCQykPr0MqGqc8",
+        "did:web:pilot-b.example.com": "2sMevKFZ0oP4NB_ZDX-hzZW_XsyrZX95UmYuZ-Vq--M"
+      },
+      "robotDid": "did:web:robot.example.com",
+      "originController": null,
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "ok": false,
+        "currentController": null,
+        "controllerAt": "did:web:pilot-a.example.com",
+        "continuous": true
+      }
+    },
+    {
+      "name": "a control handoff whose mode is a list is refused",
+      "kind": "control_chain",
+      "handoffs": [
+        {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "id": "urn:uuid:ctl-1",
+          "type": [
+            "VerifiableCredential",
+            "ControlHandoffCredential"
+          ],
+          "issuer": "did:web:pilot-a.example.com",
+          "validFrom": "2026-01-01T00:00:00Z",
+          "credentialSubject": {
+            "id": "did:web:robot.example.com",
+            "fromController": "did:web:autopilot",
+            "toController": "did:web:pilot-a.example.com",
+            "mode": [
+              "teleoperated"
+            ]
+          },
+          "proof": {
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-01-01T00:00:00Z",
+            "verificationMethod": "did:web:pilot-a.example.com#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "zd7XjJHzRrkeoUikvCwxfZmo3Va5ocJGKuEuU8KDcCcarSyCHd1CvcHZvd4UEHdDTG3Ks1vYKdyVVgy4wx9cAFfW"
+          }
+        }
+      ],
+      "keys": {
+        "did:web:pilot-a.example.com": "yEBp-iIWxu3B1SyoOqEcJn3VRAr6UmCQykPr0MqGqc8",
+        "did:web:pilot-b.example.com": "2sMevKFZ0oP4NB_ZDX-hzZW_XsyrZX95UmYuZ-Vq--M"
+      },
+      "robotDid": "did:web:robot.example.com",
+      "originController": "did:web:autopilot",
+      "now": "2026-01-01T00:02:00Z",
+      "expect": {
+        "ok": false,
+        "currentController": null,
+        "controllerAt": "did:web:pilot-a.example.com",
+        "continuous": true
+      }
+    }
+  ]
+}

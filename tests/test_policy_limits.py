@@ -12,8 +12,9 @@ import json
 
 import pytest
 
-from vouch import Signer, generate_identity, grant_chain, multikey
-from vouch.attenuation import non_expansion
+from vouch import Signer, generate_identity, grant_chain
+from vouch.crypto import multikey
+from vouch.delegation.attenuation import non_expansion
 from vouch.verifier import Verifier, verify_delegation_chain
 
 CAL = "https://calendar.example.com/team"

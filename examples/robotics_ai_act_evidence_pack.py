@@ -25,7 +25,7 @@ import base64
 import hashlib
 
 from vouch import Signer, generate_identity
-from vouch.robotics import (
+from vouch.profiles.robotics import (
     PROFILES,
     MotionCollector,
     PerceptionLog,
@@ -216,7 +216,9 @@ def main() -> None:
     print(f"\nsigned attestations ({len(PROFILES)} profiles):")
     attestations = sign_attestations(assessor, robot_kp.did, reports)
     for pid, attestation in attestations.items():
-        ok, subject = verify_conformance_attestation(attestation, assessor_kp.public_key_jwk)
+        ok, subject = verify_conformance_attestation(
+            attestation, {assessor_kp.did: assessor_kp.public_key_jwk}
+        )
         print(f"  {pid:24s} verifies={ok}  reportDigest={subject['reportDigest'][:16]}...")
 
 

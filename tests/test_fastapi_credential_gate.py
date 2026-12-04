@@ -1,4 +1,4 @@
-"""Tests for the FastAPI credential gate example (examples/fastapi_credential_gate.py).
+"""Tests for the FastAPI route guard example (examples/fastapi_credential_gate.py).
 
 Mirrors the fastapi-test convention used by test_validator_server.py: skip when
 fastapi is not installed (e.g. on CI, which installs only the `dev` extra), run
@@ -30,11 +30,13 @@ def _load_example():
 
 def _sign(signer: Signer, **kwargs) -> str:
     """Mint a signed Vouch Credential and return it as the header JSON string."""
+    from vouch.guard import http_resource
+
     cred = signer.sign(
         intent={
             "action": "read",
             "target": "inbox",
-            "resource": "https://example.com/api/inbox",
+            "resource": http_resource("POST", "http://testserver/api/resource", b""),
         },
         **kwargs,
     )
@@ -52,13 +54,25 @@ def signer(identity):
 
 
 @pytest.fixture
-def client(identity, monkeypatch):
-    """TestClient whose gate trusts `identity` as the issuer.
+def client(identity, signer, monkeypatch, tmp_path):
+    """TestClient whose guard trusts `identity` as the issuer.
 
-    The example builds its VouchGate from VOUCH_PUBLIC_KEY at import time, so set
-    the env var before loading the module.
+    The example loads its policy at import time, so the policy file is written
+    and named in VOUCH_POLICY before the module is loaded.
     """
-    monkeypatch.setenv("VOUCH_PUBLIC_KEY", identity.public_key_jwk)
+    policy = tmp_path / "vouch-policy.json"
+    policy.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "target": "inbox",
+                "trust": {"keys": {identity.did: signer.get_public_key_multikey()}},
+                "checks": {"revocation": False},
+                "rules": [{"did": "*", "allow": [{"action": "read", "resource": "**"}]}],
+            }
+        )
+    )
+    monkeypatch.setenv("VOUCH_POLICY", str(policy))
     module = _load_example()
     return TestClient(module.app)
 
@@ -72,7 +86,7 @@ def test_signed_request_passes(client, signer, identity):
     body = resp.json()
     assert body["status"] == "verified"
     assert body["agent"] == identity.did
-    assert body["intent"]["resource"] == "https://example.com/api/inbox"
+    assert body["intent"]["resource"].startswith("POST http://testserver/api/resource#sha256:")
 
 
 def test_missing_header_returns_401(client):

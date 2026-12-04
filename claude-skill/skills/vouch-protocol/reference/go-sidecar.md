@@ -19,48 +19,93 @@ go build ./cmd/vouch-sidecar
 
 ## Run
 
+The sidecar needs a policy file and does not start without one. `vouch policy
+init` writes a starter, and `vouch policy check` lists the problems in one.
+
 **macOS / Linux**
 
 ```bash
-./vouch-sidecar --did did:web:agent.example.com --port 8877 --dev
+vouch init -y                                  # an identity in ~/.vouch/keys
+vouch policy init                              # then add rules for the DID `vouch whoami` prints
+./vouch-sidecar --policy vouch-policy.json     # listens on 127.0.0.1:8877
 ```
 
 **Windows (PowerShell)**
 
 ```powershell
-.\vouch-sidecar.exe --did did:web:agent.example.com --port 8877 --dev
+vouch init -y
+vouch policy init
+.\vouch-sidecar.exe --policy vouch-policy.json
 ```
 
-Flags:
+For a quick try with no saved identity, `--dev` uses a throwaway key for this run:
 
-| Flag | Default | Notes |
+```bash
+./vouch-sidecar --did did:web:agent.example.com --port 8877 --dev
+```
+
+A policy that lets the sidecar sign one action (the rule names the sidecar's own
+DID):
+
+```json
+{
+  "version": 1,
+  "target": "payments",
+  "trust": { "issuers": ["did:key:z6Mk..."] },
+  "rules": [
+    { "did": "did:key:z6Mk...", "allow": [{ "action": "transfer", "resource": "**" }] }
+  ]
+}
+```
+
+The sidecar refuses to start when the rules have nothing for its own DID, unless
+the policy sets `signing.allowAnyAction`.
+
+| Policy section | What the sidecar reads from it |
+|---|---|
+| `rules` | What it may sign for its own DID. `checks.requireResource` refuses a credential with no resource |
+| `signing` | `defaultValidity` (5 minutes if unset), `maxValidity` (1 hour if unset, 12 hours at most), `hybrid` (the post-quantum proof set), `consent` (`never`, `first-use`, `always`), `allowAnyAction` |
+| `network` | `allowedOrigins` (browser origins that may call it, including `chrome-extension://...` and `moz-extension://...`), `allowedHosts` (the Host names it answers) |
+
+Flags and settings:
+
+| Flag | Setting | Meaning |
 |---|---|---|
-| `--did` | the saved identity | The agent DID this sidecar signs as. Needed only when the keystore holds more than one identity, or with `--dev`. Also `VOUCH_DID` |
-| `--host` | 127.0.0.1 | Address to listen on. To listen beyond this machine, also set `VOUCH_SIDECAR_TOKEN`; `/sign` then requires `Authorization: Bearer <token>` |
-| `--port` | 8877 | HTTP listen port |
-| `--key` | the keystore | Path to a private Ed25519 JWK file or an identity file, in place of the identity `vouch init` saved under `~/.vouch/keys`. `VOUCH_ED25519_SEED` (64 hex characters) is the alternative. A passphrase-locked file passed with `--key` is refused: keep it in the keystore. The path may be a link, as in a Kubernetes Secret mount: the sidecar follows it and checks the file it points to |
-| `--dev` | off | Local testing: use a random key that lasts for this run only |
-| `--kms` | off | Sign with an Ed25519 key in AWS KMS or Google Cloud KMS, such as `aws:alias/vouch-agent` or `gcp:projects/p/locations/global/keyRings/vouch/cryptoKeys/agent/cryptoKeyVersions/1`. Also `VOUCH_SIDECAR_KMS`. Cannot be combined with `--key`, `--dev`, `VOUCH_ED25519_SEED`, `--hybrid` or `-s/--sensitive` |
-| `--allowlist` | sign any action | Path to an allow-list JSON file such as the one `vouch onboard` writes. Only the actions it names are signed |
-| `--default-validity` | 5m | How long a credential lasts when the caller sends no `validSeconds`. Also `VOUCH_SIDECAR_DEFAULT_VALIDITY` |
-| `--max-validity` | 1h | Longest validity a caller may ask for. Also `VOUCH_SIDECAR_MAX_VALIDITY` |
-| `--hybrid` | off | Enable post-quantum signing (the default proof plus an ML-DSA-44 proof), with the ML-DSA-44 key saved in the identity by `vouch init`. A key from `VOUCH_ED25519_SEED` or a bare JWK file carries no post-quantum key, so `--hybrid` needs the saved identity or its file |
-| `--sensitive` / `-s` | off | Wrap responses in JWE so credentials are encrypted in flight |
-| `--otel-endpoint` | off | OpenTelemetry collector address, such as `http://localhost:4318`. Each signing request becomes a trace span |
-| `--verbose` | off | Log every request |
+| `--policy` | `VOUCH_POLICY` | The policy file (else `./vouch-policy.json`) |
+| `--key` | `VOUCH_KEY` | Where the key is: a Multikey key file, `keyring:<did>`, `kms:aws:<key>`, `kms:gcp:<key version>`, the key itself, or `ephemeral[:<domain>]`. `--key` wins. A passphrase-locked file passed this way is refused: keep it in the keystore. The path may be a link, as in a Kubernetes Secret mount: the sidecar follows it and checks the file it points to |
+| `--did` | `VOUCH_DID` | The identity to sign as, when the keystore holds more than one (and with `--dev`) |
+| `--host` | `VOUCH_SIDECAR_HOST` | Address to listen on (default `127.0.0.1`) |
+| `--port` | `VOUCH_SIDECAR_PORT` | Port (default 8877) |
+| | `VOUCH_SIDECAR_TOKEN` | The bearer token callers send. Required on any address but loopback |
+| | `VOUCH_KEY_PASSPHRASE` | Opens a passphrase-locked identity |
+| `--kms`, `--dev` | | Shorthands for `--key kms:...` and `--key ephemeral`. `--kms` cannot be combined with `--key`, `--dev`, `signing.hybrid` or `-s/--sensitive` |
+| `--sensitive` / `-s` | | Wrap responses in JWE so credentials are encrypted in flight |
+| `--otel-endpoint` | | OpenTelemetry collector address, such as `http://localhost:4318`. Each signing request becomes a trace span |
+| `--verbose` | | Log every request |
 
-With no flags at all, `vouch-sidecar` signs as the identity `vouch init` saved.
+With no flags at all, `vouch-sidecar` signs as the identity `vouch init` saved
+(and reads `./vouch-policy.json`). With no key it does not start, and it never
+makes up a lasting one. A key setting from before release 4.0 that is still set
+stops the start, by name, with what replaces it. The old flags `--allowlist`,
+`--default-validity`, `--max-validity`, `--hybrid`, `--consent` and
+`--allow-origin` are now policy settings. `vouch keys convert` turns an older
+key into the one key file format.
 
-If that identity is locked with a passphrase, the sidecar opens it with
+If the saved identity is locked with a passphrase, the sidecar opens it with
 `VOUCH_KEY_PASSPHRASE`, or asks for the passphrase when you run it in a
 terminal. When `VOUCH_KEY_PASSPHRASE` is set and the identity file is not
 locked, it refuses to start, so a locked file swapped for an unlocked one is
 noticed.
 
-The caller decides how long each credential lasts by sending `validSeconds`.
-`--default-validity` is what a caller gets when it sends none, and
-`--max-validity` is the ceiling. Change either by restarting the sidecar with a
-new value.
+The caller decides how long each credential lasts by sending `validSeconds`, a
+whole number of seconds above zero. `signing.defaultValidity` is what a caller
+gets when it sends none, and `signing.maxValidity` is the ceiling. Change either
+by editing the policy file and restarting the sidecar.
+
+`vouch sidecar` (Python) and `vouch-sidecar-ts` (the TypeScript SDK) are
+launchers: they find this binary, looking at `VOUCH_SIDECAR_BIN` first, then
+`vouch-sidecar` on the PATH, then where `go install` puts it, and run it with the
+flags you give.
 
 ## HTTP API
 
@@ -78,10 +123,18 @@ Request:
     },
     "validSeconds": 300,
     "reputationScore": 85,
-    "delegationChain": [],
-    "credentialStatus": null
+    "credentialStatus": null,
+    "parentCredential": null
 }
 ```
+
+Only `intent` is required. `validSeconds` is a whole number above zero (leave it
+out for the default). `parentCredential` is a grant, or a grant chain with the
+root first: the sidecar checks the intent against it with the same rules the SDKs
+apply when they sign, builds the delegation links itself, and refuses anything
+outside the grant with a 403 and the SDK's reason. A `delegationChain` in the
+request is a 400, and so is any field the sidecar does not know, with the field
+named.
 
 Response (`200 OK`):
 ```json
@@ -106,15 +159,14 @@ Response (`200 OK`):
 }
 ```
 
-With `--hybrid`, `proof` is an array of two proofs, one `eddsa-jcs-2022`
+With `signing.hybrid` set (or on `/sign/hybrid`), `proof` is an array of two proofs, one `eddsa-jcs-2022`
 (`proofValue` in base58btc) and one `mldsa44-jcs-2024` (`proofValue` in
 base64url-nopad multibase), over the same document.
 
-The Go sidecar gives the same answer to the same signing request as the Python
-and TypeScript sidecars. All three refuse, with a 400 answer, a request that holds a
+The sidecar refuses, with a 400 answer, a request that holds a
 number beyond plus or minus 9007199254740991 (2^53-1), text that is not valid
 Unicode, objects or lists nested more than 64 levels deep, or an object that
-repeats a member name, so every sidecar signs exactly what was sent. The body
+repeats a member name, so it signs exactly what was sent. The body
 must be strict JSON. The nesting depth is checked first, and after that the
 first problem in the body decides the answer.
 
@@ -126,31 +178,36 @@ is a body shorter than its Content-Length. A Content-Length above the 1 MiB
 limit gets 413 before anything is read.
 
 `credentialStatus` is signed on `/sign/hybrid` too. When the identity has no
-saved post-quantum key, `/sign/hybrid` answers 409 with the same advice as the
-other sidecars: run `vouch init --did <did> --add-post-quantum-key`.
+saved post-quantum key, `/sign/hybrid` answers 409 with the advice to run
+`vouch init --did <did> --add-post-quantum-key` (then set `signing.hybrid`).
 
 ### Other endpoints
 
-- `GET /health` - readiness, the validity settings, and the time of the last signature
+- `GET /health` - readiness, the DID, the key source, the validity settings, and the time of the last signature
 - `GET /did` - return the configured DID and verification method
 - `GET /pubkey` - return the Multikey-encoded public keys
 - `GET /.well-known/did.json` - the DID document for the signing key
 - `POST /sign/hybrid` - explicit post-quantum signing endpoint
+- `POST /sign/content` - sign page content for the browser extension (only with `signing.consent` on)
+
+With `network.allowedOrigins` set, a request with any other `Origin` header is a
+403 before anything runs, and every browser request needs the token (the sidecar
+makes one in `~/.vouch/sidecar-token` when none is set). With `signing.consent`
+on, the sidecar asks the person before it signs content for a page: `first-use`
+asks once per caller, and `always` asks every time.
 
 ## Calling from Python
 
 ```python
-import httpx
+from vouch.servers.sidecar import SidecarClient
 
-resp = httpx.post(
-    "http://localhost:8877/sign",
-    json={
-        "intent": {"action": "...", "target": "...", "resource": "..."},
-        "validSeconds": 300,
-    },
+sidecar = SidecarClient()          # http://127.0.0.1:8877, token from VOUCH_SIDECAR_TOKEN
+signed_credential = sidecar.sign(
+    {"action": "...", "target": "...", "resource": "..."}, valid_seconds=300
 )
-signed_credential = resp.json()
 ```
+
+Plain HTTP works too: `POST /sign` with the JSON above.
 
 ## Calling from TypeScript
 
@@ -166,7 +223,7 @@ const resp = await fetch('http://localhost:8877/sign', {
 const signed = await resp.json();
 ```
 
-Or use the `VouchClient` from `@vouch-protocol-official/sdk`.
+Or use the `SidecarClient` from `@vouch-protocol-official/sdk`.
 
 ## Why a sidecar?
 
@@ -194,6 +251,22 @@ COPY --from=build /vouch-sidecar /vouch-sidecar
 ENTRYPOINT ["/vouch-sidecar"]
 ```
 
+The published image does this for you. Mount the identity folder and the policy
+read-only:
+
+```bash
+docker run --rm -p 127.0.0.1:8877:8877 \
+  --user "$(id -u):$(id -g)" -e HOME=/home/vouch \
+  -e VOUCH_SIDECAR_TOKEN -e VOUCH_POLICY=/home/vouch/vouch-policy.json \
+  -v "$HOME/.vouch/keys:/home/vouch/.vouch/keys:ro" \
+  -v "$PWD/vouch-policy.json:/home/vouch/vouch-policy.json:ro" \
+  ghcr.io/vouch-protocol/sidecar:0.4.0 --host 0.0.0.0
+```
+
+Inside a container the sidecar listens on all addresses for the port mapping to
+reach it, so it needs `VOUCH_SIDECAR_TOKEN`. In a Kubernetes pod, where the agent
+shares localhost with the sidecar, leave `--host` and the token out.
+
 ### Kubernetes sidecar container
 
 Run as a sidecar in the same pod as the LLM application container.
@@ -202,7 +275,7 @@ signing. Mount the private key from a secret.
 
 ### KMS-backed
 
-Pass `--kms` with a cloud key and the sidecar signs with Ed25519 keys in AWS KMS
+Pass `--kms` (or `--key kms:...`, or `VOUCH_KEY=kms:aws:...`) with a cloud key and the sidecar signs with Ed25519 keys in AWS KMS
 or Google Cloud KMS. The private key never leaves the service, and every
 signature the service returns is checked against the key's public half before
 it is used.
@@ -212,11 +285,11 @@ vouch-sidecar --kms aws:alias/vouch-agent --did did:web:agent.example.com
 vouch-sidecar --kms gcp:projects/p/locations/global/keyRings/vouch/cryptoKeys/agent/cryptoKeyVersions/1
 ```
 
-`VOUCH_SIDECAR_KMS` works in place of the flag. The sidecar uses the usual AWS
+The sidecar uses the usual AWS
 credential chain, or Google application default credentials. Without `--did`
 it signs as a `did:key` of the key's public half, and a `--did` that is the
 did:key of a different key is refused. `--kms` cannot be combined with `--key`,
-`--dev`, `VOUCH_ED25519_SEED`, `--hybrid` or `-s/--sensitive`. A cloud key signs
+`--dev`, `signing.hybrid` or `-s/--sensitive`. A cloud key signs
 Ed25519 proofs only, so `/sign/hybrid` with a cloud key answers 409, and the
 post-quantum key stays with a saved identity.
 

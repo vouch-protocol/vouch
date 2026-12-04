@@ -139,8 +139,8 @@ def _resolve_declared_did(did: str, sig: Dict[str, Any]) -> None:
     domain: a path-based did:web (resolves at domain/path/did.json) or a did:key.
     The bare did:web:<domain> check never finds these, so they were undercounted.
     """
-    from vouch.did_web import resolve_did_web_sync
-    from vouch.multikey import algorithm_of
+    from vouch.did.web import resolve_did_web_sync
+    from vouch.crypto.multikey import algorithm_of
 
     did = did.split("#", 1)[0]
     try:
@@ -193,7 +193,7 @@ def resolve_domain(domain: str) -> Dict[str, Any]:
         return _resolve_domain(domain)
     except Exception as exc:  # noqa: BLE001 - one domain must never stop the sweep
         print(f"warning: {domain}: {type(exc).__name__}: {exc}"[:300], file=sys.stderr)
-        from vouch.grade import empty_signals
+        from vouch.profiles.reputation.grade import empty_signals
 
         return empty_signals()
 
@@ -202,13 +202,13 @@ def _resolve_domain(domain: str) -> Dict[str, Any]:
     """Resolve one domain and gather every trust signal we can observe.
 
     Identity (did:web) is the headline. The post-quantum, revocation and
-    agent-card signals come from `vouch.grade`, the same evidence checks the
+    agent-card signals come from `vouch.profiles.reputation.grade`, the same evidence checks the
     `vouch grade` command and the web grader run, so the Index counts a signal
     only when the key, status list or signed card checks out. Delegation and
     continuous trust are deliberately absent: they appear only when an agent
     presents a credential at runtime, never in a static published document.
     """
-    from vouch.grade import inspect_domain
+    from vouch.profiles.reputation.grade import inspect_domain
 
     sig, cards = inspect_domain(domain, timeout=5)
 
@@ -242,7 +242,7 @@ def _resolve_domain(domain: str) -> Dict[str, Any]:
 
 def score(signals: Dict[str, Any]) -> Dict[str, Any]:
     """Turn the signals into a 0 to 100 Trust Score and a letter grade."""
-    from vouch.grade import score_signals
+    from vouch.profiles.reputation.grade import score_signals
 
     return score_signals(signals)
 
@@ -258,7 +258,7 @@ def run(max_servers: Optional[int] = None, workers: int = 20) -> List[Dict[str, 
     Domains are resolved concurrently and deduplicated, so an agent that lists
     several domains is scored on the best signals across all of them.
     """
-    from vouch.grade import CARD_STATES, empty_signals
+    from vouch.profiles.reputation.grade import CARD_STATES, empty_signals
 
     records = fetch_servers(max_servers)
     unique_domains = sorted({d for r in records for d in r.domains})

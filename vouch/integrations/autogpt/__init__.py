@@ -1,15 +1,15 @@
 """Vouch AutoGPT integration - deterministic signing."""
 
-from .commands import (
+from vouch.integrations.autogpt.commands import (
     autosign,
     current_credential,
-    protect,
+    sign_tools,
     sign_intent,
     signed,
 )
 
 __all__ = [
-    "protect",
+    "sign_tools",
     "signed",
     "autosign",
     "sign_intent",

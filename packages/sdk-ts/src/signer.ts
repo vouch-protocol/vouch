@@ -44,6 +44,7 @@ import {
   type Intent,
   type VouchCredential,
 } from './vc';
+import { checkValidSeconds } from './lifetime';
 
 // v1.7 removes the fixed delegation depth limit (was 5).
 
@@ -122,6 +123,7 @@ export class Signer {
     }
 
     this.did = config.did;
+    checkValidSeconds(config.defaultExpirySeconds);
     this.defaultExpiry = config.defaultExpirySeconds ?? 300;
 
     const jwk =
@@ -209,6 +211,7 @@ export class Signer {
     if (typeof sign !== 'function') {
       throw new Error('Signer.fromBackend requires a sign callback');
     }
+    checkValidSeconds(opts?.defaultExpirySeconds);
     const s: Signer = Object.create(Signer.prototype);
     s.initBackend(did, publicKey, sign, opts?.defaultExpirySeconds ?? 300);
     return s;
@@ -333,6 +336,7 @@ export class Signer {
     const intent = mergeIntent(opts);
     let chain: DelegationLink[] | undefined = opts.delegationChain;
     let parentDigest: string | undefined;
+    checkValidSeconds(opts.validSeconds);
     let validSeconds = opts.validSeconds ?? this.defaultExpiry;
     let validFrom = opts.validFrom;
     if (opts.parentCredential !== undefined && opts.parentCredential !== null) {
@@ -409,6 +413,7 @@ export class Signer {
     const intent = mergeIntent(opts);
     let chain: DelegationLink[] | undefined = opts.delegationChain;
     let parentDigest: string | undefined;
+    checkValidSeconds(opts.validSeconds);
     let validSeconds = opts.validSeconds ?? this.defaultExpiry;
     let validFrom = opts.validFrom;
     if (opts.parentCredential !== undefined && opts.parentCredential !== null) {
@@ -508,96 +513,112 @@ export class Signer {
     }
   }
 
-  /**
-   * Check `parentCredential` and build the delegation links for
-   * `currentIntent` signed under it by this signer.
-   *
-   * Implements Specification §9.2 link structure and the non-expansion rule
-   * (§9.3): the new step may not broaden the chain on any dimension.
-   *
-   * The parent is a signed grant that names this signer as its `delegatee` (a
-   * root grant, or an older grant that embeds its chain), or a grant chain: a
-   * list of grants, root first, whose last grant names this signer. Each link
-   * embeds its grant (`parentCredential`) so a verifier can check the grant's
-   * signature, the linkage, and narrowing from the credential alone.
-   *
-   * @throws Error the parent is unsigned, names no delegatee or a different
-   *   one, is a grant that names a parent grant without its ancestors, is a
-   *   chain whose grants do not follow on from each other, are not bound to
-   *   each other, are not issued by a DID string, or widen on any dimension
-   *   (time included) from one grant to the next, embeds an older nested link
-   *   that names another issuer or subject than its grant, or the child would
-   *   broaden it on any dimension (`checkGrantChain`).
-   * @throws TypeError the parent is neither a grant nor a grant chain.
-   */
+  /** The delegation links for signing under `parentCredential` (see `delegationLinks`). */
   private extendDelegationChainFromParent(
     parentCredential: unknown,
     currentIntent: Intent
   ): DelegationLink[] {
-    const grants = parentGrants(parentCredential);
-    const parentObj = grants[grants.length - 1];
-    const parentSubject = parentObj.credentialSubject;
-    const parentIntent =
-      parentSubject && typeof parentSubject === 'object' && !Array.isArray(parentSubject)
-        ? (parentSubject as Record<string, unknown>).intent
-        : undefined;
-    if (!parentIntent || typeof parentIntent !== 'object' || Array.isArray(parentIntent)) {
-      throw new Error('Delegation refused: the parent grant carries no intent object');
-    }
-    const parentFields = parentIntent as Record<string, unknown>;
-
-    // v1.7 removes the fixed depth limit; cost is a verifier-side budget.
-    // Resource first, so the long-standing error message is unchanged.
-    const parentResource = parentFields.resource ?? '';
-    const childResource = currentIntent.resource ?? '';
-    if (
-      typeof parentResource === 'string' &&
-      typeof childResource === 'string' &&
-      parentResource &&
-      childResource &&
-      !isSubResource(childResource, parentResource)
-    ) {
-      throw new Error(
-        'Delegation violates resource-narrowing rule: child resource ' +
-        `${JSON.stringify(childResource)} is not a sub-resource of parent ` +
-        `${JSON.stringify(parentResource)}`
-      );
-    }
-
-    const proof = parentObj.proof;
-    if (!pyTruthy(parentObj.issuer) || proof === null || typeof proof !== 'object') {
-      throw new Error('Delegation refused: the parent grant is not a signed credential');
-    }
-    const delegatee = parentFields.delegatee;
-    if (!pyTruthy(delegatee)) {
-      throw new Error(
-        "Delegation refused: the parent grant names no delegatee; issue it with the delegatee's DID"
-      );
-    }
-    if (delegatee !== this.did) {
-      throw new Error(
-        `Delegation refused: the parent grant names delegatee ${JSON.stringify(delegatee)}, ` +
-          `not this signer ${JSON.stringify(this.did)}`
-      );
-    }
-
-    // The chain from its link fields: every grant signed by a DID, each
-    // delegatee the next grant's issuer, every grant bound to the one before
-    // it and no broader than it. The links are deep copies.
-    const links = checkGrantChain(grants, currentIntent);
-
-    const dimension = nonExpansion(
-      chainCapability(grants, false),
-      capabilityView({ credentialSubject: { intent: currentIntent } }, false)
-    );
-    if (dimension !== null) {
-      throw new Error(
-        'Delegation violates the non-expansion rule: the child is broader than the parent ' +
-          `grant on ${JSON.stringify(dimension)}`
-      );
-    }
-    return links as unknown as DelegationLink[];
+    return delegationLinks(parentCredential, currentIntent, this.did);
   }
+}
+
+/**
+ * Check `parentCredential` and build the delegation links for
+ * `currentIntent` signed under it by `agentDid`.
+ *
+ * This is the step `Signer.sign` runs with `parentCredential`, public for an
+ * agent that holds no key in this process (its key sits in the sidecar, a
+ * KMS or another program) and needs the links for whatever signs for it.
+ * The checks and refusal texts are the ones signing gives. For a sub-grant
+ * (an intent that names a delegatee) signing attaches no links; it names the
+ * parent grant by digest instead (see `grantChain`).
+ *
+ * Implements Specification §9.2 link structure and the non-expansion rule
+ * (§9.3): the new step may not broaden the chain on any dimension.
+ *
+ * The parent is a signed grant that names this signer as its `delegatee` (a
+ * root grant, or an older grant that embeds its chain), or a grant chain: a
+ * list of grants, root first, whose last grant names this signer. Each link
+ * embeds its grant (`parentCredential`) so a verifier can check the grant's
+ * signature, the linkage, and narrowing from the credential alone.
+ *
+ * @throws Error the parent is unsigned, names no delegatee or a different
+ *   one, is a grant that names a parent grant without its ancestors, is a
+ *   chain whose grants do not follow on from each other, are not bound to
+ *   each other, are not issued by a DID string, or widen on any dimension
+ *   (time included) from one grant to the next, embeds an older nested link
+ *   that names another issuer or subject than its grant, or the child would
+ *   broaden it on any dimension (`checkGrantChain`).
+ * @throws TypeError the parent is neither a grant nor a grant chain.
+ */
+export function delegationLinks(
+  parentCredential: unknown,
+  currentIntent: Intent,
+  agentDid: string
+): DelegationLink[] {
+  const grants = parentGrants(parentCredential);
+  const parentObj = grants[grants.length - 1];
+  const parentSubject = parentObj.credentialSubject;
+  const parentIntent =
+    parentSubject && typeof parentSubject === 'object' && !Array.isArray(parentSubject)
+      ? (parentSubject as Record<string, unknown>).intent
+      : undefined;
+  if (!parentIntent || typeof parentIntent !== 'object' || Array.isArray(parentIntent)) {
+    throw new Error('Delegation refused: the parent grant carries no intent object');
+  }
+  const parentFields = parentIntent as Record<string, unknown>;
+
+  // v1.7 removes the fixed depth limit; cost is a verifier-side budget.
+  // Resource first, so the long-standing error message is unchanged.
+  const parentResource = parentFields.resource ?? '';
+  const childResource = currentIntent.resource ?? '';
+  if (
+    typeof parentResource === 'string' &&
+    typeof childResource === 'string' &&
+    parentResource &&
+    childResource &&
+    !isSubResource(childResource, parentResource)
+  ) {
+    throw new Error(
+      'Delegation violates resource-narrowing rule: child resource ' +
+      `${JSON.stringify(childResource)} is not a sub-resource of parent ` +
+      `${JSON.stringify(parentResource)}`
+    );
+  }
+
+  const proof = parentObj.proof;
+  if (!pyTruthy(parentObj.issuer) || proof === null || typeof proof !== 'object') {
+    throw new Error('Delegation refused: the parent grant is not a signed credential');
+  }
+  const delegatee = parentFields.delegatee;
+  if (!pyTruthy(delegatee)) {
+    throw new Error(
+      "Delegation refused: the parent grant names no delegatee; issue it with the delegatee's DID"
+    );
+  }
+  if (delegatee !== agentDid) {
+    throw new Error(
+      `Delegation refused: the parent grant names delegatee ${JSON.stringify(delegatee)}, ` +
+        `not this signer ${JSON.stringify(agentDid)}`
+    );
+  }
+
+  // The chain from its link fields: every grant signed by a DID, each
+  // delegatee the next grant's issuer, every grant bound to the one before
+  // it and no broader than it. The links are deep copies.
+  const links = checkGrantChain(grants, currentIntent);
+
+  const dimension = nonExpansion(
+    chainCapability(grants, false),
+    capabilityView({ credentialSubject: { intent: currentIntent } }, false)
+  );
+  if (dimension !== null) {
+    throw new Error(
+      'Delegation violates the non-expansion rule: the child is broader than the parent ' +
+        `grant on ${JSON.stringify(dimension)}`
+    );
+  }
+  return links as unknown as DelegationLink[];
 }
 
 /**
@@ -627,6 +648,31 @@ export async function generateIdentity(domain?: string): Promise<{
     publicKeyMultikey: encodeEd25519Public(xRaw),
     did: domain ? `did:web:${domain}` : null,
   };
+}
+
+/**
+ * Generate a new Ed25519 identity whose DID is a did:key.
+ *
+ * A did:key carries its public key in the identifier, so it verifies offline
+ * with nothing to host. The result works with {@link Signer.fromKeypair},
+ * {@link sign}, and as an entry of a guard's `trustedDids`:
+ * ```typescript
+ * const me = await generateDidKeyIdentity();
+ * const signer = Signer.fromKeypair(me);
+ * const guarded = requireSigned(handler, { trustedDids: [me.did] });
+ * ```
+ *
+ * @returns The DID (`did:key:` followed by the public Multikey), the private
+ *   key as a JWK JSON string, and the public key as a JWK and as a Multikey.
+ */
+export async function generateDidKeyIdentity(): Promise<{
+  did: string;
+  privateKeyJwk: string;
+  publicKeyJwk: string;
+  publicKeyMultikey: string;
+}> {
+  const keys = await generateIdentity();
+  return { ...keys, did: `did:key:${keys.publicKeyMultikey}` };
 }
 
 /**

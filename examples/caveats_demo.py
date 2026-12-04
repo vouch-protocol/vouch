@@ -12,7 +12,7 @@ Run:
 """
 
 from vouch import Signer, generate_identity
-from vouch.caveats import (
+from vouch.profiles.reasoning.caveats import (
     build_capability,
     chain_caveats,
     flag_true,

@@ -4,8 +4,9 @@ import unittest
 from datetime import datetime, timezone
 
 from vouch import Signer, generate_identity
-from vouch.robotics import (
+from vouch.profiles.robotics import (
     build_handoff,
+    build_release,
     holder_at,
     locate_condition_change,
     verify_handoff,
@@ -37,7 +38,7 @@ class TestHandoff(unittest.TestCase):
             condition="intact",
             handoff_at=T0,
         )
-        ok, subject = verify_handoff(hoff, self.robot_a_kp.public_key_jwk)
+        ok, subject = verify_handoff(hoff, {self.robot_a_kp.did: self.robot_a_kp.public_key_jwk})
         self.assertTrue(ok)
         self.assertEqual(subject["fromActor"], self.picker_did)
         self.assertEqual(subject["toActor"], self.robot_a_did)
@@ -51,7 +52,7 @@ class TestHandoff(unittest.TestCase):
             handoff_at=T0,
         )
         # The picker's key cannot verify the robot's acceptance.
-        ok, _ = verify_handoff(hoff, self.picker_kp.public_key_jwk)
+        ok, _ = verify_handoff(hoff, {self.picker_kp.did: self.picker_kp.public_key_jwk})
         self.assertFalse(ok)
 
 
@@ -62,6 +63,7 @@ class TestCustodyChain(unittest.TestCase):
         self.a_kp, self.a, self.a_did = _actor("robot-a.example.com")
         self.b_kp, self.b, self.b_did = _actor("robot-b.example.com")
         self.keys = {
+            self.jane_did: self.jane_kp.public_key_jwk,
             self.a_did: self.a_kp.public_key_jwk,
             self.b_did: self.b_kp.public_key_jwk,
         }
@@ -72,6 +74,9 @@ class TestCustodyChain(unittest.TestCase):
             to_actor=self.a_did,
             condition="intact",
             handoff_at=T0,
+            release=build_release(
+                self.jane, task_id="tote-42", to_actor=self.a_did, released_at=T0
+            ),
         )
         self.h2 = build_handoff(
             self.b,
@@ -80,10 +85,14 @@ class TestCustodyChain(unittest.TestCase):
             to_actor=self.b_did,
             condition="intact",
             handoff_at=T1,
+            release=build_release(self.a, task_id="tote-42", to_actor=self.b_did, released_at=T1),
+            prev_handoff_id=self.h1["id"],
         )
 
     def test_valid_chain_returns_current_holder(self):
-        ok, holder = verify_handoff_chain([self.h1, self.h2], self.keys, origin_actor=self.jane_did)
+        ok, holder = verify_handoff_chain(
+            [self.h1, self.h2], self.keys, task_id="tote-42", origin_actor=self.jane_did
+        )
         self.assertTrue(ok)
         self.assertEqual(holder, self.b_did)
 
@@ -95,11 +104,15 @@ class TestCustodyChain(unittest.TestCase):
         )
         keys = dict(self.keys)
         keys[stray_did] = stray_kp.public_key_jwk
-        ok, _ = verify_handoff_chain([self.h1, bad], keys)
+        ok, _ = verify_handoff_chain([self.h1, bad], keys, task_id="tote-42")
         self.assertFalse(ok)
 
     def test_missing_receiver_key_rejected(self):
-        ok, _ = verify_handoff_chain([self.h1, self.h2], {self.a_did: self.a_kp.public_key_jwk})
+        ok, _ = verify_handoff_chain(
+            [self.h1, self.h2],
+            {self.jane_did: self.jane_kp.public_key_jwk, self.a_did: self.a_kp.public_key_jwk},
+            task_id="tote-42",
+        )
         self.assertFalse(ok)
 
     def test_holder_at_time(self):

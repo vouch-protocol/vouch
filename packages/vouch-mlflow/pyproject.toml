@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vouch-mlflow"
-version = "0.1.0"
-description = "Sign MLflow model artifacts with Vouch Credentials for verifiable model lineage."
+version = "0.2.0"
+description = "Retired: install vouch-protocol[mlflow] instead. Sign MLflow model artifacts with Vouch Protocol credentials."
 readme = "README.md"
 requires-python = ">=3.9"
 license = { text = "Apache-2.0" }
@@ -17,10 +17,8 @@ classifiers = [
     "Programming Language :: Python :: 3",
     "Topic :: Security :: Cryptography",
 ]
-dependencies = ["vouch-protocol>=2.0.2"]
+dependencies = ["vouch-protocol[mlflow]>=4.0.0"]
 
-[project.optional-dependencies]
-dev = ["pytest>=7.0"]
 
 [project.urls]
 Homepage = "https://vouch-protocol.org"

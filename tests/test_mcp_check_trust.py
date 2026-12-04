@@ -10,11 +10,12 @@ import pytest
 
 pytest.importorskip("mcp", reason="MCP SDK not installed")
 
-from vouch import Signer, multikey  # noqa: E402
+from vouch import Signer
+from vouch.crypto import multikey
 from vouch.autosign import reset_default_signer  # noqa: E402
-from vouch.integrations.mcp import server as notary  # noqa: E402
+from vouch.servers import mcp_signer as notary
 from vouch.keys import generate_identity  # noqa: E402
-from vouch.vc import build_session_voucher, sign_session_voucher  # noqa: E402
+from vouch.credential import build_session_voucher, sign_session_voucher  # noqa: E402
 
 
 def _did_key_identity():
@@ -25,13 +26,21 @@ def _did_key_identity():
 
 
 @pytest.fixture
-def notary_env(monkeypatch):
+def notary_env(monkeypatch, tmp_path):
     keypair, did = _did_key_identity()
     monkeypatch.setenv("VOUCH_DID", did)
-    monkeypatch.setenv("VOUCH_PRIVATE_KEY", keypair.private_key_jwk)
+    monkeypatch.setenv("VOUCH_KEY", keypair.private_key_jwk)
+    # These tests check fixed moments, so the operator allows a caller's time.
+    monkeypatch.setattr(notary, "_ALLOW_CALLER_TIME", True)
+    # create_session signs only what the rules allow this server's DID.
+    rules = tmp_path / "rules.json"
+    allow = [{"action": "create_session", "target": "session", "resource": "**"}]
+    rules.write_text(json.dumps({"version": 1, "rules": [{"did": did, "allow": allow}]}))
+    notary._use_policy(str(rules))
     reset_default_signer()
     yield Signer(private_key=keypair.private_key_jwk, did=did)
     reset_default_signer()
+    notary._policy_cache.clear()
 
 
 def _iso(dt):
@@ -43,9 +52,9 @@ def test_fresh_voucher_from_this_server_is_allowed(notary_env):
     assert notary.check_trust(voucher, threshold=0.5).startswith("ALLOW")
 
 
-def test_expired_voucher_is_denied_even_with_no_decay(notary_env):
-    # decay_lambda=0 keeps trust at 1.0 forever; only validUntil can stop it.
-    voucher = notary.create_session("calendar", valid_seconds=60, decay_lambda=0.0)
+def test_expired_voucher_is_denied_even_with_almost_no_decay(notary_env):
+    # A tiny decay_lambda keeps trust near 1.0; only validUntil can stop it.
+    voucher = notary.create_session("calendar", valid_seconds=60, decay_lambda=1e-9)
     issued = datetime.strptime(json.loads(voucher)["validFrom"], "%Y-%m-%dT%H:%M:%SZ")
     later = _iso(issued.replace(tzinfo=timezone.utc) + timedelta(hours=1))
     out = notary.check_trust(voucher, threshold=0.5, now_iso=later)
@@ -79,3 +88,36 @@ def test_tampered_voucher_is_denied(notary_env):
     out = notary.check_trust(json.dumps(voucher), threshold=0.5)
     assert out.startswith("DENY")
     assert "voucher_signature_invalid" in out
+
+
+def test_a_caller_time_before_the_server_clock_is_ignored(notary_env, monkeypatch):
+    # The model does not decide how old a voucher is: a time in the past makes
+    # a decayed voucher look fresh, so this server's clock is used instead.
+    monkeypatch.setattr(notary, "_ALLOW_CALLER_TIME", False)
+    voucher = notary.create_session("calendar", valid_seconds=60, decay_lambda=1.0)
+    past = _iso(datetime.now(timezone.utc) - timedelta(seconds=30))
+    out = notary.check_trust(voucher, threshold=0.0, now_iso=past)
+    assert "now_iso was ignored" in out and "--allow-caller-time" in out
+
+
+def test_a_caller_time_far_ahead_of_the_server_clock_is_ignored(notary_env, monkeypatch):
+    monkeypatch.setattr(notary, "_ALLOW_CALLER_TIME", False)
+    voucher = notary.create_session("calendar", valid_seconds=60, decay_lambda=1e-9)
+    far = _iso(datetime.now(timezone.utc) + timedelta(hours=1))
+    out = notary.check_trust(voucher, threshold=0.5, now_iso=far)
+    assert out.startswith("ALLOW") and "now_iso was ignored" in out
+
+
+def test_a_caller_time_slightly_ahead_is_used_without_a_note(notary_env, monkeypatch):
+    monkeypatch.setattr(notary, "_ALLOW_CALLER_TIME", False)
+    voucher = notary.create_session("calendar", valid_seconds=60, decay_lambda=1e-9)
+    soon = _iso(datetime.now(timezone.utc) + timedelta(seconds=30))
+    out = notary.check_trust(voucher, threshold=0.5, now_iso=soon)
+    assert out.startswith("ALLOW") and "note" not in out
+
+
+def test_the_operator_can_allow_a_caller_time(notary_env):
+    voucher = notary.create_session("calendar", valid_seconds=60, decay_lambda=1.0)
+    issued = json.loads(voucher)["validFrom"]
+    out = notary.check_trust(voucher, threshold=0.9, now_iso=issued)
+    assert out.startswith("ALLOW") and "note" not in out

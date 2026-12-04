@@ -176,9 +176,9 @@ func New(cfg Config) (*Signer, error) {
 		ml44Pub = ml44Priv.Public().(*mldsa44.PublicKey)
 	}
 
-	expiry := cfg.DefaultExpirySeconds
-	if expiry <= 0 {
-		expiry = 300
+	expiry, err := lifetimeOrDefault(cfg.DefaultExpirySeconds, 300)
+	if err != nil {
+		return nil, err
 	}
 
 	return &Signer{
@@ -215,9 +215,9 @@ func NewBackend(
 		return nil, errors.New("vouch: sign callback is required")
 	}
 
-	expiry := defaultExpirySeconds
-	if expiry <= 0 {
-		expiry = 300
+	expiry, err := lifetimeOrDefault(defaultExpirySeconds, 300)
+	if err != nil {
+		return nil, err
 	}
 
 	return &Signer{

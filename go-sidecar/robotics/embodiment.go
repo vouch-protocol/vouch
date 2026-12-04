@@ -22,7 +22,6 @@
 package robotics
 
 import (
-	"crypto/ed25519"
 	"errors"
 	"time"
 
@@ -80,58 +79,103 @@ func BuildEmbodiment(agentSigner *signer.Signer, opts BuildEmbodimentOptions) (m
 		"validFrom":         iso(issued),
 		"credentialSubject": subject,
 	}
+	if err := signer.CheckLifetime(opts.ValidSeconds); err != nil {
+		return nil, err
+	}
 	if opts.ValidSeconds > 0 {
 		cred["validUntil"] = iso(issued.Add(time.Duration(opts.ValidSeconds) * time.Second))
 	}
 	return agentSigner.AttachProof(cred)
 }
 
-// VerifyEmbodiment verifies an embodiment credential: the agent's proof and that
-// the issuer is the agent itself (a mind authorizes its own embodiment), plus
-// the presence of body and bodyHardwareRoot. Returns (ok, subject).
-func VerifyEmbodiment(cred map[string]any, agentPub ed25519.PublicKey) (bool, map[string]any) {
-	ok, subject := verifyTyped(cred, agentPub, EmbodimentType)
-	if !ok {
+// VerifyEmbodimentOptions configures VerifyEmbodiment. A non-nil
+// BodyHardwareRoots pins each body DID to its hardware root; a zero Now uses
+// the host clock.
+type VerifyEmbodimentOptions struct {
+	BodyHardwareRoots map[string]string
+	Now               time.Time
+}
+
+// VerifyEmbodiment verifies an embodiment credential: the proof bound to the
+// agent as issuer (a mind authorizes its own embodiment, so the issuer is
+// credentialSubject.id), validFrom present and the window current, and body
+// and bodyHardwareRoot non-empty (and pinned, when BodyHardwareRoots is given).
+// Returns (ok, subject).
+func VerifyEmbodiment(cred map[string]any, agentKeys Keys, opts VerifyEmbodimentOptions) (bool, map[string]any) {
+	r := verifyBound(cred, agentKeys, EmbodimentType, WindowFromRequired, opts.Now)
+	if !selfAttested(r) {
 		return false, nil
 	}
-	body, _ := subject["body"].(string)
-	root, _ := subject["bodyHardwareRoot"].(string)
+	body := nonEmptyStr(r.Subject, "body")
+	root := nonEmptyStr(r.Subject, "bodyHardwareRoot")
 	if body == "" || root == "" {
 		return false, nil
 	}
-	id, _ := subject["id"].(string)
-	if iss, _ := cred["issuer"].(string); iss != id {
-		return false, nil
+	if opts.BodyHardwareRoots != nil {
+		if want, ok := opts.BodyHardwareRoots[body]; !ok || want != root {
+			return false, nil
+		}
 	}
-	return true, subject
+	return true, r.Subject
 }
 
 // VerifyContinuityChainOptions configures VerifyContinuityChain. An empty
-// OriginBody skips the first-fromBody check.
+// OriginBody skips the first-fromBody check; BodyHardwareRoots pins bodies; a
+// zero Now uses the host clock.
 type VerifyContinuityChainOptions struct {
-	OriginBody string
+	OriginBody        string
+	BodyHardwareRoots map[string]string
+	Now               time.Time
 }
 
 // VerifyContinuityChain verifies an ordered list of embodiment credentials forms
-// a valid continuity chain for one agent: every link verifies under the SAME
-// agent key (the persistent mind), each link's fromBody matches the previous
-// link's body, and (when given) the first fromBody is OriginBody. Returns
+// a valid continuity chain: every link verifies under the same agent (the
+// persistent mind), each link's fromBody matches the previous link's body, and
+// (when given) the first fromBody is OriginBody. Links start in order; each
+// earlier link must still have been valid when the next one started, and the
+// last link at Now. The verified links are then checked for forks. Returns
 // (ok, currentBody).
-func VerifyContinuityChain(embodiments []map[string]any, agentPub ed25519.PublicKey, opts VerifyContinuityChainOptions) (bool, string) {
+func VerifyContinuityChain(embodiments []map[string]any, agentKeys Keys, opts VerifyContinuityChainOptions) (bool, string) {
+	now := opts.Now
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
 	expectedFrom := opts.OriginBody
 	currentBody := opts.OriginBody
-	for _, embodiment := range embodiments {
-		ok, subject := VerifyEmbodiment(embodiment, agentPub)
+	agent := ""
+	var prevStart *time.Time
+	for i, embodiment := range embodiments {
+		at := now
+		if i+1 < len(embodiments) {
+			t, ok := TimeOf(embodiments[i+1]["validFrom"])
+			if !ok {
+				return false, ""
+			}
+			at = t
+		}
+		ok, subject := VerifyEmbodiment(embodiment, agentKeys, VerifyEmbodimentOptions{BodyHardwareRoots: opts.BodyHardwareRoots, Now: at})
 		if !ok {
 			return false, ""
 		}
-		if expectedFrom != "" {
-			if from, _ := subject["fromBody"].(string); from != expectedFrom {
-				return false, ""
-			}
+		id, _ := subject["id"].(string)
+		if agent == "" {
+			agent = id
+		} else if id != agent {
+			return false, ""
+		}
+		t, ok := TimeOf(embodiment["validFrom"])
+		if !ok || (prevStart != nil && t.Before(*prevStart)) {
+			return false, ""
+		}
+		prevStart = &t
+		if expectedFrom != "" && subject["fromBody"] != expectedFrom {
+			return false, ""
 		}
 		currentBody, _ = subject["body"].(string)
 		expectedFrom = currentBody
+	}
+	if ok, _ := CheckNoFork(embodiments); !ok {
+		return false, ""
 	}
 	return true, currentBody
 }
@@ -162,17 +206,19 @@ func CheckNoFork(embodiments []map[string]any) (bool, *ForkConflict) {
 	for _, embodiment := range embodiments {
 		subject, _ := embodiment["credentialSubject"].(map[string]any)
 		body, _ := subject["body"].(string)
-		startStr, _ := embodiment["validFrom"].(string)
-		start, err := parseISO(startStr)
-		if body == "" || startStr == "" || err != nil {
+		start, ok := TimeOf(embodiment["validFrom"])
+		if body == "" || !ok {
 			return false, nil
 		}
 		w := window{body: body, start: start.UTC(), openEnd: true}
-		if endStr, ok := embodiment["validUntil"].(string); ok && endStr != "" {
-			if end, err := parseISO(endStr); err == nil {
-				w.end = end.UTC()
-				w.openEnd = false
+		// A present end must be a strict time; only an absent end is open-ended.
+		if endRaw, present := embodiment["validUntil"]; present {
+			end, ok := TimeOf(endRaw)
+			if !ok {
+				return false, nil
 			}
+			w.end = end.UTC()
+			w.openEnd = false
 		}
 		windows = append(windows, w)
 	}

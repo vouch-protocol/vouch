@@ -25,7 +25,8 @@ from typing import Any, Dict
 
 import pytest
 
-from vouch import Signer, Verifier, cli, generate_identity, multikey
+from vouch import Signer, Verifier, cli, generate_identity
+from vouch.crypto import multikey
 from vouch.keys import KeyManager
 
 
@@ -177,27 +178,31 @@ def test_static_verify_with_explicit_none_key_rejects_a_tampered_credential():
 # ---------------------------------------------------------------------------
 
 
-def test_hasura_webhook_with_defaults_rejects_a_credential_nobody_signed():
-    from vouch.integrations.hasura.webhook import HasuraAuthWebhook
+def test_an_open_hasura_webhook_rejects_a_credential_nobody_signed():
+    from _guard_kit import guard
 
-    ok, session = HasuraAuthWebhook().authenticate(
-        {"Vouch-Credential": json.dumps(_forged(reputationScore=99))}
-    )
+    from vouch.guard.hasura import HasuraWebhook
+
+    forged = _forged(reputationScore=99)
+    resource = forged["credentialSubject"]["intent"]["resource"]
+    hook = HasuraWebhook(guard({"allowAnyIssuer": True}, target=None), resource=resource)
+    ok, session = hook.authenticate({"Vouch-Credential": json.dumps(forged)})
     assert ok is False
     assert "X-Hasura-Role" not in session
 
 
-def test_a2a_agent_card_without_key_rejects_a_credential_nobody_signed():
-    from vouch.integrations.a2a import VOUCH_CARD_FIELD, verify_agent_card
+def test_an_open_a2a_card_check_rejects_a_credential_nobody_signed():
+    from _guard_kit import guard
 
-    ok, _ = verify_agent_card({"name": "agent", VOUCH_CARD_FIELD: _forged()})
-    assert ok is False
+    from vouch.guard.a2a import check_agent_card
+    from vouch.integrations.a2a import VOUCH_CARD_FIELD
+
+    g = guard({"allowAnyIssuer": True}, target=None)
+    assert check_agent_card(g, {"name": "agent", VOUCH_CARD_FIELD: _forged()}).allowed is False
 
 
-def test_async_verifier_without_key_rejects_a_credential_nobody_signed():
-    from vouch.async_verifier import AsyncVerifier
-
-    ok, _ = asyncio.run(AsyncVerifier().verify(_forged()))
+def test_averify_without_key_rejects_a_credential_nobody_signed():
+    ok, _ = asyncio.run(Verifier.averify(_forged()))
     assert ok is False
 
 

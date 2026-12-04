@@ -8,7 +8,8 @@ Run: python 02_key_rotation.py
 """
 
 import vouch
-from vouch import RotatingKeyProvider, KeyConfig, generate_identity
+from vouch.keys.kms import RotatingKeyProvider, KeyConfig
+from vouch import generate_identity
 
 print("🔄 Key Rotation")
 print("=" * 50)

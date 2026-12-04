@@ -38,8 +38,8 @@ from pathlib import Path
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives import serialization
 
-from vouch import data_integrity
-from vouch.status_list import (
+from vouch.crypto import data_integrity
+from vouch.status.list import (
     _gzip_member,
     StatusList,
     StatusListError,
@@ -48,7 +48,7 @@ from vouch.status_list import (
     check_credential_status,
     verify_status,
 )
-from vouch.transport.did_key import did_key_from_ed25519_public
+from vouch.did.key import did_key_from_ed25519_public
 
 URL = "https://issuer.example/status/1"
 SET_BITS = [0, 1, 7, 8, 15, 100, 131071]
@@ -440,7 +440,7 @@ def signed_list(
             else:
                 unsigned[name] = value
         sig = key.sign(data_integrity.hash_data(doc, unsigned))
-        from vouch.multikey import _b58encode
+        from vouch.crypto.multikey import _b58encode
 
         proof = dict(unsigned, proofValue="z" + _b58encode(sig))
     signed = dict(doc)

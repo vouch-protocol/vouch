@@ -357,9 +357,9 @@ func BuildStatusListCredential(opts BuildStatusListCredentialOptions) (map[strin
 		issuedAt = time.Now()
 	}
 	issuedAt = issuedAt.UTC()
-	validSeconds := opts.ValidSeconds
-	if validSeconds == 0 {
-		validSeconds = 30 * 24 * 60 * 60
+	validSeconds, err := lifetimeOrDefault(opts.ValidSeconds, 30*24*60*60)
+	if err != nil {
+		return nil, err
 	}
 	expiresAt := issuedAt.Add(time.Duration(validSeconds) * time.Second)
 

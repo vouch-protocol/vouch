@@ -48,10 +48,16 @@ with Vouch" or "verify a Vouch credential".
 
 ### What's in the skill
 
-Eleven reference files: `python-sdk.md`, `typescript-sdk.md`,
-`go-sidecar.md`, `credential-format.md`, `delegation.md`,
-`post-quantum.md`, `revocation.md`, `state-verifiability.md`,
-`integrations.md`, `sidecar.md`, `troubleshooting.md`. Plus
+Twenty-eight reference files, one per topic: the SDKs (`python-sdk.md`,
+`typescript-sdk.md`, `go-sidecar.md`, `language-sdks.md`), the core protocol
+(`credential-format.md`, `delegation.md`, `revocation.md`, `post-quantum.md`,
+`root-of-trust.md`, `did-webvh.md`, `threshold-signing.md`,
+`cross-device-identity.md`, `transport.md`), the runtime pieces
+(`state-verifiability.md`, `accountable-autonomy.md`, `budgets-limits-audit.md`,
+`pacing-profile.md`, `outcome-evidence.md`, `reputation-evidence.md`,
+`conformance.md`, `robotics.md`), and `overview.md`, `quickstart.md`,
+`integrations.md`, `sidecar.md`, `troubleshooting.md`, plus
+`agent-trust-index.md` and `verified-contributor.md`. Plus
 `SKILL.md` (the manifest) and `README.md` (install steps).
 
 ### Updating
@@ -123,17 +129,19 @@ Search.
 1. Open https://gemini.google.com/gems/create and click New Gem.
 2. Paste: Name (from `gemini-gem/name.txt`), Description, Instructions
    (from `gemini-gem/instructions.md`).
-3. Upload all files in `gemini-gem/knowledge/` (up to ten knowledge files).
+3. Upload `gemini-gem/knowledge/vouch-knowledge.md`. It is one file that holds
+   a section for every topic.
 4. Add the prompts from `examples.md` as the Gem's Examples.
 5. Preview, then Save & share (Private / Anyone with link / Workspace org).
 
 ### Tier compatibility
 
-- Free tier: smaller knowledge attachment. Trim corpus to four files:
-  `overview.md`, `quickstart.md`, `credential-format.md`, `troubleshooting.md`.
-- Gemini Advanced / Google AI Pro: full ten-file corpus.
-- Workspace plans: full corpus plus org-wide sharing through the admin
-  console.
+- Free tier: Gems work, with a smaller knowledge allowance. If the
+  knowledge file is too large, keep the overview, quickstart, credential
+  format and troubleshooting sections.
+- Gemini Advanced / Google AI Pro: the full knowledge file.
+- Workspace plans: the full knowledge file plus org-wide sharing through the
+  admin console.
 
 ### What the Gem does that the GPT cannot
 
@@ -153,7 +161,7 @@ it to. It is open source under `website-agent/` in the repo.
 
 ### Built from
 
-- LLM: Google Gemini 2.5 Flash (configurable: Anthropic, OpenAI, Gemini)
+- LLM: Anthropic by default (configurable: OpenAI, Gemini)
 - RAG: in-process TF-IDF index over the canonical docs
 - Web framework: FastAPI streamed via Server-Sent Events
 - Signing: the Vouch Python SDK behind a small dev sidecar

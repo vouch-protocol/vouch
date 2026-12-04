@@ -17,7 +17,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from vouch import cli, fence
+from vouch import cli
+from vouch.tools import fence
 
 requires_fence = pytest.mark.skipif(
     fence.landlock_abi() == 0, reason="needs Linux with Landlock enabled"
@@ -563,8 +564,9 @@ probe("plant_key", lambda: write(os.path.join(home, ".vouch", "keys", "evil.key"
 def test_secret_variables_never_reach_the_agent(layout):
     env = dict(
         os.environ,
-        VOUCH_PRIVATE_KEY="jwk-private",
+        VOUCH_KEY="jwk-private",
         VOUCH_ED25519_SEED="00" * 32,
+        VOUCH_REPLAY_STORE="rediss://:pw@cache:6380/0",
         VOUCH_BRIDGE_SECRET="shared",
         VOUCH_DID="did:web:agent.example",
         UPSTREAM_API_KEY="other",
@@ -573,7 +575,7 @@ def test_secret_variables_never_reach_the_agent(layout):
     code, results = run_agent(
         layout,
         """
-names = ["VOUCH_PRIVATE_KEY", "VOUCH_ED25519_SEED", "VOUCH_BRIDGE_SECRET",
+names = ["VOUCH_KEY", "VOUCH_ED25519_SEED", "VOUCH_REPLAY_STORE", "VOUCH_BRIDGE_SECRET",
          "VOUCH_DID", "UPSTREAM_API_KEY", "KEEP_ME"]
 probe("env", lambda: {name: os.environ.get(name) for name in names})
 """,
@@ -582,8 +584,9 @@ probe("env", lambda: {name: os.environ.get(name) for name in names})
     )
     assert code == 0
     assert results["env"][1] == {
-        "VOUCH_PRIVATE_KEY": None,
+        "VOUCH_KEY": None,
         "VOUCH_ED25519_SEED": None,
+        "VOUCH_REPLAY_STORE": None,
         "VOUCH_BRIDGE_SECRET": None,
         "VOUCH_DID": "did:web:agent.example",
         "UPSTREAM_API_KEY": None,

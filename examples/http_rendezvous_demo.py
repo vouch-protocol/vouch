@@ -21,7 +21,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from jwcrypto.common import base64url_decode
 
 from vouch import Signer, generate_identity
-from vouch.transport import (
+from vouch.profiles.transport import (
     HttpRendezvousChannel,
     HttpRendezvousResolver,
     RendezvousService,
@@ -30,8 +30,8 @@ from vouch.transport import (
     route_fingerprint,
     udna_address,
 )
-from vouch.transport.did_key import did_key_from_public_jwk
-from vouch.transport.http_rendezvous import RECORDS_PATH
+from vouch.did.key import did_key_from_public_jwk
+from vouch.profiles.transport.http_rendezvous import RECORDS_PATH
 
 
 def _priv(private_key_jwk: str) -> Ed25519PrivateKey:

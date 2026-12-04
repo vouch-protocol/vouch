@@ -88,9 +88,11 @@ fn imports_shared_keypair_and_signs() {
 }
 
 #[test]
-fn top_level_verifier_keeps_the_composite_profile() {
-    // The earlier composite profile keeps verifying in the top-level verifier
-    // when the caller supplies the ML-DSA-44 key, and only then.
+fn top_level_verifier_refuses_the_composite_profile() {
+    // The earlier composite profile is refused by the top-level verifier,
+    // with or without the ML-DSA-44 key: the post-quantum profile is the
+    // proof set only. (The composite primitive itself still verifies the
+    // shared vector, above.)
     let v = hybrid_vector();
     let ed_pub = STANDARD
         .decode(v["ed25519"]["public_key_b64"].as_str().unwrap())
@@ -104,7 +106,7 @@ fn top_level_verifier_keeps_the_composite_profile() {
     let (with_key, _) =
         vouch_core::credentials::verify_with_keys(cred, &ed_pub, Some(&ml_pub), now, 30, &opts)
             .unwrap();
-    assert!(with_key.is_valid());
+    assert!(!with_key.proof_valid);
     let (without, _) =
         vouch_core::credentials::verify_with_keys(cred, &ed_pub, None, now, 30, &opts).unwrap();
     assert!(!without.proof_valid);

@@ -14,12 +14,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from vouch.robotics import (
+from vouch.profiles.robotics import (
     verify_blackbox_chain,
     verify_conformance_attestation,
     verify_provenance_attestation,
 )
-from vouch.robotics.blackbox import BlackBoxLog
+from vouch.profiles.robotics.blackbox import BlackBoxLog
 
 EXAMPLES_DIR = Path(__file__).resolve().parent.parent / "examples"
 
@@ -71,7 +71,7 @@ class TestEvidencePack(unittest.TestCase):
         )
         for pid, attestation in attestations.items():
             ok, subject = verify_conformance_attestation(
-                attestation, self.assessor_kp.public_key_jwk
+                attestation, {self.assessor_kp.did: self.assessor_kp.public_key_jwk}
             )
             self.assertTrue(ok, f"{pid} attestation does not verify")
             self.assertTrue(subject["conforms"])
@@ -100,7 +100,7 @@ class TestVlaAccountabilityLoop(unittest.TestCase):
         self.assertIn("proof", attestation)
 
     def _run_loop(self):
-        from vouch.robotics import build_physical_scope_credential
+        from vouch.profiles.robotics import build_physical_scope_credential
 
         scope_cred = build_physical_scope_credential(
             self.robot,
@@ -272,7 +272,7 @@ class TestOpenVlaGatedLoop(unittest.TestCase):
         self.assertFalse(ok)
 
     def _run_loop(self, proposals):
-        from vouch.robotics import build_physical_scope_credential
+        from vouch.profiles.robotics import build_physical_scope_credential
 
         scope_cred = build_physical_scope_credential(
             self.robot,

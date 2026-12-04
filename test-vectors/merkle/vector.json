@@ -1,6 +1,6 @@
 {
   "description": "Merkle tree vectors (Specification 11.3, RFC 6962 domain separation). Leaves are UTF-8 byte strings; raw 32-byte hashes are hex, the tree root and proof siblings are multibase base64url-no-pad (prefix 'u'). The three-leaf case exercises odd-level promotion (RFC 6962 shape): the unpaired node moves up unchanged, so a repeated last leaf changes the root.",
-  "module": "vouch.merkle",
+  "module": "vouch.crypto.merkle",
   "spec_reference": "Specification 11.3",
   "version": "1.0",
   "cases": [

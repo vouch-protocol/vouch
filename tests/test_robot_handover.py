@@ -4,7 +4,7 @@ import unittest
 from datetime import datetime, timezone
 
 from vouch import Signer, generate_identity
-from vouch.robotics import (
+from vouch.profiles.robotics import (
     build_handover_ack,
     build_human_handover,
     verify_handover_ack,
@@ -36,7 +36,9 @@ class TestHumanHandover(unittest.TestCase):
             scope=SCOPE,
             handover_at=T0,
         )
-        ok, subject = verify_human_handover(h, self.robot_kp.public_key_jwk, scope=SCOPE)
+        ok, subject = verify_human_handover(
+            h, {self.robot_kp.did: self.robot_kp.public_key_jwk}, scope=SCOPE
+        )
         self.assertTrue(ok)
         self.assertTrue(subject["inEnvelope"])
 
@@ -51,7 +53,9 @@ class TestHumanHandover(unittest.TestCase):
             scope=SCOPE,
             handover_at=T0,
         )
-        ok, subject = verify_human_handover(h, self.robot_kp.public_key_jwk, scope=SCOPE)
+        ok, subject = verify_human_handover(
+            h, {self.robot_kp.did: self.robot_kp.public_key_jwk}, scope=SCOPE
+        )
         self.assertTrue(ok)
         self.assertFalse(subject["inEnvelope"])
 
@@ -67,7 +71,9 @@ class TestHumanHandover(unittest.TestCase):
             handover_at=T0,
         )
         h["credentialSubject"]["inEnvelope"] = True
-        ok, _ = verify_human_handover(h, self.robot_kp.public_key_jwk, scope=SCOPE)
+        ok, _ = verify_human_handover(
+            h, {self.robot_kp.did: self.robot_kp.public_key_jwk}, scope=SCOPE
+        )
         self.assertFalse(ok)
 
 
@@ -91,7 +97,7 @@ class TestHandoverAck(unittest.TestCase):
             self.person, recipient_did=self.person_kp.did, handover=self.handover
         )
         ok, subject = verify_handover_ack(
-            ack, self.person_kp.public_key_jwk, handover=self.handover
+            ack, {self.person_kp.did: self.person_kp.public_key_jwk}, handover=self.handover
         )
         self.assertTrue(ok)
         self.assertEqual(subject["objectId"], "tote-7")
@@ -110,7 +116,9 @@ class TestHandoverAck(unittest.TestCase):
         ack = build_handover_ack(
             self.person, recipient_did=self.person_kp.did, handover=self.handover
         )
-        ok, _ = verify_handover_ack(ack, self.person_kp.public_key_jwk, handover=other)
+        ok, _ = verify_handover_ack(
+            ack, {self.person_kp.did: self.person_kp.public_key_jwk}, handover=other
+        )
         self.assertFalse(ok)
 
 

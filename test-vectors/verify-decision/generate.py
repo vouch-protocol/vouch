@@ -1,0 +1,937 @@
+"""
+Generate the verify-decision vector (test-vectors/verify-decision/vector.json).
+
+Each case is one verification request, in the JSON shape the Rust core's
+decision function reads (core/vouch-core/src/decision.rs), and the verdict the
+Python reference gives for it: ``vouch.verifier.Verifier.verify`` (or a
+``Verifier`` object, for the cases that use its trusted keys), with every DID
+document and status list served from the request instead of the network, and
+replay tracking left to the host.
+
+The verdict is ``{"valid", "reason", "passport", "replay"}``, or
+``{"error": "missing_mldsa44_key"}`` where the reference raises
+MissingMLDSA44KeyError, or ``{"error": "invalid_request"}`` where it raises on
+a setting (a trusted root that is not a DID or domain, for example).
+
+The verdicts follow the 4.0 rules: the earlier composite post-quantum proof
+(hybrid-eddsa-mldsa44-jcs-2026) is refused like any unsupported cryptosuite;
+the post-quantum profile is the proof set of two separate proofs only. When
+the reference still accepts the composite proof, ``decide`` applies the rule
+by taking the composite suite off the reference's list of supported suites.
+
+``replay`` is the key and keep-until the host's replay
+store uses, and whether the credential is single use.
+
+Run from the repository root:
+
+    PYTHONPATH=. python test-vectors/verify-decision/generate.py
+
+``decide`` below is also what tests/test_verify_decision_vector.py runs, so the
+reference is checked against the stored vector on every test run.
+"""
+
+import base64
+import contextlib
+import copy
+import json
+import os
+import sys
+from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any, Dict, Optional
+from unittest import mock
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+OUT = Path(__file__).resolve().parent / "vector.json"
+
+NOW = "2026-05-01T12:00:00Z"
+START = "2026-05-01T11:59:00Z"
+
+
+# ---------------------------------------------------------------------------
+# The reference, with fetched data served from the request
+# ---------------------------------------------------------------------------
+
+
+def _passport(p: Any) -> Optional[Dict[str, Any]]:
+    if p is None:
+        return None
+    return {
+        "sub": p.sub,
+        "iss": p.iss,
+        "validFrom": p.valid_from,
+        "validUntil": p.valid_until,
+        "credentialId": p.credential_id,
+        "intent": p.intent,
+        "reputationScore": p.reputation_score,
+        "delegationChain": [
+            {
+                "issuer": link.issuer,
+                "subject": link.subject,
+                "intent": link.intent,
+                "validFrom": link.valid_from,
+                "validUntil": link.valid_until,
+                "parentProofValue": link.parent_proof_value,
+            }
+            for link in p.delegation_chain
+        ],
+        "parentGrantDigest": p.parent_grant_digest,
+    }
+
+
+def _composite_refused(verifier):
+    """The 4.0 rule on a reference that still accepts the composite proof."""
+    if not hasattr(verifier, "_COMPOSITE"):
+        return contextlib.nullcontext()
+    return mock.patch.object(verifier, "_COMPOSITE", "(refused) hybrid-eddsa-mldsa44-jcs-2026")
+
+
+def decide(request: Dict[str, Any]) -> Dict[str, Any]:
+    """The reference's verdict for one decision request."""
+    from vouch import verifier, timefmt
+    from vouch.did import web as did_web
+
+    req = copy.deepcopy(request)
+    docs = req.get("documents") or {}
+    lists = req.get("statusLists") or {}
+    resolved = req.get("resolvedKeys")
+    ml_keys = req.get("mldsa44Keys")
+    now = timefmt.parse_protocol_time(req["now"])
+    skew = req.get("clockSkewSeconds", 30)
+    window = req.get("maxReplayWindowSeconds", verifier.DEFAULT_MAX_REPLAY_WINDOW_SECONDS)
+
+    logs = req.get("didLogs") or {}
+
+    def fetch_document(did, timeout, record=None, fetcher=None):
+        from vouch.did import webvh as did_webvh
+
+        if did in logs:
+            log = logs[did].encode("utf-8")
+            return did_webvh._resolve_for_verifier(
+                did, timeout=timeout, record=None, fetch=lambda url: log
+            ).document
+        return did_web.DIDDocument.from_json(copy.deepcopy(docs[did]))
+
+    def status_fetch(url):
+        return copy.deepcopy(lists[url])
+
+    def ml_resolver(did):
+        return ml_keys.get(did)
+
+    def key_resolver(did):
+        return resolved.get(did)
+
+    try:
+        # No roots from the environment or a saved list: only the request's.
+        with (
+            mock.patch.object(verifier, "_fetch_document", fetch_document),
+            mock.patch.dict(os.environ, {"VOUCH_TRUSTED_ROOTS": ""}),
+            _composite_refused(verifier),
+        ):
+            if "trustedKeys" in req or "requireTrustedIssuer" in req:
+                v = verifier.Verifier(
+                    trusted_roots=req.get("trustedKeys"),
+                    clock_skew_seconds=skew,
+                    replay_store=False,
+                    check_status=req.get("checkStatus", True),
+                    status_fetch=status_fetch,
+                    require_post_quantum=req.get("requirePostQuantum", False),
+                    max_replay_window=window,
+                    require_trusted_issuer=req.get("requireTrustedIssuer", False),
+                )
+                # The object's own path, which also takes a key handed over.
+                outcome = v._check(
+                    req["credential"],
+                    public_key=req.get("publicKey"),
+                    key_resolver=key_resolver if resolved is not None else None,
+                    trusted_roots=req.get("trustedRoots"),
+                    mldsa44_public_key=req.get("mldsa44PublicKey"),
+                    now=now,
+                    expected_resource=req.get("expectedResource"),
+                    max_depth=req.get("maxDepth"),
+                )
+            else:
+                outcome = verifier.Verifier.verify(
+                    req["credential"],
+                    public_key=req.get("publicKey"),
+                    clock_skew_seconds=skew,
+                    key_resolver=key_resolver if resolved is not None else None,
+                    trusted_roots=req.get("trustedRoots"),
+                    now=now,
+                    mldsa44_public_key=req.get("mldsa44PublicKey"),
+                    allow_did_resolution=True,
+                    require_post_quantum=req.get("requirePostQuantum", False),
+                    expected_resource=req.get("expectedResource"),
+                    check_status=req.get("checkStatus", True),
+                    status_fetch=status_fetch,
+                    replay_store=False,
+                    max_depth=req.get("maxDepth"),
+                    mldsa44_key_resolver=ml_resolver if ml_keys is not None else None,
+                    max_replay_window=window,
+                )
+    except verifier.MissingMLDSA44KeyError:
+        return {"error": "missing_mldsa44_key"}
+    except (ValueError, TypeError):
+        return {"error": "invalid_request"}
+    replay = None
+    if outcome.valid:
+        cred = req["credential"]
+        if isinstance(cred, str):
+            cred = json.loads(cred)
+        key, expires_at = verifier.replay_identity(cred, skew, now)
+        replay = {
+            "key": key,
+            "expiresAt": expires_at,
+            "singleUse": not verifier.replay_window_too_long(cred, window),
+        }
+    return {
+        "valid": outcome.valid,
+        "reason": outcome.reason,
+        "passport": _passport(outcome.passport),
+        "replay": replay,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Building the cases
+# ---------------------------------------------------------------------------
+
+
+def _b64u(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+
+
+class FrozenDatetime(datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return datetime(2026, 5, 1, 11, 59, 0, tzinfo=timezone.utc)
+
+
+@contextmanager
+def frozen_clock():
+    from vouch.crypto import data_integrity, data_integrity_hybrid
+    from vouch import credential as vc
+
+    with (
+        mock.patch.object(data_integrity, "datetime", FrozenDatetime),
+        mock.patch.object(data_integrity_hybrid, "datetime", FrozenDatetime),
+        mock.patch.object(vc, "datetime", FrozenDatetime),
+    ):
+        yield
+
+
+class Party:
+    def __init__(self, seed_byte: int, did: Optional[str] = None, ml=None):
+        from vouch.crypto import multikey
+
+        self.seed = bytes([seed_byte]) * 32
+        self.priv = Ed25519PrivateKey.from_private_bytes(self.seed)
+        self.pub = self.priv.public_key().public_bytes(
+            serialization.Encoding.Raw, serialization.PublicFormat.Raw
+        )
+        self.multikey = multikey.encode_ed25519_public(self.pub)
+        self.did = did or f"did:key:{self.multikey}"
+        self.ml = ml  # (public, secret) or None
+        self.jwk_private = json.dumps(
+            {"kty": "OKP", "crv": "Ed25519", "d": _b64u(self.seed), "x": _b64u(self.pub)}
+        )
+        self.jwk_public = json.dumps({"kty": "OKP", "crv": "Ed25519", "x": _b64u(self.pub)})
+
+    @property
+    def vm(self) -> str:
+        return f"{self.did}#key-1"
+
+    def signer(self):
+        from vouch.signer import Signer
+
+        return Signer(private_key=self.jwk_private, did=self.did, mldsa44_keypair=self.ml)
+
+    def document(self, with_ml: bool = True) -> Dict[str, Any]:
+        from vouch.crypto import multikey
+
+        methods = [
+            {
+                "id": f"{self.did}#key-1",
+                "type": "Multikey",
+                "controller": self.did,
+                "publicKeyMultibase": self.multikey,
+            }
+        ]
+        assertion = [f"{self.did}#key-1"]
+        if self.ml and with_ml:
+            methods.append(
+                {
+                    "id": f"{self.did}#key-2",
+                    "type": "Multikey",
+                    "controller": self.did,
+                    "publicKeyMultibase": multikey.encode_mldsa44_public(self.ml[0]),
+                }
+            )
+            assertion.append(f"{self.did}#key-2")
+        return {
+            "@context": ["https://www.w3.org/ns/did/v1", "https://w3id.org/security/multikey/v1"],
+            "id": self.did,
+            "verificationMethod": methods,
+            "assertionMethod": assertion,
+        }
+
+    def ml_multikey(self) -> str:
+        from vouch.crypto import multikey
+
+        return multikey.encode_mldsa44_public(self.ml[0])
+
+
+def _start(offset_seconds: int = 0) -> datetime:
+    return datetime(2026, 5, 1, 11, 59, 0, tzinfo=timezone.utc) + timedelta(seconds=offset_seconds)
+
+
+INTENT = {
+    "action": "read",
+    "target": "did:web:files.example",
+    "resource": "https://files.example/q3",
+}
+
+
+def sign(party: Party, intent=None, *, hybrid=False, offset=0, seconds=300, **kw) -> Dict[str, Any]:
+    with frozen_clock():
+        s = party.signer()
+        fn = s.sign_hybrid if hybrid else s.sign
+        return fn(
+            dict(intent or INTENT),
+            valid_from=_start(offset),
+            valid_seconds=seconds,
+            credential_id=kw.pop("credential_id", "urn:uuid:00000000-0000-4000-8000-000000000001"),
+            **kw,
+        )
+
+
+def resign(party: Party, cred: Dict[str, Any]) -> Dict[str, Any]:
+    """Sign an edited credential again with one eddsa-jcs-2022 proof."""
+    from vouch.crypto import data_integrity
+
+    unsigned = {k: v for k, v in cred.items() if k != "proof"}
+    unsigned["proof"] = data_integrity.build_proof(unsigned, party.priv, party.vm, created=_start())
+    return unsigned
+
+
+def with_proof(cred: Dict[str, Any], **changes) -> Dict[str, Any]:
+    out = copy.deepcopy(cred)
+    for k, v in changes.items():
+        if v is None:
+            out["proof"].pop(k, None)
+        else:
+            out["proof"][k] = v
+    return out
+
+
+def b58(raw: bytes) -> str:
+    from vouch.crypto.data_integrity import _b58encode
+
+    return "z" + _b58encode(raw)
+
+
+def build_cases():
+    import importlib
+
+    from vouch.crypto import data_integrity, data_integrity_hybrid
+    from vouch.status import list as status_list
+    from vouch import credential as vc
+
+    grant_chain = importlib.import_module("vouch.delegation.grants")
+
+    ml_agent = data_integrity_hybrid.generate_mldsa44_keypair()
+    ml_web = data_integrity_hybrid.generate_mldsa44_keypair()
+
+    agent = Party(1, ml=ml_agent)
+    root = Party(2)
+    mid = Party(3)
+    other = Party(5)
+    web = Party(4, did="did:web:agent.example")
+    pq_web = Party(6, did="did:web:pq.example", ml=ml_web)
+    grantor = Party(7, did="did:web:grantor.example")
+
+    cases = []
+
+    def add(name, credential, **request):
+        req = {"credential": credential, "now": NOW}
+        req.update(request)
+        cases.append({"name": name, "request": req})
+
+    good = sign(agent)
+    add("valid did:key credential, key from the DID", good)
+    add("valid with the issuer's key handed over", good, publicKey=agent.multikey)
+    add("valid with the issuer's key as a JWK", good, publicKey=json.loads(agent.jwk_public))
+    add("key handed over is another did:key's key", good, publicKey=other.multikey)
+    add("key handed over is not a key", good, publicKey="zNotAKey")
+    add("credential is not a JSON object", "[1, 2]")
+    add("skew of zero", good, clockSkewSeconds=0)
+
+    tampered = copy.deepcopy(good)
+    tampered["credentialSubject"]["intent"]["resource"] = "https://files.example/q4"
+    add("tampered intent", tampered)
+    add("expired", good, now="2026-05-01T12:05:31Z")
+    add("expired within the skew", good, now="2026-05-01T12:04:29Z")
+    add("not yet valid", good, now="2026-05-01T11:58:00Z")
+
+    def edited(change, party=agent):
+        c = copy.deepcopy(good)
+        change(c)
+        return resign(party, c)
+
+    add("inverted window", edited(lambda c: c.update(validUntil="2026-05-01T11:00:00Z")))
+    add("malformed validFrom", edited(lambda c: c.update(validFrom="yesterday")))
+    add("missing validUntil", edited(lambda c: c.pop("validUntil")))
+    add("context not VC 2.0 first", edited(lambda c: c.update({"@context": ["https://x"]})))
+    add("type missing VouchCredential", edited(lambda c: c.update(type=["VerifiableCredential"])))
+    add("issuer not a DID", edited(lambda c: c.update(issuer="agent.example")))
+    add("credentialSubject not an object", edited(lambda c: c.update(credentialSubject=[])))
+    add(
+        "vouchVersion unsupported",
+        edited(lambda c: c["credentialSubject"].update(vouchVersion="2.0")),
+    )
+    add("intent not an object", edited(lambda c: c["credentialSubject"].update(intent="read")))
+    add(
+        "resource empty",
+        edited(lambda c: c["credentialSubject"]["intent"].update(resource="")),
+    )
+    add("expected resource differs", good, expectedResource="https://files.example/other")
+    add("expected resource matches", good, expectedResource=INTENT["resource"])
+    add(
+        "parentGrantDigest null is malformed",
+        edited(lambda c: c["credentialSubject"].update(parentGrantDigest=None)),
+    )
+    add(
+        "delegationChain not a list",
+        edited(lambda c: c["credentialSubject"].update(delegationChain={})),
+    )
+
+    # Proofs.
+    no_proof = {k: v for k, v in good.items() if k != "proof"}
+    add("no proof", no_proof)
+    add("proof is text", dict(no_proof, proof="zSig"))
+    add("proof type wrong", with_proof(good, type="Ed25519Signature2020"))
+    add("unsupported cryptosuite", with_proof(good, cryptosuite="ecdsa-jcs-2019"))
+    add("proof purpose authentication", with_proof(good, proofPurpose="authentication"))
+    add("verificationMethod of another DID", with_proof(good, verificationMethod=root.vm))
+    add("empty proofValue", with_proof(good, proofValue=""))
+    add("created not a time", with_proof(good, created="soon"))
+    add("expires not a time", with_proof(good, expires=5))
+    add("proof expired", with_proof(good, expires="2026-05-01T11:59:10Z"))
+    add("ML-DSA-44 proof alone", with_proof(good, cryptosuite="mldsa44-jcs-2024"))
+    add("proofValue not base58btc", with_proof(good, proofValue="u" + "A" * 86))
+    add("proofValue wrong length", with_proof(good, proofValue=b58(b"\x01" * 63)))
+    add(
+        "proofValue R of small order",
+        with_proof(good, proofValue=b58(b"\x01" + b"\x00" * 31 + b"\x01" * 32)),
+    )
+    good_sig = data_integrity.decode_proof_value(good["proof"]["proofValue"])
+    add("proofValue S not below L", with_proof(good, proofValue=b58(good_sig[:32] + b"\xff" * 32)))
+    add("proof @context differs", with_proof(good, **{"@context": ["https://other.example"]}))
+    add("proof @context equal", with_proof(good, **{"@context": good["@context"]}))
+    add(
+        "allowed issuer refused",
+        good,
+        trustedKeys={root.did: root.jwk_public},
+        requireTrustedIssuer=True,
+    )
+    add(
+        "allowed issuer accepted",
+        good,
+        trustedKeys={agent.did: agent.jwk_public},
+        requireTrustedIssuer=True,
+    )
+    add(
+        "trusted key for a did:key that is another key",
+        good,
+        trustedKeys={agent.did: other.jwk_public},
+    )
+
+    # did:web issuers, keys from their documents.
+    web_cred = sign(web)
+    add("did:web issuer, key from its document", web_cred, documents={web.did: web.document()})
+    add("did:web issuer, no document", web_cred)
+    doc_bad_id = dict(web.document(), id="did:web:someone.example")
+    add("did:web document of another DID", web_cred, documents={web.did: doc_bad_id})
+    doc_no_assert = dict(web.document(), assertionMethod=[])
+    add("did:web key not listed for assertions", web_cred, documents={web.did: doc_no_assert})
+    add("did:web issuer, resolver answers", web_cred, resolvedKeys={web.did: web.multikey})
+    add(
+        "did:web issuer, resolver answers an unusable key",
+        web_cred,
+        resolvedKeys={web.did: "z111"},
+        documents={web.did: web.document()},
+    )
+    add(
+        "did:web issuer, resolver answers nothing",
+        web_cred,
+        resolvedKeys={web.did: None},
+        documents={web.did: web.document()},
+    )
+
+    # Post-quantum.
+    pq_single = sign(pq_web)
+    pq_dual = sign(pq_web, hybrid=True)
+    add(
+        "document publishes ML-DSA-44, single proof",
+        pq_single,
+        documents={pq_web.did: pq_web.document()},
+    )
+    add(
+        "document publishes ML-DSA-44, proof set",
+        pq_dual,
+        documents={pq_web.did: pq_web.document()},
+    )
+    add(
+        "proof set, document without ML-DSA-44 key",
+        pq_dual,
+        documents={pq_web.did: pq_web.document(with_ml=False)},
+    )
+    add("require post-quantum, single proof", good, requirePostQuantum=True)
+    add("ML-DSA-44 key handed over, single proof", good, mldsa44PublicKey=agent.ml_multikey())
+    dual = sign(agent, hybrid=True)
+    add(
+        "did:key proof set, ML-DSA-44 key from the resolver",
+        dual,
+        mldsa44Keys={agent.did: agent.ml_multikey()},
+    )
+    add("did:key proof set, no ML-DSA-44 key", dual)
+    add(
+        "did:key proof set, Ed25519 key handed over and no ML-DSA-44 key",
+        dual,
+        publicKey=agent.multikey,
+    )
+    add(
+        "did:key proof set, both keys handed over",
+        dual,
+        publicKey=agent.multikey,
+        mldsa44PublicKey=agent.ml_multikey(),
+    )
+    add(
+        "ML-DSA-44 key handed over is not one",
+        dual,
+        publicKey=agent.multikey,
+        mldsa44PublicKey=agent.multikey,
+    )
+    add(
+        "proof set, ML-DSA-44 key of someone else",
+        dual,
+        mldsa44Keys={agent.did: pq_web.ml_multikey()},
+    )
+    dual_tampered = copy.deepcopy(dual)
+    dual_tampered["credentialSubject"]["intent"]["action"] = "write"
+    add("proof set, tampered", dual_tampered, mldsa44Keys={agent.did: agent.ml_multikey()})
+    dual_bad_ml = copy.deepcopy(dual)
+    dual_bad_ml["proof"][1]["proofValue"] = "u" + "A" * 10
+    add(
+        "proof set, ML-DSA-44 proofValue malformed",
+        dual_bad_ml,
+        mldsa44Keys={agent.did: agent.ml_multikey()},
+    )
+    dual_three = copy.deepcopy(dual)
+    dual_three["proof"].append(copy.deepcopy(dual["proof"][0]))
+    add("proof set of three", dual_three, mldsa44Keys={agent.did: agent.ml_multikey()})
+
+    with frozen_clock():
+        unsigned = {k: v for k, v in good.items() if k != "proof"}
+        composite = dict(unsigned)
+        composite["proof"] = data_integrity_hybrid.build_hybrid_proof(
+            unsigned,
+            ed25519_private_key=agent.priv,
+            mldsa44_secret_key=agent.ml[1],
+            verification_method=agent.vm,
+            created=_start(),
+        )
+    add("composite proof", composite, mldsa44Keys={agent.did: agent.ml_multikey()})
+    add("composite proof, no ML-DSA-44 key", composite)
+
+    # Delegation chains.
+    grant_intent = dict(INTENT, resource="https://files.example/", delegatee=agent.did)
+    grant = sign(root, grant_intent, seconds=3600, offset=-60)
+    chained = sign(agent, parent_credential=grant)
+    add("chain from a trusted root", chained, trustedRoots=[root.did])
+    add("chain with no trusted roots", chained)
+    add("chain from a root not listed", chained, trustedRoots=[mid.did])
+    add("chain over the depth budget", chained, trustedRoots=[root.did], maxDepth=0)
+    add("chain within the depth budget", chained, trustedRoots=[root.did], maxDepth=1)
+    bad_link = copy.deepcopy(chained)
+    bad_link["credentialSubject"]["delegationChain"][0]["subject"] = mid.did
+    add("chain link subject is not the issuer", bad_link, trustedRoots=[root.did])
+    bad_grant = copy.deepcopy(chained)
+    bad_grant["credentialSubject"]["delegationChain"][0]["parentCredential"]["credentialSubject"][
+        "intent"
+    ]["action"] = "write"
+    add("chain grant tampered, outer signature stale", bad_grant, trustedRoots=[root.did])
+    add("chain grant tampered", resign(agent, bad_grant), trustedRoots=[root.did])
+    no_grant = copy.deepcopy(chained)
+    del no_grant["credentialSubject"]["delegationChain"][0]["parentCredential"]
+    add("chain link without its grant", resign(agent, no_grant), trustedRoots=[root.did])
+    bad_bound = copy.deepcopy(chained)
+    bad_bound["credentialSubject"]["delegationChain"][0]["parentProofValue"] = "zNotTheGrant"
+    add("chain link bound to another grant", resign(agent, bad_bound), trustedRoots=[root.did])
+
+    web_grant = sign(grantor, grant_intent, seconds=3600, offset=-60)
+    web_chained = sign(agent, parent_credential=web_grant)
+    add("chain from a did:web root, no document", web_chained, trustedRoots=[grantor.did])
+    add(
+        "chain from a did:web root, key from its document",
+        web_chained,
+        trustedRoots=[grantor.did],
+        documents={grantor.did: grantor.document()},
+    )
+    add(
+        "chain from a did:web root, written as a domain",
+        web_chained,
+        trustedRoots=["grantor.example"],
+        documents={grantor.did: grantor.document()},
+    )
+    add(
+        "chain from a did:web root, key in the trusted roots map",
+        web_chained,
+        trustedRoots={grantor.did: grantor.multikey},
+    )
+    add(
+        "chain from a did:web root, resolver answers",
+        web_chained,
+        trustedRoots=[grantor.did],
+        resolvedKeys={grantor.did: grantor.multikey},
+    )
+    add(
+        "chain from a did:web root, resolver answers an unusable key",
+        web_chained,
+        trustedRoots=[grantor.did],
+        resolvedKeys={grantor.did: "zBad"},
+        documents={grantor.did: grantor.document()},
+    )
+    add(
+        "chain from a did:web root, resolver answers another key",
+        web_chained,
+        trustedRoots=[grantor.did],
+        resolvedKeys={grantor.did: other.multikey},
+    )
+
+    # A child broader than its grant, built by hand (the signer refuses it).
+    broad_intent = dict(INTENT, resource="https://other.example/x")
+    links = grant_chain.check_grant_chain([grant], broad_intent)
+    with frozen_clock():
+        broad = vc.build_vouch_credential(
+            agent.did,
+            broad_intent,
+            valid_seconds=300,
+            delegation_chain=links,
+            credential_id="urn:uuid:00000000-0000-4000-8000-000000000002",
+            valid_from=_start(),
+        )
+    broad = resign(agent, broad)
+    add("chain child broader than its grant", broad, trustedRoots=[root.did])
+
+    # A grant that has expired, under a child signed by hand.
+    short = sign(root, grant_intent, seconds=60, offset=-600)
+    with frozen_clock():
+        late = vc.build_vouch_credential(
+            agent.did,
+            dict(INTENT),
+            valid_seconds=300,
+            delegation_chain=grant_chain.check_grant_chain([short], dict(INTENT)),
+            credential_id="urn:uuid:00000000-0000-4000-8000-000000000003",
+            valid_from=_start(),
+        )
+    add("chain grant expired", resign(agent, late), trustedRoots=[root.did])
+
+    # did:webvh: the issuer's and a root's keys from their verified logs.
+    from vouch.did import webvh as did_webvh
+
+    vh_issuer = Party(8)
+    vh_did, vh_log = did_webvh.create_log(vh_issuer.priv, "issuer.example", now=_start(-86400))
+    vh_issuer.did = vh_did
+    vh_cred = sign(vh_issuer)
+    add("did:webvh issuer, key from its log", vh_cred, didLogs={vh_did: vh_log.decode()})
+    add("did:webvh issuer, no log", vh_cred)
+    vh_root = Party(9)
+    vr_did, vr_log = did_webvh.create_log(vh_root.priv, "root.example", now=_start(-86400))
+    vh_root.did = vr_did
+    vh_grant = sign(vh_root, grant_intent, seconds=3600, offset=-60)
+    add(
+        "chain from a did:webvh root, key from its log",
+        sign(agent, parent_credential=vh_grant),
+        trustedRoots=[vr_did],
+        didLogs={vr_did: vr_log.decode()},
+    )
+
+    # Two grants: root to mid, mid to agent.
+    g1 = sign(root, dict(grant_intent, delegatee=mid.did), seconds=3600, offset=-60)
+    g2 = sign(
+        mid,
+        dict(grant_intent, resource="https://files.example/q3", delegatee=agent.did),
+        parent_credential=g1,
+        seconds=1800,
+        offset=-30,
+    )
+    two = sign(agent, parent_credential=grant_chain.grant_chain(g1, g2))
+    add("two-grant chain", two, trustedRoots=[root.did])
+    add("two-grant chain, mid is not a root", two, trustedRoots=[mid.did])
+    add("sub-grant on its own", g2)
+
+    # Status.
+    url = "https://agent.example/status/1"
+    lst = status_list.StatusList(status_list_id=url)
+    revoked_list = status_list.StatusList(status_list_id=url)
+    revoked_list.revoke(7)
+    suspended = status_list.StatusList(status_list_id=url, status_purpose="suspension")
+    suspended.revoke(7)
+    entry = status_list.build_status_list_entry(status_list_credential=url, status_list_index=7)
+    sus_entry = status_list.build_status_list_entry(
+        status_list_credential=url, status_list_index=7, status_purpose="suspension"
+    )
+    with frozen_clock():
+        signed_active = agent.signer().sign_status_list(lst, valid_from=_start(-3600))
+        signed_revoked = agent.signer().sign_status_list(revoked_list, valid_from=_start(-3600))
+        signed_suspended = agent.signer().sign_status_list(suspended, valid_from=_start(-3600))
+        signed_by_other = other.signer().sign_status_list(lst, valid_from=_start(-3600))
+    with_status = sign(agent, credential_status=entry)
+    add("status active", with_status, statusLists={url: signed_active})
+    add("status revoked", with_status, statusLists={url: signed_revoked})
+    add(
+        "status revoked, status not checked",
+        with_status,
+        statusLists={url: signed_revoked},
+        checkStatus=False,
+    )
+    add("status list not fetched", with_status)
+    add("status list signed by someone else", with_status, statusLists={url: signed_by_other})
+    add(
+        "status suspended",
+        sign(agent, credential_status=sus_entry),
+        statusLists={url: signed_suspended},
+    )
+    add(
+        "status active, key handed over",
+        with_status,
+        statusLists={url: signed_active},
+        publicKey=agent.multikey,
+    )
+    rurl = "https://root.example/status/1"
+    with frozen_clock():
+        root_list_c = root.signer().sign_status_list(
+            status_list.StatusList(status_list_id=rurl), valid_from=_start(-3600)
+        )
+        revoked_root = status_list.StatusList(status_list_id=rurl)
+        revoked_root.revoke(3)
+        root_list_revoked = root.signer().sign_status_list(revoked_root, valid_from=_start(-3600))
+    grant_with_status = sign(
+        root,
+        grant_intent,
+        seconds=3600,
+        offset=-60,
+        credential_status=status_list.build_status_list_entry(
+            status_list_credential=rurl, status_list_index=3
+        ),
+    )
+    chained_status = sign(agent, parent_credential=grant_with_status)
+    add(
+        "grant status active",
+        chained_status,
+        trustedRoots=[root.did],
+        statusLists={rurl: root_list_c},
+    )
+    add(
+        "grant revoked",
+        chained_status,
+        trustedRoots=[root.did],
+        statusLists={rurl: root_list_revoked},
+    )
+    add("grant status not fetched", chained_status, trustedRoots=[root.did])
+
+    # Replay.
+    long_lived = sign(agent, seconds=2 * 24 * 3600)
+    add("long-lived credential is not single use", long_lived)
+    add("replay window set to a day", long_lived, maxReplayWindowSeconds=3 * 24 * 3600)
+    add("reputation score in the passport", sign(agent, reputation_score=42))
+
+    # Review additions (each list's own key, the clock to the microsecond,
+    # JWK padding, trusted keys read as the reference's Verifier reads them,
+    # Python's whitespace in trusted roots, a composite grant).
+    web2 = Party(11, did="did:web:issuer2.example")
+    web2_other = Party(12, did=web2.did)
+    doc2 = web2.document()
+    doc2["verificationMethod"].append(
+        {
+            "id": f"{web2.did}#key-3",
+            "type": "Multikey",
+            "controller": web2.did,
+            "publicKeyMultibase": web2_other.multikey,
+        }
+    )
+    doc2["assertionMethod"].append(f"{web2.did}#key-3")
+    url_a, url_b = "https://issuer2.example/status/a", "https://issuer2.example/status/b"
+
+    def list_signed_by(party, vm, lst):
+        unsigned = status_list.build_status_list_credential(
+            issuer_did=web2.did, status_list=lst, valid_from=_start(-3600)
+        )
+        signed = dict(unsigned)
+        signed["proof"] = data_integrity.build_proof(unsigned, party.priv, vm, created=_start(-60))
+        return signed
+
+    list_a = list_signed_by(web2, f"{web2.did}#key-1", status_list.StatusList(status_list_id=url_a))
+    list_b = list_signed_by(
+        web2_other, f"{web2.did}#key-3", status_list.StatusList(status_list_id=url_b)
+    )
+    revoked_b_list = status_list.StatusList(status_list_id=url_b)
+    revoked_b_list.revoke(4)
+    list_b_revoked = list_signed_by(web2_other, f"{web2.did}#key-3", revoked_b_list)
+    two_entries = [
+        status_list.build_status_list_entry(status_list_credential=url_a, status_list_index=4),
+        status_list.build_status_list_entry(status_list_credential=url_b, status_list_index=4),
+    ]
+    two_status = sign(web2, credential_status=two_entries)
+    add(
+        "two status lists signed with different keys of the issuer",
+        two_status,
+        documents={web2.did: doc2},
+        statusLists={url_a: list_a, url_b: list_b},
+    )
+    add(
+        "second status list, signed with another key, revoked",
+        two_status,
+        documents={web2.did: doc2},
+        statusLists={url_a: list_a, url_b: list_b_revoked},
+    )
+    add(
+        "status list signed with the issuer's other key, key handed over",
+        sign(web2, credential_status=two_entries[1]),
+        publicKey=web2.multikey,
+        documents={web2.did: doc2},
+        statusLists={url_b: list_b},
+    )
+
+    add(
+        "now past validUntil by less than a microsecond",
+        good,
+        now="2026-05-01T12:04:00.0000009Z",
+        clockSkewSeconds=0,
+    )
+    add(
+        "now past validUntil by a microsecond",
+        good,
+        now="2026-05-01T12:04:00.000001Z",
+        clockSkewSeconds=0,
+    )
+    add(
+        "now before validFrom by less than a microsecond",
+        good,
+        now="2026-05-01T11:58:59.9999999Z",
+        clockSkewSeconds=0,
+    )
+    padded = json.loads(agent.jwk_public)
+    padded["x"] += "="
+    add("JWK x with padding", good, publicKey=padded)
+    over_padded = json.loads(agent.jwk_public)
+    over_padded["x"] += "=="
+    add("JWK x with too much padding", good, publicKey=over_padded)
+    add(
+        "trusted key that is not JWK text is dropped", good, trustedKeys={agent.did: agent.multikey}
+    )
+    add(
+        "trusted key that is not an Ed25519 JWK",
+        good,
+        trustedKeys={agent.did: json.dumps({"kty": "OKP", "crv": "X25519", "x": "AAAA"})},
+    )
+    add(
+        "trusted key named by domain",
+        web_cred,
+        trustedKeys={"agent.example": web.jwk_public},
+    )
+    add(
+        "trusted key with a DID that is not a root is dropped",
+        web_cred,
+        trustedKeys={"https://agent.example": web.jwk_public},
+        documents={web.did: web.document()},
+    )
+    add(
+        "trusted keys are the chain's roots when none are given",
+        chained,
+        trustedKeys={root.did: root.jwk_public},
+    )
+    add(
+        "trusted root ends in an information separator",
+        chained,
+        trustedRoots=[root.did + "\x1f"],
+    )
+    add(
+        "trusted root starts with an information separator",
+        chained,
+        trustedRoots=["\x1cgrantor.example"],
+    )
+    with frozen_clock():
+        g_unsigned = {k: v for k, v in grant.items() if k != "proof"}
+        comp_grant = dict(g_unsigned)
+        comp_grant["proof"] = data_integrity_hybrid.build_hybrid_proof(
+            g_unsigned,
+            ed25519_private_key=root.priv,
+            mldsa44_secret_key=agent.ml[1],
+            verification_method=root.vm,
+            created=_start(),
+        )
+    comp_links = grant_chain.check_grant_chain([comp_grant], dict(INTENT))
+    with frozen_clock():
+        comp_child = vc.build_vouch_credential(
+            agent.did,
+            dict(INTENT),
+            valid_seconds=300,
+            delegation_chain=comp_links,
+            credential_id="urn:uuid:00000000-0000-4000-8000-000000000004",
+            valid_from=_start(),
+        )
+    add(
+        "chain grant with the composite proof, ML-DSA-44 key known",
+        resign(agent, comp_child),
+        trustedRoots=[root.did],
+        mldsa44Keys={root.did: agent.ml_multikey()},
+    )
+    add(
+        "composite proof, both keys handed over",
+        composite,
+        publicKey=agent.multikey,
+        mldsa44PublicKey=agent.ml_multikey(),
+    )
+
+    add("no chain, roots named, issuer not a root", good, trustedRoots=[root.did])
+    add("no chain, roots named, issuer is a root", good, trustedRoots=[agent.did])
+    add(
+        "no chain, trusted keys as roots, issuer not one",
+        web_cred,
+        trustedKeys={root.did: root.jwk_public},
+        documents={web.did: web.document()},
+    )
+
+    for case in cases:
+        case["expect"] = decide(case["request"])
+    return cases
+
+
+def main() -> None:
+    cases = build_cases()
+    names = [c["name"] for c in cases]
+    if len(set(names)) != len(names):
+        raise SystemExit("two cases share a name")
+    vector = {
+        "description": (
+            "The verifier's decision, I/O-free: for each request (the credential, the keys "
+            "and documents the host already resolved, the status lists it fetched, the trust "
+            "settings and the clock), the verdict and refusal text of the Python reference "
+            "vouch.verifier.Verifier.verify. expect.replay is the key and keep-until a host's "
+            "replay store uses for an accepted credential."
+        ),
+        "version": "1.0",
+        "cases": cases,
+    }
+    OUT.write_text(json.dumps(vector, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(f"wrote {len(cases)} cases to {OUT}")
+
+
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    main()

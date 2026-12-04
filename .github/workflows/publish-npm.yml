@@ -2,7 +2,7 @@
 #   @vouch-protocol-official/core-wasm   (core/wasm, built with wasm-pack)
 #   @vouch-protocol-official/sdk         (packages/sdk-ts)
 #   @vouch-protocol-official/api-client  (sdks/clients/typescript)
-#   @vouch-protocol-official/mcp         (packages/vouch-mcp-ts)
+#   @vouch-protocol-official/mcp-guard   (packages/vouch-mcp-ts)
 #
 # Trigger: push a tag like `npm-v0.1.0`, or run manually (workflow_dispatch).
 #
@@ -57,7 +57,7 @@ jobs:
         run: |
           npm install
           bash "$GITHUB_WORKSPACE/.github/scripts/npm-publish-once.sh"
-      - name: Publish mcp
+      - name: Publish mcp-guard
         working-directory: packages/vouch-mcp-ts
         run: |
           # The SDK is a peer dependency and is resolved from the sibling

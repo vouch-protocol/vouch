@@ -1,7 +1,7 @@
 # DTN-Aware Bounded-Staleness Revocation
 
 **Status:** Draft specification (design)
-**Applies to:** `vouch.status_list`, `vouch.robotics.revocation`, offline verifiers
+**Applies to:** `vouch.status.list`, `vouch.profiles.robotics.revocation`, offline verifiers
 **Companion demo:** [`examples/disconnected_exchange_demo.py`](../examples/disconnected_exchange_demo.py)
 
 ## 1. Problem
@@ -18,12 +18,12 @@ the status list I am holding?"** In a connected setting the verifier just fetche
 the current list, so "the list I am holding" and "the current list" are the same
 thing.
 
-In a disconnected or delay-tolerant network (DTN) — a robot in a tunnel, an ROV
-under water, a node behind hours of light-time — they are not the same thing. The
+In a disconnected or delay-tolerant network (DTN) - a robot in a tunnel, an ROV
+under water, a node behind hours of light-time - they are not the same thing. The
 verifier holds a *snapshot* synced at last contact. A credential revoked five
 minutes after that sync looks perfectly valid to it. `verify_status()` will
 happily return `False` (not revoked) because that is the honest answer *for the
-snapshot it was given* — the function even documents that the caller must verify
+snapshot it was given* - the function even documents that the caller must verify
 the snapshot's proof first, and it makes no claim about the snapshot's age.
 
 The missing piece is not a new signature check. It is a **policy** that binds the
@@ -40,7 +40,7 @@ robot that lost Wi-Fi for an hour just as much as a lunar relay.
 ### 1.1 Non-goals
 
 - This is not a replacement for revocation propagation (SLAs, gossip, dashboards)
-  — those remain a service concern layered on top.
+  - those remain a service concern layered on top.
 - This does not attempt to make a stale view *fresh*. It makes staleness
   **explicit, bounded, and fail-closed**.
 - No new cryptography and no new DID method. This is a verifier-side policy plus
@@ -52,7 +52,7 @@ Three facts are available to a disconnected verifier at decision time:
 
 1. **The credential** being presented, carrying a `credentialStatus` entry that
    points at a status list (already standard).
-2. **A revocation snapshot** — a signed `BitstringStatusListCredential` the
+2. **A revocation snapshot** - a signed `BitstringStatusListCredential` the
    verifier synced at last contact. Its `validFrom` is the authority's assertion
    of *when this revocation view was current*. This is the freshness anchor.
 3. **The verifier's own trusted clock.**
@@ -65,7 +65,7 @@ staleness = verifier_now − snapshot.validFrom
 
 `validFrom` answers "how old is this revocation *knowledge*", which is the
 security-relevant quantity. (`validUntil` is the publisher's own expiry and is
-still enforced separately — an expired snapshot is unusable regardless of tier.)
+still enforced separately - an expired snapshot is unusable regardless of tier.)
 
 > **Why `validFrom` and not the credential's own age.** The credential may be
 > long-lived and legitimately so; what must be fresh is the *revocation view*,
@@ -84,13 +84,13 @@ default **staleness budgets** (the maximum snapshot age the verifier will accept
 | `sensitive` | Data exchange, non-physical commitments, handoffs    | 24 hours       |
 | `critical`  | Physical actuation, maneuvers, anything irreversible  | 1 hour         |
 
-Budgets are policy, not protocol constants — an operator tightens or loosens them
+Budgets are policy, not protocol constants - an operator tightens or loosens them
 per deployment. The tiers and their ordering are the normative part; the numbers
 are defaults. A conformant verifier MUST allow budgets to be configured and MUST
 treat an unknown tier as `critical` (fail-closed by default).
 
 The consequence tier of an action SHOULD be carried in the grant that authorizes
-it, so the issuer — not the verifier — decides how consequential an action is.
+it, so the issuer - not the verifier - decides how consequential an action is.
 Two placements are supported:
 
 - **On the lease scope.** A `DelegationLeaseCredential`'s `physicalScope` MAY
@@ -132,12 +132,12 @@ The system never treats "I could not check recently enough" as "allowed".
 ### 4.1 Reference implementation
 
 The freshness gate is small and lives entirely on the verifier. It ships in the
-SDK as `vouch.status_list.evaluate_freshness`, alongside the tier constants
+SDK as `vouch.status.list.evaluate_freshness`, alongside the tier constants
 (`CONSEQUENCE_ROUTINE` / `CONSEQUENCE_SENSITIVE` / `CONSEQUENCE_CRITICAL`), the
 `DEFAULT_STALENESS_BUDGETS` policy defaults, and the `FreshnessVerdict` result:
 
 ```python
-from vouch.status_list import evaluate_freshness, CONSEQUENCE_CRITICAL
+from vouch.status.list import evaluate_freshness, CONSEQUENCE_CRITICAL
 
 # snapshot is the fetched-at-last-contact BitstringStatusListCredential (or None)
 verdict = evaluate_freshness(tier=CONSEQUENCE_CRITICAL, snapshot=snapshot, now=now)
@@ -204,8 +204,8 @@ the Python, TypeScript, Go, and Rust cores.
   revoked-but-not-yet-seen credential is honored. Budgets are therefore part of
   the deployment's threat model, not a convenience knob, and the `critical`
   default is deliberately tight.
-- **Fail-closed is the invariant.** Every ambiguous state — no snapshot, expired
-  snapshot, unknown tier, unusable clock — resolves to DENY for consequential
+- **Fail-closed is the invariant.** Every ambiguous state - no snapshot, expired
+  snapshot, unknown tier, unusable clock - resolves to DENY for consequential
   actions. "Uncertain" must never read as "authorized" for anything
   irreversible.
 
@@ -213,9 +213,9 @@ the Python, TypeScript, Go, and Rust cores.
 
 | Concern                          | Existing primitive                                | This spec adds                    |
 | -------------------------------- | ------------------------------------------------- | --------------------------------- |
-| Is the credential authentic?     | `verify_delegation_lease`, Data Integrity proof   | — (unchanged)                     |
-| Does the action fit scope?       | `lease_permits`, `check_physical_action`          | — (unchanged)                     |
-| Was it revoked (per my snapshot)?| `verify_status`, `BitstringStatusList`            | — (unchanged)                     |
+| Is the credential authentic?     | `verify_delegation_lease`, Data Integrity proof   | - (unchanged)                     |
+| Does the action fit scope?       | `lease_permits`, `check_physical_action`          | - (unchanged)                     |
+| Was it revoked (per my snapshot)?| `verify_status`, `BitstringStatusList`            | - (unchanged)                     |
 | Is my snapshot fresh *enough*?   | *(none)*                                           | consequence tiers + freshness gate|
 | Whole-DID kill on compromise     | `RevocationRegistry`                              | subject to the same freshness gate|
 
@@ -229,8 +229,8 @@ snapshot of unknown age.
 The gate in §4 is **verifier-side**: the verifier judges the age of *its own*
 revocation snapshot. That defends against a stale view of *revocation*, but it
 says nothing about the *presenter*. A presenter can hold a perfectly valid,
-unexpired credential while having been out of contact — and therefore
-unaccountable — for a long time. The dual mechanism closes that half.
+unexpired credential while having been out of contact - and therefore
+unaccountable - for a long time. The dual mechanism closes that half.
 
 **Freshness token.** A relay (any node the authority has designated as a
 freshness anchor) issues a short-lived, signed `FreshnessToken` to a presenter
@@ -261,7 +261,7 @@ allow if epoch_gap ≤ max_epoch_gap[tier]     (0 for the tightest critical poli
 
 This is the symmetric statement of §4: §4 bounds *"how old is my revocation
 knowledge"*; §8 bounds *"how recently has the presenter proven itself live to the
-network"*. A complete disconnected authorization applies **both** — a known
+network"*. A complete disconnected authorization applies **both** - a known
 revocation still denies unconditionally (§4 step 3), the verifier's snapshot must
 be fresh enough for the tier (§4 step 4), **and** the presenter must carry a
 recent-enough freshness token (§8).
@@ -278,7 +278,7 @@ adversary-resistant ordering that does not depend on synchronized time.
 **Honest limits.** This raises the bar; it is not a liveness *guarantee*. A
 presenter compromised *within* its freshness window still presents a valid token.
 Shrinking the window shrinks that exposure at the cost of demanding more frequent
-relay contact — the same budget/availability trade-off as §3, now on the
+relay contact - the same budget/availability trade-off as §3, now on the
 presenter side. Detecting a peer that goes bad *between* contacts, with no relay
 reachable at all, is a different problem (peer-observation revocation) and is out
 of scope for this spec.
@@ -290,7 +290,7 @@ of scope for this spec.
   that as a degenerate case (one tier per action) if demand appears.
 - **Probabilistic freshness.** For very long disconnection (deep-space), a hard
   budget may be too blunt; a future revision could express a decaying trust
-  weight (cf. `vouch.robotics` living-trust heartbeat) rather than a binary
+  weight (cf. `vouch.profiles.robotics` living-trust heartbeat) rather than a binary
   cutoff. Out of scope for this draft.
 - **Aggregated proofs of absence.** Whether a verifier can accept a compact
   cryptographic proof that "no revocation exists as of time T" (rather than a

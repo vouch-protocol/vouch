@@ -1,7 +1,7 @@
 """Tests for the lethal-trifecta capability linter."""
 
 from vouch import Signer, generate_identity
-from vouch import trifecta as tri
+from vouch.tools import trifecta as tri
 
 
 def test_two_legs_is_safe():

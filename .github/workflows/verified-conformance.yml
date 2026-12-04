@@ -6,7 +6,7 @@ name: Verified Conformance credential
 # .github/workflows/verified-contributor.yml.
 #
 # The robotics profile uses the same mint script (--profile robotics); it plugs
-# into this workflow once the robotics check lands in vouch/conformance.py.
+# into this workflow once the robotics check lands in vouch/tools/conformance.py.
 #
 # Setup (see conformance/README.md): add repository secrets
 # VOUCH_CONFORMANCE_PRIVATE_KEY (the conformance issuer Ed25519 JWK) and
@@ -40,7 +40,7 @@ jobs:
         id: test
         run: |
           level=$(python - <<'PY'
-          from vouch.conformance import run_conformance
+          from vouch.tools.conformance import run_conformance
 
           print(run_conformance().achieved or "")
           PY

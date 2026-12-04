@@ -14,9 +14,13 @@
 //! and Python ports mirror it and share the interop vector in
 //! `test-vectors/authority-state/`.
 
+use std::collections::BTreeMap;
+
 use serde_json::{json, Map, Value};
 
-use crate::credentials::{verify_temporal, VerifyResult, VC_CONTEXT_V2, VC_TYPE, VOUCH_CONTEXT_V1};
+use crate::credentials::{
+    proof_bound_to_issuer, verify_temporal, VerifyResult, VC_CONTEXT_V2, VC_TYPE, VOUCH_CONTEXT_V1,
+};
 use crate::data_integrity::{self, BuildProofOptions};
 use crate::error::{CoreError, Result};
 
@@ -27,6 +31,15 @@ pub const STATUS_SUSPENDED: &str = "suspended";
 pub const STATUS_INCIDENT: &str = "incident";
 pub const STATUS_EXPOSURE_BREACHED: &str = "exposure_breached";
 pub const STATUS_REVOKED: &str = "revoked";
+
+// Refusal reasons of the authority-state-by-reference rules, the same text in
+// every language binding.
+pub const AUTHORITY_STATE_MISSING: &str = "authority_state_missing";
+pub const AUTHORITY_STATE_DIGEST_MISMATCH: &str = "authority_state_digest_mismatch";
+pub const AUTHORITY_ISSUER_UNTRUSTED: &str = "authority_issuer_untrusted";
+/// The largest AuthorityState a heartbeat carries or a validator takes (JCS
+/// bytes).
+pub const MAX_AUTHORITY_STATE_BYTES: usize = 8192;
 
 pub const VALID_AUTHORITY_STATUSES: [&str; 5] = [
     STATUS_ACTIVE,
@@ -71,9 +84,9 @@ pub struct BuildAuthorityStateOptions {
 
 /// Construct an unsigned AuthorityState credential.
 pub fn build_authority_state(opts: &BuildAuthorityStateOptions) -> Result<Value> {
-    if opts.authority_epoch < 0 {
+    if !(0..=MAX_AUTHORITY_EPOCH).contains(&opts.authority_epoch) {
         return Err(CoreError::Json(
-            "authorityEpoch must be non-negative".into(),
+            "authorityEpoch must be a whole number from 0 to 2^53-1".into(),
         ));
     }
     if !is_valid_status(&opts.status) {
@@ -116,28 +129,127 @@ pub fn sign_authority_state(
     data_integrity::sign(&cred, raw_private_seed, proof_opts)
 }
 
+/// The largest epoch every language binding can hold exactly (2^53 - 1).
+pub const MAX_AUTHORITY_EPOCH: i64 = (1 << 53) - 1;
+
+/// An epoch value read as the reference reads it: a whole number from 0 to
+/// 2^53 - 1. A float, a boolean, a string and a negative number are refused.
+/// `-0` reads as 0, as a JSON integer does in the reference.
+fn epoch_of(v: &Value) -> Option<i64> {
+    let Value::Number(n) = v else {
+        return None;
+    };
+    if let Some(i) = n.as_i64() {
+        return (0..=MAX_AUTHORITY_EPOCH).contains(&i).then_some(i);
+    }
+    // serde_json reads the literal `-0` as the float -0.0.
+    match n.as_f64() {
+        Some(f) if f == 0.0 && f.is_sign_negative() => Some(0),
+        _ => None,
+    }
+}
+
+/// Refuse an `authorityEpoch` written as a float literal (`-0.0`, `5.0`, `1e2`)
+/// in the credential's JSON text. A parsed `Value` cannot tell `-0` from `-0.0`,
+/// so a caller that holds the text runs this before `verify` or
+/// `read_authority_epoch`, as the reference refuses any float epoch. Text with
+/// no epoch literal passes here and is refused by the later shape check.
+pub fn check_epoch_literal(credential_text: &str) -> Result<()> {
+    use serde_json::value::RawValue;
+    type Raw = std::collections::HashMap<String, Box<RawValue>>;
+    let json_err = |e: serde_json::Error| CoreError::Json(e.to_string());
+    let top: Raw = serde_json::from_str(credential_text).map_err(json_err)?;
+    let Some(subject) = top.get("credentialSubject") else {
+        return Ok(());
+    };
+    let Ok(subject) = serde_json::from_str::<Raw>(subject.get()) else {
+        return Ok(());
+    };
+    let Some(epoch) = subject.get("authorityEpoch") else {
+        return Ok(());
+    };
+    let lit = epoch.get().trim();
+    let digits = lit.strip_prefix('-').unwrap_or(lit);
+    let is_int = !digits.is_empty()
+        && digits.bytes().all(|b| b.is_ascii_digit())
+        && (digits.len() == 1 || !digits.starts_with('0'));
+    if lit.starts_with(|c: char| c == '-' || c.is_ascii_digit()) && !is_int {
+        return Err(CoreError::Json(
+            "authorityEpoch must be written as an integer".into(),
+        ));
+    }
+    Ok(())
+}
+
+/// The issuer DID as the reference reads it for an AuthorityState: a non-empty
+/// string, or the first entry of a non-empty list when that is one. An issuer
+/// object is refused.
+fn authority_issuer(credential: &Value) -> Option<&str> {
+    let s = match credential.get("issuer")? {
+        Value::String(s) => s.as_str(),
+        Value::Array(a) => a.first()?.as_str()?,
+        _ => return None,
+    };
+    (!s.is_empty()).then_some(s)
+}
+
 /// Verify an AuthorityState credential's Data Integrity proof and validity
 /// window. Same shape as `credentials::verify`: proof and time are reported
 /// separately so "bad signature" is distinguished from "expired".
+///
+/// `proof_valid` also requires the proof to be bound to the issuer: a single
+/// proof object with proofPurpose "assertionMethod" and a verificationMethod
+/// of the issuer's DID, the issuer being a string. A credential whose
+/// validFrom or validUntil is not a string, whose subject is not an object,
+/// or whose epoch or status is malformed is refused with an error.
 pub fn verify(
     credential: &Value,
     raw_public_key: &[u8],
     now_iso: &str,
     clock_skew_seconds: i64,
 ) -> Result<VerifyResult> {
-    let ty = credential.get("type").and_then(|v| v.as_array());
-    let is_authority_state = ty
-        .map(|arr| arr.iter().any(|t| t.as_str() == Some(AUTHORITY_STATE_TYPE)))
-        .unwrap_or(false);
+    let is_authority_state = match credential.get("type") {
+        // Every entry must be a string, as the reference requires.
+        Some(Value::Array(arr)) => {
+            arr.iter().all(Value::is_string)
+                && arr.iter().any(|t| t.as_str() == Some(AUTHORITY_STATE_TYPE))
+        }
+        Some(Value::String(s)) => s == AUTHORITY_STATE_TYPE,
+        _ => false,
+    };
     if !is_authority_state {
         return Err(CoreError::Json(
             "credential is not an AuthorityState".into(),
         ));
     }
-    let proof_valid = data_integrity::verify_proof(credential, raw_public_key)?;
+    let signature_valid = data_integrity::verify_proof(credential, raw_public_key)?;
+    let bound = match (authority_issuer(credential), credential.get("proof")) {
+        (Some(issuer), Some(proof)) => proof_bound_to_issuer(proof, issuer),
+        _ => false,
+    };
+    // A did:key names its own key: nothing else can sign for it, whatever key
+    // the caller passed.
+    let own_key = match authority_issuer(credential) {
+        Some(issuer) if issuer.starts_with("did:key:") => {
+            did_key_ed25519(issuer).as_deref() == Some(raw_public_key)
+        }
+        _ => true,
+    };
+    // The shape the reference enforces at verify time.
+    if !credential
+        .get("credentialSubject")
+        .map(Value::is_object)
+        .unwrap_or(false)
+    {
+        return Err(CoreError::Json(
+            "credentialSubject must be an object".into(),
+        ));
+    }
+    read_authority_epoch(credential)?;
+    read_authority_status(credential)?;
     let time_valid = verify_temporal(credential, now_iso, clock_skew_seconds)?;
     Ok(VerifyResult {
-        proof_valid,
+        proof_valid: signature_valid && bound && own_key,
         time_valid,
         // An AuthorityState credential carries no delegation chain.
         chain_valid: true,
@@ -146,12 +258,12 @@ pub fn verify(
 
 /// Read `credentialSubject.authorityEpoch` without verifying the proof. For
 /// deciding which of two credentials is newer; never a substitute for `verify`.
+/// The epoch is a whole number from 0 to 2^53 - 1.
 pub fn read_authority_epoch(credential: &Value) -> Result<i64> {
     credential
         .get("credentialSubject")
         .and_then(|s| s.get("authorityEpoch"))
-        .and_then(|v| v.as_i64())
-        .filter(|e| *e >= 0)
+        .and_then(epoch_of)
         .ok_or_else(|| CoreError::Json("missing or invalid authorityEpoch".into()))
 }
 
@@ -164,6 +276,528 @@ pub fn read_authority_status(credential: &Value) -> Result<String> {
         .filter(|s| is_valid_status(s))
         .map(|s| s.to_string())
         .ok_or_else(|| CoreError::Json("missing or invalid status".into()))
+}
+
+// --------------------------------------------------------------------------- //
+// Authority state by reference: issuer binding, content digest, voucher fields
+// --------------------------------------------------------------------------- //
+
+/// The Ed25519 key a `did:key` DID names, or None (not a did:key, not
+/// Ed25519, or not decodable).
+pub fn did_key_ed25519(did: &str) -> Option<Vec<u8>> {
+    let mk = did.strip_prefix("did:key:")?;
+    let decoded = crate::multikey::decode(mk).ok()?;
+    (decoded.algorithm == "Ed25519" && decoded.raw_key.len() == 32).then_some(decoded.raw_key)
+}
+
+/// Parse JSON text with a key named twice in one object refused (JSON readers
+/// resolve that differently, so every reader must see the same object). NaN
+/// and Infinity are not JSON and are refused too.
+pub fn parse_json_no_duplicates(text: &str) -> Result<Value> {
+    struct NoDup(Value);
+    struct Visit;
+    impl<'de> serde::de::Visitor<'de> for Visit {
+        type Value = Value;
+        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+            f.write_str("JSON")
+        }
+        fn visit_bool<E>(self, v: bool) -> std::result::Result<Value, E> {
+            Ok(Value::Bool(v))
+        }
+        fn visit_i64<E>(self, v: i64) -> std::result::Result<Value, E> {
+            Ok(Value::from(v))
+        }
+        fn visit_u64<E>(self, v: u64) -> std::result::Result<Value, E> {
+            Ok(Value::from(v))
+        }
+        fn visit_f64<E: serde::de::Error>(self, v: f64) -> std::result::Result<Value, E> {
+            serde_json::Number::from_f64(v)
+                .map(Value::Number)
+                .ok_or_else(|| E::custom("a number that is not finite"))
+        }
+        fn visit_str<E>(self, v: &str) -> std::result::Result<Value, E> {
+            Ok(Value::String(v.to_owned()))
+        }
+        fn visit_string<E>(self, v: String) -> std::result::Result<Value, E> {
+            Ok(Value::String(v))
+        }
+        fn visit_unit<E>(self) -> std::result::Result<Value, E> {
+            Ok(Value::Null)
+        }
+        fn visit_seq<A: serde::de::SeqAccess<'de>>(
+            self,
+            mut seq: A,
+        ) -> std::result::Result<Value, A::Error> {
+            let mut out = Vec::new();
+            while let Some(NoDup(v)) = seq.next_element()? {
+                out.push(v);
+            }
+            Ok(Value::Array(out))
+        }
+        fn visit_map<A: serde::de::MapAccess<'de>>(
+            self,
+            mut map: A,
+        ) -> std::result::Result<Value, A::Error> {
+            let mut out = Map::new();
+            while let Some(key) = map.next_key::<String>()? {
+                if out.contains_key(&key) {
+                    return Err(serde::de::Error::custom(format!("duplicate key {key:?}")));
+                }
+                let NoDup(v) = map.next_value()?;
+                out.insert(key, v);
+            }
+            Ok(Value::Object(out))
+        }
+    }
+    impl<'de> serde::Deserialize<'de> for NoDup {
+        fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+            d.deserialize_any(Visit).map(NoDup)
+        }
+    }
+    serde_json::from_str::<NoDup>(text)
+        .map(|NoDup(v)| v)
+        .map_err(|e| CoreError::Json(e.to_string()))
+}
+
+/// Parse an AuthorityState sent as JSON text: duplicate keys refused (see
+/// [`parse_json_no_duplicates`]) and the epoch's literal checked
+/// ([`check_epoch_literal`]).
+pub fn parse_authority_state_text(text: &str) -> Result<Value> {
+    let value = parse_json_no_duplicates(text)?;
+    check_epoch_literal(text)?;
+    Ok(value)
+}
+
+/// The content digest of an AuthorityState: what a heartbeat signs as
+/// `authorityStateDigest` and a SessionVoucher records.
+///
+/// `"u" + base64url_nopad(0x12 0x20 || SHA-256(JCS(credential)))` over the
+/// credential without its `proof`, the same encoding as
+/// [`crate::grant_chain::grant_digest`]. Errors when the credential is not a
+/// JSON object.
+pub fn authority_state_digest(credential: &Value) -> Result<String> {
+    let Some(obj) = credential.as_object() else {
+        return Err(CoreError::Json(
+            "an AuthorityState must be a JSON object".into(),
+        ));
+    };
+    let mut body = obj.clone();
+    body.remove("proof");
+    crate::grant_chain::grant_digest(&Value::Object(body))
+        .map_err(|e| CoreError::Json(e.to_string()))
+}
+
+/// [`authority_state_digest`] of JSON text, parsed with duplicate keys refused.
+pub fn authority_state_digest_text(text: &str) -> Result<String> {
+    authority_state_digest(&parse_json_no_duplicates(text)?)
+}
+
+/// The error for an empty trusted-authority map or list: a configuration
+/// error in every language (it would trust no one while looking set up).
+pub const EMPTY_TRUSTED_AUTHORITIES: &str = "the trusted-authority list is empty: name at least one authority, or leave trusted_authorities out";
+
+fn empty_trusted_authorities() -> CoreError {
+    CoreError::Json(EMPTY_TRUSTED_AUTHORITIES.into())
+}
+
+/// Normalise trusted authorities to {authority DID: Ed25519 key}.
+///
+/// Each entry is a DID and an optional raw key. A did:key entry with no key
+/// takes the key its DID names; a did:key entry given another key is refused.
+/// An authority is always a DID bound to one key: a state counts only when it
+/// verifies under the key of the DID it names as its issuer. No entries at all
+/// is an error ([`EMPTY_TRUSTED_AUTHORITIES`]).
+pub fn trusted_authority_keys(
+    entries: &[(String, Option<Vec<u8>>)],
+) -> Result<BTreeMap<String, Vec<u8>>> {
+    if entries.is_empty() {
+        return Err(empty_trusted_authorities());
+    }
+    let mut out = BTreeMap::new();
+    for (did, key) in entries {
+        if !did.starts_with("did:") {
+            return Err(CoreError::Json(format!(
+                "trusted authority {did:?} is not a DID"
+            )));
+        }
+        let own = if did.starts_with("did:key:") {
+            did_key_ed25519(did)
+        } else {
+            None
+        };
+        let resolved = match key {
+            Some(k) if k.len() == 32 && crate::keys::strict_verifying_key(k).is_ok() => {
+                Some(k.clone())
+            }
+            Some(_) => None,
+            None => own.clone(),
+        };
+        let Some(resolved) = resolved else {
+            return Err(CoreError::Json(format!(
+                "trusted authority {did}: no usable Ed25519 key"
+            )));
+        };
+        if let Some(own) = own {
+            if own != resolved {
+                return Err(CoreError::Json(format!(
+                    "trusted authority {did}: the key is not the one its DID names"
+                )));
+            }
+        }
+        out.insert(did.clone(), resolved);
+    }
+    Ok(out)
+}
+
+/// The verified content of an AuthorityState credential.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AuthorityStatePassport {
+    pub issuer_did: String,
+    pub subject_did: String,
+    pub authority_epoch: i64,
+    pub status: String,
+    pub valid_from: String,
+    pub valid_until: String,
+}
+
+impl AuthorityStatePassport {
+    pub fn is_active(&self) -> bool {
+        self.status == STATUS_ACTIVE
+    }
+
+    /// The passport as JSON: {issuerDid, subjectDid, authorityEpoch, status,
+    /// validFrom, validUntil}.
+    pub fn to_json(&self) -> Value {
+        json!({
+            "issuerDid": self.issuer_did,
+            "subjectDid": self.subject_did,
+            "authorityEpoch": self.authority_epoch,
+            "status": self.status,
+            "validFrom": self.valid_from,
+            "validUntil": self.valid_until,
+        })
+    }
+}
+
+/// Trusted authorities from JSON, for the bindings: an object {DID: base64
+/// raw Ed25519 key, or null for a did:key} or a list of did:key DIDs. See
+/// [`trusted_authority_keys`].
+pub fn trusted_authorities_from_json(value: &Value) -> Result<BTreeMap<String, Vec<u8>>> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let mut entries: Vec<(String, Option<Vec<u8>>)> = Vec::new();
+    match value {
+        Value::Object(map) => {
+            for (did, key) in map {
+                let key = match key {
+                    Value::Null => None,
+                    Value::String(k) => Some(STANDARD.decode(k).map_err(|_| {
+                        CoreError::Json(format!("trusted authority {did}: the key is not base64"))
+                    })?),
+                    _ => {
+                        return Err(CoreError::Json(format!(
+                            "trusted authority {did}: the key must be base64 text or null"
+                        )))
+                    }
+                };
+                entries.push((did.clone(), key));
+            }
+        }
+        Value::Array(list) => {
+            for did in list {
+                let Some(did) = did.as_str() else {
+                    return Err(CoreError::Json("trusted authorities must be DIDs".into()));
+                };
+                entries.push((did.to_string(), None));
+            }
+        }
+        _ => {
+            return Err(CoreError::Json(
+                "trusted authorities must be {DID: key} or a list of did:key DIDs".into(),
+            ))
+        }
+    }
+    trusted_authority_keys(&entries)
+}
+
+/// A voucher's authority record as JSON ({digest, epoch, status, issuer}), or
+/// null.
+pub fn voucher_authority_json(voucher: &Value) -> Value {
+    match voucher_authority(voucher) {
+        Some(a) => json!({
+            "digest": a.digest,
+            "epoch": a.epoch,
+            "status": a.status,
+            "issuer": a.issuer,
+        }),
+        None => Value::Null,
+    }
+}
+
+/// Verify an AuthorityState under its own issuer's key.
+///
+/// - With `trusted_authorities` ({DID: key}, see [`trusted_authority_keys`])
+///   the key is the one trusted for the DID the state names as its issuer,
+///   and a state from any other issuer is refused (`public_key` is then not
+///   used).
+/// - With `public_key`, pass `issuer_did` too: the state must name that
+///   issuer. Without `issuer_did`, the key is taken as the issuer's on the
+///   caller's word (the old form, for callers that bind it themselves).
+/// - With neither, only a did:key issuer verifies, under the key its DID
+///   names.
+///
+/// A did:key issuer's state verifies only under its own key, whatever key is
+/// passed. Returns the passport, or None for any refusal (however malformed
+/// the credential). Errors when `clock_skew_seconds` is not 0 to 120, and
+/// when `trusted_authorities` is an empty map (a configuration error).
+pub fn verify_authority_state_bound(
+    credential: &Value,
+    public_key: Option<&[u8]>,
+    trusted_authorities: Option<&BTreeMap<String, Vec<u8>>>,
+    issuer_did: Option<&str>,
+    now_iso: &str,
+    clock_skew_seconds: i64,
+) -> Result<Option<AuthorityStatePassport>> {
+    crate::time::check_clock_skew(clock_skew_seconds)?;
+    if trusted_authorities.is_some_and(BTreeMap::is_empty) {
+        return Err(empty_trusted_authorities());
+    }
+    if !credential.is_object() {
+        return Ok(None);
+    }
+    let Some(claimed) = authority_issuer(credential) else {
+        return Ok(None);
+    };
+    if issuer_did.is_some_and(|expected| expected != claimed) {
+        return Ok(None);
+    }
+    let key: Vec<u8> = if let Some(trusted) = trusted_authorities {
+        match trusted.get(claimed) {
+            Some(k) => k.clone(),
+            None => return Ok(None),
+        }
+    } else if let Some(k) = public_key {
+        k.to_vec()
+    } else {
+        match did_key_ed25519(claimed) {
+            Some(k) => k,
+            None => return Ok(None),
+        }
+    };
+    let Ok(result) = verify(credential, &key, now_iso, clock_skew_seconds) else {
+        return Ok(None);
+    };
+    if !result.is_valid() {
+        return Ok(None);
+    }
+    let (Ok(epoch), Ok(status)) = (
+        read_authority_epoch(credential),
+        read_authority_status(credential),
+    ) else {
+        return Ok(None);
+    };
+    let subject_did = credential["credentialSubject"]
+        .get("id")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(claimed)
+        .to_string();
+    Ok(Some(AuthorityStatePassport {
+        issuer_did: claimed.to_string(),
+        subject_did,
+        authority_epoch: epoch,
+        status,
+        valid_from: credential["validFrom"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string(),
+        valid_until: credential["validUntil"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string(),
+    }))
+}
+
+/// [`verify_authority_state_bound`] on JSON text: text with a key named twice,
+/// or an epoch written as a float literal, is refused (None).
+pub fn verify_authority_state_bound_text(
+    credential_text: &str,
+    public_key: Option<&[u8]>,
+    trusted_authorities: Option<&BTreeMap<String, Vec<u8>>>,
+    issuer_did: Option<&str>,
+    now_iso: &str,
+    clock_skew_seconds: i64,
+) -> Result<Option<AuthorityStatePassport>> {
+    crate::time::check_clock_skew(clock_skew_seconds)?;
+    if trusted_authorities.is_some_and(BTreeMap::is_empty) {
+        return Err(empty_trusted_authorities());
+    }
+    let Ok(credential) = parse_authority_state_text(credential_text) else {
+        return Ok(None);
+    };
+    verify_authority_state_bound(
+        &credential,
+        public_key,
+        trusted_authorities,
+        issuer_did,
+        now_iso,
+        clock_skew_seconds,
+    )
+}
+
+/// The fields a SessionVoucher records from a verified AuthorityState: all
+/// four or none. A lone `authorityEpoch` (written by validators before
+/// authority state by reference) is an agent's own claim: it is ignored,
+/// never trusted.
+pub const VOUCHER_AUTHORITY_FIELDS: [&str; 4] = [
+    "authorityStateDigest",
+    "authorityEpoch",
+    "authorityStatus",
+    "authorityIssuer",
+];
+
+/// Why a voucher's authority fields (in its `credentialSubject`) are not well
+/// formed, or None. A voucher verifier refuses such a voucher as
+/// `voucher_malformed:<problem>`. The epoch's own range is checked apart, as
+/// for any voucher epoch.
+pub fn voucher_authority_problem(subject: &Value) -> Option<String> {
+    let obj = subject.as_object()?;
+    let present: Vec<&str> = VOUCHER_AUTHORITY_FIELDS
+        .iter()
+        .copied()
+        .filter(|name| obj.contains_key(*name))
+        .collect();
+    if present.is_empty() || present == ["authorityEpoch"] {
+        return None;
+    }
+    if present.len() != VOUCHER_AUTHORITY_FIELDS.len() {
+        return Some("the authority fields must be all present or all absent".into());
+    }
+    for name in ["authorityStateDigest", "authorityStatus", "authorityIssuer"] {
+        if obj[name].as_str().is_none_or(str::is_empty) {
+            return Some(format!("{name} must be a non-empty string"));
+        }
+    }
+    None
+}
+
+/// The authority record of a SessionVoucher.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VoucherAuthority {
+    pub digest: String,
+    pub epoch: i64,
+    pub status: String,
+    pub issuer: String,
+}
+
+/// The authority record of a voucher, or None when it carries none. A lone
+/// `authorityEpoch` counts as none: a voucher's epoch counts only with its
+/// `authorityStateDigest` (a state the validator verified). Read only after
+/// the voucher verified.
+pub fn voucher_authority(voucher: &Value) -> Option<VoucherAuthority> {
+    let subject = voucher.get("credentialSubject")?;
+    let obj = subject.as_object()?;
+    if voucher_authority_problem(subject).is_some() || !obj.contains_key("authorityStateDigest") {
+        return None;
+    }
+    Some(VoucherAuthority {
+        digest: obj["authorityStateDigest"].as_str()?.to_string(),
+        epoch: epoch_of(&obj["authorityEpoch"])?,
+        status: obj["authorityStatus"].as_str()?.to_string(),
+        issuer: obj["authorityIssuer"].as_str()?.to_string(),
+    })
+}
+
+/// The epoch a verifier may take from a voucher for Authority Freshness: the
+/// recorded one, or None for a voucher without the four authority fields.
+pub fn voucher_authority_epoch(voucher: &Value) -> Option<i64> {
+    voucher_authority(voucher).map(|a| a.epoch)
+}
+
+/// Check the AuthorityState attached to a call against the trusted
+/// authorities and the call's voucher, as a verifier does before Authority
+/// Freshness:
+///
+/// - no state, or one that is not a JSON object: `authority_state_missing`;
+/// - its issuer is not a trusted authority: `authority_issuer_untrusted`;
+/// - it does not verify under that issuer's key, or its subject is not the
+///   caller: `authority_state_missing`;
+/// - the voucher records no authority, another digest or another issuer:
+///   `authority_state_digest_mismatch`.
+///
+/// On success the passport's epoch and status are what Authority Freshness
+/// compares; an epoch is never learned from a voucher. The outer error is a
+/// clock skew outside 0 to 120, or an empty `trusted_authorities` (a
+/// configuration error).
+pub fn check_attached_authority_state(
+    state: Option<&Value>,
+    trusted_authorities: &BTreeMap<String, Vec<u8>>,
+    voucher: Option<&Value>,
+    caller: Option<&str>,
+    now_iso: &str,
+    clock_skew_seconds: i64,
+) -> Result<std::result::Result<AuthorityStatePassport, &'static str>> {
+    crate::time::check_clock_skew(clock_skew_seconds)?;
+    if trusted_authorities.is_empty() {
+        return Err(empty_trusted_authorities());
+    }
+    let Some(state) = state.filter(|s| s.is_object()) else {
+        return Ok(Err(AUTHORITY_STATE_MISSING));
+    };
+    let Some(issuer) = authority_issuer(state).filter(|i| trusted_authorities.contains_key(*i))
+    else {
+        return Ok(Err(AUTHORITY_ISSUER_UNTRUSTED));
+    };
+    let passport = verify_authority_state_bound(
+        state,
+        None,
+        Some(trusted_authorities),
+        None,
+        now_iso,
+        clock_skew_seconds,
+    )?;
+    let Some(passport) = passport.filter(|p| caller == Some(p.subject_did.as_str())) else {
+        return Ok(Err(AUTHORITY_STATE_MISSING));
+    };
+    let Ok(digest) = authority_state_digest(state) else {
+        return Ok(Err(AUTHORITY_STATE_MISSING));
+    };
+    match voucher.and_then(voucher_authority) {
+        Some(recorded) if recorded.digest == digest && recorded.issuer == issuer => {
+            Ok(Ok(passport))
+        }
+        _ => Ok(Err(AUTHORITY_STATE_DIGEST_MISMATCH)),
+    }
+}
+
+/// [`check_attached_authority_state`] with the state as JSON text: text that
+/// does not parse (a key named twice included) is `authority_state_missing`.
+pub fn check_attached_authority_state_text(
+    state_text: Option<&str>,
+    trusted_authorities: &BTreeMap<String, Vec<u8>>,
+    voucher: Option<&Value>,
+    caller: Option<&str>,
+    now_iso: &str,
+    clock_skew_seconds: i64,
+) -> Result<std::result::Result<AuthorityStatePassport, &'static str>> {
+    crate::time::check_clock_skew(clock_skew_seconds)?;
+    if trusted_authorities.is_empty() {
+        return Err(empty_trusted_authorities());
+    }
+    let parsed = match state_text {
+        None => None,
+        Some(text) => match parse_authority_state_text(text) {
+            Ok(v) => Some(v),
+            Err(_) => return Ok(Err(AUTHORITY_STATE_MISSING)),
+        },
+    };
+    check_attached_authority_state(
+        parsed.as_ref(),
+        trusted_authorities,
+        voucher,
+        caller,
+        now_iso,
+        clock_skew_seconds,
+    )
 }
 
 /// How a consequence tier treats authority state.
@@ -206,13 +840,28 @@ pub struct AuthorityFreshnessVerdict {
 /// is None when the verifier does not hold a current AuthorityState.
 /// `live_cosign_ok` is the verified-fresh state of a live co-sign, for the
 /// critical tier only.
+///
+/// An epoch below 0 or above 2^53 - 1 is refused with an error, as the
+/// reference refuses it.
 pub fn evaluate_authority_freshness(
     tier: &str,
     voucher_epoch: Option<i64>,
     last_seen_epoch: Option<i64>,
     current_status: Option<&str>,
     live_cosign_ok: Option<bool>,
-) -> AuthorityFreshnessVerdict {
+) -> Result<AuthorityFreshnessVerdict> {
+    for (name, e) in [
+        ("voucher_epoch", voucher_epoch),
+        ("last_seen_epoch", last_seen_epoch),
+    ] {
+        if let Some(e) = e {
+            if !(0..=MAX_AUTHORITY_EPOCH).contains(&e) {
+                return Err(CoreError::Json(format!(
+                    "{name} must be a whole number from 0 to 2^53 - 1"
+                )));
+            }
+        }
+    }
     let canonical_tier = match tier {
         CONSEQUENCE_ROUTINE | CONSEQUENCE_SENSITIVE | CONSEQUENCE_CRITICAL => tier,
         _ => CONSEQUENCE_CRITICAL,
@@ -225,20 +874,23 @@ pub fn evaluate_authority_freshness(
     };
 
     if !rule.enforce_epoch && !rule.require_live_cosign {
-        return mk(true, "routine tier: time-decay only".into());
+        return Ok(mk(true, "routine tier: time-decay only".into()));
     }
 
     if let Some(status) = current_status {
         if status != STATUS_ACTIVE {
-            return mk(
+            return Ok(mk(
                 false,
                 format!("authority_status_not_active:status={status}"),
-            );
+            ));
         }
     }
 
     if rule.require_live_cosign && live_cosign_ok != Some(true) {
-        return mk(false, format!("live_cosign_required:tier={canonical_tier}"));
+        return Ok(mk(
+            false,
+            format!("live_cosign_required:tier={canonical_tier}"),
+        ));
     }
 
     if rule.enforce_epoch {
@@ -253,31 +905,31 @@ pub fn evaluate_authority_freshness(
         match (voucher_epoch, last_seen_epoch) {
             (Some(v), Some(seen)) => {
                 if v < seen {
-                    return mk(
+                    return Ok(mk(
                         false,
                         format!("authority_epoch_stale:seen={seen},voucher={v}"),
-                    );
+                    ));
                 }
             }
             _ => {
                 // An absent epoch renders as "?" so the reason code is identical
                 // in every language binding. Pinned by the interop vector.
-                return mk(
+                return Ok(mk(
                     false,
                     format!(
                         "authority_epoch_unknown:voucher={},seen={}",
                         epoch_str(voucher_epoch),
                         epoch_str(last_seen_epoch)
                     ),
-                );
+                ));
             }
         }
     }
 
-    mk(
+    Ok(mk(
         true,
         format!("{canonical_tier} tier: authority state fresh"),
-    )
+    ))
 }
 
 #[cfg(test)]
@@ -327,15 +979,134 @@ mod tests {
         assert_eq!(read_authority_status(&signed).unwrap(), "active");
     }
 
+    fn cred_with_epoch(text: &str) -> Value {
+        serde_json::from_str(&format!(
+            r#"{{"credentialSubject":{{"authorityEpoch":{text},"status":"active"}}}}"#
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn epoch_must_be_an_integer_in_range() {
+        assert_eq!(read_authority_epoch(&cred_with_epoch("0")).unwrap(), 0);
+        assert_eq!(read_authority_epoch(&cred_with_epoch("-0")).unwrap(), 0);
+        assert_eq!(
+            read_authority_epoch(&cred_with_epoch("9007199254740991")).unwrap(),
+            MAX_AUTHORITY_EPOCH
+        );
+        for bad in [
+            "9007199254740992",
+            "9223372036854775807",
+            "18446744073709551616",
+            "-1",
+            "5.0",
+            "5.5",
+            "1e2",
+            "\"5\"",
+            "true",
+            "null",
+        ] {
+            assert!(
+                read_authority_epoch(&cred_with_epoch(bad)).is_err(),
+                "{bad} must be refused"
+            );
+        }
+    }
+
+    fn signed_with(mutate: impl Fn(&mut Value)) -> (Value, Vec<u8>) {
+        let seed = [7u8; 32];
+        let proof_opts =
+            BuildProofOptions::new("did:web:treasury.example.com#key-1", "2026-07-26T10:00:00Z");
+        let mut vc = build_authority_state(&opts()).unwrap();
+        mutate(&mut vc);
+        let signed = data_integrity::sign(&vc, &seed, &proof_opts).unwrap();
+        let pk = crate::keys::Ed25519KeyPair::from_seed(&seed).public_key();
+        (signed, pk.to_vec())
+    }
+
+    #[test]
+    fn verify_refuses_unbound_or_malformed_states() {
+        let now = "2026-07-26T10:02:00Z";
+        let ok = |m: &dyn Fn(&mut Value)| {
+            let (c, pk) = signed_with(|v| m(v));
+            verify(&c, &pk, now, 30)
+                .map(|r| r.is_valid())
+                .unwrap_or(false)
+        };
+        assert!(ok(&|_| {}));
+        assert!(ok(&|v| v["type"] = json!("AuthorityState")));
+        assert!(!ok(
+            &|v| v["issuer"] = json!({"id": "did:web:treasury.example.com"})
+        ));
+        assert!(!ok(&|v| v["issuer"] = json!("did:web:other.example")));
+        assert!(!ok(&|v| v["validFrom"] = Value::Null));
+        assert!(!ok(&|v| v["validUntil"] = Value::Null));
+        assert!(!ok(&|v| v["credentialSubject"]["status"] = json!("bogus")));
+        assert!(!ok(
+            &|v| v["credentialSubject"]["authorityEpoch"] = json!(5.5)
+        ));
+        assert!(!ok(&|v| v["credentialSubject"] = json!([])));
+    }
+
+    #[test]
+    fn epoch_literal_floats_are_refused() {
+        let text = |lit: &str| {
+            format!(r#"{{"credentialSubject":{{"authorityEpoch":{lit},"status":"active"}}}}"#)
+        };
+        for ok in ["0", "-0", "5", "9007199254740991"] {
+            assert!(check_epoch_literal(&text(ok)).is_ok(), "{ok}");
+        }
+        for bad in ["-0.0", "0.0", "5.0", "1e2", "1E2", "-0e0", "5.5", "01"] {
+            assert!(check_epoch_literal(&text(bad)).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn type_array_entries_must_be_strings() {
+        let now = "2026-07-26T10:02:00Z";
+        let (c, pk) = signed_with(|v| v["type"] = json!([1, "AuthorityState"]));
+        assert!(verify(&c, &pk, now, 30).is_err());
+        let (c, pk) = signed_with(|v| v["type"] = json!(["AuthorityState", null]));
+        assert!(verify(&c, &pk, now, 30).is_err());
+    }
+
+    #[test]
+    fn freshness_refuses_out_of_range_epochs() {
+        for bad in [-1, MAX_AUTHORITY_EPOCH + 1, i64::MIN, i64::MAX] {
+            for tier in [
+                CONSEQUENCE_ROUTINE,
+                CONSEQUENCE_SENSITIVE,
+                CONSEQUENCE_CRITICAL,
+            ] {
+                assert!(
+                    evaluate_authority_freshness(tier, Some(bad), Some(5), None, None).is_err()
+                );
+                assert!(
+                    evaluate_authority_freshness(tier, Some(5), Some(bad), None, None).is_err()
+                );
+            }
+        }
+        assert!(evaluate_authority_freshness(
+            CONSEQUENCE_SENSITIVE,
+            Some(MAX_AUTHORITY_EPOCH),
+            Some(0),
+            None,
+            None
+        )
+        .is_ok());
+    }
+
     #[test]
     fn routine_ignores_stale_epoch() {
-        let v = evaluate_authority_freshness(CONSEQUENCE_ROUTINE, Some(1), Some(9), None, None);
+        let v = evaluate_authority_freshness(CONSEQUENCE_ROUTINE, Some(1), Some(9), None, None)
+            .unwrap();
         assert!(v.allow);
     }
 
     #[test]
     fn sensitive_rejects_stale_epoch() {
-        let v = evaluate_authority_freshness(CONSEQUENCE_SENSITIVE, Some(5), Some(7), None, None);
+        let v = evaluate_authority_freshness(CONSEQUENCE_SENSITIVE, Some(5), Some(7), None, None)
+            .unwrap();
         assert!(!v.allow);
         assert_eq!(v.reason, "authority_epoch_stale:seen=7,voucher=5");
     }
@@ -344,16 +1115,19 @@ mod tests {
     fn sensitive_rejects_unknown_epoch() {
         // An absent epoch renders as "?" so the reason code is identical in
         // every language binding. Pinned by the shared interop vector.
-        let v = evaluate_authority_freshness(CONSEQUENCE_SENSITIVE, None, Some(3), None, None);
+        let v =
+            evaluate_authority_freshness(CONSEQUENCE_SENSITIVE, None, Some(3), None, None).unwrap();
         assert!(!v.allow);
         assert_eq!(v.reason, "authority_epoch_unknown:voucher=?,seen=3");
-        let v2 = evaluate_authority_freshness(CONSEQUENCE_SENSITIVE, Some(5), None, None, None);
+        let v2 =
+            evaluate_authority_freshness(CONSEQUENCE_SENSITIVE, Some(5), None, None, None).unwrap();
         assert_eq!(v2.reason, "authority_epoch_unknown:voucher=5,seen=?");
     }
 
     #[test]
     fn sensitive_allows_current_epoch() {
-        let v = evaluate_authority_freshness(CONSEQUENCE_SENSITIVE, Some(9), Some(9), None, None);
+        let v = evaluate_authority_freshness(CONSEQUENCE_SENSITIVE, Some(9), Some(9), None, None)
+            .unwrap();
         assert!(v.allow);
     }
 
@@ -365,7 +1139,8 @@ mod tests {
             Some(9),
             Some(STATUS_SUSPENDED),
             None,
-        );
+        )
+        .unwrap();
         assert!(!v.allow);
         assert_eq!(v.reason, "authority_status_not_active:status=suspended");
     }
@@ -373,17 +1148,19 @@ mod tests {
     #[test]
     fn critical_requires_live_cosign() {
         let denied =
-            evaluate_authority_freshness(CONSEQUENCE_CRITICAL, Some(9), Some(9), None, None);
+            evaluate_authority_freshness(CONSEQUENCE_CRITICAL, Some(9), Some(9), None, None)
+                .unwrap();
         assert!(!denied.allow);
         assert!(denied.reason.starts_with("live_cosign_required"));
         let allowed =
-            evaluate_authority_freshness(CONSEQUENCE_CRITICAL, Some(9), Some(9), None, Some(true));
+            evaluate_authority_freshness(CONSEQUENCE_CRITICAL, Some(9), Some(9), None, Some(true))
+                .unwrap();
         assert!(allowed.allow);
     }
 
     #[test]
     fn unknown_tier_coerces_to_critical() {
-        let v = evaluate_authority_freshness("made-up", Some(9), Some(9), None, None);
+        let v = evaluate_authority_freshness("made-up", Some(9), Some(9), None, None).unwrap();
         assert_eq!(v.tier, "critical");
         assert!(!v.allow);
     }

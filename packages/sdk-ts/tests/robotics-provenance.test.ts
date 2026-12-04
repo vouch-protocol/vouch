@@ -18,6 +18,7 @@ import {
   verifyProvenanceAttestation,
   MODEL_PROVENANCE_TYPE,
 } from '../src';
+import { kd } from './robotics-test-keys';
 
 const VECTOR = JSON.parse(
   fs.readFileSync(
@@ -52,9 +53,9 @@ describe('model provenance', () => {
     expect(att.type as string[]).toContain(MODEL_PROVENANCE_TYPE);
 
     const robotPub = publicKeyFromJwk(JSON.parse(keys.publicKeyJwk));
-    expect(verifyProvenanceAttestation(att, robotPub, VECTOR.config).ok).toBe(true);
+    expect(verifyProvenanceAttestation(att, kd(att, robotPub), VECTOR.config).ok).toBe(true);
     // A different config no longer matches the recorded configHash.
-    expect(verifyProvenanceAttestation(att, robotPub, { temperature: 1.0 }).ok).toBe(false);
+    expect(verifyProvenanceAttestation(att, kd(att, robotPub), { temperature: 1.0 }).ok).toBe(false);
   });
 
   it('re-signs on OTA update via supersedes', async () => {
@@ -77,8 +78,8 @@ describe('model provenance', () => {
       supersedes: 'urn:prev',
     });
     const robotPub = publicKeyFromJwk(JSON.parse(keys.publicKeyJwk));
-    expect(verifyProvenanceAttestation(v1, robotPub).ok).toBe(true);
-    expect(verifyProvenanceAttestation(v2, robotPub).ok).toBe(true);
+    expect(verifyProvenanceAttestation(v1, kd(v1, robotPub)).ok).toBe(true);
+    expect(verifyProvenanceAttestation(v2, kd(v2, robotPub)).ok).toBe(true);
     expect((v2.credentialSubject as Record<string, unknown>).supersedes).toBe('urn:prev');
   });
 });

@@ -9,12 +9,12 @@
 package robotics
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"encoding/base64"
 	"errors"
 	"time"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
 
@@ -158,62 +158,93 @@ func MintRobotIdentity(robotSigner *signer.Signer, root HardwareRootOfTrust, opt
 		"validFrom":         iso(issued),
 		"credentialSubject": subject,
 	}
+	if err := signer.CheckLifetime(opts.ValidSeconds); err != nil {
+		return nil, err
+	}
 	if opts.ValidSeconds > 0 {
 		cred["validUntil"] = iso(issued.Add(time.Duration(opts.ValidSeconds) * time.Second))
 	}
 	return robotSigner.AttachProof(cred)
 }
 
-// VerifyRobotIdentity verifies a RobotIdentityCredential: the credential proof
-// (robot key) AND the hardware-root attestation binding the robot key to the
-// hardware. Returns (ok, credentialSubject).
-//
-// The credential proof is verified by shape, so a robot credential signed with
-// SignPq (a proof set) verifies here too. Pass the robot's ML-DSA-44 public
-// key, raw bytes or a Multikey string, as the trailing optional argument to
-// check one; without it a post-quantum credential is reported invalid rather
-// than passing on its Ed25519 proof alone.
-func VerifyRobotIdentity(cred map[string]any, robotPub ed25519.PublicKey, mldsa44PublicKey ...any) (bool, map[string]any) {
-	if !hasType(cred["type"], RobotIdentityType) {
+// VerifyRobotIdentityOptions configures VerifyRobotIdentity. HardwareRootKey,
+// when non-nil, pins the hardware-root key. Mldsa44PublicKey (raw bytes or a
+// Multikey string) is required for a post-quantum identity credential. A zero
+// Now uses the host clock.
+type VerifyRobotIdentityOptions struct {
+	HardwareRootKey  ed25519.PublicKey
+	Mldsa44PublicKey any
+	Now              time.Time
+}
+
+// VerifyRobotIdentity verifies a RobotIdentityCredential: the proof bound to
+// the robot as issuer (which must also be credentialSubject.id), validFrom
+// present and the window current, AND the hardware-root attestation binding
+// the robot key to the hardware. robotKeys is a {robot DID: key} source (or,
+// for a did:key robot, the bare key). A post-quantum identity verifies through
+// VerifyRobotCredential and needs opts.Mldsa44PublicKey. Returns
+// (ok, credentialSubject).
+func VerifyRobotIdentity(cred map[string]any, robotKeys Keys, opts VerifyRobotIdentityOptions) (bool, map[string]any) {
+	if cred == nil {
 		return false, nil
 	}
-
-	var mlPub *mldsa44.PublicKey
-	if len(mldsa44PublicKey) > 0 && mldsa44PublicKey[0] != nil {
-		resolved, err := coerceMLDSA44Public(mldsa44PublicKey[0])
-		if err != nil {
+	now := opts.Now
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	var issuer string
+	var subject map[string]any
+	if IsPq(cred) {
+		if !VerifyRobotCredential(cred, robotKeys, VerifyRobotCredentialOptions{
+			Mldsa44PublicKey: opts.Mldsa44PublicKey, ExpectedType: RobotIdentityType, Now: now,
+		}) || WindowReason(cred, WindowFromRequired, now, 0) != "" {
 			return false, nil
 		}
-		mlPub = resolved
+		issuer = IssuerID(cred["issuer"])
+		subject, _ = cred["credentialSubject"].(map[string]any)
+		if subject == nil || subject["id"] != issuer {
+			return false, nil
+		}
+	} else {
+		if opts.Mldsa44PublicKey != nil {
+			return false, nil
+		}
+		r := verifyBound(cred, robotKeys, RobotIdentityType, WindowFromRequired, now)
+		if !selfAttested(r) {
+			return false, nil
+		}
+		issuer, subject = r.Issuer, r.Subject
 	}
-
-	ok, err := signer.VerifyProof(cred, robotPub, mlPub)
-	if err != nil || !ok {
+	// The credential already verified under robotKeys; resolve the same key,
+	// with the verified issuer pinned.
+	pinnedKeys := robotKeys
+	pinnedKeys.Pinned = issuer
+	robotKey, why := ResolveIssuerKey(issuer, pinnedKeys)
+	if robotKey == nil || why != "" {
 		return false, nil
 	}
-
-	subject, _ := cred["credentialSubject"].(map[string]any)
 	hw, _ := subject["hardwareRoot"].(map[string]any)
 	hwMB, _ := hw["publicKeyMultibase"].(string)
 	att, _ := hw["attestation"].(string)
 	if hwMB == "" || att == "" {
 		return false, nil
 	}
-
 	alg, hwRaw, err := signer.MultikeyDecode(hwMB)
 	if err != nil || alg != "Ed25519" || len(hwRaw) != ed25519.PublicKeySize {
+		return false, nil
+	}
+	if opts.HardwareRootKey != nil && !bytes.Equal(opts.HardwareRootKey, hwRaw) {
 		return false, nil
 	}
 	attBytes, err := unmb64(att)
 	if err != nil {
 		return false, nil
 	}
-	robotKeyMB, err := signer.EncodeEd25519Public(robotPub)
+	robotKeyMB, err := signer.EncodeEd25519Public(robotKey)
 	if err != nil {
 		return false, nil
 	}
-	id, _ := subject["id"].(string)
-	binding, err := bindingBytes(id, robotKeyMB)
+	binding, err := bindingBytes(issuer, robotKeyMB)
 	if err != nil {
 		return false, nil
 	}

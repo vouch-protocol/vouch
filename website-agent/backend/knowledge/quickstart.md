@@ -23,10 +23,11 @@ recommended defaults and no questions, run:
 vouch onboard --quick
 ```
 
-That writes a working identity, allow-list, verifier, and heartbeat config in one
-command. It writes a did.json that lists the Ed25519 key. Add `--post-quantum` to sign with both
-proofs: did.json then also lists the post-quantum key (`#key-2`), and the sidecar command it
-prints carries `--hybrid`. When you are ready to write code against the SDK, continue below.
+That writes a working identity, a policy file (`vouch-policy.json`), a verifier,
+and a heartbeat config in one command. It writes a did.json that lists the
+Ed25519 key, and prints the command that starts the sidecar with the policy. Add
+`--post-quantum` to sign with both proofs: did.json then also lists the
+post-quantum key (`#key-2`), and the policy it writes sets `signing.hybrid`. When you are ready to write code against the SDK, continue below.
 
 ## Python: make an agent sign every tool call (one line)
 
@@ -44,19 +45,21 @@ at https://agent.example.com/.well-known/did.json, and
 `vouch did-document --out did.json` writes that file to host.
 
 Which identity is used: with one saved identity, every `vouch` command,
-`protect` and the sidecars use it. With several, name the one to use with
+`sign_tools` and the sidecar use it. With several, name the one to use with
 `--did` or `VOUCH_DID`. With several and none named, the command refuses and
-lists them. A passphrase-locked identity opens with `VOUCH_KEY_PASSPHRASE`
-(`VOUCH_KEY_PASSWORD` means the same).
+lists them. A passphrase-locked identity opens with `VOUCH_KEY_PASSPHRASE`. To
+use a key from somewhere else, set `VOUCH_KEY` (a key file, `keyring:<did>`,
+`kms:aws:<key>`, or the key itself), and `vouch init --env` prints the two
+`export` lines for a saved identity.
 
 When the identity cannot be used (several saved and none named, locked with no passphrase
-set, or damaged), `protect` signs nothing and logs why. `vouch.autosign.identity_problem()`
+set, or damaged), `sign_tools` signs nothing and logs why. `vouch.autosign.identity_problem()`
 returns that text ("no identity is saved: run `vouch init`" when there is none), or `None`
 when an identity was found, and `current_credential()` is `None` after a call that could not
 be signed.
 
 ```python
-from vouch import protect, verify, current_credential
+from vouch import sign_tools, verify, current_credential
 
 # Your normal tool. It says nothing about Vouch.
 def charge_invoice(invoice_id, amount):
@@ -64,8 +67,8 @@ def charge_invoice(invoice_id, amount):
 
 # The one line that adds Vouch: wrap your tools. Every call is now signed in
 # Python before it runs. Identity is resolved automatically from the keystore
-# that `vouch init` wrote (or from VOUCH_PRIVATE_KEY / VOUCH_DID).
-agent_tools = protect([charge_invoice])
+# that `vouch init` wrote (or from VOUCH_KEY / VOUCH_DID).
+agent_tools = sign_tools([charge_invoice])
 
 # When a tool runs, the signed credential is available without any plumbing.
 agent_tools[0]("INV-42", 99.0)
@@ -81,9 +84,10 @@ replayed. Calling `verify` a second time on the same credential returns
 `(False, None)`. To check one again in a demo, pass `replay_store=False`:
 `verify(credential, replay_store=False)`.
 
-`protect` works for plain functions and for CrewAI, LangChain, AutoGen, AutoGPT,
-Vertex AI, Google, and ADK tools. See `integrations.md` for per-framework
-one-liners and `autosign()`.
+`sign_tools` works for plain functions and, through the extras (`pip install
+"vouch-protocol[langchain]"` and so on), for CrewAI, LangChain, LangGraph,
+AutoGen, AutoGPT, OpenAI, Vertex AI, Google, and ADK tools. See `integrations.md`
+for per-framework one-liners and `autosign()`.
 
 ## Python: sign a single credential by hand
 
@@ -140,10 +144,39 @@ console.assert(result.isValid);
 
 ## Go (sidecar)
 
+The sidecar reads one policy file, `vouch-policy.json`, that says what it may
+sign. Save this next to the binary. The rule lets the sidecar's own DID sign this
+one action:
+
+```json
+{
+  "version": 1,
+  "rules": [
+    {
+      "did": "did:web:agent.example.com",
+      "allow": [
+        {
+          "action": "submit_claim",
+          "target": "claim:HC-001",
+          "resource": "https://insurance.example.com/claims/HC-001"
+        }
+      ]
+    }
+  ]
+}
+```
+
+(`vouch policy init` writes a starter file you can edit, and `vouch policy check`
+tells you if a file is right.) Then get the binary and run it. `--dev` gives it a
+throwaway key for this run, and it finds `./vouch-policy.json` on its own:
+
 ```bash
 go install github.com/vouch-protocol/vouch/go-sidecar/cmd/vouch-sidecar@latest
 vouch-sidecar --did did:web:agent.example.com --port 8877 --dev
 ```
+
+Once you have run `vouch init`, plain `vouch-sidecar` signs as that saved
+identity.
 
 **macOS / Linux**
 
@@ -184,7 +217,7 @@ vouch did-document --out did.json
 ```
 
 (`--post-quantum` also lists the post-quantum key. Use it only when you sign
-with both proofs, for example with `vouch sidecar --hybrid`.)
+with both proofs, for example when the sidecar's policy sets `signing.hybrid`.)
 
 Then your domain's HTTPS server (Vercel, Netlify, GitHub Pages,
 Cloudflare Workers) serves the file, and verifiers resolve it on demand.

@@ -87,9 +87,9 @@ func BuildVouchCredential(opts BuildVouchCredentialOptions) (map[string]any, err
 		issuedAt = issuedAt.UTC()
 	}
 
-	validSeconds := opts.ValidSeconds
-	if validSeconds <= 0 {
-		validSeconds = 300
+	validSeconds, err := lifetimeOrDefault(opts.ValidSeconds, 300)
+	if err != nil {
+		return nil, err
 	}
 	expiresAt := issuedAt.Add(time.Duration(validSeconds) * time.Second)
 

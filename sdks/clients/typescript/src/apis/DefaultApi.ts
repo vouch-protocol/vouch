@@ -81,7 +81,7 @@ export class DefaultApi extends runtime.BaseAPI {
     }
 
     /**
-     * Sign an image with C2PA manifest and QR badge.
+     * Sign an image with a QR badge and a C2PA manifest.  The badge is drawn first and the badged image is signed, so the manifest in the returned image covers exactly what is returned. Only DIDs whose keys this bridge holds can sign.
      * Sign Image
      */
     async signImageSignPostRaw(requestParameters: SignImageSignPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<SignResponse>> {
@@ -114,7 +114,7 @@ export class DefaultApi extends runtime.BaseAPI {
     }
 
     /**
-     * Sign an image with C2PA manifest and QR badge.
+     * Sign an image with a QR badge and a C2PA manifest.  The badge is drawn first and the badged image is signed, so the manifest in the returned image covers exactly what is returned. Only DIDs whose keys this bridge holds can sign.
      * Sign Image
      */
     async signImageSignPost(requestParameters: SignImageSignPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<SignResponse> {
@@ -123,7 +123,7 @@ export class DefaultApi extends runtime.BaseAPI {
     }
 
     /**
-     * Verify a signed image\'s C2PA manifest.
+     * Verify a signed image\'s C2PA manifest and its Vouch Protocol identity.
      * Verify Image
      */
     async verifyImageVerifyPostRaw(requestParameters: VerifyImageVerifyPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<runtime.ApiResponse<VerifyResponse>> {
@@ -156,7 +156,7 @@ export class DefaultApi extends runtime.BaseAPI {
     }
 
     /**
-     * Verify a signed image\'s C2PA manifest.
+     * Verify a signed image\'s C2PA manifest and its Vouch Protocol identity.
      * Verify Image
      */
     async verifyImageVerifyPost(requestParameters: VerifyImageVerifyPostRequest, initOverrides?: RequestInit | runtime.InitOverrideFunction): Promise<VerifyResponse> {

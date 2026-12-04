@@ -276,7 +276,7 @@ func main() {
 		if err != nil {
 			log.Fatal(err)
 		}
-		ok, subject := robotics.VerifyConformanceAttestation(attestation, assessor.pub)
+		ok, subject := robotics.VerifyConformanceAttestation(attestation, robotics.KeyFor(assessor.did, assessor.pub), robotics.VerifyConformanceAttestationOptions{RobotDID: robot.did})
 		reportDigest, _ := subject["reportDigest"].(string)
 		if len(reportDigest) > 16 {
 			reportDigest = reportDigest[:16]

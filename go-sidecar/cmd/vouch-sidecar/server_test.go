@@ -8,8 +8,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -107,39 +105,6 @@ func TestCheckExposure(t *testing.T) {
 		if err := checkExposure(host, "s3cret"); err != nil {
 			t.Fatalf("%q with a token should be allowed: %v", host, err)
 		}
-	}
-}
-
-func TestLoadAllowlist(t *testing.T) {
-	dir := t.TempDir()
-	write := func(name, content string) string {
-		path := filepath.Join(dir, name)
-		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		return path
-	}
-
-	good := write("good.json", `{"version":1,"issuer":"`+testDID+`","actions":[{"name":"read.file"},{"name":"http.post"},{"name":""}]}`)
-	allowed, err := loadAllowlist(good, testDID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(allowed) != 2 || !allowed["read.file"] || !allowed["http.post"] {
-		t.Fatalf("allowed = %v", allowed)
-	}
-
-	if _, err := loadAllowlist(good, "did:web:someone-else.example"); err == nil {
-		t.Fatal("an allow-list written for another issuer must be refused")
-	}
-	if _, err := loadAllowlist(write("empty.json", `{"actions":[]}`), testDID); err == nil {
-		t.Fatal("an allow-list with no actions must be refused")
-	}
-	if _, err := loadAllowlist(write("bad.json", `{"actions":`), testDID); err == nil {
-		t.Fatal("invalid JSON must be refused")
-	}
-	if _, err := loadAllowlist(filepath.Join(dir, "missing.json"), testDID); err == nil {
-		t.Fatal("a missing allow-list must be an error")
 	}
 }
 
@@ -267,20 +232,17 @@ func TestSignEnforcesTheToken(t *testing.T) {
 	}
 }
 
-func TestSignEnforcesTheAllowlist(t *testing.T) {
-	h := localHandler(t, newTestSigner(t), serverConfig{allowedActions: map[string]bool{"read.file": true}})
+func TestSignEnforcesThePolicyRules(t *testing.T) {
+	h := localHandler(t, newTestSigner(t), serverConfig{policy: actionPolicy(t, "read.file")})
 
 	if rec := do(t, h, http.MethodPost, "/sign", goodIntent); rec.Code != http.StatusOK {
 		t.Fatalf("allowed action: status %d: %s", rec.Code, rec.Body.String())
 	}
 
 	denied := map[string]string{
-		"other action":           `{"intent":{"action":"ledger.transfer","target":"t","resource":"r"}}`,
-		"case variant":           `{"intent":{"action":"READ.FILE","target":"t","resource":"r"}}`,
-		"padded":                 `{"intent":{"action":"read.file ","target":"t","resource":"r"}}`,
-		"payload, other action":  `{"payload":{"action":"ledger.transfer"}}`,
-		"payload, no action":     `{"payload":{"note":"hi"}}`,
-		"payload, action object": `{"payload":{"action":{"name":"read.file"}}}`,
+		"other action": `{"intent":{"action":"ledger.transfer","target":"t","resource":"r"}}`,
+		"case variant": `{"intent":{"action":"READ.FILE","target":"t","resource":"r"}}`,
+		"padded":       `{"intent":{"action":"read.file ","target":"t","resource":"r"}}`,
 	}
 	for name, body := range denied {
 		if rec := do(t, h, http.MethodPost, "/sign", body); rec.Code != http.StatusForbidden {
@@ -328,23 +290,21 @@ func TestSensitiveModeRefusesThePlainCredentialForm(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// POST /sign, token form
+// POST /sign, payload form (not served)
 // ---------------------------------------------------------------------------
 
-func TestSignPayloadReturnsAToken(t *testing.T) {
+func TestSignPayloadIsRefused(t *testing.T) {
 	h := localHandler(t, newTestSigner(t), serverConfig{})
 	rec := do(t, h, http.MethodPost, "/sign", `{"payload":{"action":"read.file","note":"hello"}}`)
-	if rec.Code != http.StatusOK {
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "the payload form is not served") {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
 	}
-	out := decode(t, rec)
-	if token, _ := out["token"].(string); token == "" {
-		t.Fatalf("no token in %v", out)
-	}
-	if out["mode"] != "standard" {
-		t.Fatalf("mode = %v", out["mode"])
+	if strings.Contains(rec.Body.String(), "token") {
+		t.Fatalf("a token was issued: %s", rec.Body.String())
 	}
 }
+
+// ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
 // Host check and the read-only endpoints

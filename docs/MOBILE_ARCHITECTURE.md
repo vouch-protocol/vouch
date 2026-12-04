@@ -395,7 +395,7 @@ interface SessionEnd {
 ┌─────────────────────────────┐         ┌─────────────────────────────┐
 │      DESKTOP (macOS)        │         │      MOBILE (iPhone)        │
 │                             │         │                             │
-│  vouch-bridge daemon        │         │  Vouch Verifier App         │
+│  vouch sidecar              │         │  Vouch Verifier App         │
 │                             │         │                             │
 │  ┌───────────────────────┐  │         │  ┌───────────────────────┐  │
 │  │ User: vouch sign x.jpg│  │         │  │   Paired Mode Active  │  │

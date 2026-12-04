@@ -10,8 +10,9 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PublicKey,
 )
 
-from vouch import data_integrity, jcs, vc
-from vouch.multikey import _b58decode
+from vouch.crypto import data_integrity, jcs
+from vouch import credential as vc
+from vouch.crypto.multikey import _b58decode
 
 
 @pytest.fixture

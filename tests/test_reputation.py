@@ -5,7 +5,7 @@ Unit tests for the reputation engine.
 import pytest
 import time
 
-from vouch.reputation import (
+from vouch.profiles.reputation.engine import (
     ReputationEngine,
     ReputationScore,
     ReputationEvent,

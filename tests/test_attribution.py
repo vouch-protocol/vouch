@@ -6,7 +6,14 @@ import json
 import pytest
 
 from vouch import Signer, generate_identity
-from vouch import attribution as attr
+from vouch.profiles.media import attribution as attr
+
+
+@pytest.fixture(autouse=True)
+def _key_store(tmp_path, monkeypatch):
+    """AI-session keys go to a folder of the test's own, never the real home."""
+    monkeypatch.delenv("VOUCH_ATTRIBUTION_KEY_DIR", raising=False)
+    monkeypatch.setenv("VOUCH_DIR", str(tmp_path / "vouch-dir"))
 
 
 @pytest.fixture
@@ -150,3 +157,12 @@ def test_ai_key_separate_from_human(session, human):
     # The AI session DID is not the human DID: distinct keys.
     assert session.ai_did != ident.did
     assert session.ai_public_key_jwk != ident.public_key_jwk
+
+
+def test_the_removed_key_dir_setting_is_refused_by_name(monkeypatch, tmp_path):
+    from vouch.profiles.media import attribution
+
+    assert attribution.key_store_dir() == tmp_path / "vouch-dir" / "attribution"
+    monkeypatch.setenv("VOUCH_ATTRIBUTION_KEY_DIR", str(tmp_path / "elsewhere"))
+    with pytest.raises(attribution.AttributionStateError, match="VOUCH_ATTRIBUTION_KEY_DIR"):
+        attribution.key_store_dir()

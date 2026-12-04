@@ -1,17 +1,19 @@
 """Vouch CrewAI integration - deterministic signing."""
 
-from .tool import (
+from vouch.integrations.crewai.tool import (
+    SigningRefusedError,
     autosign,
     current_credential,
-    protect,
+    sign_tools,
     sign_intent,
     signed,
 )
 
 __all__ = [
-    "protect",
+    "sign_tools",
     "signed",
     "autosign",
     "sign_intent",
     "current_credential",
+    "SigningRefusedError",
 ]

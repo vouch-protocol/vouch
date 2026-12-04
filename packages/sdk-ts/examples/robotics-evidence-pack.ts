@@ -33,6 +33,7 @@ import {
   hashFrame,
   mintRobotIdentity,
   verifyConformanceAttestation,
+  keyFor,
   type ConformanceReport,
 } from '../src';
 
@@ -238,7 +239,7 @@ export async function main(): Promise<void> {
   console.log(`\nsigned attestations (${ALL_PROFILE_IDS.length} profiles):`);
   const attestations = await signAttestations(assessor, robot.did, reports);
   for (const [pid, attestation] of Object.entries(attestations)) {
-    const res = verifyConformanceAttestation(attestation, assessor.pub);
+    const res = verifyConformanceAttestation(attestation, keyFor(assessor.did, assessor.pub));
     const reportDigest = (res.subject?.reportDigest as string) ?? '';
     console.log(`  ${pid.padEnd(24)} verifies=${res.ok}  reportDigest=${reportDigest.slice(0, 16)}...`);
   }

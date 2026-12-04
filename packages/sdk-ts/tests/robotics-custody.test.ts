@@ -24,6 +24,7 @@ import {
   locateConditionChange,
   CUSTODY_HANDOFF_TYPE,
 } from '../src';
+import { kd } from './robotics-test-keys';
 
 const VECTOR = JSON.parse(
   fs.readFileSync(
@@ -61,6 +62,8 @@ describe('custody handoff (cross-language interop)', () => {
     const keys = actorKeys(VECTOR.custody_actor_keys);
     const res = verifyHandoffChain(VECTOR.custody_chain, keys, {
       originActor: VECTOR.custody_origin_actor,
+      taskId: VECTOR.custody_task_id,
+      requireRelease: true,
     });
     expect(res.ok).toBe(true);
     expect(res.currentHolder).toBe(ROBOT_B);
@@ -91,7 +94,7 @@ describe('custody handoff round-trip', () => {
     expect(subject.fromActor).toBe(WORKER);
     expect(subject.toActor).toBe(ROBOT_A);
     expect(subject.condition).toBe('intact');
-    const res = verifyHandoff(cred, robotA.pub);
+    const res = verifyHandoff(cred, kd(cred, robotA.pub));
     expect(res.ok).toBe(true);
   });
 
@@ -106,7 +109,7 @@ describe('custody handoff round-trip', () => {
       toActor: ROBOT_A,
     });
     (cred.credentialSubject as Record<string, unknown>).toActor = ROBOT_B;
-    const res = verifyHandoff(cred, robotA.pub);
+    const res = verifyHandoff(cred, kd(cred, robotA.pub));
     expect(res.ok).toBe(false);
   });
 });
@@ -126,9 +129,10 @@ describe('custody chain', () => {
       fromActor: ROBOT_A,
       toActor: ROBOT_B,
       condition: 'intact',
+      prevHandoffId: h1.id as string,
     });
     const keys = { [ROBOT_A]: robotA.pub, [ROBOT_B]: robotB.pub };
-    const res = verifyHandoffChain([h1, h2], keys, { originActor: WORKER });
+    const res = verifyHandoffChain([h1, h2], keys, { originActor: WORKER, taskId: TASK });
     expect(res.ok).toBe(true);
     expect(res.currentHolder).toBe(ROBOT_B);
   });
@@ -149,7 +153,7 @@ describe('custody chain', () => {
       toActor: ROBOT_B,
     });
     const keys = { [ROBOT_A]: robotA.pub, [ROBOT_B]: robotB.pub };
-    const res = verifyHandoffChain([h1, h2], keys, { originActor: WORKER });
+    const res = verifyHandoffChain([h1, h2], keys, { originActor: WORKER, taskId: TASK });
     expect(res.ok).toBe(false);
   });
 
@@ -169,7 +173,7 @@ describe('custody chain', () => {
       toActor: ROBOT_B,
     });
     const keys = { [ROBOT_A]: robotA.pub };
-    const res = verifyHandoffChain([h1, h2], keys, { originActor: WORKER });
+    const res = verifyHandoffChain([h1, h2], keys, { originActor: WORKER, taskId: TASK });
     expect(res.ok).toBe(false);
   });
 });

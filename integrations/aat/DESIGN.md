@@ -4,7 +4,7 @@ Status: **accepted and implemented.** Scoping decisions recorded in Section 9.
 
 This document is Step 0 of the AAT interop work: what the AAT draft says, what
 the reference implementation actually ships, and how AAT concepts map onto Vouch
-Shield rules and the Vouch Signer's per-action credential.
+policy rules and the Vouch Signer's per-action credential.
 
 The claim this work is meant to make true:
 
@@ -186,24 +186,17 @@ labelled as such wherever it appears.
 
 ## 4. The Vouch side
 
-### 4.1 Shield
+### 4.1 The rule matcher and the guard
 
-`vouch/shield/shield.py`. The pre-execution gate is:
+`vouch/policy/rules.py` holds the rules matcher, and `vouch/guard/` holds the guard that applies it. The pre-execution gate is:
 
 ```python
-Shield.intercept(tool: str, args: dict, token: str|None, did: str|None) -> InterceptResult
+Guard(policy).check(credential, call) -> Decision
 ```
 
-Four steps: signature check → trust status → `PermissionManager.check_permission(did, tool)` → allow.
+The guard verifies the credential, checks that it names exactly this call, and then asks the rules whether the signer's DID may take this `action` on this `target` and `resource`.
 
-The rule model (`vouch/shield/permissions.py`) is **coarse and per-DID**:
-`Capabilities(filesystem, network, shell, custom)` at levels
-`none < read < write < full`, plus a module-level `TOOL_REQUIREMENTS` map from
-tool name to required levels.
-
-The consequence that drives the design: **Shield's permission check takes `tool`
-but never `args`.** It cannot express a per-argument constraint. AAT's whole
-expressive core is per-argument constraints.
+The rules match on `action`, `target` and `resource`, with globs on `resource` (`*` is one segment and never crosses a `/`, `**` is any number). So a rule can say something about what a call acts on, which is what an AAT argument constraint says too. The rules never read the call's other arguments, and that boundary is where the reference implementation's evaluator stays in charge.
 
 ### 4.2 Vouch's own delegation attenuation
 
@@ -231,8 +224,8 @@ change to the credential format, no change to the cryptosuite.
 
 | AAT concept | Vouch concept | Mapping | Lossy? |
 |---|---|---|---|
-| Tool name (`tools` key, exact-match) | Shield `action` / the `tool` argument to `intercept` | Direct 1:1, byte-exact string. Both sides already match tool names exactly with no normalization. | **No** |
-| Argument constraints (`{arg: {constraint_type, …}}`) | Shield `resource` glob | **Exact for path-shaped constraints.** Shield v2 matches `action`/`target`/`resource` with globs, so `Pattern`, `Exact` and `OneOf` over paths become real Shield rules and Shield refuses an out-of-scope path itself. Non-path forms (`Range`, `Regex`, `CEL`, `Cidr`, `Not`, …) have no Shield equivalent and stay with the reference implementation's evaluator. Both gates must allow either way. | **No** for path-shaped; **yes** otherwise - see 5.1 |
+| Tool name (`tools` key, exact-match) | the rule matcher `action` / the `tool` argument to `intercept` | Direct 1:1, byte-exact string. Both sides already match tool names exactly with no normalization. | **No** |
+| Argument constraints (`{arg: {constraint_type, …}}`) | the rule matcher `resource` glob | **Exact for path-shaped constraints.** The rule matcher matches `action`/`target`/`resource` with globs, so `Pattern`, `Exact` and `OneOf` over paths become real policy rules and the rule matcher refuses an out-of-scope path itself. Non-path forms (`Range`, `Regex`, `CEL`, `Cidr`, `Not`, …) have no the rule matcher equivalent and stay with the reference implementation's evaluator. Both gates must allow either way. | **No** for path-shaped; **yes** otherwise - see 5.1 |
 | Chain parent reference (`par_hash`) | Delegation parent `id` | Both bind a child to exactly one parent instance. AAT binds by SHA-256 of the parent's signing input; Vouch binds by parent credential `id` plus proof binding. Provenance-equivalent, not byte-equivalent. | **Yes - representation only** |
 | Narrow-only derivation (§6, I4) | Attenuation MUST-rule (`non_expansion`) | Identical invariant: a child may only narrow. Different dimension sets (AAT: tools + per-arg constraints + exp + depth; Vouch: action/target/resource/time/rate/policy). | **No** (invariant), **yes** (dimensions - see 5.1) |
 | `jti` | External authorisation reference on the credential | Carried as `intent.authorizedBy` - an extra key inside the existing `intent` dict, covered by the proof. Records *which delegation authorised this action*. | **No** |
@@ -246,19 +239,19 @@ change to the credential format, no change to the cryptosuite.
 This list is a deliverable in its own right.
 
 1. **Path-shaped argument constraints now map exactly; other shapes do not.**
-   This row used to read "Shield cannot express AAT argument constraints",
-   because Shield's rule model was per-DID capability *levels* and its check
-   never saw a call's arguments. Shield v2 matches `action`/`target`/`resource`
+   This row used to say that argument constraints could not be expressed,
+   because the earlier rule model was per-DID capability *levels* and its check
+   never saw a call's arguments. The rule matcher matches `action`/`target`/`resource`
    with globs on `resource`, so a leaf's `Pattern("reports/*")` becomes a real
-   Shield rule and Shield refuses `read_file /etc/passwd` on its own.
+   policy rule and the rule matcher refuses `read_file /etc/passwd` on its own.
 
    Two cautions remain. First, the two glob languages differ: Tenuo's `*`
-   crosses `/` and Shield's does not, so patterns are **translated**, not
-   copied, and a differential test asserts the Shield rule is never wider than
+   crosses `/` and the rule matcher's does not, so patterns are **translated**, not
+   copied, and a differential test asserts the policy rule is never wider than
    the constraint it came from. Second, constraint forms with no faithful
    translation (`Range`, `Regex`, `CEL`, `Cidr`, `Not`, `NotOneOf`, mid-string
    `*`) fall back to `resource: "**"` and remain the reference implementation's
-   responsibility alone. Shield never *replaces* that evaluator; it adds a
+   responsibility alone. The rule matcher never *replaces* that evaluator; it adds a
    second, independent refusal point for the subset it can express. Both must
    allow.
 
@@ -323,7 +316,7 @@ integrations/aat/
   aat_chain.py       # load chain, call the reference verifier, return
                      # VerifiedChain | typed failure (bad signature, broken
                      # chain, widened scope, expired, PoP mismatch)
-  aat_to_shield.py   # leaf effective authority -> Shield rules (tool scope) +
+  aat_to_shield.py   # leaf effective authority -> policy rules (tool scope) +
                      # a bound argument-check callable (constraints)
   credential_link.py # pass leaf jti + root identifier to the Signer via intent
   README.md
@@ -336,7 +329,7 @@ Enforcement composition, all strictly before execution:
 
 ```
 intercept(tool, args)
-  → Shield.intercept(...)            # trust, DID, tool-level capability
+  → Guard.check(...)            # trust, DID, rules on action, target and resource
   → Authorizer.check_chain(...)      # AAT chain + tool scope + arg constraints + PoP
   → both allow?  execute, then Signer.sign(intent with authorizedBy=jti)
   → either denies? return blocked. The tool is never called.
@@ -345,17 +338,17 @@ intercept(tool, args)
 Fail-closed everywhere: any verification failure yields **no** rules and no
 execution.
 
-`vouch-mcp` wiring: `VOUCH_AAT_CHAIN` env var (the server is env-configured
-today; `main()` has no argparse) plus an optional `--aat-chain` flag.
-**Precedence**: when an AAT chain is present, it is applied *in addition to* the
-static allow-list, never instead of it. Both must allow. That direction is the
+MCP signer wiring: the `--aat-chain`, `--aat-holder-key` and `--aat-root-key` flags
+of `vouch-mcp-signer` (the settings that used to be environment variables). **Precedence**:
+when an AAT chain is present, it is applied *in addition to* the policy's rules,
+never instead of them. Both must allow. That direction is the
 only one that cannot widen authority relative to today's behaviour.
 
 ---
 
 ## 8. Boundaries this design holds
 
-- No change to the credential format, cryptosuite, or Shield semantics. AAT is
+- No change to the credential format, cryptosuite, or the rule matcher semantics. AAT is
   an input to the gate, not a modification of it.
 - Vouch's outputs stay byte-identical. Baseline recorded below.
 - No priority claims in any artefact.
@@ -394,7 +387,7 @@ The reasoning behind each, as it was put at the time:
 
 **Scope: Python-only adapter for the demo (default), or Python + TypeScript?**
 
-Python-only is the recommendation. It covers Shield, the Signer, `vouch-mcp` and
+Python-only is the recommendation. It covers the rule matcher, the Signer, the MCP signer and
 the whole of Scene 4, and the reference implementation's Python bindings are the
 mature surface. Tenuo does publish `@tenuo/core@beta` for TypeScript, so a TS
 adapter is possible, but "beta" on the dependency side would put the weakest link

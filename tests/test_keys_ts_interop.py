@@ -85,7 +85,7 @@ def test_typescript_keys_sign_credentials_that_verify(tmp_path, name, which, loc
     pytest.importorskip("pqcrypto.sign.ml_dsa_44", reason="post-quantum package not installed")
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-    from vouch import data_integrity_hybrid, multikey
+    from vouch.crypto import data_integrity_hybrid, multikey
     from vouch.signer import Signer
 
     keys, identity = _load(tmp_path, name, which, locked)

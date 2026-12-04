@@ -20,7 +20,7 @@ there is nothing new to trust at the cryptographic layer:
   Rust core (`core/vouch-core`, module `robotics`) and is exposed to Swift,
   Kotlin/JVM, .NET, C/C++, and the browser through the UniFFI and WASM wrappers;
   Python, TypeScript, and Go each carry a byte-identical reference
-  implementation (`vouch.robotics`, `packages/sdk-ts/src/robotics`,
+  implementation (`vouch.profiles.robotics`, `packages/sdk-ts/src/robotics`,
   `go-sidecar/robotics`). A robotics credential signed in any one of them
   verifies in all the others, proven by the shared interop vector in
   `test-vectors/robotics/vector.json`.
@@ -34,11 +34,37 @@ own. Timestamps, nonces, session ids, and hardware attestations are passed in by
 the caller, so output is reproducible and a real deployment can route signing to
 a secure element while a test routes it to a software key.
 
+## What every robotics verifier asks for
+
+A robotics verifier never guesses who signed. Each one needs one of these, and
+refuses without it:
+
+- A key source. Pass a key map (`{DID: key}`), a set of trusted issuers, or pin
+  the issuer's key. With none of these, a `did:key` issuer verifies only when you
+  pin it or the verifier's trusted-issuer set names it. A trusted-issuer set is a
+  set or list of DIDs, never a single string.
+- An origin for any chain of ownership, custody or control. The chain is checked
+  from the party you name (`origin_owner=`, `origin_actor=`, `origin_body=`), so
+  a valid-looking chain that starts somewhere else is refused.
+- A time. Verifiers that decide whether something is current take `now=`, which
+  the delayed-network verifiers (disconnected edge) need too. `lease_permits`
+  checks the lease again each time it is asked, not only the first time.
+- `verify_accept` (the handshake) needs the ACCEPT's `issuedAt`, no more than 300
+  seconds old, and a session of at most 3600 seconds.
+- `check_conformance(credentials, profile_id, robot_did=...)` takes the robot
+  the report is about.
+- Numbers in a signed robotics credential are whole numbers within plus or minus
+  (2^53 - 1), the same range in every language.
+
+In the worked examples below, a name such as `robot`, `operator`, `owner`,
+`approver_one` or `agent` is a `Signer` made with
+`Signer.from_keypair(generate_identity())`, and `robot_did` is `robot.did`.
+
 ---
 
 ## 1. Hardware-rooted identity
 
-`vouch.robotics.identity`
+`vouch.profiles.robotics.identity`
 
 What it is: a `RobotIdentityCredential` that binds a robot's software identity
 key to a physical hardware root of trust (a TPM, a secure enclave, or an on-board
@@ -66,15 +92,20 @@ real backend implements.
 Worked example (Python):
 
 ```python
-from vouch.robotics import identity
+from vouch import Signer, generate_identity
+from vouch.profiles.robotics import identity
 
+robot = Signer.from_keypair(generate_identity("robot.example.com"))     # a did:web identity
+robot_did = robot.did
 root = identity.SoftwareRootOfTrust(kind="TPM")          # a real deployment uses the TPM
 cred = identity.mint_robot_identity(
-    robot_signer, root,
+    robot, root,
     make="Acme Robotics", model="AR-7", serial="SN-000123",
     owner="did:web:owner.example.com",
 )
-ok, subject = identity.verify_robot_identity(cred, robot_signer.public_key())
+keys = {robot.did: robot.get_public_key_multikey()}      # DID -> key
+ok, subject = identity.verify_robot_identity(cred, keys)
+assert ok and subject["make"] == "Acme Robotics"
 ```
 
 Security boundary: verification fails closed if the type is wrong, the credential
@@ -87,7 +118,7 @@ the attestation no longer matches the `{key, robotDid}` binding.
 
 ## 2. Model and config provenance
 
-`vouch.robotics.provenance`
+`vouch.profiles.robotics.provenance`
 
 What it is: a signed `ModelProvenanceAttestation` recording the
 vision-language-action model name, the weights hash, the safety policy, and a
@@ -130,7 +161,7 @@ expected config.
 
 ## 3. Physical capability scope
 
-`vouch.robotics.capability`
+`vouch.profiles.robotics.capability`
 
 What it is: a `PhysicalCapabilityScope` credential carrying physical limits, max
 force, max speed, a tighter speed cap near humans, allowed zones, and shift
@@ -172,7 +203,7 @@ parent set, adds a zone outside the parent set, or widens a window is rejected.
 
 ## 4. Robot-to-robot trust handshake
 
-`vouch.robotics.handshake`
+`vouch.profiles.robotics.handshake`
 
 What it is: a three-message exchange (HELLO, ACCEPT, CONFIRM) by which two robots
 in different trust domains authenticate each other and agree a bounded
@@ -194,6 +225,35 @@ The API: `build_hello`, `build_accept`, `verify_accept`, `build_confirm`,
 `verify_confirm`, plus `TrustPolicy` (allow by domain, or accept unknowns
 explicitly) and `BoundedSession`.
 
+A trust policy names a `did:web` by its domain, and a domain on its own trusts
+that one DID only. `"partner.example.com"` trusts `did:web:partner.example.com`
+and nothing under it. To trust a DID with a path, name it with the path, joined
+by a colon: `"partner.example.com:team"` trusts `did:web:partner.example.com:team`.
+A `did:webvh` DID is trusted under the same name. A HELLO names the responder it
+is for (`peer_did`). An ACCEPT must carry an `issuedAt` no more than 300 seconds
+old, and the session it grants lasts at most 3600 seconds.
+
+Worked example (Python):
+
+```python
+from vouch import Signer, generate_identity
+from vouch.profiles.robotics import handshake
+
+a = Signer.from_keypair(generate_identity("robot-a.example.com"))
+b = Signer.from_keypair(generate_identity("robot-b.example.com"))
+a_keys = {a.did: a.get_public_key_multikey()}
+b_keys = {b.did: b.get_public_key_multikey()}
+
+policy = handshake.TrustPolicy(trusted_domains={"robot-a.example.com"})
+hello = handshake.build_hello(a, proposed_scope=["lift", "carry", "scan"], peer_did=b.did)
+accept = handshake.build_accept(b, hello=hello, hello_public_key=a_keys,
+                                policy=policy, offered_scope=["carry", "scan", "weld"])
+ok, session = handshake.verify_accept(accept, b_keys, hello=hello, expected_nonce=hello["nonce"])
+print(ok, session.scope)                                  # True ['carry', 'scan']
+confirm = handshake.build_confirm(a, session=session)
+print(handshake.verify_confirm(confirm, a_keys, accept=accept))   # True
+```
+
 Security boundary: the responder signs an acceptance only if the HELLO signature
 verifies and the initiator's domain passes the policy. The session scope is the
 intersection of both offers, so neither side can widen the other's grant. The
@@ -204,7 +264,7 @@ verification.
 
 ## 5. Black box and kill switch
 
-`vouch.robotics.blackbox`
+`vouch.profiles.robotics.blackbox`
 
 Two related capabilities ship together.
 
@@ -230,10 +290,22 @@ The API: `BlackBoxLog` (append, open, head, entries), `open_entry`,
 Worked example (Python):
 
 ```python
-log = blackbox.BlackBoxLog(key)                  # 32-byte AES key
+import os
+from vouch.profiles.robotics import blackbox
+
+key = os.urandom(32)
+log = blackbox.BlackBoxLog(key)                        # 32-byte AES key
 entry = log.append("motion", {"speed": 1.5, "joint": "elbow"})
-assert blackbox.verify_blackbox_chain(log.entries()).ok
-payload = log.open_entry(entry)                  # only the key holder can read this
+ok, error = blackbox.verify_blackbox_chain(log.entries())     # verifiable without the key
+payload = log.open_entry(entry)                        # only the key holder can read this
+assert ok and payload["speed"] == 1.5
+
+stop = blackbox.build_killswitch_credential(operator, target=robot_did,
+                                            reason="human in path", scope=["arm", "drive"])
+ok, subject = blackbox.verify_killswitch_credential(
+    stop, {operator.did: operator.get_public_key_multikey()},
+    trusted_authorities={operator.did})
+assert ok
 ```
 
 Security boundary: chain verification fails on a seq gap, a broken `prevHash`
@@ -245,7 +317,7 @@ proof, or, with an allowlist, an issuer that is not an attested authority.
 
 ## 6. Scannable robot passport
 
-`vouch.robotics.passport`
+`vouch.profiles.robotics.passport`
 
 What it is: a compact, signed `RobotPassport` encoded into a `vouch-passport:`
 URI for a QR code or NFC tag, so anyone can check a robot's owner, authorized
@@ -275,7 +347,7 @@ rejected.
 
 ## 7. Robot liveness heartbeat
 
-`vouch.robotics.liveness`
+`vouch.profiles.robotics.liveness`
 
 What it is: a `RobotHeartbeatCredential` that a robot periodically self-signs,
 carrying a "motion digest", aggregates of what it physically did over the
@@ -310,7 +382,7 @@ freshly signed heartbeat. Verification fails on a wrong type or an invalid proof
 
 ## 8. Robot credential revocation
 
-`vouch.robotics.revocation`
+`vouch.profiles.robotics.revocation`
 
 What it is: two levels of revocation for robots. Surgical per-credential
 revocation attaches a `BitstringStatusList` `credentialStatus` entry to any robot
@@ -322,16 +394,16 @@ provenance attestation, a revoked capability) without touching the rest, while a
 compromised key or a physically captured robot needs every credential under that
 DID invalidated at once.
 
-How it works: per-credential revocation reuses `vouch.status_list`. Attach a
+How it works: per-credential revocation reuses `vouch.status.list`. Attach a
 status entry with `attach_credential_status` and check it with
 `check_credential_status`. Whole-DID revocation reuses the existing
-`vouch.revocation.RevocationRegistry`: a robot DID is an ordinary DID, so the
+`vouch.status.registry.RevocationRegistry`: a robot DID is an ordinary DID, so the
 `.well-known` distribution path works unchanged. The registry is re-exported from
-`vouch.robotics` for convenience.
+`vouch.profiles.robotics` for convenience.
 
 The API: `attach_credential_status` and `check_credential_status` (per-credential,
-over `vouch.status_list`), plus `RevocationRegistry` (whole-DID, re-exported from
-`vouch.revocation`).
+over `vouch.status.list`), plus `RevocationRegistry` (whole-DID, re-exported from
+`vouch.status.registry`).
 
 Security boundary: a verifier that checks `credentialStatus` rejects a credential
 whose bit is set. A verifier that checks the revocation registry rejects every
@@ -342,7 +414,7 @@ can run both.
 
 ## 9. Accountable safety record
 
-`vouch.robotics.safety_record`
+`vouch.profiles.robotics.safety_record`
 
 What it is: an append-only, hash-linked, plaintext incident and near-miss ledger
 (`SafetyEventLog`) of safety-relevant events (incident, near_miss,
@@ -375,7 +447,7 @@ claim a cleaner history than the ledger it anchors to.
 
 ## 10. Perception provenance
 
-`vouch.robotics.perception`
+`vouch.profiles.robotics.perception`
 
 What it is: a signed record of the provenance of each captured sensor frame,
 created at capture. Each record binds the frame's hash (multibase SHA-256), the
@@ -408,14 +480,18 @@ camera, lidar, radar, depth, audio, thermal).
 Worked example (Python):
 
 ```python
-from vouch.robotics import perception
+from vouch.profiles.robotics import perception
 
+frame_bytes = b"camera-frame-bytes"
 log = perception.PerceptionLog()
-h = perception.hash_frame(frame_bytes)                         # multibase SHA-256
-entry = log.append(sensor_id="cam-0", modality="camera", frame_hash=h, robot_did=robot_did)
-assert perception.verify_perception_log(log.entries()).ok
-att = perception.build_perception_attestation(robot_signer, log.head())
-ok, subject = perception.verify_perception_attestation(att, robot_signer.public_key())
+entry = log.record(sensor_id="cam-front", modality="camera", frame=frame_bytes)
+att = perception.build_perception_attestation(
+    robot, robot_did=robot_did, sensor_id="cam-front", modality="camera",
+    frame_hash=entry["frameHash"], log_head=log.head())
+ok, subject = perception.verify_perception_attestation(
+    att, {robot.did: robot.get_public_key_multikey()},
+    frame=frame_bytes)                                 # recomputes and compares the hash
+assert ok
 ```
 
 Security boundary: log verification fails on any altered or reordered entry. The
@@ -428,7 +504,7 @@ proves what was perceived without retaining the frames themselves.
 
 ## 11. Delegation lease
 
-`vouch.robotics.lease`
+`vouch.profiles.robotics.lease`
 
 What it is: a short-lived, scope-bounded grant of authority that a robot can
 verify and act on entirely offline, with no network call. An authority issues a
@@ -457,15 +533,18 @@ The API: `build_delegation_lease`, `verify_delegation_lease`, and `lease_permits
 Worked example (Python):
 
 ```python
-from vouch.robotics import lease
+from vouch.profiles.robotics import (build_delegation_lease, verify_delegation_lease,
+                                     lease_permits, PhysicalAction)
 
-leased = lease.build_delegation_lease(
-    operator_signer, robot_did,
-    scope={"maxForceN": 10.0, "maxSpeedMps": 1.0, "allowedZones": ["dock-a"]},
-    not_before=now, not_after=now + 3600,            # one-hour window
+lease = build_delegation_lease(
+    operator, robot_did=robot_did, lease_id="shift-42",
+    scope={"maxForceN": 80.0, "allowedZones": ["dock-a"]}, valid_seconds=3600,   # one-hour window
 )
-ok, scope = lease.verify_delegation_lease(leased, operator_signer.public_key(), now=now)
-allowed = lease.lease_permits(leased, {"zone": "dock-a", "speedMps": 0.8}, now=now)
+operator_keys = {operator.did: operator.get_public_key_multikey()}
+ok, subject = verify_delegation_lease(lease, operator_keys, expected_robot=robot_did)   # offline
+allowed = lease_permits(subject, PhysicalAction(force_n=10.0, zone="dock-a"), lease,
+                        public_key=operator_keys)
+assert ok and allowed
 ```
 
 Security boundary: verification fails closed on a wrong type, an invalid
@@ -478,7 +557,7 @@ the authority it can prove, even with no connectivity.
 
 ## 12. Physical quorum
 
-`vouch.robotics.physical_quorum`
+`vouch.profiles.robotics.physical_quorum`
 
 What it is: a cryptographic two-person rule. A high-consequence physical action
 is authorized only when at least M of an attested set of N approvers have each
@@ -505,15 +584,16 @@ The API: `build_action_approval` (one approver signs the action) and
 Worked example (Python):
 
 ```python
-from vouch.robotics import physical_quorum as quorum
+from vouch.profiles.robotics import build_action_approval, verify_action_authorization
 
-action = {"action": "open_cell_gate", "zone": "cell-3", "robotDid": robot_did}
-a1 = quorum.build_action_approval(approver_one, action)
-a2 = quorum.build_action_approval(approver_two, action)
-ok = quorum.verify_action_authorization(
-    action, approvals=[a1, a2],
-    approvers={approver_one_pub, approver_two_pub}, threshold=2,
+approvals = [build_action_approval(a, action_id="open-cell-gate-3", robot_did=robot_did)
+             for a in (approver_one, approver_two)]
+approver_keys = {a.did: a.get_public_key_multikey() for a in (approver_one, approver_two)}
+authorized, who = verify_action_authorization(
+    approvals, action_id="open-cell-gate-3", robot_did=robot_did,
+    approver_keys=approver_keys, threshold=2,
 )
+assert authorized, who
 ```
 
 Security boundary: authorization fails closed unless at least M distinct approvers
@@ -526,7 +606,7 @@ no replayed approval can reach the threshold alone.
 
 ## 13. Robot lifecycle
 
-`vouch.robotics.lifecycle`
+`vouch.profiles.robotics.lifecycle`
 
 What it is: the cryptographically accountable transitions a robot goes through
 over its working life, ownership transfer, key rotation, and decommissioning,
@@ -556,14 +636,14 @@ The API: `build_ownership_transfer`, `verify_ownership_transfer`,
 Worked example (Python):
 
 ```python
-from vouch.robotics import lifecycle
+from vouch.profiles.robotics import build_ownership_transfer, verify_custody_chain
 
-transfer = lifecycle.build_ownership_transfer(
-    current_owner_signer, robot_did,
-    new_owner="did:web:new-owner.example.com",
+transfer = build_ownership_transfer(owner, robot_did=robot_did, to_owner=new_owner.did)
+ok, current_owner = verify_custody_chain(
+    [transfer], {owner.did: owner.get_public_key_multikey()},
+    robot_did=robot_did, origin_owner=owner.did,        # the owner the robot began with
 )
-ok, subject = lifecycle.verify_ownership_transfer(transfer, current_owner_signer.public_key())
-assert lifecycle.verify_custody_chain([transfer]).ok      # chain of custody
+assert ok and current_owner == new_owner.did
 ```
 
 Security boundary: each transition verifies against the key that was authorized to
@@ -577,7 +657,7 @@ thereafter. Verification fails closed on a wrong type or an invalid proof.
 
 ## 14. Regulatory conformance
 
-`vouch.robotics.conformance`
+`vouch.profiles.robotics.conformance`
 
 What it is: a machine-checkable mapping from a robot's Vouch credentials to the
 clauses of a public safety or AI regulation, called a conformance profile.
@@ -619,14 +699,13 @@ report), `report_digest`, `build_conformance_attestation`, and
 Worked example (Python):
 
 ```python
-from vouch.robotics import conformance
+from vouch.profiles.robotics import identity, check_conformance, build_conformance_attestation
 
-report = conformance.check_conformance(credentials, profile_id="iso-10218-1")
-for req in report.requirements:
-    print(req.clause, req.satisfied)           # each clause cited, satisfied or not
-
-att = conformance.build_conformance_attestation(authority_signer, report)
-ok, subject = conformance.verify_conformance_attestation(att, authority_signer.public_key())
+cred = identity.mint_robot_identity(robot, identity.SoftwareRootOfTrust(kind="TPM"),
+                                    make="Acme Robotics", model="AR-7", serial="SN-1")
+report = check_conformance([cred], "eu-ai-act-high-risk", robot_did=robot_did)
+print(report["conforms"], report["satisfiedCount"], "/", report["totalCount"])
+attestation = build_conformance_attestation(operator, robot_did=robot_did, report=report)
 ```
 
 Security boundary: the report is deterministic, so anyone with the same
@@ -643,7 +722,7 @@ deployment confirms against the regulation text.
 
 ## 15. Robotics post-quantum signing
 
-`vouch.robotics.pq`
+`vouch.profiles.robotics.pq`
 
 What it is: a post-quantum signing path for robot credentials. The credential
 carries a Data Integrity proof set, an `eddsa-jcs-2022` proof and an
@@ -683,7 +762,7 @@ This is the open layer; managed PQ key custody and fleet-wide PQ migration orche
 
 ## 16. Cross-embodiment identity continuity
 
-`vouch.robotics.embodiment`
+`vouch.profiles.robotics.embodiment`
 
 What it is: a way for one AI agent, a mind, to run on one robot body today and a
 different body tomorrow while staying the same accountable identity. The agent is
@@ -723,18 +802,18 @@ The API: `build_embodiment`, `verify_embodiment`, `verify_continuity_chain`, and
 Worked example (Python):
 
 ```python
-from vouch.robotics import embodiment
+from datetime import datetime, timedelta, timezone
+from vouch.profiles.robotics import build_embodiment, verify_continuity_chain, check_no_fork
 
-emb1 = embodiment.build_embodiment(
-    agent_signer, body=body_a_identity,
-    not_before=t0, not_after=t1,             # embodied in body A for this window
-)
-emb2 = embodiment.build_embodiment(
-    agent_signer, body=body_b_identity,
-    not_before=t2, not_after=t3, from_body=emb1,   # mind moves to body B
-)
-assert embodiment.verify_continuity_chain([emb1, emb2]).ok   # same agent across bodies
-assert embodiment.check_no_fork([emb1, emb2]).ok             # never two bodies at once
+now = datetime.now(timezone.utc)
+a = build_embodiment(agent, agent_did=agent.did, body_did="body-a", body_hardware_root="uA",
+                     embodied_at=now - timedelta(hours=1), valid_seconds=1800)   # body A, for half an hour
+b = build_embodiment(agent, agent_did=agent.did, body_did="body-b", body_hardware_root="uB",
+                     from_body="body-a", embodied_at=now - timedelta(minutes=30),
+                     valid_seconds=7200)                                          # the mind moves to body B
+ok, current_body = verify_continuity_chain([a, b], agent.get_public_key_multikey())
+no_fork, clash = check_no_fork([a, b])
+assert ok and current_body == "body-b" and no_fork
 ```
 
 Security boundary: verification fails closed on a wrong type, an invalid proof, or
@@ -750,7 +829,7 @@ fleet migration are commercial.
 
 ## 17. Physical custody handoff
 
-`vouch.robotics.custody`
+`vouch.profiles.robotics.custody`
 
 What it is: a record of who physically held a task or object as it passes across
 a chain of actors, human and robot. A person picks an item, hands it to a robot,
@@ -786,18 +865,19 @@ and `locate_condition_change`. Credential type: `CustodyHandoffCredential`.
 Worked example (Python):
 
 ```python
-from vouch.robotics import custody
+from vouch.profiles.robotics import (build_release, build_handoff, verify_handoff_chain,
+                                     holder_at, locate_condition_change)
 
-h1 = custody.build_handoff(
-    robot_a_signer, from_actor=person_did, to_actor=robot_a_did,
-    task="deliver-parcel-42", at=t0, condition={"intact": True},
-)
-h2 = custody.build_handoff(
-    robot_b_signer, from_actor=robot_a_did, to_actor=robot_b_did,
-    task="deliver-parcel-42", at=t1, condition={"intact": True}, previous=h1,
-)
-assert custody.verify_handoff_chain([h1, h2]).ok       # who held it, each hop
-holder = custody.holder_at([h1, h2], at=t1)             # actor holding it at t1
+release1 = build_release(picker, task_id="tote-42", to_actor=robot_a.did)
+h1 = build_handoff(robot_a, task_id="tote-42", from_actor=picker.did, to_actor=robot_a.did,
+                   condition="intact", release=release1)
+release2 = build_release(robot_a, task_id="tote-42", to_actor=robot_b.did)
+h2 = build_handoff(robot_b, task_id="tote-42", from_actor=robot_a.did, to_actor=robot_b.did,
+                   condition="damaged", release=release2, prev_handoff_id=h1["id"])
+keys = {s.did: s.get_public_key_multikey() for s in (picker, robot_a, robot_b)}
+ok, holder = verify_handoff_chain([h1, h2], keys, task_id="tote-42", origin_actor=picker.did)
+change = locate_condition_change([h1, h2])      # the holder responsible for the change
+print(ok, holder, change)
 ```
 
 Security boundary: each handoff verifies against the receiver's key, the party
@@ -813,7 +893,7 @@ custody orchestration and fleet tracking are commercial.
 
 ## 18. Robot-to-infrastructure bounded access
 
-`vouch.robotics.access`
+`vouch.profiles.robotics.access`
 
 What it is: a way for a robot to open a door, call an elevator, dock at a
 charger, or run a machine on authority an infrastructure operator granted it in
@@ -855,17 +935,15 @@ The API: `build_access_grant`, `verify_access_grant`, `build_access_request`,
 Worked example (Python):
 
 ```python
-from vouch.robotics import access
+from vouch.profiles.robotics import build_access_grant, build_access_request, authorize_access
 
-grant = access.build_access_grant(
-    operator_signer, resource="dock-door-7", operations=["open", "close"],
-    zone="bay-3", not_before=t0, not_after=t1,      # operator authorizes the robot
-)
-req = access.build_access_request(
-    robot_signer, resource="dock-door-7", operation="open", at=t0,
-)
-assert access.authorize_access(grant, req, at=t0).ok    # resource decides offline
-assert access.attenuates_grant(sub_grant, grant)        # a sub-grant only narrows
+grant = build_access_grant(operator, robot_did=robot_did, resource="dock-door-7",
+                           operations=["open", "close"], zone="bay-3", valid_seconds=3600)
+request = build_access_request(robot, robot_did=robot_did, resource="dock-door-7", operation="open")
+seen_nonces = set()                             # the resource's replay cache: each request works once
+result = authorize_access(grant, request, {operator.did: operator.get_public_key_multikey()},
+                          {robot.did: robot.get_public_key_multikey()}, seen_nonces=seen_nonces)
+assert result.ok
 ```
 
 Security boundary: `authorize_access` fails closed on a wrong type, an invalid
@@ -882,7 +960,7 @@ fleet-wide grant issuance are commercial.
 
 ## 19. Fused-sensor provenance
 
-`vouch.robotics.fusion`
+`vouch.profiles.robotics.fusion`
 
 What it is: a signed record of the provenance of a fused world model, created
 when a robot combines many sensor frames into one output it acts on. Perception
@@ -919,16 +997,17 @@ The API: `hash_fused_output`, `fusion_inputs_digest`, `build_fused_attestation`,
 Worked example (Python):
 
 ```python
-from vouch.robotics import fusion
+from vouch.profiles.robotics import (build_fused_attestation, verify_fused_attestation,
+                                     verify_fusion_inputs, hash_frame)
 
-out_hash = fusion.hash_fused_output(world_model_bytes)          # multibase SHA-256
-digest = fusion.fusion_inputs_digest([h_cam, h_lidar, h_radar]) # over ordered inputs
-att = fusion.build_fused_attestation(
-    robot_signer, output_hash=out_hash, input_hashes=[h_cam, h_lidar, h_radar],
-    inputs_digest=digest, method="occupancy-grid-v1",
-)
-assert fusion.verify_fused_attestation(att, robot_signer.public_key(), world_model_bytes).ok
-assert fusion.verify_fusion_inputs(att, log.entries()).ok       # inputs trace to the log
+cam, lidar, radar = b"cam-frame", b"lidar-frame", b"radar-frame"
+world_model = b"occupancy-grid"
+inputs = [hash_frame(f) for f in (cam, lidar, radar)]
+att = build_fused_attestation(robot, robot_did=robot_did, fusion_method="occupancy-grid-v1",
+                              input_frame_hashes=inputs, fused_output=world_model)
+ok, subject = verify_fused_attestation(att, {robot.did: robot.get_public_key_multikey()},
+                                     fused_output=world_model)
+assert ok
 ```
 
 Security boundary: `verify_fused_attestation` reproduces the input digest and the
@@ -944,7 +1023,7 @@ orchestration are commercial.
 
 ## 20. Wear and degradation attestation
 
-`vouch.robotics.wear`
+`vouch.profiles.robotics.wear`
 
 What it is: a signed record in which a robot attests its own degradation as a
 normalized wear level (0 for as-new, 1 for fully worn), with optional detailed
@@ -979,16 +1058,14 @@ and `attenuate_for_wear`. Credential type: `WearAttestation`.
 Worked example (Python):
 
 ```python
-from vouch.robotics import wear
+from vouch.profiles.robotics import build_wear_attestation, verify_wear_chain, attenuate_for_wear
 
-att = wear.build_wear_attestation(
-    robot_signer, wear_level=0.4,
-    metrics={"actuator_wear": 0.5, "calibration_drift": 0.3, "cycle_count": 120000},
-    previous=prior_att,                                     # hash-links to the prior
-)
-assert wear.verify_wear_attestation(att, robot_signer.public_key()).ok
-assert wear.verify_wear_chain([prior_att, att]).ok         # tamper-evident history
-worn_scope = wear.attenuate_for_wear(original_scope, att)  # caps scaled by wear level
+w1 = build_wear_attestation(robot, robot_did=robot_did, wear_level=0.1)
+w2 = build_wear_attestation(robot, robot_did=robot_did, wear_level=0.4,
+                            prev_proof=w1["proof"]["proofValue"])    # hash-links to the one before
+ok, latest = verify_wear_chain([w1, w2], {robot.did: robot.get_public_key_multikey()})
+narrowed = attenuate_for_wear({"maxForceN": 100.0, "maxSpeedMps": 2.0}, latest["wearLevel"])
+print(ok, narrowed)
 ```
 
 Security boundary: `verify_wear_attestation` fails on a wrong type, an invalid
@@ -1004,7 +1081,7 @@ predictive-maintenance modeling are commercial.
 
 ## 21. Bystander-consent evidence
 
-`vouch.robotics.consent`
+`vouch.profiles.robotics.consent`
 
 What it is: a robot working in a shared or public space captures people
 incidentally, and this records, at capture time, the basis on which a capture was
@@ -1050,23 +1127,19 @@ The API: `hash_capture`, `build_consent_token`, `verify_consent_token`,
 Worked example (Python):
 
 ```python
-from vouch.robotics import consent
+from vouch.profiles.robotics import (hash_capture, build_consent_token, build_consent_evidence,
+                                     verify_consent_evidence)
 
-cap_hash = consent.hash_capture(frame_bytes)                 # reuses the capture hash
-token = consent.build_consent_token(                         # bystander signs, bound to one capture
-    bystander_signer, bystander_did=bystander_did,
-    capture_hash=cap_hash, robot_did=robot_did,
-)
-evidence = consent.build_consent_evidence(                   # robot signs the basis for this capture
-    robot_signer, robot_did=robot_did, capture_hash=cap_hash,
-    basis="explicit-consent", consent_tokens=[token],        # committed by proof value, no PII
-)
-ok, subject = consent.verify_consent_evidence(
-    evidence, robot_signer.public_key(),
-    capture=frame_bytes, consent_tokens=[token],
-    bystander_keys={bystander_did: bystander_signer.public_key()},
-)
-assert ok                                                    # basis backed by a token for this capture
+frame = b"camera-frame-bytes"
+ch = hash_capture(frame)
+token = build_consent_token(approver_one, bystander_did=approver_one.did, capture_hash=ch,
+                            robot_did=robot_did, valid_seconds=3600)    # the bystander signs
+ev = build_consent_evidence(robot, robot_did=robot_did, capture_hash=ch,
+                            basis="explicit-consent", consent_tokens=[token])   # the robot signs the basis
+ok, subject = verify_consent_evidence(
+    ev, {robot.did: robot.get_public_key_multikey()}, capture=frame, consent_tokens=[token],
+    bystander_keys={approver_one.did: approver_one.get_public_key_multikey()})
+assert ok
 ```
 
 Security boundary: `verify_consent_token` fails on a wrong type, an invalid proof,
@@ -1254,8 +1327,8 @@ the Rust core, with the Rust core flowing to the Swift, Kotlin/JVM, .NET, C/C++,
 and WebAssembly wrappers. A runnable demo lives in `examples/robotics_demo.py`,
 the canonical write-up in `docs/robotics.md`, and a shared interop vector pins the
 hardware-root binding and the config hash. The liveness heartbeat builds on the
-agent Heartbeat Protocol, the revocation paths reuse `vouch.status_list` and
-`vouch.revocation`, the safety record reuses the black-box chain semantics,
+agent Heartbeat Protocol, the revocation paths reuse `vouch.status.list` and
+`vouch.status.registry`, the safety record reuses the black-box chain semantics,
 perception provenance reuses the same hash-linked log semantics, and the
 conformance profiles map robotics credentials to the clauses of public safety and
 AI regulations as an open reference crosswalk.

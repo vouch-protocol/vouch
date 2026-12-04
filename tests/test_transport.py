@@ -14,7 +14,7 @@ import json
 import pytest
 
 from vouch import Signer, generate_identity
-from vouch.transport import (
+from vouch.profiles.transport import (
     DeliveryResult,
     HttpTransport,
     PayloadIntegrityError,
@@ -28,7 +28,7 @@ from vouch.transport import (
     is_did_key,
     udna_address,
 )
-from vouch.transport.envelope import ENVELOPE_VERSION
+from vouch.profiles.transport.envelope import ENVELOPE_VERSION
 
 
 # --------------------------------------------------------------------------- #
@@ -152,11 +152,11 @@ class TestUdnaTransport:
         assert await udna.can_route("did:key:z6MkABC") is False
         assert await udna.resolve("did:key:z6MkABC") is None
 
-    async def test_resolve_marks_peer_verified(self):
+    async def test_resolve_does_not_mark_peer_verified(self):
         udna = UdnaTransport(node=FakeUdnaNode())
         peer = await udna.resolve("did:key:z6MkABC")
         assert peer is not None
-        assert peer.verified is True
+        assert peer.verified is False
         assert peer.transport == "udna"
         assert peer.locator == "udna://did:key:z6MkABC/vouch.message"
 

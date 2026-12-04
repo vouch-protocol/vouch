@@ -38,7 +38,7 @@ export const ONBOARD_STEPS: OnboardStep[] = [
     short: 'Identity',
     title: 'Generate the issuer DID',
     blurb:
-      'The wizard generates an Ed25519 keypair, derives a did:web identifier from your domain, and writes a standards-aligned DID Document. You publish the document at /.well-known/did.json on the domain you chose; everything downstream resolves the issuer through that path.\n\nTRY IT LOCALLY FIRST: pass --domain localhost. The wizard still emits a valid keypair and a did.json, but you do not publish it. The key is saved in ~/.vouch/keys, so the signer in later steps can sign as that identity, and you can try the wizard before owning a domain.\n\nPOST-QUANTUM: add --post-quantum to sign with both proofs. The did.json then also lists the post-quantum key as #key-2, and the sidecar command the wizard prints carries --hybrid. Without the flag, did.json lists the Ed25519 key only.',
+      'The wizard generates an Ed25519 keypair, derives a did:web identifier from your domain, and writes a standards-aligned DID Document. You publish the document at /.well-known/did.json on the domain you chose; everything downstream resolves the issuer through that path.\n\nTRY IT LOCALLY FIRST: pass --domain localhost. The wizard still emits a valid keypair and a did.json, but you do not publish it. The key is saved in ~/.vouch/keys, so the signer in later steps can sign as that identity, and you can try the wizard before owning a domain.\n\nPOST-QUANTUM: add --post-quantum to sign with both proofs. The did.json then also lists the post-quantum key as #key-2, and the policy file the wizard writes sets signing.hybrid. Without the flag, did.json lists the Ed25519 key only.',
     command:
       'vouch onboard --domain agent.acme.example --tier standard --lang python',
     artifact: 'did.json',
@@ -89,41 +89,52 @@ export const ONBOARD_STEPS: OnboardStep[] = [
     eta: '1 minute',
   },
   {
-    id: 'allowlist',
+    id: 'policy',
     num: 3,
-    short: 'Allow-list',
-    title: 'Define the action vocabulary',
+    short: 'Policy',
+    title: 'Write the policy: which actions your agent may sign',
     blurb:
-      'Every action your agent is permitted to take needs a name, a description, and a resource scope. The wizard ships three starter vocabularies (read-only, read-write-scoped, regulated) and lets you paste your own. The verifier in step 5 will reject any credential whose action is not in this list.\n\nTRY IT LOCALLY FIRST: this step is already purely local. The allow-list is a static JSON file in your repo, not a hosted service. Use the read-only or read-write-scoped preset to start; you can edit vouch-allowlist.json and re-run the verifier with no redeploy.',
+      'Every action your agent may take is a rule in vouch-policy.json, the one policy file the sidecar and your guards read. The wizard ships three starter sets (read-only, read-write-scoped, regulated). The sidecar signs only what the rules allow for its DID, and the verifier in step 5 rejects any credential whose action the rules do not allow.\n\nTRY IT LOCALLY FIRST: this step is already purely local. The policy is a JSON file in your repo, not a hosted service. Start with the read-only or read-write-scoped set; edit vouch-policy.json (narrow each target and resource) and check it with vouch policy check.',
     command: '# pick a preset interactively',
-    artifact: 'vouch-allowlist.json',
+    artifact: 'vouch-policy.json',
     previewLanguage: 'json',
     preview: `{
   "version": 1,
-  "issuer": "did:web:agent.acme.example",
-  "tier": "standard",
-  "actions": [
+  "description": "Written by vouch onboard (read-write-scoped preset): the actions did:web:agent.acme.example may sign and your API accepts. Narrow target and resource for each action before production.",
+  "trust": {
+    "issuers": [
+      "did:web:agent.acme.example"
+    ]
+  },
+  "rules": [
     {
-      "name": "search.web",
-      "description": "Read-only web search",
-      "scope": "https://*"
-    },
-    {
-      "name": "read.file",
-      "description": "Read a local file",
-      "scope": "fs:read:./**"
-    },
-    {
-      "name": "write.file",
-      "description": "Write to an allow-listed directory",
-      "scope": "fs:write:./out/**",
-      "requires": { "max_delegation_depth": 1 }
-    },
-    {
-      "name": "http.post",
-      "description": "POST to a known partner API",
-      "scope": "https://api.partner.example/**",
-      "requires": { "max_delegation_depth": 0 }
+      "did": "did:web:agent.acme.example",
+      "allow": [
+        {
+          "id": "search.web",
+          "action": "search.web",
+          "target": "*",
+          "resource": "**"
+        },
+        {
+          "id": "read.file",
+          "action": "read.file",
+          "target": "*",
+          "resource": "**"
+        },
+        {
+          "id": "write.file",
+          "action": "write.file",
+          "target": "*",
+          "resource": "**"
+        },
+        {
+          "id": "http.post",
+          "action": "http.post",
+          "target": "*",
+          "resource": "**"
+        }
+      ]
     }
   ]
 }`,
@@ -166,7 +177,7 @@ def vouch_headers(
     credential = response.json()
     if credential.get("issuer") != ISSUER_DID:
         raise RuntimeError("the sidecar signed as an unexpected issuer")
-    return {"Vouch-Token": json.dumps(credential, separators=(",", ":"))}
+    return {"Vouch-Credential": json.dumps(credential, separators=(",", ":"))}
 
 
 def vouch_tool(
@@ -201,30 +212,43 @@ def vouch_tool(
     short: 'Verifier',
     title: 'Deploy a verifier at the API boundary',
     blurb:
-      'The verifier middleware sits at every endpoint that an agent can call. It checks the Vouch-Token header, validates the signature against the issuer DID, and rejects requests whose action is not in your allow-list. The wizard emits FastAPI, Express, and Gin variants; the FastAPI version is shown below.\n\nTRY IT LOCALLY FIRST: the generated verifier carries your issuer public key from step 1, so the entire sign-and-verify loop runs end-to-end on localhost with no public DNS or .well-known path.',
+      'The verifier middleware sits at every endpoint that an agent can call. It checks the Vouch-Credential header, validates the signature against the issuer DID, and rejects requests whose action your policy does not allow. The wizard emits FastAPI, Express, and Gin variants; the FastAPI version is shown below.\n\nTRY IT LOCALLY FIRST: the generated verifier carries your issuer public key from step 1, so the entire sign-and-verify loop runs end-to-end on localhost with no public DNS or .well-known path.',
     command: 'vouch onboard --resume --lang python',
     artifact: 'vouch-verifier.py',
     previewLanguage: 'python',
     preview: `import json
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
 
-from vouch.integrations.fastapi import VouchGate
+import vouch
 
 ISSUER_DID = "did:web:agent.acme.example"
 # The issuer's public key. Only credentials signed with its private half pass.
 ISSUER_PUBLIC_KEY = '{"kty":"OKP","crv":"Ed25519","x":"<base64url public key>"}'
-ALLOWLIST = json.loads(Path("vouch-allowlist.json").read_text())
-ALLOWED_ACTIONS = {a["name"] for a in ALLOWLIST["actions"]}
+POLICY = json.loads(Path("vouch-policy.json").read_text())
+# The actions the policy's rules allow this issuer (or every issuer, "*").
+ALLOWED_ACTIONS = {
+    entry["action"]
+    for block in POLICY["rules"]
+    if block["did"] in (ISSUER_DID, "*")
+    for entry in block["allow"]
+}
+MAX_TOKEN_BYTES = 256 * 1024
 
-gate = VouchGate(header="Vouch-Token", trusted_keys={ISSUER_DID: ISSUER_PUBLIC_KEY})
 
-
-async def require_vouch(passport=Depends(gate)):
-    """Reject a verified credential whose action is not on the allow-list."""
+async def require_vouch(request: Request):
+    """Verify the Vouch-Credential header, then check the policy allows its action."""
+    token = request.headers.get("Vouch-Credential")
+    if not token:
+        raise HTTPException(401, "Missing Vouch-Credential")
+    if len(token) > MAX_TOKEN_BYTES:
+        raise HTTPException(413, "Vouch-Credential too large")
+    ok, passport = vouch.verify(token, public_key=ISSUER_PUBLIC_KEY, allow_did_resolution=False)
+    if not ok or passport is None or passport.iss != ISSUER_DID:
+        raise HTTPException(401, "Invalid Vouch-Credential")
     if passport.action not in ALLOWED_ACTIONS:
-        raise HTTPException(403, f"Action {passport.action!r} is not on the allow-list")
+        raise HTTPException(403, f"The policy does not allow action {passport.action!r}")
     return passport
 
 
@@ -242,7 +266,7 @@ async def example(passport=Depends(require_vouch)):
     short: 'Heartbeat',
     title: 'Deploy a heartbeat validator',
     blurb:
-      'Long-running agents need a continuous trust signal. At every interval the agent sends a signed heartbeat to its validator, and the validator answers with a short-lived, signed SessionVoucher. When the heartbeats stop, the vouchers run out and trust decays away. A single validator is enough for most workloads. The Regulated tier runs three, each with its own key, which the wizard sets automatically. Each of the three returns its own voucher, so a verifier can require vouchers from at least two of them. Short-lived agents can skip this step.\n\nTRY IT LOCALLY FIRST: docker run -p 127.0.0.1:8088:8088 -v vouch-heartbeat:/data ghcr.io/vouch-protocol/heartbeat:0.1.0 --host 0.0.0.0 --create-identity --accept-any-did-key starts one validator on your laptop that takes heartbeats from any did:key agent. Give your dev agent a did:key identity for the trial: with --accept-any-did-key the validator takes did:key agents, which need no DID document. Point the agent at http://localhost:8088/heartbeat. For production, name your agent with --agent instead, as the Kubernetes YAML below does, and apply it with kubectl apply -f.',
+      'Long-running agents need a continuous trust signal. At every interval the agent sends a signed heartbeat to its validator, and the validator answers with a short-lived, signed SessionVoucher. When the heartbeats stop, the vouchers run out and trust decays away. A single validator is enough for most workloads. The Regulated tier runs three, each with its own key, which the wizard sets automatically. Each of the three returns its own voucher, so a verifier can require vouchers from at least two of them. Short-lived agents can skip this step.\n\nTRY IT LOCALLY FIRST: save {"version": 1, "heartbeat": {"validator": {"acceptAnyDidKey": true}}} as trial-policy.json, then run vouch validator --create-identity --policy trial-policy.json. That starts one validator on your laptop that takes heartbeats from any did:key agent, which needs no DID document. Give your dev agent a did:key identity for the trial and point it at http://localhost:8088/heartbeat. For production, name your agent under heartbeat.validator.agents in the policy file. The Kubernetes YAML below is applied with kubectl apply -f.',
     command: 'vouch onboard --resume',
     artifact: 'vouch-heartbeat.yaml',
     previewLanguage: 'yaml',
@@ -255,6 +279,18 @@ async def example(passport=Depends(require_vouch)):
 # (POST /heartbeat). A validator that accepts it answers with a short-lived,
 # signed SessionVoucher. When the heartbeats stop, the vouchers run out and
 # the agent's trust decays away.
+#
+# Each validator reads what it accepts from the heartbeat.validator section of
+# its policy file (the ConfigMap below): it takes heartbeats only from the
+# agents named there.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: vouch-heartbeat-policy
+data:
+  vouch-policy.json: |
+    {"version":1,"heartbeat":{"validator":{"agents":["did:web:agent.acme.example"]}}}
+---
 apiVersion: v1
 kind: Service
 metadata:
@@ -286,8 +322,8 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: validator
-          image: ghcr.io/vouch-protocol/heartbeat:0.1.0
-          args: ["--host", "0.0.0.0", "--create-identity", "--agent", "did:web:agent.acme.example"]
+          image: ghcr.io/vouch-protocol/heartbeat:4.0.0
+          args: ["--host", "0.0.0.0", "--create-identity", "--policy", "/etc/vouch/vouch-policy.json"]
           ports:
             - containerPort: 8088
           readinessProbe:
@@ -302,6 +338,13 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /data
+            - name: policy
+              mountPath: /etc/vouch
+              readOnly: true
+      volumes:
+        - name: policy
+          configMap:
+            name: vouch-heartbeat-policy
   volumeClaimTemplates:
     - metadata:
         name: data

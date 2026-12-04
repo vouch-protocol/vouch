@@ -1,0 +1,66 @@
+{
+  "$schema": "https://vouch-protocol.com/schemas/vouch-policy-1.json",
+  "version": 1,
+  "description": "Reporting MCP server. Agents act under grants from acme.com.",
+  "target": "reports",
+  "trust": {
+    "roots": [
+      "acme.com"
+    ],
+    "acceptDelegates": true,
+    "keys": {
+      "did:web:agents.acme.com:nightly": "z6MkfNgp2mX1VXAdG8p2bfSamJrFyBFb4CTxzp2bHEdpctXz"
+    }
+  },
+  "credential": {
+    "maxLifetime": "10m",
+    "clockSkew": "30s"
+  },
+  "checks": {
+    "revocation": true,
+    "chain": "auto"
+  },
+  "rules": [
+    {
+      "did": "did:web:agents.acme.com:nightly",
+      "allow": [
+        {
+          "id": "nightly-reads",
+          "action": "read_file",
+          "resource": "reports/**"
+        },
+        {
+          "id": "nightly-queries",
+          "action": "run_query",
+          "resource": "public.*",
+          "tier": "sensitive"
+        }
+      ]
+    },
+    {
+      "did": "*",
+      "allow": [
+        {
+          "id": "anyone-reads-public",
+          "action": "read_file",
+          "resource": "reports/public/**"
+        }
+      ]
+    }
+  ],
+  "freshness": {
+    "tiers": {
+      "sensitive": {
+        "statusMaxAge": "1h"
+      }
+    }
+  },
+  "network": {
+    "replayStore": "memory",
+    "fetchHosts": [
+      "acme.com",
+      "agents.acme.com",
+      "status.acme.com"
+    ]
+  }
+}

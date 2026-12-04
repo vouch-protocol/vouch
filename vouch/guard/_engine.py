@@ -1,0 +1,1071 @@
+"""The guard engine: one decision function for every adapter.
+
+``Guard(policy).check(credential, call)`` answers whether one call may run.
+Every adapter (MCP, plain functions, FastAPI, Hasura, A2A, OpenAI) finds the
+credential, builds the :class:`Call` and calls this; none of them decides
+anything itself.
+
+The steps, in order. The first failure wins.
+
+1. Read the credential (size cap, nesting limit, must be a JSON object).
+2. Check the claimed issuer against ``policy.trust``, before anything is
+   fetched.
+3. Check the claimed intent is exactly this call (action, target, resource),
+   and is not a delegation grant.
+4. Check the validity window against the lifetime cap, and the delegation
+   chain rules (a chain is required when roots are set; a chain-less
+   credential only from a root).
+5. Ask the rules on the claimed values. When they refuse, verify without
+   using the credential up: a genuine credential gets the rules' reason, one
+   that does not verify gets its verification failure (the rules' reason
+   goes to the log only).
+6. Verify: proofs, issuer binding, window, delegation chain from the trusted
+   roots, and revocation of the credential and every grant (status lists no
+   older than the tier allows).
+7. Check the verified values again (steps 3 and 4), and ask the rules again
+   with the verified issuer.
+8. The tier's freshness checks: session voucher, trust threshold, authority.
+9. Mark the credential used, last: one atomic check-and-mark.
+10. Allow.
+
+Every refusal is a fixed string (see the ``REASON_`` and ``DETAIL_``
+constants). Nothing fetched is ever echoed, and the arguments are never
+logged, only a digest.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import ipaddress
+import json
+import logging
+import threading
+from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any, Callable, Container, Dict, Iterable, List, Optional, Tuple
+
+from vouch.exceptions import PolicyError
+from vouch.policy import MAX_LIFETIME_LIMIT, Policy, replay_store_for
+
+from vouch.guard._freshness import AuthoritySource, freshness_refusal
+
+logger = logging.getLogger("vouch.guard")
+
+__all__ = [
+    "Call",
+    "Decision",
+    "Guard",
+    "REASONS",
+]
+
+# -- the refusal vocabulary (shared with the TypeScript engine) ----------------
+
+REASON_NO_CREDENTIAL = "no credential"
+REASON_UNTRUSTED_ISSUER = "untrusted issuer"
+REASON_DID_NOT_VERIFY = "credential did not verify"
+REASON_MISMATCH = "credential does not match request"
+REASON_ALREADY_USED = "credential already used"
+REASON_REVOKED = "credential revoked"
+REASON_SUSPENDED = "credential suspended"
+REASON_STATUS_UNAVAILABLE = "revocation status unavailable"
+REASON_GRANT_REVOKED = "grant revoked"
+REASON_GRANT_SUSPENDED = "grant suspended"
+REASON_GRANT_STATUS_UNAVAILABLE = "grant status unavailable"
+REASON_NOT_PROTECTED = "tool is not protected"
+REASON_BUSY = "too many credential checks in progress"
+REASON_BUSY_ISSUER = "too many credential checks in progress for this issuer"
+REASON_NO_SESSION = "no live session"
+REASON_LOW_TRUST = "trust below threshold"
+REASON_AUTHORITY = "authority not fresh"
+
+# Details under "no credential".
+DETAIL_NOT_JSON = "not valid JSON"
+DETAIL_TOO_DEEP = "nested too deeply"
+DETAIL_NOT_OBJECT = "credential must be a JSON object"
+DETAIL_TOO_LARGE = "credential too large"
+# Details under "credential did not verify".
+DETAIL_NO_ISSUER = "no issuer"
+DETAIL_FAILED = "signature, issuer binding, or validity window failed"
+DETAIL_CHAIN_REQUIRED = "delegation chain required"
+DETAIL_CHAIN_UNTRUSTED = "delegation chain is not trusted"
+DETAIL_SCOPE = "scope exceeds the delegating grant"
+DETAIL_LIFETIME = "validity window is longer than this server accepts"
+DETAIL_STORE_UNAVAILABLE = "replay store unavailable"
+# Details under "credential does not match request".
+DETAIL_GRANT = "a delegation grant is not a call credential"
+DETAIL_NOT_CANONICAL = "arguments cannot be canonicalized"
+DETAIL_RESOURCE = "intent.resource does not match these arguments"
+
+#: Every reason a guard can give (the rules' reasons included).
+REASONS = (
+    REASON_NO_CREDENTIAL,
+    REASON_UNTRUSTED_ISSUER,
+    REASON_DID_NOT_VERIFY,
+    REASON_MISMATCH,
+    REASON_ALREADY_USED,
+    REASON_REVOKED,
+    REASON_SUSPENDED,
+    REASON_STATUS_UNAVAILABLE,
+    REASON_GRANT_REVOKED,
+    REASON_GRANT_SUSPENDED,
+    REASON_GRANT_STATUS_UNAVAILABLE,
+    REASON_NOT_PROTECTED,
+    REASON_BUSY,
+    REASON_BUSY_ISSUER,
+    REASON_NO_SESSION,
+    REASON_LOW_TRUST,
+    REASON_AUTHORITY,
+    "unknown did",
+    "no matching rule",
+    "resource outside scope",
+    "invalid resource",
+    "malformed rules",
+)
+
+# What the verifier says when the replay store could not answer.
+_STORE_FAILURES = frozenset(
+    ("the replay store could not answer", "the replay store has no synchronous check-and-mark")
+)
+_STATUS_REFUSALS = {
+    "revoked": REASON_REVOKED,
+    "suspended": REASON_SUSPENDED,
+    "status_unavailable": REASON_STATUS_UNAVAILABLE,
+    "delegation_revoked": REASON_GRANT_REVOKED,
+    "delegation_suspended": REASON_GRANT_SUSPENDED,
+    "delegation_status_unavailable": REASON_GRANT_STATUS_UNAVAILABLE,
+    "this credential was already used": REASON_ALREADY_USED,
+}
+
+
+@dataclass(frozen=True)
+class Call:
+    """One call, as the guard sees it.
+
+    Attributes:
+      action: the tool name, the route's action, ``operate`` for a card.
+      resource: the string the credential's ``intent.resource`` must equal.
+      target: the target the credential must name; None means the policy's.
+      transport: ``mcp``, ``http``, ``function``, ``hasura``, ``a2a`` or ``openai``.
+      consume: mark the credential used when allowed (False only for
+        published documents such as A2A cards).
+      tier: the consequence tier; None means the allowing rule's, else the
+        policy's default.
+      session_voucher: a SessionVoucher that came with the call.
+      log_resource: what the decision log line shows for the call.
+      resource_error: set by an adapter that could not compute the resource
+        (the error's type name, for the log only).
+    """
+
+    action: str
+    resource: str
+    target: Optional[str] = None
+    transport: str = "function"
+    consume: bool = True
+    tier: Optional[str] = None
+    session_voucher: Optional[Any] = None
+    log_resource: Optional[str] = None
+    resource_error: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class Decision:
+    """The guard's answer. ``reason`` and ``detail`` are fixed strings."""
+
+    allowed: bool
+    reason: Optional[str] = None
+    detail: Optional[str] = None
+    passport: Optional[Any] = field(default=None, repr=False)
+    rule_id: Optional[str] = None
+    issuer: Optional[str] = None
+    note: Optional[str] = None
+
+    def __bool__(self) -> bool:
+        return self.allowed
+
+    def refusal(self, name: str) -> Dict[str, Any]:
+        """The structured refusal a transport sends back:
+        ``{"error": "refused", "reason": ..., "tool": name, "detail": ...}``
+        (``detail`` left out when empty)."""
+        out: Dict[str, Any] = {"error": "refused", "reason": self.reason, "tool": name}
+        if self.detail:
+            out["detail"] = self.detail
+        return out
+
+    def refusal_text(self, name: str) -> str:
+        """:meth:`refusal` as compact JSON."""
+        return json.dumps(self.refusal(name), separators=(",", ":"))
+
+
+def _deny(reason: str, detail: Optional[str] = None, **extra: Any) -> Decision:
+    return Decision(False, reason, detail, **extra)
+
+
+class Guard:
+    """Decides whether a call may run, from one :class:`vouch.policy.Policy`.
+
+    One guard owns its worker pool and busy limits. By default every guard
+    and ``vouch.verify`` in the process share one in-memory replay store, so
+    one credential is accepted once across all of them; give several
+    processes one shared Redis store (``network.replayStore``).
+
+    Args:
+      policy: the policy.
+      replay_store: a replay store object (wins over the policy's
+        ``network.replayStore``).
+      status_fetch: ``url -> status list credential``; by default status lists
+        are fetched through the SSRF-safe fetcher.
+      did_fetch: ``did -> DID document (dict)``; by default did:web documents
+        are fetched through the SSRF-safe fetcher when the policy allows it.
+      authority_source: what the authority freshness checks ask.
+      clock: ``() -> datetime`` (timezone-aware), for tests.
+      revocation_registry: optional DID revocation registry (anything with
+        ``is_revoked(did)``, sync or async, such as
+        ``vouch.status.registry.RevocationRegistry``), asked for the verified
+        issuer and every DID in its chain before the credential is marked
+        used. "Revoked" refuses as ``credential revoked``; no answer as
+        ``revocation status unavailable``.
+
+    Raises:
+      PolicyError: the policy cannot protect anything as written.
+    """
+
+    def __init__(
+        self,
+        policy: Policy,
+        *,
+        replay_store: Optional[Any] = None,
+        status_fetch: Optional[Callable[[str], Dict[str, Any]]] = None,
+        did_fetch: Optional[Callable[[str], Dict[str, Any]]] = None,
+        authority_source: Optional[AuthoritySource] = None,
+        clock: Optional[Callable[[], datetime]] = None,
+        revocation_registry: Optional[Any] = None,
+    ) -> None:
+        if not isinstance(policy, Policy):
+            import os as _os
+            from collections.abc import Mapping as _Mapping
+
+            from vouch.policy import resolve_policy
+
+            if not isinstance(policy, (str, _os.PathLike, _Mapping)):
+                raise PolicyError("Guard takes a vouch.policy.Policy, a policy file path or a dict")
+            policy = resolve_policy(policy)
+        _check_policy(policy, authority_source)
+        self._policy = policy
+        self._status_fetch = status_fetch
+        self._did_fetch = did_fetch
+        self._authority_source = authority_source
+        self._clock = clock
+        self._registry = revocation_registry
+        if replay_store is None:
+            replay_store = replay_store_for(policy)
+        if replay_store is None:
+            from vouch.verifier import default_replay_store
+
+            replay_store = default_replay_store()
+        if isinstance(replay_store, (bool, str, bytes, dict)) or not callable(
+            getattr(replay_store, "check_and_mark_sync", None)
+        ):
+            raise PolicyError(
+                "replay_store must be a store object; a guard always remembers the "
+                "credentials it accepts"
+            )
+        self._store = replay_store
+        self._validator_keys = _validator_keys(policy)
+        net = policy.network
+        self._slots = _CheckSlots(net.max_pending, net.per_host_limit())
+        self._documents = DidDocumentCache()
+        self._executor: Optional[ThreadPoolExecutor] = None
+        self._executor_lock = threading.Lock()
+        trust = policy.trust
+        self._pinned = frozenset(trust.keys)
+        self._named = frozenset(set(trust.issuers) | set(trust.keys) | set(trust.roots))
+
+    @property
+    def policy(self) -> Policy:
+        return self._policy
+
+    @property
+    def replay_store(self) -> Any:
+        return self._store
+
+    def describe(self) -> str:
+        """One line for a startup log: target, policy, issuers and chain setting."""
+        p = self._policy
+        return (
+            f"target={p.target or '-'}, policy={p.source}, "
+            f"issuers={len(set(p.trust.issuers) | set(p.trust.keys))}, roots={len(p.trust.roots)}, "
+            f"chain={'required' if p.chain_required() or p.trust.roots else 'optional'}, "
+            f"replay={'memory' if p.network.replay_store == 'memory' else 'shared'}"
+        )
+
+    # -- the decision --------------------------------------------------------
+
+    def check(self, credential: Any, call: Call) -> Decision:
+        """Decide one call. Never raises; emits exactly one log line."""
+        try:
+            decision = self._decide(credential, call)
+        except Exception as exc:  # noqa: BLE001 - a guard failure is a refusal
+            decision = _deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, note=type(exc).__name__)
+        self._log(decision, call)
+        return decision
+
+    async def acheck(self, credential: Any, call: Call) -> Decision:
+        """:meth:`check` on this guard's own bounded worker pool, after the
+        busy limits."""
+        parsed = _peek(credential, self._policy.credential.max_bytes)
+        hosts: Tuple[str, ...] = ()
+        trusted = False
+        if parsed is not None:
+            issuer = _claimed_issuer(parsed)
+            trusted = issuer is not None and issuer in self._named
+            if self._policy.network.did_resolution:
+                hosts = _fetch_hosts(parsed, self._pinned, self._named)
+        busy = self._slots.take(hosts, trusted)
+        if busy is not None:
+            decision = _deny(busy)
+            self._log(decision, call)
+            return decision
+        try:
+            loop = asyncio.get_running_loop()
+            return await loop.run_in_executor(self._pool(), self.check, credential, call)
+        finally:
+            self._slots.give_back(hosts)
+
+    def _pool(self) -> ThreadPoolExecutor:
+        with self._executor_lock:
+            if self._executor is None:
+                self._executor = ThreadPoolExecutor(
+                    max_workers=self._policy.network.workers, thread_name_prefix="vouch-guard"
+                )
+            return self._executor
+
+    def _now(self) -> datetime:
+        from vouch import timefmt
+
+        return timefmt.resolve_now(self._clock() if self._clock is not None else None)
+
+    def _decide(self, raw: Any, call: Call) -> Decision:
+        p = self._policy
+        target = call.target if call.target is not None else p.target
+
+        # 1. Read the credential.
+        credential, problem = _parse_credential(raw, p.credential.max_bytes)
+        if credential is None:
+            return _deny(REASON_NO_CREDENTIAL, problem)
+
+        # 2. The claimed issuer, before anything is fetched.
+        claimed = _claimed_issuer(credential)
+        if claimed is None:
+            return _deny(REASON_DID_NOT_VERIFY, DETAIL_NO_ISSUER)
+        printable = _printable(claimed)
+        if not self._issuer_accepted(claimed, credential):
+            return _deny(REASON_UNTRUSTED_ISSUER, printable, issuer=printable)
+
+        # 3. The claimed intent is this call.
+        if call.resource_error is not None or not isinstance(call.resource, str):
+            return _deny(
+                REASON_MISMATCH, DETAIL_NOT_CANONICAL, issuer=printable, note=call.resource_error
+            )
+        subject = credential.get("credentialSubject")
+        claimed_intent = subject.get("intent") if isinstance(subject, dict) else None
+        refusal = _intent_mismatch(claimed_intent, call, target)
+        # 4. Lifetime and chain, on the claimed values.
+        if refusal is None:
+            refusal = self._lifetime_refusal(
+                credential.get("validFrom"), credential.get("validUntil"), call, strict=False
+            )
+        if refusal is None:
+            refusal = self._chain_refusal(claimed, _has_chain(credential))
+        if refusal is not None:
+            return _with(refusal, issuer=printable)
+        if p.network.fetch_hosts:
+            outside = [
+                h
+                for h in _fetch_hosts(credential, self._pinned, ())
+                if h.split(":", 1)[0] not in p.network.fetch_hosts
+            ]
+            if outside:
+                return _deny(
+                    REASON_DID_NOT_VERIFY,
+                    DETAIL_FAILED,
+                    issuer=printable,
+                    note="host not in fetchHosts",
+                )
+
+        # 5. The rules, on the claimed values (D4).
+        rules = p.rules.check(claimed, call.action, target or "", call.resource)
+        tier = call.tier or rules.tier or p.freshness.default_tier
+        if not rules.allow:
+            refusal, passport, _key = self._verified(credential, claimed, tier)
+            if refusal is None:
+                return _deny(rules.reason, passport=passport, issuer=printable)
+            return _with(
+                refusal, issuer=printable, note=f"rules before verification: {rules.reason}"
+            )
+
+        # 6. Verify, without marking.
+        refusal, passport, verified_key = self._verified(credential, claimed, tier)
+        if refusal is not None:
+            return _with(refusal, issuer=printable)
+        if passport is None:
+            return _deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, issuer=printable)
+
+        # 7. The verified values again.
+        refusal = _intent_mismatch(passport.intent, call, target)
+        if refusal is None:
+            refusal = self._lifetime_refusal(
+                passport.valid_from, passport.valid_until, call, strict=True
+            )
+        if refusal is None:
+            refusal = self._chain_refusal(passport.iss, bool(passport.delegation_chain))
+        if refusal is None:
+            from vouch.delegation.replica import replica_chain_problem
+
+            replica = replica_chain_problem(passport)
+            if replica is not None:
+                refusal = _deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, note=replica)
+        if refusal is not None:
+            return _with(refusal, issuer=printable, passport=passport)
+        rules = p.rules.check(passport.iss, call.action, target or "", call.resource)
+        if not rules.allow:
+            return _deny(rules.reason, passport=passport, issuer=printable)
+        tier = call.tier or rules.tier or p.freshness.default_tier
+
+        # 8. Freshness for the tier.
+        moment = self._now()
+        problem2 = freshness_refusal(
+            tier_name=tier,
+            tier=p.freshness.tier(tier),
+            voucher=call.session_voucher,
+            issuer=passport.iss,
+            issuer_key=verified_key if verified_key is not None else self._issuer_key(passport.iss),
+            passport=passport,
+            validator_keys=self._validator_keys,
+            quorum=p.heartbeat.quorum,
+            authority_source=self._authority_source,
+            now=moment,
+            clock_skew=p.credential.clock_skew,
+        )
+        if problem2 is not None:
+            return _deny(problem2[0], passport=passport, issuer=printable, note=problem2[1])
+        if self._registry is not None:
+            problem3 = _registry_refusal(self._registry, passport)
+            if problem3 is not None:
+                return _deny(problem3[0], passport=passport, issuer=printable, note=problem3[1])
+
+        # 9. Mark it used, last.
+        if call.consume:
+            refusal = self._mark(credential, moment)
+            if refusal is not None:
+                return _with(refusal, issuer=printable, passport=passport)
+
+        # 10. Allow.
+        return Decision(True, passport=passport, rule_id=rules.rule_id, issuer=printable)
+
+    # -- the parts -----------------------------------------------------------
+
+    def _issuer_accepted(self, claimed: str, credential: Dict[str, Any]) -> bool:
+        trust = self._policy.trust
+        return (
+            claimed in trust.issuers
+            or claimed in trust.keys
+            or (trust.delegates_accepted and _has_chain(credential))
+            or claimed in trust.roots
+            or trust.allow_any_issuer
+        )
+
+    def _chain_refusal(self, issuer: str, has_chain: bool) -> Optional[Decision]:
+        if has_chain:
+            return None
+        roots = self._policy.trust.roots
+        if self._policy.chain_required() or (roots and issuer not in roots):
+            return _deny(REASON_DID_NOT_VERIFY, DETAIL_CHAIN_REQUIRED)
+        return None
+
+    def _lifetime_refusal(
+        self, valid_from: Any, valid_until: Any, call: Call, *, strict: bool
+    ) -> Optional[Decision]:
+        seconds = _window_seconds(valid_from, valid_until)
+        if seconds is None:
+            return _deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED) if strict else None
+        cred = self._policy.credential
+        limit = cred.max_lifetime if call.consume else cred.max_presentation_lifetime
+        if seconds > limit:
+            return _deny(REASON_DID_NOT_VERIFY, DETAIL_LIFETIME)
+        return None
+
+    def _issuer_key(self, did: str) -> Any:
+        pinned = self._policy.trust.keys.get(did)
+        if pinned is not None:
+            from vouch.crypto.ed25519_check import public_key_from_bytes
+            from vouch.crypto.multikey import decode
+
+            return public_key_from_bytes(decode(pinned.ed25519)[1])
+        if did.startswith("did:key:"):
+            from vouch.verifier import _resolve_did_key
+
+            return _resolve_did_key(did)
+        return None
+
+    def _verified(
+        self, credential: Dict[str, Any], claimed: str, tier: str
+    ) -> Tuple[Optional[Decision], Any, Any]:
+        """(None, passport, the key it verified under) when ``credential``
+        verifies and names ``claimed`` as its issuer, else (the refusal, None,
+        None). Nothing is marked used."""
+        from vouch import verifier as v
+
+        p = self._policy
+        pinned = p.trust.keys
+        ml_keys = {did: key.mldsa44 for did, key in pinned.items() if key.mldsa44}
+        documents = self._documents
+        fetch = self._did_fetch
+
+        def loader(did: str, timeout: float) -> Any:
+            if fetch is not None:
+                from vouch.did.web import DIDDocument
+
+                return DIDDocument.from_json(fetch(did))
+            if did.startswith("did:webvh:"):
+                return v._fetch_document(did, timeout, v._webvh_record(None), None)
+            return documents.load(did, timeout)
+
+        try:
+            source = v._KeySource(
+                trusted_keys={did: key.ed25519 for did, key in pinned.items()},
+                mldsa44_key_resolver=(lambda did: ml_keys.get(did)) if ml_keys else None,
+                allow_did_resolution=p.network.did_resolution,
+                fetch_budget_seconds=p.network.fetch_budget,
+                document_loader=loader,
+                webvh_record=v._webvh_record(None),
+            )
+            outcome = v._verify(
+                credential,
+                explicit_key=None,
+                explicit_ml_key=ml_keys.get(claimed),
+                source=source,
+                trusted_roots=p.trust.chain_roots(),
+                moment=self._now(),
+                skew=p.credential.clock_skew,
+                require_post_quantum=p.credential.require_post_quantum,
+                expected_resource=None,
+                check_status=p.checks.revocation,
+                status_fetch=self._status_fetcher(tier),
+                replay_store=None,
+                max_depth=None,
+                root_issuer_without_chain=False,
+            )
+        except Exception as exc:  # noqa: BLE001 - a verifier failure is a refusal
+            return _deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, note=type(exc).__name__), None, None
+        is_valid, passport = outcome
+        if not is_valid or passport is None:
+            refusal = _verify_refusal(getattr(outcome, "reason", None))
+            from vouch.delegation.replica import replica_chain_problem
+
+            replica = replica_chain_problem(None, credential)
+            if replica is not None:
+                refusal = _with(refusal, note=replica)
+            return refusal, None, None
+        if passport.iss != claimed:
+            return _deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED), None, None
+        key = None
+        try:
+            proofs = v._read_proofs(credential, claimed, self._now(), p.credential.clock_skew)
+            if not isinstance(proofs, str):
+                key = source.keys(claimed, proofs.ed_vm, None).ed25519
+        except Exception:  # noqa: BLE001 - the key is only needed for equivocation proofs
+            key = None
+        return None, passport, key
+
+    def _status_fetcher(self, tier: str) -> Optional[Callable[[str], Dict[str, Any]]]:
+        """The status list fetch for one check: the host's fetch or the
+        default one, refusing a list older than the tier's ``statusMaxAge``
+        or served from a host outside ``network.fetchHosts``."""
+        p = self._policy
+        base = self._status_fetch
+        max_age = p.freshness.tier(tier).status_max_age
+        hosts = p.network.fetch_hosts
+        clock = self._now
+
+        if base is None and not p.network.did_resolution:
+            return None  # offline: the verifier refuses a status it cannot read
+
+        def fetch(url: str) -> Dict[str, Any]:
+            if hosts:
+                from urllib.parse import urlsplit
+
+                if (urlsplit(url).hostname or "").lower() not in hosts:
+                    raise ValueError("the status list host is not in network.fetchHosts")
+            if base is not None:
+                document = base(url)
+            else:
+                from vouch.status.list import _default_fetch
+
+                document = _default_fetch(url)
+            _check_age(document, clock(), max_age)
+            return document
+
+        return fetch
+
+    def _mark(self, credential: Dict[str, Any], moment: datetime) -> Optional[Decision]:
+        from vouch.replay import NonceStoreError
+        from vouch.verifier import replay_identity
+
+        try:
+            key, expires_at = replay_identity(
+                credential, self._policy.credential.clock_skew, moment
+            )
+            first_use = self._store.check_and_mark_sync(key, expires_at, moment.timestamp())
+        except (NonceStoreError, TypeError, ValueError, OSError, ConnectionError) as exc:
+            return _deny(REASON_DID_NOT_VERIFY, DETAIL_STORE_UNAVAILABLE, note=type(exc).__name__)
+        except Exception as exc:  # noqa: BLE001 - a store that cannot answer refuses
+            return _deny(REASON_DID_NOT_VERIFY, DETAIL_STORE_UNAVAILABLE, note=type(exc).__name__)
+        if first_use is True:
+            return None
+        if first_use is False or first_use is None:
+            return _deny(REASON_ALREADY_USED)
+        # Anything else (a coroutine from an asynchronous client, say) is not
+        # an answer: the store could not say whether the credential was used.
+        close = getattr(first_use, "close", None)
+        if callable(close):
+            close()
+        return _deny(REASON_DID_NOT_VERIFY, DETAIL_STORE_UNAVAILABLE, note=type(first_use).__name__)
+
+    def _log(self, decision: Decision, call: Call) -> None:
+        verdict = "ALLOW" if decision.allowed else "DENY "
+        detail = ""
+        if not decision.allowed:
+            detail = (decision.reason or "") + (f" ({decision.detail})" if decision.detail else "")
+            if decision.note:
+                detail += f" [{decision.note}]"
+        shown = call.log_resource
+        if shown is None:
+            r = call.resource
+            shown = r if isinstance(r, str) and len(r) <= 128 and r.isprintable() else "-"
+        logger.log(
+            logging.INFO if decision.allowed else logging.WARNING,
+            "%s  %s  %s  %s  %s",
+            verdict,
+            decision.issuer or "-",
+            call.action,
+            shown,
+            detail,
+        )
+
+
+def _registry_refusal(registry: Any, passport: Any) -> Optional[Tuple[str, str]]:
+    """Ask a DID revocation registry about the issuer and every DID in its
+    chain: None, or (reason, note)."""
+    import inspect
+
+    dids = [passport.iss]
+    for link in passport.delegation_chain or []:
+        for did in (getattr(link, "issuer", None), getattr(link, "subject", None)):
+            if isinstance(did, str) and did and did not in dids:
+                dids.append(did)
+    try:
+        for did in dids:
+            answer = registry.is_revoked(did)
+            if inspect.isawaitable(answer):
+                try:
+                    asyncio.get_running_loop()
+                except RuntimeError:
+                    answer = asyncio.run(_awaited(answer))
+                else:
+                    close = getattr(answer, "close", None)
+                    if callable(close):
+                        close()
+                    return REASON_STATUS_UNAVAILABLE, "revocation_unavailable"
+            if answer is True:
+                return REASON_REVOKED, "issuer_revoked"
+            if answer is not False:
+                return REASON_STATUS_UNAVAILABLE, "revocation_unavailable"
+    except Exception as exc:  # noqa: BLE001 - an unknown state is not "not revoked"
+        return REASON_STATUS_UNAVAILABLE, f"revocation_unavailable:{type(exc).__name__}"
+    return None
+
+
+async def _awaited(answer: Any) -> Any:
+    return await answer
+
+
+# -- configuration -------------------------------------------------------------
+
+
+def _check_policy(policy: Policy, authority_source: Optional[AuthoritySource]) -> None:
+    trust = policy.trust
+    if not (trust.issuers or trust.keys or trust.roots or trust.allow_any_issuer):
+        raise PolicyError(
+            "the guard needs to know who may call it: set trust.issuers, trust.keys or "
+            "trust.roots, or trust.allowAnyIssuer for an open endpoint"
+        )
+    if not policy.rules.ok:
+        raise PolicyError(f"the rules did not load: {policy.rules.malformed_reason}")
+    if not policy.rules.by_did:
+        raise PolicyError("the guard has no rules, so it would refuse every call")
+    if policy.checks.chain == "required" and not trust.roots:
+        raise PolicyError(
+            "a chain is required but trust.roots is empty, so nothing says where a chain may start"
+        )
+    if trust.accept_delegates and not trust.roots:
+        raise PolicyError("accepting delegates needs trust.roots")
+    if not 1 <= policy.credential.max_lifetime <= MAX_LIFETIME_LIMIT:
+        raise PolicyError(
+            "credential.maxLifetime must be between 1s and 12h, so every accepted "
+            "credential stays single use"
+        )
+    if authority_source is None:
+        for tier in policy.freshness.needs_authority():
+            raise PolicyError(
+                f'freshness tier "{tier}" checks authority state but this component has no '
+                "authority source"
+            )
+    if not policy.heartbeat.trusted_validators:
+        for tier in policy.freshness.needs_session():
+            raise PolicyError(
+                f'freshness tier "{tier}" requires a session but heartbeat.trustedValidators is empty'
+            )
+
+
+def _validator_keys(policy: Policy) -> Dict[str, Any]:
+    """``{validator DID: key}`` for the trusted validators: a pinned key, or
+    the key a did:key carries."""
+    keys: Dict[str, Any] = {}
+    for did in policy.heartbeat.trusted_validators:
+        pinned = policy.trust.keys.get(did)
+        if pinned is not None:
+            from vouch.crypto.ed25519_check import public_key_from_bytes
+            from vouch.crypto.multikey import decode
+
+            keys[did] = public_key_from_bytes(decode(pinned.ed25519)[1])
+        elif did.startswith("did:key:"):
+            from vouch.verifier import _resolve_did_key
+
+            key = _resolve_did_key(did)
+            if key is None:
+                raise PolicyError(
+                    f"heartbeat.trustedValidators: {did[:80]} is not a usable did:key"
+                )
+            keys[did] = key
+        else:
+            raise PolicyError(
+                f"heartbeat.trustedValidators: {did[:80]} has no key; pin it in trust.keys"
+            )
+    return keys
+
+
+# -- helpers -------------------------------------------------------------------
+
+
+def _with(decision: Decision, **extra: Any) -> Decision:
+    values = {
+        "allowed": decision.allowed,
+        "reason": decision.reason,
+        "detail": decision.detail,
+        "passport": decision.passport,
+        "rule_id": decision.rule_id,
+        "issuer": decision.issuer,
+        "note": decision.note,
+    }
+    for key, value in extra.items():
+        if value is not None and values.get(key) is None:
+            values[key] = value
+    return Decision(**values)
+
+
+def _verify_refusal(reason: Optional[str]) -> Decision:
+    """A fixed refusal for a failed verification. Nothing fetched is echoed."""
+    if reason in _STATUS_REFUSALS:
+        return _deny(_STATUS_REFUSALS[reason])
+    if reason in _STORE_FAILURES:
+        return _deny(REASON_DID_NOT_VERIFY, DETAIL_STORE_UNAVAILABLE)
+    if isinstance(reason, str):
+        if reason.startswith("scope_exceeds_parent:"):
+            return _deny(REASON_DID_NOT_VERIFY, DETAIL_SCOPE)
+        if reason.startswith("the chain's starting point") or reason == "untrusted_principal":
+            return _deny(REASON_DID_NOT_VERIFY, DETAIL_CHAIN_UNTRUSTED)
+        if reason == "delegation_chain_required":
+            return _deny(REASON_DID_NOT_VERIFY, DETAIL_CHAIN_REQUIRED)
+    return _deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED)
+
+
+def _intent_mismatch(intent: Any, call: Call, target: Optional[str]) -> Optional[Decision]:
+    """A refusal when ``intent`` is not exactly this call, else None."""
+    intent = intent if isinstance(intent, dict) else {}
+    if "delegatee" in intent:
+        # A grant hands authority to another agent, which signs its own
+        # credential for each call. The grant itself never authorises a call.
+        return _deny(REASON_MISMATCH, DETAIL_GRANT)
+    if intent.get("action") != call.action:
+        return _deny(
+            REASON_MISMATCH,
+            f"intent.action is {_short(intent.get('action'))}, called {call.action!r}",
+        )
+    if target is None or intent.get("target") != target:
+        return _deny(
+            REASON_MISMATCH,
+            f"intent.target is {_short(intent.get('target'))}, this server is {target!r}",
+        )
+    if intent.get("resource") != call.resource:
+        return _deny(REASON_MISMATCH, DETAIL_RESOURCE)
+    return None
+
+
+def _parse_credential(raw: Any, max_bytes: int) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
+    """``(credential, None)``, or ``(None, fixed detail)``."""
+    from vouch.keys import _json_too_deep
+    from vouch._limits import MAX_NESTING, too_deep
+
+    if raw is None or (isinstance(raw, (str, bytes, bytearray)) and len(raw) == 0):
+        return None, None
+    if isinstance(raw, (bytes, bytearray)):
+        if len(raw) > max_bytes:
+            return None, DETAIL_TOO_LARGE
+        try:
+            raw = bytes(raw).decode("utf-8")
+        except UnicodeDecodeError:
+            return None, DETAIL_NOT_JSON
+    if isinstance(raw, str):
+        if len(raw.encode("utf-8", "surrogatepass")) > max_bytes:
+            return None, DETAIL_TOO_LARGE
+        if _json_too_deep(raw, MAX_NESTING):
+            return None, DETAIL_TOO_DEEP
+        try:
+            credential = json.loads(raw)
+        except (ValueError, RecursionError):
+            return None, DETAIL_NOT_JSON
+    elif isinstance(raw, dict):
+        if too_deep(raw):
+            return None, DETAIL_TOO_DEEP
+        credential = raw
+    else:
+        return None, DETAIL_NOT_OBJECT
+    if not isinstance(credential, dict):
+        return None, DETAIL_NOT_OBJECT
+    return credential, None
+
+
+def _peek(raw: Any, max_bytes: int) -> Optional[Dict[str, Any]]:
+    try:
+        return _parse_credential(raw, max_bytes)[0]
+    except Exception:  # noqa: BLE001 - the check itself refuses it
+        return None
+
+
+def _has_chain(credential: Dict[str, Any]) -> bool:
+    subject = credential.get("credentialSubject")
+    chain = subject.get("delegationChain") if isinstance(subject, dict) else None
+    return isinstance(chain, list) and len(chain) > 0
+
+
+def _window_seconds(valid_from: Any, valid_until: Any) -> Optional[float]:
+    from vouch.timefmt import parse_protocol_time_ns
+
+    try:
+        span = parse_protocol_time_ns(valid_until) - parse_protocol_time_ns(valid_from)
+    except Exception:  # noqa: BLE001 - an unreadable window has no length
+        return None
+    return span / 1_000_000_000
+
+
+def _check_age(document: Any, now: datetime, max_age: float) -> None:
+    from vouch.timefmt import parse_protocol_time_ns
+
+    if not isinstance(document, dict):
+        return
+    try:
+        issued = parse_protocol_time_ns(document.get("validFrom")) / 1_000_000_000
+    except Exception:  # noqa: BLE001 - the status list check refuses it
+        return
+    if now.timestamp() - issued > max_age:
+        raise ValueError("the status list is older than this tier accepts")
+
+
+def _claimed_issuer(credential: Dict[str, Any]) -> Optional[str]:
+    issuer = credential.get("issuer")
+    if isinstance(issuer, dict):
+        issuer = issuer.get("id")
+    return issuer if isinstance(issuer, str) and issuer else None
+
+
+def _short(value: Any) -> str:
+    """A bounded repr of an unverified value, for a refusal detail."""
+    text = repr(value)
+    return text if len(text) <= 80 else text[:77] + "..."
+
+
+def _printable(value: str) -> Optional[str]:
+    """``value`` for a log line or refusal detail, or None if it is not a plain DID."""
+    if len(value) > 256 or any(not ch.isprintable() or ch.isspace() for ch in value):
+        return None
+    return value
+
+
+# -- DID documents ---------------------------------------------------------------
+
+
+class DidDocumentCache:
+    """Fetched did:web DID documents, kept for a short time, so a delegation
+    chain shown again does not fetch every DID in it again.
+
+    Only a document that was fetched and parsed is kept; a failed fetch is
+    tried again next time. At most ``max_entries`` documents are kept (the
+    oldest is dropped first), each for ``ttl_seconds``. A key removed from a
+    DID document can still be accepted for up to ``ttl_seconds``. Safe to
+    share between threads.
+    """
+
+    def __init__(self, ttl_seconds: float = 300.0, max_entries: int = 256) -> None:
+        if ttl_seconds < 0 or max_entries < 1:
+            raise ValueError("ttl_seconds must be 0 or more and max_entries at least 1")
+        self._ttl = float(ttl_seconds)
+        self._max = int(max_entries)
+        self._lock = threading.Lock()
+        self._entries: "OrderedDict[str, Tuple[Any, float]]" = OrderedDict()
+
+    def __len__(self) -> int:
+        return len(self._entries)
+
+    def load(self, did: str, timeout: float) -> Any:
+        """The DID document for ``did``: the kept one while it is fresh, else
+        a new fetch (kept when it succeeds).
+
+        Raises:
+          Exception: whatever the fetch raises (nothing is kept then).
+        """
+        import time
+
+        from vouch.did import web as did_web
+
+        now = time.monotonic()
+        with self._lock:
+            entry = self._entries.get(did)
+            if entry is not None:
+                if now < entry[1]:
+                    return entry[0]
+                del self._entries[did]
+        document = did_web.resolve_did_web_sync(did, timeout=timeout)
+        if self._ttl > 0 and document is not None and getattr(document, "id", None) == did:
+            with self._lock:
+                self._entries[did] = (document, time.monotonic() + self._ttl)
+                self._entries.move_to_end(did)
+                while len(self._entries) > self._max:
+                    self._entries.popitem(last=False)
+        return document
+
+
+# -- busy limits ---------------------------------------------------------------
+
+
+class _CheckSlots:
+    """Credential checks in progress: in all, and per did:web host.
+
+    A check takes a slot before it starts and gives it back when it ends.
+    Past either cap the next check is refused at once, so callers whose DID
+    documents answer slowly cannot hold every slot (or every worker thread).
+    A check counts once against each host it may fetch from. A quarter of
+    ``max_pending`` is kept back for checks of issuers the policy names.
+    Safe to share between threads.
+    """
+
+    def __init__(self, max_pending: int, max_per_host: int) -> None:
+        if max_pending < 1 or max_per_host < 1:
+            raise PolicyError("network.maxPending and network.maxPendingPerHost must be at least 1")
+        self._lock = threading.Lock()
+        self._max_pending = int(max_pending)
+        self._reserved = self._max_pending // 4
+        self._max_per_host = int(max_per_host)
+        self._pending = 0
+        self._per_host: Dict[str, int] = {}
+
+    def take(self, hosts: Iterable[str] = (), trusted: bool = False) -> Optional[str]:
+        """Take a slot; None when taken, else the busy reason."""
+        keys = tuple(dict.fromkeys(hosts))
+        with self._lock:
+            limit = self._max_pending if trusted else self._max_pending - self._reserved
+            if self._pending >= limit:
+                return REASON_BUSY
+            for host in keys:
+                if self._per_host.get(host, 0) >= self._max_per_host:
+                    return REASON_BUSY_ISSUER
+            self._pending += 1
+            for host in keys:
+                self._per_host[host] = self._per_host.get(host, 0) + 1
+            return None
+
+    def give_back(self, hosts: Iterable[str] = ()) -> None:
+        keys = tuple(dict.fromkeys(hosts))
+        with self._lock:
+            self._pending -= 1
+            for host in keys:
+                left = self._per_host.get(host, 1) - 1
+                if left > 0:
+                    self._per_host[host] = left
+                else:
+                    self._per_host.pop(host, None)
+
+
+def _did_web_host(did: Any, pinned: Container[str] = ()) -> Optional[str]:
+    """The host a did:web document or did:webvh log is fetched from, lower
+    case, or None for any other DID and for a pinned one."""
+    if not isinstance(did, str) or did in pinned:
+        return None
+    if did.startswith("did:webvh:"):
+        from vouch.did import webvh as did_webvh
+
+        try:
+            parsed = did_webvh.parse_did_webvh(did)
+        except ValueError:
+            return None
+        host = parsed.host if parsed.port is None else f"{parsed.host}:{parsed.port}"
+        return host.lower()
+    if not did.startswith("did:web:"):
+        return None
+    from vouch.did import web as did_web
+
+    try:
+        return did_web.extract_domain_from_did_web(did).lower()
+    except Exception:  # noqa: BLE001 - not a did:web the verifier would fetch
+        return None
+
+
+def _host_group(host: str) -> str:
+    """The key an unnamed did:web host is counted under: its last two DNS
+    labels, without the port. An IP address counts as itself."""
+    name = host
+    if name.startswith("["):
+        return name.split("]", 1)[0] + "]"
+    if name.count(":") == 1:
+        name = name.split(":", 1)[0]
+    try:
+        ipaddress.ip_address(name)
+        return name
+    except ValueError:
+        pass
+    labels = [label for label in name.rstrip(".").split(".") if label]
+    return ".".join(labels[-2:]) if labels else name
+
+
+def _fetch_hosts(
+    credential: Dict[str, Any], pinned: Container[str] = (), named: Container[str] = ()
+) -> Tuple[str, ...]:
+    """Every did:web host a check of ``credential`` may fetch from: the
+    issuer's, and each delegation link's, once each. A named DID's host
+    counts as itself; any other under :func:`_host_group`."""
+    dids: List[Any] = [_claimed_issuer(credential)]
+    subject = credential.get("credentialSubject")
+    chain = subject.get("delegationChain") if isinstance(subject, dict) else None
+    if isinstance(chain, list):
+        for link in chain:
+            if isinstance(link, dict):
+                dids.append(link.get("issuer"))
+                dids.append(link.get("subject"))
+    keys: "OrderedDict[str, None]" = OrderedDict()
+    for did in dids:
+        host = _did_web_host(did, pinned)
+        if host is None:
+            continue
+        keys[host if did in named else _host_group(host)] = None
+    return tuple(keys)

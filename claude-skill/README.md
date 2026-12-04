@@ -108,8 +108,9 @@ The skill fires on any of these (and many natural-language variants):
 - `did:web`, `did:key`, `did:vouch`, DID Document, Verifiable Credential
 - `eddsa-jcs-2022`, `mldsa44-jcs-2024`
 - BitstringStatusList, revocation registry
-- SessionVoucher, Heartbeat Protocol, trust entropy, canary commitment
+- SessionVoucher, Heartbeat Protocol, trust decay, canary commitment
 - Identity Sidecar, vouch-sidecar
+- vouch-policy.json, `vouch policy`, `VOUCH_KEY`, `vouch.guard`
 - delegation chain, parentProofValue
 
 See `SKILL.md` for the full description string.
@@ -129,11 +130,13 @@ PRs that improve the reference files are welcome.
 
 Same license as the main Vouch Protocol repository (Apache-2.0).
 
-## Framework integration packages
+## Framework integrations
 
-Standalone, separately installable packages that wrap a specific framework:
-`vouch-langchain`, `vouch-langgraph`, `vouch-crewai`, `vouch-mcp`, `vouch-a2a`, `vouch-goose`, `vouch-mlflow`, and
-`vouch-safetensors`. Each issues a verifiable credential per tool call, with
-optional delegation back to a human principal. The integrations are also
-available from the main package, for example
-`from vouch.integrations.langchain.tool import VouchSignerTool`.
+The framework integrations ship in the main package, one extra for each:
+`pip install "vouch-protocol[langchain]"`, and likewise `langgraph`, `crewai`,
+`autogen`, `openai`, `a2a`, `goose`, `mlflow`, `safetensors`, `n8n`, `adk`,
+`vertex` and `streamlit`. Each issues a verifiable credential per tool call, with
+optional delegation back to a human principal, for example
+`from vouch.integrations.langchain import sign_tools`. The MCP signer is
+`pip install vouch-mcp-signer` (or the `mcp-signer` extra). Guards read one
+policy file, `vouch-policy.json`; `vouch policy init` writes a starter.

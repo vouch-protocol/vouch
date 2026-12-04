@@ -1,4 +1,4 @@
-"""Tests for the reference validator HTTP transport (vouch/validator_server.py)."""
+"""Tests for the reference validator HTTP transport (vouch/servers/validator/server.py)."""
 
 import pytest
 from _heartbeat_keys import resolve, signed_session  # noqa: E402
@@ -7,13 +7,17 @@ pytest.importorskip("fastapi", reason="fastapi not installed")
 from fastapi.testclient import TestClient
 
 from vouch import Signer, generate_identity
-from vouch.heartbeat import HeartbeatSession, HeartbeatValidator
-from vouch.quorum import HeartbeatQuorum, QuorumValidator
-from vouch import data_integrity
-from vouch.attribution import _pub_from_jwk  # reuse the Ed25519 JWK -> pubkey helper
-from vouch.validator_server import create_validator_app
+from vouch.heartbeat.session import HeartbeatSession
+from vouch.heartbeat.validator import HeartbeatValidator
+from vouch.heartbeat.quorum import HeartbeatQuorum, QuorumValidator
+from vouch.crypto import data_integrity
+from vouch.profiles.media.attribution import _pub_from_jwk  # reuse the Ed25519 JWK -> pubkey helper
+from vouch.servers.validator.server import create_validator_app
 
 AGENT_DID = "did:web:agent.example.com"
+# The server's own validator: the signer_identity fixture's DID. A server signs
+# only vouchers its own validator issues, so it is one of the quorum.
+SERVER_DID = "did:web:validator.example.com"
 
 
 @pytest.fixture
@@ -23,13 +27,10 @@ def signer_identity():
 
 
 def _quorum():
+    dids = [SERVER_DID, "did:web:v2.example.com", "did:web:v3.example.com"]
     validators = [
-        QuorumValidator(
-            validator=HeartbeatValidator(
-                key_resolver=resolve, validator_did=f"did:web:v{i}.example.com"
-            )
-        )
-        for i in range(1, 4)
+        QuorumValidator(validator=HeartbeatValidator(key_resolver=resolve, validator_did=did))
+        for did in dids
     ]
     return HeartbeatQuorum(validators=validators, threshold=2)  # 2-of-3
 
@@ -118,17 +119,16 @@ def test_replayed_heartbeat_rejected(client):
     req = signed_session(AGENT_DID).build_request().to_dict()
     assert client.post("/heartbeat", json=req).json()["ok"] is True
     # Replaying the exact same request is stale; quorum should not approve.
+    # The refusal is a 4xx with its reasons.
     replay = client.post("/heartbeat", json=req)
-    assert replay.status_code == 200
+    assert replay.status_code == 422
     assert replay.json()["ok"] is False
 
 
 def test_single_validator_coordinator(signer_identity):
     _, signer = signer_identity
     app = create_validator_app(
-        coordinator=HeartbeatValidator(
-            key_resolver=resolve, validator_did="did:web:solo.example.com"
-        ),
+        coordinator=HeartbeatValidator(key_resolver=resolve, validator_did=SERVER_DID),
         signer=signer,
     )
     c = TestClient(app)
@@ -272,7 +272,7 @@ def _clocked_client(signer):
     now = [datetime.now(timezone.utc).replace(microsecond=0)]
     validator = HeartbeatValidator(
         key_resolver=resolve,
-        validator_did="did:web:solo.example.com",
+        validator_did=SERVER_DID,
         voucher_valid_seconds=120,
         clock=lambda: now[0],
     )
@@ -350,8 +350,8 @@ def test_the_app_can_be_made_on_a_thread_with_no_event_loop(signer_identity):
 def test_the_memory_stores_work_across_event_loops_and_threads():
     import asyncio
 
-    from vouch.nonce import MemoryNonceTracker
-    from vouch.revocation import HTTPRevocationStore, MemoryRevocationStore, RevocationRecord
+    from vouch.replay import MemoryNonceTracker
+    from vouch.status.registry import HTTPRevocationStore, MemoryRevocationStore, RevocationRecord
 
     store = _in_a_thread(MemoryRevocationStore)
     record = RevocationRecord(did=AGENT_DID, revoked_at=1, reason="test")
@@ -385,7 +385,7 @@ def test_the_memory_stores_work_across_event_loops_and_threads():
 def test_an_issued_at_that_is_not_a_string_is_a_bad_request(signer_identity, issued_at):
     _, signer = signer_identity
     app = create_validator_app(
-        coordinator=HeartbeatValidator(key_resolver=resolve, validator_did="did:web:v.example"),
+        coordinator=HeartbeatValidator(key_resolver=resolve, validator_did=SERVER_DID),
         signer=signer,
     )
     req = signed_session(AGENT_DID).build_request().to_dict()
@@ -399,13 +399,13 @@ def test_an_issued_at_that_is_not_a_string_is_a_bad_request(signer_identity, iss
 def test_an_unreadable_issued_at_is_refused_not_a_500(signer_identity, issued_at):
     _, signer = signer_identity
     app = create_validator_app(
-        coordinator=HeartbeatValidator(key_resolver=resolve, validator_did="did:web:v.example"),
+        coordinator=HeartbeatValidator(key_resolver=resolve, validator_did=SERVER_DID),
         signer=signer,
     )
     req = signed_session(AGENT_DID).build_request().to_dict()
     req["issued_at"] = issued_at
     r = TestClient(app, raise_server_exceptions=False).post("/heartbeat", json=req)
-    assert r.status_code == 200
+    assert r.status_code == 422
     body = r.json()
     assert body["ok"] is False and body["reasons"][0].startswith("schema_invalid:issued_at")
 
@@ -448,7 +448,7 @@ class _DownRegistry:
     """A registry whose store is unreachable."""
 
     async def is_revoked(self, did):
-        from vouch.revocation import RevocationUnavailable
+        from vouch.status.registry import RevocationUnavailable
 
         raise RevocationUnavailable("revocation store unavailable")
 
@@ -525,7 +525,7 @@ class _FlakyRegistry:
         self.down = False
 
     async def is_revoked(self, did):
-        from vouch.revocation import RevocationUnavailable
+        from vouch.status.registry import RevocationUnavailable
 
         if self.down:
             raise RevocationUnavailable("revocation store unavailable")

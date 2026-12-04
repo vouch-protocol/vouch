@@ -26,9 +26,9 @@
 package robotics
 
 import (
-	"crypto/ed25519"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -44,12 +44,22 @@ func HashFusedOutput(output []byte) string {
 	return mb64(sum[:])
 }
 
-// FusionInputsDigest returns a deterministic multibase digest over an ordered
-// list of input frame hashes. The digest commits to the exact inputs and their
-// order, so adding, removing, or reordering an input changes it. Reproduced
-// byte-identically across language SDKs: the SHA-256 is taken over the UTF-8
-// bytes of the hashes joined by "\n".
+// Input-digest versions. Version 1 is SHA-256 over the hashes joined by "\n"
+// (refuses a hash containing "\n"); version 2, the default for new
+// attestations, is SHA-256 over the JCS JSON array of the hashes.
+const (
+	InputsDigestV1 = "1"
+	InputsDigestV2 = "2"
+)
+
+// FusionInputsDigest returns the version 2 multibase digest over an ordered
+// list of input frame hashes. It commits to the exact inputs and their order.
 func FusionInputsDigest(inputFrameHashes []string) (string, error) {
+	return FusionInputsDigestVersion(inputFrameHashes, InputsDigestV2)
+}
+
+// FusionInputsDigestVersion is FusionInputsDigest under a named version.
+func FusionInputsDigestVersion(inputFrameHashes []string, version string) (string, error) {
 	if len(inputFrameHashes) == 0 {
 		return "", errors.New("robotics: input_frame_hashes must be a non-empty list")
 	}
@@ -58,8 +68,28 @@ func FusionInputsDigest(inputFrameHashes []string) (string, error) {
 			return "", errors.New("robotics: each input frame hash must be a non-empty string")
 		}
 	}
-	sum := sha256.Sum256([]byte(strings.Join(inputFrameHashes, "\n")))
-	return mb64(sum[:]), nil
+	switch version {
+	case InputsDigestV2:
+		arr := make([]any, len(inputFrameHashes))
+		for i, h := range inputFrameHashes {
+			arr[i] = h
+		}
+		c, err := signer.Canonicalize(arr)
+		if err != nil {
+			return "", err
+		}
+		sum := sha256.Sum256(c)
+		return mb64(sum[:]), nil
+	case InputsDigestV1:
+		for _, h := range inputFrameHashes {
+			if strings.Contains(h, "\n") {
+				return "", errors.New("robotics: a version 1 input digest cannot carry a hash containing a newline")
+			}
+		}
+		sum := sha256.Sum256([]byte(strings.Join(inputFrameHashes, "\n")))
+		return mb64(sum[:]), nil
+	}
+	return "", errors.New("robotics: unknown inputs digest version")
 }
 
 // BuildFusedAttestationOptions configures BuildFusedAttestation. Provide either
@@ -122,12 +152,13 @@ func BuildFusedAttestation(robotSigner *signer.Signer, opts BuildFusedAttestatio
 		inputHashes[i] = h
 	}
 	subject := map[string]any{
-		"id":               opts.RobotDID,
-		"fusionMethod":     opts.FusionMethod,
-		"fusedOutputHash":  fusedOutputHash,
-		"inputFrameHashes": inputHashes,
-		"inputsDigest":     inputsDigest,
-		"capturedAt":       iso(captured),
+		"id":                  opts.RobotDID,
+		"fusionMethod":        opts.FusionMethod,
+		"fusedOutputHash":     fusedOutputHash,
+		"inputFrameHashes":    inputHashes,
+		"inputsDigest":        inputsDigest,
+		"inputsDigestVersion": InputsDigestV2,
+		"capturedAt":          iso(captured),
 	}
 
 	cred := map[string]any{
@@ -137,38 +168,44 @@ func BuildFusedAttestation(robotSigner *signer.Signer, opts BuildFusedAttestatio
 		"validFrom":         iso(issued),
 		"credentialSubject": subject,
 	}
+	if err := signer.CheckLifetime(opts.ValidSeconds); err != nil {
+		return nil, err
+	}
 	if opts.ValidSeconds > 0 {
 		cred["validUntil"] = iso(issued.Add(time.Duration(opts.ValidSeconds) * time.Second))
 	}
 	return robotSigner.AttachProof(cred)
 }
 
-// VerifyFusedAttestation verifies a FusedPerceptionAttestation: the robot's
-// proof, that the digest over the listed inputs reproduces the attested
-// inputsDigest (so the inputs are internally consistent and tamper-evident),
-// and, when the raw fusedOutput is supplied, that its hash reproduces the
-// attested fusedOutputHash. Returns (ok, credentialSubject).
-func VerifyFusedAttestation(cred map[string]any, pub ed25519.PublicKey, fusedOutput []byte) (bool, map[string]any) {
-	ok, subject := verifyTyped(cred, pub, FusedPerceptionType)
-	if !ok || subject == nil {
+// VerifyFusedAttestation verifies a FusedPerceptionAttestation: the proof
+// bound to the robot as issuer (who must also be credentialSubject.id),
+// validFrom present and the window current at now (zero = host clock), the
+// digest over the listed inputs under the stated inputsDigestVersion (absent =
+// "1") reproduces inputsDigest, and, when the raw fusedOutput is supplied, its
+// hash reproduces fusedOutputHash. Returns (ok, credentialSubject).
+func VerifyFusedAttestation(cred map[string]any, keys Keys, fusedOutput []byte, now time.Time) (bool, map[string]any) {
+	r := verifyBound(cred, keys, FusedPerceptionType, WindowFromRequired, now)
+	if !selfAttested(r) {
 		return false, nil
 	}
-
-	fusedOutputHash, _ := subject["fusedOutputHash"].(string)
+	subject := r.Subject
+	fusedOutputHash := nonEmptyStr(subject, "fusedOutputHash")
 	inputs := stringSlice(subject["inputFrameHashes"])
 	if fusedOutputHash == "" || len(inputs) == 0 {
 		return false, nil
 	}
-
-	digest, err := FusionInputsDigest(inputs)
-	if err != nil {
+	version := InputsDigestV1
+	if v, present := subject["inputsDigestVersion"]; present {
+		s, ok := v.(string)
+		if !ok || (s != InputsDigestV1 && s != InputsDigestV2) {
+			return false, nil
+		}
+		version = s
+	}
+	digest, err := FusionInputsDigestVersion(inputs, version)
+	if err != nil || digest != subject["inputsDigest"] {
 		return false, nil
 	}
-	attested, _ := subject["inputsDigest"].(string)
-	if digest != attested {
-		return false, nil
-	}
-
 	if fusedOutput != nil && HashFusedOutput(fusedOutput) != fusedOutputHash {
 		return false, nil
 	}
@@ -180,6 +217,9 @@ func VerifyFusedAttestation(cred map[string]any, pub ed25519.PublicKey, fusedOut
 // missing lists the input frame hashes that do not appear as a recorded frame,
 // so a dropped or substituted fused input is named rather than hidden.
 func VerifyFusionInputs(cred map[string]any, logEntries []map[string]any) (bool, []string) {
+	if cred == nil {
+		return false, []string{}
+	}
 	recorded := make(map[string]struct{}, len(logEntries))
 	for _, e := range logEntries {
 		if h, ok := e["frameHash"].(string); ok && h != "" {
@@ -187,9 +227,24 @@ func VerifyFusionInputs(cred map[string]any, logEntries []map[string]any) (bool,
 		}
 	}
 	subject, _ := cred["credentialSubject"].(map[string]any)
-	inputs := stringSlice(subject["inputFrameHashes"])
+	raw, _ := subject["inputFrameHashes"].([]any)
+	if len(raw) == 0 {
+		// A missing or empty input list is malformed: fail closed.
+		if xs, ok := subject["inputFrameHashes"].([]string); ok && len(xs) > 0 {
+			for _, x := range xs {
+				raw = append(raw, x)
+			}
+		} else {
+			return false, []string{}
+		}
+	}
 	missing := []string{}
-	for _, h := range inputs {
+	for _, x := range raw {
+		h, ok := x.(string)
+		if !ok {
+			missing = append(missing, fmt.Sprint(x))
+			continue
+		}
 		if _, ok := recorded[h]; !ok {
 			missing = append(missing, h)
 		}

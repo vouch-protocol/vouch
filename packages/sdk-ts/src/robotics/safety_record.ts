@@ -17,14 +17,13 @@
  * reuses the black-box chain semantics so the two logs verify the same way.
  */
 
-import * as crypto from 'crypto';
-
-import { verifyProof } from '../data-integrity';
 import type { Signer } from '../signer';
 import { VC_CONTEXT_V2, VOUCH_CONTEXT_V1 } from '../vc';
 
-import { GENESIS_PREV_HASH, entryHash, verifyBlackboxChain } from './blackbox';
+import { GENESIS_PREV_HASH, entryHash, verifyBlackboxChain, verifyChainAgainstHead } from './blackbox';
 import { RoboticsError } from './identity';
+import { type Keys, sameJson, verifyRoboticsCredential } from './verify';
+import { lifetimeMs } from '../lifetime';
 
 export const SAFETY_RECORD_TYPE = 'RobotSafetyRecordCredential';
 export const SAFETY_LOG_VERSION = '1.0';
@@ -203,7 +202,7 @@ export async function buildSafetyRecord(
     credentialSubject: subject,
   };
   if (opts.validSeconds !== undefined) {
-    credential.validUntil = iso(new Date(issued.getTime() + opts.validSeconds * 1000));
+    credential.validUntil = iso(new Date(issued.getTime() + lifetimeMs(opts.validSeconds)));
   }
   return signer.attachProof(credential);
 }
@@ -230,30 +229,46 @@ export function validateSafetySummary(summary: Record<string, unknown>): void {
   }
 }
 
+export interface VerifySafetyRecordOptions {
+  /** The ledger entries: they must link, end at the summary's logHead with exactly totalEvents entries, and reproduce the counts. */
+  entries?: Array<Record<string, unknown>>;
+  /** The record must be about this robot. */
+  robotDid?: string;
+  /** The issuer must be in this set. */
+  trustedIssuers?: Set<string>;
+  now?: Date | string;
+}
+
 /**
- * Verify a RobotSafetyRecordCredential: the issuer's proof and the structural
- * validity of the embedded summary. Returns { ok, subject }.
+ * Verify a RobotSafetyRecordCredential: the proof bound to the issuer,
+ * validFrom present and the window current, and the structural validity of the
+ * embedded summary, plus the checks in `opts`. Returns { ok, subject }.
  */
 export function verifySafetyRecord(
   credential: Record<string, unknown>,
-  publicKey: crypto.KeyObject
+  keys: Keys,
+  opts: VerifySafetyRecordOptions = {}
 ): { ok: boolean; subject?: Record<string, unknown> } {
-  const typeField = credential.type;
-  const types = Array.isArray(typeField) ? typeField : [typeField];
-  if (!types.includes(SAFETY_RECORD_TYPE)) return { ok: false };
-
-  try {
-    if (!verifyProof(credential, publicKey)) return { ok: false };
-  } catch {
-    return { ok: false };
-  }
-
-  const subject = (credential.credentialSubject ?? {}) as Record<string, unknown>;
+  const r = verifyRoboticsCredential(credential, keys, SAFETY_RECORD_TYPE, {
+    window: 'from_required',
+    now: opts.now,
+    trustedIssuers: opts.trustedIssuers,
+  });
+  if (!r.ok) return { ok: false };
+  const subject = r.subject;
   try {
     validateSafetySummary(subject);
   } catch (e) {
     if (e instanceof RoboticsError) return { ok: false };
     throw e;
+  }
+  if (opts.robotDid !== undefined && subject.id !== opts.robotDid) return { ok: false };
+  if (opts.entries !== undefined) {
+    if (!verifyChainAgainstHead(opts.entries, subject.logHead, subject.totalEvents).ok) return { ok: false };
+    const recount = summarizeEntries(opts.entries);
+    if (!sameJson(recount.eventCounts, subject.eventCounts) || !sameJson(recount.severityCounts, subject.severityCounts)) {
+      return { ok: false };
+    }
   }
   return { ok: true, subject };
 }

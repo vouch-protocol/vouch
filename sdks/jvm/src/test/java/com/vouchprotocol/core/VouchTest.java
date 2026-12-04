@@ -293,7 +293,11 @@ class VouchTest {
         String ml = field(extractObject(vec, vec.indexOf("\"mldsa44\"")), "public_key_b64");
         String composite = extractObject(vec, vec.indexOf("\"signed_credential\""));
         String now = "2026-04-26T10:02:00Z";
-        assertTrue(Vouch.verifyWithKeys(composite, ed, ml, now, 30, "[]", false).contains("\"valid\":true"));
+        // The earlier composite post-quantum proof is refused in 4.0, even with
+        // both keys: the profile is a proof set of two separate proofs only.
+        String withBoth = Vouch.verifyWithKeys(composite, ed, ml, now, 30, "[]", false);
+        assertTrue(withBoth.contains("\"proofValid\":false"), withBoth);
+        assertTrue(withBoth.contains("\"valid\":false"), withBoth);
         assertTrue(Vouch.verifyWithKeys(composite, ed, null, now, 30, "[]", false).contains("\"proofValid\":false"));
         // A single classical proof: fine alone, refused once post-quantum is required.
         String kp = Vouch.generateEd25519();

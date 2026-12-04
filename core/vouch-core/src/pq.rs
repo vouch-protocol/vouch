@@ -57,10 +57,14 @@ impl MlDsa44KeyPair {
                 "the ML-DSA-44 public key does not match its private key".into(),
             ));
         }
-        Ok(Self {
+        let pair = Self {
             secret_bytes: sk_arr,
             public_bytes: pk_arr,
-        })
+        };
+        // The stack copy of the secret is wiped; the pair wipes its own on drop.
+        let mut sk_arr = sk_arr;
+        zeroize::Zeroize::zeroize(&mut sk_arr);
+        Ok(pair)
     }
 
     /// The 1312-byte public key.
@@ -82,6 +86,13 @@ impl MlDsa44KeyPair {
             .try_sign(message, &[])
             .map_err(|e| CoreError::Crypto(format!("ml-dsa sign: {e}")))?;
         Ok(sig.to_vec())
+    }
+}
+
+impl Drop for MlDsa44KeyPair {
+    /// Wipe the secret key from memory when the pair goes away.
+    fn drop(&mut self) {
+        zeroize::Zeroize::zeroize(&mut self.secret_bytes);
     }
 }
 

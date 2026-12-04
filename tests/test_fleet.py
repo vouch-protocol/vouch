@@ -1,5 +1,5 @@
 """
-Tests for cross-device identity by per-device keys and delegation (vouch.fleet).
+Tests for cross-device identity by per-device keys and delegation (vouch.identity.fleet).
 
 The model: a root identity delegates scoped, time-bound authority to a device's
 own DID; the device signs with its own key chained under that grant; a verifier
@@ -8,7 +8,8 @@ ties the device's action back to the trusted root. The device key never travels.
 
 import pytest
 
-from vouch import Agent, DeviceRegistry, enroll_device, verify_delegated_chain
+from vouch import Agent
+from vouch.identity.fleet import DeviceRegistry, enroll_device, verify_delegated_chain
 
 
 def _root_and_device():

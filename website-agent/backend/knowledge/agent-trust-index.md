@@ -38,7 +38,7 @@ is reported only when the evidence checks out, and each comes with a reason
 
 The score stays 60 for the DID and 40 for the key. The fix lines in the output
 say what was found, so you can see what to publish next. Every document is
-fetched with `vouch.ssrf.fetch_json`: https only, public addresses, a pinned
+fetched with `vouch.net.ssrf.fetch_json`: https only, public addresses, a pinned
 connection, redirects re-checked, and limits on size and time.
 
 ## The first sweep

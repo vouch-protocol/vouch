@@ -1,0 +1,478 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vouch-protocol.com/schemas/vouch-policy-1.json",
+  "title": "Vouch Protocol policy, version 1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "version": {
+      "const": 1
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 4096
+    },
+    "target": {
+      "$ref": "#/$defs/name"
+    },
+    "trust": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "issuers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/did"
+          },
+          "uniqueItems": true,
+          "maxItems": 10000
+        },
+        "keys": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/root"
+          },
+          "maxProperties": 10000,
+          "additionalProperties": {
+            "oneOf": [
+              {
+                "$ref": "#/$defs/multikey"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "ed25519"
+                ],
+                "properties": {
+                  "ed25519": {
+                    "$ref": "#/$defs/multikey"
+                  },
+                  "mldsa44": {
+                    "$ref": "#/$defs/multikey"
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "roots": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/root"
+          },
+          "uniqueItems": true,
+          "maxItems": 10000
+        },
+        "acceptDelegates": {
+          "type": "boolean"
+        },
+        "allowAnyIssuer": {
+          "type": "boolean"
+        }
+      }
+    },
+    "credential": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "maxLifetime": {
+          "$ref": "#/$defs/duration"
+        },
+        "maxPresentationLifetime": {
+          "$ref": "#/$defs/duration"
+        },
+        "clockSkew": {
+          "$ref": "#/$defs/duration"
+        },
+        "requirePostQuantum": {
+          "type": "boolean"
+        },
+        "maxBytes": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 4194304
+        }
+      }
+    },
+    "checks": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "revocation": {
+          "type": "boolean"
+        },
+        "chain": {
+          "enum": [
+            "auto",
+            "required",
+            "optional"
+          ]
+        },
+        "requireResource": {
+          "type": "boolean"
+        }
+      }
+    },
+    "rules": {
+      "type": "array",
+      "maxItems": 10000,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "did",
+          "allow"
+        ],
+        "properties": {
+          "did": {
+            "anyOf": [
+              {
+                "const": "*"
+              },
+              {
+                "$ref": "#/$defs/did"
+              }
+            ]
+          },
+          "allow": {
+            "type": "array",
+            "maxItems": 10000,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "action",
+                "resource"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "maxLength": 256
+                },
+                "action": {
+                  "$ref": "#/$defs/name"
+                },
+                "target": {
+                  "$ref": "#/$defs/name"
+                },
+                "resource": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4096
+                },
+                "tier": {
+                  "$ref": "#/$defs/tier"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "freshness": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "defaultTier": {
+          "$ref": "#/$defs/tier"
+        },
+        "authorityEpochMaxStep": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000000
+        },
+        "tiers": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "routine": {
+              "$ref": "#/$defs/tierSettings"
+            },
+            "sensitive": {
+              "$ref": "#/$defs/tierSettings"
+            },
+            "critical": {
+              "$ref": "#/$defs/tierSettings"
+            }
+          }
+        }
+      }
+    },
+    "network": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "replayStore": {
+          "type": "string",
+          "pattern": "^(memory|(redis|rediss|unix)://.+)$"
+        },
+        "didResolution": {
+          "type": "boolean"
+        },
+        "fetchHosts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/host"
+          },
+          "uniqueItems": true,
+          "maxItems": 1000
+        },
+        "fetchBudget": {
+          "$ref": "#/$defs/duration"
+        },
+        "allowedHosts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/host"
+          },
+          "uniqueItems": true,
+          "maxItems": 1000
+        },
+        "allowedOrigins": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?|chrome-extension://[a-p]{32}|moz-extension://[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$"
+          },
+          "uniqueItems": true,
+          "maxItems": 1000
+        },
+        "workers": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 256
+        },
+        "maxPending": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65536
+        },
+        "maxPendingPerHost": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 65536
+        }
+      }
+    },
+    "heartbeat": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "trustedValidators": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/did"
+          },
+          "uniqueItems": true,
+          "maxItems": 16
+        },
+        "quorum": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16
+        },
+        "client": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "validator": {
+              "type": "string",
+              "pattern": "^https?://"
+            },
+            "interval": {
+              "$ref": "#/$defs/duration"
+            }
+          }
+        },
+        "validator": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "agents": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/did"
+              },
+              "uniqueItems": true,
+              "maxItems": 100000
+            },
+            "acceptAnyDidKey": {
+              "type": "boolean"
+            },
+            "interval": {
+              "$ref": "#/$defs/duration"
+            },
+            "maxMissed": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000
+            },
+            "voucherValidity": {
+              "$ref": "#/$defs/duration"
+            },
+            "requireAudience": {
+              "type": "boolean"
+            },
+            "quorumMembers": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/did"
+              },
+              "uniqueItems": true,
+              "anyOf": [
+                {
+                  "maxItems": 0
+                },
+                {
+                  "minItems": 2,
+                  "maxItems": 16
+                }
+              ]
+            },
+            "initialTrust": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "decayLambda": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 10
+            },
+            "maxTtl": {
+              "$ref": "#/$defs/duration"
+            },
+            "scope": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/name"
+              },
+              "minItems": 1,
+              "maxItems": 64
+            },
+            "maxRequestAge": {
+              "$ref": "#/$defs/duration"
+            },
+            "requireActionLeafHashes": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    },
+    "signing": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "defaultValidity": {
+          "$ref": "#/$defs/duration"
+        },
+        "maxValidity": {
+          "$ref": "#/$defs/duration"
+        },
+        "hybrid": {
+          "type": "boolean"
+        },
+        "consent": {
+          "enum": [
+            "never",
+            "first-use",
+            "always"
+          ]
+        },
+        "allowAnyAction": {
+          "type": "boolean"
+        },
+        "allowGrants": {
+          "type": "boolean"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+    },
+    "did": {
+      "type": "string",
+      "maxLength": 2048,
+      "pattern": "^did:[a-z0-9]+:[^\\s]+$"
+    },
+    "root": {
+      "type": "string",
+      "maxLength": 2048,
+      "pattern": "^(did:[a-z0-9]+:[^\\s]+|[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+)$"
+    },
+    "host": {
+      "type": "string",
+      "maxLength": 253,
+      "pattern": "^[A-Za-z0-9.-]+(:[0-9]{1,5})?$"
+    },
+    "multikey": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 4096,
+      "pattern": "^z[1-9A-HJ-NP-Za-km-z]+$"
+    },
+    "duration": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]{0,8})(s|m|h|d)$"
+    },
+    "tier": {
+      "enum": [
+        "routine",
+        "sensitive",
+        "critical"
+      ]
+    },
+    "tierSettings": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "statusMaxAge": {
+          "$ref": "#/$defs/duration"
+        },
+        "requireSession": {
+          "type": "boolean"
+        },
+        "trustThreshold": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "authority": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enforceEpoch": {
+              "type": "boolean"
+            },
+            "requireLiveCosign": {
+              "type": "boolean"
+            }
+          }
+        },
+        "intentSealMaxAge": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^(0|[1-9][0-9]{0,8})(s|m|h|d)$"
+        }
+      }
+    }
+  }
+}

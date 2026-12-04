@@ -4,9 +4,9 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from vouch import receipts
+from vouch.profiles.reputation import receipts
 from vouch.timefmt import ProtocolTimeError
-from vouch.transport import rendezvous
+from vouch.profiles.transport import rendezvous
 
 
 def test_receipts_parse_the_strict_grammar():
@@ -21,26 +21,50 @@ def test_receipts_parse_the_strict_grammar():
 
 
 def test_reputation_policy_refuses_a_naive_at():
-    from vouch.reputation_policy import ReputationPolicy, evaluate_reputation
+    from vouch.profiles.reputation.policy import ReputationPolicy, evaluate_reputation
 
     policy = ReputationPolicy(min_composite=0.0, max_age_seconds=60)
     value = {"composite": 0.9, "dimensions": {}}
     with pytest.raises(ProtocolTimeError):
-        evaluate_reputation(value, policy, at=datetime(2026, 4, 26))
-    assert evaluate_reputation(value, policy, at=datetime.now(timezone.utc)).allowed
+        evaluate_reputation(
+            value,
+            policy,
+            subject="did:web:a.example.com",
+            at=datetime(2026, 4, 26),
+            allow_unsigned=True,
+        )
+    assert evaluate_reputation(
+        value,
+        policy,
+        subject="did:web:a.example.com",
+        at=datetime.now(timezone.utc),
+        allow_unsigned=True,
+    ).allowed
 
 
-def test_reputation_snapshot_with_a_loose_valid_from_is_unusable():
-    from vouch.reputation_ledger import REPUTATION_CREDENTIAL_TYPE
-    from vouch.reputation_policy import ReputationPolicy, evaluate_reputation
+def test_reputation_snapshot_with_a_loose_valid_from_is_unusable(monkeypatch):
+    import vouch.profiles.reputation.policy as rp
+
+    monkeypatch.setattr(rp, "verify_reputation_credential", lambda v, k: (True, {}))
+    from vouch.profiles.reputation.ledger import REPUTATION_CREDENTIAL_TYPE
+    from vouch.profiles.reputation.policy import ReputationPolicy, evaluate_reputation
 
     policy = ReputationPolicy(min_composite=0.0, max_age_seconds=60)
     snapshot = {
         "type": ["VerifiableCredential", REPUTATION_CREDENTIAL_TYPE],
         "validFrom": "2026-04-26 10:00:00Z",
-        "credentialSubject": {"score": {"composite": 0.9, "dimensions": {}}},
+        "credentialSubject": {
+            "id": "did:web:a.example.com",
+            "score": {"composite": 0.9, "dimensions": {}},
+        },
     }
-    decision = evaluate_reputation(snapshot, policy, at=datetime.now(timezone.utc))
+    decision = evaluate_reputation(
+        snapshot,
+        policy,
+        subject="did:web:a.example.com",
+        public_key="k",
+        at=datetime.now(timezone.utc),
+    )
     assert not decision.allowed
     assert "snapshot has no usable validFrom" in decision.failures
 

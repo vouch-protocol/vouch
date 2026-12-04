@@ -10,9 +10,11 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from vouch import Signer, generate_identity, multikey
-from vouch.heartbeat import HeartbeatSession, HeartbeatValidator
-from vouch.merkle import (
+from vouch import Signer, generate_identity
+from vouch.crypto import multikey
+from vouch.heartbeat.session import HeartbeatSession
+from vouch.heartbeat.validator import HeartbeatValidator
+from vouch.crypto.merkle import (
     MerkleTree,
     compute_action_merkle_root,
     hash_leaf,

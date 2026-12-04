@@ -11,6 +11,7 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -36,9 +37,19 @@ type authorityVector struct {
 			CurrentStatus  *string `json:"current_status"`
 			LiveCosignOK   *bool   `json:"live_cosign_ok"`
 			ExpectedAllow  bool    `json:"expected_allow"`
+			ExpectedError  bool    `json:"expected_error"`
 			ExpectedReason string  `json:"expected_reason"`
 		} `json:"cases"`
 	} `json:"freshness"`
+	VerifyCases struct {
+		Now   string `json:"now"`
+		Skew  int64  `json:"skew"`
+		Cases []struct {
+			Name           string `json:"name"`
+			CredentialText string `json:"credential_text"`
+			ExpectedValid  bool   `json:"expected_valid"`
+		} `json:"cases"`
+	} `json:"verify_cases"`
 }
 
 func loadAuthorityVector(t *testing.T) authorityVector {
@@ -116,11 +127,16 @@ func TestAuthorityStateVerifiesAndRejectsTamper(t *testing.T) {
 func TestAuthorityStateFreshnessCasesMatch(t *testing.T) {
 	v := loadAuthorityVector(t)
 	for _, c := range v.Freshness.Cases {
-		status := ""
-		if c.CurrentStatus != nil {
-			status = *c.CurrentStatus
+		verdict, err := EvaluateAuthorityFreshness(c.Tier, c.VoucherEpoch, c.LastSeenEpoch, c.CurrentStatus, c.LiveCosignOK)
+		if c.ExpectedError {
+			if err == nil {
+				t.Fatalf("%s: expected an error, got %+v", c.Name, verdict)
+			}
+			continue
 		}
-		verdict := EvaluateAuthorityFreshness(c.Tier, c.VoucherEpoch, c.LastSeenEpoch, status, c.LiveCosignOK)
+		if err != nil {
+			t.Fatalf("%s: unexpected error %v", c.Name, err)
+		}
 		if verdict.Allow != c.ExpectedAllow {
 			t.Fatalf("%s: allow mismatch got %v want %v", c.Name, verdict.Allow, c.ExpectedAllow)
 		}
@@ -148,4 +164,117 @@ func TestAuthorityStateBuildShape(t *testing.T) {
 	if subject["status"].(string) != "active" {
 		t.Fatalf("status mismatch: %v", subject["status"])
 	}
+}
+
+func TestAuthorityStateVerifyCasesMatch(t *testing.T) {
+	v := loadAuthorityVector(t)
+	pubRaw, err := base64.StdEncoding.DecodeString(v.Ed25519.PublicKeyB64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub := ed25519.PublicKey(pubRaw)
+	if len(v.VerifyCases.Cases) == 0 {
+		t.Fatal("vector has no verify_cases")
+	}
+	for _, c := range v.VerifyCases.Cases {
+		cred, err := ParseAuthorityState([]byte(c.CredentialText))
+		valid := false
+		if err == nil {
+			// A refusal by error counts as not valid.
+			res, verr := VerifyAuthorityState(cred, pub, v.VerifyCases.Now, v.VerifyCases.Skew)
+			valid = verr == nil && res.IsValid()
+		}
+		if valid != c.ExpectedValid {
+			t.Errorf("%s: got valid=%v want %v", c.Name, valid, c.ExpectedValid)
+		}
+	}
+}
+
+func TestAuthorityEpochMustBeAWholeNumberInRange(t *testing.T) {
+	good := map[string]int64{"0": 0, "-0": 0, "7": 7, "9007199254740991": MaxAuthorityEpoch}
+	for lit, want := range good {
+		got, ok := authorityEpochOf(json.Number(lit))
+		if !ok || got != want {
+			t.Errorf("%s: got %d ok=%v", lit, got, ok)
+		}
+	}
+	for _, lit := range []string{
+		"9007199254740992", "9223372036854775807", "9223372036854775808", "18446744073709551616",
+		"-1", "5.0", "5.5", "1e2", "5E0", "", "-", "05", "0x5", "NaN", "+5",
+	} {
+		if _, ok := authorityEpochOf(json.Number(lit)); ok {
+			t.Errorf("%s must be refused", lit)
+		}
+	}
+	for _, v := range []any{5.5, -1.0, math.Inf(1), math.NaN(), 9007199254740992.0, "5", true, nil, int64(-1), int64(MaxAuthorityEpoch + 1)} {
+		if _, ok := authorityEpochOf(v); ok {
+			t.Errorf("%v must be refused", v)
+		}
+	}
+}
+
+func TestAuthorityFreshnessEmptyStatusIsNotActive(t *testing.T) {
+	empty := ""
+	one := int64(1)
+	v, _ := EvaluateAuthorityFreshness(ConsequenceSensitive, &one, &one, &empty, nil)
+	if v.Allow || v.Reason != "authority_status_not_active:status=" {
+		t.Fatalf("an empty status must deny, got %+v", v)
+	}
+	if got, _ := EvaluateAuthorityFreshness(ConsequenceSensitive, &one, &one, nil, nil); !got.Allow {
+		t.Fatalf("an unknown status must not deny, got %+v", got)
+	}
+}
+
+func TestAuthorityStateRefusesIssuerObjectAndUnboundProof(t *testing.T) {
+	v := loadAuthorityVector(t)
+	pubRaw, _ := base64.StdEncoding.DecodeString(v.Ed25519.PublicKeyB64)
+	pub := ed25519.PublicKey(pubRaw)
+	signed := func(mutate func(map[string]any)) map[string]any {
+		cred := map[string]any{}
+		raw, _ := json.Marshal(v.UnsignedCredential)
+		_ = json.Unmarshal(raw, &cred)
+		mutate(cred)
+		created, err := time.Parse("2006-01-02T15:04:05Z", v.Created)
+		if err != nil {
+			t.Fatal(err)
+		}
+		proof, err := BuildDataIntegrityProof(cred, BuildProofOptions{
+			PrivateKey:         ed25519.NewKeyFromSeed(mustSeed(t, v)),
+			VerificationMethod: v.VerificationMethod,
+			Created:            created,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cred["proof"] = proofToMap(proof)
+		return cred
+	}
+	valid := func(c map[string]any) bool {
+		res, err := VerifyAuthorityState(c, pub, "2026-07-26T10:02:00Z", 30)
+		return err == nil && res.IsValid()
+	}
+	if !valid(signed(func(map[string]any) {})) {
+		t.Fatal("baseline must verify")
+	}
+	if !valid(signed(func(c map[string]any) { c["type"] = "AuthorityState" })) {
+		t.Error("a string type must be accepted")
+	}
+	if valid(signed(func(c map[string]any) { c["issuer"] = map[string]any{"id": c["issuer"]} })) {
+		t.Error("an issuer object must be refused")
+	}
+	if valid(signed(func(c map[string]any) { c["validFrom"] = nil })) {
+		t.Error("a null validFrom must be refused")
+	}
+	if valid(signed(func(c map[string]any) { c["credentialSubject"].(map[string]any)["status"] = "bogus" })) {
+		t.Error("an unknown status must be refused")
+	}
+}
+
+func mustSeed(t *testing.T, v authorityVector) []byte {
+	t.Helper()
+	seed, err := base64.StdEncoding.DecodeString(v.Ed25519.SeedB64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return seed
 }

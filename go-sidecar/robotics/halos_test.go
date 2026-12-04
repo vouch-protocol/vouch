@@ -58,14 +58,14 @@ func newHalosScenario(t *testing.T) halosScenario {
 
 func TestHalosHappyPathSealsAndVerifies(t *testing.T) {
 	s := newHalosScenario(t)
-	ok, subject := VerifySafetyEvidence(s.ev, s.robot.PublicKeyEd25519(), VerifySafetyEvidenceOptions{Entries: s.rec.Entries()})
+	ok, subject := VerifySafetyEvidence(s.ev, kd(s.ev, s.robot.PublicKeyEd25519()), VerifySafetyEvidenceOptions{Entries: s.rec.Entries()})
 	if !ok {
 		t.Fatal("expected the sealed evidence to verify")
 	}
 	if subject["id"] != s.robot.DID() {
 		t.Fatalf("unexpected subject id: %v", subject["id"])
 	}
-	if n, _ := toInt(subject["entryCount"]); n != 4 {
+	if n, _ := StrictInt(subject["entryCount"]); n != 4 {
 		t.Fatalf("unexpected entry count: %v", subject["entryCount"])
 	}
 	if subject["blackboxHead"] != s.rec.Head() {
@@ -81,11 +81,11 @@ func TestHalosHappyPathSealsAndVerifies(t *testing.T) {
 
 func TestHalosSignatureOnlyPathWithoutEntries(t *testing.T) {
 	s := newHalosScenario(t)
-	ok, subject := VerifySafetyEvidence(s.ev, s.robot.PublicKeyEd25519(), VerifySafetyEvidenceOptions{})
+	ok, subject := VerifySafetyEvidence(s.ev, kd(s.ev, s.robot.PublicKeyEd25519()), VerifySafetyEvidenceOptions{})
 	if !ok {
 		t.Fatal("expected signature-only verification to pass")
 	}
-	if n, _ := toInt(subject["entryCount"]); n != 4 {
+	if n, _ := StrictInt(subject["entryCount"]); n != 4 {
 		t.Fatalf("unexpected entry count: %v", subject["entryCount"])
 	}
 }
@@ -104,7 +104,7 @@ func TestHalosTamperedEntryRejected(t *testing.T) {
 	s := newHalosScenario(t)
 	entries := s.rec.Entries()
 	entries[1]["event"] = "forged_event"
-	if ok, _ := VerifySafetyEvidence(s.ev, s.robot.PublicKeyEd25519(), VerifySafetyEvidenceOptions{Entries: entries}); ok {
+	if ok, _ := VerifySafetyEvidence(s.ev, kd(s.ev, s.robot.PublicKeyEd25519()), VerifySafetyEvidenceOptions{Entries: entries}); ok {
 		t.Fatal("expected a tampered entry to be rejected")
 	}
 }
@@ -113,7 +113,7 @@ func TestHalosTruncatedRecordRejected(t *testing.T) {
 	s := newHalosScenario(t)
 	entries := s.rec.Entries()
 	entries = entries[:len(entries)-1]
-	if ok, _ := VerifySafetyEvidence(s.ev, s.robot.PublicKeyEd25519(), VerifySafetyEvidenceOptions{Entries: entries}); ok {
+	if ok, _ := VerifySafetyEvidence(s.ev, kd(s.ev, s.robot.PublicKeyEd25519()), VerifySafetyEvidenceOptions{Entries: entries}); ok {
 		t.Fatal("expected a truncated record to be rejected")
 	}
 }
@@ -124,7 +124,7 @@ func TestHalosAppendedAfterSealRejected(t *testing.T) {
 	if _, err := s.rec.Record("operator", "resume", map[string]any{"by": "operator-7"}, ""); err != nil {
 		t.Fatal(err)
 	}
-	if ok, _ := VerifySafetyEvidence(s.ev, s.robot.PublicKeyEd25519(), VerifySafetyEvidenceOptions{Entries: s.rec.Entries()}); ok {
+	if ok, _ := VerifySafetyEvidence(s.ev, kd(s.ev, s.robot.PublicKeyEd25519()), VerifySafetyEvidenceOptions{Entries: s.rec.Entries()}); ok {
 		t.Fatal("expected a record extended after sealing to be rejected")
 	}
 }
@@ -133,7 +133,7 @@ func TestHalosReorderedEntriesRejected(t *testing.T) {
 	s := newHalosScenario(t)
 	entries := s.rec.Entries()
 	entries[0], entries[2] = entries[2], entries[0]
-	if ok, _ := VerifySafetyEvidence(s.ev, s.robot.PublicKeyEd25519(), VerifySafetyEvidenceOptions{Entries: entries}); ok {
+	if ok, _ := VerifySafetyEvidence(s.ev, kd(s.ev, s.robot.PublicKeyEd25519()), VerifySafetyEvidenceOptions{Entries: entries}); ok {
 		t.Fatal("expected reordered entries to be rejected")
 	}
 }
@@ -141,7 +141,7 @@ func TestHalosReorderedEntriesRejected(t *testing.T) {
 func TestHalosWrongRobotKeyRejected(t *testing.T) {
 	s := newHalosScenario(t)
 	other := newRobot(t, "did:web:other.example.com")
-	if ok, _ := VerifySafetyEvidence(s.ev, other.PublicKeyEd25519(), VerifySafetyEvidenceOptions{Entries: s.rec.Entries()}); ok {
+	if ok, _ := VerifySafetyEvidence(s.ev, kd(s.ev, other.PublicKeyEd25519()), VerifySafetyEvidenceOptions{Entries: s.rec.Entries()}); ok {
 		t.Fatal("expected verification under the wrong robot key to fail")
 	}
 }
@@ -161,7 +161,7 @@ func TestHalosForgedEvidenceNotAttributableToRobot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ok, _ := VerifySafetyEvidence(forged, s.robot.PublicKeyEd25519(), VerifySafetyEvidenceOptions{Entries: s.rec.Entries()}); ok {
+	if ok, _ := VerifySafetyEvidence(forged, kd(forged, s.robot.PublicKeyEd25519()), VerifySafetyEvidenceOptions{Entries: s.rec.Entries()}); ok {
 		t.Fatal("expected forged evidence to not be attributable to the robot")
 	}
 }
@@ -178,7 +178,7 @@ func TestHalosHeadMismatchRejected(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ok, _ := VerifySafetyEvidence(bad, s.robot.PublicKeyEd25519(), VerifySafetyEvidenceOptions{Entries: s.rec.Entries()}); ok {
+	if ok, _ := VerifySafetyEvidence(bad, kd(bad, s.robot.PublicKeyEd25519()), VerifySafetyEvidenceOptions{Entries: s.rec.Entries()}); ok {
 		t.Fatal("expected a sealed head that does not match the entries to be rejected")
 	}
 }
@@ -275,7 +275,7 @@ func TestHalosVerifyPythonVector(t *testing.T) {
 	}
 	pub := ed25519FromJWK(t, v.RobotPublicKeyJWK)
 
-	ok, subject := VerifySafetyEvidence(v.Credential, pub, VerifySafetyEvidenceOptions{Entries: v.Entries})
+	ok, subject := VerifySafetyEvidence(v.Credential, kd(v.Credential, pub), VerifySafetyEvidenceOptions{Entries: v.Entries})
 	if !ok {
 		t.Fatal("expected the Python-produced Halos evidence to verify in Go")
 	}
@@ -285,7 +285,7 @@ func TestHalosVerifyPythonVector(t *testing.T) {
 
 	// Tamper with one entry: the chain no longer matches the sealed head.
 	v.Entries[1]["event"] = "forged_event"
-	if ok, _ := VerifySafetyEvidence(v.Credential, pub, VerifySafetyEvidenceOptions{Entries: v.Entries}); ok {
+	if ok, _ := VerifySafetyEvidence(v.Credential, kd(v.Credential, pub), VerifySafetyEvidenceOptions{Entries: v.Entries}); ok {
 		t.Fatal("expected a tampered Python entry to be rejected in Go")
 	}
 }

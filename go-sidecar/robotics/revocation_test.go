@@ -58,9 +58,9 @@ func buildSignedStatusList(t *testing.T, issuer *signer.Signer, revokeIndex int)
 
 func TestAttachAndCheckCredentialStatus(t *testing.T) {
 	robot := newRobot(t, "did:web:robot.example.com")
-	fleet := newRobot(t, "did:web:fleet.example.com")
 
-	// A minimal robot credential the fleet can pin a status bit on.
+	// A minimal robot credential the issuer can pin a status bit on. The status
+	// list must come from the credential's own issuer.
 	cred, err := MintRobotIdentity(robot, mustRoot(t), MintOptions{
 		Make: "Acme", Model: "AR-7", Serial: "SN-1",
 	})
@@ -76,12 +76,12 @@ func TestAttachAndCheckCredentialStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The proof must still verify after the status entry was added and re-signed.
-	if ok, _ := VerifyRobotIdentity(withStatus, robot.PublicKeyEd25519()); !ok {
+	if ok, _ := VerifyRobotIdentity(withStatus, kd(withStatus, robot.PublicKeyEd25519()), VerifyRobotIdentityOptions{}); !ok {
 		t.Fatal("expected the re-signed credential to verify")
 	}
 
 	// Index 42 revoked: the status check reports revoked.
-	revoked := buildSignedStatusList(t, fleet, testStatusIndex)
+	revoked := buildSignedStatusList(t, robot, testStatusIndex)
 	set, err := CheckCredentialStatus(withStatus, revoked, "")
 	if err != nil {
 		t.Fatal(err)
@@ -91,7 +91,7 @@ func TestAttachAndCheckCredentialStatus(t *testing.T) {
 	}
 
 	// A different index revoked: index 42 is clear, so not revoked.
-	other := buildSignedStatusList(t, fleet, 7)
+	other := buildSignedStatusList(t, robot, 7)
 	set, err = CheckCredentialStatus(withStatus, other, "")
 	if err != nil {
 		t.Fatal(err)
@@ -102,15 +102,38 @@ func TestAttachAndCheckCredentialStatus(t *testing.T) {
 }
 
 func TestCheckCredentialStatusNoEntry(t *testing.T) {
-	fleet := newRobot(t, "did:web:fleet.example.com")
+	robot := newRobot(t, "did:web:robot.example.com")
 	cred := map[string]any{"type": []any{"VerifiableCredential"}}
-	list := buildSignedStatusList(t, fleet, testStatusIndex)
+	list := buildSignedStatusList(t, robot, testStatusIndex)
 	set, err := CheckCredentialStatus(cred, list, "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if set {
 		t.Fatal("expected a credential without a status entry to report clear")
+	}
+}
+
+// A list that does not match the credential's entry, or comes from another
+// issuer, is an error: never "not revoked".
+func TestCheckCredentialStatusRefusesTheWrongList(t *testing.T) {
+	robot := newRobot(t, "did:web:robot.example.com")
+	fleet := newRobot(t, "did:web:fleet.example.com")
+	cred, err := MintRobotIdentity(robot, mustRoot(t), MintOptions{Make: "A", Model: "B", Serial: "C"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cred, err = AttachCredentialStatus(cred, robot, AttachStatusOptions{StatusListCredential: testFleetStatusURL, StatusListIndex: testStatusIndex})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := CheckCredentialStatus(cred, buildSignedStatusList(t, fleet, testStatusIndex), ""); err == nil {
+		t.Fatal("a status list from another issuer was accepted")
+	}
+	other := buildSignedStatusList(t, robot, testStatusIndex)
+	other["id"] = "https://elsewhere.example.com/status/9"
+	if _, err := CheckCredentialStatus(cred, other, ""); err == nil {
+		t.Fatal("a status list the credential does not reference was accepted")
 	}
 }
 

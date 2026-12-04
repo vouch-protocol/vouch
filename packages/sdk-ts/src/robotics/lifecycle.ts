@@ -22,11 +22,21 @@
 
 import * as crypto from 'crypto';
 
-import { verifyProof } from '../data-integrity';
+import { ed25519RawPublicKey } from '../data-integrity';
+import { decode as decodeMultikey } from '../multikey';
 import type { Signer } from '../signer';
 import { VC_CONTEXT_V2, VOUCH_CONTEXT_V1 } from '../vc';
 
 import { RoboticsError } from './identity';
+import {
+  type Keys,
+  issuerId,
+  selfAttested,
+  timeNs,
+  verifyBound,
+  verifyRoboticsCredential,
+} from './verify';
+import { lifetimeMs } from '../lifetime';
 
 export const OWNERSHIP_TRANSFER_TYPE = 'RobotOwnershipTransferCredential';
 export const KEY_ROTATION_TYPE = 'RobotKeyRotationCredential';
@@ -36,27 +46,18 @@ function iso(d: Date): string {
   return d.toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
 
-/**
- * Verify a typed lifecycle credential: the expected type is present and the
- * proof verifies under `publicKey`. Returns { ok, subject }.
- */
-function verifyTyped(
-  credential: Record<string, unknown>,
-  publicKey: crypto.KeyObject,
-  expectedType: string
-): { ok: boolean; subject: Record<string, unknown> } {
-  const typeField = credential.type;
-  const types = Array.isArray(typeField) ? typeField : [typeField];
-  if (!types.includes(expectedType)) return { ok: false, subject: {} };
+function nonEmpty(v: unknown): v is string {
+  return typeof v === 'string' && v.length > 0;
+}
 
-  if (publicKey === null || publicKey === undefined) return { ok: false, subject: {} };
+function multikeyRaw(v: unknown): Uint8Array | null {
+  if (typeof v !== 'string' || !v.startsWith('z')) return null;
   try {
-    if (!verifyProof(credential, publicKey)) return { ok: false, subject: {} };
+    const d = decodeMultikey(v);
+    return d.algorithm === 'Ed25519' && d.rawKey.length === 32 ? d.rawKey : null;
   } catch {
-    return { ok: false, subject: {} };
+    return null;
   }
-  const subject = (credential.credentialSubject ?? {}) as Record<string, unknown>;
-  return { ok: true, subject };
 }
 
 // ---------------------------------------------------------------------------
@@ -68,6 +69,8 @@ export interface BuildOwnershipTransferOptions {
   toOwner: string;
   fromOwner?: string;
   prevTransferId?: string;
+  /** This transfer's `id`; a urn:uuid is generated when omitted. */
+  credentialId?: string;
   transferredAt?: Date;
 }
 
@@ -96,6 +99,7 @@ export async function buildOwnershipTransfer(
 
   const credential: Record<string, unknown> = {
     '@context': [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
+    id: opts.credentialId ?? `urn:uuid:${crypto.randomUUID()}`,
     type: ['VerifiableCredential', OWNERSHIP_TRANSFER_TYPE],
     issuer: currentOwnerSigner.getDid(),
     validFrom: iso(issued),
@@ -104,46 +108,84 @@ export async function buildOwnershipTransfer(
   return currentOwnerSigner.attachProof(credential);
 }
 
+export interface VerifyOwnershipTransferOptions {
+  /** When given, the transfer must be for this robot. */
+  robotDid?: string;
+  now?: Date | string;
+  /**
+   * The owner the caller expects to have signed. With no key, a did:key owner
+   * verifies under its own key only when this names it.
+   */
+  fromOwner?: string;
+}
+
 /**
- * Verify a transfer: the current owner's proof and that the issuer is the
- * fromOwner (only the current owner can transfer the robot). Returns
- * { ok, subject }.
+ * Verify a transfer: the proof bound to the issuer, the issuer is the
+ * fromOwner (only the current owner can transfer the robot), toOwner and the
+ * robot id are non-empty, validFrom no later than now, and (when given) the
+ * transfer is for `robotDid`. `ownerKeys` is a `{ownerDid: key}` source (or the
+ * bare key of a did:key owner). Returns { ok, subject }.
  */
 export function verifyOwnershipTransfer(
   credential: Record<string, unknown>,
-  currentOwnerPublicKey: crypto.KeyObject
+  ownerKeys: Keys,
+  opts: VerifyOwnershipTransferOptions = {}
 ): { ok: boolean; subject?: Record<string, unknown> } {
-  const { ok, subject } = verifyTyped(credential, currentOwnerPublicKey, OWNERSHIP_TRANSFER_TYPE);
-  if (!ok) return { ok: false };
-  if (!subject.toOwner || !subject.fromOwner) return { ok: false };
-  if (credential.issuer !== subject.fromOwner) return { ok: false };
-  return { ok: true, subject };
+  const r = verifyBound(credential, ownerKeys, OWNERSHIP_TRANSFER_TYPE, 'from_required', opts.now, {
+    issuerDid: opts.fromOwner ?? null,
+  });
+  if (!r.ok) return { ok: false };
+  const s = r.subject;
+  if (!nonEmpty(s.toOwner) || s.fromOwner !== r.issuer || !nonEmpty(s.id)) return { ok: false };
+  if (opts.robotDid !== undefined && s.id !== opts.robotDid) return { ok: false };
+  return { ok: true, subject: s };
 }
 
 export interface VerifyCustodyChainOptions {
+  /** Required: the chain must be for this robot. */
+  robotDid: string;
+  /** Required: the first owner. Without it the chain proves nothing. */
   originOwner?: string;
+  now?: Date | string;
 }
 
 /**
- * Verify an ordered list of transfer credentials forms a valid chain of custody:
- * each transfer's proof verifies under the owner who signed it, every link's
- * toOwner matches the next link's fromOwner, and (when given) the first
- * fromOwner is `originOwner`. `publicKeys` maps an owner DID to its key.
- * Returns { ok, currentOwner }.
+ * Verify an ordered list of transfer credentials forms a valid chain of custody
+ * for `robotDid`: every link verifies under the owner who signed it (keys from
+ * `publicKeys`), names the previous link's `id` as its `prevTransferId`, is
+ * dated no earlier than the previous link, each toOwner is the next link's
+ * fromOwner, and the first fromOwner is `originOwner`. `originOwner` is
+ * required: anyone can sign a first transfer of any robot from themselves to
+ * themselves, so a chain with no known starting owner is refused. Each link's
+ * issuer is pinned (the origin, then each toOwner), so did:key owners verify
+ * under their own keys even when `publicKeys` has no entry for them. Returns
+ * { ok, currentOwner }.
  */
 export function verifyCustodyChain(
   transfers: Array<Record<string, unknown>>,
-  publicKeys: Record<string, crypto.KeyObject>,
-  opts: VerifyCustodyChainOptions = {}
+  publicKeys: Keys,
+  opts: VerifyCustodyChainOptions
 ): { ok: boolean; currentOwner?: string } {
-  let expectedFrom = opts.originOwner;
+  if (!opts || !nonEmpty(opts.robotDid) || !Array.isArray(transfers)) return { ok: false };
+  if (!nonEmpty(opts.originOwner)) return { ok: false };
+  let expectedFrom: string = opts.originOwner;
   let currentOwner: string | undefined = opts.originOwner;
-  for (const transfer of transfers) {
-    const issuer = transfer.issuer;
-    if (typeof issuer !== 'string' || !(issuer in publicKeys)) return { ok: false };
-    const { ok, subject } = verifyOwnershipTransfer(transfer, publicKeys[issuer]);
+  let prevId: string | null = null;
+  let prevTime: bigint | null = null;
+  for (let i = 0; i < transfers.length; i++) {
+    const transfer = transfers[i];
+    const { ok, subject } = verifyOwnershipTransfer(transfer, publicKeys, {
+      robotDid: opts.robotDid,
+      now: opts.now,
+      fromOwner: expectedFrom,
+    });
     if (!ok || subject === undefined) return { ok: false };
-    if (expectedFrom !== undefined && subject.fromOwner !== expectedFrom) return { ok: false };
+    if (subject.fromOwner !== expectedFrom) return { ok: false };
+    const t = timeNs(transfer.validFrom);
+    if (t === null || (prevTime !== null && t < prevTime)) return { ok: false };
+    if (i > 0 && (prevId === null || subject.prevTransferId !== prevId)) return { ok: false };
+    prevId = nonEmpty(transfer.id) ? transfer.id : null;
+    prevTime = t;
     currentOwner = subject.toOwner as string;
     expectedFrom = currentOwner;
   }
@@ -193,39 +235,88 @@ export async function buildKeyRotation(
   return oldKeySigner.attachProof(credential);
 }
 
-/**
- * Verify a key rotation: the OLD key signed it, binding the new key. Returns
- * { ok, subject } with `newKey` the authorized successor.
- */
-export function verifyKeyRotation(
-  credential: Record<string, unknown>,
-  oldPublicKey: crypto.KeyObject
-): { ok: boolean; subject?: Record<string, unknown> } {
-  const { ok, subject } = verifyTyped(credential, oldPublicKey, KEY_ROTATION_TYPE);
-  if (!ok) return { ok: false };
-  if (!subject.previousKey || !subject.newKey) return { ok: false };
-  return { ok: true, subject };
+function trustedKeyFor(keys: Keys, did: string): Uint8Array | null {
+  let k: unknown = null;
+  if (keys instanceof Uint8Array || keys instanceof crypto.KeyObject) k = keys;
+  else if (typeof keys === 'function') k = keys(did);
+  else if (keys && typeof keys === 'object') k = (keys as Record<string, unknown>)[did];
+  if (k instanceof Uint8Array) return k.length === 32 ? k : null;
+  if (k instanceof crypto.KeyObject) {
+    try {
+      return ed25519RawPublicKey(k);
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+export interface VerifyKeyRotationOptions {
+  /** When given, the rotation must be for this robot. */
+  robotDid?: string;
+  now?: Date | string;
 }
 
 /**
- * Verify an ordered list of key rotations forms a valid key history starting
- * from `originKeyMultibase`: each rotation's previousKey matches the current
- * key, and each is signed by the key it rotates from. `publicKeys` maps a key
- * multibase to the corresponding public key. Returns { ok, currentKey }.
+ * Verify a key rotation: the robot's OLD key signed it, binding the new key.
+ * The rotation is a self-attestation: the issuer must be the robot
+ * (credentialSubject.id), previousKey must decode to exactly the key the
+ * caller trusts as the robot's current key (`oldKeys`: a bare key, or a
+ * `{robotDid: key}` source), the proof is checked under that key, and newKey
+ * must decode and differ. Returns { ok, subject } with `newKey` the successor.
+ */
+export function verifyKeyRotation(
+  credential: Record<string, unknown>,
+  oldKeys: Keys,
+  opts: VerifyKeyRotationOptions = {}
+): { ok: boolean; subject?: Record<string, unknown> } {
+  const issuer = issuerId(credential?.issuer);
+  if (issuer === null) return { ok: false };
+  const trusted = trustedKeyFor(oldKeys, issuer);
+  if (!trusted) return { ok: false };
+  const sub = (credential.credentialSubject ?? {}) as Record<string, unknown>;
+  const prev = multikeyRaw(sub.previousKey);
+  if (!prev || !Buffer.from(prev).equals(Buffer.from(trusted))) return { ok: false };
+  const r = verifyBound(credential, { [issuer]: trusted }, KEY_ROTATION_TYPE, 'from_required', opts.now);
+  if (!selfAttested(r)) return { ok: false };
+  if (opts.robotDid !== undefined && opts.robotDid !== r.issuer) return { ok: false };
+  const next = multikeyRaw(r.subject.newKey);
+  if (!next || Buffer.from(next).equals(Buffer.from(trusted))) return { ok: false };
+  return { ok: true, subject: r.subject };
+}
+
+/**
+ * Verify an ordered list of key rotations forms one linear key history from
+ * `originKeyMultibase`. Each rotation must be signed by the key it rotates
+ * from, decoded from the multibase itself; every rotation is for the same
+ * robot (`robotDid` when given, else the first rotation's robot) and dated no
+ * earlier than the one before; a key that appears twice (a fork or a cycle) is
+ * refused. Returns { ok, currentKey }.
  */
 export function verifyKeyHistory(
   rotations: Array<Record<string, unknown>>,
   originKeyMultibase: string,
-  publicKeys: Record<string, crypto.KeyObject>
+  opts: VerifyKeyRotationOptions = {}
 ): { ok: boolean; currentKey?: string } {
-  let currentKey: string | undefined = originKeyMultibase;
+  const origin = multikeyRaw(originKeyMultibase);
+  if (!origin) return { ok: false };
+  let currentKey = originKeyMultibase;
+  let currentRaw = origin;
+  const seen = new Set<string>([Buffer.from(origin).toString('hex')]);
+  let pinned = opts.robotDid;
+  let prevTime: bigint | null = null;
   for (const rotation of rotations) {
-    const subject = (rotation.credentialSubject ?? {}) as Record<string, unknown>;
-    if (subject.previousKey !== currentKey) return { ok: false };
-    if (currentKey === undefined || !(currentKey in publicKeys)) return { ok: false };
-    const { ok, subject: verified } = verifyKeyRotation(rotation, publicKeys[currentKey]);
-    if (!ok || verified === undefined) return { ok: false };
-    currentKey = verified.newKey as string;
+    const { ok, subject } = verifyKeyRotation(rotation, currentRaw, { robotDid: pinned, now: opts.now });
+    if (!ok || subject === undefined) return { ok: false };
+    if (pinned === undefined) pinned = subject.id as string;
+    const t = timeNs(rotation.validFrom);
+    if (t === null || (prevTime !== null && t < prevTime)) return { ok: false };
+    prevTime = t;
+    const next = multikeyRaw(subject.newKey);
+    if (!next || seen.has(Buffer.from(next).toString('hex'))) return { ok: false };
+    seen.add(Buffer.from(next).toString('hex'));
+    currentRaw = next;
+    currentKey = subject.newKey as string;
   }
   return { ok: true, currentKey };
 }
@@ -273,32 +364,36 @@ export async function buildDecommission(
     credentialSubject: subject,
   };
   if (opts.validSeconds !== undefined) {
-    credential.validUntil = iso(new Date(issued.getTime() + opts.validSeconds * 1000));
+    credential.validUntil = iso(new Date(issued.getTime() + lifetimeMs(opts.validSeconds)));
   }
   return signer.attachProof(credential);
 }
 
 export interface VerifyDecommissionOptions {
   trustedAuthorities?: Set<string>;
+  /** When given, the retired robot must be this one. */
+  robotDid?: string;
+  now?: Date | string;
 }
 
 /**
- * Verify a decommission credential. When `trustedAuthorities` is supplied, the
- * issuer DID MUST be in it, so only an attested authority can retire the robot.
- * Returns { ok, subject }.
+ * Verify a decommission credential bound to its issuer, with decommissionedBy
+ * (when present) equal to the issuer. When `trustedAuthorities` is supplied,
+ * the issuer DID MUST be in it, so only an attested authority can retire the
+ * robot. Returns { ok, subject }.
  */
 export function verifyDecommission(
   credential: Record<string, unknown>,
-  publicKey: crypto.KeyObject,
+  keys: Keys,
   opts: VerifyDecommissionOptions = {}
 ): { ok: boolean; subject?: Record<string, unknown> } {
-  const { ok, subject } = verifyTyped(credential, publicKey, DECOMMISSION_TYPE);
-  if (!ok) return { ok: false };
-  if (
-    opts.trustedAuthorities !== undefined &&
-    !(typeof credential.issuer === 'string' && opts.trustedAuthorities.has(credential.issuer))
-  ) {
-    return { ok: false };
-  }
-  return { ok: true, subject };
+  const r = verifyRoboticsCredential(credential, keys, DECOMMISSION_TYPE, {
+    window: 'from_required',
+    now: opts.now,
+    trustedIssuers: opts.trustedAuthorities,
+  });
+  if (!r.ok) return { ok: false };
+  if ('decommissionedBy' in r.subject && r.subject.decommissionedBy !== r.issuer) return { ok: false };
+  if (opts.robotDid !== undefined && r.subject.id !== opts.robotDid) return { ok: false };
+  return { ok: true, subject: r.subject };
 }

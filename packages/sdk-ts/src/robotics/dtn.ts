@@ -17,13 +17,34 @@
 
 import * as crypto from 'crypto';
 
-import { verifyProof } from '../data-integrity';
+import { ed25519PublicKeyFromRaw, verifyProof } from '../data-integrity';
+import { canonicalize } from '../jcs';
+import { verifyStatus } from '../status-list';
 import type { Signer } from '../signer';
 import { VC_CONTEXT_V2, VOUCH_CONTEXT_V1 } from '../vc';
 
-import { attenuates, checkPhysicalAction } from './capability';
+import { attenuates, checkPhysicalAction, scopeProblems } from './capability';
 import type { PhysicalAction } from './capability';
 import { RoboticsError } from './identity';
+import {
+  type Keys,
+  type VerifiedPair,
+  type VerifyResult,
+  finiteNumber,
+  inputTooLarge,
+  issuerId,
+  issuerSet,
+  iterPairs,
+  nowNs,
+  proofUnboundReason,
+  rawOf,
+  resolveIssuerKey,
+  sameJson,
+  strictInt,
+  timeNs,
+  verifyBound,
+} from './verify';
+import { lifetimeMs } from '../lifetime';
 
 type Obj = Record<string, unknown>;
 type Vec3 = [number, number, number];
@@ -65,15 +86,6 @@ function tierOrCritical(t: string): string {
     : CONSEQUENCE_CRITICAL;
 }
 
-function typesOf(credential: Obj): unknown[] {
-  const t = credential.type;
-  return Array.isArray(t) ? t : [t];
-}
-
-function hasType(credential: Obj, want: string): boolean {
-  return typesOf(credential).includes(want);
-}
-
 async function signSubject(signer: Signer, credType: string, subject: Obj): Promise<Obj> {
   const credential: Obj = {
     '@context': [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
@@ -84,24 +96,52 @@ async function signSubject(signer: Signer, credType: string, subject: Obj): Prom
   return signer.attachProof(credential);
 }
 
-function verifyTyped(credential: Obj, publicKey: crypto.KeyObject, credType: string): Obj | undefined {
-  if (!hasType(credential, credType)) return undefined;
-  if (!publicKey) return undefined;
-  try {
-    if (!verifyProof(credential, publicKey)) return undefined;
-  } catch {
-    return undefined;
-  }
-  const s = credential.credentialSubject;
-  return s && typeof s === 'object' && !Array.isArray(s) ? (s as Obj) : undefined;
+/** Verify through the shared issuer-binding helper with an optional window at `now`. */
+function boundTyped(
+  credential: unknown,
+  keys: Keys,
+  credType: string,
+  now?: Date | string,
+  issuerDid?: string
+): VerifyResult {
+  return verifyBound(credential, keys, credType, 'if_present', now, { issuerDid: issuerDid ?? null });
 }
 
-function parseIsoSeconds(s: string): number {
-  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})Z$/.exec(s);
-  if (!m) throw new RoboticsError(`malformed timestamp: ${s}`);
-  return Math.floor(
-    Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6]) / 1000
-  );
+/** Throw unless the caller chose a replay rule (checked before any verification). */
+function requireNonceRule(replay: Replay | undefined): void {
+  if (!replay || (replay.expectedNonce === undefined && replay.seenNonces === undefined)) {
+    throw new RoboticsError('pass expectedNonce or a seenNonces set (replay protection)');
+  }
+}
+
+function boundSubject(credential: unknown, keys: Keys, credType: string, now?: Date | string): Obj | undefined {
+  const r = boundTyped(credential, keys, credType, now);
+  return r.ok ? r.subject : undefined;
+}
+
+/** {@link boundSubject}, and the subject's `role` field must name the issuer. */
+function boundRole(credential: unknown, keys: Keys, credType: string, role: string, now?: Date | string): Obj | undefined {
+  const r = boundTyped(credential, keys, credType, now);
+  return r.ok && r.subject[role] === r.issuer ? r.subject : undefined;
+}
+
+function finiteVec3(v: unknown): Vec3 | undefined {
+  if (!Array.isArray(v) || v.length !== 3) return undefined;
+  const out = v.map((x) => finiteNumber(x));
+  return out.every((x) => x !== null) ? (out as Vec3) : undefined;
+}
+
+function finite3(v: Vec3): boolean {
+  return Array.isArray(v) && v.length === 3 && v.every((x) => typeof x === 'number' && Number.isFinite(x));
+}
+
+function usable(v: number): boolean {
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0;
+}
+
+function checkEpochNonce(epoch: number, nonce: string): void {
+  if (!Number.isSafeInteger(epoch) || epoch < 0) throw new RoboticsError('epoch must be a non-negative integer');
+  if (typeof nonce !== 'string' || !nonce) throw new RoboticsError('nonce is required');
 }
 
 function asVec3(v: unknown): Vec3 | undefined {
@@ -131,24 +171,23 @@ export interface FreshnessVerdict {
   budgetSeconds: number;
 }
 
+/**
+ * The snapshot's freshness anchor, or undefined when unusable: a missing or
+ * malformed validFrom, a malformed validUntil, dated after now, or past its own
+ * validUntil (no skew).
+ */
 function snapshotAsOf(snapshot: Obj, nowEpoch: number): number | undefined {
-  const vf = snapshot.validFrom;
-  if (typeof vf !== 'string') return undefined;
-  let validFrom: number;
-  try {
-    validFrom = parseIsoSeconds(vf);
-  } catch {
-    return undefined;
+  if (!snapshot || typeof snapshot !== 'object') return undefined;
+  const vf = timeNs(snapshot.validFrom);
+  if (vf === null) return undefined;
+  let vu: bigint | null = null;
+  if (snapshot.validUntil !== undefined && snapshot.validUntil !== null) {
+    vu = timeNs(snapshot.validUntil);
+    if (vu === null) return undefined;
   }
-  const vu = snapshot.validUntil;
-  if (typeof vu === 'string') {
-    try {
-      if (nowEpoch > parseIsoSeconds(vu)) return undefined;
-    } catch {
-      return undefined;
-    }
-  }
-  return validFrom;
+  const now = BigInt(nowEpoch) * 1_000_000_000n;
+  if ((vu !== null && vf > vu) || vf > now || (vu !== null && now > vu)) return undefined;
+  return Number(vf / 1_000_000_000n);
 }
 
 /** Bounded-staleness gate (PAD-106). Fails closed on every ambiguous state. */
@@ -196,20 +235,91 @@ export async function buildFreshnessToken(
   return signSubject(relaySigner, FRESHNESS_TOKEN_TYPE, { id: opts.subjectDid, epoch: opts.epoch, nonce: opts.nonce });
 }
 
+/**
+ * Replay protection for a signed edge artifact (freshness token, presence,
+ * beam, time quality, integrity risk, bundle): the epoch rule and the nonce
+ * rule the verifier applies, plus where it remembers accepted nonces. One of
+ * `expectedNonce` or `seenNonces` is required.
+ */
+export interface Replay {
+  /** The verifier's current epoch (a non-negative integer). */
+  verifierEpoch: number;
+  /** The consequence tier for the default epoch gap (unknown = critical). */
+  tier?: string;
+  /** An explicit epoch gap that replaces the tier default. */
+  maxEpochGap?: number;
+  /** The newest epoch already accepted from this source (no rollback). */
+  seenEpoch?: number;
+  /** The nonce the verifier issued for this exchange. */
+  expectedNonce?: string;
+  /** Nonces already accepted; the nonce is added on success. */
+  seenNonces?: Set<string>;
+}
+
+/** The allowed epoch gap: an explicit non-negative gap, else the tier default. */
+export function epochGapBudget(tier: string, maxEpochGap?: number): number {
+  if (maxEpochGap !== undefined) {
+    if (!Number.isSafeInteger(maxEpochGap) || maxEpochGap < 0) throw new RoboticsError('maxEpochGap must be non-negative');
+    return maxEpochGap;
+  }
+  return defaultMaxEpochGap(tier);
+}
+
+/**
+ * The shared epoch rule: the artifact's epoch is a non-negative integer (never
+ * a boolean), not ahead of `verifierEpoch`, at most the gap behind it, and not
+ * older than `seenEpoch`. Throws on a negative or non-integer `verifierEpoch`.
+ */
+export function epochAcceptable(
+  epoch: unknown,
+  opts: { verifierEpoch: number; tier?: string; maxEpochGap?: number; seenEpoch?: number }
+): boolean {
+  if (!Number.isSafeInteger(opts.verifierEpoch) || opts.verifierEpoch < 0) {
+    throw new RoboticsError('verifierEpoch must be a non-negative integer');
+  }
+  const e = strictInt(epoch);
+  if (e === null || e < 0) return false;
+  if (opts.seenEpoch !== undefined && e < opts.seenEpoch) return false;
+  const gap = opts.verifierEpoch - e;
+  return gap >= 0 && gap <= epochGapBudget(opts.tier ?? CONSEQUENCE_CRITICAL, opts.maxEpochGap);
+}
+
+/**
+ * The shared nonce rule: a non-empty string nonce that equals `expectedNonce`
+ * (when given) and is not in `seenNonces` (when given). At least one of the
+ * two is required (throws otherwise).
+ */
+export function nonceAcceptable(nonce: unknown, opts: { expectedNonce?: string; seenNonces?: Set<string> }): boolean {
+  if (opts.expectedNonce === undefined && opts.seenNonces === undefined) {
+    throw new RoboticsError('pass expectedNonce or a seenNonces set (replay protection)');
+  }
+  if (typeof nonce !== 'string' || !nonce) return false;
+  if (opts.expectedNonce !== undefined && opts.expectedNonce !== nonce) return false;
+  return !(opts.seenNonces !== undefined && opts.seenNonces.has(nonce));
+}
+
+function remember(replay: Replay, subject: Obj): void {
+  if (replay.seenNonces !== undefined && typeof subject.nonce === 'string') replay.seenNonces.add(subject.nonce);
+}
+
+/**
+ * Verify a FreshnessToken: the relay's proof bound to the relay as issuer, the
+ * token is for `expectedSubject` (a token is not a bearer pass), and the
+ * {@link Replay} nonce and epoch rules. On success the nonce is remembered.
+ */
 export function verifyFreshnessToken(
   token: Obj,
-  relayPublicKey: crypto.KeyObject,
-  opts: { verifierEpoch: number; tier?: string; maxEpochGap?: number; expectedSubject?: string; seenEpoch?: number }
+  relayKeys: Keys,
+  opts: { expectedSubject: string; replay: Replay; now?: Date | string }
 ): Obj | undefined {
-  const subject = verifyTyped(token, relayPublicKey, FRESHNESS_TOKEN_TYPE);
-  if (!subject) return undefined;
-  if (opts.expectedSubject !== undefined && subject.id !== opts.expectedSubject) return undefined;
-  const tokenEpoch = subject.epoch;
-  if (typeof tokenEpoch !== 'number' || !Number.isInteger(tokenEpoch)) return undefined;
-  if (opts.seenEpoch !== undefined && tokenEpoch < opts.seenEpoch) return undefined;
-  const budget = opts.maxEpochGap ?? defaultMaxEpochGap(opts.tier ?? CONSEQUENCE_CRITICAL);
-  const gap = opts.verifierEpoch - tokenEpoch;
-  if (gap < 0 || gap > budget) return undefined;
+  if (!opts || typeof opts.expectedSubject !== 'string' || !opts.expectedSubject) {
+    throw new RoboticsError('expectedSubject is required');
+  }
+  requireNonceRule(opts.replay);
+  const subject = boundSubject(token, relayKeys, FRESHNESS_TOKEN_TYPE, opts.now);
+  if (!subject || subject.id !== opts.expectedSubject) return undefined;
+  if (!nonceAcceptable(subject.nonce, opts.replay) || !epochAcceptable(subject.epoch, opts.replay)) return undefined;
+  remember(opts.replay, subject);
   return subject;
 }
 
@@ -259,8 +369,14 @@ export function expectedDopplerHz(verifier: Vec3, peer: Vec3, peerVel: Vec3, car
   return -(radialVelocityMps(verifier, peer, peerVel) / propagationMps) * carrierHz;
 }
 
+/** The widest presence tolerance a verifier accepts by default (metres). */
+export const DEFAULT_MAX_TOLERANCE_M = 10.0;
+/** The widest beam a verifier accepts by default (10 degrees, in radians). */
+export const DEFAULT_MAX_BEAMWIDTH_RAD = (10.0 * Math.PI) / 180.0;
+
 export function checkPresence(verifierPosition: Vec3, claimedPeerPosition: Vec3, measuredRangeM: number, toleranceM: number): boolean {
-  return Math.abs(measuredRangeM - expectedRangeM(verifierPosition, claimedPeerPosition)) <= toleranceM;
+  const gap = Math.abs(measuredRangeM - expectedRangeM(verifierPosition, claimedPeerPosition));
+  return Number.isFinite(gap) && Number.isFinite(toleranceM) && gap <= toleranceM;
 }
 
 export async function buildPresenceAttestation(
@@ -276,21 +392,36 @@ export async function buildPresenceAttestation(
   return signSubject(signer, PRESENCE_ATTESTATION_TYPE, { id: opts.peerDid, nonce: opts.nonce, geometry });
 }
 
+/**
+ * Verify a presence attestation: the proof bound to its issuer, the
+ * {@link Replay} nonce rule, and that the measured range agrees with the
+ * claimed position relative to `verifierPosition`, within the smaller of the
+ * signed tolerance and `maxToleranceM` (default 10 m). All geometry must be
+ * finite. On success the nonce is remembered.
+ */
 export function verifyPresenceAttestation(
   attestation: Obj,
-  publicKey: crypto.KeyObject,
-  opts: { verifierPosition: Vec3; expectedNonce?: string }
+  keys: Keys,
+  opts: { verifierPosition: Vec3; replay: Replay; maxToleranceM?: number; now?: Date | string }
 ): Obj | undefined {
-  const subject = verifyTyped(attestation, publicKey, PRESENCE_ATTESTATION_TYPE);
+  const maxTol = opts.maxToleranceM ?? DEFAULT_MAX_TOLERANCE_M;
+  if (!Number.isFinite(maxTol)) throw new RoboticsError('maxToleranceM must be a finite number');
+  requireNonceRule(opts.replay);
+  const subject = boundSubject(attestation, keys, PRESENCE_ATTESTATION_TYPE, opts.now);
   if (!subject) return undefined;
-  if (opts.expectedNonce !== undefined && subject.nonce !== opts.expectedNonce) return undefined;
-  const geometry = subject.geometry as Obj | undefined;
-  if (!geometry) return undefined;
-  const claimed = asVec3(geometry.claimedPosition);
-  const measured = geometry.measuredRangeM;
-  const tolerance = geometry.toleranceM;
-  if (!claimed || typeof measured !== 'number' || typeof tolerance !== 'number') return undefined;
-  if (!checkPresence(opts.verifierPosition, claimed, measured, tolerance)) return undefined;
+  if (!nonceAcceptable(subject.nonce, opts.replay)) return undefined;
+  const geometry = subject.geometry;
+  if (!geometry || typeof geometry !== 'object' || Array.isArray(geometry)) return undefined;
+  const g = geometry as Obj;
+  const claimed = finiteVec3(g.claimedPosition);
+  const measured = finiteNumber(g.measuredRangeM);
+  const tolerance = finiteNumber(g.toleranceM);
+  if (!claimed || !finite3(opts.verifierPosition) || measured === null || tolerance === null || tolerance < 0) {
+    return undefined;
+  }
+  // The signed tolerance never widens past the verifier's own limit.
+  if (!checkPresence(opts.verifierPosition, claimed, measured, Math.min(tolerance, maxTol))) return undefined;
+  remember(opts.replay, subject);
   return subject;
 }
 
@@ -361,12 +492,18 @@ export async function buildGeoscopedGrant(
   return signSubject(signer, GEOSCOPED_GRANT_TYPE, subject);
 }
 
-export function verifyGeoscopedGrant(credential: Obj, publicKey: crypto.KeyObject, parentRegion?: Obj): Obj | undefined {
-  const subject = verifyTyped(credential, publicKey, GEOSCOPED_GRANT_TYPE);
+export function verifyGeoscopedGrant(credential: Obj, keys: Keys, parentRegion?: Obj, now?: Date | string): Obj | undefined {
+  const subject = boundSubject(credential, keys, GEOSCOPED_GRANT_TYPE, now);
   if (!subject) return undefined;
   const region = subject.region as Obj | undefined;
-  if (!region) return undefined;
-  if (parentRegion !== undefined && !regionAttenuates(parentRegion, region)) return undefined;
+  if (!region || typeof region !== 'object') return undefined;
+  if (parentRegion !== undefined) {
+    try {
+      if (!regionAttenuates(parentRegion, region)) return undefined;
+    } catch {
+      return undefined;
+    }
+  }
   return subject;
 }
 
@@ -495,22 +632,47 @@ export async function buildRangeObservation(
   });
 }
 
-export function verifyRangeObservation(observation: Obj, observerPublicKey: crypto.KeyObject): Obj | undefined {
-  return verifyTyped(observation, observerPublicKey, RANGE_OBSERVATION_TYPE);
+export function verifyRangeObservation(observation: Obj, observerKeys: Keys, now?: Date | string): Obj | undefined {
+  return boundRole(observation, observerKeys, RANGE_OBSERVATION_TYPE, 'observer', now);
 }
 
-export function countConsistent(subjects: Obj[], claimedPosition: Vec3, toleranceM: number): number {
-  let n = 0;
-  for (const s of subjects) {
-    const p = asVec3(s.observerPosition);
-    const m = s.measuredRangeM;
-    if (p && typeof m === 'number' && Math.abs(m - expectedRangeM(p, claimedPosition)) <= toleranceM) n += 1;
+function rangeConsistent(s: Obj, p: Vec3, toleranceM: number): boolean {
+  const obs = finiteVec3(s.observerPosition);
+  const measured = finiteNumber(s.measuredRangeM);
+  if (!obs || measured === null) return false;
+  const gap = Math.abs(measured - expectedRangeM(obs, p));
+  return Number.isFinite(gap) && gap <= toleranceM;
+}
+
+/**
+ * Count the DISTINCT observers whose range observation is consistent with
+ * `claimedPosition`. `verified` holds (issuer, subject) pairs; an observation
+ * counts for its verified issuer only, when it names that issuer as
+ * `observer`, and each observer counts once. When `targetDid` is given, only
+ * observations of that target count.
+ */
+export function countConsistent(verified: VerifiedPair[], claimedPosition: Vec3, toleranceM: number, targetDid?: string): number {
+  if (!usable(toleranceM)) throw new RoboticsError('toleranceM must be a finite non-negative number');
+  if (!finite3(claimedPosition)) throw new RoboticsError('claimedPosition must be finite');
+  const observers = new Set<string>();
+  for (const { issuer, subject } of iterPairs(verified)) {
+    if (subject.observer !== issuer) continue;
+    if (targetDid !== undefined && subject.id !== targetDid) continue;
+    if (rangeConsistent(subject, claimedPosition, toleranceM)) observers.add(issuer);
   }
-  return n;
+  return observers.size;
 }
 
-export function locationConfirmed(subjects: Obj[], claimedPosition: Vec3, toleranceM: number, threshold: number): boolean {
-  return threshold > 0 && countConsistent(subjects, claimedPosition, toleranceM) >= threshold;
+/** True if at least `threshold` distinct observers are consistent with the claimed position. */
+export function locationConfirmed(
+  verified: VerifiedPair[],
+  claimedPosition: Vec3,
+  toleranceM: number,
+  threshold: number,
+  targetDid?: string
+): boolean {
+  if (!Number.isSafeInteger(threshold) || threshold <= 0) throw new RoboticsError('threshold must be a positive integer');
+  return countConsistent(verified, claimedPosition, toleranceM, targetDid) >= threshold;
 }
 
 export async function buildProofOfLocation(
@@ -547,18 +709,28 @@ export async function buildBeamPresence(
   });
 }
 
+/**
+ * Verify a beam presence attestation: the proof bound to its issuer, the
+ * {@link Replay} nonce rule, and that `peerDirection` lies within the smaller
+ * of the signed beam width and `maxBeamwidthRad` (default 10 degrees). All
+ * geometry must be finite. On success the nonce is remembered.
+ */
 export function verifyBeamPresence(
   attestation: Obj,
-  publicKey: crypto.KeyObject,
-  opts: { peerDirection: Vec3; expectedNonce?: string }
+  keys: Keys,
+  opts: { peerDirection: Vec3; replay: Replay; maxBeamwidthRad?: number; now?: Date | string }
 ): Obj | undefined {
-  const subject = verifyTyped(attestation, publicKey, BEAM_PRESENCE_TYPE);
+  const maxBw = opts.maxBeamwidthRad ?? DEFAULT_MAX_BEAMWIDTH_RAD;
+  requireNonceRule(opts.replay);
+  const subject = boundSubject(attestation, keys, BEAM_PRESENCE_TYPE, opts.now);
   if (!subject) return undefined;
-  if (opts.expectedNonce !== undefined && subject.nonce !== opts.expectedNonce) return undefined;
-  const pointing = asVec3(subject.pointing);
-  const beamwidth = subject.beamwidthRad;
-  if (!pointing || typeof beamwidth !== 'number') return undefined;
-  if (!withinBeam(pointing, opts.peerDirection, beamwidth)) return undefined;
+  if (!nonceAcceptable(subject.nonce, opts.replay)) return undefined;
+  const pointing = finiteVec3(subject.pointing);
+  const beamwidth = finiteNumber(subject.beamwidthRad);
+  if (!pointing || beamwidth === null || beamwidth < 0 || !finite3(opts.peerDirection)) return undefined;
+  // The signed beam never widens past the verifier's own limit.
+  if (!withinBeam(pointing, opts.peerDirection, Math.min(beamwidth, maxBw))) return undefined;
+  remember(opts.replay, subject);
   return subject;
 }
 
@@ -577,16 +749,60 @@ export async function buildConditionalRevocation(
   });
 }
 
-export function verifyConditionalRevocation(credential: Obj, authorityPublicKey: crypto.KeyObject): Obj | undefined {
-  return verifyTyped(credential, authorityPublicKey, CONDITIONAL_REVOCATION_TYPE);
+export function verifyConditionalRevocation(credential: Obj, authorityKeys: Keys, now?: Date | string): Obj | undefined {
+  const subject = boundSubject(credential, authorityKeys, CONDITIONAL_REVOCATION_TYPE, now);
+  if (!subject || typeof subject.targetCredentialId !== 'string' || strictInt(subject.deadlineEpoch) === null) {
+    return undefined;
+  }
+  return subject;
 }
 
-export function conditionalRevocationActive(subject: Obj, currentEpoch: number, lastRenewalEpoch?: number): boolean {
-  const deadline = subject.deadlineEpoch;
-  if (typeof deadline !== 'number') throw new RoboticsError('subject missing integer deadlineEpoch');
-  if (currentEpoch <= deadline) return false;
-  const renewed = lastRenewalEpoch !== undefined && lastRenewalEpoch >= deadline;
-  return !renewed;
+/** A signed renewal of a dead-man revocation's target. */
+export const REVOCATION_RENEWAL_TYPE = 'ConditionalRevocationRenewal';
+
+/**
+ * The authority signs a renewal of `targetCredentialId` at `renewalEpoch`,
+ * cancelling a dead-man revocation whose deadline is at or before it.
+ */
+export async function buildRevocationRenewal(
+  authoritySigner: Signer,
+  opts: { targetCredentialId: string; subjectDid: string; renewalEpoch: number }
+): Promise<Obj> {
+  if (!opts.targetCredentialId || !opts.subjectDid) throw new RoboticsError('targetCredentialId and subjectDid are required');
+  if (!Number.isSafeInteger(opts.renewalEpoch) || opts.renewalEpoch < 0) {
+    throw new RoboticsError('renewalEpoch must be a non-negative integer');
+  }
+  return signSubject(authoritySigner, REVOCATION_RENEWAL_TYPE, {
+    id: opts.subjectDid,
+    targetCredentialId: opts.targetCredentialId,
+    renewalEpoch: opts.renewalEpoch,
+  });
+}
+
+/**
+ * True if the dead-man revocation has fired: the deadline passed and no
+ * renewal at or beyond the deadline was observed. Only verified renewals count
+ * (pairs from collectVerified over REVOCATION_RENEWAL_TYPE), issued by
+ * `authorityDid` (required when renewals are given), naming the same target
+ * and subject.
+ */
+export function conditionalRevocationActive(
+  subject: Obj,
+  opts: { currentEpoch: number; authorityDid?: string; verifiedRenewals?: VerifiedPair[] }
+): boolean {
+  const deadline = strictInt(subject.deadlineEpoch);
+  if (deadline === null) throw new RoboticsError('subject missing integer deadlineEpoch');
+  if (opts.currentEpoch <= deadline) return false;
+  const renewals = opts.verifiedRenewals ?? [];
+  if (renewals.length > 0 && !opts.authorityDid) throw new RoboticsError('authorityDid is required to weigh renewals');
+  for (const { issuer, subject: renewal } of iterPairs(renewals)) {
+    if (issuer !== opts.authorityDid || !sameJson(renewal.targetCredentialId, subject.targetCredentialId) || !sameJson(renewal.id, subject.id)) {
+      continue;
+    }
+    const e = strictInt(renewal.renewalEpoch);
+    if (e !== null && e >= deadline) return false;
+  }
+  return true;
 }
 
 // PAD-120: dynamic revocation accumulator (sparse Merkle tree) --------------
@@ -718,24 +934,35 @@ export function buildNonRevocationProof(opts: { tree: SparseMerkleTree; credenti
   return opts.tree.nonRevocationProof(opts.credentialId);
 }
 
+/**
+ * Verify, offline and holding no status list, that `credentialId` is not
+ * revoked as of the authority's signed accumulator root: the root bound to its
+ * issuer with subject id = issuer, and the root's epoch within the gap of
+ * `verifierEpoch` and not older than `seenEpoch` (no rollback). Returns
+ * { ok, epoch }; record the epoch as the new `seenEpoch` on success.
+ */
 export function verifyNonRevocation(
   credentialId: string,
   proof: Obj,
   signedRootCredential: Obj,
-  authorityPublicKey: crypto.KeyObject
-): boolean {
-  const subject = verifyTyped(signedRootCredential, authorityPublicKey, REVOCATION_ACCUMULATOR_TYPE);
-  if (!subject) return false;
-  const rootMb = subject.revocationRoot;
-  if (typeof rootMb !== 'string') return false;
+  authorityKeys: Keys,
+  opts: { verifierEpoch: number; tier?: string; maxEpochGap?: number; seenEpoch?: number; now?: Date | string }
+): { ok: boolean; epoch?: number } {
+  if (!credentialId) throw new RoboticsError('credentialId is required');
+  const r = boundTyped(signedRootCredential, authorityKeys, REVOCATION_ACCUMULATOR_TYPE, opts.now);
+  if (!r.ok || r.subject.id !== r.issuer) return { ok: false };
+  if (!epochAcceptable(r.subject.epoch, opts)) return { ok: false };
+  const rootMb = r.subject.revocationRoot;
+  if (typeof rootMb !== 'string') return { ok: false };
   let root: Buffer;
   try {
     root = unmb64(rootMb);
   } catch {
-    return false;
+    return { ok: false };
   }
-  if (root.length !== 32) return false;
-  return verifyNonRevocationProof(credentialId, proof, root);
+  if (root.length !== 32 || !proof || typeof proof !== 'object') return { ok: false };
+  if (!verifyNonRevocationProof(credentialId, proof, root)) return { ok: false };
+  return { ok: true, epoch: r.subject.epoch as number };
 }
 
 // PAD-110/111/116: quarantine, quorum, key continuity ----------------------
@@ -753,30 +980,59 @@ export async function buildDistressAttestation(
   });
 }
 
-export function verifyDistressAttestation(attestation: Obj, observerPublicKey: crypto.KeyObject): Obj | undefined {
-  return verifyTyped(attestation, observerPublicKey, DISTRESS_TYPE);
+export function verifyDistressAttestation(attestation: Obj, observerKeys: Keys, now?: Date | string): Obj | undefined {
+  return boundRole(attestation, observerKeys, DISTRESS_TYPE, 'observer', now);
 }
 
+function rawHex(k: unknown): string | null {
+  const raw = rawOf(k);
+  return raw ? Buffer.from(raw).toString('hex') : null;
+}
+
+/**
+ * How many of `dids` have distinct keys (when `keys` maps DIDs to keys); a DID
+ * with no key on file stands for itself.
+ */
+function distinctByKey(dids: Set<string>, keys?: Record<string, crypto.KeyObject | Uint8Array>): number {
+  if (!keys) return dids.size;
+  const seen = new Set<string>();
+  for (const did of [...dids].sort()) {
+    const raw = Object.prototype.hasOwnProperty.call(keys, did) ? rawHex(keys[did]) : null;
+    seen.add(raw !== null ? `key:${raw}` : `did:${did}`);
+  }
+  return seen.size;
+}
+
+/**
+ * True if at least `threshold` distinct attested members signed distress
+ * against `targetDid` within the inclusive epoch `window` (required, so a
+ * quarantine lapses once its distress ages out). `verified` holds (issuer,
+ * subject) pairs (type DistressAttestation); the count is over verified issuers
+ * in `memberDids` whose subject names them as `observer`. When `keys` maps DIDs
+ * to keys, members that share one key count once.
+ */
 export function isQuarantined(
-  distressSubjects: Obj[],
+  verified: VerifiedPair[],
   targetDid: string,
   threshold: number,
   memberDids: Set<string>,
-  window?: [number, number]
+  window: [number, number],
+  keys?: Record<string, crypto.KeyObject | Uint8Array>
 ): boolean {
-  if (threshold === 0) return false;
-  const signers = new Set<string>();
-  for (const s of distressSubjects) {
-    if (s.id !== targetDid) continue;
-    const observer = s.observer;
-    if (typeof observer !== 'string' || !memberDids.has(observer)) continue;
-    if (window) {
-      const e = s.epoch;
-      if (typeof e !== 'number' || e < window[0] || e > window[1]) continue;
-    }
-    signers.add(observer);
+  if (!Number.isSafeInteger(threshold) || threshold <= 0) throw new RoboticsError('threshold must be a positive integer');
+  if (!Array.isArray(window) || strictInt(window[0]) === null || strictInt(window[1]) === null || window[0] > window[1]) {
+    throw new RoboticsError('window must be (firstEpoch, lastEpoch) integers');
   }
-  return signers.size >= threshold;
+  const members = issuerSet(memberDids);
+  if (!members || members.size === 0) return false;
+  const signers = new Set<string>();
+  for (const { issuer, subject } of iterPairs(verified)) {
+    if (subject.id !== targetDid || subject.observer !== issuer || !members.has(issuer)) continue;
+    const e = strictInt(subject.epoch);
+    if (e === null || e < window[0] || e > window[1]) continue;
+    signers.add(issuer);
+  }
+  return distinctByKey(signers, keys) >= threshold;
 }
 
 export async function buildTrustStateUpdate(
@@ -793,35 +1049,95 @@ export async function buildTrustStateUpdate(
   });
 }
 
-export function verifyTrustStateUpdate(update: Obj, anchorPublicKey: crypto.KeyObject): Obj | undefined {
-  return verifyTyped(update, anchorPublicKey, TRUST_STATE_UPDATE_TYPE);
+export function verifyTrustStateUpdate(update: Obj, anchorKeys: Keys, now?: Date | string): Obj | undefined {
+  return boundRole(update, anchorKeys, TRUST_STATE_UPDATE_TYPE, 'id', now);
 }
 
-export function acceptTrustStateUpdate(corroboratingSubjects: Obj[], currentEpoch: number, threshold: number): boolean {
-  if (threshold === 0 || corroboratingSubjects.length === 0) return false;
-  const ref = corroboratingSubjects[0];
-  const scope = JSON.stringify(ref.scope);
-  const change = JSON.stringify(ref.change);
-  const epoch = ref.epoch;
-  if (typeof epoch !== 'number' || epoch < currentEpoch) return false;
-  const domains = new Set<string>();
-  for (const s of corroboratingSubjects) {
-    if (JSON.stringify(s.scope) !== scope || JSON.stringify(s.change) !== change || s.epoch !== epoch) continue;
-    if (typeof s.failureDomain === 'string') domains.add(s.failureDomain);
+/** One provisioned trust anchor: its key and the failure domain the verifier assigns it. */
+export interface TrustAnchor {
+  publicKey: crypto.KeyObject | Uint8Array;
+  failureDomain: string;
+}
+
+/**
+ * Accept a trust-state change only on corroboration by independent anchors.
+ * Each update is verified with its anchor's own key from `anchors` (only
+ * provisioned anchors count) and its failure domain comes from `anchors` (the
+ * domain written in the update is ignored). Every verified update must agree on
+ * the same (scope, change, epoch), else nothing is accepted. The epoch must be
+ * strictly greater than `currentEpoch`; a (scope, epoch) already in `accepted`
+ * is refused, and on acceptance it is recorded there. At least `threshold`
+ * distinct failure domains must sign.
+ */
+export function acceptTrustStateUpdate(
+  updates: Obj[],
+  anchors: Record<string, TrustAnchor>,
+  opts: { currentEpoch: number; threshold: number; accepted?: Set<string>; now?: Date | string }
+): boolean {
+  if (!Number.isSafeInteger(opts.threshold) || opts.threshold <= 0) throw new RoboticsError('threshold must be a positive integer');
+  const keys: Record<string, crypto.KeyObject | Uint8Array> = {};
+  const domainOf: Record<string, string> = {};
+  for (const [did, a] of Object.entries(anchors ?? {})) {
+    if (did.startsWith('did:') && a && typeof a.failureDomain === 'string' && a.failureDomain) {
+      keys[did] = a.publicKey;
+      domainOf[did] = a.failureDomain;
+    }
   }
-  return domains.size >= threshold;
+  if (Object.keys(keys).length === 0) return false;
+  let agreed: string | undefined;
+  let agreedSubject: Obj | undefined;
+  const signers = new Set<string>();
+  for (const update of Array.isArray(updates) ? updates : []) {
+    const subject = verifyTrustStateUpdate(update, keys, opts.now);
+    if (!subject) continue;
+    const triple = JSON.stringify([canon(subject.scope), canon(subject.change), canon(subject.epoch)]);
+    if (agreed === undefined) {
+      agreed = triple;
+      agreedSubject = subject;
+    } else if (triple !== agreed) {
+      return false;
+    }
+    if (typeof subject.id === 'string') signers.add(subject.id);
+  }
+  if (!agreedSubject) return false;
+  const scope = agreedSubject.scope;
+  const epoch = strictInt(agreedSubject.epoch);
+  if (typeof scope !== 'string' || epoch === null || epoch <= opts.currentEpoch) return false;
+  const key = acceptedTrustUpdateKey(scope, epoch);
+  if (opts.accepted?.has(key)) return false;
+  const domains = new Set<string>();
+  for (const d of signers) if (domainOf[d] !== undefined) domains.add(domainOf[d]);
+  if (domains.size < opts.threshold) return false;
+  opts.accepted?.add(key);
+  return true;
+}
+
+/** The key acceptTrustStateUpdate records in its `accepted` set for (scope, epoch). */
+export function acceptedTrustUpdateKey(scope: string, epoch: number): string {
+  return JSON.stringify([scope, epoch]);
+}
+
+function canon(v: unknown): string {
+  return v === undefined ? 'absent' : Buffer.from(canonicalize(v)).toString('utf8');
 }
 
 export async function buildKeyContinuityPredelegation(
   authoritySigner: Signer,
-  opts: { missionCredentialId: string; memberDids: string[]; threshold: number }
+  opts: { missionCredentialId: string; memberDids: string[]; threshold: number; epochWindow: [number, number] }
 ): Promise<Obj> {
+  const w = opts.epochWindow;
+  if (!Array.isArray(w) || strictInt(w[0]) === null || strictInt(w[1]) === null || w[0] > w[1]) {
+    throw new RoboticsError('epochWindow must be (firstEpoch, lastEpoch) integers');
+  }
   const members = [...new Set(opts.memberDids)].sort();
-  if (opts.threshold === 0 || opts.threshold > members.length) throw new RoboticsError('threshold must be in 1..=len(members)');
+  if (!Number.isSafeInteger(opts.threshold) || opts.threshold <= 0 || opts.threshold > members.length) {
+    throw new RoboticsError('threshold must be in 1..=len(members)');
+  }
   return signSubject(authoritySigner, KEY_CONTINUITY_PREDELEGATION_TYPE, {
     id: opts.missionCredentialId,
     members,
     threshold: opts.threshold,
+    epochWindow: [w[0], w[1]],
     bound: 'preserve_or_narrow',
   });
 }
@@ -838,16 +1154,139 @@ export async function buildContinuityApproval(
   });
 }
 
-export function verifyKeyContinuity(predelegationSubject: Obj, reissuanceId: string, supersedes: string, approvalSubjects: Obj[]): boolean {
-  const members = new Set((Array.isArray(predelegationSubject.members) ? predelegationSubject.members : []).filter((m): m is string => typeof m === 'string'));
-  const threshold = predelegationSubject.threshold;
-  if (typeof threshold !== 'number' || threshold <= 0) return false;
+/**
+ * Confirm an offline re-issuance.
+ *
+ * 1. The pre-delegation verifies, bound to the authority as issuer, and
+ *    pre-delegated exactly the credential being superseded (its subject id
+ *    equals `supersedes`); it carries a member list, a threshold and an
+ *    `epochWindow` [lo, hi].
+ * 2. Each approval verifies with the member's own key (`memberKeys`), names its
+ *    signer as `member`, is in the member list, is for THIS re-issuance and
+ *    THIS superseded credential, and has an epoch inside the window.
+ * 3. At least `threshold` distinct members approved (members sharing one key
+ *    count once).
+ * 4. The pre-delegation's bound, `preserve_or_narrow`, holds between
+ *    `supersededCredential` (whose id is `supersedes`) and `reissuedCredential`
+ *    (whose id is `reissuanceId`): see {@link preservesOrNarrows}. The caller
+ *    verifies those two credentials' own signatures by their type.
+ */
+export function verifyKeyContinuity(opts: {
+  predelegation: Obj;
+  authorityKeys: Keys;
+  reissuanceId: string;
+  supersedes: string;
+  approvals: Obj[];
+  memberKeys: Record<string, crypto.KeyObject | Uint8Array>;
+  supersededCredential: Obj;
+  reissuedCredential: Obj;
+  now?: Date | string;
+}): boolean {
+  const r = verifyBound(opts.predelegation, opts.authorityKeys, KEY_CONTINUITY_PREDELEGATION_TYPE, 'if_present', opts.now);
+  if (!r.ok) return false;
+  const pre = r.subject;
+  if (!opts.supersedes || pre.id !== opts.supersedes) return false;
+  const members = pre.members;
+  if (!Array.isArray(members) || !members.every((m) => typeof m === 'string')) return false;
+  const threshold = strictInt(pre.threshold);
+  if (threshold === null || threshold <= 0) return false;
+  const w = pre.epochWindow;
+  if (!Array.isArray(w) || w.length !== 2) return false;
+  const lo = strictInt(w[0]);
+  const hi = strictInt(w[1]);
+  if (lo === null || hi === null || lo > hi) return false;
   const approvers = new Set<string>();
-  for (const s of approvalSubjects) {
-    if (s.id !== reissuanceId || s.supersedes !== supersedes) continue;
-    if (typeof s.member === 'string' && members.has(s.member)) approvers.add(s.member);
+  for (const approval of Array.isArray(opts.approvals) ? opts.approvals : []) {
+    // The members come from the authority's verified pre-delegation, so they
+    // are a named set: did:key members verify under their own keys.
+    const v = verifyBound(approval, opts.memberKeys, CONTINUITY_APPROVAL_TYPE, 'if_present', opts.now, {
+      trustedIssuers: members as string[],
+    });
+    if (!v.ok) continue;
+    if (v.subject.member !== v.issuer || !members.includes(v.issuer)) continue;
+    if (v.subject.id !== opts.reissuanceId || v.subject.supersedes !== opts.supersedes) continue;
+    const e = strictInt(v.subject.epoch);
+    if (e === null || e < lo || e > hi) continue;
+    approvers.add(v.issuer);
   }
-  return approvers.size >= threshold;
+  if (distinctByKey(approvers, opts.memberKeys) < threshold) return false;
+  if (pre.bound !== 'preserve_or_narrow') return false;
+  const sup = opts.supersededCredential;
+  const re = opts.reissuedCredential;
+  if (!sup || typeof sup !== 'object' || !re || typeof re !== 'object') return false;
+  if (sup.id !== opts.supersedes || re.id !== opts.reissuanceId) return false;
+  return preservesOrNarrows(sup, re, r.issuer);
+}
+
+/** Top-level fields a re-issuance may change, each checked by its own rule. */
+const REISSUE_FIELDS = new Set([
+  'id',
+  'proof',
+  'issuer',
+  'type',
+  'validFrom',
+  'validUntil',
+  'credentialSubject',
+  'credentialStatus',
+]);
+
+/**
+ * True when `reissued` grants nothing `original` did not: the issuer is the
+ * original's (or `authorityDid`, the authority that pre-delegated the
+ * re-issuance); the same subject party and the same types; every field of the
+ * reissued subject exists in the original and is no broader (a physicalScope
+ * must attenuate the original's, a list must be a subset, anything else must
+ * be equal); credentialStatus is kept unchanged (so the credential stays
+ * revocable); when the original has a validFrom the reissued one has one too,
+ * no earlier; when the original has a validUntil the reissued one has one
+ * too, no later; and no other top-level field is added or changed.
+ */
+export function preservesOrNarrows(original: Obj, reissued: Obj, authorityDid?: string | null): boolean {
+  if (!original || typeof original !== 'object' || !reissued || typeof reissued !== 'object') return false;
+  const oSub = original?.credentialSubject;
+  const rSub = reissued?.credentialSubject;
+  if (!oSub || typeof oSub !== 'object' || Array.isArray(oSub) || !rSub || typeof rSub !== 'object' || Array.isArray(rSub)) {
+    return false;
+  }
+  const o = oSub as Obj;
+  const r = rSub as Obj;
+  if (!sameJson(o.id, r.id) || !sameJson(original.type, reissued.type)) return false;
+  const oIssuer = issuerId(original.issuer);
+  const rIssuer = issuerId(reissued.issuer);
+  if (rIssuer !== oIssuer && (authorityDid === undefined || authorityDid === null || rIssuer !== authorityDid)) {
+    return false;
+  }
+  const has = (x: Obj, k: string) => Object.prototype.hasOwnProperty.call(x, k);
+  if (has(original, 'credentialStatus') !== has(reissued, 'credentialStatus')) return false;
+  if (!sameJson(original.credentialStatus, reissued.credentialStatus)) return false;
+  for (const key of new Set([...Object.keys(original), ...Object.keys(reissued)])) {
+    if (REISSUE_FIELDS.has(key)) continue;
+    if (!has(original, key) || !has(reissued, key) || !sameJson(original[key], reissued[key])) return false;
+  }
+  for (const [key, value] of Object.entries(r)) {
+    if (!Object.prototype.hasOwnProperty.call(o, key)) return false;
+    const base = o[key];
+    if (key === 'physicalScope') {
+      const isObj = (x: unknown) => !!x && typeof x === 'object' && !Array.isArray(x);
+      if (!isObj(value) || !isObj(base) || !attenuates(base as Obj, value as Obj)) return false;
+    } else if (Array.isArray(value) && Array.isArray(base)) {
+      const have = new Set(base.map((b) => canon(b)));
+      if (!value.every((v) => have.has(canon(v)))) return false;
+    } else if (!sameJson(value, base)) {
+      return false;
+    }
+  }
+  if (has(original, 'validFrom')) {
+    const of = timeNs(original.validFrom);
+    const rf = timeNs(reissued.validFrom);
+    if (of === null || rf === null || rf < of) return false;
+  }
+  if (original.validUntil !== undefined) {
+    const ou = timeNs(original.validUntil);
+    const ru = timeNs(reissued.validUntil);
+    if (ou === null || ru === null || ru > ou) return false;
+  }
+  return true;
 }
 
 // PAD-115/117/118: time-quality, autonomy, integrity -----------------------
@@ -864,83 +1303,243 @@ export function defaultTimeUncertaintyBudget(tier: string): number {
 
 export async function buildTimeQualityAttestation(
   signer: Signer,
-  opts: { sourceClass: string; sinceDisciplineS: number; uncertaintyS: number }
+  opts: { sourceClass: string; sinceDisciplineS: number; uncertaintyS: number; epoch: number; nonce?: string }
 ): Promise<Obj> {
-  if (opts.uncertaintyS < 0 || opts.sinceDisciplineS < 0) throw new RoboticsError('uncertaintyS and sinceDisciplineS must be non-negative');
+  if (!usable(opts.uncertaintyS) || !usable(opts.sinceDisciplineS)) {
+    throw new RoboticsError('uncertaintyS and sinceDisciplineS must be finite and non-negative');
+  }
+  const nonce = opts.nonce ?? crypto.randomUUID();
+  checkEpochNonce(opts.epoch, nonce);
   return signSubject(signer, TIME_QUALITY_TYPE, {
     id: signer.getDid(),
     sourceClass: opts.sourceClass,
     sinceDisciplineS: opts.sinceDisciplineS,
     uncertaintyS: opts.uncertaintyS,
+    epoch: opts.epoch,
+    nonce,
   });
 }
 
-export function verifyTimeQualityAttestation(attestation: Obj, publicKey: crypto.KeyObject): Obj | undefined {
-  return verifyTyped(attestation, publicKey, TIME_QUALITY_TYPE);
+/**
+ * Shared checks for a node's self-attestation (time quality, integrity risk):
+ * bound proof, subject id = issuer (= `expectedSubject` when given), and the
+ * {@link Replay} epoch and nonce rules.
+ */
+function verifyNodeAttestation(
+  attestation: Obj,
+  keys: Keys,
+  expectedType: string,
+  replay: Replay,
+  expectedSubject: string | undefined,
+  now: Date | string | undefined
+): Obj | undefined {
+  if (!replay) throw new RoboticsError('replay rules are required');
+  requireNonceRule(replay);
+  // With no key, a did:key node verifies only when expectedSubject names it.
+  const r = boundTyped(attestation, keys, expectedType, now, expectedSubject);
+  if (!r.ok || r.subject.id !== r.issuer) return undefined;
+  if (expectedSubject !== undefined && expectedSubject !== r.issuer) return undefined;
+  if (!epochAcceptable(r.subject.epoch, replay) || !nonceAcceptable(r.subject.nonce, replay)) return undefined;
+  return r.subject;
+}
+
+/**
+ * Verify a time-quality attestation: bound to the node it describes, the
+ * {@link Replay} epoch and nonce rules (the nonce is remembered on success),
+ * and finite non-negative numbers.
+ */
+export function verifyTimeQualityAttestation(
+  attestation: Obj,
+  keys: Keys,
+  opts: { replay: Replay; expectedSubject?: string; now?: Date | string }
+): Obj | undefined {
+  const subject = verifyNodeAttestation(attestation, keys, TIME_QUALITY_TYPE, opts.replay, opts.expectedSubject, opts.now);
+  if (!subject) return undefined;
+  const u = finiteNumber(subject.uncertaintyS);
+  const d = finiteNumber(subject.sinceDisciplineS);
+  if (u === null || d === null || u < 0 || d < 0) return undefined;
+  remember(opts.replay, subject);
+  return subject;
 }
 
 export function timeQualityPermits(subject: Obj, tier = CONSEQUENCE_CRITICAL, budgetOverride?: number): boolean {
-  const unc = subject.uncertaintyS;
-  if (typeof unc !== 'number') return false;
-  return unc <= (budgetOverride ?? defaultTimeUncertaintyBudget(tier));
+  const unc = finiteNumber(subject.uncertaintyS);
+  if (unc === null || unc < 0) return false;
+  const budget = budgetOverride ?? defaultTimeUncertaintyBudget(tier);
+  return usable(budget) && unc <= budget;
+}
+
+/**
+ * Why a decay schedule's steps are invalid, or null: steps must be a non-empty
+ * list of {maxStalenessEpochs: int >= 0, physicalScope}, thresholds strictly
+ * ascending, each scope well-formed and an attenuation of the one before
+ * (narrow only).
+ */
+export function scheduleProblem(steps: unknown): string | null {
+  if (!Array.isArray(steps) || steps.length === 0) return 'steps must be a non-empty list';
+  let prevThresh = -1;
+  let prevScope: Obj | undefined;
+  for (const st of steps) {
+    if (!st || typeof st !== 'object' || Array.isArray(st)) return 'each step must be an object';
+    const t = strictInt((st as Obj).maxStalenessEpochs);
+    if (t === null || t <= prevThresh) return 'maxStalenessEpochs must be strictly ascending non-negative integers';
+    prevThresh = t;
+    const scope = (st as Obj).physicalScope;
+    if (!scope || typeof scope !== 'object' || Array.isArray(scope) || scopeProblems(scope).length > 0) {
+      return 'each step needs a well-formed physicalScope object';
+    }
+    if (prevScope && !attenuates(prevScope, scope as Obj)) return "each step's scope must attenuate the previous (narrow only)";
+    prevScope = scope as Obj;
+  }
+  return null;
 }
 
 export async function buildAutonomySchedule(
   authoritySigner: Signer,
   opts: { subjectDid: string; steps: Obj[] }
 ): Promise<Obj> {
-  if (!Array.isArray(opts.steps) || opts.steps.length === 0) throw new RoboticsError('steps must be non-empty');
-  let prevThresh = -1;
-  let prevScope: Obj | undefined;
-  for (const st of opts.steps) {
-    const thresh = st.maxStalenessEpochs;
-    if (typeof thresh !== 'number' || !Number.isInteger(thresh) || thresh <= prevThresh) throw new RoboticsError('maxStalenessEpochs must be strictly ascending integers');
-    const scope = st.physicalScope as Obj | undefined;
-    if (!scope || typeof scope !== 'object') throw new RoboticsError('each step needs a physicalScope object');
-    if (prevScope && !attenuates(prevScope as Record<string, any>, scope as Record<string, any>)) throw new RoboticsError('each step scope must attenuate the previous');
-    prevThresh = thresh;
-    prevScope = scope;
-  }
+  const problem = scheduleProblem(opts.steps);
+  if (problem) throw new RoboticsError(problem);
+  if (!opts.subjectDid) throw new RoboticsError('subjectDid is required');
   return signSubject(authoritySigner, AUTONOMY_SCHEDULE_TYPE, { id: opts.subjectDid, steps: opts.steps });
 }
 
-export function verifyAutonomySchedule(schedule: Obj, authorityPublicKey: crypto.KeyObject): Obj | undefined {
-  return verifyTyped(schedule, authorityPublicKey, AUTONOMY_SCHEDULE_TYPE);
+/**
+ * Verify a decay schedule: the authority's bound proof, that it governs
+ * `expectedSubject` (required), and that its steps still validate.
+ */
+export function verifyAutonomySchedule(
+  schedule: Obj,
+  authorityKeys: Keys,
+  opts: { expectedSubject: string; now?: Date | string }
+): Obj | undefined {
+  if (!opts || !opts.expectedSubject) throw new RoboticsError('expectedSubject is required');
+  const subject = boundSubject(schedule, authorityKeys, AUTONOMY_SCHEDULE_TYPE, opts.now);
+  if (!subject || subject.id !== opts.expectedSubject || scheduleProblem(subject.steps) !== null) return undefined;
+  return subject;
 }
 
-export function selectEnvelope(scheduleSubject: Obj, stalenessEpochs: number): Obj | undefined {
-  const steps = scheduleSubject.steps;
-  if (!Array.isArray(steps)) return undefined;
+/**
+ * The scope for the current staleness: the first step whose maxStalenessEpochs
+ * >= staleness. Steps are re-validated here; a malformed schedule, a negative
+ * staleness, or a staleness past the last step gives undefined (no authority)
+ * unless `holdLast` keeps the tightest step's scope.
+ */
+export function selectEnvelope(scheduleSubject: Obj, stalenessEpochs: number, holdLast = false): Obj | undefined {
+  if (scheduleProblem(scheduleSubject?.steps) !== null) return undefined;
+  if (strictInt(stalenessEpochs) === null || stalenessEpochs < 0) return undefined;
+  const steps = scheduleSubject.steps as Obj[];
   for (const st of steps) {
-    const t = (st as Obj).maxStalenessEpochs;
-    if (typeof t === 'number' && stalenessEpochs <= t) return (st as Obj).physicalScope as Obj;
+    const t = strictInt(st.maxStalenessEpochs);
+    if (t !== null && stalenessEpochs <= t) return st.physicalScope as Obj;
   }
-  return steps.length ? ((steps[steps.length - 1] as Obj).physicalScope as Obj) : undefined;
+  return holdLast ? (steps[steps.length - 1].physicalScope as Obj) : undefined;
 }
 
-export function autonomyPermits(scheduleSubject: Obj, stalenessEpochs: number, action: PhysicalAction): boolean {
-  const scope = selectEnvelope(scheduleSubject, stalenessEpochs);
+export function autonomyPermits(scheduleSubject: Obj, stalenessEpochs: number, action: PhysicalAction, holdLast = false): boolean {
+  const scope = selectEnvelope(scheduleSubject, stalenessEpochs, holdLast);
   if (!scope) return false;
-  return checkPhysicalAction(scope as Record<string, any>, action).ok;
+  return checkPhysicalAction(scope, action).ok;
 }
 
 export async function buildIntegrityRiskAttestation(
   signer: Signer,
-  opts: { cumulativeRisk: number; metrics?: Obj; prevHash?: string }
+  opts: { cumulativeRisk: number; epoch: number; nonce?: string; metrics?: Obj; prevHash?: string }
 ): Promise<Obj> {
-  if (opts.cumulativeRisk < 0) throw new RoboticsError('cumulativeRisk must be non-negative');
-  const subject: Obj = { id: signer.getDid(), cumulativeRisk: opts.cumulativeRisk };
+  if (!usable(opts.cumulativeRisk)) throw new RoboticsError('cumulativeRisk must be finite and non-negative');
+  const nonce = opts.nonce ?? crypto.randomUUID();
+  checkEpochNonce(opts.epoch, nonce);
+  const subject: Obj = { id: signer.getDid(), cumulativeRisk: opts.cumulativeRisk, epoch: opts.epoch, nonce };
   if (opts.metrics) subject.metrics = opts.metrics;
   if (opts.prevHash !== undefined) subject.prevHash = opts.prevHash;
   return signSubject(signer, INTEGRITY_RISK_TYPE, subject);
 }
 
-export function verifyIntegrityRiskAttestation(attestation: Obj, publicKey: crypto.KeyObject): Obj | undefined {
-  return verifyTyped(attestation, publicKey, INTEGRITY_RISK_TYPE);
+/** Multibase SHA-256 of the JCS form of a signed integrity attestation (the prevHash link). */
+export function integrityAttestationHash(attestation: Obj): string {
+  return mb64(crypto.createHash('sha256').update(canonicalize(attestation)).digest());
+}
+
+/**
+ * Verify an integrity-risk attestation with the same binding, epoch and nonce
+ * rules as {@link verifyTimeQualityAttestation}; the risk must be finite and
+ * non-negative.
+ */
+export function verifyIntegrityRiskAttestation(
+  attestation: Obj,
+  keys: Keys,
+  opts: { replay: Replay; expectedSubject?: string; now?: Date | string }
+): Obj | undefined {
+  const subject = verifyNodeAttestation(attestation, keys, INTEGRITY_RISK_TYPE, opts.replay, opts.expectedSubject, opts.now);
+  if (!subject) return undefined;
+  const risk = finiteNumber(subject.cumulativeRisk);
+  if (risk === null || risk < 0) return undefined;
+  remember(opts.replay, subject);
+  return subject;
+}
+
+/**
+ * Verify an ordered history of integrity attestations from one node: every
+ * link verifies, is about `expectedSubject` (its issuer), carries a strictly
+ * increasing epoch and a non-decreasing cumulative risk, and each link after
+ * the first names the previous one by {@link integrityAttestationHash} as its
+ * prevHash. The newest link meets the epoch-gap rule. Returns the latest
+ * subject on success.
+ */
+export function verifyIntegrityChain(
+  attestations: Obj[],
+  keys: Keys,
+  opts: {
+    verifierEpoch: number;
+    expectedSubject: string;
+    tier?: string;
+    maxEpochGap?: number;
+    now?: Date | string;
+    /** integrityAttestationHash of the last link this verifier accepted: the chain must start there. */
+    priorHead?: string;
+    /** The epoch of that link: no link may be older. */
+    seenEpoch?: number;
+  }
+): Obj | undefined {
+  if (!Array.isArray(attestations) || attestations.length === 0) return undefined;
+  if (opts.priorHead !== undefined && opts.priorHead !== null) {
+    if (typeof opts.priorHead !== 'string' || !opts.priorHead) return undefined;
+    try {
+      if (integrityAttestationHash(attestations[0]) !== opts.priorHead) return undefined;
+    } catch {
+      return undefined;
+    }
+  }
+  const seenEpoch = opts.seenEpoch ?? null;
+  if (seenEpoch !== null && (strictInt(seenEpoch) === null || seenEpoch < 0)) return undefined;
+  let prevAtt: Obj | undefined;
+  let prevSub: Obj | undefined;
+  for (let i = 0; i < attestations.length; i++) {
+    const att = attestations[i];
+    const r = boundTyped(att, keys, INTEGRITY_RISK_TYPE, opts.now, opts.expectedSubject);
+    if (!r.ok || r.subject.id !== opts.expectedSubject || r.issuer !== opts.expectedSubject) return undefined;
+    const risk = finiteNumber(r.subject.cumulativeRisk);
+    const epoch = strictInt(r.subject.epoch);
+    if (risk === null || risk < 0 || epoch === null || epoch < 0) return undefined;
+    if (seenEpoch !== null && epoch < seenEpoch) return undefined;
+    if (prevSub && prevAtt) {
+      if (epoch <= (prevSub.epoch as number) || risk < (prevSub.cumulativeRisk as number)) return undefined;
+      if (r.subject.prevHash !== integrityAttestationHash(prevAtt)) return undefined;
+    }
+    if (
+      i + 1 === attestations.length &&
+      !epochAcceptable(r.subject.epoch, { verifierEpoch: opts.verifierEpoch, tier: opts.tier, maxEpochGap: opts.maxEpochGap })
+    ) {
+      return undefined;
+    }
+    prevAtt = att;
+    prevSub = r.subject;
+  }
+  return prevSub;
 }
 
 export function integrityAuthorityLevel(cumulativeRisk: number, narrowThreshold = 0.3, suspectThreshold = 0.7): string {
-  if (cumulativeRisk >= suspectThreshold) return INTEGRITY_SUSPECT;
+  if (!usable(cumulativeRisk) || cumulativeRisk >= suspectThreshold) return INTEGRITY_SUSPECT;
   if (cumulativeRisk >= narrowThreshold) return INTEGRITY_NARROWED;
   return INTEGRITY_FULL;
 }
@@ -960,37 +1559,84 @@ export async function buildPerceptionClaim(
   });
 }
 
-export function verifyPerceptionClaim(claim: Obj, publicKey: crypto.KeyObject): Obj | undefined {
-  return verifyTyped(claim, publicKey, PERCEPTION_CLAIM_TYPE);
+export function verifyPerceptionClaim(claim: Obj, keys: Keys, now?: Date | string): Obj | undefined {
+  return boundRole(claim, keys, PERCEPTION_CLAIM_TYPE, 'id', now);
 }
 
 function valueDistance(a: unknown, b: unknown): number | undefined {
-  if (typeof a === 'number' && typeof b === 'number') return Math.abs(a - b);
-  if (Array.isArray(a) && Array.isArray(b) && a.length === b.length) {
+  const x = finiteNumber(a);
+  const y = finiteNumber(b);
+  if (x !== null && y !== null) return Math.abs(x - y);
+  if (Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.length > 0) {
     let sum = 0;
     for (let i = 0; i < a.length; i++) {
-      if (typeof a[i] !== 'number' || typeof b[i] !== 'number') return undefined;
-      sum += ((a[i] as number) - (b[i] as number)) ** 2;
+      const xi = finiteNumber(a[i]);
+      const yi = finiteNumber(b[i]);
+      if (xi === null || yi === null) return undefined;
+      sum += (xi - yi) ** 2;
     }
-    return Math.sqrt(sum);
+    const d = Math.sqrt(sum);
+    return Number.isFinite(d) ? d : undefined;
   }
   return undefined;
 }
 
-export function crossCheckPerception(claimSubjects: Obj[], tolerance: number, threshold: number): { corroborated: string[]; flagged: string[] } {
-  const entries = claimSubjects
-    .filter((s) => typeof s.id === 'string' && 'value' in s)
-    .map((s) => ({ did: s.id as string, value: s.value }));
+/**
+ * Cross-check signed perception claims of one shared feature. `verified` holds
+ * (issuer, subject) pairs (type SharedPerceptionClaim); a claim counts for its
+ * verified issuer only, and only when its subject id is that issuer. All claims
+ * must be for the same scene and feature (`sceneNonce` / `feature` when given,
+ * else the first claim's). A node that signed two different values is flagged
+ * (equivocation). A node is corroborated when at least `threshold` OTHER
+ * non-equivocating signers agree within `tolerance`. Returns
+ * { corroborated, flagged }, each sorted.
+ */
+export function crossCheckPerception(
+  verified: VerifiedPair[],
+  tolerance: number,
+  threshold: number,
+  opts: { sceneNonce?: string; feature?: string } = {}
+): { corroborated: string[]; flagged: string[] } {
+  if (!Number.isSafeInteger(threshold) || threshold <= 0) throw new RoboticsError('threshold must be a positive integer');
+  if (!usable(tolerance)) throw new RoboticsError('tolerance must be a finite non-negative number');
+  for (const [name, v] of [['sceneNonce', opts.sceneNonce], ['feature', opts.feature]] as const) {
+    if (v !== undefined && (typeof v !== 'string' || !v)) throw new RoboticsError(`${name} must be a non-empty string`);
+  }
+  let scene: string | undefined = opts.sceneNonce !== undefined ? canon(opts.sceneNonce) : undefined;
+  let feat: string | undefined = opts.feature !== undefined ? canon(opts.feature) : undefined;
+  const byNode = new Map<string, Obj>();
+  const equivocating = new Set<string>();
+  for (const { issuer, subject } of iterPairs(verified)) {
+    if (subject.id !== issuer) continue;
+    // A claim with no scene or feature never joins the comparison.
+    if (typeof subject.sceneNonce !== 'string' || !subject.sceneNonce) continue;
+    if (typeof subject.feature !== 'string' || !subject.feature) continue;
+    const sn = canon(subject.sceneNonce);
+    const ft = canon(subject.feature);
+    if (scene === undefined) scene = sn;
+    if (feat === undefined) feat = ft;
+    if (sn !== scene || ft !== feat) continue;
+    const prior = byNode.get(issuer);
+    if (prior !== undefined) {
+      if (canon(prior.value) !== canon(subject.value)) equivocating.add(issuer);
+      continue;
+    }
+    byNode.set(issuer, subject);
+  }
   const corroborated: string[] = [];
   const flagged: string[] = [];
-  for (const e of entries) {
+  for (const [did, s] of byNode) {
+    if (equivocating.has(did)) {
+      flagged.push(did);
+      continue;
+    }
     let agree = 0;
-    for (const o of entries) {
-      if (o.did === e.did) continue;
-      const d = valueDistance(e.value, o.value);
+    for (const [other, o] of byNode) {
+      if (other === did || equivocating.has(other)) continue;
+      const d = valueDistance(s.value, o.value);
       if (d !== undefined && d <= tolerance) agree += 1;
     }
-    (agree >= threshold ? corroborated : flagged).push(e.did);
+    (agree >= threshold ? corroborated : flagged).push(did);
   }
   corroborated.sort();
   flagged.sort();
@@ -1010,50 +1656,93 @@ export async function buildInteractionAttestation(
   });
 }
 
-export function verifyInteractionAttestation(attestation: Obj, attestorPublicKey: crypto.KeyObject): Obj | undefined {
-  return verifyTyped(attestation, attestorPublicKey, INTERACTION_ATTESTATION_TYPE);
+export function verifyInteractionAttestation(attestation: Obj, attestorKeys: Keys, now?: Date | string): Obj | undefined {
+  return boundRole(attestation, attestorKeys, INTERACTION_ATTESTATION_TYPE, 'attestor', now);
 }
 
+/**
+ * A node's cluster standing: the decay-weighted sum of the freshest positive
+ * interaction attestation from each DISTINCT neighbor. `verified` holds
+ * (issuer, subject) pairs (type InteractionAttestation); an attestation counts
+ * only when its signer is in `memberDids`, names itself as `attestor`, and is
+ * not the node itself (no self-attestation).
+ */
 export function nodeStanding(
-  attestationSubjects: Obj[],
+  verified: VerifiedPair[],
   nodeDid: string,
   currentEpoch: number,
   halfLifeEpochs: number,
+  memberDids: Set<string>,
   positiveOutcomes: string[] = ['ok', 'success', 'authenticated']
 ): number {
+  const members = issuerSet(memberDids);
+  if (!members) throw new RoboticsError('memberDids must be a set of DIDs');
   const freshest = new Map<string, number>();
-  for (const s of attestationSubjects) {
-    if (s.id !== nodeDid) continue;
-    if (typeof s.outcome !== 'string' || !positiveOutcomes.includes(s.outcome)) continue;
-    const attestor = s.attestor;
-    const e = s.epoch;
-    if (typeof attestor !== 'string' || typeof e !== 'number' || e > currentEpoch) continue;
-    const cur = freshest.get(attestor);
-    if (cur === undefined || e > cur) freshest.set(attestor, e);
+  for (const { issuer, subject } of iterPairs(verified)) {
+    if (subject.id !== nodeDid || issuer === nodeDid) continue;
+    if (subject.attestor !== issuer || !members.has(issuer)) continue;
+    if (typeof subject.outcome !== 'string' || !positiveOutcomes.includes(subject.outcome)) continue;
+    const e = strictInt(subject.epoch);
+    if (e === null || e > currentEpoch) continue;
+    const cur = freshest.get(issuer);
+    if (cur === undefined || e > cur) freshest.set(issuer, e);
   }
   let total = 0;
-  for (const e of freshest.values()) total += decayWeight(currentEpoch - e, halfLifeEpochs);
+  for (const e of freshest.values()) {
+    try {
+      total += decayWeight(currentEpoch - e, halfLifeEpochs);
+    } catch {
+      // a malformed half-life weighs nothing
+    }
+  }
   return total;
 }
 
 // PAD-124: DTN bundle custody ----------------------------------------------
 export async function bindCredentialToBundle(
   originatorSigner: Signer,
-  opts: { bundleId: string; payloadHash: string; intent: Obj }
+  opts: { bundleId: string; payloadHash: string; intent: Obj; epoch: number; nonce?: string; validSeconds?: number; validFrom?: Date }
 ): Promise<Obj> {
   if (!opts.bundleId || !opts.payloadHash) throw new RoboticsError('bundleId and payloadHash required');
-  return signSubject(originatorSigner, BUNDLE_CREDENTIAL_TYPE, {
-    id: opts.bundleId,
-    originator: originatorSigner.getDid(),
-    payloadHash: opts.payloadHash,
-    intent: opts.intent,
-  });
+  const nonce = opts.nonce ?? crypto.randomUUID();
+  checkEpochNonce(opts.epoch, nonce);
+  const credential: Obj = {
+    '@context': [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
+    type: ['VerifiableCredential', BUNDLE_CREDENTIAL_TYPE],
+    issuer: originatorSigner.getDid(),
+    credentialSubject: {
+      id: opts.bundleId,
+      originator: originatorSigner.getDid(),
+      payloadHash: opts.payloadHash,
+      intent: opts.intent,
+      epoch: opts.epoch,
+      nonce,
+    },
+  };
+  if (opts.validSeconds !== undefined) {
+    const from = opts.validFrom ?? new Date();
+    credential.validFrom = from.toISOString().replace(/\.\d{3}Z$/, 'Z');
+    credential.validUntil = new Date(from.getTime() + lifetimeMs(opts.validSeconds)).toISOString().replace(/\.\d{3}Z$/, 'Z');
+  }
+  return originatorSigner.attachProof(credential);
 }
 
-export function verifyBundleTrust(bundleCredential: Obj, originatorPublicKey: crypto.KeyObject, payloadHash: string): Obj | undefined {
-  const subject = verifyTyped(bundleCredential, originatorPublicKey, BUNDLE_CREDENTIAL_TYPE);
-  if (!subject) return undefined;
-  if (subject.payloadHash !== payloadHash) return undefined;
+/**
+ * Verify a bundle's trust binding on arrival: the originator's proof bound to
+ * the issuer named as `originator`, any window at `now`, the bound payload
+ * hash, and the {@link Replay} epoch rule (pass the routine tier for slow
+ * bundles) and nonce rule (the nonce is remembered on success).
+ */
+export function verifyBundleTrust(
+  bundleCredential: Obj,
+  originatorKeys: Keys,
+  opts: { payloadHash: string; replay: Replay; now?: Date | string }
+): Obj | undefined {
+  requireNonceRule(opts.replay);
+  const subject = boundRole(bundleCredential, originatorKeys, BUNDLE_CREDENTIAL_TYPE, 'originator', opts.now);
+  if (!subject || subject.payloadHash !== opts.payloadHash) return undefined;
+  if (!nonceAcceptable(subject.nonce, opts.replay) || !epochAcceptable(subject.epoch, opts.replay)) return undefined;
+  remember(opts.replay, subject);
   return subject;
 }
 
@@ -1069,18 +1758,223 @@ export async function buildCustodyTransfer(
   });
 }
 
-export function verifyCustodyTransfer(transfer: Obj, custodianPublicKey: crypto.KeyObject): Obj | undefined {
-  return verifyTyped(transfer, custodianPublicKey, CUSTODY_TRANSFER_TYPE);
+export function verifyCustodyTransfer(transfer: Obj, custodianKeys: Keys, now?: Date | string): Obj | undefined {
+  return boundRole(transfer, custodianKeys, CUSTODY_TRANSFER_TYPE, 'custodian', now);
 }
 
-export function custodyChainOk(transferSubjects: Obj[], bundleId: string, originator: string): boolean {
-  const chain = transferSubjects.filter((s) => s.id === bundleId);
+/**
+ * Confirm verified custody transfers form an unbroken chain for `bundleId`.
+ * `verified` holds (issuer, subject) pairs in chain order. Every link must be
+ * signed by the custodian it names; the first previousCustodian is the
+ * originator, each later one the prior custodian, and epochs strictly
+ * increase.
+ */
+export function custodyChainOk(verified: VerifiedPair[], bundleId: string, originator: string): boolean {
+  const chain = iterPairs(verified).filter((p) => p.subject.id === bundleId);
   if (chain.length === 0) return false;
   let expectedPrev = originator;
-  for (const s of chain) {
-    if (s.previousCustodian !== expectedPrev) return false;
-    if (typeof s.custodian !== 'string') return false;
-    expectedPrev = s.custodian;
+  let last: number | null = null;
+  for (const { issuer, subject } of chain) {
+    if (subject.custodian !== issuer) return false;
+    const e = strictInt(subject.epoch);
+    if (e === null || (last !== null && e <= last)) return false;
+    last = e;
+    if (typeof subject.previousCustodian !== 'string' || subject.previousCustodian !== expectedPrev) return false;
+    expectedPrev = issuer;
   }
   return true;
+}
+
+// PAD-120: carried proof of validity (Merkle valid-set witness) -----------------
+export const VALIDITY_ROOT_TYPE = 'ValiditySetRootCredential';
+/** The longest validity witness a verifier walks. */
+export const MAX_WITNESS_STEPS = 64;
+
+const merkleLeaf = (b: Buffer): Buffer => sha256(Buffer.from([0]), b);
+const merkleNode = (l: Buffer, r: Buffer): Buffer => sha256(Buffer.from([1]), l, r);
+
+function sortedValidIds(ids: string[]): string[] {
+  const ordered = [...new Set(ids)].sort();
+  if (ordered.length === 0) throw new RoboticsError('validIds must be non-empty');
+  return ordered;
+}
+
+function merkleLevels(ids: string[]): Buffer[][] {
+  let level = ids.map((i) => merkleLeaf(Buffer.from(i, 'utf8')));
+  const levels = [level];
+  while (level.length > 1) {
+    const next: Buffer[] = [];
+    for (let i = 0; i < level.length; i += 2) next.push(i + 1 < level.length ? merkleNode(level[i], level[i + 1]) : level[i]);
+    levels.push(next);
+    level = next;
+  }
+  return levels;
+}
+
+/** Sign the authority's valid set as a Merkle root (RFC 6962 hashing over the sorted ids) at `epoch`. */
+export async function buildValidityRoot(authoritySigner: Signer, opts: { validIds: string[]; epoch: number }): Promise<Obj> {
+  if (!Number.isSafeInteger(opts.epoch) || opts.epoch < 0) throw new RoboticsError('epoch must be a non-negative integer');
+  const ordered = sortedValidIds(opts.validIds);
+  const levels = merkleLevels(ordered);
+  return signSubject(authoritySigner, VALIDITY_ROOT_TYPE, {
+    id: authoritySigner.getDid(),
+    epoch: opts.epoch,
+    validSetRoot: mb64(levels[levels.length - 1][0]),
+    validSetSize: ordered.length,
+  });
+}
+
+/** The compact inclusion witness proving `credentialId` is in the valid set. */
+export function buildValidityWitness(opts: { validIds: string[]; credentialId: string }): Obj {
+  const ordered = sortedValidIds(opts.validIds);
+  const index = ordered.indexOf(opts.credentialId);
+  if (index < 0) throw new RoboticsError('credentialId is not in the valid set');
+  const levels = merkleLevels(ordered);
+  const steps: Obj[] = [];
+  let i = index;
+  for (const level of levels.slice(0, -1)) {
+    if (i % 2 === 0) {
+      if (i + 1 < level.length) steps.push({ sibling: mb64(level[i + 1]), isRight: true });
+    } else {
+      steps.push({ sibling: mb64(level[i - 1]), isRight: false });
+    }
+    i = Math.floor(i / 2);
+  }
+  return { credentialId: opts.credentialId, leafIndex: index, steps };
+}
+
+/**
+ * Verify, offline, that `credentialId` is in the authority's signed valid set:
+ * the root bound to its issuer with subject id = issuer, the witness for
+ * `credentialId` with at most MAX_WITNESS_STEPS steps, and the root's epoch
+ * within the gap of `verifierEpoch` and not older than `seenEpoch`. Returns
+ * { ok, epoch }.
+ */
+export function verifyValidityWitness(
+  witness: Obj,
+  signedRoot: Obj,
+  authorityKeys: Keys,
+  opts: { credentialId: string; verifierEpoch: number; tier?: string; maxEpochGap?: number; seenEpoch?: number; now?: Date | string }
+): { ok: boolean; epoch?: number } {
+  if (!opts.credentialId) throw new RoboticsError('credentialId is required');
+  const r = boundTyped(signedRoot, authorityKeys, VALIDITY_ROOT_TYPE, opts.now);
+  if (!r.ok || r.subject.id !== r.issuer) return { ok: false };
+  if (!epochAcceptable(r.subject.epoch, opts)) return { ok: false };
+  const rootMb = r.subject.validSetRoot;
+  if (typeof rootMb !== 'string' || !witness || typeof witness !== 'object') return { ok: false };
+  let root: Buffer;
+  try {
+    root = unmb64(rootMb);
+  } catch {
+    return { ok: false };
+  }
+  if (root.length !== 32 || witness.credentialId !== opts.credentialId) return { ok: false };
+  const steps = witness.steps === undefined ? [] : witness.steps;
+  if (!Array.isArray(steps) || steps.length > MAX_WITNESS_STEPS) return { ok: false };
+  const index = strictInt(witness.leafIndex);
+  if (index === null || index < 0) return { ok: false };
+  let cur = merkleLeaf(Buffer.from(opts.credentialId, 'utf8'));
+  for (const st of steps) {
+    if (!st || typeof st !== 'object' || typeof (st as Obj).isRight !== 'boolean') return { ok: false };
+    let sib: Buffer;
+    try {
+      sib = unmb64((st as Obj).sibling as string);
+    } catch {
+      return { ok: false };
+    }
+    if (sib.length !== 32) return { ok: false };
+    cur = (st as Obj).isRight ? merkleNode(cur, sib) : merkleNode(sib, cur);
+  }
+  return cur.equals(root) ? { ok: true, epoch: r.subject.epoch as number } : { ok: false };
+}
+
+// Status lists: the verified snapshot gate --------------------------------------
+
+/**
+ * True when `statusList` is a BitstringStatusListCredential signed by the
+ * issuer it names: issuer a DID, no null validity bound, exactly one proof,
+ * assertionMethod by a key of the issuer, created/expires (when present) strict
+ * with now inside (with `clockSkewSeconds`), and the Ed25519 signature
+ * verifying under the issuer's key from `keys`. The list's own window is not
+ * judged here.
+ */
+export function verifyStatusListSignature(
+  statusList: Obj,
+  keys: Keys,
+  opts: { now?: Date | string; clockSkewSeconds?: number } = {}
+): boolean {
+  if (!statusList || typeof statusList !== 'object' || Array.isArray(statusList)) return false;
+  if (inputTooLarge(statusList) !== null) return false;
+  const types = statusList.type;
+  if (!Array.isArray(types) || !types.includes('BitstringStatusListCredential')) return false;
+  const issuer = issuerId(statusList.issuer);
+  if (issuer === null || !issuer.startsWith('did:')) return false;
+  if (statusList.validFrom === null || statusList.validUntil === null) return false;
+  const raw = statusList.proof;
+  const proof = Array.isArray(raw) ? (raw.length === 1 ? raw[0] : undefined) : raw;
+  if (proofUnboundReason(proof, issuer) !== null) return false;
+  const p = proof as Obj;
+  const bound = (k: string): bigint | null | undefined => (p[k] === undefined ? undefined : timeNs(p[k]));
+  const created = bound('created');
+  const expires = bound('expires');
+  if (created === null || expires === null) return false;
+  const skew = BigInt(opts.clockSkewSeconds ?? 30) * 1_000_000_000n;
+  let now: bigint;
+  try {
+    now = nowNs(opts.now);
+  } catch {
+    return false;
+  }
+  if (created !== undefined && expires !== undefined && created > expires) return false;
+  if (created !== undefined && created - now > skew) return false;
+  if (expires !== undefined && now - expires > skew) return false;
+  const k = resolveIssuerKey(issuer, keys);
+  if ('reason' in k) return false;
+  try {
+    return verifyProof(statusList, ed25519PublicKeyFromRaw(k.key));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The verified bounded-staleness gate: a snapshot not from `credentialIssuer`,
+ * or whose signature fails, counts as none; a set or misfit status bit in the
+ * verified snapshot denies; then the age is judged by {@link evaluateFreshness}.
+ */
+export function evaluateSnapshotFreshness(opts: {
+  tier: string;
+  credentialStatus?: Obj | null;
+  snapshot?: Obj | null;
+  credentialIssuer: string;
+  keys: Keys;
+  now?: Date | string;
+  budgetOverride?: number;
+  clockSkewSeconds?: number;
+}): FreshnessVerdict {
+  const now = new Date(Number(nowNs(opts.now) / 1_000_000n));
+  let note = '';
+  let usable: Obj | undefined = opts.snapshot ?? undefined;
+  if (usable !== undefined) {
+    if (issuerId(usable.issuer) !== opts.credentialIssuer) {
+      usable = undefined;
+      note = "the snapshot is not from the credential's issuer";
+    } else if (!verifyStatusListSignature(usable, opts.keys, { now, clockSkewSeconds: opts.clockSkewSeconds })) {
+      usable = undefined;
+      note = "the snapshot's signature does not verify";
+    }
+  }
+  if (usable !== undefined && opts.credentialStatus) {
+    const t = tierOrCritical(opts.tier);
+    const budgetSeconds = opts.budgetOverride ?? defaultStalenessBudgetSeconds(t);
+    let set: boolean;
+    try {
+      set = verifyStatus({ credentialStatus: opts.credentialStatus, statusListCredential: usable });
+    } catch {
+      return { allow: false, tier: t, reason: 'status entry does not fit the snapshot', budgetSeconds };
+    }
+    if (set) return { allow: false, tier: t, reason: 'status bit is set in the verified snapshot', budgetSeconds };
+  }
+  const v = evaluateFreshness(opts.tier, usable, now, opts.budgetOverride);
+  return note ? { ...v, reason: `${v.reason} (${note})` } : v;
 }

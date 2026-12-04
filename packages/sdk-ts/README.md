@@ -10,12 +10,13 @@ The open standards-aligned standard for cryptographic identity and provenance of
 npm install @vouch-protocol-official/sdk
 ```
 
-## Two surfaces in one package
+## What is in the package
 
-This package exports two complementary APIs:
+This package exports these complementary APIs:
 
 1. **Cryptographic SDK** (v1.0+): issue and verify Verifiable Credentials with Data Integrity proofs (`eddsa-jcs-2022`), Multikey verification methods, and an optional hybrid post-quantum profile (`hybrid-eddsa-mldsa44-jcs-2026`). Use for direct cryptographic agent identity.
-2. **Daemon Client**: a client library for delegating signing operations to a locally-running Vouch Bridge Daemon. Use when key material is centrally managed.
+2. **Guard**: one engine that decides whether a call may run, from a policy file, with adapters for handlers and HTTP requests.
+3. **Sidecar client and launcher**: a client for the local signing sidecar, and `vouch-sidecar-ts`, which starts it. Use when the key should stay out of the agent's process.
 
 ## Quick Start: Cryptographic SDK (v1.0+)
 
@@ -74,8 +75,8 @@ What the verifier checks, in order:
 
 1. The credential's shape: the VC 2.0 context first, the `VerifiableCredential` and `VouchCredential` types, an issuer DID, a supported `vouchVersion`, a non-empty `intent.resource`, and the validity window. Every proof must be made for `assertionMethod` by a verification method of the issuer, and a proof's `created` and `expires`, when present, are checked too.
 2. For a delegation chain: a chain larger than 1 MiB is refused, the trusted starting points must be known, the links must run unbroken from a trusted root to the issuer, and every grant must be bound to the grant before it (`delegation_parent_mismatch` otherwise), all before any key is looked up or any document fetched. There is no fixed depth limit; pass `maxDepth` to set one.
-3. The issuer's key, then the signature. When no key can be found the answer is "no key to check the signature with". For a did:key issuer, any key you pass (directly, in trusted roots or from a resolver) must be the key the DID encodes, and a key you pinned that cannot be used is refused rather than replaced. A post-quantum proof set needs both proofs; when you pass `mldsa44PublicKey` or `requirePostQuantum`, or the issuer's DID document publishes an ML-DSA-44 key, a classical proof alone is refused.
-4. The delegation chain: every grant's signature, linkage and window, and that no step is broader than the one before it.
+3. The delegation chain, from the trusted root down: every grant's signature, linkage and window, and that no step is broader than the one before it. Each DID in the chain, and the issuer at the end of it, is looked up only after the grant that names it has verified, so a DID no trusted party named is never fetched. A credential whose chain and own proof are both broken reports the chain's reason.
+4. The issuer's key, then the signature. When no key can be found the answer is "no key to check the signature with". For a did:key issuer, any key you pass (directly, in trusted roots or from a resolver) must be the key the DID encodes, and a key you pinned that cannot be used is refused rather than replaced. A post-quantum proof set needs both proofs; when you pass `mldsa44PublicKey` or `requirePostQuantum`, or the issuer's DID document publishes an ML-DSA-44 key, a classical proof alone is refused.
 5. `credentialStatus`, when present, on the credential and on every grant. The status list is fetched over https with a deadline and a size limit, its signature and issuer are checked, and any failure refuses the credential (`revoked`, `suspended` or `status_unavailable`). Pass `checkStatus: false` to turn this off.
 6. Replay. Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can never be used twice; long-lived ones such as badges are meant to be shown many times. A second presentation of a credential valid for 12 hours or less is refused with "this credential was already used"; `maxReplayWindowSeconds` changes the 12 hours. `verify()` keeps one in-memory store and each `Verifier` keeps its own; if you run more than one server, give them one shared store (`replayStore`, for example Redis), or pass `replayStore: false` to turn this off.
 
@@ -83,25 +84,55 @@ DID documents and status lists are fetched over https from public addresses only
 
 The refusal reason is in `result.error`. A bad `clockSkewSeconds` (anything outside 0 to 120) or a `now` that is not a valid time throws, because it is a setting to fix rather than a credential to refuse.
 
-Trusted roots can come from three places, in this order: the call, then the `VOUCH_TRUSTED_ROOTS` environment variable (comma separated), then the list saved with `vouch trust yourcompany.com` in `~/.vouch/trusted_roots`. The last two are read on Node only. With none anywhere, a chained credential is refused with "the chain's starting point is not trusted: run `vouch trust yourcompany.com`".
+Trusted roots come from the call (`trustedRoots`) and nowhere else: the verifier reads no environment variable and no saved list. A guard reads them from `trust.roots` in its policy file. With none given, a chained credential is refused with "the chain's starting point is not trusted".
 
 `Verifier.checkStructureOnly(credential)` checks shape and dates without any signature. It never says who made a credential, so use it to reject junk early, never to trust one.
 
 Times everywhere follow one strict grammar, `YYYY-MM-DDTHH:MM:SS[.fraction](Z|+HH:MM|-HH:MM)`, with real calendar days and up to nine fraction digits compared at full precision. Keys and signatures are checked strictly as well: an Ed25519 key or signature point that is not canonical or has small order is refused, and ML-DSA-44 keys use the registered multicodec `mldsa-44-pub` (0x1210). Saved identities written with the earlier code keep loading and are written back with the registered one.
 
-## Quick Start: Daemon Client
+## Guarding a tool handler
+
+One guard engine, `Guard`, decides every call. It reads a policy (who may call, how long a credential may live, and what each caller may do) and answers with a decision. Handlers, HTTP requests and MCP servers are thin layers over it, and they are the same checks the Python guard runs.
 
 ```typescript
-import { VouchClient } from '@vouch-protocol-official/sdk';
+import { Guard, policyFromObject, requireGuard } from '@vouch-protocol-official/sdk';
 
-const client = new VouchClient();
+const policy = policyFromObject({
+  version: 1,
+  target: 'files',
+  trust: { issuers: ['did:key:z6Mk...'] },
+  rules: [{ did: 'did:key:z6Mk...', allow: [{ action: 'writeFile', resource: '**' }] }],
+});
+// or: loadPolicy() reads ./vouch-policy.json, or the file VOUCH_POLICY names (Node only)
 
-if (await client.connect()) {
-  const result = await client.sign('Hello, World!', { origin: 'my-app' });
-  console.log('Signature:', result.signature);
-  console.log('DID:', result.did);
-}
+const guard = new Guard(policy);
+
+const writeFile = requireGuard(
+  guard,
+  async function writeFile(args: { path: string }) { return `wrote ${args.path}`; },
+  { action: 'writeFile' },
+);
+await writeFile({ path: '/x', credential: signed });   // a refusal throws Refused
 ```
+
+The credential comes in the handler's `credential` argument (removed before the handler runs). Each credential must name exactly this call, come from a trusted issuer and live no longer than `credential.maxLifetime` (1 hour by default), and it is accepted once. A refusal throws `Refused`, and its `decision.reason` is one of the fixed reasons.
+
+For HTTP, `checkRequest(guard, request, { action })` takes a web-standard `Request`, reads the `Vouch-Credential` header, binds POST, PUT and PATCH bodies (and a DELETE body) by default, with a resource of `METHOD url#sha256:<hex>` (`bindBody: false` gives `METHOD url`), and `refusalResponse(decision, action)` gives the matching 401, 403, 413 or 503. `requireAll(guard, handlers)` guards a list with one replay store. For MCP servers use `@vouch-protocol-official/mcp-guard` (`guardServer`, `McpServer`). A guard throws when it is built with a policy that cannot protect anything, and the policy file's sections are described in the main README.
+
+## Sidecar client
+
+```typescript
+import { SidecarClient } from '@vouch-protocol-official/sdk';
+
+const sidecar = new SidecarClient();     // http://127.0.0.1:8877
+const credential = await sidecar.sign({
+  action: 'read_database',
+  target: 'users_table',
+  resource: 'https://api.example.org/v1/users',
+});
+```
+
+The client reads its token from the `token` option, then `VOUCH_SIDECAR_TOKEN`, then (in Node.js) the file `~/.vouch/sidecar-token` the sidecar writes when browser origins are allowed. `sign` takes `validSeconds`, `parentCredential` (a grant, or a grant chain, root first), `reputationScore`, `credentialStatus` and `hybrid`. A refusal throws `SidecarError` with the status and the reason. `delegationLinks(parentCredential, intent, agentDid)` builds the same delegation links the sidecar does, for a keyless agent.
 
 ## Hybrid Post-Quantum Profile
 
@@ -168,29 +199,26 @@ A few more methods answer without opening a key:
 
 ## Signing sidecar
 
-The package includes `vouch-sidecar-ts`, a small local HTTP server that holds the agent's signing key in its own process, so the model that asks for signatures never has the key. It answers the same requests as the Python sidecar (`vouch sidecar`) and the Go sidecar, so a tool wrapper written for one works with all three. The three give the same answer to the same signing request: all three sign `credentialStatus` on `/sign/hybrid`, and all three answer a missing post-quantum key with `409` and the same advice.
-
-After `npm install @vouch-protocol-official/sdk`:
+The signing sidecar is one Go program, `vouch-sidecar`. It holds the agent's signing key in its own process, so the model that asks for signatures never has the key. This package ships `vouch-sidecar-ts`, a launcher that finds the Go binary and runs it with the flags you give, forwards Ctrl-C and `SIGTERM`, and exits with its status.
 
 ```bash
-npx vouch-sidecar-ts                                   # the identity `vouch init` saved
-npx vouch-sidecar-ts --allowlist vouch-allowlist.json  # sign only the actions it lists
-npx vouch-sidecar-ts --default-validity 10m --max-validity 2h
-npx vouch-sidecar-ts --hybrid                          # the post-quantum proof set
-npx vouch-sidecar-ts --did did:web:localhost --dev     # a throwaway key for local testing
+npx vouch-sidecar-ts --policy vouch-policy.json        # the identity `vouch init` saved
+npx vouch-sidecar-ts --policy vouch-policy.json --key keyring:did:web:agent.example.com
+npx vouch-sidecar-ts --policy vouch-policy.json --did did:web:localhost --key ephemeral   # a throwaway key for local testing
 ```
 
-### Which key it signs with
+The launcher looks for the binary at `VOUCH_SIDECAR_BIN`, then `vouch-sidecar` on the PATH, then where `go install` puts it (`$GOBIN`, `$GOPATH/bin`, `~/go/bin`). With none found it prints how to get one and exits with 127:
+
+```bash
+go install github.com/vouch-protocol/vouch/go-sidecar/cmd/vouch-sidecar@latest
+docker run ghcr.io/vouch-protocol/sidecar:latest        # or the container image
+```
+
+The sidecar will not start without a policy file (`--policy`, or `VOUCH_POLICY`, or `./vouch-policy.json`; `vouch policy init` writes one). The policy's `rules` say what the sidecar may sign for its own DID, its `signing` section sets the validity window (5 minutes by default, 1 hour at most), the post-quantum proof and consent, and its `network` section sets the browser origins and host names it answers. Which key it signs with:
 
 - By default, the identity `vouch init` saved in `~/.vouch/keys`: the only one there, or the one you name with `--did` (or `VOUCH_DID`).
-- A locked identity opens with `VOUCH_KEY_PASSPHRASE`, or with a passphrase prompt (nothing is shown as you type) when the sidecar runs in a terminal.
-- `--key <file>` uses a private Ed25519 JWK file or an identity file instead. A locked identity file passed with `--key` is refused: keep it in the keystore. The path may be a link, as in a Kubernetes Secret mount: the sidecar follows it and checks the file it points to.
-- `VOUCH_ED25519_SEED` (64 hex characters) uses a key from the environment, together with `--did`.
-- `--dev` uses a random key that lasts for this run only.
-
-With none of these, the sidecar does not start. It never makes up a lasting key. A DID that is a did:key must be the did:key of the key the sidecar signs with. Secrets read from the environment are removed from it as soon as they are read.
-
-Identities in `~/.vouch/keys` are read as the Python and Go sidecars read them. One saved by an earlier release of the TypeScript store is pointed at `EncryptedFileKeyStore.migrate` instead. `VOUCH_PRIVATE_KEY` (read by the Python sidecar) and `--kms` / `VOUCH_SIDECAR_KMS` (in the Python and Go sidecars) stop it with a message that says what to use here.
+- `--key` (or `VOUCH_KEY`) names a Multikey key file, `keyring:<did>`, `kms:aws:<key>`, `kms:gcp:<key version>`, the key itself, or `ephemeral`. A key file from an earlier release is converted once with `vouch keys convert`.
+- A locked identity opens with `VOUCH_KEY_PASSPHRASE`.
 
 ### Endpoints
 
@@ -198,6 +226,7 @@ Identities in `~/.vouch/keys` are read as the Python and Go sidecars read them. 
 | --- | --- |
 | `POST /sign` | a Verifiable Credential for the intent, with an `eddsa-jcs-2022` proof |
 | `POST /sign/hybrid` | the same, with the post-quantum proof set |
+| `POST /sign/content` | a signature over page content, for the browser extension (only with `signing.consent` on) |
 | `GET /health` | readiness, the DID, the key source, the validity settings and the last signature time |
 | `GET /did` | the DID and its verification method |
 | `GET /pubkey` | the public keys as Multikeys |
@@ -210,31 +239,19 @@ curl -s http://127.0.0.1:8877/sign -H 'Content-Type: application/json' \
   -d '{"intent": {"action": "read.file", "target": "report", "resource": "https://api.example.com/r/1"}, "validSeconds": 120}'
 ```
 
-`reputationScore`, `delegationChain` and `credentialStatus` may be added too. The sidecar builds the credential itself, and its dates always come from the sidecar's own clock.
-
-All three refuse, with a `400` answer, a request that holds a number beyond plus or minus 9007199254740991 (2^53-1), text that is not valid Unicode, objects or lists nested more than 64 levels deep, or an object that repeats a member name, so every sidecar signs exactly what was sent. The body must be strict JSON, so NaN and Infinity are refused too. The nesting depth is checked first, and after that the first problem in the body decides the answer, with the same words from all three sidecars.
-
-Requests follow a few HTTP rules too:
-
-- A path must be exactly one of the paths in the table. `//sign`, `/./sign` and `/%73ign` get `404`, never a redirect, and a full URL in place of the path gets `400`.
-- A request sends one Host header and at most one Content-Type, Content-Length and Authorization header, and sends its body with a Content-Length header. A signing request sends `Content-Type: application/json`.
-- A body sent with Transfer-Encoding is refused, and so is a body shorter than its Content-Length. A Content-Length above the 1 MiB limit gets `413` before anything is read.
+`reputationScore`, `parentCredential` and `credentialStatus` may be added too. `validSeconds` must be a whole number above zero when given, and leaving it out means the default. A request with a field the sidecar does not know is a `400` that names the field, and so is a request that holds a number beyond plus or minus 9007199254740991 (2^53-1), text that is not valid Unicode, objects or lists nested more than 64 levels deep, or an object that repeats a member name. The sidecar builds the credential itself, and its dates always come from its own clock.
 
 ### Settings that keep it safe
 
-- It listens on `127.0.0.1` and answers only requests that name a local host, which stops a web page from reaching it through a host name pointed at your machine.
+- It listens on `127.0.0.1` and answers only requests that name a local host (or the hosts `network.allowedHosts` lists), which stops a web page from reaching it through a host name pointed at your machine.
 - To listen on another address (`--host`, or `VOUCH_SIDECAR_HOST`), set `VOUCH_SIDECAR_TOKEN`. The signing endpoints then need `Authorization: Bearer <token>`.
-- A caller gets `--default-validity` (5 minutes) when it names no validity, and can ask for at most `--max-validity` (1 hour). Both can also be set with `VOUCH_SIDECAR_DEFAULT_VALIDITY` and `VOUCH_SIDECAR_MAX_VALIDITY`.
-- `--allowlist` reads the `vouch-allowlist.json` that `vouch onboard` writes, and signs only the actions it names.
+- Browser origins are listed in `network.allowedOrigins`. A request from any other origin is a `403`, and every browser request needs the token.
 - Request bodies are limited to 1 MiB.
 - Logs are JSON lines on standard output. They name the action and the credential ID, and never carry a key, the token or the request body. `--verbose` logs every request.
-- `Ctrl-C` or `SIGTERM` stops it cleanly, after the requests in flight finish.
 
 ### Post-quantum signing
 
-`--hybrid` signs with the identity's saved ML-DSA-44 key from its `#key-2` slot, so the same key signs on every run and the published DID document stays true. With `--dev`, a post-quantum key is made for the run.
-
-When the identity has no saved post-quantum key, `--hybrid` does not start and `/sign/hybrid` answers `409`, and both say to run `vouch init --did <your DID> --add-post-quantum-key`, which keeps your key and adds the post-quantum one.
+`signing.hybrid` signs with the identity's saved ML-DSA-44 key from its `#key-2` slot, so the same key signs on every run and the published DID document stays true. When the identity has no saved post-quantum key, the sidecar does not start, and the message says to run `vouch init --did <your DID> --add-post-quantum-key`, which keeps your key and adds the post-quantum one.
 
 ## What's exported
 
@@ -242,7 +259,7 @@ When the identity has no saved post-quantum key, `--hybrid` does not start and `
 - `buildVouchCredential`, `VouchCredential`, `Intent`, `DelegationLink`, credential construction primitives
 - `canonicalize`, `canonicalizeToString`, RFC 8785 JCS canonicalization
 - `encodeEd25519Public`, `encodeMLDSA44Public`, `decodeMultikey`, `multikeyAlgorithm`, Multikey verification methods
-- `verify`, `verifyDelegationChain`, `MemoryReplayStore`, `normalizeRoot`, `defaultTrustedRoots`, verification with delegation chains, trusted roots and replay protection
+- `verify`, `verifyDelegationChain`, `MemoryReplayStore`, `normalizeRoot`, verification with delegation chains, trusted roots and replay protection
 - `grantDigest`, `grantChain`, `GrantDigestError`, flat delegation chains: a sub-grant names the grant it was made under by digest (`parentGrantDigest`), and its delegatee is handed the grant chain (a list of grants, root first) to pass as `parentCredential`
 - `verifyStatus`, `verifyCredentialStatus`, `decodeBitstring`, BitstringStatusList checks
 - `parseProtocolTimeNs`, `windowState`, `checkClockSkew`, the one protocol time grammar
@@ -250,7 +267,8 @@ When the identity has no saved post-quantum key, `--hybrid` does not start and `
 - `buildHybridProof`, `verifyHybridProof`, `generateMLDSA44KeyPair`, hybrid post-quantum primitives
 - `MemoryKeyStore`, `EncryptedFileKeyStore`, `resolveDefaultStore`, saved identities, with the errors `IdentityError`, `IdentityLockedError`, `WrongPasswordError`, `IdentityDamagedError`, `IdentityExistsError` and `IdentityNotFoundError`
 - `splitIdentity`, `recoverIdentity`, `splitSecret`, `combineShares`, recovery shares, and `RECOVERY_SHARE_PREFIX` (`vouch-recovery-2:`, the text every share starts with)
-- `VouchClient` and the daemon client error types, daemon-delegation client
+- `Guard`, `policyFromObject`, `loadPolicy`, `requireGuard`, `requireAll`, `checkRequest`, `refusalResponse`, `Refused`, the guard engine and its adapters
+- `SidecarClient`, `SidecarError`, `delegationLinks`, the sidecar client
 
 ## License
 

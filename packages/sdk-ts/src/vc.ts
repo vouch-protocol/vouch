@@ -7,6 +7,8 @@
  * proof (eddsa-jcs-2022).
  */
 
+import { lifetimeMs } from './lifetime';
+
 export const VC_CONTEXT_V2 = 'https://www.w3.org/ns/credentials/v2';
 export const VOUCH_CONTEXT_V1 = 'https://vouch-protocol.com/contexts/v1';
 
@@ -101,7 +103,7 @@ export function buildVouchCredential(
 
   const issuedAt = opts.validFrom ?? new Date();
   const validSeconds = opts.validSeconds ?? 300;
-  const expiresAt = new Date(issuedAt.getTime() + validSeconds * 1000);
+  const expiresAt = new Date(issuedAt.getTime() + lifetimeMs(validSeconds));
 
   const subject: CredentialSubject = {
     id: opts.issuerDid,

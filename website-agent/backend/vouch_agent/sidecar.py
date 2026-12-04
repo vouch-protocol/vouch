@@ -53,7 +53,8 @@ import uvicorn
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
-from vouch import Signer, multikey
+from vouch import Signer
+from vouch.crypto import multikey
 from vouch.integrations.a2a import sign_agent_card
 from vouch.keys import generate_identity
 

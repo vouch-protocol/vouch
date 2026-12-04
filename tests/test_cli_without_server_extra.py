@@ -1,4 +1,4 @@
-"""The CLI must work on a plain `pip install vouch-protocol`, without the [server] extra.
+"""The CLI must work on a plain `pip install vouch-protocol`, without the [validator] extra.
 
 Kept out of test_validator_cli.py, which is skipped when FastAPI is missing.
 """
@@ -34,5 +34,5 @@ def test_validator_without_the_server_extra_says_what_to_install():
     env = {**os.environ, "PYTHONPATH": os.path.dirname(os.path.dirname(__file__))}
     result = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True)
     assert result.returncode == 1, result.stderr
-    assert 'pip install "vouch-protocol[server]"' in result.stderr
+    assert 'pip install "vouch-protocol[validator]"' in result.stderr
     assert "Traceback" not in result.stderr

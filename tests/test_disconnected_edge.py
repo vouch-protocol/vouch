@@ -1,8 +1,8 @@
 """
 Tests for the disconnected-edge robotics primitives:
 
-  - channel-geometry proof of presence (vouch.robotics.presence, PAD-108)
-  - ephemeris-scoped delegation authority (vouch.robotics.geoscope, PAD-109)
+  - channel-geometry proof of presence (vouch.profiles.robotics.presence, PAD-108)
+  - ephemeris-scoped delegation authority (vouch.profiles.robotics.geoscope, PAD-109)
 """
 
 import math
@@ -10,7 +10,7 @@ import math
 import pytest
 
 from vouch import Signer, generate_identity
-from vouch.robotics import (
+from vouch.profiles.robotics import (
     build_geoscoped_grant,
     build_presence_attestation,
     check_presence,
@@ -23,8 +23,8 @@ from vouch.robotics import (
     verify_geoscoped_grant,
     verify_presence_attestation,
 )
-from vouch.robotics.identity import RoboticsError
-from vouch.robotics.presence import SPEED_OF_LIGHT_MPS
+from vouch.profiles.robotics.identity import RoboticsError
+from vouch.profiles.robotics.presence import SPEED_OF_LIGHT_MPS
 
 
 @pytest.fixture
@@ -91,7 +91,7 @@ class TestPresenceAttestation:
             tolerance_m=1.0,
         )
         ok, subject = verify_presence_attestation(
-            att, kp.public_key_jwk, verifier_position=[0, 0, 0], expected_nonce="abc123"
+            att, {kp.did: kp.public_key_jwk}, verifier_position=[0, 0, 0], expected_nonce="abc123"
         )
         assert ok and subject["id"] == "did:web:peer.example"
 
@@ -107,7 +107,9 @@ class TestPresenceAttestation:
             measured_range_m=500.0,  # measured far from the claimed 100 m
             tolerance_m=1.0,
         )
-        ok, _ = verify_presence_attestation(att, kp.public_key_jwk, verifier_position=[0, 0, 0])
+        ok, _ = verify_presence_attestation(
+            att, {kp.did: kp.public_key_jwk}, verifier_position=[0, 0, 0], seen_nonces=set()
+        )
         assert not ok
 
     def test_rejects_wrong_nonce(self, verifier):
@@ -121,7 +123,7 @@ class TestPresenceAttestation:
             tolerance_m=0.5,
         )
         ok, _ = verify_presence_attestation(
-            att, kp.public_key_jwk, verifier_position=[0, 0, 0], expected_nonce="forged"
+            att, {kp.did: kp.public_key_jwk}, verifier_position=[0, 0, 0], expected_nonce="forged"
         )
         assert not ok
 
@@ -138,7 +140,9 @@ class TestPresenceAttestation:
         att["credentialSubject"]["geometry"]["measuredRangeM"] = 10.0000001  # tamper post-sign
         # A different verifier key must reject it regardless.
         other = generate_identity(domain="other.example")
-        ok, _ = verify_presence_attestation(att, other.public_key_jwk, verifier_position=[0, 0, 0])
+        ok, _ = verify_presence_attestation(
+            att, {other.did: other.public_key_jwk}, verifier_position=[0, 0, 0], seen_nonces=set()
+        )
         assert not ok
 
 
@@ -196,7 +200,7 @@ class TestGeoscopedGrant:
             grant_id="grant-1",
             region={"type": "sphere", "centerM": [0, 0, 0], "radiusM": 50.0},
         )
-        ok, subject = verify_geoscoped_grant(grant, kp.public_key_jwk)
+        ok, subject = verify_geoscoped_grant(grant, {kp.did: kp.public_key_jwk})
         assert ok
         assert geoscope_permits(subject, [10, 10, 0])  # inside
         assert not geoscope_permits(subject, [40, 40, 0])  # outside
@@ -212,7 +216,9 @@ class TestGeoscopedGrant:
             region={"type": "sphere", "centerM": [10, 0, 0], "radiusM": 20.0},
             parent_grant_id="g1",
         )
-        ok, _ = verify_geoscoped_grant(child, kp.public_key_jwk, parent_region=parent_region)
+        ok, _ = verify_geoscoped_grant(
+            child, {kp.did: kp.public_key_jwk}, parent_region=parent_region
+        )
         assert ok
 
         # a sub-grant that pokes outside the parent is rejected
@@ -223,7 +229,9 @@ class TestGeoscopedGrant:
             region={"type": "sphere", "centerM": [90, 0, 0], "radiusM": 30.0},
             parent_grant_id="g1",
         )
-        ok, _ = verify_geoscoped_grant(wide, kp.public_key_jwk, parent_region=parent_region)
+        ok, _ = verify_geoscoped_grant(
+            wide, {kp.did: kp.public_key_jwk}, parent_region=parent_region
+        )
         assert not ok
 
     def test_rejects_wrong_key(self, verifier):
@@ -235,5 +243,5 @@ class TestGeoscopedGrant:
             region={"type": "altitudeBand", "minM": 0.0, "maxM": 100.0},
         )
         other = generate_identity(domain="other.example")
-        ok, _ = verify_geoscoped_grant(grant, other.public_key_jwk)
+        ok, _ = verify_geoscoped_grant(grant, {other.did: other.public_key_jwk})
         assert not ok

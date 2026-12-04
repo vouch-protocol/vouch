@@ -1,0 +1,23 @@
+{
+  "$schema": "https://vouch-protocol.com/schemas/vouch-policy-1.json",
+  "version": 1,
+  "description": "The policy of the SQLite example. The resource is a table name, not a path: it has no '/', so the whole name is one segment and public.* matches public.customers ('.' is a literal character). internal.salaries is not covered, so it is refused. Replace the DID with your agent's.",
+  "target": "sqlite",
+  "trust": {
+    "issuers": [
+      "did:key:REPLACE_WITH_YOUR_AGENT_DID"
+    ]
+  },
+  "rules": [
+    {
+      "did": "did:key:REPLACE_WITH_YOUR_AGENT_DID",
+      "allow": [
+        {
+          "id": "read-public-tables",
+          "action": "run_query",
+          "resource": "public.*"
+        }
+      ]
+    }
+  ]
+}

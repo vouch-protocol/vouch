@@ -79,7 +79,7 @@ const identity = core.roboticsMintIdentity(ROBOT_SEED, JSON.stringify({
   attestation,
   validFrom: NOW,
 }));
-const identitySubject = core.roboticsVerifyIdentity(identity, ROBOT_PUB);
+const identitySubject = core.roboticsVerifyIdentity(identity, ROBOT_PUB, ROBOT_DID, undefined, NOW);
 ok('identity mints and verifies (real hardware-root attestation)',
   JSON.parse(identitySubject).make === 'Acme Robotics');
 
@@ -214,10 +214,10 @@ for (const pid of ALL_PROFILE_IDS) {
   const att = core.roboticsBuildConformanceAttestation(ASSESSOR_SEED, JSON.stringify({
     issuerDid: ASSESSOR_DID, robotDid: ROBOT_DID, report: JSON.parse(report), validFrom: NOW,
   }));
-  const subject = JSON.parse(core.roboticsVerifyConformanceAttestation(att, ASSESSOR_PUB));
+  const subject = JSON.parse(core.roboticsVerifyConformanceAttestation(att, ASSESSOR_PUB, ASSESSOR_DID, NOW));
   if (subject.profileId !== pid || subject.conforms !== true) attestationsOk = false;
   try {
-    const bad = core.roboticsVerifyConformanceAttestation(att, OTHER_PUB);
+    const bad = core.roboticsVerifyConformanceAttestation(att, OTHER_PUB, ASSESSOR_DID, NOW);
     if (bad && bad !== 'null') wrongKeyRejected = false;
   } catch { /* throwing is also a rejection */ }
 }
@@ -227,7 +227,7 @@ ok('a wrong key is rejected', wrongKeyRejected);
 // ---- 2. VLA accountability loop -------------------------------------------
 console.log('\nVLA accountability loop:');
 
-const provSubject = core.roboticsVerifyProvenance(provenance, ROBOT_PUB, JSON.stringify(CONFIG));
+const provSubject = core.roboticsVerifyProvenance(provenance, ROBOT_PUB, JSON.stringify(CONFIG), ROBOT_DID, NOW);
 ok('provenance verifies on load (no provenance, no autonomy)',
   JSON.parse(provSubject).vla.modelName === 'Gemini Robotics ER 2');
 
@@ -244,7 +244,8 @@ let gateCorrect = true;
 let prevHash = core.roboticsGenesisPrevHash();
 const entries = [];
 PLANNED.forEach(([task, action, wantAllowed], i) => {
-  const result = JSON.parse(core.roboticsCheckAction(JSON.stringify(scope), JSON.stringify(action)));
+  // The gate checks the SIGNED scope credential, bound to its issuer.
+  const result = JSON.parse(core.roboticsCheckAction(scopeCred, JSON.stringify(action), ROBOT_PUB, ROBOT_DID, ROBOT_DID, NOW));
   if (result.ok !== wantAllowed) gateCorrect = false;
   // seq is a u64 on the Rust side, which wasm-bindgen maps to BigInt.
   const entry = JSON.parse(core.roboticsBlackboxAppend(

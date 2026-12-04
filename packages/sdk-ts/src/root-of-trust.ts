@@ -37,6 +37,7 @@ import {
   verify as verifyCredential,
   Verifier,
 } from './verifier';
+import { lifetimeMs } from './lifetime';
 
 // Credential type identifiers (the second entry in each `type` array).
 export const ROOT_OF_TRUST_TYPE = 'VouchRootOfTrust';
@@ -419,7 +420,7 @@ interface EnvelopeOptions {
 /** Build the unsigned VC envelope shared by all three credential types. */
 function envelope(opts: EnvelopeOptions): Record<string, unknown> {
   const issuedAt = opts.validFrom ?? new Date();
-  const expiresAt = new Date(issuedAt.getTime() + opts.validSeconds * 1000);
+  const expiresAt = new Date(issuedAt.getTime() + lifetimeMs(opts.validSeconds));
   const credential: Record<string, unknown> = {
     '@context': [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
     id: opts.credentialId ?? newUuidUrn(),

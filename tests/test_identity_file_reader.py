@@ -15,7 +15,7 @@ import types
 
 import pytest
 
-from vouch import sidecar
+from vouch.servers import common as server_common
 from vouch.keys import (
     IdentityDamagedError,
     KeyManager,
@@ -122,22 +122,45 @@ def test_named_path_follows_a_kubernetes_secret_volume(tmp_path):
     assert load_identity_file(str(bare)).public_key_jwk == keys.public_key_jwk
 
 
-def test_sidecar_key_follows_a_kubernetes_secret_volume(tmp_path):
+def test_server_key_follows_a_kubernetes_secret_volume(tmp_path):
+    from vouch.keys import keyfile
+
     keys = generate_identity("agent.example.com")
-    path = _kubernetes_secret(tmp_path, "agent.jwk", keys.private_key_jwk)
-    resolved = sidecar.resolve_identity(key_path=str(path), did=DID, environ={})
-    assert resolved.did == DID and resolved.source == sidecar.KEY_FROM_FILE
+    text = keyfile.dumps(keyfile.from_key_pair(keys))
+    path = _kubernetes_secret(tmp_path, "agent-key.json", text)
+    resolved = server_common.resolve_identity(key_path=str(path), did=DID, environ={})
+    assert resolved.did == DID and resolved.source == server_common.KEY_FROM_FILE
     assert json.loads(resolved.private_jwk)["d"] == json.loads(keys.private_key_jwk)["d"]
+
+
+def test_server_key_file_is_the_multikey_format_only(tmp_path):
+    """--key takes the Multikey key file; an older JWK or identity file is
+    refused with the command that converts it."""
+    keys = generate_identity("agent.example.com")
+    for name, text in (
+        ("agent.jwk", keys.private_key_jwk),
+        ("identity.json", _identity_text(keys)),
+    ):
+        path = tmp_path / name
+        path.write_text(text)
+        with pytest.raises(server_common.SetupError, match="vouch keys convert"):
+            server_common.resolve_identity(key_path=str(path), did=DID, environ={})
 
 
 def test_validator_key_follows_a_kubernetes_secret_volume(tmp_path, monkeypatch):
     pytest.importorskip("fastapi")
-    from vouch import validator_server
+    from vouch.servers.validator import server as validator_server
 
-    for name in (sidecar.SEED_ENV, sidecar.PRIVATE_KEY_ENV, sidecar.PASSPHRASE_ENV):
+    for name in (
+        server_common.SEED_ENV,
+        server_common.PRIVATE_KEY_ENV,
+        server_common.PASSPHRASE_ENV,
+    ):
         monkeypatch.delenv(name, raising=False)
+    from vouch.keys import keyfile
+
     keys = generate_identity("agent.example.com")
-    path = _kubernetes_secret(tmp_path, "identity.json", _identity_text(keys))
+    path = _kubernetes_secret(tmp_path, "key.json", keyfile.dumps(keyfile.from_key_pair(keys)))
     args = types.SimpleNamespace(key=str(path), dev=False, did=None, create_identity=False)
     did, private_jwk, created = validator_server._validator_identity(args)
     assert did == DID and created is None
@@ -151,8 +174,8 @@ def test_a_link_to_a_fifo_is_refused_without_blocking(tmp_path):
     os.symlink(fifo, link)
     with pytest.raises(IdentityDamagedError, match="not a regular file"):
         load_identity_file(str(link))
-    with pytest.raises(sidecar.SidecarError, match="not a regular file"):
-        sidecar.resolve_identity(key_path=str(link), did=DID, environ={})
+    with pytest.raises(server_common.SetupError, match="not a regular file"):
+        server_common.resolve_identity(key_path=str(link), did=DID, environ={})
 
 
 def test_a_link_to_a_file_over_one_mebibyte_is_refused(tmp_path):
@@ -162,8 +185,8 @@ def test_a_link_to_a_file_over_one_mebibyte_is_refused(tmp_path):
     os.symlink(big, link)
     with pytest.raises(IdentityDamagedError, match="too large"):
         load_identity_file(str(link))
-    with pytest.raises(sidecar.SidecarError, match="too large"):
-        sidecar.resolve_identity(key_path=str(link), did=DID, environ={})
+    with pytest.raises(server_common.SetupError, match="too large"):
+        server_common.resolve_identity(key_path=str(link), did=DID, environ={})
 
 
 def test_a_link_to_a_directory_or_nowhere_is_refused(tmp_path):
@@ -303,8 +326,11 @@ def test_numbers_longer_than_any_reader_holds_are_damage(tmp_path, where):
     path = _write(tmp_path, text)
     with pytest.raises(IdentityDamagedError, match="holds a number that is too long"):
         load_identity_file(path)
-    with pytest.raises(sidecar.SidecarError, match="holds a number that is too long"):
-        sidecar.resolve_identity(key_path=path, environ={})
+    if where == "file":
+        # A server's --key reads JSON as strictly (the JWK texts inside an
+        # identity file never reach it: it reads only the Multikey key file).
+        with pytest.raises(server_common.SetupError, match="holds a number that is too long"):
+            server_common.resolve_identity(key_path=path, environ={})
 
     # The keystore readers answer too, without crashing.
     km = KeyManager(str(tmp_path / "keys"))
@@ -331,8 +357,8 @@ def test_jwk_texts_inside_a_file_are_strict_json(tmp_path, constant, member):
     path = _write(tmp_path, _identity_text(keys, **{member: jwk_text}))
     with pytest.raises(IdentityDamagedError):
         load_identity_file(path)
-    with pytest.raises(sidecar.SidecarError):
-        sidecar.resolve_identity(key_path=path, environ={})
+    with pytest.raises(server_common.SetupError):
+        server_common.resolve_identity(key_path=path, environ={})
 
 
 def test_jwk_text_nested_too_deeply_inside_a_file_is_damage(tmp_path):
@@ -341,8 +367,6 @@ def test_jwk_text_nested_too_deeply_inside_a_file_is_damage(tmp_path):
     path = _write(tmp_path, _identity_text(keys, private_key=jwk_text))
     with pytest.raises(IdentityDamagedError, match="nested too deeply"):
         load_identity_file(path)
-    with pytest.raises(sidecar.SidecarError, match="nested too deeply"):
-        sidecar.resolve_identity(key_path=path, environ={})
 
 
 def test_environment_jwk_is_strict_json(monkeypatch):
@@ -351,8 +375,8 @@ def test_environment_jwk_is_strict_json(monkeypatch):
         keys.private_key_jwk[:-1] + ', "n": NaN}',
         keys.private_key_jwk[:-1] + ', "n": ' + "1" * 5000 + "}",
     ):
-        with pytest.raises(sidecar.SidecarError, match="not a JWK"):
-            sidecar.resolve_identity(did=DID, environ={sidecar.PRIVATE_KEY_ENV: bad})
+        with pytest.raises(server_common.SetupError, match="VOUCH_KEY|not a JWK"):
+            server_common.resolve_identity(did=DID, environ={server_common.KEY_ENV: bad})
 
 
 # ---------------------------------------------------------------------------
@@ -399,7 +423,7 @@ def _mldsa_key():
 
 
 def test_stored_key_check_finds_every_flipped_bit_region():
-    from vouch import multikey
+    from vouch.crypto import multikey
 
     key = _mldsa_key()
     _check_stored_key(key)
@@ -422,7 +446,7 @@ def test_stored_key_check_finds_every_flipped_bit_region():
 
 
 def test_keystore_reads_and_checks_the_post_quantum_key_without_pqcrypto(tmp_path, monkeypatch):
-    from vouch import data_integrity_hybrid, multikey
+    from vouch.crypto import data_integrity_hybrid, multikey
 
     keys = generate_identity("agent.example.com")
     keys.additional_keys.append(_mldsa_key())
@@ -463,8 +487,8 @@ def test_private_key_that_is_not_text_is_damage(tmp_path, private_key):
         json.dump(data, f)
     with pytest.raises(IdentityDamagedError, match="its Ed25519 key cannot be read"):
         km.load_identity(DID)
-    with pytest.raises(sidecar.SidecarError):
-        sidecar.resolve_identity(key_path=path, environ={})
+    with pytest.raises(server_common.SetupError):
+        server_common.resolve_identity(key_path=path, environ={})
 
 
 @pytest.mark.parametrize("value", [None, 5, 100000000000, {"a": 1}, ["["] * 100, 1.5])
@@ -524,8 +548,8 @@ def test_a_link_loop_is_not_a_regular_file(tmp_path):
     for name in ("a.jwk", "self.jwk"):
         with pytest.raises(IdentityDamagedError, match="not a regular file"):
             load_identity_file(str(tmp_path / name))
-        with pytest.raises(sidecar.SidecarError, match="not a regular file"):
-            sidecar.resolve_identity(key_path=str(tmp_path / name), did=DID, environ={})
+        with pytest.raises(server_common.SetupError, match="not a regular file"):
+            server_common.resolve_identity(key_path=str(tmp_path / name), did=DID, environ={})
 
 
 def test_a_looping_keystore_folder_gives_a_clean_error(tmp_path):

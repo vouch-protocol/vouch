@@ -106,12 +106,101 @@ ok('authority status reads back', core.readAuthorityStatus(JSON.stringify(author
 
 let freshnessFailures = 0;
 for (const c of authority.freshness.cases) {
-  const v = JSON.parse(core.evaluateAuthorityFreshness(
-    c.tier, c.voucher_epoch, c.last_seen_epoch, c.current_status, c.live_cosign_ok));
+  let v = null;
+  let threw = false;
+  try {
+    v = JSON.parse(core.evaluateAuthorityFreshness(
+      c.tier, c.voucher_epoch, c.last_seen_epoch, c.current_status, c.live_cosign_ok));
+  } catch (e) {
+    threw = true;
+  }
+  if (c.expected_error === true) {
+    if (!threw) freshnessFailures++;
+    continue;
+  }
+  if (threw) { freshnessFailures++; continue; }
   if (v.allow !== c.expected_allow) freshnessFailures++;
   if (c.expected_reason !== undefined && v.reason !== c.expected_reason) freshnessFailures++;
 }
 ok(`authority freshness matches all ${authority.freshness.cases.length} shared cases`, freshnessFailures === 0);
+
+// Every verify case in the shared vector: a refusal by error counts as false.
+let verifyFailures = 0;
+const vc = authority.verify_cases;
+for (const c of vc.cases) {
+  let valid;
+  try {
+    valid = JSON.parse(core.verifyAuthorityState(
+      c.credential_text, authority.ed25519.public_key_b64, vc.now, vc.skew)).valid === true;
+  } catch (e) {
+    valid = false;
+  }
+  if (valid !== c.expected_valid) { verifyFailures++; console.log('verify case mismatch:', c.name); }
+}
+ok(`authority verify matches all ${vc.cases.length} shared cases`, verifyFailures === 0);
+let nanRefused = 0;
+for (const bad of [NaN, Infinity, -Infinity, -1, 2 ** 53, 5.5]) {
+  for (const [a, b] of [[bad, 5], [5, bad]]) {
+    try { core.evaluateAuthorityFreshness('sensitive', a, b, null, null); } catch (e) { nanRefused++; }
+  }
+}
+ok('authority freshness refuses NaN, Infinity and out-of-range epochs', nanRefused === 12);
+
+// Authority state by reference: issuer binding, content digest, voucher fields.
+const binding = authority.issuer_binding_cases;
+let bindingFailures = 0;
+for (const c of binding.cases) {
+  const r = JSON.parse(core.verifyAuthorityStateBound(
+    c.credential_text, JSON.stringify(binding.trusted_authorities), null, null, binding.now, binding.skew));
+  if (r.valid !== c.expected_valid) { bindingFailures++; console.log('binding case mismatch:', c.name); }
+}
+ok(`authority issuer binding matches all ${binding.cases.length} shared cases`,
+  binding.cases.length === 4 && bindingFailures === 0);
+let digestFailures = 0;
+for (const c of authority.digest_cases.cases) {
+  let got = null;
+  try { got = core.authorityStateDigest(c.credential_text); } catch (e) { got = 'error'; }
+  if (c.expected_error === true ? got !== 'error' : got !== c.expected_digest) {
+    digestFailures++; console.log('digest case mismatch:', c.name);
+  }
+}
+ok(`authority state digest matches all ${authority.digest_cases.cases.length} shared cases`,
+  authority.digest_cases.cases.length === 4 && digestFailures === 0);
+const goodState = binding.cases[0].credential_text;
+const stateDigest = core.authorityStateDigest(goodState);
+const authVoucher = (fields) => JSON.stringify({ credentialSubject: { id: 'did:web:agent.example', ...fields } });
+const recorded = { authorityStateDigest: stateDigest, authorityEpoch: 5, authorityStatus: 'active',
+  authorityIssuer: 'did:web:treasury.example.com' };
+ok('voucher authority: a lone epoch counts as none',
+  core.voucherAuthority(authVoucher({ authorityEpoch: 42 })) === 'null'
+  && core.voucherAuthorityProblem(JSON.stringify({ authorityEpoch: 42 })) === undefined);
+ok('voucher authority: a partial set is malformed',
+  core.voucherAuthorityProblem(JSON.stringify({ authorityStateDigest: stateDigest, authorityEpoch: 5 }))
+    === 'the authority fields must be all present or all absent');
+const attached = (state, voucher, caller = 'did:web:treasury.example.com') => JSON.parse(core.checkAttachedAuthorityState(
+  state, JSON.stringify(binding.trusted_authorities), voucher, caller, binding.now, 30));
+ok('attached authority state verifies and matches the voucher',
+  attached(goodState, authVoucher(recorded)).ok === true
+  && attached(goodState, authVoucher(recorded)).passport.authorityEpoch === 5);
+ok('attached authority state reasons are the shared ones',
+  attached(null, authVoucher(recorded)).reason === 'authority_state_missing'
+  && attached(binding.cases[3].credential_text, authVoucher(recorded)).reason === 'authority_issuer_untrusted'
+  && attached(binding.cases[2].credential_text, authVoucher(recorded)).reason === 'authority_state_missing'
+  && attached(goodState, authVoucher({ authorityEpoch: 5 })).reason === 'authority_state_digest_mismatch');
+
+// Heartbeat equivocation proofs: every shared case, verdict and reason.
+const equivocation = rd('../../test-vectors/heartbeat-equivocation/vector.json');
+let equivocationFailures = 0;
+for (const c of equivocation.cases) {
+  for (const key of [equivocation.agent_did, equivocation.ed25519.public_key_b64]) {
+    const r = JSON.parse(core.verifyEquivocationProof(JSON.stringify(c.proof), key));
+    if (r.valid !== c.expected_valid || r.reason !== c.expected_reason) {
+      equivocationFailures++; console.log('equivocation case mismatch:', c.name, r.reason);
+    }
+  }
+}
+ok(`equivocation proof matches all ${equivocation.cases.length} shared cases`,
+  equivocation.cases.length === 9 && equivocationFailures === 0);
 
 // Reasoned Action Proofs + event-triggered intent recheck: verify a Python-signed
 // seal in WASM, recompute the JCS digest byte-for-byte, and return the SAME
@@ -147,7 +236,7 @@ ok('intent-recheck high tier needs a witnessed seal',
 const vrr = JSON.parse(core.verifyWithRoots(JSON.stringify(eddsa.signed_credential), pub, '2026-04-26T10:02:00Z', 30, '[]'));
 ok('verifyWithRoots without a chain', vrr.valid === true && vrr.chainValid === true);
 const vk = JSON.parse(core.verifyWithKeys(JSON.stringify(hybrid.signed_credential), hybrid.ed25519.public_key_b64, hybrid.mldsa44.public_key_b64, '2026-04-26T10:02:00Z', 30, '[]', false));
-ok('verifyWithKeys keeps the composite profile', vk.valid === true);
+ok('verifyWithKeys refuses the earlier composite profile', vk.proofValid === false);
 const vkd = JSON.parse(core.verifyWithKeys(signedDual, pub, hybrid.mldsa44.public_key_b64, '2026-04-26T10:02:00Z', 30, '[]', true));
 ok('verifyWithKeys checks a proof set', vkd.proofValid === true);
 const vkc = JSON.parse(core.verifyWithKeys(JSON.stringify(eddsa.signed_credential), pub, null, '2026-04-26T10:02:00Z', 30, '[]', true));
@@ -284,6 +373,196 @@ ok('verifyCredentialRequest: a grant key never makes a trusted root',
   root100 !== undefined && general({ trustedRoots: [], grantKeys: { [webvhCreate.did]: root100 } }).chainReason === 'untrusted_principal'
   && general({ trustedRoots: [webvhCreate.did], grantKeys: { [webvhCreate.did]: root100 } }).valid === true);
 ok('verifyCredentialRequest throws on a malformed request', refuses(() => core.verifyCredentialRequest('{}')));
+
+// Robotics: the verifiers need a clock. Without a `now`, the wrapper uses the
+// JavaScript clock, so the vector's long-expired lease is refused; an empty
+// `now` is an error, never "skip the window check". Every proof is bound to its
+// issuer: a bare key never vouches for a did:web issuer.
+const robo = rd('../../test-vectors/robotics/vector.json');
+const roboPub = Buffer.from(robo.robot_public_key_jwk.x, 'base64url').toString('base64');
+const roboDid = 'did:web:robot.example.com';
+const expiredLease = JSON.stringify(robo.delegation_lease_expired_credential);
+ok('robotics: expired lease refused with no clock',
+  core.roboticsVerifyLease(expiredLease, roboPub, undefined, undefined, roboDid, roboDid) === 'null');
+ok('robotics: expired lease accepted inside its window',
+  core.roboticsVerifyLease(expiredLease, roboPub, '2026-01-01T00:30:00Z', undefined, roboDid, roboDid) !== 'null');
+ok('robotics: a bare key does not verify a did:web issuer',
+  core.roboticsVerifyLease(expiredLease, roboPub, '2026-01-01T00:30:00Z', undefined, undefined, roboDid) === 'null');
+ok('robotics: an empty clock is an error',
+  refuses(() => core.roboticsVerifyLease(expiredLease, roboPub, '', undefined, roboDid, roboDid)));
+const quorumKeys = Object.fromEntries(Object.entries(robo.quorum_approver_keys).map(([d, j]) => [d, j.x]));
+const quorum = JSON.parse(core.roboticsVerifyActionAuthorization(JSON.stringify({
+  approvals: robo.quorum_approvals_with_malformed, actionId: robo.quorum_action_id,
+  robotDid: roboDid, approverKeys: quorumKeys, threshold: 2, now: robo.quorum_now,
+})));
+ok('robotics: malformed approvals are skipped, the quorum still authorizes',
+  quorum.authorized === robo.expected_quorum_with_malformed.authorized
+  && JSON.stringify(quorum.approvers) === JSON.stringify(robo.expected_quorum_with_malformed.approvers));
+const scopeCred = core.roboticsBuildScope(Buffer.alloc(32, 8).toString('base64'), JSON.stringify({
+  issuerDid: roboDid, subjectDid: roboDid, maxForceN: 100, validFrom: '2026-01-01T00:00:00Z',
+}));
+const { createPrivateKey, createPublicKey } = await import('node:crypto');
+const pkcs8 = Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), Buffer.alloc(32, 8)]);
+const scopePub = Buffer.from(
+  createPublicKey(createPrivateKey({ key: pkcs8, format: 'der', type: 'pkcs8' })).export({ format: 'jwk' }).x,
+  'base64url',
+).toString('base64');
+{
+  ok('robotics: a wrong-typed action field is an error',
+    refuses(() => core.roboticsCheckAction(scopeCred, '{"forceN":"5000"}', scopePub, roboDid, roboDid, '2026-01-02T00:00:00Z')));
+  ok('robotics: a signed scope caps force at 100 N',
+    JSON.parse(core.roboticsCheckAction(scopeCred, '{"forceN":5000}', scopePub, roboDid, roboDid, '2026-01-02T00:00:00Z')).ok === false);
+  ok('robotics: an unsigned scope is never used',
+    JSON.parse(core.roboticsCheckAction('{"maxForceN":10000}', '{"forceN":5000}', scopePub, roboDid, roboDid, '2026-01-02T00:00:00Z')).ok === false);
+}
+const roboBinding = rd('../../test-vectors/robotics/binding_vector.json');
+const qcase = roboBinding.cases.find((c) => c.name === 'two DIDs sharing one key count once');
+const q2 = JSON.parse(core.roboticsVerifyActionAuthorization(JSON.stringify({
+  approvals: qcase.approvals, actionId: qcase.actionId, robotDid: qcase.robotDid,
+  approverKeys: qcase.keys, threshold: qcase.threshold, now: qcase.now,
+})));
+ok('robotics: two approver DIDs sharing one key count once', q2.authorized === qcase.expect.authorized);
+
+// Robotics parity vector: every Python-signed case through the WASM bindings.
+const parity = rd('../../test-vectors/robotics/parity_vector.json');
+const runParity = (c) => {
+  const now = c.now ?? '2026-01-01T00:02:00Z';
+  const J = (x) => JSON.stringify(x);
+  switch (c.kind) {
+    case 'odd_credential':
+      return JSON.parse(core.roboticsVerifyOddCredential(J({ credential: c.credential, publicKeys: c.keys, robotDid: c.robotDid, trustedOperators: c.trustedOperators, now })));
+    case 'check_in_domain': {
+      const r = JSON.parse(core.roboticsCheckInDomain(J({ domain: c.domain, observed: c.observed })));
+      return { ok: r.ok, codes: r.reasons.map((x) => x.split(':')[0]) };
+    }
+    case 'odd_conformance': {
+      const r = JSON.parse(core.roboticsVerifyOddConformance(J({ credential: c.credential, publicKeys: c.keys, domain: c.domain, now })));
+      return { ok: r.ok, inDomain: r.subject ? r.subject.inDomain : null };
+    }
+    case 'human_handover':
+      return JSON.parse(core.roboticsVerifyHumanHandover(J({ credential: c.credential, publicKeys: c.keys, scope: c.scope, now })));
+    case 'handover_ack':
+      return JSON.parse(core.roboticsVerifyHandoverAck(J({ credential: c.credential, publicKeys: c.keys, handover: c.handover, now })));
+    case 'validity_witness':
+      return JSON.parse(core.roboticsVerifyValidityWitness(J({ witness: c.witness, signedRoot: c.signedRoot, publicKeys: c.keys, credentialId: c.credentialId, verifierEpoch: c.verifierEpoch, tier: c.tier, maxEpochGap: c.maxEpochGap, seenEpoch: c.seenEpoch, now: '2026-01-01T00:02:00Z' })));
+    case 'snapshot_freshness':
+      return JSON.parse(core.roboticsEvaluateSnapshotFreshness(J({ tier: c.tier, credentialStatus: c.credentialStatus, snapshot: c.snapshot, credentialIssuer: c.credentialIssuer, publicKeys: c.keys, now })));
+    case 'status_check': {
+      const p = { credential: c.credential, statusList: c.statusList, now };
+      if (c.keys) p.publicKeys = c.keys;
+      try { return { result: JSON.parse(core.roboticsCheckCredentialStatusSigned(J(p))).result, error: false }; } catch { return { result: null, error: true }; }
+    }
+    case 'pq_mldsa_map': {
+      const [did, x] = Object.entries(c.edKeys)[0];
+      const ml = typeof c.mldsaKeys === 'string' ? c.mldsaKeys : J(c.mldsaKeys);
+      return { ok: core.roboticsVerifyRobotCredential(J(c.credential), Buffer.from(x, 'base64url').toString('base64'), Buffer.from(ml).toString('base64'), did, now) };
+    }
+    case 'passport_issuer': {
+      const r = JSON.parse(core.roboticsVerifyPassportSummary(J({ passport: c.credential, publicKeys: c.keys, now })));
+      return { ok: r.ok, issuer: r.summary ? r.summary.issuer : null };
+    }
+    case 'swarm_membership':
+      return JSON.parse(core.roboticsVerifySwarmMembership(J({ credential: c.credential, publicKeys: c.keys, swarmId: c.swarmId, coordinatorDid: c.coordinatorDid, now })));
+    case 'collective_action':
+      return JSON.parse(core.roboticsVerifyCollectiveAction(J({ credential: c.credential, publicKeys: c.keys, memberships: c.memberships, now })));
+    case 'control_chain': {
+      const r = JSON.parse(core.roboticsVerifyControlChain(J({ handoffs: c.handoffs, publicKeys: c.keys, robotDid: c.robotDid, originController: c.originController, now })));
+      r.controllerAt = JSON.parse(core.roboticsControllerAt(J({ handoffs: c.handoffs, at: '2026-01-01T00:00:10Z' }))).controller;
+      r.continuous = JSON.parse(core.roboticsCheckControlContinuity(J({ handoffs: c.handoffs }))).ok;
+      return r;
+    }
+  }
+  throw new Error(c.kind);
+};
+for (const c of parity.cases) {
+  let got;
+  try { got = runParity(c); } catch (e) { got = { threw: String(e) }; }
+  const same = Object.entries(c.expect).every(([k, w]) => JSON.stringify(got[k] ?? null) === JSON.stringify(w));
+  ok(`parity: ${c.name}`, same);
+}
+
+// Edge vector: every disconnected-edge, DTN and quorum-trust facade, called by
+// name, returns the Python reference's result (signed credentials byte for byte).
+const edge = rd('../../test-vectors/robotics/edge_vector.json');
+const camel = (s) => s.replace(/_([a-z0-9])/g, (_, ch) => ch.toUpperCase());
+const sameJ = (a, b, tol) => {
+  if (typeof a === 'number' && typeof b === 'number') return Math.abs(a - b) <= tol * Math.max(Math.abs(a), Math.abs(b), 1);
+  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((x, i) => sameJ(x, b[i], tol));
+  if (a && b && typeof a === 'object' && typeof b === 'object') {
+    const ka = Object.keys(a), kb = Object.keys(b);
+    return ka.length === kb.length && ka.every((k) => k in b && sameJ(a[k], b[k], tol));
+  }
+  return a === b;
+};
+for (const c of edge.cases) {
+  // JSON.parse reads 9.0 as 9, so JavaScript cannot carry an integral float to
+  // the core; the Rust tests check that case (the core refuses it).
+  if (c.params && c.params.jsonNumberGrammar) continue;
+  const fn = core['robotics' + camel('_' + c.fn)];
+  let got;
+  try {
+    const params = JSON.stringify(c.params.created || c.params.now ? c.params : { ...c.params, now: edge.now });
+    got = JSON.parse(c.seed !== undefined
+      ? fn(Buffer.alloc(32, c.seed).toString('base64'), params)
+      : fn(params));
+  } catch (e) { got = { threw: String(e) }; }
+  const verdictOnly = c.fn === 'validate_safety_summary' || c.fn === 'verify_chain_against_head';
+  ok(`edge: ${c.name}`, verdictOnly ? got && got.ok === c.expect.ok : sameJ(got, c.expect, edge.floatTolerance));
+}
+
+// The verifier decision, against the shared Python-generated vector.
+const decisionVec = rd('../../test-vectors/verify-decision/vector.json');
+let decisionBad = [];
+for (const c of decisionVec.cases) {
+  let got;
+  try { got = JSON.parse(core.verifyDecision(JSON.stringify(c.request))); }
+  catch (e) { got = { error: String(e.message || e) }; }
+  const e = c.expect;
+  const same = e.error === 'invalid_request'
+    ? Boolean(got.error) && !got.error.includes('missing_mldsa44_key')
+    : e.error
+    ? (got.error || '').includes(e.error)
+    : got.valid === e.valid && got.reason === e.reason &&
+      JSON.stringify(got.passport) === JSON.stringify(e.passport) &&
+      JSON.stringify(got.replay) === JSON.stringify(e.replay);
+  if (!same) decisionBad.push(c.name);
+}
+ok(`verifyDecision matches the reference on ${decisionVec.cases.length} cases` +
+  (decisionBad.length ? ` (differs: ${decisionBad.join('; ')})` : ''), decisionBad.length === 0);
+const webCase = decisionVec.cases.find((c) => c.name === 'chain from a did:web root, no document');
+const plan = JSON.parse(core.verifyInputsNeeded(JSON.stringify({ ...webCase.request, phase: 'documents' })));
+ok('verifyInputsNeeded names the did:web root to fetch', JSON.stringify(plan.dids) === '["did:web:grantor.example"]');
+const tampered = decisionVec.cases.find((c) => c.name === 'tampered intent');
+const statusPlan = JSON.parse(core.verifyInputsNeeded(JSON.stringify({ ...tampered.request, phase: 'statusLists' })));
+ok('verifyInputsNeeded names no status list before the signature verifies', statusPlan.refusal === 'the signature does not verify');
+const firstValid = decisionVec.cases.find((c) => c.expect.valid);
+ok('replayIdentity matches the decision', JSON.stringify(JSON.parse(core.replayIdentity(JSON.stringify(
+  { credential: firstValid.request.credential, now: firstValid.request.now })))) === JSON.stringify(firstValid.expect.replay));
+
+// Issuance, against the shared Python-generated vector (one Ed25519 proof:
+// byte for byte; a proof set: verified, the ML-DSA-44 signature is randomized).
+const issueVec = rd('../../test-vectors/issuance/vector.json');
+let issueBad = [];
+for (const c of issueVec.cases) {
+  // JavaScript writes 60.0 as 60, so a whole float cannot reach the core.
+  if (c.name === 'validSeconds whole float is refused') continue;
+  let got;
+  try { got = { credential: JSON.parse(core.issueCredential(JSON.stringify(c.request))) }; }
+  catch (e) { got = { error: String(e.message || e) }; }
+  if (c.expect.error) { if (!(got.error || '').endsWith(c.expect.error)) issueBad.push(c.name); continue; }
+  if (!got.credential) { issueBad.push(c.name); continue; }
+  if (c.request.postQuantum) {
+    const strip = (x) => { const y = JSON.parse(JSON.stringify(x)); y.proof.forEach((p) => { if (p.cryptosuite === 'mldsa44-jcs-2024') delete p.proofValue; }); return JSON.stringify(y); };
+    if (strip(got.credential) !== strip(c.expect.credential)) issueBad.push(c.name);
+  } else if (JSON.stringify(got.credential) !== JSON.stringify(c.expect.credential)) issueBad.push(c.name);
+}
+ok(`issueCredential matches the reference on ${issueVec.cases.length} cases` +
+  (issueBad.length ? ` (differs: ${issueBad.join('; ')})` : ''), issueBad.length === 0);
+
+// Default trusted roots, against the shared vector.
+const rootsVec = rd('../../test-vectors/trusted-roots-list/vector.json');
+ok('defaultTrustedRoots matches the reference', rootsVec.cases.every((c) =>
+  JSON.stringify(JSON.parse(core.defaultTrustedRoots(JSON.stringify({ env: c.env, saved: c.saved }))).roots) === JSON.stringify(c.roots)));
 
 console.log(`\nTOTAL: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

@@ -22,7 +22,6 @@
 package robotics
 
 import (
-	"crypto/ed25519"
 	"time"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
@@ -165,6 +164,9 @@ func BuildSafetyEvidence(robotSigner *signer.Signer, opts BuildSafetyEvidenceOpt
 		"validFrom":         iso(issued),
 		"credentialSubject": subject,
 	}
+	if err := signer.CheckLifetime(opts.ValidSeconds); err != nil {
+		return nil, err
+	}
 	if opts.ValidSeconds > 0 {
 		cred["validUntil"] = iso(issued.Add(time.Duration(opts.ValidSeconds) * time.Second))
 	}
@@ -172,42 +174,35 @@ func BuildSafetyEvidence(robotSigner *signer.Signer, opts BuildSafetyEvidenceOpt
 }
 
 // VerifySafetyEvidenceOptions configures VerifySafetyEvidence. When Entries is
-// non-nil, the black-box chain is checked against the sealed head and count.
+// non-nil, the black-box chain is checked against the sealed head and count. A
+// zero Now uses the host clock.
 type VerifySafetyEvidenceOptions struct {
 	Entries []map[string]any
+	Now     time.Time
 }
 
-// VerifySafetyEvidence verifies a HalosSafetyEvidenceCredential. It checks the
-// robot's proof and that the issuer is the robot. When Entries are supplied, it
-// also checks that the black-box chain is intact, that its length matches the
-// sealed entry count, and that its head matches the sealed head, so a truncated,
-// extended, reordered, or tampered record is rejected. Returns (ok, subject).
-func VerifySafetyEvidence(cred map[string]any, robotPub ed25519.PublicKey, opts VerifySafetyEvidenceOptions) (bool, map[string]any) {
-	if !hasType(cred["type"], HalosSafetyEvidenceType) {
+// VerifySafetyEvidence verifies a HalosSafetyEvidenceCredential: the proof
+// bound to the robot as issuer (who must also be credentialSubject.id),
+// validFrom present and the window current, and entryCount a non-negative
+// integer. When Entries are supplied, it also checks that the black-box chain
+// is intact, that its length matches the sealed entry count, and that its head
+// matches the sealed head, so a truncated, extended, reordered, or tampered
+// record is rejected. Returns (ok, subject).
+func VerifySafetyEvidence(cred map[string]any, robotKeys Keys, opts VerifySafetyEvidenceOptions) (bool, map[string]any) {
+	r := verifyBound(cred, robotKeys, HalosSafetyEvidenceType, WindowFromRequired, opts.Now)
+	if !selfAttested(r) {
 		return false, nil
 	}
-	if robotPub == nil {
+	subject := r.Subject
+	count, ok := StrictInt(subject["entryCount"])
+	if !ok || count < 0 {
 		return false, nil
 	}
-	if ok, err := signer.VerifyDataIntegrityProof(cred, robotPub); err != nil || !ok {
-		return false, nil
-	}
-
-	subject, _ := cred["credentialSubject"].(map[string]any)
-	if subject == nil {
-		return false, nil
-	}
-	issuer, _ := cred["issuer"].(string)
-	if id, _ := subject["id"].(string); id != issuer {
-		return false, nil
-	}
-
 	if opts.Entries != nil {
-		if r := VerifyBlackboxChain(opts.Entries, ""); !r.OK {
+		if res := VerifyBlackboxChain(opts.Entries, ""); !res.OK {
 			return false, nil
 		}
-		sealedCount, ok := toInt(subject["entryCount"])
-		if !ok || len(opts.Entries) != sealedCount {
+		if int64(len(opts.Entries)) != count {
 			return false, nil
 		}
 		head := GenesisPrevHash
@@ -218,6 +213,5 @@ func VerifySafetyEvidence(cred map[string]any, robotPub ed25519.PublicKey, opts 
 			return false, nil
 		}
 	}
-
 	return true, subject
 }

@@ -14,7 +14,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 from leak_check import run_leak_check, LeakCheckResult  # noqa: E402
-from vouch.scan import Severity  # noqa: E402
+from vouch.tools.scan import Severity  # noqa: E402
 
 
 class FakeGitHubClient:

@@ -4,8 +4,9 @@ Unit tests for Validator Quorum (Specification §11.6).
 
 import pytest
 
-from vouch.heartbeat import HeartbeatSession, HeartbeatValidator
-from vouch.quorum import (
+from vouch.heartbeat.session import HeartbeatSession
+from vouch.heartbeat.validator import HeartbeatValidator
+from vouch.heartbeat.quorum import (
     ROLE_BEHAVIORAL,
     ROLE_BUDGET,
     ROLE_POLICY,
@@ -260,7 +261,7 @@ class TestEndToEndQuorum:
 
 
 class TestQuorumAuthorityEpoch:
-    def test_aggregate_voucher_carries_authority_epoch(self):
+    def test_aggregate_voucher_never_carries_an_epoch_the_agent_reports(self):
         quorum = HeartbeatQuorum(
             validators=[
                 QuorumValidator(validator=_validator(f"did:web:e{i}.example.com")) for i in range(3)
@@ -270,7 +271,7 @@ class TestQuorumAuthorityEpoch:
         session = signed_session(AGENT_DID, authority_epoch=7)
         result = quorum.validate(session.build_request().to_dict())
         assert result.ok, result.rejections
-        assert result.session_voucher["credentialSubject"]["authorityEpoch"] == 7
+        assert "authorityEpoch" not in result.session_voucher["credentialSubject"]
 
     def test_aggregate_voucher_without_epoch_omits_it(self):
         quorum = HeartbeatQuorum(

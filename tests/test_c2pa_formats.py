@@ -49,7 +49,15 @@ def test_manifest():
                 "label": "c2pa.actions",
                 "data": {
                     "actions": [
-                        {"action": "c2pa.created", "softwareAgent": "Vouch Protocol Test Suite"}
+                        {
+                            "action": "c2pa.created",
+                            "softwareAgent": "Vouch Protocol Test Suite",
+                            # Current c2pa releases refuse a c2pa.created
+                            # action without a digitalSourceType.
+                            "digitalSourceType": (
+                                "http://cv.iptc.org/newscodes/digitalsourcetype/digitalCreation"
+                            ),
+                        }
                     ]
                 },
             }
@@ -107,7 +115,7 @@ class TestVouchC2PAIntegration:
 
     def test_vouch_identity_to_assertion(self):
         """VouchIdentity should convert to C2PA assertion format."""
-        from vouch.media.c2pa import VouchIdentity
+        from vouch.profiles.media.c2pa import VouchIdentity
 
         identity = VouchIdentity(
             did="did:web:test.vouch-protocol.com",
@@ -124,7 +132,7 @@ class TestVouchC2PAIntegration:
 
     def test_signed_media_result_dataclass(self):
         """SignedMediaResult should contain signing metadata."""
-        from vouch.media.c2pa import SignedMediaResult, VouchIdentity
+        from vouch.profiles.media.c2pa import SignedMediaResult, VouchIdentity
 
         identity = VouchIdentity(did="did:web:test.vouch-protocol.com", display_name="Test")
 
@@ -143,7 +151,7 @@ class TestVouchC2PAIntegration:
 
     def test_verification_result_dataclass(self):
         """VerificationResult should contain verification status."""
-        from vouch.media.c2pa import VerificationResult
+        from vouch.profiles.media.c2pa import VerificationResult
 
         result = VerificationResult(
             is_valid=True, claim_generator="Vouch Protocol/1.0", signed_at="2026-01-18T14:00:00Z"

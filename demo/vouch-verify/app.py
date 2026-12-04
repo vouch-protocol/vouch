@@ -547,7 +547,7 @@ with tab_verify:
                     # Check C2PA
                     progress.progress(66, text="Checking C2PA provenance...")
                     try:
-                        from vouch.media.c2pa import MediaVerifier
+                        from vouch.profiles.media.c2pa import MediaVerifier
                         temp_path = Path(f"/tmp/{uploaded_file.name}")
                         temp_path.write_bytes(uploaded_file.getvalue())
                         

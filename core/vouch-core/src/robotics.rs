@@ -22,10 +22,11 @@ use crate::data_integrity::{self, BuildProofOptions};
 use crate::error::{CoreError, Result};
 use crate::keys;
 use crate::pq::{MlDsa44KeyPair, MLDSA44_PUBLIC_LEN};
+use crate::robotics_verify::{self as rv, Keys, VerifyOptions, Window};
 use crate::root_of_trust::{self, ACTION_ISSUE_ROBOT_IDENTITY};
 use crate::{hybrid, jcs, multikey};
 
-use aes_gcm::aead::Aead;
+use aes_gcm::aead::{Aead, Payload};
 use aes_gcm::{Aes256Gcm, KeyInit, Nonce};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
@@ -49,15 +50,6 @@ pub(crate) fn unmb64(s: &str) -> Result<Vec<u8>> {
     URL_SAFE_NO_PAD
         .decode(body)
         .map_err(|e| CoreError::Json(format!("bad base64url: {e}")))
-}
-
-/// True if `type_field` (a JSON string or array of strings) contains `want`.
-pub(crate) fn has_type(type_field: Option<&Value>, want: &str) -> bool {
-    match type_field {
-        Some(Value::String(s)) => s == want,
-        Some(Value::Array(items)) => items.iter().any(|v| v.as_str() == Some(want)),
-        _ => false,
-    }
 }
 
 /// The canonical bytes a hardware root signs to bind a robot's identity key to
@@ -135,21 +127,61 @@ pub fn mint_robot_identity(robot_seed: &[u8], params: &MintRobotIdentity) -> Res
     data_integrity::sign(&Value::Object(cred), robot_seed, &opts)
 }
 
-/// Verify a `RobotIdentityCredential`: both the credential proof (under
-/// `robot_public_key`) AND the hardware-root attestation binding the robot key to
-/// the hardware. Returns the credentialSubject on success, `None` if invalid.
-pub fn verify_robot_identity(credential: &Value, robot_public_key: &[u8]) -> Result<Option<Value>> {
-    let obj = credential
-        .as_object()
-        .ok_or_else(|| CoreError::Json("credential must be a JSON object".into()))?;
-    if !has_type(obj.get("type"), ROBOT_IDENTITY_TYPE) {
-        return Ok(None);
-    }
-    if !data_integrity::verify_proof(credential, robot_public_key)? {
-        return Ok(None);
-    }
+/// Verify a credential through the shared issuer-binding helper
+/// ([`crate::robotics_verify`]) at `now_iso`. Errors only on a malformed
+/// `now_iso`; any problem with the credential itself is `Ok(None)`.
+pub(crate) fn bound(
+    credential: &Value,
+    keys: Keys<'_>,
+    expected_type: &str,
+    now_iso: &str,
+    window: Window,
+) -> Result<Option<rv::Verified>> {
+    let now = rv::require_now(now_iso)?;
+    Ok(rv::verify_robotics_credential(
+        credential,
+        keys,
+        Some(expected_type),
+        now,
+        VerifyOptions::window(window),
+    )
+    .ok())
+}
 
-    let subject = match obj.get("credentialSubject").and_then(|s| s.as_object()) {
+/// True when a self-attestation names its issuer as `credentialSubject.id`.
+pub(crate) fn issuer_is_subject(v: &rv::Verified) -> bool {
+    v.subject.get("id").and_then(|x| x.as_str()) == Some(v.issuer.as_str())
+}
+
+/// Verify a `RobotIdentityCredential`: the credential proof bound to the robot
+/// as issuer (which must also be `credentialSubject.id`), the validity window
+/// at `now_iso` (validFrom required), AND the hardware-root attestation binding
+/// the robot key to the hardware. `robot_keys` is a `{robot_did: key}` source
+/// (or, for a did:key robot, the bare key). When `hardware_root_key` is given,
+/// the credential's hardware-root key must be exactly that key. Returns the
+/// credentialSubject on success, `None` if invalid.
+pub fn verify_robot_identity(
+    credential: &Value,
+    robot_keys: Keys<'_>,
+    hardware_root_key: Option<&[u8]>,
+    now_iso: &str,
+) -> Result<Option<Value>> {
+    let v = match bound(
+        credential,
+        robot_keys,
+        ROBOT_IDENTITY_TYPE,
+        now_iso,
+        Window::FromRequired,
+    )? {
+        Some(v) if issuer_is_subject(&v) => v,
+        _ => return Ok(None),
+    };
+    let robot_key =
+        match rv::resolve_issuer_key(&v.issuer, rv::pin_if_keyless(robot_keys, Some(&v.issuer))) {
+            Ok(k) => k,
+            Err(_) => return Ok(None),
+        };
+    let subject = match v.subject.as_object() {
         Some(s) => s,
         None => return Ok(None),
     };
@@ -170,19 +202,26 @@ pub fn verify_robot_identity(credential: &Value, robot_public_key: &[u8]) -> Res
         Ok(d) if d.algorithm == "Ed25519" && d.raw_key.len() == 32 => d,
         _ => return Ok(None),
     };
+    if let Some(pin) = hardware_root_key {
+        if pin != decoded.raw_key.as_slice() {
+            return Ok(None);
+        }
+    }
     let attestation = match unmb64(attestation_mb) {
         Ok(a) => a,
         Err(_) => return Ok(None),
     };
 
-    let robot_key_mb = multikey::encode_ed25519_public(robot_public_key)?;
-    let robot_did = subject.get("id").and_then(|v| v.as_str()).unwrap_or("");
-    let binding = robot_identity_binding(robot_did, &robot_key_mb);
+    let robot_key_mb = multikey::encode_ed25519_public(&robot_key)?;
+    let binding = robot_identity_binding(&v.issuer, &robot_key_mb);
 
-    if !keys::verify(&decoded.raw_key, &binding, &attestation)? {
+    if !matches!(
+        keys::verify(&decoded.raw_key, &binding, &attestation),
+        Ok(true)
+    ) {
         return Ok(None);
     }
-    Ok(Some(Value::Object(subject.clone())))
+    Ok(Some(v.subject))
 }
 
 // ---------------------------------------------------------------------------
@@ -211,7 +250,9 @@ pub fn verify_robot_identity(credential: &Value, robot_public_key: &[u8]) -> Res
 /// Outcome of [`verify_robot_identity_chain`].
 ///
 /// `ok` is true only if the authority chain verified against the pinned root AND
-/// the vouched key is hardware-rooted for the same robot. On failure `reason`
+/// the robot's own credential names the same robot and the vouched key.
+/// `hardware_rooted` is true only when the manufacturer also bound the
+/// hardware-root key and the attestation was made by exactly that key. On failure `reason`
 /// carries a structured code matching the Python reference exactly.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RobotIdentityChainResult {
@@ -249,6 +290,11 @@ impl RobotIdentityChainResult {
 /// The credential is an `AgentIdentityCredential` so the shared identity-chain
 /// verification applies, with a `kind` of "robot" and the hardware key carried in
 /// the bound identity attributes.
+///
+/// `hardware_root_key_multibase` is the public key of the robot's secure element
+/// as the manufacturer recorded it. Bound as `hardwareRootKey`, it lets a
+/// verifier tell the robot's hardware attestation comes from that exact
+/// hardware; without it the chain verifies but is never hardware-rooted.
 #[allow(clippy::too_many_arguments)]
 pub fn build_robot_identity(
     issuer_seed: &[u8],
@@ -260,6 +306,7 @@ pub fn build_robot_identity(
     created: &str,
     credential_status: Option<Value>,
     credential_id: &str,
+    hardware_root_key_multibase: Option<&str>,
 ) -> Result<Value> {
     if robot_did.is_empty() {
         return Err(CoreError::Json("robot_did is required".into()));
@@ -272,6 +319,14 @@ pub fn build_robot_identity(
             let mut m = o.clone();
             m.insert("kind".into(), json!("robot"));
             m.insert("hardwareKey".into(), json!(hardware_key_multibase));
+            if let Some(root) = hardware_root_key_multibase {
+                if root.is_empty() {
+                    return Err(CoreError::Json(
+                        "hardware_root_key_multibase must be a multikey string".into(),
+                    ));
+                }
+                m.insert("hardwareRootKey".into(), json!(root));
+            }
             Value::Object(m)
         }
         _ => {
@@ -301,9 +356,12 @@ pub fn build_robot_identity(
 ///      the pinned root for the `issueRobotIdentity` action, and the authority
 ///      identity must be signed by that manufacturer (shared identity-chain verify).
 ///   2. The vouched key: the authority identity must carry a hardware key.
-///   3. The hardware root: the robot's own `RobotIdentityCredential` must verify
-///      under `robot_public_key` and its secure-element attestation, name the same
-///      robot, and its key must equal the key the manufacturer vouched for.
+///   3. The robot credential: the robot's own `RobotIdentityCredential` must
+///      verify under the key the manufacturer vouched for, name the same robot,
+///      and carry a valid secure-element attestation.
+///   4. The hardware root: when the manufacturer bound a `hardwareRootKey`, the
+///      attestation's hardware key must be exactly that key (else
+///      `hardware_root_mismatch`), and only then is `hardware_rooted` true.
 ///
 /// `robot_public_key` is the robot's raw 32-byte Ed25519 public key. `now_iso` is
 /// the current instant used for the temporal window; `clock_skew_seconds` is the
@@ -350,7 +408,16 @@ pub fn verify_robot_identity_chain(
         _ => return RobotIdentityChainResult::fail("identity_no_hardware_key", trusted_root),
     };
 
-    let hw_subject = match verify_robot_identity(robot_hardware_credential, robot_public_key) {
+    // The robot's own credential must verify under the supplied key, accepted
+    // for whatever DID the credential names; the next two checks pin that DID
+    // to the manufacturer's subject and the key to the vouched key.
+    let any_did = |_: &str| Some(robot_public_key.to_vec());
+    let hw_subject = match verify_robot_identity(
+        robot_hardware_credential,
+        Keys::Resolver(&any_did),
+        None,
+        now_iso,
+    ) {
         Ok(Some(s)) => s,
         _ => return RobotIdentityChainResult::fail("hardware_root_invalid", trusted_root),
     };
@@ -366,6 +433,20 @@ pub fn verify_robot_identity_chain(
         return RobotIdentityChainResult::fail("hardware_key_mismatch", trusted_root);
     }
 
+    // Hardware-rooted only when the manufacturer bound the hardware-root key and
+    // the robot's attestation was made by exactly that key.
+    let mut hardware_rooted = false;
+    if let Some(pinned) = attributes.get("hardwareRootKey") {
+        let claimed = hw_subject
+            .get("hardwareRoot")
+            .and_then(|h| h.get("publicKeyMultibase"))
+            .and_then(|v| v.as_str());
+        if pinned.as_str().is_none() || claimed != pinned.as_str() {
+            return RobotIdentityChainResult::fail("hardware_root_mismatch", trusted_root);
+        }
+        hardware_rooted = true;
+    }
+
     RobotIdentityChainResult {
         ok: true,
         reason: None,
@@ -373,7 +454,7 @@ pub fn verify_robot_identity_chain(
         issuer_did: chain.issuer_did,
         root_did: Some(trusted_root.to_string()),
         attributes: Some(attributes),
-        hardware_rooted: true,
+        hardware_rooted,
     }
 }
 
@@ -453,35 +534,85 @@ pub fn build_provenance_attestation(signer_seed: &[u8], params: &BuildProvenance
 /// otherwise.
 pub fn verify_provenance_attestation(
     attestation: &Value,
-    public_key: &[u8],
+    keys: Keys<'_>,
     config: Option<&Value>,
+    now_iso: &str,
 ) -> Result<Option<Value>> {
-    let obj = attestation
-        .as_object()
-        .ok_or_else(|| CoreError::Json("attestation must be a JSON object".into()))?;
-    if !has_type(obj.get("type"), MODEL_PROVENANCE_TYPE) {
-        return Ok(None);
-    }
-    if !data_integrity::verify_proof(attestation, public_key)? {
-        return Ok(None);
-    }
-    let subject = match obj.get("credentialSubject").and_then(|s| s.as_object()) {
-        Some(s) => s,
+    let v = match bound(
+        attestation,
+        keys,
+        MODEL_PROVENANCE_TYPE,
+        now_iso,
+        Window::FromRequired,
+    )? {
+        Some(v) => v,
         None => return Ok(None),
     };
     if let Some(cfg) = config {
         let want = config_hash(cfg);
-        let got = subject
+        let got = v
+            .subject
             .get("vla")
             .and_then(|v| v.as_object())
             .and_then(|v| v.get("configHash"))
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
-        if got != want {
+            .and_then(|v| v.as_str());
+        if got != Some(want.as_str()) {
             return Ok(None);
         }
     }
-    Ok(Some(Value::Object(subject.clone())))
+    Ok(Some(v.subject))
+}
+
+/// The reference a superseding attestation uses: multibase SHA-256 of the JCS
+/// form of the whole signed attestation (proof included).
+pub fn provenance_attestation_id(attestation: &Value) -> String {
+    mb64(&Sha256::digest(jcs::canonicalize(attestation)))
+}
+
+/// Verify an ordered OTA history of provenance attestations for `robot_did`:
+/// every attestation verifies and is about `robot_did`; each one after the
+/// first names the previous by [`provenance_attestation_id`] as `supersedes`
+/// and is dated no earlier. Each earlier attestation must still have been valid
+/// when the next was made, and the last at `now_iso`. Returns the latest
+/// subject on success.
+pub fn verify_provenance_chain(
+    attestations: &[Value],
+    keys: Keys<'_>,
+    robot_did: &str,
+    now_iso: &str,
+) -> Result<Option<Value>> {
+    rv::require_now(now_iso)?;
+    if attestations.is_empty() || robot_did.is_empty() {
+        return Ok(None);
+    }
+    let mut prev: Option<&Value> = None;
+    let mut latest = None;
+    for (i, att) in attestations.iter().enumerate() {
+        let at: String = match attestations.get(i + 1) {
+            Some(next) => match next.get("validFrom").and_then(|v| v.as_str()) {
+                Some(t) if rv::time_ns(next.get("validFrom")).is_some() => t.to_string(),
+                _ => return Ok(None),
+            },
+            None => now_iso.to_string(),
+        };
+        let subject = match verify_provenance_attestation(att, keys, None, &at)? {
+            Some(s) if s.get("id").and_then(|v| v.as_str()) == Some(robot_did) => s,
+            _ => return Ok(None),
+        };
+        if let Some(p) = prev {
+            if subject.get("supersedes").and_then(|v| v.as_str())
+                != Some(provenance_attestation_id(p).as_str())
+            {
+                return Ok(None);
+            }
+            if rv::time_ns(att.get("validFrom")) < rv::time_ns(p.get("validFrom")) {
+                return Ok(None);
+            }
+        }
+        prev = Some(att);
+        latest = Some(subject);
+    }
+    Ok(latest)
 }
 
 // ---------------------------------------------------------------------------
@@ -580,55 +711,162 @@ pub fn build_physical_scope_credential(
     data_integrity::sign(&Value::Object(cred), signer_seed, &opts)
 }
 
-fn scope_num(scope: &Map<String, Value>, key: &str) -> Option<f64> {
-    scope.get(key).and_then(|v| v.as_f64())
+/// The numeric caps a physical scope may set.
+pub const CAP_KEYS: [&str; 3] = ["maxForceN", "maxSpeedMps", "maxSpeedNearHumansMps"];
+/// Every dimension a physical scope may set.
+pub const SCOPE_KEYS: [&str; 5] = [
+    "maxForceN",
+    "maxSpeedMps",
+    "maxSpeedNearHumansMps",
+    "allowedZones",
+    "shiftWindows",
+];
+
+/// Minutes since midnight for a strict `HH:MM` string (00:00-23:59), else `None`.
+pub fn parse_hm(value: &str) -> Option<u32> {
+    let b = value.as_bytes();
+    if b.len() != 5
+        || b[2] != b':'
+        || !b
+            .iter()
+            .enumerate()
+            .all(|(i, c)| i == 2 || c.is_ascii_digit())
+    {
+        return None;
+    }
+    let h = u32::from(b[0] - b'0') * 10 + u32::from(b[1] - b'0');
+    let m = u32::from(b[3] - b'0') * 10 + u32::from(b[4] - b'0');
+    if h > 23 || m > 59 {
+        return None;
+    }
+    Some(h * 60 + m)
 }
 
-fn window_bounds(w: &Value) -> (String, String) {
-    let start = w
-        .get("start")
-        .and_then(|v| v.as_str())
-        .filter(|s| !s.is_empty())
-        .unwrap_or("00:00")
-        .to_string();
-    let end = w
-        .get("end")
-        .and_then(|v| v.as_str())
-        .filter(|s| !s.is_empty())
-        .unwrap_or("23:59")
-        .to_string();
-    (start, end)
+/// A usable physical cap: a finite, non-negative JSON number (never a boolean).
+pub fn valid_cap(v: &Value) -> bool {
+    v.is_number() && v.as_f64().is_some_and(|n| n.is_finite() && n >= 0.0)
 }
 
-fn in_window(hm: &str, w: &Value) -> bool {
-    let (start, end) = window_bounds(w);
-    start.as_str() <= hm && hm <= end.as_str()
+/// `(start, end)` minutes of a `{"start", "end"}` window with start <= end.
+pub fn parse_window(w: &Value) -> Option<(u32, u32)> {
+    let o = w.as_object()?;
+    let start = parse_hm(o.get("start")?.as_str()?)?;
+    let end = parse_hm(o.get("end")?.as_str()?)?;
+    (start <= end).then_some((start, end))
 }
 
-/// Check a proposed physical action against a physical scope object, returning ok
-/// plus a reason for each violated dimension. Accepts both native and
-/// JSON-decoded scope shapes.
+/// Every window of a list, or `None` if the list or any window is malformed.
+pub fn parse_windows(v: &Value) -> Option<Vec<(u32, u32)>> {
+    v.as_array()?.iter().map(parse_window).collect()
+}
+
+/// The zone ids of a list of strings, or `None` if malformed.
+pub fn parse_zones(v: &Value) -> Option<Vec<&str>> {
+    v.as_array()?.iter().map(|z| z.as_str()).collect()
+}
+
+/// Reasons the scope itself cannot be read; empty when every set dimension is
+/// well-formed.
+pub fn scope_problems(scope: &Value) -> Vec<String> {
+    let o = match scope.as_object() {
+        Some(o) => o,
+        None => return vec!["scope_malformed: not an object".into()],
+    };
+    let mut problems = Vec::new();
+    for key in CAP_KEYS {
+        if o.get(key).is_some_and(|v| !valid_cap(v)) {
+            problems.push(format!(
+                "scope_malformed: {key} is not a finite non-negative number"
+            ));
+        }
+    }
+    if o.get("allowedZones")
+        .is_some_and(|v| parse_zones(v).is_none())
+    {
+        problems.push("scope_malformed: allowedZones is not a list of strings".into());
+    }
+    if o.get("shiftWindows")
+        .is_some_and(|v| parse_windows(v).is_none())
+    {
+        problems.push("scope_malformed: shiftWindows is not a list of HH:MM windows".into());
+    }
+    problems
+}
+
+/// Verify a `PhysicalCapabilityScope` credential and return its physicalScope:
+/// the proof bound to the issuer, the window at `now_iso` (validFrom
+/// required), a well-formed scope with no unknown dimension (a misspelt cap
+/// would otherwise limit nothing), and (when given) the subject `subject_did`.
+pub fn verify_physical_scope_credential(
+    credential: &Value,
+    keys: Keys<'_>,
+    subject_did: Option<&str>,
+    now_iso: &str,
+) -> Result<Option<Value>> {
+    let v = match bound(
+        credential,
+        keys,
+        PHYSICAL_SCOPE_TYPE,
+        now_iso,
+        Window::FromRequired,
+    )? {
+        Some(v) => v,
+        None => return Ok(None),
+    };
+    if subject_did.is_some_and(|d| v.subject.get("id").and_then(|x| x.as_str()) != Some(d)) {
+        return Ok(None);
+    }
+    let scope = match v.subject.get("physicalScope") {
+        Some(sc @ Value::Object(o)) if o.keys().all(|k| SCOPE_KEYS.contains(&k.as_str())) => sc,
+        _ => return Ok(None),
+    };
+    if !scope_problems(scope).is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(scope.clone()))
+}
+
+/// Check a proposed physical action against a physical scope object, returning
+/// ok plus a reason for each violation. A scope dimension that is set but
+/// malformed, and an action value that is not a finite non-negative number or
+/// not a strict `HH:MM`, are violations. An empty zone or shift-window list
+/// allows nothing. Near humans, the speed cap is the lower of `maxSpeedMps`
+/// and `maxSpeedNearHumansMps`.
 pub fn check_physical_action(scope: &Value, action: &PhysicalAction) -> CheckResult {
-    let empty = Map::new();
-    let scope = scope.as_object().unwrap_or(&empty);
-    let mut reasons = Vec::new();
-
-    if let Some(force) = action.force_n {
-        if let Some(cap) = scope_num(scope, "maxForceN") {
-            if force > cap {
-                reasons.push(format!("force_exceeded: {force}N > {cap}N"));
+    let mut reasons = scope_problems(scope);
+    if !reasons.is_empty() {
+        return CheckResult { ok: false, reasons };
+    }
+    let o = scope
+        .as_object()
+        .expect("scope_problems checked it is an object");
+    for (name, value) in [("force_n", action.force_n), ("speed_mps", action.speed_mps)] {
+        if let Some(v) = value {
+            if !v.is_finite() || v < 0.0 {
+                reasons.push(format!(
+                    "action_malformed: {name} is not a finite non-negative number"
+                ));
             }
         }
     }
+    if !reasons.is_empty() {
+        return CheckResult { ok: false, reasons };
+    }
+    let cap = |k: &str| o.get(k).and_then(|v| v.as_f64());
 
+    if let (Some(force), Some(c)) = (action.force_n, cap("maxForceN")) {
+        if force > c {
+            reasons.push(format!("force_exceeded: {force}N > {c}N"));
+        }
+    }
     if let Some(speed) = action.speed_mps {
-        let mut cap = scope_num(scope, "maxSpeedMps");
+        let mut c = cap("maxSpeedMps");
         if action.near_humans {
-            if let Some(nh) = scope_num(scope, "maxSpeedNearHumansMps") {
-                cap = Some(nh);
+            if let Some(near) = cap("maxSpeedNearHumansMps") {
+                c = Some(c.map_or(near, |g| g.min(near)));
             }
         }
-        if let Some(c) = cap {
+        if let Some(c) = c {
             if speed > c {
                 let label = if action.near_humans {
                     "near_humans "
@@ -639,23 +877,22 @@ pub fn check_physical_action(scope: &Value, action: &PhysicalAction) -> CheckRes
             }
         }
     }
-
-    if let Some(zone) = &action.zone {
-        if let Some(zones) = scope.get("allowedZones").and_then(|v| v.as_array()) {
-            if !zones.iter().any(|z| z.as_str() == Some(zone.as_str())) {
-                reasons.push(format!("zone_not_allowed: {zone}"));
+    if let (Some(zone), Some(zones)) = (&action.zone, o.get("allowedZones").and_then(parse_zones)) {
+        if !zones.contains(&zone.as_str()) {
+            reasons.push(format!("zone_not_allowed: {zone}"));
+        }
+    }
+    if let (Some(hm), Some(ws)) = (&action.time_hm, o.get("shiftWindows")) {
+        match parse_hm(hm) {
+            None => reasons.push(format!("action_malformed: time_hm {hm:?} is not HH:MM")),
+            Some(t) => {
+                let windows = parse_windows(ws).unwrap_or_default();
+                if !windows.iter().any(|(s, e)| *s <= t && t <= *e) {
+                    reasons.push(format!("outside_shift_window: {hm}"));
+                }
             }
         }
     }
-
-    if let Some(time_hm) = &action.time_hm {
-        if let Some(windows) = scope.get("shiftWindows").and_then(|v| v.as_array()) {
-            if !windows.is_empty() && !windows.iter().any(|w| in_window(time_hm, w)) {
-                reasons.push(format!("outside_shift_window: {time_hm}"));
-            }
-        }
-    }
-
     CheckResult {
         ok: reasons.is_empty(),
         reasons,
@@ -663,51 +900,45 @@ pub fn check_physical_action(scope: &Value, action: &PhysicalAction) -> CheckRes
 }
 
 /// Report whether `child` is a valid attenuation of `parent`: never broader on
-/// any physical dimension. The privilege-escalation guard for delegated scopes.
+/// any physical dimension. Both scopes must be well-formed; for every dimension
+/// the parent sets, the child must set it too and be no broader (a cap no
+/// higher, a NON-EMPTY subset of zones, a NON-EMPTY list of windows each inside
+/// some parent window). Leaving a dimension out, or an empty list, is never an
+/// attenuation of a parent that limits it.
 pub fn attenuates(parent: &Value, child: &Value) -> bool {
-    let empty = Map::new();
-    let p = parent.as_object().unwrap_or(&empty);
-    let c = child.as_object().unwrap_or(&empty);
-
-    for key in ["maxForceN", "maxSpeedMps", "maxSpeedNearHumansMps"] {
-        if let Some(pv) = scope_num(p, key) {
-            match scope_num(c, key) {
+    if !scope_problems(parent).is_empty() || !scope_problems(child).is_empty() {
+        return false;
+    }
+    let (p, c) = match (parent.as_object(), child.as_object()) {
+        (Some(p), Some(c)) => (p, c),
+        _ => return false,
+    };
+    for key in CAP_KEYS {
+        if let Some(pv) = p.get(key).and_then(|v| v.as_f64()) {
+            match c.get(key).and_then(|v| v.as_f64()) {
                 Some(cv) if cv <= pv => {}
                 _ => return false,
             }
         }
     }
-
-    if let Some(pz) = p.get("allowedZones").and_then(|v| v.as_array()) {
-        let pset: Vec<&str> = pz.iter().filter_map(|z| z.as_str()).collect();
-        let cz: Vec<&str> = c
-            .get("allowedZones")
-            .and_then(|v| v.as_array())
-            .map(|a| a.iter().filter_map(|z| z.as_str()).collect())
-            .unwrap_or_default();
-        if cz.is_empty() || !cz.iter().all(|z| pset.contains(z)) {
-            return false;
+    if let Some(pz) = p.get("allowedZones").and_then(parse_zones) {
+        match c.get("allowedZones").and_then(parse_zones) {
+            Some(cz) if !cz.is_empty() && cz.iter().all(|z| pz.contains(z)) => {}
+            _ => return false,
         }
     }
-
-    if let Some(pw) = p.get("shiftWindows").and_then(|v| v.as_array()) {
-        let empty_arr = Vec::new();
-        let cw = c
-            .get("shiftWindows")
-            .and_then(|v| v.as_array())
-            .unwrap_or(&empty_arr);
-        for cwin in cw {
-            let (cs, ce) = window_bounds(cwin);
-            let fits = pw.iter().any(|pwin| {
-                let (ps, pe) = window_bounds(pwin);
-                ps.as_str() <= cs.as_str() && ce.as_str() <= pe.as_str()
-            });
-            if !fits {
-                return false;
+    if let Some(pw) = p.get("shiftWindows").and_then(parse_windows) {
+        match c.get("shiftWindows").and_then(parse_windows) {
+            Some(cw) if !cw.is_empty() => {
+                for (cs, ce) in cw {
+                    if !pw.iter().any(|(ps, pe)| *ps <= cs && ce <= *pe) {
+                        return false;
+                    }
+                }
             }
+            _ => return false,
         }
     }
-
     true
 }
 
@@ -719,8 +950,11 @@ pub const HELLO: &str = "handshake_hello";
 pub const ACCEPT: &str = "handshake_accept";
 pub const CONFIRM: &str = "handshake_confirm";
 
-/// Decides whether a peer DID is trusted: its did:web or did:webvh domain must
-/// be allowed, or `accept_unknown` is set.
+/// Decides whether a peer DID is trusted: its did:web or did:webvh name must
+/// be allowed, or `accept_unknown` is set. The name is the domain plus any
+/// path, colon-joined (`did:web:a.example:agents` is `a.example:agents`), so a
+/// bare-domain entry trusts the bare domain only and a path is trusted only
+/// when the policy names it.
 #[derive(Debug, Clone, Default)]
 pub struct TrustPolicy {
     pub trusted_domains: HashSet<String>,
@@ -757,20 +991,26 @@ pub struct BoundedSession {
     pub valid_until: Option<String>,
 }
 
-/// The domain a did:web or did:webvh DID names, or None. Each prefix keeps its
-/// trailing colon, so a did:webvh DID never reads as did:web. A did:webvh DID
-/// is parsed strictly ([`crate::did_webvh::parse`]) and gives its host
-/// (percent-decoded and lower-cased); one that does not parse has no domain.
+/// The name a did:web or did:webvh DID is trusted under, or None: the domain,
+/// then each path segment after a colon. Each prefix keeps its trailing colon,
+/// so a did:webvh DID never reads as did:web. A did:webvh DID is parsed
+/// strictly ([`crate::did_webvh::parse`]) and gives its host (percent-decoded
+/// and lower-cased) and its percent-decoded path; one that does not parse has
+/// no name. A did:web with an empty segment has no name.
 fn did_web_domain(did: &str) -> Option<String> {
     if crate::did_webvh::is_did_webvh(did) {
-        return crate::did_webvh::parse(did).ok().map(|parsed| parsed.host);
+        return crate::did_webvh::parse(did).ok().map(|parsed| {
+            std::iter::once(parsed.host)
+                .chain(parsed.path)
+                .collect::<Vec<_>>()
+                .join(":")
+        });
     }
     let rest = did.strip_prefix("did:web:")?;
-    let domain = rest.split(':').next().unwrap_or("");
-    if domain.is_empty() {
+    if rest.split(':').any(str::is_empty) {
         None
     } else {
-        Some(domain.to_string())
+        Some(rest.to_string())
     }
 }
 
@@ -804,7 +1044,73 @@ pub fn build_hello(signer_seed: &[u8], params: &BuildHello) -> Result<Value> {
     data_integrity::sign(&Value::Object(hello), signer_seed, &opts)
 }
 
-/// Parameters for [`build_accept`].
+/// The default clock skew for handshake freshness checks (seconds).
+pub const DEFAULT_HANDSHAKE_SKEW_SECONDS: i64 = 30;
+/// The oldest HELLO a responder answers (seconds).
+pub const DEFAULT_MAX_HELLO_AGE_SECONDS: i64 = 300;
+/// The longest session an ACCEPT may grant (validUntil - issuedAt).
+pub const DEFAULT_MAX_SESSION_SECONDS: i64 = 3600;
+
+/// The message is `expected_type` and its proof is bound to the DID in `from`
+/// (assertionMethod, verification method of that DID, key resolved from it).
+fn handshake_message_ok(obj: &Value, keys: Keys<'_>, expected_type: &str) -> bool {
+    if obj.get("type").and_then(|v| v.as_str()) != Some(expected_type) {
+        return false;
+    }
+    if rv::input_too_large(obj, rv::MAX_CREDENTIAL_BYTES).is_some() {
+        return false;
+    }
+    let sender = match obj.get("from").and_then(|v| v.as_str()) {
+        Some(s) if s.starts_with("did:") => s,
+        _ => return false,
+    };
+    if rv::proof_unbound_reason(obj.get("proof").unwrap_or(&Value::Null), sender).is_some() {
+        return false;
+    }
+    // The handshake binds each message to the DID in `from`; whether that
+    // party is trusted is the policy's decision (or the caller's own HELLO or
+    // ACCEPT pins it), so `from` is the pinned issuer here.
+    let key = match rv::resolve_issuer_key(sender, rv::pin_if_keyless(keys, Some(sender))) {
+        Ok(k) => k,
+        Err(_) => return false,
+    };
+    matches!(data_integrity::verify_proof(obj, &key), Ok(true))
+}
+
+fn scope_list(v: Option<&Value>) -> Option<Vec<String>> {
+    v?.as_array()?
+        .iter()
+        .map(|x| x.as_str().map(String::from))
+        .collect()
+}
+
+fn issued_recently(v: Option<&Value>, now_ns: i128, skew: i64, max_age: i64) -> bool {
+    let issued = match rv::time_ns(v) {
+        Some(t) => t,
+        None => return false,
+    };
+    let second: i128 = 1_000_000_000;
+    now_ns - i128::from(max_age.saturating_add(skew)) * second <= issued
+        && issued <= now_ns + i128::from(skew) * second
+}
+
+impl BoundedSession {
+    /// True while `now_iso` is at or before the session's validUntil (required).
+    pub fn is_current(&self, now_iso: &str) -> bool {
+        match (
+            self.valid_until
+                .as_deref()
+                .and_then(|u| crate::time::parse_protocol_time_ns(u).ok()),
+            crate::time::parse_protocol_time_ns(now_iso).ok(),
+        ) {
+            (Some(u), Some(n)) => n <= u,
+            _ => false,
+        }
+    }
+}
+
+/// Parameters for [`build_accept`]. `issued_at` is the responder's clock (it
+/// also judges the HELLO's age); `valid_until` bounds the session.
 #[derive(Debug, Clone, Default)]
 pub struct BuildAccept {
     pub from_did: String,
@@ -814,43 +1120,69 @@ pub struct BuildAccept {
     pub created: String,
 }
 
-/// Verify A's HELLO and identity domain, intersect the scope, and sign an
-/// acceptance (responder B). Errors if A is untrusted or the HELLO is invalid.
+/// Verify A's HELLO, check A's domain, intersect the scope, and sign an
+/// acceptance (responder B). The HELLO's proof must be bound to its `from` DID
+/// (`hello_keys` is a `{did: key}` source, or the bare key of a did:key
+/// initiator); it must be addressed to this responder (`to` unset or this
+/// responder's DID) and its `issuedAt` within [`DEFAULT_MAX_HELLO_AGE_SECONDS`]
+/// (plus [`DEFAULT_HANDSHAKE_SKEW_SECONDS`]) of `params.created`. The trust
+/// policy is applied to the verified `from`. The ACCEPT carries `issuedAt`.
 pub fn build_accept(
     signer_seed: &[u8],
     hello: &Value,
-    hello_public_key: &[u8],
+    hello_keys: Keys<'_>,
     policy: &TrustPolicy,
     params: &BuildAccept,
 ) -> Result<Value> {
-    if hello.get("type").and_then(|v| v.as_str()) != Some(HELLO) {
-        return Err(CoreError::Json("not a HELLO message".into()));
+    let now = rv::require_now(&params.created)?;
+    if !handshake_message_ok(hello, hello_keys, HELLO) {
+        return Err(CoreError::Json(
+            "HELLO is not signed by the DID it is from".into(),
+        ));
     }
-    if !data_integrity::verify_proof(hello, hello_public_key)? {
-        return Err(CoreError::Json("HELLO signature invalid".into()));
+    match hello.get("to") {
+        None | Some(Value::Null) => {}
+        Some(Value::String(t)) if *t == params.from_did => {}
+        _ => return Err(CoreError::Json("HELLO is addressed to another node".into())),
     }
+    if !issued_recently(
+        hello.get("issuedAt"),
+        now,
+        DEFAULT_HANDSHAKE_SKEW_SECONDS,
+        DEFAULT_MAX_HELLO_AGE_SECONDS,
+    ) {
+        return Err(CoreError::Json(
+            "HELLO is stale, from the future, or has no valid issuedAt".into(),
+        ));
+    }
+    let proposed = scope_list(hello.get("proposedScope"));
+    let nonce = hello
+        .get("nonce")
+        .and_then(|v| v.as_str())
+        .filter(|n| !n.is_empty());
+    let (proposed, nonce) = match (proposed, nonce) {
+        (Some(p), Some(n)) => (p, n),
+        _ => return Err(CoreError::Json("HELLO is malformed".into())),
+    };
     let initiator = hello.get("from").and_then(|v| v.as_str()).unwrap_or("");
     if !policy.is_trusted(initiator) {
         return Err(CoreError::Json(format!(
             "peer {initiator} is not in this trust domain's policy"
         )));
     }
+    if rv::time_ns(Some(&json!(params.valid_until))).is_none_or(|u| u <= now) {
+        return Err(CoreError::Json(
+            "valid_until must be a protocol time after created".into(),
+        ));
+    }
 
     let offered: HashSet<&str> = params.offered_scope.iter().map(|s| s.as_str()).collect();
-    let empty = Vec::new();
-    let proposed = hello
-        .get("proposedScope")
-        .and_then(|v| v.as_array())
-        .unwrap_or(&empty);
-    let mut seen: HashSet<String> = HashSet::new();
-    let mut bounded: Vec<String> = Vec::new();
-    for item in proposed {
-        if let Some(s) = item.as_str() {
-            if offered.contains(s) && seen.insert(s.to_string()) {
-                bounded.push(s.to_string());
-            }
-        }
-    }
+    let mut bounded: Vec<String> = proposed
+        .into_iter()
+        .filter(|s| offered.contains(s.as_str()))
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect();
     bounded.sort();
 
     let mut accept = Map::new();
@@ -858,76 +1190,121 @@ pub fn build_accept(
     accept.insert("from".into(), json!(params.from_did));
     accept.insert("to".into(), json!(initiator));
     accept.insert("sessionId".into(), json!(params.session_id));
-    accept.insert(
-        "nonce".into(),
-        hello.get("nonce").cloned().unwrap_or(Value::Null),
-    );
+    accept.insert("nonce".into(), json!(nonce));
     accept.insert("boundedScope".into(), json!(bounded));
+    accept.insert("issuedAt".into(), json!(params.created));
     accept.insert("validUntil".into(), json!(params.valid_until));
     let opts = BuildProofOptions::new(format!("{}#key-1", params.from_did), &params.created);
     data_integrity::sign(&Value::Object(accept), signer_seed, &opts)
 }
 
-/// Verify B's ACCEPT (initiator A): signature, nonce echo, and optional responder
-/// trust. Returns the bounded session on success.
+/// Verify B's ACCEPT against the HELLO that A sent (initiator A). The ACCEPT's
+/// proof must be bound to its `from` DID; it must be addressed to A (`to` ==
+/// the HELLO's `from`), come from the node the HELLO was addressed to (a HELLO
+/// addressed to nobody needs a `policy` that trusts the responder), echo the
+/// HELLO's nonce (and `expected_nonce` when given), carry a bounded scope that
+/// is a subset of what A proposed, and not have expired at `now_iso`.
 pub fn verify_accept(
     accept: &Value,
-    accept_public_key: &[u8],
-    expected_nonce: &str,
+    accept_keys: Keys<'_>,
+    hello: &Value,
+    expected_nonce: Option<&str>,
     policy: Option<&TrustPolicy>,
+    now_iso: &str,
 ) -> Result<Option<BoundedSession>> {
-    if accept.get("type").and_then(|v| v.as_str()) != Some(ACCEPT) {
+    let now = rv::require_now(now_iso)?;
+    if !hello.is_object() || !handshake_message_ok(accept, accept_keys, ACCEPT) {
         return Ok(None);
     }
-    if !data_integrity::verify_proof(accept, accept_public_key)? {
+    let responder = accept
+        .get("from")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    if accept.get("to") != hello.get("from") {
         return Ok(None);
     }
-    if accept.get("nonce").and_then(|v| v.as_str()) != Some(expected_nonce) {
-        return Ok(None);
+    match hello.get("to") {
+        Some(Value::String(t)) if *t != responder => return Ok(None),
+        Some(Value::String(_)) => {}
+        _ if policy.is_none() => return Ok(None),
+        _ => {}
     }
-    let responder = accept.get("from").and_then(|v| v.as_str()).unwrap_or("");
     if let Some(p) = policy {
-        if !p.is_trusted(responder) {
+        if !p.is_trusted(&responder) {
             return Ok(None);
         }
     }
-    let scope = accept
-        .get("boundedScope")
-        .and_then(|v| v.as_array())
-        .map(|a| {
-            a.iter()
-                .filter_map(|s| s.as_str().map(String::from))
-                .collect()
-        })
-        .unwrap_or_default();
-    Ok(Some(BoundedSession {
-        session_id: accept
-            .get("sessionId")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string(),
+    let nonce = match accept.get("nonce").and_then(|v| v.as_str()) {
+        Some(n) if Some(n) == hello.get("nonce").and_then(|v| v.as_str()) => n.to_string(),
+        _ => return Ok(None),
+    };
+    if expected_nonce.is_some_and(|e| e != nonce) {
+        return Ok(None);
+    }
+    let (bounded, proposed) = match (
+        scope_list(accept.get("boundedScope")),
+        scope_list(hello.get("proposedScope")),
+    ) {
+        (Some(b), Some(p)) if b.iter().all(|x| p.contains(x)) => (b, p),
+        _ => return Ok(None),
+    };
+    let _ = proposed;
+    let sid = match non_empty_str(accept, "sessionId") {
+        Some(s) => s.to_string(),
+        None => return Ok(None),
+    };
+    let session = BoundedSession {
+        session_id: sid,
         initiator: accept
             .get("to")
             .and_then(|v| v.as_str())
             .unwrap_or("")
             .to_string(),
-        responder: responder.to_string(),
-        scope,
-        nonce: expected_nonce.to_string(),
+        responder,
+        scope: bounded,
+        nonce,
         valid_until: accept
             .get("validUntil")
             .and_then(|v| v.as_str())
             .map(String::from),
-    }))
+    };
+    if !session.is_current(now_iso) {
+        return Ok(None);
+    }
+    // issuedAt is required: no older than the HELLO age limit, not ahead of
+    // the clock beyond the skew, and the session it grants is bounded.
+    if !issued_recently(
+        accept.get("issuedAt"),
+        now,
+        DEFAULT_HANDSHAKE_SKEW_SECONDS,
+        DEFAULT_MAX_HELLO_AGE_SECONDS,
+    ) {
+        return Ok(None);
+    }
+    match (
+        rv::time_ns(accept.get("issuedAt")),
+        rv::time_ns(accept.get("validUntil")),
+    ) {
+        (Some(i), Some(u))
+            if u > i && u - i <= i128::from(DEFAULT_MAX_SESSION_SECONDS) * 1_000_000_000 => {}
+        _ => return Ok(None),
+    }
+    Ok(Some(session))
 }
 
-/// Sign A's confirmation of the bounded session to B.
+/// Sign A's confirmation of the bounded session to B. Refuses an expired
+/// session (checked at `created`).
 pub fn build_confirm(
     signer_seed: &[u8],
     from_did: &str,
     session: &BoundedSession,
     created: &str,
 ) -> Result<Value> {
+    rv::require_now(created)?;
+    if !session.is_current(created) {
+        return Err(CoreError::Json("the session has expired".into()));
+    }
     let mut confirm = Map::new();
     confirm.insert("type".into(), json!(CONFIRM));
     confirm.insert("from".into(), json!(from_did));
@@ -939,39 +1316,67 @@ pub fn build_confirm(
     data_integrity::sign(&Value::Object(confirm), signer_seed, &opts)
 }
 
-/// Verify A's CONFIRM closes the agreed session (responder B): signature plus a
-/// matching session id and nonce.
+/// Verify A's CONFIRM closes the session B accepted (responder B). `accept` is
+/// the ACCEPT B sent. The CONFIRM's proof must be bound to its `from` DID,
+/// which must be the initiator (the ACCEPT's `to`); it must be addressed to
+/// B, name the same session and nonce, accept a scope within the bounded
+/// scope, and arrive while the session is still valid at `now_iso`.
 pub fn verify_confirm(
     confirm: &Value,
-    confirm_public_key: &[u8],
-    session_id: &str,
-    expected_nonce: &str,
+    confirm_keys: Keys<'_>,
+    accept: &Value,
+    now_iso: &str,
 ) -> Result<bool> {
-    if confirm.get("type").and_then(|v| v.as_str()) != Some(CONFIRM) {
+    let now = rv::require_now(now_iso)?;
+    if !accept.is_object() || !handshake_message_ok(confirm, confirm_keys, CONFIRM) {
         return Ok(false);
     }
-    if !data_integrity::verify_proof(confirm, confirm_public_key)? {
+    if confirm.get("from") != accept.get("to") || confirm.get("to") != accept.get("from") {
         return Ok(false);
     }
-    let sid = confirm
-        .get("sessionId")
-        .and_then(|v| v.as_str())
-        .unwrap_or("");
-    let nonce = confirm.get("nonce").and_then(|v| v.as_str()).unwrap_or("");
-    Ok(sid == session_id && nonce == expected_nonce)
+    if confirm.get("sessionId") != accept.get("sessionId")
+        || confirm.get("nonce") != accept.get("nonce")
+    {
+        return Ok(false);
+    }
+    match (
+        scope_list(confirm.get("acceptedScope")),
+        scope_list(accept.get("boundedScope")),
+    ) {
+        (Some(a), Some(b)) if a.iter().all(|x| b.contains(x)) => {}
+        _ => return Ok(false),
+    }
+    Ok(rv::time_ns(accept.get("validUntil")).is_some_and(|u| now <= u))
 }
 
 // ---------------------------------------------------------------------------
 // Black box and kill switch (Phase 5.5)
 // ---------------------------------------------------------------------------
 
-pub const BLACKBOX_VERSION: &str = "1.0";
+/// Version 1.1 entries bind their header (every field but the ciphertext and
+/// the hash) into AES-GCM as associated data; 1.0 entries do not.
+pub const BLACKBOX_VERSION: &str = "1.1";
+/// The pre-1.1 entry version, still opened (without associated data).
+pub const BLACKBOX_LEGACY_VERSION: &str = "1.0";
+/// A signed black-box head: entry count plus last hash.
+pub const BLACKBOX_HEAD_TYPE: &str = "BlackBoxHeadCredential";
+/// Size cap for a log handed to a verifier (before canonicalization).
+pub const MAX_LOG_BYTES: usize = 64 * 1024 * 1024;
 pub const KILLSWITCH_TYPE: &str = "KillSwitchCredential";
 pub const EMERGENCY_STOP: &str = "emergency_stop";
 
 /// The prevHash of the first entry: multibase of 32 zero bytes.
 pub fn genesis_prev_hash() -> String {
     mb64(&[0u8; 32])
+}
+
+/// The entry header bound into AES-GCM: JCS of every field but the ciphertext
+/// and the entry hash.
+fn entry_aad(entry: &Map<String, Value>) -> Vec<u8> {
+    let mut header = entry.clone();
+    header.remove("ciphertext");
+    header.remove("entryHash");
+    jcs::canonicalize(&Value::Object(header))
 }
 
 fn entry_hash(body: &Map<String, Value>) -> Result<String> {
@@ -1001,22 +1406,28 @@ pub fn blackbox_append_entry(
     let mut nonce = [0u8; 12];
     getrandom::getrandom(&mut nonce).map_err(|e| CoreError::Crypto(format!("rng: {e}")))?;
     let plaintext = jcs::canonicalize(payload);
-    let cipher =
-        Aes256Gcm::new_from_slice(key).map_err(|e| CoreError::Crypto(format!("aes key: {e}")))?;
-    let ct = cipher
-        .encrypt(Nonce::from_slice(&nonce), plaintext.as_ref())
-        .map_err(|e| CoreError::Crypto(format!("encrypt: {e}")))?;
-    let mut blob = Vec::with_capacity(nonce.len() + ct.len());
-    blob.extend_from_slice(&nonce);
-    blob.extend_from_slice(&ct);
-
     let mut body = Map::new();
     body.insert("version".into(), json!(BLACKBOX_VERSION));
     body.insert("seq".into(), json!(seq));
     body.insert("timestamp".into(), json!(timestamp));
     body.insert("event".into(), json!(event));
-    body.insert("ciphertext".into(), json!(mb64(&blob)));
     body.insert("prevHash".into(), json!(prev_hash));
+    let aad = entry_aad(&body);
+    let cipher =
+        Aes256Gcm::new_from_slice(key).map_err(|e| CoreError::Crypto(format!("aes key: {e}")))?;
+    let ct = cipher
+        .encrypt(
+            Nonce::from_slice(&nonce),
+            Payload {
+                msg: plaintext.as_ref(),
+                aad: &aad,
+            },
+        )
+        .map_err(|e| CoreError::Crypto(format!("encrypt: {e}")))?;
+    let mut blob = Vec::with_capacity(nonce.len() + ct.len());
+    blob.extend_from_slice(&nonce);
+    blob.extend_from_slice(&ct);
+    body.insert("ciphertext".into(), json!(mb64(&blob)));
     let h = entry_hash(&body)?;
     body.insert("entryHash".into(), json!(h));
     Ok(Value::Object(body))
@@ -1082,6 +1493,11 @@ impl BlackBoxLog {
         &self.entries
     }
 
+    /// The number of entries, the count a signed head carries.
+    pub fn count(&self) -> usize {
+        self.entries.len()
+    }
+
     pub fn open(&self, entry: &Value) -> Result<Value> {
         open_entry(entry, &self.key)
     }
@@ -1089,10 +1505,25 @@ impl BlackBoxLog {
 
 /// Decrypt a black-box entry payload with the log key.
 pub fn open_entry(entry: &Value, key: &[u8]) -> Result<Value> {
-    let ct_mb = entry
+    let obj = entry
+        .as_object()
+        .ok_or_else(|| CoreError::Json("entry has no ciphertext".into()))?;
+    let ct_mb = obj
         .get("ciphertext")
         .and_then(|v| v.as_str())
         .ok_or_else(|| CoreError::Json("entry has no ciphertext".into()))?;
+    // 1.1 entries open with their header as associated data, so a changed
+    // label, time, sequence number or link fails to decrypt. 1.0 entries were
+    // written before the header was bound and open without it.
+    let aad = match obj.get("version").and_then(|v| v.as_str()) {
+        Some(BLACKBOX_VERSION) => entry_aad(obj),
+        Some(BLACKBOX_LEGACY_VERSION) => Vec::new(),
+        other => {
+            return Err(CoreError::Json(format!(
+                "unsupported black-box entry version {other:?}"
+            )))
+        }
+    };
     let blob = unmb64(ct_mb)?;
     if blob.len() < 12 + 16 {
         return Err(CoreError::Crypto("ciphertext too short".into()));
@@ -1101,7 +1532,13 @@ pub fn open_entry(entry: &Value, key: &[u8]) -> Result<Value> {
         Aes256Gcm::new_from_slice(key).map_err(|e| CoreError::Crypto(format!("aes key: {e}")))?;
     let (nonce, rest) = blob.split_at(12);
     let pt = cipher
-        .decrypt(Nonce::from_slice(nonce), rest)
+        .decrypt(
+            Nonce::from_slice(nonce),
+            Payload {
+                msg: rest,
+                aad: &aad,
+            },
+        )
         .map_err(|_| CoreError::Crypto("decryption failed".into()))?;
     serde_json::from_slice(&pt).map_err(|e| CoreError::Json(format!("payload decode: {e}")))
 }
@@ -1122,7 +1559,20 @@ pub fn verify_blackbox_chain(
     let mut prev = genesis_prev_hash_override
         .map(String::from)
         .unwrap_or_else(genesis_prev_hash);
+    let as_value = Value::Array(entries.to_vec());
+    if let Some(big) = rv::input_too_large(&as_value, MAX_LOG_BYTES) {
+        return ChainResult {
+            ok: false,
+            reason: Some(big),
+        };
+    }
     for (i, entry) in entries.iter().enumerate() {
+        if !entry.is_object() {
+            return ChainResult {
+                ok: false,
+                reason: Some(format!("entry {i} is not an object")),
+            };
+        }
         if entry.get("seq").and_then(|v| v.as_u64()) != Some(i as u64) {
             return ChainResult {
                 ok: false,
@@ -1222,25 +1672,144 @@ pub fn build_killswitch_credential(
 /// issuer DID MUST be in it. Returns the subject on success.
 pub fn verify_killswitch_credential(
     credential: &Value,
-    public_key: &[u8],
+    keys: Keys<'_>,
     trusted_authorities: Option<&HashSet<String>>,
+    now_iso: &str,
 ) -> Result<Option<Value>> {
-    if !has_type(credential.get("type"), KILLSWITCH_TYPE) {
-        return Ok(None);
-    }
-    if !data_integrity::verify_proof(credential, public_key)? {
-        return Ok(None);
-    }
-    if let Some(trusted) = trusted_authorities {
-        let issuer = credential
-            .get("issuer")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
-        if !trusted.contains(issuer) {
+    let now = rv::require_now(now_iso)?;
+    let opts = VerifyOptions {
+        trusted_issuers: trusted_authorities,
+        ..VerifyOptions::window(Window::FromRequired)
+    };
+    let v = match rv::verify_robotics_credential(credential, keys, Some(KILLSWITCH_TYPE), now, opts)
+    {
+        Ok(v) => v,
+        Err(_) => return Ok(None),
+    };
+    // issuedBy, when present, must be the bound issuer.
+    if let Some(by) = v.subject.get("issuedBy") {
+        if by.as_str() != Some(v.issuer.as_str()) {
             return Ok(None);
         }
     }
-    Ok(credential.get("credentialSubject").cloned())
+    Ok(Some(v.subject))
+}
+
+/// Verify the hash links AND that the log ends at a known head: `head` and
+/// `count` come from something signed (a head credential, a safety-record
+/// summary, a perception attestation). A log cut short, extended or rebuilt
+/// does not end at that head with that many entries.
+pub fn verify_chain_against_head(
+    entries: &[Value],
+    head: Option<&Value>,
+    count: Option<&Value>,
+    genesis_prev_hash_override: Option<&str>,
+) -> ChainResult {
+    let res = verify_blackbox_chain(entries, genesis_prev_hash_override);
+    if !res.ok {
+        return res;
+    }
+    let fail = |r: String| ChainResult {
+        ok: false,
+        reason: Some(r),
+    };
+    let n = match count.and_then(|c| rv::strict_int(Some(c))) {
+        Some(n) if n >= 0 => n,
+        _ => return fail("anchored count is not a non-negative integer".into()),
+    };
+    if entries.len() as i64 != n {
+        return fail(format!(
+            "log has {} entries, the signed head says {n}",
+            entries.len()
+        ));
+    }
+    let genesis = genesis_prev_hash_override
+        .map(String::from)
+        .unwrap_or_else(genesis_prev_hash);
+    let last = match entries.last() {
+        Some(e) => e
+            .get("entryHash")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string(),
+        None => genesis,
+    };
+    if head.and_then(|h| h.as_str()) != Some(last.as_str()) {
+        return fail("log does not end at the signed head".into());
+    }
+    ChainResult {
+        ok: true,
+        reason: None,
+    }
+}
+
+/// Sign the head of a black-box log (entry count plus last hash). The robot is
+/// the issuer and the subject.
+pub fn build_blackbox_head(
+    robot_seed: &[u8],
+    robot_did: &str,
+    head: &str,
+    entry_count: u64,
+    valid_from: &str,
+    valid_until: Option<&str>,
+) -> Result<Value> {
+    let mut cred = Map::new();
+    cred.insert("@context".into(), json!([VC_CONTEXT_V2, VOUCH_CONTEXT_V1]));
+    cred.insert(
+        "type".into(),
+        json!(["VerifiableCredential", BLACKBOX_HEAD_TYPE]),
+    );
+    cred.insert("issuer".into(), json!(robot_did));
+    cred.insert("validFrom".into(), json!(valid_from));
+    if let Some(vu) = valid_until {
+        cred.insert("validUntil".into(), json!(vu));
+    }
+    cred.insert(
+        "credentialSubject".into(),
+        json!({"id": robot_did, "logHead": head, "entryCount": entry_count}),
+    );
+    let opts = BuildProofOptions::new(format!("{robot_did}#key-1"), valid_from);
+    data_integrity::sign(&Value::Object(cred), robot_seed, &opts)
+}
+
+/// Verify a log against the robot's signed head: the head credential must
+/// verify bound to the robot as issuer and subject, and the log must link and
+/// end at the signed head with exactly the signed number of entries.
+pub fn verify_blackbox_head(
+    credential: &Value,
+    robot_keys: Keys<'_>,
+    entries: &[Value],
+    genesis_prev_hash_override: Option<&str>,
+    now_iso: &str,
+) -> Result<ChainResult> {
+    let now = rv::require_now(now_iso)?;
+    let v = match rv::verify_robotics_credential(
+        credential,
+        robot_keys,
+        Some(BLACKBOX_HEAD_TYPE),
+        now,
+        VerifyOptions::window(Window::FromRequired),
+    ) {
+        Ok(v) => v,
+        Err(r) => {
+            return Ok(ChainResult {
+                ok: false,
+                reason: Some(r),
+            })
+        }
+    };
+    if !issuer_is_subject(&v) {
+        return Ok(ChainResult {
+            ok: false,
+            reason: Some("head is not issued by the robot it describes".into()),
+        });
+    }
+    Ok(verify_chain_against_head(
+        entries,
+        v.subject.get("logHead"),
+        v.subject.get("entryCount"),
+        genesis_prev_hash_override,
+    ))
 }
 
 // ---------------------------------------------------------------------------
@@ -1361,30 +1930,31 @@ pub fn build_safety_evidence(signer_seed: &[u8], params: &BuildSafetyEvidence) -
 /// reordered, or tampered record is rejected. Returns `(ok, credentialSubject)`.
 pub fn verify_safety_evidence(
     credential: &Value,
-    robot_public_key: &[u8],
+    robot_keys: Keys<'_>,
     entries: Option<&[Value]>,
+    now_iso: &str,
 ) -> Result<(bool, Option<Value>)> {
-    if !has_type(credential.get("type"), HALOS_SAFETY_EVIDENCE_TYPE) {
-        return Ok((false, None));
-    }
-    if !data_integrity::verify_proof(credential, robot_public_key)? {
-        return Ok((false, None));
-    }
-
-    let subject = match credential.get("credentialSubject") {
-        Some(s) if s.is_object() => s.clone(),
+    let v = match bound(
+        credential,
+        robot_keys,
+        HALOS_SAFETY_EVIDENCE_TYPE,
+        now_iso,
+        Window::FromRequired,
+    )? {
+        Some(v) if issuer_is_subject(&v) => v,
         _ => return Ok((false, None)),
     };
-    let subject_id = subject.get("id").and_then(|v| v.as_str());
-    if subject_id.is_none() || subject_id != credential.get("issuer").and_then(|v| v.as_str()) {
-        return Ok((false, None));
-    }
+    let subject = v.subject;
+    let count = match rv::strict_int(subject.get("entryCount")) {
+        Some(n) if n >= 0 => n,
+        _ => return Ok((false, None)),
+    };
 
     if let Some(entries) = entries {
         if !verify_blackbox_chain(entries, None).ok {
             return Ok((false, None));
         }
-        if subject.get("entryCount").and_then(|v| v.as_u64()) != Some(entries.len() as u64) {
+        if count != entries.len() as i64 {
             return Ok((false, None));
         }
         let head = match entries.last() {
@@ -1477,43 +2047,98 @@ pub fn decode_passport(uri: &str) -> Result<Value> {
     let body = uri
         .strip_prefix(PASSPORT_URI_SCHEME)
         .ok_or_else(|| CoreError::Json(format!("not a {PASSPORT_URI_SCHEME} URI")))?;
+    if body.len() > 2 * rv::MAX_CREDENTIAL_BYTES {
+        return Err(CoreError::Json("passport URI too large".into()));
+    }
     let raw = unmb64(body)?;
-    serde_json::from_slice(&raw).map_err(|e| CoreError::Json(format!("passport decode: {e}")))
+    let decoded: Value = serde_json::from_slice(&raw)
+        .map_err(|e| CoreError::Json(format!("passport decode: {e}")))?;
+    if !decoded.is_object() {
+        return Err(CoreError::Json("passport payload is not an object".into()));
+    }
+    Ok(decoded)
 }
 
-/// Verify a passport credential. A suspended or decommissioned status still
-/// verifies but is surfaced in the subject so a scanner can refuse; an expired
-/// passport fails. `now_iso` is the verifier's clock. Returns the subject.
+/// Verify a passport: the proof bound to the issuer (`keys` is a `{did: key}`
+/// source, or the bare key of a did:key issuer), the validity window at
+/// `now_iso` (validFrom required, strict times), `authorizedActions` a list of
+/// strings, and (when given) the issuer in `trusted_issuers`. A suspended or
+/// decommissioned status still verifies; the caller reads it from the subject.
 pub fn verify_passport(
     passport: &Value,
-    public_key: &[u8],
+    keys: Keys<'_>,
+    trusted_issuers: Option<&HashSet<String>>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
-    if !has_type(passport.get("type"), ROBOT_PASSPORT_TYPE) {
-        return Ok(None);
+    let now = rv::require_now(now_iso)?;
+    let opts = VerifyOptions {
+        trusted_issuers,
+        ..VerifyOptions::window(Window::FromRequired)
+    };
+    let v = match rv::verify_robotics_credential(
+        passport,
+        keys,
+        Some(ROBOT_PASSPORT_TYPE),
+        now,
+        opts,
+    ) {
+        Ok(v) => v,
+        Err(_) => return Ok(None),
+    };
+    match v.subject.get("authorizedActions") {
+        None => {}
+        Some(Value::Array(a)) if a.iter().all(|x| x.is_string()) => {}
+        _ => return Ok(None),
     }
-    if !data_integrity::verify_proof(passport, public_key)? {
-        return Ok(None);
-    }
-    if let Some(vu) = passport.get("validUntil").and_then(|v| v.as_str()) {
-        if let (Ok(vu_e), Ok(now_e)) = (
-            crate::time::iso_to_epoch_seconds(vu),
-            crate::time::iso_to_epoch_seconds(now_iso),
-        ) {
-            if now_e > vu_e {
-                return Ok(None);
-            }
-        }
-    }
-    Ok(passport.get("credentialSubject").cloned())
+    Ok(Some(v.subject))
 }
 
-/// Decode a `vouch-passport:` URI and verify it. Returns `None` on a malformed URI.
-pub fn verify_passport_uri(uri: &str, public_key: &[u8], now_iso: &str) -> Result<Option<Value>> {
+pub fn verify_passport_uri(
+    uri: &str,
+    keys: Keys<'_>,
+    trusted_issuers: Option<&HashSet<String>>,
+    now_iso: &str,
+) -> Result<Option<Value>> {
+    rv::require_now(now_iso)?;
     match decode_passport(uri) {
-        Ok(p) => verify_passport(&p, public_key, now_iso),
+        Ok(p) => verify_passport(&p, keys, trusted_issuers, now_iso),
         Err(_) => Ok(None),
     }
+}
+
+/// Verify a passport (a credential object or a `vouch-passport:` URI) as
+/// [`verify_passport`] does and return the human-facing summary the Python
+/// reference returns: robot, make, model, owner, authorizedActions,
+/// certification, status, and the verified `issuer`.
+pub fn verify_passport_summary(
+    passport: &Value,
+    keys: Keys<'_>,
+    trusted_issuers: Option<&HashSet<String>>,
+    now_iso: &str,
+) -> Result<Option<Value>> {
+    let cred = match passport {
+        Value::String(uri) => match decode_passport(uri) {
+            Ok(p) => p,
+            Err(_) => return Ok(None),
+        },
+        other => other.clone(),
+    };
+    let subject = match verify_passport(&cred, keys, trusted_issuers, now_iso)? {
+        Some(s) => s,
+        None => return Ok(None),
+    };
+    let issuer = rv::issuer_id(cred.get("issuer")).unwrap_or("").to_string();
+    let g = |k: &str| subject.get(k).cloned().unwrap_or(Value::Null);
+    Ok(Some(json!({
+        "robot": g("id"),
+        "make": g("make"),
+        "model": g("model"),
+        "owner": g("owner"),
+        "authorizedActions": subject.get("authorizedActions").cloned().unwrap_or(json!([])),
+        "certification": g("certification"),
+        "status": g("status"),
+        "issuer": issuer,
+    })))
 }
 
 // ---------------------------------------------------------------------------
@@ -1569,16 +2194,16 @@ impl MotionCollector {
     /// (when a scope is set) the breach counts.
     pub fn record(&mut self, sample: &MotionSample) -> Result<()> {
         if let Some(f) = sample.force_n {
-            if f < 0.0 {
+            if !f.is_finite() || f < 0.0 {
                 return Err(CoreError::Json(format!(
-                    "force_n must be non-negative, got {f}"
+                    "force_n must be a finite non-negative number, got {f}"
                 )));
             }
         }
         if let Some(s) = sample.speed_mps {
-            if s < 0.0 {
+            if !s.is_finite() || s < 0.0 {
                 return Err(CoreError::Json(format!(
-                    "speed_mps must be non-negative, got {s}"
+                    "speed_mps must be a finite non-negative number, got {s}"
                 )));
             }
         }
@@ -1668,8 +2293,8 @@ pub fn validate_motion_digest(digest: &Value) -> Result<()> {
                 return Err(CoreError::Json(format!("motionDigest.{name} is required")))
             }
             Some(v) => {
-                let n = v.as_f64().ok_or_else(|| {
-                    CoreError::Json(format!("motionDigest.{name} must be a number"))
+                let n = rv::finite_number(Some(v)).ok_or_else(|| {
+                    CoreError::Json(format!("motionDigest.{name} must be a finite number"))
                 })?;
                 if n < 0.0 {
                     return Err(CoreError::Json(format!(
@@ -1679,16 +2304,35 @@ pub fn validate_motion_digest(digest: &Value) -> Result<()> {
             }
         }
     }
-    match obj.get("withinEnvelope") {
-        Some(Value::Bool(_)) => Ok(()),
-        Some(_) => Err(CoreError::Json(
-            "motionDigest.withinEnvelope must be a boolean".into(),
-        )),
-        None => Err(CoreError::Json(
-            "motionDigest.withinEnvelope is required".into(),
-        )),
+    let within = match obj.get("withinEnvelope") {
+        Some(Value::Bool(b)) => *b,
+        Some(_) => {
+            return Err(CoreError::Json(
+                "motionDigest.withinEnvelope must be a boolean".into(),
+            ))
+        }
+        None => {
+            return Err(CoreError::Json(
+                "motionDigest.withinEnvelope is required".into(),
+            ))
+        }
+    };
+    let n = |k: &str| obj.get(k).and_then(|v| v.as_u64()).unwrap_or(0);
+    if within != (n("breachCount") == 0) {
+        return Err(CoreError::Json(
+            "motionDigest.withinEnvelope disagrees with breachCount".into(),
+        ));
     }
+    if n("zoneBreaches") > n("breachCount") {
+        return Err(CoreError::Json(
+            "motionDigest.zoneBreaches exceeds breachCount".into(),
+        ));
+    }
+    Ok(())
 }
+
+/// The longest heartbeat cadence a verifier accepts from the heartbeat itself.
+pub const MAX_INTERVAL_SECONDS: i64 = 3600;
 
 /// Parameters for [`build_robot_heartbeat`]. The robot self-issues the credential
 /// with its own Ed25519 seed; `motion_digest` is produced by a [`MotionCollector`]
@@ -1736,88 +2380,93 @@ pub fn build_robot_heartbeat(robot_seed: &[u8], params: &BuildRobotHeartbeat) ->
     data_integrity::sign(&Value::Object(cred), robot_seed, &opts)
 }
 
-/// Verify a `RobotHeartbeatCredential`: the credential proof (robot key) and the
-/// structural validity of the embedded motion digest. Returns the subject on
+/// Verify a `RobotHeartbeatCredential`: the credential proof bound to the robot
+/// as issuer (which must also be `credentialSubject.id`), a validFrom no later
+/// than `now_iso`, and the structural validity of the embedded motion digest. Returns the subject on
 /// success. Whether the robot is currently trusted is a separate, time-dependent
 /// question answered by [`is_live`].
 pub fn verify_robot_heartbeat(
     credential: &Value,
-    robot_public_key: &[u8],
+    robot_keys: Keys<'_>,
+    now_iso: &str,
 ) -> Result<Option<Value>> {
-    if !has_type(credential.get("type"), ROBOT_HEARTBEAT_TYPE) {
-        return Ok(None);
-    }
-    if !data_integrity::verify_proof(credential, robot_public_key)? {
-        return Ok(None);
-    }
-    let subject = match credential.get("credentialSubject") {
-        Some(s) if s.is_object() => s,
+    let v = match bound(
+        credential,
+        robot_keys,
+        ROBOT_HEARTBEAT_TYPE,
+        now_iso,
+        Window::FromRequired,
+    )? {
+        Some(v) if issuer_is_subject(&v) => v,
         _ => return Ok(None),
     };
-    let digest = subject.get("motionDigest").cloned().unwrap_or(Value::Null);
+    let digest = v
+        .subject
+        .get("motionDigest")
+        .cloned()
+        .unwrap_or(Value::Null);
     if validate_motion_digest(&digest).is_err() {
         return Ok(None);
     }
-    Ok(Some(subject.clone()))
+    Ok(Some(v.subject))
 }
 
-/// Decide whether a robot is currently trusted, given its most recent heartbeat.
-/// A robot is live only if BOTH hold: the digest reports `withinEnvelope` true,
-/// and the heartbeat was issued within `grace_intervals` cadence periods of
-/// `now_iso`. `interval_seconds` (when `Some`) overrides the heartbeat's
-/// self-declared cadence.
+/// Decide whether a robot is currently trusted, given its most recent heartbeat
+/// (verify it with [`verify_robot_heartbeat`] first). Live only when: the
+/// heartbeat was issued within `grace_intervals` cadence periods of `now_iso`
+/// (the cadence is the verifier's `interval_seconds` when given, else the
+/// heartbeat's declared interval capped at [`MAX_INTERVAL_SECONDS`]); the
+/// motion digest covers at least one sample; and the digest is well-formed and
+/// reports withinEnvelope true. Malformed input returns `false`.
 pub fn is_live(
     credential: &Value,
     now_iso: &str,
     interval_seconds: Option<i64>,
     grace_intervals: i64,
 ) -> Result<bool> {
-    let subject = credential
+    if grace_intervals < 1 {
+        return Err(CoreError::Json("grace_intervals must be at least 1".into()));
+    }
+    let subject = match credential
         .get("credentialSubject")
-        .and_then(|s| s.as_object());
-    let digest = subject
-        .and_then(|s| s.get("motionDigest"))
-        .and_then(|d| d.as_object());
-    let within = digest
-        .and_then(|d| d.get("withinEnvelope"))
-        .and_then(|v| v.as_bool())
-        .unwrap_or(false);
-    if !within {
+        .and_then(|s| s.as_object())
+    {
+        Some(s) => s,
+        None => return Ok(false),
+    };
+    let digest = match subject.get("motionDigest") {
+        Some(d) if validate_motion_digest(d).is_ok() => d,
+        _ => return Ok(false),
+    };
+    if digest.get("samples").and_then(|v| v.as_u64()).unwrap_or(0) == 0
+        || digest.get("withinEnvelope") != Some(&Value::Bool(true))
+    {
         return Ok(false);
     }
-
     let cadence = match interval_seconds {
         Some(c) => c,
-        None => subject
-            .and_then(|s| s.get("intervalSeconds"))
-            .and_then(|v| v.as_i64())
-            .unwrap_or(0),
+        None => match rv::strict_int(subject.get("intervalSeconds")) {
+            Some(d) if d > 0 => d.min(MAX_INTERVAL_SECONDS),
+            _ => return Ok(false),
+        },
     };
     if cadence <= 0 {
         return Ok(false);
     }
-    if grace_intervals < 1 {
-        return Err(CoreError::Json("grace_intervals must be at least 1".into()));
-    }
-
-    let raw = match credential.get("validFrom").and_then(|v| v.as_str()) {
-        Some(s) if !s.is_empty() => s,
-        _ => return Ok(false),
+    let issued = match rv::time_ns(credential.get("validFrom")) {
+        Some(t) => t,
+        None => return Ok(false),
     };
-    let issued = match crate::time::iso_to_epoch_seconds(raw) {
+    let moment = match crate::time::parse_protocol_time_ns(now_iso) {
         Ok(t) => t,
         Err(_) => return Ok(false),
     };
-    let moment = match crate::time::iso_to_epoch_seconds(now_iso) {
-        Ok(t) => t,
-        Err(_) => return Ok(false),
-    };
-    let deadline = issued + cadence * grace_intervals;
+    let cadence_ns = i128::from(cadence) * 1_000_000_000;
     // A heartbeat from the future (clock skew beyond one cadence) is not trusted.
-    if moment + cadence < issued {
+    if moment + cadence_ns < issued {
         return Ok(false);
     }
-    Ok(moment <= deadline)
+    Ok(moment <= issued + cadence_ns * i128::from(grace_intervals))
 }
 
 // ---------------------------------------------------------------------------
@@ -1927,24 +2576,88 @@ fn status_entries(credential: &Value) -> Result<Vec<Value>> {
     }
 }
 
-/// Return true if the robot credential's status bit for `status_purpose` is set
-/// (for example, the credential has been revoked) in the supplied status list. The
-/// caller MUST verify the Data Integrity proof on `status_list_credential` first.
-/// Returns false when the credential carries no matching status entry.
+/// Return `true` if the robot credential's status bit for `status_purpose` is
+/// set in the supplied status list. Returns `false` only when the credential
+/// carries no status entry for that purpose, or every entry for that purpose
+/// that references this list has its bit clear (every matching entry is
+/// checked). Errors when the credential has an entry for this purpose but none
+/// references the supplied list (the list cannot answer), or when the list's
+/// issuer is not the credential's issuer. The caller verifies the list's proof
+/// first.
 pub fn check_credential_status(
     credential: &Value,
     status_list_credential: &Value,
     status_purpose: &str,
 ) -> Result<bool> {
-    let referenced_id = status_list_credential.get("id").and_then(|v| v.as_str());
-    for entry in status_entries(credential)? {
-        if entry.get("statusPurpose").and_then(|v| v.as_str()) != Some(status_purpose) {
-            continue;
+    check_status_inner(credential, status_list_credential, status_purpose, None)
+}
+
+/// [`check_credential_status`], and the status list's own signature must
+/// verify: issued by the issuer it names, under that issuer's key from `keys`
+/// (see [`crate::robotics_dtn::verify_status_list_signature`]), checked at
+/// `now_iso` with 30 s of skew. A list whose signature fails is an error.
+pub fn check_credential_status_signed(
+    credential: &Value,
+    status_list_credential: &Value,
+    status_purpose: &str,
+    keys: Keys<'_>,
+    now_iso: &str,
+) -> Result<bool> {
+    check_status_inner(
+        credential,
+        status_list_credential,
+        status_purpose,
+        Some((keys, now_iso)),
+    )
+}
+
+fn check_status_inner(
+    credential: &Value,
+    status_list_credential: &Value,
+    status_purpose: &str,
+    signed_by: Option<(Keys<'_>, &str)>,
+) -> Result<bool> {
+    let entries: Vec<Value> = status_entries(credential)?
+        .into_iter()
+        .filter(|e| e.get("statusPurpose").and_then(|v| v.as_str()) == Some(status_purpose))
+        .collect();
+    if entries.is_empty() {
+        return Ok(false);
+    }
+    let referenced_id = status_list_credential.get("id");
+    let matching: Vec<&Value> = entries
+        .iter()
+        .filter(|e| e.get("statusListCredential") == referenced_id)
+        .collect();
+    if matching.is_empty() {
+        return Err(CoreError::Json(
+            "the credential has a status entry for this purpose, but none references this list"
+                .into(),
+        ));
+    }
+    if rv::issuer_id(status_list_credential.get("issuer"))
+        != rv::issuer_id(credential.get("issuer"))
+    {
+        return Err(CoreError::Json(
+            "the status list is not from the credential's issuer".into(),
+        ));
+    }
+    if let Some((keys, now_iso)) = signed_by {
+        if !crate::robotics_dtn::verify_status_list_signature(
+            status_list_credential,
+            keys,
+            now_iso,
+            30,
+        )? {
+            return Err(CoreError::Json(
+                "the status list signature does not verify".into(),
+            ));
         }
-        if entry.get("statusListCredential").and_then(|v| v.as_str()) != referenced_id {
-            continue;
+    }
+    for entry in matching {
+        if crate::status_list::verify_status(entry, status_list_credential)? {
+            return Ok(true);
         }
-        return crate::status_list::verify_status(&entry, status_list_credential);
     }
     Ok(false)
 }
@@ -2185,23 +2898,67 @@ pub fn build_safety_record(signer_seed: &[u8], params: &BuildSafetyRecord) -> Re
     data_integrity::sign(&Value::Object(cred), signer_seed, &opts)
 }
 
-/// Verify a `RobotSafetyRecordCredential`: the issuer's proof and the structural
-/// validity of the embedded summary. Returns the credentialSubject on success.
-pub fn verify_safety_record(credential: &Value, public_key: &[u8]) -> Result<Option<Value>> {
-    if !has_type(credential.get("type"), SAFETY_RECORD_TYPE) {
-        return Ok(None);
-    }
-    if !data_integrity::verify_proof(credential, public_key)? {
-        return Ok(None);
-    }
-    let subject = match credential.get("credentialSubject") {
-        Some(s) if s.is_object() => s,
-        _ => return Ok(None),
+/// Options for [`verify_safety_record`].
+#[derive(Default, Clone, Copy)]
+pub struct SafetyRecordCheck<'a> {
+    /// The ledger entries: they must link, end at the summary's `logHead` with
+    /// exactly `totalEvents` entries, and reproduce the summary's counts.
+    pub entries: Option<&'a [Value]>,
+    /// The record must be about this robot.
+    pub robot_did: Option<&'a str>,
+    /// The issuer must be in this set.
+    pub trusted_issuers: Option<&'a HashSet<String>>,
+}
+
+/// Verify a `RobotSafetyRecordCredential`: the issuer's proof bound to the
+/// issuer, the validity window at `now_iso` (validFrom required), and the
+/// structure of the embedded summary, plus the [`SafetyRecordCheck`] options.
+/// Returns the credentialSubject on success.
+pub fn verify_safety_record(
+    credential: &Value,
+    keys: Keys<'_>,
+    check: SafetyRecordCheck<'_>,
+    now_iso: &str,
+) -> Result<Option<Value>> {
+    let now = rv::require_now(now_iso)?;
+    let opts = VerifyOptions {
+        trusted_issuers: check.trusted_issuers,
+        ..VerifyOptions::window(Window::FromRequired)
     };
-    if validate_safety_summary(subject).is_err() {
+    let v =
+        match rv::verify_robotics_credential(credential, keys, Some(SAFETY_RECORD_TYPE), now, opts)
+        {
+            Ok(v) => v,
+            Err(_) => return Ok(None),
+        };
+    let subject = v.subject;
+    if validate_safety_summary(&subject).is_err() {
         return Ok(None);
     }
-    Ok(Some(subject.clone()))
+    if let Some(robot) = check.robot_did {
+        if subject.get("id").and_then(|x| x.as_str()) != Some(robot) {
+            return Ok(None);
+        }
+    }
+    if let Some(entries) = check.entries {
+        if !verify_chain_against_head(
+            entries,
+            subject.get("logHead"),
+            subject.get("totalEvents"),
+            None,
+        )
+        .ok
+        {
+            return Ok(None);
+        }
+        let recount = summarize_entries(entries, None);
+        if recount.get("eventCounts") != subject.get("eventCounts")
+            || recount.get("severityCounts") != subject.get("severityCounts")
+        {
+            return Ok(None);
+        }
+    }
+    Ok(Some(subject))
 }
 
 // ---------------------------------------------------------------------------
@@ -2302,6 +3059,11 @@ impl PerceptionLog {
     pub fn entries(&self) -> &[Value] {
         &self.entries
     }
+
+    /// The number of records, the count a perception attestation anchors.
+    pub fn count(&self) -> usize {
+        self.entries.len()
+    }
 }
 
 /// Verify the hash chain over the perception log entries. Tamper-evident. Shares
@@ -2325,6 +3087,9 @@ pub struct BuildPerception {
     pub frame_hash: String,
     pub captured_at: Option<String>,
     pub log_head: Option<String>,
+    /// The number of log entries up to `log_head`, so a verifier can tell a
+    /// segment was not cut short.
+    pub log_count: Option<u64>,
     pub valid_from: String,
     pub valid_until: Option<String>,
 }
@@ -2357,6 +3122,9 @@ pub fn build_perception_attestation(robot_seed: &[u8], params: &BuildPerception)
     if let Some(head) = &params.log_head {
         subject.insert("logHead".into(), json!(head));
     }
+    if let Some(n) = params.log_count {
+        subject.insert("logCount".into(), json!(n));
+    }
 
     let mut cred = Map::new();
     cred.insert("@context".into(), json!([VC_CONTEXT_V2, VOUCH_CONTEXT_V1]));
@@ -2380,24 +3148,22 @@ pub fn build_perception_attestation(robot_seed: &[u8], params: &BuildPerception)
 /// the credentialSubject on success, `None` if invalid.
 pub fn verify_perception_attestation(
     credential: &Value,
-    public_key: &[u8],
+    keys: Keys<'_>,
     frame: Option<&[u8]>,
+    now_iso: &str,
 ) -> Result<Option<Value>> {
-    if !has_type(credential.get("type"), PERCEPTION_TYPE) {
-        return Ok(None);
-    }
-    if !data_integrity::verify_proof(credential, public_key)? {
-        return Ok(None);
-    }
-    let subject = match credential
-        .get("credentialSubject")
-        .and_then(|s| s.as_object())
-    {
-        Some(s) => s,
-        None => return Ok(None),
+    let v = match bound(
+        credential,
+        keys,
+        PERCEPTION_TYPE,
+        now_iso,
+        Window::FromRequired,
+    )? {
+        Some(v) if issuer_is_subject(&v) => v,
+        _ => return Ok(None),
     };
-    let frame_hash = subject.get("frameHash").and_then(|v| v.as_str());
-    let modality = subject.get("modality").and_then(|v| v.as_str());
+    let frame_hash = v.subject.get("frameHash").and_then(|v| v.as_str());
+    let modality = v.subject.get("modality").and_then(|v| v.as_str());
     match (frame_hash, modality) {
         (Some(fh), Some(m)) if !fh.is_empty() && MODALITIES.contains(&m) => {}
         _ => return Ok(None),
@@ -2407,7 +3173,40 @@ pub fn verify_perception_attestation(
             return Ok(None);
         }
     }
-    Ok(Some(Value::Object(subject.clone())))
+    Ok(Some(v.subject))
+}
+
+/// Verify a perception log against the robot's signed head: the attestation
+/// must verify and carry `logHead` and `logCount`, and the log must link and
+/// end at that head with exactly that many entries.
+pub fn verify_perception_segment(
+    entries: &[Value],
+    attestation: &Value,
+    keys: Keys<'_>,
+    genesis_prev_hash_override: Option<&str>,
+    now_iso: &str,
+) -> Result<ChainResult> {
+    let subject = match verify_perception_attestation(attestation, keys, None, now_iso)? {
+        Some(s) => s,
+        None => {
+            return Ok(ChainResult {
+                ok: false,
+                reason: Some("attestation does not verify".into()),
+            })
+        }
+    };
+    if subject.get("logHead").is_none() || subject.get("logCount").is_none() {
+        return Ok(ChainResult {
+            ok: false,
+            reason: Some("attestation does not anchor a log head and count".into()),
+        });
+    }
+    Ok(verify_chain_against_head(
+        entries,
+        subject.get("logHead"),
+        subject.get("logCount"),
+        genesis_prev_hash_override,
+    ))
 }
 
 // ---------------------------------------------------------------------------
@@ -2468,91 +3267,173 @@ pub fn build_delegation_lease(signer_seed: &[u8], params: &BuildDelegationLease)
     data_integrity::sign(&Value::Object(cred), signer_seed, &opts)
 }
 
-/// True if the credential's `validFrom`/`validUntil` window contains `now_iso`.
-/// A `None` clock skips the check (the deterministic core leaves the wall clock
-/// to the wrapper), so the window is treated as current.
-fn lease_window_current(credential: &Value, now_iso: Option<&str>) -> bool {
-    let now = match now_iso {
-        Some(n) => n,
-        None => return true,
-    };
-    let moment = match crate::time::iso_to_epoch_seconds(now) {
-        Ok(t) => t,
-        Err(_) => return false,
-    };
-    if let Some(vf) = credential.get("validFrom").and_then(|v| v.as_str()) {
-        match crate::time::iso_to_epoch_seconds(vf) {
-            Ok(t) if moment < t => return false,
-            Err(_) => return false,
-            _ => {}
-        }
-    }
-    if let Some(vu) = credential.get("validUntil").and_then(|v| v.as_str()) {
-        match crate::time::iso_to_epoch_seconds(vu) {
-            Ok(t) if moment > t => return false,
-            Err(_) => return false,
-            _ => {}
-        }
-    }
-    true
-}
-
-/// Verify a `DelegationLeaseCredential` offline: the issuer's proof, that the
-/// window is current (when `now_iso` is supplied), and (when `parent_scope` is
-/// supplied) that this lease's scope attenuates the parent. No network call.
-/// Returns the credentialSubject on success, `None` if invalid.
+/// Verify a `DelegationLeaseCredential` offline: the issuer's proof bound to the
+/// issuer (`keys` is a `{did: key}` source, or the bare key of a did:key
+/// issuer), validFrom and validUntil both present with `now_iso` inside, the
+/// lease is for `expected_robot` (required), it carries a `leaseId` and a
+/// well-formed scope, the issuer is in `trusted_issuers` when given, and (when
+/// `parent_scope` is supplied) the scope attenuates the parent. Returns the
+/// credentialSubject on success, `None` if invalid.
 pub fn verify_delegation_lease(
     credential: &Value,
-    public_key: &[u8],
-    now_iso: Option<&str>,
+    keys: Keys<'_>,
+    expected_robot: &str,
     parent_scope: Option<&Value>,
+    trusted_issuers: Option<&HashSet<String>>,
+    now_iso: &str,
 ) -> Result<Option<Value>> {
-    if !has_type(credential.get("type"), DELEGATION_LEASE_TYPE) {
-        return Ok(None);
+    if expected_robot.is_empty() {
+        return Err(CoreError::Json("expected_robot is required".into()));
     }
-    if !data_integrity::verify_proof(credential, public_key)? {
-        return Ok(None);
-    }
-    if !lease_window_current(credential, now_iso) {
-        return Ok(None);
-    }
-
-    let subject = match credential
-        .get("credentialSubject")
-        .and_then(|s| s.as_object())
-    {
-        Some(s) => s,
-        None => return Ok(None),
+    let now = rv::require_now(now_iso)?;
+    let opts = VerifyOptions {
+        trusted_issuers,
+        ..VerifyOptions::window(Window::Required)
     };
-    let scope = match subject.get("physicalScope") {
-        Some(s) if s.is_object() => s,
+    let v = match rv::verify_robotics_credential(
+        credential,
+        keys,
+        Some(DELEGATION_LEASE_TYPE),
+        now,
+        opts,
+    ) {
+        Ok(v) => v,
+        Err(_) => return Ok(None),
+    };
+    if v.subject.get("id").and_then(|x| x.as_str()) != Some(expected_robot)
+        || non_empty_str(&v.subject, "leaseId").is_none()
+    {
+        return Ok(None);
+    }
+    let scope = match v.subject.get("physicalScope") {
+        Some(sc) if sc.is_object() && scope_problems(sc).is_empty() => sc,
         _ => return Ok(None),
     };
-    if let Some(parent) = parent_scope {
-        if !attenuates(parent, scope) {
-            return Ok(None);
-        }
+    if parent_scope.is_some_and(|p| !attenuates(p, scope)) {
+        return Ok(None);
     }
-    Ok(Some(Value::Object(subject.clone())))
+    Ok(Some(v.subject))
 }
 
-/// Decide whether a verified lease permits a proposed physical action: the
-/// action must fit the lease scope, and (when the full `credential` is supplied)
-/// the window must still be current.
+/// Verify a chain of leases from a trusted root down to `expected_robot`
+/// (`leases` runs root to leaf). The root is issued by one of `root_issuers`
+/// and has no `parentLeaseId`; each later lease names the previous `leaseId`
+/// as its `parentLeaseId`, is issued by the party the previous lease was
+/// granted to, has a window inside the previous window, and attenuates the
+/// previous scope. Every lease is current at `now_iso`; the leaf is for
+/// `expected_robot`. Returns the leaf subject on success.
+pub fn verify_lease_chain(
+    leases: &[Value],
+    keys: Keys<'_>,
+    expected_robot: &str,
+    root_issuers: &HashSet<String>,
+    now_iso: &str,
+) -> Result<Option<Value>> {
+    rv::require_now(now_iso)?;
+    if leases.is_empty() || root_issuers.is_empty() {
+        return Ok(None);
+    }
+    let mut prev: Option<(&Value, Value)> = None;
+    for (i, lease) in leases.iter().enumerate() {
+        let holder = lease
+            .get("credentialSubject")
+            .and_then(|s| s.get("id"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let target = if i + 1 == leases.len() {
+            expected_robot
+        } else {
+            holder
+        };
+        if target.is_empty() {
+            return Ok(None);
+        }
+        let parent_scope = prev.as_ref().and_then(|(_, ps)| ps.get("physicalScope"));
+        // The root must be one of `root_issuers`; each child must be issued by
+        // the holder the verified parent names. Both are named sets, so did:key
+        // parties verify under their own keys with no key source.
+        let holder_set: HashSet<String> = prev
+            .as_ref()
+            .and_then(|(_, ps)| ps.get("id"))
+            .and_then(|v| v.as_str())
+            .filter(|h| !h.is_empty())
+            .map(|h| [h.to_string()].into_iter().collect())
+            .unwrap_or_default();
+        let subject = match verify_delegation_lease(
+            lease,
+            keys,
+            target,
+            parent_scope,
+            Some(if prev.is_none() {
+                root_issuers
+            } else {
+                &holder_set
+            }),
+            now_iso,
+        )? {
+            Some(s) => s,
+            None => return Ok(None),
+        };
+        match &prev {
+            Some((p_lease, p_sub)) => {
+                if subject.get("parentLeaseId") != p_sub.get("leaseId") {
+                    return Ok(None);
+                }
+                if rv::issuer_id(lease.get("issuer")) != p_sub.get("id").and_then(|v| v.as_str()) {
+                    return Ok(None);
+                }
+                let t = |c: &Value, k: &str| rv::time_ns(c.get(k));
+                if t(lease, "validFrom") < t(p_lease, "validFrom")
+                    || t(lease, "validUntil") > t(p_lease, "validUntil")
+                {
+                    return Ok(None);
+                }
+            }
+            None => {
+                if subject.get("parentLeaseId").is_some() {
+                    return Ok(None);
+                }
+            }
+        }
+        prev = Some((lease, subject));
+    }
+    Ok(prev.map(|(_, s)| s))
+}
+
+/// Decide whether a verified lease permits a proposed physical action. The full
+/// lease `credential` is required and is verified again here (`keys` and
+/// `trusted_issuers` as in [`verify_delegation_lease`], with `subject.id` as the
+/// expected robot), so its window is read from signed data: a copy with a
+/// re-dated `validUntil` no longer verifies. Its subject must equal `subject`,
+/// its window must contain `now_iso`, and the action must fit the scope.
 pub fn lease_permits(
     subject: &Value,
     action: &PhysicalAction,
     credential: Option<&Value>,
-    now_iso: Option<&str>,
-) -> bool {
-    if let Some(cred) = credential {
-        if !lease_window_current(cred, now_iso) {
-            return false;
-        }
+    keys: Keys<'_>,
+    trusted_issuers: Option<&HashSet<String>>,
+    now_iso: &str,
+) -> Result<bool> {
+    let now = rv::require_now(now_iso)?;
+    let cred = match credential {
+        Some(c) if c.is_object() && subject.is_object() => c,
+        _ => return Ok(false),
+    };
+    let robot = match subject.get("id").and_then(|v| v.as_str()) {
+        Some(r) if !r.is_empty() => r,
+        _ => return Ok(false),
+    };
+    match verify_delegation_lease(cred, keys, robot, None, trusted_issuers, now_iso)? {
+        Some(v) if &v == subject => {}
+        _ => return Ok(false),
     }
-    let empty = json!({});
-    let scope = subject.get("physicalScope").unwrap_or(&empty);
-    check_physical_action(scope, action).ok
+    if rv::window_reason(cred, Window::Required, now, 0).is_some() {
+        return Ok(false);
+    }
+    match subject.get("physicalScope") {
+        Some(scope) if scope.is_object() => Ok(check_physical_action(scope, action).ok),
+        _ => Ok(false),
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -2562,6 +3443,10 @@ pub fn lease_permits(
 pub const ACTION_APPROVAL_TYPE: &str = "PhysicalActionApprovalCredential";
 pub const APPROVE: &str = "approve";
 pub const REJECT: &str = "reject";
+/// How long an approval lasts when its builder gives no end.
+pub const DEFAULT_APPROVAL_SECONDS: i64 = 300;
+/// The longest approval lifetime a verifier accepts.
+pub const MAX_APPROVAL_SECONDS: i64 = 900;
 
 /// Parameters for [`build_action_approval`]. The approver is the signer; the
 /// approval is over a specific physical action `action_id` that `robot_did`
@@ -2603,9 +3488,15 @@ pub fn build_action_approval(approver_seed: &[u8], params: &BuildActionApproval)
     );
     cred.insert("issuer".into(), json!(params.approver_did));
     cred.insert("validFrom".into(), json!(params.valid_from));
-    if let Some(vu) = &params.valid_until {
-        cred.insert("validUntil".into(), json!(vu));
-    }
+    // An approval is short-lived: without an explicit end it lasts
+    // DEFAULT_APPROVAL_SECONDS, and a verifier refuses one without validUntil.
+    let valid_until = match &params.valid_until {
+        Some(vu) => vu.clone(),
+        None => crate::time::epoch_seconds_to_iso(
+            crate::time::iso_to_epoch_seconds(&params.valid_from)? + DEFAULT_APPROVAL_SECONDS,
+        ),
+    };
+    cred.insert("validUntil".into(), json!(valid_until));
     cred.insert("credentialSubject".into(), Value::Object(subject));
 
     let opts = BuildProofOptions::new(format!("{}#key-1", params.approver_did), &params.valid_from);
@@ -2622,13 +3513,15 @@ pub struct ApproverKey {
 
 /// Verify that a high-consequence physical action is authorized by a quorum.
 ///
-/// Each approval must be the right type, carry an in-date proof signed by the
-/// approver's key (looked up in `approver_keys` by issuer DID), match `action_id`
-/// and `robot_did`, and carry an `approve` decision. When `approver_set` is
-/// supplied, the approver must be in it. The action is authorized when at least
-/// `threshold` DISTINCT valid approvers have approved; a single approver counts
-/// once even if it submits several approvals. Returns `(authorized, sorted list
-/// of the distinct approving DIDs)`.
+/// Each approval must carry a proof bound to its issuer and verified with the
+/// issuer's key from `approver_keys`, name the issuer as its subject, match
+/// `action_id` and `robot_did`, and carry both validFrom and validUntil with
+/// `now_iso` inside and a lifetime of at most [`MAX_APPROVAL_SECONDS`]. When
+/// `approver_set` is supplied, the approver must be in it. Each approver's
+/// latest decision counts (at the same instant a rejection wins); any latest
+/// rejection vetoes the action. Otherwise it is authorized when at least
+/// `threshold` approvers with DISTINCT signing keys approve: two DIDs mapped to
+/// the same key count once. Returns `(authorized, sorted approving DIDs)`.
 pub fn verify_action_authorization(
     approvals: &[Value],
     action_id: &str,
@@ -2636,57 +3529,115 @@ pub fn verify_action_authorization(
     approver_keys: &[ApproverKey],
     threshold: i64,
     approver_set: Option<&HashSet<String>>,
-    now_iso: Option<&str>,
+    now_iso: &str,
 ) -> Result<(bool, Vec<String>)> {
     if threshold < 1 {
         return Err(CoreError::Json("threshold must be at least 1".into()));
     }
+    let now = rv::require_now(now_iso)?;
+    let map: std::collections::BTreeMap<String, Vec<u8>> =
+        Keys::map_of(approver_keys.iter().map(|k| (k.did.clone(), &k.public_key)));
+    let keys = Keys::Map(&map);
 
-    let mut approvers: HashSet<String> = HashSet::new();
+    // The approver set is a named member set: with no key on file, its
+    // did:key members verify under their own keys. A freshly minted did:key
+    // is never an approver by itself.
+    let opts = VerifyOptions {
+        trusted_issuers: approver_set,
+        ..VerifyOptions::window(Window::Required)
+    };
+    let mut latest: std::collections::BTreeMap<String, (i128, bool)> =
+        std::collections::BTreeMap::new();
     for approval in approvals {
-        if !has_type(approval.get("type"), ACTION_APPROVAL_TYPE) {
-            continue;
-        }
-        let subject = match approval
-            .get("credentialSubject")
-            .and_then(|s| s.as_object())
-        {
-            Some(s) => s,
-            None => continue,
+        let mut early = false;
+        let v = match rv::verify_robotics_credential(
+            approval,
+            keys,
+            Some(ACTION_APPROVAL_TYPE),
+            now,
+            opts,
+        ) {
+            Ok(v) if issuer_is_subject(&v) => v,
+            Err(why) if why == "credential window: not_yet_valid" => {
+                // A rejection dated slightly ahead of the verifier's clock
+                // still vetoes: re-check everything else at its own start. An
+                // early approval never counts.
+                let at = match rv::time_ns(approval.get("validFrom")) {
+                    Some(t) => t,
+                    None => continue,
+                };
+                match rv::verify_robotics_credential(
+                    approval,
+                    keys,
+                    Some(ACTION_APPROVAL_TYPE),
+                    at,
+                    opts,
+                ) {
+                    Ok(v) if issuer_is_subject(&v) => {
+                        early = true;
+                        v
+                    }
+                    _ => continue,
+                }
+            }
+            _ => continue,
         };
-        let issuer = approval
-            .get("issuer")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
-        if subject.get("actionId").and_then(|v| v.as_str()) != Some(action_id)
-            || subject.get("robotDid").and_then(|v| v.as_str()) != Some(robot_did)
+        if v.subject.get("actionId").and_then(|x| x.as_str()) != Some(action_id)
+            || v.subject.get("robotDid").and_then(|x| x.as_str()) != Some(robot_did)
         {
             continue;
         }
-        if subject.get("decision").and_then(|v| v.as_str()) != Some(APPROVE) {
+        let reject = match v.subject.get("decision").and_then(|x| x.as_str()) {
+            Some(APPROVE) => false,
+            Some(REJECT) => true,
+            _ => continue,
+        };
+        if early && !reject {
             continue;
         }
         if let Some(set) = approver_set {
-            if !set.contains(issuer) {
+            if !set.contains(&v.issuer) {
                 continue;
             }
         }
-        let key = match approver_keys.iter().find(|k| k.did == issuer) {
-            Some(k) => k,
-            None => continue,
+        let (start, end) = match (
+            rv::time_ns(approval.get("validFrom")),
+            rv::time_ns(approval.get("validUntil")),
+        ) {
+            (Some(a), Some(b)) => (a, b),
+            _ => continue,
         };
-        if !lease_window_current(approval, now_iso) {
+        if end - start > i128::from(MAX_APPROVAL_SECONDS) * 1_000_000_000 {
             continue;
         }
-        if !data_integrity::verify_proof(approval, &key.public_key)? {
-            continue;
+        let newer = match latest.get(&v.issuer) {
+            None => true,
+            Some((t, _)) => start > *t || (start == *t && reject),
+        };
+        if newer {
+            latest.insert(v.issuer, (start, reject));
         }
-        approvers.insert(issuer.to_string());
     }
 
-    let mut sorted: Vec<String> = approvers.into_iter().collect();
-    sorted.sort();
-    Ok((sorted.len() as i64 >= threshold, sorted))
+    if latest.values().any(|(_, reject)| *reject) {
+        return Ok((false, Vec::new()));
+    }
+    let mut approvers: Vec<String> = Vec::new();
+    let mut seen: HashSet<Vec<u8>> = HashSet::new();
+    for issuer in latest.keys() {
+        let raw = match map.get(issuer) {
+            Some(k) => k.clone(),
+            None => match crate::keys::did_key_to_ed25519(issuer) {
+                Ok(k) if issuer.starts_with("did:key:") => k,
+                _ => continue,
+            },
+        };
+        if seen.insert(raw) {
+            approvers.push(issuer.clone());
+        }
+    }
+    approvers.sort();
+    Ok((approvers.len() as i64 >= threshold, approvers))
 }
 
 // ---------------------------------------------------------------------------
@@ -2697,33 +3648,11 @@ pub const OWNERSHIP_TRANSFER_TYPE: &str = "RobotOwnershipTransferCredential";
 pub const KEY_ROTATION_TYPE: &str = "RobotKeyRotationCredential";
 pub const DECOMMISSION_TYPE: &str = "RobotDecommissionCredential";
 
-/// Verify a typed lifecycle credential: the credential carries `expected_type`
-/// and its Data Integrity proof verifies under `public_key`. Returns the
-/// credentialSubject on success, `None` otherwise. The per-credential rules
-/// (issuer equals fromOwner, required subject fields) are applied by the caller.
-fn verify_typed(
-    credential: &Value,
-    public_key: &[u8],
-    expected_type: &str,
-) -> Result<Option<Value>> {
-    if !has_type(credential.get("type"), expected_type) {
-        return Ok(None);
-    }
-    if !data_integrity::verify_proof(credential, public_key)? {
-        return Ok(None);
-    }
-    match credential
-        .get("credentialSubject")
-        .and_then(|s| s.as_object())
-    {
-        Some(s) => Ok(Some(Value::Object(s.clone()))),
-        None => Ok(None),
-    }
-}
-
 /// Parameters for [`build_ownership_transfer`]. The signer is the current owner;
 /// `from_owner` defaults to `issuer_did` (the current owner's DID). Setting
-/// `prev_transfer_id` links this transfer to the previous one, forming a chain.
+/// `prev_transfer_id` links this transfer to the previous one, forming a chain:
+/// it must be the previous transfer's `id`. `credential_id` is this transfer's
+/// own `id` (the caller supplies it; use a fresh `urn:uuid:`).
 #[derive(Debug, Clone)]
 pub struct BuildOwnershipTransfer {
     pub issuer_did: String,
@@ -2731,6 +3660,7 @@ pub struct BuildOwnershipTransfer {
     pub to_owner: String,
     pub from_owner: Option<String>,
     pub prev_transfer_id: Option<String>,
+    pub credential_id: String,
     pub valid_from: String,
 }
 
@@ -2744,6 +3674,9 @@ pub fn build_ownership_transfer(
         return Err(CoreError::Json(
             "robot_did and to_owner are required".into(),
         ));
+    }
+    if params.credential_id.is_empty() {
+        return Err(CoreError::Json("credential_id is required".into()));
     }
     let seller = params
         .from_owner
@@ -2760,6 +3693,7 @@ pub fn build_ownership_transfer(
 
     let mut cred = Map::new();
     cred.insert("@context".into(), json!([VC_CONTEXT_V2, VOUCH_CONTEXT_V1]));
+    cred.insert("id".into(), json!(params.credential_id));
     cred.insert(
         "type".into(),
         json!(["VerifiableCredential", OWNERSHIP_TRANSFER_TYPE]),
@@ -2772,32 +3706,38 @@ pub fn build_ownership_transfer(
     data_integrity::sign(&Value::Object(cred), current_owner_seed, &opts)
 }
 
-/// Verify a transfer: the current owner's proof and that the issuer is the
-/// `fromOwner` (only the current owner can transfer the robot). Returns the
-/// credentialSubject on success, `None` if invalid.
+fn non_empty_str<'v>(v: &'v Value, key: &str) -> Option<&'v str> {
+    v.get(key)
+        .and_then(|x| x.as_str())
+        .filter(|s| !s.is_empty())
+}
+
+/// Verify a transfer: the current owner's proof bound to the issuer, the
+/// issuer is the `fromOwner` (only the current owner can transfer the robot),
+/// `toOwner` and the robot `id` are non-empty strings, validFrom no later than
+/// `now_iso`, and (when given) the transfer is for `robot_did`. `owner_keys` is
+/// a `{owner_did: key}` source (or the bare key of a did:key owner).
 pub fn verify_ownership_transfer(
     credential: &Value,
-    current_owner_public_key: &[u8],
+    owner_keys: Keys<'_>,
+    robot_did: Option<&str>,
+    now_iso: &str,
 ) -> Result<Option<Value>> {
-    let subject = match verify_typed(
+    let v = match bound(
         credential,
-        current_owner_public_key,
+        owner_keys,
         OWNERSHIP_TRANSFER_TYPE,
+        now_iso,
+        Window::FromRequired,
     )? {
-        Some(s) => s,
+        Some(v) => v,
         None => return Ok(None),
     };
-    let to_owner = subject.get("toOwner").and_then(|v| v.as_str());
-    let from_owner = subject.get("fromOwner").and_then(|v| v.as_str());
-    match (to_owner, from_owner) {
-        (Some(t), Some(f)) if !t.is_empty() && !f.is_empty() => {
-            if credential.get("issuer").and_then(|v| v.as_str()) != Some(f) {
-                return Ok(None);
-            }
-        }
-        _ => return Ok(None),
-    }
-    Ok(Some(subject))
+    let ok = non_empty_str(&v.subject, "toOwner").is_some()
+        && non_empty_str(&v.subject, "fromOwner") == Some(v.issuer.as_str())
+        && non_empty_str(&v.subject, "id").is_some()
+        && robot_did.is_none_or(|r| v.subject.get("id").and_then(|x| x.as_str()) == Some(r));
+    Ok(if ok { Some(v.subject) } else { None })
 }
 
 /// One owner's public key, looked up by owner DID, for [`verify_custody_chain`].
@@ -2807,28 +3747,37 @@ pub struct OwnerKey {
     pub public_key: Vec<u8>,
 }
 
-/// Verify an ordered list of transfer credentials forms a valid chain of custody:
-/// each transfer's proof verifies under the owner who signed it, every link's
-/// `toOwner` matches the next link's `fromOwner`, and (when given) the first
-/// `fromOwner` is `origin_owner`. `public_keys` maps an owner DID to its key.
-/// Returns `(ok, current_owner)`.
+/// Verify an ordered list of transfer credentials forms a valid chain of custody
+/// for `robot_did`: every link verifies under the owner who signed it (keys
+/// from `public_keys`), names the previous link's `id` as its
+/// `prevTransferId`, is dated no earlier than the previous link, each
+/// `toOwner` is the next link's `fromOwner`, and the first `fromOwner` is
+/// `origin_owner`. Returns `(ok, current_owner)`.
+///
+/// `origin_owner` is required: with no known first owner, anyone could sign a
+/// first transfer of any robot from themselves. Without it the chain is
+/// refused. Each link's signer is pinned (the origin, then each `toOwner`), so
+/// a did:key owner verifies under its own key even with no entry in
+/// `public_keys`.
 pub fn verify_custody_chain(
     transfers: &[Value],
     public_keys: &[OwnerKey],
+    robot_did: &str,
     origin_owner: Option<&str>,
+    now_iso: &str,
 ) -> Result<(bool, Option<String>)> {
+    rv::require_now(now_iso)?;
+    if robot_did.is_empty() || origin_owner.is_none_or(str::is_empty) {
+        return Ok((false, None));
+    }
+    let map = Keys::map_of(public_keys.iter().map(|k| (k.did.clone(), &k.public_key)));
     let mut expected_from: Option<String> = origin_owner.map(String::from);
     let mut current_owner: Option<String> = origin_owner.map(String::from);
-    for transfer in transfers {
-        let issuer = transfer
-            .get("issuer")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
-        let key = match public_keys.iter().find(|k| k.did == issuer) {
-            Some(k) => k,
-            None => return Ok((false, None)),
-        };
-        let subject = match verify_ownership_transfer(transfer, &key.public_key)? {
+    let mut prev_id: Option<String> = None;
+    let mut prev_time: Option<i128> = None;
+    for (i, transfer) in transfers.iter().enumerate() {
+        let keys = rv::pin_if_keyless(Keys::Map(&map), expected_from.as_deref());
+        let subject = match verify_ownership_transfer(transfer, keys, Some(robot_did), now_iso)? {
             Some(s) => s,
             None => return Ok((false, None)),
         };
@@ -2837,6 +3786,18 @@ pub fn verify_custody_chain(
                 return Ok((false, None));
             }
         }
+        let this_time = match rv::time_ns(transfer.get("validFrom")) {
+            Some(t) if prev_time.is_none_or(|p| t >= p) => t,
+            _ => return Ok((false, None)),
+        };
+        if i > 0 {
+            match &prev_id {
+                Some(p) if subject.get("prevTransferId").and_then(|v| v.as_str()) == Some(p) => {}
+                _ => return Ok((false, None)),
+            }
+        }
+        prev_id = non_empty_str(transfer, "id").map(String::from);
+        prev_time = Some(this_time);
         current_owner = subject
             .get("toOwner")
             .and_then(|v| v.as_str())
@@ -2888,56 +3849,115 @@ pub fn build_key_rotation(old_key_seed: &[u8], params: &BuildKeyRotation) -> Res
     data_integrity::sign(&Value::Object(cred), old_key_seed, &opts)
 }
 
-/// Verify a key rotation: the OLD key signed it, binding the new key. Returns the
-/// credentialSubject (with `newKey` the authorized successor) on success.
-pub fn verify_key_rotation(credential: &Value, old_public_key: &[u8]) -> Result<Option<Value>> {
-    let subject = match verify_typed(credential, old_public_key, KEY_ROTATION_TYPE)? {
-        Some(s) => s,
+/// The raw Ed25519 key of a `z...` multikey, or `None`.
+fn multikey_raw(v: Option<&Value>) -> Option<Vec<u8>> {
+    let s = v.and_then(|x| x.as_str()).filter(|s| s.starts_with('z'))?;
+    match multikey::decode(s) {
+        Ok(d) if d.algorithm == "Ed25519" && d.raw_key.len() == 32 => Some(d.raw_key),
+        _ => None,
+    }
+}
+
+/// Verify a key rotation: the robot's OLD key signed it, binding the new key.
+///
+/// The rotation is a self-attestation: the issuer must be the robot
+/// (`credentialSubject.id`), `previousKey` must decode to exactly the key the
+/// caller trusts as the robot's current key (`old_keys`: a bare key, or a
+/// `{robot_did: key}` source), the proof is checked under that key, and
+/// `newKey` must decode and differ. When given, the rotation must be for
+/// `robot_did`. Returns the credentialSubject (with `newKey` the successor).
+pub fn verify_key_rotation(
+    credential: &Value,
+    old_keys: Keys<'_>,
+    robot_did: Option<&str>,
+    now_iso: &str,
+) -> Result<Option<Value>> {
+    let now = rv::require_now(now_iso)?;
+    let issuer = match rv::issuer_id(credential.get("issuer")) {
+        Some(i) => i.to_string(),
         None => return Ok(None),
     };
-    let previous = subject.get("previousKey").and_then(|v| v.as_str());
-    let new_key = subject.get("newKey").and_then(|v| v.as_str());
-    match (previous, new_key) {
-        (Some(p), Some(n)) if !p.is_empty() && !n.is_empty() => {}
+    let trusted: Option<Vec<u8>> = match old_keys {
+        Keys::Embedded | Keys::Pinned(_) => None,
+        Keys::Bare(k) => Some(k.to_vec()),
+        Keys::One(did, k) => (did == issuer).then(|| k.to_vec()),
+        Keys::Map(m) => m.get(&issuer).cloned(),
+        Keys::Resolver(f) => f(&issuer),
+    };
+    let trusted = match trusted {
+        Some(t) if t.len() == 32 => t,
         _ => return Ok(None),
+    };
+    let previous = credential
+        .get("credentialSubject")
+        .and_then(|s| s.get("previousKey"));
+    if multikey_raw(previous) != Some(trusted.clone()) {
+        return Ok(None);
     }
-    Ok(Some(subject))
+    let v = match rv::verify_robotics_credential(
+        credential,
+        Keys::One(&issuer, &trusted),
+        Some(KEY_ROTATION_TYPE),
+        now,
+        VerifyOptions::window(Window::FromRequired),
+    ) {
+        Ok(v) if issuer_is_subject(&v) => v,
+        _ => return Ok(None),
+    };
+    if robot_did.is_some_and(|r| r != v.issuer) {
+        return Ok(None);
+    }
+    match multikey_raw(v.subject.get("newKey")) {
+        Some(n) if n != trusted => Ok(Some(v.subject)),
+        _ => Ok(None),
+    }
 }
 
-/// One key's public bytes, looked up by key multibase, for [`verify_key_history`].
-#[derive(Debug, Clone)]
-pub struct KeyEntry {
-    pub multibase: String,
-    pub public_key: Vec<u8>,
-}
-
-/// Verify an ordered list of key rotations forms a valid key history starting from
-/// `origin_key_multibase`: each rotation's `previousKey` matches the current key,
-/// and each is signed by the key it rotates from. `public_keys` maps a key
-/// multibase to the corresponding public key. Returns `(ok, current_key)`.
+/// Verify an ordered list of key rotations forms one linear key history from
+/// `origin_key_multibase`. Each rotation must be signed by the key it rotates
+/// from, decoded from the multibase itself; every rotation is for the same
+/// robot (`robot_did` when given, else the first rotation's robot) and dated no
+/// earlier than the one before; a key that appears twice (a fork or a cycle)
+/// is refused. Returns `(ok, current_key)`.
 pub fn verify_key_history(
     rotations: &[Value],
     origin_key_multibase: &str,
-    public_keys: &[KeyEntry],
+    robot_did: Option<&str>,
+    now_iso: &str,
 ) -> Result<(bool, Option<String>)> {
+    rv::require_now(now_iso)?;
+    let origin = match multikey_raw(Some(&json!(origin_key_multibase))) {
+        Some(o) => o,
+        None => return Ok((false, None)),
+    };
     let mut current_key = origin_key_multibase.to_string();
+    let mut current_raw = origin.clone();
+    let mut seen: HashSet<Vec<u8>> = HashSet::from([origin]);
+    let mut pinned: Option<String> = robot_did.map(String::from);
+    let mut prev_time: Option<i128> = None;
     for rotation in rotations {
-        let previous = rotation
-            .get("credentialSubject")
-            .and_then(|s| s.get("previousKey"))
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
-        if previous != current_key {
-            return Ok((false, None));
-        }
-        let key = match public_keys.iter().find(|k| k.multibase == current_key) {
-            Some(k) => k,
-            None => return Ok((false, None)),
-        };
-        let subject = match verify_key_rotation(rotation, &key.public_key)? {
+        let subject = match verify_key_rotation(
+            rotation,
+            Keys::Bare(&current_raw),
+            pinned.as_deref(),
+            now_iso,
+        )? {
             Some(s) => s,
             None => return Ok((false, None)),
         };
+        if pinned.is_none() {
+            pinned = subject.get("id").and_then(|v| v.as_str()).map(String::from);
+        }
+        match rv::time_ns(rotation.get("validFrom")) {
+            Some(t) if prev_time.is_none_or(|p| t >= p) => prev_time = Some(t),
+            _ => return Ok((false, None)),
+        }
+        let new_raw = match multikey_raw(subject.get("newKey")) {
+            Some(n) if !seen.contains(&n) => n,
+            _ => return Ok((false, None)),
+        };
+        seen.insert(new_raw.clone());
+        current_raw = new_raw;
         current_key = subject
             .get("newKey")
             .and_then(|v| v.as_str())
@@ -2992,28 +4012,41 @@ pub fn build_decommission(signer_seed: &[u8], params: &BuildDecommission) -> Res
     data_integrity::sign(&Value::Object(cred), signer_seed, &opts)
 }
 
-/// Verify a decommission credential. When `trusted_authorities` is supplied, the
-/// issuer DID MUST be in it, so only an attested authority can retire the robot.
-/// Returns the credentialSubject on success.
+/// Verify a decommission credential: the proof bound to the issuer, the
+/// window at `now_iso` (validFrom required), `decommissionedBy` (when present)
+/// equal to the issuer, the issuer in `trusted_authorities` when supplied, and
+/// (when given) the credential is about `robot_did`.
 pub fn verify_decommission(
     credential: &Value,
-    public_key: &[u8],
+    keys: Keys<'_>,
     trusted_authorities: Option<&HashSet<String>>,
+    robot_did: Option<&str>,
+    now_iso: &str,
 ) -> Result<Option<Value>> {
-    let subject = match verify_typed(credential, public_key, DECOMMISSION_TYPE)? {
-        Some(s) => s,
-        None => return Ok(None),
+    let now = rv::require_now(now_iso)?;
+    let opts = VerifyOptions {
+        trusted_issuers: trusted_authorities,
+        ..VerifyOptions::window(Window::FromRequired)
     };
-    if let Some(trusted) = trusted_authorities {
-        let issuer = credential
-            .get("issuer")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
-        if !trusted.contains(issuer) {
+    let v = match rv::verify_robotics_credential(
+        credential,
+        keys,
+        Some(DECOMMISSION_TYPE),
+        now,
+        opts,
+    ) {
+        Ok(v) => v,
+        Err(_) => return Ok(None),
+    };
+    if let Some(by) = v.subject.get("decommissionedBy") {
+        if by.as_str() != Some(v.issuer.as_str()) {
             return Ok(None);
         }
     }
-    Ok(Some(subject))
+    if robot_did.is_some_and(|r| v.subject.get("id").and_then(|x| x.as_str()) != Some(r)) {
+        return Ok(None);
+    }
+    Ok(Some(v.subject))
 }
 
 // ---------------------------------------------------------------------------
@@ -3460,8 +4493,35 @@ fn credential_satisfies(credential: &Value, requirement: &ProfileRequirement) ->
 /// satisfiedCount, totalCount, citations:{...},
 /// requirements:[{id, clause, title, satisfied, citation, citationNote?}]}`.
 pub fn check_conformance(credentials: &[Value], profile_id: &str) -> Result<Value> {
+    check_conformance_for(credentials, profile_id, None)
+}
+
+/// [`check_conformance`] bound to one robot: with `robot_did`, only credentials
+/// whose `credentialSubject.id` is that robot count (so another robot's
+/// credential mixed into the set cannot fill a gap), and the report carries
+/// `robotDid`.
+pub fn check_conformance_for(
+    credentials: &[Value],
+    profile_id: &str,
+    robot_did: Option<&str>,
+) -> Result<Value> {
     let prof = conformance_profile(profile_id)
         .ok_or_else(|| CoreError::Json(format!("unknown conformance profile: {profile_id}")))?;
+    if robot_did.is_some_and(str::is_empty) {
+        return Err(CoreError::Json("robot_did must be a non-empty DID".into()));
+    }
+    let presented: Vec<&Value> = credentials
+        .iter()
+        .filter(|c| c.is_object())
+        .filter(|c| {
+            robot_did.is_none_or(|r| {
+                c.get("credentialSubject")
+                    .and_then(|s| s.get("id"))
+                    .and_then(|x| x.as_str())
+                    == Some(r)
+            })
+        })
+        .collect();
 
     let mut results: Vec<Value> = Vec::with_capacity(prof.requirements.len());
     let mut satisfied = 0i64;
@@ -3470,7 +4530,7 @@ pub fn check_conformance(credentials: &[Value], profile_id: &str) -> Result<Valu
         citations.insert((*status).into(), json!(0i64));
     }
     for requirement in prof.requirements {
-        let ok = credentials
+        let ok = presented
             .iter()
             .any(|c| credential_satisfies(c, requirement));
         if ok {
@@ -3503,6 +4563,9 @@ pub fn check_conformance(credentials: &[Value], profile_id: &str) -> Result<Valu
     report.insert("totalCount".into(), json!(total));
     report.insert("citations".into(), Value::Object(citations));
     report.insert("requirements".into(), Value::Array(results));
+    if let Some(r) = robot_did {
+        report.insert("robotDid".into(), json!(r));
+    }
     Ok(Value::Object(report))
 }
 
@@ -3595,26 +4658,36 @@ pub fn build_conformance_attestation(
     data_integrity::sign(&Value::Object(cred), signer_seed, &opts)
 }
 
-/// Verify a conformance attestation: the issuer's proof, that the embedded report
-/// matches its bound digest, and that the subject's `conforms` matches the report.
-/// Returns the credentialSubject on success, `None` if invalid.
+/// Verify a conformance attestation: the issuer's proof bound to the issuer,
+/// the window at `now_iso` (validFrom required), that the embedded report
+/// matches its bound digest, that every summary field (profileId, regime,
+/// conforms, satisfiedCount, totalCount) matches the report, and that
+/// `conforms` is a boolean. When given, the attestation must be about
+/// `robot_did` and its issuer must be in `trusted_issuers`. Returns the
+/// credentialSubject on success, `None` if invalid.
 pub fn verify_conformance_attestation(
     credential: &Value,
-    public_key: &[u8],
+    keys: Keys<'_>,
+    robot_did: Option<&str>,
+    trusted_issuers: Option<&HashSet<String>>,
+    now_iso: &str,
 ) -> Result<Option<Value>> {
-    if !has_type(credential.get("type"), CONFORMANCE_ATTESTATION_TYPE) {
-        return Ok(None);
-    }
-    if !data_integrity::verify_proof(credential, public_key)? {
-        return Ok(None);
-    }
-    let subject = match credential
-        .get("credentialSubject")
-        .and_then(|s| s.as_object())
-    {
-        Some(s) => s,
-        None => return Ok(None),
+    let now = rv::require_now(now_iso)?;
+    let opts = VerifyOptions {
+        trusted_issuers,
+        ..VerifyOptions::window(Window::FromRequired)
     };
+    let v = match rv::verify_robotics_credential(
+        credential,
+        keys,
+        Some(CONFORMANCE_ATTESTATION_TYPE),
+        now,
+        opts,
+    ) {
+        Ok(v) => v,
+        Err(_) => return Ok(None),
+    };
+    let subject = v.subject;
     let embedded = match subject.get("report") {
         Some(r) if r.is_object() => r,
         _ => return Ok(None),
@@ -3624,10 +4697,28 @@ pub fn verify_conformance_attestation(
     {
         return Ok(None);
     }
-    if subject.get("conforms") != embedded.get("conforms") {
+    for name in [
+        "profileId",
+        "regime",
+        "conforms",
+        "satisfiedCount",
+        "totalCount",
+    ] {
+        if subject.get(name) != embedded.get(name) {
+            return Ok(None);
+        }
+    }
+    if !subject.get("conforms").is_some_and(|c| c.is_boolean()) {
         return Ok(None);
     }
-    Ok(Some(Value::Object(subject.clone())))
+    // A report bound to one robot cannot be attested as being about another.
+    if embedded.get("robotDid").is_some() && embedded.get("robotDid") != subject.get("id") {
+        return Ok(None);
+    }
+    if robot_did.is_some_and(|r| subject.get("id").and_then(|x| x.as_str()) != Some(r)) {
+        return Ok(None);
+    }
+    Ok(Some(subject))
 }
 
 // ---------------------------------------------------------------------------
@@ -3768,37 +4859,120 @@ pub fn verify_pq(
     verify_pq_either_shape(credential, ed25519_public_key, &resolved_ml)
 }
 
-/// Verify a robot credential whether it carries a classical or a hybrid proof,
-/// auto-detected from the proof cryptosuite. A hybrid credential REQUIRES
-/// `mldsa44_public_key` (returns Ok(false) if absent); a classical credential
-/// ignores it and is verified under `eddsa-jcs-2022`. This is the
-/// backward-compatible verify a fleet uses while migrating to PQ.
+/// [`verify_robot_credential`] with the ML-DSA-44 key taken from a key source
+/// like the Ed25519 key: a bare key, or a `{did: key}` map / resolver from which
+/// the entry for the credential's issuer is used (no entry fails a
+/// post-quantum credential). Map values are raw 1312-byte keys or ML-DSA-44
+/// Multikey strings as UTF-8 bytes.
+pub fn verify_robot_credential_keyed(
+    credential: &Value,
+    ed_keys: Keys<'_>,
+    mldsa44_keys: Option<Keys<'_>>,
+    expected_type: Option<&str>,
+    now_iso: &str,
+) -> Result<bool> {
+    let ml = match mldsa44_keys {
+        None => return verify_robot_credential(credential, ed_keys, None, expected_type, now_iso),
+        Some(k) => k,
+    };
+    let issuer = rv::issuer_id(credential.get("issuer"))
+        .unwrap_or("")
+        .to_string();
+    let picked: Option<Vec<u8>> = match ml {
+        Keys::Embedded | Keys::Pinned(_) => None,
+        Keys::Bare(k) => Some(k.to_vec()),
+        Keys::One(d, k) => (d == issuer).then(|| k.to_vec()),
+        Keys::Map(m) => m.get(&issuer).cloned(),
+        Keys::Resolver(f) => f(&issuer),
+    };
+    match picked {
+        Some(k) => verify_robot_credential(credential, ed_keys, Some(&k), expected_type, now_iso),
+        // A post-quantum credential needs its issuer's ML-DSA key; a classical
+        // one given an ML-DSA source is refused by the same rule as a bare key.
+        None => Ok(false),
+    }
+}
+
+/// The backward-compatible robot credential verify a fleet uses while
+/// migrating to post-quantum: auto-detects a hybrid proof set.
 ///
-/// `mldsa44_public_key` accepts raw 1312-byte bytes or an ML-DSA-44 Multikey
-/// string, matched by length: a 1312-byte input is treated as raw, anything else
-/// is parsed as a UTF-8 Multikey string.
+/// Every proof must be bound to the issuer (`proofPurpose` assertionMethod and
+/// a verification method of the issuer DID), and the Ed25519 key must belong to
+/// the issuer (the key inside a did:key, or `ed_keys` as a `{did: key}`
+/// source for any other DID). Present validity bounds must be strict protocol
+/// times with `now_iso` inside. When `expected_type` is given the credential
+/// must carry it. A post-quantum credential requires `mldsa44_public_key`;
+/// supplying one for a classical credential refuses it (so a stripped ML-DSA
+/// proof cannot pass as classical). Malformed input returns `false`.
 pub fn verify_robot_credential(
     credential: &Value,
-    ed25519_public_key: &[u8],
+    ed_keys: Keys<'_>,
     mldsa44_public_key: Option<&[u8]>,
+    expected_type: Option<&str>,
+    now_iso: &str,
 ) -> Result<bool> {
+    let now = rv::require_now(now_iso)?;
+    if !credential.is_object() {
+        return Ok(false);
+    }
     if is_pq(credential) {
         let ml = match mldsa44_public_key {
             Some(k) => k,
             None => return Ok(false),
         };
-        let resolved_ml = resolve_mldsa44_public(ml)?;
-        return verify_pq_either_shape(credential, ed25519_public_key, &resolved_ml);
+        let issuer = match rv::issuer_id(credential.get("issuer")) {
+            Some(i) => i,
+            None => return Ok(false),
+        };
+        if rv::input_too_large(credential, rv::MAX_CREDENTIAL_BYTES).is_some() {
+            return Ok(false);
+        }
+        let types: Vec<&str> = match credential.get("type") {
+            Some(Value::String(t)) => vec![t.as_str()],
+            Some(Value::Array(a)) if a.iter().all(|t| t.is_string()) => {
+                a.iter().filter_map(|t| t.as_str()).collect()
+            }
+            _ => return Ok(false),
+        };
+        if expected_type.is_some_and(|e| !types.contains(&e)) {
+            return Ok(false);
+        }
+        let members: Vec<&Value> = match credential.get("proof") {
+            Some(Value::Array(a)) => a.iter().collect(),
+            Some(p) => vec![p],
+            None => return Ok(false),
+        };
+        if members.is_empty()
+            || members
+                .iter()
+                .any(|m| rv::proof_unbound_reason(m, issuer).is_some())
+        {
+            return Ok(false);
+        }
+        if rv::window_reason(credential, Window::IfPresent, now, 0).is_some() {
+            return Ok(false);
+        }
+        let ed = match rv::resolve_issuer_key(issuer, ed_keys) {
+            Ok(k) => k,
+            Err(_) => return Ok(false),
+        };
+        let resolved_ml = match resolve_mldsa44_public(ml) {
+            Ok(m) => m,
+            Err(_) => return Ok(false),
+        };
+        return Ok(verify_pq_either_shape(credential, &ed, &resolved_ml).unwrap_or(false));
     }
-    // Supplying an ML-DSA-44 key means the caller requires the post-quantum
-    // proof. A credential that is not a post-quantum proof set is rejected here
-    // rather than verified under Ed25519 alone, so a post-quantum credential
-    // whose ML-DSA proof was stripped cannot be accepted as a classical one. A
-    // caller that intends to accept classical credentials passes no ML-DSA key.
     if mldsa44_public_key.is_some() {
         return Ok(false);
     }
-    data_integrity::verify_proof(credential, ed25519_public_key)
+    Ok(rv::verify_robotics_credential(
+        credential,
+        ed_keys,
+        expected_type,
+        now,
+        VerifyOptions::window(Window::IfPresent),
+    )
+    .is_ok())
 }
 
 /// Resolve an ML-DSA-44 public key given either raw bytes or a Multikey string.
@@ -3902,51 +5076,84 @@ pub fn build_embodiment(agent_seed: &[u8], params: &BuildEmbodiment) -> Result<V
     data_integrity::sign(&Value::Object(cred), agent_seed, &opts)
 }
 
-/// Verify an embodiment credential: the agent's proof, that the issuer is the
-/// agent itself (a mind authorizes its own embodiment), and that the subject
-/// carries a `body` and a `bodyHardwareRoot`. Returns the credentialSubject on
-/// success, `None` if invalid.
-pub fn verify_embodiment(credential: &Value, agent_public_key: &[u8]) -> Result<Option<Value>> {
-    let subject = match verify_typed(credential, agent_public_key, EMBODIMENT_TYPE)? {
-        Some(s) => s,
-        None => return Ok(None),
+/// Verify an embodiment credential: the agent's proof bound to the agent as
+/// issuer (a mind authorizes its own embodiment, so the issuer must be
+/// `credentialSubject.id`), the window at `now_iso` (validFrom required), and
+/// that the subject carries a `body` and a `bodyHardwareRoot`. When
+/// `body_hardware_roots` (body DID -> trusted hardware-root key) is given, the
+/// credential's `bodyHardwareRoot` must match the entry for its body. Returns
+/// the credentialSubject on success, `None` if invalid.
+pub fn verify_embodiment(
+    credential: &Value,
+    agent_keys: Keys<'_>,
+    body_hardware_roots: Option<&std::collections::BTreeMap<String, String>>,
+    now_iso: &str,
+) -> Result<Option<Value>> {
+    let v = match bound(
+        credential,
+        agent_keys,
+        EMBODIMENT_TYPE,
+        now_iso,
+        Window::FromRequired,
+    )? {
+        Some(v) if issuer_is_subject(&v) => v,
+        _ => return Ok(None),
     };
-    let has_body = subject
-        .get("body")
-        .and_then(|v| v.as_str())
-        .map(|s| !s.is_empty())
-        .unwrap_or(false);
-    let has_root = subject
-        .get("bodyHardwareRoot")
-        .and_then(|v| v.as_str())
-        .map(|s| !s.is_empty())
-        .unwrap_or(false);
-    if !has_body || !has_root {
-        return Ok(None);
+    let body = non_empty_str(&v.subject, "body");
+    let root = non_empty_str(&v.subject, "bodyHardwareRoot");
+    let (body, root) = match (body, root) {
+        (Some(b), Some(r)) => (b, r),
+        _ => return Ok(None),
+    };
+    if let Some(roots) = body_hardware_roots {
+        if roots.get(body).map(String::as_str) != Some(root) {
+            return Ok(None);
+        }
     }
-    let subject_id = subject.get("id").and_then(|v| v.as_str());
-    if credential.get("issuer").and_then(|v| v.as_str()) != subject_id {
-        return Ok(None);
-    }
-    Ok(Some(subject))
+    Ok(Some(v.subject))
 }
 
-/// Verify an ordered list of embodiment credentials forms a valid continuity chain
-/// for one agent: every link verifies under the SAME agent key (the persistent
-/// mind), each link's `fromBody` matches the previous link's `body`, and (when
-/// given) the first `fromBody` is `origin_body`. Returns `(ok, current_body)`.
+/// Verify an ordered list of embodiment credentials forms a valid continuity
+/// chain: every link verifies under the same agent (the persistent mind), each
+/// link's `fromBody` matches the previous link's `body`, and (when given) the
+/// first `fromBody` is `origin_body`. Links start in order; each earlier link
+/// must still have been valid when the next one started, and the last link
+/// must be valid at `now_iso`. The verified links are then checked for forks.
+/// Returns `(ok, current_body)`.
 pub fn verify_continuity_chain(
     embodiments: &[Value],
-    agent_public_key: &[u8],
+    agent_keys: Keys<'_>,
     origin_body: Option<&str>,
+    body_hardware_roots: Option<&std::collections::BTreeMap<String, String>>,
+    now_iso: &str,
 ) -> Result<(bool, Option<String>)> {
+    rv::require_now(now_iso)?;
     let mut expected_from: Option<String> = origin_body.map(String::from);
     let mut current_body: Option<String> = origin_body.map(String::from);
-    for embodiment in embodiments {
-        let subject = match verify_embodiment(embodiment, agent_public_key)? {
+    let mut agent: Option<String> = None;
+    let mut prev_start: Option<i128> = None;
+    for (i, embodiment) in embodiments.iter().enumerate() {
+        let at: String = match embodiments.get(i + 1) {
+            Some(next) => match next.get("validFrom").and_then(|v| v.as_str()) {
+                Some(t) if rv::time_ns(next.get("validFrom")).is_some() => t.to_string(),
+                _ => return Ok((false, None)),
+            },
+            None => now_iso.to_string(),
+        };
+        let subject = match verify_embodiment(embodiment, agent_keys, body_hardware_roots, &at)? {
             Some(s) => s,
             None => return Ok((false, None)),
         };
+        let id = subject.get("id").and_then(|v| v.as_str()).map(String::from);
+        match &agent {
+            None => agent = id,
+            Some(a) if id.as_deref() == Some(a.as_str()) => {}
+            _ => return Ok((false, None)),
+        }
+        match rv::time_ns(embodiment.get("validFrom")) {
+            Some(t) if prev_start.is_none_or(|p| t >= p) => prev_start = Some(t),
+            _ => return Ok((false, None)),
+        }
         if let Some(expected) = &expected_from {
             if subject.get("fromBody").and_then(|v| v.as_str()) != Some(expected.as_str()) {
                 return Ok((false, None));
@@ -3957,6 +5164,9 @@ pub fn verify_continuity_chain(
             .and_then(|v| v.as_str())
             .map(String::from);
         expected_from = current_body.clone();
+    }
+    if !check_no_fork(embodiments)?.0 {
+        return Ok((false, None));
     }
     Ok((true, current_body))
 }
@@ -3971,7 +5181,7 @@ pub struct ForkConflict {
 /// Half-open intervals [start, end); a missing end is open-ended (+infinity). A
 /// clean handover sets one window's end to the next window's start, which does not
 /// overlap.
-fn windows_overlap(start_a: i64, end_a: Option<i64>, start_b: i64, end_b: Option<i64>) -> bool {
+fn windows_overlap(start_a: i128, end_a: Option<i128>, start_b: i128, end_b: Option<i128>) -> bool {
     let a_before_b = end_a.map(|e| e <= start_b).unwrap_or(false);
     let b_before_a = end_b.map(|e| e <= start_a).unwrap_or(false);
     !(a_before_b || b_before_a)
@@ -3983,7 +5193,7 @@ fn windows_overlap(start_a: i64, end_a: Option<i64>, start_b: i64, end_b: Option
 /// bodies whose windows overlap are a fork. Returns `(ok, conflict)` where
 /// conflict, when present, names the two conflicting bodies.
 pub fn check_no_fork(embodiments: &[Value]) -> Result<(bool, Option<ForkConflict>)> {
-    let mut windows: Vec<(String, i64, Option<i64>)> = Vec::with_capacity(embodiments.len());
+    let mut windows: Vec<(String, i128, Option<i128>)> = Vec::with_capacity(embodiments.len());
     for embodiment in embodiments {
         let subject = embodiment
             .get("credentialSubject")
@@ -3992,18 +5202,19 @@ pub fn check_no_fork(embodiments: &[Value]) -> Result<(bool, Option<ForkConflict
             .and_then(|s| s.get("body"))
             .and_then(|v| v.as_str())
             .filter(|s| !s.is_empty());
-        let start = embodiment
-            .get("validFrom")
-            .and_then(|v| v.as_str())
-            .and_then(|s| crate::time::iso_to_epoch_seconds(s).ok());
+        let start = rv::time_ns(embodiment.get("validFrom"));
         let (body, start) = match (body, start) {
             (Some(b), Some(s)) => (b.to_string(), s),
             _ => return Ok((false, None)),
         };
-        let end = embodiment
-            .get("validUntil")
-            .and_then(|v| v.as_str())
-            .and_then(|s| crate::time::iso_to_epoch_seconds(s).ok());
+        // A present end must be a strict time; only an absent end is open-ended.
+        let end = match embodiment.get("validUntil") {
+            None => None,
+            Some(v) => match rv::time_ns(Some(v)) {
+                Some(t) => Some(t),
+                None => return Ok((false, None)),
+            },
+        };
         windows.push((body, start, end));
     }
 
@@ -4049,14 +5260,40 @@ pub fn check_no_fork(embodiments: &[Value]) -> Result<(bool, Option<ForkConflict
 
 pub const CUSTODY_HANDOFF_TYPE: &str = "CustodyHandoffCredential";
 
+/// A signed custody release: the actor handing a task over states that it
+/// releases custody to the receiver. The receiver embeds it in its handoff.
+pub const CUSTODY_RELEASE_TYPE: &str = "CustodyReleaseCredential";
+
+/// Build a signed custody release by `releaser_did` (the signer) for
+/// `task_id` to `to_actor`, dated `released_at`.
+pub fn build_release(
+    releaser_seed: &[u8],
+    releaser_did: &str,
+    task_id: &str,
+    to_actor: &str,
+    released_at: &str,
+) -> Result<Value> {
+    if task_id.is_empty() || to_actor.is_empty() {
+        return Err(CoreError::Json("task_id and to_actor are required".into()));
+    }
+    let cred = json!({
+        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
+        "type": ["VerifiableCredential", CUSTODY_RELEASE_TYPE],
+        "issuer": releaser_did,
+        "validFrom": released_at,
+        "credentialSubject": {"id": task_id, "fromActor": releaser_did, "toActor": to_actor},
+    });
+    let opts = BuildProofOptions::new(format!("{releaser_did}#key-1"), released_at);
+    data_integrity::sign(&cred, releaser_seed, &opts)
+}
+
 /// Parameters for [`build_handoff`]. The signer is the receiver (`to_actor`), the
 /// party taking responsibility. `condition`, when set, attests the state of the
-/// task or object as received (for example a status, a quantity, or a hash of an
-/// inspection), which lets a later state change be localized to a hop.
-/// `from_actor` and `to_actor` may be human or robot DIDs. `valid_until`, when
-/// set, bounds the handoff's active window (the wrapper derives it from a
-/// `valid_seconds` lifetime added to `handoff_at`, keeping the core's clock
-/// caller-supplied).
+/// task or object as received, which lets a later state change be localized to
+/// a hop. `release` is the releasing actor's signed [`build_release`]
+/// credential (a chain verifier requires it). `prev_handoff_id` is the previous
+/// handoff's `id`; `credential_id` is this handoff's own `id`. `valid_until`,
+/// when set, bounds the handoff's active window.
 #[derive(Debug, Clone)]
 pub struct BuildHandoff {
     pub task_id: String,
@@ -4065,6 +5302,9 @@ pub struct BuildHandoff {
     pub condition: Option<String>,
     pub handoff_at: String,
     pub valid_until: Option<String>,
+    pub release: Option<Value>,
+    pub prev_handoff_id: Option<String>,
+    pub credential_id: String,
 }
 
 /// Build a signed custody handoff: the receiving actor `to_actor` accepts custody
@@ -4076,6 +5316,9 @@ pub fn build_handoff(receiver_seed: &[u8], params: &BuildHandoff) -> Result<Valu
             "task_id, from_actor, and to_actor are required".into(),
         ));
     }
+    if params.credential_id.is_empty() {
+        return Err(CoreError::Json("credential_id is required".into()));
+    }
 
     let mut subject = Map::new();
     subject.insert("id".into(), json!(params.task_id));
@@ -4084,9 +5327,16 @@ pub fn build_handoff(receiver_seed: &[u8], params: &BuildHandoff) -> Result<Valu
     if let Some(condition) = &params.condition {
         subject.insert("condition".into(), json!(condition));
     }
+    if let Some(release) = &params.release {
+        subject.insert("release".into(), release.clone());
+    }
+    if let Some(prev) = &params.prev_handoff_id {
+        subject.insert("prevHandoffId".into(), json!(prev));
+    }
 
     let mut cred = Map::new();
     cred.insert("@context".into(), json!([VC_CONTEXT_V2, VOUCH_CONTEXT_V1]));
+    cred.insert("id".into(), json!(params.credential_id));
     cred.insert(
         "type".into(),
         json!(["VerifiableCredential", CUSTODY_HANDOFF_TYPE]),
@@ -4102,26 +5352,120 @@ pub fn build_handoff(receiver_seed: &[u8], params: &BuildHandoff) -> Result<Valu
     data_integrity::sign(&Value::Object(cred), receiver_seed, &opts)
 }
 
-/// Verify a custody handoff: the receiver's proof, that the subject carries both a
-/// `fromActor` and a `toActor`, and that the issuer is the receiving actor (a
-/// party attests its own acceptance of custody). Returns the credentialSubject on
-/// success, `None` if invalid.
-pub fn verify_handoff(credential: &Value, receiver_public_key: &[u8]) -> Result<Option<Value>> {
-    let subject = match verify_typed(credential, receiver_public_key, CUSTODY_HANDOFF_TYPE)? {
-        Some(s) => s,
-        None => return Ok(None),
+/// True when the handoff `subject` embeds a release signed by its `fromActor`
+/// that names the same task and receiver.
+fn release_ok(subject: &Value, releaser_keys: Keys<'_>, now_ns: i128) -> bool {
+    let release = match subject.get("release") {
+        Some(r) => r,
+        None => return false,
     };
-    let from_actor = subject.get("fromActor").and_then(|v| v.as_str());
-    let to_actor = subject.get("toActor").and_then(|v| v.as_str());
-    match (from_actor, to_actor) {
-        (Some(f), Some(t)) if !f.is_empty() && !t.is_empty() => {
-            if credential.get("issuer").and_then(|v| v.as_str()) != Some(t) {
-                return Ok(None);
+    let v = match rv::verify_robotics_credential(
+        release,
+        releaser_keys,
+        Some(CUSTODY_RELEASE_TYPE),
+        now_ns,
+        VerifyOptions::window(Window::FromRequired),
+    ) {
+        Ok(v) => v,
+        Err(_) => return false,
+    };
+    let s = |x: &Value, k: &str| x.get(k).and_then(|y| y.as_str()).map(String::from);
+    Some(v.issuer.clone()) == s(subject, "fromActor")
+        && s(&v.subject, "fromActor").as_deref() == Some(v.issuer.as_str())
+        && s(&v.subject, "id") == s(subject, "id")
+        && s(&v.subject, "toActor") == s(subject, "toActor")
+}
+
+/// Options for [`verify_handoff`].
+#[derive(Clone, Copy, Default)]
+pub struct HandoffCheck<'a> {
+    /// The handoff must be for this task.
+    pub task_id: Option<&'a str>,
+    /// Key source for the releasing actor; giving one requires the release.
+    pub releaser_keys: Option<Keys<'a>>,
+    /// Require the releasing actor's signed release (keys from the receiver
+    /// source when no `releaser_keys` is given).
+    pub require_release: bool,
+    /// The releasing actor the caller expects. The release must be signed by
+    /// it and name it as `fromActor`; with no releaser key a did:key releaser
+    /// verifies under its own key only when this names it, and the receiver
+    /// is then pinned to the toActor that verified release names.
+    pub from_actor: Option<&'a str>,
+}
+
+/// Verify a custody handoff: the receiver's proof bound to the issuer, the
+/// issuer is the receiving actor (`toActor`), `id` / `fromActor` / `toActor`
+/// are non-empty strings, and the window at `now_iso` (validFrom required).
+/// With [`HandoffCheck`] options, the task is pinned and the embedded release
+/// must be signed by the `fromActor` and name the same task and receiver.
+pub fn verify_handoff(
+    credential: &Value,
+    receiver_keys: Keys<'_>,
+    check: HandoffCheck<'_>,
+    now_iso: &str,
+) -> Result<Option<Value>> {
+    let now = rv::require_now(now_iso)?;
+    let releaser_keys = rv::pin_if_keyless(
+        check.releaser_keys.unwrap_or(receiver_keys),
+        check.from_actor,
+    );
+    // With no receiver key, the receiver is pinned to the toActor named by the
+    // release the pinned releaser signed.
+    let mut receiver_pin: Option<String> = None;
+    if check.from_actor.is_some() && rv::no_key_source(&receiver_keys) {
+        if let Some(rel) = credential
+            .get("credentialSubject")
+            .and_then(|s| s.get("release"))
+        {
+            if let Ok(r) = rv::verify_robotics_credential(
+                rel,
+                releaser_keys,
+                Some(CUSTODY_RELEASE_TYPE),
+                now,
+                VerifyOptions::window(Window::FromRequired),
+            ) {
+                if r.subject.get("fromActor").and_then(|x| x.as_str()) == Some(r.issuer.as_str()) {
+                    receiver_pin = non_empty_str(&r.subject, "toActor").map(String::from);
+                }
             }
         }
-        _ => return Ok(None),
     }
-    Ok(Some(subject))
+    let v = match rv::verify_robotics_credential(
+        credential,
+        rv::pin_if_keyless(receiver_keys, receiver_pin.as_deref()),
+        Some(CUSTODY_HANDOFF_TYPE),
+        now,
+        VerifyOptions::window(Window::FromRequired),
+    ) {
+        Ok(v) => v,
+        Err(_) => return Ok(None),
+    };
+    for f in ["id", "fromActor", "toActor"] {
+        if non_empty_str(&v.subject, f).is_none() {
+            return Ok(None);
+        }
+    }
+    if v.subject.get("toActor").and_then(|x| x.as_str()) != Some(v.issuer.as_str()) {
+        return Ok(None);
+    }
+    if check
+        .task_id
+        .is_some_and(|t| v.subject.get("id").and_then(|x| x.as_str()) != Some(t))
+    {
+        return Ok(None);
+    }
+    if check
+        .from_actor
+        .is_some_and(|f| v.subject.get("fromActor").and_then(|x| x.as_str()) != Some(f))
+    {
+        return Ok(None);
+    }
+    if (check.require_release || check.releaser_keys.is_some() || check.from_actor.is_some())
+        && !release_ok(&v.subject, releaser_keys, now)
+    {
+        return Ok(None);
+    }
+    Ok(Some(v.subject))
 }
 
 /// One actor's public key, looked up by actor DID, for [`verify_handoff_chain`].
@@ -4131,25 +5475,56 @@ pub struct ActorKey {
     pub public_key: Vec<u8>,
 }
 
-/// Verify an ordered list of handoff credentials forms a valid custody chain: each
-/// handoff verifies under its receiver's key, every link's `toActor` matches the
-/// next link's `fromActor`, and (when given) the first `fromActor` is
-/// `origin_actor`. `public_keys` maps an actor DID (human or robot) to its key.
-/// Returns `(ok, current_holder)`.
+/// Verify an ordered list of handoff credentials forms a valid custody chain for
+/// `task_id`: every handoff verifies under its receiver's key and (with
+/// `require_release`) carries a release signed by its releasing actor (keys for
+/// both from `public_keys`); each `toActor` matches the next link's
+/// `fromActor`; each link after the first names the previous link's `id` as
+/// `prevHandoffId`; links are in time order; and the first `fromActor` is
+/// `origin_actor`. Each earlier link must still have been valid when the next
+/// began, and the last at `now_iso`. Returns `(ok, current_holder)`.
+///
+/// `origin_actor` is required: with no known first holder, anyone could sign a
+/// first link handing the task from themselves. Each link's releaser is pinned
+/// (the origin, then each `toActor`), so did:key actors verify under their own
+/// keys even with no entry in `public_keys`.
 pub fn verify_handoff_chain(
     handoffs: &[Value],
     public_keys: &[ActorKey],
+    task_id: &str,
     origin_actor: Option<&str>,
+    require_release: bool,
+    now_iso: &str,
 ) -> Result<(bool, Option<String>)> {
+    rv::require_now(now_iso)?;
+    if task_id.is_empty() || origin_actor.is_none_or(str::is_empty) {
+        return Ok((false, None));
+    }
+    let map = Keys::map_of(public_keys.iter().map(|k| (k.did.clone(), &k.public_key)));
+    let keys = Keys::Map(&map);
     let mut expected_from: Option<String> = origin_actor.map(String::from);
     let mut current_holder: Option<String> = origin_actor.map(String::from);
-    for handoff in handoffs {
-        let receiver = handoff.get("issuer").and_then(|v| v.as_str()).unwrap_or("");
-        let key = match public_keys.iter().find(|k| k.did == receiver) {
-            Some(k) => k,
-            None => return Ok((false, None)),
+    let mut prev_id: Option<String> = None;
+    let mut prev_time: Option<i128> = None;
+    for (i, handoff) in handoffs.iter().enumerate() {
+        let at: String = match handoffs.get(i + 1) {
+            Some(next) => match next.get("validFrom").and_then(|v| v.as_str()) {
+                Some(t) if rv::time_ns(next.get("validFrom")).is_some() => t.to_string(),
+                _ => return Ok((false, None)),
+            },
+            None => now_iso.to_string(),
         };
-        let subject = match verify_handoff(handoff, &key.public_key)? {
+        let check = HandoffCheck {
+            task_id: Some(task_id),
+            releaser_keys: if require_release { Some(keys) } else { None },
+            require_release,
+            from_actor: if require_release {
+                expected_from.as_deref()
+            } else {
+                None
+            },
+        };
+        let subject = match verify_handoff(handoff, keys, check, &at)? {
             Some(s) => s,
             None => return Ok((false, None)),
         };
@@ -4158,6 +5533,17 @@ pub fn verify_handoff_chain(
                 return Ok((false, None));
             }
         }
+        match rv::time_ns(handoff.get("validFrom")) {
+            Some(t) if prev_time.is_none_or(|p| t >= p) => prev_time = Some(t),
+            _ => return Ok((false, None)),
+        }
+        if i > 0 {
+            match &prev_id {
+                Some(p) if subject.get("prevHandoffId").and_then(|v| v.as_str()) == Some(p) => {}
+                _ => return Ok((false, None)),
+            }
+        }
+        prev_id = non_empty_str(handoff, "id").map(String::from);
         current_holder = subject
             .get("toActor")
             .and_then(|v| v.as_str())
@@ -4167,19 +5553,15 @@ pub fn verify_handoff_chain(
     Ok((true, current_holder))
 }
 
-/// Return the actor holding the task at ISO time `at`: the receiver (`toActor`) of
-/// the most recent handoff whose `validFrom` is at or before `at`. Returns `None`
-/// if no handoff had occurred yet or `at` is unparseable. `handoffs` is assumed in
-/// chain order.
+/// Return the actor holding the task at protocol time `at`: the receiver
+/// (`toActor`) of the most recent handoff whose `validFrom` is at or before
+/// `at`. Returns `None` if no handoff had occurred yet or `at` is not a strict
+/// protocol time. `handoffs` is assumed in chain order.
 pub fn holder_at(handoffs: &[Value], at: &str) -> Option<String> {
-    let when = crate::time::iso_to_epoch_seconds(at).ok()?;
+    let when = crate::time::parse_protocol_time_ns(at).ok()?;
     let mut holder: Option<String> = None;
     for handoff in handoffs {
-        let start = handoff
-            .get("validFrom")
-            .and_then(|v| v.as_str())
-            .and_then(|s| crate::time::iso_to_epoch_seconds(s).ok());
-        if let Some(start) = start {
+        if let Some(start) = rv::time_ns(handoff.get("validFrom")) {
             if start <= when {
                 holder = handoff
                     .get("credentialSubject")
@@ -4314,29 +5696,41 @@ pub fn build_access_grant(operator_seed: &[u8], params: &BuildAccessGrant) -> Re
     data_integrity::sign(&Value::Object(cred), operator_seed, &opts)
 }
 
-/// Verify an access grant: the operator's proof, that the subject carries a
-/// `resource` and non-empty `operations`, and that the grant is within its window
-/// at `now_iso` (a `None` clock skips the window check). Returns the
-/// credentialSubject on success, `None` if invalid.
+/// Verify an access grant: the operator's proof bound to the issuer
+/// (`operator_keys` is a `{did: key}` source, or the bare key of a did:key
+/// operator), validFrom and validUntil present strict protocol times with
+/// `now_iso` inside, a non-empty string `resource`, a non-empty list of string
+/// `operations`, and (when given) the operator in `trusted_operators`. Returns
+/// the credentialSubject on success, `None` if invalid.
 pub fn verify_access_grant(
     credential: &Value,
-    operator_public_key: &[u8],
-    now_iso: Option<&str>,
+    operator_keys: Keys<'_>,
+    trusted_operators: Option<&HashSet<String>>,
+    now_iso: &str,
 ) -> Result<Option<Value>> {
-    let subject = match verify_typed(credential, operator_public_key, ACCESS_GRANT_TYPE)? {
-        Some(s) => s,
-        None => return Ok(None),
+    let now = rv::require_now(now_iso)?;
+    let opts = VerifyOptions {
+        trusted_issuers: trusted_operators,
+        ..VerifyOptions::window(Window::Required)
     };
-    let resource = subject.get("resource").and_then(|v| v.as_str());
-    let operations = subject.get("operations").and_then(|v| v.as_array());
-    match (resource, operations) {
-        (Some(r), Some(ops)) if !r.is_empty() && !ops.is_empty() => {}
-        _ => return Ok(None),
-    }
-    if !lease_window_current(credential, now_iso) {
+    let v = match rv::verify_robotics_credential(
+        credential,
+        operator_keys,
+        Some(ACCESS_GRANT_TYPE),
+        now,
+        opts,
+    ) {
+        Ok(v) => v,
+        Err(_) => return Ok(None),
+    };
+    if non_empty_str(&v.subject, "resource").is_none() {
         return Ok(None);
     }
-    Ok(Some(subject))
+    match v.subject.get("operations") {
+        Some(Value::Array(ops)) if !ops.is_empty() && ops.iter().all(|o| o.is_string()) => {}
+        _ => return Ok(None),
+    }
+    Ok(Some(v.subject))
 }
 
 /// Parameters for [`build_access_request`]. The signer is the robot; the request
@@ -4347,6 +5741,8 @@ pub struct BuildAccessRequest {
     pub resource: String,
     pub operation: String,
     pub requested_at: String,
+    /// A one-time value the resource remembers to refuse a replay.
+    pub nonce: String,
 }
 
 /// Build a signed access request: the robot requests to perform `operation` on
@@ -4357,11 +5753,15 @@ pub fn build_access_request(robot_seed: &[u8], params: &BuildAccessRequest) -> R
             "robot_did, resource, and operation are required".into(),
         ));
     }
+    if params.nonce.is_empty() {
+        return Err(CoreError::Json("nonce is required".into()));
+    }
 
     let mut subject = Map::new();
     subject.insert("id".into(), json!(params.robot_did));
     subject.insert("resource".into(), json!(params.resource));
     subject.insert("operation".into(), json!(params.operation));
+    subject.insert("nonce".into(), json!(params.nonce));
 
     let mut cred = Map::new();
     cred.insert("@context".into(), json!([VC_CONTEXT_V2, VOUCH_CONTEXT_V1]));
@@ -4386,39 +5786,101 @@ pub struct AuthorizeResult {
 }
 
 /// Decide, offline, whether to allow the requested access. The grant must verify
-/// under the operator's key and be in window, the request must verify under the
-/// robot's key and be issued by the robot it names, the grant and request must
+/// under the operator's key and be in window, the request must verify bound to
+/// the robot as issuer (and name it as subject) with validFrom no later than
+/// `now_iso` (keys are `{did: key}` sources, or bare keys of did:key parties), the grant and request must
 /// name the same robot and resource, and the requested operation must be permitted
 /// by the grant. Returns an [`AuthorizeResult`] with the reasons for any refusal.
+/// How old an access request may be by default (seconds).
+pub const DEFAULT_MAX_REQUEST_AGE_SECONDS: i64 = 60;
+
+/// Replay limits for [`authorize_access`]: the request may be no older than
+/// `max_age_seconds` and not from the future (both with `clock_skew_seconds`),
+/// and its nonce must not be in `seen_nonces` (it is added when access is
+/// allowed).
+pub struct RequestReplay<'a> {
+    pub seen_nonces: &'a mut HashSet<String>,
+    pub max_age_seconds: i64,
+    pub clock_skew_seconds: i64,
+    /// With no operator key, the grant verifies only when its did:key
+    /// operator is in this non-empty set.
+    pub trusted_operators: Option<&'a HashSet<String>>,
+}
+
+impl<'a> RequestReplay<'a> {
+    /// The default limits (60 s age, 30 s skew) over `seen_nonces`.
+    pub fn new(seen_nonces: &'a mut HashSet<String>) -> Self {
+        Self {
+            seen_nonces,
+            max_age_seconds: DEFAULT_MAX_REQUEST_AGE_SECONDS,
+            clock_skew_seconds: 30,
+            trusted_operators: None,
+        }
+    }
+}
+
 pub fn authorize_access(
     grant: &Value,
     request: &Value,
-    operator_public_key: &[u8],
-    robot_public_key: &[u8],
-    now_iso: Option<&str>,
+    operator_keys: Keys<'_>,
+    robot_keys: Keys<'_>,
+    replay: RequestReplay<'_>,
+    now_iso: &str,
 ) -> Result<AuthorizeResult> {
+    let current = rv::require_now(now_iso)?;
     let mut reasons: Vec<String> = Vec::new();
 
-    let grant_subject = match verify_access_grant(grant, operator_public_key, now_iso)? {
-        Some(s) => s,
-        None => {
-            reasons.push("grant invalid or out of window".into());
-            return Ok(AuthorizeResult { ok: false, reasons });
-        }
-    };
+    let grant_subject =
+        match verify_access_grant(grant, operator_keys, replay.trusted_operators, now_iso)? {
+            Some(s) => s,
+            None => {
+                reasons.push("grant invalid or out of window".into());
+                return Ok(AuthorizeResult { ok: false, reasons });
+            }
+        };
 
-    let req_subject = match verify_typed(request, robot_public_key, ACCESS_REQUEST_TYPE)? {
-        Some(s) => s,
-        None => {
+    // With no robot key, only the robot the verified grant names may sign.
+    let granted_robot = grant_subject
+        .get("id")
+        .and_then(|v| v.as_str())
+        .map(String::from);
+    let req_subject = match bound(
+        request,
+        rv::pin_if_keyless(robot_keys, granted_robot.as_deref()),
+        ACCESS_REQUEST_TYPE,
+        now_iso,
+        Window::FromRequired,
+    )? {
+        Some(v) if issuer_is_subject(&v) => v.subject,
+        _ => {
             reasons.push("request invalid".into());
             return Ok(AuthorizeResult { ok: false, reasons });
         }
     };
-    let req_id = req_subject.get("id").and_then(|v| v.as_str());
-    if request.get("issuer").and_then(|v| v.as_str()) != req_id {
-        reasons.push("request invalid".into());
+    let second: i128 = 1_000_000_000;
+    let skew = i128::from(replay.clock_skew_seconds) * second;
+    match rv::time_ns(request.get("validFrom")) {
+        Some(issued) if issued > current + skew => {
+            reasons.push("request is dated in the future".into())
+        }
+        Some(issued) if current - issued > i128::from(replay.max_age_seconds) * second + skew => {
+            reasons.push("request is too old".into())
+        }
+        Some(_) => {}
+        None => reasons.push("request is dated in the future".into()),
+    }
+    let nonce = non_empty_str(&req_subject, "nonce").map(String::from);
+    match &nonce {
+        None => reasons.push("request carries no nonce".into()),
+        Some(n) if replay.seen_nonces.contains(n) => {
+            reasons.push("request was already used (replay)".into())
+        }
+        Some(_) => {}
+    }
+    if !reasons.is_empty() {
         return Ok(AuthorizeResult { ok: false, reasons });
     }
+    let req_id = req_subject.get("id").and_then(|v| v.as_str());
 
     if grant_subject.get("id").and_then(|v| v.as_str()) != req_id {
         reasons.push("grant and request name different robots".into());
@@ -4436,6 +5898,11 @@ pub fn authorize_access(
         .unwrap_or(false);
     if !permitted {
         reasons.push("operation not permitted by the grant".into());
+    }
+    if reasons.is_empty() {
+        if let Some(n) = nonce {
+            replay.seen_nonces.insert(n);
+        }
     }
 
     Ok(AuthorizeResult {
@@ -4509,11 +5976,25 @@ pub fn hash_fused_output(output: &[u8]) -> String {
     mb64(&Sha256::digest(output))
 }
 
-/// Return a deterministic multibase digest over an ordered list of input frame
-/// hashes. The digest commits to the exact inputs and their order, so adding,
-/// removing, or reordering an input changes it. Reproduced byte-identically
-/// across language SDKs by hashing the input hashes joined with newlines.
+/// Input-digest version 1: SHA-256 of the hashes joined by "\n" (the
+/// original; assumed when an attestation names no version).
+pub const INPUTS_DIGEST_V1: &str = "1";
+/// Input-digest version 2: SHA-256 of the JCS JSON array of the hashes (the
+/// default for new attestations).
+pub const INPUTS_DIGEST_V2: &str = "2";
+
+/// Deterministic multibase digest over an ordered list of input frame hashes
+/// (version 2, the default). It commits to the exact inputs and their order.
 pub fn fusion_inputs_digest(input_frame_hashes: &[String]) -> Result<String> {
+    fusion_inputs_digest_version(input_frame_hashes, INPUTS_DIGEST_V2)
+}
+
+/// [`fusion_inputs_digest`] under a named version. Version 1 refuses a hash
+/// that contains "\n" (otherwise two different lists could share a digest).
+pub fn fusion_inputs_digest_version(
+    input_frame_hashes: &[String],
+    version: &str,
+) -> Result<String> {
     if input_frame_hashes.is_empty() {
         return Err(CoreError::Json(
             "input_frame_hashes must be a non-empty list".into(),
@@ -4526,8 +6007,24 @@ pub fn fusion_inputs_digest(input_frame_hashes: &[String]) -> Result<String> {
             ));
         }
     }
-    let joined = input_frame_hashes.join("\n");
-    Ok(mb64(&Sha256::digest(joined.as_bytes())))
+    match version {
+        INPUTS_DIGEST_V2 => Ok(mb64(&Sha256::digest(jcs::canonicalize(&json!(
+            input_frame_hashes
+        ))))),
+        INPUTS_DIGEST_V1 => {
+            if input_frame_hashes.iter().any(|h| h.contains('\n')) {
+                return Err(CoreError::Json(
+                    "a version 1 input digest cannot carry a hash containing a newline".into(),
+                ));
+            }
+            Ok(mb64(&Sha256::digest(
+                input_frame_hashes.join("\n").as_bytes(),
+            )))
+        }
+        other => Err(CoreError::Json(format!(
+            "unknown inputs digest version {other:?}"
+        ))),
+    }
 }
 
 /// Parameters for [`build_fused_attestation`]. The robot self-issues the
@@ -4591,6 +6088,7 @@ pub fn build_fused_attestation(robot_seed: &[u8], params: &BuildFusedAttestation
         "inputsDigest".into(),
         json!(fusion_inputs_digest(&params.input_frame_hashes)?),
     );
+    subject.insert("inputsDigestVersion".into(), json!(INPUTS_DIGEST_V2));
     subject.insert("capturedAt".into(), json!(captured));
 
     let mut cred = Map::new();
@@ -4610,35 +6108,47 @@ pub fn build_fused_attestation(robot_seed: &[u8], params: &BuildFusedAttestation
     data_integrity::sign(&Value::Object(cred), robot_seed, &opts)
 }
 
-/// Verify a `FusedPerceptionAttestation`: the robot's proof, that the digest over
+/// Verify a `FusedPerceptionAttestation`: the robot's proof bound to the robot
+/// as issuer (which must also be `credentialSubject.id`), the window at
+/// `now_iso` (validFrom required), that the digest over
 /// the listed inputs reproduces the attested `inputsDigest` (so the inputs are
 /// internally consistent and tamper-evident), and, when the raw `fused_output` is
 /// supplied, that its hash reproduces the attested `fusedOutputHash`. Returns the
 /// credentialSubject on success, `None` if invalid.
 pub fn verify_fused_attestation(
     credential: &Value,
-    public_key: &[u8],
+    keys: Keys<'_>,
     fused_output: Option<&[u8]>,
+    now_iso: &str,
 ) -> Result<Option<Value>> {
-    let subject = match verify_typed(credential, public_key, FUSED_PERCEPTION_TYPE)? {
-        Some(s) => s,
-        None => return Ok(None),
-    };
-    let fused_output_hash = subject.get("fusedOutputHash").and_then(|v| v.as_str());
-    let inputs: Vec<String> = subject
-        .get("inputFrameHashes")
-        .and_then(|v| v.as_array())
-        .map(|a| {
-            a.iter()
-                .filter_map(|e| e.as_str().map(String::from))
-                .collect()
-        })
-        .unwrap_or_default();
-    match fused_output_hash {
-        Some(h) if !h.is_empty() && !inputs.is_empty() => {}
+    let v = match bound(
+        credential,
+        keys,
+        FUSED_PERCEPTION_TYPE,
+        now_iso,
+        Window::FromRequired,
+    )? {
+        Some(v) if issuer_is_subject(&v) => v,
         _ => return Ok(None),
+    };
+    let subject = v.subject;
+    let fused_output_hash = non_empty_str(&subject, "fusedOutputHash");
+    let inputs: Vec<String> = match subject.get("inputFrameHashes") {
+        Some(Value::Array(a)) if !a.is_empty() && a.iter().all(|e| e.is_string()) => a
+            .iter()
+            .filter_map(|e| e.as_str().map(String::from))
+            .collect(),
+        _ => return Ok(None),
+    };
+    if fused_output_hash.is_none() {
+        return Ok(None);
     }
-    match fusion_inputs_digest(&inputs) {
+    let version = match subject.get("inputsDigestVersion") {
+        None => INPUTS_DIGEST_V1,
+        Some(Value::String(v)) if v == INPUTS_DIGEST_V1 || v == INPUTS_DIGEST_V2 => v.as_str(),
+        _ => return Ok(None),
+    };
+    match fusion_inputs_digest_version(&inputs, version) {
         Ok(d) => {
             if Some(d.as_str()) != subject.get("inputsDigest").and_then(|v| v.as_str()) {
                 return Ok(None);
@@ -4647,7 +6157,7 @@ pub fn verify_fused_attestation(
         Err(_) => return Ok(None),
     }
     if let Some(o) = fused_output {
-        if hash_fused_output(o) != fused_output_hash.unwrap_or("") {
+        if Some(hash_fused_output(o).as_str()) != fused_output_hash {
             return Ok(None);
         }
     }
@@ -4670,20 +6180,29 @@ pub fn verify_fusion_inputs(credential: &Value, log_entries: &[Value]) -> Fusion
     let recorded: HashSet<&str> = log_entries
         .iter()
         .filter_map(|e| e.get("frameHash").and_then(|v| v.as_str()))
+        .filter(|h| !h.is_empty())
         .collect();
-    let inputs: Vec<String> = credential
+    // A missing or empty input list is malformed: fail closed.
+    let inputs = match credential
         .get("credentialSubject")
         .and_then(|s| s.get("inputFrameHashes"))
         .and_then(|v| v.as_array())
-        .map(|a| {
-            a.iter()
-                .filter_map(|e| e.as_str().map(String::from))
-                .collect()
-        })
-        .unwrap_or_default();
+    {
+        Some(a) if !a.is_empty() => a,
+        _ => {
+            return FusionInputsResult {
+                ok: false,
+                missing: Vec::new(),
+            }
+        }
+    };
     let missing: Vec<String> = inputs
-        .into_iter()
-        .filter(|h| !recorded.contains(h.as_str()))
+        .iter()
+        .filter(|h| !h.as_str().is_some_and(|s| recorded.contains(s)))
+        .map(|h| match h.as_str() {
+            Some(s) => s.to_string(),
+            None => h.to_string(),
+        })
         .collect();
     FusionInputsResult {
         ok: missing.is_empty(),
@@ -4785,43 +6304,75 @@ pub fn build_wear_attestation(robot_seed: &[u8], params: &BuildWearAttestation) 
     data_integrity::sign(&Value::Object(cred), robot_seed, &opts)
 }
 
-/// Verify a `RobotWearAttestation`: the robot's proof, that the issuer is the
-/// robot, and that the wear level is in range. Returns the credentialSubject on
+/// Verify a `RobotWearAttestation`: the robot's proof bound to the robot as
+/// issuer (which must also be `credentialSubject.id`), the window at `now_iso`
+/// (validFrom required), and that the wear level is a finite number in [0, 1]. Returns the credentialSubject on
 /// success, `None` if invalid.
-pub fn verify_wear_attestation(credential: &Value, public_key: &[u8]) -> Result<Option<Value>> {
-    let subject = match verify_typed(credential, public_key, WEAR_ATTESTATION_TYPE)? {
-        Some(s) => s,
-        None => return Ok(None),
-    };
-    if credential.get("issuer") != subject.get("id") {
-        return Ok(None);
-    }
-    match subject.get("wearLevel").and_then(|v| v.as_f64()) {
-        Some(level) if (0.0..=1.0).contains(&level) => {}
+pub fn verify_wear_attestation(
+    credential: &Value,
+    keys: Keys<'_>,
+    now_iso: &str,
+) -> Result<Option<Value>> {
+    let v = match bound(
+        credential,
+        keys,
+        WEAR_ATTESTATION_TYPE,
+        now_iso,
+        Window::FromRequired,
+    )? {
+        Some(v) if issuer_is_subject(&v) => v,
         _ => return Ok(None),
+    };
+    match rv::finite_number(v.subject.get("wearLevel")) {
+        Some(level) if (0.0..=1.0).contains(&level) => Ok(Some(v.subject)),
+        _ => Ok(None),
     }
-    Ok(Some(subject))
 }
 
-/// Verify an ordered wear history: each attestation verifies under the robot's
-/// key, and each one after the first links to the previous by its proof value.
-/// Returns the latest credentialSubject on success, `None` if any link is invalid.
-pub fn verify_wear_chain(attestations: &[Value], public_key: &[u8]) -> Result<Option<Value>> {
+/// Verify an ordered wear history: each attestation verifies under the same
+/// robot, each one after the first links to the previous by its proof value,
+/// and they are in time order. Each earlier attestation must still have been
+/// valid when the next was made, and the last at `now_iso`. Returns the latest
+/// credentialSubject on success, `None` if the chain is empty or invalid.
+pub fn verify_wear_chain(
+    attestations: &[Value],
+    keys: Keys<'_>,
+    now_iso: &str,
+) -> Result<Option<Value>> {
+    rv::require_now(now_iso)?;
     if attestations.is_empty() {
         return Ok(None);
     }
     let mut prev_proof: Option<String> = None;
+    let mut prev_time: Option<i128> = None;
+    let mut robot: Option<String> = None;
     let mut latest: Option<Value> = None;
-    for att in attestations {
-        let subject = match verify_wear_attestation(att, public_key)? {
+    for (i, att) in attestations.iter().enumerate() {
+        let at: String = match attestations.get(i + 1) {
+            Some(next) => match next.get("validFrom").and_then(|v| v.as_str()) {
+                Some(t) if rv::time_ns(next.get("validFrom")).is_some() => t.to_string(),
+                _ => return Ok(None),
+            },
+            None => now_iso.to_string(),
+        };
+        let subject = match verify_wear_attestation(att, keys, &at)? {
             Some(s) => s,
             None => return Ok(None),
         };
+        let id = subject.get("id").and_then(|v| v.as_str()).map(String::from);
+        match &robot {
+            None => robot = id,
+            Some(r) if id.as_deref() == Some(r.as_str()) => {}
+            _ => return Ok(None),
+        }
         if let Some(prev) = &prev_proof {
-            let linked = subject.get("prevProof").and_then(|v| v.as_str());
-            if linked != Some(prev.as_str()) {
+            if subject.get("prevProof").and_then(|v| v.as_str()) != Some(prev.as_str()) {
                 return Ok(None);
             }
+        }
+        match rv::time_ns(att.get("validFrom")) {
+            Some(t) if prev_time.is_none_or(|p| t >= p) => prev_time = Some(t),
+            _ => return Ok(None),
         }
         prev_proof = att
             .get("proof")
@@ -4839,10 +6390,16 @@ pub fn verify_wear_chain(attestations: &[Value], public_key: &[u8]) -> Result<Op
 /// broader on any dimension), so the same attenuation check the rest of Vouch uses
 /// accepts it. A wear level of 0 returns the caps unchanged.
 pub fn attenuate_for_wear(scope: &Value, wear_level: f64) -> Result<Value> {
-    if wear_level < 0.0 || wear_level > 1.0 {
+    // `contains` is false for NaN, so a NaN wear level is refused here rather
+    // than turning every cap into NaN (which a NaN-unaware check would ignore).
+    if !(0.0..=1.0).contains(&wear_level) {
         return Err(CoreError::Json(
             "wear_level must be between 0.0 and 1.0".into(),
         ));
+    }
+    let problems = scope_problems(scope);
+    if !problems.is_empty() {
+        return Err(CoreError::Json(problems.join("; ")));
     }
     let factor = 1.0 - wear_level;
     let empty = Map::new();
@@ -4960,33 +6517,35 @@ pub fn build_consent_token(bystander_seed: &[u8], params: &BuildConsentToken) ->
     data_integrity::sign(&Value::Object(cred), bystander_seed, &opts)
 }
 
-/// Verify a `BystanderConsentToken`: the bystander's proof, that the issuer is the
-/// bystander, that the token is bound to this capture and this robot, and that it
-/// is within its window at `now_iso` (a `None` clock skips the window check).
-/// Returns the credentialSubject on success, `None` if invalid.
+/// Verify a `BystanderConsentToken`: the bystander's proof bound to the issuer
+/// (`bystander_keys` is a `{did: key}` source, or the bare key of a did:key
+/// bystander), that the issuer is the bystander (`credentialSubject.id`), that
+/// the token is bound to this capture and this robot, and that it is within its
+/// window at `now_iso` (validFrom required, strict times). Returns the
+/// credentialSubject on success, `None` if invalid.
 pub fn verify_consent_token(
     token: &Value,
-    bystander_public_key: &[u8],
+    bystander_keys: Keys<'_>,
     capture_hash: &str,
     robot_did: &str,
-    now_iso: Option<&str>,
+    now_iso: &str,
 ) -> Result<Option<Value>> {
-    let subject = match verify_typed(token, bystander_public_key, CONSENT_TOKEN_TYPE)? {
-        Some(s) => s,
-        None => return Ok(None),
+    let v = match bound(
+        token,
+        bystander_keys,
+        CONSENT_TOKEN_TYPE,
+        now_iso,
+        Window::FromRequired,
+    )? {
+        Some(v) if issuer_is_subject(&v) => v,
+        _ => return Ok(None),
     };
-    if token.get("issuer") != subject.get("id") {
-        return Ok(None);
-    }
-    if subject.get("captureHash").and_then(|v| v.as_str()) != Some(capture_hash)
-        || subject.get("robotDid").and_then(|v| v.as_str()) != Some(robot_did)
+    if v.subject.get("captureHash").and_then(|v| v.as_str()) != Some(capture_hash)
+        || v.subject.get("robotDid").and_then(|v| v.as_str()) != Some(robot_did)
     {
         return Ok(None);
     }
-    if !lease_window_current(token, now_iso) {
-        return Ok(None);
-    }
-    Ok(Some(subject))
+    Ok(Some(v.subject))
 }
 
 /// Parameters for [`build_consent_evidence`]. The signer is the robot; the
@@ -5081,67 +6640,85 @@ pub struct BystanderKey {
     pub public_key: Vec<u8>,
 }
 
-/// Verify a `BystanderConsentEvidence` credential: the robot's proof, that the
-/// issuer is the robot, and that the basis is accepted. When `capture` is supplied,
-/// its hash must reproduce the attested capture hash. When `consent_tokens` and
-/// `bystander_keys` are supplied, every token must verify, be bound to this capture
-/// and this robot, and match a committed reference, and an explicit-consent
-/// evidence must carry at least one token. Returns the credentialSubject on
+/// Verify a `BystanderConsentEvidence` credential: the robot's proof bound to
+/// the robot as issuer (which must also be `credentialSubject.id`), the window
+/// at `now_iso` (validFrom required), and an accepted basis. When `capture` is
+/// supplied, its hash must reproduce the attested capture hash.
+///
+/// An explicit-consent evidence is only as good as its tokens, so for that
+/// basis `consent_tokens` and `bystander_keys` are required: every committed
+/// reference must be matched by a token that verifies, is bound to this
+/// capture and this robot, and is in its window. For other bases, tokens that
+/// are supplied are checked the same way. Returns the credentialSubject on
 /// success, `None` if invalid.
 pub fn verify_consent_evidence(
     evidence: &Value,
-    robot_public_key: &[u8],
+    robot_keys: Keys<'_>,
     capture: Option<&[u8]>,
     consent_tokens: Option<&[Value]>,
     bystander_keys: Option<&[BystanderKey]>,
-    now_iso: Option<&str>,
+    now_iso: &str,
 ) -> Result<Option<Value>> {
-    let subject = match verify_typed(evidence, robot_public_key, CONSENT_EVIDENCE_TYPE)? {
-        Some(s) => s,
-        None => return Ok(None),
+    let v = match bound(
+        evidence,
+        robot_keys,
+        CONSENT_EVIDENCE_TYPE,
+        now_iso,
+        Window::FromRequired,
+    )? {
+        Some(v) if issuer_is_subject(&v) => v,
+        _ => return Ok(None),
     };
-    if evidence.get("issuer") != subject.get("id") {
-        return Ok(None);
-    }
+    let subject = v.subject;
     let basis = subject.get("basis").and_then(|v| v.as_str());
     match basis {
         Some(b) if CONSENT_BASES.contains(&b) => {}
         _ => return Ok(None),
     }
-    let capture_hash = match subject.get("captureHash").and_then(|v| v.as_str()) {
-        Some(h) if !h.is_empty() => h,
-        _ => return Ok(None),
+    let capture_hash = match non_empty_str(&subject, "captureHash") {
+        Some(h) => h.to_string(),
+        None => return Ok(None),
     };
-
     if let Some(c) = capture {
         if hash_capture(c) != capture_hash {
             return Ok(None);
         }
     }
 
-    let refs: HashSet<&str> = subject
-        .get("consentTokenRefs")
-        .and_then(|v| v.as_array())
-        .map(|a| a.iter().filter_map(|r| r.as_str()).collect())
-        .unwrap_or_default();
-    if basis == Some("explicit-consent") && refs.is_empty() {
+    let refs: Vec<&str> = match subject.get("consentTokenRefs") {
+        None => Vec::new(),
+        Some(Value::Array(a)) if a.iter().all(|r| r.is_string()) => {
+            a.iter().filter_map(|r| r.as_str()).collect()
+        }
+        _ => return Ok(None),
+    };
+    let explicit = basis == Some("explicit-consent");
+    if explicit && refs.is_empty() {
+        return Ok(None);
+    }
+    if explicit && (consent_tokens.is_none() || bystander_keys.is_none()) {
         return Ok(None);
     }
 
     if let (Some(tokens), Some(keys)) = (consent_tokens, bystander_keys) {
-        let robot_did = subject.get("id").and_then(|v| v.as_str()).unwrap_or("");
+        let map = Keys::map_of(keys.iter().map(|k| (k.did.clone(), &k.public_key)));
+        let mut matched: HashSet<String> = HashSet::new();
         for token in tokens {
-            let issuer = token.get("issuer").and_then(|v| v.as_str());
-            let key = match issuer.and_then(|i| keys.iter().find(|k| k.did == i)) {
-                Some(k) => &k.public_key,
-                None => return Ok(None),
+            let tok_ok = !map.is_empty()
+                && verify_consent_token(token, Keys::Map(&map), &capture_hash, &v.issuer, now_iso)?
+                    .is_some();
+            if !tok_ok {
+                return Ok(None);
+            }
+            let r = match consent_token_ref(token) {
+                Ok(r) if refs.contains(&r.as_str()) => r,
+                _ => return Ok(None),
             };
-            let tok_ok =
-                verify_consent_token(token, key, capture_hash, robot_did, now_iso)?.is_some();
-            let committed = consent_token_ref(token)
-                .map(|r| refs.contains(r.as_str()))
-                .unwrap_or(false);
-            if !tok_ok || !committed {
+            matched.insert(r);
+        }
+        if explicit {
+            let all: HashSet<String> = refs.iter().map(|r| r.to_string()).collect();
+            if matched != all {
                 return Ok(None);
             }
         }
@@ -5154,6 +6731,10 @@ pub fn verify_consent_evidence(
 mod tests {
     use super::*;
     use crate::keys::Ed25519KeyPair;
+    #[allow(unused_imports)]
+    use crate::robotics_verify::test_keys::{any_did, kd, TNOW};
+    #[allow(unused_imports)]
+    use crate::robotics_verify::Keys;
     use std::fs;
 
     fn load_vector() -> Value {
@@ -5179,7 +6760,7 @@ mod tests {
         let robot_pub = URL_SAFE_NO_PAD.decode(jwk_x).unwrap();
         let cred = vector["robot_identity_credential"].clone();
 
-        let subject = verify_robot_identity(&cred, &robot_pub).unwrap();
+        let subject = verify_robot_identity(&cred, kd(&cred, &robot_pub), None, TNOW).unwrap();
         let subject = subject.expect("the Python interop vector must verify in Rust");
         assert_eq!(subject["make"], json!("Acme Robotics"));
     }
@@ -5207,7 +6788,8 @@ mod tests {
             valid_until: None,
         };
         let cred = mint_robot_identity(&robot_seed, &params).unwrap();
-        let subject = verify_robot_identity(&cred, &robot_kp.public_key()).unwrap();
+        let subject =
+            verify_robot_identity(&cred, kd(&cred, &robot_kp.public_key()), None, TNOW).unwrap();
         assert!(subject.is_some(), "round-trip identity must verify");
     }
 
@@ -5265,15 +6847,22 @@ mod tests {
         );
         assert_eq!(cred["validUntil"], json!("2026-01-01T01:00:00Z"));
 
-        let (ok, subject) =
-            verify_safety_evidence(&cred, &robot_kp.public_key(), Some(&entries)).unwrap();
+        let (ok, subject) = verify_safety_evidence(
+            &cred,
+            kd(&cred, &robot_kp.public_key()),
+            Some(&entries),
+            TNOW,
+        )
+        .unwrap();
         assert!(ok, "a Rust-built evidence credential must verify in Rust");
         assert_eq!(subject.unwrap()["entryCount"], json!(2));
 
         // A credential whose issuer is not the subject id is rejected.
         let mut forged = cred.clone();
         forged["issuer"] = json!("did:key:z6Mkother");
-        let (ok_forged, _) = verify_safety_evidence(&forged, &robot_kp.public_key(), None).unwrap();
+        let (ok_forged, _) =
+            verify_safety_evidence(&forged, kd(&forged, &robot_kp.public_key()), None, TNOW)
+                .unwrap();
         assert!(!ok_forged, "issuer must equal credentialSubject.id");
     }
 
@@ -5284,8 +6873,13 @@ mod tests {
         let robot_pub = URL_SAFE_NO_PAD.decode(PY_HALOS_ROBOT_PUB).unwrap();
 
         // The Python-produced credential and its entries verify in Rust.
-        let (ok, subject) =
-            verify_safety_evidence(&credential, &robot_pub, Some(&entries)).unwrap();
+        let (ok, subject) = verify_safety_evidence(
+            &credential,
+            kd(&credential, &robot_pub),
+            Some(&entries),
+            TNOW,
+        )
+        .unwrap();
         assert!(ok, "the Python Halos evidence must verify in Rust");
         let subject = subject.expect("subject present on success");
         assert_eq!(subject["entryCount"], json!(3));
@@ -5295,7 +6889,8 @@ mod tests {
         );
 
         // The proof and issuer binding hold even without the entries.
-        let (ok_no_entries, _) = verify_safety_evidence(&credential, &robot_pub, None).unwrap();
+        let (ok_no_entries, _) =
+            verify_safety_evidence(&credential, kd(&credential, &robot_pub), None, TNOW).unwrap();
         assert!(
             ok_no_entries,
             "proof and issuer binding verify without entries"
@@ -5304,15 +6899,25 @@ mod tests {
         // Tampering one entry breaks the chain, so verification fails.
         let mut tampered = entries.clone();
         tampered[1]["ciphertext"] = json!("utampered_ciphertext_value_that_does_not_match_hash");
-        let (ok_tampered, subj_tampered) =
-            verify_safety_evidence(&credential, &robot_pub, Some(&tampered)).unwrap();
+        let (ok_tampered, subj_tampered) = verify_safety_evidence(
+            &credential,
+            kd(&credential, &robot_pub),
+            Some(&tampered),
+            TNOW,
+        )
+        .unwrap();
         assert!(!ok_tampered, "a tampered entry must be rejected");
         assert!(subj_tampered.is_none());
 
         // A wrong entry count (here a truncated log) is rejected against the seal.
         let truncated = entries[..2].to_vec();
-        let (ok_truncated, _) =
-            verify_safety_evidence(&credential, &robot_pub, Some(&truncated)).unwrap();
+        let (ok_truncated, _) = verify_safety_evidence(
+            &credential,
+            kd(&credential, &robot_pub),
+            Some(&truncated),
+            TNOW,
+        )
+        .unwrap();
         assert!(!ok_truncated, "a wrong entry count must be rejected");
     }
 
@@ -5352,9 +6957,14 @@ mod tests {
             let opts = BuildProofOptions::new(format!("{robot_did}#key-1"), "2026-01-01T00:00:00Z");
             data_integrity::sign(&bare, &robot_seed, &opts).unwrap()
         };
-        assert!(verify_robot_identity(&resigned, &robot_kp.public_key())
-            .unwrap()
-            .is_none());
+        assert!(verify_robot_identity(
+            &resigned,
+            kd(&resigned, &robot_kp.public_key()),
+            None,
+            TNOW
+        )
+        .unwrap()
+        .is_none());
     }
 
     // Cross-language interop: Rust reproduces the exact configHash Python pinned.
@@ -5384,18 +6994,24 @@ mod tests {
             valid_until: None,
         };
         let att = build_provenance_attestation(&seed, &params).unwrap();
-        assert!(
-            verify_provenance_attestation(&att, &kp.public_key(), Some(&config))
-                .unwrap()
-                .is_some()
-        );
+        assert!(verify_provenance_attestation(
+            &att,
+            kd(&att, &kp.public_key()),
+            Some(&config),
+            TNOW
+        )
+        .unwrap()
+        .is_some());
         // A different config than the one signed must be rejected.
         let tampered = json!({"temperature": 1.0, "max_torque": 99.0});
-        assert!(
-            verify_provenance_attestation(&att, &kp.public_key(), Some(&tampered))
-                .unwrap()
-                .is_none()
-        );
+        assert!(verify_provenance_attestation(
+            &att,
+            kd(&att, &kp.public_key()),
+            Some(&tampered),
+            TNOW
+        )
+        .unwrap()
+        .is_none());
     }
 
     #[test]
@@ -5417,7 +7033,10 @@ mod tests {
             valid_until: None,
         };
         let cred = build_physical_scope_credential(&seed, &params).unwrap();
-        assert!(has_type(cred.get("type"), PHYSICAL_SCOPE_TYPE));
+        assert!(cred["type"]
+            .as_array()
+            .unwrap()
+            .contains(&json!(PHYSICAL_SCOPE_TYPE)));
         assert!(data_integrity::verify_proof(&cred, &kp.public_key()).unwrap());
 
         let scope = cred["credentialSubject"]["physicalScope"].clone();
@@ -5543,7 +7162,7 @@ mod tests {
         let accept = build_accept(
             &b_seed,
             &hello,
-            &a.public_key(),
+            Keys::One(a_did, &a.public_key()),
             &policy_b,
             &BuildAccept {
                 from_did: b_did.into(),
@@ -5555,15 +7174,94 @@ mod tests {
         )
         .unwrap();
 
-        let session = verify_accept(&accept, &b.public_key(), "abc123", None)
-            .unwrap()
-            .expect("accept verifies");
+        let session = verify_accept(
+            &accept,
+            Keys::One(b_did, &b.public_key()),
+            &hello,
+            Some("abc123"),
+            None,
+            "2026-01-01T00:00:01Z",
+        )
+        .unwrap()
+        .expect("accept verifies");
+        // A bare key cannot vouch for a did:web peer, and a stale or expired
+        // exchange is refused.
+        assert!(verify_accept(
+            &accept,
+            Keys::Bare(&b.public_key()),
+            &hello,
+            None,
+            None,
+            "2026-01-01T00:00:01Z"
+        )
+        .unwrap()
+        .is_none());
+        assert!(verify_accept(
+            &accept,
+            Keys::One(b_did, &b.public_key()),
+            &hello,
+            None,
+            None,
+            "2026-01-01T00:06:00Z"
+        )
+        .unwrap()
+        .is_none());
+        // An ACCEPT replayed against another HELLO is refused.
+        let other_hello = build_hello(
+            &a_seed,
+            &BuildHello {
+                from_did: a_did.into(),
+                proposed_scope: vec!["carry".into()],
+                nonce: "zzz".into(),
+                peer_did: Some(b_did.into()),
+                issued_at: "2026-01-01T00:00:00Z".into(),
+            },
+        )
+        .unwrap();
+        assert!(verify_accept(
+            &accept,
+            Keys::One(b_did, &b.public_key()),
+            &other_hello,
+            None,
+            None,
+            "2026-01-01T00:00:01Z"
+        )
+        .unwrap()
+        .is_none());
         assert_eq!(session.scope, vec!["carry".to_string(), "scan".to_string()]);
         assert_eq!(session.initiator, a_did);
         assert_eq!(session.responder, b_did);
 
         let confirm = build_confirm(&a_seed, a_did, &session, "2026-01-01T00:00:02Z").unwrap();
-        assert!(verify_confirm(&confirm, &a.public_key(), &session.session_id, "abc123").unwrap());
+        assert!(verify_confirm(
+            &confirm,
+            Keys::One(a_did, &a.public_key()),
+            &accept,
+            "2026-01-01T00:00:02Z"
+        )
+        .unwrap());
+        assert!(!verify_confirm(
+            &confirm,
+            Keys::One(a_did, &a.public_key()),
+            &accept,
+            "2026-01-01T00:06:00Z"
+        )
+        .unwrap());
+        // A stale HELLO is refused by the responder.
+        assert!(build_accept(
+            &b_seed,
+            &hello,
+            Keys::One(a_did, &a.public_key()),
+            &policy_b,
+            &BuildAccept {
+                from_did: b_did.into(),
+                offered_scope: vec!["carry".into()],
+                session_id: "s2".into(),
+                valid_until: "2026-01-01T01:00:00Z".into(),
+                created: "2026-01-01T00:10:00Z".into(),
+            }
+        )
+        .is_err());
     }
 
     #[test]
@@ -5592,7 +7290,7 @@ mod tests {
         assert!(build_accept(
             &b_seed,
             &hello,
-            &a.public_key(),
+            Keys::One(a_did, &a.public_key()),
             &strict,
             &BuildAccept {
                 from_did: b_did.into(),
@@ -5611,7 +7309,7 @@ mod tests {
         assert!(build_accept(
             &b_seed,
             &tampered,
-            &a.public_key(),
+            Keys::One(a_did, &a.public_key()),
             &open,
             &BuildAccept {
                 from_did: b_did.into(),
@@ -5627,7 +7325,7 @@ mod tests {
         let accept = build_accept(
             &b_seed,
             &hello,
-            &a.public_key(),
+            Keys::One(a_did, &a.public_key()),
             &open,
             &BuildAccept {
                 from_did: b_did.into(),
@@ -5638,9 +7336,16 @@ mod tests {
             },
         )
         .unwrap();
-        assert!(verify_accept(&accept, &b.public_key(), "wrong-nonce", None)
-            .unwrap()
-            .is_none());
+        assert!(verify_accept(
+            &accept,
+            Keys::One(b_did, &b.public_key()),
+            &hello,
+            Some("wrong-nonce"),
+            Some(&open),
+            "2026-01-01T00:00:01Z"
+        )
+        .unwrap()
+        .is_none());
     }
 
     #[test]
@@ -5650,16 +7355,18 @@ mod tests {
             domain("did:web:example.com").as_deref(),
             Some("example.com")
         );
+        // A path is part of the name, so a bare-domain entry never covers it.
         assert_eq!(
             domain("did:web:robot.example.com:agent").as_deref(),
-            Some("robot.example.com")
+            Some("robot.example.com:agent")
         );
+        assert_eq!(domain("did:web:robot.example.com:"), None);
         assert_eq!(domain("did:key:z6Mk"), None);
         // A did:webvh DID gives its parsed host, never read as did:web.
         let scid = "QmUy89VrfryQ254CeHZzQfmcKqByPoKNGqYykP3SeXuegQ";
         assert_eq!(
             domain(&format!("did:webvh:{scid}:Robot.Example.com%3A8443:agents")).as_deref(),
-            Some("robot.example.com")
+            Some("robot.example.com:agents")
         );
         // One that does not parse has no domain.
         assert_eq!(domain("did:webvh:{SCID}:robot.example.com"), None);
@@ -5729,26 +7436,32 @@ mod tests {
 
         let mut trusted = HashSet::new();
         trusted.insert("did:web:safety.example.com".to_string());
-        let subject = verify_killswitch_credential(&cred, &kp.public_key(), Some(&trusted))
-            .unwrap()
-            .expect("trusted authority verifies");
+        let subject =
+            verify_killswitch_credential(&cred, kd(&cred, &kp.public_key()), Some(&trusted), TNOW)
+                .unwrap()
+                .expect("trusted authority verifies");
         assert_eq!(subject["command"], json!(EMERGENCY_STOP));
 
         // Untrusted issuer rejected though the signature is valid.
         let mut other = HashSet::new();
         other.insert("did:web:someone-else.example.com".to_string());
-        assert!(
-            verify_killswitch_credential(&cred, &kp.public_key(), Some(&other))
-                .unwrap()
-                .is_none()
-        );
+        assert!(verify_killswitch_credential(
+            &cred,
+            kd(&cred, &kp.public_key()),
+            Some(&other),
+            TNOW
+        )
+        .unwrap()
+        .is_none());
 
         // Wrong type rejected.
         let mut wrong = cred.clone();
         wrong["type"] = json!(["VerifiableCredential"]);
-        assert!(verify_killswitch_credential(&wrong, &kp.public_key(), None)
-            .unwrap()
-            .is_none());
+        assert!(
+            verify_killswitch_credential(&wrong, kd(&wrong, &kp.public_key()), None, TNOW)
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]
@@ -5774,9 +7487,14 @@ mod tests {
         .unwrap();
 
         // Direct verify.
-        let subject = verify_passport(&pass, &kp.public_key(), "2026-06-01T00:00:00Z")
-            .unwrap()
-            .expect("passport verifies");
+        let subject = verify_passport(
+            &pass,
+            kd(&pass, &kp.public_key()),
+            None,
+            "2026-06-01T00:00:00Z",
+        )
+        .unwrap()
+        .expect("passport verifies");
         assert_eq!(subject["owner"], json!("did:web:owner.example.com"));
         assert_eq!(subject["status"], json!(STATUS_ACTIVE));
 
@@ -5784,25 +7502,34 @@ mod tests {
         let uri = encode_passport(&pass);
         assert!(uri.starts_with("vouch-passport:u"));
         let decoded = decode_passport(&uri).unwrap();
-        assert!(
-            verify_passport(&decoded, &kp.public_key(), "2026-06-01T00:00:00Z")
-                .unwrap()
-                .is_some()
-        );
-        assert!(
-            verify_passport_uri(&uri, &kp.public_key(), "2026-06-01T00:00:00Z")
-                .unwrap()
-                .is_some()
-        );
+        assert!(verify_passport(
+            &decoded,
+            kd(&decoded, &kp.public_key()),
+            None,
+            "2026-06-01T00:00:00Z"
+        )
+        .unwrap()
+        .is_some());
+        assert!(verify_passport_uri(
+            &uri,
+            Keys::Resolver(&any_did(&kp.public_key())),
+            None,
+            "2026-06-01T00:00:00Z"
+        )
+        .unwrap()
+        .is_some());
 
         // Tamper and wrong type rejected.
         let mut tampered = pass.clone();
         tampered["credentialSubject"]["owner"] = json!("did:web:attacker.example.com");
-        assert!(
-            verify_passport(&tampered, &kp.public_key(), "2026-06-01T00:00:00Z")
-                .unwrap()
-                .is_none()
-        );
+        assert!(verify_passport(
+            &tampered,
+            kd(&tampered, &kp.public_key()),
+            None,
+            "2026-06-01T00:00:00Z"
+        )
+        .unwrap()
+        .is_none());
 
         // Malformed URI.
         assert!(decode_passport("https://example.com/x").is_err());
@@ -5831,16 +7558,22 @@ mod tests {
             },
         )
         .unwrap();
-        assert!(
-            verify_passport(&timed, &kp.public_key(), "2026-01-01T00:00:30Z")
-                .unwrap()
-                .is_some()
-        );
-        assert!(
-            verify_passport(&timed, &kp.public_key(), "2026-01-01T00:02:00Z")
-                .unwrap()
-                .is_none()
-        );
+        assert!(verify_passport(
+            &timed,
+            kd(&timed, &kp.public_key()),
+            None,
+            "2026-01-01T00:00:30Z"
+        )
+        .unwrap()
+        .is_some());
+        assert!(verify_passport(
+            &timed,
+            kd(&timed, &kp.public_key()),
+            None,
+            "2026-01-01T00:02:00Z"
+        )
+        .unwrap()
+        .is_none());
 
         // Suspended still verifies but the status is surfaced.
         let suspended = build_passport(
@@ -5859,9 +7592,14 @@ mod tests {
             },
         )
         .unwrap();
-        let subject = verify_passport(&suspended, &kp.public_key(), "2026-06-01T00:00:00Z")
-            .unwrap()
-            .expect("a suspended passport still verifies");
+        let subject = verify_passport(
+            &suspended,
+            kd(&suspended, &kp.public_key()),
+            None,
+            "2026-06-01T00:00:00Z",
+        )
+        .unwrap()
+        .expect("a suspended passport still verifies");
         assert_eq!(subject["status"], json!(STATUS_SUSPENDED));
     }
 
@@ -5916,7 +7654,7 @@ mod tests {
         )
         .unwrap();
 
-        let subject = verify_robot_heartbeat(&hb, &kp.public_key())
+        let subject = verify_robot_heartbeat(&hb, kd(&hb, &kp.public_key()), TNOW)
             .unwrap()
             .expect("heartbeat verifies");
         assert_eq!(subject["sessionId"], json!("urn:uuid:sess-1"));
@@ -5948,9 +7686,11 @@ mod tests {
         // Tamper and wrong type rejected.
         let mut tampered = hb.clone();
         tampered["credentialSubject"]["sessionId"] = json!("urn:uuid:other");
-        assert!(verify_robot_heartbeat(&tampered, &kp.public_key())
-            .unwrap()
-            .is_none());
+        assert!(
+            verify_robot_heartbeat(&tampered, kd(&tampered, &kp.public_key()), TNOW)
+                .unwrap()
+                .is_none()
+        );
     }
 
     // Cross-language interop: Rust reproduces the exact hash-linked ledger and
@@ -6011,17 +7751,27 @@ mod tests {
         )
         .unwrap();
 
-        let subject = verify_safety_record(&record, &kp.public_key())
-            .unwrap()
-            .expect("safety record verifies");
+        let subject = verify_safety_record(
+            &record,
+            kd(&record, &kp.public_key()),
+            SafetyRecordCheck::default(),
+            "2026-03-01T00:00:00Z",
+        )
+        .unwrap()
+        .expect("safety record verifies");
         assert_eq!(subject["totalEvents"], json!(1));
         assert_eq!(subject["period"]["start"], json!("2026-01-01T00:00:00Z"));
 
         let mut tampered = record.clone();
         tampered["credentialSubject"]["totalEvents"] = json!(99);
-        assert!(verify_safety_record(&tampered, &kp.public_key())
-            .unwrap()
-            .is_none());
+        assert!(verify_safety_record(
+            &tampered,
+            kd(&tampered, &kp.public_key()),
+            SafetyRecordCheck::default(),
+            "2026-03-01T00:00:00Z"
+        )
+        .unwrap()
+        .is_none());
 
         // Tamper detection in the ledger itself.
         let mut entries = log.entries().to_vec();
@@ -6093,6 +7843,7 @@ mod tests {
         let encoded = crate::status_list::encode_bitstring(&bits).unwrap();
         let status_list = json!({
             "id": "https://fleet.example.com/status/1",
+            "issuer": did,
             "type": ["VerifiableCredential", "BitstringStatusListCredential"],
             "credentialSubject": {
                 "type": "BitstringStatusList",
@@ -6115,6 +7866,17 @@ mod tests {
         assert!(
             !check_credential_status(&with_status, &clear_list, STATUS_PURPOSE_REVOCATION).unwrap()
         );
+
+        // A list from another issuer, or a list the entry does not name, cannot
+        // answer: an error, never "not revoked".
+        let mut foreign = status_list.clone();
+        foreign["issuer"] = json!("did:web:someone-else.example.com");
+        assert!(
+            check_credential_status(&with_status, &foreign, STATUS_PURPOSE_REVOCATION).is_err()
+        );
+        let mut other = status_list.clone();
+        other["id"] = json!("https://fleet.example.com/status/2");
+        assert!(check_credential_status(&with_status, &other, STATUS_PURPOSE_REVOCATION).is_err());
     }
 
     // Cross-language interop: Rust reproduces the exact frame hash Python pinned.
@@ -6229,6 +7991,7 @@ mod tests {
                 frame_hash: frame_hash.clone(),
                 captured_at: Some("2026-01-01T00:00:00Z".into()),
                 log_head: Some("uHEAD".into()),
+                log_count: None,
                 valid_from: "2026-01-01T00:00:00Z".into(),
                 valid_until: None,
             },
@@ -6236,39 +7999,48 @@ mod tests {
         .unwrap();
 
         // Verify the proof and the embedded provenance, and recompute the frame.
-        let subject = verify_perception_attestation(&cred, &kp.public_key(), Some(frame))
-            .unwrap()
-            .expect("perception attestation verifies");
+        let subject =
+            verify_perception_attestation(&cred, kd(&cred, &kp.public_key()), Some(frame), TNOW)
+                .unwrap()
+                .expect("perception attestation verifies");
         assert_eq!(subject["sensorId"], json!("cam-front"));
         assert_eq!(subject["frameHash"], json!(frame_hash));
         assert_eq!(subject["logHead"], json!("uHEAD"));
 
         // Verify without the raw frame still passes (proof only).
-        assert!(verify_perception_attestation(&cred, &kp.public_key(), None)
-            .unwrap()
-            .is_some());
+        assert!(
+            verify_perception_attestation(&cred, kd(&cred, &kp.public_key()), None, TNOW)
+                .unwrap()
+                .is_some()
+        );
 
         // A different frame than the one attested is rejected.
-        assert!(
-            verify_perception_attestation(&cred, &kp.public_key(), Some(b"other-frame"))
-                .unwrap()
-                .is_none()
-        );
+        assert!(verify_perception_attestation(
+            &cred,
+            kd(&cred, &kp.public_key()),
+            Some(b"other-frame"),
+            TNOW
+        )
+        .unwrap()
+        .is_none());
 
         // Tampered subject fails the proof.
         let mut tampered = cred.clone();
         tampered["credentialSubject"]["sensorId"] = json!("cam-rear");
-        assert!(
-            verify_perception_attestation(&tampered, &kp.public_key(), None)
-                .unwrap()
-                .is_none()
-        );
+        assert!(verify_perception_attestation(
+            &tampered,
+            kd(&tampered, &kp.public_key()),
+            None,
+            TNOW
+        )
+        .unwrap()
+        .is_none());
 
         // Wrong type rejected.
         let mut wrong = cred.clone();
         wrong["type"] = json!(["VerifiableCredential"]);
         assert!(
-            verify_perception_attestation(&wrong, &kp.public_key(), None)
+            verify_perception_attestation(&wrong, kd(&wrong, &kp.public_key()), None, TNOW)
                 .unwrap()
                 .is_none()
         );
@@ -6283,6 +8055,7 @@ mod tests {
                 frame_hash: frame_hash.clone(),
                 captured_at: None,
                 log_head: None,
+                log_count: None,
                 valid_from: "2026-01-01T00:00:00Z".into(),
                 valid_until: None,
             },
@@ -6297,6 +8070,7 @@ mod tests {
                 frame_hash: String::new(),
                 captured_at: None,
                 log_head: None,
+                log_count: None,
                 valid_from: "2026-01-01T00:00:00Z".into(),
                 valid_until: None,
             },
@@ -6318,9 +8092,16 @@ mod tests {
         let robot_pub = jwk_pub(&vector["robot_public_key_jwk"]);
         let lease = vector["delegation_lease_credential"].clone();
 
-        let subject = verify_delegation_lease(&lease, &robot_pub, None, None)
-            .unwrap()
-            .expect("the Python lease interop vector must verify in Rust");
+        let subject = verify_delegation_lease(
+            &lease,
+            kd(&lease, &robot_pub),
+            "did:web:robot.example.com",
+            None,
+            None,
+            "2026-06-01T00:00:00Z",
+        )
+        .unwrap()
+        .expect("the Python lease interop vector must verify in Rust");
         assert_eq!(subject["leaseId"], json!("lease-vector-1"));
     }
 
@@ -6348,7 +8129,7 @@ mod tests {
             &keys,
             2,
             None,
-            None,
+            vector["quorum_now"].as_str().unwrap(),
         )
         .unwrap();
         assert!(
@@ -6384,10 +8165,16 @@ mod tests {
         .unwrap();
 
         // Round-trip verify, in-window.
-        let subject =
-            verify_delegation_lease(&lease, &kp.public_key(), Some("2026-01-01T00:30:00Z"), None)
-                .unwrap()
-                .expect("lease verifies in window");
+        let subject = verify_delegation_lease(
+            &lease,
+            kd(&lease, &kp.public_key()),
+            "did:web:robot.example.com",
+            None,
+            None,
+            "2026-01-01T00:30:00Z",
+        )
+        .unwrap()
+        .expect("lease verifies in window");
         assert_eq!(subject["leaseId"], json!("lease-1"));
 
         // Permits a within-scope action, denies an out-of-scope one.
@@ -6399,8 +8186,11 @@ mod tests {
                 ..Default::default()
             },
             Some(&lease),
-            Some("2026-01-01T00:30:00Z"),
-        ));
+            kd(&lease, &kp.public_key()),
+            None,
+            "2026-01-01T00:30:00Z",
+        )
+        .unwrap());
         assert!(!lease_permits(
             &subject,
             &PhysicalAction {
@@ -6408,15 +8198,20 @@ mod tests {
                 ..Default::default()
             },
             Some(&lease),
-            Some("2026-01-01T00:30:00Z"),
-        ));
+            kd(&lease, &kp.public_key()),
+            None,
+            "2026-01-01T00:30:00Z",
+        )
+        .unwrap());
 
         // Expired window: verify fails and the lease no longer permits.
         assert!(verify_delegation_lease(
             &lease,
-            &kp.public_key(),
-            Some("2026-01-01T02:00:00Z"),
+            kd(&lease, &kp.public_key()),
+            "did:web:robot.example.com",
             None,
+            None,
+            "2026-01-01T02:00:00Z"
         )
         .unwrap()
         .is_none());
@@ -6427,17 +8222,25 @@ mod tests {
                 ..Default::default()
             },
             Some(&lease),
-            Some("2026-01-01T02:00:00Z"),
-        ));
+            kd(&lease, &kp.public_key()),
+            None,
+            "2026-01-01T02:00:00Z",
+        )
+        .unwrap());
 
         // Tamper and wrong type rejected.
         let mut tampered = lease.clone();
         tampered["credentialSubject"]["leaseId"] = json!("lease-other");
-        assert!(
-            verify_delegation_lease(&tampered, &kp.public_key(), None, None)
-                .unwrap()
-                .is_none()
-        );
+        assert!(verify_delegation_lease(
+            &tampered,
+            kd(&tampered, &kp.public_key()),
+            "did:web:robot.example.com",
+            None,
+            None,
+            "2026-01-01T00:30:00Z"
+        )
+        .unwrap()
+        .is_none());
     }
 
     #[test]
@@ -6470,9 +8273,11 @@ mod tests {
         .unwrap();
         assert!(verify_delegation_lease(
             &narrower,
-            &child_kp.public_key(),
-            None,
+            kd(&narrower, &child_kp.public_key()),
+            "did:web:robot.example.com",
             Some(&parent_scope),
+            None,
+            "2026-01-01T00:30:00Z"
         )
         .unwrap()
         .is_some());
@@ -6497,9 +8302,11 @@ mod tests {
         .unwrap();
         assert!(verify_delegation_lease(
             &wider,
-            &parent_kp.public_key(),
-            None,
+            kd(&wider, &parent_kp.public_key()),
+            "did:web:robot.example.com",
             Some(&parent_scope),
+            None,
+            "2026-01-01T00:30:00Z"
         )
         .unwrap()
         .is_none());
@@ -6545,33 +8352,62 @@ mod tests {
         ];
 
         // Two distinct approvers meet a threshold of 2.
-        let (ok, approvers) =
-            verify_action_authorization(&[ap1.clone(), ap2], action, robot, &keys, 2, None, None)
-                .unwrap();
+        let (ok, approvers) = verify_action_authorization(
+            &[ap1.clone(), ap2],
+            action,
+            robot,
+            &keys,
+            2,
+            None,
+            "2026-01-01T00:01:00Z",
+        )
+        .unwrap();
         assert!(ok);
         assert_eq!(approvers, vec![a1.to_string(), a2.to_string()]);
 
         // Duplicate approvals from one approver count once: threshold 2 not met.
         let dup = build(&s1, a1, APPROVE);
-        let (ok2, approvers2) =
-            verify_action_authorization(&[ap1.clone(), dup], action, robot, &keys, 2, None, None)
-                .unwrap();
+        let (ok2, approvers2) = verify_action_authorization(
+            &[ap1.clone(), dup],
+            action,
+            robot,
+            &keys,
+            2,
+            None,
+            "2026-01-01T00:01:00Z",
+        )
+        .unwrap();
         assert!(!ok2);
         assert_eq!(approvers2, vec![a1.to_string()]);
 
         // A single valid approver does not meet a threshold of 2.
-        let (ok3, _) =
-            verify_action_authorization(&[ap1], action, robot, &keys, 2, None, None).unwrap();
+        let (ok3, _) = verify_action_authorization(
+            &[ap1],
+            action,
+            robot,
+            &keys,
+            2,
+            None,
+            "2026-01-01T00:01:00Z",
+        )
+        .unwrap();
         assert!(!ok3);
 
-        // A rejection is never counted as an approval.
+        // A rejection vetoes the action (each approver's latest decision counts).
         let rej = build(&s1, a1, REJECT);
         let approve2 = build(&s2, a2, APPROVE);
-        let (ok4, approvers4) =
-            verify_action_authorization(&[rej, approve2], action, robot, &keys, 2, None, None)
-                .unwrap();
+        let (ok4, approvers4) = verify_action_authorization(
+            &[rej, approve2],
+            action,
+            robot,
+            &keys,
+            2,
+            None,
+            "2026-01-01T00:01:00Z",
+        )
+        .unwrap();
         assert!(!ok4);
-        assert_eq!(approvers4, vec![a2.to_string()]);
+        assert!(approvers4.is_empty());
     }
 
     // Cross-language interop: Rust verifies the Python-signed ownership transfer
@@ -6582,7 +8418,7 @@ mod tests {
         let owner_pub = jwk_pub(&vector["ownership_transfer_owner_key"]);
         let cred = vector["ownership_transfer_credential"].clone();
 
-        let subject = verify_ownership_transfer(&cred, &owner_pub)
+        let subject = verify_ownership_transfer(&cred, kd(&cred, &owner_pub), None, TNOW)
             .unwrap()
             .expect("the Python ownership-transfer interop vector must verify in Rust");
         assert_eq!(subject["toOwner"], json!("did:web:owner-b.example.com"));
@@ -6596,7 +8432,7 @@ mod tests {
         let robot_pub = jwk_pub(&vector["robot_public_key_jwk"]);
         let cred = vector["key_rotation_credential"].clone();
 
-        let subject = verify_key_rotation(&cred, &robot_pub)
+        let subject = verify_key_rotation(&cred, Keys::Bare(&robot_pub), None, TNOW)
             .unwrap()
             .expect("the Python key-rotation interop vector must verify in Rust");
         assert_eq!(
@@ -6613,7 +8449,7 @@ mod tests {
         let authority_pub = jwk_pub(&vector["decommission_authority_key"]);
         let cred = vector["decommission_credential"].clone();
 
-        let subject = verify_decommission(&cred, &authority_pub, None)
+        let subject = verify_decommission(&cred, kd(&cred, &authority_pub), None, None, TNOW)
             .unwrap()
             .expect("the Python decommission interop vector must verify in Rust");
         assert_eq!(subject["reason"], json!("end of service life"));
@@ -6633,6 +8469,7 @@ mod tests {
         let transfer = build_ownership_transfer(
             &owner_a_seed,
             &BuildOwnershipTransfer {
+                credential_id: "urn:uuid:00000000-0000-4000-8000-000000000101".into(),
                 issuer_did: owner_a.into(),
                 robot_did: robot.into(),
                 to_owner: owner_b.into(),
@@ -6643,18 +8480,21 @@ mod tests {
         )
         .unwrap();
 
-        let subject = verify_ownership_transfer(&transfer, &a.public_key())
-            .unwrap()
-            .expect("transfer verifies under the current owner key");
+        let subject =
+            verify_ownership_transfer(&transfer, kd(&transfer, &a.public_key()), None, TNOW)
+                .unwrap()
+                .expect("transfer verifies under the current owner key");
         assert_eq!(subject["fromOwner"], json!(owner_a));
         assert_eq!(subject["toOwner"], json!(owner_b));
 
         // Wrong type rejected.
         let mut wrong = transfer.clone();
         wrong["type"] = json!(["VerifiableCredential"]);
-        assert!(verify_ownership_transfer(&wrong, &a.public_key())
-            .unwrap()
-            .is_none());
+        assert!(
+            verify_ownership_transfer(&wrong, kd(&wrong, &a.public_key()), None, TNOW)
+                .unwrap()
+                .is_none()
+        );
 
         // The issuer must equal fromOwner: forge a transfer whose issuer is not the
         // declared seller and re-sign it. It must be rejected even with a valid
@@ -6662,6 +8502,7 @@ mod tests {
         let forged = build_ownership_transfer(
             &owner_b_seed,
             &BuildOwnershipTransfer {
+                credential_id: "urn:uuid:00000000-0000-4000-8000-000000000102".into(),
                 issuer_did: owner_b.into(),
                 robot_did: robot.into(),
                 to_owner: "did:web:owner-c.example.com".into(),
@@ -6672,9 +8513,11 @@ mod tests {
             },
         )
         .unwrap();
-        assert!(verify_ownership_transfer(&forged, &b.public_key())
-            .unwrap()
-            .is_none());
+        assert!(
+            verify_ownership_transfer(&forged, kd(&forged, &b.public_key()), None, TNOW)
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]
@@ -6693,6 +8536,7 @@ mod tests {
         let t1 = build_ownership_transfer(
             &owner_a_seed,
             &BuildOwnershipTransfer {
+                credential_id: "urn:uuid:00000000-0000-4000-8000-000000000103".into(),
                 issuer_did: owner_a.into(),
                 robot_did: robot.into(),
                 to_owner: owner_b.into(),
@@ -6705,11 +8549,12 @@ mod tests {
         let t2 = build_ownership_transfer(
             &owner_b_seed,
             &BuildOwnershipTransfer {
+                credential_id: "urn:uuid:00000000-0000-4000-8000-000000000104".into(),
                 issuer_did: owner_b.into(),
                 robot_did: robot.into(),
                 to_owner: owner_c.into(),
                 from_owner: None,
-                prev_transfer_id: Some("transfer-1".into()),
+                prev_transfer_id: Some("urn:uuid:00000000-0000-4000-8000-000000000103".into()),
                 valid_from: "2026-02-01T00:00:00Z".into(),
             },
         )
@@ -6731,19 +8576,37 @@ mod tests {
         ];
 
         // A clean two-link chain rooted at owner A ends at owner C.
-        let (ok, current) =
-            verify_custody_chain(&[t1.clone(), t2.clone()], &keys, Some(owner_a)).unwrap();
+        let (ok, current) = verify_custody_chain(
+            &[t1.clone(), t2.clone()],
+            &keys,
+            "did:web:robot.example.com",
+            Some(owner_a),
+            "2026-03-01T00:00:00Z",
+        )
+        .unwrap();
         assert!(ok);
         assert_eq!(current.as_deref(), Some(owner_c));
 
         // A wrong declared origin breaks the first link.
-        let (bad_origin, _) =
-            verify_custody_chain(&[t1.clone(), t2.clone()], &keys, Some(owner_c)).unwrap();
+        let (bad_origin, _) = verify_custody_chain(
+            &[t1.clone(), t2.clone()],
+            &keys,
+            "did:web:robot.example.com",
+            Some(owner_c),
+            "2026-03-01T00:00:00Z",
+        )
+        .unwrap();
         assert!(!bad_origin);
 
         // A gap (link two without link one) breaks the toOwner -> fromOwner join.
-        let (gap, _) =
-            verify_custody_chain(std::slice::from_ref(&t2), &keys, Some(owner_a)).unwrap();
+        let (gap, _) = verify_custody_chain(
+            std::slice::from_ref(&t2),
+            &keys,
+            "did:web:robot.example.com",
+            Some(owner_a),
+            "2026-03-01T00:00:00Z",
+        )
+        .unwrap();
         assert!(!gap);
 
         // A missing key for an issuer fails the chain.
@@ -6751,7 +8614,14 @@ mod tests {
             did: owner_a.into(),
             public_key: a.public_key().to_vec(),
         }];
-        let (no_key, _) = verify_custody_chain(&[t1, t2], &partial, Some(owner_a)).unwrap();
+        let (no_key, _) = verify_custody_chain(
+            &[t1, t2],
+            &partial,
+            "did:web:robot.example.com",
+            Some(owner_a),
+            "2026-03-01T00:00:00Z",
+        )
+        .unwrap();
         assert!(!no_key);
     }
 
@@ -6777,23 +8647,27 @@ mod tests {
         )
         .unwrap();
 
-        let subject = verify_key_rotation(&r1, &k1.public_key())
+        let subject = verify_key_rotation(&r1, Keys::Bare(&k1.public_key()), None, TNOW)
             .unwrap()
             .expect("rotation verifies under the old key");
         assert_eq!(subject["previousKey"], json!(k1.public_multikey()));
         assert_eq!(subject["newKey"], json!(k2.public_multikey()));
 
         // The new key cannot verify a rotation that the old key signed.
-        assert!(verify_key_rotation(&r1, &k2.public_key())
-            .unwrap()
-            .is_none());
+        assert!(
+            verify_key_rotation(&r1, Keys::Bare(&k2.public_key()), None, TNOW)
+                .unwrap()
+                .is_none()
+        );
 
         // Wrong type rejected.
         let mut wrong = r1.clone();
         wrong["type"] = json!(["VerifiableCredential"]);
-        assert!(verify_key_rotation(&wrong, &k1.public_key())
-            .unwrap()
-            .is_none());
+        assert!(
+            verify_key_rotation(&wrong, Keys::Bare(&k1.public_key()), None, TNOW)
+                .unwrap()
+                .is_none()
+        );
 
         // Rotate k2 -> k3, signed by k2, forming a history.
         let r2 = build_key_rotation(
@@ -6807,33 +8681,24 @@ mod tests {
         )
         .unwrap();
 
-        let public_keys = vec![
-            KeyEntry {
-                multibase: k1.public_multikey(),
-                public_key: k1.public_key().to_vec(),
-            },
-            KeyEntry {
-                multibase: k2.public_multikey(),
-                public_key: k2.public_key().to_vec(),
-            },
-            KeyEntry {
-                multibase: k3.public_multikey(),
-                public_key: k3.public_key().to_vec(),
-            },
-        ];
-
         let (ok, current) = verify_key_history(
             &[r1.clone(), r2.clone()],
             &k1.public_multikey(),
-            &public_keys,
+            None,
+            "2026-03-01T00:00:00Z",
         )
         .unwrap();
         assert!(ok);
         assert_eq!(current.as_deref(), Some(k3.public_multikey().as_str()));
 
         // A wrong origin key breaks the first previousKey match.
-        let (bad_origin, _) =
-            verify_key_history(&[r1, r2], &k3.public_multikey(), &public_keys).unwrap();
+        let (bad_origin, _) = verify_key_history(
+            &[r1, r2],
+            &k3.public_multikey(),
+            None,
+            "2026-03-01T00:00:00Z",
+        )
+        .unwrap();
         assert!(!bad_origin);
     }
 
@@ -6859,29 +8724,41 @@ mod tests {
 
         let mut trusted = HashSet::new();
         trusted.insert(authority.to_string());
-        let subject = verify_decommission(&cred, &kp.public_key(), Some(&trusted))
-            .unwrap()
-            .expect("a trusted authority decommission verifies");
+        let subject = verify_decommission(
+            &cred,
+            kd(&cred, &kp.public_key()),
+            Some(&trusted),
+            None,
+            TNOW,
+        )
+        .unwrap()
+        .expect("a trusted authority decommission verifies");
         assert_eq!(subject["decommissionedBy"], json!(authority));
 
         // An untrusted issuer is rejected even with a valid proof.
         let mut other = HashSet::new();
         other.insert("did:web:someone-else.example.com".to_string());
-        assert!(verify_decommission(&cred, &kp.public_key(), Some(&other))
-            .unwrap()
-            .is_none());
+        assert!(
+            verify_decommission(&cred, kd(&cred, &kp.public_key()), Some(&other), None, TNOW)
+                .unwrap()
+                .is_none()
+        );
 
         // No trusted-authority set: a valid proof verifies.
-        assert!(verify_decommission(&cred, &kp.public_key(), None)
-            .unwrap()
-            .is_some());
+        assert!(
+            verify_decommission(&cred, kd(&cred, &kp.public_key()), None, None, TNOW)
+                .unwrap()
+                .is_some()
+        );
 
         // Wrong type rejected.
         let mut wrong = cred.clone();
         wrong["type"] = json!(["VerifiableCredential"]);
-        assert!(verify_decommission(&wrong, &kp.public_key(), None)
-            .unwrap()
-            .is_none());
+        assert!(
+            verify_decommission(&wrong, kd(&wrong, &kp.public_key()), None, None, TNOW)
+                .unwrap()
+                .is_none()
+        );
 
         // reason is required at build time.
         assert!(build_decommission(
@@ -6932,7 +8809,7 @@ mod tests {
                 "motionDigest": {"withinEnvelope": false, "samples": 120}
             }
         });
-        let report = check_conformance(&[breaching.clone()], "iso-ts-15066").unwrap();
+        let report = check_conformance(std::slice::from_ref(&breaching), "iso-ts-15066").unwrap();
         let monitoring = report["requirements"]
             .as_array()
             .unwrap()
@@ -7051,9 +8928,10 @@ mod tests {
         .unwrap();
 
         // Round-trip: a well-formed attestation verifies and surfaces the subject.
-        let subject = verify_conformance_attestation(&att, &kp.public_key())
-            .unwrap()
-            .expect("a valid conformance attestation verifies");
+        let subject =
+            verify_conformance_attestation(&att, kd(&att, &kp.public_key()), None, None, TNOW)
+                .unwrap()
+                .expect("a valid conformance attestation verifies");
         assert_eq!(subject["profileId"], json!("eu-ai-act-high-risk"));
         assert_eq!(subject["conforms"], json!(true));
         assert_eq!(
@@ -7063,25 +8941,41 @@ mod tests {
 
         // Wrong key is rejected.
         let wrong_kp = Ed25519KeyPair::from_seed(&[88u8; 32]);
-        assert!(verify_conformance_attestation(&att, &wrong_kp.public_key())
-            .unwrap()
-            .is_none());
+        assert!(verify_conformance_attestation(
+            &att,
+            kd(&att, &wrong_kp.public_key()),
+            None,
+            None,
+            TNOW
+        )
+        .unwrap()
+        .is_none());
 
         // A tampered embedded report no longer matches the bound digest.
         let mut tampered = att.clone();
         tampered["credentialSubject"]["report"]["conforms"] = json!(false);
-        assert!(verify_conformance_attestation(&tampered, &kp.public_key())
-            .unwrap()
-            .is_none());
+        assert!(verify_conformance_attestation(
+            &tampered,
+            kd(&tampered, &kp.public_key()),
+            None,
+            None,
+            TNOW
+        )
+        .unwrap()
+        .is_none());
 
         // Wrong type is rejected.
         let mut wrong_type = att.clone();
         wrong_type["type"] = json!(["VerifiableCredential"]);
-        assert!(
-            verify_conformance_attestation(&wrong_type, &kp.public_key())
-                .unwrap()
-                .is_none()
-        );
+        assert!(verify_conformance_attestation(
+            &wrong_type,
+            kd(&wrong_type, &kp.public_key()),
+            None,
+            None,
+            TNOW
+        )
+        .unwrap()
+        .is_none());
 
         // robot_did is required at build time.
         assert!(build_conformance_attestation(
@@ -7129,8 +9023,14 @@ mod tests {
         assert!(is_pq(&cred));
 
         // (a) dual verify auto-detected from the proof, with the ML-DSA multikey.
-        let ok = verify_robot_credential(&cred, &ed_pub, Some(ml_multikey.as_bytes()))
-            .expect("the Python hybrid PQ interop vector must verify in Rust");
+        let ok = verify_robot_credential(
+            &cred,
+            kd(&cred, &ed_pub),
+            Some(ml_multikey.as_bytes()),
+            None,
+            TNOW,
+        )
+        .expect("the Python hybrid PQ interop vector must verify in Rust");
         assert!(ok);
 
         // verify_pq accepts the multikey string form directly.
@@ -7168,15 +9068,25 @@ mod tests {
 
         // Round-trip: both signatures validate under the correct keys.
         assert!(verify_pq(&signed, &kp.public_key(), &ml.public_key()).unwrap());
-        assert!(
-            verify_robot_credential(&signed, &kp.public_key(), Some(&ml.public_key())).unwrap()
-        );
+        assert!(verify_robot_credential(
+            &signed,
+            kd(&signed, &kp.public_key()),
+            Some(&ml.public_key()),
+            None,
+            TNOW
+        )
+        .unwrap());
 
         // The multikey string form is accepted too (as UTF-8 bytes).
         let ml_mk = multikey::encode_mldsa44_public(&ml.public_key()).unwrap();
-        assert!(
-            verify_robot_credential(&signed, &kp.public_key(), Some(ml_mk.as_bytes())).unwrap()
-        );
+        assert!(verify_robot_credential(
+            &signed,
+            kd(&signed, &kp.public_key()),
+            Some(ml_mk.as_bytes()),
+            None,
+            TNOW
+        )
+        .unwrap());
 
         // Tampering the body breaks verification.
         let mut tampered = signed.clone();
@@ -7192,7 +9102,10 @@ mod tests {
         assert!(!verify_pq(&signed, &kp.public_key(), &other_ml.public_key()).unwrap());
 
         // A hybrid credential without the ML-DSA key returns false, not true.
-        assert!(!verify_robot_credential(&signed, &kp.public_key(), None).unwrap());
+        assert!(
+            !verify_robot_credential(&signed, kd(&signed, &kp.public_key()), None, None, TNOW)
+                .unwrap()
+        );
 
         // Downgrade by extraction: an attacker strips the proof set to the lone
         // standalone classical proof. A verifier that supplies the ML-DSA key
@@ -7207,12 +9120,26 @@ mod tests {
         stripped["proof"] = classical_proof;
         assert!(!is_pq(&stripped));
         assert!(
-            !verify_robot_credential(&stripped, &kp.public_key(), Some(&ml.public_key())).unwrap(),
+            !verify_robot_credential(
+                &stripped,
+                kd(&stripped, &kp.public_key()),
+                Some(&ml.public_key()),
+                None,
+                TNOW
+            )
+            .unwrap(),
             "a stripped proof set must not verify when the caller requires post-quantum"
         );
         // The extracted classical proof is genuine, so a caller that only does
         // classical verification (no ML-DSA key) still accepts it.
-        assert!(verify_robot_credential(&stripped, &kp.public_key(), None).unwrap());
+        assert!(verify_robot_credential(
+            &stripped,
+            kd(&stripped, &kp.public_key()),
+            None,
+            None,
+            TNOW
+        )
+        .unwrap());
     }
 
     #[test]
@@ -7224,11 +9151,25 @@ mod tests {
 
         assert!(!is_pq(&classical));
         // A classical credential verifies through the dual path with no ML-DSA key.
-        assert!(verify_robot_credential(&classical, &kp.public_key(), None).unwrap());
+        assert!(verify_robot_credential(
+            &classical,
+            kd(&classical, &kp.public_key()),
+            None,
+            None,
+            TNOW
+        )
+        .unwrap());
 
         // A wrong key still fails.
         let other = Ed25519KeyPair::from_seed(&[7u8; 32]);
-        assert!(!verify_robot_credential(&classical, &other.public_key(), None).unwrap());
+        assert!(!verify_robot_credential(
+            &classical,
+            kd(&classical, &other.public_key()),
+            None,
+            None,
+            TNOW
+        )
+        .unwrap());
     }
 
     #[test]
@@ -7239,7 +9180,14 @@ mod tests {
         let ml = MlDsa44KeyPair::generate().unwrap();
 
         let classical = classical_robot_credential(issuer, &seed);
-        assert!(verify_robot_credential(&classical, &kp.public_key(), None).unwrap());
+        assert!(verify_robot_credential(
+            &classical,
+            kd(&classical, &kp.public_key()),
+            None,
+            None,
+            TNOW
+        )
+        .unwrap());
 
         let migrated = migrate_to_pq(&classical, &seed, &ml, "2026-03-01T00:00:00Z").unwrap();
         assert!(is_pq(&migrated));
@@ -7248,9 +9196,14 @@ mod tests {
             migrated["credentialSubject"],
             classical["credentialSubject"]
         );
-        assert!(
-            verify_robot_credential(&migrated, &kp.public_key(), Some(&ml.public_key())).unwrap()
-        );
+        assert!(verify_robot_credential(
+            &migrated,
+            kd(&migrated, &kp.public_key()),
+            Some(&ml.public_key()),
+            None,
+            TNOW
+        )
+        .unwrap());
     }
 
     // Cross-language interop: Rust verifies the Python-signed embodiment continuity
@@ -7264,7 +9217,14 @@ mod tests {
             .expect("embodiment_chain array")
             .clone();
 
-        let (ok, current) = verify_continuity_chain(&chain, &agent_pub, None).unwrap();
+        let (ok, current) = verify_continuity_chain(
+            &chain,
+            Keys::Resolver(&any_did(&agent_pub)),
+            None,
+            None,
+            "2026-06-01T00:00:00Z",
+        )
+        .unwrap();
         assert!(ok, "the Python embodiment chain must verify in Rust");
         assert_eq!(
             current.as_deref(),
@@ -7299,7 +9259,7 @@ mod tests {
         )
         .unwrap();
 
-        let subject = verify_embodiment(&cred, &agent.public_key())
+        let subject = verify_embodiment(&cred, kd(&cred, &agent.public_key()), None, TNOW)
             .unwrap()
             .expect("embodiment verifies under the agent key");
         assert_eq!(subject["body"], json!(body_a));
@@ -7319,9 +9279,11 @@ mod tests {
             );
             data_integrity::sign(&bare, &other_seed, &opts).unwrap()
         };
-        assert!(verify_embodiment(&forged, &other.public_key())
-            .unwrap()
-            .is_none());
+        assert!(
+            verify_embodiment(&forged, kd(&forged, &other.public_key()), None, TNOW)
+                .unwrap()
+                .is_none()
+        );
     }
 
     #[test]
@@ -7361,16 +9323,27 @@ mod tests {
 
         // A clean two-link chain ends at body-b: the first link opens on body-a
         // and the second link's fromBody re-binds to it.
-        let (ok, current) =
-            verify_continuity_chain(&[e1.clone(), e2.clone()], &agent.public_key(), None).unwrap();
+        let (ok, current) = verify_continuity_chain(
+            &[e1.clone(), e2.clone()],
+            Keys::Resolver(&any_did(&agent.public_key())),
+            None,
+            None,
+            "2026-06-01T00:00:00Z",
+        )
+        .unwrap();
         assert!(ok);
         assert_eq!(current.as_deref(), Some(body_b));
 
         // Declaring the wrong origin body breaks the first link, since the first
         // link's fromBody must match the origin when given.
-        let (bad_origin, _) =
-            verify_continuity_chain(&[e1.clone(), e2.clone()], &agent.public_key(), Some(body_b))
-                .unwrap();
+        let (bad_origin, _) = verify_continuity_chain(
+            &[e1.clone(), e2.clone()],
+            Keys::Resolver(&any_did(&agent.public_key())),
+            Some(body_b),
+            None,
+            "2026-06-01T00:00:00Z",
+        )
+        .unwrap();
         assert!(!bad_origin);
 
         // A broken link (second link's fromBody does not match the first's body)
@@ -7387,8 +9360,14 @@ mod tests {
             },
         )
         .unwrap();
-        let (bad_link, _) =
-            verify_continuity_chain(&[e1.clone(), broken], &agent.public_key(), None).unwrap();
+        let (bad_link, _) = verify_continuity_chain(
+            &[e1.clone(), broken],
+            Keys::Resolver(&any_did(&agent.public_key())),
+            None,
+            None,
+            "2026-06-01T00:00:00Z",
+        )
+        .unwrap();
         assert!(!bad_link);
 
         // Every link must verify under the SAME agent key: a link signed by a
@@ -7405,11 +9384,22 @@ mod tests {
             },
         )
         .unwrap();
-        assert!(verify_embodiment(&e2_stranger, &stranger.public_key())
-            .unwrap()
-            .is_some());
-        let (mixed_keys, _) =
-            verify_continuity_chain(&[e1, e2_stranger], &agent.public_key(), None).unwrap();
+        assert!(verify_embodiment(
+            &e2_stranger,
+            kd(&e2_stranger, &stranger.public_key()),
+            None,
+            "2026-06-01T00:00:00Z"
+        )
+        .unwrap()
+        .is_some());
+        let (mixed_keys, _) = verify_continuity_chain(
+            &[e1, e2_stranger],
+            Keys::Resolver(&any_did(&agent.public_key())),
+            None,
+            None,
+            "2026-06-01T00:00:00Z",
+        )
+        .unwrap();
         assert!(!mixed_keys);
     }
 
@@ -7500,7 +9490,8 @@ mod tests {
         let keys = actor_keys_from_vector(&vector["custody_actor_keys"]);
         let origin = vector["custody_origin_actor"].as_str().unwrap();
 
-        let (ok, current) = verify_handoff_chain(&chain, &keys, Some(origin)).unwrap();
+        let (ok, current) =
+            verify_handoff_chain(&chain, &keys, "tote-42", Some(origin), false, TNOW).unwrap();
         assert!(ok, "the Python custody chain must verify in Rust");
         assert_eq!(
             current.as_deref(),
@@ -7530,6 +9521,9 @@ mod tests {
         let cred = build_handoff(
             &robot_seed,
             &BuildHandoff {
+                release: None,
+                prev_handoff_id: None,
+                credential_id: "urn:uuid:00000000-0000-4000-8000-000000000105".into(),
                 task_id: "tote-42".into(),
                 from_actor: worker.into(),
                 to_actor: robot_a.into(),
@@ -7540,9 +9534,14 @@ mod tests {
         )
         .unwrap();
 
-        let subject = verify_handoff(&cred, &robot.public_key())
-            .unwrap()
-            .expect("handoff verifies under the receiver key");
+        let subject = verify_handoff(
+            &cred,
+            kd(&cred, &robot.public_key()),
+            HandoffCheck::default(),
+            TNOW,
+        )
+        .unwrap()
+        .expect("handoff verifies under the receiver key");
         assert_eq!(subject["fromActor"], json!(worker));
         assert_eq!(subject["toActor"], json!(robot_a));
 
@@ -7560,9 +9559,14 @@ mod tests {
             );
             data_integrity::sign(&bare, &other_seed, &opts).unwrap()
         };
-        assert!(verify_handoff(&forged, &other.public_key())
-            .unwrap()
-            .is_none());
+        assert!(verify_handoff(
+            &forged,
+            kd(&forged, &other.public_key()),
+            HandoffCheck::default(),
+            TNOW
+        )
+        .unwrap()
+        .is_none());
     }
 
     #[test]
@@ -7578,6 +9582,9 @@ mod tests {
         let h1 = build_handoff(
             &a_seed,
             &BuildHandoff {
+                release: None,
+                prev_handoff_id: None,
+                credential_id: "urn:uuid:00000000-0000-4000-8000-000000000106".into(),
                 task_id: "tote-42".into(),
                 from_actor: worker.into(),
                 to_actor: robot_a.into(),
@@ -7590,6 +9597,9 @@ mod tests {
         let h2 = build_handoff(
             &b_seed,
             &BuildHandoff {
+                release: None,
+                prev_handoff_id: Some("urn:uuid:00000000-0000-4000-8000-000000000106".into()),
+                credential_id: "urn:uuid:00000000-0000-4000-8000-000000000107".into(),
                 task_id: "tote-42".into(),
                 from_actor: robot_a.into(),
                 to_actor: robot_b.into(),
@@ -7613,14 +9623,28 @@ mod tests {
 
         // A clean two-link chain ends holding at robot-b: the first link's
         // fromActor is the origin worker and the second link re-binds to robot-a.
-        let (ok, current) =
-            verify_handoff_chain(&[h1.clone(), h2.clone()], &keys, Some(worker)).unwrap();
+        let (ok, current) = verify_handoff_chain(
+            &[h1.clone(), h2.clone()],
+            &keys,
+            "tote-42",
+            Some(worker),
+            false,
+            TNOW,
+        )
+        .unwrap();
         assert!(ok);
         assert_eq!(current.as_deref(), Some(robot_b));
 
         // Declaring the wrong origin actor breaks the first link.
-        let (bad_origin, _) =
-            verify_handoff_chain(&[h1.clone(), h2.clone()], &keys, Some(robot_b)).unwrap();
+        let (bad_origin, _) = verify_handoff_chain(
+            &[h1.clone(), h2.clone()],
+            &keys,
+            "tote-42",
+            Some(robot_b),
+            false,
+            TNOW,
+        )
+        .unwrap();
         assert!(!bad_origin);
 
         // A broken link (second link's fromActor does not match the first's
@@ -7628,6 +9652,9 @@ mod tests {
         let broken = build_handoff(
             &b_seed,
             &BuildHandoff {
+                release: None,
+                prev_handoff_id: Some("urn:uuid:00000000-0000-4000-8000-000000000106".into()),
+                credential_id: "urn:uuid:00000000-0000-4000-8000-000000000108".into(),
                 task_id: "tote-42".into(),
                 from_actor: "did:web:robot-x.example.com".into(),
                 to_actor: robot_b.into(),
@@ -7637,8 +9664,15 @@ mod tests {
             },
         )
         .unwrap();
-        let (bad_link, _) =
-            verify_handoff_chain(&[h1.clone(), broken], &keys, Some(worker)).unwrap();
+        let (bad_link, _) = verify_handoff_chain(
+            &[h1.clone(), broken],
+            &keys,
+            "tote-42",
+            Some(worker),
+            false,
+            TNOW,
+        )
+        .unwrap();
         assert!(!bad_link);
 
         // A missing receiver key for a link fails the chain.
@@ -7646,8 +9680,15 @@ mod tests {
             did: robot_a.into(),
             public_key: a.public_key().to_vec(),
         }];
-        let (no_key, _) =
-            verify_handoff_chain(&[h1.clone(), h2.clone()], &partial, Some(worker)).unwrap();
+        let (no_key, _) = verify_handoff_chain(
+            &[h1.clone(), h2.clone()],
+            &partial,
+            "tote-42",
+            Some(worker),
+            false,
+            TNOW,
+        )
+        .unwrap();
         assert!(!no_key);
 
         // holder_at reports who held the task at a moment: robot-a right after the
@@ -7665,6 +9706,9 @@ mod tests {
         let steady = build_handoff(
             &b_seed,
             &BuildHandoff {
+                release: None,
+                prev_handoff_id: None,
+                credential_id: "urn:uuid:00000000-0000-4000-8000-000000000109".into(),
                 task_id: "tote-42".into(),
                 from_actor: robot_a.into(),
                 to_actor: robot_b.into(),
@@ -7689,19 +9733,46 @@ mod tests {
         let operator_pub = jwk_pub(&vector["access_operator_key"]);
         let robot_pub = jwk_pub(&vector["access_robot_key"]);
 
+        // The request was made at VALID_FROM; a resource checks it within the
+        // 60 s age limit and remembers its nonce.
+        let mut seen = HashSet::new();
         let res = authorize_access(
             &grant,
             &request,
-            &operator_pub,
-            &robot_pub,
-            Some("2026-01-01T00:05:00Z"),
+            kd(&grant, &operator_pub),
+            kd(&request, &robot_pub),
+            RequestReplay::new(&mut seen),
+            "2026-01-01T00:00:30Z",
         )
         .unwrap();
         assert!(
             res.ok,
-            "the Python grant and request must authorize in Rust"
+            "the Python grant and request must authorize in Rust: {:?}",
+            res.reasons
         );
         assert!(res.reasons.is_empty());
+        // A replay of the same request is refused, and so is a stale one.
+        let again = authorize_access(
+            &grant,
+            &request,
+            kd(&grant, &operator_pub),
+            kd(&request, &robot_pub),
+            RequestReplay::new(&mut seen),
+            "2026-01-01T00:00:30Z",
+        )
+        .unwrap();
+        assert!(!again.ok);
+        let mut fresh = HashSet::new();
+        let stale = authorize_access(
+            &grant,
+            &request,
+            kd(&grant, &operator_pub),
+            kd(&request, &robot_pub),
+            RequestReplay::new(&mut fresh),
+            "2026-01-01T00:05:00Z",
+        )
+        .unwrap();
+        assert!(!stale.ok);
     }
 
     // Fused-sensor provenance (Phase 5.18) ---------------------------------
@@ -7720,8 +9791,12 @@ mod tests {
             .map(|v| v.as_str().unwrap().to_string())
             .collect();
         assert_eq!(
-            fusion_inputs_digest(&inputs).unwrap(),
+            fusion_inputs_digest_version(&inputs, INPUTS_DIGEST_V1).unwrap(),
             vector["expected_fusion_inputs_digest"].as_str().unwrap()
+        );
+        assert_eq!(
+            fusion_inputs_digest(&inputs).unwrap(),
+            vector["expected_fusion_inputs_digest_v2"].as_str().unwrap()
         );
 
         assert_eq!(
@@ -7730,13 +9805,13 @@ mod tests {
         );
 
         let cred = vector["fused_perception_attestation"].clone();
-        let subject = verify_fused_attestation(&cred, &robot_pub, None)
+        let subject = verify_fused_attestation(&cred, kd(&cred, &robot_pub), None, TNOW)
             .unwrap()
             .expect("fused attestation verifies");
         assert_eq!(subject["fusionMethod"], "occupancy-grid-v1");
         assert_eq!(
             subject["inputsDigest"].as_str().unwrap(),
-            vector["expected_fusion_inputs_digest"].as_str().unwrap()
+            vector["expected_fusion_inputs_digest_v2"].as_str().unwrap()
         );
     }
 
@@ -7750,7 +9825,7 @@ mod tests {
         let robot_pub = jwk_pub(&vector["robot_public_key_jwk"]);
 
         let chain: Vec<Value> = vector["wear_chain"].as_array().unwrap().clone();
-        let latest = verify_wear_chain(&chain, &robot_pub)
+        let latest = verify_wear_chain(&chain, Keys::Resolver(&any_did(&robot_pub)), TNOW)
             .unwrap()
             .expect("wear chain verifies");
         assert_eq!(latest["wearLevel"].as_f64().unwrap(), 0.3);
@@ -7787,10 +9862,10 @@ mod tests {
         let robot_did = token["credentialSubject"]["robotDid"].as_str().unwrap();
         let tok_subject = verify_consent_token(
             &token,
-            &bystander_pub,
+            kd(&token, &bystander_pub),
             &capture_hash,
             robot_did,
-            Some("2026-01-01T00:05:00Z"),
+            "2026-01-01T00:05:00Z",
         )
         .unwrap()
         .expect("consent token verifies bound to the capture");
@@ -7804,11 +9879,11 @@ mod tests {
         }];
         let ev_subject = verify_consent_evidence(
             &evidence,
-            &robot_pub,
+            kd(&evidence, &robot_pub),
             Some(capture),
-            Some(&[token.clone()]),
+            Some(std::slice::from_ref(&token)),
             Some(&keys),
-            Some("2026-01-01T00:05:00Z"),
+            "2026-01-01T00:05:00Z",
         )
         .unwrap()
         .expect("consent evidence verifies with token and bystander key");
@@ -7820,6 +9895,10 @@ mod tests {
 mod robot_root_identity_tests {
     use super::*;
     use crate::keys::Ed25519KeyPair;
+    #[allow(unused_imports)]
+    use crate::robotics_verify::test_keys::{any_did, kd, TNOW};
+    #[allow(unused_imports)]
+    use crate::robotics_verify::Keys;
     use std::path::PathBuf;
 
     const NOW: &str = "2026-07-01T00:00:00Z";
@@ -7873,7 +9952,11 @@ mod robot_root_identity_tests {
             30,
         );
         assert!(r.ok, "robot chain must verify: {:?}", r.reason);
-        assert!(r.hardware_rooted);
+        assert_eq!(
+            Some(r.hardware_rooted),
+            v["expected"]["hardwareRooted"].as_bool(),
+            "the manufacturer pinned the hardware-root key"
+        );
         assert_eq!(r.robot_did.as_deref(), v["expected"]["robotDid"].as_str());
         assert_eq!(
             r.issuer_did.as_deref(),
@@ -7922,6 +10005,7 @@ mod robot_root_identity_tests {
             CREATED,
             None,
             FORGED_ID,
+            None,
         )
         .unwrap();
         let r = verify_robot_identity_chain(
@@ -7957,5 +10041,281 @@ mod robot_root_identity_tests {
         );
         assert!(!r.ok);
         assert_eq!(r.reason.as_deref(), Some("hardware_root_invalid"));
+    }
+}
+
+#[cfg(test)]
+mod port_hardening_tests {
+    use super::*;
+    use crate::keys::Ed25519KeyPair;
+    #[allow(unused_imports)]
+    use crate::robotics_verify::test_keys::{any_did, kd, TNOW};
+    #[allow(unused_imports)]
+    use crate::robotics_verify::Keys;
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    use base64::Engine;
+
+    // A missing or empty input list is malformed: the log check fails closed
+    // instead of reporting "every input was logged".
+    #[test]
+    fn fusion_inputs_check_fails_closed_on_an_empty_list() {
+        let empty = json!({"credentialSubject": {"inputFrameHashes": []}});
+        assert!(!verify_fusion_inputs(&empty, &[]).ok);
+        let missing = json!({"credentialSubject": {}});
+        assert!(!verify_fusion_inputs(&missing, &[]).ok);
+        let odd = json!({"credentialSubject": {"inputFrameHashes": ["ua", 5]}});
+        let res = verify_fusion_inputs(&odd, &[json!({"frameHash": "ua"})]);
+        assert!(!res.ok);
+        assert_eq!(res.missing, vec!["5".to_string()]);
+    }
+
+    fn load_vector() -> Value {
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../test-vectors/robotics/vector.json");
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+    }
+
+    fn jwk_pub(jwk: &Value) -> Vec<u8> {
+        URL_SAFE_NO_PAD.decode(jwk["x"].as_str().unwrap()).unwrap()
+    }
+
+    fn lease(valid_until: &str) -> (Value, Vec<u8>) {
+        let seed = [51u8; 32];
+        let kp = Ed25519KeyPair::from_seed(&seed);
+        let cred = build_delegation_lease(
+            &seed,
+            &BuildDelegationLease {
+                issuer_did: "did:web:robot.example.com".into(),
+                robot_did: "did:web:robot.example.com".into(),
+                lease_id: "lease-h".into(),
+                scope: json!({"maxForceN": 80.0}),
+                parent_lease_id: None,
+                valid_from: "2026-01-01T00:00:00Z".into(),
+                valid_until: valid_until.into(),
+            },
+        )
+        .unwrap();
+        (cred, kp.public_key().to_vec())
+    }
+
+    // The core needs a clock: an empty or malformed `now` is an error, never a
+    // skipped window check, in every verifier that checks a window.
+    #[test]
+    fn a_missing_or_malformed_clock_is_an_error() {
+        let (cred, key) = lease("2026-01-01T01:00:00Z");
+        for bad in ["", "null", "not-a-date", "2026-01-01"] {
+            assert!(
+                verify_delegation_lease(
+                    &cred,
+                    kd(&cred, &key),
+                    "did:web:robot.example.com",
+                    None,
+                    None,
+                    bad
+                )
+                .is_err(),
+                "{bad:?}"
+            );
+            assert!(
+                lease_permits(
+                    &json!({}),
+                    &PhysicalAction::default(),
+                    Some(&cred),
+                    kd(&cred, &key),
+                    None,
+                    bad
+                )
+                .is_err(),
+                "{bad:?}"
+            );
+            assert!(verify_action_authorization(&[], "a", "r", &[], 1, None, bad).is_err());
+            assert!(verify_access_grant(&cred, kd(&cred, &key), None, bad).is_err());
+            assert!(authorize_access(
+                &cred,
+                &cred,
+                kd(&cred, &key),
+                kd(&cred, &key),
+                RequestReplay::new(&mut HashSet::new()),
+                bad
+            )
+            .is_err());
+            assert!(verify_consent_token(&cred, kd(&cred, &key), "h", "r", bad).is_err());
+            assert!(
+                verify_consent_evidence(&cred, kd(&cred, &key), None, None, None, bad).is_err()
+            );
+        }
+    }
+
+    // The shared vector's expired lease is refused at any time after its window,
+    // and accepted inside it.
+    #[test]
+    fn expired_vector_lease_refused_after_its_window() {
+        let v = load_vector();
+        let key = jwk_pub(&v["robot_public_key_jwk"]);
+        let cred = &v["delegation_lease_expired_credential"];
+        assert!(verify_delegation_lease(
+            cred,
+            kd(cred, &key),
+            "did:web:robot.example.com",
+            None,
+            None,
+            "2026-01-01T00:30:00Z"
+        )
+        .unwrap()
+        .is_some());
+        assert!(verify_delegation_lease(
+            cred,
+            kd(cred, &key),
+            "did:web:robot.example.com",
+            None,
+            None,
+            "2026-06-01T00:00:00Z"
+        )
+        .unwrap()
+        .is_none());
+    }
+
+    // A validity bound that is present must be a string that parses.
+    #[test]
+    fn non_string_window_bounds_are_invalid() {
+        for (key, bad) in [
+            ("validFrom", json!(5)),
+            ("validFrom", json!(null)),
+            ("validUntil", json!(["2099-01-01T00:00:00Z"])),
+            ("validUntil", json!(4102444800i64)),
+            ("validUntil", json!("")),
+        ] {
+            let mut cred = json!({
+                "validFrom": "2026-01-01T00:00:00Z",
+                "validUntil": "2026-01-01T01:00:00Z"
+            });
+            cred[key] = bad.clone();
+            assert!(
+                rv::window_reason(&cred, Window::IfPresent, 1_767_225_660 * 1_000_000_000, 0)
+                    .is_some(),
+                "{key}={bad}"
+            );
+        }
+    }
+
+    // One malformed approval from a listed approver is skipped; it does not fail
+    // the whole authorization (shared vector).
+    #[test]
+    fn malformed_approvals_are_skipped_not_fatal() {
+        let v = load_vector();
+        let approvals = v["quorum_approvals_with_malformed"]
+            .as_array()
+            .unwrap()
+            .clone();
+        let keys: Vec<ApproverKey> = v["quorum_approver_keys"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .map(|(did, jwk)| ApproverKey {
+                did: did.clone(),
+                public_key: jwk_pub(jwk),
+            })
+            .collect();
+        let (ok, approvers) = verify_action_authorization(
+            &approvals,
+            v["quorum_action_id"].as_str().unwrap(),
+            "did:web:robot.example.com",
+            &keys,
+            2,
+            None,
+            v["quorum_now"].as_str().unwrap(),
+        )
+        .unwrap();
+        let expected = &v["expected_quorum_with_malformed"];
+        assert_eq!(json!(ok), expected["authorized"]);
+        assert_eq!(json!(approvers), expected["approvers"]);
+    }
+
+    // A malformed scope field the action is checked against is a violation.
+    #[test]
+    fn malformed_scope_fields_are_violations() {
+        let force = PhysicalAction {
+            force_n: Some(5000.0),
+            ..Default::default()
+        };
+        for cap in [json!("100"), json!(null), json!(true), json!([100])] {
+            let r = check_physical_action(&json!({"maxForceN": cap}), &force);
+            assert!(!r.ok, "maxForceN={cap}");
+        }
+        let speed = PhysicalAction {
+            speed_mps: Some(9.0),
+            near_humans: true,
+            ..Default::default()
+        };
+        let r = check_physical_action(
+            &json!({"maxSpeedMps": 1.0, "maxSpeedNearHumansMps": null}),
+            &speed,
+        );
+        assert!(!r.ok);
+        let zone = PhysicalAction {
+            zone: Some("A".into()),
+            ..Default::default()
+        };
+        for zones in [json!("A"), json!({"A": true}), json!(7)] {
+            assert!(!check_physical_action(&json!({"allowedZones": zones}), &zone).ok);
+        }
+        let late = PhysicalAction {
+            time_hm: Some("23:00".into()),
+            ..Default::default()
+        };
+        for ws in [
+            json!("08:00-18:00"),
+            json!({"start": "08:00", "end": "18:00"}),
+            json!(["08:00"]),
+            json!([{"start": 800, "end": "18:00"}]),
+        ] {
+            assert!(
+                !check_physical_action(&json!({"shiftWindows": ws}), &late).ok,
+                "{ws}"
+            );
+        }
+        // Native NaN in an action never passes a cap.
+        let nan = PhysicalAction {
+            force_n: Some(f64::NAN),
+            ..Default::default()
+        };
+        assert!(!check_physical_action(&json!({"maxForceN": 10.0}), &nan).ok);
+    }
+
+    #[test]
+    fn malformed_child_fields_never_attenuate() {
+        let parent = json!({
+            "maxForceN": 80.0,
+            "allowedZones": ["A", "B"],
+            "shiftWindows": [{"start": "08:00", "end": "18:00"}]
+        });
+        let good = json!({
+            "maxForceN": 50.0,
+            "allowedZones": ["A"],
+            "shiftWindows": [{"start": "09:00", "end": "17:00"}]
+        });
+        assert!(attenuates(&parent, &good));
+        for (k, bad) in [
+            ("shiftWindows", json!("00:00-23:59")),
+            ("shiftWindows", json!({"start": "00:00"})),
+            ("shiftWindows", json!([{"start": 0, "end": "23:59"}])),
+            ("maxForceN", json!("50")),
+            ("maxForceN", json!(null)),
+            ("allowedZones", json!("A")),
+            ("allowedZones", json!(["A", 7])),
+            ("maxSpeedMps", json!("unlimited")),
+        ] {
+            let mut child = good.clone();
+            child[k] = bad.clone();
+            assert!(!attenuates(&parent, &child), "{k}={bad}");
+        }
+        // A malformed parent cap refuses rather than being skipped.
+        assert!(!attenuates(&json!({"maxForceN": "80"}), &good));
+    }
+
+    #[test]
+    fn nan_wear_level_is_refused() {
+        assert!(attenuate_for_wear(&json!({"maxForceN": 80.0}), f64::NAN).is_err());
+        assert!(attenuate_for_wear(&json!({"maxForceN": 80.0}), 0.5).is_ok());
     }
 }

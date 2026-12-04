@@ -13,8 +13,8 @@ be run by hand from the Actions tab (workflow_dispatch).
 | `jvm-vX.Y.Z` | publish-maven.yml | `io.github.vouch-protocol:vouch-core` to Maven Central |
 | `swift-vX.Y.Z` | swift-xcframework.yml | VouchCore XCFramework to GitHub Releases |
 | `c-vX.Y.Z` | publish-c.yml | native libs + `vouch_core.h` to GitHub Releases |
-| `npm-vX.Y.Z` | publish-npm.yml | `core-wasm`, `sdk`, `api-client` to npm |
-| `py-vX.Y.Z` | publish-pypi.yml | `vouch-protocol`, `vouch-api-client`, `vouch-sdk` to PyPI |
+| `npm-vX.Y.Z` | publish-npm.yml | `core-wasm`, `sdk`, `api-client` and `mcp-guard` to npm |
+| `py-vX.Y.Z` | publish-pypi.yml | `vouch-protocol`, `vouch-api-client` and `vouch-mcp-signer` to PyPI |
 
 Example: `git tag rust-v0.1.1 && git push origin rust-v0.1.1`.
 
@@ -46,6 +46,6 @@ C/C++ and Swift use the built-in `GITHUB_TOKEN`, so they need no extra secret.
 
 ## Already published
 
-npm (`@vouch-protocol-official/sdk`, `/api-client`, `/core-wasm`) and PyPI
-(`vouch-protocol`, `vouch-api-client`, `vouch-sdk`) are live. These workflows make
+npm (`@vouch-protocol-official/sdk`, `/api-client`, `/core-wasm`, `/mcp-guard`) and PyPI
+(`vouch-protocol`, `vouch-api-client`, `vouch-mcp-signer`) are live. These workflows make
 future releases a single tag push instead of a manual upload.

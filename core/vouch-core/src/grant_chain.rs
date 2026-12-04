@@ -65,6 +65,11 @@ use crate::jcs;
 pub const REASON_PARENT_MISMATCH: &str = "delegation_parent_mismatch";
 /// The reason a binding field is present but malformed, or cannot be hashed.
 pub const REASON_MALFORMED: &str = "malformed_delegation";
+/// A chain that goes on past a replica grant: a replica cannot hand its
+/// authority on.
+pub const REASON_REPLICA_CHAIN_TOO_LONG: &str = "replica_chain_too_long";
+/// The intent field that marks a replica grant.
+pub const REPLICA_OF: &str = "replicaOf";
 
 /// The credentialSubject field where a sub-grant names its direct parent grant.
 pub const PARENT_GRANT_DIGEST: &str = "parentGrantDigest";
@@ -256,8 +261,32 @@ fn binding_failure(chain: &[Value]) -> Option<(usize, &'static str)> {
 /// Verifiers run it at the end of the pre-filter, before any key is resolved,
 /// and only when every link's `parentCredential` is an object. A link without
 /// one is malformed here.
+///
+/// Then, once every link is bound: a replica grant (its intent carries
+/// `replicaOf`) anywhere but in the last link is `replica_chain_too_long` (a
+/// replica cannot hand its authority on).
 pub fn chain_binding_problem(chain: &[Value]) -> Option<&'static str> {
-    binding_failure(chain).map(|(_, reason)| reason)
+    binding_failure(chain)
+        .or_else(|| replica_failure(chain))
+        .map(|(_, reason)| reason)
+}
+
+/// True when a grant's intent marks it as a replica grant (`replicaOf`).
+pub fn is_replica_grant(grant: &Value) -> bool {
+    subject_of(grant)
+        .and_then(|s| s.get("intent"))
+        .and_then(Value::as_object)
+        .is_some_and(|i| i.contains_key(REPLICA_OF))
+}
+
+/// (index, `replica_chain_too_long`) for the first link before the last
+/// whose grant is a replica grant, or None.
+fn replica_failure(chain: &[Value]) -> Option<(usize, &'static str)> {
+    let last = chain.len().saturating_sub(1);
+    chain[..last]
+        .iter()
+        .position(|link| link.get("parentCredential").is_some_and(is_replica_grant))
+        .map(|i| (i, REASON_REPLICA_CHAIN_TOO_LONG))
 }
 
 /// The binding rule for credentials presented one by one, root first (a fleet
@@ -687,6 +716,9 @@ pub(crate) fn py_repr_str(s: &str) -> String {
 /// - a link copied from an older nested grant names that grant's issuer and
 ///   delegatee ([`chain_links`]);
 /// - every grant is bound to the grant before it ([`chain_binding_problem`]);
+/// - no grant but the last is a replica grant, and a replica grant is never
+///   used to sign another grant ("... a replica cannot hand its authority on
+///   (replica_chain_too_long)");
 /// - with two grants or more: the first grant writes down every dimension in
 ///   a form that can be compared, time included ("Delegation refused: grant 1
 ///   of the grant chain has a malformed '{dimension}'",
@@ -746,6 +778,17 @@ pub fn check_grant_chain(grants: &[Value], intent: &Value) -> Result<Vec<Value>,
         return Err(refused(format!(
             "Delegation refused: grant {} of the grant chain is not bound to the grant before \
              it ({reason})",
+            index + 1
+        )));
+    }
+    let mut replica = replica_failure(&links).map(|(i, _)| i);
+    if replica.is_none() && grants.last().is_some_and(is_replica_grant) && is_grant_intent(intent) {
+        replica = Some(grants.len() - 1);
+    }
+    if let Some(index) = replica {
+        return Err(refused(format!(
+            "Delegation refused: grant {} of the grant chain is a replica grant, and a replica \
+             cannot hand its authority on (replica_chain_too_long)",
             index + 1
         )));
     }

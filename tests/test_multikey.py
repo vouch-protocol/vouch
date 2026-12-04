@@ -9,7 +9,7 @@ from cryptography.hazmat.primitives.serialization import (
     PublicFormat,
 )
 
-from vouch import multikey
+from vouch.crypto import multikey
 
 
 def _fresh_ed25519_public_bytes() -> bytes:

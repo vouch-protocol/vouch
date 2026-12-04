@@ -129,7 +129,7 @@ This specification covers:
 - Intent-bound delegation chains for multi-agent systems.
 - The Identity Sidecar architectural pattern.
 - Credential lifecycle management via the Heartbeat Protocol.
-- Credential and key revocation, including credential-level status via W3C BitstringStatusList (shipped across Python, TypeScript, and Go SDKs with a cross-language test vector) and a complementary DID-level revocation registry (`vouch.revocation`).
+- Credential and key revocation, including credential-level status via W3C BitstringStatusList (shipped across Python, TypeScript, and Go SDKs with a cross-language test vector) and a complementary DID-level revocation registry (`vouch.status.registry`).
 - An optional dual-proof post-quantum profile in which a credential carries two independent Data Integrity proofs (one `eddsa-jcs-2022`, one `mldsa44-jcs-2024`) on the same JCS-canonicalized payload bytes, shipped with cross-language reference implementations and test vectors.
 - An informative description of the State Verifiability layer.
 
@@ -170,10 +170,10 @@ A deterministic co-process that holds the agent's private keys and performs sign
 An ordered sequence of signed authorization steps from a root principal to the executing agent, establishing a cryptographic chain of custody. Each link binds the authority to a specific resource.
 
 **Heartbeat**
-A periodic credential renewal request that hash-links to its predecessor and includes behavioral attestation, forming a continuous trust chain.
+A periodic signed request in which an agent reports that it is running, in sequence, and holding its canary chain. It carries the agent's own report of its actions and behavior. It proves liveness and sequence.
 
 **Validator**
-A service that evaluates agent behavior and issues renewed Session Vouchers as part of the Heartbeat Protocol.
+A service that checks heartbeats and issues renewed Session Vouchers as part of the Heartbeat Protocol.
 
 **Session Voucher**
 A short-lived credential issued by a Validator quorum, carrying trust decay parameters and scope restrictions.
@@ -351,7 +351,7 @@ The `proof` object MUST conform to [VC-DATA-INTEGRITY] using the `eddsa-jcs-2022
 | Field | Required | Description |
 |---|---|---|
 | `type` | REQUIRED | MUST be `"DataIntegrityProof"` |
-| `cryptosuite` | REQUIRED | MUST be `"eddsa-jcs-2022"` for the classical proof. For the dual-proof post-quantum profile (Section 13), a second proof object in the same `proof` array uses `"mldsa44-jcs-2024"`. The transitional composite identifier `"hybrid-eddsa-mldsa44-jcs-2026"` is retained for v1.6.x interop only. |
+| `cryptosuite` | REQUIRED | MUST be `"eddsa-jcs-2022"` for the classical proof. For the dual-proof post-quantum profile (Section 13), a second proof object in the same `proof` array uses `"mldsa44-jcs-2024"`. The earlier composite identifier `"hybrid-eddsa-mldsa44-jcs-2026"` is refused by the reference implementation as of release 4.0. |
 | `created` | REQUIRED | Protocol time (Section 8.2) |
 | `verificationMethod` | REQUIRED | DID URL of a verification method of the issuer (e.g., `did:web:agent.example.com#key-1`). The DID before `#` MUST equal `issuer`. |
 | `proofPurpose` | REQUIRED | MUST be `"assertionMethod"` |
@@ -363,33 +363,26 @@ The dual-proof post-quantum profile, in which Ed25519 and ML-DSA-44 proofs are c
 
 ### 5.6 Transport
 
-Vouch Credentials are transmitted in the HTTP body of the request to which they pertain, with the credential bound by hash to the request body. Transport-binding details:
+Vouch Credentials are transmitted in the `Vouch-Credential` HTTP header of the request to which they pertain. The header value is the credential's JSON text, exactly as issued. It is not Base64URL-encoded or otherwise re-encoded. Transport-binding details:
 
 ```http
 POST /api/resource HTTP/1.1
 Host: api.example.com
-Content-Type: application/vc+vouch
+Content-Type: application/json
+Vouch-Credential: {"@context":[...],"type":["VerifiableCredential","VouchCredential"],...,"credentialSubject":{"id":"did:web:agent.example.com","vouchVersion":"1.0","intent":{"action":"read_database","target":"users_table","resource":"POST https://api.example.com/api/resource#sha256:<hex>"}},"proof":{...}}
 
-{
-  "@context": [...],
-  "type": ["VerifiableCredential", "VouchCredential"],
-  ...
-  "credentialSubject": {
-    "id": "did:web:agent.example.com",
-    "vouchVersion": "1.0",
-    "intent": { "action": "read_database", "target": "users_table", "resource": "https://api.example.com/v1/users" }
-  },
-  "proof": { ... }
-}
+{ ...the request body, unmodified... }
 ```
 
-For deployments where the API request body must remain unmodified, the credential MAY be transmitted via the `Vouch-Credential` HTTP header (Base64URL-encoded). Implementations SHOULD prefer the body-bound form to avoid header size constraints, particularly when using the dual-proof post-quantum profile (Section 13).
+The credential is bound to the request through `intent.resource`, which names the method as well as the URL, so a credential for one method is never accepted for another on the same URL. For a request without a body (such as GET), `intent.resource` is the upper-case method, a single space and the request URL, for example `GET https://api.example.com/v1/users?page=2`. For POST, PUT and PATCH, and for DELETE when it carries a body, the URL is followed by `#sha256:` and the lowercase hexadecimal SHA-256 of the request body, for example `POST https://api.example.com/api/resource#sha256:<hex>`, so the body stays unmodified and the credential still covers it. A POST, PUT or PATCH with an empty body binds the SHA-256 of zero bytes. The shared cases are in `test-vectors/http-resource/vector.json`. The reference guards (the Python `vouch.guard` package and the TypeScript `packages/sdk-ts/src/guard` adapter) read the credential from this header only, and refuse a header larger than the policy's credential size limit (`credential.maxBytes`, 256 KiB by default).
+
+A deployment MAY instead carry the credential in the request body with the media type `application/vc+vouch` (Appendix B.1). The reference guards do not read that form. Header size limits apply to the header form, particularly when using the dual-proof post-quantum profile (Section 13), so implementations SHOULD set the size limit of their HTTP stack to admit the largest credential they accept.
 
 #### 5.6.1 Transport Independence and Asynchronous Patterns
 
 A Vouch Credential is a JSON payload. The specification defines its **format** and **canonicalization**, not its **delivery channel**. While the synchronous HTTP request/response pattern shown above is the most common transport, the Vouch Credential format is transport-independent and works unchanged across the following operational patterns:
 
-- **Synchronous request/response (the default).** The credential travels in the HTTP request body or the `Vouch-Credential` header. The work it authorizes completes within the lifetime of a single HTTP exchange. This is the common case for fast operations (read a record, submit a small claim, place a trade) and is fully covered by the format defined above.
+- **Synchronous request/response (the default).** The credential travels in the `Vouch-Credential` header (or, for a deployment that chooses it, the HTTP request body). The work it authorizes completes within the lifetime of a single HTTP exchange. This is the common case for fast operations (read a record, submit a small claim, place a trade) and is fully covered by the format defined above.
 
 - **Asynchronous submit-and-poll.** The agent submits a credential authorizing the *initiation of a long-running job* (`intent.action = "start_report_job"`). The server returns a job identifier. When the agent later polls for the result, a separate Vouch Credential authorizes that polling action (`intent.action = "read_job_result"`, `intent.target = job_id`). Two credentials, two intents, bound to two distinct resources; each verifiable independently.
 
@@ -640,7 +633,7 @@ When used with the Model Context Protocol (MCP), the Identity Sidecar is exposed
 
 #### 10.4.1 Reference MCP Binding (Informative)
 
-The reference implementation under `vouch.integrations.mcp` exposes three MCP tools and a small amount of MCP-resource surface. Implementations MAY adopt this shape directly; it is informative for v1.0 and is expected to firm up as the MCP specification stabilizes.
+The reference implementation under `vouch.servers.mcp_signer` exposes three MCP tools and a small amount of MCP-resource surface. Implementations MAY adopt this shape directly; it is informative for v1.0 and is expected to firm up as the MCP specification stabilizes.
 
 **Tools.** Three tools are registered, each addressing a distinct lifecycle moment:
 
@@ -648,11 +641,11 @@ The reference implementation under `vouch.integrations.mcp` exposes three MCP to
 |---|---|---|
 | `sign_action` | Mint a single short-lived Vouch Credential bound to one `intent` (`action` + `target` + `resource`). Default credential lifetime 300 s. | Signed credential as a JSON object; or compact JWS string for legacy callers. |
 | `create_session` | Mint a longer-lived session credential covering multiple actions whose scope is declared up front. Used when per-action signing is too chatty (e.g. interactive agent loops). | Session credential; the agent attaches it as a parent credential on subsequent `sign_action` calls to form a delegation chain. |
-| `get_status` | Return the issuer DID, the cryptosuite in use, the configured `validUntil` ceiling, and whether the Sidecar is in auto-sign mode. | Plain JSON status object; not signed. |
+| `get_status` | Return the issuer DID, the cryptosuite in use, and the configured `validUntil` ceiling. | Plain JSON status object; not signed. |
 
-**Auto-sign mode (informative).** The reference Sidecar honors a `VOUCH_AUTO_SIGN` environment variable. When unset, the host LLM agent MUST receive an explicit `sign_action` tool call from the planner. When set to a truthy value, the Sidecar's deterministic policy engine (Section 10.3) MAY auto-sign for `intent.action` values that are on the pre-declared allow-list (`PAD-056`). This is a deployment-time choice; the credential format is identical either way.
+**Auto-sign mode (informative).** The reference server reads no auto-sign environment variable. Every signing call is checked against the server's policy file (`vouch-policy.json`), whose `rules` list what the server's DID may sign, and the server does not start with no rules for its DID unless `signing.allowAnyAction` is on. The planner may call the signing tool itself, or a wrapper may sign before the tool body runs (the in-process `vouch.autosign` path). In both cases the deterministic policy engine (Section 10.3) and its pre-declared allow-list (`PAD-056`) decide what is signed, and the credential format is identical either way.
 
-**Error codes.** The reference binding emits structured MCP errors using a `vouch.error.*` namespace so a client can branch on cause rather than parsing prose. Five codes are stable: `vouch.error.no_signer_configured`, `vouch.error.intent_outside_allowlist`, `vouch.error.delegation_resource_mismatch`, `vouch.error.heartbeat_required`, `vouch.error.cryptosuite_unavailable`. These are documented in `vouch.integrations.mcp.errors`; new codes may be added in v0.2.
+**Error codes.** The reference binding emits structured MCP errors using a `vouch.error.*` namespace so a client can branch on cause rather than parsing prose. Five codes are stable: `vouch.error.no_signer_configured`, `vouch.error.intent_outside_allowlist`, `vouch.error.delegation_resource_mismatch`, `vouch.error.heartbeat_required`, `vouch.error.cryptosuite_unavailable`. These are documented in `vouch.servers.mcp_signer.errors`; new codes may be added in v0.2.
 
 **DID Document as MCP resource.** The reference server registers the agent's `did.json` as a fetchable MCP resource at URI `vouch://did/{did}/document`, so a verifier-side MCP client can resolve the issuer DID over the same channel it called the signing tool, without a separate HTTPS fetch. This is an MCP-native alternative to the `did:web` HTTPS resolution path in Section 6.
 
@@ -674,7 +667,7 @@ preference.
 | Tier | Reference implementation | Key storage | Typical deployment |
 |---|---|---|---|
 | Production | Go (`go-sidecar/`) | Cloud KMS / file | Audited, regulated, or high-throughput |
-| Lightweight | Python (`vouch.sidecar.*`) | File, env or cloud KMS | Non-regulated self-hosted, Python-native stacks |
+| Lightweight | the Go sidecar (`go-sidecar/`), started by `vouch sidecar` | File, env or cloud KMS | Non-regulated self-hosted, Python-native stacks |
 | Lightweight | TypeScript (`packages/sdk-ts/src/sidecar/`) | File or env | Non-regulated self-hosted, Node-native stacks |
 | Development | Python `dev_sidecar` (`website-agent/backend/vouch_agent/dev_sidecar.py`) | Ephemeral, in-memory | Local development, demos |
 
@@ -722,7 +715,7 @@ For long-running agents, the Vouch Protocol defines a continuous credential rene
 The Heartbeat Protocol shares conceptual ground with two adjacent W3C-CCG work items:
 
 - **Cryptographic Event Logs ([cel-spec](https://w3c-ccg.github.io/cel-spec/)) and [did:cel](https://w3c-ccg.github.io/did-cel-spec/).** Like CEL, a Vouch heartbeat chain is an append-only sequence of hash-linked entries that any verifier can replay deterministically. Vouch heartbeats differ in that each entry carries an explicit behavioral attestation payload (counters, anomaly votes, ratchet state) over and above the link hash, and that the chain terminates a per-session trust budget rather than a per-identity history. The two formats are not mutually exclusive: a Vouch heartbeat chain MAY be serialized as a CEL stream, and a verifier accepting CEL entries can validate a Vouch chain by treating heartbeat payloads as CEL event data.
-- **VCALM (Verifiable Credential API for Lifecycle Management).** The Heartbeat Protocol is not a credential-lifecycle-management API. It is an in-session renewal mechanism that produces short-lived Session Vouchers from a longer-lived issuer credential, with behavioral attestation gating each renewal. VCALM-style operations (issuance, revocation, suspension, status updates against a registry) are out of scope for the Heartbeat Protocol and SHOULD be carried by the surrounding VCALM-compatible service when one is present.
+- **VCALM (Verifiable Credential API for Lifecycle Management).** The Heartbeat Protocol is not a credential-lifecycle-management API. It is an in-session renewal mechanism that produces short-lived Session Vouchers from a longer-lived issuer credential, with the agent's signed heartbeat gating each renewal. VCALM-style operations (issuance, revocation, suspension, status updates against a registry) are out of scope for the Heartbeat Protocol and SHOULD be carried by the surrounding VCALM-compatible service when one is present.
 
 ### 11.2 Credential Status
 
@@ -743,60 +736,87 @@ A reference implementation of both the issuer and verifier sides of BitstringSta
 - A `credentialStatus` entry builder that constructs the W3C-shaped reference attached to a Vouch Credential, with index, purpose, and structural validation.
 - A `verify_status` function that decodes a fetched status list credential, validates structural fields (id, type, purpose, encoded list presence), and returns the bit value for the credential's index.
 - A persistence path via `to_state_dict` / `from_state_dict`, carrying the encoded bitstring and the allocation cursor (which is NOT recoverable from the encoded list alone) so issuers can survive restarts without re-allocating already-used indices. A reference `FilesystemStatusListStore` ships in the Python SDK; production deployments substitute Redis, Postgres, S3, or equivalent.
-- An HTTP fetcher (`vouch.status_list_fetcher.StatusListFetcher` in the Python SDK) with an in-memory TTL cache, HTTPS only, no redirects, a configurable response-size limit, a total deadline, and a `force_refresh` parameter for a fresh copy.
+- An HTTP fetcher (`vouch.net.fetch.StatusListFetcher` in the Python SDK) with an in-memory TTL cache, HTTPS only, no redirects, a configurable response-size limit, a total deadline, and a `force_refresh` parameter for a fresh copy.
 - The full status check of steps 1 to 5 above, run by default by the Python and TypeScript verifiers, and exposed by the Rust core (`check_credential_status`) and the Go module (`CheckCredentialStatus`, or a status fetcher passed to `VerifyWith`). A verifier built on the Rust or Go functions MUST call that check.
 
-Complementary to credential-level status, the Python SDK additionally ships an informative DID-level revocation registry (`vouch.revocation`) with pluggable Memory, Redis, and HTTP-remote backends. This is useful for operators that need to revoke all credentials issued under a compromised agent identity in a single operation, distinct from credential-by-credential status updates. Implementers MAY use the BitstringStatusList path, the DID-level registry, both in combination, or substitute their own.
+Complementary to credential-level status, the Python SDK additionally ships an informative DID-level revocation registry (`vouch.status.registry`) with pluggable Memory, Redis, and HTTP-remote backends. This is useful for operators that need to revoke all credentials issued under a compromised agent identity in a single operation, distinct from credential-by-credential status updates. Implementers MAY use the BitstringStatusList path, the DID-level registry, both in combination, or substitute their own.
 
 An issuer MAY advertise its status list in its DID Document with a `service` entry of type `BitstringStatusList` whose `serviceEndpoint` is the https URL of a `BitstringStatusListCredential`. That credential MUST be issued by the DID that lists the service, and its Data Integrity proof MUST verify against a verification method in that DID Document's `assertionMethod`. A verifier or grader that reports an issuer as revocation-capable SHOULD fetch the endpoint and check the issuer, the validity period, the `encodedList`, and the proof, rather than treating the presence of a service entry as evidence.
 
 ### 11.3 Heartbeat Request
 
-Every T seconds (where T < `validUntil` − `validFrom`), the agent submits a heartbeat request:
+Every T seconds (where T is shorter than the voucher's validity window), the agent submits a heartbeat request. The request is signed by the agent. It is the agent's own report: it shows the agent is running, in sequence, and holding its canary chain. The action Merkle root and the behavioral digest are what the agent chose to report, and the validator checks their structure and that the root matches the leaf hashes.
 
 ```json
 {
   "version": "1.0",
   "type": "heartbeat_request",
-  "agentDid": "did:key:z6MkAgent...",
-  "sequenceNumber": 4207,
-  "timestamp": "2026-04-26T10:00:00Z",
-  "nonce": "<random-32-bytes-hex>",
-  "previousVoucherHash": "sha256:<hash>",
-  "actionMerkleRoot": "sha256:<merkle-root-of-actions>",
+  "subject_did": "did:key:z6MkAgent...",
+  "session_id": "urn:uuid:13e1d5e4-4c2a-48f8-9c8c-bae38b4b25c8",
+  "interval_index": 4207,
+  "issued_at": "2026-04-26T10:00:00Z",
+  "actionMerkleRoot": "<multibase-merkle-root-of-actions>",
+  "actionLeafHashes": ["<multibase-hash>", "..."],
   "behavioralDigest": {
     "apiCalls": 47,
     "tokensConsumed": 12400,
     "resourcesAccessed": ["database:read", "api:weather"],
     "intentDriftScore": 0.02
   },
-  "canaryReveal": "<previous-secret-plaintext>",
-  "canaryCommitment": "sha256:<hash-of-new-secret>",
-  "proof": { ...DataIntegrityProof... }
+  "canaryCommitment": "<multibase-sha-256-of-new-secret>",
+  "canaryReveal": "<multibase-previous-secret>",
+  "canaryEarlierReveals": ["<multibase-older-secret>", "<multibase-previous-secret>"],
+  "authorityEpoch": 5,
+  "authorityStateDigest": "uEiB...",
+  "predecessor": {"session": "urn:uuid:0b6f2f0e-..."},
+  "audience": "did:key:z6MkValidator...",
+  "proof": { ...DataIntegrityProof... },
+  "authorityState": { ...the signed AuthorityState... },
+  "lineage": [ { ...an earlier signed opening... } ]
 }
 ```
 
+`subject_did` is a DID in DID syntax, and a validator refuses a request whose `subject_did` is anything else. `canaryEarlierReveals`, `authorityEpoch`, `authorityStateDigest`, `predecessor` and `audience` are optional. `authorityEpoch` is a whole number from 0 to 2^53 - 1. It is the agent's own claim, and a validator never copies it into a voucher (11.11). `authorityStateDigest` is the digest of the AuthorityState the heartbeat carries (11.11). `predecessor` names the session this one follows, on a session's first heartbeat (11.10).
+
+Two fields ride beside the signed body and are left out of the proof and of every content digest: `authorityState`, the AuthorityState itself (at most 8 KiB), and `lineage`, up to 4 earlier openings of the agent (each signed on its own, at most 4 KiB). The heartbeat signs the state's digest, so the state cannot be swapped. `audience` names the validator (or, for a quorum, the list of validators) the heartbeat is meant for, and a validator refuses a heartbeat that names another validator. A validator MAY be configured to refuse a heartbeat that names none. `canaryEarlierReveals` is a list of 1 to 16 canary secrets, oldest first, that repeats the reveals of the heartbeats just before this one (the reference agent sends 2). It is signed with the rest of the request. A list that is not in that shape is refused as a canary chain error. The first heartbeat of a session has no `canaryReveal`.
+
+A validator refuses a heartbeat it cannot accept with an HTTP 4xx answer that carries the reasons: 422 for a refused heartbeat, 400 for one it cannot read, 403 for a revoked agent, 415 for a body that is not `application/json`. 503 means revocation could not be checked.
+
+If a send fails or its answer is lost, the agent resends the same heartbeat with a fresh `issued_at`, at its next heartbeat time rather than in a tight loop (each resend is dated later than the one before). A resend may be signed again without its `audience`, and it is still the same heartbeat. The validator answers a resend once, and the canary chain stays intact. An exact copy of a resend is a replay and is refused. The agent never dates a heartbeat before one it already sent. A heartbeat older than the last one the validator accepted is refused as out of order, and its canary values are not checked, unless it is dated after the newest heartbeat the validator accepted (11.7).
+
+A quorum member (11.4) refuses a heartbeat whose `issued_at` is more than 15 seconds before its own clock, as well as one more than 2 seconds ahead of it. A resend carries a fresh `issued_at`, so a lost answer can still be asked for again.
+
 ### 11.4 Session Voucher
 
-Upon successful validation, the Validator quorum issues a Session Voucher (a Verifiable Credential of type `SessionVoucher`):
+Upon successful validation, the Validator (or each Validator of a quorum) issues a Session Voucher (a Verifiable Credential of type `SessionVoucher`):
 
 ```json
 {
   "@context": ["https://www.w3.org/ns/credentials/v2", "https://vouch-protocol.com/contexts/v1"],
+  "id": "urn:uuid:3789787d-89fc-4000-9518-7f4efa98ba1a",
   "type": ["VerifiableCredential", "SessionVoucher"],
+  "issuer": ["did:key:z6MkValidator..."],
+  "validFrom": "2026-04-26T10:00:00Z",
+  "validUntil": "2026-04-26T10:02:00Z",
   "credentialSubject": {
     "id": "did:key:z6MkAgent...",
-    "decayLambda": 0.05,
+    "decayLambda": 0.01,
     "initialTrust": 1.0,
-    "maxTtl": 60,
-    "scope": ["api:read", "api:write", "database:read"]
+    "maxTtl": 3600,
+    "scope": ["agent_actions"],
+    "authorityEpoch": 5
   },
-  "issuer": ["did:web:validator-a", "did:web:validator-b", "did:web:validator-c"],
-  "validFrom": "2026-04-26T10:00:00Z",
-  "validUntil": "2026-04-26T10:01:00Z",
-  "proof": [ {...}, {...}, {...} ]
+  "proof": { ...DataIntegrityProof... }
 }
 ```
+
+A quorum voucher lists every approving validator in `issuer` and carries one proof per validator. The voucher is valid between `validFrom` and `validUntil`. The reference validator issues a voucher that lasts two minutes by default.
+
+A voucher records authority state only from an AuthorityState the validator verified itself (11.11): `authorityStateDigest`, `authorityEpoch`, `authorityStatus` and `authorityIssuer`, all four or none. A voucher that carries some of them but not all is malformed. A voucher that carries `authorityEpoch` alone was written from an agent's claim by an older validator, and a verifier treats it as carrying no epoch. When the voucher records a state, its `validUntil` is no later than the state's. `sessionId` names the heartbeat session the voucher renews, so a verifier can see two sessions of one agent overlap.
+
+A verifier checks a voucher with the validator's key: the proof must verify, the voucher must be inside its validity window, and its issuer must differ from its subject (an agent cannot vouch for itself). Its proof must also not verify under the agent's own key, whatever DID the proof names. A verifier that was asked to require a voucher refuses a call that carries none (`voucher_missing`). A verifier that expects several validators counts a validator only when a proof by that validator's own DID verifies under that validator's key, and requires at least M of the N it trusts. One key counts for one validator.
+
+Validators that run apart, each under its own operator and key, can issue the same voucher. Each is given the same list of quorum members and the same settings. A quorum member refuses a heartbeat whose `issued_at` is more than 2 seconds ahead of its own clock, so members that read the same heartbeat reach the same answer. All members of a quorum are upgraded together, because the content that the voucher's `id` is derived from includes `canaryEarlierReveals`. The voucher's `id` is derived from the heartbeat's content and the member list, `validFrom` is the heartbeat's `issued_at`, and `issuer` lists every member. Each validator signs its own copy, and the verifier combines the copies. Copies that differ are refused (`voucher_copies_differ`).
 
 ### 11.5 Trust Entropy
 
@@ -806,15 +826,15 @@ Trust decays continuously via an exponential function:
 trust(t) = initialTrust * e^(-decayLambda * (t - issuedAt))
 ```
 
-Verifiers apply operation-specific thresholds:
+Verifiers apply operation-specific thresholds. The reference values are:
 
-| Operation Category | Trust Threshold | Approximate Recency |
+| Operation Category | Trust Threshold | Window after issue with `decayLambda` 0.01 |
 |---|---|---|
-| Financial transaction | 0.95 | Within ~1 second |
-| API write | 0.80 | Within ~4 seconds |
-| API read | 0.50 | Within ~14 seconds |
-| Health check | 0.20 | Within ~32 seconds |
-| Logging | 0.05 | Within ~60 seconds |
+| High stakes (financial transaction, code deploy) | 0.90 | about 10.5 seconds |
+| Medium stakes (sensitive data read) | 0.75 | about 28.8 seconds |
+| Low stakes (status query) | 0.50 | about 69.3 seconds |
+
+A voucher clears a threshold for `ln(initialTrust / threshold) / decayLambda` seconds after it is issued. A deployment tunes `decayLambda` and the heartbeat interval so a fresh voucher is available when the action needs it.
 
 Trust Entropy is described as a defensive disclosure in [[PAD-030](https://github.com/vouch-protocol/vouch/blob/main/docs/disclosures/PAD-030-zk-reputation-portability.md)] (ZK Reputation Portability) and [[PAD-036](https://github.com/vouch-protocol/vouch/blob/main/docs/disclosures/PAD-036-aggregated-reputation-scoring.md)] (Aggregated Reputation Scoring). It provides a mathematical, deterministic alternative to subjective reputation scoring, verifiers compute trust by formula rather than consulting a third-party reputation service.
 
@@ -826,30 +846,40 @@ Renewal requires independent M-of-N approval from Validators evaluating differen
 - **Behavioral Validator**: Intent drift detection, anomaly detection.
 - **Budget Validator**: Resource consumption limits, cost ceilings.
 
-Each Validator signs independently with its own key. No single Validator compromise can issue valid Session Vouchers. The federation pattern is described in [[PAD-037](https://github.com/vouch-protocol/vouch/blob/main/docs/disclosures/PAD-037-credential-federation.md)] (Credential Federation).
+Each Validator signs independently with its own key. A verifier that expects several Validators counts a Validator only when a proof by that Validator's own DID verifies under that Validator's key, and requires at least M of the N it trusts. A voucher signed by fewer than M expected Validators is refused, and one key counts for one Validator. The federation pattern is described in [[PAD-037](https://github.com/vouch-protocol/vouch/blob/main/docs/disclosures/PAD-037-credential-federation.md)] (Credential Federation).
 
 ### 11.7 Canary Commitments and Cryptographic Mortality
 
-The Heartbeat Protocol incorporates a decentralized dead-man's-switch mechanism:
+The Heartbeat Protocol incorporates a commit/reveal chain per session:
 
-1. Each heartbeat **reveals** the previous interval's secret (proving agent continuity).
-2. Each heartbeat **commits** to a new secret (enabling future death detection).
-3. If the agent fails or is substituted, the unrevealed secret signals failure to any verifier.
+1. Each heartbeat **reveals** the previous interval's secret (showing the sender holds the chain).
+2. Each heartbeat **commits** to a new secret.
+3. A heartbeat whose reveal does not match the last accepted commitment is refused. The chain stays broken until the session is reset, and a later heartbeat with the right reveal does not repair it.
+4. A second heartbeat for the interval the validator accepted last, with different content, also breaks the chain. The content compared leaves out `audience` and `issued_at`. An agent resends a heartbeat with the same content, so two different heartbeats for one interval mean that two chains are being sent in one session, which happens when a second copy of the agent's key is sending heartbeats.
+5. A heartbeat for an older interval than the one the validator accepted last, dated (in whole seconds) after the newest heartbeat it accepted, also breaks the chain. An agent never dates a heartbeat before one it already sent, and only a holder of the agent's key can date one, so it comes from a second copy of the key that fell behind (for example a machine restored from an older snapshot). A replay of a genuine older heartbeat is dated earlier, and is refused only as out of order.
 
-This pattern, combined with the Cryptographic Mortality Protocol described in [[PAD-032](https://github.com/vouch-protocol/vouch/blob/main/docs/disclosures/PAD-032-cryptographic-mortality-protocol.md)], enables verifiers to distinguish between an agent that is silent (legitimately idle) and an agent that is dead or substituted (cryptographic continuity broken).
+A validator that holds a chain broken answers every later heartbeat of the session with the reason `canary_chain_broken` and with `evidence`: the signed heartbeats that broke the chain, as they arrived (the one it accepted last and the one that conflicted with it), each kept only when its JCS form is at most 4096 bytes. A refusal is not signed, so the agent checks the claim itself. It treats the chain as broken by a second key holder only when one of those heartbeats is for its own session, verifies under its own key, and is not a heartbeat it signed. Otherwise it reports the answer as a claim it could not check.
 
-### 11.8 Adaptive TTL
+A validator that missed some heartbeats (for example a quorum member that was down) can rejoin without a reset. When the reveal does not match, the validator looks for the secret it saw committed last in `canaryEarlierReveals`. If the heartbeat opens that commitment, the chain is accepted and the intervals it skipped count as missed. A heartbeat that opens nothing the validator committed to still breaks the chain. A heartbeat that carries fewer earlier reveals than the intervals the validator missed cannot be checked: the validator lapses the session (`missed_heartbeats_unverifiable`) instead of calling the chain broken. An agent therefore sends at least as many earlier reveals as the validator's missed-interval limit. A rejoin proves that the sender holds the agent's signing key and saw the agent's recent heartbeats, which is less than a regular heartbeat proves. The skipped intervals count against the missed-interval limit, so a validator that missed more than the limit still lapses the session.
 
-TTL is dynamically computed based on trust history:
+A heartbeat that never arrives is handled by the validator's missed-interval limit, which lapses the session. A lapsed session, like a session whose canary chain broke, stays refused until an operator resets it. Time does not clear it, however long the agent keeps resending. A session that stays quiet past the validator's idle time (10 heartbeat intervals by default) is not kept: it ends, and the agent's next heartbeat starts a new session with a fresh chain. A validator that restarts keeps no session state in memory, so the next heartbeat starts a new chain.
 
-| Agent State | Clean Heartbeats | TTL |
+A validator keeps the refusal of a lapsed or broken session only within bounds. A deployment lists the agents it knows, and it keeps their refusals until a reset. The refusals of agents that are not on that list share at most a quarter of the validator's session room, the oldest is let go first, and each is let go a day after it was set.
+
+This pattern, combined with the Cryptographic Mortality Protocol described in [[PAD-032](https://github.com/vouch-protocol/vouch/blob/main/docs/disclosures/PAD-032-cryptographic-mortality-protocol.md)], lets a verifier tell an agent that is silent (legitimately idle) from a session whose chain was broken.
+
+### 11.8 Adaptive TTL (informative)
+
+A deployment MAY vary the validity of a Session Voucher with an agent's heartbeat history, for example a short window for a new agent and longer windows for an agent with many clean heartbeats. The values below are illustrative. The reference validator issues a fixed validity window (two minutes by default), set with `--voucher-validity`.
+
+| Agent State | Clean Heartbeats | Illustrative TTL |
 |---|---|---|
 | New / Unknown | 0 | 5 seconds |
 | Probationary | 50 | ~10 seconds |
 | Established | 200 | ~18 seconds |
 | Trusted | 500 | ~28 seconds |
 | Veteran | 2000 | ~45 seconds |
-| Anomaly Detected | Any | Instant reset to 5 seconds |
+| Anomaly Detected | Any | Reset to 5 seconds |
 
 ### 11.9 Event-Triggered Intent Recheck
 
@@ -887,6 +917,34 @@ which addresses the same interval gap from the principal's side. The reference
 values above are deployment-tunable; a deployment substitutes its own tier policy.
 
 ---
+
+### 11.10 Session Lineage
+
+An agent's sessions form a chain. The first heartbeat of a session (its opening) names the session it follows in its signed body: `"predecessor": {"session": "<previous session id>"}`, or `"predecessor": "genesis"` for the agent's first session. A validator keeps one chain head per agent DID: the session it accepted an opening for last.
+
+1. A validator that has never seen the DID accepts any predecessor and records it (first use).
+2. An opening for the head's own session is a resend, never a conflict.
+3. An opening that names the head starts the next session. When the head is live, it is superseded: the validator refuses it from then on (`session_superseded`). An agent that receives this answer reports it and opens a new session that names its own last session. A lapsed head may be followed too, because a lapse is no evidence of a second key holder. A validator MAY ask for an operator's reset before a lapsed head is followed (`predecessor_lapsed`).
+4. An opening that names anything else is refused (`predecessor_mismatch`), unless the `lineage` it carries links the head to it. Each link is an earlier opening of the agent, checked under the agent's key. A validator that missed some sessions catches up this way. A later heartbeat of a session may carry that session's opening in `lineage` for a validator that missed it.
+5. Two openings with the same subject, the same verification key and the same predecessor, in different sessions, prove that the key is held twice. The validator keeps both as an equivocation proof, `{"type": "VouchHeartbeatEquivocation", "agent": <DID>, "heartbeats": [<opening>, <opening>]}`, and freezes the DID for that key (`agent_frozen`, with the proof). Anyone can check the proof with the agent's public key. Two heartbeats of one session (the next interval, a copy that differs only in audience, a re-dated resend) never prove anything.
+
+A freeze does not run out. Only a key rotation clears it: the operator names the agent's new key, openings signed with it start a new chain, and the old key stays frozen. An agent that receives a freeze checks the proof before it acts on it. When the proof holds and one of the openings is not one the agent signed, a second key holder exists. When both are its own, the agent lost track of its own chain.
+
+An agent keeps its chain head on disk, written before an opening is sent, and holds one lineage lock per DID, so two processes with one key cannot run. After a restart it sends an unconfirmed opening again before it opens the next session. A validator keeps heads, freezes and their proofs in durable storage, written before it answers an opening.
+
+A validator runs lineage in one of three modes: `off`, `report` (it records and reports, refusing nothing, and accepts openings without a predecessor) and `enforce`. Heads are kept per validator, so a copy that only uses other validators is not seen there; vouchers carry `sessionId` so verifiers can see overlapping sessions. A quorum detects equivocation when its acceptance threshold is more than half of its members. Validators SHOULD require an audience, so an opening cannot be replayed to another validator.
+
+Each running copy of an agent gets its own DID through a replica grant from the parent agent: a delegation grant that names the replica and is marked as not to be delegated further. A verifier refuses a chain that goes on past a replica grant, and an equivocation proof against the parent or the replica refuses the replica's calls.
+
+### 11.11 Authority State by Reference
+
+An authority issues an AuthorityState about an agent (its subject is the agent's DID). The agent carries it beside each heartbeat, and the heartbeat signs its digest: `"u"` followed by base64url (no padding) of `0x12 0x20` and the SHA-256 of the JCS form of the credential without its proof. Text with a key named twice in one object is refused.
+
+A validator is configured with the authorities it trusts, each a DID bound to one key. A state counts only when it verifies under the key of the DID it names as its issuer. A state signed with another trusted authority's key is refused. The validator also checks that the subject is the heartbeat's agent, that the state is inside its validity window, and that its lifetime is no longer than the validator's limit.
+
+The validator keeps the highest verified epoch per (issuer, subject). It never forgets it when a session goes quiet; only an operator's reset clears it. A state older than the one kept is refused (`authority_state_stale`). Once a state was seen for an agent, a heartbeat that carries none, or an expired one, is refused (`authority_state_missing`). Anyone may hand the validator a newer state (`POST /authority-state` on the reference validator). A state it holds that is not active refuses every voucher of the agent (`authority_status_not_active`).
+
+A verifier verifies the state attached to a call itself, with its own trusted authorities, and checks that its digest equals the voucher's `authorityStateDigest`. It never learns an epoch from a voucher. It refuses with `authority_state_missing`, `authority_state_digest_mismatch` or `authority_issuer_untrusted`, the same text in every implementation. Quorum members are configured with the same trusted authorities, and take the voucher fields only from the carried state, so their copies agree.
 
 ## 12. Security Considerations
 
@@ -938,10 +996,10 @@ Vouch Credentials are non-repudiable by design: each carries a Data Integrity pr
 
 | Threat | Mitigation |
 |---|---|
-| Issuer's private key is compromised; attacker mints credentials with the agent's full authority. | (a) The DID Document MUST be updated to remove or rotate the compromised key, immediately invalidating credentials signed under it for verifiers that re-resolve. (b) Under the Heartbeat Protocol (Section 11), credentials expire naturally within `maxTtl` (default 60 s). (c) Canary commitments (Section 11.7) enable detection of agent substitution by exposing an unrevealed secret. (d) The credential's `credentialStatus` MAY be set to revoked via the BitstringStatusList mechanism for an immediate signal to caching verifiers. |
+| Issuer's private key is compromised; attacker mints credentials with the agent's full authority. | (a) The DID Document MUST be updated to remove or rotate the compromised key, immediately invalidating credentials signed under it for verifiers that re-resolve. (b) Under the Heartbeat Protocol (Section 11), a Session Voucher expires at its `validUntil` (two minutes by default in the reference validator), so renewal stops when heartbeats stop. (c) The canary chain (Section 11.7) refuses a heartbeat whose reveal does not match the last accepted commitment. (d) The credential's `credentialStatus` MAY be set to revoked via the BitstringStatusList mechanism for an immediate signal to caching verifiers. |
 | Jailbroken LLM crafts an `intent` outside its allow-listed action vocabulary. | The Sidecar's deterministic policy engine enforces a pre-declared intent allow-list ([PAD-056](https://github.com/vouch-protocol/vouch/blob/main/docs/disclosures/PAD-056-allow-list-bounded-ai-assistant-signing.md)) as a structural predicate that does not consult the LLM. Even a fully-jailbroken LLM cannot cause the Sidecar to sign for an `intent.action` outside the allow-list. |
 | Attacker uses a credential issued for one resource to access a related, more-privileged resource (confused deputy). | Resource binding via the REQUIRED `intent.resource` field (Section 5.4.1). Verifiers MUST compare the request's effective resource against `intent.resource` and reject when they do not match. |
-| Compromised intermediate validator in a heartbeat federation issues unauthorized Session Vouchers. | Each Validator signs independently with its own key. Quorum policy (Section 11.6) is M-of-N; no single Validator compromise can produce a valid Session Voucher. |
+| Compromised intermediate validator in a heartbeat federation issues unauthorized Session Vouchers. | Each Validator signs independently with its own key. Quorum policy (Section 11.6) is M-of-N: a verifier that expects several Validators refuses a voucher signed by fewer than M of them, and one key counts for one Validator. |
 
 ### 12.7 Foundational Cryptographic Choices
 
@@ -1114,7 +1172,7 @@ Agent identity in 2026 is addressed by multiple specifications, including but no
 The State Verifiability layer answers operational questions that arise *after* an agent has been identified and authorized:
 
 1. **Continuous attestation**: Is the agent's runtime state still aligned with its authorization, or has it drifted?
-2. **Cryptographic continuity**: Has the agent been substituted, dead-keyed, or hijacked since its last verification?
+2. **Cryptographic continuity**: Is the session's heartbeat sequence and canary chain unbroken since its last verification?
 3. **Behavioral provenance**: Can we cryptographically reconstruct what the agent did, in what order, with what resources?
 4. **Quantum-safe non-repudiation**: Will the cryptographic proofs we accept today still bind the agent in 2030 and beyond?
 5. **Federated trust evaluation**: Can multiple independent observers (policy, behavior, budget) agree on continued trust without a central authority?
@@ -1422,7 +1480,7 @@ The prior identifier `application/vouch+credential+json`, used by Vouch referenc
 
 ### B.2 HTTP Header Field Registration
 
-This specification registers the HTTP header field `Vouch-Credential` for header-based transport of Base64URL-encoded Vouch Credentials, where body transport is not possible.
+This specification registers the HTTP header field `Vouch-Credential` for header-based transport of Vouch Credentials. The field value is the credential's JSON text.
 
 ### B.3 Multicodec Registration
 
@@ -1438,7 +1496,7 @@ No composite hybrid multicodec is defined: the dual-proof profile of Section 13.
 This specification will coordinate with the W3C Data Integrity Working Group for the registration of:
 - `mldsa44-jcs-2024` (the post-quantum cryptosuite used as the second proof in the dual-proof profile of Section 13; to be aligned with the Digital Bazaar `mldsa44-rdfc-2024-cryptosuite` family's forthcoming JCS variant)
 
-The transitional composite identifier `hybrid-eddsa-mldsa44-jcs-2026` is retained for v1.6.x reference-implementation backward compatibility only and will not be submitted for W3C registration.
+The earlier composite identifier `hybrid-eddsa-mldsa44-jcs-2026` is refused by the reference implementation as of release 4.0 (a verifier answers that the proof uses an unsupported cryptosuite) and will not be submitted for W3C registration.
 
 ---
 

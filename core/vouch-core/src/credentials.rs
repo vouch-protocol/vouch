@@ -291,13 +291,15 @@ fn proof_fields_ok(proof: &Value, issuer: &str) -> Result<bool> {
     if p.get("type").and_then(|v| v.as_str()) != Some(data_integrity::PROOF_TYPE) {
         return Ok(false);
     }
+    // The earlier composite proof (hybrid-eddsa-mldsa44-jcs-2026) is no
+    // longer accepted: the post-quantum profile is the proof set of two
+    // separate proofs only.
     let known = matches!(
         p.get("cryptosuite").and_then(|v| v.as_str()),
         Some(
             crate::hybrid::EDDSA_CRYPTOSUITE_ID
                 | crate::hybrid::MLDSA44_CRYPTOSUITE_ID
                 | crate::hybrid::MLDSA44_LEGACY_CRYPTOSUITE_ID
-                | crate::hybrid::HYBRID_COMPOSITE_CRYPTOSUITE_ID
         )
     );
     if !known || !proof_bound_to_issuer(proof, issuer) {
@@ -437,7 +439,7 @@ pub fn verify_with_roots(
 /// non-`did:key` issuers, the post-quantum requirement and any explicit budget
 /// (see [`crate::delegation::ChainOptions`]). The credential's own proof must
 /// be a single `eddsa-jcs-2022` proof here; [`verify_with_keys`] also takes an
-/// ML-DSA-44 key for a proof set or the earlier composite proof.
+/// ML-DSA-44 key for a proof set.
 pub fn verify_explained(
     credential: &Value,
     raw_public_key: &[u8],
@@ -461,8 +463,10 @@ pub fn verify_explained(
 ///   post-quantum is required: a single classical proof does not meet it);
 /// * a proof set of exactly one `eddsa-jcs-2022` and one ML-DSA-44 proof,
 ///   both verified ([`crate::hybrid::verify_dual`]; needs `mldsa44_key`);
-/// * the earlier composite `hybrid-eddsa-mldsa44-jcs-2026` proof
-///   ([`crate::hybrid::verify_composite`]; needs `mldsa44_key`).
+///
+/// The earlier composite `hybrid-eddsa-mldsa44-jcs-2026` proof is refused
+/// (proofValid false); [`crate::hybrid::verify_composite`] still checks one on
+/// its own for migration tooling.
 ///
 /// Before any signature: the envelope ([`check_envelope`]), the version
 /// ([`check_vouch_version`]), the resource ([`check_intent_resource`]), an

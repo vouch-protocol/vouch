@@ -12,12 +12,13 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
 
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/policy"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/pyjson"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
@@ -66,10 +67,9 @@ const noSavedPQKey = "this identity has no saved post-quantum key. Upgrade the P
 	"it keeps your key and adds the post-quantum one"
 
 // noPQWithCloudKey answers a post-quantum request when the signing key is in a
-// cloud key service, which holds no post-quantum key. The Python sidecar sends
-// the same text.
+// cloud key service, which holds no post-quantum key.
 const noPQWithCloudKey = "this sidecar signs with a cloud key, which has no post-quantum key. " +
-	"Use /sign, or start the sidecar on a saved identity with --hybrid for post-quantum proofs"
+	"Use /sign, or start the sidecar on a saved identity with signing.hybrid for post-quantum proofs"
 
 // upgradeAdvice is noSavedPQKey with the identity's own DID filled in.
 func upgradeAdvice(did string) string {
@@ -86,11 +86,13 @@ func upgradeAdvice(did string) string {
 func noPQKeyFor(source, did string, fileNamesIdentity bool) string {
 	switch source {
 	case keyFromEnv:
-		return "--hybrid needs a post-quantum key, and " + seedEnv + " carries none. " +
-			"Use the identity `vouch init` saved instead, or pass its file with --key"
+		if !fileNamesIdentity {
+			return "signing.hybrid needs a post-quantum key, and the key in " + keyEnv + " carries none. " +
+				"Use the identity `vouch init` saved instead, or name its key file in " + keyEnv
+		}
 	case keyFromFile:
 		if !fileNamesIdentity {
-			return "--hybrid needs a post-quantum key, and this key file carries none. " +
+			return "signing.hybrid needs a post-quantum key, and this key file carries none. " +
 				"Pass an identity file from ~/.vouch/keys made by `vouch init` instead"
 		}
 	}
@@ -98,7 +100,7 @@ func noPQKeyFor(source, did string, fileNamesIdentity bool) string {
 }
 
 // ---------------------------------------------------------------------------
-// Listening address, allow-list, validity
+// Listening address
 // ---------------------------------------------------------------------------
 
 // isLoopbackHost reports whether host only accepts connections from this
@@ -122,89 +124,6 @@ func checkExposure(host, token string) error {
 			"Set %s, or keep the default --host %s",
 		host, tokenEnv, tokenEnv, defaultHost,
 	)
-}
-
-// loadAllowlist reads the action names from an allow-list file such as the
-// vouch-allowlist.json that `vouch onboard` writes, as the Python sidecar
-// reads it: depth first, no NaN or Infinity, no whole number longer than 4300
-// digits, then members by their exact names. Entries that are not objects and
-// names that are not text are passed over. If the file names an issuer it
-// must be the DID this sidecar signs as.
-func loadAllowlist(path, did string) (map[string]bool, error) {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return nil, fmt.Errorf("cannot read the allow-list: %w", plainError(err))
-	}
-	// json.load keeps the last copy of a repeated member.
-	switch pyjson.Check(raw, pyjson.Options{MaxDepth: maxJSONDepth, AllowRepeats: true, ShapeBeforeUnicode: true}) {
-	case pyjson.None, pyjson.NotUnicode:
-	case pyjson.TooDeep:
-		return nil, fmt.Errorf("%s cannot be used: %s", path, tooDeepFileText)
-	case pyjson.NumberTooLong:
-		return nil, fmt.Errorf("%s cannot be used: %s", path, numberTooLongText)
-	case pyjson.NotObject:
-		return nil, fmt.Errorf("%s is not an allow-list", path)
-	default:
-		return nil, fmt.Errorf("%s is not valid JSON", path)
-	}
-	var doc map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &doc); err != nil || doc == nil {
-		return nil, fmt.Errorf("%s is not an allow-list", path)
-	}
-	// An issuer that is there must be text; null is not a DID either.
-	if issuer, ok := doc["issuer"]; ok && !strings.HasPrefix(strings.TrimSpace(string(issuer)), `"`) {
-		return nil, fmt.Errorf("%s cannot be used: its issuer is not a DID", path)
-	}
-	if issuer, ok := doc["issuer"]; ok && pyTruthy(issuer) {
-		text, isText := stringField(doc, "issuer")
-		if !isText || pyjson.HasLoneSurrogate(issuer) || text != did {
-			if !isText {
-				text = strings.TrimSpace(string(issuer))
-			}
-			return nil, fmt.Errorf("%s is for %s, but this sidecar signs as %s", path, text, did)
-		}
-	}
-	var entries []json.RawMessage
-	_ = json.Unmarshal(doc["actions"], &entries) // anything but a list names nothing
-	allowed := make(map[string]bool, len(entries))
-	named := 0
-	for _, entry := range entries {
-		var action map[string]json.RawMessage
-		if json.Unmarshal(entry, &action) != nil || action == nil {
-			continue
-		}
-		name, ok := stringField(action, "name")
-		if !ok || name == "" {
-			continue
-		}
-		named++
-		// A name with a lone surrogate counts as a name, as in Python, but
-		// can never match a request (those are refused for it). Go would
-		// read it as U+FFFD, so it is not added.
-		if !pyjson.HasLoneSurrogate(action["name"]) {
-			allowed[name] = true
-		}
-	}
-	if named == 0 {
-		return nil, fmt.Errorf("%s names no actions", path)
-	}
-	return allowed, nil
-}
-
-// validityWindow turns the two validity settings into whole seconds. The
-// default is what a caller gets when it does not ask for a duration; the
-// maximum is the longest it may ask for.
-func validityWindow(defaultValidity, maxValidity time.Duration) (defaultSeconds, maxSeconds int, err error) {
-	if defaultValidity < time.Second {
-		return 0, 0, errors.New("--default-validity must be at least one second, for example 5m")
-	}
-	if maxValidity < defaultValidity {
-		return 0, 0, fmt.Errorf(
-			"--default-validity (%s) is longer than --max-validity (%s): raise the maximum or lower the default",
-			defaultValidity, maxValidity,
-		)
-	}
-	return int(defaultValidity / time.Second), int(maxValidity / time.Second), nil
 }
 
 // ---------------------------------------------------------------------------
@@ -231,9 +150,10 @@ type serverConfig struct {
 	// keyEphemeral.
 	keySource string
 
-	// allowedActions, when non-nil, is the set of intent actions this sidecar
-	// signs. nil signs any action.
-	allowedActions map[string]bool
+	// policy is the loaded policy file: its rules must allow this sidecar's
+	// DID the action, target and resource (policyfile.go). The sidecar does
+	// not start without one; nil here (tests only) signs any action.
+	policy *policy.Policy
 
 	// defaultValidSeconds is the validity a caller gets when it names none.
 	// maxValidSeconds is the longest validity a caller may ask for.
@@ -241,15 +161,30 @@ type serverConfig struct {
 	maxValidSeconds     int
 
 	// loopbackOnly is true when the server listens on a loopback address.
-	// Requests must then name a loopback host, which stops a web page from
-	// reaching the sidecar through a hostname it points at this machine.
+	// Requests must then name a loopback host (or one of allowedHosts), which
+	// stops a web page from reaching the sidecar through a hostname it points
+	// at this machine.
 	loopbackOnly bool
+
+	// allowedHosts are the Host header names the sidecar answers to
+	// (network.allowedHosts), lower case. When there are any, a request that
+	// names another host is refused, on any listening address.
+	allowedHosts map[string]bool
 
 	// logger receives one JSON line per event. nil discards them.
 	logger *slog.Logger
 
 	// tracer, when set, receives one span per signing request.
 	tracer *traceExporter
+
+	// allowedOrigins are the browser origins that may call the sidecar
+	// (network.allowedOrigins). A request with any other Origin header is
+	// refused.
+	allowedOrigins map[string]bool
+
+	// consent, when set and not off, asks the person at the machine before
+	// each signature (signing.consent).
+	consent *consentPolicy
 }
 
 // decodeSignBody reads a signing request by the Python sidecar's rules and in
@@ -303,30 +238,6 @@ func asciiLower(s string) string {
 	return string(out)
 }
 
-// pyTruthy reports whether a JSON value is true in Python: not null, false,
-// zero, "", [] or {}.
-func pyTruthy(raw json.RawMessage) bool {
-	text := strings.Trim(string(raw), " \t\r\n")
-	if text == "" {
-		return false
-	}
-	switch text[0] {
-	case 'n', 'f':
-		return false
-	case 't':
-		return true
-	case '"':
-		return text != `""`
-	case '[', '{':
-		return strings.Trim(text[1:len(text)-1], " \t\r\n") != ""
-	}
-	if strings.ContainsAny(text, ".eE") {
-		value, _ := strconv.ParseFloat(text, 64)
-		return value != 0 // 1e-400 reads as 0.0 in Python too
-	}
-	return strings.Trim(text, "-0") != ""
-}
-
 // wholeInt reads a JSON integer (not 60.0, "60" or true). Requests hold
 // numbers within plus or minus 2^53-1, so it fits.
 func wholeInt(raw json.RawMessage) (int, bool) {
@@ -368,6 +279,13 @@ func infoFrom(r *http.Request) *requestInfo {
 	return &requestInfo{}
 }
 
+// The policy file's signing defaults, used when a handler is built without a
+// validity window (tests).
+const (
+	defaultValidity    = 5 * time.Minute
+	defaultMaxValidity = time.Hour
+)
+
 func newHandler(s *signer.Signer, cfg serverConfig) http.Handler {
 	if cfg.maxValidSeconds <= 0 {
 		cfg.maxValidSeconds = int(defaultMaxValidity / time.Second)
@@ -392,6 +310,7 @@ func newHandler(s *signer.Signer, cfg serverConfig) http.Handler {
 	routes := map[string]http.HandlerFunc{
 		"/sign":                 func(w http.ResponseWriter, r *http.Request) { h.sign(w, r, cfg.hybrid) },
 		"/sign/hybrid":          func(w http.ResponseWriter, r *http.Request) { h.sign(w, r, true) },
+		"/sign/content":         h.signContent,
 		"/health":               h.health,
 		"/did":                  h.did,
 		"/pubkey":               h.pubkey,
@@ -404,7 +323,7 @@ func newHandler(s *signer.Signer, cfg serverConfig) http.Handler {
 		}
 		h.refuse(w, r, http.StatusNotFound, "not found")
 	})
-	return h.observe(h.checkTransport(h.guardHost(route)))
+	return h.observe(h.checkTransport(h.guardHost(h.guardOrigin(route))))
 }
 
 // requestPath is the request target as sent, cut at "?".
@@ -487,15 +406,37 @@ func (h *handler) refuse(w http.ResponseWriter, r *http.Request, status int, rea
 
 func (h *handler) guardHost(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if h.cfg.loopbackOnly {
-			host, ok := hostName(r.Host)
-			if !ok || !isLoopbackHost(host) {
-				h.refuse(w, r, http.StatusForbidden, "this sidecar only answers local requests")
-				return
-			}
+		if why := h.hostRefusal(r.Host); why != "" {
+			h.refuse(w, r, http.StatusForbidden, why)
+			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// hostRefusal is why the sidecar does not answer a request with this Host
+// header, or "" when it does. The same rule as the validator's: a header (or
+// its host name) in network.allowedHosts is answered; otherwise a sidecar on a
+// loopback address answers only loopback names, and one elsewhere answers any
+// name unless network.allowedHosts lists some.
+func (h *handler) hostRefusal(header string) string {
+	if !h.cfg.loopbackOnly && len(h.cfg.allowedHosts) == 0 {
+		return ""
+	}
+	if h.cfg.allowedHosts[strings.ToLower(header)] {
+		return ""
+	}
+	host, ok := hostName(header)
+	if ok && h.cfg.allowedHosts[strings.ToLower(strings.Trim(host, "[]"))] {
+		return ""
+	}
+	if h.cfg.loopbackOnly {
+		if ok && isLoopbackHost(host) {
+			return ""
+		}
+		return "this sidecar only answers local requests"
+	}
+	return "this sidecar does not answer for that host name (network.allowedHosts)"
 }
 
 // hostName is the host a Host header names, or false when the header is
@@ -589,19 +530,106 @@ func (h *handler) sign(w http.ResponseWriter, r *http.Request, postQuantum bool)
 		return
 	}
 
-	intent, hasIntent := member(top, "intent")
-	payload, hasPayload := member(top, "payload")
-	switch {
-	case hasIntent && hasPayload:
-		h.refuse(w, r, http.StatusBadRequest, "send either intent or payload, not both")
-	case hasPayload && requestPath(r) != "/sign":
-		h.refuse(w, r, http.StatusBadRequest, "this endpoint signs an intent")
-	case hasPayload:
-		h.signToken(w, r, top, payload)
-	default:
-		h.signCredential(w, r, top, intent, postQuantum)
+	// The payload form is not served: the contract (and the Python and
+	// TypeScript sidecars) is that this sidecar signs an intent, whether or
+	// not an intent is also present. A null payload counts as absent.
+	if _, hasPayload := member(top, "payload"); hasPayload {
+		h.refuse(w, r, http.StatusBadRequest, payloadFormRefusal)
+		return
 	}
+	if problem := unknownMembers(top); problem != "" {
+		h.refuse(w, r, http.StatusBadRequest, problem)
+		return
+	}
+	intent, _ := member(top, "intent")
+	h.signCredential(w, r, top, intent, postQuantum)
 }
+
+// grantsNotAllowed refuses an intent that names a delegatee when the policy
+// does not set signing.allowGrants.
+const grantsNotAllowed = "this intent names a delegatee, so it is a grant of authority; " +
+	"the policy does not let this sidecar issue grants (set signing.allowGrants to allow it)"
+
+// signFields are the members a /sign request may carry. Anything else is
+// refused, so a field the sidecar would not act on (a grant under another
+// name, a hand-built chain) is never dropped without a word.
+var signFields = map[string]bool{
+	"intent":            true,
+	"validSeconds":      true,
+	"valid_seconds":     true,
+	"reputationScore":   true,
+	"credentialStatus":  true,
+	"parentCredential":  true,
+	"parent_credential": true,
+}
+
+// chainNotAccepted refuses hand-built delegation links: the sidecar builds
+// them from the grant, after checking the intent against it.
+const chainNotAccepted = "delegationChain is not accepted: send the grant or grant chain as parentCredential, " +
+	"and the sidecar builds the links after checking the intent against the grant"
+
+// unknownMembers returns the refusal for members a /sign request may not
+// carry, or "".
+func unknownMembers(top map[string]json.RawMessage) string {
+	if _, has := top["delegationChain"]; has {
+		return chainNotAccepted
+	}
+	var unknown []string
+	for name := range top {
+		if !signFields[name] {
+			unknown = append(unknown, strconv.Quote(name))
+		}
+	}
+	if len(unknown) == 0 {
+		return ""
+	}
+	sort.Strings(unknown)
+	return "unknown field in the request: " + strings.Join(unknown, ", ") +
+		"; a sign request carries intent, and optionally validSeconds, reputationScore, " +
+		"credentialStatus and parentCredential"
+}
+
+// parentOf reads the grant a request signs under, from parentCredential (the
+// TypeScript and JSON name) or parent_credential (the Python name): a grant
+// object, or a grant chain (a list of grant objects, root first). null counts
+// as absent.
+func parentOf(top map[string]json.RawMessage) (parent any, has bool, problem string) {
+	camel, hasCamel := member(top, "parentCredential")
+	snake, hasSnake := member(top, "parent_credential")
+	if hasCamel && hasSnake {
+		return nil, false, "send the grant once, as parentCredential or parent_credential, not both"
+	}
+	raw := camel
+	if hasSnake {
+		raw = snake
+	}
+	if raw == nil {
+		return nil, false, ""
+	}
+	const shape = "parentCredential must be a grant (an object) or a grant chain (a list of grants, root first)"
+	if json.Unmarshal(raw, &parent) != nil {
+		return nil, false, shape
+	}
+	switch p := parent.(type) {
+	case map[string]any:
+		return p, true, ""
+	case []any:
+		if len(p) == 0 {
+			return nil, false, "the grant chain in parentCredential is empty"
+		}
+		for _, grant := range p {
+			if _, ok := grant.(map[string]any); !ok {
+				return nil, false, shape
+			}
+		}
+		return p, true, ""
+	}
+	return nil, false, shape
+}
+
+// payloadFormRefusal is the Python sidecar's text for a request that carries
+// a payload.
+const payloadFormRefusal = "this sidecar signs an intent; the payload form is not served here"
 
 // signCredential issues a Verifiable Credential for the requested intent. The
 // members are checked in the Python sidecar's order, with its texts.
@@ -631,26 +659,41 @@ func (h *handler) signCredential(w http.ResponseWriter, r *http.Request, top map
 		}
 	}
 	info.action = clip(intent["action"].(string))
-	if !h.actionAllowed(intent["action"]) {
-		h.refuse(w, r, http.StatusForbidden, "this sidecar does not sign that action")
+	if why := policyRefusal(h.cfg.policy, h.cfg.did, intent["action"].(string), intent["target"].(string), intent["resource"].(string)); why != "" {
+		h.refuse(w, r, http.StatusForbidden, why)
+		return
+	}
+	// An intent that names a delegatee is a grant: it hands this agent's
+	// authority to someone else. The sidecar issues one only when the policy
+	// says so (signing.allowGrants), and then the consent question says so.
+	_, isGrant := intent["delegatee"]
+	if isGrant && (h.cfg.policy == nil || !h.cfg.policy.Signing.AllowGrants) {
+		h.refuse(w, r, http.StatusForbidden, grantsNotAllowed)
 		return
 	}
 
-	// validSeconds, or valid_seconds when that is false in Python's sense
-	// (missing, null, 0, 0.0, false, "", [] or {}); neither means the default.
+	// validSeconds (or valid_seconds, the Python name). Left out means the
+	// default; when it is there it must be a whole number above zero: 0, a
+	// negative number, null, a fraction, text or true are refused, never
+	// read as "the default" (signer.ErrInvalidValidSeconds).
 	requested := 0
+	_, camel := top["validSeconds"]
+	_, snake := top["valid_seconds"]
+	if camel && snake {
+		h.refuse(w, r, http.StatusBadRequest, "send the lifetime once, as validSeconds or valid_seconds, not both")
+		return
+	}
 	for _, name := range []string{"validSeconds", "valid_seconds"} {
 		raw, ok := top[name]
-		if !ok || !pyTruthy(raw) {
+		if !ok {
 			continue
 		}
 		seconds, whole := wholeInt(raw)
-		if !whole {
-			h.refuse(w, r, http.StatusBadRequest, "validSeconds must be a whole number of seconds")
+		if !whole || seconds <= 0 {
+			h.refuse(w, r, http.StatusBadRequest, signer.ErrInvalidValidSeconds.Error())
 			return
 		}
 		requested = seconds
-		break
 	}
 	validSeconds, ok := h.validity(w, r, requested)
 	if !ok {
@@ -666,19 +709,26 @@ func (h *handler) signCredential(w http.ResponseWriter, r *http.Request, top map
 		}
 		opts.ReputationScore = &score
 	}
-	if raw, ok := top["delegationChain"]; ok && pyTruthy(raw) {
-		var links []json.RawMessage
-		if json.Unmarshal(raw, &links) != nil {
-			h.refuse(w, r, http.StatusBadRequest, "delegationChain must be a list of objects")
+	parent, hasParent, problem := parentOf(top)
+	if problem != "" {
+		h.refuse(w, r, http.StatusBadRequest, problem)
+		return
+	}
+	if hasParent {
+		// The same check the SDK runs when it signs under a grant: the last
+		// grant names this agent, the chain holds together, and the intent
+		// stays inside it. A refusal carries the SDK's reason.
+		if _, err := signer.DelegationLinks(parent, intent, h.cfg.did); err != nil {
+			h.refuse(w, r, http.StatusForbidden, err.Error())
 			return
 		}
-		for _, rawLink := range links {
-			var link map[string]any
-			if json.Unmarshal(rawLink, &link) != nil || link == nil {
-				h.refuse(w, r, http.StatusBadRequest, "delegationChain must be a list of objects")
-				return
+		switch p := parent.(type) {
+		case map[string]any:
+			opts.ParentCredential = p
+		case []any:
+			for _, grant := range p {
+				opts.ParentChain = append(opts.ParentChain, grant.(map[string]any))
 			}
-			opts.DelegationChain = append(opts.DelegationChain, link)
 		}
 	}
 	if raw, ok := member(top, "credentialStatus"); ok {
@@ -686,6 +736,15 @@ func (h *handler) signCredential(w http.ResponseWriter, r *http.Request, top map
 			h.refuse(w, r, http.StatusBadRequest, "credentialStatus must be an object")
 			return
 		}
+	}
+
+	question := intentQuestion(intent)
+	if isGrant {
+		question = grantQuestion(intent, validSeconds)
+	}
+	if !h.cfg.consent.approve(r.Context(), r.Header.Get("Origin"), question) {
+		h.refuse(w, r, http.StatusForbidden, "signature request denied by user")
+		return
 	}
 
 	var cred map[string]any
@@ -696,6 +755,12 @@ func (h *handler) signCredential(w http.ResponseWriter, r *http.Request, top map
 	} else {
 		info.proof = "eddsa-jcs-2022"
 		cred, err = h.signer.Sign(opts)
+	}
+	if err != nil && hasParent && h.signer.HoldsPrivateKey() {
+		// Signing under the grant can still refuse it (an expired grant, or
+		// one with no validity window).
+		h.refuse(w, r, http.StatusForbidden, err.Error())
+		return
 	}
 	if err != nil {
 		if !h.signer.HoldsPrivateKey() {
@@ -711,84 +776,6 @@ func (h *handler) signCredential(w http.ResponseWriter, r *http.Request, top map
 	info.validUntil, _ = cred["validUntil"].(string)
 	h.lastSigned.Store(time.Now().UnixNano())
 	writeJSON(w, cred)
-}
-
-// signToken issues the composite JWS token, wrapped in the JWE vault when
-// sensitive mode is on. Its members (sensitive, recipient_kem_public_key,
-// expiry_seconds) belong to this form only and are read only here.
-func (h *handler) signToken(w http.ResponseWriter, r *http.Request, top map[string]json.RawMessage, rawPayload json.RawMessage) {
-	info := infoFrom(r)
-	var payload map[string]any
-	if json.Unmarshal(rawPayload, &payload) != nil || payload == nil {
-		h.refuse(w, r, http.StatusBadRequest, "payload must be an object")
-		return
-	}
-	if action, ok := payload["action"].(string); ok {
-		info.action = clip(action)
-	}
-	if !h.actionAllowed(payload["action"]) {
-		h.refuse(w, r, http.StatusForbidden, "this sidecar does not sign that action")
-		return
-	}
-	requested := 0
-	if raw, ok := member(top, "expiry_seconds"); ok {
-		seconds, whole := wholeInt(raw)
-		if !whole {
-			h.refuse(w, r, http.StatusBadRequest, "expiry_seconds must be a whole number of seconds")
-			return
-		}
-		requested = seconds
-	}
-	validSeconds, ok := h.validity(w, r, requested)
-	if !ok {
-		return
-	}
-	var sensitive bool
-	if raw, ok := member(top, "sensitive"); ok && json.Unmarshal(raw, &sensitive) != nil {
-		h.refuse(w, r, http.StatusBadRequest, "sensitive must be true or false")
-		return
-	}
-	var recipient string
-	if raw, ok := member(top, "recipient_kem_public_key"); ok && json.Unmarshal(raw, &recipient) != nil {
-		h.refuse(w, r, http.StatusBadRequest, "recipient_kem_public_key must be a string")
-		return
-	}
-
-	if !h.signer.HoldsPrivateKey() {
-		h.refuse(w, r, http.StatusBadRequest,
-			"the payload form needs the private key in this process; a cloud key signs intents only")
-		return
-	}
-
-	// The -s flag overrides the per-request sensitive field.
-	sensitive = sensitive || h.cfg.sensitive
-	info.proof = "composite-jws"
-	if sensitive {
-		info.proof = "composite-jws+jwe"
-	}
-	out, err := h.signer.SignToken(signer.SignRequest{
-		Payload:               payload,
-		Sensitive:             sensitive,
-		RecipientKEMPublicKey: recipient,
-		ExpirySeconds:         validSeconds,
-	})
-	if err != nil {
-		h.refuse(w, r, http.StatusInternalServerError, fmt.Sprintf("signing failed: %v", err))
-		return
-	}
-	h.lastSigned.Store(time.Now().UnixNano())
-	w.Header().Set("Content-Type", "application/json")
-	w.Write(out)
-}
-
-// actionAllowed reports whether action may be signed. With an allow-list
-// configured, the action must be a string the list names.
-func (h *handler) actionAllowed(action any) bool {
-	if h.cfg.allowedActions == nil {
-		return true
-	}
-	name, ok := action.(string)
-	return ok && h.cfg.allowedActions[name]
 }
 
 // validity settles how long the credential lasts. The caller chooses; zero

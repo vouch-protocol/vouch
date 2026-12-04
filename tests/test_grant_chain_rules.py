@@ -16,6 +16,7 @@ import base64
 import copy
 import importlib.util
 import json
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 from types import MappingProxyType
@@ -23,11 +24,13 @@ from types import MappingProxyType
 import pytest
 
 import vouch
-from vouch import GrantDigestError, Signer, cli, data_integrity, generate_identity
-from vouch import grant_chain, grant_digest, multikey, vc
-from vouch.async_verifier import AsyncVerifier
-from vouch.fleet import verify_delegated_chain
-from vouch.grant_chain import SUB_GRANT_NOTE, check_grant_chain, presented_chain_problem
+from vouch.delegation.grants import GrantDigestError
+from vouch import Signer, cli, generate_identity
+from vouch.crypto import data_integrity
+from vouch import grant_chain, grant_digest, credential as vc
+from vouch.crypto import multikey
+from vouch.identity.fleet import verify_delegated_chain
+from vouch.delegation.grants import SUB_GRANT_NOTE, check_grant_chain, presented_chain_problem
 from vouch.verifier import Verifier, verify_delegation_chain
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -139,12 +142,16 @@ def _every_path(cred, holder: Signer, roots):
     out["check_structure_only"] = None if shape.valid else shape.reason
 
     async def run():
-        return await AsyncVerifier(allow_did_resolution=False).verify(
-            cred, public_key=key, trusted_roots=roots
+        return await Verifier.averify(
+            cred,
+            public_key=key,
+            trusted_roots=roots,
+            allow_did_resolution=False,
+            replay_store=False,
         )
 
     async_outcome = asyncio.run(run())
-    out["AsyncVerifier.verify"] = None if async_outcome.valid else async_outcome.reason
+    out["Verifier.averify"] = None if async_outcome.valid else async_outcome.reason
     return out
 
 
@@ -352,7 +359,7 @@ def test_fleet_takes_any_iterable(p, chain):
 
 
 def test_a_fleet_binding_refusal_looks_up_no_key(p, chain, monkeypatch):
-    import vouch.fleet as fleet
+    import vouch.identity.fleet as fleet
 
     def no_lookup(*_a, **_k):
         raise AssertionError("a credential was verified or a key looked up")
@@ -572,14 +579,19 @@ def test_cli_verify_on_a_list_says_what_to_pass(p, chain, _home, capsys):
 # ---------------------------------------------------------------------------
 
 
-def test_mcp_verify_notes_a_sub_grant(chain):
+def test_mcp_verify_notes_a_sub_grant(chain, monkeypatch):
     pytest.importorskip("mcp", reason="MCP SDK not installed")
-    from vouch.integrations.mcp import server
+    from vouch.servers import mcp_signer as server
 
-    out = server.verify(json.dumps(chain["g2"]))
+    # verify answers only for issuers this server trusts; trusted_issuers
+    # narrows the check to one of them.
+    issuers = f"{chain['g2']['issuer']},{chain['g1']['issuer']}"
+    server._amend_policy(trust={"issuers": issuers})
+    out = server.verify(json.dumps(chain["g2"]), trusted_issuers=chain["g2"]["issuer"])
     assert out.startswith("VERIFIED")
     assert out.endswith(f"\n  {SUB_GRANT_NOTE}")
-    assert SUB_GRANT_NOTE not in server.verify(json.dumps(chain["g1"]))
+    g1 = json.dumps(chain["g1"])
+    assert SUB_GRANT_NOTE not in server.verify(g1, trusted_issuers=chain["g1"]["issuer"])
 
 
 # ---------------------------------------------------------------------------
@@ -691,7 +703,7 @@ NO_INTENT = "Delegation refused: the parent grant carries no intent object"
     "bad", ["x", None, 5, ["nested"], b"bytes"], ids=["str", "none", "int", "list", "bytes"]
 )
 def test_the_helpers_refuse_a_grant_that_is_not_an_object(p, chain, bad):
-    from vouch.grant_chain import chain_links
+    from vouch.delegation.grants import chain_links
 
     g1 = chain["g1"]
     for grants in ([bad], [g1, bad], [bad, g1]):
@@ -704,7 +716,7 @@ def test_the_helpers_refuse_a_grant_that_is_not_an_object(p, chain, bad):
 
 
 def test_the_helpers_refuse_a_grant_whose_subject_carries_no_intent(p, chain):
-    from vouch.grant_chain import chain_links
+    from vouch.delegation.grants import chain_links
 
     no_intent = copy.deepcopy(chain["g2"])
     del no_intent["credentialSubject"]["intent"]
@@ -793,7 +805,7 @@ PLAIN_JSON = "Delegation refused: the parent grant is not plain JSON, so it has 
 
 
 def test_a_sub_grant_under_a_parent_with_no_jcs_form_is_refused(p, chain):
-    from vouch.grant_chain import PARENT_NOT_PLAIN_JSON
+    from vouch.delegation.grants import PARENT_NOT_PLAIN_JSON
 
     assert PARENT_NOT_PLAIN_JSON == PLAIN_JSON
     root, a, b, c = p["root"], p["a"], p["b"], p["c"]
@@ -841,7 +853,7 @@ def _lying_links(links: list, p) -> list:
 
 
 def test_credential_delegation_chain_reads_each_grant(p, chain, _home):
-    from vouch import Credential
+    from vouch.credential import Credential
 
     root, b = p["root"], p["b"]
     g1, g2 = chain["g1"], chain["g2"]
@@ -862,7 +874,7 @@ def test_credential_delegation_chain_reads_each_grant(p, chain, _home):
 
 
 def test_credential_delegation_chain_reads_a_link_without_a_grant_as_empty(p, chain):
-    from vouch import Credential
+    from vouch.credential import Credential
     from vouch.verifier import CredentialDelegationLink
 
     leaf = p["b"].sign(intent=_ci(), parent_credential=grant_chain(chain["g1"], chain["g2"]))
@@ -879,7 +891,7 @@ def test_credential_delegation_chain_reads_a_link_without_a_grant_as_empty(p, ch
 
 
 def test_credential_verify_takes_trusted_roots(p, chain, _home):
-    from vouch import Credential
+    from vouch.credential import Credential
 
     root, b = p["root"], p["b"]
     leaf = b.sign(intent=_ci(), parent_credential=grant_chain(chain["g1"], chain["g2"]))
@@ -893,7 +905,7 @@ def test_credential_verify_takes_trusted_roots(p, chain, _home):
 
 
 def test_trifecta_reads_capabilities_from_each_grant(p, chain):
-    from vouch.trifecta import analyze_credential, capabilities_from_credential
+    from vouch.tools.trifecta import analyze_credential, capabilities_from_credential
 
     root, a, b = p["root"], p["a"], p["b"]
     g1 = _raw(root, _gi(a.did, action="read_email"), scope=["calendar"])
@@ -976,7 +988,7 @@ def test_cli_sign_names_a_parent_with_no_jcs_form(p, _home, capsys):
 
 
 def test_cli_verify_list_hint_is_the_shared_text():
-    from vouch.grant_chain import JSON_LIST_HINT
+    from vouch.delegation.grants import JSON_LIST_HINT
 
     assert JSON_LIST_HINT == (
         "This is a JSON list, such as a grant chain. Pass one grant or one credential "
@@ -987,8 +999,8 @@ def test_cli_verify_list_hint_is_the_shared_text():
 
 def test_mcp_verify_on_a_list_says_what_to_pass(chain):
     pytest.importorskip("mcp", reason="MCP SDK not installed")
-    from vouch.grant_chain import JSON_LIST_HINT
-    from vouch.integrations.mcp import server
+    from vouch.delegation.grants import JSON_LIST_HINT
+    from vouch.servers import mcp_signer as server
 
     for value in (grant_chain(chain["g1"], chain["g2"]), []):
         out = server.verify(json.dumps(value))
@@ -997,25 +1009,32 @@ def test_mcp_verify_on_a_list_says_what_to_pass(chain):
     assert server.verify('"x"') == "REJECTED: the credential must be a JSON object"
 
 
-def test_mcp_verify_notes_a_sub_grant_with_an_empty_digest(p):
+def test_mcp_verify_notes_a_sub_grant_with_an_empty_digest(p, monkeypatch):
     pytest.importorskip("mcp", reason="MCP SDK not installed")
-    from vouch.integrations.mcp import server
+    from vouch.servers import mcp_signer as server
 
+    server._amend_policy(trust={"issuers": p["a"].did})
     out = server.verify(
-        json.dumps(_empty_digest_grant(p)), public_key=p["a"].get_public_key_multikey()
+        json.dumps(_empty_digest_grant(p)),
+        public_key=p["a"].get_public_key_multikey(),
+        trusted_issuers=p["a"].did,
     )
     assert out.startswith("VERIFIED")
     assert out.endswith(f"\n  {SUB_GRANT_NOTE}")
 
 
-def test_mcp_delegate_names_a_parent_with_no_jcs_form(p, monkeypatch):
+def test_mcp_delegate_names_a_parent_with_no_jcs_form(p, monkeypatch, tmp_path):
     pytest.importorskip("mcp", reason="MCP SDK not installed")
     from vouch.autosign import reset_default_signer
-    from vouch.integrations.mcp import server
+    from vouch.servers import mcp_signer as server
 
     root, a, b = p["root"], p["a"], p["b"]
-    monkeypatch.setenv("VOUCH_PRIVATE_KEY", a._key.export_private())
+    monkeypatch.setenv("VOUCH_KEY", a._key.export_private())
     monkeypatch.setenv("VOUCH_DID", a.did)
+    # delegate hands on only what the rules allow this server's DID, and
+    # only to a delegatee the rules allow the same.
+    rules = _mcp_rules(tmp_path, a.did, b.did)
+    server._use_policy(rules)
     reset_default_signer()
     try:
         out = server.delegate(
@@ -1027,7 +1046,18 @@ def test_mcp_delegate_names_a_parent_with_no_jcs_form(p, monkeypatch):
         )
     finally:
         reset_default_signer()
+        server._policy_cache.clear()
     assert out == f"Error issuing delegation: {PLAIN_JSON}"
+
+
+def _mcp_rules(tmp_path, did, delegatee):
+    """A rules file letting ``did`` hand on read access to the calendar, and
+    ``delegatee`` receive it."""
+    allow = [{"action": "read", "target": "calendar", "resource": "**"}]
+    blocks = [{"did": d, "allow": allow} for d in (did, delegatee)]
+    path = tmp_path / "rules.json"
+    path.write_text(json.dumps({"version": 1, "rules": blocks}))
+    return str(path)
 
 
 # ---------------------------------------------------------------------------
@@ -1041,7 +1071,7 @@ NOT_TEXT_IDS = ["number", "float", "null", "bool", "object", "list"]
 
 @pytest.mark.parametrize("value", NOT_TEXT, ids=NOT_TEXT_IDS)
 def test_a_proof_value_that_is_not_a_string_binds_as_empty(p, chain, value):
-    from vouch.grant_chain import chain_links
+    from vouch.delegation.grants import chain_links
     from vouch.signer import _parent_proof_binding_value
 
     eddsa = data_integrity.CRYPTOSUITE_ID
@@ -1069,7 +1099,7 @@ def test_a_proof_value_that_is_not_a_string_binds_as_empty(p, chain, value):
     link = chain_links([grant], _ci())[0]
     assert link["parentProofValue"] == ""
     # Readers and verifiers refuse or read it as empty, never raise.
-    from vouch import Credential
+    from vouch.credential import Credential
 
     leaf = p["a"].sign(intent=_ci(), parent_credential=chain["g1"], valid_seconds=60)
     leaf["credentialSubject"]["delegationChain"][0]["parentCredential"] = grant

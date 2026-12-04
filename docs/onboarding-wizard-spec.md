@@ -12,7 +12,7 @@ prose target is "1–2 engineering days for the credential layer, 2–4 days for
 verifiability and quorum."
 
 In practice every team that has gone through this path has rebuilt the same six
-artifacts by hand: an issuer DID Document, a sidecar config, an allow-list, a
+artifacts by hand: an issuer DID Document, a sidecar config, a policy file, a
 tool-call wrapper, a verifier middleware, and a heartbeat validator. The
 wizard's job is to collapse that day-of-work into roughly thirty interactive
 minutes by generating every artifact for you, persisting progress, and letting
@@ -40,7 +40,7 @@ completed in order, but `--resume` re-enters at the first incomplete step.
 |---|---------------|--------------------------------------------------------|-------------------------------------------|
 | 1 | `identity`    | Generate Ed25519 keypair, derive did:web DID           | `~/.vouch/keys/<did>.json`, `did.json`    |
 | 2 | `tier`        | Pick Sidecar tier (Edge / Standard / Regulated)        | `~/.vouch/onboarding.json` (tier field)   |
-| 3 | `allowlist`   | Pick action vocabulary from a starter set or paste own | `./vouch-allowlist.json`                  |
+| 3 | `policy`      | Pick action vocabulary from a starter set or paste own | `./vouch-policy.json`                     |
 | 4 | `toolwire`    | Emit framework-specific wrapper for the agent runtime  | `./vouch-toolwire.<py\|ts\|go>`           |
 | 5 | `verifier`    | Emit middleware snippet for the API boundary           | `./vouch-verifier.<py\|ts\|go>`           |
 | 6 | `heartbeat`   | Emit heartbeat validator deployment manifest           | `./vouch-heartbeat.yaml` (or `.json`)     |
@@ -78,14 +78,15 @@ session resumes at the same point.
   "domain": "agent.acme.example",
   "did": "did:web:agent.acme.example",
   "tier": "standard",
-  "allowlist_path": "./vouch-allowlist.json",
+  "policy_path": "./vouch-policy.json",
+  "action_preset": "read-write-scoped",
   "toolwire_lang": "python",
   "verifier_lang": "python",
   "heartbeat_quorum": 1,
   "steps": {
     "identity":  { "status": "done", "completed_at": "..." },
     "tier":      { "status": "done", "completed_at": "..." },
-    "allowlist": { "status": "done", "completed_at": "..." },
+    "policy":    { "status": "done", "completed_at": "..." },
     "toolwire":  { "status": "done", "completed_at": "..." },
     "verifier":  { "status": "pending" },
     "heartbeat": { "status": "pending" }
@@ -153,17 +154,19 @@ matching the generated key (`#key-1`); with `--post-quantum` it also lists the
 ML-DSA-44 key as `#key-2`. The wizard prints the publish path:
 `https://<domain>/.well-known/did.json`.
 
-### 5.2 Allow-list
+### 5.2 Policy
 
-JSON document with an `actions` array. Each action has `name`, `description`,
-`scope` (resource pattern), and optional `requires` (delegation depth, etc.).
-The wizard ships three starter vocabularies: `read-only`, `read-write-scoped`,
-and `regulated`. Users can paste their own action vocabulary in step 3.
+A `vouch-policy.json` (see `vouch policy init`). The wizard writes `trust.issuers` with the
+agent's DID, and a `rules` block for that DID with one entry per action in the chosen
+starter vocabulary (`target` `*`, `resource` `**`). It adds `signing.hybrid` when the
+DID document lists the post-quantum key. The wizard ships three starter vocabularies:
+`read-only`, `read-write-scoped`, and `regulated`. Users can paste their own action
+vocabulary in step 3. The sidecar runs on it with `vouch sidecar --policy vouch-policy.json`.
 
 ### 5.3 Tool-call wrapper
 
 Framework wrapper that intercepts agent tool calls, looks them up against the
-allow-list, and calls the Sidecar's `/sign` endpoint to mint a credential
+policy's rules, and calls the Sidecar's `/sign` endpoint to mint a credential
 before the underlying tool runs. The wizard generates one of:
 
 - Python (LangChain, CrewAI, AutoGen, Vertex, ADK, MCP)
@@ -176,19 +179,20 @@ cannot guess.
 ### 5.4 Verifier middleware
 
 Drop-in middleware for the API boundary that calls `Verifier.verify` on the
-incoming `Vouch-Token` header and rejects requests whose action is not in the
-allow-list. One snippet per major web framework (FastAPI, Express, Gin).
+incoming `Vouch-Credential` header and rejects requests whose action is not in the
+policy's rules. One snippet per major web framework (FastAPI, Express, Gin).
 
 ### 5.5 Heartbeat manifest
 
 A Kubernetes Service and StatefulSet (`vouch-heartbeat.yaml`) that stands up
 one validator per pod: one for the standard tier, three for the regulated tier.
 Each validator has its own key on its own volume and its own address, and
-accepts heartbeats from the issuer DID (`--agent`). In the regulated tier each of
+accepts heartbeats from the issuer DID (`heartbeat.validator.agents` in the policy). In the regulated tier each of
 the three returns its own voucher, and a verifier can require vouchers from at
 least 2 of the 3.
 
-For a local trial, run one validator on your machine with `--accept-any-did-key`
+For a local trial, run one validator on your machine with
+`heartbeat.validator.acceptAnyDidKey` set in its policy (`vouch validator --policy vouch-policy.json --dev --did did:web:localhost`)
 and give the dev agent a did:key identity. A `did:web:localhost` agent never
 resolves, while a did:key agent works with no DID document.
 
@@ -200,7 +204,7 @@ resolves, while a did:key agent works with no DID document.
   the generated `did.json` to their web server's `.well-known/` directory.
 - The wizard does not configure cloud KMS. Step 1 generates a software key by
   default; the printed next-step guidance points at the KMS integration docs
-  for production migration (the sidecar takes an AWS or Google key with `--kms`).
+  for production migration (the sidecar takes an AWS or Google key with `--key kms:aws:<key>` or `--key kms:gcp:<key version>`).
 
 ## 7. Success criteria
 

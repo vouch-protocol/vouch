@@ -150,32 +150,54 @@ print("=" * 60)
 # offline; a did:web identity resolves over the network with no extra config.
 trusted_agent = vouch.Agent(persist=False)
 
-# Guard a tool with one decorator. The credential arrives as `vouch_credential`;
-# an unsigned, forged, or untrusted call is rejected before the body runs.
+# Guard a tool with one decorator. The guard reads a policy: who may call
+# (trust), this service's name (target) and what each caller may do (rules).
+# The credential arrives as `credential` and must name exactly this call: the
+# tool, this target and these arguments. An unsigned, forged, untrusted or
+# mismatched call is refused before the body runs.
+from vouch.guard import Guard, Refused, call_resource, require  # noqa: E402
+from vouch.policy import Policy  # noqa: E402
+
+guard = Guard(
+    Policy.from_dict(
+        {
+            "version": 1,
+            "target": "shell",
+            "trust": {"issuers": [trusted_agent.did]},
+            "rules": [{"did": "*", "allow": [{"action": "execute", "resource": "**"}]}],
+        }
+    )
+)
 
 
-@vouch.require_signed(trusted_dids=[trusted_agent.did])
+@require(guard, action="execute")
 def guarded_execute(command):
     return f"ran: {command}"
 
 
-good = trusted_agent.sign(action="execute", target="shell", resource="pytest tests/ -v")
-print(f"\n   Trusted, signed call -> {guarded_execute('pytest tests/ -v', vouch_credential=good)}")
+def signed_for(agent, command):
+    return agent.sign(
+        action="execute", target="shell", resource=call_resource({"command": command})
+    )
+
+
+good = signed_for(trusted_agent, "pytest tests/ -v")
+print(f"\n   Trusted, signed call -> {guarded_execute('pytest tests/ -v', credential=good)}")
 
 rogue_agent = vouch.Agent(persist=False)
-rogue = rogue_agent.sign(action="execute", target="shell", resource="cat ~/.ssh/id_rsa")
+rogue = signed_for(rogue_agent, "cat ~/.ssh/id_rsa")
 try:
-    guarded_execute("cat ~/.ssh/id_rsa", vouch_credential=rogue)
-except PermissionError as exc:
+    guarded_execute("cat ~/.ssh/id_rsa", credential=rogue)
+except Refused as exc:
     print(f"   Rogue agent rejected -> {exc}")
 
 try:
     guarded_execute("rm -rf /")  # unsigned
-except PermissionError as exc:
+except Refused as exc:
     print(f"   Unsigned call rejected -> {exc}")
 
-# To guard a whole MCP server in one line:
-#     server = vouch.guard_mcp(server, trusted_dids=[trusted_agent.did])
+# To guard a whole MCP server, change one import:
+#     from vouch.guard.mcp import FastMCP
 
 print("""
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

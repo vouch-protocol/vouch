@@ -1,43 +1,38 @@
-# vouch-mlflow: your verification checklist (do this before publishing)
+# vouch-mlflow (retired): your verification checklist
 
-Nothing here has been published. Run these yourself, confirm each, then decide.
+This package is retired. Its code now ships in the main Vouch Protocol package as the
+`mlflow` extra, and its tests moved into the main suite (`tests/test_integration_mlflow_smoke.py`).
 
-## 1. Clean install
+## 1. Clean install of the replacement
 
 ```bash
 python -m venv /tmp/vouch-mlflow-test && source /tmp/vouch-mlflow-test/bin/activate
-pip install -e packages/vouch-mlflow   # pulls vouch-protocol
+pip install "vouch-protocol[mlflow]"
+python -c "import vouch.integrations.mlflow"
 ```
 
-## 2. Smoke tests
+Expect: the import succeeds.
+
+## 2. The retired package
+
+```bash
+pip install packages/vouch-mlflow
+python -c "import vouch_mlflow"
+```
+
+Expect: the install pulls in `vouch-protocol[mlflow]`, and the import raises an `ImportError`
+that names the extra and the new import path. The package holds no code.
+
+## 3. Smoke tests
 
 ```bash
 pip install pytest
-pytest packages/vouch-mlflow/tests -q
+pytest tests/test_integration_mlflow_smoke.py -q
 ```
-
-Expect: 4 passed. They check exports, sign-and-verify of a model file, that a
-tampered model fails closed, and that a directory model signs and verifies.
-
-## 3. Real MLflow run (recommended)
-
-```bash
-pip install mlflow
-```
-
-In a real MLflow run, log a model, call `sign_model` on its local path, set the
-returned credential as a run tag, then later `verify_model` on the downloaded
-artifact. Confirm a clean model verifies and a modified one fails.
 
 ## 4. Build
 
 ```bash
 pip install build && python -m build packages/vouch-mlflow
-unzip -l packages/vouch-mlflow/dist/*.whl   # confirm only vouch_mlflow is packaged
+unzip -l packages/vouch-mlflow/dist/*.whl   # confirm only the stub module is packaged
 ```
-
-## 5. Only after the above
-
-- [ ] Publish to PyPI under your account.
-- [ ] No upstream PR is required (MLflow plugin model). Optionally write a short
-      MLflow docs/community post showing the pattern.

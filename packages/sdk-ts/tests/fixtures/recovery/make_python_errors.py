@@ -5,14 +5,14 @@ Run from the repository root, after test-vectors/recovery/generate.py:
     PYTHONPATH=. python3 packages/sdk-ts/tests/fixtures/recovery/make_python_errors.py
 
 Writes python-errors.json next to this file: the case name and the message
-vouch.recovery.recover_identity raises for it. The TypeScript test checks that
+vouch.identity.recovery.recover_identity raises for it. The TypeScript test checks that
 recoverIdentity refuses each case with the same words.
 """
 
 import json
 import os
 
-from vouch.recovery import recover_identity
+from vouch.identity.recovery import recover_identity
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 VECTOR = os.path.join(HERE, "..", "..", "..", "..", "..", "test-vectors", "recovery", "vector.json")

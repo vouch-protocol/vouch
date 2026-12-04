@@ -22,7 +22,7 @@ from mcp import ClientSession
 from mcp.types import CallToolResult, TextContent
 
 from vouch import Signer
-from vouch.grant_chain import chain_links
+from vouch.delegation.grants import chain_links
 
 #: Where the credential goes in the MCP request's ``_meta``.
 CREDENTIAL_META_KEY = "com.vouch-protocol/credential"

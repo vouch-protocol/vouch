@@ -3,7 +3,7 @@
 from datetime import datetime, timedelta, timezone
 
 from vouch import Signer, generate_identity
-from vouch.intent_recheck import (
+from vouch.heartbeat.intent import (
     REASON_INTENT_SEAL_EXPIRED,
     REASON_INTENT_SEAL_MISSING,
     REASON_INTENT_SEAL_STALE,
@@ -12,12 +12,12 @@ from vouch.intent_recheck import (
     TIER_ROUTINE,
     default_requirement,
     pulse_window,
-    reseal_intent,
     seal_timestamp,
     verify_intent_freshness,
 )
-from vouch.reasoning import (
+from vouch.profiles.reasoning import (
     LocalEscrow,
+    reseal_intent,
     build_justification,
     check_reasoned_action,
     evidence_anchor,
@@ -177,3 +177,116 @@ class TestAdversarialTiming:
         assert default_requirement(TIER_HIGH).require_fresh_seal
         assert default_requirement(TIER_HIGH).max_age_seconds == 300
         assert default_requirement(TIER_CRITICAL).max_age_seconds == 60
+
+
+# ---- Wave 2 hardening -------------------------------------------------------
+def _w2_setup():
+    from datetime import datetime, timedelta, timezone
+
+    from vouch import Signer, generate_identity
+    from vouch.profiles.reasoning import (
+        LocalEscrow,
+        build_justification,
+        evidence_anchor,
+        justification_digest,
+        sign_reasoned_action,
+    )
+
+    def ident(d):
+        kp = generate_identity(domain=d)
+        return kp, Signer(private_key=kp.private_key_jwk, did=kp.did)
+
+    ekp, es = ident("escrow.example.com")
+    escrow = LocalEscrow(es)
+    akp, agent = ident("agent.example.com")
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    intent = {"action": "transfer_funds", "target": "account:9911", "resource": "/v1/xfer"}
+    j = build_justification(
+        intent,
+        [evidence_anchor("asked", ref="m1", evidence={"t": "move"}, anchor_type="user_message")],
+        commitment_level=4,
+    )
+    receipt = escrow.deposit(
+        agent_did=agent.get_did(), committed_digest=justification_digest(j), deposited_at=now
+    )
+    creds = [
+        sign_reasoned_action(
+            agent,
+            intent=intent,
+            justification=j,
+            escrow_receipt=receipt,
+            valid_from=now + timedelta(seconds=s),
+            sealed_at=now,
+        )
+        for s in (0, 20)
+    ]
+    pulse = (now - timedelta(seconds=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return ekp, creds, now, pulse
+
+
+def test_l4_one_receipt_backs_two_executions_unless_consumed_set_given():
+    from datetime import timedelta
+
+    from vouch.heartbeat.intent import (
+        REASON_INTENT_SEAL_REUSED,
+        TIER_CRITICAL,
+        verify_intent_freshness,
+    )
+
+    ekp, creds, now, pulse = _w2_setup()
+    key = ekp.public_key_jwk
+    # documented default: reuse within max age passes
+    assert (
+        verify_intent_freshness(creds[0], TIER_CRITICAL, pulse, escrow_public_key=key, now=now)
+        is None
+    )
+    at20 = now + timedelta(seconds=20)
+    assert (
+        verify_intent_freshness(creds[1], TIER_CRITICAL, pulse, escrow_public_key=key, now=at20)
+        is None
+    )
+    # single-use mode
+    used = set()
+    assert (
+        verify_intent_freshness(
+            creds[0], TIER_CRITICAL, pulse, escrow_public_key=key, now=now, consumed_receipts=used
+        )
+        is None
+    )
+    again = verify_intent_freshness(
+        creds[1], TIER_CRITICAL, pulse, escrow_public_key=key, now=at20, consumed_receipts=used
+    )
+    assert again and again.startswith(REASON_INTENT_SEAL_REUSED)
+
+
+def test_l4_failed_check_does_not_consume_the_receipt():
+    from vouch.heartbeat.intent import TIER_CRITICAL, verify_intent_freshness
+
+    ekp, creds, now, pulse = _w2_setup()
+    used = set()
+    stale_pulse = (now.replace(year=now.year + 1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    assert verify_intent_freshness(
+        creds[0],
+        TIER_CRITICAL,
+        stale_pulse,
+        escrow_public_key=ekp.public_key_jwk,
+        now=now,
+        consumed_receipts=used,
+    )
+    assert used == set()
+
+
+def test_l4_bad_tier_is_refused_cleanly():
+    import pytest
+
+    from vouch.heartbeat.intent import default_requirement, verify_intent_freshness
+    from vouch.profiles.reasoning import ReasonedActionError
+
+    ekp, creds, now, pulse = _w2_setup()
+    for bad in ("4", 4.0, None, True, [4]):
+        out = verify_intent_freshness(
+            creds[0], bad, pulse, escrow_public_key=ekp.public_key_jwk, now=now
+        )
+        assert out and out.startswith("intent_tier_invalid")
+        with pytest.raises(ReasonedActionError):
+            default_requirement(bad)

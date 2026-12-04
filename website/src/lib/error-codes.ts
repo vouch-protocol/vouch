@@ -17,7 +17,7 @@
 export type VouchErrorCategory =
     | 'NET'    // Network / transport
     | 'CFG'    // Configuration
-    | 'VAL'    // Validation / allow-list
+    | 'VAL'    // Validation / policy rules
     | 'LLM'    // Upstream LLM provider
     | 'SIG'    // Signing errors (sidecar-side)
     | 'VRF'    // Verification errors (verifier-side)
@@ -85,8 +85,8 @@ export const ERROR_CODES: Record<string, VouchError> = {
     },
     'VCH-VAL-002': {
         code: 'VCH-VAL-002',
-        title: 'Action not in this deployment\'s allow-list',
-        description: 'The assistant attempted to sign an action that is not permitted by this deployment\'s configuration.',
+        title: 'Action not allowed by this deployment\'s rules',
+        description: 'The assistant attempted to sign an action that is not permitted by the rules in this deployment\'s policy file.',
         hint: 'This is expected for actions outside the assistant\'s scope. Rephrase your question, or open a GitHub issue if you believe the action should be allowed.',
     },
     'VCH-LLM-001': {

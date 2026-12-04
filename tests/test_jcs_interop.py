@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from vouch import jcs
+from vouch.crypto import jcs
 
 
 VECTOR_PATH = Path(__file__).resolve().parent.parent / "test-vectors" / "jcs" / "vectors.json"
@@ -41,7 +41,7 @@ def test_jcs_interop_vector(vec):
 
 
 def test_integers_beyond_64_bits_are_written_as_the_nearest_double():
-    from vouch.jcs import canonicalize
+    from vouch.crypto.jcs import canonicalize
 
     assert canonicalize({"n": 2**64 - 1}) == b'{"n":18446744073709551615}'
     assert canonicalize({"n": -(2**63)}) == b'{"n":-9223372036854775808}'
@@ -52,14 +52,14 @@ def test_integers_beyond_64_bits_are_written_as_the_nearest_double():
 def test_an_integer_too_large_for_a_double_is_refused():
     import pytest
 
-    from vouch.jcs import canonicalize
+    from vouch.crypto.jcs import canonicalize
 
     with pytest.raises(ValueError):
         canonicalize({"n": 10**400})
 
 
 def test_a_float_subclass_with_its_own_repr_is_written_by_its_value():
-    from vouch.jcs import canonicalize
+    from vouch.crypto.jcs import canonicalize
 
     class Wrapped(float):
         def __repr__(self) -> str:

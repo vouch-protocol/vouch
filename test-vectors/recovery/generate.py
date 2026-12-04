@@ -1,4 +1,4 @@
-"""Write test-vectors/recovery/vector.json from the Python reference (vouch.recovery).
+"""Write test-vectors/recovery/vector.json from the Python reference (vouch.identity.recovery).
 
 Run from the repository root:  python3 test-vectors/recovery/generate.py
 
@@ -15,8 +15,8 @@ import sys
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
 
 from vouch.keys import KeyPair, new_post_quantum_key  # noqa: E402
-from vouch.jcs import canonicalize  # noqa: E402
-from vouch.recovery import SHARE_PREFIX, _did_key_of, split_identity, split_secret  # noqa: E402
+from vouch.crypto.jcs import canonicalize  # noqa: E402
+from vouch.identity.recovery import SHARE_PREFIX, _did_key_of, split_identity, split_secret  # noqa: E402
 
 from jwcrypto import jwk  # noqa: E402
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey  # noqa: E402
@@ -277,7 +277,7 @@ def main() -> None:
             "caller, the identity is the did:key of its Ed25519 key. public_key is the raw "
             "Ed25519 public key in base64."
         ),
-        "module": "vouch.recovery",
+        "module": "vouch.identity.recovery",
         "version": "2.2",
         "cases": cases,
     }

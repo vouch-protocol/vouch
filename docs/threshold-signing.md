@@ -18,7 +18,7 @@ threshold-native identity; it does not convert an existing single-key
 Ed25519 identity into one.
 
 ```python
-from vouch import threshold
+from vouch.identity import threshold
 
 generated = threshold.generate_key(min_signers=2, max_signers=3)
 # generated.shares: distribute one KeyShare to each custodian
@@ -32,7 +32,8 @@ in one call, for a coordinator that holds enough shares to sign (a service
 with several custodian shares mounted, or a test harness).
 
 ```python
-from vouch import Signer, ThresholdSigner
+from vouch import Signer
+from vouch.identity.threshold import ThresholdSigner
 
 threshold_signer = ThresholdSigner(generated.shares[:2], generated.group_public_key)
 
@@ -68,7 +69,7 @@ requirement. For custodians who never share a process, call the four steps
 directly on each device and pass commitments and shares over the network:
 
 ```python
-from vouch import threshold
+from vouch.identity import threshold
 
 round1 = threshold.commit(my_share)
 # send round1.commitments to the other participants, keep round1.nonces secret

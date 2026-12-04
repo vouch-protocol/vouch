@@ -1,97 +1,97 @@
 /**
- * Example: Sign Text Content
+ * Example: Sign an intent through the sidecar
  *
- * Demonstrates signing arbitrary text (code, documents, messages).
+ * The agent keeps no key. It tells the sidecar what it is about to do, and
+ * the sidecar signs that intent if its policy allows it. Start the sidecar
+ * first with `vouch sidecar --policy vouch-policy.json`.
  */
 
-import {
-    VouchClient,
-    VouchConnectionError,
-    NoKeysConfiguredError,
-    UserDeniedSignatureError,
-} from '@vouch-protocol/sdk';
+import { SidecarClient, SidecarError } from '@vouch-protocol-official/sdk';
 
-async function signBasicText() {
-    const client = new VouchClient();
-
-    const content = 'Hello, World! This text was signed by Vouch.';
-
-    const result = await client.sign(content, 'typescript-example');
-
-    console.log('✅ Content signed successfully!');
-    console.log(`   Signature: ${result.signature.slice(0, 32)}...`);
-    console.log(`   Timestamp: ${result.timestamp}`);
-    console.log(`   DID: ${result.did || 'N/A'}`);
-}
-
-async function signCodeWithMetadata() {
-    const client = new VouchClient();
-
-    const code = `
-function fibonacci(n: number): number {
-  if (n <= 1) return n;
-  return fibonacci(n - 1) + fibonacci(n - 2);
-}
-`;
-
-    // Include metadata about the code
-    const result = await client.sign(code, 'ide-plugin', {
-        filename: 'fibonacci.ts',
-        language: 'typescript',
-        version: '1.0.0',
+async function signBasicIntent(sidecar: SidecarClient) {
+    const credential = await sidecar.sign({
+        action: 'read_database',
+        target: 'users_table',
+        resource: 'https://api.example.org/v1/users',
     });
 
-    console.log('✅ Code signed with metadata!');
-    console.log(`   Signature: ${result.signature.slice(0, 32)}...`);
+    console.log('Intent signed.');
+    console.log(`   Issuer: ${String(credential.issuer)}`);
+    console.log(`   Valid until: ${String(credential.validUntil)}`);
 }
 
-async function signJsonDocument() {
-    const client = new VouchClient();
+async function signWithShortLife(sidecar: SidecarClient) {
+    // Ask for a credential that lives for 60 seconds. The sidecar's policy
+    // sets the longest life it will grant.
+    const credential = await sidecar.sign(
+        {
+            action: 'transfer',
+            target: 'payments',
+            resource: 'https://api.example.org/v1/transfers/42',
+        },
+        { validSeconds: 60 },
+    );
 
-    const document = {
-        type: 'invoice',
-        number: 'INV-2026-001',
-        amount: 1500.0,
-        currency: 'USD',
-        items: [
-            { description: 'Consulting', price: 1000 },
-            { description: 'Support', price: 500 },
-        ],
-    };
+    console.log('Short-lived credential signed.');
+    console.log(`   Valid until: ${String(credential.validUntil)}`);
+}
 
-    // Convert to JSON (sorted for reproducibility)
-    const content = JSON.stringify(document, Object.keys(document).sort());
+async function signUnderAGrant(sidecar: SidecarClient, grant: Record<string, unknown>) {
+    // Act under a grant someone gave this agent. The sidecar checks the intent
+    // against the grant and builds the delegation links itself. For a longer
+    // chain, pass the list of grants, root first.
+    const credential = await sidecar.sign(
+        {
+            action: 'read',
+            target: 'reports',
+            resource: 'https://api.example.org/v1/reports/1',
+        },
+        { parentCredential: grant },
+    );
 
-    const result = await client.sign(content, 'billing-system', {
-        documentType: 'invoice',
-    });
+    console.log('Signed under a grant.');
+    console.log(`   Issuer: ${String(credential.issuer)}`);
+}
 
-    console.log('✅ JSON document signed!');
-    console.log(`   Document: ${document.type} #${document.number}`);
+async function signWithPostQuantumProof(sidecar: SidecarClient) {
+    // Two separate proofs, Ed25519 and ML-DSA-44, over the same bytes.
+    const credential = await sidecar.sign(
+        {
+            action: 'read_database',
+            target: 'users_table',
+            resource: 'https://api.example.org/v1/users',
+        },
+        { hybrid: true },
+    );
+
+    console.log('Hybrid credential signed.');
+    console.log(`   Proofs: ${JSON.stringify(credential.proof).length} bytes of proof data`);
 }
 
 async function main() {
+    const sidecar = new SidecarClient();
+
     try {
-        console.log('\n📝 Example 1: Basic text signing');
-        await signBasicText();
+        console.log('\nExample 1: Sign an intent');
+        await signBasicIntent(sidecar);
 
-        console.log('\n📝 Example 2: Sign code with metadata');
-        await signCodeWithMetadata();
+        console.log('\nExample 2: Short-lived credential');
+        await signWithShortLife(sidecar);
 
-        console.log('\n📝 Example 3: Sign JSON document');
-        await signJsonDocument();
+        console.log('\nExample 3: Hybrid post-quantum proof set');
+        await signWithPostQuantumProof(sidecar);
 
+        // Example 4 needs a grant issued to this agent:
+        //   await signUnderAGrant(sidecar, grant);
     } catch (error) {
-        if (error instanceof VouchConnectionError) {
-            console.log('❌ Daemon not running. Start with: vouch-bridge');
-        } else if (error instanceof NoKeysConfiguredError) {
-            console.log('❌ No keys configured. Generate via daemon.');
-        } else if (error instanceof UserDeniedSignatureError) {
-            console.log('⚠️ You declined to sign in the popup.');
+        if (error instanceof SidecarError) {
+            console.log(`The sidecar said no (${error.status}): ${error.reason}`);
         } else {
             throw error;
         }
     }
 }
+
+export { signUnderAGrant };
 
 main();

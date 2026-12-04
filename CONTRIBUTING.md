@@ -47,7 +47,7 @@ Please see our [Security Policy](SECURITY.md) for reporting security issues. **D
 
 ## Development Setup
 
-### Option A — GitHub Codespaces (recommended)
+### Option A - GitHub Codespaces (recommended)
 
 The repository ships a devcontainer, so Codespaces gives you a ready-made
 environment with no local build dependencies to worry about.
@@ -66,11 +66,11 @@ A passing run ends with a summary line such as:
 ===== X passed, 0 failed in X.XXs =====
 ```
 
-That's it — you're ready to make changes.
+That's it - you're ready to make changes.
 
 ---
 
-### Option B — Local setup
+### Option B - Local setup
 
 **Prerequisites:** Python 3.9 or newer.
 
@@ -98,6 +98,24 @@ The `[dev]` extra installs `pytest` and the other tools needed to run tests loca
 ```bash
 pip install -e ".[dev]"
 ```
+
+**3a. Where things live**
+
+`import vouch` loads three modules and gives 42 names. Everything else is at its full module path, and a test (`tests/test_package_layout.py`) holds the rules:
+
+| Folder | What it holds |
+|---|---|
+| `vouch/` (top level), `crypto/`, `did/`, `net/`, `keys/`, `identity/`, `delegation/`, `status/`, `heartbeat/`, `accountability/` | The core. It never imports a profile, a server, a tool or an integration |
+| `vouch/guard/`, `vouch/policy/` | The one guard engine with its adapters, and the policy file reader |
+| `vouch/profiles/` | Opt-in profiles: `robotics`, `pacing`, `budgets`, `reputation`, `media`, `transport`, `reasoning` |
+| `vouch/servers/` | `sidecar` (the launcher and client for the Go sidecar), `mcp_signer`, `validator`, `media` |
+| `vouch/tools/` | Operator tools: `fence`, `scan`, `onboard`, `conformance` and others |
+| `vouch/integrations/` | Framework signers (`langchain`, `crewai`, `openai` and the rest) |
+| `go-sidecar/`, `packages/sdk-ts/`, `core/` | The Go sidecar and signer, the TypeScript SDK, and the Rust core with its WASM and C bindings |
+
+Lint bans the removed module paths (ruff `TID251`), so a stale import fails with the new path in its message. A new module goes where the table says, and a new extra goes in `pyproject.toml` with a missing-extra message that names it.
+
+Tests that start the real sidecar need the Go binary: build it with `go build -o vouch-sidecar ./cmd/vouch-sidecar` in `go-sidecar/` and set `VOUCH_SIDECAR_BIN` to it, or those tests skip. A service needs a policy file, so the helper in `tests/_go_sidecar.py` writes one for each test.
 
 **4. Run the test suite**
 
@@ -134,7 +152,7 @@ sudo apt-get install build-essential libffi-dev python3-dev
 ```
  
 If you'd rather not deal with local build dependencies at all, switch to
-**Option A (Codespaces)** — the devcontainer has everything pre-installed.
+**Option A (Codespaces)** - the devcontainer has everything pre-installed.
 
 ## Pull Request Process
 
@@ -187,7 +205,7 @@ Types:
 Some behaviour is implemented separately in Python, TypeScript, Go and the Rust
 core, and then *asserted* again in the Swift, JVM, .NET and C++ wrapper test
 suites. The robotics conformance profiles
-(`vouch/robotics/conformance.py` and its three siblings) are the clearest case.
+(`vouch/profiles/robotics/conformance.py` and its three siblings) are the clearest case.
 
 Two things routinely catch people out:
 

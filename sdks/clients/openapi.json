@@ -154,7 +154,7 @@
           "audio"
         ],
         "summary": "Audio Sign",
-        "description": "Full C2PA container signing with VouchCovenant + optional watermark.",
+        "description": "Full C2PA container signing with VouchCovenant + optional watermark.\n\nThe bridge must hold the DID's key. It uses that key to issue the Vouch\nProtocol credential that ties the identity in the manifest to that\nmanifest (its signing certificate, title and claim generator), so a\nverifier can check who signed.",
         "operationId": "audio_sign_audio_sign_post",
         "parameters": [
           {
@@ -230,7 +230,7 @@
     "/sign": {
       "post": {
         "summary": "Sign Image",
-        "description": "Sign an image with C2PA manifest and QR badge.",
+        "description": "Sign an image with a QR badge and a C2PA manifest.\n\nThe badge is drawn first and the badged image is signed, so the manifest\nin the returned image covers exactly what is returned. Only DIDs whose\nkeys this bridge holds can sign.",
         "operationId": "sign_image_sign_post",
         "parameters": [
           {
@@ -287,7 +287,7 @@
     "/verify": {
       "post": {
         "summary": "Verify Image",
-        "description": "Verify a signed image's C2PA manifest.",
+        "description": "Verify a signed image's C2PA manifest and its Vouch Protocol identity.",
         "operationId": "verify_image_verify_post",
         "parameters": [
           {
@@ -749,7 +749,7 @@
           "did": {
             "type": "string",
             "title": "Did",
-            "description": "DID of the signer"
+            "description": "DID of the signer (one whose key the bridge holds)"
           },
           "display_name": {
             "type": "string",
@@ -913,6 +913,13 @@
           "type": {
             "type": "string",
             "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
           }
         },
         "type": "object",
@@ -956,6 +963,56 @@
             ],
             "title": "Signer Identity"
           },
+          "identity_verified": {
+            "type": "boolean",
+            "title": "Identity Verified",
+            "default": false
+          },
+          "claimed_identity": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Claimed Identity"
+          },
+          "identity_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Identity Error"
+          },
+          "validation_state": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Validation State"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
           "signed_at": {
             "anyOf": [
               {
@@ -978,6 +1035,33 @@
             ],
             "title": "Claim Generator"
           },
+          "identity_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Identity Version"
+          },
+          "unverified_fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Unverified Fields",
+            "description": "Manifest fields (title, claim_generator, signed_at) no verified identity covers"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "description": "Notes on a verified identity, such as what an older identity format does not cover"
+          },
           "error": {
             "anyOf": [
               {
@@ -995,7 +1079,7 @@
           "is_valid"
         ],
         "title": "VerifyResponse",
-        "description": "Response body for POST /verify."
+        "description": "Response body for POST /verify.\n\n``signer_identity`` is set only when the identity is verified (a Vouch\nProtocol credential from the DID ties it to the image). An identity that\nis only written in the manifest comes back as ``claimed_identity``, with\n``identity_error`` saying why it is not verified."
       }
     }
   }

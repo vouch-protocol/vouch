@@ -305,7 +305,7 @@ class DefaultApi:
     ) -> SignResponse:
         """Sign Image
 
-        Sign an image with C2PA manifest and QR badge.
+        Sign an image with a QR badge and a C2PA manifest.  The badge is drawn first and the badged image is signed, so the manifest in the returned image covers exactly what is returned. Only DIDs whose keys this bridge holds can sign.
 
         :param sign_request: (required)
         :type sign_request: SignRequest
@@ -377,7 +377,7 @@ class DefaultApi:
     ) -> ApiResponse[SignResponse]:
         """Sign Image
 
-        Sign an image with C2PA manifest and QR badge.
+        Sign an image with a QR badge and a C2PA manifest.  The badge is drawn first and the badged image is signed, so the manifest in the returned image covers exactly what is returned. Only DIDs whose keys this bridge holds can sign.
 
         :param sign_request: (required)
         :type sign_request: SignRequest
@@ -449,7 +449,7 @@ class DefaultApi:
     ) -> RESTResponseType:
         """Sign Image
 
-        Sign an image with C2PA manifest and QR badge.
+        Sign an image with a QR badge and a C2PA manifest.  The badge is drawn first and the badged image is signed, so the manifest in the returned image covers exactly what is returned. Only DIDs whose keys this bridge holds can sign.
 
         :param sign_request: (required)
         :type sign_request: SignRequest
@@ -594,7 +594,7 @@ class DefaultApi:
     ) -> VerifyResponse:
         """Verify Image
 
-        Verify a signed image's C2PA manifest.
+        Verify a signed image's C2PA manifest and its Vouch Protocol identity.
 
         :param verify_request: (required)
         :type verify_request: VerifyRequest
@@ -666,7 +666,7 @@ class DefaultApi:
     ) -> ApiResponse[VerifyResponse]:
         """Verify Image
 
-        Verify a signed image's C2PA manifest.
+        Verify a signed image's C2PA manifest and its Vouch Protocol identity.
 
         :param verify_request: (required)
         :type verify_request: VerifyRequest
@@ -738,7 +738,7 @@ class DefaultApi:
     ) -> RESTResponseType:
         """Verify Image
 
-        Verify a signed image's C2PA manifest.
+        Verify a signed image's C2PA manifest and its Vouch Protocol identity.
 
         :param verify_request: (required)
         :type verify_request: VerifyRequest

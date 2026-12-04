@@ -5,14 +5,12 @@ The same one-line integration as ``examples/mcp_server``, on a resource that is
 not a file path. Here the policy unit is a **table name**, so rules can say
 ``public.*`` and mean it.
 
-That is the point of this example: ``vouch.mcp.FastMCP`` does not know or care
+That is the point of this example: ``vouch.guard.mcp.FastMCP`` does not know or care
 what a resource is. It binds the credential to whatever string the tool declares
-as its resource, and Shield globs over that.
+as its resource, and the rules glob over that.
 
 Run:
-    VOUCH_RULES=examples/mcp_server_sqlite/rules.yaml \\
-    VOUCH_TRUSTED_ISSUERS=did:key:z6Mk... \\
-    VOUCH_TARGET=sqlite \\
+    VOUCH_POLICY=examples/mcp_server_sqlite/vouch-policy.json \\
     python3 examples/mcp_server_sqlite/server.py
 """
 
@@ -20,7 +18,7 @@ from __future__ import annotations
 
 import sqlite3
 
-from vouch.mcp import FastMCP  # the one line that protects everything below
+from vouch.guard.mcp import FastMCP  # the one line that guards everything below
 
 mcp = FastMCP("sqlite")
 
@@ -40,7 +38,7 @@ _db.executescript(
 def run_query(table: str, where: str = "1=1") -> list[dict]:
     """Read rows from a table.
 
-    The credential authorises one table, and Shield decides which tables this
+    The credential authorises one table, and the rules decide which tables this
     agent may reach. A rule of ``public.*`` permits ``public.customers`` and
     refuses ``internal.salaries``.
 

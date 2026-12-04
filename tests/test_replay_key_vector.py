@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from vouch.nonce import MemoryNonceTracker, replay_key
+from vouch.replay import MemoryNonceTracker, replay_key
 
 VECTOR = json.loads(
     (

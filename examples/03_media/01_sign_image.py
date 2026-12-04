@@ -12,7 +12,7 @@ Run: python 01_sign_image.py my_photo.jpg
 
 import sys
 from pathlib import Path
-from vouch.media.native import sign_image_native, generate_keypair
+from vouch.profiles.media.native import sign_image_native, generate_keypair
 
 # =============================================================================
 # Generate or load your identity

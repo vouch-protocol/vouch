@@ -33,7 +33,7 @@ Vouch Protocol provides cryptographic identity for AI agents. This document just
 │ │ CrewAI)  │  └─────────────┘  └─────────────┘   │
 │ └─────────────┘                       │
 └────────────────────────────┬────────────────────────────────┘
-               │ Vouch-Token (HTTP Header)
+               │ Vouch-Credential (HTTP Header)
                ▼
 ┌─────────────────────────────────────────────────────────────┐
 │          UNTRUSTED ZONE               │

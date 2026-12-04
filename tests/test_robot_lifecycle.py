@@ -6,7 +6,7 @@ rotation (key history), and decommissioning.
 import pytest
 
 from vouch import Signer, generate_identity
-from vouch.robotics import (
+from vouch.profiles.robotics import (
     build_decommission,
     build_key_rotation,
     build_ownership_transfer,
@@ -16,7 +16,7 @@ from vouch.robotics import (
     verify_key_rotation,
     verify_ownership_transfer,
 )
-from vouch.robotics.identity import RoboticsError
+from vouch.profiles.robotics.identity import RoboticsError
 
 ROBOT = "did:web:robot.example.com"
 
@@ -36,7 +36,7 @@ class TestOwnershipTransfer:
         kp, owner = _party("owner-a.example.com")
         t = build_ownership_transfer(owner, robot_did=ROBOT, to_owner="did:web:owner-b.example.com")
         assert "RobotOwnershipTransferCredential" in t["type"]
-        ok, subject = verify_ownership_transfer(t, kp.public_key_jwk)
+        ok, subject = verify_ownership_transfer(t, {kp.did: kp.public_key_jwk})
         assert ok is True
         assert subject["fromOwner"] == owner.get_did()
         assert subject["toOwner"] == "did:web:owner-b.example.com"
@@ -47,14 +47,14 @@ class TestOwnershipTransfer:
             owner, robot_did=ROBOT, to_owner="did:web:b", from_owner="did:web:someone-else"
         )
         # signed by owner-a but claims fromOwner someone-else: rejected
-        ok, _ = verify_ownership_transfer(t, kp.public_key_jwk)
+        ok, _ = verify_ownership_transfer(t, {kp.did: kp.public_key_jwk})
         assert ok is False
 
     def test_wrong_key_fails(self):
         _, owner = _party("owner-a.example.com")
         other = generate_identity(domain="x.example.com")
         t = build_ownership_transfer(owner, robot_did=ROBOT, to_owner="did:web:b")
-        ok, _ = verify_ownership_transfer(t, other.public_key_jwk)
+        ok, _ = verify_ownership_transfer(t, {other.did: other.public_key_jwk})
         assert ok is False
 
     def test_custody_chain(self):
@@ -62,10 +62,12 @@ class TestOwnershipTransfer:
         kpb, b = _party("owner-b.example.com")
         t1 = build_ownership_transfer(a, robot_did=ROBOT, to_owner=b.get_did())
         t2 = build_ownership_transfer(
-            b, robot_did=ROBOT, to_owner="did:web:owner-c.example.com", prev_transfer_id="t1"
+            b, robot_did=ROBOT, to_owner="did:web:owner-c.example.com", prev_transfer_id=t1["id"]
         )
         keys = {a.get_did(): kpa.public_key_jwk, b.get_did(): kpb.public_key_jwk}
-        ok, current = verify_custody_chain([t1, t2], keys, origin_owner=a.get_did())
+        ok, current = verify_custody_chain(
+            [t1, t2], keys, robot_did=ROBOT, origin_owner=a.get_did()
+        )
         assert ok is True
         assert current == "did:web:owner-c.example.com"
 
@@ -76,7 +78,7 @@ class TestOwnershipTransfer:
         # x was never given the robot, so its transfer does not chain
         t2 = build_ownership_transfer(x, robot_did=ROBOT, to_owner="did:web:owner-c.example.com")
         keys = {a.get_did(): kpa.public_key_jwk, x.get_did(): kpx.public_key_jwk}
-        ok, _ = verify_custody_chain([t1, t2], keys, origin_owner=a.get_did())
+        ok, _ = verify_custody_chain([t1, t2], keys, robot_did=ROBOT, origin_owner=a.get_did())
         assert ok is False
 
 
@@ -92,7 +94,7 @@ class TestKeyRotation:
         new_mb = Signer(private_key=new.private_key_jwk, did=ROBOT).get_public_key_multikey()
         rot = build_key_rotation(old, robot_did=ROBOT, new_key_multibase=new_mb, reason="scheduled")
         assert "RobotKeyRotationCredential" in rot["type"]
-        ok, subject = verify_key_rotation(rot, kp_old.public_key_jwk)
+        ok, subject = verify_key_rotation(rot, {kp_old.did: kp_old.public_key_jwk})
         assert ok is True
         assert subject["newKey"] == new_mb
         assert subject["previousKey"] == old.get_public_key_multikey()
@@ -103,7 +105,7 @@ class TestKeyRotation:
         new_mb = Signer(private_key=other.private_key_jwk, did=ROBOT).get_public_key_multikey()
         rot = build_key_rotation(old, robot_did=ROBOT, new_key_multibase=new_mb)
         # rotation must be signed by the OLD key; verifying with a stranger key fails
-        ok, _ = verify_key_rotation(rot, other.public_key_jwk)
+        ok, _ = verify_key_rotation(rot, {other.did: other.public_key_jwk})
         assert ok is False
 
     def test_key_history_chain(self):
@@ -134,7 +136,7 @@ class TestDecommission:
             authority, robot_did=ROBOT, reason="end of service life", final_disposition="recycled"
         )
         assert "RobotDecommissionCredential" in d["type"]
-        ok, subject = verify_decommission(d, kp.public_key_jwk)
+        ok, subject = verify_decommission(d, {kp.did: kp.public_key_jwk})
         assert ok is True
         assert subject["reason"] == "end of service life"
         assert subject["finalDisposition"] == "recycled"
@@ -142,9 +144,13 @@ class TestDecommission:
     def test_trusted_authority_enforced(self):
         kp, authority = _party("authority.example.com")
         d = build_decommission(authority, robot_did=ROBOT, reason="scrapped")
-        ok, _ = verify_decommission(d, kp.public_key_jwk, trusted_authorities={authority.get_did()})
+        ok, _ = verify_decommission(
+            d, {kp.did: kp.public_key_jwk}, trusted_authorities={authority.get_did()}
+        )
         assert ok is True
-        ok, _ = verify_decommission(d, kp.public_key_jwk, trusted_authorities={"did:web:other"})
+        ok, _ = verify_decommission(
+            d, {kp.did: kp.public_key_jwk}, trusted_authorities={"did:web:other"}
+        )
         assert ok is False
 
     def test_reason_required(self):
@@ -156,5 +162,5 @@ class TestDecommission:
         _, authority = _party("authority.example.com")
         other = generate_identity(domain="x.example.com")
         d = build_decommission(authority, robot_did=ROBOT, reason="scrapped")
-        ok, _ = verify_decommission(d, other.public_key_jwk)
+        ok, _ = verify_decommission(d, {other.did: other.public_key_jwk})
         assert ok is False

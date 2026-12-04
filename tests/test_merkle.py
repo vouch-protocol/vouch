@@ -6,7 +6,7 @@ import hashlib
 
 import pytest
 
-from vouch.merkle import (
+from vouch.crypto.merkle import (
     MULTIBASE_BASE64URL_PREFIX,
     InclusionProof,
     MerkleError,

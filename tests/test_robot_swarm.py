@@ -4,7 +4,7 @@ import unittest
 from datetime import datetime, timezone
 
 from vouch import Signer, generate_identity
-from vouch.robotics import (
+from vouch.profiles.robotics import (
     build_collective_action,
     build_swarm_membership,
     verify_collective_action,
@@ -33,7 +33,9 @@ class TestSwarmMembership(unittest.TestCase):
             role="picker",
             valid_from=T0,
         )
-        ok, subject = verify_swarm_membership(m, self.coord_kp.public_key_jwk, swarm_id=SWARM)
+        ok, subject = verify_swarm_membership(
+            m, {self.coord_kp.did: self.coord_kp.public_key_jwk}, swarm_id=SWARM
+        )
         self.assertTrue(ok)
         self.assertEqual(subject["role"], "picker")
 
@@ -41,7 +43,9 @@ class TestSwarmMembership(unittest.TestCase):
         m = build_swarm_membership(
             self.coordinator, swarm_id=SWARM, robot_did=self.robot_kp.did, valid_from=T0
         )
-        ok, _ = verify_swarm_membership(m, self.coord_kp.public_key_jwk, swarm_id="swarm-99")
+        ok, _ = verify_swarm_membership(
+            m, {self.coord_kp.did: self.coord_kp.public_key_jwk}, swarm_id="swarm-99"
+        )
         self.assertFalse(ok)
 
 
@@ -76,7 +80,7 @@ class TestCollectiveAction(unittest.TestCase):
         act = self._action([self.a_kp.did, self.b_kp.did])
         ok, unverified = verify_collective_action(
             act,
-            self.coord_kp.public_key_jwk,
+            {self.coord_kp.did: self.coord_kp.public_key_jwk},
             memberships=self.memberships,
         )
         self.assertTrue(ok)
@@ -84,7 +88,7 @@ class TestCollectiveAction(unittest.TestCase):
 
     def test_action_verifies_without_member_check(self):
         act = self._action([self.a_kp.did])
-        ok, _ = verify_collective_action(act, self.coord_kp.public_key_jwk)
+        ok, _ = verify_collective_action(act, {self.coord_kp.did: self.coord_kp.public_key_jwk})
         self.assertTrue(ok)
 
     def test_non_member_participant_flagged(self):
@@ -92,7 +96,7 @@ class TestCollectiveAction(unittest.TestCase):
         act = self._action([self.a_kp.did, stranger])
         ok, unverified = verify_collective_action(
             act,
-            self.coord_kp.public_key_jwk,
+            {self.coord_kp.did: self.coord_kp.public_key_jwk},
             memberships=self.memberships,
         )
         self.assertFalse(ok)

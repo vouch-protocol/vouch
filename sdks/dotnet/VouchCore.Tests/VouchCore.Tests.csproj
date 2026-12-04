@@ -39,6 +39,26 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>robotics-vector.json</Link>
     </None>
+    <None Include="../../../test-vectors/authority-state/vector.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>authority-state-vector.json</Link>
+    </None>
+    <None Include="../../../test-vectors/heartbeat-equivocation/vector.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>heartbeat-equivocation-vector.json</Link>
+    </None>
+    <None Include="../../../test-vectors/robotics/parity_vector.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>robotics-parity-vector.json</Link>
+    </None>
+    <None Include="../../../test-vectors/robotics/edge_vector.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>robotics-edge-vector.json</Link>
+    </None>
+    <None Include="../../../test-vectors/robotics/binding_vector.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>robotics-binding-vector.json</Link>
+    </None>
     <None Include="../../../test-vectors/delegation-chain/flat.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>flat-delegation-vector.json</Link>

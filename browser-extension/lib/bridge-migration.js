@@ -1,22 +1,29 @@
 /**
- * Vouch Extension - Bridge Migration & Proxy Mode
- * 
+ * Vouch Extension - signing through the local sidecar (proxy mode)
+ *
  * Handles:
- * 1. Detection of running Bridge Daemon
- * 2. Key migration from chrome.storage to Bridge
- * 3. Proxy mode for forwarding sign requests to Bridge
- * 
- * After migration:
- * - Local keys are wiped from chrome.storage
- * - Extension operates in "proxy" mode
- * - All signing is delegated to the Bridge daemon
+ * 1. Detection of a running signing sidecar on this machine
+ * 2. Key migration from chrome.storage (turned off, see below)
+ * 3. Proxy mode for forwarding sign requests to the sidecar
+ *
+ * The "Bridge" is the signing sidecar (the Go vouch-sidecar binary), started
+ * for the extension with its key in the OS keyring and a consent prompt:
+ *
+ *   vouch sidecar --key keyring:<did> --consent always --allow-origin chrome-extension://<id>
+ *
+ * Token: a browser caller must send the sidecar's token on every request. The
+ * sidecar saves it in ~/.vouch/sidecar-token when it starts with
+ * --allow-origin (or uses VOUCH_SIDECAR_TOKEN); paste it in the extension
+ * popup (Me tab). It is kept in extension storage and sent only from this
+ * background script, never to a web page. The sidecar also checks the Origin
+ * header, so it must be started with this extension's origin.
  */
 
 // =============================================================================
 // Configuration
 // =============================================================================
 
-const BRIDGE_URL = 'http://127.0.0.1:7823';
+const BRIDGE_URL = 'http://127.0.0.1:8877';
 const BRIDGE_CHECK_INTERVAL = 30000; // Check every 30 seconds
 
 // Note: Using BRIDGE_STORAGE_KEYS to avoid conflict with background.js STORAGE_KEYS
@@ -26,21 +33,62 @@ const BRIDGE_STORAGE_KEYS = {
     PUBLIC_KEY: 'vouch_public_key',
     BRIDGE_DID: 'vouch_bridge_did',
     MIGRATED_AT: 'vouch_migrated_at',
+    BRIDGE_TOKEN: 'vouch_bridge_token',
 };
+
+// =============================================================================
+// Caller checks
+// =============================================================================
+
+/**
+ * True only for messages sent by this extension's own pages (popup, options).
+ * Content scripts run inside web pages, so they are never trusted with
+ * privileged actions (signing, key export, identity, deleting contacts).
+ */
+function isExtensionPageSender(sender) {
+    if (!sender || sender.tab) return false;
+    if (sender.id && sender.id !== chrome.runtime.id) return false;
+    const base = chrome.runtime.getURL('');
+    return typeof sender.url === 'string' && sender.url.startsWith(base);
+}
 
 // =============================================================================
 // Bridge Connection
 // =============================================================================
 
 /**
- * Check if the Bridge Daemon is running
+ * The Bridge token the user pasted in the popup, or ''.
+ */
+async function getBridgeToken() {
+    try {
+        const r = await chrome.storage.local.get([BRIDGE_STORAGE_KEYS.BRIDGE_TOKEN]);
+        const t = r[BRIDGE_STORAGE_KEYS.BRIDGE_TOKEN];
+        return typeof t === 'string' ? t.trim() : '';
+    } catch (e) {
+        return '';
+    }
+}
+
+/**
+ * fetch() to the Bridge with the token in the Authorization header.
+ */
+async function bridgeFetch(path, options = {}) {
+    const headers = Object.assign({}, options.headers);
+    const token = await getBridgeToken();
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+    return fetch(`${BRIDGE_URL}${path}`, Object.assign({}, options, { headers }));
+}
+
+/**
+ * Check if the sidecar is running and ready (it always holds a key once it
+ * has started).
  */
 async function isBridgeAvailable() {
     try {
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 2000);
 
-        const response = await fetch(`${BRIDGE_URL}/status`, {
+        const response = await bridgeFetch('/health', {
             signal: controller.signal,
         });
         clearTimeout(timeoutId);
@@ -48,44 +96,41 @@ async function isBridgeAvailable() {
         if (!response.ok) return false;
 
         const data = await response.json();
-        return data.status === 'ok';
+        return data.ready === true;
     } catch (e) {
         return false;
     }
 }
 
 /**
- * Check if Bridge has keys
+ * Check if the sidecar has a key: a running sidecar always does.
  */
 async function bridgeHasKeys() {
-    try {
-        const response = await fetch(`${BRIDGE_URL}/status`);
-        const data = await response.json();
-        return data.has_keys === true;
-    } catch (e) {
-        return false;
-    }
+    return isBridgeAvailable();
 }
 
 /**
- * Get public key from Bridge
+ * Get the sidecar's identity: its DID and its public key (Multikey).
  */
 async function getBridgePublicKey() {
-    const response = await fetch(`${BRIDGE_URL}/keys/public`);
-    if (!response.ok) {
-        throw new Error('Failed to get public key from Bridge');
+    const [didResponse, keyResponse] = await Promise.all([bridgeFetch('/did'), bridgeFetch('/pubkey')]);
+    if (!didResponse.ok || !keyResponse.ok) {
+        throw new Error('Failed to get the identity from the sidecar');
     }
-    return response.json();
+    const did = await didResponse.json();
+    const keys = await keyResponse.json();
+    return { did: did.did, public_key: keys.publicKeyMultibase, fingerprint: keys.publicKeyMultibase.slice(-8) };
 }
 
 /**
- * Sign content via Bridge (triggers consent popup)
+ * Sign content via the sidecar (it asks the person first). The origin the
+ * signature names is the browser's Origin header, never a body field.
  */
-async function signViaBridge(content, origin) {
-    const response = await fetch(`${BRIDGE_URL}/sign`, {
+async function signViaBridge(content) {
+    const response = await bridgeFetch('/sign/content', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content, origin }),
+        body: JSON.stringify({ content }),
     });
 
     if (response.status === 403) {
@@ -93,8 +138,8 @@ async function signViaBridge(content, origin) {
     }
 
     if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.detail || 'Signing failed');
+        const reason = (await response.text()).trim();
+        throw new Error(reason || 'Signing failed');
     }
 
     return response.json();
@@ -134,44 +179,19 @@ async function hasLocalKeys() {
     return !!(result[BRIDGE_STORAGE_KEYS.SECRET_KEY] && result[BRIDGE_STORAGE_KEYS.PUBLIC_KEY]);
 }
 
+const MIGRATION_DISABLED_MESSAGE =
+    'Automatic key migration is turned off. Your private key stays in this extension. ' +
+    'To use the Bridge, create a new key in the Bridge and share its public key with your contacts.';
+
 /**
- * Export keys to Bridge Daemon
- * 
- * This sends the private key to the Bridge's /import-key endpoint.
- * The Bridge will show a consent popup and store in system keyring.
+ * Export keys to Bridge Daemon (disabled until the Bridge supports pairing
+ * with a shared secret; see exportKeysToBridge below).
  */
 async function exportKeysToBridge() {
-    // Get local keys
-    const stored = await chrome.storage.local.get([
-        BRIDGE_STORAGE_KEYS.SECRET_KEY,
-        BRIDGE_STORAGE_KEYS.PUBLIC_KEY,
-    ]);
-
-    if (!stored[BRIDGE_STORAGE_KEYS.SECRET_KEY] || !stored[BRIDGE_STORAGE_KEYS.PUBLIC_KEY]) {
-        throw new Error('No local keys to export');
-    }
-
-    // Send to Bridge
-    const response = await fetch(`${BRIDGE_URL}/import-key`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-            private_key_hex: stored[BRIDGE_STORAGE_KEYS.SECRET_KEY],
-            public_key_hex: stored[BRIDGE_STORAGE_KEYS.PUBLIC_KEY],
-            source: 'browser-extension',
-        }),
-    });
-
-    if (response.status === 403) {
-        throw new Error('Key import denied by user');
-    }
-
-    if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.detail || 'Key import failed');
-    }
-
-    return response.json();
+    // Disabled: the Bridge has no pairing step, so the extension cannot tell the
+    // real Bridge from any other program listening on the same local port.
+    // Sending the private key to an unauthenticated port would hand it to that program.
+    throw new Error(MIGRATION_DISABLED_MESSAGE);
 }
 
 /**
@@ -186,47 +206,12 @@ async function wipeLocalKeys() {
 }
 
 /**
- * Full migration flow:
- * 1. Check Bridge is available
- * 2. Export keys to Bridge
- * 3. Wipe local keys
- * 4. Switch to proxy mode
+ * Full migration flow (disabled, see exportKeysToBridge). Nothing is sent and
+ * no local key is removed.
  */
 async function migrateKeysToBridge() {
-    console.log('Vouch: Starting key migration to Bridge...');
-
-    // Verify Bridge is running
-    if (!await isBridgeAvailable()) {
-        throw new Error('Bridge Daemon is not running');
-    }
-
-    // Check if we have keys to migrate
-    if (!await hasLocalKeys()) {
-        console.log('Vouch: No local keys to migrate');
-        return { success: false, message: 'No local keys to migrate' };
-    }
-
-    // Export to Bridge (will show consent popup)
-    const importResult = await exportKeysToBridge();
-
-    if (!importResult.success) {
-        throw new Error('Key import failed');
-    }
-
-    // Wipe local keys
-    await wipeLocalKeys();
-
-    // Switch to proxy mode
-    await setProxyMode(importResult.did);
-
-    console.log('Vouch: Migration complete!', importResult);
-
-    return {
-        success: true,
-        did: importResult.did,
-        fingerprint: importResult.fingerprint,
-        message: 'Keys migrated to Bridge Daemon',
-    };
+    console.log('Vouch: Key migration requested');
+    throw new Error(MIGRATION_DISABLED_MESSAGE);
 }
 
 // =============================================================================
@@ -268,8 +253,8 @@ async function signContent(content, origin) {
     const mode = await getCurrentMode();
 
     if (mode === 'proxy' && await isBridgeAvailable()) {
-        console.log('Vouch: Signing via Bridge (proxy mode)');
-        return signViaBridge(content, origin);
+        console.log('Vouch: Signing via the sidecar (proxy mode)');
+        return signViaBridge(content);
     }
 
     // Fall back to local signing
@@ -294,25 +279,7 @@ async function signLocally(content, origin) {
  * Show migration prompt to user
  */
 async function showMigrationPrompt() {
-    // Check if Bridge is available and we have local keys
-    const bridgeAvailable = await isBridgeAvailable();
-    const localKeys = await hasLocalKeys();
-    const mode = await getCurrentMode();
-
-    if (!bridgeAvailable || !localKeys || mode === 'proxy') {
-        return null;  // No migration needed
-    }
-
-    // Return migration status for popup UI
-    return {
-        showMigrationPrompt: true,
-        message: 'Vouch Bridge detected! Would you like to migrate your keys for better security?',
-        benefits: [
-            'Keys stored in system keyring (more secure)',
-            'Works across all apps (not just browser)',
-            'Signature consent popups',
-        ],
-    };
+    return null;  // Automatic migration is disabled.
 }
 
 // =============================================================================
@@ -332,13 +299,7 @@ function startBridgeCheck() {
         const mode = await getCurrentMode();
         const localKeys = await hasLocalKeys();
 
-        if (bridgeAvailable && localKeys && mode === 'local') {
-            // Bridge is available and we have local keys - notify popup
-            console.log('Vouch: Bridge detected, migration available');
-            // Could set a badge or send notification
-            chrome.action.setBadgeText({ text: '!' });
-            chrome.action.setBadgeBackgroundColor({ color: '#4CAF50' });
-        } else if (mode === 'proxy') {
+        if (mode === 'proxy') {
             chrome.action.setBadgeText({ text: '' });
         }
     }, BRIDGE_CHECK_INTERVAL);
@@ -360,6 +321,29 @@ function stopBridgeCheck() {
 
 // Handle messages from popup or content scripts
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    const privileged = ['setBridgeToken', 'getBridgeTokenSet', 'checkBridgeStatus', 'migrateKeys', 'getMigrationPrompt', 'getIdentity', 'signContent'];
+    if (privileged.includes(message.action) && !isExtensionPageSender(sender)) {
+        sendResponse({ success: false, error: 'Not allowed from a web page' });
+        return false;
+    }
+
+    if (message.action === 'setBridgeToken') {
+        (async () => {
+            const t = typeof message.token === 'string' ? message.token.trim() : '';
+            if (t) await chrome.storage.local.set({ [BRIDGE_STORAGE_KEYS.BRIDGE_TOKEN]: t });
+            else await chrome.storage.local.remove([BRIDGE_STORAGE_KEYS.BRIDGE_TOKEN]);
+            sendResponse({ success: true, tokenSet: !!t });
+        })();
+        return true;
+    }
+
+    if (message.action === 'getBridgeTokenSet') {
+        (async () => {
+            sendResponse({ success: true, tokenSet: !!(await getBridgeToken()) });
+        })();
+        return true;
+    }
+
     if (message.action === 'checkBridgeStatus') {
         (async () => {
             const available = await isBridgeAvailable();

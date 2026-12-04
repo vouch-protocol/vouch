@@ -1,5 +1,5 @@
 """
-Cloud key signing (vouch.kms).
+Cloud key signing (vouch.keys.kms).
 
 The AWS and Google clients are replaced by stand-ins that hold a local Ed25519
 key and answer with the same shapes the real services return (checked against
@@ -21,7 +21,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from vouch import Verifier
 from vouch.verifier import verify
 from vouch.keys import KeyManager, generate_identity
-from vouch.kms import (
+from vouch.keys.kms import (
     AWSKMSProvider,
     AzureKeyVaultProvider,
     GCPKMSProvider,
@@ -316,7 +316,7 @@ def test_local_file_with_mismatched_public_key_is_refused(tmp_path):
 
 
 def test_keys_and_backend_together_are_refused():
-    from vouch.kms import KeyConfig
+    from vouch.keys.kms import KeyConfig
 
     keys = generate_identity("a.example")
     with pytest.raises(ValueError, match="not both"):
@@ -359,7 +359,7 @@ def test_backend_that_returns_no_signature_gives_no_credential():
 
 
 def test_provider_written_against_the_old_interface_still_constructs():
-    from vouch.kms import CloudKMSProvider
+    from vouch.keys.kms import CloudKMSProvider
 
     class OldStyle(CloudKMSProvider):
         async def sign(self, payload):
@@ -399,7 +399,7 @@ def test_private_jwk_without_x_is_read(tmp_path):
 def test_a_stalled_key_service_is_given_up_on(monkeypatch):
     import time
 
-    import vouch.kms as kms
+    import vouch.keys.kms as kms
 
     monkeypatch.setattr(kms, "_CLOUD_TIMEOUT_SECONDS", 0.5)
     fake = FakeAWS()
@@ -458,7 +458,7 @@ def test_many_first_signs_at_once_all_succeed(monkeypatch, callers):
     import threading
     import time
 
-    import vouch.kms as kms
+    import vouch.keys.kms as kms
 
     monkeypatch.setattr(kms, "_CLOUD_TIMEOUT_SECONDS", 5)
     fake = SlowAWS()
@@ -502,7 +502,7 @@ def test_a_failed_public_key_fetch_is_tried_again():
 def test_first_sign_stays_within_one_deadline(monkeypatch):
     import time
 
-    import vouch.kms as kms
+    import vouch.keys.kms as kms
 
     monkeypatch.setattr(kms, "_CLOUD_TIMEOUT_SECONDS", 1)
     # Each call alone answers in time; the two together do not.
@@ -565,9 +565,9 @@ def test_a_forked_child_signs_on_its_first_try():
     script = """
 import os, sys, warnings
 warnings.simplefilter("ignore")
-import vouch.kms as kms
+import vouch.keys.kms as kms
 from tests.test_kms import FakeAWS
-from vouch.kms import AWSKMSProvider
+from vouch.keys.kms import AWSKMSProvider
 kms._CLOUD_TIMEOUT_SECONDS = 3
 used = AWSKMSProvider(key_id="k", client=FakeAWS())
 used.sign_bytes(b"parent")          # the parent's workers now exist
@@ -606,9 +606,9 @@ print("child", os.waitstatus_to_exitcode(status) if hasattr(os, "waitstatus_to_e
 def test_a_stuck_key_service_does_not_hold_up_exit():
     script = """
 import time
-import vouch.kms as kms
+import vouch.keys.kms as kms
 from tests.test_kms import FakeAWS
-from vouch.kms import AWSKMSProvider, KMSError
+from vouch.keys.kms import AWSKMSProvider, KMSError
 kms._CLOUD_TIMEOUT_SECONDS = 0.5
 fake = FakeAWS()
 provider = AWSKMSProvider(key_id="k", client=fake)
@@ -667,7 +667,7 @@ def test_one_caller_giving_up_does_not_stop_a_shared_fetch(monkeypatch):
     import threading
     import time
 
-    import vouch.kms as kms
+    import vouch.keys.kms as kms
 
     monkeypatch.setattr(kms, "_CLOUD_TIMEOUT_SECONDS", 1)
     release = threading.Event()

@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from vouch import Signer, generate_identity
-from vouch.reasoning import (
+from vouch.profiles.reasoning import (
     ESCROW_RECEIPT_TYPE,
     REASON_ESCROW_AFTER_EXECUTION,
     REASON_ESCROW_DIGEST_MISMATCH,

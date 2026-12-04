@@ -1,6 +1,6 @@
 {
   "description": "Canary commit/reveal chain vectors (Specification 11.7). Commitments and reveals are multibase base64url-no-pad (prefix 'u'). The chain case advances three intervals with pinned secrets; the verifier case stays intact for two heartbeats then rejects a non-matching reveal.",
-  "module": "vouch.canary",
+  "module": "vouch.heartbeat.canary",
   "spec_reference": "Specification 11.7",
   "version": "1.0",
   "pinned": {

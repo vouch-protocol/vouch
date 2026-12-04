@@ -46,7 +46,7 @@ Vouch Protocol is **feature-complete** across core identity, signing, verificati
 ### 2.1 MCP as the Primary Adoption Path
 *PAD-009 (Localhost Bridge), PAD-010 (Semantic Consent)*
 - [ ] Publish MCP server to npm/PyPI as standalone package
-- [ ] One-line install: `npx vouch-mcp` or `pip install vouch-mcp`
+- [x] One-line install: `pip install vouch-mcp-signer`
 - [ ] Auto-discovery: MCP server auto-creates identity on first run
 - [ ] Claude Desktop config generator: `vouch mcp setup`
 - [ ] Cursor/Windsurf integration guides
@@ -59,14 +59,13 @@ Vouch Protocol is **feature-complete** across core identity, signing, verificati
 - [ ] README badge: "Commits signed with Vouch Protocol"
 
 ### 2.3 Framework Integration Quality
-- [ ] Publish `vouch-langchain` as standalone PyPI package
-- [ ] Publish `vouch-crewai` as standalone PyPI package
+- [x] Framework signers ship as extras of one package (`pip install "vouch-protocol[langchain]"`, `[crewai]` and the rest)
 - [ ] LangChain cookbook example (multi-agent pipeline with provenance)
 - [ ] CrewAI cookbook example (crew with verified agent identities)
 - [ ] Google ADK integration guide
 
-### 2.4 Bridge Server Improvements
-- [ ] Docker image: `docker run vouch-bridge`
+### 2.4 Sidecar Improvements
+- [x] Docker image: `docker run ghcr.io/vouch-protocol/sidecar`
 - [ ] Helm chart for Kubernetes deployment
 - [ ] Health check dashboard
 - [ ] Request/response logging for debugging
@@ -224,7 +223,7 @@ Codes are **stable and append-only**. Once published, a code's meaning does not 
 ### 6.2 Recognized-issuer credentials
 - [x] Credential type by which the root recognizes issuers allowed to attest agent and robot identity (`build_recognized_issuer`)
 - [x] Chaining so a recognition traces back to the Vouch root (`recognizedIn`)
-- [x] Consume a recognition into the Vouch Shield `TrustRegistry` (`register_recognized_issuer`)
+- [x] Consume a recognition into a trust registry (`register_recognized_issuer`)
 - [x] Holder-presented, so verifiers need no central lookup
 
 ### 6.3 Authority-issued identity credential

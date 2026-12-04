@@ -18,7 +18,10 @@ from pathlib import Path
 import pytest
 
 import vouch
-from vouch import Signer, did_web, did_webvh, multikey, ssrf
+from vouch import Signer
+from vouch.did import web as did_web, webvh as did_webvh
+from vouch.crypto import multikey
+from vouch.net import ssrf
 from vouch.verifier import REASON_NO_KEY, Verifier, verify_delegation_chain
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -36,7 +39,7 @@ def _b64url(raw: bytes) -> str:
 
 
 def _jwk(seed: int) -> str:
-    from vouch.ed25519_check import raw_public_key
+    from vouch.crypto.ed25519_check import raw_public_key
 
     public = raw_public_key(gen.private_key(seed).public_key())
     return json.dumps(
@@ -191,7 +194,7 @@ def test_a_published_mldsa44_key_makes_the_post_quantum_proof_required(served):
     template = gen.TEMPLATE
     state = gen.document(template, mldsa=True)
     pq_vm = state["verificationMethod"][1]
-    from vouch.data_integrity_hybrid import hybrid_verification_method_pair
+    from vouch.crypto.data_integrity_hybrid import hybrid_verification_method_pair
 
     pq_vm["id"] = hybrid_verification_method_pair(template + "#key-1")[1]
     state["assertionMethod"][1] = pq_vm["id"]
@@ -266,26 +269,20 @@ def test_a_did_webvh_issuer_can_be_pinned_by_a_trusted_root_key(served):
     assert ok is False
 
 
-# -- the async verifier ---------------------------------------------------------
+# -- async verification ---------------------------------------------------------
 
 
-def test_the_async_verifier_resolves_and_keeps_the_state_by_ttl(served):
-    """The async verifier resolves did:webvh through vouch.did_webvh, which
+def test_async_verification_resolves_and_keeps_the_state_by_ttl(served):
+    """Async verification resolves did:webvh through vouch.did.webvh, which
     keeps the checked state by the log's ttl and only while the version
-    record has seen nothing newer; its own document cache never holds it."""
-    from vouch.async_verifier import AsyncVerifier
-    from vouch.cache import MemoryCache
-
+    record has seen nothing newer."""
     log = served(gen.basic())
-    cache = MemoryCache()
 
     async def run(cred):
-        async with AsyncVerifier(cache=cache, nonce_tracker=False) as verifier:
-            return await verifier.check_vouch_credential(cred)
+        return await Verifier(replay_store=False).acheck_vouch_credential(cred)
 
     ok, _ = asyncio.run(run(_signer(log.did).sign(intent=INTENT)))
     assert ok is True
-    assert asyncio.run(cache.get("vouch:did-document:" + log.did)) is None
     assert did_webvh._STATES.get(log.did) is not None
 
     uncached = served(gen.basic("no-cache.example.com", ttl=0))
@@ -298,7 +295,7 @@ def test_the_async_verifier_resolves_and_keeps_the_state_by_ttl(served):
 
 
 def test_the_status_list_key_resolver_reads_the_log(served):
-    from vouch.status_list import default_key_resolver
+    from vouch.status.list import default_key_resolver
 
     log = served(gen.basic())
     key = default_key_resolver(log.did, log.did + "#key-1")
@@ -319,7 +316,7 @@ def test_the_status_list_key_resolver_reads_the_log(served):
 
 
 def test_revocation_asks_the_domain_that_hosts_the_did():
-    from vouch.revocation import HTTPRevocationStore, RevocationUnavailable
+    from vouch.status.registry import HTTPRevocationStore, RevocationUnavailable
 
     did = gen.basic().did
     assert HTTPRevocationStore._authority(did) == "example.com"
@@ -345,24 +342,44 @@ def test_revocation_asks_the_domain_that_hosts_the_did():
     assert asyncio.run(store.is_revoked(gen.basic("example.com:other").did)) is False
 
 
-def test_hasura_maps_a_did_webvh_issuer_by_its_host():
-    from vouch.integrations.hasura.webhook import HasuraAuthWebhook, RoleMappingConfig
+def test_hasura_maps_a_did_webvh_issuer_by_its_exact_did():
+    from _guard_kit import guard
+
+    from vouch.guard.hasura import HasuraWebhook, RoleMapping
 
     did = gen.basic("agents.acme.com").did
-    webhook = HasuraAuthWebhook(role_config=RoleMappingConfig(org_roles={"acme.com": "acme_agent"}))
 
     class Passport:
         iss = did
         delegation_chain = []
         reputation_score = None
 
-    assert webhook._compute_role(Passport()) == "acme_agent"
-    Passport.iss = did.replace("agents.acme.com", "127.0.0.1")
-    assert webhook._compute_role(Passport()) == "agent_minimal"
+    def role(**config):
+        webhook = HasuraWebhook(
+            guard({"allowAnyIssuer": True}),
+            resource="https://x.example/graphql",
+            roles=RoleMapping(**config),
+        )
+        return webhook._role(Passport())
+
+    # The exact DID maps the role.
+    assert role(org_roles={did: "acme_agent"}) == "acme_agent"
+    # A host or domain suffix never does.
+    assert role(org_roles={"acme.com": "acme_agent"}) == "agent_minimal"
+    assert role(org_roles={"agents.acme.com": "acme_agent"}) == "agent_minimal"
+
+
+def test_the_guard_counts_a_did_webvh_issuer_under_its_host():
+    from vouch.guard._engine import _did_web_host
+
+    did = gen.basic("agents.acme.com").did
+    assert _did_web_host(did) == "agents.acme.com"
+    assert _did_web_host(did, pinned={did}) is None
+    assert _did_web_host("did:webvh:not-a-did") is None
 
 
 def test_robot_trust_policy_reads_the_did_webvh_domain():
-    from vouch.robotics import TrustPolicy
+    from vouch.profiles.robotics import TrustPolicy
 
     policy = TrustPolicy(trusted_domains={"robots.example.com"})
     assert policy.is_trusted(gen.basic("robots.example.com").did)
@@ -474,16 +491,12 @@ def test_a_record_of_your_own_replaces_the_default(served):
             vouch.verify(_signer(log.did).sign(intent=INTENT), did_webvh_record=bad)
 
 
-def test_the_async_verifier_keeps_the_record_too(served):
-    from vouch.async_verifier import AsyncVerifier
-    from vouch.cache import MemoryCache
-
+def test_async_verification_keeps_the_record_too(served):
     log = _rotated()
     old = _signer(log.did, seed=100).sign(intent=INTENT)
 
     async def check(**options):
-        async with AsyncVerifier(cache=MemoryCache(), nonce_tracker=False, **options) as v:
-            return await v.check_vouch_credential(old)
+        return await Verifier(replay_store=False, **options).acheck_vouch_credential(old)
 
     served(log)
     assert asyncio.run(check()).valid is False
@@ -602,9 +615,7 @@ def test_a_log_that_is_not_served_gives_no_key(served):
     assert served.fetched == ["https://example.com/.well-known/did.jsonl"]
 
 
-def test_the_async_verifier_takes_an_async_log_fetcher(served):
-    from vouch.async_verifier import AsyncVerifier
-
+def test_async_verification_takes_an_async_log_fetcher(served):
     log = gen.basic()
     cred = _signer(log.did).sign(intent=INTENT)
 
@@ -613,10 +624,11 @@ def test_the_async_verifier_takes_an_async_log_fetcher(served):
         return log.bytes()
 
     async def check(fetcher):
-        async with AsyncVerifier(nonce_tracker=False, did_log_fetcher=fetcher) as verifier:
-            return await verifier.check_vouch_credential(cred)
+        verifier = Verifier(replay_store=False, did_log_fetcher=fetcher)
+        return await verifier.acheck_vouch_credential(cred)
 
     assert asyncio.run(check(fetch)).valid is True
+    assert asyncio.run(Verifier.averify(cred, replay_store=False, did_log_fetcher=fetch)).valid
     assert asyncio.run(check(lambda url: log.bytes())).valid is True
     assert served.fetched == []
 

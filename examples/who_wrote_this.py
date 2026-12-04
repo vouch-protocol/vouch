@@ -20,7 +20,7 @@ import copy
 import tempfile
 
 from vouch import Signer, generate_identity
-from vouch import attribution as attr
+from vouch.profiles.media import attribution as attr
 
 G = "\033[92m"
 R = "\033[91m"
@@ -140,7 +140,7 @@ def main() -> None:
         )
     else:
         print(f"{R}Demo invariant failed.{END}")
-    print(f"{DIM}This is Vouch Protocol attribution. See vouch/integrations/claude-code/.{END}")
+    print(f"{DIM}This is Vouch Protocol attribution. See vouch/integrations/claude_code/.{END}")
     print()
     raise SystemExit(0 if invariant else 1)
 

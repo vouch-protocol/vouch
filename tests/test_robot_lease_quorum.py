@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from vouch import Signer, generate_identity
-from vouch.robotics import (
+from vouch.profiles.robotics import (
     PhysicalAction,
     build_action_approval,
     build_delegation_lease,
@@ -16,7 +16,7 @@ from vouch.robotics import (
     verify_action_authorization,
     verify_delegation_lease,
 )
-from vouch.robotics.identity import RoboticsError
+from vouch.profiles.robotics.identity import RoboticsError
 
 ROBOT = "did:web:robot.example.com"
 
@@ -52,7 +52,9 @@ class TestDelegationLease:
             s, robot_did=ROBOT, lease_id="lease-1", scope=_scope(), valid_seconds=600
         )
         assert "DelegationLeaseCredential" in lease["type"]
-        ok, subject = verify_delegation_lease(lease, kp.public_key_jwk)
+        ok, subject = verify_delegation_lease(
+            lease, {kp.did: kp.public_key_jwk}, expected_robot=ROBOT
+        )
         assert ok is True
         assert subject["leaseId"] == "lease-1"
 
@@ -62,7 +64,12 @@ class TestDelegationLease:
         lease = build_delegation_lease(
             s, robot_did=ROBOT, lease_id="l", scope=_scope(), valid_seconds=60, valid_from=past
         )
-        ok, _ = verify_delegation_lease(lease, kp.public_key_jwk, now=past + timedelta(seconds=120))
+        ok, _ = verify_delegation_lease(
+            lease,
+            {kp.did: kp.public_key_jwk},
+            expected_robot=ROBOT,
+            now=past + timedelta(seconds=120),
+        )
         assert ok is False
 
     def test_not_yet_valid_fails(self, authority):
@@ -72,7 +79,10 @@ class TestDelegationLease:
             s, robot_did=ROBOT, lease_id="l", scope=_scope(), valid_seconds=60, valid_from=future
         )
         ok, _ = verify_delegation_lease(
-            lease, kp.public_key_jwk, now=future - timedelta(seconds=60)
+            lease,
+            {kp.did: kp.public_key_jwk},
+            expected_robot=ROBOT,
+            now=future - timedelta(seconds=60),
         )
         assert ok is False
 
@@ -82,7 +92,9 @@ class TestDelegationLease:
         lease = build_delegation_lease(
             s, robot_did=ROBOT, lease_id="l", scope=_scope(), valid_seconds=600
         )
-        ok, _ = verify_delegation_lease(lease, other.public_key_jwk)
+        ok, _ = verify_delegation_lease(
+            lease, {other.did: other.public_key_jwk}, expected_robot=ROBOT
+        )
         assert ok is False
 
     def test_sub_lease_must_attenuate(self, authority):
@@ -97,7 +109,9 @@ class TestDelegationLease:
             valid_seconds=600,
             parent_lease_id="p",
         )
-        ok, _ = verify_delegation_lease(child_ok, kp.public_key_jwk, parent_scope=parent)
+        ok, _ = verify_delegation_lease(
+            child_ok, {kp.did: kp.public_key_jwk}, expected_robot=ROBOT, parent_scope=parent
+        )
         assert ok is True
         # a wider child (more force, new zone) is rejected
         child_bad = build_delegation_lease(
@@ -108,18 +122,21 @@ class TestDelegationLease:
             valid_seconds=600,
             parent_lease_id="p",
         )
-        ok, _ = verify_delegation_lease(child_bad, kp.public_key_jwk, parent_scope=parent)
+        ok, _ = verify_delegation_lease(
+            child_bad, {kp.did: kp.public_key_jwk}, expected_robot=ROBOT, parent_scope=parent
+        )
         assert ok is False
 
     def test_lease_permits_action_within_scope_and_window(self, authority):
-        _, s = authority
+        kp, s = authority
         lease = build_delegation_lease(
             s, robot_did=ROBOT, lease_id="l", scope=_scope(), valid_seconds=600
         )
         subject = lease["credentialSubject"]
-        assert lease_permits(subject, PhysicalAction(force_n=10.0, zone="cell-3"), lease) is True
-        assert lease_permits(subject, PhysicalAction(force_n=200.0, zone="cell-3"), lease) is False
-        assert lease_permits(subject, PhysicalAction(zone="cell-9"), lease) is False
+        k = {"public_key": {kp.did: kp.public_key_jwk}}
+        assert lease_permits(subject, PhysicalAction(force_n=10.0, zone="cell-3"), lease, **k)
+        assert not lease_permits(subject, PhysicalAction(force_n=200.0, zone="cell-3"), lease, **k)
+        assert not lease_permits(subject, PhysicalAction(zone="cell-9"), lease, **k)
 
     def test_build_rejects_bad_inputs(self, authority):
         _, s = authority
@@ -227,5 +244,42 @@ class TestPhysicalQuorum:
         ok, who = verify_action_authorization(
             approvals, action_id="act-1", robot_did=ROBOT, approver_keys=keys, threshold=2
         )
+        # A rejection from an authorized approver vetoes the action outright.
         assert ok is False
-        assert len(who) == 1
+        assert who == []
+
+
+class TestLeaseQuorumVector:
+    def _vector(self):
+        import json
+        import os
+
+        path = os.path.join(
+            os.path.dirname(__file__), "..", "test-vectors", "robotics", "vector.json"
+        )
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+
+    def test_expired_lease_refused_without_a_clock(self):
+        v = self._vector()
+        lease = v["delegation_lease_expired_credential"]
+        keys = {ROBOT: v["robot_public_key_jwk"]}
+        ok, _ = verify_delegation_lease(lease, keys, expected_robot=ROBOT)
+        assert ok is False
+        inside = datetime(2026, 1, 1, 0, 30, tzinfo=timezone.utc)
+        ok, _ = verify_delegation_lease(lease, keys, expected_robot=ROBOT, now=inside)
+        assert ok is True
+
+    def test_malformed_approvals_are_skipped(self):
+        v = self._vector()
+        ok, who = verify_action_authorization(
+            v["quorum_approvals_with_malformed"],
+            action_id=v["quorum_action_id"],
+            robot_did=ROBOT,
+            approver_keys=v["quorum_approver_keys"],
+            threshold=2,
+            now=datetime.fromisoformat(v["quorum_now"].replace("Z", "+00:00")),
+        )
+        expected = v["expected_quorum_with_malformed"]
+        assert ok is expected["authorized"]
+        assert who == expected["approvers"]

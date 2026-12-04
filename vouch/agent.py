@@ -28,7 +28,7 @@ import os
 from typing import Any, Dict, Optional, Tuple
 
 from vouch.keys import KeyPair, generate_identity, passphrase_from_env
-from vouch.keystore import KeyStore, resolve_default_store
+from vouch.keys.store import KeyStore, open_keystore
 from vouch.signer import ParentCredential, Signer
 from vouch.verifier import CredentialPassport, Verifier, verify
 
@@ -48,7 +48,7 @@ class Agent:
     password is set) so it is not lost when the process exits. Pass ``store=`` to
     choose one explicitly, or ``persist=False`` to keep it in memory (logged
     clearly, since an unsaved identity disappears on exit). See
-    :mod:`vouch.keystore`.
+    :mod:`vouch.keys.store`.
 
     The private key is not handed back by default. ``private_key_jwk`` and
     ``keypair`` raise unless the Agent was created with ``allow_key_export=True``,
@@ -76,9 +76,7 @@ class Agent:
 
         # Secure by default: persist the new identity somewhere durable, or say
         # plainly that it is memory-only so it is not silently lost.
-        resolved = (
-            store if store is not None else (resolve_default_store(password) if persist else None)
-        )
+        resolved = store if store is not None else (open_keystore(password) if persist else None)
         if persist and resolved is not None:
             try:
                 location = resolved.save(keypair)
@@ -325,8 +323,8 @@ class Agent:
         """Verify a credential.
 
         A credential that carries a delegation chain needs its trusted
-        starting points: ``trusted_roots``, else ``VOUCH_TRUSTED_ROOTS`` or the
-        list saved with ``vouch trust``.
+        starting points: ``trusted_roots`` (from the policy's ``trust.roots``,
+        say).
 
         If it was issued by this agent (issuer matches :attr:`did`), it is
         verified offline against this agent's own public key. Otherwise the
@@ -364,7 +362,7 @@ class Agent:
         ``password`` to encrypt the private key at rest (strongly recommended).
         """
         if store is None:
-            from vouch.keystore import EncryptedFileKeyStore
+            from vouch.keys.store import EncryptedFileKeyStore
 
             store = EncryptedFileKeyStore(key_dir=key_dir, password=password)
         location = store.save(self._keypair)
@@ -382,15 +380,18 @@ def _file_store_after_keyring_failure(
     """The encrypted file store to save to when the default OS keyring could
     not save, or None.
 
-    It applies only when the keyring was picked by default (VOUCH_KEYSTORE does
-    not ask for it) and a password is set, as the Agent docstring promises: the
+    It applies only when the keyring was picked by default (VOUCH_KEY does not
+    name keyring:<did>) and a password is set, as the Agent docstring promises: the
     OS keyring, else an encrypted file when a password is set.
     """
-    from vouch.keystore import EncryptedFileKeyStore, KeyringKeyStore
+    from vouch.keys.store import EncryptedFileKeyStore, KeyringKeyStore
 
     if not isinstance(failed, KeyringKeyStore):
         return None
-    if os.getenv("VOUCH_KEYSTORE", "").strip().lower() == "keyring":
+    from vouch.keys.source import key_spec
+
+    spec = key_spec()
+    if spec is not None and spec.kind == "keyring":
         return None
     password = password or passphrase_from_env()
     if not password:
@@ -416,7 +417,7 @@ def _did_key_from_pub_jwk(jwk_json: str) -> str:
     """Derive a did:key from an Ed25519 public-key JWK."""
     from jwcrypto.common import base64url_decode
 
-    from vouch import multikey
+    from vouch.crypto import multikey
 
     data = json.loads(jwk_json)
     raw = base64url_decode(data["x"])

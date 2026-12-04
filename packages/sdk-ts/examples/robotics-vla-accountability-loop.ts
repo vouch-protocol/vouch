@@ -30,6 +30,7 @@ import {
   generateIdentity,
   verifyBlackboxChain,
   verifyProvenanceAttestation,
+  keyFor,
   type CheckResult,
   type PhysicalAction,
 } from '../src';
@@ -84,7 +85,7 @@ export async function loadModelWithProvenance(robot: Party): Promise<{
     config: VLA_CONFIG,
     version: '2.0',
   });
-  const res = verifyProvenanceAttestation(attestation, robot.pub, VLA_CONFIG);
+  const res = verifyProvenanceAttestation(attestation, keyFor(robot.did, robot.pub), VLA_CONFIG);
   return { ok: res.ok, attestation, subject: res.subject };
 }
 

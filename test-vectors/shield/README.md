@@ -6,6 +6,7 @@ the same reason string, and the same rule id.
 
 | File | What it is |
 |---|---|
+| `rules-load.json` | Rules-file load vectors: each case is a file (extension, text) that must load (`ok`) or be refused (`deny_all`), which pins the YAML and JSON dialect the loaders agree on. |
 | `rules.yaml` | The shared rule set. Actions are named after the glob behaviour they exercise, so a failing case names its own cause. |
 | `cases.json` | 77 calls with their expected decisions. |
 

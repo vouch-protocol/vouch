@@ -21,7 +21,7 @@ from vouch.cli import (
     SSH_KEY_PATH,
     PRIVATE_KEY_PATH,
 )
-from vouch.verification import (
+from vouch.tools.git_verify import (
     derive_did_from_ssh_pubkey as _derive_did_from_ssh_pubkey,
     extract_vouch_did_from_commit as _get_vouch_did_from_commit,
     is_legacy_trailer,
@@ -35,7 +35,7 @@ class TestExportSSHKey:
     def test_export_ssh_key_creates_files(self):
         """Test that SSH key export creates the key files."""
         # Set up a test key
-        os.environ["VOUCH_PRIVATE_KEY"] = '{"kty":"OKP","crv":"Ed25519","x":"test","d":"test"}'
+        os.environ["VOUCH_KEY"] = '{"kty":"OKP","crv":"Ed25519","x":"test","d":"test"}'
         os.environ["VOUCH_DID"] = "did:vouch:test123"
 
         with patch.object(Path, "write_text"):
@@ -48,7 +48,7 @@ class TestExportSSHKey:
                         pass  # Expected - invalid test key
 
         # Clean up
-        del os.environ["VOUCH_PRIVATE_KEY"]
+        del os.environ["VOUCH_KEY"]
         del os.environ["VOUCH_DID"]
 
     def test_export_generates_new_key_if_none_exists(self):

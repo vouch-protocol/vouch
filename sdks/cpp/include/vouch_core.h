@@ -85,9 +85,9 @@ char *vouch_verify_with_roots(const char *credential_json,
                               char **err_out);
 
 /**
- * The top-level verifier for every proof shape: one eddsa-jcs-2022 proof, a
- * proof set (Ed25519 and ML-DSA-44) or the earlier composite proof. Pass the
- * ML-DSA-44 key (base64, 1312 bytes) for the last two, or NULL; a supplied
+ * The top-level verifier for every proof shape: one eddsa-jcs-2022 proof or a
+ * proof set (Ed25519 and ML-DSA-44). The earlier composite proof is refused.
+ * Pass the ML-DSA-44 key (base64, 1312 bytes) for a proof set, or NULL; a supplied
  * ML-DSA-44 key means post-quantum is required for this credential, and
  * require_post_quantum non-zero also requires it of every grant.
  * trusted_roots_json is a JSON array of root DIDs ("[]" trusts nobody).
@@ -416,24 +416,49 @@ char *vouch_robotics_mint_identity(const char *robot_seed_b64,
                                    char **err_out);
 
 /**
- * Verify a RobotIdentityCredential. Returns the credentialSubject JSON.
+ * Verify a RobotIdentityCredential. Pass the robot public key (base64) and the
+ * robot DID it is trusted for (`issuer_did`, NULL only for a did:key robot).
+ * Checked at the host clock. Returns the subject JSON or "null".
  */
 char *vouch_robotics_verify_identity(const char *credential_json,
-                                     const char *public_b64,
+                                     const char *robot_public_b64,
+                                     const char *issuer_did,
                                      char **err_out);
 
 /**
- * Check a physical action against a physical capability scope. Returns JSON
- * {ok, reasons}.
+ * Build a signed PhysicalCapabilityScope credential. Pass the signer seed
+ * (base64) and params_json {issuerDid, subjectDid, maxForceN?, maxSpeedMps?,
+ * maxSpeedNearHumansMps?, allowedZones?, shiftWindows?, validFrom,
+ * validUntil?}. Returns the signed credential JSON.
  */
-char *vouch_robotics_check_action(const char *scope_json, const char *action_json, char **err_out);
+char *vouch_robotics_build_scope(const char *signer_seed_b64,
+                                 const char *params_json,
+                                 char **err_out);
 
 /**
- * Verify a scannable robot passport URI. Returns the passport summary JSON.
+ * Check an action against a SIGNED PhysicalCapabilityScope credential: the
+ * credential is verified first (bound to its issuer, `public_b64` trusted for
+ * `issuer_did`, NULL only for a did:key issuer; in its window at the host
+ * clock; well-formed scope; for `robot_did` when not NULL). The action may
+ * carry only forceN / speedMps / nearHumans / zone / timeHm. Returns
+ * {ok, reasons}.
+ */
+char *vouch_robotics_check_action(const char *scope_credential_json,
+                                  const char *action_json,
+                                  const char *public_b64,
+                                  const char *issuer_did,
+                                  const char *robot_did,
+                                  char **err_out);
+
+/**
+ * Verify a vouch-passport: URI at `now_iso`. Pass the issuer public key
+ * (base64) and the issuer DID it is trusted for (`issuer_did`, NULL only for a
+ * did:key issuer). Returns the subject JSON or "null".
  */
 char *vouch_robotics_verify_passport(const char *uri,
                                      const char *public_b64,
                                      const char *now_iso,
+                                     const char *issuer_did,
                                      char **err_out);
 
 /**
@@ -453,11 +478,13 @@ char *vouch_robotics_build_conformance_attestation(const char *signer_seed_b64,
                                                    char **err_out);
 
 /**
- * Verify a conformance attestation and its bound report digest. Returns the
- * credentialSubject JSON.
+ * Verify a conformance attestation. Pass the public key (base64) and the issuer DID it is trusted for
+ * (`issuer_did`, NULL only for a did:key issuer). Checked at the host clock.
+ * Returns the subject JSON or "null".
  */
 char *vouch_robotics_verify_conformance_attestation(const char *credential_json,
                                                     const char *public_b64,
+                                                    const char *issuer_did,
                                                     char **err_out);
 
 /**
@@ -472,19 +499,24 @@ char *vouch_robotics_sign_pq(const char *credential_json,
                              char **err_out);
 
 /**
- * Verify a robot credential whether it carries a classical or a hybrid proof,
- * auto-detected from the proof. Pass the ML-DSA-44 public key (base64) for a
- * hybrid credential, or NULL for a classical one. Returns "true"/"false".
+ * Dual verify a robot credential (auto-detected hybrid proof set). Pass the
+ * Ed25519 public key (base64), the issuer DID it is trusted for (`issuer_did`,
+ * NULL only for a did:key issuer) and, for a hybrid credential, the ML-DSA-44
+ * public key (base64, or NULL). `now_iso` is the moment to check at (an
+ * RFC 3339 UTC time), or NULL for the host clock. Returns "true" or "false".
  */
 char *vouch_robotics_verify_robot_credential(const char *credential_json,
                                              const char *ed25519_public_b64,
                                              const char *mldsa44_public_b64,
+                                             const char *issuer_did,
+                                             const char *now_iso,
                                              char **err_out);
 
 /**
  * Authorize an infrastructure access request offline against an operator grant.
- * params_json carries {grant, request, now?}. Pass the operator and robot public
- * keys (base64). Returns the authorize result JSON {ok, reasons}.
+ * params_json carries {grant, request, now?}; without `now` the grant window is
+ * checked against the host clock. Pass the operator and robot public keys
+ * (base64). Returns the authorize result JSON {ok, reasons}.
  */
 char *vouch_robotics_authorize_access(const char *params_json,
                                       const char *operator_public_b64,
@@ -493,20 +525,25 @@ char *vouch_robotics_authorize_access(const char *params_json,
 
 /**
  * Verify a fused-sensor provenance attestation. Pass the robot public key
- * (base64) and, optionally, the raw fused output as multibase (or NULL) to
- * reproduce its hash. Returns the subject JSON or "null".
+ * (base64), the robot DID it is trusted for (`issuer_did`, NULL only for a
+ * did:key robot) and, optionally, the raw fused output as multibase (or NULL)
+ * to reproduce its hash. Checked at the host clock. Returns the subject JSON
+ * or "null".
  */
 char *vouch_robotics_verify_fused_attestation(const char *credential_json,
                                               const char *public_b64,
                                               const char *fused_output_mb,
+                                              const char *issuer_did,
                                               char **err_out);
 
 /**
- * Verify a robot wear attestation. Pass the robot public key (base64). Returns
- * the subject JSON or "null".
+ * Verify a robot wear attestation. Pass the public key (base64) and the issuer DID it is trusted for
+ * (`issuer_did`, NULL only for a did:key issuer). Checked at the host clock.
+ * Returns the subject JSON or "null".
  */
 char *vouch_robotics_verify_wear_attestation(const char *credential_json,
                                              const char *public_b64,
+                                             const char *issuer_did,
                                              char **err_out);
 
 /**
@@ -517,8 +554,9 @@ char *vouch_robotics_attenuate_for_wear(const char *params_json, char **err_out)
 
 /**
  * Verify bystander-consent evidence. params_json carries {evidence, capture?,
- * consentTokens?, bystanderKeys?, now?}. Pass the robot public key (base64).
- * Returns the subject JSON or "null".
+ * consentTokens?, bystanderKeys?, now?}; without `now` token windows are
+ * checked against the host clock. Pass the robot public key (base64). Returns
+ * the subject JSON or "null".
  */
 char *vouch_robotics_verify_consent_evidence(const char *params_json,
                                              const char *robot_public_b64,
@@ -549,14 +587,1372 @@ char *vouch_robotics_build_safety_evidence(const char *signer_seed_b64,
                                            char **err_out);
 
 /**
- * Verify a Halos safety-evidence credential. Pass the robot public key (base64)
- * and, optionally, the black-box entries as a JSON array (or NULL) to check the
- * chain against the sealed head and entry count. Returns JSON {ok, subject}.
+ * Verify a Halos safety-evidence credential. Pass the robot public key
+ * (base64), the black-box entries as a JSON array (or "" / "null" for none),
+ * and the robot DID the key is trusted for (`issuer_did`, NULL only for a
+ * did:key robot). Checked at the host clock. Returns {ok, subject}.
  */
 char *vouch_robotics_verify_safety_evidence(const char *credential_json,
                                             const char *robot_public_b64,
                                             const char *entries_json,
+                                            const char *issuer_did,
                                             char **err_out);
+
+/**
+ * Sign a black-box head {robotDid, logHead, entryCount, validFrom, validUntil?}.
+ */
+char *vouch_robotics_build_blackbox_head(const char *seed_b64,
+                                         const char *params_json,
+                                         char **err_out);
+
+/**
+ * Sign a custody release {releaserDid, taskId, toActor, releasedAt}.
+ */
+char *vouch_robotics_build_release(const char *seed_b64, const char *params_json, char **err_out);
+
+/**
+ * Sign an OperatingDomainCredential {operatorDid, robotDid, domain, validFrom, validUntil?}.
+ */
+char *vouch_robotics_build_odd_credential(const char *seed_b64,
+                                          const char *params_json,
+                                          char **err_out);
+
+/**
+ * Sign an ODDConformanceAttestation {robotDid, domain, observed, intervalIndex, validFrom, validUntil?}.
+ */
+char *vouch_robotics_build_odd_conformance(const char *seed_b64,
+                                           const char *params_json,
+                                           char **err_out);
+
+/**
+ * Sign a HumanHandoverCredential {robotDid, recipient, objectId, forceN, speedMps, scope?, validFrom, validUntil?}.
+ */
+char *vouch_robotics_build_human_handover(const char *seed_b64,
+                                          const char *params_json,
+                                          char **err_out);
+
+/**
+ * Sign a HandoverAcknowledgement {recipientDid, handover, validFrom}.
+ */
+char *vouch_robotics_build_handover_ack(const char *seed_b64,
+                                        const char *params_json,
+                                        char **err_out);
+
+/**
+ * Sign a PAD-120 valid-set root {authorityDid, validIds, epoch, created}.
+ */
+char *vouch_robotics_build_validity_root(const char *seed_b64,
+                                         const char *params_json,
+                                         char **err_out);
+
+/**
+ * Verify a lease chain {leases, publicKeys, expectedRobot, rootIssuers, now?} -> {ok, leaf}.
+ */
+char *vouch_robotics_verify_lease_chain(const char *params_json, char **err_out);
+
+/**
+ * {credential, publicKeys, robotDid?, trustedOperators?, now?} -> {ok, domain}.
+ */
+char *vouch_robotics_verify_odd_credential(const char *params_json, char **err_out);
+
+/**
+ * {credential, publicKeys, domain, now?} -> {ok, subject}.
+ */
+char *vouch_robotics_verify_odd_conformance(const char *params_json, char **err_out);
+
+/**
+ * {credential, publicKeys, scope?, now?} -> {ok, subject}.
+ */
+char *vouch_robotics_verify_human_handover(const char *params_json, char **err_out);
+
+/**
+ * {credential, publicKeys, handover, now?} -> {ok, subject}.
+ */
+char *vouch_robotics_verify_handover_ack(const char *params_json, char **err_out);
+
+/**
+ * {witness, signedRoot, publicKeys, credentialId, verifierEpoch, tier?, maxEpochGap?, seenEpoch?, now?} -> {ok, epoch}.
+ */
+char *vouch_robotics_verify_validity_witness(const char *params_json,
+                                             char **err_out);
+
+/**
+ * {tier, credentialStatus?, snapshot?, credentialIssuer, publicKeys, now?, budgetSeconds?, clockSkewSeconds?} -> verdict.
+ */
+char *vouch_robotics_evaluate_snapshot_freshness(const char *params_json,
+                                                 char **err_out);
+
+/**
+ * {credential, statusList, statusPurpose?, publicKeys?, now?} -> {result}; a wrong list, issuer or signature is an error.
+ */
+char *vouch_robotics_check_credential_status_signed(const char *params_json,
+                                                    char **err_out);
+
+/**
+ * {passport (object or URI), publicKeys, trustedIssuers?, now?} -> {ok, summary}.
+ */
+char *vouch_robotics_verify_passport_summary(const char *params_json, char **err_out);
+
+/**
+ * Verify an AuthorityState (JSON text; a key named twice is refused) under its
+ * own issuer's key. request_json is {trustedAuthorities?, publicKeyB64?,
+ * issuerDid?, nowIso, clockSkewSeconds?}: trustedAuthorities is {DID: base64
+ * key, or null for a did:key} or a list of did:key DIDs, and a state then
+ * verifies only under the key of the DID it names as its issuer; a
+ * publicKeyB64 is taken on the caller's word, with issuerDid naming the issuer
+ * the state must name; with neither, only a did:key issuer verifies, under
+ * its own key. Returns JSON {valid, passport}, passport being {issuerDid,
+ * subjectDid, authorityEpoch, status, validFrom, validUntil} or null.
+ */
+char *vouch_verify_authority_state_bound(const char *credential_json,
+                                         const char *request_json,
+                                         char **err_out);
+
+/**
+ * The content digest of an AuthorityState: "u" + base64url_nopad(0x12 0x20 ||
+ * SHA-256(JCS(credential without proof))), what a heartbeat signs as
+ * authorityStateDigest and a SessionVoucher records. NULL (with *err_out set)
+ * when the text is not a JSON object or names a key twice.
+ */
+char *vouch_authority_state_digest(const char *credential_json, char **err_out);
+
+/**
+ * A SessionVoucher's authority fields. Returns JSON {authority, problem}:
+ * authority is {digest, epoch, status, issuer}, or null when the voucher
+ * carries none (a lone authorityEpoch counts as none); problem is why the four
+ * fields (all or nothing) are not well formed, or null. A verifier refuses a
+ * voucher with a problem as voucher_malformed:<problem>.
+ */
+char *vouch_voucher_authority(const char *voucher_json, char **err_out);
+
+/**
+ * Check the AuthorityState attached to a call (JSON text, or NULL) against the
+ * trusted authorities and the call's voucher. request_json is
+ * {trustedAuthorities, voucher?, caller?, nowIso, clockSkewSeconds?}. Returns
+ * JSON {ok, reason, passport}; reasons: authority_state_missing,
+ * authority_issuer_untrusted, authority_state_digest_mismatch.
+ */
+char *vouch_check_attached_authority_state(const char *state_json,
+                                           const char *request_json,
+                                           char **err_out);
+
+/**
+ * Check a heartbeat equivocation proof (JSON) against the agent's key, given
+ * as a did:key DID or the raw Ed25519 key in base64. Returns JSON {valid,
+ * reason}: reason is equivocation_proven, or the shared refusal reason.
+ */
+char *vouch_verify_equivocation_proof(const char *proof_json,
+                                      const char *public_key,
+                                      char **err_out);
+
+/**
+ * {domain, observed} -> {ok, reasons}.
+ */
+char *vouch_robotics_check_in_domain(const char *params_json, char **err_out);
+
+/**
+ * {validIds, credentialId} -> the witness object.
+ */
+char *vouch_robotics_build_validity_witness(const char *params_json, char **err_out);
+
+/**
+ * Verify a black-box log against the robot's signed head. params_json is
+ * {head, entries, genesisPrevHash?}; pass the robot public key (base64) and
+ * the robot DID it is trusted for (NULL only for a did:key robot), and the
+ * moment to check at (`now_iso`, RFC 3339 UTC) or NULL for the host clock.
+ * Returns {ok, reason}.
+ */
+char *vouch_robotics_verify_blackbox_head(const char *params_json,
+                                          const char *robot_public_b64,
+                                          const char *issuer_did,
+                                          const char *now_iso,
+                                          char **err_out);
+
+/**
+ * Verify a perception log segment against its signed attestation. params_json
+ * is {entries, attestation, genesisPrevHash?}; pass the robot public key
+ * (base64), its DID (NULL only for a did:key robot), and the moment to check
+ * at (`now_iso`, RFC 3339 UTC) or NULL for the host clock. Returns {ok, reason}.
+ */
+char *vouch_robotics_verify_perception_segment(const char *params_json,
+                                               const char *public_b64,
+                                               const char *issuer_did,
+                                               const char *now_iso,
+                                               char **err_out);
+
+/**
+ * Sign a SwarmMembershipCredential. params: {coordinatorDid, swarmId, robotDid, role?, validFrom, validUntil?}.
+ */
+char *vouch_robotics_build_swarm_membership(const char *seed_b64,
+                                            const char *params_json,
+                                            char **err_out);
+
+/**
+ * Verify a SwarmMembershipCredential. params: {credential, publicKeys, swarmId?, coordinatorDid?, now?}. Returns {ok, subject}.
+ */
+char *vouch_robotics_verify_swarm_membership(const char *params_json,
+                                             char **err_out);
+
+/**
+ * Sign a CollectiveActionAttestation. params: {coordinatorDid, swarmId, action, participants, validFrom, validUntil?}.
+ */
+char *vouch_robotics_build_collective_action(const char *seed_b64,
+                                             const char *params_json,
+                                             char **err_out);
+
+/**
+ * Verify a CollectiveActionAttestation. params: {credential, publicKeys, memberships?, now?}. Returns {ok, unverified}.
+ */
+char *vouch_robotics_verify_collective_action(const char *params_json,
+                                              char **err_out);
+
+/**
+ * Sign a ControlHandoffCredential. params: {robotDid, fromController, toController, mode, validFrom, validUntil?, prevHandoffId?, credentialId}.
+ */
+char *vouch_robotics_build_control_handoff(const char *seed_b64,
+                                           const char *params_json,
+                                           char **err_out);
+
+/**
+ * Verify a ControlHandoffCredential. params: {credential, publicKeys, robotDid?, now?}. Returns {ok, subject}.
+ */
+char *vouch_robotics_verify_control_handoff(const char *params_json,
+                                            char **err_out);
+
+/**
+ * Verify a control handoff chain. params: {handoffs, publicKeys, robotDid, originController?, now?}. Returns {ok, currentController}.
+ */
+char *vouch_robotics_verify_control_chain(const char *params_json,
+                                          char **err_out);
+
+/**
+ * The controller in charge at a time. params: {handoffs, at}. Returns {controller}.
+ */
+char *vouch_robotics_controller_at(const char *params_json, char **err_out);
+
+/**
+ * Check the control timeline is continuous. params: {handoffs}. Returns {ok, gaps, overlaps}.
+ */
+char *vouch_robotics_check_control_continuity(const char *params_json, char **err_out);
+
+/**
+ * C entry point for `robotics_config_hash` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_config_hash(const char *config_json,
+                                 char **err_out);
+
+/**
+ * C entry point for `robotics_build_provenance` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_build_provenance(const char *signer_seed_b64,
+                                      const char *params_json,
+                                      char **err_out);
+
+/**
+ * C entry point for `robotics_verify_provenance` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_verify_provenance(const char *attestation_json,
+                                       const char *public_key_b64,
+                                       const char *config_json,
+                                       const char *issuer_did,
+                                       const char *now_iso,
+                                       char **err_out);
+
+/**
+ * C entry point for `robotics_attenuates` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_attenuates(const char *parent_json,
+                                const char *child_json,
+                                char **err_out);
+
+/**
+ * C entry point for `robotics_build_hello` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_build_hello(const char *signer_seed_b64,
+                                 const char *params_json,
+                                 char **err_out);
+
+/**
+ * C entry point for `robotics_build_accept` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_build_accept(const char *signer_seed_b64,
+                                  const char *hello_json,
+                                  const char *hello_public_key_b64,
+                                  const char *policy_json,
+                                  const char *params_json,
+                                  char **err_out);
+
+/**
+ * C entry point for `robotics_verify_accept` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_verify_accept(const char *accept_json,
+                                   const char *accept_public_key_b64,
+                                   const char *hello_json,
+                                   const char *expected_nonce,
+                                   const char *policy_json,
+                                   const char *responder_did,
+                                   const char *now_iso,
+                                   char **err_out);
+
+/**
+ * C entry point for `robotics_build_confirm` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_build_confirm(const char *signer_seed_b64,
+                                   const char *from_did,
+                                   const char *session_json,
+                                   const char *created,
+                                   char **err_out);
+
+/**
+ * C entry point for `robotics_verify_confirm` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_verify_confirm(const char *confirm_json,
+                                    const char *confirm_public_key_b64,
+                                    const char *accept_json,
+                                    const char *initiator_did,
+                                    const char *now_iso,
+                                    char **err_out);
+
+/**
+ * C entry point for `robotics_genesis_prev_hash` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_genesis_prev_hash(char **err_out);
+
+/**
+ * C entry point for `robotics_blackbox_append` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_blackbox_append(const char *key_b64,
+                                     uint64_t seq,
+                                     const char *event,
+                                     const char *payload_json,
+                                     const char *timestamp,
+                                     const char *prev_hash,
+                                     char **err_out);
+
+/**
+ * C entry point for `robotics_blackbox_open` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_blackbox_open(const char *entry_json,
+                                   const char *key_b64,
+                                   char **err_out);
+
+/**
+ * C entry point for `robotics_verify_chain` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_verify_chain(const char *entries_json,
+                                  const char *genesis_prev_hash,
+                                  char **err_out);
+
+/**
+ * C entry point for `robotics_build_killswitch` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_build_killswitch(const char *authority_seed_b64,
+                                      const char *params_json,
+                                      char **err_out);
+
+/**
+ * C entry point for `robotics_verify_killswitch` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_verify_killswitch(const char *credential_json,
+                                       const char *public_key_b64,
+                                       const char *trusted_authorities_json,
+                                       const char *issuer_did,
+                                       const char *now_iso,
+                                       char **err_out);
+
+/**
+ * C entry point for `robotics_build_passport` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_build_passport(const char *signer_seed_b64,
+                                    const char *params_json,
+                                    char **err_out);
+
+/**
+ * C entry point for `robotics_encode_passport` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_encode_passport(const char *passport_json,
+                                     char **err_out);
+
+/**
+ * C entry point for `robotics_decode_passport` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_decode_passport(const char *uri,
+                                     char **err_out);
+
+/**
+ * C entry point for `robotics_verify_passport_uri` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_verify_passport_uri(const char *uri,
+                                         const char *public_key_b64,
+                                         const char *now_iso,
+                                         const char *issuer_did,
+                                         char **err_out);
+
+/**
+ * C entry point for `robotics_motion_digest` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_motion_digest(const char *params_json,
+                                   char **err_out);
+
+/**
+ * C entry point for `robotics_validate_motion_digest` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_validate_motion_digest(const char *digest_json,
+                                            char **err_out);
+
+/**
+ * C entry point for `robotics_build_heartbeat` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_build_heartbeat(const char *robot_seed_b64,
+                                     const char *params_json,
+                                     char **err_out);
+
+/**
+ * C entry point for `robotics_verify_heartbeat` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_verify_heartbeat(const char *credential_json,
+                                      const char *robot_public_key_b64,
+                                      const char *issuer_did,
+                                      const char *now_iso,
+                                      char **err_out);
+
+/**
+ * C entry point for `robotics_is_live`. `interval_seconds` is used only when
+ * `has_interval_seconds` is true; returns "true"/"false".
+ */
+char *vouch_robotics_is_live(const char *credential_json,
+                             const char *now_iso,
+                             int64_t interval_seconds,
+                             bool has_interval_seconds,
+                             int64_t grace_intervals,
+                             char **err_out);
+
+/**
+ * C entry point for `robotics_build_status_entry` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_build_status_entry(const char *status_list_credential,
+                                        int64_t status_list_index,
+                                        const char *status_purpose,
+                                        const char *entry_id,
+                                        char **err_out);
+
+/**
+ * C entry point for `robotics_attach_status` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_attach_status(const char *credential_json,
+                                   const char *signer_seed_b64,
+                                   const char *params_json,
+                                   char **err_out);
+
+/**
+ * C entry point for `robotics_check_status` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_check_status(const char *credential_json,
+                                  const char *status_list_credential_json,
+                                  const char *status_purpose,
+                                  char **err_out);
+
+/**
+ * C entry point for `robotics_safety_append` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_safety_append(const char *params_json,
+                                   char **err_out);
+
+/**
+ * C entry point for `robotics_verify_safety_log` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_verify_safety_log(const char *entries_json,
+                                       const char *genesis_prev_hash,
+                                       char **err_out);
+
+/**
+ * C entry point for `robotics_summarize_safety` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_summarize_safety(const char *entries_json,
+                                      const char *head,
+                                      char **err_out);
+
+/**
+ * C entry point for `robotics_build_safety_record` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_build_safety_record(const char *signer_seed_b64,
+                                         const char *params_json,
+                                         char **err_out);
+
+/**
+ * C entry point for `robotics_verify_safety_record` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_verify_safety_record(const char *credential_json,
+                                          const char *public_key_b64,
+                                          const char *entries_json,
+                                          const char *issuer_did,
+                                          const char *now_iso,
+                                          char **err_out);
+
+/**
+ * C entry point for `robotics_hash_frame` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_hash_frame(const char *frame_b64,
+                                char **err_out);
+
+/**
+ * C entry point for `robotics_perception_record` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_perception_record(const char *params_json,
+                                       char **err_out);
+
+/**
+ * C entry point for `robotics_verify_perception_log` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_verify_perception_log(const char *entries_json,
+                                           const char *genesis_prev_hash,
+                                           char **err_out);
+
+/**
+ * C entry point for `robotics_build_perception` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_build_perception(const char *robot_seed_b64,
+                                      const char *params_json,
+                                      char **err_out);
+
+/**
+ * C entry point for `robotics_verify_perception` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_verify_perception(const char *credential_json,
+                                       const char *public_key_b64,
+                                       const char *frame_mb,
+                                       const char *issuer_did,
+                                       const char *now_iso,
+                                       char **err_out);
+
+/**
+ * C entry point for `robotics_build_lease` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_build_lease(const char *signer_seed_b64,
+                                 const char *params_json,
+                                 char **err_out);
+
+/**
+ * C entry point for `robotics_verify_lease` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_verify_lease(const char *credential_json,
+                                  const char *public_key_b64,
+                                  const char *now_iso,
+                                  const char *parent_scope_json,
+                                  const char *issuer_did,
+                                  const char *expected_robot,
+                                  char **err_out);
+
+/**
+ * C entry point for `robotics_lease_permits` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_lease_permits(const char *params_json,
+                                   char **err_out);
+
+/**
+ * C entry point for `robotics_build_action_approval` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_build_action_approval(const char *approver_seed_b64,
+                                           const char *params_json,
+                                           char **err_out);
+
+/**
+ * C entry point for `robotics_verify_action_authorization` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_verify_action_authorization(const char *params_json,
+                                                 char **err_out);
+
+/**
+ * C entry point for `robotics_build_ownership_transfer` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_build_ownership_transfer(const char *current_owner_seed_b64,
+                                              const char *params_json,
+                                              char **err_out);
+
+/**
+ * C entry point for `robotics_verify_ownership_transfer` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_verify_ownership_transfer(const char *credential_json,
+                                               const char *public_key_b64,
+                                               const char *issuer_did,
+                                               const char *robot_did,
+                                               const char *now_iso,
+                                               char **err_out);
+
+/**
+ * C entry point for `robotics_verify_custody_chain` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_verify_custody_chain(const char *params_json,
+                                          char **err_out);
+
+/**
+ * C entry point for `robotics_build_key_rotation` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_build_key_rotation(const char *old_key_seed_b64,
+                                        const char *params_json,
+                                        char **err_out);
+
+/**
+ * C entry point for `robotics_verify_key_rotation` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_verify_key_rotation(const char *credential_json,
+                                         const char *old_public_key_b64,
+                                         const char *robot_did,
+                                         const char *now_iso,
+                                         char **err_out);
+
+/**
+ * C entry point for `robotics_verify_key_history` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_verify_key_history(const char *params_json,
+                                        char **err_out);
+
+/**
+ * C entry point for `robotics_build_decommission` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_build_decommission(const char *signer_seed_b64,
+                                        const char *params_json,
+                                        char **err_out);
+
+/**
+ * C entry point for `robotics_verify_decommission` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_verify_decommission(const char *credential_json,
+                                         const char *public_key_b64,
+                                         const char *trusted_authorities_json,
+                                         const char *issuer_did,
+                                         const char *now_iso,
+                                         char **err_out);
+
+/**
+ * C entry point for `robotics_report_digest` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_report_digest(const char *report_json,
+                                   char **err_out);
+
+/**
+ * C entry point for `robotics_is_pq` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_is_pq(const char *credential_json,
+                           char **err_out);
+
+/**
+ * C entry point for `robotics_verify_pq` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_verify_pq(const char *credential_json,
+                               const char *ed25519_public_b64,
+                               const char *mldsa44_public_b64,
+                               char **err_out);
+
+/**
+ * C entry point for `robotics_migrate_to_pq` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_migrate_to_pq(const char *credential_json,
+                                   const char *ed25519_seed_b64,
+                                   const char *mldsa_secret_b64,
+                                   const char *mldsa_public_b64,
+                                   const char *created,
+                                   char **err_out);
+
+/**
+ * C entry point for `robotics_build_embodiment` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_build_embodiment(const char *agent_seed_b64,
+                                      const char *params_json,
+                                      char **err_out);
+
+/**
+ * C entry point for `robotics_verify_embodiment` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_verify_embodiment(const char *credential_json,
+                                       const char *agent_public_key_b64,
+                                       const char *issuer_did,
+                                       const char *now_iso,
+                                       char **err_out);
+
+/**
+ * C entry point for `robotics_check_no_fork` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_check_no_fork(const char *params_json,
+                                   char **err_out);
+
+/**
+ * C entry point for `robotics_build_handoff` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_build_handoff(const char *receiver_seed_b64,
+                                   const char *params_json,
+                                   char **err_out);
+
+/**
+ * C entry point for `robotics_verify_handoff` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_verify_handoff(const char *credential_json,
+                                    const char *receiver_public_key_b64,
+                                    const char *issuer_did,
+                                    const char *now_iso,
+                                    char **err_out);
+
+/**
+ * C entry point for `robotics_holder_at` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_holder_at(const char *params_json,
+                               char **err_out);
+
+/**
+ * C entry point for `robotics_locate_condition_change` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_locate_condition_change(const char *params_json,
+                                             char **err_out);
+
+/**
+ * C entry point for `robotics_build_access_grant` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_build_access_grant(const char *operator_seed_b64,
+                                        const char *params_json,
+                                        char **err_out);
+
+/**
+ * C entry point for `robotics_verify_access_grant` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_verify_access_grant(const char *credential_json,
+                                         const char *operator_public_key_b64,
+                                         char **err_out);
+
+/**
+ * C entry point for `robotics_build_access_request` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_build_access_request(const char *robot_seed_b64,
+                                          const char *params_json,
+                                          char **err_out);
+
+/**
+ * C entry point for `robotics_attenuates_grant` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_attenuates_grant(const char *params_json,
+                                      char **err_out);
+
+/**
+ * C entry point for `robotics_fusion_inputs_digest` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_fusion_inputs_digest(const char *params_json,
+                                          char **err_out);
+
+/**
+ * C entry point for `robotics_hash_fused_output` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_hash_fused_output(const char *output_b64,
+                                       char **err_out);
+
+/**
+ * C entry point for `robotics_build_fused_attestation` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_build_fused_attestation(const char *robot_seed_b64,
+                                             const char *params_json,
+                                             char **err_out);
+
+/**
+ * C entry point for `robotics_verify_fusion_inputs` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_verify_fusion_inputs(const char *params_json,
+                                          char **err_out);
+
+/**
+ * C entry point for `robotics_build_wear_attestation` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_build_wear_attestation(const char *robot_seed_b64,
+                                            const char *params_json,
+                                            char **err_out);
+
+/**
+ * C entry point for `robotics_verify_wear_chain` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_verify_wear_chain(const char *params_json,
+                                       const char *public_key_b64,
+                                       char **err_out);
+
+/**
+ * C entry point for `robotics_hash_capture` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_hash_capture(const char *capture_b64,
+                                  char **err_out);
+
+/**
+ * C entry point for `robotics_build_consent_token` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_build_consent_token(const char *bystander_seed_b64,
+                                         const char *params_json,
+                                         char **err_out);
+
+/**
+ * C entry point for `robotics_verify_consent_token` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_verify_consent_token(const char *params_json,
+                                          const char *bystander_public_key_b64,
+                                          char **err_out);
+
+/**
+ * C entry point for `robotics_build_consent_evidence` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
+ */
+char *vouch_robotics_build_consent_evidence(const char *robot_seed_b64,
+                                            const char *params_json,
+                                            char **err_out);
+
+/**
+ * Verify a decoded passport JSON object (the URI form is
+ * `vouch_robotics_verify_passport`). `issuer_did` is NULL only for a did:key
+ * robot. Returns the passport summary JSON.
+ */
+char *vouch_robotics_verify_passport_json(const char *passport_json,
+                                          const char *public_key_b64,
+                                          const char *now_iso,
+                                          const char *issuer_did,
+                                          char **err_out);
+
+/**
+ * C entry point for `robotics_build_revocation_accumulator_root` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_build_revocation_accumulator_root(const char *seed_b64,
+                                                       const char *params_json,
+                                                       char **err_out);
+
+/**
+ * C entry point for `robotics_build_conditional_revocation` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_build_conditional_revocation(const char *seed_b64,
+                                                  const char *params_json,
+                                                  char **err_out);
+
+/**
+ * C entry point for `robotics_build_revocation_renewal` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_build_revocation_renewal(const char *seed_b64,
+                                              const char *params_json,
+                                              char **err_out);
+
+/**
+ * C entry point for `robotics_bind_credential_to_bundle` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_bind_credential_to_bundle(const char *seed_b64,
+                                               const char *params_json,
+                                               char **err_out);
+
+/**
+ * C entry point for `robotics_build_custody_transfer` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_build_custody_transfer(const char *seed_b64,
+                                            const char *params_json,
+                                            char **err_out);
+
+/**
+ * C entry point for `robotics_build_time_quality_attestation` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_build_time_quality_attestation(const char *seed_b64,
+                                                    const char *params_json,
+                                                    char **err_out);
+
+/**
+ * C entry point for `robotics_build_autonomy_schedule` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_build_autonomy_schedule(const char *seed_b64,
+                                             const char *params_json,
+                                             char **err_out);
+
+/**
+ * C entry point for `robotics_build_integrity_risk_attestation` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_build_integrity_risk_attestation(const char *seed_b64,
+                                                      const char *params_json,
+                                                      char **err_out);
+
+/**
+ * C entry point for `robotics_build_freshness_token` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_build_freshness_token(const char *seed_b64,
+                                           const char *params_json,
+                                           char **err_out);
+
+/**
+ * C entry point for `robotics_build_geoscoped_grant` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_build_geoscoped_grant(const char *seed_b64,
+                                           const char *params_json,
+                                           char **err_out);
+
+/**
+ * C entry point for `robotics_build_range_observation` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_build_range_observation(const char *seed_b64,
+                                             const char *params_json,
+                                             char **err_out);
+
+/**
+ * C entry point for `robotics_build_proof_of_location` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_build_proof_of_location(const char *seed_b64,
+                                             const char *params_json,
+                                             char **err_out);
+
+/**
+ * C entry point for `robotics_build_beam_presence` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_build_beam_presence(const char *seed_b64,
+                                         const char *params_json,
+                                         char **err_out);
+
+/**
+ * C entry point for `robotics_build_perception_claim` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_build_perception_claim(const char *seed_b64,
+                                            const char *params_json,
+                                            char **err_out);
+
+/**
+ * C entry point for `robotics_build_interaction_attestation` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_build_interaction_attestation(const char *seed_b64,
+                                                   const char *params_json,
+                                                   char **err_out);
+
+/**
+ * C entry point for `robotics_build_presence_attestation` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_build_presence_attestation(const char *seed_b64,
+                                                const char *params_json,
+                                                char **err_out);
+
+/**
+ * C entry point for `robotics_build_distress_attestation` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_build_distress_attestation(const char *seed_b64,
+                                                const char *params_json,
+                                                char **err_out);
+
+/**
+ * C entry point for `robotics_build_trust_state_update` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_build_trust_state_update(const char *seed_b64,
+                                              const char *params_json,
+                                              char **err_out);
+
+/**
+ * C entry point for `robotics_build_key_continuity_predelegation` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_build_key_continuity_predelegation(const char *seed_b64,
+                                                        const char *params_json,
+                                                        char **err_out);
+
+/**
+ * C entry point for `robotics_build_continuity_approval` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_build_continuity_approval(const char *seed_b64,
+                                               const char *params_json,
+                                               char **err_out);
+
+/**
+ * C entry point for `robotics_build_robot_identity` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_build_robot_identity(const char *seed_b64,
+                                          const char *params_json,
+                                          char **err_out);
+
+/**
+ * C entry point for `robotics_sparse_merkle_root` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_sparse_merkle_root(const char *params_json,
+                                        char **err_out);
+
+/**
+ * C entry point for `robotics_build_non_revocation_proof` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_build_non_revocation_proof(const char *params_json,
+                                                char **err_out);
+
+/**
+ * C entry point for `robotics_verify_non_revocation_proof` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_verify_non_revocation_proof(const char *params_json,
+                                                 char **err_out);
+
+/**
+ * C entry point for `robotics_verify_conditional_revocation` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_verify_conditional_revocation(const char *params_json,
+                                                   char **err_out);
+
+/**
+ * C entry point for `robotics_conditional_revocation_active` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_conditional_revocation_active(const char *params_json,
+                                                   char **err_out);
+
+/**
+ * C entry point for `robotics_verify_non_revocation` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_verify_non_revocation(const char *params_json,
+                                           char **err_out);
+
+/**
+ * C entry point for `robotics_verify_bundle_trust` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_verify_bundle_trust(const char *params_json,
+                                         char **err_out);
+
+/**
+ * C entry point for `robotics_verify_custody_transfer` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_verify_custody_transfer(const char *params_json,
+                                             char **err_out);
+
+/**
+ * C entry point for `robotics_custody_chain_ok` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_custody_chain_ok(const char *params_json,
+                                      char **err_out);
+
+/**
+ * C entry point for `robotics_verify_time_quality_attestation` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_verify_time_quality_attestation(const char *params_json,
+                                                     char **err_out);
+
+/**
+ * C entry point for `robotics_time_quality_permits` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_time_quality_permits(const char *params_json,
+                                          char **err_out);
+
+/**
+ * C entry point for `robotics_schedule_problem` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_schedule_problem(const char *params_json,
+                                      char **err_out);
+
+/**
+ * C entry point for `robotics_verify_autonomy_schedule` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_verify_autonomy_schedule(const char *params_json,
+                                              char **err_out);
+
+/**
+ * C entry point for `robotics_select_envelope` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_select_envelope(const char *params_json,
+                                     char **err_out);
+
+/**
+ * C entry point for `robotics_autonomy_permits` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_autonomy_permits(const char *params_json,
+                                      char **err_out);
+
+/**
+ * C entry point for `robotics_integrity_attestation_hash` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_integrity_attestation_hash(const char *params_json,
+                                                char **err_out);
+
+/**
+ * C entry point for `robotics_verify_integrity_risk_attestation` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_verify_integrity_risk_attestation(const char *params_json,
+                                                       char **err_out);
+
+/**
+ * C entry point for `robotics_verify_integrity_chain` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_verify_integrity_chain(const char *params_json,
+                                            char **err_out);
+
+/**
+ * C entry point for `robotics_integrity_authority_level` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_integrity_authority_level(const char *params_json,
+                                               char **err_out);
+
+/**
+ * C entry point for `robotics_verify_freshness_token` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_verify_freshness_token(const char *params_json,
+                                            char **err_out);
+
+/**
+ * C entry point for `robotics_epoch_gap_budget` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_epoch_gap_budget(const char *params_json,
+                                      char **err_out);
+
+/**
+ * C entry point for `robotics_epoch_acceptable` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_epoch_acceptable(const char *params_json,
+                                      char **err_out);
+
+/**
+ * C entry point for `robotics_nonce_acceptable` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_nonce_acceptable(const char *params_json,
+                                      char **err_out);
+
+/**
+ * C entry point for `robotics_decay_weight` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_decay_weight(const char *params_json,
+                                  char **err_out);
+
+/**
+ * C entry point for `robotics_decay_permits` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_decay_permits(const char *params_json,
+                                   char **err_out);
+
+/**
+ * C entry point for `robotics_region_contains` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_region_contains(const char *params_json,
+                                     char **err_out);
+
+/**
+ * C entry point for `robotics_region_attenuates` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_region_attenuates(const char *params_json,
+                                       char **err_out);
+
+/**
+ * C entry point for `robotics_verify_geoscoped_grant` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_verify_geoscoped_grant(const char *params_json,
+                                            char **err_out);
+
+/**
+ * C entry point for `robotics_geoscope_permits` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_geoscope_permits(const char *params_json,
+                                      char **err_out);
+
+/**
+ * C entry point for `robotics_verify_range_observation` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_verify_range_observation(const char *params_json,
+                                              char **err_out);
+
+/**
+ * C entry point for `robotics_count_consistent` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_count_consistent(const char *params_json,
+                                      char **err_out);
+
+/**
+ * C entry point for `robotics_location_confirmed` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_location_confirmed(const char *params_json,
+                                        char **err_out);
+
+/**
+ * C entry point for `robotics_kinematically_reachable` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_kinematically_reachable(const char *params_json,
+                                             char **err_out);
+
+/**
+ * C entry point for `robotics_within_beam` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_within_beam(const char *params_json,
+                                 char **err_out);
+
+/**
+ * C entry point for `robotics_verify_beam_presence` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_verify_beam_presence(const char *params_json,
+                                          char **err_out);
+
+/**
+ * C entry point for `robotics_propagate_two_body` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_propagate_two_body(const char *params_json,
+                                        char **err_out);
+
+/**
+ * C entry point for `robotics_reachable_two_body` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_reachable_two_body(const char *params_json,
+                                        char **err_out);
+
+/**
+ * C entry point for `robotics_verify_perception_claim` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_verify_perception_claim(const char *params_json,
+                                             char **err_out);
+
+/**
+ * C entry point for `robotics_cross_check_perception` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_cross_check_perception(const char *params_json,
+                                            char **err_out);
+
+/**
+ * C entry point for `robotics_verify_interaction_attestation` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_verify_interaction_attestation(const char *params_json,
+                                                    char **err_out);
+
+/**
+ * C entry point for `robotics_node_standing` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_node_standing(const char *params_json,
+                                   char **err_out);
+
+/**
+ * C entry point for `robotics_expected_range_m` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_expected_range_m(const char *params_json,
+                                      char **err_out);
+
+/**
+ * C entry point for `robotics_radial_velocity_mps` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_radial_velocity_mps(const char *params_json,
+                                         char **err_out);
+
+/**
+ * C entry point for `robotics_expected_doppler_hz` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_expected_doppler_hz(const char *params_json,
+                                         char **err_out);
+
+/**
+ * C entry point for `robotics_check_presence` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_check_presence(const char *params_json,
+                                    char **err_out);
+
+/**
+ * C entry point for `robotics_verify_presence_attestation` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_verify_presence_attestation(const char *params_json,
+                                                 char **err_out);
+
+/**
+ * C entry point for `robotics_provenance_attestation_id` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_provenance_attestation_id(const char *params_json,
+                                               char **err_out);
+
+/**
+ * C entry point for `robotics_verify_provenance_chain` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_verify_provenance_chain(const char *params_json,
+                                             char **err_out);
+
+/**
+ * C entry point for `robotics_verify_distress_attestation` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_verify_distress_attestation(const char *params_json,
+                                                 char **err_out);
+
+/**
+ * C entry point for `robotics_is_quarantined` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_is_quarantined(const char *params_json,
+                                    char **err_out);
+
+/**
+ * C entry point for `robotics_verify_trust_state_update` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_verify_trust_state_update(const char *params_json,
+                                               char **err_out);
+
+/**
+ * C entry point for `robotics_accept_trust_state_update` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_accept_trust_state_update(const char *params_json,
+                                               char **err_out);
+
+/**
+ * C entry point for `robotics_verify_key_continuity` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_verify_key_continuity(const char *params_json,
+                                           char **err_out);
+
+/**
+ * C entry point for `robotics_preserves_or_narrows` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_preserves_or_narrows(const char *params_json,
+                                          char **err_out);
+
+/**
+ * C entry point for `robotics_verify_robot_identity_chain` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_verify_robot_identity_chain(const char *params_json,
+                                                 char **err_out);
+
+/**
+ * C entry point for `robotics_verify_chain_against_head` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_verify_chain_against_head(const char *params_json,
+                                               char **err_out);
+
+/**
+ * C entry point for `robotics_validate_safety_summary` (same arguments as the UniFFI binding; byte arguments are standard base64).
+ */
+char *vouch_robotics_validate_safety_summary(const char *params_json,
+                                             char **err_out);
+
+/**
+ * Decide whether to accept a credential, as the reference verifier decides
+ * it, with everything the caller fetched in one JSON request:
+ * {"credential", "now", "clockSkewSeconds", "publicKey", "mldsa44PublicKey",
+ * "trustedKeys", "resolvedKeys", "mldsa44Keys", "documents", "didLogs",
+ * "didLogsB64", "seenVersionIds", "limits", "logNow", "trustedRoots",
+ * "requirePostQuantum", "expectedResource", "checkStatus", "statusLists",
+ * "maxDepth", "maxReplayWindowSeconds", "allowedIssuers"}. Returns JSON
+ * {"valid", "reason", "passport", "replay": {"key", "expiresAt",
+ * "singleUse"}, "didLogVersions", "didLogErrors"}. NULL (with *err_out set)
+ * on a malformed request; an error starting "missing_mldsa44_key" when the
+ * caller handed over the issuer's Ed25519 key for a post-quantum proof and
+ * no ML-DSA-44 key is known. did:webvh logs are checked against the system
+ * clock unless the request gives logNow.
+ */
+char *vouch_verify_decision(const char *request_json, char **err_out);
+
+/**
+ * What a caller has to fetch before vouch_verify_decision, from the same
+ * request it will decide with plus "phase": "documents" (first: the DID
+ * documents and did:webvh logs keys come from) or "statusLists" (after the
+ * documents are in: named only once every signature verifies). Every check
+ * that needs nothing fetched runs first, and a refusal means nothing is to
+ * be fetched. Returns JSON {"refusal", "dids", "statusLists", "truncated"}.
+ * The caller keeps one fetch time budget per verification, SSRF rules and
+ * a response size cap. did:webvh logs are checked against the system clock
+ * unless the request gives logNow.
+ */
+char *vouch_verify_inputs_needed(const char *request_json, char **err_out);
+
+/**
+ * The replay key and keep-until of a credential that has verified:
+ * request {"credential", "now", "clockSkewSeconds", "maxReplayWindowSeconds"}
+ * to JSON {"key", "expiresAt", "singleUse"}. NULL (with *err_out set) when
+ * the credential's proofs are of a shape the verifier refuses.
+ */
+char *vouch_replay_identity(const char *request_json, char **err_out);
+
+/**
+ * Issue a Vouch Credential as the reference Signer does: request {"issuer",
+ * "intent", "now", "validFrom", "validSeconds", "reputationScore",
+ * "delegationChain", "parentCredential", "credentialId",
+ * "credentialStatus", "verificationMethod", "ed25519Seed" (base64),
+ * "postQuantum", "mldsa44SecretKey", "mldsa44PublicKey" (base64)}. Returns
+ * the signed credential (JSON). With "prepare": true and no key, returns
+ * {"credential", "proof", "signingInput"} for a signer whose key lives
+ * elsewhere. NULL (with *err_out set) with the reference's refusal.
+ */
+char *vouch_issue_credential(const char *request_json, char **err_out);
+
+/**
+ * The trusted roots a verifier uses when the caller names none: request
+ * {"env": VOUCH_TRUSTED_ROOTS or null, "saved": the saved list's text or
+ * null} to JSON {"roots": [...] or null}.
+ */
+char *vouch_default_trusted_roots(const char *request_json, char **err_out);
 
 #ifdef __cplusplus
 }  // extern "C"

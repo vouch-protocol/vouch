@@ -12,7 +12,7 @@ Run:
 from datetime import datetime, timedelta, timezone
 
 from vouch import Signer, generate_identity
-from vouch.accountability import (
+from vouch.accountability.outcomes import (
     accountability_pointer,
     attest_outcome,
     commit_outcome,

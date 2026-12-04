@@ -5,8 +5,9 @@ are JWT-based delegation tokens for AI agents, profiling RFC 9396 Rich
 Authorization Requests. An AAT names the tools an agent may invoke and the
 argument constraints on those invocations; any holder can derive a narrower
 token offline, with no authorization-server round trip, and the resulting chain
-verifies against its root trust anchor. This adapter verifies such a chain,
-turns the leaf's authority into Vouch Shield rules, enforces them **before** an
+verifies against a root key the operator configures (a chain file's own root
+key is never taken as the anchor). This adapter verifies such a chain,
+turns the leaf's authority into Vouch Protocol policy rules, enforces them **before** an
 MCP tool call runs, and links the resulting Vouch credential back to the AAT
 that authorised the action.
 
@@ -15,7 +16,7 @@ that authority may only narrow - never widen - as it is handed on. AAT expresses
 that in OAuth/RAR form as a signed token chain; Vouch expresses it as a
 Verifiable Credential chain over six dimensions (action, target, resource, time,
 rate, policy). Neither had to change to work with the other: AAT is an *input*
-to the gate, and Vouch's credential format, cryptosuite and Shield semantics are
+to the gate, and Vouch Protocol's credential format, cryptosuite and rule semantics are
 untouched. The two compose - OAuth-world delegation underneath, VC-world
 accountability on top.
 
@@ -41,7 +42,12 @@ Try it:
 ```python
 from integrations.aat import AatGate, verify_chain_file
 
-chain = verify_chain_file("test-vectors/aat/valid-narrowing-chain.json")
+# expected_root is the root public key YOU trust, from your own configuration.
+# The chain file names a root too, but it is only compared with yours.
+chain = verify_chain_file(
+    "test-vectors/aat/valid-narrowing-chain.json",
+    expected_root=trusted_root_pem,
+)
 gate = AatGate(chain, holder_key=holder_key)
 
 decision = gate.check("read_file", {"path": "reports/q3.txt"})
@@ -49,14 +55,15 @@ if decision.allowed:
     run_the_tool()          # only ever reached on an allowed decision
 ```
 
-With `vouch-mcp`:
+With the MCP signer (`pip install "vouch-protocol[mcp-signer]"`):
 
 ```bash
-vouch-mcp --aat-chain leaf.json --aat-holder-key holder.pem
+vouch-mcp-signer --policy vouch-policy.json \
+  --aat-chain leaf.json --aat-holder-key holder.pem --aat-root-key root.pem
 ```
 
 That exposes a `check_action_aat` tool which sources its rules from the chain's
-leaf. **Precedence:** when a static allow-list is also in force, both must allow.
+leaf. **Precedence:** when the policy's own rules are also in force, both must allow.
 An AAT chain narrows what the server will do; it never widens it. If the chain
 is missing or fails to verify, the tool denies - there is no lax fallback.
 
@@ -71,8 +78,8 @@ binds only as far as the client honours it.
 
 For enforcement a client cannot bypass, put the check on the receiving side:
 either `AatGate` in front of the tool in-process, or build the tool server on
-[`vouch.mcp.FastMCP`](../../vouch/mcp/), which refuses to run any tool without a
-credential Shield permits.
+[`vouch.guard.mcp.FastMCP`](../../vouch/guard/mcp.py), which refuses to run any tool without a
+credential the policy's rules permit.
 
 See [`DEMO.md`](DEMO.md) for the recordable walkthrough and
 [`DESIGN.md`](DESIGN.md) for the full mapping.
@@ -81,7 +88,7 @@ See [`DEMO.md`](DEMO.md) for the recordable walkthrough and
 
 | AAT | Vouch | |
 |---|---|---|
-| Tool name | Shield `action` | Exact string match on both sides, no normalization |
+| Tool name | Rule `action` | Exact string match on both sides, no normalization |
 | Narrow-only derivation | Attenuation MUST-rule | The same invariant |
 | `jti` | `intent.authorizedBy` on the credential | Records which delegation authorised the action |
 | Leaf `exp` | Credential validity window | Clamped, so a credential never outlives its authority |
@@ -91,19 +98,19 @@ See [`DEMO.md`](DEMO.md) for the recordable walkthrough and
 This list is a deliverable, not a caveat section. Full detail in
 [`DESIGN.md`](DESIGN.md) §5.1.
 
-1. **Path constraints map exactly; other constraint shapes do not.** Shield
+1. **Path constraints map exactly; other constraint shapes do not.** The rule matcher
    matches `action`/`target`/`resource` with globs on `resource`, so a leaf's
-   `Pattern("reports/*")` becomes a real Shield rule and Shield refuses
+   `Pattern("reports/*")` becomes a real policy rule and the rule matcher refuses
    `read_file /etc/passwd` on its own, without consulting the reference
    implementation.
 
    The two glob languages are not the same, though: Tenuo's `*` crosses `/` and
-   Shield's does not. Patterns are therefore translated rather than copied
+   the rule matcher's does not. Patterns are therefore translated rather than copied
    (`reports/*` becomes `reports/*/**`), and a differential test asserts the
-   Shield rule is never wider than the constraint it came from. Constraint forms
+   policy rule is never wider than the constraint it came from. Constraint forms
    with no faithful translation - `Range`, `Regex`, `CEL`, `Cidr`, `Not`,
    `NotOneOf`, and any mid-string `*` - fall back to `resource: "**"` and stay
-   with the reference implementation's evaluator alone. Shield never replaces
+   with the reference implementation's evaluator alone. The rule matcher never replaces
    that evaluator; both must allow.
 
 2. **Vouch's `rate` and `policy` dimensions have no AAT equivalent** in the core
@@ -144,8 +151,8 @@ This list is a deliverable, not a caveat section. Full detail in
 
 | File | Purpose |
 |---|---|
-| `aat_chain.py` | Load a chain, verify it against its root anchor, return a verified chain or a typed failure |
-| `aat_to_shield.py` | Leaf authority → Shield rules; the pre-execution gate |
+| `aat_chain.py` | Load a chain, verify it against the operator's expected root key, return a verified chain or a typed failure |
+| `aat_to_shield.py` | Leaf authority → policy rules; the pre-execution gate |
 | `credential_link.py` | Record the authorising AAT on the issued credential |
 | `demo_setup.py`, `demo_call.py` | Scene 4 |
 | `tests/` | 22 tests, each named for what it proves |

@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from vouch.attenuation import validate_chain_json
+from vouch.delegation.attenuation import validate_chain_json
 
 ROOT = Path(__file__).resolve().parent.parent
 VECTOR = ROOT / "test-vectors" / "delegation-attenuation" / "vector.json"

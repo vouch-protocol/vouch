@@ -7,9 +7,9 @@ from pathlib import Path
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from vouch import data_integrity
-from vouch.intent_recheck import default_requirement, verify_intent_freshness
-from vouch.reasoning import artifact_digest, check_reasoned_action, justification_digest
+from vouch.crypto import data_integrity
+from vouch.heartbeat.intent import default_requirement, verify_intent_freshness
+from vouch.profiles.reasoning import artifact_digest, check_reasoned_action, justification_digest
 from vouch.timefmt import parse_protocol_time
 
 VECTOR = json.loads(

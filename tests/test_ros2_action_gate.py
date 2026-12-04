@@ -39,7 +39,7 @@ from vouch_ros2.core import (  # noqa: E402
     scope_from_credential,
 )
 from vouch_ros2.params import core_from_params, defaults, scope_from_params  # noqa: E402
-from vouch.robotics import (
+from vouch.profiles.robotics import (
     open_entry,
     verify_blackbox_chain,
     verify_provenance_attestation,
@@ -245,7 +245,9 @@ class TestProvenance(unittest.TestCase):
             public_key_jwk=public_key,
         )
         self.assertTrue(core.provenance_verified)
-        ok, subject = verify_provenance_attestation(core.provenance, public_key, config=config)
+        ok, subject = verify_provenance_attestation(
+            core.provenance, {did: public_key}, config=config
+        )
         self.assertTrue(ok)
         self.assertEqual(subject["vla"]["modelName"], "Gemini Robotics ER 2")
         self.assertEqual(subject["id"], did)
@@ -254,7 +256,9 @@ class TestProvenance(unittest.TestCase):
     def test_attestation_does_not_verify_under_a_different_config(self):
         core = make_core()
         ok, _ = verify_provenance_attestation(
-            core.provenance, load_signer()[2], config={"planner": "someone-else"}
+            core.provenance,
+            {core.provenance["issuer"]: load_signer()[2]},
+            config={"planner": "someone-else"},
         )
         self.assertFalse(ok)
 
@@ -394,7 +398,7 @@ class TestParameters(unittest.TestCase):
         core, info = core_from_params(params)
         self.assertEqual(info["did"], keypair.did)
         ok, subject = verify_provenance_attestation(
-            core.provenance, keypair.public_key_jwk, config=core.model_config
+            core.provenance, {keypair.did: keypair.public_key_jwk}, config=core.model_config
         )
         self.assertTrue(ok)
         self.assertEqual(subject["id"], keypair.did)

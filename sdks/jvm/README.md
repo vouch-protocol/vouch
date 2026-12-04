@@ -15,9 +15,10 @@ Two entry points over the same native core:
 
 - JCS canonicalization, Ed25519, did:key/multikey
 - Data Integrity proofs (`eddsa-jcs-2022`): sign + verify, with validity-window checks
-- Post-quantum dual-proof and composite verification
+- Post-quantum dual-proof verification (the earlier composite proof is refused)
 - BitstringStatusList revocation checks
 - Robotics (`VouchRobotics`): verify a robot credential (classical or post-quantum, auto-detected), mint and verify identity, regulatory conformance, passport, and physical action checks
+  The black-box head, perception segment and robot credential checks take the moment to check at (`nowIso`; leave it out for the host clock), and a robot credential from a did:key issuer needs a key or a trusted set to verify.
 
 ## Build
 

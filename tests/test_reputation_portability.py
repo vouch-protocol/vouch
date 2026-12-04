@@ -3,8 +3,8 @@
 import json
 
 from vouch import Signer, generate_identity
-from vouch.reputation_aggregate import ReputationScore
-from vouch.reputation_portability import build_reputation_proof, verify_reputation_proof
+from vouch.profiles.reputation.aggregate import ReputationScore
+from vouch.profiles.reputation.portability import build_reputation_proof, verify_reputation_proof
 
 AGENT = "did:web:agent.example.com"
 

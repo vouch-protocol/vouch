@@ -34,6 +34,11 @@ public static class Vouch
     [DllImport(Lib)] private static extern IntPtr vouch_verify_status([MarshalAs(UnmanagedType.LPUTF8Str)] string csJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string slJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_replay_key([MarshalAs(UnmanagedType.LPUTF8Str)] string issuer, [MarshalAs(UnmanagedType.LPUTF8Str)] string proofValue, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_grant_digest([MarshalAs(UnmanagedType.LPUTF8Str)] string grantJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_authority_state_digest([MarshalAs(UnmanagedType.LPUTF8Str)] string credentialJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_verify_authority_state_bound([MarshalAs(UnmanagedType.LPUTF8Str)] string credentialJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string requestJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_voucher_authority([MarshalAs(UnmanagedType.LPUTF8Str)] string voucherJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_check_attached_authority_state([MarshalAs(UnmanagedType.LPUTF8Str)] string? stateJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string requestJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_verify_equivocation_proof([MarshalAs(UnmanagedType.LPUTF8Str)] string proofJson, [MarshalAs(UnmanagedType.LPUTF8Str)] string publicKey, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_parse_did_webvh([MarshalAs(UnmanagedType.LPUTF8Str)] string did, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_verify_did_webvh_log([MarshalAs(UnmanagedType.LPUTF8Str)] string requestJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_verify_with_did_webvh_log([MarshalAs(UnmanagedType.LPUTF8Str)] string requestJson, out IntPtr err);
@@ -113,6 +118,26 @@ public static class Vouch
     public static string GrantDigest(string grantJson)
         => Take(vouch_grant_digest(grantJson, out var err), err);
 
+    /// <summary>The content digest of an AuthorityState: "u" + base64url_nopad(0x12 0x20 || SHA-256(JCS(credential without proof))), what a heartbeat signs as authorityStateDigest and a SessionVoucher records. Text that names a key twice is refused.</summary>
+    public static string AuthorityStateDigest(string credentialJson)
+        => Take(vouch_authority_state_digest(credentialJson, out var err), err);
+
+    /// <summary>Verify an AuthorityState under its own issuer's key. requestJson is {trustedAuthorities?, publicKeyB64?, issuerDid?, nowIso, clockSkewSeconds?}: trustedAuthorities is {DID: base64 key, or null for a did:key} or a list of did:key DIDs. Returns JSON {valid, passport}.</summary>
+    public static string VerifyAuthorityStateBound(string credentialJson, string requestJson)
+        => Take(vouch_verify_authority_state_bound(credentialJson, requestJson, out var err), err);
+
+    /// <summary>A SessionVoucher's authority fields: JSON {authority, problem}. The four fields are all or nothing; a lone authorityEpoch counts as no authority.</summary>
+    public static string VoucherAuthority(string voucherJson)
+        => Take(vouch_voucher_authority(voucherJson, out var err), err);
+
+    /// <summary>Check the AuthorityState attached to a call (null for none) against requestJson {trustedAuthorities, voucher?, caller?, nowIso, clockSkewSeconds?}. Returns JSON {ok, reason, passport}; reasons authority_state_missing, authority_issuer_untrusted, authority_state_digest_mismatch.</summary>
+    public static string CheckAttachedAuthorityState(string? stateJson, string requestJson)
+        => Take(vouch_check_attached_authority_state(stateJson, requestJson, out var err), err);
+
+    /// <summary>Check a heartbeat equivocation proof against the agent's key (a did:key DID or the raw key in base64). Returns JSON {valid, reason}.</summary>
+    public static string VerifyEquivocationProof(string proofJson, string publicKey)
+        => Take(vouch_verify_equivocation_proof(proofJson, publicKey, out var err), err);
+
     /// <summary>A did:webvh DID (DIF did:webvh v1.0) split into its parts: JSON {"scid", "host", "port", "path", "url"}, where url is the HTTPS URL of the DID's log (did.jsonl), or {"error": {"code", "text"}} for a refused DID. The core never fetches: fetch the log from url (https only, no redirects, a size cap).</summary>
     public static string ParseDidWebvh(string did)
         => Take(vouch_parse_did_webvh(did, out var err), err);
@@ -141,7 +166,7 @@ public static class Vouch
     public static IReadOnlyList<string> FleetRevocationCandidates(IReadOnlyList<string> credentials)
         => JsonSerializer.Deserialize<List<string>>(Take(vouch_fleet_revocation_candidates(JsonSerializer.Serialize(credentials), out var err), err))!;
 
-    /// <summary>Verify every proof shape: one eddsa-jcs-2022 proof, a proof set (Ed25519 and ML-DSA-44) or the earlier composite proof (pass the ML-DSA-44 key for the last two; a supplied key means post-quantum is required). requirePostQuantum also requires it of every grant. Status and replay are the caller's.</summary>
+    /// <summary>Verify every proof shape: one eddsa-jcs-2022 proof or a proof set (Ed25519 and ML-DSA-44; pass the ML-DSA-44 key, and a supplied key means post-quantum is required). The earlier composite proof is refused. requirePostQuantum also requires it of every grant. Status and replay are the caller's.</summary>
     public static string VerifyWithKeys(string credentialJson, string ed25519PublicB64, string? mldsaPublicB64, string nowIso, string rootsJson = "[]", bool requirePostQuantum = false, long clockSkewSeconds = 30)
         => Take(vouch_verify_with_keys(credentialJson, ed25519PublicB64, mldsaPublicB64, nowIso, clockSkewSeconds, rootsJson, requirePostQuantum ? 1 : 0, out var err), err);
 

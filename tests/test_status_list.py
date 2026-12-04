@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from vouch.status_list import (
+from vouch.status.list import (
     BITSTRING_STATUS_LIST_CREDENTIAL_TYPE,
     BITSTRING_STATUS_LIST_ENTRY_TYPE,
     BITSTRING_STATUS_LIST_SUBJECT_TYPE,
@@ -29,7 +29,7 @@ from vouch.status_list import (
     evaluate_freshness,
     verify_status,
 )
-from vouch.vc import build_vouch_credential
+from vouch.credential import build_vouch_credential
 
 
 STATUS_URL = "https://issuer.example/status/3"
@@ -454,19 +454,21 @@ class TestEvaluateFreshness:
 class TestPackageExports:
     def test_lazy_imports_resolve(self):
         import vouch
+        from vouch.net import fetch
+        from vouch.status import list as status_list
 
         assert vouch.StatusList.__name__ == "StatusList"
-        assert vouch.StatusListError.__name__ == "StatusListError"
-        assert vouch.FilesystemStatusListStore.__name__ == "FilesystemStatusListStore"
-        assert vouch.StatusListFetcher.__name__ == "StatusListFetcher"
-        assert vouch.StatusListFetchError.__name__ == "StatusListFetchError"
         assert callable(vouch.build_status_list_credential)
-        assert callable(vouch.build_status_list_entry)
         assert callable(vouch.verify_status)
-        assert callable(vouch.evaluate_freshness)
-        assert vouch.FreshnessVerdict.__name__ == "FreshnessVerdict"
-        assert vouch.CONSEQUENCE_CRITICAL == "critical"
-        assert isinstance(vouch.DEFAULT_STALENESS_BUDGETS, dict)
+        assert status_list.StatusListError.__name__ == "StatusListError"
+        assert status_list.FilesystemStatusListStore.__name__ == "FilesystemStatusListStore"
+        assert fetch.StatusListFetcher.__name__ == "StatusListFetcher"
+        assert fetch.StatusListFetchError.__name__ == "StatusListFetchError"
+        assert callable(status_list.build_status_list_entry)
+        assert callable(status_list.evaluate_freshness)
+        assert status_list.FreshnessVerdict.__name__ == "FreshnessVerdict"
+        assert status_list.CONSEQUENCE_CRITICAL == "critical"
+        assert isinstance(status_list.DEFAULT_STALENESS_BUDGETS, dict)
 
 
 class TestStateDictPersistence:
@@ -511,7 +513,7 @@ class TestStateDictPersistence:
 
 class TestFilesystemStatusListStore:
     def test_save_and_load_roundtrip(self, tmp_path):
-        from vouch.status_list import FilesystemStatusListStore
+        from vouch.status.list import FilesystemStatusListStore
 
         store_path = tmp_path / "status.json"
         store = FilesystemStatusListStore(str(store_path))
@@ -532,7 +534,7 @@ class TestFilesystemStatusListStore:
         assert loaded.allocate_index() == 2
 
     def test_save_is_atomic(self, tmp_path):
-        from vouch.status_list import FilesystemStatusListStore
+        from vouch.status.list import FilesystemStatusListStore
 
         store_path = tmp_path / "status.json"
         store = FilesystemStatusListStore(str(store_path))
@@ -559,7 +561,7 @@ class TestFilesystemStatusListStore:
         assert loaded.get_status(5) is True
 
     def test_load_missing_file_raises(self, tmp_path):
-        from vouch.status_list import FilesystemStatusListStore
+        from vouch.status.list import FilesystemStatusListStore
 
         store = FilesystemStatusListStore(str(tmp_path / "does-not-exist.json"))
         with pytest.raises(FileNotFoundError):
@@ -568,12 +570,12 @@ class TestFilesystemStatusListStore:
 
 class TestStatusListFetcher:
     """
-    Tests for the HTTP fetcher. A fake transport stands in for vouch.ssrf, so
+    Tests for the HTTP fetcher. A fake transport stands in for vouch.net.ssrf, so
     no real network calls are made.
     """
 
     def _make_fetcher(self, handler, **kwargs):
-        from vouch.status_list_fetcher import StatusListFetcher
+        from vouch.net.fetch import StatusListFetcher
 
         def transport(url, timeout, max_bytes):
             return handler(url)
@@ -642,7 +644,7 @@ class TestStatusListFetcher:
         assert calls["count"] == 2
 
     def test_rejects_non_https(self):
-        from vouch.status_list_fetcher import (
+        from vouch.net.fetch import (
             StatusListFetcher,
             StatusListFetchError,
         )
@@ -653,8 +655,8 @@ class TestStatusListFetcher:
         fetcher.close()
 
     def test_http_error_raises(self):
-        from vouch import ssrf
-        from vouch.status_list_fetcher import StatusListFetchError
+        from vouch.net import ssrf
+        from vouch.net.fetch import StatusListFetchError
 
         def handler(url):
             raise ssrf.FetchError("HTTP 503 from " + url)
@@ -664,7 +666,7 @@ class TestStatusListFetcher:
             fetcher.get("https://issuer.example/status/1")
 
     def test_oversized_body_rejected(self):
-        from vouch.status_list_fetcher import StatusListFetchError
+        from vouch.net.fetch import StatusListFetchError
 
         big_body = b"{" + b" " * (10 * 1024 * 1024) + b"}"
 

@@ -7,7 +7,7 @@ import math
 import pytest
 
 from vouch import Signer, generate_identity
-from vouch.robotics import (
+from vouch.profiles.robotics import (
     # freshness (107, 119)
     build_freshness_token,
     verify_freshness_token,
@@ -20,6 +20,8 @@ from vouch.robotics import (
     build_validity_root,
     build_validity_witness,
     verify_validity_witness,
+    build_revocation_renewal,
+    collect_verified,
     # localization (113, 114, 121)
     build_range_observation,
     verify_range_observation,
@@ -60,8 +62,18 @@ from vouch.robotics import (
     build_custody_transfer,
     custody_chain_ok,
 )
-from vouch.robotics import PhysicalAction
-from vouch.robotics.identity import RoboticsError
+from vouch.profiles.robotics import PhysicalAction
+from vouch.profiles.robotics.identity import RoboticsError
+
+
+def _verified(items):
+    """Predicate-logic tests: mark hand-built (issuer, subject) tuples as verified pairs.
+
+    Real callers get these only from collect_verified; a plain tuple is ignored.
+    """
+    from vouch.profiles.robotics._verify import _PAIR_TOKEN, VerifiedPair
+
+    return [VerifiedPair(i, s, _PAIR_TOKEN) for i, s in items]
 
 
 def signer(domain):
@@ -74,19 +86,40 @@ def signer(domain):
 
 def test_freshness_token_within_and_over_gap():
     relay, kp = signer("relay.example")
-    tok = build_freshness_token(relay, subject_did="did:web:node", epoch=100)
-    ok, sub = verify_freshness_token(tok, kp.public_key_jwk, verifier_epoch=100, tier="critical")
+    tok = build_freshness_token(relay, subject_did="did:web:node", epoch=100, nonce="n1")
+    keys = {kp.did: kp.public_key_jwk}
+    common = dict(expected_subject="did:web:node", expected_nonce="n1")
+    ok, sub = verify_freshness_token(tok, keys, verifier_epoch=100, tier="critical", **common)
     assert ok and sub["epoch"] == 100
     # critical gap budget is 1; epoch 4 behind fails critical, passes routine (budget 100)
-    ok_c, _ = verify_freshness_token(tok, kp.public_key_jwk, verifier_epoch=104, tier="critical")
-    ok_r, _ = verify_freshness_token(tok, kp.public_key_jwk, verifier_epoch=104, tier="routine")
+    ok_c, _ = verify_freshness_token(tok, keys, verifier_epoch=104, tier="critical", **common)
+    ok_r, _ = verify_freshness_token(tok, keys, verifier_epoch=104, tier="routine", **common)
     assert not ok_c and ok_r
+    # a token for another node, or replayed, is refused
+    ok_o, _ = verify_freshness_token(
+        tok, keys, verifier_epoch=100, expected_subject="did:web:other", expected_nonce="n1"
+    )
+    seen = set()
+    ok_1, _ = verify_freshness_token(
+        tok, keys, verifier_epoch=100, expected_subject="did:web:node", seen_nonces=seen
+    )
+    ok_2, _ = verify_freshness_token(
+        tok, keys, verifier_epoch=100, expected_subject="did:web:node", seen_nonces=seen
+    )
+    assert not ok_o and ok_1 and not ok_2
 
 
 def test_freshness_token_rollback_rejected():
     relay, kp = signer("relay.example")
     tok = build_freshness_token(relay, subject_did="did:web:node", epoch=50)
-    ok, _ = verify_freshness_token(tok, kp.public_key_jwk, verifier_epoch=50, seen_epoch=60)
+    ok, _ = verify_freshness_token(
+        tok,
+        {kp.did: kp.public_key_jwk},
+        verifier_epoch=50,
+        seen_epoch=60,
+        expected_subject="did:web:node",
+        seen_nonces=set(),
+    )
     assert not ok
 
 
@@ -109,13 +142,28 @@ def test_conditional_revocation_fires_without_renewal():
     cr = build_conditional_revocation(
         auth, target_credential_id="cred-1", subject_did="did:web:node", deadline_epoch=100
     )
-    ok, sub = verify_conditional_revocation(cr, kp.public_key_jwk)
+    ok, sub = verify_conditional_revocation(cr, {kp.did: kp.public_key_jwk})
     assert ok
     assert not conditional_revocation_active(sub, current_epoch=100)  # deadline not passed
     assert conditional_revocation_active(sub, current_epoch=101)  # passed, no renewal
+    renewal = build_revocation_renewal(
+        auth, target_credential_id="cred-1", subject_did="did:web:node", renewal_epoch=100
+    )
+    pairs = collect_verified([renewal], {kp.did: kp.public_key_jwk}, "ConditionalRevocationRenewal")
     assert not conditional_revocation_active(
-        sub, current_epoch=101, last_renewal_epoch=100
+        sub, current_epoch=101, authority_did=kp.did, verified_renewals=pairs
     )  # renewed at deadline
+    # a renewal from anyone else, or for another credential, does not cancel it
+    other, okp = signer("other.example")
+    forged = build_revocation_renewal(
+        other, target_credential_id="cred-1", subject_did="did:web:node", renewal_epoch=100
+    )
+    fpairs = collect_verified(
+        [forged], {okp.did: okp.public_key_jwk}, "ConditionalRevocationRenewal"
+    )
+    assert conditional_revocation_active(
+        sub, current_epoch=101, authority_did=kp.did, verified_renewals=fpairs
+    )
 
 
 # ---- PAD-120 carried validity witness ------------------------------------- #
@@ -126,14 +174,25 @@ def test_validity_witness_roundtrip_and_negative():
     valid = ["cred-a", "cred-b", "cred-c", "cred-d"]
     root = build_validity_root(auth, valid_ids=valid, epoch=7)
     w = build_validity_witness(valid_ids=valid, credential_id="cred-c")
-    assert verify_validity_witness(
-        witness=w, signed_root_credential=root, authority_public_key=kp.public_key_jwk
-    )
+    keys = {kp.did: kp.public_key_jwk}
+    common = dict(authority_public_key=keys, credential_id="cred-c", verifier_epoch=7)
+    assert verify_validity_witness(witness=w, signed_root_credential=root, **common) == (True, 7)
     # a witness against a different (revoked) set/root must fail
     root2 = build_validity_root(auth, valid_ids=["cred-a", "cred-b"], epoch=8)
     assert not verify_validity_witness(
-        witness=w, signed_root_credential=root2, authority_public_key=kp.public_key_jwk
-    )
+        witness=w, signed_root_credential=root2, **dict(common, verifier_epoch=8)
+    )[0]
+    # the sibling's witness for the credential actually presented, a stale root,
+    # and a rolled-back root are all refused
+    assert not verify_validity_witness(
+        witness=w, signed_root_credential=root, **dict(common, credential_id="cred-a")
+    )[0]
+    assert not verify_validity_witness(
+        witness=w, signed_root_credential=root, **dict(common, verifier_epoch=50)
+    )[0]
+    assert not verify_validity_witness(
+        witness=w, signed_root_credential=root, seen_epoch=8, **common
+    )[0]
 
 
 def test_validity_witness_rejects_non_member():
@@ -144,13 +203,23 @@ def test_validity_witness_rejects_non_member():
 # ---- PAD-113 proof-of-location -------------------------------------------- #
 
 
+def _obs(did, pos, rng):
+    return (
+        did,
+        {"id": "did:web:t", "observer": did, "observerPosition": pos, "measuredRangeM": rng},
+    )
+
+
 def test_location_confirmed_by_threshold():
     obs = [
-        {"observerPosition": [0, 0, 0], "measuredRangeM": 100.0},
-        {"observerPosition": [200, 0, 0], "measuredRangeM": 100.0},
-        {"observerPosition": [0, 200, 0], "measuredRangeM": 100.0},
+        _obs("did:web:o1", [0, 0, 0], 100.0),
+        _obs("did:web:o2", [200, 0, 0], 100.0),
+        _obs("did:web:o3", [0, 200, 0], 100.0),
     ]
     # target at (100,0,0): dist to obs = 100, 100, ~141. Two consistent within tol 2.
+    # caller-built tuples prove nothing about who signed, so they never count
+    assert count_consistent(obs, [100, 0, 0], tolerance_m=2.0) == 0
+    obs = _verified(obs)
     assert count_consistent(obs, [100, 0, 0], tolerance_m=2.0) == 2
     assert location_confirmed(obs, [100, 0, 0], tolerance_m=2.0, threshold=2)
     assert not location_confirmed(obs, [100, 0, 0], tolerance_m=2.0, threshold=3)
@@ -166,7 +235,7 @@ def test_range_observation_signs_and_verifies():
         nonce="n",
         epoch=1,
     )
-    ok, sub = verify_range_observation(o, kp.public_key_jwk)
+    ok, sub = verify_range_observation(o, {kp.did: kp.public_key_jwk})
     assert ok and sub["measuredRangeM"] == 10.0
 
 
@@ -215,26 +284,38 @@ def test_within_beam_and_attestation():
         s, peer_did="did:web:peer", nonce="n", pointing=[1, 0, 0], beamwidth_rad=math.radians(10)
     )
     ok, _ = verify_beam_presence(
-        att, kp.public_key_jwk, peer_direction=[1, 0.02, 0], expected_nonce="n"
+        att, {kp.did: kp.public_key_jwk}, peer_direction=[1, 0.02, 0], expected_nonce="n"
     )
-    bad, _ = verify_beam_presence(att, kp.public_key_jwk, peer_direction=[0, 1, 0])
+    bad, _ = verify_beam_presence(
+        att, {kp.did: kp.public_key_jwk}, peer_direction=[0, 1, 0], expected_nonce="n"
+    )
     assert ok and not bad
 
 
 # ---- PAD-110 swarm quarantine --------------------------------------------- #
 
 
+def _distress(observer, epoch=5):
+    return (observer, {"id": "did:web:bad", "observer": observer, "epoch": epoch})
+
+
 def test_quarantine_needs_threshold_distinct_members():
     members = {f"did:web:m{i}" for i in range(4)}
-    subs = [
-        {"id": "did:web:bad", "observer": "did:web:m0", "epoch": 5},
-        {"id": "did:web:bad", "observer": "did:web:m1", "epoch": 5},
-        {"id": "did:web:bad", "observer": "did:web:m1", "epoch": 6},  # duplicate signer
-        {"id": "did:web:bad", "observer": "did:web:outsider", "epoch": 5},  # not a member
-    ]
-    assert not is_quarantined(subs, target_did="did:web:bad", threshold=3, member_dids=members)
-    subs.append({"id": "did:web:bad", "observer": "did:web:m2", "epoch": 5})
-    assert is_quarantined(subs, target_did="did:web:bad", threshold=3, member_dids=members)
+    subs = _verified(
+        [
+            _distress("did:web:m0"),
+            _distress("did:web:m1"),
+            _distress("did:web:m1", 6),  # duplicate signer
+            _distress("did:web:outsider"),  # not a member
+        ]
+    )
+    assert not is_quarantined(
+        subs, target_did="did:web:bad", threshold=3, member_dids=members, window=(0, 10)
+    )
+    subs += _verified([_distress("did:web:m2")])
+    assert is_quarantined(
+        subs, target_did="did:web:bad", threshold=3, member_dids=members, window=(0, 10)
+    )
 
 
 def test_distress_signs_and_verifies():
@@ -242,7 +323,7 @@ def test_distress_signs_and_verifies():
     d = build_distress_attestation(
         m, target_did="did:web:bad", reason="out_of_envelope", evidence_ref="frame:abc", epoch=5
     )
-    ok, sub = verify_distress_attestation(d, kp.public_key_jwk)
+    ok, sub = verify_distress_attestation(d, {kp.did: kp.public_key_jwk})
     assert ok and sub["reason"] == "out_of_envelope"
 
 
@@ -251,20 +332,34 @@ def test_distress_signs_and_verifies():
 
 def test_accept_update_needs_distinct_domains_and_no_rollback():
     change = {"op": "revoke", "did": "did:web:x"}
-    subs = [
-        {"scope": "revocations", "change": change, "epoch": 10, "failureDomain": "orbit-A"},
-        {
-            "scope": "revocations",
-            "change": change,
-            "epoch": 10,
-            "failureDomain": "orbit-A",
-        },  # same domain
-    ]
-    assert not accept_trust_state_update(subs, current_epoch=9, threshold=2)
-    subs.append({"scope": "revocations", "change": change, "epoch": 10, "failureDomain": "orbit-B"})
-    assert accept_trust_state_update(subs, current_epoch=9, threshold=2)
-    # rollback: epoch below current is rejected
-    assert not accept_trust_state_update(subs, current_epoch=11, threshold=2)
+    (a1, k1), (a2, k2), (b1, k3) = signer("a1.example"), signer("a2.example"), signer("b1.example")
+    anchors = {
+        k1.did: (k1.public_key_jwk, "orbit-A"),
+        k2.did: (k2.public_key_jwk, "orbit-A"),
+        k3.did: (k3.public_key_jwk, "orbit-B"),
+    }
+
+    def upd(s):
+        return build_trust_state_update(
+            s, scope="revocations", change=change, epoch=10, failure_domain="ignored"
+        )
+
+    ups = [upd(a1), upd(a2)]  # two anchors, one failure domain
+    assert not accept_trust_state_update(ups, anchors=anchors, current_epoch=9, threshold=2)
+    ups.append(upd(b1))
+    assert accept_trust_state_update(ups, anchors=anchors, current_epoch=9, threshold=2)
+    # rollback and same-epoch replay are rejected
+    assert not accept_trust_state_update(ups, anchors=anchors, current_epoch=11, threshold=2)
+    assert not accept_trust_state_update(ups, anchors=anchors, current_epoch=10, threshold=2)
+    # a recorded (scope, epoch) is accepted once
+    seen = set()
+    assert accept_trust_state_update(
+        ups, anchors=anchors, current_epoch=9, threshold=2, accepted=seen
+    )
+    assert ("revocations", 10) in seen
+    assert not accept_trust_state_update(
+        ups, anchors=anchors, current_epoch=9, threshold=2, accepted=seen
+    )
 
 
 # ---- PAD-116 key continuity ----------------------------------------------- #
@@ -273,29 +368,47 @@ def test_accept_update_needs_distinct_domains_and_no_rollback():
 def test_key_continuity_threshold_approvals():
     auth, akp = signer("authority.example")
     members = [f"did:web:m{i}" for i in range(3)]
+    parties = [signer(f"m{i}.example") for i in range(3)]
+    members = [kp.did for _, kp in parties]
+    member_keys = {kp.did: kp.public_key_jwk for _, kp in parties}
     pre = build_key_continuity_predelegation(
-        auth, mission_credential_id="mission-1", member_dids=members, threshold=2
+        auth,
+        mission_credential_id="mission-1",
+        member_dids=members,
+        threshold=2,
+        epoch_window=(10, 30),
     )
-    from vouch.robotics._verify import verify_typed_credential
-
-    pre_subject = verify_typed_credential(pre, akp.public_key_jwk, "KeyContinuityPredelegation")
-    assert pre_subject is not None
     # two authorized members approve the reissuance
     approvals = [
-        {"id": "reissue-1", "member": members[i], "supersedes": "mission-1", "epoch": 20}
+        build_continuity_approval(
+            parties[i][0], reissuance_id="reissue-1", supersedes="mission-1", epoch=20
+        )
         for i in range(2)
     ]
-    assert verify_key_continuity(
-        predelegation_subject=pre_subject,
+    common = dict(
+        predelegation=pre,
+        authority_public_key={akp.did: akp.public_key_jwk},
         reissuance_id="reissue-1",
         supersedes="mission-1",
-        approval_subjects=approvals,
+        member_keys=member_keys,
     )
+    superseded = {
+        "id": "mission-1",
+        "issuer": akp.did,
+        "type": ["VerifiableCredential", "MissionCredential"],
+        "credentialSubject": {"id": "did:web:node", "physicalScope": {"maxSpeedMps": 2.0}},
+    }
+    narrower = dict(superseded, id="reissue-1")
+    narrower["credentialSubject"] = {"id": "did:web:node", "physicalScope": {"maxSpeedMps": 1.0}}
+    wider = dict(superseded, id="reissue-1")
+    wider["credentialSubject"] = {"id": "did:web:node", "physicalScope": {"maxSpeedMps": 9.0}}
+    ok_args = dict(common, superseded_credential=superseded, reissued_credential=narrower)
+    assert verify_key_continuity(approvals=approvals, **ok_args)
+    assert not verify_key_continuity(approvals=approvals[:1], **ok_args)
+    # preserve_or_narrow: the re-issued credential may not widen the original
     assert not verify_key_continuity(
-        predelegation_subject=pre_subject,
-        reissuance_id="reissue-1",
-        supersedes="mission-1",
-        approval_subjects=approvals[:1],
+        approvals=approvals,
+        **dict(common, superseded_credential=superseded, reissued_credential=wider),
     )
 
 
@@ -305,17 +418,24 @@ def test_key_continuity_threshold_approvals():
 def test_time_quality_gate():
     s, kp = signer("node.example")
     good = build_time_quality_attestation(
-        s, source_class="gnss", since_discipline_s=5, uncertainty_s=0.5
+        s, source_class="gnss", since_discipline_s=5, uncertainty_s=0.5, epoch=9, nonce="t1"
     )
-    from vouch.robotics import verify_time_quality_attestation
+    from vouch.profiles.robotics import verify_time_quality_attestation
 
-    ok, sub = verify_time_quality_attestation(good, kp.public_key_jwk)
+    keys = {kp.did: kp.public_key_jwk}
+    ok, sub = verify_time_quality_attestation(good, keys, verifier_epoch=10, expected_nonce="t1")
     assert ok
     assert time_quality_permits(sub, tier="critical")  # 0.5 <= 1.0
+    # an old attestation (epoch gap) or a replayed nonce is refused
+    assert not verify_time_quality_attestation(good, keys, verifier_epoch=50, expected_nonce="t1")[
+        0
+    ]
+    seen = {"t1"}
+    assert not verify_time_quality_attestation(good, keys, verifier_epoch=10, seen_nonces=seen)[0]
     poor = build_time_quality_attestation(
-        s, source_class="rc-oscillator", since_discipline_s=1e6, uncertainty_s=120.0
+        s, source_class="rc-oscillator", since_discipline_s=1e6, uncertainty_s=120.0, epoch=10
     )
-    _, psub = verify_time_quality_attestation(poor, kp.public_key_jwk)
+    _, psub = verify_time_quality_attestation(poor, keys, verifier_epoch=10, seen_nonces=set())
     assert not time_quality_permits(psub, tier="critical")  # 120 > 1
     assert time_quality_permits(psub, tier="routine")  # 120 <= 3600
 
@@ -333,10 +453,19 @@ def test_autonomy_envelope_narrows_with_staleness():
         {"maxStalenessEpochs": 100, "physicalScope": {"maxSpeedMps": 0.5, "allowedZones": ["a"]}},
     ]
     sched = build_autonomy_schedule(auth, subject_did="did:web:node", steps=steps)
-    ok, sub = verify_autonomy_schedule(sched, kp.public_key_jwk)
+    ok, sub = verify_autonomy_schedule(
+        sched, {kp.did: kp.public_key_jwk}, expected_subject="did:web:node"
+    )
     assert ok
+    assert not verify_autonomy_schedule(
+        sched, {kp.did: kp.public_key_jwk}, expected_subject="did:web:other"
+    )[0]
     assert select_envelope(sub, 5)["maxSpeedMps"] == 2.0
     assert select_envelope(sub, 50)["maxSpeedMps"] == 0.5
+    # past the last step there is no authority unless the caller holds the last
+    assert select_envelope(sub, 101) is None
+    assert select_envelope(sub, 101, hold_last=True)["maxSpeedMps"] == 0.5
+    assert select_envelope(sub, -1) is None
     assert autonomy_permits(sub, 5, PhysicalAction(speed_mps=1.5, zone="b"))
     assert not autonomy_permits(sub, 50, PhysicalAction(speed_mps=1.5, zone="b"))  # narrowed
 
@@ -363,13 +492,19 @@ def test_integrity_authority_level():
 # ---- PAD-122 byzantine sensor agreement ----------------------------------- #
 
 
+def _claim(did, value):
+    return (did, {"id": did, "sceneNonce": "s1", "feature": "range", "value": value})
+
+
 def test_cross_check_flags_outlier():
-    subs = [
-        {"id": "did:web:a", "value": 10.0},
-        {"id": "did:web:b", "value": 10.2},
-        {"id": "did:web:c", "value": 9.9},
-        {"id": "did:web:liar", "value": 50.0},
-    ]
+    subs = _verified(
+        [
+            _claim("did:web:a", 10.0),
+            _claim("did:web:b", 10.2),
+            _claim("did:web:c", 9.9),
+            _claim("did:web:liar", 50.0),
+        ]
+    )
     res = cross_check_perception(subs, tolerance=1.0, threshold=2)
     assert "did:web:liar" in res["flagged"]
     assert set(res["corroborated"]) == {"did:web:a", "did:web:b", "did:web:c"}
@@ -379,17 +514,19 @@ def test_cross_check_flags_outlier():
 
 
 def test_node_standing_recent_and_distinct():
-    subs = [
-        {"id": "did:web:n", "attestor": "did:web:p1", "outcome": "ok", "epoch": 100},
-        {"id": "did:web:n", "attestor": "did:web:p2", "outcome": "ok", "epoch": 90},
-        {
-            "id": "did:web:n",
-            "attestor": "did:web:p1",
-            "outcome": "ok",
-            "epoch": 80,
-        },  # older dup for p1
-    ]
-    st = node_standing(subs, node_did="did:web:n", current_epoch=100, half_life_epochs=10)
+    def att(p, e):
+        return (p, {"id": "did:web:n", "attestor": p, "outcome": "ok", "epoch": e})
+
+    subs = _verified(
+        [att("did:web:p1", 100), att("did:web:p2", 90), att("did:web:p1", 80)]  # older dup
+    )
+    st = node_standing(
+        subs,
+        node_did="did:web:n",
+        current_epoch=100,
+        half_life_epochs=10,
+        member_dids={"did:web:p1", "did:web:p2"},
+    )
     # p1 freshest at 100 -> weight 1.0; p2 at 90 -> weight 0.5; total 1.5
     assert st == pytest.approx(1.5)
 
@@ -400,30 +537,40 @@ def test_node_standing_recent_and_distinct():
 def test_bundle_trust_and_custody_chain():
     orig, okp = signer("origin.example")
     bc = bind_credential_to_bundle(
-        orig, bundle_id="b-1", payload_hash="sha256:abc", intent={"action": "deliver"}
+        orig,
+        bundle_id="b-1",
+        payload_hash="sha256:abc",
+        intent={"action": "deliver"},
+        epoch=3,
+        nonce="b1",
     )
-    ok, _ = verify_bundle_trust(bc, okp.public_key_jwk, payload_hash="sha256:abc")
+    keys = {okp.did: okp.public_key_jwk}
+    common = dict(verifier_epoch=5, expected_nonce="b1")
+    ok, _ = verify_bundle_trust(bc, keys, payload_hash="sha256:abc", **common)
     assert ok
-    bad, _ = verify_bundle_trust(bc, okp.public_key_jwk, payload_hash="sha256:TAMPERED")
+    bad, _ = verify_bundle_trust(bc, keys, payload_hash="sha256:TAMPERED", **common)
     assert not bad
+    seen = set()
+    assert verify_bundle_trust(
+        bc, keys, payload_hash="sha256:abc", verifier_epoch=5, seen_nonces=seen
+    )[0]
+    assert not verify_bundle_trust(
+        bc, keys, payload_hash="sha256:abc", verifier_epoch=5, seen_nonces=seen
+    )[0]  # replay
+    assert not verify_bundle_trust(
+        bc, keys, payload_hash="sha256:abc", verifier_epoch=500, expected_nonce="b1"
+    )[0]  # too old for the routine tier
     origin_did = orig.get_did()
-    transfers = [
-        {"id": "b-1", "custodian": "did:web:relay1", "previousCustodian": origin_did, "epoch": 1},
-        {
-            "id": "b-1",
-            "custodian": "did:web:relay2",
-            "previousCustodian": "did:web:relay1",
-            "epoch": 2,
-        },
-    ]
+
+    def link(custodian, prev, epoch):
+        return (
+            custodian,
+            {"id": "b-1", "custodian": custodian, "previousCustodian": prev, "epoch": epoch},
+        )
+
+    transfers = _verified(
+        [link("did:web:relay1", origin_did, 1), link("did:web:relay2", "did:web:relay1", 2)]
+    )
     assert custody_chain_ok(transfers, bundle_id="b-1", originator=origin_did)
-    broken = [
-        transfers[0],
-        {
-            "id": "b-1",
-            "custodian": "did:web:relay2",
-            "previousCustodian": "did:web:GHOST",
-            "epoch": 2,
-        },
-    ]
+    broken = [transfers[0]] + _verified([link("did:web:relay2", "did:web:GHOST", 2)])
     assert not custody_chain_ok(broken, bundle_id="b-1", originator=origin_did)

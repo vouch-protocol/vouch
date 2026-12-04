@@ -26,7 +26,8 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 from jwcrypto import jwk
 from jwcrypto.common import base64url_decode
 
-from vouch import data_integrity, data_integrity_hybrid, multikey, vc
+from vouch.crypto import data_integrity, data_integrity_hybrid, multikey
+from vouch import credential as vc
 from vouch.signer import Signer
 
 

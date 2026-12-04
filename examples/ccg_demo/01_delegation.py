@@ -22,7 +22,8 @@ import json
 import sys
 from datetime import datetime, timedelta, timezone
 
-from vouch import Signer, generate_identity, grant_chain, multikey
+from vouch import Signer, generate_identity, grant_chain
+from vouch.crypto import multikey
 from vouch.verifier import Verifier, verify_delegation_chain
 
 CALENDAR = "https://calendar.example.com/alice"

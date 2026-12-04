@@ -34,6 +34,8 @@ import {
 } from '../status-list';
 
 import { RoboticsError } from './identity';
+import { verifyStatusListSignature } from './dtn';
+import { type Keys, issuerId } from './verify';
 
 // Re-export the status-list primitives a robot fleet uses for surgical
 // per-credential revocation, matching the Python module's surface.
@@ -102,6 +104,12 @@ function statusEntries(credential: Record<string, unknown>): Array<Record<string
 
 export interface CheckCredentialStatusOptions {
   statusPurpose?: StatusPurpose;
+  /**
+   * When given, the list's own signature must verify under the issuer's key
+   * from this source (see verifyStatusListSignature); a failing signature throws.
+   */
+  keys?: Keys;
+  now?: Date | string;
 }
 
 /**
@@ -109,8 +117,11 @@ export interface CheckCredentialStatusOptions {
  * (for example, the credential has been revoked) in the supplied status list.
  *
  * The caller MUST verify the Data Integrity proof on `statusListCredential`
- * before calling this, exactly as for the agent-side `verifyStatus`. Returns
- * false when the credential carries no matching status entry.
+ * before calling this. Returns false only when the credential carries no entry
+ * for the purpose. When it carries one but none references this list, or the
+ * list is not from the credential's issuer, it throws: the caller asked the
+ * wrong list, which is never the same as "not revoked". Every matching entry
+ * is checked; any set bit returns true.
  */
 export function checkCredentialStatus(
   credential: Record<string, unknown>,
@@ -118,18 +129,23 @@ export function checkCredentialStatus(
   opts: CheckCredentialStatusOptions = {}
 ): boolean {
   const statusPurpose = opts.statusPurpose ?? STATUS_PURPOSE_REVOCATION;
+  const forPurpose = statusEntries(credential).filter((e) => e.statusPurpose === statusPurpose);
+  if (forPurpose.length === 0) return false;
   const referencedId = statusListCredential.id;
-  for (const entry of statusEntries(credential)) {
-    if (entry.statusPurpose !== statusPurpose) {
-      continue;
-    }
-    if (entry.statusListCredential !== referencedId) {
-      continue;
-    }
-    return verifyStatus({
-      credentialStatus: entry,
-      statusListCredential,
-    });
+  const matching = forPurpose.filter(
+    (e) => typeof e.statusListCredential === 'string' && e.statusListCredential === referencedId
+  );
+  if (matching.length === 0) {
+    throw new RoboticsError('the credential has a status entry for this purpose, but none references this list');
+  }
+  if (issuerId(statusListCredential.issuer) !== issuerId(credential.issuer)) {
+    throw new RoboticsError("the status list is not from the credential's issuer");
+  }
+  if (opts.keys !== undefined && !verifyStatusListSignature(statusListCredential, opts.keys, { now: opts.now })) {
+    throw new RoboticsError('the status list signature does not verify');
+  }
+  for (const entry of matching) {
+    if (verifyStatus({ credentialStatus: entry, statusListCredential })) return true;
   }
   return false;
 }

@@ -1,0 +1,28 @@
+{
+  "$schema": "https://vouch-protocol.com/schemas/vouch-policy-1.json",
+  "version": 1,
+  "description": "The policy of the Vouch Protocol guarded MCP server. Rules match the three fields a Vouch Credential binds in credentialSubject.intent: action, target (here the top-level target, files) and resource. In resource, * is exactly one path segment and ** is any number, so reports/** covers reports/q3.txt and reports/2026/q3.txt but not secrets/keys.txt. Deliberately absent: write_file and delete_file. Replace the DID with your agent's (setup_demo.py writes a ready one).",
+  "target": "files",
+  "trust": {
+    "issuers": [
+      "did:key:REPLACE_WITH_YOUR_AGENT_DID"
+    ]
+  },
+  "rules": [
+    {
+      "did": "did:key:REPLACE_WITH_YOUR_AGENT_DID",
+      "allow": [
+        {
+          "id": "read-reports",
+          "action": "read_file",
+          "resource": "reports/**"
+        },
+        {
+          "id": "list-reports",
+          "action": "list_dir",
+          "resource": "reports/**"
+        }
+      ]
+    }
+  ]
+}

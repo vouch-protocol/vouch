@@ -1,10 +1,10 @@
 """
 What vouch-mcp tells a new user when it cannot sign.
 
-Signing stays deny by default: with no rules file the sign tool signs
-nothing. Its refusal says exactly how to fix that, with a minimal rules file
-for the action asked for. A rules file that cannot be loaded (for example
-YAML without PyYAML) gives its cause in the tool result.
+Signing stays deny by default: with no policy the sign tool signs nothing.
+Its refusal says exactly how to fix that, with a minimal policy file for the
+action asked for. A policy file that cannot be loaded (for example YAML
+without PyYAML) is refused outright, naming its cause.
 With several saved identities and none named, the tool says which ones and
 what to set.
 """
@@ -12,6 +12,7 @@ what to set.
 from __future__ import annotations
 
 import json
+import re
 import sys
 
 import pytest
@@ -19,13 +20,13 @@ import pytest
 pytest.importorskip("mcp", reason="MCP SDK not installed")
 
 from vouch.autosign import reset_default_signer  # noqa: E402
-from vouch.integrations.mcp import server as notary  # noqa: E402
+from vouch.servers import mcp_signer as notary
 from vouch.keys import KeyManager, generate_identity  # noqa: E402
 
 ACTION = {"action": "read", "target": "calendar", "resource": "calendar/alice"}
 FIX_START = (
-    "no rules file is set, so this server signs nothing: set VOUCH_RULES to a rules file; "
-    "minimal JSON example: "
+    "no policy file is loaded, so this server signs nothing: start it with --policy or set "
+    "VOUCH_POLICY to a vouch-policy.json; minimal JSON example: "
 )
 
 
@@ -39,6 +40,7 @@ def server(tmp_path, monkeypatch):
         KeyManager, "__init__", lambda self, key_dir=str(folder): orig_init(self, str(folder))
     )
     for name in (
+        "VOUCH_KEY",
         "VOUCH_PRIVATE_KEY",
         "VOUCH_DID",
         "VOUCH_KEY_PASSPHRASE",
@@ -46,17 +48,15 @@ def server(tmp_path, monkeypatch):
         "VOUCH_AUTO_IDENTITY",
     ):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setattr(notary, "_RULES_PATH", None)
-    notary._shield_cache.clear()
+    notary._use_policy(None)
     reset_default_signer()
     yield tmp_path
-    notary._shield_cache.clear()
+    notary._policy_cache.clear()
     reset_default_signer()
 
 
 def _use_rules(monkeypatch, path):
-    monkeypatch.setattr(notary, "_RULES_PATH", str(path))
-    notary._shield_cache.clear()
+    notary._use_policy(str(path))
 
 
 def test_without_rules_the_refusal_gives_the_exact_fix(server, monkeypatch):
@@ -72,8 +72,7 @@ def test_without_rules_the_refusal_gives_the_exact_fix(server, monkeypatch):
     # The example is a working rules file for exactly this action.
     example = json.loads(refusal["fix"][len(FIX_START) :])
     assert example == {
-        "version": 2,
-        "deny_default": True,
+        "version": 1,
         "rules": [{"did": keys.did, "allow": [ACTION]}],
     }
     rules = server / "rules.json"
@@ -90,41 +89,35 @@ def test_check_action_without_rules_gives_the_fix(server):
     did = generate_identity().did
     answer = notary.check_action(did=did, **ACTION)
     assert answer.startswith(
-        "DENY: unknown did. No rules file is set, so this server signs nothing"
+        "DENY: unknown did. No policy file is loaded, so this server signs nothing"
     )
-    assert "set VOUCH_RULES to a rules file; minimal JSON example: " in answer
+    assert "set VOUCH_POLICY to a vouch-policy.json; minimal JSON example: " in answer
 
 
-def test_yaml_rules_without_pyyaml_say_so_in_the_tool_result(server, monkeypatch):
+def test_a_yaml_policy_without_pyyaml_is_refused_naming_the_cause(server, monkeypatch):
+    from vouch.exceptions import PolicyError
+
     keys = generate_identity()
-    KeyManager().save_identity(keys)
-    rules = server / "rules.yaml"
+    rules = server / "vouch-policy.yaml"
     rules.write_text(
-        "version: 2\n"
-        "deny_default: true\n"
+        "version: 1\n"
         "rules:\n"
         f"  - did: {keys.did}\n"
         "    allow:\n"
         "      - {action: read, target: calendar, resource: calendar/alice}\n"
     )
     monkeypatch.setitem(sys.modules, "yaml", None)  # PyYAML is not installed
-    _use_rules(monkeypatch, rules)
-
-    refusal = json.loads(notary.sign(**ACTION))
-    assert refusal["reason"] == "malformed rules"
-    assert "YAML rules need PyYAML: pip install pyyaml" in refusal["fix"]
-    assert str(rules) in refusal["fix"]
-    answer = notary.check_action(did=keys.did, **ACTION)
-    assert answer.startswith("DENY: malformed rules. ")
-    assert "YAML rules need PyYAML: pip install pyyaml" in answer
+    with pytest.raises(
+        PolicyError, match=re.escape('needs PyYAML: pip install "vouch-protocol[yaml]"')
+    ):
+        _use_rules(monkeypatch, rules)
 
 
-def test_a_missing_rules_file_says_so(server, monkeypatch):
-    KeyManager().save_identity(generate_identity())
-    _use_rules(monkeypatch, server / "nowhere.json")
-    refusal = json.loads(notary.sign(**ACTION))
-    assert refusal["reason"] == "malformed rules"
-    assert refusal["fix"] == f"rules file not found: {server / 'nowhere.json'}"
+def test_a_missing_policy_file_says_so(server, monkeypatch):
+    from vouch.exceptions import PolicyError
+
+    with pytest.raises(PolicyError, match=r"nowhere\.json: cannot read the policy file"):
+        _use_rules(monkeypatch, server / "nowhere.json")
 
 
 def test_several_identities_are_named_in_the_tool_result(server, monkeypatch):
@@ -153,8 +146,7 @@ def test_rules_without_this_server_name_its_own_did(server, monkeypatch):
     rules.write_text(
         json.dumps(
             {
-                "version": 2,
-                "deny_default": True,
+                "version": 1,
                 "rules": [{"did": someone_else, "allow": [ACTION]}],
             }
         )
@@ -165,7 +157,7 @@ def test_rules_without_this_server_name_its_own_did(server, monkeypatch):
     assert refusal["error"] == "refused" and "proof" not in refusal
     assert refusal["reason"] == "unknown did"
     start = (
-        f"the rules file ({rules}) has no rules for {keys.did}, the DID this server signs as: "
+        f"the policy ({rules}) has no rules for {keys.did}, the DID this server signs as: "
         "add an entry for it; minimal JSON example: "
     )
     assert refusal["fix"].startswith(start)

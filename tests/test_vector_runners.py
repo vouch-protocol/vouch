@@ -11,8 +11,8 @@ from pathlib import Path
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
-from vouch import data_integrity
-from vouch.status_list import StatusList, StatusListError, verify_status
+from vouch.crypto import data_integrity
+from vouch.status.list import StatusList, StatusListError, verify_status
 from vouch.timefmt import parse_protocol_time
 
 VECTORS = Path(__file__).resolve().parent.parent / "test-vectors"

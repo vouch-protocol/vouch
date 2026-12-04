@@ -5,8 +5,8 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from vouch import Signer, generate_identity
-from vouch import reasoning
-from vouch.intent_recheck import (
+from vouch.profiles import reasoning
+from vouch.heartbeat.intent import (
     REASON_INTENT_EXECUTION_NOT_CURRENT,
     REASON_INTENT_SEAL_FUTURE,
     REASON_INTENT_SEAL_STALE,
@@ -188,7 +188,7 @@ def test_check_reasoned_action_refuses_malformed_shapes():
 
 
 def test_reseal_with_escrow_is_fresh():
-    from vouch.intent_recheck import reseal_intent
+    from vouch.profiles.reasoning import reseal_intent
 
     cred = reseal_intent(
         AGENT,

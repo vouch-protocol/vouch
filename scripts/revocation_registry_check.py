@@ -37,8 +37,8 @@ def load_example() -> Any:
 
 def served_key(registry: Any, issuer_did: str) -> str:
     """The issuer's assertion key, as the DID document on the host publishes it."""
-    from vouch import multikey
-    from vouch.did_web import DIDDocument
+    from vouch.crypto import multikey
+    from vouch.did.web import DIDDocument
 
     doc = DIDDocument.from_json(registry.get("/.well-known/did.json"))
     raw = doc.assertion_key(issuer_did, f"{issuer_did}#key-1", "Ed25519")

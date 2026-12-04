@@ -89,7 +89,11 @@ class VouchRoboticsCuratedTest {
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("grant", obj("access_grant_credential"));
         params.put("request", obj("access_request_credential"));
-        params.put("now", NOW_IN_WINDOW);
+        // The request is checked against its 60 s age limit; each key is trusted
+        // for the DID that signed with it.
+        params.put("now", "2026-01-01T00:00:30Z");
+        params.put("operatorDid", obj("access_grant_credential").get("issuer"));
+        params.put("robotDid", obj("access_request_credential").get("issuer"));
 
         String result = VouchRobotics.authorizeAccess(
                 Json.write(params), stdB64(obj("access_operator_key")), stdB64(obj("access_robot_key")));
@@ -102,7 +106,8 @@ class VouchRoboticsCuratedTest {
     @Test
     void verifyFusedAttestationInteropVector() {
         String subject = VouchRobotics.verifyFusedAttestation(
-                Json.write(obj("fused_perception_attestation")), stdB64(obj("robot_public_key_jwk")));
+                Json.write(obj("fused_perception_attestation")), stdB64(obj("robot_public_key_jwk")),
+                "did:web:robot.example.com");
         assertNotEquals("null", subject,
                 "the Python-minted fused-perception attestation should verify in the JVM: " + subject);
         assertTrue(subject.contains("fusionMethod"), "subject should carry the fusion method: " + subject);
@@ -118,7 +123,7 @@ class VouchRoboticsCuratedTest {
         Map<String, Object> latest = (Map<String, Object>) chain.get(chain.size() - 1);
 
         String subject = VouchRobotics.verifyWearAttestation(
-                Json.write(latest), stdB64(obj("robot_public_key_jwk")));
+                Json.write(latest), stdB64(obj("robot_public_key_jwk")), "did:web:robot.example.com");
         assertNotEquals("null", subject,
                 "the latest Python-minted wear attestation should verify in the JVM: " + subject);
     }
@@ -153,6 +158,7 @@ class VouchRoboticsCuratedTest {
         params.put("captureMb", multibase(CONSENT_CAPTURE));
         params.put("consentTokens", List.of(token));
         params.put("bystanderKeys", bystanderKeys);
+        params.put("robotDid", "did:web:robot.example.com");
         params.put("now", NOW_IN_WINDOW);
 
         String subject = VouchRobotics.verifyConsentEvidence(
@@ -169,6 +175,7 @@ class VouchRoboticsCuratedTest {
     void verifyContinuityChainInteropVector() {
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("embodiments", arr("embodiment_chain"));
+        params.put("agentDid", "did:web:agent.example.com");
 
         String result = VouchRobotics.verifyContinuityChain(
                 Json.write(params), stdB64(obj("embodiment_agent_key")));
@@ -191,6 +198,7 @@ class VouchRoboticsCuratedTest {
         params.put("handoffs", arr("custody_chain"));
         params.put("publicKeys", publicKeys);
         params.put("originActor", VECTOR.get("custody_origin_actor"));
+        params.put("taskId", VECTOR.get("custody_task_id"));
 
         String result = VouchRobotics.verifyHandoffChain(Json.write(params));
         assertTrue(result.contains("\"ok\":true"),

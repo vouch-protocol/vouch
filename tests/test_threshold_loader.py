@@ -1,4 +1,4 @@
-"""Tests for how vouch.threshold loads (or refuses) the native FROST library.
+"""Tests for how vouch.identity.threshold loads (or refuses) the native FROST library.
 
 These are deliberately separate from test_threshold.py. That module is gated on
 the native library being present, and the behaviour under test here is what
@@ -16,7 +16,7 @@ import ctypes.util
 
 import pytest
 
-import vouch.threshold as threshold
+import vouch.identity.threshold as threshold
 
 
 @pytest.fixture(autouse=True)

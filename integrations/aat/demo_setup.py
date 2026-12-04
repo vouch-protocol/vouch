@@ -64,10 +64,13 @@ def main() -> int:
     ).write(out / "leaf.json")
 
     (out / "holder.pem").write_text(holder_key.to_pem())
+    # The operator's own copy of the root key: the verifier is told this key,
+    # it does not take the one named inside a chain file.
+    (out / "root.pub.pem").write_text(root_key.public_key.to_pem())
     (out / "reports" / "q3.txt").write_text("Q3 revenue: up and to the right.\n")
 
     # Prove the written chain verifies before anyone points a camera at it.
-    chain = verify_chain_file(out / "leaf.json")
+    chain = verify_chain_file(out / "leaf.json", expected_root=root_key.public_key)
 
     summary = {
         "root_tools": sorted(str(t) for t in root.tools),

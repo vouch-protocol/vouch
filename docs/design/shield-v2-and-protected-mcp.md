@@ -2,6 +2,14 @@
 
 Status: **accepted and implemented.** Decisions recorded in Section 9.
 
+**Release 4.0.** This is the design record for the rules model and the protected MCP server. Both
+live on under new names. The rules matcher is `vouch.policy.rules`, and the `rules` section of
+`vouch-policy.json` holds the rules. The protected server is `vouch.guard.mcp.FastMCP`, and one
+guard engine (`vouch.guard.Guard`) sits behind it and every other adapter. The `Shield` class, the
+rules file read through the environment, and the environment settings of that time are gone: the
+policy file replaces them. Sections 1 to 6 and 8 to 10 describe the design and keep the names of their time.
+Section 7 describes how it works now.
+
 Two changes that together make Vouch's pre-execution enforcement *binding* over
 MCP rather than advisory:
 
@@ -9,7 +17,7 @@ MCP rather than advisory:
    three fields a Vouch credential already binds, with glob matching on
    `resource`. Replaces the per-DID capability-level model that never sees
    arguments.
-2. **`vouch.mcp.FastMCP`** - a drop-in replacement for the MCP SDK's `FastMCP`
+2. **`vouch.guard.mcp.FastMCP`** (then `vouch.mcp.FastMCP`) - a drop-in replacement for the MCP SDK's `FastMCP`
    in which every registered tool is protected by default, plus two example
    servers that are its first users.
 
@@ -302,11 +310,11 @@ With no migration, nothing is ever assigned `resource: "*"` and the conflict
 never arises. The strict rule stands with no special case: `*` is exactly one
 segment, `**` is any number.
 
-## 7. `vouch.mcp.FastMCP`
+## 7. `vouch.guard.mcp.FastMCP`
 
 ```python
-from vouch.mcp import FastMCP          # replaces: from mcp.server.fastmcp import FastMCP
-mcp = FastMCP("crm-tools")
+from vouch.guard.mcp import FastMCP    # replaces: from mcp.server.fastmcp import FastMCP
+mcp = FastMCP("crm-tools")             # reads vouch-policy.json (or VOUCH_POLICY), or takes policy= or guard=
 
 @mcp.tool()
 def run_query(table: str, where: str) -> list[dict]: ...   # protected
@@ -333,11 +341,11 @@ rather than drifting.
 1. Locate the credential (the `credential` argument; missing → `"no credential"`).
 2. `Verifier.check_vouch_credential` - proof, issuer binding, purpose, temporal
    window. Plus revocation when `credentialStatus` is present.
-3. Issuer ∈ `VOUCH_TRUSTED_ISSUERS` → else `"untrusted issuer"`.
+3. Issuer ∈ the policy's `trust` (issuers, keys, or a chain from a root) → else `"untrusted issuer"`.
 4. Intent matches request: `intent.action == tool name`, `intent.target ==`
    configured target, `intent.resource ==` the resource computed from the
    *actual* arguments. Mismatch → `"credential does not match request"`.
-5. `Shield.check(did, action, target, resource)`.
+5. The policy's rules: may this DID take this `action` on this `target` and `resource`?
 6. Only now call the user's function.
 
 Any failure returns a structured refusal. No exception reaches the tool body.
@@ -360,34 +368,35 @@ Then `intent.resource` is that value and rules can glob it (`public.*`). This
 is a policy decision the tool author is making, documented with the same
 seriousness as `unprotected=True`.
 
-JCS (RFC 8785) is already in the repo (`vouch/jcs.py::canonicalize_str`) and is
+JCS (RFC 8785) is already in the repo (`vouch/crypto/jcs.py::canonicalize_str`) and is
 what the credential's own proof uses, so the same bytes mean the same thing on
 both sides.
 
 ### 7.3 Config
 
-From env, read at construction:
+One policy file, `vouch-policy.json`, found from the `policy=` argument, then
+`VOUCH_POLICY`, then `./vouch-policy.json`:
 
-| Var | Required | Meaning |
-|---|---|---|
-| `VOUCH_RULES` | yes | Path to the Shield v2 rules file |
-| `VOUCH_TRUSTED_ISSUERS` | yes | Comma-separated DIDs whose credentials are accepted |
-| `VOUCH_TARGET` | no | `intent.target` to require. Default: the server name |
+| Section | Meaning |
+|---|---|
+| `target` | The `intent.target` to require. Default: the server name |
+| `trust` | Who may call: `issuers`, `keys`, `roots`, `acceptDelegates` |
+| `credential` | `maxLifetime` (1 hour by default), `maxBytes`, `clockSkew` |
+| `rules` | The rules from Section 5. Required |
 
-Missing required config → **refuse to start**, with a message naming the
-variable. Never "start unprotected".
+A policy that is missing, or has a problem, **refuses to start** the server, with
+every problem listed. Never "start unprotected".
 
-### 7.4 `vouch.mcp.protect(server)`
+### 7.4 `vouch.guard.mcp.guard_server(server, guard=...)`
 
-Secondary API for people on the low-level `Server`: wraps its tool dispatch
-with the same five steps. Same semantics, no schema injection (the low-level
-server owns its own schemas), so the credential is read from arguments if
-present.
+For people on the low-level `Server` (or an SDK `FastMCP` they already built):
+gates its tool dispatch with the same checks. Same semantics, no schema
+injection (the low-level server owns its own schemas), so the credential is
+read from the request's `_meta` (or the `credential` argument, when present).
 
-**Naming note.** `vouch.protect` already exists in `vouch/autosign.py` and is
-the *sending* side (sign-wraps outbound tools). `vouch.mcp.protect` is the
-*receiving* side. Same word, opposite direction, different namespace. Worth a
-sentence in both docstrings so nobody wires up the wrong one.
+**Naming note.** `vouch.sign_tools` is the *sending* side (it sign-wraps
+outbound tools), and `vouch.guard.mcp` is the *receiving* side. The two used to
+share the word `protect`; now each direction has its own verb.
 
 ---
 

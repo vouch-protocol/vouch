@@ -429,7 +429,7 @@ def test_init_env_exports_the_saved_identity(journey):
     lines = first.stdout.splitlines()
     assert len(lines) == 2 and lines[0].startswith("export VOUCH_DID='did:key:z6Mk")
     did = lines[0][len("export VOUCH_DID='") : -1]
-    private_key = lines[1][len("export VOUCH_PRIVATE_KEY='") : -1]
+    private_key = lines[1][len("export VOUCH_KEY='") : -1]
     assert f"# New identity {did}, saved to" in first.stderr
     # It is saved, so the CLI signs as the same identity with or without the
     # exported variables, and a second run prints the same key.
@@ -438,7 +438,7 @@ def test_init_env_exports_the_saved_identity(journey):
     assert again.stdout == first.stdout
     assert f"# Your saved identity {did}" in again.stderr
 
-    exported = {"VOUCH_DID": did, "VOUCH_PRIVATE_KEY": private_key}
+    exported = {"VOUCH_DID": did, "VOUCH_KEY": private_key}
     signed = _ok(me.run("sign", "--json", INTENT, stdout_to="credential.json", env=exported))
     assert "Warning" not in signed.stderr
     out = _ok(me.run("verify", "credential.json")).stdout
@@ -447,8 +447,8 @@ def test_init_env_exports_the_saved_identity(journey):
     # The same for a did:web identity: the exported key is the saved key, so
     # verifying with the keystore accepts what the exported key signs.
     out = _ok(me.run("init", "--env", "--domain", "agent.example.org")).stdout
-    web_key = out.splitlines()[1][len("export VOUCH_PRIVATE_KEY='") : -1]
-    web_env = {"VOUCH_DID": "did:web:agent.example.org", "VOUCH_PRIVATE_KEY": web_key}
+    web_key = out.splitlines()[1][len("export VOUCH_KEY='") : -1]
+    web_env = {"VOUCH_DID": "did:web:agent.example.org", "VOUCH_KEY": web_key}
     _ok(me.run("sign", "--json", INTENT, stdout_to="web.json", env=web_env))
     out = _ok(me.run("verify", "web.json")).stdout
     assert "Signature checked against your local keystore" in out
@@ -457,11 +457,9 @@ def test_init_env_exports_the_saved_identity(journey):
     from vouch.keys import generate_identity
 
     other = generate_identity("agent.example.org").private_key_jwk
-    warned = _ok(
-        me.run("sign", "--json", INTENT, env={**web_env, "VOUCH_PRIVATE_KEY": other})
-    ).stderr
+    warned = _ok(me.run("sign", "--json", INTENT, env={**web_env, "VOUCH_KEY": other})).stderr
     assert (
-        "Warning: the key in VOUCH_PRIVATE_KEY is not the key saved for "
+        "Warning: the key in VOUCH_KEY is not the key saved for "
         "did:web:agent.example.org in your keystore" in warned
     )
 
@@ -514,7 +512,7 @@ def test_a_locked_identity_opens_with_either_passphrase_variable(journey):
         "VOUCH_KEY_PASSPHRASE to it, or run this in a terminal to be asked for it."
     ) in refused.stderr
 
-    for name in ("VOUCH_KEY_PASSPHRASE", "VOUCH_KEY_PASSWORD"):
+    for name in ("VOUCH_KEY_PASSPHRASE",):
         out = _ok(me.run("sign", "--json", INTENT, env={name: "correct horse"})).stdout
         assert json.loads(out)["issuer"] == keys.did
         _ok(

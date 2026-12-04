@@ -2,7 +2,7 @@
 
 The link rides inside the credential's existing ``intent`` object. ``intent`` is
 validated only for the presence of ``action``, ``target`` and ``resource``
-(``vouch/vc.py::_validate_intent``) and is then placed verbatim into
+(``vouch/credential.py::_validate_intent``) and is then placed verbatim into
 ``credentialSubject.intent``, so extra keys survive into the credential and are
 covered by the Data Integrity proof.
 

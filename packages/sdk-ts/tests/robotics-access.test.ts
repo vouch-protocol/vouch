@@ -23,6 +23,7 @@ import {
   ACCESS_GRANT_TYPE,
   ACCESS_REQUEST_TYPE,
 } from '../src';
+import { kd } from './robotics-test-keys';
 
 const VECTOR = JSON.parse(
   fs.readFileSync(
@@ -53,12 +54,7 @@ describe('infrastructure access (cross-language interop)', () => {
   it('authorizes the Python-signed grant and request', () => {
     const operatorKey = publicKeyFromJwk(VECTOR.access_operator_key);
     const robotKey = publicKeyFromJwk(VECTOR.access_robot_key);
-    const res = authorizeAccess(
-      VECTOR.access_grant_credential,
-      VECTOR.access_request_credential,
-      operatorKey,
-      robotKey
-    );
+    const res = authorizeAccess(VECTOR.access_grant_credential, VECTOR.access_request_credential, kd(VECTOR.access_grant_credential, operatorKey), kd(VECTOR.access_request_credential, robotKey), { seenNonces: new Set<string>(), now: '2026-01-01T00:00:30Z' });
     expect(res.ok).toBe(true);
     expect(res.reasons).toEqual([]);
   });
@@ -80,7 +76,7 @@ describe('access grant round-trip', () => {
     expect(subject.id).toBe(ROBOT_A);
     expect(subject.resource).toBe('door-3');
     expect(subject.zone).toBe('cell-3');
-    const res = verifyAccessGrant(grant, operator.pub, { now: IN_WINDOW });
+    const res = verifyAccessGrant(grant, kd(grant, operator.pub), { now: IN_WINDOW });
     expect(res.ok).toBe(true);
     expect(res.subject?.resource).toBe('door-3');
   });
@@ -94,7 +90,7 @@ describe('access grant round-trip', () => {
       validSeconds: 3600,
       grantedAt: T0,
     });
-    const res = verifyAccessGrant(grant, operator.pub, { now: AFTER });
+    const res = verifyAccessGrant(grant, kd(grant, operator.pub), { now: AFTER });
     expect(res.ok).toBe(false);
   });
 
@@ -108,7 +104,7 @@ describe('access grant round-trip', () => {
       validSeconds: 3600,
       grantedAt: T0,
     });
-    const res = verifyAccessGrant(grant, stranger.pub, { now: IN_WINDOW });
+    const res = verifyAccessGrant(grant, kd(grant, stranger.pub), { now: IN_WINDOW });
     expect(res.ok).toBe(false);
   });
 });
@@ -145,7 +141,7 @@ describe('authorize decision', () => {
   it('authorizes a permitted operation', async () => {
     const { operator, robot, grant } = await setup();
     const req = await request(robot, ROBOT_A, 'open');
-    const res = authorizeAccess(grant, req, operator.pub, robot.pub, { now: IN_WINDOW });
+    const res = authorizeAccess(grant, req, kd(grant, operator.pub), kd(req, robot.pub), { seenNonces: new Set<string>(), now: IN_WINDOW });
     expect(res.ok).toBe(true);
     expect(res.reasons).toEqual([]);
   });
@@ -153,7 +149,7 @@ describe('authorize decision', () => {
   it('refuses an operation not in the grant', async () => {
     const { operator, robot, grant } = await setup();
     const req = await request(robot, ROBOT_A, 'unlock_admin');
-    const res = authorizeAccess(grant, req, operator.pub, robot.pub, { now: IN_WINDOW });
+    const res = authorizeAccess(grant, req, kd(grant, operator.pub), kd(req, robot.pub), { seenNonces: new Set<string>(), now: IN_WINDOW });
     expect(res.ok).toBe(false);
     expect(res.reasons).toContain('operation not permitted by the grant');
   });
@@ -161,7 +157,7 @@ describe('authorize decision', () => {
   it('refuses a request for a different resource', async () => {
     const { operator, robot, grant } = await setup();
     const req = await request(robot, ROBOT_A, 'open', 'door-9');
-    const res = authorizeAccess(grant, req, operator.pub, robot.pub, { now: IN_WINDOW });
+    const res = authorizeAccess(grant, req, kd(grant, operator.pub), kd(req, robot.pub), { seenNonces: new Set<string>(), now: IN_WINDOW });
     expect(res.ok).toBe(false);
     expect(res.reasons).toContain('grant and request name different resources');
   });
@@ -169,7 +165,7 @@ describe('authorize decision', () => {
   it('refuses when the grant is out of window', async () => {
     const { operator, robot, grant } = await setup();
     const req = await request(robot, ROBOT_A, 'open');
-    const res = authorizeAccess(grant, req, operator.pub, robot.pub, { now: AFTER });
+    const res = authorizeAccess(grant, req, kd(grant, operator.pub), kd(req, robot.pub), { seenNonces: new Set<string>(), now: AFTER });
     expect(res.ok).toBe(false);
   });
 
@@ -182,7 +178,7 @@ describe('authorize decision', () => {
       operation: 'open',
       requestedAt: IN_WINDOW,
     });
-    const res = authorizeAccess(grant, forged, operator.pub, other.pub, { now: IN_WINDOW });
+    const res = authorizeAccess(grant, forged, kd(grant, operator.pub), kd(forged, other.pub), { seenNonces: new Set<string>(), now: IN_WINDOW });
     expect(res.ok).toBe(false);
     expect(res.reasons).toContain('grant and request name different robots');
   });

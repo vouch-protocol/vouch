@@ -3,7 +3,7 @@
 import unittest
 
 from vouch import Signer, generate_identity
-from vouch.robotics import (
+from vouch.profiles.robotics import (
     PROFILES,
     build_conformance_attestation,
     build_physical_scope_credential,
@@ -15,14 +15,14 @@ from vouch.robotics import (
     report_digest,
     verify_conformance_attestation,
 )
-from vouch.robotics.conformance import (
+from vouch.profiles.robotics.conformance import (
     CITATION_DESCRIPTIVE,
     CITATION_STATUSES,
     _path_value,
     _req,
 )
-from vouch.robotics.identity import RoboticsError, SoftwareRootOfTrust
-from vouch.robotics.safety_record import SafetyEventLog
+from vouch.profiles.robotics.identity import RoboticsError, SoftwareRootOfTrust
+from vouch.profiles.robotics.safety_record import SafetyEventLog
 
 
 def _party(domain):
@@ -171,7 +171,9 @@ class TestAttestation(unittest.TestCase):
         att = build_conformance_attestation(
             self.authority, robot_did=self.robot_kp.did, report=report
         )
-        ok, subject = verify_conformance_attestation(att, self.auth_kp.public_key_jwk)
+        ok, subject = verify_conformance_attestation(
+            att, {self.auth_kp.did: self.auth_kp.public_key_jwk}
+        )
         self.assertTrue(ok)
         self.assertTrue(subject["conforms"])
         self.assertEqual(subject["profileId"], "iso-10218")
@@ -185,7 +187,9 @@ class TestAttestation(unittest.TestCase):
         att = build_conformance_attestation(
             self.authority, robot_did=self.robot_kp.did, report=report
         )
-        ok, _ = verify_conformance_attestation(att, self.robot_kp.public_key_jwk)
+        ok, _ = verify_conformance_attestation(
+            att, {self.robot_kp.did: self.robot_kp.public_key_jwk}
+        )
         self.assertFalse(ok)
 
     def test_tampered_report_breaks_digest(self):
@@ -194,7 +198,7 @@ class TestAttestation(unittest.TestCase):
             self.authority, robot_did=self.robot_kp.did, report=report
         )
         att["credentialSubject"]["report"]["conforms"] = False
-        ok, _ = verify_conformance_attestation(att, self.auth_kp.public_key_jwk)
+        ok, _ = verify_conformance_attestation(att, {self.auth_kp.did: self.auth_kp.public_key_jwk})
         self.assertFalse(ok)
 
     def test_report_must_come_from_checker(self):

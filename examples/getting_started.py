@@ -21,7 +21,7 @@ logger = logging.getLogger("tutorial")
 # Import the protocol
 try:
     import vouch
-    from vouch import ReputationEngine, MemoryReputationStore
+    from vouch.profiles.reputation.engine import ReputationEngine, MemoryReputationStore
 except ImportError:
     print("❌ Vouch Protocol not found. Please install it:")
     print("   pip install vouch-protocol")

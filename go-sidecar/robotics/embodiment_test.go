@@ -19,7 +19,7 @@ func TestEmbodimentInteropVectors(t *testing.T) {
 	}
 
 	// (a) the chain verifies under the single agent key, ending on body-b.
-	ok, current := VerifyContinuityChain(chain, agentPub, VerifyContinuityChainOptions{})
+	ok, current := VerifyContinuityChain(chain, AnyDID(agentPub), VerifyContinuityChainOptions{})
 	if !ok {
 		t.Fatal("expected the Python-minted continuity chain to verify in Go")
 	}
@@ -50,7 +50,7 @@ func TestEmbodimentRoundTrip(t *testing.T) {
 	if _, ok := cred["validUntil"]; !ok {
 		t.Fatal("expected validUntil to be set when ValidSeconds is positive")
 	}
-	ok, subject := VerifyEmbodiment(cred, agent.PublicKeyEd25519())
+	ok, subject := VerifyEmbodiment(cred, kd(cred, agent.PublicKeyEd25519()), VerifyEmbodimentOptions{})
 	if !ok {
 		t.Fatal("embodiment round-trip verify failed")
 	}
@@ -74,7 +74,7 @@ func TestEmbodimentRejectsIssuerNotAgent(t *testing.T) {
 	}
 	subject := cred["credentialSubject"].(map[string]any)
 	subject["id"] = "did:web:other-agent.example.com"
-	if ok, _ := VerifyEmbodiment(cred, agent.PublicKeyEd25519()); ok {
+	if ok, _ := VerifyEmbodiment(cred, kd(cred, agent.PublicKeyEd25519()), VerifyEmbodimentOptions{}); ok {
 		t.Fatal("expected an embodiment whose issuer is not the subject agent to be rejected")
 	}
 }
@@ -108,7 +108,7 @@ func TestContinuityChainAcceptAndBrokenLink(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ok, current := VerifyContinuityChain([]map[string]any{e1, e2}, agent.PublicKeyEd25519(), VerifyContinuityChainOptions{OriginBody: origin})
+	ok, current := VerifyContinuityChain([]map[string]any{e1, e2}, AnyDID(agent.PublicKeyEd25519()), VerifyContinuityChainOptions{OriginBody: origin})
 	if !ok {
 		t.Fatal("expected a well-formed continuity chain to verify")
 	}
@@ -117,7 +117,7 @@ func TestContinuityChainAcceptAndBrokenLink(t *testing.T) {
 	}
 
 	// Broken link: reordering makes the first fromBody miss the origin.
-	if ok, _ := VerifyContinuityChain([]map[string]any{e2, e1}, agent.PublicKeyEd25519(), VerifyContinuityChainOptions{OriginBody: origin}); ok {
+	if ok, _ := VerifyContinuityChain([]map[string]any{e2, e1}, AnyDID(agent.PublicKeyEd25519()), VerifyContinuityChainOptions{OriginBody: origin}); ok {
 		t.Fatal("expected an out-of-order continuity chain to be rejected")
 	}
 }
@@ -153,7 +153,7 @@ func TestContinuityChainRejectsSecondAgentKey(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if ok, _ := VerifyContinuityChain([]map[string]any{e1, e2}, agent.PublicKeyEd25519(), VerifyContinuityChainOptions{}); ok {
+	if ok, _ := VerifyContinuityChain([]map[string]any{e1, e2}, AnyDID(agent.PublicKeyEd25519()), VerifyContinuityChainOptions{}); ok {
 		t.Fatal("expected a chain with a link signed by a second key to be rejected")
 	}
 }

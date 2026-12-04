@@ -124,9 +124,9 @@ func BuildRootOfTrust(rootSigner *Signer, opts RootOfTrustOptions) (map[string]a
 			"scope": toAnySlice(scope),
 		},
 	}
-	validSeconds := opts.ValidSeconds
-	if validSeconds <= 0 {
-		validSeconds = rootValidSeconds
+	validSeconds, err := lifetimeOrDefault(opts.ValidSeconds, rootValidSeconds)
+	if err != nil {
+		return nil, err
 	}
 	cred := trustEnvelope(
 		opts.CredentialID,
@@ -179,9 +179,9 @@ func BuildRecognizedIssuer(rootSigner *Signer, opts RecognizedIssuerOptions) (ma
 		"recognizedActions": toAnySlice(actions),
 		"recognizedIn":      rootDID,
 	}
-	validSeconds := opts.ValidSeconds
-	if validSeconds <= 0 {
-		validSeconds = issuerValidSeconds
+	validSeconds, err := lifetimeOrDefault(opts.ValidSeconds, issuerValidSeconds)
+	if err != nil {
+		return nil, err
 	}
 	cred := trustEnvelope(
 		opts.CredentialID,
@@ -232,9 +232,9 @@ func BuildAgentIdentity(issuerSigner *Signer, opts AgentIdentityOptions) (map[st
 		"id":       opts.SubjectDID,
 		"identity": copyMap(opts.Attributes),
 	}
-	validSeconds := opts.ValidSeconds
-	if validSeconds <= 0 {
-		validSeconds = identityValidSeconds
+	validSeconds, err := lifetimeOrDefault(opts.ValidSeconds, identityValidSeconds)
+	if err != nil {
+		return nil, err
 	}
 	cred := trustEnvelope(
 		opts.CredentialID,
@@ -252,6 +252,16 @@ func BuildAgentIdentity(issuerSigner *Signer, opts AgentIdentityOptions) (map[st
 // Verification
 // ---------------------------------------------------------------------------
 
+// DefaultIdentityChainClockSkew is the clock skew VerifyIdentityChain allows
+// when VerifyIdentityChainOptions.ClockSkewSeconds is nil.
+const DefaultIdentityChainClockSkew = 30
+
+// ClockSkew returns a pointer to seconds, for the ClockSkewSeconds options
+// where nil means "the default" and 0 means exactly zero.
+func ClockSkew(seconds int64) *int64 {
+	return &seconds
+}
+
 // VerifyIdentityChainOptions configures VerifyIdentityChain.
 type VerifyIdentityChainOptions struct {
 	// IdentityCredential is the authority-issued identity for the agent.
@@ -266,15 +276,17 @@ type VerifyIdentityChainOptions struct {
 	// RootCredential is an optional Root of Trust credential to check for
 	// self-consistency against TrustedRoot.
 	RootCredential map[string]any
-	// RequiredAction is the action the issuer must be recognized for.
-	// Defaults to ActionIssueAgentIdentity.
+	// RequiredAction is the action the issuer must be recognized for, for
+	// example ActionIssueAgentIdentity. It is required: an empty action is
+	// refused (issuer_not_recognized_for_action), as in Python.
 	RequiredAction string
 	// TrustedRoots is an optional map of DID -> Ed25519 public key for offline
 	// pinning of non-did:key issuers.
 	TrustedRoots map[string]ed25519.PublicKey
-	// ClockSkewSeconds is the allowed clock drift for temporal checks.
-	// Defaults to 30.
-	ClockSkewSeconds int64
+	// ClockSkewSeconds is the allowed clock drift for temporal checks, 0 to
+	// 120. nil means the default of 30 seconds; a pointer to 0 means exactly
+	// zero (use ClockSkew(0)).
+	ClockSkewSeconds *int64
 	// ReplayStore remembers the action credential once every binding check
 	// passes, so the same action cannot be presented twice ("this credential
 	// was already used"). nil means DefaultReplayStore. Actions valid for
@@ -300,12 +312,13 @@ func VerifyIdentityChain(opts VerifyIdentityChainOptions) IdentityChainResult {
 		return IdentityChainResult{Ok: false, Reason: "no_trusted_root"}
 	}
 	requiredAction := opts.RequiredAction
-	if requiredAction == "" {
-		requiredAction = ActionIssueAgentIdentity
+	clockSkew := int64(DefaultIdentityChainClockSkew)
+	if opts.ClockSkewSeconds != nil {
+		clockSkew = *opts.ClockSkewSeconds
 	}
-	clockSkew := opts.ClockSkewSeconds
-	if clockSkew == 0 {
-		clockSkew = 30
+	// A skew outside 0..120 is a caller error: the chain is refused.
+	if err := CheckClockSkew(clockSkew); err != nil {
+		return IdentityChainResult{Ok: false, Reason: "invalid_clock_skew"}
 	}
 
 	// 1. The recognition must be signed by the pinned root.
@@ -314,7 +327,7 @@ func VerifyIdentityChain(opts VerifyIdentityChainOptions) IdentityChainResult {
 	); !ok {
 		return IdentityChainResult{Ok: false, Reason: "recognized_issuer_" + reason}
 	}
-	if issuerOf(opts.RecognizedIssuerCredential) != trustedRoot {
+	if strictIssuerOf(opts.RecognizedIssuerCredential) != trustedRoot {
 		return IdentityChainResult{Ok: false, Reason: "recognized_issuer_not_from_root"}
 	}
 
@@ -327,7 +340,7 @@ func VerifyIdentityChain(opts VerifyIdentityChainOptions) IdentityChainResult {
 		return IdentityChainResult{Ok: false, Reason: "recognized_issuer_no_subject"}
 	}
 	actions, ok := recSubject["recognizedActions"].([]any)
-	if !ok || !containsString(actions, requiredAction) {
+	if !ok || requiredAction == "" || !containsString(actions, requiredAction) {
 		return IdentityChainResult{Ok: false, Reason: "issuer_not_recognized_for_action"}
 	}
 
@@ -337,7 +350,7 @@ func VerifyIdentityChain(opts VerifyIdentityChainOptions) IdentityChainResult {
 	); !ok {
 		return IdentityChainResult{Ok: false, Reason: "identity_" + reason}
 	}
-	if issuerOf(opts.IdentityCredential) != recognizedDID {
+	if strictIssuerOf(opts.IdentityCredential) != recognizedDID {
 		return IdentityChainResult{Ok: false, Reason: "identity_not_from_recognized_issuer"}
 	}
 
@@ -362,7 +375,7 @@ func VerifyIdentityChain(opts VerifyIdentityChainOptions) IdentityChainResult {
 		if !ok {
 			return IdentityChainResult{Ok: false, Reason: "root_bad_subject"}
 		}
-		if issuerOf(opts.RootCredential) != trustedRoot || asString(rootSub["id"]) != trustedRoot {
+		if strictIssuerOf(opts.RootCredential) != trustedRoot || asString(rootSub["id"]) != trustedRoot {
 			return IdentityChainResult{Ok: false, Reason: "root_not_self_issued"}
 		}
 	}
@@ -488,7 +501,7 @@ func verifyTrustCredential(
 		return false, "ambiguous_type"
 	}
 
-	issuer := issuerOf(credential)
+	issuer := strictIssuerOf(credential)
 	if issuer == "" {
 		return false, "no_issuer"
 	}
@@ -565,15 +578,17 @@ func vmController(vm string) string {
 // countTrustTypes counts how many of the three trust-layer types appear in the
 // type array.
 func countTrustTypes(types []any) int {
-	count := 0
+	// Distinct trust types, as the reference counts them: a repeated type is
+	// still one type.
+	seen := map[string]struct{}{}
 	for _, t := range types {
 		if s, ok := t.(string); ok {
 			if _, isTrust := trustTypes[s]; isTrust {
-				count++
+				seen[s] = struct{}{}
 			}
 		}
 	}
-	return count
+	return len(seen)
 }
 
 // toAnySlice converts a []string to a []any for the JSON/JCS shape.

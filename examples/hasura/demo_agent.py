@@ -41,8 +41,8 @@ def main():
 
     graphql_query = "{ users { id name email } }"
     intent = {
-        "action": "query_users",
-        "target": "users",
+        "action": "hasura.request",  # the action the Hasura webhook guards
+        "target": "hasura",  # the policy's target
         "resource": hasura_resource(),
         "query": graphql_query,
         "reason": "Fetching user list for daily report",

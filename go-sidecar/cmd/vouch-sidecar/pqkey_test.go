@@ -99,19 +99,12 @@ func TestSavedPostQuantumKeyIsReadAndStable(t *testing.T) {
 	if !bytes.Equal(first.seed, seedOf(1)) {
 		t.Fatal("the Ed25519 key was not read alongside it")
 	}
-
-	// The same file passed with --key carries both keys too.
-	fromFile, err := resolveIdentity(keyOptions{keyPath: path})
-	if err != nil || fromFile.mldsa44 == nil || fromFile.did != testDID {
-		t.Fatalf("--key identity file: %v", err)
-	}
 }
 
 func TestIdentityWithoutASavedPostQuantumKey(t *testing.T) {
 	for name, raw := range map[string][]byte{
 		"one-key file":          identityFile(t, testDID, seedOf(2)),
 		"empty key list":        identityFileWith(t, testDID, seedOf(2)),
-		"bare jwk":              mustJSON(t, privateJWK(t, seedOf(2))),
 		"only a later key type": identityFileWith(t, testDID, seedOf(2), map[string]any{"id": "#key-3", "alg": "SLH-DSA-128s", "public_key": "z", "private_key": "AA=="}),
 	} {
 		seed, _, pq, err := identityFromKeyFile(raw)
@@ -238,10 +231,11 @@ func TestHybridStartupNeedsASavedKeyUnlessDev(t *testing.T) {
 	}
 	saveIdentity(t, keys, testDID, seedOf(6)) // an identity with one key
 
-	out, err := runMain(t, home, "--hybrid", "--port", "0")
+	hybrid := writePolicy(t, `{"version": 1, "signing": {"hybrid": true, "allowAnyAction": true}}`)
+	out, err := runMainWithEnv(t, home, []string{policyEnv + "=" + hybrid}, "--port", "0")
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) || exit.ExitCode() <= 0 {
-		t.Fatalf("--hybrid without a saved key should exit non-zero; err=%v output=%s", err, out)
+		t.Fatalf("signing.hybrid without a saved key should exit non-zero; err=%v output=%s", err, out)
 	}
 	if strings.Contains(out, "listening") || !strings.Contains(out, "vouch init") {
 		t.Fatalf("output should say how to add the key: %s", out)
@@ -360,7 +354,7 @@ func TestStartupMessagesNameTheKeySource(t *testing.T) {
 		id   identity
 		want string
 	}{
-		{identity{did: testDID, seed: seedOf(6), source: keyFromEnv}, seedEnv},
+		{identity{did: testDID, seed: seedOf(6), source: keyFromEnv}, keyEnv},
 		{identity{did: testDID, seed: seedOf(6), source: keyFromFile}, "Pass an identity file from ~/.vouch/keys"},
 		{identity{did: testDID, seed: seedOf(6), source: keyFromFile, fileNamesIdentity: true}, "--did " + testDID + " --add-post-quantum-key"},
 		{identity{did: testDID, seed: seedOf(6), source: keyFromKeystore}, "--did " + testDID + " --add-post-quantum-key"},
@@ -375,7 +369,7 @@ func TestStartupMessagesNameTheKeySource(t *testing.T) {
 		t.Fatalf("--dev: %q %v", postQuantum, err)
 	}
 	if _, postQuantum, err := newSigner(identity{did: testDID, seed: seedOf(6), source: keyFromKeystore}, 300, false); err != nil || postQuantum != pqNone {
-		t.Fatalf("no --hybrid: %q %v", postQuantum, err)
+		t.Fatalf("no signing.hybrid: %q %v", postQuantum, err)
 	}
 }
 
@@ -391,23 +385,5 @@ func TestVersionMustBeExactlyOne(t *testing.T) {
 	raw := []byte(`{"v": 1, "id": "` + testDID + `", "public_key": ` + public + `, "private_key": ` + string(mustJSON(t, string(mustJSON(t, jwk)))) + `}`)
 	if _, _, pq, err := identityFromKeyFile(raw); err != nil || pq != nil {
 		t.Fatalf("v=1 one-key file: %v", err)
-	}
-}
-
-func TestBareJWKKeyFileIsNotNamedAnIdentity(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "agent.jwk")
-	if err := os.WriteFile(path, mustJSON(t, privateJWK(t, seedOf(7))), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	id, err := resolveIdentity(keyOptions{keyPath: path, did: testDID})
-	if err != nil || id.fileNamesIdentity {
-		t.Fatalf("bare JWK: names identity=%v err=%v", id.fileNamesIdentity, err)
-	}
-	named := filepath.Join(t.TempDir(), "identity.json")
-	if err := os.WriteFile(named, identityFile(t, testDID, seedOf(7)), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if id, err := resolveIdentity(keyOptions{keyPath: named}); err != nil || !id.fileNamesIdentity {
-		t.Fatalf("identity file: names identity=%v err=%v", id.fileNamesIdentity, err)
 	}
 }

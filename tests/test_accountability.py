@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from vouch import Signer, generate_identity
-from vouch.accountability import (
+from vouch.accountability.outcomes import (
     OUTCOME_ATTESTATION_TYPE,
     OUTCOME_COMMITMENT_TYPE,
     PRECEDENCE_EXISTENCE,
@@ -58,7 +58,7 @@ class TestCommitment:
     def test_public_commitment_digest_matches_claim(self):
         _, signer = _identity()
         cred, _ = commit_outcome(signer, claim=CLAIM, settlement=SETTLEMENT)
-        from vouch.accountability import _mb64  # internal helper, tested for parity
+        from vouch.accountability.outcomes import _mb64  # internal helper, tested for parity
 
         assert cred["credentialSubject"]["commitment"]["digest"] == _mb64(
             commitment_digest(CLAIM, None)
@@ -369,3 +369,147 @@ class TestSettlementAndPointerFields:
     def test_pointer_rejects_bad_reputation_model(self):
         with pytest.raises(AccountabilityError):
             accountability_pointer(ledger="https://x.example", reputation_model="made-up")
+
+
+# ---- Wave 2 hardening -------------------------------------------------------
+from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+
+import pytest as _pytest
+
+from vouch.accountability import outcomes as _A
+from vouch.accountability.outcomes import (
+    attest_outcome as _attest,
+    claims_precedence as _claims_precedence,
+    commit_outcome as _commit,
+    verify_attestation as _verify_att,
+    verify_attestation_reasons as _verify_att_reasons,
+    verify_commitment as _verify_commit,
+)
+
+_SET = {"method": "market", "resolutionCriteria": "close > open"}
+
+
+def _w2_ident(domain):
+    kp = generate_identity(domain=domain)
+    return kp, Signer(private_key=kp.private_key_jwk, did=kp.did)
+
+
+def _resign(cred, signer):
+    del cred["proof"]
+    _A._attach_proof(cred, signer)
+
+
+def test_m1_public_claim_with_salted_digest_refused():
+    c_kp, committer = _w2_ident("predictor.example.com")
+    s_kp, settler = _w2_ident("settler.example.org")
+    claim_b = {"winner": "B"}
+    # the API refuses to build a salted public commitment
+    with _pytest.raises(_A.AccountabilityError):
+        _commit(committer, claim=claim_b, settlement=_SET, salt=b"x" * 32)
+    # a hand-forged one (show A, digest commits to B) is refused on verify
+    cred, secret = _commit(committer, claim=claim_b, settlement=_SET, private=True)
+    cred["credentialSubject"]["claim"] = {"winner": "A"}
+    _resign(cred, committer)
+    ok, _ = _verify_commit(cred, c_kp.public_key_jwk)
+    assert ok is False
+    ok, _, why = _A.verify_commitment_reasons(cred, c_kp.public_key_jwk)
+    assert why == ["public_claim_with_salted_commitment"]
+    att = _attest(settler, commitment=cred, outcome={"result": "B"}, secret=secret)
+    assert not _verify_att(
+        att, s_kp.public_key_jwk, commitment=cred, committer_public_key=c_kp.public_key_jwk
+    )[0]
+
+
+def test_m1_revealed_claim_must_equal_public_claim():
+    c_kp, committer = _w2_ident("predictor.example.com")
+    s_kp, settler = _w2_ident("settler.example.org")
+    cred, _ = _commit(committer, claim={"winner": "A"}, settlement=_SET)
+    att = _attest(settler, commitment=cred, outcome={"result": "A"})
+    # re-point the (signed-by-settler) reveal to a different claim with a matching digest
+    att2 = _attest(settler, commitment=cred, outcome={"result": "A"})
+    att2["credentialSubject"]["reveal"]["claim"] = {"winner": "B"}
+    att2["credentialSubject"]["commitment"]["digest"] = _A._mb64(
+        _A.commitment_digest({"winner": "B"})
+    )
+    _resign(att2, settler)
+    ok, _, why = _verify_att_reasons(att2, s_kp.public_key_jwk, commitment=cred)
+    assert not ok and "digest_mismatch" in why
+    assert _verify_att(att, s_kp.public_key_jwk, commitment=cred)[0]
+
+
+def test_m2_cited_identity_fields_compared():
+    a_kp, a = _w2_ident("agent-a.example.com")
+    b_kp, b = _w2_ident("agent-b.example.com")
+    s_kp, settler = _w2_ident("settler.example.org")
+    claim = {"market": "m-42", "winner": "team-1"}
+    ca, _ = _commit(a, claim=claim, settlement=_SET, subject="did:web:market.example")
+    cb, _ = _commit(
+        b,
+        claim=claim,
+        settlement=_SET,
+        subject="did:web:market.example",
+        valid_from=_dt.now(_tz.utc) - _td(days=1),
+    )
+    att_a = _attest(settler, commitment=ca, outcome={"result": "team-1"}, matches=True)
+    assert _verify_att(att_a, s_kp.public_key_jwk, commitment=ca)[0]
+    ok, _, why = _verify_att_reasons(
+        att_a, s_kp.public_key_jwk, commitment=cb, committer_public_key=b_kp.public_key_jwk
+    )
+    assert not ok
+    assert {"credential_id_mismatch", "committer_mismatch", "committed_at_mismatch"} <= set(why)
+
+
+def _malformed_salt_attestation(salt):
+    m_kp, m = _w2_ident("mallory.example.com")
+    cred, secret = _commit(m, claim={"a": 1}, settlement=_SET, private=True)
+    bad = _attest(m, commitment=cred, outcome={"r": 1}, secret=secret)
+    bad["credentialSubject"]["reveal"]["salt"] = salt
+    _resign(bad, m)
+    return m_kp, bad
+
+
+@_pytest.mark.parametrize("salt", ["u!!!!", "uA", "u", 5, "u+/+/", "uAB==", "xAAAA"])
+def test_m3_malformed_salt_returns_false_not_exception(salt):
+    m_kp, bad = _malformed_salt_attestation(salt)
+    ok, subject = _verify_att(bad, m_kp.public_key_jwk)
+    assert ok is False and subject is None
+
+
+def test_m3_lenient_base64_empty_salt_is_refused():
+    # 'u!!!!' used to decode to an empty salt and verify an UNSALTED claim
+    m_kp, m = _w2_ident("mallory.example.com")
+    cred, _ = _commit(m, claim={"a": 1}, settlement=_SET)
+    att = _attest(m, commitment=cred, outcome={"r": 1})
+    att["credentialSubject"]["reveal"]["salt"] = "u!!!!"
+    _resign(att, m)
+    assert _verify_att(att, m_kp.public_key_jwk)[0] is False
+
+
+def test_m3_type_confusion_never_raises():
+    m_kp, m = _w2_ident("mallory.example.com")
+    cred, secret = _commit(m, claim={"a": 1}, settlement=_SET)
+    lst = dict(cred)
+    lst["credentialSubject"] = [cred["credentialSubject"]]
+    _resign(lst, m)
+    assert _verify_commit(lst, m_kp.public_key_jwk) == (False, None)
+    att = _attest(m, commitment=cred, outcome={"r": 1})
+    for field, bad in (("reveal", []), ("commitment", "x"), ("reveal", {"claim": 5})):
+        broken = dict(att)
+        broken["credentialSubject"] = dict(att["credentialSubject"], **{field: bad})
+        _resign(broken, m)
+        assert _verify_att(broken, m_kp.public_key_jwk)[0] is False
+    assert _verify_att("x", m_kp.public_key_jwk) == (False, None)
+    assert _claims_precedence({"credentialSubject": {"commitment": {"anchor": ["x"]}}}) is False
+    assert _claims_precedence("x") is False
+
+
+def test_m3_reasons_helper_names_the_failure():
+    m_kp, bad = _malformed_salt_attestation("uA")
+    ok, subject, why = _verify_att_reasons(bad, m_kp.public_key_jwk)
+    assert not ok and why == ["reveal_malformed"]
+
+
+def test_d1_docstring_no_longer_claims_unbackdatable():
+    doc = _A.__doc__
+    assert "No one can backdate" not in doc
+    assert "publishes losses" in doc

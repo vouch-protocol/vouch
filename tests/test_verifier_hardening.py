@@ -20,10 +20,11 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
 import vouch
-from vouch import Signer, data_integrity, did_web, generate_identity, multikey, timefmt
-from vouch.async_verifier import AsyncVerifier
-from vouch.ed25519_check import raw_public_key
-from vouch.nonce import MemoryNonceTracker, NonceStoreError
+from vouch import Signer, generate_identity, timefmt
+from vouch.crypto import data_integrity, multikey
+from vouch.did import web as did_web
+from vouch.crypto.ed25519_check import raw_public_key
+from vouch.replay import MemoryNonceTracker, NonceStoreError
 from vouch.verifier import (
     REASON_NO_KEY,
     MissingMLDSA44KeyError,
@@ -119,9 +120,9 @@ def test_verify_without_key_resolves_a_did_web_issuer_through_its_document(serve
     assert outcome == (False, None) and outcome.reason == REASON_NO_KEY
 
 
-def test_async_verifier_resolves_did_key_and_dual_proof_issuers(serve):
+def test_async_verification_resolves_did_key_and_dual_proof_issuers(serve):
     pytest.importorskip("pqcrypto.sign.ml_dsa_44")
-    from vouch.data_integrity_hybrid import generate_mldsa44_keypair
+    from vouch.crypto.data_integrity_hybrid import generate_mldsa44_keypair
 
     signer = _did_key_signer()
     cred = signer.sign(intent=INTENT)
@@ -148,12 +149,12 @@ def test_async_verifier_resolves_did_key_and_dual_proof_issuers(serve):
 
     async def run():
         # One credential is checked twice here, so replay protection is off.
-        async with AsyncVerifier(nonce_tracker=False) as v:
-            return (
-                (await v.check_vouch_credential(cred))[0],
-                (await v.check_vouch_credential(dual))[0],
-                (await v.verify(cred))[0],
-            )
+        v = Verifier(replay_store=False)
+        return (
+            (await v.acheck_vouch_credential(cred))[0],
+            (await v.acheck_vouch_credential(dual))[0],
+            (await Verifier.averify(cred, replay_store=False))[0],
+        )
 
     assert asyncio.run(run()) == (True, True, True)
     assert Verifier().check_vouch_credential(dual)[0] is True
@@ -476,7 +477,7 @@ def test_a_document_with_repeated_members_or_deep_nesting_is_refused():
 @pytest.fixture
 def pq_victim(serve):
     pytest.importorskip("pqcrypto.sign.ml_dsa_44")
-    from vouch.data_integrity_hybrid import generate_mldsa44_keypair
+    from vouch.crypto.data_integrity_hybrid import generate_mldsa44_keypair
 
     pub, sec = generate_mldsa44_keypair()
     pub_b, _ = generate_mldsa44_keypair()
@@ -542,19 +543,19 @@ def test_the_mldsa_key_is_the_one_the_proof_names(pq_victim, layout):
     assert Verifier().check_vouch_credential(dual)[0] is False
 
 
-def test_the_composite_profile_verifies_when_the_mldsa_key_is_supplied():
+def test_the_composite_profile_is_refused_even_with_the_mldsa_key():
+    # The post-quantum profile is the proof set of two separate proofs only:
+    # the earlier composite proof is an unsupported cryptosuite.
     pytest.importorskip("pqcrypto.sign.ml_dsa_44")
     v = json.loads((ROOT / "test-vectors" / "hybrid-eddsa-mldsa44" / "vector.json").read_text())
     cred = v["signed_credential"]
     ed = Ed25519PublicKey.from_public_bytes(base64.b64decode(v["ed25519"]["public_key_b64"]))
     ml = base64.b64decode(v["mldsa44"]["public_key_b64"])
     now = datetime(2026, 4, 26, 10, 1, tzinfo=timezone.utc)
-    assert Verifier.verify(cred, public_key=ed, mldsa44_public_key=ml, now=now)[0] is True
-    with pytest.raises(MissingMLDSA44KeyError):
-        Verifier.verify(cred, public_key=ed, now=now)
-    bad = copy.deepcopy(cred)
-    bad["credentialSubject"]["intent"]["action"] = "drop_database"
-    assert Verifier.verify(bad, public_key=ed, mldsa44_public_key=ml, now=now)[0] is False
+    for kwargs in ({"mldsa44_public_key": ml}, {}):
+        outcome = Verifier.verify(cred, public_key=ed, now=now, replay_store=False, **kwargs)
+        assert outcome.valid is False
+        assert outcome.reason == "a proof uses an unsupported cryptosuite"
 
 
 @pytest.mark.parametrize("size", [0, 1311, 1313, 2560])
@@ -744,7 +745,7 @@ def test_proof_expires_and_created_are_checked():
 
 
 def _with_status(signer, bits=(), index=7):
-    from vouch.status_list import (
+    from vouch.status.list import (
         StatusList,
         build_status_list_credential,
         build_status_list_entry,
@@ -783,7 +784,7 @@ def test_status_is_checked_by_default():
 
 
 def test_a_revoked_grant_refuses_the_chain():
-    from vouch.status_list import (
+    from vouch.status.list import (
         StatusList,
         build_status_list_credential,
         build_status_list_entry,
@@ -838,31 +839,37 @@ def test_a_failing_replay_store_refuses():
     assert Verifier.verify(cred, replay_store=Broken())[0] is False
 
 
-def test_async_verifier_uses_its_nonce_tracker():
+def test_async_verification_uses_the_replay_store_it_is_given():
     signer = _did_key_signer()
     cred = signer.sign(intent=INTENT)
+    store = MemoryNonceTracker()
+    key = signer.get_public_key_multikey()
 
     async def run():
-        v = AsyncVerifier(nonce_tracker=MemoryNonceTracker(), allow_did_resolution=False)
-        first = (await v.verify(cred, public_key=signer.get_public_key_multikey()))[0]
-        second = (await v.verify(cred, public_key=signer.get_public_key_multikey()))[0]
-        third = (await v.check_vouch_credential(cred))[0]
-        return first, second, third, v.stats["replays_blocked"]
+        options = {"replay_store": store, "allow_did_resolution": False}
+        first = (await Verifier.averify(cred, public_key=key, **options))[0]
+        second = (await Verifier.averify(cred, public_key=key, **options))[0]
+        third = (await Verifier(**options).acheck_vouch_credential(cred))[0]
+        return first, second, third
 
-    assert asyncio.run(run()) == (True, False, False, 2)
+    assert asyncio.run(run()) == (True, False, False)
 
 
-def test_async_verifier_honours_roots_and_resolvers_for_chains():
+def test_async_verification_honours_roots_for_chains():
     root, agent = _did_key_signer(), _did_key_signer()
     grant = root.sign(intent=dict(INTENT, delegatee=agent.did), valid_seconds=3600)
     leaf = agent.sign(intent=INTENT, parent_credential=grant)
 
     async def run():
-        v = AsyncVerifier(allow_did_resolution=False, nonce_tracker=False)
+        v = Verifier(allow_did_resolution=False, replay_store=False)
         return (
-            (await v.check_vouch_credential(leaf))[0],
-            (await v.check_vouch_credential(leaf, trusted_roots=[root.did]))[0],
-            (await v.verify(leaf, trusted_roots=[root.did]))[0],
+            (await v.acheck_vouch_credential(leaf))[0],
+            (await v.acheck_vouch_credential(leaf, trusted_roots=[root.did]))[0],
+            (
+                await Verifier.averify(
+                    leaf, trusted_roots=[root.did], allow_did_resolution=False, replay_store=False
+                )
+            )[0],
         )
 
     assert asyncio.run(run()) == (False, True, True)
@@ -928,17 +935,26 @@ def test_post_quantum_required_reaches_every_grant():
 
 
 def test_hasura_roles_come_from_the_verified_issuer_only():
-    from vouch.integrations.hasura.webhook import HasuraAuthWebhook, RoleMappingConfig
+    from _guard_kit import guard
+
+    from vouch.guard.hasura import HasuraWebhook, RoleMapping
 
     attacker = _did_key_signer()
-    cred = attacker.sign(intent=INTENT, reputation_score=100)
+    hasura_intent = {
+        "action": "hasura.request",
+        "target": "api",
+        "resource": "https://api.example/graphql",
+    }
+    cred = attacker.sign(intent=hasura_intent, reputation_score=100)
     cred_body = {k: v for k, v in cred.items() if k != "proof"}
     cred_body["credentialSubject"]["id"] = "did:web:ops-admin.example"
     cred_body["proof"] = data_integrity.build_proof(
         cred_body, attacker._raw_priv, attacker.did + "#key-1"
     )
-    hook = HasuraAuthWebhook(
-        role_config=RoleMappingConfig(did_roles={"did:web:ops-admin.example": "admin"})
+    hook = HasuraWebhook(
+        guard({"allowAnyIssuer": True}, target="api"),
+        resource=hasura_intent["resource"],
+        roles=RoleMapping(did_roles={"did:web:ops-admin.example": "admin"}),
     )
     ok, session = hook.authenticate({"Vouch-Credential": json.dumps(cred_body)})
     assert ok is True
@@ -947,17 +963,37 @@ def test_hasura_roles_come_from_the_verified_issuer_only():
 
 
 def test_hasura_fails_closed_when_its_stores_fail():
-    from unittest.mock import MagicMock
+    from _guard_kit import guard
 
-    from vouch.integrations.hasura.webhook import HasuraAuthWebhook
+    from vouch.guard import Guard
+    from vouch.guard.hasura import HasuraWebhook
+    from vouch.replay import MemoryNonceTracker
 
     signer = _did_key_signer()
-    headers = {"Vouch-Credential": json.dumps(signer.sign(intent=INTENT))}
-    down = MagicMock()
-    down.get.side_effect = ConnectionError("down")
-    down.set.side_effect = ConnectionError("down")
-    assert HasuraAuthWebhook(revocation_store=down).authenticate(headers)[0] is False
-    assert HasuraAuthWebhook(nonce_store=down).authenticate(headers)[0] is False
+    intent = {
+        "action": "hasura.request",
+        "target": "api",
+        "resource": "https://api.example/graphql",
+    }
+    headers = {"Vouch-Credential": json.dumps(signer.sign(intent=intent))}
+
+    class Down:
+        def is_revoked(self, did):
+            raise ConnectionError("down")
+
+        def check_and_mark_sync(self, *a, **k):
+            raise ConnectionError("down")
+
+    with_registry = Guard(
+        guard({"allowAnyIssuer": True}, target="api").policy,
+        replay_store=MemoryNonceTracker(),
+        revocation_registry=Down(),
+    )
+    assert (
+        HasuraWebhook(with_registry, resource=intent["resource"]).authenticate(headers)[0] is False
+    )
+    down_store = guard({"allowAnyIssuer": True}, target="api", store=Down())
+    assert HasuraWebhook(down_store, resource=intent["resource"]).authenticate(headers)[0] is False
 
 
 def test_safetensors_without_key_refuses_swapped_weights(tmp_path):
@@ -970,28 +1006,43 @@ def test_safetensors_without_key_refuses_swapped_weights(tmp_path):
     header = json.dumps({"w": {"dtype": "F32", "shape": [1], "data_offsets": [0, 4]}}).encode()
     path.write_bytes(struct.pack("<Q", len(header)) + header + b"\x00\x00\x80\x3f")
     st.sign_safetensors(signer, str(path), valid_seconds=3600)
-    assert st.verify_safetensors(str(path))[0] is True
+    assert st.verify_safetensors(str(path), expected_issuer=signer.did)[0] is True
     head, _data = st._read(str(path))
     data = b"\xde\xad\xbe\xef"
+    st._write(str(path), head, data)
     cred = json.loads(head["__metadata__"]["vouch_credential"])
-    cred["credentialSubject"]["intent"]["resource"] = (
-        "model:safetensors:sha256:" + __import__("hashlib").sha256(data).hexdigest()
+    cred["credentialSubject"]["intent"]["resource"] = st._RESOURCE_PREFIX + st.safetensors_digest(
+        str(path)
     )
     head["__metadata__"]["vouch_credential"] = json.dumps(cred)
     st._write(str(path), head, data)
-    assert st.verify_safetensors(str(path))[0] is False
+    assert st.verify_safetensors(str(path), expected_issuer=signer.did)[0] is False
     (tmp_path / "junk.safetensors").write_bytes(b"\x01")
-    assert st.verify_safetensors(str(tmp_path / "junk.safetensors")) == (False, None)
+    junk = str(tmp_path / "junk.safetensors")
+    assert st.verify_safetensors(junk, expected_issuer=signer.did) == (False, None)
 
 
 def test_an_a2a_credential_lifted_onto_another_card_is_refused():
-    from vouch.integrations.a2a import sign_agent_card, verify_agent_card
+    from _guard_kit import guard
+
+    from vouch.guard.a2a import check_agent_card
+    from vouch.integrations.a2a import sign_agent_card
 
     signer = _did_key_signer()
+    g = guard(
+        {"issuers": [signer.did]},
+        rules=[
+            {
+                "did": "*",
+                "allow": [{"action": "operate", "target": "*", "resource": "a2a:agent-card"}],
+            }
+        ],
+        target=None,
+    )
     card = sign_agent_card(signer, {"name": "a", "url": "https://agent-a.example/a2a"})
-    assert verify_agent_card(card)[0] is True
+    assert check_agent_card(g, card).allowed is True
     lifted = dict(card, url="https://agent-b.example/a2a")
-    assert verify_agent_card(lifted)[0] is False
+    assert check_agent_card(g, lifted).allowed is False
 
 
 def test_agent_load_checks_the_did_matches_the_key():
@@ -1012,7 +1063,7 @@ def test_agent_load_checks_the_did_matches_the_key():
 def test_identity_generated_keys_pass_the_strict_checks():
     kp = generate_identity()
     raw = base64.urlsafe_b64decode(json.loads(kp.public_key_jwk)["x"] + "==")
-    from vouch.ed25519_check import check_public_key
+    from vouch.crypto.ed25519_check import check_public_key
 
     check_public_key(raw)
 

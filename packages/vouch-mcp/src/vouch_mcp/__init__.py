@@ -1,16 +1,10 @@
-"""vouch-mcp: an MCP server that issues Vouch Credentials for agent tool calls.
+"""vouch-mcp is renamed vouch-mcp-signer.
 
-This is a thin distribution that wraps ``vouch.integrations.mcp.server``
-(built on the official MCP SDK / FastMCP). It exists so the server can be
-installed and listed on its own (PyPI, the MCP server registry) while the
-implementation stays single-sourced in the vouch-protocol package.
-
-Run:
-    pip install vouch-mcp
-    VOUCH_PRIVATE_KEY=... VOUCH_DID=... vouch-mcp
+Install ``vouch-mcp-signer`` and run ``vouch-mcp-signer --policy
+vouch-policy.json``; the server is ``vouch.servers.mcp_signer``. This last
+release contains no code.
 """
 
-from vouch.integrations.mcp.server import main, mcp
-
-__all__ = ["main", "mcp"]
-__version__ = "3.3.0"
+raise ImportError(
+    "vouch-mcp is renamed: pip install vouch-mcp-signer; the server is vouch.servers.mcp_signer"
+)

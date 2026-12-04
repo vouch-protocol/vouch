@@ -8,7 +8,7 @@ interop test suite.
 
 import pytest
 
-from vouch import jcs
+from vouch.crypto import jcs
 
 
 def test_null():

@@ -10,13 +10,44 @@
 
 // Import TweetNaCl for crypto operations (fallback)
 // and secure-keys.js for WebCrypto-based secure storage
-// and bridge-migration.js for Bridge daemon integration
+// and bridge-migration.js for signing through the local sidecar
 importScripts(
     'lib/tweetnacl.min.js',
     'lib/signer.js',
     'lib/secure-keys.js',
     'lib/bridge-migration.js'
 );
+
+// =============================================================================
+// Storage access
+// =============================================================================
+
+/**
+ * Keep chrome.storage.local to the extension's own pages and this worker.
+ * By default content scripts, which run inside web pages, can read and write
+ * it too, and it holds the trusted contacts (address book) and the Bridge
+ * token. Runs every time the worker starts. Browsers without setAccessLevel
+ * keep their default.
+ */
+function restrictStorageToExtension() {
+    const area = chrome.storage && chrome.storage.local;
+    if (!area || typeof area.setAccessLevel !== 'function') {
+        return Promise.resolve(false);
+    }
+    try {
+        return Promise.resolve(area.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' }))
+            .then(() => true)
+            .catch((error) => {
+                console.error('Vouch: could not restrict storage access', error);
+                return false;
+            });
+    } catch (error) {
+        console.error('Vouch: could not restrict storage access', error);
+        return Promise.resolve(false);
+    }
+}
+
+restrictStorageToExtension();
 
 // =============================================================================
 // Constants
@@ -358,7 +389,94 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
 /**
  * Handle messages from content scripts and popup
  */
+const EMAIL_SHAPE = /^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63})*\.[A-Za-z]{2,24}$/;
+const KEY_SHAPE = /^(?:[A-Za-z0-9_-]{43,44}|[a-fA-F0-9]{64})$/;
+
+// Content scripts run in web pages. They may only look contacts up, ask to pin
+// one (a real user click in the page, checked again here), and fetch a short
+// signature. Everything else is for the extension's own pages.
+const CONTENT_SCRIPT_ACTIONS = ['lookupContact', 'pinContact', 'fetchSignature'];
+
+// Signed blocks seen in a tab whose key differs from the key the user trusted
+// for that email. Shown in the popup (with the toolbar badge set), never in the
+// page. Held in memory only, and bounded.
+const PAGE_CONFLICTS = new Map();
+const MAX_CONFLICT_TABS = 50;
+const MAX_CONFLICTS_PER_TAB = 10;
+
+function notePageConflict(sender, email, blockKey, contact) {
+    const tabId = sender && sender.tab ? sender.tab.id : undefined;
+    if (typeof tabId !== 'number') return;
+    let pageOrigin = null;
+    try { pageOrigin = new URL(sender.url || sender.tab.url).origin; } catch (e) { /* unknown */ }
+    const list = PAGE_CONFLICTS.get(tabId) || [];
+    if (!list.some((c) => c.email === email && c.blockKey === blockKey)) {
+        list.push({
+            email,
+            blockKey,
+            savedKey: String(contact.publicKey),
+            savedOrigin: contact.origin || null,
+            pageOrigin,
+        });
+        while (list.length > MAX_CONFLICTS_PER_TAB) list.shift();
+    }
+    PAGE_CONFLICTS.delete(tabId);
+    PAGE_CONFLICTS.set(tabId, list);
+    while (PAGE_CONFLICTS.size > MAX_CONFLICT_TABS) {
+        PAGE_CONFLICTS.delete(PAGE_CONFLICTS.keys().next().value);
+    }
+    try {
+        chrome.action.setBadgeText({ tabId, text: '!' });
+        chrome.action.setBadgeBackgroundColor({ tabId, color: '#ef4444' });
+    } catch (e) { /* no badge on this browser */ }
+}
+
+if (chrome.tabs && chrome.tabs.onUpdated && chrome.tabs.onRemoved) {
+    // A new page in the tab starts with no warnings.
+    chrome.tabs.onUpdated.addListener((tabId, info) => {
+        if (info && info.status === 'loading') PAGE_CONFLICTS.delete(tabId);
+    });
+    chrome.tabs.onRemoved.addListener((tabId) => PAGE_CONFLICTS.delete(tabId));
+}
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (!CONTENT_SCRIPT_ACTIONS.includes(message.action) && !isExtensionPageSender(sender)) {
+        sendResponse({ success: false, error: 'Not allowed from a web page' });
+        return false;
+    }
+
+    if (message.action === 'pinContact') {
+        (async () => {
+            const { email, publicKey } = message;
+            if (typeof email !== 'string' || !EMAIL_SHAPE.test(email) ||
+                typeof publicKey !== 'string' || !KEY_SHAPE.test(publicKey)) {
+                sendResponse({ success: false, error: 'Invalid email or key' });
+                return;
+            }
+            let origin = null;
+            try { origin = new URL(sender.url || (sender.tab && sender.tab.url)).origin; } catch (e) { /* unknown */ }
+            const result = await chrome.storage.local.get([STORAGE_KEYS.ADDRESS_BOOK]);
+            const addressBook = result[STORAGE_KEYS.ADDRESS_BOOK] || {};
+            const existing = Object.prototype.hasOwnProperty.call(addressBook, email) ? addressBook[email] : null;
+            if (existing && String(existing.publicKey).toLowerCase() !== publicKey.toLowerCase()) {
+                // A different key is already trusted. Replacing it is done in the popup only.
+                sendResponse({ success: false, error: 'A different key is already trusted for this email' });
+                return;
+            }
+            if (!existing) {
+                addressBook[email] = {
+                    publicKey,
+                    origin,
+                    pinnedBy: 'user',
+                    addedAt: new Date().toISOString(),
+                };
+                await chrome.storage.local.set({ [STORAGE_KEYS.ADDRESS_BOOK]: addressBook });
+            }
+            sendResponse({ success: true });
+        })();
+        return true;
+    }
+
     if (message.action === 'getMyIdentity') {
         (async () => {
             try {
@@ -397,11 +515,18 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message.action === 'addContact') {
         (async () => {
             const { email, publicKey } = message;
+            if (typeof email !== 'string' || !EMAIL_SHAPE.test(email) ||
+                typeof publicKey !== 'string' || !KEY_SHAPE.test(publicKey)) {
+                sendResponse({ success: false, error: 'Invalid email or key' });
+                return;
+            }
             const result = await chrome.storage.local.get([STORAGE_KEYS.ADDRESS_BOOK]);
             const addressBook = result[STORAGE_KEYS.ADDRESS_BOOK] || {};
 
             addressBook[email] = {
                 publicKey,
+                origin: 'extension popup',
+                pinnedBy: 'user',
                 addedAt: new Date().toISOString(),
             };
 
@@ -427,23 +552,45 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
     if (message.action === 'lookupContact') {
         (async () => {
-            const { email } = message;
+            const { email, publicKey } = message;
             const result = await chrome.storage.local.get([STORAGE_KEYS.ADDRESS_BOOK]);
             const addressBook = result[STORAGE_KEYS.ADDRESS_BOOK] || {};
+            const found = typeof email === 'string' && Object.prototype.hasOwnProperty.call(addressBook, email);
 
-            sendResponse({
-                success: true,
-                found: email in addressBook,
-                contact: addressBook[email] || null,
-            });
+            if (isExtensionPageSender(sender)) {
+                sendResponse({
+                    success: true,
+                    found,
+                    contact: found ? addressBook[email] : null,
+                });
+                return;
+            }
+            // A content script learns only whether the key matches. The saved
+            // key and where it was trusted stay here and in the popup.
+            const matches = found && typeof publicKey === 'string' &&
+                String(addressBook[email].publicKey).toLowerCase() === publicKey.toLowerCase();
+            if (found && !matches && typeof publicKey === 'string' && KEY_SHAPE.test(publicKey)) {
+                notePageConflict(sender, email, publicKey, addressBook[email]);
+            }
+            sendResponse({ success: true, found, matches });
         })();
         return true;
+    }
+
+    if (message.action === 'getPageConflicts') {
+        const tabId = message.tabId;
+        sendResponse({ success: true, data: (PAGE_CONFLICTS.get(tabId) || []).slice() });
+        return false;
     }
 
     // Handle fetching signature from API for verification
     if (message.action === 'fetchSignature') {
         (async () => {
             try {
+                if (typeof message.id !== 'string' || !/^[A-Za-z0-9]{4,32}$/.test(message.id)) {
+                    sendResponse({ success: false, error: 'Invalid signature id' });
+                    return;
+                }
                 const response = await fetch(`${API_BASE_URL}/verify/${message.id}`);
                 const data = await response.json();
                 sendResponse(data);

@@ -7,15 +7,15 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from vouch.heartbeat import (
+from vouch.heartbeat.session import (
     HEARTBEAT_PROTOCOL_VERSION,
     HEARTBEAT_REQUEST_TYPE,
     HeartbeatError,
     HeartbeatRequest,
-    HeartbeatScheduler,
     HeartbeatSession,
-    HeartbeatValidator,
 )
+from vouch.heartbeat.scheduler import HeartbeatScheduler
+from vouch.heartbeat.validator import HeartbeatValidator
 from _heartbeat_keys import resolve, signed_session  # noqa: E402
 
 
@@ -309,7 +309,7 @@ class TestPluggableStore:
     """
 
     def test_default_uses_memory_store(self):
-        from vouch.heartbeat import MemoryHeartbeatStore
+        from vouch.heartbeat.validator import MemoryHeartbeatStore
 
         v = HeartbeatValidator(key_resolver=resolve, validator_did=VALIDATOR_DID)
         assert isinstance(v.store, MemoryHeartbeatStore)
@@ -320,7 +320,7 @@ class TestPluggableStore:
         shares the same store. The second validator MUST continue the
         canary chain from where the first one left off.
         """
-        from vouch.heartbeat import MemoryHeartbeatStore
+        from vouch.heartbeat.validator import MemoryHeartbeatStore
 
         shared_store = MemoryHeartbeatStore()
 
@@ -348,7 +348,7 @@ class TestPluggableStore:
         test wraps a plain dict, demonstrating that the contract is
         the small JSON-serializable state-dict shape.
         """
-        from vouch.heartbeat import HeartbeatStoreInterface
+        from vouch.heartbeat.validator import HeartbeatStoreInterface
 
         class DictStore(HeartbeatStoreInterface):
             def __init__(self):
@@ -392,7 +392,7 @@ class TestPluggableStore:
         """The state-dict contract must be JSON-serializable so production
         backends (Redis SET, Postgres jsonb column, S3 object) can store it."""
         import json
-        from vouch.heartbeat import MemoryHeartbeatStore
+        from vouch.heartbeat.validator import MemoryHeartbeatStore
 
         store = MemoryHeartbeatStore()
         v = HeartbeatValidator(key_resolver=resolve, validator_did=VALIDATOR_DID, store=store)

@@ -13,7 +13,7 @@ import pytest
 import tempfile
 from pathlib import Path
 
-from vouch.media.badge import (
+from vouch.profiles.media.badge import (
     BadgeFactory,
     BadgeOptions,
     BadgeResult,

@@ -16,7 +16,7 @@ func TestVerifyPqInteropVector(t *testing.T) {
 	if !IsPq(cred) {
 		t.Fatal("expected the pinned PQ credential to report IsPq true")
 	}
-	ok := VerifyRobotCredential(cred, pub, VerifyRobotCredentialOptions{Mldsa44PublicKey: mlMultikey})
+	ok := VerifyRobotCredential(cred, kd(cred, pub), VerifyRobotCredentialOptions{Mldsa44PublicKey: mlMultikey})
 	if !ok {
 		t.Fatal("expected the Python-minted hybrid interop vector to verify in Go")
 	}
@@ -49,7 +49,7 @@ func TestSignPqRoundTrip(t *testing.T) {
 		t.Fatal("round-trip VerifyPq (multikey) failed")
 	}
 	// Verify with the raw ML-DSA-44 public key too.
-	if !VerifyRobotCredential(signed, s.PublicKeyEd25519(), VerifyRobotCredentialOptions{Mldsa44PublicKey: s.PublicKeyMLDSA44()}) {
+	if !VerifyRobotCredential(signed, kd(signed, s.PublicKeyEd25519()), VerifyRobotCredentialOptions{Mldsa44PublicKey: s.PublicKeyMLDSA44()}) {
 		t.Fatal("round-trip VerifyRobotCredential (raw key) failed")
 	}
 }
@@ -141,7 +141,7 @@ func TestClassicalPassesDualVerify(t *testing.T) {
 	}
 	// A classical credential verifies through the dual-mode verify without any
 	// ML-DSA-44 key.
-	if !VerifyRobotCredential(classical, s.PublicKeyEd25519(), VerifyRobotCredentialOptions{}) {
+	if !VerifyRobotCredential(classical, kd(classical, s.PublicKeyEd25519()), VerifyRobotCredentialOptions{}) {
 		t.Fatal("expected a classical credential to pass the dual-mode verify")
 	}
 }
@@ -160,7 +160,7 @@ func TestHybridWithoutKeyRejected(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A hybrid credential without an ML-DSA-44 key must not verify.
-	if VerifyRobotCredential(signed, s.PublicKeyEd25519(), VerifyRobotCredentialOptions{}) {
+	if VerifyRobotCredential(signed, kd(signed, s.PublicKeyEd25519()), VerifyRobotCredentialOptions{}) {
 		t.Fatal("expected a hybrid credential without an ML-DSA-44 key to fail")
 	}
 }
@@ -185,7 +185,7 @@ func TestMigrateToPq(t *testing.T) {
 	if !IsPq(migrated) {
 		t.Fatal("migrated credential should be hybrid")
 	}
-	if !VerifyRobotCredential(migrated, s.PublicKeyEd25519(), VerifyRobotCredentialOptions{Mldsa44PublicKey: s.PublicKeyMLDSA44()}) {
+	if !VerifyRobotCredential(migrated, kd(migrated, s.PublicKeyEd25519()), VerifyRobotCredentialOptions{Mldsa44PublicKey: s.PublicKeyMLDSA44()}) {
 		t.Fatal("migrated credential should verify hybrid")
 	}
 }

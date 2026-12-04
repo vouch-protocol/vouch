@@ -11,7 +11,7 @@ Run:
 """
 
 from vouch import Signer, generate_identity
-from vouch.provenance import (
+from vouch.profiles.media.provenance import (
     check_replay,
     sign_inference_provenance,
     verify_context,

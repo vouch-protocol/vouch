@@ -10,7 +10,7 @@ widen it (Specification §9.3).
 Two calls do the whole thing:
 
     grant = vouch.delegate(action=..., target=..., resource=..., signer=principal)
-    tools = protect([...], parent=grant)
+    tools = sign_tools([...], parent=grant, action=..., target=..., resource="invoices/{invoice_id}")
 
 Run:
     pip install vouch-protocol
@@ -20,7 +20,14 @@ Run:
 import os
 
 import vouch
-from vouch import Signer, Verifier, current_credential, delegate, generate_identity, protect
+from vouch import (
+    Signer,
+    Verifier,
+    current_credential,
+    delegate,
+    generate_identity,
+    sign_tools as sign_tools,
+)
 
 # --- Principal: a human/supervisor with their own identity --------------------
 principal = generate_identity(domain="alice.example.com")
@@ -28,7 +35,7 @@ principal_signer = Signer(private_key=principal.private_key_jwk, did=principal.d
 
 # --- Worker agent: identity resolved automatically from the environment -------
 agent = generate_identity(domain="billing-agent.example.com")
-os.environ["VOUCH_PRIVATE_KEY"] = agent.private_key_jwk
+os.environ["VOUCH_KEY"] = agent.private_key_jwk
 os.environ["VOUCH_DID"] = agent.did
 
 # 1) The principal delegates narrow authority in ONE call.
@@ -48,12 +55,19 @@ def charge_invoice(invoice_id: str, amount: float) -> str:
     return f"charged {amount} on {invoice_id}"
 
 
-# The action and target restate the grant; the resource ("invoices/42", read
-# from the invoice_id argument) narrows it. Anything wider is never signed.
-tools = protect([charge_invoice], parent=grant, action="charge", target="api.payments.example.com")
+# The action and target restate the grant; the resource template fills in the
+# invoice_id argument ("invoices/42") and so narrows the grant. A call outside
+# the grant is not run: it raises SigningRefusedError.
+tools = sign_tools(
+    [charge_invoice],
+    parent=grant,
+    action="charge",
+    target="api.payments.example.com",
+    resource="invoices/{invoice_id}",
+)
 
 # When the agent acts, the signed credential carries the full delegation chain.
-tools[0](invoice_id="invoices/42", amount=99.0)
+tools[0](invoice_id="42", amount=99.0)
 cred = current_credential()
 chain = cred["credentialSubject"]["delegationChain"]
 print("\nAgent acted. Its credential carries a delegation chain:")

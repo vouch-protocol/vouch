@@ -15,18 +15,35 @@ fastapi = pytest.importorskip("fastapi", reason="fastapi not installed")
 from fastapi.testclient import TestClient
 
 # Set a test secret before importing the app
-os.environ["VOUCH_BRIDGE_SECRET"] = "test-secret-123"
+os.environ["VOUCH_MEDIA_TOKEN"] = "test-secret-123"
 
-from vouch.bridge.server import app
+from vouch.servers.media.server import app
 
 # Reset cached settings so env var takes effect
-import vouch.bridge.server as bridge_mod
-import vouch.bridge.audio_routes as audio_mod
+import vouch.servers.media.server as bridge_mod
+import vouch.servers.media.audio_routes as audio_mod
 
 bridge_mod._settings = None
 audio_mod._settings = None
 
 client = TestClient(app)
+
+# The bridge embeds and signs only for DIDs whose keys it holds.
+from vouch import generate_identity  # noqa: E402
+
+HELD = generate_identity()
+
+
+@pytest.fixture(autouse=True)
+def _bridge_settings(monkeypatch, tmp_path):
+    import json
+
+    monkeypatch.setenv("VOUCH_MEDIA_TOKEN", "test-secret-123")
+    monkeypatch.setenv("VOUCH_KEY", HELD.private_key_jwk)
+    monkeypatch.setenv("VOUCH_DID", HELD.did)
+    monkeypatch.setattr(bridge_mod, "_settings", None)
+    monkeypatch.setattr(audio_mod, "_settings", None)
+
 
 AUTH_HEADER = {"Authorization": "Bearer test-secret-123"}
 BAD_AUTH = {"Authorization": "Bearer wrong-secret"}
@@ -186,7 +203,7 @@ class TestAudioEmbed:
             "/audio/embed",
             json={
                 "audio_base64": WAV_B64,
-                "did": "did:key:z6MkTestAudio",
+                "did": HELD.did,
                 "display_name": "Test Audio Signer",
             },
             headers=AUTH_HEADER,
@@ -211,7 +228,7 @@ class TestAudioEmbed:
             "/audio/embed",
             json={
                 "audio_base64": WAV_B64,
-                "did": "did:key:z6MkTestCov",
+                "did": HELD.did,
                 "display_name": "Covenant Tester",
                 "covenant": {
                     "ai_training": False,
@@ -283,18 +300,18 @@ class TestAudioSign:
     def test_sign_valid_wav(self):
         """If C2PA is available, signing should succeed."""
         try:
-            from vouch.audio import C2PA_AVAILABLE
+            from vouch.profiles.media.audio import C2PA_AVAILABLE
 
             if not C2PA_AVAILABLE:
                 pytest.skip("c2pa-python not available")
         except ImportError:
-            pytest.skip("vouch.audio not available")
+            pytest.skip("vouch.profiles.media.audio not available")
 
         resp = client.post(
             "/audio/sign",
             json={
                 "audio_base64": WAV_B64,
-                "did": "did:key:z6MkTestSign",
+                "did": HELD.did,
                 "display_name": "Test Audio Signer",
                 "title": "Test Audio",
                 "covenant": {
@@ -310,3 +327,61 @@ class TestAudioSign:
         assert data["signed_audio_base64"] is not None
         assert data["manifest_hash"] is not None
         assert data["timestamp"] is not None
+
+
+class TestAudioSignManifestOrder:
+    """The watermark goes in before C2PA signing, so the manifest survives."""
+
+    def _c2pa(self):
+        try:
+            from vouch.profiles.media.audio import C2PA_AVAILABLE
+
+            if not C2PA_AVAILABLE:
+                pytest.skip("c2pa-python not available")
+        except ImportError:
+            pytest.skip("vouch.profiles.media.audio not available")
+
+    def _sign(self):
+        return client.post(
+            "/audio/sign",
+            json={"audio_base64": WAV_B64, "did": HELD.did, "title": "t"},
+            headers=AUTH_HEADER,
+        )
+
+    def test_returned_audio_has_valid_manifest(self, tmp_path):
+        self._c2pa()
+        data = self._sign().json()
+        assert data["success"] is True
+        out = tmp_path / "out.wav"
+        out.write_bytes(base64.b64decode(data["signed_audio_base64"]))
+        assert audio_mod._manifest_validates(out, "audio/wav")
+
+    def test_watermark_applied_before_signing(self, monkeypatch):
+        self._c2pa()
+        import c2pa
+
+        order = []
+        real_sign = c2pa.Builder.sign_file
+        from vouch.profiles.media.audio import AudioSigner
+
+        real_wm = AudioSigner.sign_with_watermark
+
+        def wm(self, *a, **k):
+            order.append("watermark")
+            return real_wm(self, *a, **k)
+
+        def sf(self, *a, **k):
+            order.append("sign")
+            return real_sign(self, *a, **k)
+
+        monkeypatch.setattr(AudioSigner, "sign_with_watermark", wm)
+        monkeypatch.setattr(c2pa.Builder, "sign_file", sf)
+        assert self._sign().json()["success"] is True
+        assert order.index("watermark") < order.index("sign")
+
+    def test_invalid_manifest_is_never_reported_as_success(self, monkeypatch):
+        self._c2pa()
+        monkeypatch.setattr(audio_mod, "_manifest_validates", lambda *a, **k: False)
+        data = self._sign().json()
+        assert data["success"] is False
+        assert data["signed_audio_base64"] is None

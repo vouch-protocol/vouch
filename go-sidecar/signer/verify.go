@@ -419,6 +419,11 @@ func WithExpectedResource(resource string) VerifyOption {
 // credential status, and, with a replay store, that the credential was not
 // presented before.
 //
+// A delegation chain is checked from its trusted root down before the
+// issuer's own key is looked up, so the key resolver is asked about a DID only
+// after a verified grant has named it, and a credential whose chain fails is
+// refused as invalid whatever its own proof holds.
+//
 // The simplest call verifies a did:key credential whose chain starts at a
 // trusted root:
 //
@@ -586,14 +591,69 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 		prefiltered = links
 	}
 
-	// The key that checks the proof (D1, D31): the supplied key, else the
-	// caller's key sources (trusted root keys, chain keys, the key resolver),
-	// else the did:key itself, else (with WithDIDLogFetcher) a did:webvh
-	// issuer's DID document.
+	// Validity window at full precision; an inverted window is refused.
+	validFrom, validUntil, windowOK := credentialWindow(credential, now, cfg.skew)
+	if !windowOK {
+		return false, nil, nil
+	}
+
+	if subject == nil {
+		return false, nil, nil
+	}
+	if !vouchVersionSupported(subject["vouchVersion"]) {
+		return false, nil, nil
+	}
+	intent, _ := subject["intent"].(map[string]any)
+	if intent == nil {
+		return false, nil, nil
+	}
+	resource, isString := intent["resource"].(string)
+	if !isString || resource == "" {
+		return false, nil, nil
+	}
+	if cfg.hasExpected && resource != cfg.expectedResource {
+		return false, nil, nil
+	}
+
+	// Delegation chain (Specification 9.3): grant signatures, linkage, expiry,
+	// and non-expansion on every dimension. It is checked from its trusted
+	// root down before the credential issuer's own key is looked up: each
+	// grant issuer's key is asked for only after the grant naming that issuer
+	// has verified, so the key resolver is never asked about a DID no trusted
+	// party named.
+	// With WithDIDLogFetcher a did:webvh issuer's DID document is one of the
+	// key sources, for the chain's grants and for the credential itself.
 	var documents *didDocumentSource
 	if cfg.didLogFetch != nil {
 		documents = newDIDDocumentSource(cfg.didLogFetch, cfg.webvhRecordInUse(), cfg.webvhCache)
 	}
+	var chain []DelegationLink
+	var chainGrants []map[string]any
+	chainCfg := chainConfig{
+		now:           now,
+		skew:          cfg.skew,
+		rootKeys:      cfg.rootKeys,
+		rootDIDs:      cfg.trustedRoots,
+		keyResolver:   cfg.keyResolver,
+		mldsaResolver: cfg.mldsaResolver,
+		requirePQ:     cfg.requirePQ,
+		documents:     documents,
+	}
+	if chainPresent {
+		// The link-field pre-filter ran above, before any key was looked up.
+		reason, grants := checkChainGrants(credential, prefiltered, chainCfg)
+		if reason != "" {
+			return false, nil, nil
+		}
+		chainGrants = grants
+		chain = linksFromGrants(grants)
+	}
+
+	// The key that checks the proof (D1, D31): the supplied key, else the
+	// caller's key sources (trusted root keys, chain keys, the key resolver),
+	// else the did:key itself, else (with WithDIDLogFetcher) a did:webvh
+	// issuer's DID document. For a chained credential this runs only after
+	// the whole chain has verified.
 	mlKey := cfg.mldsa44
 	fromDocument, publishesMLDSA44 := false, false
 	if publicKey == nil {
@@ -604,12 +664,9 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 		case IsDIDKey(issuer):
 			return false, nil, nil // a supplied key was not the did:key's own
 		case !final && documents.resolves(issuer):
-			// The proofs and the validity window are checked before anything
-			// is fetched.
+			// The proofs are checked before anything is fetched (the validity
+			// window was checked above).
 			if !proofsWellFormed(credential, issuer, now, cfg.skew) {
-				return false, nil, nil
-			}
-			if _, _, ok := credentialWindow(credential, now, cfg.skew); !ok {
 				return false, nil, nil
 			}
 			edVM, mlVM := proofMethods(credential)
@@ -646,54 +703,6 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 	// post-quantum proof, so it cannot be stripped from the credential.
 	if (cfg.requirePQ || cfg.mldsa44 != nil || publishesMLDSA44) && !carriesPostQuantumProof(credential["proof"]) {
 		return false, nil, nil
-	}
-
-	// Validity window at full precision; an inverted window is refused.
-	validFrom, validUntil, windowOK := credentialWindow(credential, now, cfg.skew)
-	if !windowOK {
-		return false, nil, nil
-	}
-
-	if subject == nil {
-		return false, nil, nil
-	}
-	if !vouchVersionSupported(subject["vouchVersion"]) {
-		return false, nil, nil
-	}
-	intent, _ := subject["intent"].(map[string]any)
-	if intent == nil {
-		return false, nil, nil
-	}
-	resource, isString := intent["resource"].(string)
-	if !isString || resource == "" {
-		return false, nil, nil
-	}
-	if cfg.hasExpected && resource != cfg.expectedResource {
-		return false, nil, nil
-	}
-
-	// Delegation chain (Specification 9.3): grant signatures, linkage, expiry,
-	// and non-expansion on every dimension.
-	var chain []DelegationLink
-	var chainGrants []map[string]any
-	chainCfg := chainConfig{
-		now:           now,
-		skew:          cfg.skew,
-		rootKeys:      cfg.rootKeys,
-		rootDIDs:      cfg.trustedRoots,
-		keyResolver:   cfg.keyResolver,
-		mldsaResolver: cfg.mldsaResolver,
-		requirePQ:     cfg.requirePQ,
-		documents:     documents,
-	}
-	if chainPresent {
-		// The link-field pre-filter ran above, before any key was looked up.
-		reason, grants := checkChainGrants(credential, prefiltered, chainCfg)
-		if reason != "" {
-			return false, nil, nil
-		}
-		chainGrants = grants
-		chain = linksFromGrants(grants)
 	}
 
 	// Status (D2): the credential's own entries, then each grant's.

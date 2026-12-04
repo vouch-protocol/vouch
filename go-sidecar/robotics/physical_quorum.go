@@ -17,6 +17,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
@@ -27,10 +28,16 @@ const (
 	ActionApprovalType = "PhysicalActionApprovalCredential"
 	Approve            = "approve"
 	Reject             = "reject"
+	// DefaultApprovalSeconds is an approval's life when the builder is given
+	// none: approvals are short-lived.
+	DefaultApprovalSeconds = 300
+	// MaxApprovalSeconds is the longest life a verifier accepts.
+	MaxApprovalSeconds = 900
 )
 
 // BuildApprovalOptions configures BuildActionApproval. An empty Decision defaults
-// to Approve; a zero ValidFrom uses now; a zero ValidSeconds omits validUntil.
+// to Approve; a zero ValidFrom uses now; a zero ValidSeconds uses
+// DefaultApprovalSeconds (a verifier refuses an approval without validUntil).
 type BuildApprovalOptions struct {
 	ActionID     string
 	RobotDID     string
@@ -71,9 +78,14 @@ func BuildActionApproval(approver *signer.Signer, opts BuildApprovalOptions) (ma
 		"validFrom":         iso(issued),
 		"credentialSubject": subject,
 	}
-	if opts.ValidSeconds > 0 {
-		cred["validUntil"] = iso(issued.Add(time.Duration(opts.ValidSeconds) * time.Second))
+	if err := signer.CheckLifetime(opts.ValidSeconds); err != nil {
+		return nil, err
 	}
+	life := opts.ValidSeconds
+	if life <= 0 {
+		life = DefaultApprovalSeconds
+	}
+	cred["validUntil"] = iso(issued.Add(time.Duration(life) * time.Second))
 	return approver.AttachProof(cred)
 }
 
@@ -93,65 +105,110 @@ type VerifyAuthorizationOptions struct {
 // VerifyActionAuthorization verifies that a high-consequence physical action is
 // authorized by a quorum.
 //
-// Each approval must be the right type, carry an in-date proof signed by the
-// approver's key (looked up in ApproverKeys by issuer DID), match ActionID and
-// RobotDID, and carry an approve decision. When ApproverSet is supplied, the
-// approver must be in it. The action is authorized when at least Threshold DISTINCT
-// valid approvers have approved. A single approver counts once even if it submits
-// several approvals. Returns (authorized, sorted list of the distinct approving
-// DIDs).
+// Each approval must verify bound to its approver as issuer (who must also be
+// credentialSubject.id) under the key in ApproverKeys, carry both window bounds
+// with now inside and a life no longer than MaxApprovalSeconds, and match
+// ActionID and RobotDID. When ApproverSet is supplied, the approver must be in
+// it. Only each approver's latest decision counts, and any latest reject
+// vetoes the action. Approvers are counted once per distinct key, so one key
+// under several DIDs counts once. The action is authorized when at least
+// Threshold distinct approvers approve. Returns (authorized, sorted list of the
+// counted approving DIDs).
 func VerifyActionAuthorization(approvals []map[string]any, opts VerifyAuthorizationOptions) (bool, []string, error) {
 	if opts.Threshold < 1 {
 		return false, nil, errors.New("robotics: threshold must be at least 1")
 	}
-
 	moment := opts.Now
 	if moment.IsZero() {
 		moment = time.Now().UTC()
 	}
-	moment = moment.UTC()
-
-	approvers := map[string]bool{}
+	keyMap := map[string]ed25519.PublicKey{}
+	for did, entry := range opts.ApproverKeys {
+		if pub, ok := coerceEd25519(entry); ok {
+			keyMap[did] = pub
+		}
+	}
+	keys := KeyMap(keyMap)
+	type decision struct {
+		start  time.Time
+		reject bool
+	}
+	latest := map[string]decision{}
+	// The approvers must be known: a key map, or a non-empty ApproverSet whose
+	// did:key members verify under the keys inside their DIDs.
+	vopts := VerifyOptions{Window: WindowRequired, Now: moment, TrustedIssuers: opts.ApproverSet}
 	for _, approval := range approvals {
-		if !hasType(approval["type"], ActionApprovalType) {
+		r := VerifyRoboticsCredential(approval, keys, ActionApprovalType, vopts)
+		early := false
+		if !r.OK && r.Reason == "credential window: not_yet_valid" {
+			// Re-check everything else at the approval's own start. Only a
+			// rejection is kept: clocks drift, and a lost veto is worse than a
+			// delayed action. An early approval never counts.
+			if at, ok := TimeOf(approval["validFrom"]); ok {
+				o := vopts
+				o.Now = at
+				r = VerifyRoboticsCredential(approval, keys, ActionApprovalType, o)
+				early = true
+			}
+		}
+		if !selfAttested(r) {
 			continue
 		}
-		subject, _ := approval["credentialSubject"].(map[string]any)
-		issuer, _ := approval["issuer"].(string)
-		if subject["actionId"] != opts.ActionID || subject["robotDid"] != opts.RobotDID {
+		if r.Subject["actionId"] != opts.ActionID || r.Subject["robotDid"] != opts.RobotDID {
 			continue
 		}
-		if subject["decision"] != Approve {
+		var reject bool
+		switch r.Subject["decision"] {
+		case Approve:
+			reject = false
+		case Reject:
+			reject = true
+		default:
 			continue
 		}
-		if opts.ApproverSet != nil && !opts.ApproverSet[issuer] {
+		if early && !reject {
 			continue
 		}
-		keyEntry, ok := opts.ApproverKeys[issuer]
-		if !ok {
+		if opts.ApproverSet != nil && !opts.ApproverSet[r.Issuer] {
 			continue
 		}
-		if !quorumWindowCurrent(approval, moment) {
+		start, ok1 := TimeOf(approval["validFrom"])
+		end, ok2 := TimeOf(approval["validUntil"])
+		if !ok1 || !ok2 || end.Sub(start) > MaxApprovalSeconds*time.Second {
 			continue
 		}
-
-		pub, ok := coerceEd25519(keyEntry)
-		if !ok {
-			continue
+		prev, seen := latest[r.Issuer]
+		if !seen || start.After(prev.start) || (start.Equal(prev.start) && reject) {
+			latest[r.Issuer] = decision{start, reject}
 		}
-		if vok, err := signer.VerifyDataIntegrityProof(approval, pub); err != nil || !vok {
-			continue
-		}
-
-		approvers[issuer] = true
 	}
-
-	out := make([]string, 0, len(approvers))
-	for did := range approvers {
-		out = append(out, did)
+	for _, d := range latest {
+		if d.reject {
+			return false, []string{}, nil
+		}
 	}
-	sort.Strings(out)
-	return len(approvers) >= opts.Threshold, out, nil
+	issuers := make([]string, 0, len(latest))
+	for did := range latest {
+		issuers = append(issuers, did)
+	}
+	sort.Strings(issuers)
+	out := []string{}
+	seenKeys := map[string]bool{}
+	for _, did := range issuers {
+		raw := keyMap[did]
+		if len(raw) == 0 && strings.HasPrefix(did, "did:key:") {
+			raw, _ = didKeyEd25519(did)
+		}
+		if len(raw) == 0 {
+			continue
+		}
+		k := string(raw)
+		if !seenKeys[k] {
+			seenKeys[k] = true
+			out = append(out, did)
+		}
+	}
+	return len(out) >= opts.Threshold, out, nil
 }
 
 // coerceEd25519 resolves an approver key entry, which may be an Ed25519 public-key
@@ -178,20 +235,4 @@ func coerceEd25519(entry any) (ed25519.PublicKey, bool) {
 		return ed25519.PublicKey(raw), true
 	}
 	return nil, false
-}
-
-func quorumWindowCurrent(cred map[string]any, moment time.Time) bool {
-	if vf, ok := cred["validFrom"].(string); ok && vf != "" {
-		t, err := parseISO(vf)
-		if err != nil || moment.Before(t) {
-			return false
-		}
-	}
-	if vu, ok := cred["validUntil"].(string); ok && vu != "" {
-		t, err := parseISO(vu)
-		if err != nil || moment.After(t) {
-			return false
-		}
-	}
-	return true
 }

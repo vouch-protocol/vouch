@@ -24,11 +24,11 @@
 *  **`vouch.keys`**: Identity generation (Ed25519/DID).
 *  **`vouch.signer`**: Core signing logic for JSON/HTTP.
 *  **`vouch.verifier`**: Verification logic.
-*  **`vouch.media.c2pa`**: **CRITICAL**. Wrapper around `c2pa-python` for Content Credentials.
+*  **`vouch.profiles.media.c2pa`**: **CRITICAL**. Wrapper around `c2pa-python` for Content Credentials.
   *  `MediaSigner`: Signs images with C2PA manifests.
   *  `MediaVerifier`: Verifies C2PA manifests.
-*  **`vouch.media.native`**: Fallback signature format (Ed25519) when C2PA is unavailable.
-*  **`vouch.media.badge`**: `BadgeFactory` generates visual QR codes.
+*  **`vouch.profiles.media.native`**: Fallback signature format (Ed25519) when C2PA is unavailable.
+*  **`vouch.profiles.media.badge`**: `BadgeFactory` generates visual QR codes.
 
 ### 📂 Scripts
 *  **`scripts/scribe.py`**: **Context maintenance tool**. Run this to generate AI context update prompts.
@@ -100,7 +100,7 @@ We have published 15 PADs to protect our IP.
 *  `sign(intent: dict) -> dict`: **(v1.0, preferred)** Returns a Verifiable Credential with a Data Integrity proof (`eddsa-jcs-2022`). Intent must include `action`, `target`, `resource`.
 *  `sign_hybrid(intent: dict) -> dict`: **(v1.0, optional PQ)** Returns a credential whose `proof` is an array of two Data Integrity proofs, one `eddsa-jcs-2022` and one `mldsa44-jcs-2024`, over the same document.
 
-### `vouch.media.c2pa.MediaSigner`
+### `vouch.profiles.media.c2pa.MediaSigner`
 *  `sign_image(source_path, output_path)`: Embeds C2PA manifest.
   *  **Note**: Requires X.509 cert chain (self-signed allowed for dev).
 
@@ -112,7 +112,7 @@ We have published 15 PADs to protect our IP.
 
 ## 7. Feature Deep Dives & Usage
 
-### 📸 Image Signing (`vouch.media.c2pa`)
+### 📸 Image Signing (`vouch.profiles.media.c2pa`)
 **Class**: `MediaSigner`
 *  **Purpose**: Embeds C2PA (Content Credentials) manifests into images/audio.
 *  **Key Dependencies**: `c2pa-python`, `cryptography` (for key handling).

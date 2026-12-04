@@ -1,7 +1,7 @@
 """Conformance runner: L1 through L3 must fully pass against the reference SDK."""
 
-from vouch import conformance
-from vouch.conformance import Status, run_conformance
+from vouch.tools import conformance
+from vouch.tools.conformance import Status, run_conformance
 
 
 def test_all_levels_pass():

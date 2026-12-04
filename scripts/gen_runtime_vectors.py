@@ -27,7 +27,7 @@ Every source of non-determinism is pinned by the ``pinned()`` context manager:
     the nth call returns the single byte ``(n + 1)`` repeated to the requested
     length. The counter resets every time ``pinned()`` is entered, so each
     builder is generated independently of the others' execution order.
-  * ``build_session_voucher`` (vouch/vc.py) reads ``datetime.now`` and a random
+  * ``build_session_voucher`` (vouch/credential.py) reads ``datetime.now`` and a random
     UUID; both are pinned so heartbeat and quorum vouchers are fully reproducible.
   * ``behavioral_attestation._now_ns`` is pinned for the audit samples (it never
     feeds ``digest()``, but pinning keeps any captured sample stable).
@@ -47,12 +47,13 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
-from vouch import behavioral_attestation as ba
-from vouch import canary as canary_mod
-from vouch import heartbeat as hb
-from vouch import merkle as merkle_mod
-from vouch import quorum as quorum_mod
-from vouch import trust_entropy as te
+from vouch.heartbeat import behavioral as ba
+from vouch.heartbeat import canary as canary_mod
+from vouch.heartbeat import session as hb_session
+from vouch.heartbeat import validator as hb_validator
+from vouch.crypto import merkle as merkle_mod
+from vouch.heartbeat import quorum as quorum_mod
+from vouch.heartbeat import trust as te
 
 # ---------------------------------------------------------------------------
 # Pinned constants
@@ -132,10 +133,10 @@ def pinned():
     # the CI matrix still runs; parenthesised context managers are 3.10+ grammar.
     with contextlib.ExitStack() as stack:
         stack.enter_context(mock.patch("os.urandom", side_effect=fake_urandom))
-        stack.enter_context(mock.patch("vouch.vc._new_uuid_urn", return_value=FIXED_URN))
-        stack.enter_context(mock.patch("vouch.vc.datetime", _PinnedDateTime))
+        stack.enter_context(mock.patch("vouch.credential._new_uuid_urn", return_value=FIXED_URN))
+        stack.enter_context(mock.patch("vouch.credential.datetime", _PinnedDateTime))
         stack.enter_context(
-            mock.patch("vouch.behavioral_attestation._now_ns", return_value=FIXED_NOW_NS)
+            mock.patch("vouch.heartbeat.behavioral._now_ns", return_value=FIXED_NOW_NS)
         )
         yield
 
@@ -353,7 +354,7 @@ def build_merkle_vector() -> dict:
             "The three-leaf case exercises odd-level promotion (RFC 6962 shape): the "
             "unpaired node moves up unchanged, so a repeated last leaf changes the root."
         ),
-        "module": "vouch.merkle",
+        "module": "vouch.crypto.merkle",
         "spec_reference": "Specification 11.3",
         "version": "1.0",
         "cases": cases,
@@ -424,7 +425,7 @@ def build_canary_vector() -> dict:
             "case advances three intervals with pinned secrets; the verifier case "
             "stays intact for two heartbeats then rejects a non-matching reveal."
         ),
-        "module": "vouch.canary",
+        "module": "vouch.heartbeat.canary",
         "spec_reference": "Specification 11.7",
         "version": "1.0",
         "pinned": {"os_urandom": OS_URANDOM_RULE},
@@ -543,23 +544,25 @@ def build_behavioral_attestation_vector() -> dict:
             "reference aggregators; the validate cases give one valid and three "
             "invalid digests (validate raises on the invalid ones)."
         ),
-        "module": "vouch.behavioral_attestation",
+        "module": "vouch.heartbeat.behavioral",
         "spec_reference": "Specification 11.3",
         "version": "1.0",
         "cases": cases,
     }
 
 
-def _heartbeat_session(session_id: str) -> hb.HeartbeatSession:
+def _heartbeat_session(session_id: str) -> hb_session.HeartbeatSession:
     collector = ba.BehavioralCollector()
     collector.record_api_call(
         "https://api.example.com/orders", tokens=100, resource="order:1", drift=0.05
     )
-    session = hb.HeartbeatSession(
+    session = hb_session.HeartbeatSession(
         subject_did="did:web:agent.example.com",
         session_id=session_id,
         collector=collector,
         signer=_VECTOR_AGENT,
+        # The agent's first session (a lineage store made with its key).
+        predecessor="genesis",
     )
     session.record_action(b"submit_claim:HC-001")
     session.record_action(b"read:order:1")
@@ -575,7 +578,7 @@ def build_heartbeat_vector() -> dict:
     session.record_action(b"update:user:7")
     req1 = session.build_request(now=FIXED_NOW + timedelta(seconds=60)).to_dict()
 
-    validator = hb.HeartbeatValidator(
+    validator = hb_validator.HeartbeatValidator(
         validator_did="did:web:validator.example.com",
         key_resolver=_vector_key_resolver,
         clock=_CLOCK,
@@ -585,7 +588,7 @@ def build_heartbeat_vector() -> dict:
 
     # The agent re-signs its own edited request, so the canary check is what
     # rejects it.
-    edited = hb.HeartbeatRequest.from_dict(req1)
+    edited = hb_session.HeartbeatRequest.from_dict(req1)
     edited.canary_reveal = _multibase(bytes([0xFF]) * 32)
     tampered = edited.to_dict(resign=_VECTOR_AGENT)
     _CLOCK.now = FIXED_NOW + timedelta(seconds=60)
@@ -643,7 +646,7 @@ def build_heartbeat_vector() -> dict:
 
 
 def _quorum_validators() -> list:
-    v1 = hb.HeartbeatValidator(
+    v1 = hb_validator.HeartbeatValidator(
         validator_did="did:web:policy.example.com",
         key_resolver=_vector_key_resolver,
         clock=_CLOCK,
@@ -651,7 +654,7 @@ def _quorum_validators() -> list:
         decay_lambda=0.01,
         scope=["agent_actions", "read"],
     )
-    v2 = hb.HeartbeatValidator(
+    v2 = hb_validator.HeartbeatValidator(
         validator_did="did:web:behavioral.example.com",
         key_resolver=_vector_key_resolver,
         clock=_CLOCK,
@@ -659,7 +662,7 @@ def _quorum_validators() -> list:
         decay_lambda=0.02,
         scope=["agent_actions", "write"],
     )
-    v3 = hb.HeartbeatValidator(
+    v3 = hb_validator.HeartbeatValidator(
         validator_did="did:web:budget.example.com",
         key_resolver=_vector_key_resolver,
         clock=_CLOCK,
@@ -706,7 +709,7 @@ def build_quorum_vector() -> dict:
     _CLOCK.now = FIXED_NOW
     reject_quorum.validate(setup_request)
     follow_up = reject_session.build_request(now=FIXED_NOW + timedelta(seconds=60)).to_dict()
-    edited = hb.HeartbeatRequest.from_dict(follow_up)
+    edited = hb_session.HeartbeatRequest.from_dict(follow_up)
     edited.canary_reveal = _multibase(bytes([0xFF]) * 32)
     tampered = edited.to_dict(resign=_VECTOR_AGENT)
     _CLOCK.now = FIXED_NOW + timedelta(seconds=60)
@@ -759,7 +762,7 @@ def build_quorum_vector() -> dict:
             "id/validFrom/validUntil come from the pinned clock and UUID. The rejection "
             "case breaks the canary chain so votes fall below the threshold."
         ),
-        "module": "vouch.quorum",
+        "module": "vouch.heartbeat.quorum",
         "spec_reference": "Specification 11.6",
         "version": "1.0",
         "pinned": {"now": FIXED_NOW_ISO, "uuid": FIXED_URN, "os_urandom": OS_URANDOM_RULE},

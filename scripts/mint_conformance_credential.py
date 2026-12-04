@@ -36,7 +36,8 @@ import json
 import os
 import sys
 
-from vouch import Signer, multikey
+from vouch import Signer
+from vouch.crypto import multikey
 
 # A conformance pass is for a specific version, re-test on new releases. One year
 # keeps a stale pass from lingering; the verifier requires a validUntil.
@@ -166,7 +167,7 @@ def main(argv: list[str] | None = None) -> int:
     mldsa_public = None
     sec_b64 = os.getenv("VOUCH_CONFORMANCE_MLDSA_SECRET")
     if sec_b64:
-        from vouch.mldsa_check import mldsa44_public_from_secret
+        from vouch.crypto.mldsa_check import mldsa44_public_from_secret
 
         try:
             mldsa_secret = base64.b64decode(sec_b64, validate=True)

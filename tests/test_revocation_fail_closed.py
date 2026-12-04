@@ -7,8 +7,8 @@ import time
 
 import pytest
 
-from vouch import revocation as rv
-from vouch.revocation import (
+from vouch.status import registry as rv
+from vouch.status.registry import (
     HTTPRevocationStore,
     MemoryRevocationStore,
     RedisRevocationStore,
@@ -208,7 +208,7 @@ def test_odd_did_web_hosts_are_refused_without_a_fetch(did):
 
 
 def test_default_transport_goes_through_ssrf(monkeypatch):
-    from vouch import ssrf
+    from vouch.net import ssrf
 
     calls = []
 

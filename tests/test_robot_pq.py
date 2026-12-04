@@ -3,7 +3,7 @@
 import unittest
 
 from vouch import Signer, generate_identity
-from vouch.robotics import (
+from vouch.profiles.robotics import (
     CLASSICAL_CRYPTOSUITE,
     HYBRID_CRYPTOSUITE,
     POST_QUANTUM_CRYPTOSUITE,
@@ -15,7 +15,7 @@ from vouch.robotics import (
     verify_pq,
     verify_robot_credential,
 )
-from vouch.robotics.identity import ROBOT_IDENTITY_TYPE
+from vouch.profiles.robotics.identity import ROBOT_IDENTITY_TYPE
 
 
 def _robot(domain="robot.example.com"):
@@ -53,7 +53,7 @@ class TestPQSigning(unittest.TestCase):
 
     def test_pre_alignment_composite_credential_is_still_recognized_and_verified(self):
         """A robot credential fielded under the composite keeps verifying."""
-        from vouch import data_integrity_hybrid
+        from vouch.crypto import data_integrity_hybrid
 
         classical = mint_robot_identity(
             self.robot, self.root, make="Acme", model="AR-7", serial="SN-1"
@@ -70,7 +70,9 @@ class TestPQSigning(unittest.TestCase):
         self.assertTrue(is_pq(body))
         self.assertTrue(verify_pq(body, self.kp.public_key_jwk, ml_pub))
         self.assertTrue(
-            verify_robot_credential(body, self.kp.public_key_jwk, mldsa44_public_key=ml_pub)
+            verify_robot_credential(
+                body, {self.kp.did: self.kp.public_key_jwk}, mldsa44_public_key=ml_pub
+            )
         )
 
     def test_pq_credential_verifies(self):
@@ -105,7 +107,7 @@ class TestDualVerify(unittest.TestCase):
             self.robot, self.root, make="Acme", model="AR-7", serial="S"
         )
         self.assertFalse(is_pq(classical))
-        self.assertTrue(verify_robot_credential(classical, self.kp.public_key_jwk))
+        self.assertTrue(verify_robot_credential(classical, {self.kp.did: self.kp.public_key_jwk}))
 
     def test_dual_verify_handles_hybrid(self):
         classical = mint_robot_identity(
@@ -114,7 +116,9 @@ class TestDualVerify(unittest.TestCase):
         pq = sign_pq(classical, self.robot)
         ml_pub = self.robot.public_key_mldsa44()
         self.assertTrue(
-            verify_robot_credential(pq, self.kp.public_key_jwk, mldsa44_public_key=ml_pub)
+            verify_robot_credential(
+                pq, {self.kp.did: self.kp.public_key_jwk}, mldsa44_public_key=ml_pub
+            )
         )
 
     def test_hybrid_without_pq_key_is_refused(self):
@@ -122,7 +126,7 @@ class TestDualVerify(unittest.TestCase):
             self.robot, self.root, make="Acme", model="AR-7", serial="S"
         )
         pq = sign_pq(classical, self.robot)
-        self.assertFalse(verify_robot_credential(pq, self.kp.public_key_jwk))
+        self.assertFalse(verify_robot_credential(pq, {self.kp.did: self.kp.public_key_jwk}))
 
     def test_stripped_pq_proof_set_is_not_downgraded_to_classical(self):
         """A post-quantum proof set stripped to its lone Ed25519 proof must not
@@ -151,12 +155,14 @@ class TestDualVerify(unittest.TestCase):
         # A caller that requires post-quantum (passes the ML-DSA-44 key) must
         # reject the downgraded credential.
         self.assertFalse(
-            verify_robot_credential(stripped, self.kp.public_key_jwk, mldsa44_public_key=ml_pub)
+            verify_robot_credential(
+                stripped, {self.kp.did: self.kp.public_key_jwk}, mldsa44_public_key=ml_pub
+            )
         )
 
         # A caller that accepts classical credentials (no ML-DSA-44 key) still
         # verifies the genuine extracted Ed25519 proof.
-        self.assertTrue(verify_robot_credential(stripped, self.kp.public_key_jwk))
+        self.assertTrue(verify_robot_credential(stripped, {self.kp.did: self.kp.public_key_jwk}))
 
 
 class TestMigration(unittest.TestCase):
@@ -173,7 +179,9 @@ class TestMigration(unittest.TestCase):
         self.assertEqual(migrated["type"], classical["type"])
         ml_pub = robot.public_key_mldsa44()
         self.assertTrue(
-            verify_robot_credential(migrated, kp.public_key_jwk, mldsa44_public_key=ml_pub)
+            verify_robot_credential(
+                migrated, {kp.did: kp.public_key_jwk}, mldsa44_public_key=ml_pub
+            )
         )
 
 

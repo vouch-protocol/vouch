@@ -9,7 +9,7 @@ Run:  python examples/root_of_trust_demo.py
 """
 
 from vouch.signer import Signer
-from vouch.root_of_trust import (
+from vouch.identity.root_of_trust import (
     ACTION_ISSUE_AGENT_IDENTITY,
     build_agent_identity,
     build_recognized_issuer,

@@ -165,7 +165,10 @@ grant = vouch.delegate(
 )
 
 # Every action the agent signs is chained under the grant.
-agent.tools = vouch.protect([submit_claim], parent=grant)
+agent.tools = vouch.sign_tools(
+    [submit_claim], parent=grant,
+    action="submit_claim", target="claim:HC-001", resource="orders/{claim_id}",
+)
 ```
 
 `parent=` also works on `@signed` and `sign_intent`.
@@ -181,7 +184,10 @@ sub = vouch.delegate(
 )
 handoff = vouch.grant_chain(grant, sub)   # a list of grants, root first
 # On the sub-agent, with its own identity:
-sub_tools = vouch.protect([submit_claim], parent=handoff)
+sub_tools = vouch.sign_tools(
+    [submit_claim], parent=handoff,
+    action="submit_claim", target="claim:HC-001", resource="orders/{claim_id}",
+)
 ```
 
 `Agent.delegate(..., parent_credential=...)` does the same on an `Agent`. In
@@ -270,12 +276,20 @@ vouch trust cfo.example.com
 vouch verify credential.json
 ```
 
-`vouch.verify(action)` with no `trusted_roots` reads the same saved list
-(`~/.vouch/trusted_roots`). Services set `VOUCH_TRUSTED_ROOTS` instead, comma
-separated, which wins over the file. A credential that carries a chain and
-finds no trusted roots anywhere is refused, and the message names the chain's
-root and the `vouch trust` command that fixes it. A credential with no chain
-needs no roots.
+`vouch trust` writes the root into `trust.roots` of `~/.vouch/policy.json`
+(or `$VOUCH_DIR/policy.json`), and the command-line tools read it. The Python
+and TypeScript libraries read only what you hand them: pass `trusted_roots=`, or
+a policy with `trust.roots` (`vouch.verify(action, policy="vouch-policy.json")`).
+Services keep `trust.roots` in their `vouch-policy.json`. `vouch verify` also
+takes `--trust ROOT` and `--policy FILE`. A credential that carries a chain and
+finds no trusted roots is refused, and the message names the chain's root and
+the `vouch trust` command that fixes it. A credential with no chain needs no
+roots.
+
+A guard (`vouch.guard.Guard`) applies the same idea from the policy file: with
+`trust.roots` set, an unlisted issuer that holds a delegation chain from a root
+is accepted within its grant, and a credential with no chain is accepted only
+from a root itself.
 
 The same idea in the other SDKs:
 
@@ -454,4 +468,4 @@ after expiry.
 ### Single-use delegation
 Set a short `validUntil` on the grant. Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can never be used twice. If you run more than one server, give them one shared store. For several
 servers, pass the shared store as `replay_store=`
-(`vouch.nonce.RedisNonceTracker`).
+(`vouch.replay.RedisNonceTracker`).

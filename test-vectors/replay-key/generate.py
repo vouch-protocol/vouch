@@ -20,7 +20,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from vouch.nonce import replay_key
+from vouch.replay import replay_key
 
 CASES = [
     ("did:key", "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK", "z" + "3" * 87),
@@ -43,7 +43,7 @@ def main() -> None:
     for name, issuer, proof_value in CASES:
         key = replay_key(issuer, proof_value)
         if key != _independent(issuer, proof_value):
-            raise SystemExit(f"{name}: vouch.nonce.replay_key disagrees with the definition")
+            raise SystemExit(f"{name}: vouch.replay.replay_key disagrees with the definition")
         cases.append({"name": name, "issuer": issuer, "proofValue": proof_value, "key": key})
     keys = [c["key"] for c in cases]
     if len(set(keys)) != len(keys):

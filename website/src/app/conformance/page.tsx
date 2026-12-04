@@ -44,7 +44,7 @@ const LEVELS: Level[] = [
             'Production deployments with LLM-driven agents. Capability bounds and revocation are required.',
         must: [
             'Everything from L1',
-            'Identity Sidecar pattern: signing key isolated from the LLM, intent allow-list enforced before signing',
+            'Identity Sidecar pattern: signing key isolated from the LLM, rules from the policy file enforced before signing',
             'Delegation chains that narrow on every dimension and start at a trusted root, with no fixed depth limit',
             'BitstringStatusList status, checked by default and refused when it cannot be checked',
             'Structured rejection codes for sidecar refusals',
@@ -180,7 +180,7 @@ export default function ConformancePage() {
                         highest level it fully passes. It runs anywhere after an install:
                     </p>
                     <pre className="bg-ink text-parchment font-mono text-[0.78rem] leading-relaxed p-5 overflow-x-auto max-w-3xl mb-6">{`pip install vouch-protocol
-python -m vouch.conformance`}</pre>
+python -m vouch.tools.conformance`}</pre>
                     <div className="flex flex-wrap gap-4">
                         <Link
                             href="https://github.com/vouch-protocol/vouch/tree/main/test-vectors"

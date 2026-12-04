@@ -223,7 +223,7 @@ final class VouchFleetTests: XCTestCase {
         for (k, v) in extra { intent[k] = v }
         subject["intent"] = intent
         cred["credentialSubject"] = subject
-        let text = String(decoding: try JSONSerialization.data(withJSONObject: cred), as: UTF8.self)
+        let text = String(decoding: try JSONSerialization.data(withJSONObject: cred, options: [.sortedKeys]), as: UTF8.self)
         return try Vouch.sign(text, seed: who.seedData, verificationMethod: "\(who.did)#key-1", created: from)
     }
 

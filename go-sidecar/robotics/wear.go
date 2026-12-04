@@ -24,8 +24,8 @@
 package robotics
 
 import (
-	"crypto/ed25519"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
@@ -61,7 +61,7 @@ func BuildWearAttestation(robotSigner *signer.Signer, opts BuildWearAttestationO
 	if opts.RobotDID == "" {
 		return nil, errors.New("robotics: robot_did is required")
 	}
-	if opts.WearLevel < 0.0 || opts.WearLevel > 1.0 {
+	if !(opts.WearLevel >= 0.0 && opts.WearLevel <= 1.0) {
 		return nil, errors.New("robotics: wear_level must be between 0.0 and 1.0")
 	}
 
@@ -93,52 +93,74 @@ func BuildWearAttestation(robotSigner *signer.Signer, opts BuildWearAttestationO
 		"validFrom":         iso(issued),
 		"credentialSubject": subject,
 	}
+	if err := signer.CheckLifetime(opts.ValidSeconds); err != nil {
+		return nil, err
+	}
 	if opts.ValidSeconds > 0 {
 		cred["validUntil"] = iso(issued.Add(time.Duration(opts.ValidSeconds) * time.Second))
 	}
 	return robotSigner.AttachProof(cred)
 }
 
-// VerifyWearAttestation verifies a RobotWearAttestation: the robot's proof, that
-// the issuer is the robot, and that the wear level is in range. Returns (ok,
-// credentialSubject).
-func VerifyWearAttestation(cred map[string]any, pub ed25519.PublicKey) (bool, map[string]any) {
-	ok, subject := verifyTyped(cred, pub, WearAttestationType)
-	if !ok || subject == nil {
+// VerifyWearAttestation verifies a RobotWearAttestation: the proof bound to the
+// robot as issuer (who must also be credentialSubject.id), validFrom present
+// and the window current at now (zero = host clock), and a finite wear level in
+// [0, 1]. Returns (ok, credentialSubject).
+func VerifyWearAttestation(cred map[string]any, keys Keys, now time.Time) (bool, map[string]any) {
+	r := verifyBound(cred, keys, WearAttestationType, WindowFromRequired, now)
+	if !selfAttested(r) {
 		return false, nil
 	}
-	issuer, _ := cred["issuer"].(string)
-	id, _ := subject["id"].(string)
-	if issuer != id {
-		return false, nil
-	}
-	level, ok := scopeNum(subject, "wearLevel")
+	level, ok := FiniteNumber(r.Subject["wearLevel"])
 	if !ok || level < 0.0 || level > 1.0 {
 		return false, nil
 	}
-	return true, subject
+	return true, r.Subject
 }
 
 // VerifyWearChain verifies an ordered wear history: each attestation verifies
-// under the robot's key, and each one after the first links to the previous by
-// its proof value. Returns (ok, latestSubject).
-func VerifyWearChain(attestations []map[string]any, pub ed25519.PublicKey) (bool, map[string]any) {
+// under the same robot, each one after the first links to the previous by its
+// proof value, and they are in time order. Each earlier attestation must still
+// have been valid when the next was made, and the last at now (zero = host
+// clock). Returns (ok, latestSubject).
+func VerifyWearChain(attestations []map[string]any, keys Keys, now time.Time) (bool, map[string]any) {
 	if len(attestations) == 0 {
 		return false, nil
 	}
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
 	prevProof := ""
+	robot := ""
+	var prevTime *time.Time
 	var latest map[string]any
-	for _, att := range attestations {
-		ok, subject := VerifyWearAttestation(att, pub)
-		if !ok || subject == nil {
-			return false, nil
-		}
-		if prevProof != "" {
-			linked, _ := subject["prevProof"].(string)
-			if linked != prevProof {
+	for i, att := range attestations {
+		at := now
+		if i+1 < len(attestations) {
+			t, ok := TimeOf(attestations[i+1]["validFrom"])
+			if !ok {
 				return false, nil
 			}
+			at = t
 		}
+		ok, subject := VerifyWearAttestation(att, keys, at)
+		if !ok {
+			return false, nil
+		}
+		id, _ := subject["id"].(string)
+		if robot == "" {
+			robot = id
+		} else if id != robot {
+			return false, nil
+		}
+		if i > 0 && subject["prevProof"] != prevProof {
+			return false, nil
+		}
+		t, ok := TimeOf(att["validFrom"])
+		if !ok || (prevTime != nil && t.Before(*prevTime)) {
+			return false, nil
+		}
+		prevTime = &t
 		proof, _ := att["proof"].(map[string]any)
 		prevProof, _ = proof["proofValue"].(string)
 		latest = subject
@@ -152,8 +174,13 @@ func VerifyWearChain(attestations []map[string]any, pub ed25519.PublicKey) (bool
 // scope (never broader on any dimension), so the same attenuation check the rest
 // of Vouch uses accepts it. A wear level of 0 returns the caps unchanged.
 func AttenuateForWear(scope map[string]any, wearLevel float64) (map[string]any, error) {
-	if wearLevel < 0.0 || wearLevel > 1.0 {
+	// Written so NaN fails it: a NaN wear level would turn every cap into NaN,
+	// which a NaN-unaware check would then ignore.
+	if !(wearLevel >= 0.0 && wearLevel <= 1.0) {
 		return nil, errors.New("robotics: wear_level must be between 0.0 and 1.0")
+	}
+	if problems := ScopeProblems(scope); len(problems) > 0 {
+		return nil, errors.New("robotics: " + strings.Join(problems, "; "))
 	}
 	factor := 1.0 - wearLevel
 	narrowed := make(map[string]any, len(scope))

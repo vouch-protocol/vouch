@@ -16,8 +16,8 @@ Prerequisites:
     pip install vouch-protocol google-cloud-logging google-genai
 
 Environment Variables:
-    VOUCH_PRIVATE_KEY: JWK JSON string for signing
-    VOUCH_DID: Agent DID (e.g., did:vouch:abc123)
+    VOUCH_KEY: where the signing key is (a key file, or the private JWK itself)
+    VOUCH_DID: Agent DID (e.g., did:web:agent.example.com)
     GOOGLE_APPLICATION_CREDENTIALS: Path to GCP service account JSON
 """
 
@@ -146,7 +146,7 @@ def main():
 
     # Step 3: Protect the tools
     tools = [get_account_balance, transfer_funds, delete_account]
-    protected_tools = integrator.protect(tools)
+    protected_tools = integrator.sign_tools(tools)
 
     # Get the protected versions
     protected_balance = protected_tools[0]

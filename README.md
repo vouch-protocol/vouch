@@ -48,7 +48,7 @@ Prefer to do it by hand? It is three commands:
 ```bash
 pip install vouch-protocol
 
-# One command to configure SSH signing + Vouch branding
+# One command to configure SSH signing + Vouch Protocol branding
 vouch git init
 
 # All future commits are now signed. GitHub shows ✅ Verified once the signing key
@@ -57,79 +57,75 @@ vouch git init
 git commit -m "Secure commit"
 ```
 
-Setting up an agent instead of git signing? `vouch onboard --quick` generates a working identity, allow-list, verifier, and heartbeat config in one command.
+Setting up an agent instead of git signing? `vouch onboard --quick` makes a working identity, a `vouch-policy.json`, a verifier and a heartbeat setup in one command.
 
 ---
 
-## What's New in v1.0
-
-Vouch Protocol v1.0 aligns directly with the open standard:
-
-- **Verifiable Credentials** as the credential format (replacing v0.x JWS tokens).
-- **Data Integrity proofs** with the `eddsa-jcs-2022` cryptosuite (no JOSE, no Base64-wrapped payload, the credential remains human-readable JSON).
-- **Multikey verification methods** in DID Documents (algorithm-agnostic, ML-DSA-44 ready).
-- **Post-quantum profile** as a Data Integrity proof set: the credential carries two independent proofs, `eddsa-jcs-2022` and `mldsa44-jcs-2024`, an optional add-on for regulated deployments aligning with NIST CNSA 2.0 / NSM-10 timelines.
-- **Three-way cross-implementation interop** verified across Python, TypeScript, and Go.
-
-Credentials are issued with `Signer.sign()` and checked with `Verifier.verify()`. See the Specification at [vouch-protocol.com/specs/SPEC/](https://vouch-protocol.com/specs/SPEC/) for the full specification.
-
----
+## What Vouch Protocol is
 
 > **The Open Standard for AI Agent Identity & Accountability**
-> 
-> When Anthropic launched MCP, they solved "how agents call tools." 
+>
+> When Anthropic launched MCP, they solved "how agents call tools."
 > They didn't solve "how we TRUST those agents."
-> 
+>
 > **Vouch Protocol is the SSL certificate for AI agents.**
 
-Vouch is not one tool, it is a set of them. Here is the whole map.
+Vouch Protocol is not one tool, it is a set of them. Here is the whole map.
 
 ### On the command line
-- **`vouch init`** generate an agent identity (a DID, an Ed25519 key and a post-quantum key). On its own it makes a did:key, which needs nothing hosted; `--domain` makes a did:web, whose DID document `vouch did-document` prints. `vouch whoami` prints the saved DID.
+- **`vouch init`** makes an agent identity (a DID, an Ed25519 key and a post-quantum key). On its own it makes a did:key, which needs nothing hosted. `--domain` makes a did:web, whose DID document `vouch did-document` prints. `vouch whoami` prints the saved DID.
 - **`vouch sign` / `vouch verify`** sign a payload and verify it.
-- **`vouch sidecar`** run the signing sidecar, which holds your agent's key so the model never has it. The caller chooses how long each credential stays valid. It opens passphrase-locked identities, and `--kms` signs with a key in AWS KMS or Google Cloud KMS.
-- **`vouch validator`** run a heartbeat validator: agents send a signed heartbeat at every interval and get back a short-lived session voucher.
-- **`vouch git`** sign every git commit cryptographically, set up in one command, with a verified badge for your README.
-- **`vouch run`** start an agent inside a file-access fence on Linux: `vouch run -- python agent.py`. The kernel lets it reach its workspace and the paths you list, and keeps your keys out of its reach. See [Fenced runs](docs/fenced-run.md).
-- **`vouch scan`** find leaked Vouch key material in your code before it ships (a private key in a file, a seed in an env var, a DID document that accidentally carries a private key).
-- **`vouch attribute`** separate who wrote which line. When an AI assistant and a human both edit a file, this records the AI's lines under the AI's own key and your lines under yours, so when a line causes an incident you can prove which of you wrote it. See [the Claude Code integration](vouch/integrations/claude-code/README.md).
-- **`vouch media`** sign images, with C2PA support.
+- **`vouch policy init` / `vouch policy check`** write a starter `vouch-policy.json` and tell you every problem in one.
+- **`vouch sidecar`** runs the signing sidecar, which holds your agent's key so the model never has it. See [the sidecar](#the-signing-sidecar).
+- **`vouch validator`** runs a heartbeat validator: agents send a signed heartbeat at every interval and get back a short-lived session voucher.
+- **`vouch git`** signs every git commit cryptographically, set up in one command, with a verified badge for your README.
+- **`vouch run`** starts an agent inside a file-access fence on Linux: `vouch run -- python agent.py`. The kernel lets it reach its workspace and the paths you list, and keeps your keys out of its reach. See [Fenced runs](docs/fenced-run.md).
+- **`vouch scan`** finds leaked key material in your code before it ships (a private key in a file, a seed in an env var, a DID document that accidentally carries a private key).
+- **`vouch attribute`** separates who wrote which line. When an AI assistant and a human both edit a file, this records the AI's lines under the AI's own key and your lines under yours, so when a line causes an incident you can prove which of you wrote it. See [the Claude Code integration](vouch/integrations/claude_code/README.md).
+- **`vouch media`** signs images (with C2PA support) and runs the media server (`vouch media serve`).
 
 ### For your agents
-- **MCP server (`vouch-mcp`)** a standalone Model Context Protocol server so any MCP client (Claude Desktop, Cursor, any agent) can create an identity, sign and verify credentials, scan for leaked keys, and decode DIDs, out of the box.
-- **Identity Sidecar** keeps signing keys out of the model's context, so a prompt injection cannot read them.
-- **Vouch Shield** a runtime check that inspects every tool call against your rules, like a customs officer at the door.
+- **One guard for every receiving side.** `vouch.guard.Guard` decides whether a call may run, and the MCP, FastAPI, Hasura, A2A, OpenAI and plain-function adapters are thin layers over it. It reads one [policy file](#one-policy-file).
+- **MCP signer (`vouch-mcp-signer`)** a Model Context Protocol server so any MCP client (Claude Desktop, Cursor, any agent) can create an identity, sign and verify credentials, scan for leaked keys and decode DIDs, out of the box.
+- **Signing sidecar** keeps signing keys out of the model's context, so a prompt injection cannot read them.
 - **Continuous trust** heartbeats and session vouchers, so trust is a live signal that has to be renewed, not a badge that is issued once and trusted forever.
 - **Authority freshness** a signed authority state with a counter that only goes up, so a state change (a fraud signal, a suspended mandate) collapses the acceptable freshness window to now for a high-consequence action, even when time-decay trust still passes. See [docs/authority-freshness.md](docs/authority-freshness.md).
 
 ### Framework integrations
-Standalone packages that drop Vouch into the agent framework you already use. Each one issues a verifiable credential for a tool call, with optional delegation back to a human principal.
-- **`vouch-langchain`** a LangChain tool that signs each tool call before it leaves the agent.
-- **`vouch-langgraph`** signs LangGraph tool calls and graph nodes, so a signed trail runs across the whole graph.
-- **`vouch-crewai`** a CrewAI tool, with supervisor-to-worker delegation that can only narrow authority, never widen it.
-- **`vouch-a2a`** binds an A2A (Agent2Agent) Agent Card to a Vouch identity, so two agents can verify each other before they collaborate.
-- **`vouch-goose`** registers the Vouch MCP server as an extension for Block's Goose agent, so a Goose session can sign and verify out of the box.
-- **`vouch-mlflow`** signs an MLflow model artifact at registration time, bound to a content digest so any change to the weights breaks the signature.
-- **`vouch-safetensors`** embeds a credential in a `.safetensors` header, complementary to OpenSSF Model Signing, so a model carries who produced it.
-
-The standalone **`vouch-mcp`** package above ships alongside these.
+Each framework has an extra of the same name on the one package. Each one issues a credential for a tool call, with optional delegation back to a human principal.
+- **`vouch-protocol[langchain]`** signs each LangChain tool call, sync or async, before the tool runs.
+- **`vouch-protocol[langgraph]`** signs LangGraph tool calls and graph nodes, so a signed trail runs across the whole graph.
+- **`vouch-protocol[crewai]`** a CrewAI tool, with supervisor-to-worker delegation that can only narrow authority, never widen it.
+- **`vouch-protocol[a2a]`** binds an A2A (Agent2Agent) Agent Card to an identity, so two agents can verify each other before they collaborate.
+- **`vouch-protocol[openai]`** signs OpenAI function calls and checks them on the other side.
+- **`vouch-protocol[goose]`** registers the MCP signer as an extension for Block's Goose agent, so a Goose session can sign and verify out of the box.
+- **`vouch-protocol[mlflow]`** signs an MLflow model artifact at registration time, bound to a content digest so any change to the weights breaks the signature.
+- **`vouch-protocol[safetensors]`** embeds a credential in a `.safetensors` header, complementary to OpenSSF Model Signing, so a model carries who produced it.
 
 ### SDKs, in the language you use
-Python, TypeScript, and Go are the full reference implementations. A Rust core with idiomatic Swift, JVM (Java and Kotlin), .NET, and C wrappers shares one codebase, so every language produces byte-identical output, verified against shared test vectors. A WebAssembly build is included for the browser and the edge. See the table further down for status per language.
+Python, TypeScript, and Go are the full reference implementations. A Rust core with idiomatic Swift, JVM (Java and Kotlin), .NET, and C wrappers shares one codebase, so every language produces byte-identical output, verified against shared test vectors. A WebAssembly build is included for the browser and the edge.
+
+| Language | Where | What it is |
+|---|---|---|
+| Python | `pip install vouch-protocol` | The reference implementation, the command line, the guards, the servers |
+| TypeScript | `@vouch-protocol-official/sdk` | The SDK, the guard engine, robotics, and the sidecar launcher |
+| Go | `go-sidecar/` | The signing sidecar, the signer and robotics packages |
+| Rust | `core/vouch-core` | The canonical crypto and decision code the bindings share |
+| Swift, JVM, .NET, C++, WebAssembly | `sdks/`, `core/wasm` | Wrappers over the Rust core |
 
 ### Robots and embodied agents
-A robot is an agent with a body, so identity and accountability matter even more once it can cause physical harm. The `vouch.robotics` module ships six capabilities on the same `eddsa-jcs-2022` credentials as the rest of Vouch: hardware-rooted identity (bound to a TPM or secure element, so it cannot be cloned to other hardware), model and config provenance (re-signable on every OTA update), physical capability scope (force, speed, a tighter cap near humans, allowed zones, and shift windows, checked before each actuation, with narrow-only delegation), a robot-to-robot trust handshake, an encrypted tamper-evident black box with a verifiable kill switch, and a scannable offline passport. All six are implemented in Python, TypeScript, Go, and the Rust core, which flows to the Swift, Kotlin/JVM, .NET, C/C++, and WebAssembly wrappers, so a robotics credential signed in one language verifies in every other. Fifteen further capabilities round out the set: a living-trust heartbeat (a signed per-interval motion summary whose trust decays unless it is renewed in-envelope), two-level credential revocation (per-credential status lists and whole-DID kill), an accountable safety record (a tamper-evident incident ledger summarized into a portable signed record), signed perception provenance (each captured sensor frame's hash bound to the robot's key and hash-linked, so a robot can prove what its sensors saw and a substituted frame is detectable), an offline delegation lease (a short-lived, scope-bounded grant a disconnected robot verifies and acts on with no network call, nesting across vendors), a physical quorum (a cryptographic two-person rule requiring M of N attested approvers for a high-consequence action), lifecycle credentials (ownership transfer that chains into a verifiable chain of custody, key rotation that forms a key history, and a signed decommission that retires the robot), a regulatory conformance profile (a machine-checkable mapping from a robot's credentials to the clauses of ISO 10218 and 15066, the EU Machinery Regulation, the EU AI Act, and UL 3300, with a deterministic checker and a signed conformance attestation), post-quantum signing by default (robot credentials carry a proof set with an Ed25519 proof and an ML-DSA-44 proof, with backward-compatible verification, so a robot stays unforgeable across its decade-long life), and cross-embodiment identity continuity (an agent identity that moves between robot bodies, with an embodiment credential re-binding to each body's hardware root and a continuity chain that proves the same accountable agent persisted, plus a fork check), a physical custody handoff chain (a signed record of who accepted custody of a task or object at each hop across human and robot actors, so an incident traces to the exact hop and an attested condition localizes damage to the holder responsible), bounded infrastructure access (an operator-signed grant naming a resource, its permitted operations, an optional zone, and a time window, which a robot pairs with a signed request the resource authorizes offline, so a robot can open a door or dock at a charger with a tamper-evident, attributable, shrink-only record), fused-sensor provenance (a signed attestation binding a robot's fused world model to the exact set of input frame hashes and the fusion method that produced it, so a manipulated fusion result or a dropped input is detectable and every fused input traces to a frame the robot recorded), wear and degradation attestation (a robot signs its own wear level bound to its identity and hash-linked over time, and a deterministic rule narrows its physical capability scope as it degrades, so a worn robot operates inside a tighter, verifiable envelope than the static limit it shipped with), and bystander-consent evidence (a robot binds the basis for capturing people, an explicit token, posted notice, a legitimate interest, or a redaction it applied, to the capture itself by its hash, holding only hashes and never anyone's identifying data, and a bystander can sign consent bound to one capture so it cannot be replayed to another), implemented across the same languages and pinned by the shared interop vector. See [docs/robotics.md](docs/robotics.md) and the defensive disclosures PAD-064 through PAD-070, PAD-076 through PAD-084, and PAD-087 through PAD-094.
+A robot is an agent with a body, so identity and accountability matter even more once it can cause physical harm. See [Robots](#robots-across-languages) below.
 
 ### Inside your AI tools
-- **Claude Skill**, **OpenAI Custom GPT**, and **Gemini Gem** packages that teach your AI assistant how to add Vouch to your code, running on your own AI subscription.
+- **Claude Skill**, **OpenAI Custom GPT**, and **Gemini Gem** packages that teach your AI assistant how to add Vouch Protocol to your code, running on your own AI subscription.
 
 ### Media and the web
-- **C2PA Content Credentials** for images.
+- **C2PA Content Credentials** for images, with trust anchors you choose. See [C2PA](#c2pa-content-credentials).
 - **Vouch Sonic** an audio watermark that carries provenance through sound.
-- **Browser extension** for Chrome and Edge that signs and verifies content on the page.
+- **Browser extension** for Chrome and Edge that signs and verifies content on the page, through the signing sidecar.
 
 ### For your repositories
-- **Gatekeeper GitHub App** verifies commit signatures on every pull request and blocks leaked Vouch keys before they merge.
+- **Gatekeeper GitHub App** verifies commit signatures on every pull request and blocks leaked keys before they merge.
 
 ### For the ecosystem
 - **Agent Trust Index** an open benchmark that scans agents in the wild and measures how many can actually prove who they are. (Spoiler: today, almost none.)
@@ -142,7 +138,7 @@ A robot is an agent with a body, so identity and accountability matter even more
 
 AI agents are making real-world API calls with **ZERO cryptographic proof** of:
 - **WHO** they are
-- **WHAT** they intended to do 
+- **WHAT** they intended to do
 - **WHEN** they did it
 
 **Examples of the risk:**
@@ -162,7 +158,7 @@ AI agents are making real-world API calls with **ZERO cryptographic proof** of:
 
 - **Verifiable Credentials** (VC Data Model 2.0)
 - **Data Integrity proofs** (`eddsa-jcs-2022` cryptosuite, no JOSE/JWS dependency)
-- **Decentralized Identifiers** (`did:web`, `did:key`)
+- **Decentralized Identifiers** (`did:web`, `did:webvh`, `did:key`)
 - **Multikey verification methods** (algorithm-agnostic, post-quantum ready)
 - **Post-quantum profile** (optional proof set: `eddsa-jcs-2022` + `mldsa44-jcs-2024`)
 - **Human-readable JSON** (proof attaches as a sibling object, no Base64-wrapped opaque payload)
@@ -183,29 +179,29 @@ AI agents are making real-world API calls with **ZERO cryptographic proof** of:
 ```mermaid
 flowchart LR
   P["👤 Principal<br/>did:web:user.example.com"]
-  A["🤖 AI Agent<br/>did:web:agent.example.com<br/>+ Identity Sidecar"]
-  C["📄 Vouch Credential<br/>VC + Data Integrity<br/>(eddsa-jcs-2022)"]
-  API["🔐 API Endpoint"]
-  V{"✅ Verified"}
+  A["🤖 AI Agent<br/>did:web:agent.example.com<br/>+ Signing Sidecar"]
+  C["📄 Vouch Protocol credential<br/>VC + Data Integrity<br/>(eddsa-jcs-2022)"]
+  API["🔐 API Endpoint<br/>Guard + vouch-policy.json"]
+  V{"✅ Allowed"}
 
   P -->|"Delegation VC"| A
   A -->|"sign(intent)"| C
-  C -->|"HTTP body<br/>application/vc+vouch"| API
-  API -->|"verify()"| V
+  C -->|"Vouch-Credential<br/>header"| API
+  API -->|"guard.check()"| V
 ```
 
 **4 Simple Steps:**
-1. **Generate Identity**: Create an Ed25519 keypair and a DID, publish a DID Document listing the key (`#key-1` as a JsonWebKey2020 method carrying the Ed25519 JWK, plus `#key-2` as a Multikey for ML-DSA-44 when you add the post-quantum key).
-2. **Sign Action**: Agent's sidecar issues a Verifiable Credential carrying `action`, `target`, and `resource`, secured by an `eddsa-jcs-2022` Data Integrity proof.
-3. **Send to API**: Transmit the credential as the HTTP request body with `Content-Type: application/vc+vouch` (or via the legacy `Vouch-Token` header for v0.x compatibility; the prior `application/vouch+credential+json` Content-Type is retained as a transitional alias).
-4. **Verify**: API resolves the issuer's DID, validates the Data Integrity proof, checks temporal claims and the resource binding, returns a `CredentialPassport`.
+1. **Generate Identity**: `vouch init` makes an Ed25519 keypair and a DID. A did:key needs nothing hosted. For a did:web, publish a DID Document listing the key (`#key-1` for Ed25519, plus `#key-2` as a Multikey for ML-DSA-44 when you add the post-quantum key).
+2. **Sign Action**: The agent (or its sidecar) issues a Verifiable Credential carrying `action`, `target`, and `resource`, secured by an `eddsa-jcs-2022` Data Integrity proof.
+3. **Send to API**: Send the credential in the `Vouch-Credential` request header (or in the `_meta` of an MCP call).
+4. **Guard**: The API resolves the issuer's DID, validates the proof, checks the time window, that the credential names exactly this call, that the issuer is trusted and that the policy's rules allow it, and marks the credential used so it cannot be replayed.
 
 ### The Trust Model
 
 ```mermaid
 flowchart TB
   subgraph IDENTITY["Identity Layer"]
-    DID["DID<br/>did:web / did:key"]
+    DID["DID<br/>did:web / did:webvh / did:key"]
     MK["Multikey<br/>algorithm-agnostic key encoding"]
   end
   subgraph FORMAT["Credential Layer"]
@@ -245,18 +241,37 @@ flowchart TB
 
 ---
 
-## Quick Start
+## Install
 
-### 1. Install
+One package, with an extra for each thing you want on top:
+
 ```bash
-# Linux and macOS: one line
-curl -fsSL https://vouch-protocol.org/install.sh | sh
-
-# Or with pip (any platform)
-pip install vouch-protocol
+pip install vouch-protocol                       # the core: identity, signing, verifying, guards, heartbeats
+pip install "vouch-protocol[mcp,fastapi]"        # more than one extra at once
+pip install "vouch-protocol[all]"                # every extra except openvla and dev
 ```
 
-### 2. Generate an identity
+`import vouch` loads in a few milliseconds and pulls in only the names most programs need. Everything else is at its full module path (`vouch.heartbeat.canary`, `vouch.profiles.robotics`), and loads when you import it.
+
+| Extra | Adds |
+|---|---|
+| `mcp`, `fastapi`, `hasura` | The guard for MCP servers, FastAPI and Starlette routes, and the Hasura auth webhook |
+| `mcp-signer` | The MCP signer server (`vouch mcp-signer`, `vouch-mcp-signer`) |
+| `validator` | The heartbeat validator service (`vouch validator`) |
+| `sidecar` | The Python launcher and client for the Go sidecar (no extra packages) |
+| `media`, `media-server` | C2PA and native image signing, and the media server (`vouch media serve`) |
+| `robotics`, `pacing`, `budgets`, `reputation`, `reasoning`, `transport` | The opt-in profiles under `vouch.profiles` |
+| `langchain`, `langgraph`, `crewai`, `autogen`, `openai`, `a2a`, `goose`, `adk`, `vertex`, `n8n`, `mlflow`, `safetensors`, `streamlit` | The framework signers under `vouch.integrations` |
+| `yaml`, `redis`, `metrics`, `tracing`, `aws`, `gcp` | YAML policy files, a shared replay store, Prometheus and OpenTelemetry, and cloud keys |
+
+A guard or server that needs an extra you have not installed stops with the exact `pip install "vouch-protocol[<extra>]"` line.
+
+---
+
+## Sign, verify and guard
+
+### 1. Make an identity
+
 ```bash
 vouch init -y          # makes a did:key: nothing to host, anyone can verify it offline
 vouch whoami           # prints its DID
@@ -264,7 +279,11 @@ vouch whoami           # prints its DID
 
 The identity is saved in `~/.vouch/keys`, and the commands below find it there. For an identity on your own domain, run `vouch init --domain agent.example.org`, then host the file that `vouch did-document --out did.json` writes at `https://agent.example.org/.well-known/did.json`.
 
-### 3. Sign an action (agent side)
+`vouch init` also writes the identity as a key file in `~/.vouch/keyfiles` and prints its path, so `VOUCH_KEY=<that file>` signs as the same identity on another machine or in a container (an identity locked with a passphrase gets no key file). Older key files convert once with `vouch keys convert <file> --out <new file>`.
+
+On a server, name the key with `VOUCH_KEY` instead: a key file, `keyring:<did>`, `kms:aws:<key>` or `kms:gcp:<key version>`, the key itself, or `ephemeral` for a throwaway key while you try things out. `VOUCH_DID` picks the identity when more than one is saved, and `VOUCH_KEY_PASSPHRASE` unlocks an encrypted key file.
+
+### 2. Sign an action (agent side)
 
 From the command line:
 ```bash
@@ -274,21 +293,31 @@ vouch sign '{"action":"read_database","target":"users_table","resource":"https:/
 Or from Python, with the identity you just saved:
 ```python
 import json
-import vouch
+from vouch.autosign import resolve_signer
 
-signer = vouch.resolve_signer()   # the identity `vouch init` saved
+signer = resolve_signer()   # the identity `vouch init` saved, or the one VOUCH_KEY names
 
 credential = signer.sign(
   action='read_database',
   target='users_table',
   resource='https://api.example.org/v1/users',
 )
-# Send the credential as the JSON body of the API request, content-type
-# application/vc+vouch
 print(json.dumps(credential)[:80])
 ```
 
-### 4. Verify (API side)
+To sign every tool call an agent makes, with no wiring and nothing for the model to remember:
+```python
+from vouch import sign_tools, current_credential
+
+def search(query: str) -> str:
+  return "results for " + query
+
+tools = sign_tools([search])     # each call is signed before the tool runs
+tools[0]("vouch protocol")
+print(current_credential()["issuer"])
+```
+
+### 3. Check it (service side)
 
 From the command line:
 ```bash
@@ -305,31 +334,337 @@ is_valid, passport = vouch.verify(credential)
 print(is_valid, passport.intent)
 ```
 
-A verifier accepts each credential once, so that a copied credential cannot be replayed. Verifying the same credential a second time in a demo returns `(False, None)`. To check it again, pass `replay_store=False`: `vouch.verify(credential, replay_store=False)`.
+A verifier accepts each credential once, so that a copied credential cannot be replayed. Verifying the same credential a second time in a demo returns `(False, None)`. To check it again while you experiment, pass `replay_store=False`: `vouch.verify(credential, replay_store=False)`. The `vouch verify` command checks one credential and does not remember it from one run to the next, so it accepts the same credential again. `vouch.verify` remembers each credential it accepted for as long as the process runs, and a guard can share its memory across processes and replicas (`VOUCH_REPLAY_STORE`).
 
-In a web service, the same call guards a route:
-```python
-from fastapi import FastAPI, Request, HTTPException
-import vouch
+### 4. Guard a service with a policy
 
-app = FastAPI()
+A service that acts on credentials reads one file, `vouch-policy.json`: who may call, how long a credential may live, and what each caller may do.
 
-@app.post("/api/resource")
-async def protected_route(request: Request):
-  credential = await request.json()
-
-  is_valid, passport = vouch.verify(credential)
-  if not is_valid:
-    raise HTTPException(status_code=401, detail="Untrusted Agent")
-
-  return {
-    "status": "Verified",
-    "agent": passport.sub,
-    "intent": passport.intent,
-  }
+```bash
+vouch policy init       # writes a starter vouch-policy.json
+vouch policy check      # prints every problem in it, one per line, each with its place in the file
 ```
 
-A few lines to sign and a few to verify.
+A small one, with the DID from `vouch whoami` in place of the placeholder:
+
+```json
+{
+  "version": 1,
+  "target": "payments",
+  "trust": { "issuers": ["did:key:z6Mk..."] },
+  "rules": [
+    {
+      "did": "did:key:z6Mk...",
+      "allow": [{ "action": "pay", "resource": "invoice/*" }]
+    }
+  ]
+}
+```
+
+Then one guard decides every call, and a thin adapter puts it in front of your framework. Each credential must name exactly this call (its action, this service as the target, and the call's resource), come from a trusted issuer, live no longer than the policy allows, and be unused. It is marked used only after every other check passes.
+
+```python
+import vouch
+from vouch.guard import Guard, Refused, require
+
+guard = Guard(vouch.load_policy())      # ./vouch-policy.json, or the file VOUCH_POLICY names
+
+@require(guard, resource=lambda args: args["invoice"])
+def pay(invoice: str) -> str:
+  return "paid " + invoice
+
+pay("invoice/42", credential=credential_for_this_call)   # runs
+```
+
+A refusal raises `Refused`, whose `.decision` says why (`credential already used`, `no matching rule`, `untrusted issuer`, and so on), and the function body never runs.
+
+Every receiving side has the same shape:
+
+```python
+# FastAPI and Starlette routes (pip install "vouch-protocol[fastapi]")
+from typing import Annotated, Any
+from fastapi import Depends, FastAPI
+from vouch.guard.fastapi import RouteGuard
+
+app = FastAPI()
+route_guard = RouteGuard(guard)
+
+@app.get("/reports")
+async def reports(passport: Annotated[Any, Depends(route_guard(action="read"))]):
+  return {"agent": passport.sub}
+# The credential comes in the Vouch-Credential header. Its resource is the request:
+# what vouch.guard.http_resource returns for it (the method and the URL, and for a
+# method with a body, a hash of the body), so the agent signs that same string.
+```
+
+```python
+# MCP servers (pip install "vouch-protocol[mcp]"): every tool is guarded by default
+from vouch.guard.mcp import FastMCP
+
+mcp = FastMCP("payments")            # reads vouch-policy.json, or takes policy= or guard=
+
+@mcp.tool(resource=lambda args: args["invoice"])
+def pay_invoice(invoice: str) -> str:
+  return "paid " + invoice
+# The credential travels in the call's _meta. A client that cannot set _meta passes it in
+# the tool's `credential` argument instead, as the credential's JSON in a string.
+# Already have a server? vouch.guard.mcp.guard_server(server, guard=guard) guards its tool calls.
+```
+
+```python
+# The Hasura auth webhook (pip install "vouch-protocol[hasura]")
+from vouch.guard.hasura import HasuraWebhook
+
+webhook = HasuraWebhook(guard, resource="https://hasura.example.com/v1/graphql")
+allowed, session_variables = webhook.authenticate({"Vouch-Credential": credential_json})
+```
+
+```python
+# OpenAI tool calls
+from vouch.guard.openai import check_tool_call
+
+decision = check_tool_call(guard, tool_call, credential)
+if not decision.allowed:
+  print(decision.reason)
+```
+
+```python
+# A2A Agent Cards
+from vouch.guard.a2a import check_agent_card
+
+decision = check_agent_card(guard, signed_card)
+```
+
+For TypeScript, the same engine ships in the SDK (`Guard`, `checkRequest`, `requireGuard`), and `@vouch-protocol-official/mcp-guard` is the thin adapter for MCP servers.
+
+### 5. Keep trust live with a heartbeat validator
+
+A validator takes a signed heartbeat from an agent at every interval and answers with a short-lived session voucher. It reads the `heartbeat.validator` section of its policy: `agents` lists the agents it accepts, and `requireAudience` (on by default) means a heartbeat must name this validator. Put your agent's DID from `vouch whoami` in `validator-policy.json`:
+
+```json
+{
+  "version": 1,
+  "heartbeat": {
+    "validator": {
+      "agents": ["did:key:z6Mk..."],
+      "requireAudience": true
+    }
+  }
+}
+```
+
+```bash
+pip install "vouch-protocol[validator]"
+vouch validator --dev --did did:web:localhost --policy validator-policy.json   # a local trial on 127.0.0.1:8088
+```
+
+The agent sends its heartbeat over HTTP:
+
+```python
+import httpx
+from vouch.autosign import resolve_signer
+from vouch.heartbeat.session import HeartbeatSession
+
+agent = resolve_signer()                      # the identity `vouch init` saved
+session = HeartbeatSession(
+  subject_did=agent.did,
+  signer=agent,
+  audience="did:web:localhost",               # the validator's DID: GET /healthz names it
+)
+beat = session.build_request()
+answer = httpx.post("http://127.0.0.1:8088/heartbeat", json=beat.to_dict())
+print(answer.status_code, answer.json()["ok"])  # 200 True, with a signed session voucher
+```
+
+`vouch.heartbeat.scheduler.HeartbeatScheduler` sends one at every interval and resends when a send fails.
+
+---
+
+## One policy file
+
+`vouch-policy.json` is the one place a guard, the MCP signer, the validator and the sidecar read their settings. Each section is optional, and each component checks that the sections it needs are there.
+
+| Section | What it holds |
+|---|---|
+| `target` | The service name a credential must carry |
+| `trust` | Who may call: `issuers`, pinned `keys`, delegation `roots`, `acceptDelegates` |
+| `credential` | How long a credential may live (`maxLifetime`, 1 hour by default), its size, clock skew, post-quantum requirement |
+| `checks` | Revocation, delegation chains, and whether a resource is required |
+| `rules` | What each caller (a DID, or `"*"`) may do: action, target and resource patterns, with an optional consequence tier |
+| `freshness` | How live trust must be per tier: a session voucher, a trust threshold, authority freshness |
+| `network` | The replay store, the hosts and origins a server answers, and DID resolution |
+| `heartbeat` | The validators a guard trusts, and the validator's own settings |
+| `signing` | What the signers will sign: default and maximum validity, the post-quantum proof, consent |
+
+A policy that does not load stops the component, and it prints every problem, one per line, with the file and the place in it. A JSON Schema ships in the package and at `schemas/vouch-policy-1.json`. JSON is read everywhere. YAML is read too in Python and TypeScript (`pip install "vouch-protocol[yaml]"`).
+
+The environment names only the things a file should not hold:
+
+| Setting | Meaning |
+|---|---|
+| `VOUCH_POLICY` | The policy file |
+| `VOUCH_KEY`, `VOUCH_KEY_PASSPHRASE`, `VOUCH_DID` | The signing key, its passphrase and which identity to use |
+| `VOUCH_DIR` | Vouch Protocol's own folder (default `~/.vouch`) |
+| `VOUCH_REPLAY_STORE` | A shared store for used credentials, such as `redis://...` |
+| `VOUCH_SIDECAR_HOST`, `VOUCH_SIDECAR_PORT`, `VOUCH_SIDECAR_TOKEN` | The sidecar's address and the token its callers send |
+| `VOUCH_MCP_TRANSPORT`, `VOUCH_MCP_HOST`, `VOUCH_MCP_PORT` | The MCP signer server's transport and address |
+| `VOUCH_VALIDATOR_HOST`, `VOUCH_VALIDATOR_PORT`, `VOUCH_VALIDATOR_REVOKE_TOKEN`, `VOUCH_VALIDATOR_DATA_DIR` | The validator's address, its `/revoke` credential and its data folder |
+| `VOUCH_MEDIA_HOST`, `VOUCH_MEDIA_PORT`, `VOUCH_MEDIA_TOKEN` | The media server's address and token |
+
+The command-line tools also keep a personal policy in `$VOUCH_DIR/policy.json`. `vouch trust <did or domain>` adds a delegation starting point to it, and only the command-line tools read it. A guard or library verifier never reads anything it was not handed.
+
+---
+
+## Heartbeats and session chains
+
+A credential says who an agent was when it signed. A heartbeat says it is still there. The agent sends a small signed heartbeat at every interval. A validator checks its signature, its place in the sequence and a chain of commit-and-reveal canary values, and answers with a short-lived session voucher. Trust decays with time and is renewed only by a live, in-order agent.
+
+```python
+import base64
+import json
+from datetime import datetime, timezone
+
+import vouch
+from vouch.autosign import resolve_signer
+from vouch.credential import sign_session_voucher
+from vouch.crypto import multikey
+from vouch.heartbeat.lineage import AgentLineageStore
+from vouch.heartbeat.session import HeartbeatSession
+from vouch.heartbeat.trust import compute_trust_at
+from vouch.heartbeat.validator import HeartbeatValidator
+
+agent = resolve_signer()
+
+# A validator is an identity of its own. For a local trial, make a throwaway did:key.
+keys = vouch.generate_identity()
+raw = base64.urlsafe_b64decode(json.loads(keys.public_key_jwk)["x"] + "==")
+validator_signer = vouch.Signer(
+  private_key=keys.private_key_jwk, did="did:key:" + multikey.encode_ed25519_public(raw)
+)
+validator = HeartbeatValidator(
+  validator_did=validator_signer.did, interval_seconds=60, max_missed_intervals=2
+)
+
+# The agent keeps its session chain on disk, so a restart continues where it left off.
+session = HeartbeatSession(
+  subject_did=agent.did, signer=agent, lineage_store=AgentLineageStore(agent.did)
+)
+
+now = datetime.now(timezone.utc)
+session.record_action(b"read:calendar")              # what the agent did since the last beat
+beat = session.build_request(now=now)
+result = validator.validate(beat.to_dict())
+voucher = sign_session_voucher(result.session_voucher, validator_signer)
+print(result.ok, round(compute_trust_at(voucher, now), 2))
+```
+
+In production the agent sends `beat.to_dict()` to a validator over HTTPS (`HeartbeatScheduler` calls your send function at every interval, resends a lost heartbeat and keeps the latest voucher), and the validator is `vouch validator --policy vouch-policy.json` (`pip install "vouch-protocol[validator]"`). It reads what it accepts from `heartbeat.validator` in the policy. For a local trial, set `"heartbeat": {"validator": {"acceptAnyDidKey": true}}` and run `vouch validator --policy vouch-policy.json --dev --did did:web:localhost`. A guard that wants a live session for a consequence tier names its validators and the tier in the same file:
+
+```json
+{
+  "heartbeat": { "trustedValidators": ["did:web:validator.example.com"] },
+  "freshness": { "tiers": { "sensitive": { "requireSession": true, "trustThreshold": 0.8 } } }
+}
+```
+
+Each new session names the one it follows, so a validator holds a chain per agent. Two sessions that follow the same session prove that a key was copied, and the validator freezes that key and shows a proof anyone can check. `vouch init` starts the chain at `genesis` when it makes an identity, `AgentLineageStore` keeps it on disk, and `session.start_new_session()` continues it. Running copies of one agent use replica identities, so each has its own chain under one grant.
+
+---
+
+## The signing sidecar
+
+The sidecar is one Go program. It holds the agent's key and signs what the agent is about to do, so a prompt-injected model has no key to leak. The agent asks it over HTTP on localhost, and the sidecar signs only what the policy's `rules` allow for its own DID.
+
+```bash
+vouch policy init                             # then add rules for the DID from `vouch whoami`
+vouch sidecar --policy vouch-policy.json      # listens on 127.0.0.1:8877
+```
+
+`vouch sidecar` finds the Go binary and starts it with the flags you gave. The TypeScript SDK ships the same launcher (`vouch-sidecar-ts`). To get the binary:
+
+```bash
+go install github.com/vouch-protocol/vouch/go-sidecar/cmd/vouch-sidecar@latest
+docker run ghcr.io/vouch-protocol/sidecar:latest        # or the container image
+```
+
+The sidecar will not start without a policy file. The policy's `signing` section sets the validity window, the post-quantum proof and consent, and its `network` section sets the browser origins and host names it answers. `--key` (or `VOUCH_KEY`) picks the key (a key file, `keyring:<did>`, `kms:aws:<key>`, `kms:gcp:<key version>`, or `ephemeral`), and `VOUCH_SIDECAR_TOKEN` is the bearer token callers send.
+
+From Python:
+
+```python
+import vouch
+from vouch.servers.sidecar import SidecarClient
+
+sidecar = SidecarClient()      # http://127.0.0.1:8877
+credential = sidecar.sign({"action": "transfer", "target": "payments", "resource": "invoice/42"})
+print(vouch.verify(credential, replay_store=False)[0])
+```
+
+An agent that holds a grant from a person or another agent passes it as `parent_credential`. The sidecar builds the delegation links itself and refuses anything outside the grant. The browser extension signs page content through the same sidecar, asking the person first when `signing.consent` says so.
+
+---
+
+## Robots across languages
+
+A robot is an agent with a body. The robotics profile ships capabilities on the same `eddsa-jcs-2022` credentials as the rest of Vouch Protocol: hardware-rooted identity, model and config provenance, physical capability scopes, robot-to-robot trust handshakes, a black box and kill switch, perception provenance, and more, with disconnected-edge support for robots that cannot reach the network. A robot credential signed in any language verifies in every other, pinned by the shared vectors in `test-vectors/robotics/`.
+
+| Language | Where |
+|---|---|
+| Python | `vouch.profiles.robotics` (`pip install "vouch-protocol[robotics]"`) |
+| TypeScript | `packages/sdk-ts/src/robotics` |
+| Go | `go-sidecar/robotics` |
+| Rust, and through it Swift, JVM, .NET, C++, WebAssembly | `core/vouch-core` (`robotics`), wrapped in `sdks/` and `core/wasm` |
+
+```python
+from vouch.autosign import resolve_signer
+from vouch.profiles.robotics import PhysicalAction, build_physical_scope_credential, check_physical_action
+
+operator = resolve_signer()
+
+credential = build_physical_scope_credential(
+  operator,
+  subject_did="did:web:robot-7.example.com",
+  max_force_n=100,
+  max_speed_mps=2.0,
+  max_speed_near_humans_mps=0.5,
+  allowed_zones=["zone-A"],
+  shift_windows=[{"start": "08:00", "end": "18:00"}],
+)
+scope = credential["credentialSubject"]["physicalScope"]
+
+near_a_person = PhysicalAction(force_n=50, speed_mps=1.5, near_humans=True, zone="zone-A", time_hm="10:00")
+print(check_physical_action(scope, near_a_person).reasons)   # ['near_humans speed_exceeded: 1.5 m/s > 0.5 m/s']
+```
+
+A robotics verifier trusts a did:key issuer only when you tell it which key or issuer to trust: pass the key, name the issuer in the verifier's trusted set, or pin the subject of a self-attestation. A handshake trust policy that names a domain trusts that domain only; name the path to trust a DID under it. See [docs/robotics.md](docs/robotics.md) and the [ROS 2 package](integrations/ros2/README.md).
+
+---
+
+## C2PA Content Credentials
+
+`vouch media sign --c2pa` signs an image with a C2PA manifest that also carries the signer's Vouch Protocol identity. Verification trusts only the certificate authorities you give it:
+
+```bash
+pip install "vouch-protocol[media]"
+
+# Sign with a throwaway test certificate (development only) and keep its CA
+vouch media sign photo.jpg --c2pa --save-test-ca test-ca.pem -o photo_signed.jpg -n "Demo Signer"
+
+vouch media verify photo_signed.jpg --c2pa                                    # refused: the certificate chains to no trusted CA
+vouch media verify photo_signed.jpg --c2pa --trust-anchors test-ca.pem        # trusted
+```
+
+In Python:
+
+```python
+from vouch.profiles.media.c2pa import MediaVerifier
+
+verifier = MediaVerifier(trust_anchors=open("test-ca.pem").read())
+result = verifier.verify_image("photo_signed.jpg")
+print(result.is_valid, result.signer_identity.display_name)
+```
+
+Nothing is trusted by default. To check manifests from real cameras and editing tools, pass the PEM file of the C2PA trust list as `trust_anchors`. The DID in the manifest counts as the signer only when a credential issued by that DID ties it to this file. A file whose manifest is stored somewhere else is refused, and nothing is fetched. For production signing, use a certificate from a CA on the C2PA trust list and run the media server (`vouch media serve`, `pip install "vouch-protocol[media-server]"`). See [examples/c2pa](examples/c2pa/README.md).
 
 ---
 
@@ -337,7 +672,7 @@ A few lines to sign and a few to verify.
 
 Works with all major AI frameworks out-of-the-box:
 
-- **Model Context Protocol (MCP)**: native integration for Claude Desktop and Cursor
+- **Model Context Protocol (MCP)**: a signer for Claude Desktop and Cursor, and a guard for MCP servers
 - **LangChain**: sign tool calls automatically
 - **CrewAI**: multi-agent identity management
 - **AutoGPT**: autonomous agent signing
@@ -354,11 +689,11 @@ Works with all major AI frameworks out-of-the-box:
 
 - **Key Rotation**: automatic rotating keys for production
 - **Voice AI Signing**: sign audio frames in real-time
-- **Cloud keys**: Ed25519 keys in AWS KMS and Google Cloud KMS sign credentials, and the private key never leaves the service (`vouch sidecar --kms`). Azure Key Vault does not offer Ed25519 keys
+- **Cloud keys**: Ed25519 keys in AWS KMS and Google Cloud KMS sign credentials, and the private key never leaves the service (`VOUCH_KEY=kms:aws:<key>` or `kms:gcp:<key version>`, for the sidecar and the Python signer). Azure Key Vault does not offer Ed25519 keys
 - **Heartbeat validator service**: `vouch validator` runs a heartbeat validator that renews agent sessions, with a container image and a Kubernetes manifest
 - **Reputation Scoring**: track agent behavior over time
-- **Revocation Registry**: blacklist compromised keys
-- **Redis Caching**: production-scale verification
+- **Revocation Registry**: revoke a single credential with a status list, or a whole DID with the registry
+- **Redis Caching**: production-scale verification, and one replay store shared by every replica (`VOUCH_REPLAY_STORE=redis://...`)
 - **Post-Quantum Profile**: an optional proof set carrying an `eddsa-jcs-2022` proof and an `mldsa44-jcs-2024` proof for regulated deployments aligning with NIST CNSA 2.0 / NSM-10 migration timelines
 
 ### Post-Quantum Example
@@ -382,27 +717,16 @@ ok, passport = vouch.verify(credential, mldsa44_public_key=signer.public_key_mld
 
 ---
 
-## Use Cases
+## What changed in 4.0
 
-### Financial Services
-```python
-# SEC-compliant trade logging
-agent.sign(action='execute_trade', target='AAPL', resource='https://broker.example.org/v1/orders')
-```
+Release 4.0 is a simplification. The same protocol, with fewer ways to do each thing:
 
-### Customer Service
-```python
-# Data access accountability
-agent.sign(action='read_customer_data', target='cust_abc', resource='https://crm.example.org/v1/customers/cust_abc')
-```
+- One guard engine (`vouch.guard.Guard`) behind every receiving side, instead of one per framework.
+- One policy file (`vouch-policy.json`) instead of a pile of environment variables and rule files.
+- One signing sidecar (the Go program), and one key variable (`VOUCH_KEY`).
+- One package with extras. `import vouch` gives 42 names, and everything else is at its full module path.
 
-### Healthcare AI
-```python
-# HIPAA-compliant audit trail
-agent.sign(action='access_phi', target='patient:12345', resource='https://ehr.example.org/v1/patients/12345')
-```
-
-To keep this space free from patent capture, the project publishes **more than 130 defensive prior-art disclosures**, covering cryptographic identity, media provenance, voice biometrics, AI safety, post-quantum cryptography, AI coding governance, per-region human-or-AI code authorship, robotics, delegation, and operating system enforcement. See [docs/disclosures](docs/disclosures/README.md).
+The [CHANGELOG](CHANGELOG.md) has the full list and an "Upgrading to 4.0" guide that maps every removed name to its replacement.
 
 ---
 
@@ -509,7 +833,7 @@ Contributions welcome. See [CONTRIBUTING.md](https://github.com/vouch-protocol/v
 - [ ] Cross-implementation interop test vectors (additional edge cases for JCS, VC, post-quantum proof sets)
 - [ ] Tutorials and worked examples for regulated-sector deployments
 - [ ] Independent security review and audit
-- [ ] Reference implementations in additional languages (Rust, Java, .NET)
+- [ ] Wrappers for more languages (Ruby, PHP, Dart, others)
 
 ## Contributors
 

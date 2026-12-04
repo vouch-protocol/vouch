@@ -5,7 +5,7 @@ Tests for hardware-rooted robot identity (Phase 5.1).
 import pytest
 
 from vouch import Signer, generate_identity
-from vouch.robotics import (
+from vouch.profiles.robotics import (
     SoftwareRootOfTrust,
     lifecycle_event,
     mint_robot_identity,
@@ -38,7 +38,7 @@ class TestRobotIdentity:
         kp, _ = robot
         cred = _mint(robot)
         assert "RobotIdentityCredential" in cred["type"]
-        ok, subject = verify_robot_identity(cred, kp.public_key_jwk)
+        ok, subject = verify_robot_identity(cred, {kp.did: kp.public_key_jwk})
         assert ok is True
         assert subject["make"] == "Acme Robotics"
         assert subject["serial"] == "SN-000123"
@@ -49,7 +49,7 @@ class TestRobotIdentity:
         kp, _ = robot
         cred = _mint(robot)
         cred["credentialSubject"]["serial"] = "SN-999999"
-        ok, _ = verify_robot_identity(cred, kp.public_key_jwk)
+        ok, _ = verify_robot_identity(cred, {kp.did: kp.public_key_jwk})
         assert ok is False  # the credential proof no longer matches
 
     def test_forged_hardware_root_fails(self, robot):
@@ -62,17 +62,17 @@ class TestRobotIdentity:
         )
         # Re-sign the credential proof so only the hardware attestation is wrong.
         from vouch import Signer
-        from vouch.robotics._signing import attach_proof
+        from vouch.profiles.robotics._signing import attach_proof
 
         signer = Signer(private_key=kp.private_key_jwk, did=kp.did)
         cred.pop("proof", None)
         cred = attach_proof(cred, signer)
-        ok, _ = verify_robot_identity(cred, kp.public_key_jwk)
+        ok, _ = verify_robot_identity(cred, {kp.did: kp.public_key_jwk})
         assert ok is False  # hardware attestation does not verify against the swapped key
 
     def test_binding_ties_key_to_hardware(self, robot):
         # A credential minted for one robot key does not verify under another key.
         cred = _mint(robot)
         other = generate_identity(domain="other.example.com")
-        ok, _ = verify_robot_identity(cred, other.public_key_jwk)
+        ok, _ = verify_robot_identity(cred, {other.did: other.public_key_jwk})
         assert ok is False

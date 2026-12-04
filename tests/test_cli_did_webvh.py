@@ -19,7 +19,8 @@ from pathlib import Path
 import pytest
 
 import vouch
-from vouch import did_webvh, ssrf
+from vouch.did import webvh as did_webvh
+from vouch.net import ssrf
 from vouch.verifier import REASON_NO_KEY, Verifier
 
 ROOT = Path(__file__).resolve().parent.parent

@@ -1,4 +1,4 @@
-# Vouch Protocol™ — Regulatory compliance mapping
+# Vouch Protocol™ - Regulatory compliance mapping
 
 This directory maps Vouch Protocol's mechanisms to specific
 requirements of the regulatory frameworks most commonly cited by

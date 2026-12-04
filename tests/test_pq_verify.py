@@ -16,8 +16,9 @@ import pytest
 pytest.importorskip("pqcrypto", reason="pqcrypto not installed")
 
 import vouch  # noqa: E402
-from vouch import Signer, generate_identity, multikey  # noqa: E402
-from vouch.did_web import DIDDocument  # noqa: E402
+from vouch import Signer, generate_identity
+from vouch.crypto import multikey
+from vouch.did.web import DIDDocument  # noqa: E402
 from vouch.verifier import MissingMLDSA44KeyError, Verifier  # noqa: E402
 
 INTENT = {"action": "read", "target": "ledger", "resource": "https://bank.example.com/ledger"}
@@ -150,7 +151,7 @@ def test_mldsa_key_resolves_from_did_document(pq, monkeypatch):
         }
     )
     assert multikey.decode(doc.get_mldsa44_public_key_multibase())[0] == "ML-DSA-44"
-    from vouch import did_web
+    from vouch.did import web as did_web
 
     monkeypatch.setattr(did_web, "resolve_did_web_sync", lambda did, *a, **k: doc)
     ok, _ = Verifier(allow_did_resolution=True).check_vouch_credential(cred)

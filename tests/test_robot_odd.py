@@ -4,7 +4,7 @@ import unittest
 from datetime import datetime, timezone
 
 from vouch import Signer, generate_identity
-from vouch.robotics import (
+from vouch.profiles.robotics import (
     build_odd_conformance,
     build_odd_credential,
     check_in_domain,
@@ -40,7 +40,7 @@ class TestODDCredential(unittest.TestCase):
             time_windows=DOMAIN["timeWindows"],
             valid_from=T0,
         )
-        ok, domain = verify_odd_credential(cred, op_kp.public_key_jwk)
+        ok, domain = verify_odd_credential(cred, {op_kp.did: op_kp.public_key_jwk})
         self.assertTrue(ok)
         self.assertEqual(domain["maxSpeedMps"], 3.0)
 
@@ -68,7 +68,10 @@ class TestInDomainCheck(unittest.TestCase):
     def test_condition_out_of_domain(self):
         res = check_in_domain(DOMAIN, {"conditions": {"maxWindMps": 20.0, "minVisibilityM": 10.0}})
         self.assertFalse(res.ok)
-        self.assertEqual(len(res.reasons), 2)
+        cond = [r for r in res.reasons if r.startswith("condition_out_of_domain")]
+        self.assertEqual(len(cond), 2)
+        # dimensions the domain constrains but the robot did not report are out of domain
+        self.assertTrue(any(r.startswith("not_observed") for r in res.reasons))
 
     def test_time_out_of_domain(self):
         res = check_in_domain(DOMAIN, {"timeHm": "23:00"})
@@ -81,7 +84,12 @@ class TestConformanceAttestation(unittest.TestCase):
         self.robot_kp, self.robot = _party("robot-a.example.com")
 
     def test_in_domain_attestation_verifies(self):
-        observed = {"maxSpeedMps": 2.0, "zones": ["yard-south"], "timeHm": "09:00"}
+        observed = {
+            "maxSpeedMps": 2.0,
+            "zones": ["yard-south"],
+            "timeHm": "09:00",
+            "conditions": {"maxWindMps": 5.0, "minVisibilityM": 400.0},
+        }
         att = build_odd_conformance(
             self.robot,
             robot_did=self.robot_kp.did,
@@ -90,7 +98,9 @@ class TestConformanceAttestation(unittest.TestCase):
             interval_index=0,
             attested_at=T0,
         )
-        ok, subject = verify_odd_conformance(att, self.robot_kp.public_key_jwk, domain=DOMAIN)
+        ok, subject = verify_odd_conformance(
+            att, {self.robot_kp.did: self.robot_kp.public_key_jwk}, domain=DOMAIN
+        )
         self.assertTrue(ok)
         self.assertTrue(subject["inDomain"])
 
@@ -104,7 +114,9 @@ class TestConformanceAttestation(unittest.TestCase):
             interval_index=1,
             attested_at=T0,
         )
-        ok, subject = verify_odd_conformance(att, self.robot_kp.public_key_jwk, domain=DOMAIN)
+        ok, subject = verify_odd_conformance(
+            att, {self.robot_kp.did: self.robot_kp.public_key_jwk}, domain=DOMAIN
+        )
         self.assertTrue(ok)
         self.assertFalse(subject["inDomain"])
 
@@ -120,7 +132,9 @@ class TestConformanceAttestation(unittest.TestCase):
         )
         # Tamper the verdict to claim in-domain despite out-of-domain observations.
         att["credentialSubject"]["inDomain"] = True
-        ok, _ = verify_odd_conformance(att, self.robot_kp.public_key_jwk, domain=DOMAIN)
+        ok, _ = verify_odd_conformance(
+            att, {self.robot_kp.did: self.robot_kp.public_key_jwk}, domain=DOMAIN
+        )
         self.assertFalse(ok)
 
 

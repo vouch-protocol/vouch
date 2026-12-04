@@ -131,7 +131,7 @@ SHA-256 of its proof value until `validUntil` plus the skew. Either:
 - Your own code verified the same credential twice with two verifiers: reuse
   one verifier, or pass `replay_store=False` to the inner check
 - Several servers each kept their own store: give them one shared store
-  (`replay_store=RedisNonceTracker(...)`)
+  (`replay_store=RedisNonceTracker(...)`, from `vouch.replay`)
 
 "the replay store could not answer" means the store failed, so the
 credential was refused.
@@ -154,9 +154,12 @@ Revocation reference.
 
 ### "issuer_revoked" or "revocation_unavailable"
 
-From `verify_agent_call_async` with a revocation registry. `issuer_revoked`
-means the signing DID is in the registry. `revocation_unavailable` means the
-registry could not answer, so the call was refused.
+A guard built with a revocation registry
+(`Guard(policy, revocation_registry=registry)`) refuses `credential revoked`
+when the signing DID, or a DID in its delegation chain, is in the registry.
+`revocation status unavailable` means the registry or a status list could not
+answer, so the call was refused. Blocking a DID is revocation: there is no
+separate block list.
 
 ### "credentialSubject.vouchVersion is missing or not supported"
 
@@ -173,10 +176,94 @@ as `reports/q3.txt`.
 The credential carries a delegation chain, and no trusted roots were given.
 The refusal names the chain's root DID and the `vouch trust` command that
 trusts it, in `vouch verify` and in the Python and TypeScript `verify`. Pass
-`trusted_roots=[<root DID>]`, run `vouch trust <root DID>` once, or set
-`VOUCH_TRUSTED_ROOTS` for a service. A refusal that adds "it is not one of
-the trusted roots" means trusted roots were given and the chain starts
-somewhere else.
+`trusted_roots=[<root DID>]`, list it under `trust.roots` in the policy file
+for a service (`vouch policy check` shows the effective policy), or run
+`vouch trust <root DID>` once for the command-line tools. `vouch trust` writes
+`trust.roots` into `$VOUCH_DIR/policy.json` (default `~/.vouch/policy.json`),
+which only the `vouch` command reads: library verifiers and services read only
+what they are given. A refusal that adds "it is not one of the trusted roots"
+means trusted roots were given and the chain starts somewhere else.
+
+With `trust.roots` set, a guard accepts an issuer it was not told about when
+that issuer holds a delegation chain from a root, within its grant
+(`acceptDelegates`). A credential with no chain is accepted only from a root
+itself.
+
+The verifier checks a delegation chain from its trusted root down before it
+looks up the issuer's own key, and it resolves each DID only after the grant
+naming it has verified. So a credential whose chain and own proof are both
+broken reports the chain's reason, and a DID no trusted party named is never
+fetched. This holds in Python, TypeScript and Go.
+
+### A guard will not start
+
+A `Guard` (and everything built on it: `vouch.guard.require`,
+`vouch.guard.mcp.FastMCP`, `RouteGuard`, `HasuraWebhook`, the TypeScript
+`requireGuard`) needs to know who may call it and what they may do. The error
+says which part is missing:
+
+- "the guard needs to know who may call it": set `trust.issuers`, `trust.keys`
+  or `trust.roots` in `vouch-policy.json`, or `trust.allowAnyIssuer` for a
+  deliberately open endpoint.
+- "the guard has no rules, so it would refuse every call": add a `rules` entry
+  (`{"did": ..., "allow": [{"action": ..., "resource": ...}]}`). Rules always
+  apply.
+- "has no target and the policy has no top-level target": give each allow entry
+  a `target`, or set `target` once at the top of the file.
+- An unknown key, a duplicate key, a number that is NaN, or a file other users
+  can write: the policy is refused and every problem is listed with its JSON
+  pointer. `vouch policy check` prints the same list and, when the file is
+  fine, the effective policy. `vouch policy init --target <name>` writes a
+  starter file.
+
+`checks.chain` set to `"required"` also needs `trust.roots`. A Redis
+`VOUCH_REPLAY_STORE` (or `network.replayStore`) that does not answer stops the
+server at start.
+
+### "credential does not match request" or "credential already used"
+
+A credential is bound to the exact call: the `action`, `target` and `resource`
+are compared exactly, and an HTTP POST, PUT or PATCH also binds the body
+(`POST <url>#sha256:<hex>`, and a DELETE does too when it has a body). The refusal's `detail` says which part differed. Each
+accepted credential works once, so sign a fresh one for every call. A credential
+may last one hour at most by default (`credential.maxLifetime`, never more than
+12 hours): a longer one is refused with "validity window is longer than this
+server accepts".
+
+Over HTTP a refusal maps to a status: 401 when the caller is not established,
+403 when the caller is known but not allowed, 503 when the guard could not
+answer, 413 when the request is too large. The reasons are fixed strings
+(`vouch.guard.REASONS`), so you can alert on them.
+
+An MCP client that cannot set `_meta` on a tool call passes the credential in
+the tool's `credential` argument instead.
+
+### A signing key is not found, or a setting is refused by name
+
+`VOUCH_KEY` is the one environment variable that names a signing key: a key
+file path, `keyring:<did>`, `kms:aws:<key>` or `kms:gcp:<key version>`, the key
+inline, or `ephemeral` (a throwaway key, never a silent fallback). With it unset,
+the keystore folder `$VOUCH_DIR/keys` (default `~/.vouch/keys`, written by
+`vouch init`) is used, and `VOUCH_DID` picks the identity. `vouch init --env`
+prints the two `export` lines. A locked key opens with `VOUCH_KEY_PASSPHRASE`.
+
+If a service stops at start naming an older setting (`VOUCH_PRIVATE_KEY`,
+`VOUCH_ED25519_SEED`, `VOUCH_KEYSTORE` and similar), replace it with
+`VOUCH_KEY`. To bring an older key file across, run `vouch keys convert <file>
+--out <new file>`.
+
+### A `SignEachCall` refusal
+
+`SignEachCall` needs `target=` (the target the server checks, the `target` in its policy file),
+or `connections=` with `MultiServerMCPClient`. It refuses a call when the server
+publishes a fixed resource (pass `resource=`), when the call is for a different
+server than the one it sends to (use one `SignEachCall` per server), when another
+interceptor comes after it (put it last), and when it cannot see where
+`langchain-mcp-adapters` would send the call. Install
+`pip install 'langchain-mcp-adapters>=0.3,<0.4'`. If the server answers
+`intent.resource does not match these arguments`, `resource=` does not match what
+the server's own `resource=` function returns. A server's `resource=` function is
+not published, so copy it into the client.
 
 ### A delegation reason
 
@@ -233,6 +320,9 @@ across both.
 ### Sidecar refuses to start
 
 - Port already in use: `netstat -an | grep 8877`
+- No policy file: the sidecar reads `--policy`, `VOUCH_POLICY` or `./vouch-policy.json`.
+  Its rules must allow the sidecar's own DID the actions it signs (or set
+  `signing.allowAnyAction`). `vouch policy check` lists any problem
 - DID not resolvable: see "No key to check the signature with" above
 - Key file unreadable: check permissions and ownership
 - Identity file reported as damaged: restore the file from a backup. The
@@ -269,7 +359,7 @@ reach the service.
 The launcher refused the policy, or the kernel cannot enforce the fence.
 
 - Check the kernel: `vouch run` needs Linux 5.13 or newer with Landlock
-  enabled. `python -c "from vouch.fence import landlock_abi; print(landlock_abi())"`
+  enabled. `python -c "from vouch.tools.fence import landlock_abi; print(landlock_abi())"`
   prints 0 when the fence cannot be enforced.
 - A workspace that contains `~/.vouch` is refused. Pick the project folder.
 - If the program lives outside the system folders, add it with `--rx`.
@@ -293,7 +383,7 @@ curl http://localhost:8877/did
   `key_resolver`
 - A shared Redis replay store adds one round trip per credential: run Redis
   close to the verifier
-- Status lists fetched on every verification: reuse one `StatusListFetcher`
+- Status lists fetched on every verification: reuse one `StatusListFetcher` (`vouch.net.fetch`)
   (it caches for 300 seconds) and pass it as `status_fetch=fetcher.get`
 
 ### Slow signing
@@ -322,7 +412,10 @@ proof configuration, then the SHA-256 of the canonical credential without its
 proof.
 
 ```python
-from vouch.data_integrity import hash_data
+from vouch import Agent
+from vouch.crypto.data_integrity import hash_data
+
+signed = Agent(persist=False).sign(action="read", target="docs", resource="reports/q3.txt")
 
 unsigned_proof = {k: v for k, v in signed["proof"].items() if k != "proofValue"}
 print(hash_data(signed, unsigned_proof).hex())
@@ -331,7 +424,7 @@ print(hash_data(signed, unsigned_proof).hex())
 ### Diff two implementations' output
 
 ```bash
-python -c "import json,sys; from vouch.jcs import canonicalize; sys.stdout.buffer.write(canonicalize(json.load(sys.stdin)))" < credential.json > python.bin
+python -c "import json,sys; from vouch.crypto.jcs import canonicalize; sys.stdout.buffer.write(canonicalize(json.load(sys.stdin)))" < credential.json > python.bin
 node -e "const {canonicalize}=require('@vouch-protocol-official/sdk'); process.stdout.write(Buffer.from(canonicalize(JSON.parse(require('fs').readFileSync(0,'utf8')))))" < credential.json > ts.bin
 cmp python.bin ts.bin
 ```

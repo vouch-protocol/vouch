@@ -1,38 +1,38 @@
-# vouch-crewai: your verification checklist (do this before publishing)
+# vouch-crewai (retired): your verification checklist
 
-Nothing here has been published. Run these yourself, confirm each, then decide.
+This package is retired. Its code now ships in the main Vouch Protocol package as the
+`crewai` extra, and its tests moved into the main suite (`tests/test_integration_crewai_smoke.py`).
 
-## 1. Clean install
+## 1. Clean install of the replacement
 
 ```bash
-python -m venv /tmp/vouch-crew-test && source /tmp/vouch-crew-test/bin/activate
-pip install -e packages/vouch-crewai   # pulls vouch-protocol[crewai]
+python -m venv /tmp/vouch-crewai-test && source /tmp/vouch-crewai-test/bin/activate
+pip install "vouch-protocol[crewai]"
+python -c "import vouch.integrations.crewai"
 ```
 
-## 2. Smoke tests
+Expect: the import succeeds.
+
+## 2. The retired package
+
+```bash
+pip install packages/vouch-crewai
+python -c "import vouch_crewai"
+```
+
+Expect: the install pulls in `vouch-protocol[crewai]`, and the import raises an `ImportError`
+that names the extra and the new import path. The package holds no code.
+
+## 3. Smoke tests
 
 ```bash
 pip install pytest
-pytest packages/vouch-crewai/tests -q
+pytest tests/test_integration_crewai_smoke.py -q
 ```
-
-Expect: 2 passed. They check the exports and that the signing path issues an
-`eddsa-jcs-2022` credential that verifies.
-
-## 3. Real crew with delegation (recommended)
-
-Run `examples/integrations_delegation.py` from the main repo, then give
-`sign_request` to a two-agent crew and confirm a supervisor credential and a
-narrowed worker credential both verify.
 
 ## 4. Build
 
 ```bash
 pip install build && python -m build packages/vouch-crewai
-unzip -l packages/vouch-crewai/dist/*.whl   # confirm only vouch_crewai is packaged
+unzip -l packages/vouch-crewai/dist/*.whl   # confirm only the stub module is packaged
 ```
-
-## 5. Only after the above
-
-- [ ] Publish to PyPI under your account.
-- [ ] Add the listing to the CrewAI tools docs or contribute to crewai-tools.

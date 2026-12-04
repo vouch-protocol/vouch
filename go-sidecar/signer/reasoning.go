@@ -163,9 +163,14 @@ func BuildEscrowReceipt(escrowKey ed25519.PrivateKey, escrowDID, escrowVerificat
 // (ok, subject). The proof must use proofPurpose assertionMethod with a key of
 // the receipt issuer's DID and verify under escrowPublicKey. The subject must
 // name the agent and carry the committedDigest and a depositedAt in the strict
-// protocol time grammar.
+// protocol time grammar. A proof that carries an @context is refused: an escrow
+// never writes one, and with one the same signed receipt would have a second
+// form with different bytes.
 func VerifyEscrowReceipt(receipt map[string]any, escrowPublicKey ed25519.PublicKey) (bool, map[string]any) {
 	if receipt == nil || !typeContains(receipt, EscrowReceiptType) {
+		return false, nil
+	}
+	if proofCarriesContext(receipt["proof"]) {
 		return false, nil
 	}
 	if escrowPublicKey == nil {
@@ -192,6 +197,23 @@ func VerifyEscrowReceipt(receipt map[string]any, escrowPublicKey ed25519.PublicK
 		return false, nil
 	}
 	return true, subject
+}
+
+// proofCarriesContext reports whether a proof, or any proof in a list of
+// proofs, is an object with an @context member.
+func proofCarriesContext(proofs any) bool {
+	items, isList := proofs.([]any)
+	if !isList {
+		items = []any{proofs}
+	}
+	for _, item := range items {
+		if proof, ok := item.(map[string]any); ok {
+			if _, has := proof["@context"]; has {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // proofBoundToIssuer reports whether the credential's single proof uses

@@ -42,8 +42,12 @@ public class RoboticsVerifyExampleTests
     private const string AssessorSeedB64 = "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM=";
     private const string AssessorPubB64 = "7UkoxijRwsbq6QM4kFmVYSlZJzpcY/k2NsFGFKyHN9E=";
 
-    private const string Scope =
-        "{\"maxForceN\":80.0,\"maxSpeedMps\":1.5,\"maxSpeedNearHumansMps\":0.5,\"allowedZones\":[\"cell-3\"]}";
+    private const string AssessorDid = "did:web:assessor.example.com";
+    private const string RobotDid = "did:web:robot.example.com";
+
+    // The gate checks a SIGNED scope credential, bound to the assessor.
+    private static readonly string Scope = VouchRobotics.BuildScope(AssessorSeedB64,
+        "{\"issuerDid\":\"did:web:assessor.example.com\",\"subjectDid\":\"did:web:robot.example.com\",\"maxForceN\":80.0,\"maxSpeedMps\":1.5,\"maxSpeedNearHumansMps\":0.5,\"allowedZones\":[\"cell-3\"],\"validFrom\":\"2026-01-01T00:00:00Z\"}");
 
     private static readonly JsonElement Vector = LoadVector();
 
@@ -78,12 +82,12 @@ public class RoboticsVerifyExampleTests
     {
         string credential = Vector.GetProperty("robot_identity_credential").GetRawText();
 
-        string subject = VouchRobotics.VerifyIdentity(credential, RobotPublicB64());
+        string subject = VouchRobotics.VerifyIdentity(credential, RobotPublicB64(), RobotDid);
         Assert.NotEqual("null", subject);
         using var doc = JsonDocument.Parse(subject);
         Assert.Equal("Acme Robotics", doc.RootElement.GetProperty("make").GetString());
 
-        Assert.True(VouchRobotics.VerifyRobotCredential(credential, RobotPublicB64()));
+        Assert.True(VouchRobotics.VerifyRobotCredential(credential, RobotPublicB64(), null, RobotDid));
     }
 
     [Fact]
@@ -151,14 +155,14 @@ public class RoboticsVerifyExampleTests
                 "\"validFrom\":\"2026-01-01T00:00:00Z\"}";
             string attestation = VouchRobotics.BuildConformanceAttestation(AssessorSeedB64, paramsJson);
 
-            string subject = VouchRobotics.VerifyConformanceAttestation(attestation, AssessorPubB64);
+            string subject = VouchRobotics.VerifyConformanceAttestation(attestation, AssessorPubB64, AssessorDid);
             Assert.NotEqual("null", subject);
             using var doc = JsonDocument.Parse(subject);
             Assert.Equal(pid, doc.RootElement.GetProperty("profileId").GetString());
 
             // A wrong key must not verify the attestation.
             Assert.Equal("null",
-                VouchRobotics.VerifyConformanceAttestation(attestation, RobotPublicB64()));
+                VouchRobotics.VerifyConformanceAttestation(attestation, RobotPublicB64(), AssessorDid));
         }
     }
 
@@ -169,7 +173,7 @@ public class RoboticsVerifyExampleTests
     [InlineData("{\"forceN\":15.0,\"speedMps\":0.5,\"zone\":\"loading-bay\"}", false, "zone_not_allowed")]
     public void VlaGateAllowsSafeAndDeniesUnsafeActions(string action, bool wantOk, string? wantReason)
     {
-        string result = VouchRobotics.CheckAction(Scope, action);
+        string result = VouchRobotics.CheckAction(Scope, action, AssessorPubB64, AssessorDid, RobotDid);
         using var doc = JsonDocument.Parse(result);
         Assert.Equal(wantOk, doc.RootElement.GetProperty("ok").GetBoolean());
         if (wantReason != null)

@@ -1,8 +1,8 @@
-"""Tests for the VC envelope (vouch.vc)."""
+"""Tests for the VC envelope (vouch.credential)."""
 
 import pytest
 
-from vouch import vc
+from vouch import credential as vc
 
 
 VALID_INTENT = {

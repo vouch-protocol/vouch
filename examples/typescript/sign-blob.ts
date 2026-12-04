@@ -1,158 +1,108 @@
 /**
- * Example: Sign Binary Data (Blob/File)
+ * Example: Sign a file or other binary data
  *
- * Demonstrates signing files and binary data using the SDK.
+ * The sidecar signs intents, not file bytes. To vouch for a file, hash it
+ * here, then ask the sidecar to sign an intent whose resource names that
+ * hash. Anyone holding the file can hash it again and compare.
+ *
+ * The sidecar's policy must allow the action and target used below.
  */
 
-import { VouchClient, VouchConnectionError } from '@vouch-protocol/sdk';
+import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
+import { SidecarClient } from '@vouch-protocol-official/sdk';
 
-// ============================================================================
-// Browser Environment (using Blob/File API)
-// ============================================================================
-
-async function signBlobInBrowser() {
-    const client = new VouchClient();
-
-    // Create a Blob (simulating file input)
-    const content = new TextEncoder().encode('File content to sign');
-    const blob = new Blob([content], { type: 'text/plain' });
-
-    // Sign the blob
-    const signedBlob = await client.signBlob(blob, 'document.txt', 'browser-example');
-
-    console.log('✅ Blob signed!');
-    console.log(`   Original size: ${blob.size} bytes`);
-    console.log(`   Signed size: ${signedBlob.size} bytes`);
-
-    return signedBlob;
-}
-
-async function signFileFromInput(file: File) {
-    /**
-     * Use this with <input type="file">:
-     *
-     * const input = document.querySelector('input[type="file"]');
-     * input.addEventListener('change', async (e) => {
-     *   const file = e.target.files[0];
-     *   const signed = await signFileFromInput(file);
-     *   // Download or upload the signed file
-     * });
-     */
-    const client = new VouchClient();
-
-    const signedBlob = await client.signBlob(file, file.name, 'file-upload');
-
-    // Create a download link
-    const url = URL.createObjectURL(signedBlob);
-    console.log(`✅ Signed file URL: ${url}`);
-
-    return signedBlob;
+function sha256Hex(data: Uint8Array): string {
+    return createHash('sha256').update(data).digest('hex');
 }
 
 // ============================================================================
-// Node.js Environment (using fs)
+// Any bytes (Node.js)
 // ============================================================================
 
-async function signFileInNode() {
-    const client = new VouchClient();
+async function signBytes(sidecar: SidecarClient, name: string, bytes: Uint8Array) {
+    const credential = await sidecar.sign({
+        action: 'publish_file',
+        target: name,
+        resource: `urn:sha256:${sha256Hex(bytes)}`,
+    });
 
+    console.log(`Signed ${name} (${bytes.length} bytes).`);
+    console.log(`   Issuer: ${String(credential.issuer)}`);
+    return credential;
+}
+
+// ============================================================================
+// A file on disk
+// ============================================================================
+
+async function signFileInNode(sidecar: SidecarClient) {
     const filePath = path.join(__dirname, 'sample.txt');
 
-    // Create a sample file
     if (!fs.existsSync(filePath)) {
         fs.writeFileSync(filePath, 'Sample content for Node.js signing test');
     }
 
-    // Read file as buffer
-    const fileBuffer = fs.readFileSync(filePath);
+    const credential = await signBytes(sidecar, path.basename(filePath), fs.readFileSync(filePath));
 
-    // Convert to Blob (Node.js 18+ has Blob)
-    const blob = new Blob([fileBuffer], { type: 'text/plain' });
-
-    // Sign
-    const signedBlob = await client.signBlob(blob, 'sample.txt', 'node-example');
-
-    // Convert back to buffer and save
-    const signedBuffer = Buffer.from(await signedBlob.arrayBuffer());
-    const outputPath = filePath.replace('.txt', '_signed.txt');
-    fs.writeFileSync(outputPath, signedBuffer);
-
-    console.log(`✅ Node.js file signed: ${outputPath}`);
-    console.log(`   Original: ${fileBuffer.length} bytes`);
-    console.log(`   Signed: ${signedBuffer.length} bytes`);
-}
-
-async function signLargeFile() {
-    const client = new VouchClient({ timeout: 60000 }); // 60s timeout for large files
-
-    // Create a 5MB test file
-    const largeContent = Buffer.alloc(5 * 1024 * 1024, 'X');
-    const blob = new Blob([largeContent]);
-
-    console.log('Signing 5MB file...');
-    const startTime = Date.now();
-
-    const signedBlob = await client.signBlob(blob, 'large-file.bin', 'large-file-test');
-
-    const elapsed = Date.now() - startTime;
-    console.log(`✅ Large file signed in ${elapsed}ms`);
-    console.log(`   Size: ${signedBlob.size} bytes`);
+    // Keep the credential next to the file it vouches for.
+    fs.writeFileSync(`${filePath}.vouch.json`, JSON.stringify(credential, null, 2));
+    console.log(`   Credential saved to ${filePath}.vouch.json`);
 }
 
 // ============================================================================
-// Image Signing with C2PA
+// A Blob or File (browser, or Node.js 18+)
 // ============================================================================
 
-async function signImage(imagePath: string) {
-    const client = new VouchClient();
-
-    // Read the image
-    const imageBuffer = fs.readFileSync(imagePath);
-    const mimeType = imagePath.endsWith('.png') ? 'image/png' : 'image/jpeg';
-    const blob = new Blob([imageBuffer], { type: mimeType });
-
-    // Sign - C2PA manifest will be embedded
-    const signedBlob = await client.signBlob(
-        blob,
-        path.basename(imagePath),
-        'image-signer'
-    );
-
-    // Save
-    const outputPath = imagePath.replace(/(\.\w+)$/, '_signed$1');
-    const signedBuffer = Buffer.from(await signedBlob.arrayBuffer());
-    fs.writeFileSync(outputPath, signedBuffer);
-
-    console.log(`✅ Image signed with C2PA: ${outputPath}`);
-    console.log(`   Original: ${imageBuffer.length} bytes`);
-    console.log(`   With manifest: ${signedBuffer.length} bytes`);
+async function signBlob(sidecar: SidecarClient, blob: Blob, name: string) {
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    return signBytes(sidecar, name, bytes);
 }
 
+/**
+ * Use this with <input type="file">. In a browser page, the sidecar's policy
+ * must list the page's origin under network.allowedOrigins, and the client
+ * needs the sidecar's token: new SidecarClient({ token }).
+ *
+ *   input.addEventListener('change', async () => {
+ *     const file = input.files![0];
+ *     const credential = await signBlob(new SidecarClient({ token }), file, file.name);
+ *   });
+ */
+
 // ============================================================================
-// Main
+// Text, with a person's consent
 // ============================================================================
+
+async function signText(sidecar: SidecarClient) {
+    // Only a sidecar started with --consent signs text, after asking the person
+    // at the machine. Give it more time than the default 10 seconds.
+    const consenting = new SidecarClient({ timeout: 60000 });
+    const result = await consenting.signContent('Hello, World! This text was signed by Vouch Protocol.');
+
+    console.log('Text signed.');
+    console.log(`   DID: ${result.did}`);
+    console.log(`   Content hash: ${result.content_hash}`);
+}
 
 async function main() {
-    try {
-        console.log('\n📦 Example 1: Sign blob (simulated)');
-        await signBlobInBrowser();
+    const sidecar = new SidecarClient();
 
-        console.log('\n📦 Example 2: Sign file in Node.js');
-        await signFileInNode();
+    console.log('\nExample 1: Sign a blob');
+    const blob = new Blob([new TextEncoder().encode('File content to sign')], { type: 'text/plain' });
+    await signBlob(sidecar, blob, 'document.txt');
 
-        // Uncomment if you have an image
-        // console.log('\n📦 Example 3: Sign image with C2PA');
-        // await signImage('photo.jpg');
+    console.log('\nExample 2: Sign a file on disk');
+    await signFileInNode(sidecar);
 
-    } catch (error) {
-        if (error instanceof VouchConnectionError) {
-            console.log('❌ Daemon not running. Start with: vouch-bridge');
-        } else {
-            throw error;
-        }
-    }
+    // Needs a sidecar started with --consent:
+    //   await signText(sidecar);
 }
 
-main();
+export { signBlob, signBytes, signText };
+
+main().catch((error) => {
+    console.error(error instanceof Error ? error.message : error);
+    process.exitCode = 1;
+});

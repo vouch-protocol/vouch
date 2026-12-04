@@ -92,7 +92,7 @@ const FRAMEWORKS: Framework[] = [
             '§164.312(a) Unique user identification (DIDs)',
             '§164.312(b) Audit controls (per-action signed credentials)',
             '§164.312(c) Integrity controls (Data Integrity proofs)',
-            '§164.308(a)(4) Access establishment and modification (Sidecar allow-list)',
+            '§164.308(a)(4) Access establishment and modification (sidecar policy rules)',
             '§164.502(b) Minimum-necessary rule (delegation narrowing)',
         ],
         notAddressed: [

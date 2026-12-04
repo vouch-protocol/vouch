@@ -28,6 +28,7 @@ import {
 } from '../examples/robotics-vla-accountability-loop';
 
 import { buildPhysicalScopeCredential } from '../src';
+import { kd } from './robotics-test-keys';
 
 describe('evidence pack example', () => {
   it('covers all five profiles and every profile conforms', async () => {
@@ -64,7 +65,7 @@ describe('evidence pack example', () => {
 
     expect(Object.keys(attestations)).toHaveLength(5);
     for (const [pid, attestation] of Object.entries(attestations)) {
-      const res = verifyConformanceAttestation(attestation, assessor.pub);
+      const res = verifyConformanceAttestation(attestation, kd(attestation, assessor.pub));
       expect(res.ok, `${pid} attestation does not verify`).toBe(true);
       expect(res.subject?.conforms).toBe(true);
       expect(res.subject?.profileId).toBe(pid);
@@ -77,7 +78,7 @@ describe('evidence pack example', () => {
     const credentials = await buildEvidencePack(robot, assessor);
     const reports = checkAllProfiles(credentials);
     const attestations = await signAttestations(assessor, robot.did, reports);
-    const res = verifyConformanceAttestation(attestations['eu-ai-act-high-risk'], robot.pub);
+    const res = verifyConformanceAttestation(attestations['eu-ai-act-high-risk'], kd(attestations['eu-ai-act-high-risk'], robot.pub));
     expect(res.ok).toBe(false);
   });
 });

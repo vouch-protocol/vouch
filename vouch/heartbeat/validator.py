@@ -1,0 +1,1487 @@
+"""
+The validator side of the Heartbeat Protocol (Specification section 11):
+HeartbeatValidator, its session stores and HeartbeatValidationResult.
+
+The request format and the errors are in :mod:`vouch.heartbeat.session`.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import dataclasses
+import hashlib
+import json
+import re
+import threading
+import uuid
+from abc import ABC, abstractmethod
+from collections import OrderedDict
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple, Union
+
+from vouch.heartbeat.behavioral import (
+    BehavioralAttestationError,
+    BehavioralCollector,
+    validate_behavioral_digest,
+)
+from vouch.crypto import data_integrity, jcs, multikey
+from vouch import timefmt
+from vouch.status.authority import MAX_AUTHORITY_STATE_BYTES
+from vouch.heartbeat.canary import CanaryChain, CanaryChainError, CanaryVerifier, check_canary_value
+from vouch.crypto.merkle import (
+    MerkleError,
+    _decode_multibase,
+    _encode_multibase,
+    compute_action_merkle_root,
+    hash_leaf,
+    root_from_leaf_hashes,
+)
+from vouch.heartbeat.lineage import (
+    DEFAULT_LINEAGE_MODE,
+    GENESIS,
+    LINEAGE_ENFORCE,
+    LINEAGE_MODES,
+    LINEAGE_OFF,
+    MAX_LINEAGE_LINKS,
+    REASON_AGENT_FROZEN,
+    REASON_SESSION_SUPERSEDED,
+    LineageDecision,
+    LineageRegistry,
+    key_fingerprint,
+    predecessor_problem,
+    strip_sidecars,
+)
+from vouch.credential import build_session_voucher, quorum_voucher_id
+from vouch.heartbeat.session import (
+    CHAIN_BROKEN_REASON,
+    DEFAULT_MAX_AUTHORITY_STATE_SECONDS,
+    HeartbeatError,
+    HeartbeatRequest,
+    MAX_AUDIENCE,
+    MAX_EVIDENCE_BYTES,
+    MAX_EVIDENCE_ITEMS,
+    QUORUM_MAX_CLOCK_SKEW_SECONDS,
+    QUORUM_MAX_REQUEST_AGE_SECONDS,
+    SessionLimitError,
+    _CanaryShapeError,
+    _audience_list,
+    _fits,
+    _iso,
+    _log,
+    _parse_iso,
+    _shown,
+)
+
+# ---------------------------------------------------------------------------
+# Pluggable storage for validator state
+# ---------------------------------------------------------------------------
+
+
+class HeartbeatStoreInterface(ABC):
+    """
+    Abstract storage backend for HeartbeatValidator per-session state.
+
+    Implementations persist a small JSON-serializable state dict per
+    (subject_did, session_id) key. The state dict has the shape:
+
+      {
+        "last_commitment": <multibase str or None>,
+        "expecting_reveal": <bool>,
+        "last_interval": <int or None>,
+        "last_seen_at": <ISO-8601 UTC str or None>,
+        "lapsed": <bool>,
+        "canary_broken": <bool>,
+        "last_request_digest": <hex str or None>,
+        "last_chain_digest": <hex str or None>,
+        "last_issued_at": <ISO-8601 UTC str or None>,
+        "answered_issued_at": <ISO-8601 UTC str or None>,
+        "last_heartbeat": <JSON text or None>,
+        "evidence": [<JSON text>, ...] (only once the chain broke)
+      }
+
+    `canary_broken` latches a broken canary chain; `last_request_digest`
+    (its content), `last_chain_digest` (its content without the audience)
+    and `last_issued_at` identify the last accepted heartbeat so a later
+    resend of it can be answered again, and `answered_issued_at` is the
+    latest copy of it answered (a resend is answered once). `last_heartbeat`
+    is that heartbeat as it arrived (JCS text, kept only when it is at most
+    MAX_EVIDENCE_BYTES long), and `evidence` holds the heartbeats that broke
+    the chain, which the validator shows the agent. State written by older
+    versions lacks them, which reads as False and None.
+
+    A state with `lapsed` or `canary_broken` set is latched: a store keeps it
+    until `delete` (an operator's reset), however long the session stays
+    quiet. A store may let go of a session that is not latched once it has
+    been quiet for a while, and may bound the latches of agents not on the
+    operator's list (MemoryHeartbeatStore keeps them for a day, in a share
+    of its room).
+
+    Session keys are JSON arrays [subject_did, session_id]. Keys written by
+    older versions are "subject_did::session_id"; the validator reads such a
+    key only when its "::" split is unambiguous, and moves it to the new
+    form.
+
+    The reference MemoryHeartbeatStore (in this module) keeps state in
+    a process-local dict, suitable for development and single-process
+    deployments. Production deployments substitute a Redis, Postgres,
+    Kafka, or S3 store via this interface; concrete backends ship in
+    the commercial `vouch.pro` layer.
+
+    Implementations MUST be thread-safe. Validators typically hold a
+    single Store instance and dispatch concurrent heartbeat requests
+    against it. An implementation that caps the number of sessions raises
+    SessionLimitError from `put`; the validator turns it into a refusal.
+    """
+
+    @abstractmethod
+    def get(self, session_key: str) -> Optional[Dict[str, Any]]:
+        """Return the state dict for `session_key`, or None if absent."""
+
+    @abstractmethod
+    def put(self, session_key: str, state: Dict[str, Any]) -> None:
+        """Atomically replace the state dict for `session_key`."""
+
+    @abstractmethod
+    def delete(self, session_key: str) -> None:
+        """Drop all state for `session_key`. Idempotent."""
+
+    @abstractmethod
+    def known_sessions(self) -> List[str]:
+        """Return the list of session keys currently tracked."""
+
+
+# Session caps of the reference store. A session's state is about 1 KB plus
+# the last accepted heartbeat, kept only when it is at most
+# MAX_EVIDENCE_BYTES (a broken session keeps at most two heartbeats), so the
+# total cap keeps a store to a few hundred MiB at the very most.
+DEFAULT_MAX_SESSIONS = 20_000
+DEFAULT_MAX_SESSIONS_PER_AGENT = 100
+# How long an idle session is kept when no validator has set it.
+DEFAULT_SESSION_IDLE_SECONDS = 3600.0
+# A session is forgotten only after it has been quiet for this many intervals
+# (and never before it would have lapsed).
+SESSION_IDLE_INTERVALS = 10
+# Latched sessions of agents not on the operator's list (not `exempt`) take at
+# most this share of the total cap (1/4), and are kept this long.
+UNLISTED_LATCH_SHARE_DIVISOR = 4
+DEFAULT_UNLISTED_LATCH_SECONDS = 24 * 3600.0
+
+
+def session_key(subject_did: str, session_id: str) -> str:
+    """The store key of one session: the JSON array [subject_did, session_id],
+    unambiguous for any DID and session id."""
+    return json.dumps([subject_did, session_id], separators=(",", ":"))
+
+
+def _legacy_session_key(subject_did: str, session_id: str) -> Optional[str]:
+    """The "subject_did::session_id" key older versions wrote, or None when
+    that text could also name another DID and session id (it holds "::" more
+    than once, overlaps included) or could be a current key (it starts with
+    "["), so it is never read as this session."""
+    key = f"{subject_did}::{session_id}"
+    if key.startswith("["):
+        return None
+    places = sum(1 for i in range(len(key) - 1) if key[i] == ":" and key[i + 1] == ":")
+    return key if places == 1 else None
+
+
+def _agent_of_key(session_key: str) -> str:
+    """The agent DID a session key names: keys are a JSON array
+    [subject_did, session_id] or, written by older versions,
+    "subject_did::session_id"."""
+    if session_key.startswith("["):
+        try:
+            value = json.loads(session_key)
+        except ValueError:
+            value = None
+        if isinstance(value, list) and value and isinstance(value[0], str):
+            return value[0]
+    return session_key.split("::", 1)[0]
+
+
+def is_latched(state: Optional[Dict[str, Any]]) -> bool:
+    """True for a session that has lapsed, whose canary chain broke, or that
+    a newer session of the agent superseded: it stays refused until an
+    operator resets it."""
+    return bool(state) and bool(
+        state.get("lapsed") or state.get("canary_broken") or state.get("superseded")
+    )
+
+
+class MemoryHeartbeatStore(HeartbeatStoreInterface):
+    """
+    Reference in-memory store. Thread-safe via an internal lock.
+
+    Loses all state on process restart, by design; production
+    deployments swap in a durable store. The state-dict shape is the
+    contract; subclasses MUST keep the same shape so verifier logic
+    is backend-agnostic.
+
+    Memory is bounded. A live session is forgotten once `idle_seconds` pass
+    since its state last changed (its last accepted heartbeat). A latched
+    session (lapsed, or its canary chain broken) of an agent in `exempt` (a
+    validator's listed agents) is never forgotten because of time: it is
+    kept until `delete` (an operator's reset). Each agent may hold
+    `max_sessions_per_agent` live sessions and as many latched ones.
+    An agent at its live cap that opens one more gets the place of its own
+    oldest live session if that one has been quiet for `evict_idle_seconds`,
+    else it is refused. When one more of its sessions latches, that agent's
+    own oldest latched session is let go, so no other agent's traffic can
+    ever clear the latch of an agent in `exempt`.
+    All agents together hold at most `max_sessions` sessions, live and
+    latched; a heartbeat that would open one more is refused
+    (SessionLimitError, which the validator reports as a reason). Agents in
+    `exempt` count toward the total but are never refused by it.
+
+    Latches of agents outside `exempt` are bounded, so they can never fill
+    the store for good: together they hold at most
+    `max_unlisted_latched` sessions (a quarter of `max_sessions` by
+    default), and when that share is full the oldest of them is let go
+    first. Each is also let go `unlisted_latch_seconds` (a day by default)
+    after it latched. A session let go is forgotten: the agent's next
+    heartbeat for it starts a new session.
+
+    Fair share: `max_sessions_per_other_agent` gives agents outside `exempt`
+    a smaller per-agent cap (an open validator sets it). When the total is
+    reached, a new session first takes the place of the oldest live session
+    of an agent outside `exempt` that has been quiet for at least
+    `evict_idle_seconds` (a session that would lapse at its next heartbeat,
+    which no replayed heartbeat can reach); a latched session is never taken.
+
+    When `idle_seconds`, `evict_idle_seconds` or `clock` is not given, the
+    HeartbeatValidator that uses the store sets them from its own settings:
+    the idle time outlasts the lapse, the voucher and any heartbeat that
+    could still be replayed.
+
+    Args:
+      idle_seconds: How long a quiet live session is kept.
+      max_sessions: The most sessions kept for all agents together.
+      max_sessions_per_agent: The most live sessions kept for one agent (and
+        the most latched ones).
+      max_sessions_per_other_agent: A smaller cap for agents not in `exempt`.
+      evict_idle_seconds: How long a live session must have been quiet before
+        a new session may take its place when the total is reached.
+      clock: The clock idle time is measured with (default: the validator's
+        clock, else the system clock).
+      exempt: Agent DIDs never refused by the total cap, and whose latches
+        are never let go but by their own sessions or a reset.
+      on_drop: Called with the session key of every session forgotten.
+      max_unlisted_latched: The most latched sessions all agents outside
+        `exempt` hold together (default: a quarter of `max_sessions`).
+      unlisted_latch_seconds: How long a latched session of an agent outside
+        `exempt` is kept after it latched (default: a day).
+    """
+
+    def __init__(
+        self,
+        *,
+        idle_seconds: Optional[float] = None,
+        max_sessions: int = DEFAULT_MAX_SESSIONS,
+        max_sessions_per_agent: int = DEFAULT_MAX_SESSIONS_PER_AGENT,
+        clock: Optional[Callable[[], datetime]] = None,
+        exempt: Any = (),
+        on_drop: Optional[Callable[[str], None]] = None,
+        max_sessions_per_other_agent: Optional[int] = None,
+        evict_idle_seconds: Optional[float] = None,
+        max_unlisted_latched: Optional[int] = None,
+        unlisted_latch_seconds: float = DEFAULT_UNLISTED_LATCH_SECONDS,
+    ) -> None:
+        for name, seconds in (
+            ("idle_seconds", idle_seconds),
+            ("evict_idle_seconds", evict_idle_seconds),
+            ("unlisted_latch_seconds", unlisted_latch_seconds),
+        ):
+            if seconds is not None and not seconds > 0:
+                raise ValueError(f"{name} must be positive")
+        for name, cap in (
+            ("max_sessions", max_sessions),
+            ("max_sessions_per_agent", max_sessions_per_agent),
+            ("max_sessions_per_other_agent", max_sessions_per_other_agent),
+            ("max_unlisted_latched", max_unlisted_latched),
+        ):
+            if cap is None and name in ("max_sessions_per_other_agent", "max_unlisted_latched"):
+                continue
+            if not isinstance(cap, int) or isinstance(cap, bool) or cap < 1:
+                raise ValueError(f"{name} must be a positive integer")
+        self._lock = threading.Lock()
+        self._idle = float(idle_seconds) if idle_seconds is not None else None
+        self._evict_idle = float(evict_idle_seconds) if evict_idle_seconds is not None else None
+        self._clock = clock
+        self._max_total = max_sessions
+        self._max_per_agent = max_sessions_per_agent
+        self._max_per_other = max_sessions_per_other_agent
+        self._exempt = frozenset(exempt)
+        self._on_drop = on_drop
+        self._max_unlisted_latched = (
+            max_unlisted_latched
+            if max_unlisted_latched is not None
+            else max(1, max_sessions // UNLISTED_LATCH_SHARE_DIVISOR)
+        )
+        self._unlisted_latch_seconds = float(unlisted_latch_seconds)
+        # Live sessions, oldest change first.
+        self._data: "OrderedDict[str, Tuple[float, Dict[str, Any]]]" = OrderedDict()
+        # Each agent's live sessions, oldest change first.
+        self._live_of: Dict[str, "OrderedDict[str, None]"] = {}
+        # Latched sessions; per agent, oldest latch first.
+        self._latched: Dict[str, Dict[str, Any]] = {}
+        self._latched_of: Dict[str, "OrderedDict[str, None]"] = {}
+        # Latched sessions of agents outside `exempt`, oldest latch first, with
+        # the time each latched. Only these are ever let go by time or share.
+        self._unlisted_latched: "OrderedDict[str, float]" = OrderedDict()
+        self._orphans: List[str] = []
+
+    def adopt_defaults(self, *, idle_seconds: float, clock: Callable[[], datetime]) -> None:
+        """Set the idle time and clock where the store was given none."""
+        with self._lock:
+            if self._idle is None:
+                self._idle = float(idle_seconds)
+            if self._clock is None:
+                self._clock = clock
+
+    def adopt_evict_seconds(self, seconds: float) -> None:
+        """Set the fair-share quiet time where the store was given none."""
+        with self._lock:
+            if self._evict_idle is None:
+                self._evict_idle = float(seconds)
+
+    def _now(self) -> float:
+        clock = self._clock
+        moment = clock() if clock is not None else datetime.now(timezone.utc)
+        return moment.timestamp()
+
+    def _idle_seconds(self) -> float:
+        return self._idle if self._idle is not None else DEFAULT_SESSION_IDLE_SECONDS
+
+    def _cap_for(self, agent: str) -> int:
+        if self._max_per_other is not None and agent not in self._exempt:
+            return min(self._max_per_agent, self._max_per_other)
+        return self._max_per_agent
+
+    def _held_locked(self, agent: str) -> int:
+        return len(self._live_of.get(agent, ())) + len(self._latched_of.get(agent, ()))
+
+    def _dropped_locked(self, key: str, agent: str) -> None:
+        if self._on_drop is not None:
+            self._on_drop(key)
+        if self._held_locked(agent) == 0:
+            self._orphans.append(agent)
+
+    def _unlist_live_locked(self, key: str) -> str:
+        del self._data[key]
+        agent = _agent_of_key(key)
+        keys = self._live_of.get(agent)
+        if keys is not None:
+            keys.pop(key, None)
+            if not keys:
+                del self._live_of[agent]
+        return agent
+
+    def _drop_locked(self, key: str) -> None:
+        self._dropped_locked(key, self._unlist_live_locked(key))
+
+    def _drop_latched_locked(self, key: str) -> None:
+        del self._latched[key]
+        self._unlisted_latched.pop(key, None)
+        agent = _agent_of_key(key)
+        keys = self._latched_of.get(agent)
+        if keys is not None:
+            keys.pop(key, None)
+            if not keys:
+                del self._latched_of[agent]
+        self._dropped_locked(key, agent)
+
+    def _unlisted_latch_expired(self, key: str, now: float) -> bool:
+        latched_at = self._unlisted_latched.get(key)
+        return latched_at is not None and now - latched_at >= self._unlisted_latch_seconds
+
+    def _prune_locked(self, now: float) -> None:
+        # Live entries move to the end whenever they change, so the oldest
+        # are first.
+        idle = self._idle_seconds()
+        while self._data:
+            first = next(iter(self._data))
+            if now - self._data[first][0] < idle:
+                break
+            self._drop_locked(first)
+        # Latches of unlisted agents run out a while after they latched,
+        # oldest first. Time never drops the latch of a listed agent.
+        while self._unlisted_latched:
+            first = next(iter(self._unlisted_latched))
+            if not self._unlisted_latch_expired(first, now):
+                break
+            self._drop_latched_locked(first)
+
+    def _make_own_room_locked(self, live: "OrderedDict[str, None]", now: float) -> None:
+        """Room for one more session of an agent at its cap: its own oldest
+        live session gives way when it has been quiet for `evict_idle_seconds`
+        (an agent that restarts often never locks itself out), or refuse."""
+        oldest = next(iter(live))
+        if self._evict_idle is not None and now - self._data[oldest][0] >= self._evict_idle:
+            self._drop_locked(oldest)
+            return
+        raise SessionLimitError("too_many_sessions_for_agent")
+
+    def _make_room_locked(self, agent: str, now: float) -> None:
+        """Room for one more session of `agent` under the total cap: take the
+        place of the oldest quiet live session of an agent outside `exempt`,
+        or refuse."""
+        if agent in self._exempt or len(self._data) + len(self._latched) < self._max_total:
+            return
+        if self._evict_idle is not None:
+            victim = None
+            for key, (changed, _) in self._data.items():
+                if now - changed < self._evict_idle:
+                    break  # the rest changed more recently
+                if _agent_of_key(key) not in self._exempt:
+                    victim = key
+                    break
+            if victim is not None:
+                self._drop_locked(victim)
+                return
+        raise SessionLimitError("too_many_sessions")
+
+    def _latch_locked(self, key: str, agent: str, state: Dict[str, Any], now: float) -> None:
+        if key in self._latched:
+            self._latched[key] = dict(state)
+            return
+        if key in self._data:
+            self._unlist_live_locked(key)  # it stays known, now latched
+        else:
+            self._make_room_locked(agent, now)
+        keys = self._latched_of.setdefault(agent, OrderedDict())
+        while len(keys) >= self._cap_for(agent):
+            # An agent's own sessions push out its latches.
+            self._drop_latched_locked(next(iter(keys)))
+            keys = self._latched_of.setdefault(agent, OrderedDict())
+        if agent not in self._exempt:
+            # Unlisted agents' latches share a bounded part of the room: the
+            # oldest of them goes first. A listed agent's latch never goes.
+            while len(self._unlisted_latched) >= self._max_unlisted_latched:
+                self._drop_latched_locked(next(iter(self._unlisted_latched)))
+            self._unlisted_latched[key] = now
+        keys = self._latched_of.setdefault(agent, OrderedDict())
+        keys[key] = None
+        self._latched[key] = dict(state)
+
+    def get(self, session_key: str) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            latched = self._latched.get(session_key)
+            if latched is not None:
+                if self._unlisted_latch_expired(session_key, self._now()):
+                    self._drop_latched_locked(session_key)
+                    return None
+                return dict(latched)
+            entry = self._data.get(session_key)
+            if entry is None:
+                return None
+            if self._now() - entry[0] >= self._idle_seconds():
+                self._drop_locked(session_key)
+                return None
+            return dict(entry[1])
+
+    def put(self, session_key: str, state: Dict[str, Any]) -> None:
+        with self._lock:
+            now = self._now()
+            self._prune_locked(now)
+            agent = _agent_of_key(session_key)
+            if is_latched(state):
+                self._latch_locked(session_key, agent, state, now)
+                return
+            if session_key in self._latched:
+                # A latch is cleared only by delete (an operator's reset).
+                return
+            if session_key not in self._data:
+                live = self._live_of.get(agent)
+                if live is not None and len(live) >= self._cap_for(agent):
+                    self._make_own_room_locked(live, now)
+                self._make_room_locked(agent, now)
+                self._live_of.setdefault(agent, OrderedDict())[session_key] = None
+            else:
+                self._live_of[agent].move_to_end(session_key)
+            self._data[session_key] = (now, dict(state))
+            self._data.move_to_end(session_key)
+
+    def delete(self, session_key: str) -> None:
+        with self._lock:
+            if session_key in self._latched:
+                self._drop_latched_locked(session_key)
+            elif session_key in self._data:
+                self._drop_locked(session_key)
+
+    def known_sessions(self) -> List[str]:
+        with self._lock:
+            self._prune_locked(self._now())
+            return list(self._data.keys()) + list(self._latched.keys())
+
+    def latched_sessions(self) -> List[str]:
+        """The session keys kept latched (lapsed or chain broken)."""
+        with self._lock:
+            self._prune_locked(self._now())
+            return list(self._latched.keys())
+
+    def sessions_of(self, agent: str) -> int:
+        """How many sessions `agent` holds, live and latched."""
+        with self._lock:
+            return self._held_locked(agent)
+
+    def take_orphans(self) -> List[str]:
+        """Agents whose last session was dropped since the last call."""
+        with self._lock:
+            orphans, self._orphans = self._orphans, []
+            return orphans
+
+
+# ---------------------------------------------------------------------------
+# Validator side: HeartbeatValidator
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class HeartbeatValidationResult:
+    """
+    Outcome of validating a single heartbeat request.
+
+    Attributes:
+      ok: True if the request is structurally valid AND the canary chain
+        remains intact.
+      reasons: Empty when ok=True. When ok=False, a list of structured
+        failure reasons (e.g., "canary_chain_broken", "schema_invalid",
+        "behavioral_digest_invalid", "stale_interval_index").
+      session_voucher: If ok=True, an unsigned SessionVoucher VC ready
+        for the validator to sign and return to the agent. None when
+        ok=False.
+      evidence: With `canary_chain_broken` for a session this validator
+        holds broken: the signed heartbeats that broke the chain, as they
+        arrived (the one accepted last and the one that conflicted with it),
+        at most MAX_EVIDENCE_ITEMS, each only when its JSON (JCS) form is at
+        most MAX_EVIDENCE_BYTES. The agent checks them: only a holder of its
+        key can have signed a heartbeat it never signed. Empty otherwise.
+    """
+
+    ok: bool
+    reasons: List[str] = field(default_factory=list)
+    session_voucher: Optional[Dict[str, Any]] = None
+    evidence: List[Dict[str, Any]] = field(default_factory=list)
+    # With agent_frozen: the equivocation proof that froze the agent.
+    equivocation: Optional[Dict[str, Any]] = None
+    # In lineage report mode: what enforce mode would have refused.
+    warnings: List[str] = field(default_factory=list)
+    # With predecessor_mismatch or lineage_required: the chain head kept for
+    # the agent, {"session": id, "opening": its signed opening or None}.
+    lineage_head: Optional[Dict[str, Any]] = None
+
+
+@dataclass
+class HeartbeatValidator:
+    """
+    Single-validator implementation of the Heartbeat Protocol verifier side.
+
+    Maintains per-(subject_did, session_id) canary chain state. On each
+    heartbeat:
+
+    1. Validates request shape (Specification §11.3 schema).
+    2. Verifies the request's proof was made by `subject_did`
+      (`require_signature`, on by default).
+    3. Checks the request's `audience` names this validator
+      (`require_audience` also refuses a request with none).
+    4. Checks `issued_at` against the validator's clock (in quorum mode it
+      may be at most 2 seconds ahead of it).
+    5. Recomputes `actionMerkleRoot` from `actionLeafHashes`.
+    6. Validates behavioral digest structure.
+    7. Refuses a lapsed or broken session (a broken one with the heartbeats
+      that broke it as evidence); answers a resend of the last accepted
+      heartbeat once, with or without its audience (with a voucher dated
+      from its first acceptance); validates that interval_index is strictly
+      greater than the last accepted one, and breaks the chain for a
+      heartbeat with other content for that interval or an older interval
+      dated after it; lapses the session if more than
+      `max_missed_intervals` were missed.
+    8. Walks the canary chain via CanaryVerifier. After intervals this
+      validator missed, the reveal it checks is the matching entry of
+      `canaryEarlierReveals`. A reveal that fails on a fresh interval breaks
+      the session until `reset_session`.
+    9. On success, returns an unsigned SessionVoucher VC carrying the
+      configured initialTrust and decayLambda, issued at the validator's clock
+      (in quorum mode, the shared voucher body described in the module
+      docstring).
+
+    Attributes:
+      validator_did: Validator's own DID, used as the SessionVoucher issuer.
+      initial_trust: initialTrust value embedded in the SessionVoucher.
+      decay_lambda: decayLambda value embedded in the SessionVoucher.
+      max_ttl_seconds: max_ttl_seconds in the SessionVoucher.
+      voucher_valid_seconds: validity window of the issued voucher.
+        SHOULD be slightly longer than the heartbeat interval.
+      scope: Scope list embedded in the SessionVoucher.
+      store: Where session state is kept. The default MemoryHeartbeatStore
+        forgets quiet sessions and caps how many are kept.
+      require_signature: Refuse a request without a valid proof by its subject.
+        Without it, anyone can also break a session's chain on purpose.
+      require_audience: Refuse a request that does not name its validator.
+        Off by default so older agents keep working; a request that names
+        another validator is always refused.
+      key_resolver: `did -> key` for non-did:key subjects (did:key resolves offline).
+      require_action_leaf_hashes: Refuse a request that does not carry the
+        leaf hashes its actionMerkleRoot was built from.
+      interval_seconds: The expected heartbeat interval.
+      max_missed_intervals: How many intervals may be missed before the
+        session lapses.
+      max_request_age_seconds / max_clock_skew_seconds: The issued_at window.
+      max_tracked_epochs: The most agents whose highest authority epoch is
+        kept. An agent's epoch is forgotten once it holds no session; past
+        this cap the least recently updated one goes first.
+      clock: The validator's clock (injectable for tests and simulations).
+      quorum_members: Quorum mode: the DIDs of every validator in the quorum,
+        this one included (2 to 16). Each validator given the same members
+        and the same trust settings builds the same voucher body, so the
+        copies they sign apart can be combined by
+        `vouch.heartbeat.voucher.verify_session_voucher_quorum`. Give every member the
+        same trusted authorities too.
+      trusted_authorities: The authorities whose AuthorityState this
+        validator takes, as {authority DID: key} (or a list of did:key
+        DIDs). A heartbeat's state counts only when it verifies under the key
+        of the DID it names as its issuer. Its digest, epoch, status and
+        issuer then go into the voucher, whose validUntil is capped by the
+        state's. Records of the highest epoch per (issuer, subject) are kept
+        until `reset_authority` (`POST /reset`); once a state was seen for an
+        agent, a heartbeat with none (or an expired one) is refused
+        (`authority_state_missing`), and a held state that is not active
+        refuses every voucher (`authority_status_not_active`).
+      max_authority_state_seconds: The longest lifetime (validUntil minus
+        validFrom) of a state this validator takes.
+      session_lineage: "off", "report" (default) or "enforce": the session
+        lineage rules of `vouch.heartbeat.lineage`.
+      lapse_requires_reset: Refuse a new session that follows a lapsed one
+        until an operator resets the lapsed session.
+      lineage: Where chain heads, freezes and authority records are kept (a
+        `vouch.heartbeat.lineage.LineageRegistry`; `vouch validator` keeps it in its
+        data directory). Default: in memory.
+    """
+
+    validator_did: str
+    initial_trust: float = 1.0
+    decay_lambda: float = 0.01
+    max_ttl_seconds: int = 3600
+    voucher_valid_seconds: int = 120
+    scope: List[str] = field(default_factory=lambda: ["agent_actions"])
+    store: HeartbeatStoreInterface = field(default_factory=MemoryHeartbeatStore)
+    require_signature: bool = True
+    key_resolver: Optional[Callable[[str], Any]] = None
+    require_action_leaf_hashes: bool = True
+    interval_seconds: float = 60.0
+    max_missed_intervals: int = 2
+    max_request_age_seconds: int = 120
+    max_clock_skew_seconds: int = 30
+    require_audience: bool = False
+    max_tracked_epochs: int = DEFAULT_MAX_SESSIONS
+    clock: Callable[[], datetime] = field(default=lambda: datetime.now(timezone.utc), repr=False)
+    quorum_members: Optional[List[str]] = None
+    trusted_authorities: Optional[Any] = None
+    max_authority_state_seconds: int = DEFAULT_MAX_AUTHORITY_STATE_SECONDS
+    session_lineage: str = DEFAULT_LINEAGE_MODE
+    lapse_requires_reset: bool = False
+    lineage: Optional[LineageRegistry] = None
+    _lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
+    _highest_epoch: "OrderedDict[str, int]" = field(
+        default_factory=OrderedDict, init=False, repr=False
+    )
+    _trusted: Dict[str, Any] = field(default_factory=dict, init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        from vouch.status.authority import trusted_authority_keys
+
+        try:
+            self._trusted = trusted_authority_keys(self.trusted_authorities)
+        except ValueError as e:
+            raise HeartbeatError(str(e)) from None
+        if self.session_lineage not in LINEAGE_MODES:
+            raise HeartbeatError(f"session_lineage must be one of {', '.join(LINEAGE_MODES)}")
+        if (
+            not isinstance(self.max_authority_state_seconds, int)
+            or isinstance(self.max_authority_state_seconds, bool)
+            or self.max_authority_state_seconds < 1
+        ):
+            raise HeartbeatError("max_authority_state_seconds must be a positive whole number")
+        if self.lineage is None:
+            self.lineage = LineageRegistry()
+        if self.quorum_members is not None:
+            members = _audience_list(list(self.quorum_members))
+            if members is None or len(set(members)) < 2:
+                raise HeartbeatError(f"quorum_members must name 2 to {MAX_AUDIENCE} validator DIDs")
+            if self.validator_did not in members:
+                raise HeartbeatError("quorum_members must include this validator's own DID")
+            self.quorum_members = sorted(set(members))
+        adopt = getattr(self.store, "adopt_defaults", None)
+        if callable(adopt):
+            adopt(idle_seconds=self.session_idle_seconds(), clock=lambda: self.clock())
+        adopt_evict = getattr(self.store, "adopt_evict_seconds", None)
+        if callable(adopt_evict):
+            adopt_evict(self.session_evict_seconds())
+
+    def session_idle_seconds(self) -> float:
+        """How long a quiet session must be kept: past its lapse, past its
+        voucher, and past the moment any heartbeat that could be replayed
+        into it is too old to be accepted."""
+        interval = max(float(self.interval_seconds), 1.0)
+        return max(
+            max(SESSION_IDLE_INTERVALS, self.max_missed_intervals + 3) * interval,
+            self.max_request_age_seconds + self.max_clock_skew_seconds + interval,
+            float(self.voucher_valid_seconds),
+        )
+
+    def session_evict_seconds(self) -> float:
+        """How long a live session must have been quiet before a new session
+        may take its place in a full store: by then its next heartbeat would
+        lapse it, and no heartbeat that could be replayed into it is young
+        enough to be accepted."""
+        interval = max(float(self.interval_seconds), 1.0)
+        return max(
+            (self.max_missed_intervals + 2) * interval,
+            self.max_request_age_seconds + self.max_clock_skew_seconds + interval,
+        )
+
+    def _session_key(self, subject_did: str, session_id: str) -> str:
+        return session_key(subject_did, session_id)
+
+    def _legacy_key(self, subject_did: str, session_id: str) -> Optional[str]:
+        legacy = _legacy_session_key(subject_did, session_id)
+        if legacy is None or legacy == self._session_key(subject_did, session_id):
+            return None
+        return legacy
+
+    def _load_state(self, subject_did: str, session_id: str) -> Optional[Dict[str, Any]]:
+        """The stored state of one session. State an older version kept under
+        a "did::session_id" key is read when that key is unambiguous, and moved
+        to the current key (written there first, so a latch is never lost)."""
+        key = self._session_key(subject_did, session_id)
+        state = self.store.get(key)
+        if state is not None:
+            return state
+        legacy = self._legacy_key(subject_did, session_id)
+        if legacy is None:
+            return None
+        old = self.store.get(legacy)
+        if old is None:
+            return None
+        self.store.put(key, old)
+        self.store.delete(legacy)
+        return old
+
+    def highest_authority_epoch(self, subject_did: str) -> Optional[int]:
+        """
+        Return the highest authority epoch this validator verified for the
+        agent `subject_did` (from AuthorityState credentials of its trusted
+        authorities, any issuer), or None if it verified none. An epoch an
+        agent reports on its own is never counted.
+        """
+        assert self.lineage is not None
+        epochs = [r["epoch"] for r in self.lineage.authority_records_of(subject_did)]
+        return max(epochs) if epochs else None
+
+    def push_authority_state(self, state: Any) -> Tuple[bool, str]:
+        """Take a newer AuthorityState from anyone (`POST /authority-state`):
+        it must verify under a trusted authority's key and stay within
+        `max_authority_state_seconds`. A state that is not active then
+        refuses the agent's vouchers until a newer active one arrives.
+        Returns (kept, reason)."""
+        reason, record = self._verified_authority(state, None, self.clock(), pushed=True)
+        if reason is not None:
+            return False, reason
+        assert self.lineage is not None and record is not None
+        held = self.lineage.authority_record(record["issuer"], record["subject"])
+        if held is not None and held["epoch"] > record["epoch"]:
+            return False, "authority_state_stale"
+        if held is not None and held["epoch"] == record["epoch"]:
+            # The same epoch replaces the held record only when it was issued
+            # later; a replay of an older or the same state is stale.
+            held_from = _held_valid_from(held)
+            if held_from is None or record["valid_from"] <= held_from:
+                return False, "authority_state_stale"
+        self.lineage.put_authority(record["issuer"], record["subject"], _stored_record(record))
+        return True, "kept"
+
+    def reset_authority(self, subject_did: str, issuer: Optional[str] = None) -> int:
+        """The operator's reset of the authority records kept for an agent
+        (all issuers, or one). Returns how many were dropped."""
+        assert self.lineage is not None
+        dropped = self.lineage.reset_authority(subject_did, issuer)
+        _log().warning(
+            "authority records reset by the operator: subject=%s issuer=%s dropped=%d",
+            subject_did,
+            issuer or "*",
+            dropped,
+        )
+        return dropped
+
+    def rotate_agent_key(self, subject_did: str, new_key: Any) -> bool:
+        """The operator's reset after an agent rotated its key: openings
+        signed with `new_key` start a new lineage; a frozen key stays frozen.
+        Returns True when the agent was frozen.
+
+        Raises:
+          HeartbeatError: `new_key` is not an Ed25519 public key.
+        """
+        from vouch.heartbeat.lineage import key_fingerprint
+        from vouch.verifier import _coerce_any_public_key
+
+        resolved = _coerce_any_public_key(new_key)
+        mk = key_fingerprint(resolved) if resolved is not None else None
+        if mk is None:
+            raise HeartbeatError("new_key must be an Ed25519 public key")
+        assert self.lineage is not None
+        return self.lineage.rotate_key(subject_did, mk)
+
+    def _verified_authority(
+        self, state: Any, subject_did: Optional[str], now: datetime, *, pushed: bool = False
+    ) -> Tuple[Optional[str], Optional[Dict[str, Any]]]:
+        """Check an AuthorityState: (refusal reason, record). The record holds
+        digest, epoch, status, issuer, subject and valid_until."""
+        from vouch.status.authority import (
+            AUTHORITY_ISSUER_UNTRUSTED,
+            AUTHORITY_STATE_MISSING,
+            AuthorityStateError,
+            authority_state_digest,
+            verify_authority_state,
+        )
+
+        if not isinstance(state, dict) or not _fits(state, 2 * MAX_AUTHORITY_STATE_BYTES):
+            return "authority_state_invalid", None
+        try:
+            digest = authority_state_digest(state)
+            if len(jcs.canonicalize(state)) > MAX_AUTHORITY_STATE_BYTES:
+                return "authority_state_too_large", None
+        except (AuthorityStateError, ValueError, TypeError, RecursionError):
+            return "authority_state_invalid", None
+        issuer = state.get("issuer")
+        issuer = issuer[0] if isinstance(issuer, list) and issuer else issuer
+        if not isinstance(issuer, str) or issuer not in self._trusted:
+            return AUTHORITY_ISSUER_UNTRUSTED, None
+        ok, passport = verify_authority_state(
+            state,
+            trusted_authorities=self._trusted,
+            at_time=now,
+            clock_skew_seconds=min(self.max_clock_skew_seconds, 120),
+        )
+        if not ok or passport is None:
+            valid_until = state.get("validUntil")
+            try:
+                expired = isinstance(valid_until, str) and _parse_iso(valid_until) < now
+            except (TypeError, ValueError):
+                expired = False
+            return (AUTHORITY_STATE_MISSING if expired else "authority_state_invalid"), None
+        if subject_did is not None and passport.subject_did != subject_did:
+            return "authority_state_subject_mismatch", None
+        lifetime = (passport.valid_until - passport.valid_from).total_seconds()
+        if lifetime > self.max_authority_state_seconds:
+            return "authority_state_lifetime_too_long", None
+        return None, {
+            "digest": digest,
+            "epoch": passport.authority_epoch,
+            "status": passport.status,
+            "issuer": passport.issuer_did,
+            "subject": passport.subject_did,
+            "valid_from": passport.valid_from,
+            "valid_until": passport.valid_until,
+            "state": jcs.canonicalize(state).decode("utf-8"),
+        }
+
+    def _authority_check(
+        self, req: HeartbeatRequest, now: datetime
+    ) -> Tuple[Optional[str], Optional[Dict[str, Any]]]:
+        """Authority state by reference for one heartbeat: (refusal reason,
+        the verified record for the voucher, or None when there is none)."""
+        from vouch.status.authority import (
+            AUTHORITY_STATE_DIGEST_MISMATCH,
+            AUTHORITY_STATE_MISSING,
+            authority_state_digest,
+            parse_authority_state_text,
+        )
+
+        assert self.lineage is not None
+        held = self.lineage.authority_records_of(req.subject_did)
+        state = req.authority_state
+        if state is None and req.authority_state_digest is not None:
+            # A state pushed earlier (POST /authority-state) with this digest.
+            for record in held:
+                if record.get("digest") == req.authority_state_digest and record.get("state"):
+                    state = parse_authority_state_text(record["state"])
+                    break
+        if state is None:
+            if req.authority_state_digest is not None or held:
+                return AUTHORITY_STATE_MISSING, None
+            return None, None
+        if req.authority_state_digest is None:
+            return AUTHORITY_STATE_DIGEST_MISMATCH, None
+        try:
+            if authority_state_digest(state) != req.authority_state_digest:
+                return AUTHORITY_STATE_DIGEST_MISMATCH, None
+        except Exception:  # noqa: BLE001 - a state with no digest matches nothing
+            return AUTHORITY_STATE_DIGEST_MISMATCH, None
+        reason, record = self._verified_authority(state, req.subject_did, now)
+        if reason is not None:
+            return reason, None
+        assert record is not None
+        mine = self.lineage.authority_record(record["issuer"], req.subject_did)
+        if mine is not None and mine["epoch"] > record["epoch"]:
+            return "authority_state_stale", None
+        for other in held:
+            # A held state that is not active, and not replaced by this one.
+            replaced = other["issuer"] == record["issuer"] and other["epoch"] <= record["epoch"]
+            if other.get("status") != "active" and not replaced:
+                return "authority_status_not_active", None
+        if record["status"] != "active":
+            return "authority_status_not_active", None
+        if req.authority_epoch is not None and req.authority_epoch != record["epoch"]:
+            return "authority_epoch_mismatch", None
+        return None, record
+
+    def validate(self, request: Dict[str, Any]) -> HeartbeatValidationResult:
+        """Validate a heartbeat request dict and emit a (possibly empty) result."""
+        try:
+            return self._validate(request)
+        except SessionLimitError as exc:
+            return HeartbeatValidationResult(ok=False, reasons=[str(exc)])
+        finally:
+            self._forget_epochs()
+
+    def _validate(self, request: Dict[str, Any]) -> HeartbeatValidationResult:
+        reasons: List[str] = []
+        try:
+            req = HeartbeatRequest.from_dict(request)
+            content = req.content_digest()
+            # The same, without who it is meant for: a resend signed again
+            # without its audience is the same heartbeat (audience is checked
+            # on its own below).
+            chain_content = req.content_digest(include_audience=False)
+        except _CanaryShapeError as exc:
+            return HeartbeatValidationResult(ok=False, reasons=[f"canary_chain_error:{exc}"])
+        except HeartbeatError as exc:
+            return HeartbeatValidationResult(ok=False, reasons=[f"schema_invalid:{exc}"])
+        except (ValueError, TypeError, RecursionError):
+            return HeartbeatValidationResult(
+                ok=False, reasons=["schema_invalid:the request cannot be canonicalized"]
+            )
+
+        agent_key: Any = None
+        if self.require_signature:
+            sig_reason, agent_key = self._signature_key(request, req.subject_did)
+            if sig_reason is not None:
+                return HeartbeatValidationResult(ok=False, reasons=[sig_reason])
+
+        if req.audience is None:
+            if self.require_audience:
+                return HeartbeatValidationResult(ok=False, reasons=["audience_missing"])
+        elif self.validator_did not in (_audience_list(req.audience) or []):
+            return HeartbeatValidationResult(ok=False, reasons=["audience_mismatch"])
+
+        now = timefmt.require_aware(self.clock(), "clock()")
+        age = (now - req.issued_at).total_seconds()
+        age_limit = self.max_request_age_seconds
+        future_limit = self.max_clock_skew_seconds
+        if self.quorum_members is not None:
+            # The heartbeat's issued_at becomes the voucher's validFrom here,
+            # so the agent may not date it ahead of the validator's clock,
+            # nor far behind it (a resend carries a fresh time).
+            age_limit = min(age_limit, QUORUM_MAX_REQUEST_AGE_SECONDS)
+            future_limit = min(future_limit, QUORUM_MAX_CLOCK_SKEW_SECONDS)
+        if age > age_limit:
+            return HeartbeatValidationResult(ok=False, reasons=["issued_at_too_old"])
+        if -age > future_limit:
+            return HeartbeatValidationResult(ok=False, reasons=["issued_at_in_future"])
+
+        merkle_reason = self._check_action_root(req)
+        if merkle_reason is not None:
+            return HeartbeatValidationResult(ok=False, reasons=[merkle_reason])
+
+        try:
+            validate_behavioral_digest(req.behavioral_digest)
+        except BehavioralAttestationError as exc:
+            reasons.append(f"behavioral_digest_invalid:{_shown(str(exc), 120)}")
+
+        key = self._session_key(req.subject_did, req.session_id)
+        voucher_time = now
+
+        with self._lock:
+            assert self.lineage is not None
+            mode = self.session_lineage
+            key_mk = key_fingerprint(agent_key) if agent_key is not None else None
+            warnings: List[str] = []
+            if mode != LINEAGE_OFF and key_mk is not None:
+                frozen = self.lineage.frozen(req.subject_did, key_mk)
+                if frozen is not None:
+                    if mode == LINEAGE_ENFORCE:
+                        return HeartbeatValidationResult(
+                            ok=False, reasons=[REASON_AGENT_FROZEN], equivocation=frozen
+                        )
+                    warnings.append(REASON_AGENT_FROZEN)
+            loaded = self._load_state(req.subject_did, req.session_id)
+            state = loaded or {
+                "last_commitment": None,
+                "expecting_reveal": False,
+                "last_interval": None,
+                "last_seen_at": None,
+                "lapsed": False,
+            }
+            if state.get("lapsed"):
+                return HeartbeatValidationResult(ok=False, reasons=["session_lapsed"])
+            if state.get("canary_broken"):
+                return HeartbeatValidationResult(
+                    ok=False, reasons=[CHAIN_BROKEN_REASON], evidence=_read_evidence(state)
+                )
+            if state.get("superseded"):
+                return HeartbeatValidationResult(ok=False, reasons=[REASON_SESSION_SUPERSEDED])
+
+            authority_reason, authority = self._authority_check(req, now)
+            if authority_reason is not None:
+                return HeartbeatValidationResult(ok=False, reasons=[authority_reason])
+
+            decision = None
+            if mode != LINEAGE_OFF and loaded is None:
+                decision = self.lineage.decide(
+                    did=req.subject_did,
+                    key=key_mk,
+                    session_id=req.session_id,
+                    opening=strip_sidecars(request) if req.predecessor is not None else None,
+                    predecessor=req.predecessor,
+                    links=req.lineage,
+                    head_state=lambda sid: self._session_condition(req.subject_did, sid),
+                    lapse_requires_reset=self.lapse_requires_reset,
+                )
+                if decision.proof is not None:
+                    if mode == LINEAGE_ENFORCE:
+                        self.lineage.freeze(req.subject_did, key_mk, decision.proof)
+                        return HeartbeatValidationResult(
+                            ok=False, reasons=[REASON_AGENT_FROZEN], equivocation=decision.proof
+                        )
+                    # Report mode: say what enforce mode would do, and keep
+                    # nothing (an agent restarted without its lineage file
+                    # looks the same, and must not be frozen later for it).
+                    warnings.append(REASON_AGENT_FROZEN)
+                    decision = LineageDecision(new_head=(req.session_id, None))
+                elif not decision.accept:
+                    if mode == LINEAGE_ENFORCE:
+                        return HeartbeatValidationResult(
+                            ok=False, reasons=[str(decision.reason)], lineage_head=decision.head
+                        )
+                    warnings.append(str(decision.reason))
+                    # Report mode: keep following the agent's sessions.
+                    decision = dataclasses.replace(
+                        decision,
+                        accept=True,
+                        superseded=None,
+                        new_head=decision.new_head or (req.session_id, None),
+                    )
+                elif mode != LINEAGE_ENFORCE:
+                    decision = dataclasses.replace(decision, superseded=None)
+
+            last_interval = state.get("last_interval")
+            accepted_chain = state.get("last_chain_digest")
+            if isinstance(accepted_chain, str):
+                same_heartbeat = accepted_chain == chain_content
+            else:
+                # State written by an older version: only the full digest.
+                same_heartbeat = state.get("last_request_digest") == content
+            # A resend is answered once: it must be dated after every copy of
+            # this heartbeat answered so far, so an exact copy is a replay.
+            answered = state.get("answered_issued_at") or state.get("last_issued_at")
+            resend = (
+                not reasons
+                and last_interval is not None
+                and req.interval_index == last_interval
+                and same_heartbeat
+                and bool(state.get("last_seen_at"))
+                and _sent_later(req.issued_at, answered)
+            )
+            if not resend and last_interval is not None and req.interval_index <= last_interval:
+                if (
+                    req.interval_index == last_interval
+                    and isinstance(accepted_chain, str)
+                    and not same_heartbeat
+                ):
+                    # A second heartbeat with other content for the interval
+                    # accepted last (a resend has the same content, at most
+                    # without its audience): two canary chains are being
+                    # sent in this session. A copy of the accepted heartbeat
+                    # never gets here.
+                    return self._break_chain(key, state, request)
+                if req.interval_index < last_interval and _sent_later(
+                    req.issued_at, state.get("last_issued_at")
+                ):
+                    # A heartbeat for an older interval, dated after the
+                    # newest one accepted. The agent never dates a heartbeat
+                    # before one it sent, and only a holder of its key can
+                    # date one, so a second copy of the key is sending
+                    # heartbeats in this session (one that is behind, such
+                    # as a restored snapshot). A replay of a genuine older
+                    # heartbeat is dated earlier and never gets here.
+                    return self._break_chain(key, state, request)
+                # An older heartbeat, or a copy of one: refused as out of
+                # order, and that is all it is told. Its canary is not
+                # checked, so its refusal never names a broken chain.
+                reasons.append(f"stale_interval_index:{req.interval_index}<= last={last_interval}")
+                return HeartbeatValidationResult(ok=False, reasons=reasons)
+
+            missed = self._missed_intervals(state, req.interval_index, now)
+            if not reasons and missed > self.max_missed_intervals:
+                state["lapsed"] = True
+                self.store.put(key, state)
+                return HeartbeatValidationResult(
+                    ok=False,
+                    reasons=[f"missed_heartbeats:{missed}>{self.max_missed_intervals}"],
+                )
+
+            accepted_issued_at = req.issued_at
+            voucher_digest = content
+            if resend:
+                # The agent resent the heartbeat accepted last (its answer was
+                # lost), perhaps signed again without its audience. Answer
+                # again, with a voucher dated from the first acceptance (and,
+                # in quorum mode, the same voucher id), so a resend never
+                # stretches the session, and remember this copy so it is
+                # answered only once.
+                voucher_time = _parse_iso(state["last_seen_at"])
+                if isinstance(state.get("last_issued_at"), str):
+                    accepted_issued_at = _parse_iso(state["last_issued_at"])
+                if isinstance(state.get("last_request_digest"), str):
+                    voucher_digest = state["last_request_digest"]
+                state["answered_issued_at"] = _iso(req.issued_at)
+                self.store.put(key, state)
+            else:
+                verifier = CanaryVerifier()
+                verifier._last_commitment = state.get("last_commitment")  # noqa: SLF001
+                verifier._expecting_reveal = bool(state.get("expecting_reveal"))  # noqa: SLF001
+                opening = req.canary_reveal
+                skipped = 0
+                if last_interval is not None and state.get("expecting_reveal"):
+                    skipped = req.interval_index - last_interval - 1
+                if skipped > 0:
+                    # This validator missed `skipped` heartbeats (counted as
+                    # missed above, within max_missed_intervals). The secret
+                    # it saw committed last was revealed by one of them, and
+                    # the heartbeat carries it in canaryEarlierReveals, oldest
+                    # first. A heartbeat with no reveal at all breaks the
+                    # chain.
+                    earlier = req.canary_earlier_reveals or []
+                    opening = None
+                    if req.canary_reveal is not None and len(earlier) < skipped:
+                        # It carries fewer earlier reveals than the heartbeats
+                        # missed here, so the chain cannot be checked: the
+                        # session lapses, as for too many missed heartbeats
+                        # (the agent sends fewer earlier reveals than this
+                        # validator's max_missed_intervals).
+                        reasons.append("missed_heartbeats_unverifiable")
+                        state["lapsed"] = True
+                        self.store.put(key, state)
+                        return HeartbeatValidationResult(ok=False, reasons=reasons)
+                    if req.canary_reveal is not None:
+                        opening = earlier[len(earlier) - skipped]
+                try:
+                    chain_ok = verifier.observe(req.canary_commitment, opening)
+                except CanaryChainError as exc:
+                    reasons.append(f"canary_chain_error:{_shown(str(exc), 120)}")
+                    chain_ok = False
+                if not chain_ok:
+                    reasons.append(CHAIN_BROKEN_REASON)
+                    if state.get("expecting_reveal"):
+                        # A signed heartbeat for a new interval that does not
+                        # open the last commitment: the chain is broken for
+                        # good. A replayed older heartbeat never gets here.
+                        broken = self._break_chain(key, state, request)
+                        return dataclasses.replace(broken, reasons=reasons)
+
+                if reasons:
+                    return HeartbeatValidationResult(ok=False, reasons=reasons)
+
+                new_state = {
+                    "last_commitment": verifier._last_commitment,  # noqa: SLF001
+                    "expecting_reveal": verifier._expecting_reveal,  # noqa: SLF001
+                    "last_interval": req.interval_index,
+                    "last_seen_at": _iso(now),
+                    "lapsed": False,
+                    "canary_broken": False,
+                    "last_request_digest": content,
+                    "last_chain_digest": chain_content,
+                    "last_issued_at": _iso(req.issued_at),
+                    "answered_issued_at": _iso(req.issued_at),
+                    "last_heartbeat": _evidence_text(request),
+                }
+                self.store.put(key, new_state)
+                if decision is not None:
+                    self._apply_lineage(req.subject_did, key_mk, decision)
+            if authority is not None:
+                self.lineage.put_authority(
+                    authority["issuer"], req.subject_did, _stored_record(authority)
+                )
+
+            # An epoch the agent reports on its own (`authorityEpoch`) is
+            # never recorded and never put in a voucher.
+
+        voucher_authority = (
+            {k: authority[k] for k in ("digest", "epoch", "status", "issuer", "valid_until")}
+            if authority is not None
+            else None
+        )
+        if self.quorum_members is not None:
+            # Quorum mode: every member builds this same body on its own, so
+            # nothing here may depend on this validator's clock or randomness.
+            members = list(self.quorum_members)
+            voucher = build_session_voucher(
+                subject_did=req.subject_did,
+                validator_dids=members,
+                decay_lambda=self.decay_lambda,
+                initial_trust=self.initial_trust,
+                max_ttl_seconds=self.max_ttl_seconds,
+                scope=sorted(set(self.scope)),
+                valid_seconds=self.voucher_valid_seconds,
+                issued_at=accepted_issued_at,
+                voucher_id=quorum_voucher_id(voucher_digest, members),
+                authority=voucher_authority,
+                session_id=req.session_id,
+            )
+            return HeartbeatValidationResult(ok=True, session_voucher=voucher, warnings=warnings)
+
+        voucher = build_session_voucher(
+            subject_did=req.subject_did,
+            validator_dids=[self.validator_did],
+            decay_lambda=self.decay_lambda,
+            initial_trust=self.initial_trust,
+            max_ttl_seconds=self.max_ttl_seconds,
+            scope=list(self.scope),
+            valid_seconds=self.voucher_valid_seconds,
+            issued_at=voucher_time,
+            authority=voucher_authority,
+            session_id=req.session_id,
+        )
+
+        return HeartbeatValidationResult(ok=True, session_voucher=voucher, warnings=warnings)
+
+    def _session_condition(self, subject_did: str, session_id: str) -> Optional[str]:
+        """ "lapsed", "broken", "superseded", or None for a live session (or
+        one this validator no longer keeps)."""
+        state = self._load_state(subject_did, session_id)
+        if not state:
+            return None
+        if state.get("lapsed"):
+            return "lapsed"
+        if state.get("canary_broken"):
+            return "broken"
+        if state.get("superseded"):
+            return "superseded"
+        return None
+
+    def _apply_lineage(self, subject_did: str, key_mk: Optional[str], decision: Any) -> None:
+        """Record an accepted new session in the lineage (written before the
+        answer), and latch the session it superseded."""
+        assert self.lineage is not None
+        self.lineage.apply(subject_did, key_mk, decision)
+        if decision.superseded is not None:
+            old_key = self._session_key(subject_did, decision.superseded)
+            old = self.store.get(old_key)
+            if old is not None and not is_latched(old):
+                old = dict(old)
+                old["superseded"] = True
+                self.store.put(old_key, old)
+
+    def _break_chain(
+        self, key: str, state: Dict[str, Any], request: Dict[str, Any]
+    ) -> HeartbeatValidationResult:
+        """Hold the session's canary chain broken for good (call with the
+        lock held), and answer with the heartbeats that broke it: the one
+        accepted last and `request`, each as it arrived, when small enough."""
+        kept = [state.get("last_heartbeat"), _evidence_text(request)]
+        latched = dict(state)
+        latched["canary_broken"] = True
+        latched["evidence"] = [text for text in kept if isinstance(text, str)][:MAX_EVIDENCE_ITEMS]
+        latched.pop("last_heartbeat", None)  # it is in the evidence now
+        self.store.put(key, latched)
+        return HeartbeatValidationResult(
+            ok=False, reasons=[CHAIN_BROKEN_REASON], evidence=_read_evidence(latched)
+        )
+
+    def _forget_epochs(self) -> None:
+        """Drop the authority epochs of agents that no longer hold a session."""
+        take = getattr(self.store, "take_orphans", None)
+        count = getattr(self.store, "sessions_of", None)
+        if take is None or count is None:
+            return
+        for agent in take():
+            with self._lock:
+                if count(agent) == 0:
+                    self._highest_epoch.pop(agent, None)
+
+    # -- checks ---------------------------------------------------------------
+
+    def _check_signature(self, request: Dict[str, Any], subject_did: str) -> Optional[str]:
+        reason, _ = self._signature_key(request, subject_did)
+        return reason
+
+    def _signature_key(
+        self, request: Dict[str, Any], subject_did: str
+    ) -> Tuple[Optional[str], Any]:
+        """(refusal reason or None, the key the proof verified under). The
+        sidecars (`authorityState`, `lineage`) are not part of what is
+        signed."""
+        from vouch.verifier import _coerce_any_public_key, _resolve_did_key
+
+        request = strip_sidecars(request)
+        proof = request.get("proof")
+        if not isinstance(proof, dict):
+            return "signature_missing", None
+        vm = proof.get("verificationMethod")
+        if (
+            proof.get("proofPurpose") != "assertionMethod"
+            or not isinstance(vm, str)
+            or vm.split("#", 1)[0] != subject_did
+        ):
+            return "signature_invalid", None
+        key = None
+        if self.key_resolver is not None:
+            candidate = self.key_resolver(subject_did)
+            key = _coerce_any_public_key(candidate) if candidate is not None else None
+        if key is None and subject_did.startswith("did:key:"):
+            key = _resolve_did_key(subject_did)
+        if key is None:
+            return "signature_key_unresolved", None
+        try:
+            if not data_integrity.verify_proof(request, key):
+                return "signature_invalid", None
+        except Exception:  # noqa: BLE001 - a malformed proof is an invalid one
+            return "signature_invalid", None
+        return None, key
+
+    def _check_action_root(self, req: HeartbeatRequest) -> Optional[str]:
+        if req.action_leaf_hashes is None:
+            return "action_leaf_hashes_missing" if self.require_action_leaf_hashes else None
+        try:
+            hashes = [_decode_multibase(h) for h in req.action_leaf_hashes]
+            if hashes:
+                expected = _encode_multibase(root_from_leaf_hashes(hashes))
+            else:
+                expected = compute_action_merkle_root([])
+        except MerkleError:
+            return "action_leaf_hashes_invalid"
+        if expected != req.action_merkle_root:
+            return "action_merkle_root_mismatch"
+        return None
+
+    def _missed_intervals(self, state: Dict[str, Any], interval_index: int, now: datetime) -> int:
+        """Intervals missed since the last accepted beat, by index and by clock."""
+        last_interval = state.get("last_interval")
+        last_seen = state.get("last_seen_at")
+        missed = 0
+        if last_interval is not None:
+            missed = max(missed, interval_index - last_interval - 1)
+        if last_seen:
+            elapsed = (now - _parse_iso(last_seen)).total_seconds()
+            if self.interval_seconds > 0:
+                missed = max(missed, int(elapsed // self.interval_seconds) - 1)
+        return max(missed, 0)
+
+    def known_sessions(self) -> List[str]:
+        """Return session keys currently tracked by this validator."""
+        return self.store.known_sessions()
+
+    def session_state(self, subject_did: str, session_id: str) -> Optional[Dict[str, Any]]:
+        """The state kept for one session, or None when there is none."""
+        state = self.store.get(self._session_key(subject_did, session_id))
+        legacy = self._legacy_key(subject_did, session_id)
+        if state is None and legacy is not None:
+            state = self.store.get(legacy)
+        return state
+
+    def reset_session(self, subject_did: str, session_id: str) -> bool:
+        """Drop all state for one session: the operator's reset. It clears a
+        lapse or a broken chain (the store lets go of an unlisted agent's
+        latch on its own after a while; a listed agent's latch waits for
+        this). The agent's next heartbeat for it starts a fresh chain.
+        Returns True when the session was latched."""
+        key = self._session_key(subject_did, session_id)
+        legacy = self._legacy_key(subject_did, session_id)
+        with self._lock:
+            latched = is_latched(self.store.get(key))
+            self.store.delete(key)
+            if legacy is not None:
+                latched = is_latched(self.store.get(legacy)) or latched
+                self.store.delete(legacy)
+        self._forget_epochs()
+        return latched
+
+
+def _held_valid_from(held: Dict[str, Any]) -> Optional[datetime]:
+    """The validFrom of the AuthorityState a held record keeps, or None when
+    it cannot be read."""
+    try:
+        state = json.loads(held.get("state") or "")
+        value = state.get("validFrom") if isinstance(state, dict) else None
+        return _parse_iso(value) if isinstance(value, str) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _stored_record(record: Dict[str, Any]) -> Dict[str, Any]:
+    """An authority record as the lineage registry keeps it (JSON only)."""
+    return {
+        "digest": record["digest"],
+        "epoch": record["epoch"],
+        "status": record["status"],
+        "valid_until": _iso(record["valid_until"]),
+        "state": record.get("state"),
+    }
+
+
+def _evidence_text(request: Any) -> Optional[str]:
+    """A heartbeat as it arrived (its sidecars left out), as JCS text, when
+    that is at most MAX_EVIDENCE_BYTES long (else None)."""
+    if not isinstance(request, dict):
+        return None
+    request = strip_sidecars(request)
+    if not _fits(request, 2 * MAX_EVIDENCE_BYTES):
+        return None
+    try:
+        raw = jcs.canonicalize(request)
+    except (ValueError, TypeError, RecursionError):
+        return None
+    if len(raw) > MAX_EVIDENCE_BYTES:
+        return None
+    return raw.decode("utf-8")
+
+
+def _read_evidence(state: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The heartbeats a broken session keeps as evidence, read back."""
+    texts = state.get("evidence")
+    out: List[Dict[str, Any]] = []
+    if not isinstance(texts, list):
+        return out
+    for text in texts[:MAX_EVIDENCE_ITEMS]:
+        if not isinstance(text, str) or len(text) > MAX_EVIDENCE_BYTES:
+            continue
+        try:
+            value = json.loads(text)
+        except ValueError:
+            continue
+        if isinstance(value, dict):
+            out.append(value)
+    return out
+
+
+def _sent_later(issued_at: datetime, accepted: Any) -> bool:
+    """True when a resend is dated after the accepted copy (whole seconds)."""
+    if not isinstance(accepted, str):
+        return False
+    try:
+        return _parse_iso(_iso(issued_at)) > _parse_iso(accepted)
+    except (TypeError, ValueError):
+        return False
+
+
+__all__ = [
+    "DEFAULT_MAX_SESSIONS",
+    "DEFAULT_MAX_SESSIONS_PER_AGENT",
+    "HeartbeatValidator",
+    "HeartbeatValidationResult",
+    "HeartbeatStoreInterface",
+    "MemoryHeartbeatStore",
+    "is_latched",
+    "session_key",
+]

@@ -111,10 +111,10 @@ public enum Vouch {
         )
     }
 
-    /// Verify every proof shape: one eddsa-jcs-2022 proof, a proof set
-    /// (Ed25519 and ML-DSA-44) or the earlier composite proof (pass the
-    /// ML-DSA-44 key for the last two; a supplied key means post-quantum is
-    /// required). `requirePostQuantum` also requires it of every grant. Status
+    /// Verify every proof shape: one eddsa-jcs-2022 proof or a proof set
+    /// (Ed25519 and ML-DSA-44; pass the ML-DSA-44 key, and a supplied key
+    /// means post-quantum is required). The earlier composite proof is
+    /// refused. `requirePostQuantum` also requires it of every grant. Status
     /// and replay are the caller's.
     public static func verifyWithKeys(
         _ credentialJson: String,

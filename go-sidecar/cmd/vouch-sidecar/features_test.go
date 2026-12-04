@@ -33,7 +33,6 @@ func TestCallerChoosesValidityAndGetsTheDefaultOtherwise(t *testing.T) {
 
 	cases := map[string]time.Duration{
 		`{` + intentFields + `}`:                      15 * time.Minute, // nothing asked: the default
-		`{` + intentFields + `,"validSeconds":0}`:     15 * time.Minute,
 		`{` + intentFields + `,"validSeconds":60}`:    time.Minute,
 		`{` + intentFields + `,"validSeconds":7200}`:  2 * time.Hour, // exactly the ceiling
 		`{` + intentFields + `,"valid_seconds":1800}`: 30 * time.Minute,
@@ -46,6 +45,20 @@ func TestCallerChoosesValidityAndGetsTheDefaultOtherwise(t *testing.T) {
 		if got := window(t, decode(t, rec)); got != want {
 			t.Fatalf("%s: valid for %s, want %s", body, got, want)
 		}
+	}
+
+	// An explicit lifetime must be a whole number above zero: 0 is refused,
+	// never read as "the default".
+	for _, value := range []string{"0", "-0", "-1", "0.0", "60.5", `"60"`, "null", "false", "true", "[]", "{}", `""`} {
+		for _, name := range []string{"validSeconds", "valid_seconds"} {
+			rec := do(t, h, http.MethodPost, "/sign", `{`+intentFields+`,"`+name+`":`+value+`}`)
+			if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), signer.ErrInvalidValidSeconds.Error()) {
+				t.Fatalf("%s %s: status %d %s", name, value, rec.Code, rec.Body.String())
+			}
+		}
+	}
+	if rec := do(t, h, http.MethodPost, "/sign", `{`+intentFields+`,"validSeconds":60,"valid_seconds":60}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("both names: status %d", rec.Code)
 	}
 
 	rec := do(t, h, http.MethodPost, "/sign", `{`+intentFields+`,"validSeconds":7201}`)
@@ -68,22 +81,24 @@ func TestChangingTheDefaultChangesWhatCallersGet(t *testing.T) {
 	}
 }
 
+// The validity window comes from the policy's signing section, and the
+// policy loader refuses a window that cannot work.
 func TestValidityWindow(t *testing.T) {
-	def, max, err := validityWindow(10*time.Minute, 2*time.Hour)
-	if err != nil || def != 600 || max != 7200 {
-		t.Fatalf("got %d, %d, %v", def, max, err)
+	got, err := loadSidecarPolicy(writePolicy(t, `{"version": 1, "signing": {"defaultValidity": "10m", "maxValidity": "2h", "allowAnyAction": true}}`))
+	if err != nil || got.defaultSeconds != 600 || got.maxSeconds != 7200 {
+		t.Fatalf("got %d, %d, %v", got.defaultSeconds, got.maxSeconds, err)
 	}
-	if def, max, err := validityWindow(time.Hour, time.Hour); err != nil || def != max {
+	if got, err := loadSidecarPolicy(writePolicy(t, `{"version": 1, "signing": {"defaultValidity": "1h", "maxValidity": "1h", "allowAnyAction": true}}`)); err != nil || got.defaultSeconds != got.maxSeconds {
 		t.Fatalf("default equal to the ceiling should be fine: %v", err)
 	}
-	bad := map[string][2]time.Duration{
-		"default past the ceiling": {2 * time.Hour, time.Hour},
-		"zero default":             {0, time.Hour},
-		"negative default":         {-time.Minute, time.Hour},
-		"sub-second default":       {500 * time.Millisecond, time.Hour},
+	bad := map[string]string{
+		"default past the ceiling": `{"defaultValidity": "2h", "maxValidity": "1h"}`,
+		"zero default":             `{"defaultValidity": "0s"}`,
+		"negative default":         `{"defaultValidity": "-1m"}`,
+		"sub-second default":       `{"defaultValidity": "500ms"}`,
 	}
-	for name, pair := range bad {
-		if _, _, err := validityWindow(pair[0], pair[1]); err == nil {
+	for name, signing := range bad {
+		if _, err := loadSidecarPolicy(writePolicy(t, `{"version": 1, "signing": `+signing+`}`)); err == nil {
 			t.Fatalf("%s: accepted", name)
 		}
 	}
@@ -115,7 +130,7 @@ func TestHybridModeSignsWithBothProofs(t *testing.T) {
 		t.Fatalf("default /sign proofs = %v", got)
 	}
 	for name, rec := range map[string]map[string]any{
-		"--hybrid /sign":         decode(t, do(t, hybrid, http.MethodPost, "/sign", goodIntent)),
+		"signing.hybrid /sign":   decode(t, do(t, hybrid, http.MethodPost, "/sign", goodIntent)),
 		"/sign/hybrid, any mode": decode(t, do(t, plain, http.MethodPost, "/sign/hybrid", goodIntent)),
 	} {
 		got := proofs(rec)
@@ -157,7 +172,7 @@ func TestHybridCredentialNeedsBothKeysToVerify(t *testing.T) {
 
 func TestHybridEndpointKeepsEveryGuard(t *testing.T) {
 	s := newTestSigner(t)
-	guarded := localHandler(t, s, serverConfig{token: "t0ken", allowedActions: map[string]bool{"read.file": true}, maxValidSeconds: 600})
+	guarded := localHandler(t, s, serverConfig{token: "t0ken", policy: actionPolicy(t, "read.file"), maxValidSeconds: 600})
 	auth := func(r *http.Request) { r.Header.Set("Authorization", "Bearer t0ken") }
 
 	cases := []struct {

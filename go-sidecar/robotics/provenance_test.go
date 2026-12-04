@@ -39,7 +39,7 @@ func TestProvenanceRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ok, subject := VerifyProvenanceAttestation(att, s.PublicKeyEd25519(), config)
+	ok, subject := VerifyProvenanceAttestation(att, kd(att, s.PublicKeyEd25519()), config, noTime)
 	if !ok {
 		t.Fatal("round-trip verify failed")
 	}
@@ -62,7 +62,7 @@ func TestProvenanceConfigTamperFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	tampered := map[string]any{"temperature": 1.0, "max_torque": 99.0}
-	if ok, _ := VerifyProvenanceAttestation(att, s.PublicKeyEd25519(), tampered); ok {
+	if ok, _ := VerifyProvenanceAttestation(att, kd(att, s.PublicKeyEd25519()), tampered, noTime); ok {
 		t.Fatal("expected verification to fail when config does not match configHash")
 	}
 }
@@ -78,7 +78,7 @@ func TestProvenanceWrongTypeFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	att["type"] = []any{"VerifiableCredential"}
-	if ok, _ := VerifyProvenanceAttestation(att, s.PublicKeyEd25519(), nil); ok {
+	if ok, _ := VerifyProvenanceAttestation(att, kd(att, s.PublicKeyEd25519()), nil, noTime); ok {
 		t.Fatal("expected a non-provenance type to fail")
 	}
 }

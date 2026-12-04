@@ -28,6 +28,7 @@ SKIP=(
   "c2pa/c2pa_signing_example.py|needs an input image, a signing key and a certificate chain as arguments"
   "fastapi_credential_gate.py|starts a web server that runs until it is stopped"
   "fastapi_server.py|starts a web server that runs until it is stopped"
+  "hasura/webhook.py|starts a web server that runs until it is stopped, needs Flask"
   "langchain_agent.py|needs langchain and an OpenAI API key"
   "langgraph_mcp/|the LangGraph and MCP demo, run in its own CI step with its own requirements"
   "mcp_server/server.py|MCP server that serves until it is stopped, needs the optional mcp package"

@@ -63,7 +63,7 @@ func TestVerifyInteropVector(t *testing.T) {
 	v := loadVector(t)
 	pub := ed25519FromJWK(t, v["robot_public_key_jwk"].(map[string]any))
 	cred := v["robot_identity_credential"].(map[string]any)
-	ok, subject := VerifyRobotIdentity(cred, pub)
+	ok, subject := VerifyRobotIdentity(cred, kd(cred, pub), VerifyRobotIdentityOptions{})
 	if !ok {
 		t.Fatal("expected the Python-minted interop vector to verify in Go")
 	}
@@ -84,7 +84,7 @@ func TestMintVerifyRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ok, _ := VerifyRobotIdentity(cred, s.PublicKeyEd25519())
+	ok, _ := VerifyRobotIdentity(cred, kd(cred, s.PublicKeyEd25519()), VerifyRobotIdentityOptions{})
 	if !ok {
 		t.Fatal("round-trip verify failed")
 	}
@@ -110,7 +110,7 @@ func TestForgedHardwareRootFails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ok, _ := VerifyRobotIdentity(resigned, s.PublicKeyEd25519()); ok {
+	if ok, _ := VerifyRobotIdentity(resigned, kd(resigned, s.PublicKeyEd25519()), VerifyRobotIdentityOptions{}); ok {
 		t.Fatal("expected a forged hardware root to fail verification")
 	}
 }

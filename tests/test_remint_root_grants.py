@@ -26,14 +26,15 @@ checks = importlib.import_module("verify_root_chain")
 status_tool = importlib.import_module("sign_root_status_list")
 reissue = importlib.import_module("reissue_badges")
 
-from vouch import Signer, generate_identity, multikey  # noqa: E402
-from vouch.data_integrity_hybrid import generate_mldsa44_keypair  # noqa: E402
-from vouch.status_list import StatusList  # noqa: E402
+from vouch import Signer, generate_identity
+from vouch.crypto import multikey
+from vouch.crypto.data_integrity_hybrid import generate_mldsa44_keypair  # noqa: E402
+from vouch.status.list import StatusList  # noqa: E402
 
 pytest.importorskip("pqcrypto.sign.ml_dsa_44", reason="post-quantum package not installed")
 
 ENV = (
-    "VOUCH_PRIVATE_KEY",
+    "VOUCH_KEY",
     "VOUCH_DID",
     "VOUCH_MLDSA44_SECRET_KEY",
     "VOUCH_KEY_PASSPHRASE",
@@ -152,16 +153,16 @@ def test_a_key_that_is_not_the_root_key_is_refused_and_nothing_is_written(
     assert _hashes(repo["dir"]) == before
     # The same from the environment, and with --post-quantum: the key is
     # refused before any ML-DSA-44 key is made.
-    monkeypatch.setenv("VOUCH_PRIVATE_KEY", generate_identity().private_key_jwk)
+    monkeypatch.setenv("VOUCH_KEY", generate_identity().private_key_jwk)
     assert remint.main(["--repo", str(repo["dir"])]) == 1
     # A JWK whose "x" claims the root's public key but whose private half is
     # another key: the public key is derived from the private half.
     forged = json.loads(generate_identity().private_key_jwk)
     forged["x"] = json.loads(repo["root"].public_key_jwk)["x"]
-    monkeypatch.setenv("VOUCH_PRIVATE_KEY", json.dumps(forged))
+    monkeypatch.setenv("VOUCH_KEY", json.dumps(forged))
     assert remint.main(["--repo", str(repo["dir"])]) == 1
     assert "not the root key" in capsys.readouterr().err
-    monkeypatch.setenv("VOUCH_PRIVATE_KEY", generate_identity().private_key_jwk)
+    monkeypatch.setenv("VOUCH_KEY", generate_identity().private_key_jwk)
     out = tmp_path / "never-made.key"
     args = ["--repo", str(repo["dir"]), "--post-quantum", "--mldsa44-secret-out", str(out)]
     assert remint.main(args) == 1
@@ -170,7 +171,7 @@ def test_a_key_that_is_not_the_root_key_is_refused_and_nothing_is_written(
 
 
 def test_the_environment_key_must_sign_as_the_root(repo, monkeypatch, capsys):
-    monkeypatch.setenv("VOUCH_PRIVATE_KEY", repo["root"].private_key_jwk)
+    monkeypatch.setenv("VOUCH_KEY", repo["root"].private_key_jwk)
     monkeypatch.setenv("VOUCH_DID", "did:web:vouch-protocol.com:contributors")
     before = _hashes(repo["dir"])
     assert remint.main(["--repo", str(repo["dir"])]) == 1

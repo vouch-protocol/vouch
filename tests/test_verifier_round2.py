@@ -20,11 +20,12 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from jwcrypto import jwk
 
 import vouch
-from vouch import Signer, data_integrity, did_web, multikey
-from vouch.async_verifier import AsyncVerifier
-from vouch.ed25519_check import raw_public_key
-from vouch.gate import CredentialGate
-from vouch.nonce import MemoryNonceTracker
+from vouch import Signer
+from vouch.crypto import data_integrity, multikey
+from vouch.did import web as did_web
+from vouch.crypto.ed25519_check import raw_public_key
+from _guard_kit import check_own_call  # noqa: E402
+from vouch.replay import MemoryNonceTracker
 from vouch.verifier import Verifier, verify_delegation_chain
 
 INTENT = {"action": "read", "target": "files", "resource": "https://files.example/x"}
@@ -104,7 +105,10 @@ def test_an_explicit_key_for_a_did_key_issuer_must_be_the_dids_key():
     outcome = Verifier.verify(forged, public_key=mallory.get_public_key_multikey())
     assert outcome == (False, None)
     assert outcome.reason == "the public key given is not the did:key issuer's key"
-    assert CredentialGate(public_key=mallory.get_public_key_multikey()).check(forged).ok is False
+    assert (
+        check_own_call({"keys": {victim.did: mallory.get_public_key_multikey()}}, forged).allowed
+        is False
+    )
     # The real key still works.
     good = victim.sign(intent=INTENT)
     assert Verifier.verify(good, public_key=victim.get_public_key_multikey())[0] is True
@@ -139,29 +143,19 @@ def test_a_did_key_that_does_not_decode_refuses():
 # ---------------------------------------------------------------------------
 
 
-def test_a_gate_allowlist_refuses_issuers_not_in_the_map():
-    from vouch.mcp_guard import require_signed
-
+def test_a_guard_with_pinned_keys_refuses_issuers_not_in_the_map():
     allowed, stranger = _did_key_signer(), _did_key_signer()
-    gate = CredentialGate(trusted_keys={allowed.did: allowed.get_public_key_jwk()})
-    assert gate.check(allowed.sign(intent=INTENT)).ok is True
-    refused = gate.check(stranger.sign(intent=INTENT))
-    assert refused.ok is False and "not one of the trusted keys" in refused.reason
-
-    @require_signed(trusted_keys={allowed.did: allowed.get_public_key_jwk()})
-    def tool(*, vouch_credential):
-        return "ran"
-
-    assert tool(vouch_credential=allowed.sign(intent=INTENT)) == "ran"
-    with pytest.raises(PermissionError):
-        tool(vouch_credential=stranger.sign(intent=INTENT))
+    keys = {"keys": {allowed.did: allowed.get_public_key_multikey()}}
+    assert check_own_call(keys, allowed.sign(intent=INTENT)).allowed is True
+    refused = check_own_call(keys, stranger.sign(intent=INTENT))
+    assert refused.allowed is False and refused.reason == "untrusted issuer"
 
 
-def test_the_onboarding_verifier_template_uses_the_allowlisting_gate():
-    from vouch import onboard
+def test_the_onboarding_verifier_template_pins_the_issuer_key():
+    from vouch.tools import onboard
 
     sources = json.dumps(getattr(onboard, "__dict__", {}), default=str)
-    assert "trusted_keys={ISSUER_DID: ISSUER_PUBLIC_KEY}" in sources
+    assert "public_key=ISSUER_PUBLIC_KEY" in sources and "passport.iss != ISSUER_DID" in sources
 
 
 # ---------------------------------------------------------------------------
@@ -221,7 +215,7 @@ def test_one_verification_spends_a_bounded_time_fetching(fetches):
 
 
 def _status_credential(signer):
-    from vouch.status_list import StatusList, build_status_list_entry
+    from vouch.status.list import StatusList, build_status_list_entry
 
     url = "https://status.example/offline"
     lst = StatusList(status_list_id=url)
@@ -233,7 +227,7 @@ def _status_credential(signer):
 
 
 def test_offline_verification_never_fetches_a_status_list(monkeypatch):
-    from vouch import status_list
+    from vouch.status import list as status_list
 
     signer = _did_key_signer()
     cred, url, published = _status_credential(signer)
@@ -250,39 +244,32 @@ def test_offline_verification_never_fetches_a_status_list(monkeypatch):
     assert Verifier.verify(
         cred, allow_did_resolution=False, status_fetch=lambda u: published, replay_store=False
     )[0]
-    gate = CredentialGate(public_key=signer.get_public_key_multikey(), allow_did_resolution=False)
-    assert gate.check(cred).ok is False
-    lenient = CredentialGate(
-        public_key=signer.get_public_key_multikey(), allow_did_resolution=False, check_status=False
-    )
-    assert lenient.check(cred).ok is True
+    pinned = {"keys": {signer.did: signer.get_public_key_multikey()}}
+    offline = {"didResolution": False}
+    refused = check_own_call(pinned, cred, network=offline, checks={"revocation": True})
+    assert refused.reason == "revocation status unavailable"
+    assert check_own_call(pinned, cred, network=offline, checks={"revocation": False}).allowed
     assert not called
 
 
-def test_trust_check_and_fleet_expose_status_and_roots():
+def test_fleet_exposes_status_and_roots_and_a_guard_checks_status():
     import inspect
 
-    from vouch import fleet, trust_check
+    from vouch.identity import fleet
 
-    for fn in (trust_check.verify_agent_call, trust_check.verify_agent_call_async):
-        params = inspect.signature(fn).parameters
-        assert {"check_status", "trusted_roots", "replay_store"} <= set(params)
     assert {"check_status", "trusted_roots", "replay_store"} <= set(
         inspect.signature(fleet.verify_delegated_chain).parameters
     )
     signer = _did_key_signer()
     cred, _url, _published = _status_credential(signer)
-    verdict = trust_check.verify_agent_call(
-        cred, public_key=signer.get_public_key_multikey(), allow_did_resolution=False
+    offline = {"didResolution": False}
+    issuers = {"issuers": [signer.did]}
+    assert (
+        check_own_call(issuers, cred, network=offline, checks={"revocation": True}).allowed is False
     )
-    assert verdict.ok is False and "credential_invalid" in verdict.reasons
-    verdict = trust_check.verify_agent_call(
-        cred,
-        public_key=signer.get_public_key_multikey(),
-        allow_did_resolution=False,
-        check_status=False,
+    assert (
+        check_own_call(issuers, cred, network=offline, checks={"revocation": False}).allowed is True
     )
-    assert verdict.identity_ok is True
 
 
 # ---------------------------------------------------------------------------
@@ -290,48 +277,40 @@ def test_trust_check_and_fleet_expose_status_and_roots():
 # ---------------------------------------------------------------------------
 
 
-def test_a_roots_file_owned_by_someone_else_or_a_link_is_not_used(_home, monkeypatch):
-    from vouch import trusted_roots as roots
+def test_a_personal_policy_owned_by_someone_else_is_not_used(_home, monkeypatch):
+    from vouch.exceptions import PolicyError
+    from vouch.policy.personal import add_personal_root, personal_roots
 
-    roots.add_root("yourcompany.com")
-    path = _home / ".vouch" / "trusted_roots"
-    assert roots.saved_roots() == ["did:web:yourcompany.com"]
+    add_personal_root("yourcompany.com")
+    assert personal_roots() == ["did:web:yourcompany.com"]
     if os.name == "posix":
-        real_uid = os.getuid()
-        monkeypatch.setattr(os, "getuid", lambda: real_uid + 1)
-        assert roots.saved_roots() == []
-        monkeypatch.setattr(os, "getuid", lambda: real_uid)
-        target = _home / "elsewhere"
-        target.write_text("did:web:attacker.example\n")
-        os.chmod(target, 0o600)
-        path.unlink()
-        path.symlink_to(target)
-        assert roots.saved_roots() == []
+        real_uid = os.geteuid()
+        monkeypatch.setattr(os, "geteuid", lambda: real_uid + 1)
+        with pytest.raises(PolicyError, match="can be changed by other users"):
+            personal_roots()
 
 
-def test_vouch_trust_never_drops_earlier_roots_from_an_ignored_file(_home, capsys):
+def test_vouch_trust_never_rewrites_a_personal_policy_that_does_not_load(_home, capsys):
     from vouch import cli
-    from vouch import trusted_roots as roots
+    from vouch.policy.personal import add_personal_root
 
-    roots.add_root("yourcompany.com")
-    path = _home / ".vouch" / "trusted_roots"
+    add_personal_root("yourcompany.com")
+    path = _home / ".vouch" / "policy.json"
     if os.name != "posix":
         pytest.skip("POSIX permissions")
     os.chmod(path, 0o666)
-    with pytest.raises(roots.TrustedRootError, match="fix or remove it"):
-        roots.add_root("partner.example")
-    assert path.read_text() == "did:web:yourcompany.com\n"
+    before = path.read_text()
     assert cli.main(["trust", "partner.example"]) == 1
-    assert "fix or remove it" in capsys.readouterr().err
-    assert path.read_text() == "did:web:yourcompany.com\n"
+    assert "can be changed by other users" in capsys.readouterr().err
+    assert path.read_text() == before
 
 
 # ---------------------------------------------------------------------------
-# The async verifier: its own pool, its http_timeout, its cache, its clock
+# Async verification: its own worker threads, its clock
 # ---------------------------------------------------------------------------
 
 
-def test_async_verifier_uses_its_own_pool_timeout_and_cache(fetches):
+def test_averify_fetches_on_its_own_worker_threads(fetches):
     seen, docs = fetches
     sk, raw, priv = _keypair()
     did = "did:web:cached.example"
@@ -349,19 +328,15 @@ def test_async_verifier_uses_its_own_pool_timeout_and_cache(fetches):
     try:
 
         async def run():
-            async with AsyncVerifier(http_timeout=3.5) as v:
-                first = (await v.verify(signer.sign(intent=INTENT)))[0]
-                second = (await v.verify(signer.sign(intent=INTENT)))[0]
-                return first, second, v.stats
+            first = (await Verifier.averify(signer.sign(intent=INTENT)))[0]
+            second = (await Verifier.averify(signer.sign(intent=INTENT)))[0]
+            return first, second
 
-        first, second, stats = asyncio.run(run())
+        first, second = asyncio.run(run())
     finally:
         did_web.resolve_did_web_sync = real
     assert first is True and second is True
-    assert len(seen) == 1, "the second credential's document came from the cache"
-    assert seen[0][1] <= 3.5
-    assert stats["cache_hits"] >= 1
-    assert all(name.startswith("vouch-async-verifier") for name in threads)
+    assert threads and all(name.startswith("vouch-averify") for name in threads)
 
 
 def test_async_replay_marks_at_the_verifiers_now():
@@ -370,9 +345,12 @@ def test_async_replay_marks_at_the_verifiers_now():
     cred = signer.sign(intent=INTENT, valid_from=then, valid_seconds=300)
 
     async def run():
-        v = AsyncVerifier(allow_did_resolution=False)
+        v = Verifier(allow_did_resolution=False)
         at = then + timedelta(minutes=1)
-        return (await v.verify(cred, now=at))[0], (await v.verify(cred, now=at)).reason
+        return (
+            (await v.acheck_vouch_credential(cred, now=at))[0],
+            (await v.acheck_vouch_credential(cred, now=at)).reason,
+        )
 
     first, second = asyncio.run(run())
     assert first is True
@@ -384,31 +362,51 @@ def test_async_replay_marks_at_the_verifiers_now():
 # ---------------------------------------------------------------------------
 
 
+def _card_guard(*dids):
+    from _guard_kit import guard
+
+    return guard(
+        {"issuers": list(dids)},
+        rules=[
+            {
+                "did": "*",
+                "allow": [{"action": "operate", "target": "*", "resource": "a2a:agent-card"}],
+            }
+        ],
+        target=None,
+    )
+
+
 def test_an_a2a_card_edited_after_signing_is_refused():
-    from vouch.integrations.a2a import sign_agent_card, verify_agent_card
+    from vouch.guard.a2a import check_agent_card
+    from vouch.integrations.a2a import sign_agent_card
 
     signer = _did_key_signer()
     card = sign_agent_card(
         signer, {"name": "a", "url": "https://agent-a.example/a2a", "skills": ["read"]}
     )
-    assert verify_agent_card(card)[0] is True
+    guard = _card_guard(signer.did)
+    assert check_agent_card(guard, card).allowed is True
     edited = dict(card, skills=["read", "transfer_funds"])
-    assert verify_agent_card(edited)[0] is False
+    refused = check_agent_card(guard, edited)
+    assert refused.allowed is False and refused.reason == "credential does not match request"
 
 
 def test_a_missing_mldsa_key_is_a_refusal_in_every_helper(tmp_path):
     pytest.importorskip("pqcrypto.sign.ml_dsa_44")
-    from vouch import fleet, trust_check
+    from vouch.identity import fleet
+    from vouch.guard.a2a import check_agent_card
     from vouch.integrations import mlflow as model_signing
-    from vouch.integrations.a2a import sign_agent_card, verify_agent_card
+    from vouch.integrations.a2a import sign_agent_card
 
     signer = _did_key_signer()
     key = signer.get_public_key_multikey()
     dual = signer.sign_hybrid(INTENT)
-    assert trust_check.verify_agent_call(dual, public_key=key).ok is False
+    assert check_own_call({"keys": {signer.did: key}}, dual).allowed is False
     assert fleet.verify_delegated_chain([dual], trusted_roots={signer.did: key}).ok is False
     card = sign_agent_card(signer, {"name": "a", "url": "https://a.example"}, hybrid=True)
-    assert verify_agent_card(card, public_key=key) == (False, None)
+    refused = check_agent_card(_card_guard(signer.did), card)
+    assert refused.allowed is False and refused.passport is None
     path = tmp_path / "model.bin"
     path.write_bytes(b"weights")
     cred = model_signing.sign_model(signer, str(path), hybrid=True)
@@ -516,9 +514,9 @@ def test_a_delegatee_that_is_not_a_string_has_no_delegatee():
     assert verify_delegation_chain(leaf, trusted_roots=[root.did]) == "delegation_no_delegatee"
 
 
-def test_a_composite_grant_is_accepted_when_its_mldsa_key_is_known():
+def test_a_composite_grant_is_refused_even_when_its_mldsa_key_is_known():
     pytest.importorskip("pqcrypto.sign.ml_dsa_44")
-    from vouch import data_integrity_hybrid as H
+    from vouch.crypto import data_integrity_hybrid as H
 
     root, agent = _did_key_signer(), _did_key_signer()
     ml_pub, ml_sec = H.generate_mldsa44_keypair()
@@ -534,7 +532,8 @@ def test_a_composite_grant_is_accepted_when_its_mldsa_key_is_known():
     with_key = verify_delegation_chain(
         leaf, trusted_roots=[root.did], mldsa44_key_resolver=lambda d: ml_pub
     )
-    assert with_key is None
+    # The post-quantum profile is the proof set only.
+    assert with_key == "delegation_signature_invalid"
     assert verify_delegation_chain(leaf, trusted_roots=[root.did]) == "delegation_signature_invalid"
 
 
@@ -619,35 +618,45 @@ class _AsyncRedis:
         return None
 
 
-def test_hasura_refuses_an_async_store_on_the_sync_path_and_awaits_it_on_the_async_path():
-    from vouch.integrations.hasura.webhook import HasuraAuthWebhook
+def test_a_guard_refuses_an_asynchronous_store_answer_rather_than_read_it():
+    from _guard_kit import guard
+
+    class AsyncStore:
+        def check_and_mark_sync(self, *a, **k):
+            async def answer():
+                return True
+
+            return answer()
 
     signer = _did_key_signer()
-    headers = {"Vouch-Credential": json.dumps(signer.sign(intent=INTENT))}
-    hook = HasuraAuthWebhook(nonce_store=_AsyncRedis(), revocation_store=_AsyncRedis())
-    ok, result = hook.authenticate(headers)
-    assert ok is False and "asynchronous" in result["error"]
+    g = guard({"allowAnyIssuer": True}, store=AsyncStore(), target=None)
+    from _guard_kit import own_call
 
-    hook = HasuraAuthWebhook(nonce_store=_AsyncRedis(), revocation_store=_AsyncRedis())
-
-    async def run():
-        first = await hook.authenticate_async(headers)
-        second = await hook.authenticate_async(headers)
-        return first, second
-
-    first, second = asyncio.run(run())
-    assert first[0] is True
-    assert second == (False, {"error": "Token replay detected"})
+    cred = signer.sign(intent=INTENT)
+    decision = g.check(cred, own_call(cred))
+    assert (decision.reason, decision.detail) == (
+        "credential did not verify",
+        "replay store unavailable",
+    )
 
 
-def test_hasura_without_a_nonce_store_remembers_credentials_itself():
-    from vouch.integrations.hasura.webhook import HasuraAuthWebhook
+def test_hasura_remembers_credentials_without_a_store_of_its_own():
+    from _guard_kit import guard
+
+    from vouch.guard.hasura import HasuraWebhook
 
     signer = _did_key_signer()
-    headers = {"Vouch-Credential": json.dumps(signer.sign(intent=INTENT))}
-    hook = HasuraAuthWebhook()
+    intent = {
+        "action": "hasura.request",
+        "target": INTENT["target"],
+        "resource": "https://api.example/graphql",
+    }
+    headers = {"Vouch-Credential": json.dumps(signer.sign(intent=intent))}
+    hook = HasuraWebhook(
+        guard({"allowAnyIssuer": True}, target=INTENT["target"]), resource=intent["resource"]
+    )
     assert hook.authenticate(headers)[0] is True
-    assert hook.authenticate(headers)[0] is False
+    assert hook.authenticate(headers) == (False, {"error": "credential already used"})
 
 
 # ---------------------------------------------------------------------------
@@ -656,7 +665,7 @@ def test_hasura_without_a_nonce_store_remembers_credentials_itself():
 
 
 def test_the_signer_signs_a_status_list_that_verifiers_accept():
-    from vouch.status_list import StatusList, build_status_list_entry, check_credential_status
+    from vouch.status.list import StatusList, build_status_list_entry, check_credential_status
 
     signer = _did_key_signer()
     url = "https://status.example/1"

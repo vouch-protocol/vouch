@@ -1,4 +1,4 @@
-"""Commit verification (vouch.verification): git's exit code decides, and the
+"""Commit verification (vouch.tools.git_verify): git's exit code decides, and the
 Vouch-DID trailer must be the DID of the key that signed the commit."""
 
 import base64
@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from vouch import verification
+from vouch.tools import git_verify as verification
 
 
 class _Run:

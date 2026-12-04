@@ -13,10 +13,9 @@ from pathlib import Path
 import pytest
 
 from vouch import grant_digest
-from vouch.async_verifier import AsyncVerifier
-from vouch.attenuation import encoded_size
-from vouch.fleet import verify_delegated_chain
-from vouch.grant_chain import presented_chain_problem
+from vouch.delegation.attenuation import encoded_size
+from vouch.identity.fleet import verify_delegated_chain
+from vouch.delegation.grants import presented_chain_problem
 from vouch.verifier import Verifier, verify_delegation_chain
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -94,8 +93,13 @@ def test_full_verifiers_agree(case):
     assert outcome.valid is (case["expected"] is None), outcome.reason
 
     async def run():
-        return await AsyncVerifier(allow_did_resolution=False).verify(
-            cred, public_key=leaf_key, now=_at(case["now"]), trusted_roots=case["trustedRoots"]
+        return await Verifier.averify(
+            cred,
+            public_key=leaf_key,
+            now=_at(case["now"]),
+            trusted_roots=case["trustedRoots"],
+            allow_did_resolution=False,
+            replay_store=False,
         )
 
     async_outcome = asyncio.run(run())

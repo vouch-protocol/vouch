@@ -8,7 +8,10 @@ There are two families of vectors in this directory:
 
 - **Spec-format vectors**, maintained by hand or by a per-folder `generate.py`:
   `jcs/`, `data-integrity-eddsa-jcs-2022/`, `hybrid-eddsa-mldsa44/`,
-  `bitstring-status-list/`, `audit-trail/`, `robotics/`, `did-webvh/`.
+  `bitstring-status-list/`, `audit-trail/`, `robotics/`, `did-webvh/`,
+  `heartbeat-equivocation/` (session lineage: when two signed openings prove a
+  key is held twice), `authority-state/`, `http-resource/` (the resource
+  string an HTTP request binds to: method, URL and body digest).
 - **Runtime-module vectors** (this document), produced by one shared harness at
   [`scripts/gen_runtime_vectors.py`](../scripts/gen_runtime_vectors.py): one
   folder per runtime module that the ports in issues #94 through #105 implement.

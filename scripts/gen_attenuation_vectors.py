@@ -29,7 +29,7 @@ object cannot hold:
     value at `path` inside `request` to `char` repeated N times.
 
 Every expected verdict is computed by the Python reference
-(`vouch.attenuation.validate_chain_json`) and asserted against the intended one.
+(`vouch.delegation.attenuation.validate_chain_json`) and asserted against the intended one.
 
 Run: python scripts/gen_attenuation_vectors.py
 """
@@ -45,7 +45,7 @@ from typing import Any, Dict, List, Optional
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from vouch.attenuation import validate_chain_json  # noqa: E402
+from vouch.delegation.attenuation import validate_chain_json  # noqa: E402
 
 OUT = ROOT / "test-vectors" / "delegation-attenuation" / "vector.json"
 NOW = "2026-04-26T10:00:00Z"

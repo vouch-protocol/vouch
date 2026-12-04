@@ -22,12 +22,19 @@ func TestFusionInteropVector(t *testing.T) {
 	expectedDigest := v["expected_fusion_inputs_digest"].(string)
 	expectedOutputHash := v["expected_fused_output_hash"].(string)
 
-	digest, err := FusionInputsDigest(inputHashes)
+	digest, err := FusionInputsDigestVersion(inputHashes, InputsDigestV1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if digest != expectedDigest {
-		t.Fatalf("fusion inputs digest = %q, want %q", digest, expectedDigest)
+		t.Fatalf("fusion inputs digest v1 = %q, want %q", digest, expectedDigest)
+	}
+	digest2, err := FusionInputsDigest(inputHashes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if digest2 != v["expected_fusion_inputs_digest_v2"].(string) {
+		t.Fatalf("fusion inputs digest v2 = %q, want %q", digest2, v["expected_fusion_inputs_digest_v2"])
 	}
 
 	// The vector pins the fused-output hash but not the raw output, so reproduce
@@ -38,15 +45,15 @@ func TestFusionInteropVector(t *testing.T) {
 
 	cred := v["fused_perception_attestation"].(map[string]any)
 	pub := ed25519FromJWK(t, v["robot_public_key_jwk"].(map[string]any))
-	ok, subject := VerifyFusedAttestation(cred, pub, nil)
+	ok, subject := VerifyFusedAttestation(cred, kd(cred, pub), nil, time.Time{})
 	if !ok {
 		t.Fatal("expected the Python-minted fused attestation to verify in Go")
 	}
 	if subject["fusionMethod"] != "occupancy-grid-v1" {
 		t.Fatalf("unexpected fusion method: %v", subject["fusionMethod"])
 	}
-	if subject["inputsDigest"] != expectedDigest {
-		t.Fatalf("subject inputsDigest = %v, want %q", subject["inputsDigest"], expectedDigest)
+	if subject["inputsDigest"] != digest2 || subject["inputsDigestVersion"] != InputsDigestV2 {
+		t.Fatalf("subject inputsDigest = %v (version %v), want %q", subject["inputsDigest"], subject["inputsDigestVersion"], digest2)
 	}
 }
 
@@ -80,7 +87,7 @@ func TestFusedAttestationVerifiesAndCarriesInputs(t *testing.T) {
 	inputs := fusionInputs(t)
 	att := newFusedAttestation(t, robot, inputs)
 
-	ok, subject := VerifyFusedAttestation(att, robot.PublicKeyEd25519(), nil)
+	ok, subject := VerifyFusedAttestation(att, kd(att, robot.PublicKeyEd25519()), nil, time.Time{})
 	if !ok {
 		t.Fatal("expected the fused attestation to verify")
 	}
@@ -96,7 +103,7 @@ func TestFusedAttestationVerifiesWithRawOutput(t *testing.T) {
 	robot := newRobot(t, "did:web:robot-a.example.com")
 	att := newFusedAttestation(t, robot, fusionInputs(t))
 
-	if ok, _ := VerifyFusedAttestation(att, robot.PublicKeyEd25519(), []byte("world-model-0")); !ok {
+	if ok, _ := VerifyFusedAttestation(att, kd(att, robot.PublicKeyEd25519()), []byte("world-model-0"), time.Time{}); !ok {
 		t.Fatal("expected the fused attestation to verify with the matching raw output")
 	}
 }
@@ -105,7 +112,7 @@ func TestFusedAttestationWrongRawOutputRejected(t *testing.T) {
 	robot := newRobot(t, "did:web:robot-a.example.com")
 	att := newFusedAttestation(t, robot, fusionInputs(t))
 
-	if ok, _ := VerifyFusedAttestation(att, robot.PublicKeyEd25519(), []byte("tampered-world-model")); ok {
+	if ok, _ := VerifyFusedAttestation(att, kd(att, robot.PublicKeyEd25519()), []byte("tampered-world-model"), time.Time{}); ok {
 		t.Fatal("expected a mismatched raw output to be rejected")
 	}
 }
@@ -115,7 +122,7 @@ func TestFusedAttestationWrongKeyRejected(t *testing.T) {
 	other := newRobot(t, "did:web:robot-b.example.com")
 	att := newFusedAttestation(t, robot, fusionInputs(t))
 
-	if ok, _ := VerifyFusedAttestation(att, other.PublicKeyEd25519(), nil); ok {
+	if ok, _ := VerifyFusedAttestation(att, kd(att, other.PublicKeyEd25519()), nil, time.Time{}); ok {
 		t.Fatal("expected an attestation checked under the wrong key to be rejected")
 	}
 }
@@ -130,7 +137,7 @@ func TestFusedAttestationTamperedInputsBreakDigest(t *testing.T) {
 	inputs := subject["inputFrameHashes"].([]any)
 	inputs[0] = HashFrame([]byte("substituted-frame"))
 
-	if ok, _ := VerifyFusedAttestation(att, robot.PublicKeyEd25519(), nil); ok {
+	if ok, _ := VerifyFusedAttestation(att, kd(att, robot.PublicKeyEd25519()), nil, time.Time{}); ok {
 		t.Fatal("expected a tampered input list to break the digest and fail verification")
 	}
 }

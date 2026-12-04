@@ -1,6 +1,6 @@
 {
   "description": "Behavioural-attestation digest vectors (Specification 11.3). digest() aggregates recorded signals (apiCalls, tokensConsumed, resourcesAccessed, intentDriftScore=mean of drift samples). The scorer cases pin the three reference aggregators; the validate cases give one valid and three invalid digests (validate raises on the invalid ones).",
-  "module": "vouch.behavioral_attestation",
+  "module": "vouch.heartbeat.behavioral",
   "spec_reference": "Specification 11.3",
   "version": "1.0",
   "cases": [

@@ -14,7 +14,8 @@ from datetime import datetime
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from vouch import Auditor, Verifier
+from vouch.profiles.reputation.auditor import Auditor
+from vouch import Verifier
 
 
 def _ed_pub(public_key_jwk: str) -> Ed25519PublicKey:
@@ -166,3 +167,32 @@ class TestAuditorPublicKey:
 
         assert parsed["kty"] == "OKP"
         assert "d" not in parsed  # No private component
+
+
+# ---- Wave 2 hardening -------------------------------------------------------
+def test_l5_reputation_score_must_be_finite_number():
+    import pytest
+
+    from vouch import generate_identity
+    from vouch.profiles.reputation.auditor import Auditor
+
+    kp = generate_identity(domain="auditor.example.com")
+    a = Auditor(private_key_json=kp.private_key_jwk, issuer_did=kp.did)
+    for bad in (float("nan"), float("inf"), float("-inf"), True, False, "90", None):
+        with pytest.raises(ValueError):
+            a.issue_vouch({"did": "did:web:agent", "reputation_score": bad})
+    with pytest.raises(ValueError):
+        a.issue_vouch({"did": 5})
+    ok = a.issue_vouch({"did": "did:web:agent", "reputation_score": 250})["certificate"]
+    assert ok["credentialSubject"]["reputationScore"] == 100
+
+
+def test_d4_subject_id_is_the_auditor_not_the_agent():
+    from vouch import generate_identity
+    from vouch.profiles.reputation.auditor import Auditor
+
+    kp = generate_identity(domain="auditor.example.com")
+    a = Auditor(private_key_json=kp.private_key_jwk, issuer_did=kp.did)
+    c = a.issue_vouch({"did": "did:web:agent.example.com"})["certificate"]
+    assert c["credentialSubject"]["id"] == kp.did
+    assert "not the agent" in Auditor.__doc__

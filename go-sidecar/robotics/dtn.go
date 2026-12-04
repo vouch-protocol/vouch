@@ -18,25 +18,17 @@ package robotics
 import (
 	"crypto/ed25519"
 	"crypto/sha256"
-	"encoding/json"
 	"errors"
 	"math"
 	"sort"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/timefmt"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
-
-// jsonKey returns a stable string key for a JSON-able value (Go marshals map keys
-// sorted), used to group corroborations by (scope, change).
-func jsonKey(v any) string {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return ""
-	}
-	return string(b)
-}
 
 // Credential types.
 const (
@@ -100,15 +92,31 @@ func signSubject(s *signer.Signer, credType string, subject map[string]any) (map
 	return s.AttachProof(cred)
 }
 
-func verifyTypedDTN(cred map[string]any, pub ed25519.PublicKey, credType string) map[string]any {
-	if !hasType(cred["type"], credType) {
+// boundTypedDTN verifies a DTN credential through VerifyRoboticsCredential
+// with an optional window (each present bound enforced) at now.
+func boundTypedDTN(cred map[string]any, keys Keys, credType string, now time.Time) VerifyResult {
+	return verifyBound(cred, keys, credType, WindowIfPresent, now)
+}
+
+// boundSubject is boundTypedDTN returning the subject, or nil.
+func boundSubject(cred map[string]any, keys Keys, credType string, now time.Time) map[string]any {
+	r := boundTypedDTN(cred, keys, credType, now)
+	if !r.OK {
 		return nil
 	}
-	if ok, err := signer.VerifyDataIntegrityProof(cred, pub); err != nil || !ok {
+	return r.Subject
+}
+
+// boundRole is boundSubject where the subject's role field must name the issuer.
+func boundRole(cred map[string]any, keys Keys, credType string, now time.Time, role string) map[string]any {
+	r := boundTypedDTN(cred, keys, credType, now)
+	if !r.OK {
 		return nil
 	}
-	subject, _ := cred["credentialSubject"].(map[string]any)
-	return subject
+	if s, ok := r.Subject[role].(string); !ok || s != r.Issuer {
+		return nil
+	}
+	return r.Subject
 }
 
 func asFloat(v any) (float64, bool) {
@@ -119,19 +127,6 @@ func asFloat(v any) (float64, bool) {
 		return float64(n), true
 	case int64:
 		return float64(n), true
-	default:
-		return 0, false
-	}
-}
-
-func asInt(v any) (int64, bool) {
-	switch n := v.(type) {
-	case float64:
-		return int64(n), true
-	case int:
-		return int64(n), true
-	case int64:
-		return n, true
 	default:
 		return 0, false
 	}
@@ -180,19 +175,22 @@ type FreshnessVerdict struct {
 }
 
 func snapshotAsOf(snapshot map[string]any, nowEpoch int64) (int64, bool) {
-	vf, ok := snapshot["validFrom"].(string)
+	// Unusable (treated as absent): a missing or malformed validFrom, a
+	// malformed validUntil, dated after now, or past its own validUntil.
+	t, ok := TimeOf(snapshot["validFrom"])
 	if !ok {
 		return 0, false
 	}
-	t, err := parseISO(vf)
-	if err != nil {
-		return 0, false
-	}
-	if vu, ok := snapshot["validUntil"].(string); ok {
-		vt, err := parseISO(vu)
-		if err != nil || nowEpoch > vt.Unix() {
+	var vu *time.Time
+	if raw, present := snapshot["validUntil"]; present && raw != nil {
+		vt, ok := TimeOf(raw)
+		if !ok {
 			return 0, false
 		}
+		vu = &vt
+	}
+	if timefmt.WindowState(time.Unix(nowEpoch, 0).UTC(), &t, vu, 0) != timefmt.WindowOK {
+		return 0, false
 	}
 	return t.Unix(), true
 }
@@ -246,42 +244,130 @@ func BuildFreshnessToken(s *signer.Signer, subjectDID string, epoch int64, nonce
 	return signSubject(s, FreshnessTokenType, map[string]any{"id": subjectDID, "epoch": epoch, "nonce": nonce})
 }
 
-// VerifyFreshnessTokenOptions configures VerifyFreshnessToken.
-type VerifyFreshnessTokenOptions struct {
-	VerifierEpoch   int64
-	Tier            string
-	MaxEpochGap     *int64
-	ExpectedSubject string
-	SeenEpoch       *int64
+// Replay is the replay protection a verifier applies to a signed edge
+// artifact (freshness token, presence, beam, time quality, integrity risk,
+// bundle): the epoch rule, the nonce rule, and where accepted nonces are
+// remembered. One of ExpectedNonce or SeenNonces is required.
+type Replay struct {
+	// VerifierEpoch is the verifier's current epoch (non-negative).
+	VerifierEpoch int64
+	// Tier picks the default epoch gap ("" or unknown = critical).
+	Tier string
+	// MaxEpochGap, when non-nil, replaces the tier default.
+	MaxEpochGap *int64
+	// SeenEpoch, when non-nil, is the newest epoch already accepted from this
+	// source (no rollback).
+	SeenEpoch *int64
+	// ExpectedNonce is the nonce the verifier issued for this exchange.
+	ExpectedNonce string
+	// SeenNonces holds nonces already accepted; the nonce is added on success.
+	SeenNonces map[string]bool
 }
 
-// VerifyFreshnessToken verifies a FreshnessToken and its consequence-scaled epoch gap.
-func VerifyFreshnessToken(token map[string]any, relayPub ed25519.PublicKey, opts VerifyFreshnessTokenOptions) map[string]any {
-	subject := verifyTypedDTN(token, relayPub, FreshnessTokenType)
-	if subject == nil {
-		return nil
+// ExpectingNonce is a Replay with an expected nonce at verifierEpoch,
+// critical tier.
+func ExpectingNonce(verifierEpoch int64, nonce string) *Replay {
+	return &Replay{VerifierEpoch: verifierEpoch, Tier: ConsequenceCritical, ExpectedNonce: nonce}
+}
+
+// RememberingNonces is a Replay with a seen-nonce set at verifierEpoch,
+// critical tier.
+func RememberingNonces(verifierEpoch int64, seen map[string]bool) *Replay {
+	return &Replay{VerifierEpoch: verifierEpoch, Tier: ConsequenceCritical, SeenNonces: seen}
+}
+
+func (r *Replay) nonceOK(nonce any) (bool, error) {
+	return NonceAcceptable(nonce, r.ExpectedNonce, r.SeenNonces)
+}
+
+func (r *Replay) epochOK(epoch any) (bool, error) {
+	return EpochAcceptable(epoch, r.VerifierEpoch, r.Tier, r.MaxEpochGap, r.SeenEpoch)
+}
+
+func (r *Replay) remember(subject map[string]any) {
+	if r.SeenNonces == nil {
+		return
 	}
-	if opts.ExpectedSubject != "" {
-		if id, _ := subject["id"].(string); id != opts.ExpectedSubject {
-			return nil
+	if n, ok := subject["nonce"].(string); ok {
+		r.SeenNonces[n] = true
+	}
+}
+
+// EpochGapBudget is the allowed epoch gap: an explicit non-negative gap, else
+// the tier default.
+func EpochGapBudget(tier string, maxEpochGap *int64) (int64, error) {
+	if maxEpochGap != nil {
+		if *maxEpochGap < 0 {
+			return 0, errors.New("robotics: max_epoch_gap must be non-negative")
 		}
+		return *maxEpochGap, nil
 	}
-	tokenEpoch, ok := asInt(subject["epoch"])
-	if !ok {
-		return nil
+	return DefaultMaxEpochGap(tier), nil
+}
+
+// EpochAcceptable is the shared epoch rule: the artifact's epoch is a
+// non-negative integer (never a boolean), not ahead of verifierEpoch, at most
+// the gap behind it, and not older than seenEpoch. Errors on a negative
+// verifierEpoch.
+func EpochAcceptable(epoch any, verifierEpoch int64, tier string, maxEpochGap, seenEpoch *int64) (bool, error) {
+	if verifierEpoch < 0 {
+		return false, errors.New("robotics: verifier_epoch must be a non-negative integer")
 	}
-	if opts.SeenEpoch != nil && tokenEpoch < *opts.SeenEpoch {
-		return nil
+	e, ok := StrictInt(epoch)
+	if !ok || e < 0 {
+		return false, nil
 	}
-	budget := DefaultMaxEpochGap(opts.Tier)
-	if opts.MaxEpochGap != nil {
-		budget = *opts.MaxEpochGap
+	if seenEpoch != nil && e < *seenEpoch {
+		return false, nil
 	}
-	gap := opts.VerifierEpoch - tokenEpoch
-	if gap < 0 || gap > budget {
-		return nil
+	budget, err := EpochGapBudget(tier, maxEpochGap)
+	if err != nil {
+		return false, err
 	}
-	return subject
+	gap := verifierEpoch - e
+	return gap >= 0 && gap <= budget, nil
+}
+
+// NonceAcceptable is the shared nonce rule: a non-empty string nonce that
+// equals expectedNonce (when not "") and is not in seenNonces (when non-nil).
+// At least one of the two is required (an error otherwise).
+func NonceAcceptable(nonce any, expectedNonce string, seenNonces map[string]bool) (bool, error) {
+	if expectedNonce == "" && seenNonces == nil {
+		return false, errors.New("robotics: pass an expected nonce or a seen-nonce set (replay protection)")
+	}
+	n, ok := nonce.(string)
+	if !ok || n == "" {
+		return false, nil
+	}
+	if expectedNonce != "" && expectedNonce != n {
+		return false, nil
+	}
+	return !seenNonces[n], nil
+}
+
+// VerifyFreshnessToken verifies a FreshnessToken: the relay's proof bound to
+// the relay as issuer, the token is for expectedSubject (a token is not a
+// bearer pass), and the Replay nonce and epoch rules. On success the nonce is
+// remembered. Returns the subject, or nil.
+func VerifyFreshnessToken(token map[string]any, relayKeys Keys, expectedSubject string, replay *Replay, now time.Time) (map[string]any, error) {
+	if expectedSubject == "" {
+		return nil, errors.New("robotics: expected_subject is required")
+	}
+	if replay == nil {
+		return nil, errors.New("robotics: replay rules are required")
+	}
+	subject := boundSubject(token, relayKeys, FreshnessTokenType, now)
+	if subject == nil || subject["id"] != expectedSubject {
+		return nil, nil
+	}
+	if ok, err := replay.nonceOK(subject["nonce"]); err != nil || !ok {
+		return nil, err
+	}
+	if ok, err := replay.epochOK(subject["epoch"]); err != nil || !ok {
+		return nil, err
+	}
+	replay.remember(subject)
+	return subject, nil
 }
 
 // DecayWeight returns a continuously-decaying trust weight in [0,1].
@@ -350,9 +436,44 @@ func ExpectedDopplerHz(verifier, peer, peerVel [3]float64, carrierHz, propagatio
 	return -(RadialVelocityMps(verifier, peer, peerVel) / propagationMps) * carrierHz
 }
 
-// CheckPresence reports whether a measured range agrees with the claimed position.
+// Verifier-side caps on signed geometry.
+const (
+	// DefaultMaxToleranceM is the widest presence tolerance accepted by default.
+	DefaultMaxToleranceM = 10.0
+	// DefaultMaxBeamwidthRad is the widest beam accepted by default (10 deg).
+	DefaultMaxBeamwidthRad = 10.0 * math.Pi / 180.0
+)
+
+// CheckPresence reports whether a measured range agrees with the claimed
+// position within tolerance (non-finite never agrees).
 func CheckPresence(verifierPosition, claimedPeerPosition [3]float64, measuredRangeM, toleranceM float64) bool {
-	return math.Abs(measuredRangeM-ExpectedRangeM(verifierPosition, claimedPeerPosition)) <= toleranceM
+	gap := math.Abs(measuredRangeM - ExpectedRangeM(verifierPosition, claimedPeerPosition))
+	return !math.IsNaN(gap) && !math.IsInf(gap, 0) && !math.IsNaN(toleranceM) && !math.IsInf(toleranceM, 0) && gap <= toleranceM
+}
+
+func finiteVec3(v any) ([3]float64, bool) {
+	arr, ok := v.([]any)
+	if !ok || len(arr) != 3 {
+		return [3]float64{}, false
+	}
+	var out [3]float64
+	for i, x := range arr {
+		f, ok := FiniteNumber(x)
+		if !ok {
+			return [3]float64{}, false
+		}
+		out[i] = f
+	}
+	return out, true
+}
+
+func finite3(v [3]float64) bool {
+	for _, x := range v {
+		if math.IsNaN(x) || math.IsInf(x, 0) {
+			return false
+		}
+	}
+	return true
 }
 
 // BuildPresenceOptions configures BuildPresenceAttestation.
@@ -378,37 +499,50 @@ func BuildPresenceAttestation(s *signer.Signer, opts BuildPresenceOptions) (map[
 	return signSubject(s, PresenceAttestationType, map[string]any{"id": opts.PeerDID, "nonce": opts.Nonce, "geometry": geometry})
 }
 
-// VerifyPresenceAttestation verifies the proof, optional nonce, and geometry.
-func VerifyPresenceAttestation(att map[string]any, pub ed25519.PublicKey, verifierPosition [3]float64, expectedNonce string) map[string]any {
-	subject := verifyTypedDTN(att, pub, PresenceAttestationType)
-	if subject == nil {
-		return nil
+// VerifyPresenceAttestation verifies a presence attestation: the proof bound
+// to its issuer, the Replay nonce rule, and that the measured range agrees with
+// the claimed position relative to verifierPosition, within the smaller of the
+// signed tolerance and maxToleranceM (0 = DefaultMaxToleranceM). All geometry
+// must be finite. On success the nonce is remembered.
+func VerifyPresenceAttestation(att map[string]any, keys Keys, verifierPosition [3]float64, maxToleranceM float64, replay *Replay, now time.Time) (map[string]any, error) {
+	if maxToleranceM == 0 {
+		maxToleranceM = DefaultMaxToleranceM
 	}
-	if expectedNonce != "" {
-		if n, _ := subject["nonce"].(string); n != expectedNonce {
-			return nil
-		}
+	if math.IsNaN(maxToleranceM) || math.IsInf(maxToleranceM, 0) {
+		return nil, errors.New("robotics: max_tolerance_m must be a finite number")
+	}
+	if replay == nil {
+		return nil, errors.New("robotics: replay rules are required")
+	}
+	subject := boundSubject(att, keys, PresenceAttestationType, now)
+	if subject == nil {
+		return nil, nil
+	}
+	if ok, err := replay.nonceOK(subject["nonce"]); err != nil || !ok {
+		return nil, err
 	}
 	geometry, ok := subject["geometry"].(map[string]any)
 	if !ok {
-		return nil
+		return nil, nil
 	}
-	claimed, ok := asVec3(geometry["claimedPosition"])
+	claimed, ok := finiteVec3(geometry["claimedPosition"])
+	if !ok || !finite3(verifierPosition) {
+		return nil, nil
+	}
+	measured, ok := FiniteNumber(geometry["measuredRangeM"])
 	if !ok {
-		return nil
+		return nil, nil
 	}
-	measured, ok := asFloat(geometry["measuredRangeM"])
-	if !ok {
-		return nil
+	tolerance, ok := FiniteNumber(geometry["toleranceM"])
+	if !ok || tolerance < 0 {
+		return nil, nil
 	}
-	tolerance, ok := asFloat(geometry["toleranceM"])
-	if !ok {
-		return nil
+	// The signed tolerance never widens past the verifier's own limit.
+	if !CheckPresence(verifierPosition, claimed, measured, math.Min(tolerance, maxToleranceM)) {
+		return nil, nil
 	}
-	if !CheckPresence(verifierPosition, claimed, measured, tolerance) {
-		return nil
-	}
-	return subject
+	replay.remember(subject)
+	return subject, nil
 }
 
 // ---- PAD-109: ephemeris-scoped authority ----------------------------------
@@ -524,8 +658,8 @@ func BuildGeoscopedGrant(s *signer.Signer, opts BuildGeoscopedGrantOptions) (map
 }
 
 // VerifyGeoscopedGrant verifies the proof and (when parentRegion != nil) attenuation.
-func VerifyGeoscopedGrant(cred map[string]any, pub ed25519.PublicKey, parentRegion map[string]any) map[string]any {
-	subject := verifyTypedDTN(cred, pub, GeoscopedGrantType)
+func VerifyGeoscopedGrant(cred map[string]any, keys Keys, parentRegion map[string]any, now time.Time) map[string]any {
+	subject := boundSubject(cred, keys, GeoscopedGrantType, now)
 	if subject == nil {
 		return nil
 	}
@@ -693,26 +827,62 @@ func BuildRangeObservation(s *signer.Signer, targetDID string, observerPosition 
 }
 
 // VerifyRangeObservation verifies an observer's signed range observation.
-func VerifyRangeObservation(obs map[string]any, observerPub ed25519.PublicKey) map[string]any {
-	return verifyTypedDTN(obs, observerPub, RangeObservationType)
+func VerifyRangeObservation(obs map[string]any, observerKeys Keys, now time.Time) map[string]any {
+	return boundRole(obs, observerKeys, RangeObservationType, now, "observer")
 }
 
-// CountConsistent counts observations consistent with claimedPosition.
-func CountConsistent(subjects []map[string]any, claimedPosition [3]float64, toleranceM float64) int {
-	n := 0
-	for _, s := range subjects {
-		p, ok := asVec3(s["observerPosition"])
-		m, ok2 := asFloat(s["measuredRangeM"])
-		if ok && ok2 && math.Abs(m-ExpectedRangeM(p, claimedPosition)) <= toleranceM {
-			n++
+func rangeConsistent(s map[string]any, p [3]float64, toleranceM float64) bool {
+	obs, ok := finiteVec3(s["observerPosition"])
+	if !ok {
+		return false
+	}
+	measured, ok := FiniteNumber(s["measuredRangeM"])
+	if !ok {
+		return false
+	}
+	gap := math.Abs(measured - ExpectedRangeM(obs, p))
+	return !math.IsNaN(gap) && !math.IsInf(gap, 0) && gap <= toleranceM
+}
+
+// CountConsistent counts the DISTINCT observers whose range observation is
+// consistent with claimedPosition (|measured - dist(observer, claimed)| <=
+// tolerance). verified holds (issuer, subject) pairs; an observation counts
+// for its verified issuer only, when it names that issuer as observer, and
+// each observer counts once. When targetDID is not "", only observations of
+// that target count.
+func CountConsistent(verified []VerifiedPair, claimedPosition [3]float64, toleranceM float64, targetDID string) (int, error) {
+	if math.IsNaN(toleranceM) || math.IsInf(toleranceM, 0) || toleranceM < 0 {
+		return 0, errors.New("robotics: tolerance_m must be a finite non-negative number")
+	}
+	if !finite3(claimedPosition) {
+		return 0, errors.New("robotics: claimed_position must be finite")
+	}
+	observers := map[string]bool{}
+	for _, p := range wellFormedPairs(verified) {
+		if o, ok := p.Subject["observer"].(string); !ok || o != p.Issuer {
+			continue
+		}
+		if targetDID != "" && p.Subject["id"] != targetDID {
+			continue
+		}
+		if rangeConsistent(p.Subject, claimedPosition, toleranceM) {
+			observers[p.Issuer] = true
 		}
 	}
-	return n
+	return len(observers), nil
 }
 
-// LocationConfirmed reports whether at least threshold observations agree.
-func LocationConfirmed(subjects []map[string]any, claimedPosition [3]float64, toleranceM float64, threshold int) bool {
-	return threshold > 0 && CountConsistent(subjects, claimedPosition, toleranceM) >= threshold
+// LocationConfirmed reports whether at least threshold distinct observers are
+// consistent with the claimed position.
+func LocationConfirmed(verified []VerifiedPair, claimedPosition [3]float64, toleranceM float64, threshold int, targetDID string) (bool, error) {
+	if threshold <= 0 {
+		return false, errors.New("robotics: threshold must be a positive integer")
+	}
+	n, err := CountConsistent(verified, claimedPosition, toleranceM, targetDID)
+	if err != nil {
+		return false, err
+	}
+	return n >= threshold, nil
 }
 
 // BuildProofOfLocation issues a combiner proof-of-location credential.
@@ -749,26 +919,39 @@ func BuildBeamPresence(s *signer.Signer, peerDID, nonce string, pointing [3]floa
 	return signSubject(s, BeamPresenceType, map[string]any{"id": peerDID, "nonce": nonce, "pointing": vec3Slice(pointing), "beamwidthRad": beamwidthRad})
 }
 
-// VerifyBeamPresence verifies the proof, nonce, and beam geometry.
-func VerifyBeamPresence(att map[string]any, pub ed25519.PublicKey, peerDirection [3]float64, expectedNonce string) map[string]any {
-	subject := verifyTypedDTN(att, pub, BeamPresenceType)
+// VerifyBeamPresence verifies a beam presence attestation: the proof bound to
+// its issuer, the Replay nonce rule, and that peerDirection lies within the
+// smaller of the signed beam width and maxBeamwidthRad (0 =
+// DefaultMaxBeamwidthRad). All geometry must be finite. On success the nonce is
+// remembered.
+func VerifyBeamPresence(att map[string]any, keys Keys, peerDirection [3]float64, maxBeamwidthRad float64, replay *Replay, now time.Time) (map[string]any, error) {
+	if maxBeamwidthRad == 0 {
+		maxBeamwidthRad = DefaultMaxBeamwidthRad
+	}
+	if replay == nil {
+		return nil, errors.New("robotics: replay rules are required")
+	}
+	subject := boundSubject(att, keys, BeamPresenceType, now)
 	if subject == nil {
-		return nil
+		return nil, nil
 	}
-	if expectedNonce != "" {
-		if n, _ := subject["nonce"].(string); n != expectedNonce {
-			return nil
-		}
+	if ok, err := replay.nonceOK(subject["nonce"]); err != nil || !ok {
+		return nil, err
 	}
-	pointing, ok := asVec3(subject["pointing"])
-	beamwidth, ok2 := asFloat(subject["beamwidthRad"])
-	if !ok || !ok2 {
-		return nil
+	pointing, ok := finiteVec3(subject["pointing"])
+	if !ok {
+		return nil, nil
 	}
-	if !WithinBeam(pointing, peerDirection, beamwidth) {
-		return nil
+	beamwidth, ok := FiniteNumber(subject["beamwidthRad"])
+	if !ok || beamwidth < 0 || !finite3(peerDirection) {
+		return nil, nil
 	}
-	return subject
+	// The signed beam never widens past the verifier's own limit.
+	if !WithinBeam(pointing, peerDirection, math.Min(beamwidth, maxBeamwidthRad)) {
+		return nil, nil
+	}
+	replay.remember(subject)
+	return subject, nil
 }
 
 // ---- PAD-112: conditional dead-man revocation -----------------------------
@@ -789,22 +972,64 @@ func BuildConditionalRevocation(s *signer.Signer, targetCredentialID, subjectDID
 	})
 }
 
-// VerifyConditionalRevocation verifies the authority's proof.
-func VerifyConditionalRevocation(cred map[string]any, authorityPub ed25519.PublicKey) map[string]any {
-	return verifyTypedDTN(cred, authorityPub, ConditionalRevocationType)
+// VerifyConditionalRevocation verifies the authority's proof bound to the
+// issuer, a string targetCredentialId, and an integer deadlineEpoch.
+func VerifyConditionalRevocation(cred map[string]any, authorityKeys Keys, now time.Time) map[string]any {
+	subject := boundSubject(cred, authorityKeys, ConditionalRevocationType, now)
+	if subject == nil {
+		return nil
+	}
+	if _, ok := subject["targetCredentialId"].(string); !ok {
+		return nil
+	}
+	if _, ok := StrictInt(subject["deadlineEpoch"]); !ok {
+		return nil
+	}
+	return subject
 }
 
-// ConditionalRevocationActive reports whether the dead-man revocation has fired.
-func ConditionalRevocationActive(subject map[string]any, currentEpoch int64, lastRenewalEpoch *int64) (bool, error) {
-	deadline, ok := asInt(subject["deadlineEpoch"])
+// RevocationRenewalType is a signed renewal of a dead-man revocation's target.
+const RevocationRenewalType = "ConditionalRevocationRenewal"
+
+// BuildRevocationRenewal signs a renewal of targetCredentialID at renewalEpoch,
+// cancelling a dead-man revocation whose deadline is at or before it.
+func BuildRevocationRenewal(s *signer.Signer, targetCredentialID, subjectDID string, renewalEpoch int64) (map[string]any, error) {
+	if targetCredentialID == "" || subjectDID == "" {
+		return nil, errors.New("robotics: target_credential_id and subject_did are required")
+	}
+	if renewalEpoch < 0 {
+		return nil, errors.New("robotics: renewal_epoch must be a non-negative integer")
+	}
+	return signSubject(s, RevocationRenewalType, map[string]any{
+		"id": subjectDID, "targetCredentialId": targetCredentialID, "renewalEpoch": renewalEpoch,
+	})
+}
+
+// ConditionalRevocationActive reports whether the dead-man revocation has
+// fired: the deadline passed and no renewal at or beyond the deadline was
+// observed. Only verified renewals count (pairs from CollectVerified over
+// RevocationRenewalType), issued by authorityDID (required when renewals are
+// given), naming the same target and subject.
+func ConditionalRevocationActive(subject map[string]any, currentEpoch int64, authorityDID string, verifiedRenewals []VerifiedPair) (bool, error) {
+	deadline, ok := StrictInt(subject["deadlineEpoch"])
 	if !ok {
 		return false, errors.New("robotics: subject missing integer deadlineEpoch")
 	}
 	if currentEpoch <= deadline {
 		return false, nil
 	}
-	renewed := lastRenewalEpoch != nil && *lastRenewalEpoch >= deadline
-	return !renewed, nil
+	if len(verifiedRenewals) > 0 && authorityDID == "" {
+		return false, errors.New("robotics: authority_did is required to weigh renewals")
+	}
+	for _, p := range wellFormedPairs(verifiedRenewals) {
+		if p.Issuer != authorityDID || !sameJSON(p.Subject, subject, "targetCredentialId") || !sameJSON(p.Subject, subject, "id") {
+			continue
+		}
+		if e, ok := StrictInt(p.Subject["renewalEpoch"]); ok && e >= deadline {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 // ---- PAD-120: dynamic revocation accumulator (sparse Merkle tree) ----------
@@ -1004,22 +1229,50 @@ func BuildNonRevocationProof(tree *SparseMerkleTree, credentialID string) map[st
 }
 
 // VerifyNonRevocation verifies non-revocation against a signed accumulator root.
-func VerifyNonRevocation(credentialID string, proof, signedRoot map[string]any, authorityPub ed25519.PublicKey) bool {
-	subject := verifyTypedDTN(signedRoot, authorityPub, RevocationAccumulatorType)
-	if subject == nil {
-		return false
+// VerifyNonRevocationOptions configures VerifyNonRevocation. VerifierEpoch
+// is the verifier's current epoch; Tier ("" = critical) or MaxEpochGap set the
+// allowed gap; SeenEpoch, when non-nil, refuses a root older than one already
+// accepted. A zero Now uses the host clock.
+type VerifyNonRevocationOptions struct {
+	VerifierEpoch int64
+	Tier          string
+	MaxEpochGap   *int64
+	SeenEpoch     *int64
+	Now           time.Time
+}
+
+// VerifyNonRevocation verifies, offline and holding no status list, that
+// credentialID is not revoked as of the authority's signed accumulator root:
+// the root bound to its issuer with subject id = issuer, and the root's epoch
+// within the gap of VerifierEpoch and not older than SeenEpoch (no rollback).
+// Returns (ok, rootEpoch); record the epoch as the new SeenEpoch on success.
+func VerifyNonRevocation(credentialID string, proof, signedRoot map[string]any, authorityKeys Keys, opts VerifyNonRevocationOptions) (bool, int64, error) {
+	if credentialID == "" {
+		return false, 0, errors.New("robotics: credential_id is required")
 	}
-	rootMb, ok := subject["revocationRoot"].(string)
+	r := boundTypedDTN(signedRoot, authorityKeys, RevocationAccumulatorType, opts.Now)
+	if !r.OK || r.Subject["id"] != r.Issuer {
+		return false, 0, nil
+	}
+	ok, err := EpochAcceptable(r.Subject["epoch"], opts.VerifierEpoch, opts.Tier, opts.MaxEpochGap, opts.SeenEpoch)
+	if err != nil || !ok {
+		return false, 0, err
+	}
+	epoch, _ := StrictInt(r.Subject["epoch"])
+	rootMb, ok := r.Subject["revocationRoot"].(string)
 	if !ok {
-		return false
+		return false, 0, nil
 	}
 	b, err := unmb64(rootMb)
-	if err != nil || len(b) != 32 {
-		return false
+	if err != nil || len(b) != 32 || proof == nil {
+		return false, 0, nil
 	}
 	var root [32]byte
 	copy(root[:], b)
-	return VerifyNonRevocationProof(credentialID, proof, root)
+	if !VerifyNonRevocationProof(credentialID, proof, root) {
+		return false, 0, nil
+	}
+	return true, epoch, nil
 }
 
 // ---- PAD-110/111/116: quarantine, quorum, key continuity ------------------
@@ -1032,34 +1285,63 @@ func BuildDistressAttestation(s *signer.Signer, targetDID, reason, evidenceRef s
 	return signSubject(s, DistressType, map[string]any{"id": targetDID, "observer": s.DID(), "reason": reason, "evidenceRef": evidenceRef, "epoch": epoch})
 }
 
-// VerifyDistressAttestation verifies an observer's distress attestation.
-func VerifyDistressAttestation(att map[string]any, observerPub ed25519.PublicKey) map[string]any {
-	return verifyTypedDTN(att, observerPub, DistressType)
+// VerifyDistressAttestation verifies an observer's distress attestation bound
+// to the observer as issuer (the subject's observer must be the issuer).
+func VerifyDistressAttestation(att map[string]any, observerKeys Keys, now time.Time) map[string]any {
+	return boundRole(att, observerKeys, DistressType, now, "observer")
 }
 
-// IsQuarantined reports whether a threshold of distinct attested members signed distress.
-func IsQuarantined(distressSubjects []map[string]any, targetDID string, threshold int, memberDIDs map[string]struct{}, window *[2]int64) bool {
-	if threshold == 0 {
-		return false
+// distinctByKey counts how many of dids have distinct keys (when keys maps
+// DIDs to keys); a DID with no key on file stands for itself.
+func distinctByKey(dids map[string]bool, keys map[string]ed25519.PublicKey) int {
+	if keys == nil {
+		return len(dids)
 	}
-	signers := map[string]struct{}{}
-	for _, s := range distressSubjects {
-		if id, _ := s["id"].(string); id != targetDID {
+	sorted := make([]string, 0, len(dids))
+	for d := range dids {
+		sorted = append(sorted, d)
+	}
+	sort.Strings(sorted)
+	seen := map[string]bool{}
+	count := 0
+	for _, did := range sorted {
+		raw := did
+		if k, ok := keys[did]; ok && len(k) == ed25519.PublicKeySize {
+			raw = "\x00key:" + string(k)
+		}
+		if !seen[raw] {
+			seen[raw] = true
+			count++
+		}
+	}
+	return count
+}
+
+// IsQuarantined reports whether at least threshold distinct attested members
+// signed distress against targetDID within the inclusive epoch window
+// (required, so a quarantine lapses once its distress ages out). verified
+// holds (issuer, subject) pairs (type DistressAttestation); the count is over
+// verified issuers in memberDIDs whose subject names them as observer. When
+// keys maps DIDs to keys, members that share one key count once.
+func IsQuarantined(verified []VerifiedPair, targetDID string, threshold int, memberDIDs map[string]bool, window [2]int64, keys map[string]ed25519.PublicKey) (bool, error) {
+	if threshold <= 0 {
+		return false, errors.New("robotics: threshold must be a positive integer")
+	}
+	if window[0] > window[1] {
+		return false, errors.New("robotics: window must be (first_epoch, last_epoch) integers")
+	}
+	signers := map[string]bool{}
+	for _, p := range wellFormedPairs(verified) {
+		if p.Subject["id"] != targetDID || p.Subject["observer"] != p.Issuer || !memberDIDs[p.Issuer] {
 			continue
 		}
-		observer, _ := s["observer"].(string)
-		if _, ok := memberDIDs[observer]; !ok {
+		e, ok := StrictInt(p.Subject["epoch"])
+		if !ok || e < window[0] || e > window[1] {
 			continue
 		}
-		if window != nil {
-			e, ok := asInt(s["epoch"])
-			if !ok || e < window[0] || e > window[1] {
-				continue
-			}
-		}
-		signers[observer] = struct{}{}
+		signers[p.Issuer] = true
 	}
-	return len(signers) >= threshold
+	return distinctByKey(signers, keys) >= threshold, nil
 }
 
 // BuildTrustStateUpdate signs an anchor's trust-state change.
@@ -1070,38 +1352,115 @@ func BuildTrustStateUpdate(s *signer.Signer, scope string, change map[string]any
 	return signSubject(s, TrustStateUpdateType, map[string]any{"id": s.DID(), "scope": scope, "change": change, "epoch": epoch, "failureDomain": failureDomain})
 }
 
-// VerifyTrustStateUpdate verifies an anchor's trust-state update.
-func VerifyTrustStateUpdate(update map[string]any, anchorPub ed25519.PublicKey) map[string]any {
-	return verifyTypedDTN(update, anchorPub, TrustStateUpdateType)
+// VerifyTrustStateUpdate verifies an anchor's trust-state update bound to the
+// anchor as issuer (the subject id must be the issuer).
+func VerifyTrustStateUpdate(update map[string]any, anchorKeys Keys, now time.Time) map[string]any {
+	return boundRole(update, anchorKeys, TrustStateUpdateType, now, "id")
 }
 
-// AcceptTrustStateUpdate accepts a change on distinct-failure-domain corroboration with no rollback.
-func AcceptTrustStateUpdate(corroborating []map[string]any, currentEpoch int64, threshold int) bool {
-	if threshold == 0 || len(corroborating) == 0 {
-		return false
+// TrustAnchor is one provisioned trust anchor for AcceptTrustStateUpdate: its
+// key and the failure domain the verifier assigns it.
+type TrustAnchor struct {
+	DID           string
+	PublicKey     ed25519.PublicKey
+	FailureDomain string
+}
+
+// AcceptTrustStateUpdate accepts a trust-state change only on corroboration by
+// independent anchors. Each update is verified with its anchor's own key from
+// anchors (only provisioned anchors count) and its failure domain comes from
+// anchors (the domain written in the update is ignored). Every verified update
+// must agree on the same (scope, change, epoch), else nothing is accepted. The
+// epoch must be strictly greater than currentEpoch; a (scope, epoch) already
+// in accepted is refused, and on acceptance it is recorded there (accepted may
+// be nil). At least threshold distinct failure domains must sign.
+func AcceptTrustStateUpdate(updates []map[string]any, anchors []TrustAnchor, currentEpoch int64, threshold int, accepted map[string]bool, now time.Time) (bool, error) {
+	if threshold <= 0 {
+		return false, errors.New("robotics: threshold must be a positive integer")
 	}
-	ref := corroborating[0]
-	scope := jsonKey(ref["scope"])
-	change := jsonKey(ref["change"])
-	epoch, ok := asInt(ref["epoch"])
-	if !ok || epoch < currentEpoch {
-		return false
+	keys := map[string]ed25519.PublicKey{}
+	domainOf := map[string]string{}
+	for _, a := range anchors {
+		if strings.HasPrefix(a.DID, "did:") && a.FailureDomain != "" {
+			keys[a.DID] = a.PublicKey
+			domainOf[a.DID] = a.FailureDomain
+		}
 	}
-	domains := map[string]struct{}{}
-	for _, s := range corroborating {
-		e, _ := asInt(s["epoch"])
-		if jsonKey(s["scope"]) != scope || jsonKey(s["change"]) != change || e != epoch {
+	if len(keys) == 0 {
+		return false, nil
+	}
+	agreed := ""
+	var agreedSubject map[string]any
+	signers := map[string]bool{}
+	for _, u := range updates {
+		subject := VerifyTrustStateUpdate(u, KeyMap(keys), now)
+		if subject == nil {
 			continue
 		}
-		if fd, ok := s["failureDomain"].(string); ok {
-			domains[fd] = struct{}{}
+		triple := jcsKey(subject["scope"]) + "|" + jcsKey(subject["change"]) + "|" + jcsKey(subject["epoch"])
+		if agreedSubject == nil {
+			agreed, agreedSubject = triple, subject
+		} else if triple != agreed {
+			return false, nil
+		}
+		if id, ok := subject["id"].(string); ok {
+			signers[id] = true
 		}
 	}
-	return len(domains) >= threshold
+	if agreedSubject == nil {
+		return false, nil
+	}
+	scope, ok := agreedSubject["scope"].(string)
+	if !ok {
+		return false, nil
+	}
+	epoch, ok := StrictInt(agreedSubject["epoch"])
+	if !ok || epoch <= currentEpoch {
+		return false, nil
+	}
+	key := scope + "\x00" + strconv.FormatInt(epoch, 10)
+	if accepted != nil && accepted[key] {
+		return false, nil
+	}
+	domains := map[string]bool{}
+	for d := range signers {
+		if fd, ok := domainOf[d]; ok {
+			domains[fd] = true
+		}
+	}
+	if len(domains) < threshold {
+		return false, nil
+	}
+	if accepted != nil {
+		accepted[key] = true
+	}
+	return true, nil
 }
 
-// BuildKeyContinuityPredelegation pre-delegates a threshold of members to re-issue.
-func BuildKeyContinuityPredelegation(s *signer.Signer, missionCredentialID string, memberDIDs []string, threshold int) (map[string]any, error) {
+// AcceptedTrustUpdateKey is the key AcceptTrustStateUpdate records in its
+// accepted set for (scope, epoch).
+func AcceptedTrustUpdateKey(scope string, epoch int64) string {
+	return scope + "\x00" + strconv.FormatInt(epoch, 10)
+}
+
+// jcsKey is the canonical JSON of v ("" = absent or not canonicalizable).
+func jcsKey(v any) string {
+	if v == nil {
+		return "absent"
+	}
+	c, err := signer.Canonicalize(v)
+	if err != nil {
+		return ""
+	}
+	return string(c)
+}
+
+// BuildKeyContinuityPredelegation pre-delegates a threshold of members to
+// re-issue missionCredentialID inside the inclusive epochWindow.
+func BuildKeyContinuityPredelegation(s *signer.Signer, missionCredentialID string, memberDIDs []string, threshold int, epochWindow [2]int64) (map[string]any, error) {
+	if epochWindow[0] > epochWindow[1] {
+		return nil, errors.New("robotics: epoch_window must be (first_epoch, last_epoch) integers")
+	}
 	set := map[string]struct{}{}
 	for _, m := range memberDIDs {
 		set[m] = struct{}{}
@@ -1111,14 +1470,17 @@ func BuildKeyContinuityPredelegation(s *signer.Signer, missionCredentialID strin
 		members = append(members, m)
 	}
 	sort.Strings(members)
-	if threshold == 0 || threshold > len(members) {
+	if threshold <= 0 || threshold > len(members) {
 		return nil, errors.New("robotics: threshold must be in 1..=len(members)")
 	}
 	membersAny := make([]any, len(members))
 	for i, m := range members {
 		membersAny[i] = m
 	}
-	return signSubject(s, KeyContinuityPredelType, map[string]any{"id": missionCredentialID, "members": membersAny, "threshold": threshold, "bound": "preserve_or_narrow"})
+	return signSubject(s, KeyContinuityPredelType, map[string]any{
+		"id": missionCredentialID, "members": membersAny, "threshold": threshold,
+		"epochWindow": []any{epochWindow[0], epochWindow[1]}, "bound": "preserve_or_narrow",
+	})
 }
 
 // BuildContinuityApproval signs a member's approval of a re-issuance.
@@ -1126,35 +1488,184 @@ func BuildContinuityApproval(s *signer.Signer, reissuanceID, supersedes string, 
 	return signSubject(s, ContinuityApprovalType, map[string]any{"id": reissuanceID, "member": s.DID(), "supersedes": supersedes, "epoch": epoch})
 }
 
-// VerifyKeyContinuity confirms a threshold of distinct authorized members approved a re-issuance.
-func VerifyKeyContinuity(predelegationSubject map[string]any, reissuanceID, supersedes string, approvalSubjects []map[string]any) bool {
-	members := map[string]struct{}{}
-	if arr, ok := predelegationSubject["members"].([]any); ok {
-		for _, m := range arr {
-			if str, ok := m.(string); ok {
-				members[str] = struct{}{}
-			}
-		}
+// KeyContinuityCheck carries the inputs of VerifyKeyContinuity.
+type KeyContinuityCheck struct {
+	Predelegation        map[string]any
+	AuthorityKeys        Keys
+	ReissuanceID         string
+	Supersedes           string
+	Approvals            []map[string]any
+	MemberKeys           map[string]ed25519.PublicKey
+	SupersededCredential map[string]any
+	ReissuedCredential   map[string]any
+	Now                  time.Time
+}
+
+// VerifyKeyContinuity confirms an offline re-issuance.
+//
+//  1. The pre-delegation verifies, bound to the authority as issuer, and
+//     pre-delegated exactly the credential being superseded (its subject id
+//     equals Supersedes); it carries a member list, a threshold and an
+//     epochWindow [lo, hi].
+//  2. Each approval verifies with the member's own key (MemberKeys), names its
+//     signer as member, is in the member list, is for THIS re-issuance and
+//     THIS superseded credential, and has an epoch inside the window.
+//  3. At least threshold distinct members approved (members sharing one key
+//     count once).
+//  4. The pre-delegation's bound, preserve_or_narrow, holds between
+//     SupersededCredential (whose id is Supersedes) and ReissuedCredential
+//     (whose id is ReissuanceID): see PreservesOrNarrows. The caller verifies
+//     those two credentials' own signatures by their type.
+func VerifyKeyContinuity(c KeyContinuityCheck) bool {
+	r := verifyBound(c.Predelegation, c.AuthorityKeys, KeyContinuityPredelType, WindowIfPresent, c.Now)
+	if !r.OK {
+		return false
 	}
-	threshold, ok := asInt(predelegationSubject["threshold"])
+	pre := r.Subject
+	if c.Supersedes == "" || pre["id"] != c.Supersedes {
+		return false
+	}
+	memberList, ok := strictStrSlice(pre["members"])
+	if !ok {
+		return false
+	}
+	threshold, ok := StrictInt(pre["threshold"])
 	if !ok || threshold <= 0 {
 		return false
 	}
-	approvers := map[string]struct{}{}
-	for _, s := range approvalSubjects {
-		if id, _ := s["id"].(string); id != reissuanceID {
+	w, ok := pre["epochWindow"].([]any)
+	if !ok || len(w) != 2 {
+		return false
+	}
+	lo, ok1 := StrictInt(w[0])
+	hi, ok2 := StrictInt(w[1])
+	if !ok1 || !ok2 || lo > hi {
+		return false
+	}
+	approvers := map[string]bool{}
+	for _, approval := range c.Approvals {
+		// The members come from the authority's verified pre-delegation, so they
+		// are a named set: did:key members verify under their own keys.
+		v := VerifyRoboticsCredential(approval, KeyMap(c.MemberKeys), ContinuityApprovalType, VerifyOptions{Window: WindowIfPresent, Now: c.Now, TrustedIssuers: StringSet(memberList)})
+		if !v.OK || v.Subject["member"] != v.Issuer || !containsStr(memberList, v.Issuer) {
 			continue
 		}
-		if sup, _ := s["supersedes"].(string); sup != supersedes {
+		if v.Subject["id"] != c.ReissuanceID || v.Subject["supersedes"] != c.Supersedes {
 			continue
 		}
-		if m, ok := s["member"].(string); ok {
-			if _, isMember := members[m]; isMember {
-				approvers[m] = struct{}{}
-			}
+		e, ok := StrictInt(v.Subject["epoch"])
+		if !ok || e < lo || e > hi {
+			continue
+		}
+		approvers[v.Issuer] = true
+	}
+	if int64(distinctByKey(approvers, c.MemberKeys)) < threshold {
+		return false
+	}
+	if pre["bound"] != "preserve_or_narrow" {
+		return false
+	}
+	if c.SupersededCredential == nil || c.ReissuedCredential == nil {
+		return false
+	}
+	if c.SupersededCredential["id"] != c.Supersedes || c.ReissuedCredential["id"] != c.ReissuanceID {
+		return false
+	}
+	return PreservesOrNarrows(c.SupersededCredential, c.ReissuedCredential, r.Issuer)
+}
+
+// reissueFields are the top-level fields a re-issuance may change, each
+// checked by its own rule in PreservesOrNarrows.
+var reissueFields = map[string]bool{
+	"id": true, "proof": true, "issuer": true, "type": true, "validFrom": true,
+	"validUntil": true, "credentialSubject": true, "credentialStatus": true,
+}
+
+// PreservesOrNarrows reports whether reissued grants nothing original did not:
+//
+//   - the issuer is the original's (absent in both counts as the same), or
+//     authorityDID when it is not "" (the authority that pre-delegated it);
+//   - the same subject party and the same types;
+//   - every field of the reissued subject exists in the original and is no
+//     broader (a physicalScope must attenuate the original's, a list must be
+//     a subset, anything else must be equal);
+//   - credentialStatus is kept unchanged (same value, or absent in both), so
+//     the re-issued credential stays revocable;
+//   - when the original has a validFrom, the reissued one has one, no earlier;
+//   - when the original has a validUntil, the reissued one has one, no later;
+//   - no other top-level field is added or changed.
+func PreservesOrNarrows(original, reissued map[string]any, authorityDID string) bool {
+	oSub, ok1 := original["credentialSubject"].(map[string]any)
+	rSub, ok2 := reissued["credentialSubject"].(map[string]any)
+	if !ok1 || !ok2 {
+		return false
+	}
+	if !sameJSON(oSub, rSub, "id") || !sameJSON(original, reissued, "type") {
+		return false
+	}
+	oIss, rIss := IssuerID(original["issuer"]), IssuerID(reissued["issuer"])
+	if rIss != oIss && (authorityDID == "" || rIss != authorityDID) {
+		return false
+	}
+	if !sameJSON(original, reissued, "credentialStatus") {
+		return false
+	}
+	for key := range original {
+		if !reissueFields[key] && !sameJSON(original, reissued, key) {
+			return false
 		}
 	}
-	return int64(len(approvers)) >= threshold
+	for key := range reissued {
+		if !reissueFields[key] && !sameJSON(original, reissued, key) {
+			return false
+		}
+	}
+	if _, present := original["validFrom"]; present {
+		o, ok1 := TimeOf(original["validFrom"])
+		r, ok2 := TimeOf(reissued["validFrom"])
+		if !ok1 || !ok2 || r.Before(o) {
+			return false
+		}
+	}
+	for key, value := range rSub {
+		base, present := oSub[key]
+		if !present {
+			return false
+		}
+		if key == "physicalScope" {
+			vm, ok1 := value.(map[string]any)
+			bm, ok2 := base.(map[string]any)
+			if !ok1 || !ok2 || !Attenuates(bm, vm) {
+				return false
+			}
+			continue
+		}
+		vl, ok1 := value.([]any)
+		bl, ok2 := base.([]any)
+		if ok1 && ok2 {
+			have := map[string]bool{}
+			for _, b := range bl {
+				have[jcsKey(b)] = true
+			}
+			for _, v := range vl {
+				if !have[jcsKey(v)] {
+					return false
+				}
+			}
+			continue
+		}
+		if jcsKey(value) != jcsKey(base) {
+			return false
+		}
+	}
+	if _, present := original["validUntil"]; present {
+		o, ok1 := TimeOf(original["validUntil"])
+		r, ok2 := TimeOf(reissued["validUntil"])
+		if !ok1 || !ok2 || r.After(o) {
+			return false
+		}
+	}
+	return true
 }
 
 // ---- PAD-115/117/118: time-quality, autonomy, integrity -------------------
@@ -1171,97 +1682,227 @@ func DefaultTimeUncertaintyBudget(tier string) float64 {
 	}
 }
 
-// BuildTimeQualityAttestation signs a node's clock quality.
-func BuildTimeQualityAttestation(s *signer.Signer, sourceClass string, sinceDisciplineS, uncertaintyS float64) (map[string]any, error) {
-	if uncertaintyS < 0 || sinceDisciplineS < 0 {
-		return nil, errors.New("robotics: uncertaintyS and sinceDisciplineS must be non-negative")
+func checkEpochNonce(epoch int64, nonce string) error {
+	if epoch < 0 {
+		return errors.New("robotics: epoch must be a non-negative integer")
 	}
-	return signSubject(s, TimeQualityType, map[string]any{"id": s.DID(), "sourceClass": sourceClass, "sinceDisciplineS": sinceDisciplineS, "uncertaintyS": uncertaintyS})
+	if nonce == "" {
+		return errors.New("robotics: nonce is required")
+	}
+	return nil
 }
 
-// VerifyTimeQualityAttestation verifies a time-quality attestation.
-func VerifyTimeQualityAttestation(att map[string]any, pub ed25519.PublicKey) map[string]any {
-	return verifyTypedDTN(att, pub, TimeQualityType)
+func usableNum(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) && v >= 0 }
+
+// BuildTimeQualityAttestation signs a node's clock quality at epoch with a
+// one-time nonce ("" generates one).
+func BuildTimeQualityAttestation(s *signer.Signer, sourceClass string, sinceDisciplineS, uncertaintyS float64, epoch int64, nonce string) (map[string]any, error) {
+	if !usableNum(uncertaintyS) || !usableNum(sinceDisciplineS) {
+		return nil, errors.New("robotics: uncertainty_s and since_discipline_s must be finite and non-negative")
+	}
+	if nonce == "" {
+		u, err := uuidV4()
+		if err != nil {
+			return nil, err
+		}
+		nonce = u
+	}
+	if err := checkEpochNonce(epoch, nonce); err != nil {
+		return nil, err
+	}
+	return signSubject(s, TimeQualityType, map[string]any{
+		"id": s.DID(), "sourceClass": sourceClass, "sinceDisciplineS": sinceDisciplineS,
+		"uncertaintyS": uncertaintyS, "epoch": epoch, "nonce": nonce,
+	})
 }
 
-// TimeQualityPermits admits a time-dependent decision only if uncertainty is within budget.
+// verifyNodeAttestation is the shared check for a node's self-attestation
+// (time quality, integrity risk): bound proof, subject id = issuer (=
+// expectedSubject when not ""), and the Replay epoch and nonce rules.
+func verifyNodeAttestation(att map[string]any, keys Keys, expectedType string, replay *Replay, expectedSubject string, now time.Time) (map[string]any, error) {
+	if replay == nil {
+		return nil, errors.New("robotics: replay rules are required")
+	}
+	// A node attests about itself: with no key source, a did:key node verifies
+	// only when expectedSubject names it.
+	if expectedSubject != "" && keys.Pinned == "" {
+		keys.Pinned = expectedSubject
+	}
+	r := boundTypedDTN(att, keys, expectedType, now)
+	if !r.OK || r.Subject["id"] != r.Issuer {
+		return nil, nil
+	}
+	if expectedSubject != "" && expectedSubject != r.Issuer {
+		return nil, nil
+	}
+	if ok, err := replay.epochOK(r.Subject["epoch"]); err != nil || !ok {
+		return nil, err
+	}
+	if ok, err := replay.nonceOK(r.Subject["nonce"]); err != nil || !ok {
+		return nil, err
+	}
+	return r.Subject, nil
+}
+
+// VerifyTimeQualityAttestation verifies a time-quality attestation: bound to
+// the node it describes, the Replay epoch and nonce rules (the nonce is
+// remembered on success), and finite non-negative numbers.
+func VerifyTimeQualityAttestation(att map[string]any, keys Keys, replay *Replay, expectedSubject string, now time.Time) (map[string]any, error) {
+	subject, err := verifyNodeAttestation(att, keys, TimeQualityType, replay, expectedSubject, now)
+	if subject == nil {
+		return nil, err
+	}
+	u, ok1 := FiniteNumber(subject["uncertaintyS"])
+	d, ok2 := FiniteNumber(subject["sinceDisciplineS"])
+	if !ok1 || !ok2 || u < 0 || d < 0 {
+		return nil, nil
+	}
+	replay.remember(subject)
+	return subject, nil
+}
+
+// TimeQualityPermits admits a time-dependent decision only if uncertainty is
+// within budget (finite numbers only).
 func TimeQualityPermits(subject map[string]any, tier string, budgetOverride *float64) bool {
-	unc, ok := asFloat(subject["uncertaintyS"])
-	if !ok {
+	unc, ok := FiniteNumber(subject["uncertaintyS"])
+	if !ok || unc < 0 {
 		return false
 	}
 	budget := DefaultTimeUncertaintyBudget(tier)
 	if budgetOverride != nil {
 		budget = *budgetOverride
 	}
-	return unc <= budget
+	return usableNum(budget) && unc <= budget
+}
+
+// ScheduleProblem says why a decay schedule's steps are invalid, or "": steps
+// must be a non-empty list of {maxStalenessEpochs: int >= 0, physicalScope},
+// thresholds strictly ascending, each scope well-formed and an attenuation of
+// the one before (narrow only).
+func ScheduleProblem(steps any) string {
+	var arr []any
+	switch x := steps.(type) {
+	case []any:
+		arr = x
+	case []map[string]any:
+		for _, m := range x {
+			arr = append(arr, m)
+		}
+	}
+	if len(arr) == 0 {
+		return "steps must be a non-empty list"
+	}
+	var prevThresh int64 = -1
+	var prevScope map[string]any
+	for _, raw := range arr {
+		st, ok := raw.(map[string]any)
+		if !ok {
+			return "each step must be an object"
+		}
+		t, ok := StrictInt(st["maxStalenessEpochs"])
+		if !ok || t <= prevThresh {
+			return "maxStalenessEpochs must be strictly ascending non-negative integers"
+		}
+		prevThresh = t
+		scope, ok := st["physicalScope"].(map[string]any)
+		if !ok || len(ScopeProblems(scope)) > 0 {
+			return "each step needs a well-formed physicalScope object"
+		}
+		if prevScope != nil && !Attenuates(prevScope, scope) {
+			return "each step's scope must attenuate the previous (narrow only)"
+		}
+		prevScope = scope
+	}
+	return ""
 }
 
 // BuildAutonomySchedule signs a decay schedule of attenuating steps.
 func BuildAutonomySchedule(s *signer.Signer, subjectDID string, steps []map[string]any) (map[string]any, error) {
-	if len(steps) == 0 {
-		return nil, errors.New("robotics: steps must be non-empty")
-	}
-	var prevThresh int64 = -1
-	var prevScope map[string]any
 	stepsAny := make([]any, len(steps))
 	for i, st := range steps {
-		thresh, ok := asInt(st["maxStalenessEpochs"])
-		if !ok || thresh <= prevThresh {
-			return nil, errors.New("robotics: maxStalenessEpochs must be strictly ascending integers")
-		}
-		scope, ok := st["physicalScope"].(map[string]any)
-		if !ok {
-			return nil, errors.New("robotics: each step needs a physicalScope object")
-		}
-		if prevScope != nil && !Attenuates(prevScope, scope) {
-			return nil, errors.New("robotics: each step scope must attenuate the previous")
-		}
-		prevThresh = thresh
-		prevScope = scope
 		stepsAny[i] = st
+	}
+	if p := ScheduleProblem(stepsAny); p != "" {
+		return nil, errors.New("robotics: " + p)
+	}
+	if subjectDID == "" {
+		return nil, errors.New("robotics: subject_did is required")
 	}
 	return signSubject(s, AutonomyScheduleType, map[string]any{"id": subjectDID, "steps": stepsAny})
 }
 
-// VerifyAutonomySchedule verifies a decay schedule.
-func VerifyAutonomySchedule(schedule map[string]any, pub ed25519.PublicKey) map[string]any {
-	return verifyTypedDTN(schedule, pub, AutonomyScheduleType)
+// VerifyAutonomySchedule verifies a decay schedule: the authority's bound
+// proof, that it governs expectedSubject (required), and that its steps still
+// validate.
+func VerifyAutonomySchedule(schedule map[string]any, authorityKeys Keys, expectedSubject string, now time.Time) (map[string]any, error) {
+	if expectedSubject == "" {
+		return nil, errors.New("robotics: expected_subject is required")
+	}
+	subject := boundSubject(schedule, authorityKeys, AutonomyScheduleType, now)
+	if subject == nil || subject["id"] != expectedSubject || ScheduleProblem(subject["steps"]) != "" {
+		return nil, nil
+	}
+	return subject, nil
 }
 
-// SelectEnvelope selects the physical scope for the current staleness.
-func SelectEnvelope(scheduleSubject map[string]any, stalenessEpochs int64) map[string]any {
-	steps, ok := scheduleSubject["steps"].([]any)
-	if !ok || len(steps) == 0 {
+// SelectEnvelope returns the scope for the current staleness: the first step
+// whose maxStalenessEpochs >= staleness. Steps are re-validated here; a
+// malformed schedule, a negative staleness, or a staleness past the last step
+// gives nil (no authority) unless holdLast keeps the tightest step's scope.
+func SelectEnvelope(scheduleSubject map[string]any, stalenessEpochs int64, holdLast bool) map[string]any {
+	if ScheduleProblem(scheduleSubject["steps"]) != "" || stalenessEpochs < 0 {
 		return nil
+	}
+	steps, _ := scheduleSubject["steps"].([]any)
+	if steps == nil {
+		if ms, ok := scheduleSubject["steps"].([]map[string]any); ok {
+			for _, m := range ms {
+				steps = append(steps, m)
+			}
+		}
 	}
 	for _, st := range steps {
 		m, _ := st.(map[string]any)
-		if t, ok := asInt(m["maxStalenessEpochs"]); ok && stalenessEpochs <= t {
+		if t, ok := StrictInt(m["maxStalenessEpochs"]); ok && stalenessEpochs <= t {
 			sc, _ := m["physicalScope"].(map[string]any)
 			return sc
 		}
+	}
+	if !holdLast {
+		return nil
 	}
 	last, _ := steps[len(steps)-1].(map[string]any)
 	sc, _ := last["physicalScope"].(map[string]any)
 	return sc
 }
 
-// AutonomyPermits admits an action only if it fits the staleness-selected envelope.
-func AutonomyPermits(scheduleSubject map[string]any, stalenessEpochs int64, action PhysicalAction) bool {
-	scope := SelectEnvelope(scheduleSubject, stalenessEpochs)
+// AutonomyPermits admits an action only if it fits the staleness-selected
+// envelope.
+func AutonomyPermits(scheduleSubject map[string]any, stalenessEpochs int64, action PhysicalAction, holdLast bool) bool {
+	scope := SelectEnvelope(scheduleSubject, stalenessEpochs, holdLast)
 	if scope == nil {
 		return false
 	}
 	return CheckPhysicalAction(scope, action).OK
 }
 
-// BuildIntegrityRiskAttestation signs a node's cumulative key-store integrity risk.
-func BuildIntegrityRiskAttestation(s *signer.Signer, cumulativeRisk float64, metrics map[string]any, prevHash string) (map[string]any, error) {
-	if cumulativeRisk < 0 {
-		return nil, errors.New("robotics: cumulativeRisk must be non-negative")
+// BuildIntegrityRiskAttestation signs a node's cumulative key-store integrity
+// risk at epoch with a one-time nonce ("" generates one).
+func BuildIntegrityRiskAttestation(s *signer.Signer, cumulativeRisk float64, epoch int64, nonce string, metrics map[string]any, prevHash string) (map[string]any, error) {
+	if !usableNum(cumulativeRisk) {
+		return nil, errors.New("robotics: cumulative_risk must be finite and non-negative")
 	}
-	subject := map[string]any{"id": s.DID(), "cumulativeRisk": cumulativeRisk}
+	if nonce == "" {
+		u, err := uuidV4()
+		if err != nil {
+			return nil, err
+		}
+		nonce = u
+	}
+	if err := checkEpochNonce(epoch, nonce); err != nil {
+		return nil, err
+	}
+	subject := map[string]any{"id": s.DID(), "cumulativeRisk": cumulativeRisk, "epoch": epoch, "nonce": nonce}
 	if metrics != nil {
 		subject["metrics"] = metrics
 	}
@@ -1271,14 +1912,110 @@ func BuildIntegrityRiskAttestation(s *signer.Signer, cumulativeRisk float64, met
 	return signSubject(s, IntegrityRiskType, subject)
 }
 
-// VerifyIntegrityRiskAttestation verifies an integrity-risk attestation.
-func VerifyIntegrityRiskAttestation(att map[string]any, pub ed25519.PublicKey) map[string]any {
-	return verifyTypedDTN(att, pub, IntegrityRiskType)
+// IntegrityAttestationHash is the multibase SHA-256 of the JCS form of a
+// signed integrity attestation (the prevHash link).
+func IntegrityAttestationHash(att map[string]any) (string, error) {
+	c, err := signer.Canonicalize(att)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(c)
+	return mb64(sum[:]), nil
 }
 
-// IntegrityAuthorityLevel maps cumulative risk to an authority level.
+// VerifyIntegrityRiskAttestation verifies an integrity-risk attestation with
+// the same binding, epoch and nonce rules as VerifyTimeQualityAttestation; the
+// risk must be finite and non-negative.
+func VerifyIntegrityRiskAttestation(att map[string]any, keys Keys, replay *Replay, expectedSubject string, now time.Time) (map[string]any, error) {
+	subject, err := verifyNodeAttestation(att, keys, IntegrityRiskType, replay, expectedSubject, now)
+	if subject == nil {
+		return nil, err
+	}
+	if r, ok := FiniteNumber(subject["cumulativeRisk"]); !ok || r < 0 {
+		return nil, nil
+	}
+	replay.remember(subject)
+	return subject, nil
+}
+
+// VerifyIntegrityChain verifies an ordered history of integrity attestations
+// from one node: every link verifies, is about expectedSubject (its issuer),
+// carries a strictly increasing epoch and a non-decreasing cumulative risk,
+// and each link after the first names the previous one by
+// IntegrityAttestationHash as its prevHash. The newest link meets the
+// epoch-gap rule. Returns the latest subject on success. A verifier that has
+// seen this node before should use VerifyIntegrityChainSince.
+func VerifyIntegrityChain(atts []map[string]any, keys Keys, verifierEpoch int64, expectedSubject, tier string, maxEpochGap *int64, now time.Time) (map[string]any, error) {
+	return VerifyIntegrityChainSince(atts, keys, verifierEpoch, expectedSubject, tier, maxEpochGap, "", nil, now)
+}
+
+// VerifyIntegrityChainSince is VerifyIntegrityChain for a verifier that
+// remembers this node. A chain alone cannot show it is the whole history: a
+// node could present a fresh one-link chain with zero risk. priorHead (when
+// not "") is the IntegrityAttestationHash of the last link the verifier
+// accepted, and the chain must start at that link, so the risk can only carry
+// on from there. seenEpoch (when non-nil) is that link's epoch; a link older
+// than it is refused. With no key source, a did:key node verifies only as
+// expectedSubject.
+func VerifyIntegrityChainSince(atts []map[string]any, keys Keys, verifierEpoch int64, expectedSubject, tier string, maxEpochGap *int64, priorHead string, seenEpoch *int64, now time.Time) (map[string]any, error) {
+	if len(atts) == 0 {
+		return nil, nil
+	}
+	if priorHead != "" {
+		h, err := IntegrityAttestationHash(atts[0])
+		if err != nil || h != priorHead {
+			return nil, nil
+		}
+	}
+	if seenEpoch != nil && *seenEpoch < 0 {
+		return nil, nil
+	}
+	if keys.Pinned == "" {
+		keys.Pinned = expectedSubject
+	}
+	var prevAtt, prevSub map[string]any
+	for i, att := range atts {
+		r := boundTypedDTN(att, keys, IntegrityRiskType, now)
+		if !r.OK || r.Subject["id"] != expectedSubject || r.Issuer != expectedSubject {
+			return nil, nil
+		}
+		risk, ok := FiniteNumber(r.Subject["cumulativeRisk"])
+		if !ok || risk < 0 {
+			return nil, nil
+		}
+		epoch, ok := StrictInt(r.Subject["epoch"])
+		if !ok || epoch < 0 {
+			return nil, nil
+		}
+		if seenEpoch != nil && epoch < *seenEpoch {
+			return nil, nil
+		}
+		if prevSub != nil {
+			pe, _ := StrictInt(prevSub["epoch"])
+			pr, _ := FiniteNumber(prevSub["cumulativeRisk"])
+			if epoch <= pe || risk < pr {
+				return nil, nil
+			}
+			h, err := IntegrityAttestationHash(prevAtt)
+			if err != nil || r.Subject["prevHash"] != h {
+				return nil, nil
+			}
+		}
+		if i+1 == len(atts) {
+			ok, err := EpochAcceptable(r.Subject["epoch"], verifierEpoch, tier, maxEpochGap, nil)
+			if err != nil || !ok {
+				return nil, err
+			}
+		}
+		prevAtt, prevSub = att, r.Subject
+	}
+	return prevSub, nil
+}
+
+// IntegrityAuthorityLevel maps cumulative risk to an authority level; a
+// non-finite or negative risk is suspect.
 func IntegrityAuthorityLevel(cumulativeRisk, narrowThreshold, suspectThreshold float64) string {
-	if cumulativeRisk >= suspectThreshold {
+	if !usableNum(cumulativeRisk) || cumulativeRisk >= suspectThreshold {
 		return IntegritySuspect
 	}
 	if cumulativeRisk >= narrowThreshold {
@@ -1297,72 +2034,111 @@ func BuildPerceptionClaim(s *signer.Signer, sceneNonce, feature string, value an
 	return signSubject(s, PerceptionClaimType, map[string]any{"id": s.DID(), "sceneNonce": sceneNonce, "feature": feature, "value": value, "epoch": epoch})
 }
 
-// VerifyPerceptionClaim verifies a perception claim.
-func VerifyPerceptionClaim(claim map[string]any, pub ed25519.PublicKey) map[string]any {
-	return verifyTypedDTN(claim, pub, PerceptionClaimType)
+// VerifyPerceptionClaim verifies a perception claim bound to its issuer (the
+// subject id must be the issuer).
+func VerifyPerceptionClaim(claim map[string]any, keys Keys, now time.Time) map[string]any {
+	return boundRole(claim, keys, PerceptionClaimType, now, "id")
 }
 
 func valueDistance(a, b any) (float64, bool) {
-	if fa, ok := asFloat(a); ok {
-		if fb, ok := asFloat(b); ok {
+	if fa, ok := FiniteNumber(a); ok {
+		if fb, ok := FiniteNumber(b); ok {
 			return math.Abs(fa - fb), true
 		}
 		return 0, false
 	}
 	aa, ok1 := a.([]any)
 	bb, ok2 := b.([]any)
-	if ok1 && ok2 && len(aa) == len(bb) {
+	if ok1 && ok2 && len(aa) == len(bb) && len(aa) > 0 {
 		sum := 0.0
 		for i := range aa {
-			fa, o1 := asFloat(aa[i])
-			fb, o2 := asFloat(bb[i])
+			fa, o1 := FiniteNumber(aa[i])
+			fb, o2 := FiniteNumber(bb[i])
 			if !o1 || !o2 {
 				return 0, false
 			}
 			sum += (fa - fb) * (fa - fb)
 		}
-		return math.Sqrt(sum), true
+		d := math.Sqrt(sum)
+		if math.IsNaN(d) || math.IsInf(d, 0) {
+			return 0, false
+		}
+		return d, true
 	}
 	return 0, false
 }
 
-// CrossCheckPerception returns corroborated and flagged node DIDs (sorted).
-func CrossCheckPerception(claimSubjects []map[string]any, tolerance float64, threshold int) (corroborated, flagged []string) {
-	type entry struct {
-		did string
-		val any
+// CrossCheckPerception cross-checks signed perception claims of one shared
+// feature. verified holds (issuer, subject) pairs (type SharedPerceptionClaim);
+// a claim counts for its verified issuer only, and only when its subject id is
+// that issuer. All claims must be for the same scene and feature (sceneNonce /
+// feature when not "", else the first claim's); a claim whose sceneNonce or
+// feature is not a non-empty string never takes part. A node that signed two
+// different values is flagged (equivocation). A node is corroborated when at
+// least threshold OTHER non-equivocating signers agree within tolerance.
+// Returns (corroborated, flagged), each sorted.
+func CrossCheckPerception(verified []VerifiedPair, tolerance float64, threshold int, sceneNonce, feature string) ([]string, []string, error) {
+	if threshold <= 0 {
+		return nil, nil, errors.New("robotics: threshold must be a positive integer")
 	}
-	var entries []entry
-	for _, s := range claimSubjects {
-		did, ok := s["id"].(string)
-		if !ok {
+	if !usableNum(tolerance) {
+		return nil, nil, errors.New("robotics: tolerance must be a finite non-negative number")
+	}
+	sceneSet, featSet := sceneNonce != "", feature != ""
+	sceneKey, featKey := jcsKey(sceneNonce), jcsKey(feature)
+	byNode := map[string]map[string]any{}
+	equivocating := map[string]bool{}
+	for _, p := range wellFormedPairs(verified) {
+		if p.Subject["id"] != p.Issuer {
 			continue
 		}
-		val, has := s["value"]
-		if !has {
+		// A claim with no scene or feature (missing, null, empty or not a
+		// string) never takes part in the comparison.
+		if nonEmptyStr(p.Subject, "sceneNonce") == "" || nonEmptyStr(p.Subject, "feature") == "" {
 			continue
 		}
-		entries = append(entries, entry{did, val})
+		sn, ft := jcsKey(p.Subject["sceneNonce"]), jcsKey(p.Subject["feature"])
+		if !sceneSet {
+			sceneSet, sceneKey = true, sn
+		}
+		if !featSet {
+			featSet, featKey = true, ft
+		}
+		if sn != sceneKey || ft != featKey {
+			continue
+		}
+		if prior, ok := byNode[p.Issuer]; ok {
+			if jcsKey(prior["value"]) != jcsKey(p.Subject["value"]) {
+				equivocating[p.Issuer] = true
+			}
+			continue
+		}
+		byNode[p.Issuer] = p.Subject
 	}
-	for _, e := range entries {
+	corroborated, flagged := []string{}, []string{}
+	for did, sub := range byNode {
+		if equivocating[did] {
+			flagged = append(flagged, did)
+			continue
+		}
 		agree := 0
-		for _, o := range entries {
-			if o.did == e.did {
+		for other, o := range byNode {
+			if other == did || equivocating[other] {
 				continue
 			}
-			if d, ok := valueDistance(e.val, o.val); ok && d <= tolerance {
+			if d, ok := valueDistance(sub["value"], o["value"]); ok && d <= tolerance {
 				agree++
 			}
 		}
 		if agree >= threshold {
-			corroborated = append(corroborated, e.did)
+			corroborated = append(corroborated, did)
 		} else {
-			flagged = append(flagged, e.did)
+			flagged = append(flagged, did)
 		}
 	}
 	sort.Strings(corroborated)
 	sort.Strings(flagged)
-	return
+	return corroborated, flagged, nil
 }
 
 // BuildInteractionAttestation signs a pairwise interaction attestation.
@@ -1373,33 +2149,36 @@ func BuildInteractionAttestation(s *signer.Signer, peerDID, outcome string, epoc
 	return signSubject(s, InteractionAttestType, map[string]any{"id": peerDID, "attestor": s.DID(), "outcome": outcome, "epoch": epoch})
 }
 
-// VerifyInteractionAttestation verifies an interaction attestation.
-func VerifyInteractionAttestation(att map[string]any, attestorPub ed25519.PublicKey) map[string]any {
-	return verifyTypedDTN(att, attestorPub, InteractionAttestType)
+// VerifyInteractionAttestation verifies an interaction attestation bound to
+// the attestor as issuer.
+func VerifyInteractionAttestation(att map[string]any, attestorKeys Keys, now time.Time) map[string]any {
+	return boundRole(att, attestorKeys, InteractionAttestType, now, "attestor")
 }
 
-// NodeStanding computes a node's decay-weighted standing from distinct-neighbor attestations.
-func NodeStanding(attestationSubjects []map[string]any, nodeDID string, currentEpoch int64, halfLifeEpochs float64, positiveOutcomes []string) float64 {
-	pos := map[string]struct{}{}
-	for _, o := range positiveOutcomes {
-		pos[o] = struct{}{}
-	}
+// NodeStanding is a node's cluster standing: the decay-weighted sum of the
+// freshest positive interaction attestation from each DISTINCT neighbor.
+// verified holds (issuer, subject) pairs (type InteractionAttestation); an
+// attestation counts only when its signer is in memberDIDs, names itself as
+// attestor, and is not the node itself (no self-attestation).
+func NodeStanding(verified []VerifiedPair, nodeDID string, currentEpoch int64, halfLifeEpochs float64, memberDIDs map[string]bool, positiveOutcomes []string) float64 {
 	freshest := map[string]int64{}
-	for _, s := range attestationSubjects {
-		if id, _ := s["id"].(string); id != nodeDID {
+	for _, p := range wellFormedPairs(verified) {
+		if p.Subject["id"] != nodeDID || p.Issuer == nodeDID {
 			continue
 		}
-		outcome, _ := s["outcome"].(string)
-		if _, ok := pos[outcome]; !ok {
+		if p.Subject["attestor"] != p.Issuer || !memberDIDs[p.Issuer] {
 			continue
 		}
-		attestor, ok := s["attestor"].(string)
-		e, ok2 := asInt(s["epoch"])
-		if !ok || !ok2 || e > currentEpoch {
+		outcome, _ := p.Subject["outcome"].(string)
+		if !containsStr(positiveOutcomes, outcome) {
 			continue
 		}
-		if cur, seen := freshest[attestor]; !seen || e > cur {
-			freshest[attestor] = e
+		e, ok := StrictInt(p.Subject["epoch"])
+		if !ok || e > currentEpoch {
+			continue
+		}
+		if cur, seen := freshest[p.Issuer]; !seen || e > cur {
+			freshest[p.Issuer] = e
 		}
 	}
 	total := 0.0
@@ -1413,24 +2192,76 @@ func NodeStanding(attestationSubjects []map[string]any, nodeDID string, currentE
 
 // ---- PAD-124: DTN bundle custody ------------------------------------------
 
-// BindCredentialToBundle binds an originator credential and payload hash to a bundle.
-func BindCredentialToBundle(s *signer.Signer, bundleID, payloadHash string, intent map[string]any) (map[string]any, error) {
+// BundleBindOptions configures BindCredentialToBundle. Epoch is required;
+// an empty Nonce generates one; a non-zero ValidSeconds adds a window from
+// ValidFrom (zero = now).
+type BundleBindOptions struct {
+	Epoch        int64
+	Nonce        string
+	ValidSeconds int
+	ValidFrom    time.Time
+}
+
+// BindCredentialToBundle binds an originator credential and payload hash to a
+// bundle, with an epoch and nonce for replay protection.
+func BindCredentialToBundle(s *signer.Signer, bundleID, payloadHash string, intent map[string]any, opts BundleBindOptions) (map[string]any, error) {
 	if bundleID == "" || payloadHash == "" {
 		return nil, errors.New("robotics: bundleId and payloadHash required")
 	}
-	return signSubject(s, BundleCredentialType, map[string]any{"id": bundleID, "originator": s.DID(), "payloadHash": payloadHash, "intent": intent})
+	nonce := opts.Nonce
+	if nonce == "" {
+		u, err := uuidV4()
+		if err != nil {
+			return nil, err
+		}
+		nonce = u
+	}
+	if err := checkEpochNonce(opts.Epoch, nonce); err != nil {
+		return nil, err
+	}
+	cred := map[string]any{
+		"@context": []any{vcContextV2, vouchContextV1},
+		"type":     []any{"VerifiableCredential", BundleCredentialType},
+		"issuer":   s.DID(),
+		"credentialSubject": map[string]any{
+			"id": bundleID, "originator": s.DID(), "payloadHash": payloadHash,
+			"intent": intent, "epoch": opts.Epoch, "nonce": nonce,
+		},
+	}
+	if err := signer.CheckLifetime(opts.ValidSeconds); err != nil {
+		return nil, err
+	}
+	if opts.ValidSeconds > 0 {
+		from := opts.ValidFrom
+		if from.IsZero() {
+			from = time.Now().UTC()
+		}
+		cred["validFrom"] = iso(from)
+		cred["validUntil"] = iso(from.Add(time.Duration(opts.ValidSeconds) * time.Second))
+	}
+	return s.AttachProof(cred)
 }
 
-// VerifyBundleTrust verifies the originator proof and payload hash.
-func VerifyBundleTrust(bundleCredential map[string]any, originatorPub ed25519.PublicKey, payloadHash string) map[string]any {
-	subject := verifyTypedDTN(bundleCredential, originatorPub, BundleCredentialType)
-	if subject == nil {
-		return nil
+// VerifyBundleTrust verifies a bundle's trust binding on arrival: the
+// originator's proof bound to the issuer named as originator, any window at
+// now, the bound payload hash, and the Replay epoch rule (pass the routine
+// tier for slow bundles) and nonce rule (the nonce is remembered on success).
+func VerifyBundleTrust(bundleCredential map[string]any, originatorKeys Keys, payloadHash string, replay *Replay, now time.Time) (map[string]any, error) {
+	if replay == nil {
+		return nil, errors.New("robotics: replay rules are required")
 	}
-	if ph, _ := subject["payloadHash"].(string); ph != payloadHash {
-		return nil
+	subject := boundRole(bundleCredential, originatorKeys, BundleCredentialType, now, "originator")
+	if subject == nil || subject["payloadHash"] != payloadHash {
+		return nil, nil
 	}
-	return subject
+	if ok, err := replay.nonceOK(subject["nonce"]); err != nil || !ok {
+		return nil, err
+	}
+	if ok, err := replay.epochOK(subject["epoch"]); err != nil || !ok {
+		return nil, err
+	}
+	replay.remember(subject)
+	return subject, nil
 }
 
 // BuildCustodyTransfer signs a relay's acceptance of custody.
@@ -1438,39 +2269,46 @@ func BuildCustodyTransfer(s *signer.Signer, bundleID string, previousCustodian *
 	var prev any
 	if previousCustodian != nil {
 		prev = *previousCustodian
-	} else {
-		prev = nil
 	}
 	return signSubject(s, CustodyTransferType, map[string]any{"id": bundleID, "custodian": s.DID(), "previousCustodian": prev, "epoch": epoch})
 }
 
-// VerifyCustodyTransfer verifies a custody transfer.
-func VerifyCustodyTransfer(transfer map[string]any, custodianPub ed25519.PublicKey) map[string]any {
-	return verifyTypedDTN(transfer, custodianPub, CustodyTransferType)
+// VerifyCustodyTransfer verifies a custody transfer bound to the custodian as
+// issuer.
+func VerifyCustodyTransfer(transfer map[string]any, custodianKeys Keys, now time.Time) map[string]any {
+	return boundRole(transfer, custodianKeys, CustodyTransferType, now, "custodian")
 }
 
-// CustodyChainOk confirms custody transfers form an unbroken chain for bundleID.
-func CustodyChainOk(transferSubjects []map[string]any, bundleID, originator string) bool {
-	var chain []map[string]any
-	for _, s := range transferSubjects {
-		if id, _ := s["id"].(string); id == bundleID {
-			chain = append(chain, s)
+// CustodyChainOk confirms verified custody transfers form an unbroken chain
+// for bundleID. verified holds (issuer, subject) pairs in chain order. Every
+// link must be signed by the custodian it names; the first previousCustodian
+// is the originator, each later one the prior custodian, and epochs strictly
+// increase.
+func CustodyChainOk(verified []VerifiedPair, bundleID, originator string) bool {
+	var chain []VerifiedPair
+	for _, p := range wellFormedPairs(verified) {
+		if p.Subject["id"] == bundleID {
+			chain = append(chain, p)
 		}
 	}
 	if len(chain) == 0 {
 		return false
 	}
 	expectedPrev := originator
-	for _, s := range chain {
-		prev, _ := s["previousCustodian"].(string)
-		if prev != expectedPrev {
+	var last *int64
+	for _, p := range chain {
+		if p.Subject["custodian"] != p.Issuer {
 			return false
 		}
-		custodian, ok := s["custodian"].(string)
-		if !ok {
+		e, ok := StrictInt(p.Subject["epoch"])
+		if !ok || (last != nil && e <= *last) {
 			return false
 		}
-		expectedPrev = custodian
+		last = &e
+		if prev, ok := p.Subject["previousCustodian"].(string); !ok || prev != expectedPrev {
+			return false
+		}
+		expectedPrev = p.Issuer
 	}
 	return true
 }

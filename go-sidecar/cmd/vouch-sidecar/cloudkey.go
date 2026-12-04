@@ -1,6 +1,7 @@
 package main
 
-// Signing with an Ed25519 key held by a cloud key service (--kms).
+// Signing with an Ed25519 key held by a cloud key service (--kms, or
+// VOUCH_KEY=kms:aws:... / kms:gcp:...).
 //
 // The key never leaves the service: the sidecar sends the 64-byte Data
 // Integrity signing input, the service signs it with pure Ed25519, and the
@@ -35,7 +36,6 @@ import (
 )
 
 const (
-	kmsEnv       = "VOUCH_SIDECAR_KMS"
 	keyFromCloud = "cloud key"
 	// cloudTimeout bounds one call to the key service.
 	cloudTimeout = 10 * time.Second
@@ -195,14 +195,12 @@ func cloudKeyFor(ctx context.Context, spec string) (cloudKey, error) {
 	}
 }
 
-// cloudKeyConflicts refuses settings that cannot go with a cloud key.
-func cloudKeyConflicts(keyPath, seedHex string, dev, hybrid, sensitive bool) error {
+// cloudKeyConflicts refuses settings that cannot go with a cloud key. otherKey
+// names another key setting given beside it ("--key", "VOUCH_KEY"), or "".
+func cloudKeyConflicts(otherKey string, dev, hybrid, sensitive bool) error {
 	var clashes []string
-	if keyPath != "" {
-		clashes = append(clashes, "--key")
-	}
-	if seedHex != "" {
-		clashes = append(clashes, seedEnv)
+	if otherKey != "" {
+		clashes = append(clashes, otherKey)
 	}
 	if dev {
 		clashes = append(clashes, "--dev")
@@ -211,8 +209,8 @@ func cloudKeyConflicts(keyPath, seedHex string, dev, hybrid, sensitive bool) err
 		return fmt.Errorf("--kms signs with a cloud key, so leave out %s", strings.Join(clashes, " and "))
 	}
 	if hybrid {
-		return errors.New("--hybrid needs the post-quantum key saved with an identity; a cloud key " +
-			"signs Ed25519 proofs only. Leave out --kms to sign with the saved identity")
+		return errors.New("signing.hybrid needs the post-quantum key saved with an identity; a cloud key " +
+			"signs Ed25519 proofs only. Sign with the saved identity, or set signing.hybrid to false")
 	}
 	if sensitive {
 		return errors.New("-s/--sensitive signs the payload form, which needs the private key in " +

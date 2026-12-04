@@ -6,14 +6,16 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
-	"encoding/hex"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
 
 // ---------------------------------------------------------------------------
@@ -116,10 +118,10 @@ func TestVouchDIDSelectsTheSavedIdentity(t *testing.T) {
 		!strings.Contains(err.Error(), "no signing key for did:web:nobody.example.com") {
 		t.Fatalf("unknown VOUCH_DID: %v", err)
 	}
-	// It also names the DID of VOUCH_ED25519_SEED.
-	id, err = resolveIdentity(keyOptions{envDID: "did:web:seed.example.com", seedHex: strings.Repeat("07", 32)})
+	// It also names the DID of a key given inline in VOUCH_KEY.
+	id, err = resolveIdentity(keyOptions{envDID: "did:web:seed.example.com", inlineKey: secretMultikey(t, seedOf(7))})
 	if err != nil || id.did != "did:web:seed.example.com" || id.source != keyFromEnv {
-		t.Fatalf("VOUCH_DID with a seed: %v %s %q", err, id.did, id.source)
+		t.Fatalf("VOUCH_DID with an inline key: %v %s %q", err, id.did, id.source)
 	}
 }
 
@@ -130,7 +132,7 @@ func TestVouchDIDIsReadByTheSidecar(t *testing.T) {
 	if err == nil || !strings.Contains(out, "no signing key for did:web:nobody.example.com") {
 		t.Fatalf("VOUCH_DID must name the identity: %v %s", err, out)
 	}
-	if strings.Contains(out, "Python sidecar only") {
+	if strings.Contains(out, "was removed in release 4.0") {
 		t.Fatalf("VOUCH_DID alone is not refused: %s", out)
 	}
 }
@@ -147,7 +149,7 @@ func TestNoKeyAnywhereFails(t *testing.T) {
 		if err == nil || id.seed != nil {
 			t.Fatalf("%s: a signing key appeared from nowhere", name)
 		}
-		if !strings.Contains(err.Error(), "no signing key") || !strings.Contains(err.Error(), "--dev") {
+		if !strings.Contains(err.Error(), "no signing key") || !strings.Contains(err.Error(), "VOUCH_KEY=ephemeral") {
 			t.Fatalf("%s: error should say how to get a key: %v", name, err)
 		}
 	}
@@ -234,7 +236,7 @@ func TestUnreadableKeystoreEntriesAreSkipped(t *testing.T) {
 
 func TestKeyFileNamesItsOwnDID(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "identity.json")
-	if err := os.WriteFile(path, identityFile(t, testDID, seedOf(5)), 0o600); err != nil {
+	if err := os.WriteFile(path, multikeyFile(t, testDID, seedOf(5)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -247,28 +249,11 @@ func TestKeyFileNamesItsOwnDID(t *testing.T) {
 	}
 }
 
-func TestBareJWKNeedsADID(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "agent.jwk")
-	if err := os.WriteFile(path, mustJSON(t, privateJWK(t, seedOf(6))), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := resolveIdentity(keyOptions{keyPath: path}); err == nil {
-		t.Fatal("a bare JWK does not say who it is; --did is needed")
-	}
-	id, err := resolveIdentity(keyOptions{keyPath: path, did: testDID})
-	if err != nil || id.did != testDID || !bytes.Equal(id.seed, seedOf(6)) {
-		t.Fatalf("got %s, err %v", id.did, err)
-	}
-	if _, err := resolveIdentity(keyOptions{keyPath: filepath.Join(t.TempDir(), "missing.jwk"), did: testDID}); err == nil {
-		t.Fatal("a missing key file must be an error, not a fallback key")
-	}
-}
-
 func TestExplicitKeyFileWinsOverTheKeystore(t *testing.T) {
 	dir := t.TempDir()
 	saveIdentity(t, dir, testDID, seedOf(1))
 	path := filepath.Join(t.TempDir(), "agent.jwk")
-	if err := os.WriteFile(path, mustJSON(t, privateJWK(t, seedOf(9))), 0o600); err != nil {
+	if err := os.WriteFile(path, multikeyFile(t, testDID, seedOf(9)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	id, err := resolveIdentity(keyOptions{keyPath: path, did: testDID, keystoreDir: dir})
@@ -277,31 +262,54 @@ func TestExplicitKeyFileWinsOverTheKeystore(t *testing.T) {
 	}
 }
 
-func TestSeedFromEnvironment(t *testing.T) {
-	want := seedOf(0xAB)
-	id, err := resolveIdentity(keyOptions{did: testDID, seedHex: "  " + strings.ToUpper(hex.EncodeToString(want)) + "\n"})
-	if err != nil || id.source != keyFromEnv || !bytes.Equal(id.seed, want) {
-		t.Fatalf("got %x from %q, err %v", id.seed, id.source, err)
+// secretMultikey is a private Ed25519 Multikey, the inline form of VOUCH_KEY.
+func secretMultikey(t *testing.T, seed []byte) string {
+	t.Helper()
+	text, err := signer.EncodeSecretMultikey("Ed25519", seed)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := resolveIdentity(keyOptions{seedHex: hex.EncodeToString(want)}); err == nil {
-		t.Fatal("a raw seed does not say who it is; --did is needed")
+	return text
+}
+
+func TestInlineKeyFromEnvironment(t *testing.T) {
+	want := seedOf(0xAB)
+	id, err := resolveIdentity(keyOptions{did: testDID, inlineKey: secretMultikey(t, want)})
+	if err != nil || id.source != keyFromEnv || !bytes.Equal(id.seed, want) || id.did != testDID {
+		t.Fatalf("got %x from %q as %s, err %v", id.seed, id.source, id.did, err)
+	}
+	// With no DID given, a bare key signs as its own did:key.
+	own, _ := signer.DIDKeyFromEd25519(ed25519.NewKeyFromSeed(want).Public().(ed25519.PublicKey))
+	if id, err := resolveIdentity(keyOptions{inlineKey: secretMultikey(t, want)}); err != nil || id.did != own {
+		t.Fatalf("bare key: %s %v", id.did, err)
+	}
+	// A key file given inline signs as the DID it names.
+	file := string(multikeyFile(t, "did:web:inline.example.com", want))
+	if id, err := resolveIdentity(keyOptions{inlineKey: file}); err != nil || id.did != "did:web:inline.example.com" || id.source != keyFromEnv {
+		t.Fatalf("inline key file: %s %q %v", id.did, id.source, err)
+	}
+	if _, err := resolveIdentity(keyOptions{did: testDID, inlineKey: file}); err == nil {
+		t.Fatal("an inline key file for another DID must be refused")
 	}
 }
 
-func TestBadEnvironmentSeedsAreRefusedWithoutEchoingThem(t *testing.T) {
-	secret := strings.Repeat("zz", ed25519.SeedSize)
+func TestBadInlineKeysAreRefusedWithoutEchoingThem(t *testing.T) {
+	good := secretMultikey(t, seedOf(3))
 	cases := map[string]string{
-		"not hex":   secret,
-		"too short": "abcd",
-		"too long":  strings.Repeat("ab", ed25519.SeedSize+1),
-		"odd":       strings.Repeat("a", 63),
+		"not base58":  "z" + strings.Repeat("0", 40),
+		"truncated":   good[:20],
+		"extra":       good + "1",
+		"public key":  "z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+		"hex seed":    "z" + strings.Repeat("ab", ed25519.SeedSize),
+		"jwk":         `{"kty":"OKP","crv":"Ed25519","d":"secretpart","x":"x"}`,
+		"broken json": `{"id": "did:web:x", "verificationMethod": [`,
 	}
 	for name, value := range cases {
-		_, err := resolveIdentity(keyOptions{did: testDID, seedHex: value, dev: true, random: rand.Reader, keystoreDir: t.TempDir()})
+		_, err := resolveIdentity(keyOptions{did: testDID, inlineKey: value, dev: true, random: rand.Reader, keystoreDir: t.TempDir()})
 		if err == nil {
 			t.Fatalf("%s: accepted", name)
 		}
-		if strings.Contains(err.Error(), value) || strings.Contains(err.Error(), "'z'") {
+		if strings.Contains(err.Error(), value) || strings.Contains(err.Error(), "secretpart") {
 			t.Fatalf("%s: error echoes the secret: %v", name, err)
 		}
 	}
@@ -312,8 +320,8 @@ func TestTwoExplicitKeySourcesAreRefused(t *testing.T) {
 	if err := os.WriteFile(path, mustJSON(t, privateJWK(t, seedOf(1))), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := resolveIdentity(keyOptions{did: testDID, keyPath: path, seedHex: hex.EncodeToString(seedOf(1))}); err == nil {
-		t.Fatal("a key file and an environment seed together must be refused")
+	if _, err := resolveIdentity(keyOptions{did: testDID, keyPath: path, inlineKey: secretMultikey(t, seedOf(1))}); err == nil {
+		t.Fatal("a key file and an inline key together must be refused")
 	}
 }
 
@@ -360,7 +368,7 @@ func TestDevModeNeedsADIDAndRealRandomness(t *testing.T) {
 
 func TestAConfiguredKeyWinsOverDevMode(t *testing.T) {
 	want := seedOf(0x5A)
-	id, err := resolveIdentity(keyOptions{did: testDID, seedHex: hex.EncodeToString(want), dev: true, random: rand.Reader})
+	id, err := resolveIdentity(keyOptions{did: testDID, inlineKey: secretMultikey(t, want), dev: true, random: rand.Reader})
 	if err != nil || id.source != keyFromEnv || !bytes.Equal(id.seed, want) {
 		t.Fatalf("got %x from %q, err %v", id.seed, id.source, err)
 	}
@@ -372,21 +380,9 @@ func TestAConfiguredKeyWinsOverDevMode(t *testing.T) {
 
 func TestIdentityFileLayouts(t *testing.T) {
 	seed := seedOf(9)
-	jwk := privateJWK(t, seed)
-	asObject := mustJSON(t, map[string]any{
-		"id": testDID, "encrypted": false, "private_key": jwk,
-		"public_key": string(mustJSON(t, map[string]string{"kty": "OKP", "crv": "Ed25519", "x": jwk["x"]})),
-	})
-
-	for name, raw := range map[string][]byte{"string": identityFile(t, testDID, seed), "object": asObject} {
-		got, did, _, err := identityFromKeyFile(raw)
-		if err != nil || did != testDID || !bytes.Equal(got, seed) {
-			t.Fatalf("%s: did %q, err %v", name, did, err)
-		}
-	}
-	got, did, _, err := identityFromKeyFile(mustJSON(t, jwk))
-	if err != nil || did != "" || !bytes.Equal(got, seed) {
-		t.Fatalf("bare JWK: did %q, err %v", did, err)
+	got, did, _, err := identityFromKeyFile(identityFile(t, testDID, seed))
+	if err != nil || did != testDID || !bytes.Equal(got, seed) {
+		t.Fatalf("did %q, err %v", did, err)
 	}
 }
 
@@ -440,9 +436,11 @@ func runMainWithEnv(t *testing.T, home string, extra []string, args ...string) (
 	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestMainProcess$")
 	// Start from this process's environment, so the child finds the same
 	// libraries, and take out every setting the sidecar itself reads.
-	own := []string{"HOME=", "USERPROFILE=", seedEnv + "=", tokenEnv + "=", hostEnv + "=",
-		defaultValidityEnv + "=", maxValidityEnv + "=", otelEndpointEnv + "=",
-		passphraseEnv + "=", passwordEnv + "=", didEnv + "=", privateKeyEnv + "="}
+	own := []string{"HOME=", "USERPROFILE=", keyEnv + "=", tokenEnv + "=", hostEnv + "=", portEnv + "=",
+		otelEndpointEnv + "=", passphraseEnv + "=", didEnv + "=", policyEnv + "="}
+	for _, old := range removedEnv {
+		own = append(own, old.name+"=")
+	}
 	for _, entry := range os.Environ() {
 		keep := true
 		for _, prefix := range own {
@@ -454,6 +452,11 @@ func runMainWithEnv(t *testing.T, home string, extra []string, args ...string) (
 			cmd.Env = append(cmd.Env, entry)
 		}
 	}
+	// Every start needs a policy file; unless the test names one, it gets a
+	// policy that signs anything.
+	if !hasEntry(extra, policyEnv) {
+		cmd.Env = append(cmd.Env, policyEnv+"="+openPolicyFile(t))
+	}
 	cmd.Env = append(cmd.Env,
 		"VOUCH_SIDECAR_TEST_MAIN=1",
 		"VOUCH_SIDECAR_TEST_ARGS="+strings.Join(args, "\x1f"),
@@ -462,6 +465,23 @@ func runMainWithEnv(t *testing.T, home string, extra []string, args ...string) (
 	cmd.Env = append(cmd.Env, extra...)
 	out, err := cmd.CombinedOutput()
 	return string(out), err
+}
+
+const policyEnv = "VOUCH_POLICY"
+
+func hasEntry(env []string, name string) bool {
+	for _, entry := range env {
+		if strings.HasPrefix(entry, name+"=") {
+			return true
+		}
+	}
+	return false
+}
+
+// openPolicyFile is a policy file that lets the sidecar sign anything.
+func openPolicyFile(t *testing.T) string {
+	t.Helper()
+	return writePolicy(t, `{"version": 1, "signing": {"allowAnyAction": true}}`)
 }
 
 // TestMainProcess is the child half of runMain. It does nothing on its own.
@@ -494,11 +514,11 @@ func TestStartupWithoutAKeyExitsNonZero(t *testing.T) {
 func TestStartupRefusesBadSettings(t *testing.T) {
 	home := t.TempDir()
 	cases := map[string][]string{
-		"exposed without a token":   {"--did", testDID, "--dev", "--host", "0.0.0.0", "--port", "0"},
-		"default longer than max":   {"--did", testDID, "--dev", "--default-validity", "2h", "--max-validity", "1h", "--port", "0"},
-		"zero default validity":     {"--did", testDID, "--dev", "--default-validity", "0s", "--port", "0"},
-		"bad tracing address":       {"--did", testDID, "--dev", "--otel-endpoint", "collector:4318", "--port", "0"},
-		"allow-list does not exist": {"--did", testDID, "--dev", "--allowlist", filepath.Join(home, "missing.json"), "--port", "0"},
+		"exposed without a token": {"--did", testDID, "--dev", "--host", "0.0.0.0", "--port", "0"},
+		"bad tracing address":     {"--did", testDID, "--dev", "--otel-endpoint", "collector:4318", "--port", "0"},
+		"policy does not exist":   {"--did", testDID, "--dev", "--policy", filepath.Join(home, "missing.json"), "--port", "0"},
+		"removed flag":            {"--did", testDID, "--dev", "--allowlist", filepath.Join(home, "x.json"), "--port", "0"},
+		"bad --key form":          {"--key", "kms:azure:k", "--port", "0"},
 	}
 	for name, args := range cases {
 		out, err := runMain(t, home, args...)
@@ -512,42 +532,181 @@ func TestStartupRefusesBadSettings(t *testing.T) {
 	}
 }
 
-// VOUCH_KEY_PASSWORD (the name vouch.Agent reads) means the same as
-// VOUCH_KEY_PASSPHRASE; when both are set, VOUCH_KEY_PASSPHRASE is used. Both
-// are dropped from the environment once read.
-func TestPassphraseComesFromEitherVariable(t *testing.T) {
-	t.Setenv(passphraseEnv, "")
-	t.Setenv(passwordEnv, "from the password variable")
-	if got := passphraseFromEnv(); got != "from the password variable" {
-		t.Fatalf("VOUCH_KEY_PASSWORD was not read: %q", got)
-	}
-	if os.Getenv(passwordEnv) != "" || os.Getenv(passphraseEnv) != "" {
-		t.Fatal("the passphrase variables were left in the environment")
-	}
+func TestPassphraseIsReadOnceAndDropped(t *testing.T) {
 	t.Setenv(passphraseEnv, "first")
-	t.Setenv(passwordEnv, "second")
 	if got := passphraseFromEnv(); got != "first" {
-		t.Fatalf("VOUCH_KEY_PASSPHRASE should win when both are set: %q", got)
+		t.Fatalf("VOUCH_KEY_PASSPHRASE was not read: %q", got)
+	}
+	if os.Getenv(passphraseEnv) != "" {
+		t.Fatal("the passphrase was left in the environment")
 	}
 	if got := passphraseFromEnv(); got != "" {
 		t.Fatalf("nothing should be left to read: %q", got)
 	}
 }
 
-// The real binary reads VOUCH_KEY_PASSWORD: set for an identity saved without
-// a passphrase, it is refused, as VOUCH_KEY_PASSPHRASE is.
-func TestStartupReadsVouchKeyPassword(t *testing.T) {
+// VOUCH_KEY_PASSPHRASE set for an identity saved without a passphrase is
+// refused.
+func TestStartupRefusesAPassphraseForAnUnlockedIdentity(t *testing.T) {
 	home := t.TempDir()
 	dir := filepath.Join(home, ".vouch", "keys")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	saveIdentity(t, dir, testDID, seedOf(5))
-	for _, name := range []string{passphraseEnv, passwordEnv} {
-		out, err := runMainWithEnv(t, home, []string{name + "=some passphrase"}, "--port", "0")
+	out, err := runMainWithEnv(t, home, []string{passphraseEnv + "=some passphrase"}, "--port", "0")
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() <= 0 || !strings.Contains(out, "not locked") {
+		t.Fatalf("an unlocked identity with a passphrase set should be refused: %v %s", err, out)
+	}
+}
+
+// Every setting release 4.0 removed is refused by name, with what to use
+// instead, and the start stops before anything is served.
+func TestStartupRefusesRemovedSettingsByName(t *testing.T) {
+	home := t.TempDir()
+	for _, old := range removedEnv {
+		out, err := runMainWithEnv(t, home, []string{old.name + "=something secret"}, "--did", testDID, "--dev", "--port", "0")
 		var exit *exec.ExitError
-		if !errors.As(err, &exit) || exit.ExitCode() <= 0 || !strings.Contains(out, "not locked") {
-			t.Fatalf("%s: an unlocked identity with a passphrase set should be refused: %v %s", name, err, out)
+		if !errors.As(err, &exit) || exit.ExitCode() <= 0 || strings.Contains(out, "listening") {
+			t.Fatalf("%s: should stop the start: %v %s", old.name, err, out)
+		}
+		want := old.name + " was removed in release 4.0: use " + old.instead
+		if !strings.Contains(out, want) || strings.Contains(out, "something secret") {
+			t.Fatalf("%s: got %s", old.name, out)
 		}
 	}
+}
+
+// Without a policy file the sidecar does not start, and says so in one line.
+func TestStartupWithoutAPolicyFileExitsNonZero(t *testing.T) {
+	home := t.TempDir()
+	out, err := runMainWithEnv(t, home, []string{policyEnv + "="}, "--did", testDID, "--dev", "--port", "0")
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() <= 0 || strings.Contains(out, "listening") {
+		t.Fatalf("startup without a policy should exit non-zero; err=%v output=%s", err, out)
+	}
+	line := strings.TrimSpace(out[strings.LastIndex(strings.TrimSpace(out), "\n")+1:])
+	if !strings.HasPrefix(line, "vouch-sidecar: no policy file") || !strings.Contains(line, "VOUCH_POLICY") ||
+		!strings.Contains(line, "`vouch policy init`") {
+		t.Fatalf("the refusal should be one line naming VOUCH_POLICY and vouch policy init: %q", out)
+	}
+}
+
+// A policy with no rules for the sidecar's DID (and no allowAnyAction) stops
+// the start.
+func TestStartupRefusesAPolicyWithoutRulesForItsDID(t *testing.T) {
+	home := t.TempDir()
+	path := writePolicy(t, `{"version": 1, "rules": [{"did": "did:web:someone-else.example", "allow": [{"action": "a", "target": "t", "resource": "**"}]}]}`)
+	out, err := runMainWithEnv(t, home, []string{policyEnv + "=" + path}, "--did", testDID, "--dev", "--port", "0")
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() <= 0 || !strings.Contains(out, "the signer has no rules for its own DID "+testDID) {
+		t.Fatalf("a policy without rules for the sidecar should stop it: %v %s", err, out)
+	}
+}
+
+// VOUCH_KEY names the key, in the same forms as --key.
+func TestStartupReadsVouchKey(t *testing.T) {
+	home := t.TempDir()
+	path := filepath.Join(home, "agent.key.json")
+	if err := os.WriteFile(path, multikeyFile(t, testDID, seedOf(4)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// A key file that names another DID than --did: the refusal shows the file
+	// was read.
+	out, err := runMainWithEnv(t, home, []string{keyEnv + "=" + path}, "--did", "did:web:other.example", "--port", "0")
+	if err == nil || !strings.Contains(out, "the key file is for "+testDID) {
+		t.Fatalf("VOUCH_KEY file: %v %s", err, out)
+	}
+	// --key wins over VOUCH_KEY.
+	out, err = runMainWithEnv(t, home, []string{keyEnv + "=" + path}, "--key", "kms:nowhere", "--port", "0")
+	if err == nil || !strings.Contains(out, "--key=kms: needs kms:aws:<key-arn> or kms:gcp:<resource>") {
+		t.Fatalf("--key should win: %v %s", err, out)
+	}
+	for value, want := range map[string]string{
+		"ephemeral:":   "VOUCH_KEY=ephemeral: needs a domain after the colon",
+		"keyring:nope": "VOUCH_KEY=keyring: needs a DID",
+		"kms:azure:k":  "VOUCH_KEY=kms: needs kms:aws:<key-arn> or kms:gcp:<resource>",
+	} {
+		out, err := runMainWithEnv(t, home, []string{keyEnv + "=" + value}, "--port", "0")
+		if err == nil || !strings.Contains(out, want) {
+			t.Fatalf("%s: %v %s", value, err, out)
+		}
+	}
+}
+
+func TestKeySpecForms(t *testing.T) {
+	for value, want := range map[string]keySpec{
+		"ephemeral":                   {kind: specEphemeral},
+		" ephemeral:agent.example ":   {kind: specEphemeral, value: "agent.example"},
+		"keyring:did:web:a.example":   {kind: specKeyring, value: "did:web:a.example"},
+		"kms:aws:alias/agent":         {kind: specKMS, value: "aws:alias/agent"},
+		"kms:gcp:projects/p/x":        {kind: specKMS, value: "gcp:projects/p/x"},
+		`{"id": "did:web:a.example"}`: {kind: specInline, value: `{"id": "did:web:a.example"}`},
+		"z3u2SomeKey":                 {kind: specInline, value: "z3u2SomeKey"},
+		"/etc/vouch/agent.json":       {kind: specFile, value: "/etc/vouch/agent.json"},
+		"agent.json":                  {kind: specFile, value: "agent.json"},
+	} {
+		got, err := parseKeySpec(value, keyEnv)
+		if err != nil || got != want {
+			t.Fatalf("%q: %+v %v", value, got, err)
+		}
+	}
+	for _, bad := range []string{"", "  ", "ephemeral:", "keyring:", "keyring:web:a", "kms:", "kms:aws:", "kms:azure:k"} {
+		if _, err := parseKeySpec(bad, keyEnv); err == nil {
+			t.Fatalf("%q: accepted", bad)
+		}
+	}
+}
+
+func TestEphemeralKeysTakeTheirDID(t *testing.T) {
+	random := func() io.Reader { return strings.NewReader(strings.Repeat("k", 64)) }
+	id, err := resolveIdentity(keyOptions{dev: true, ephemeral: true, random: random()})
+	if err != nil || !strings.HasPrefix(id.did, "did:key:z6Mk") || id.source != keyEphemeral {
+		t.Fatalf("plain ephemeral: %s %v", id.did, err)
+	}
+	id, err = resolveIdentity(keyOptions{dev: true, ephemeral: true, ephemeralDomain: "localhost:8877", random: random()})
+	if err != nil || id.did != "did:web:localhost%3A8877" {
+		t.Fatalf("ephemeral with a domain: %s %v", id.did, err)
+	}
+	id, err = resolveIdentity(keyOptions{dev: true, ephemeral: true, envDID: testDID, random: random()})
+	if err != nil || id.did != testDID {
+		t.Fatalf("ephemeral with VOUCH_DID: %s %v", id.did, err)
+	}
+	if _, err := resolveIdentity(keyOptions{dev: true, ephemeral: true, ephemeralDomain: "a.example", did: testDID, random: random()}); err == nil {
+		t.Fatal("ephemeral:<domain> with another --did must be refused")
+	}
+}
+
+func TestKeySettingsFoldKMSAndEphemeral(t *testing.T) {
+	kms, dev := "", false
+	if _, err := keySettings("", "kms:aws:alias/a", &kms, &dev); err != nil || kms != "aws:alias/a" {
+		t.Fatalf("kms: %q %v", kms, err)
+	}
+	kms, dev = "aws:other", false
+	if _, err := keySettings("", "kms:aws:alias/a", &kms, &dev); err == nil {
+		t.Fatal("--kms and VOUCH_KEY=kms: together must be refused")
+	}
+	kms, dev = "", false
+	got, err := keySettings("", "ephemeral:a.example", &kms, &dev)
+	if err != nil || !dev || !got.ephemeral || got.ephemeralDomain != "a.example" {
+		t.Fatalf("ephemeral: %+v %v", got, err)
+	}
+	kms, dev = "", true
+	if _, err := keySettings("ephemeral", "", &kms, &dev); err == nil {
+		t.Fatal("--dev with --key ephemeral must be refused as a repeat")
+	}
+	kms, dev = "", false
+	if got, err := keySettings("keyring:did:web:a.example", "/somewhere/else.json", &kms, &dev); err != nil || got.path != "keyring:did:web:a.example" {
+		t.Fatalf("--key wins: %+v %v", got, err)
+	}
+}
+
+func multikeyFile(t *testing.T, did string, seed []byte) []byte {
+	t.Helper()
+	raw, err := encodeKeyFile(did, seed, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
 }

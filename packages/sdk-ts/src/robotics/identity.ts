@@ -13,10 +13,12 @@
 
 import * as crypto from 'crypto';
 
-import { verifyProof } from '../data-integrity';
 import { canonicalize } from '../jcs';
 import { decode, encodeEd25519Public } from '../multikey';
 import type { Signer } from '../signer';
+
+import { type Keys, resolveIssuerKey, selfAttested, verifyBound } from './verify';
+import { lifetimeMs } from '../lifetime';
 
 export const VC_CONTEXT_V2 = 'https://www.w3.org/ns/credentials/v2';
 export const VOUCH_CONTEXT_V1 = 'https://vouch-protocol.com/contexts/v1';
@@ -160,42 +162,42 @@ export async function mintRobotIdentity(
     credentialSubject: subject,
   };
   if (opts.validSeconds !== undefined) {
-    credential.validUntil = iso(new Date(issued.getTime() + opts.validSeconds * 1000));
+    credential.validUntil = iso(new Date(issued.getTime() + lifetimeMs(opts.validSeconds)));
   }
   return robotSigner.attachProof(credential);
 }
 
 /**
- * Verify a RobotIdentityCredential: the credential proof (robot key) AND the
- * hardware-root attestation binding the robot key to the hardware.
+ * Verify a RobotIdentityCredential: the proof bound to the robot as issuer
+ * (which must also be credentialSubject.id), validFrom present and the window
+ * current at `now`, AND the hardware-root attestation binding the robot key to
+ * the hardware. `robotKeys` is a `{robotDid: key}` source (or, for a did:key
+ * robot, the bare key). When `hardwareRootKey` is given, the credential's
+ * hardware-root key must be exactly that key.
  */
 export function verifyRobotIdentity(
   credential: Record<string, unknown>,
-  robotPublicKey: crypto.KeyObject
+  robotKeys: Keys,
+  opts: { hardwareRootKey?: Uint8Array; now?: Date | string } = {}
 ): { ok: boolean; subject?: Record<string, unknown> } {
-  const typeField = credential.type;
-  const types = Array.isArray(typeField) ? typeField : [typeField];
-  if (!types.includes(ROBOT_IDENTITY_TYPE)) return { ok: false };
-
-  try {
-    if (!verifyProof(credential, robotPublicKey)) return { ok: false };
-  } catch {
-    return { ok: false };
-  }
-
-  const subject = (credential.credentialSubject ?? {}) as Record<string, unknown>;
+  const r = verifyBound(credential, robotKeys, ROBOT_IDENTITY_TYPE, 'from_required', opts.now);
+  if (!selfAttested(r)) return { ok: false };
+  const resolved = resolveIssuerKey(r.issuer, robotKeys, { issuerDid: r.issuer });
+  if ('reason' in resolved) return { ok: false };
+  const subject = r.subject;
   const hw = (subject.hardwareRoot ?? {}) as Record<string, unknown>;
-  const hwMb = hw.publicKeyMultibase as string | undefined;
-  const attestation = hw.attestation as string | undefined;
-  if (!hwMb || !attestation) return { ok: false };
-
+  const hwMb = hw.publicKeyMultibase;
+  const attestation = hw.attestation;
+  if (typeof hwMb !== 'string' || typeof attestation !== 'string') return { ok: false };
   try {
     const { algorithm, rawKey } = decode(hwMb);
-    if (algorithm !== 'Ed25519') return { ok: false };
+    if (algorithm !== 'Ed25519' || rawKey.length !== 32) return { ok: false };
+    if (opts.hardwareRootKey !== undefined && !Buffer.from(opts.hardwareRootKey).equals(Buffer.from(rawKey))) {
+      return { ok: false };
+    }
     const hwPub = pubKeyFromRaw(rawKey);
-    const robotRaw = rawPublicOf(robotPublicKey);
-    const robotKeyMb = encodeEd25519Public(robotRaw);
-    const binding = bindingBytes((subject.id as string) ?? '', robotKeyMb);
+    const robotKeyMb = encodeEd25519Public(resolved.key);
+    const binding = bindingBytes(r.issuer, robotKeyMb);
     const ok = crypto.verify(null, Buffer.from(binding), hwPub, Buffer.from(unmb64(attestation)));
     if (!ok) return { ok: false };
   } catch {

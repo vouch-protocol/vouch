@@ -30,20 +30,13 @@ import (
 
 const passphraseEnv = "VOUCH_KEY_PASSPHRASE"
 
-// passwordEnv is the same setting under the name vouch.Agent reads in Python.
-// passphraseEnv wins when both are set.
-const passwordEnv = "VOUCH_KEY_PASSWORD"
-
 // passphraseFromEnv is the passphrase of a locked identity set in the
-// environment: VOUCH_KEY_PASSPHRASE, else VOUCH_KEY_PASSWORD. Both are then
-// dropped from the environment, so nothing started later inherits them.
+// environment (VOUCH_KEY_PASSPHRASE). It is then dropped from the
+// environment, so nothing started later inherits it. The old name,
+// VOUCH_KEY_PASSWORD, is refused at start (checkRemovedEnv).
 func passphraseFromEnv() string {
 	passphrase := os.Getenv(passphraseEnv)
-	if passphrase == "" {
-		passphrase = os.Getenv(passwordEnv)
-	}
 	os.Unsetenv(passphraseEnv)
-	os.Unsetenv(passwordEnv)
 	return passphrase
 }
 

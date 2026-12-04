@@ -14,7 +14,8 @@ from typing import Any, Dict, Iterator, Set, Tuple
 
 import pytest
 
-from vouch import root_of_trust, vc
+from vouch.identity import root_of_trust
+from vouch import credential as vc
 from vouch.signer import Signer
 
 REPO_ROOT = Path(__file__).resolve().parents[1]

@@ -28,7 +28,7 @@
 // Cryptographic SDK (v1.0+)
 // ---------------------------------------------------------------------------
 
-export { Signer, generateIdentity, sign } from './signer';
+export { Signer, delegationLinks, generateDidKeyIdentity, generateIdentity, sign } from './signer';
 export {
   Verifier,
   verify,
@@ -64,6 +64,8 @@ export {
   chainCapability,
   parentGrants,
   isGrantIntent,
+  isReplicaGrant,
+  REPLICA_OF,
 } from './grant-chain';
 
 // Replay protection: give a verifier a store and it accepts each credential once.
@@ -73,12 +75,7 @@ export type { ReplayStore, MemoryReplayStoreOptions } from './replay';
 // Trusted starting points for delegation chains (`vouch trust yourcompany.com`).
 export {
   normalizeRoot,
-  defaultTrustedRoots,
-  savedTrustedRoots,
-  envTrustedRoots,
-  trustedRootsFile,
   TrustedRootError,
-  TRUSTED_ROOTS_ENV_VAR,
   NO_TRUSTED_ROOTS_MESSAGE,
 } from './trusted-roots';
 
@@ -157,13 +154,56 @@ export { isWeakEd25519Point, isStrictEd25519Signature } from './ed25519-strict';
 export { Agent } from './agent';
 export type { AgentCreateOptions, AgentVerifyOptions } from './agent';
 export { Credential } from './credential';
+// The receiving side: one guard engine reading one policy.
 export {
-  requireSigned,
-  guardMcp,
-  guardTools,
-  DEFAULT_CREDENTIAL_ARG,
-} from './guard';
-export type { RequireSignedOptions } from './guard';
+  Guard,
+  REASONS,
+  BODY_BOUND_METHODS,
+  argsDigest,
+  callResource,
+  httpResource,
+  refusalPayload,
+  Refused,
+  guardHandler as requireGuard,
+  requireAll,
+  checkRequest,
+  refusalResponse,
+  statusFor,
+  CREDENTIAL_ARG,
+  CREDENTIAL_META_KEY,
+  SESSION_VOUCHER_META_KEY,
+} from './guard/index';
+export type {
+  AuthorityFacts,
+  AuthoritySource,
+  Call,
+  Decision,
+  GuardOptions,
+  RequireOptions,
+  CheckRequestOptions,
+} from './guard/index';
+export {
+  PolicyError,
+  policyFromObject,
+  loadPolicy,
+  resolvePolicy,
+  checkSigner,
+  signerMaySign,
+  cliPolicyPath,
+  vouchDir,
+  chainRoots,
+  delegatesAccepted,
+  DEFAULT_MAX_LIFETIME,
+} from './policy/index';
+export type {
+  Policy,
+  TrustPolicy as PolicyTrust,
+  TierPolicy,
+  PinnedKey,
+  SigningPolicy,
+  HeartbeatPolicy,
+  ValidatorPolicy,
+} from './policy/index';
 export {
   MemoryKeyStore,
   EncryptedFileKeyStore,
@@ -226,6 +266,7 @@ export {
   PROTOCOL_VERSION,
   buildVouchCredential,
 } from './vc';
+export { INVALID_VALID_SECONDS, checkValidSeconds } from './lifetime';
 
 export {
   canonicalize,
@@ -614,8 +655,26 @@ export {
   readAuthorityEpoch,
   readAuthorityStatus,
   evaluateAuthorityFreshness,
+  AUTHORITY_STATE_MISSING,
+  AUTHORITY_STATE_DIGEST_MISMATCH,
+  AUTHORITY_ISSUER_UNTRUSTED,
+  MAX_AUTHORITY_STATE_BYTES,
+  VOUCHER_AUTHORITY_FIELDS,
+  parseJsonNoDuplicates,
+  authorityStateDigest,
+  trustedAuthorityKeys,
+  verifyAuthorityStateBound,
+  voucherAuthorityProblem,
+  voucherAuthority,
+  voucherAuthorityEpoch,
+  checkAttachedAuthorityState,
+  EMPTY_TRUSTED_AUTHORITIES,
 } from './authority-state';
 export type {
+  AuthorityStatePassport,
+  AuthorityBinding,
+  VoucherAuthority,
+  AttachedAuthorityVerdict,
   AuthorityStateCredential,
   AuthorityStateCredentialSubject,
   BuildAuthorityStateOptions,
@@ -623,6 +682,21 @@ export type {
   FreshnessRule,
   AuthorityFreshnessVerdict,
 } from './authority-state';
+
+// Heartbeat session lineage: the equivocation proof (two openings of one
+// agent that follow the same session in different sessions), byte-identical
+// with the Python module and the Rust core.
+export {
+  GENESIS as LINEAGE_GENESIS,
+  EQUIVOCATION_TYPE,
+  EQUIVOCATION_PROVEN,
+  predecessorProblem,
+  predecessorKey,
+  heartbeatRequestProblem,
+  verifyEquivocationProof,
+  proofAppliesTo,
+} from './lineage';
+export type { EquivocationVerdict, EquivocationKey } from './lineage';
 
 // BitstringStatusList (VC-BITSTRING-STATUS-LIST, Specification §11.2)
 export {
@@ -709,31 +783,29 @@ export type {
 export * from './robotics/dtn';
 
 // ---------------------------------------------------------------------------
-// Daemon Client
+// Sidecar client
 // ---------------------------------------------------------------------------
 
 export {
-  VouchClient,
-  VouchClientConfig,
-  DaemonStatus,
-  PublicKeyInfo,
-  SignMetadata,
-  SignResult,
-  MediaSignResult,
-  UserDeniedSignatureError,
-  DaemonNotAvailableError,
-  NoKeysConfiguredError,
+  SidecarClient,
+  SidecarError,
+  DEFAULT_SIDECAR_URL,
+  resolveSidecarToken,
 } from './vouch-client';
+export type { SidecarClientConfig, SidecarSignOptions, ContentSignature } from './vouch-client';
 
 // ---------------------------------------------------------------------------
 // Package version
 // ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
-// Vouch Shield rules (action / target / resource, with globs on resource)
+// Policy rules (action / target / resource, with globs on resource)
 // ---------------------------------------------------------------------------
 
 export {
+  ANY,
+  TIERS,
+  loadPolicyRules,
   ALLOWED,
   REASON_INVALID_RESOURCE,
   REASON_MALFORMED_RULES,
@@ -747,8 +819,104 @@ export {
   normalizeResource,
   parseRules,
   resourceMatches,
-} from './shield';
+} from './policy/rules';
 
-export type { Decision, Rule } from './shield';
+export type { RuleDecision, Rule } from './policy/rules';
 
 export const VERSION = '1.1.0';
+
+// Robotics issuer binding: every robotics verifier binds a credential's proof
+// to its issuer DID through this helper, and threshold predicates count
+// verified issuers.
+export {
+  ASSERTION_METHOD as ROBOTICS_ASSERTION_METHOD,
+  MAX_CREDENTIAL_BYTES as ROBOTICS_MAX_CREDENTIAL_BYTES,
+  MAX_NESTING as ROBOTICS_MAX_NESTING,
+  PinnedIssuer,
+  anyDid,
+  collectVerified,
+  keyFor,
+  pinned,
+  verifyRoboticsCredential,
+} from './robotics/verify';
+export type {
+  Keys as RoboticsKeys,
+  VerifiedPair,
+  VerifyOptions as RoboticsVerifyOptions,
+  VerifyResult as RoboticsVerifyResult,
+  Window as RoboticsWindow,
+} from './robotics/verify';
+export {
+  CAP_KEYS,
+  SCOPE_KEYS,
+  parseHm,
+  parseWindows,
+  parseZones,
+  scopeProblems,
+  validCap,
+  verifyPhysicalScopeCredential,
+} from './robotics/capability';
+export {
+  DEFAULT_HANDSHAKE_SKEW_SECONDS,
+  DEFAULT_MAX_HELLO_AGE_SECONDS,
+  DEFAULT_MAX_SESSION_SECONDS,
+  sessionIsCurrent,
+} from './robotics/handshake';
+export {
+  BLACKBOX_HEAD_TYPE,
+  BLACKBOX_LEGACY_VERSION,
+  MAX_LOG_BYTES,
+  buildBlackboxHead,
+  verifyBlackboxHead,
+  verifyChainAgainstHead,
+} from './robotics/blackbox';
+export { MAX_INTERVAL_SECONDS } from './robotics/liveness';
+export { verifyPerceptionSegment } from './robotics/perception';
+export { verifyLeaseChain } from './robotics/lease';
+export { DEFAULT_APPROVAL_SECONDS, MAX_APPROVAL_SECONDS } from './robotics/physical_quorum';
+export { CUSTODY_RELEASE_TYPE, buildRelease } from './robotics/custody';
+export type { VerifyHandoffOptions } from './robotics/custody';
+export { DEFAULT_MAX_REQUEST_AGE_SECONDS } from './robotics/access';
+export type { AuthorizeAccessOptions } from './robotics/access';
+export { INPUTS_DIGEST_V1, INPUTS_DIGEST_V2 } from './robotics/fusion';
+export { provenanceAttestationId, verifyProvenanceChain } from './robotics/provenance';
+export type { VerifyEmbodimentOptions } from './robotics/embodiment';
+export type { VerifySafetyRecordOptions } from './robotics/safety_record';
+export type {
+  VerifyKeyRotationOptions,
+  VerifyOwnershipTransferOptions,
+} from './robotics/lifecycle';
+
+// Robotics parity with the Python reference: ODD, human handover, PAD-120
+// validity witness, the verified snapshot freshness gate.
+export {
+  OPERATING_DOMAIN_TYPE,
+  ODD_CONFORMANCE_TYPE,
+  HUMAN_HANDOVER_TYPE,
+  HANDOVER_ACK_TYPE,
+  buildOddCredential,
+  verifyOddCredential,
+  checkInDomain,
+  ODD_DIMENSIONS,
+  buildOddConformance,
+  verifyOddConformance,
+  handoverInEnvelope,
+  buildHumanHandover,
+  verifyHumanHandover,
+  buildHandoverAck,
+  verifyHandoverAck,
+  SWARM_MEMBERSHIP_TYPE,
+  COLLECTIVE_ACTION_TYPE,
+  buildSwarmMembership,
+  verifySwarmMembership,
+  buildCollectiveAction,
+  verifyCollectiveAction,
+  CONTROL_HANDOFF_TYPE,
+  CONTROL_MODES,
+  buildControlHandoff,
+  verifyControlHandoff,
+  verifyControlChain,
+  controllerAt,
+  checkControlContinuity,
+} from './robotics/domain';
+export type { OddResult } from './robotics/domain';

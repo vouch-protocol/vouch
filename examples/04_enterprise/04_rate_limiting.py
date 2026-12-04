@@ -7,7 +7,8 @@ Prevent abuse of verification endpoints.
 Run: python 04_rate_limiting.py
 """
 
-from vouch import Signer, Verifier, generate_identity, MemoryRateLimiter, CompositeRateLimiter
+from vouch import Signer, Verifier, generate_identity
+from vouch.tools.ratelimit import MemoryRateLimiter, CompositeRateLimiter
 import asyncio
 
 print("⏱️ Rate Limiting")

@@ -25,6 +25,7 @@ import {
   PROFILES,
   type ConformanceReport,
 } from '../src';
+import { kd } from './robotics-test-keys';
 
 const VECTOR = JSON.parse(
   fs.readFileSync(
@@ -127,7 +128,7 @@ describe('conformance attestation round-trip', () => {
     expect(subject.conforms).toBe(true);
     expect(subject.reportDigest).toBe(VECTOR.expected_conformance_report_digest);
 
-    const res = verifyConformanceAttestation(cred, authority.pub);
+    const res = verifyConformanceAttestation(cred, kd(cred, authority.pub));
     expect(res.ok).toBe(true);
     expect(res.subject?.satisfiedCount).toBe(4);
   });
@@ -157,7 +158,7 @@ describe('conformance attestation round-trip', () => {
       robotDid: ROBOT,
       report,
     });
-    const res = verifyConformanceAttestation(cred, other.pub);
+    const res = verifyConformanceAttestation(cred, kd(cred, other.pub));
     expect(res.ok).toBe(false);
   });
 
@@ -176,7 +177,7 @@ describe('conformance attestation round-trip', () => {
     const subject = cred.credentialSubject as Record<string, unknown>;
     const embedded = subject.report as ConformanceReport;
     embedded.conforms = false;
-    const res = verifyConformanceAttestation(cred, authority.pub);
+    const res = verifyConformanceAttestation(cred, kd(cred, authority.pub));
     expect(res.ok).toBe(false);
   });
 

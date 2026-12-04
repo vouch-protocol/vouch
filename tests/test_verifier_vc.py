@@ -23,8 +23,9 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from jwcrypto import jwk
 from jwcrypto.common import base64url_decode
 
-from vouch import data_integrity, did_web, multikey, vc
-from vouch.async_verifier import AsyncVerifier
+from vouch.crypto import data_integrity, multikey
+from vouch.did import web as did_web
+from vouch import credential as vc
 from vouch.signer import Signer
 from vouch.verifier import (
     CredentialPassport,
@@ -352,8 +353,7 @@ async def test_async_verify_succeeds():
     cred = signer.sign(intent=_intent())
     pub = _ed25519_public_from_signer(signer)
 
-    av = AsyncVerifier(allow_did_resolution=False)
-    valid, passport = await av.verify(cred, public_key=pub)
+    valid, passport = await Verifier.averify(cred, public_key=pub, allow_did_resolution=False)
     assert valid is True
     assert passport.sub == signer.did
 
@@ -365,6 +365,5 @@ async def test_async_verify_rejects_tampered():
     cred["credentialSubject"]["intent"]["resource"] = "https://x.example.com/y"
     pub = _ed25519_public_from_signer(signer)
 
-    av = AsyncVerifier(allow_did_resolution=False)
-    valid, _ = await av.verify(cred, public_key=pub)
+    valid, _ = await Verifier.averify(cred, public_key=pub, allow_did_resolution=False)
     assert valid is False

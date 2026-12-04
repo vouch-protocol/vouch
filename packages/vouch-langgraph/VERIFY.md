@@ -1,33 +1,38 @@
-# vouch-langgraph: verification checklist (do this before publishing)
+# vouch-langgraph (retired): your verification checklist
 
-Nothing here has been published. Run these yourself, confirm each, then decide.
+This package is retired. Its code now ships in the main Vouch Protocol package as the
+`langgraph` extra, and its tests moved into the main suite (`tests/test_integration_langgraph_smoke.py`).
 
-## 1. Clean install
+## 1. Clean install of the replacement
 
 ```bash
 python -m venv /tmp/vouch-langgraph-test && source /tmp/vouch-langgraph-test/bin/activate
-pip install -e packages/vouch-langgraph   # pulls vouch-protocol
+pip install "vouch-protocol[langgraph]"
+python -c "import vouch.integrations.langgraph"
 ```
 
-## 2. Smoke tests
+Expect: the import succeeds.
+
+## 2. The retired package
+
+```bash
+pip install packages/vouch-langgraph
+python -c "import vouch_langgraph"
+```
+
+Expect: the install pulls in `vouch-protocol[langgraph]`, and the import raises an `ImportError`
+that names the extra and the new import path. The package holds no code.
+
+## 3. Smoke tests
 
 ```bash
 pip install pytest
-pytest packages/vouch-langgraph/tests -q
+pytest tests/test_integration_langgraph_smoke.py -q
 ```
-
-Expect: 4 passed. They check exports, that a protected tool call is signed,
-that a signed node issues a credential, and that a bare node still runs when no
-identity is resolved.
-
-## 3. Real graph (recommended)
-
-Wrap the tools in an actual LangGraph agent with `protect([...])`, decorate a
-node with `@sign_node`, run the graph, and confirm `current_credential()`
-returns a credential that `Verifier.verify_credential` accepts.
 
 ## 4. Build
 
 ```bash
-python -m build packages/vouch-langgraph
+pip install build && python -m build packages/vouch-langgraph
+unzip -l packages/vouch-langgraph/dist/*.whl   # confirm only the stub module is packaged
 ```

@@ -3,7 +3,7 @@
 import pytest
 
 from vouch import Signer, generate_identity
-from vouch.caveats import (
+from vouch.profiles.reasoning.caveats import (
     REASON_BROKEN_CHAIN,
     REASON_BUDGET_EXCEEDED,
     REASON_INVALID_LINK_PROOF,
@@ -168,7 +168,7 @@ class TestChainAndAccumulation:
             verify_capability([], {}.get, {})
 
     def test_a_trusted_start_is_required(self):
-        from vouch.caveats import REASON_UNTRUSTED_START
+        from vouch.profiles.reasoning.caveats import REASON_UNTRUSTED_START
 
         chain, keys, root = self._chain()
         ctx = {"action": "refund", "resource": "usd:<=200", "shipped": True, "amount": 120}
@@ -219,7 +219,7 @@ class TestLinkSecurity:
 
     def test_only_the_named_delegatee_can_issue_the_next_link(self):
         """The probe: a stranger (not the delegatee) issues a widened child."""
-        from vouch.caveats import REASON_NOT_DELEGATEE
+        from vouch.profiles.reasoning.caveats import REASON_NOT_DELEGATEE
 
         store, mgr, stranger, agent, keys = self._parties()
         root = self._root(store, mgr)
@@ -244,7 +244,7 @@ class TestLinkSecurity:
     def test_expired_link_fails(self):
         from datetime import datetime, timedelta, timezone
 
-        from vouch.caveats import REASON_EXPIRED
+        from vouch.profiles.reasoning.caveats import REASON_EXPIRED
 
         store, mgr, stranger, agent, keys = self._parties()
         root = self._root(store, mgr, valid_seconds=60)
@@ -255,7 +255,7 @@ class TestLinkSecurity:
         assert r == REASON_EXPIRED
 
     def test_link_without_expiry_fails(self):
-        from vouch.caveats import REASON_MALFORMED_LINK, _attach_proof
+        from vouch.profiles.reasoning.caveats import REASON_MALFORMED_LINK, _attach_proof
 
         store, mgr, stranger, agent, keys = self._parties()
         root = self._root(store, mgr)
@@ -287,7 +287,7 @@ class TestLinkSecurity:
         )
 
     def test_revoked_link_or_issuer_fails(self):
-        from vouch.caveats import REASON_REVOKED
+        from vouch.profiles.reasoning.caveats import REASON_REVOKED
 
         store, mgr, stranger, agent, keys = self._parties()
         root = self._root(store, mgr)

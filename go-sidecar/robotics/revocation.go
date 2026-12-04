@@ -75,25 +75,49 @@ func AttachCredentialStatus(cred map[string]any, s *signer.Signer, opts AttachSt
 // supplied status list. An empty statusPurpose defaults to revocation.
 //
 // The caller MUST verify the Data Integrity proof on statusListCredential before
-// calling this, exactly as for the agent-side status-list verify. Returns false
-// when the credential carries no matching status entry.
+// calling this. Returns false only when the credential carries no entry for the
+// purpose. When it carries one but none references this list, or the list is
+// not from the credential's issuer, it returns an error: the caller asked the
+// wrong list, which is never the same as "not revoked". Every matching entry
+// is checked; any set bit returns true.
 func CheckCredentialStatus(cred, statusListCredential map[string]any, statusPurpose string) (bool, error) {
 	if statusPurpose == "" {
 		statusPurpose = signer.StatusPurposeRevocation
 	}
-	referencedID, _ := statusListCredential["id"].(string)
 	entries, err := statusEntries(cred)
 	if err != nil {
 		return false, err
 	}
+	var forPurpose []map[string]any
 	for _, entry := range entries {
-		if p, _ := entry["statusPurpose"].(string); p != statusPurpose {
-			continue
+		if p, _ := entry["statusPurpose"].(string); p == statusPurpose {
+			forPurpose = append(forPurpose, entry)
 		}
-		if c, _ := entry["statusListCredential"].(string); c != referencedID {
-			continue
+	}
+	if len(forPurpose) == 0 {
+		return false, nil
+	}
+	referencedID, hasID := statusListCredential["id"].(string)
+	var matching []map[string]any
+	for _, entry := range forPurpose {
+		if c, ok := entry["statusListCredential"].(string); ok && hasID && c == referencedID {
+			matching = append(matching, entry)
 		}
-		return signer.VerifyStatus(entry, statusListCredential)
+	}
+	if len(matching) == 0 {
+		return false, &StatusError{"the credential has a status entry for this purpose, but none references this list"}
+	}
+	if IssuerID(statusListCredential["issuer"]) != IssuerID(cred["issuer"]) {
+		return false, &StatusError{"the status list is not from the credential's issuer"}
+	}
+	for _, entry := range matching {
+		set, err := signer.VerifyStatus(entry, statusListCredential)
+		if err != nil {
+			return false, err
+		}
+		if set {
+			return true, nil
+		}
 	}
 	return false, nil
 }

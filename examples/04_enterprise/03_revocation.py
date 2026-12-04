@@ -8,7 +8,7 @@ Run: python 03_revocation.py
 """
 
 import vouch
-from vouch import RevocationRecord, MemoryRevocationStore
+from vouch.status.registry import RevocationRecord, MemoryRevocationStore
 import asyncio
 import time
 

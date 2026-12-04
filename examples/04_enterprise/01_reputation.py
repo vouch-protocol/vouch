@@ -7,7 +7,8 @@ Track agent reputation based on behavior.
 Run: python 01_reputation.py
 """
 
-from vouch import Signer, Verifier, generate_identity, ReputationEngine, MemoryReputationStore
+from vouch import Signer, Verifier, generate_identity
+from vouch.profiles.reputation.engine import ReputationEngine, MemoryReputationStore
 import asyncio
 
 print("⭐ Reputation Engine")

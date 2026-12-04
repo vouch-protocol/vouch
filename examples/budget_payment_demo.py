@@ -17,7 +17,7 @@ Everything runs locally. No servers, no setup.
 """
 
 from vouch import Signer, generate_identity
-from vouch import budget as bud
+from vouch.profiles import budgets as bud
 
 G = "\033[92m"
 R = "\033[91m"
@@ -53,7 +53,11 @@ def main() -> None:
     print(f"{DIM}per transaction 100, daily 250, vendor cap 300 (USD){END}")
     print()
 
-    verifier = bud.BudgetVerifier(credential)
+    verifier = bud.BudgetVerifier(
+        credential,
+        public_key=principal.public_key_jwk,
+        agent_did="did:web:shopper-agent.example.com",
+    )
     vendor = "did:web:vendor.example.com"
 
     # Each mandate is the shape an AP2 mandate or an x402 requirement maps onto.
@@ -65,10 +69,8 @@ def main() -> None:
     ]
 
     for i, m in enumerate(mandates, 1):
-        v = verifier.check_payment(m["amount"], counterparty=m["payee"], currency=m["currency"])
+        v = verifier.check_and_record(m["amount"], counterparty=m["payee"], currency=m["currency"])
         print(f"  Payment {i}: {m['amount']:>6.0f} USD to vendor   {verdict(v)}")
-        if v.allowed:
-            verifier.record_payment(m["amount"], counterparty=m["payee"])
 
     print()
     print(DIM + "=" * 60 + END)

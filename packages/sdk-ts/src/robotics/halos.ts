@@ -26,13 +26,13 @@
  * new cryptography.
  */
 
-import * as crypto from 'crypto';
-
-import { verifyProof } from '../data-integrity';
 import type { Signer } from '../signer';
 import { VC_CONTEXT_V2, VOUCH_CONTEXT_V1 } from '../vc';
 
+import { type Keys, selfAttested, strictInt, verifyBound } from './verify';
+
 import { GENESIS_PREV_HASH, BlackBoxLog, verifyBlackboxChain } from './blackbox';
+import { lifetimeMs } from '../lifetime';
 
 export const HALOS_SAFETY_EVIDENCE_TYPE = 'HalosSafetyEvidenceCredential';
 
@@ -169,15 +169,15 @@ export async function buildSafetyEvidence(
     credentialSubject: subject,
   };
   if (opts.validSeconds !== undefined) {
-    credential.validUntil = iso(new Date(issued.getTime() + opts.validSeconds * 1000));
+    credential.validUntil = iso(new Date(issued.getTime() + lifetimeMs(opts.validSeconds)));
   }
   return robotSigner.attachProof(credential, { created: opts.created });
 }
 
 /**
- * Verify a HalosSafetyEvidenceCredential.
- *
- * Checks the robot's proof and that the issuer is the robot. When `entries` are
+ * Verify a HalosSafetyEvidenceCredential: the proof bound to the robot as
+ * issuer (who must also be credentialSubject.id), validFrom present and the
+ * window current, and entryCount a non-negative integer. When `entries` are
  * supplied, also checks that the black-box chain is intact, that its length
  * matches the sealed entry count, and that its head matches the sealed head, so
  * a truncated, extended, reordered, or tampered record is rejected. Returns
@@ -185,31 +185,21 @@ export async function buildSafetyEvidence(
  */
 export function verifySafetyEvidence(
   credential: Record<string, any>,
-  robotPublicKey: crypto.KeyObject,
-  opts: { entries?: Array<Record<string, any>> } = {}
+  robotKeys: Keys,
+  opts: { entries?: Array<Record<string, any>>; now?: Date | string } = {}
 ): { ok: boolean; subject?: Record<string, unknown> } {
-  const typeField = credential.type;
-  const types = Array.isArray(typeField) ? typeField : [typeField];
-  if (!types.includes(HALOS_SAFETY_EVIDENCE_TYPE)) return { ok: false };
-
-  if (robotPublicKey === null || robotPublicKey === undefined) return { ok: false };
-  try {
-    if (!verifyProof(credential, robotPublicKey)) return { ok: false };
-  } catch {
-    return { ok: false };
-  }
-
-  const subject = (credential.credentialSubject ?? {}) as Record<string, unknown>;
-  if (subject.id !== credential.issuer) return { ok: false };
-
+  const r = verifyBound(credential, robotKeys, HALOS_SAFETY_EVIDENCE_TYPE, 'from_required', opts.now);
+  if (!selfAttested(r)) return { ok: false };
+  const subject = r.subject;
+  const count = strictInt(subject.entryCount);
+  if (count === null || count < 0) return { ok: false };
   const entries = opts.entries;
   if (entries !== undefined) {
     if (!verifyBlackboxChain(entries).ok) return { ok: false };
-    if (entries.length !== subject.entryCount) return { ok: false };
+    if (entries.length !== count) return { ok: false };
     const head =
       entries.length > 0 ? (entries[entries.length - 1].entryHash as string) : GENESIS_PREV_HASH;
     if (head !== subject.blackboxHead) return { ok: false };
   }
-
   return { ok: true, subject };
 }

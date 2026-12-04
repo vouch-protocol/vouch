@@ -1,27 +1,29 @@
 /**
- * Example: Connect to Vouch Daemon
+ * Example: Connect to the signing sidecar
  *
- * The simplest example - check if the daemon is running.
+ * The simplest example: check that the sidecar is running and ask who it is.
+ * Start it first with `vouch sidecar --policy vouch-policy.json`.
  */
 
-import { VouchClient, VouchConnectionError } from '@vouch-protocol/sdk';
+import { SidecarClient, SidecarError } from '@vouch-protocol-official/sdk';
 
 async function main() {
-    // Create a client (uses default localhost:21000)
-    const client = new VouchClient();
+    // http://127.0.0.1:8877 unless VOUCH_SIDECAR_URL or the `url` option says otherwise
+    const sidecar = new SidecarClient();
 
     try {
-        // Connect to the daemon
-        const status = await client.connect();
+        const health = await sidecar.health();
+        console.log('The sidecar is running.');
+        console.log(`   Health: ${JSON.stringify(health)}`);
 
-        console.log('✅ Vouch Daemon is online!');
-        console.log(`   Version: ${status.version || 'unknown'}`);
-        console.log(`   Has Keys: ${status.has_keys}`);
-
+        const { did, verificationMethod } = await sidecar.did();
+        console.log(`   DID: ${did}`);
+        console.log(`   Verification method: ${verificationMethod}`);
     } catch (error) {
-        if (error instanceof VouchConnectionError) {
-            console.log('❌ Vouch Daemon is offline!');
-            console.log('   Start the daemon with: vouch-bridge');
+        if (error instanceof SidecarError && error.status === 0) {
+            // status 0 means no answer at all
+            console.log('The sidecar is not running.');
+            console.log('   Start it with: vouch sidecar --policy vouch-policy.json');
         } else {
             throw error;
         }

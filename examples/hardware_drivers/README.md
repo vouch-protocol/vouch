@@ -1,18 +1,18 @@
 # Reference hardware drivers for the Vouch disconnected-edge seam
 
-The Vouch disconnected-edge trust primitives (`vouch.robotics.presence`,
+The Vouch Protocol disconnected-edge trust primitives (`vouch.profiles.robotics.presence`,
 `localization`, `edge_trust`, `freshness`, …) are deterministic verifier
-predicates over signed **measurements**. Where those measurements come from —
+predicates over signed **measurements**. Where those measurements come from -
 a ranging radio, a laser terminal's attitude, a navigation fix, a clock, a
-radiation monitor, a relay's epoch counter — is platform-specific. That boundary
-is `vouch.robotics.hardware`: a set of typed Protocols your drivers implement.
+radiation monitor, a relay's epoch counter - is platform-specific. That boundary
+is `vouch.profiles.robotics.hardware`: a set of typed Protocols your drivers implement.
 
 This directory is a **skeleton you copy and fill in**. The trust logic never
 changes; you only supply device reads.
 
 ## What you implement
 
-Each Protocol in `vouch.robotics.hardware` (mirrored as a stub in `drivers.py`):
+Each Protocol in `vouch.profiles.robotics.hardware` (mirrored as a stub in `drivers.py`):
 
 | Protocol | Method(s) | Typical source |
 | --- | --- | --- |
@@ -24,7 +24,7 @@ Each Protocol in `vouch.robotics.hardware` (mirrored as a stub in `drivers.py`):
 | `EpochSource` | `current_epoch()` | DTN control plane / relay beacon |
 | `IntegrityMonitor` | `cumulative_risk()`, `metrics()` | dosimeter, ECC/SEU counters |
 
-The Protocols are `runtime_checkable`, so you do **not** need to inherit anything —
+The Protocols are `runtime_checkable`, so you do **not** need to inherit anything -
 matching the method signatures is enough. `isinstance(MyRadio(), RangeSensor)` is
 `True` for any class with the right method.
 
@@ -45,7 +45,7 @@ matching the method signatures is enough. `isinstance(MyRadio(), RangeSensor)` i
    [`examples/hardware_seam_demo.py`](../hardware_seam_demo.py):
 
    ```python
-   from vouch.robotics import capture_presence_attestation, verify_presence_live
+   from vouch.profiles.robotics import capture_presence_attestation, verify_presence_live
 
    att = capture_presence_attestation(
        signer, peer_did=peer, nonce=nonce,

@@ -39,8 +39,8 @@ from typing import Any, Dict, List, Optional
 from urllib.parse import urlsplit
 
 from vouch import Verifier
-from vouch.revocation import HTTPRevocationStore, RevocationUnavailable
-from vouch.status_list_fetcher import StatusListFetcher
+from vouch.status.registry import HTTPRevocationStore, RevocationUnavailable
+from vouch.net.fetch import StatusListFetcher
 
 LIVE_HOST = "revocation.vouch-protocol.com"
 OFFLINE_HINT = (
@@ -268,7 +268,7 @@ class OfflineRegistry:
     def __init__(self, seed: bytes = OFFLINE_SEED, host: str = OFFLINE_HOST) -> None:
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-        from vouch.status_list import StatusList
+        from vouch.status.list import StatusList
 
         self.host = host
         self.base = f"https://{host}"
@@ -297,7 +297,7 @@ class OfflineRegistry:
     def _multikey(self, signer: str) -> str:
         from cryptography.hazmat.primitives import serialization
 
-        from vouch import multikey
+        from vouch.crypto import multikey
 
         raw = (
             self.keys[signer]
@@ -332,7 +332,7 @@ class OfflineRegistry:
         }
 
     def _sign(self, document: Dict[str, Any], signer: str, created: datetime) -> Dict[str, Any]:
-        from vouch import data_integrity
+        from vouch.crypto import data_integrity
 
         proof = data_integrity.build_proof(
             document, self.keys[signer], f"{self.did_of(signer)}#key-1", created=created
@@ -340,7 +340,7 @@ class OfflineRegistry:
         return {**document, "proof": proof}
 
     def _signed_list(self, status_list: Any, name: str, start: datetime, end: datetime) -> Dict:
-        from vouch.status_list import build_status_list_credential
+        from vouch.status.list import build_status_list_credential
 
         unsigned = build_status_list_credential(
             issuer_did=self.did,
@@ -504,7 +504,7 @@ class OfflineRegistry:
     # -- verification, with no network --------------------------------------------
 
     def _key_for(self, did: str) -> Any:
-        from vouch.did_web import DIDDocument
+        from vouch.did.web import DIDDocument
 
         path = (
             "/.well-known/did.json"
@@ -536,7 +536,7 @@ class OfflineRegistry:
 
 
 def _status_entry(list_url: str, index: int) -> Dict[str, Any]:
-    from vouch.status_list import build_status_list_entry
+    from vouch.status.list import build_status_list_entry
 
     return build_status_list_entry(status_list_credential=list_url, status_list_index=index)
 

@@ -32,7 +32,7 @@ python scripts/remint_root_grants.py --key-file /path/to/root-key.json
 ```
 
 The key can also come from the local keystore (`--identity`), or from
-`VOUCH_PRIVATE_KEY`. A locked identity opens with `VOUCH_KEY_PASSPHRASE`, or
+`VOUCH_KEY`. A locked identity opens with `VOUCH_KEY_PASSPHRASE`, or
 asks for the passphrase.
 
 To sign everything with a post-quantum proof as well:

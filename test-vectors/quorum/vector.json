@@ -1,6 +1,6 @@
 {
   "description": "Validator-quorum vectors (Specification 11.6). A 2-of-3 quorum over three validators with differing trust params and scopes. On approval the aggregate SessionVoucher uses min(initialTrust), max(decayLambda) and the intersection of scopes, with issuer set to the approving DIDs; its id/validFrom/validUntil come from the pinned clock and UUID. The rejection case breaks the canary chain so votes fall below the threshold.",
-  "module": "vouch.quorum",
+  "module": "vouch.heartbeat.quorum",
   "spec_reference": "Specification 11.6",
   "version": "1.0",
   "pinned": {
@@ -69,13 +69,14 @@
             "uC4UoZWWmcYWDm0hYeMKZv1vG1vghW7vlrAApKQvVbbU",
             "uMqMqGgdYgPMaR_FhOasbwI1Q_tcNQ8iuXswPtN3Mrg8"
           ],
+          "predecessor": "genesis",
           "proof": {
             "type": "DataIntegrityProof",
             "cryptosuite": "eddsa-jcs-2022",
             "created": "2026-01-01T00:00:00Z",
             "verificationMethod": "did:web:agent.example.com#key-1",
             "proofPurpose": "assertionMethod",
-            "proofValue": "z4SYVmKkPdpaMB592tbvqHHLPBKST2SVo6owps5fFaVWzHR2AD9YBdSNmFJPm1E4xXaCNUU8QSMhUmt6q6CsBc59F"
+            "proofValue": "z5CJCYBqWz9tkGsKpbHLrqRYH22nBf6cu8jNy5VAtyivsxgLFDYx1L7og3YxcHHWBMxL8TYRByJGpxKc3AdH8USV9"
           }
         }
       },
@@ -113,7 +114,8 @@
             "maxTtl": 3600,
             "scope": [
               "agent_actions"
-            ]
+            ],
+            "sessionId": "urn:uuid:00000000-0000-4000-8000-0000000000c1"
           }
         }
       }

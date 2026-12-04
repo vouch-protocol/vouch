@@ -32,6 +32,11 @@ public final class Vouch {
         Pointer vouch_verify_status(String csJson, String slJson, PointerByReference err);
         Pointer vouch_replay_key(String issuer, String proofValue, PointerByReference err);
         Pointer vouch_grant_digest(String grantJson, PointerByReference err);
+        Pointer vouch_authority_state_digest(String credentialJson, PointerByReference err);
+        Pointer vouch_verify_authority_state_bound(String credentialJson, String requestJson, PointerByReference err);
+        Pointer vouch_voucher_authority(String voucherJson, PointerByReference err);
+        Pointer vouch_check_attached_authority_state(String stateJson, String requestJson, PointerByReference err);
+        Pointer vouch_verify_equivocation_proof(String proofJson, String publicKey, PointerByReference err);
         Pointer vouch_parse_did_webvh(String did, PointerByReference err);
         Pointer vouch_verify_did_webvh_log(String requestJson, PointerByReference err);
         Pointer vouch_verify_with_did_webvh_log(String requestJson, PointerByReference err);
@@ -136,6 +141,36 @@ public final class Vouch {
         return take(LIB.vouch_grant_digest(grantJson, err), err);
     }
 
+    /** The content digest of an AuthorityState: "u" + base64url_nopad(0x12 0x20 || SHA-256(JCS(credential without proof))), what a heartbeat signs as authorityStateDigest and a SessionVoucher records. Text that names a key twice is refused. */
+    public static String authorityStateDigest(String credentialJson) {
+        PointerByReference err = new PointerByReference();
+        return take(LIB.vouch_authority_state_digest(credentialJson, err), err);
+    }
+
+    /** Verify an AuthorityState under its own issuer's key. requestJson is {trustedAuthorities?, publicKeyB64?, issuerDid?, nowIso, clockSkewSeconds?}: trustedAuthorities is {DID: base64 key, or null for a did:key} or a list of did:key DIDs. Returns JSON {valid, passport}. */
+    public static String verifyAuthorityStateBound(String credentialJson, String requestJson) {
+        PointerByReference err = new PointerByReference();
+        return take(LIB.vouch_verify_authority_state_bound(credentialJson, requestJson, err), err);
+    }
+
+    /** A SessionVoucher's authority fields: JSON {authority, problem}. The four fields are all or nothing; a lone authorityEpoch counts as no authority. */
+    public static String voucherAuthority(String voucherJson) {
+        PointerByReference err = new PointerByReference();
+        return take(LIB.vouch_voucher_authority(voucherJson, err), err);
+    }
+
+    /** Check the AuthorityState attached to a call (null for none) against requestJson {trustedAuthorities, voucher?, caller?, nowIso, clockSkewSeconds?}. Returns JSON {ok, reason, passport}; reasons authority_state_missing, authority_issuer_untrusted, authority_state_digest_mismatch. */
+    public static String checkAttachedAuthorityState(String stateJson, String requestJson) {
+        PointerByReference err = new PointerByReference();
+        return take(LIB.vouch_check_attached_authority_state(stateJson, requestJson, err), err);
+    }
+
+    /** Check a heartbeat equivocation proof against the agent's key (a did:key DID or the raw key in base64). Returns JSON {valid, reason}. */
+    public static String verifyEquivocationProof(String proofJson, String publicKey) {
+        PointerByReference err = new PointerByReference();
+        return take(LIB.vouch_verify_equivocation_proof(proofJson, publicKey, err), err);
+    }
+
     /** A did:webvh DID (DIF did:webvh v1.0) split into its parts: JSON {"scid", "host", "port", "path", "url"}, where url is the HTTPS URL of the DID's log (did.jsonl), or {"error": {"code", "text"}} for a refused DID. The core never fetches: fetch the log from url (https only, no redirects, a size cap). */
     public static String parseDidWebvh(String did) {
         PointerByReference err = new PointerByReference();
@@ -205,7 +240,7 @@ public final class Vouch {
         return array.toString();
     }
 
-    /** Verify every proof shape: one eddsa-jcs-2022 proof, a proof set (Ed25519 and ML-DSA-44) or the earlier composite proof (pass the ML-DSA-44 key, or null; a supplied key means post-quantum is required). requirePostQuantum also requires it of every grant. Status and replay are the caller's. */
+    /** Verify every proof shape: one eddsa-jcs-2022 proof or a proof set (Ed25519 and ML-DSA-44; pass the ML-DSA-44 key, or null, and a supplied key means post-quantum is required). The earlier composite proof is refused. requirePostQuantum also requires it of every grant. Status and replay are the caller's. */
     public static String verifyWithKeys(String credentialJson, String ed25519PublicB64, String mldsaPublicB64, String nowIso, long clockSkewSeconds, String rootsJson, boolean requirePostQuantum) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_verify_with_keys(credentialJson, ed25519PublicB64, mldsaPublicB64, nowIso, clockSkewSeconds, rootsJson, requirePostQuantum ? 1 : 0, err), err);
