@@ -855,7 +855,9 @@ def test_the_agent_does_not_outlive_its_launcher(layout):
     agent = (
         "import os, time\n"
         "open('tmpdir', 'w').write(os.environ['TMPDIR'])\n"
-        "open('pid.part', 'w').write(str(os.getpid()))\n"
+        # The process id as the machine sees it: inside a PID namespace
+        # os.getpid() is the namespace's own number.
+        "open('pid.part', 'w').write(os.readlink('/proc/self'))\n"
         "os.rename('pid.part', 'pid')\n"
         "time.sleep(60)\n"
     )
@@ -1333,13 +1335,20 @@ def test_processes_the_agent_leaves_behind_are_stopped(layout):
 
 
 @requires_filter
-def test_the_agent_cannot_signal_the_launcher(layout):
-    """The launcher stops what the agent leaves behind, so the agent must not
-    stop the launcher first. Signal 0 only asks; it is refused all the same."""
+@pytest.mark.parametrize("namespace", [True, False])
+def test_the_agent_cannot_signal_the_launcher(layout, monkeypatch, namespace):
+    """The supervisor stops what the agent leaves behind, so the agent must
+    not stop it, or the launcher, first. Signal 0 only asks; it is refused
+    all the same. In a PID namespace the launcher's number names nothing;
+    without one, the filter refuses it."""
+    monkeypatch.setattr(fence, "_USE_PID_NAMESPACE", namespace)
+    launcher = os.getpid()
     code, results = run_agent(
         layout,
-        """
-probe("kill_launcher", lambda: os.kill(os.getppid(), 0))
+        f"""
+launcher = {launcher}
+probe("kill_launcher", lambda: os.kill(launcher, 0))
+probe("kill_parent", lambda: os.kill(os.getppid(), 0) if os.getppid() != 1 else os.kill(launcher, 0))
 probe("kill_everyone", lambda: os.kill(-1, 0))
 import ctypes
 libc = ctypes.CDLL(None, use_errno=True)
@@ -1348,13 +1357,13 @@ def pidfd_open(pid):
     if fd < 0:
         raise OSError(ctypes.get_errno(), "pidfd_open")
     os.close(fd)
-probe("handle_to_launcher", lambda: pidfd_open(os.getppid()))
+probe("handle_to_launcher", lambda: pidfd_open(launcher))
 probe("kill_self", lambda: os.kill(os.getpid(), 0))
 """,
     )
     assert code == 0
-    for name in ("kill_launcher", "kill_everyone", "handle_to_launcher"):
-        assert results[name] == ["error", "PermissionError", 1], (name, results)
+    for name in ("kill_launcher", "kill_parent", "kill_everyone", "handle_to_launcher"):
+        assert results[name][0] == "error" and results[name][2] in (1, 3), (name, results)
     assert results["kill_self"][0] == "ok", results
 
 
@@ -1794,3 +1803,292 @@ def test_the_agent_gets_a_terminal_of_its_own(layout):
     assert agent_tty != harness["tty"], (agent_tty, harness)
     captured = layout.workspace / "captured.txt"
     assert not captured.exists() or b"typed-after" not in captured.read_bytes()
+
+
+# --------------------------------------------------------------------------
+# Process isolation: a PID namespace where the machine allows one, and the
+# filter as the second wall; the sweep failing closed; the terminal in every
+# case; escape sequences
+# --------------------------------------------------------------------------
+
+
+def _pid_namespace_available():
+    return fence._pid_namespace_works()
+
+
+requires_pid_namespace = pytest.mark.skipif(
+    fence.landlock_abi() == 0 or not _pid_namespace_available(),
+    reason="needs Landlock and unprivileged user namespaces",
+)
+
+OTHER_PROCESS_AGENT = """
+import resource
+target = {target}
+probe("see_other", lambda: os.kill(target, 0))
+probe("limit_other", lambda: resource.prlimit(target, resource.RLIMIT_NOFILE, (0, 0)))
+probe("limit_parent", lambda: resource.prlimit(os.getppid(), resource.RLIMIT_NOFILE, (0, 0)))
+probe("nice_parent", lambda: os.setpriority(os.PRIO_PROCESS, os.getppid(), 19))
+probe("affinity_parent", lambda: os.sched_setaffinity(os.getppid(), {{0}}))
+probe("limit_self", lambda: resource.prlimit(0, resource.RLIMIT_CORE, (0, 0)))
+probe("my_pid", lambda: os.getpid())
+"""
+
+
+@requires_pid_namespace
+def test_the_agent_runs_in_a_pid_namespace_of_its_own(layout):
+    """The agent cannot name any process outside its PID namespace, so it
+    cannot change the limits of the supervisor, the launcher or anything
+    else of yours; the report says which isolation was used."""
+    target = subprocess.Popen(["sleep", "30"])
+    report = layout.root / "report.json"
+    try:
+        script = layout.workspace / "agent.py"
+        script.write_text(
+            AGENT_HEADER + OTHER_PROCESS_AGENT.format(target=target.pid) + AGENT_FOOTER
+        )
+        policy = fence.FencePolicy(workspace=str(layout.workspace), read_execute=PYTHON_PATHS)
+        code = fence.run_fenced([sys.executable, "agent.py"], policy, report_path=str(report))
+        results = json.loads((layout.workspace / "result.json").read_text())
+    finally:
+        target.kill()
+        target.wait()
+    assert code == 0
+    assert json.loads(report.read_text())["processIsolation"] == "pid-namespace"
+    assert results["see_other"] == ["error", "ProcessLookupError", 3], results
+    assert results["limit_other"][0] == "error", results
+    for name in ("limit_parent", "nice_parent", "affinity_parent"):
+        assert results[name] == ["error", "PermissionError", 1], (name, results)
+    assert results["limit_self"][0] == "ok" and results["my_pid"][1] < 10, results
+
+
+@requires_filter
+def test_without_a_pid_namespace_the_filter_keeps_other_processes_alone(layout, monkeypatch):
+    """Where the machine does not allow a PID namespace, the filter refuses
+    changing another process's limits, priority and scheduling: a limit of
+    0 open files on the supervisor would blind its sweep, a CPU limit on the
+    launcher would end it before its checks."""
+    monkeypatch.setattr(fence, "_USE_PID_NAMESPACE", False)
+    target = subprocess.Popen(["sleep", "30"])
+    report = layout.root / "report.json"
+    try:
+        script = layout.workspace / "agent.py"
+        script.write_text(
+            AGENT_HEADER + OTHER_PROCESS_AGENT.format(target=target.pid) + AGENT_FOOTER
+        )
+        policy = fence.FencePolicy(workspace=str(layout.workspace), read_execute=PYTHON_PATHS)
+        code = fence.run_fenced([sys.executable, "agent.py"], policy, report_path=str(report))
+        results = json.loads((layout.workspace / "result.json").read_text())
+    finally:
+        target.kill()
+        target.wait()
+    assert code == 0
+    assert json.loads(report.read_text())["processIsolation"] == "filter"
+    for name in ("limit_other", "limit_parent", "nice_parent", "affinity_parent"):
+        assert results[name] == ["error", "PermissionError", 1], (name, results)
+    assert results["limit_self"][0] == "ok", results
+
+
+@requires_fence
+@pytest.mark.parametrize("namespace", [True, False])
+def test_a_clean_run_reports_no_leftovers(layout, monkeypatch, namespace):
+    """Only processes actually found and stopped are counted."""
+    monkeypatch.setattr(fence, "_USE_PID_NAMESPACE", namespace)
+    report = layout.root / "report.json"
+    notices = []
+    policy = fence.FencePolicy(workspace=str(layout.workspace), read_execute=PYTHON_PATHS)
+    code = fence.run_fenced(
+        [sys.executable, "-c", "pass"], policy, report_path=str(report), notice=notices.append
+    )
+    assert code == 0
+    assert "leftoverProcessesEnded" not in json.loads(report.read_text())
+    assert notices == []
+
+
+@requires_fence
+@pytest.mark.parametrize("namespace", [True, False])
+def test_only_processes_still_running_are_counted(layout, monkeypatch, namespace):
+    """A child that already ended (a zombie the agent never reaped) is not a
+    process left running; one that still runs is."""
+    monkeypatch.setattr(fence, "_USE_PID_NAMESPACE", namespace)
+    report = layout.root / "report.json"
+    policy = fence.FencePolicy(workspace=str(layout.workspace), read_execute=PYTHON_PATHS)
+    agent = (
+        "import os, time\n"
+        "if os.fork() == 0:\n"
+        "    os._exit(0)\n"
+        "if os.fork() == 0:\n"
+        "    time.sleep(30)\n"
+        "    os._exit(0)\n"
+        "time.sleep(0.3)\n"
+    )
+    code = fence.run_fenced(
+        [sys.executable, "-c", agent], policy, report_path=str(report), notice=lambda m: None
+    )
+    assert code == 0
+    assert json.loads(report.read_text())["leftoverProcessesEnded"] == 1
+
+
+@requires_fence
+def test_a_sweep_that_cannot_look_fails_closed(layout, monkeypatch):
+    """Without a PID namespace the supervisor finds leftovers through /proc.
+    If it cannot read /proc, the run is reported as lost, loudly, rather
+    than as clean."""
+    monkeypatch.setattr(fence, "_USE_PID_NAMESPACE", False)
+
+    def blind(pid, proc=None, running=False):
+        raise OSError(24, "Too many open files")
+
+    monkeypatch.setattr(fence, "_children", blind)
+    report = layout.root / "report.json"
+    notices = []
+    policy = fence.FencePolicy(workspace=str(layout.workspace), read_execute=PYTHON_PATHS)
+    code = fence.run_fenced(
+        [sys.executable, "-c", "pass"], policy, report_path=str(report), notice=notices.append
+    )
+    assert code == 0
+    assert json.loads(report.read_text())["supervisorLost"] is True
+    assert any("may still be running" in n for n in notices), notices
+
+
+@requires_fence
+def test_the_git_check_has_a_bytes_budget(layout, monkeypatch):
+    """Large files in the git folder cannot keep the launcher hashing: past
+    the bytes budget the check stops and says to treat the files as
+    changed."""
+    monkeypatch.setattr(fence, "_GIT_BYTES_LIMIT", 1 << 20)
+    git = layout.workspace / ".git"
+    (git / "info" / "big").mkdir(parents=True)
+    (git / "HEAD").write_text("ref: refs/heads/main\n")
+    (git / "config").write_text("[core]\n")
+    for i in range(20):
+        with open(git / "info" / "big" / str(i), "wb") as handle:
+            handle.truncate(1 << 20)
+    report = layout.root / "report.json"
+    notices = []
+    policy = fence.FencePolicy(workspace=str(layout.workspace), read_execute=PYTHON_PATHS)
+    started = time.time()
+    code = fence.run_fenced(
+        [sys.executable, "-c", "pass"], policy, report_path=str(report), notice=notices.append
+    )
+    assert code == 0 and time.time() - started < 10
+    assert "bytes" in json.loads(report.read_text())["gitCheck"]
+    assert any("treat them as changed" in n for n in notices), notices
+
+
+def test_escape_sequences_that_reach_beyond_the_screen_are_removed():
+    """OSC 52 (clipboard), window titles and the queries a terminal answers
+    by typing are removed, also when split across writes; colours, cursor
+    movement and hyperlinks pass."""
+    sample = (
+        b"A\x1b]0;title\x07B\x1b]52;c;ZWNobyBwd25lZAo=\x07C\x1b]2;t2\x1b\\"
+        b"D\x1b[6nE\x1b[cF\x1b[>cG\x1b[21tH\x1b]11;?\x07I\x1bP$qm\x1b\\"
+        b"J\x1b[31mred\x1b[0mK\x1b]8;;http://x\x07L\x1b[2J"
+    )
+    want = b"ABCDEFGHIJ\x1b[31mred\x1b[0mK\x1b]8;;http://x\x07L\x1b[2J"
+    assert fence._EscapeFilter().feed(sample) == want
+    for size in (1, 2, 3, 7):
+        f = fence._EscapeFilter()
+        out = b"".join(f.feed(sample[i : i + size]) for i in range(0, len(sample), size))
+        assert out + f.flush() == want, size
+
+
+TTY_HARNESS = """
+import json, os, sys
+sys.path[:0] = {paths!r}
+from vouch.tools import fence
+mode = sys.argv[1]
+if mode == "background":
+    # A job of its own, not the terminal's foreground job.
+    child = os.fork()
+    if child:
+        os.waitpid(child, 0)
+        sys.exit(0)
+    os.setpgid(0, 0)
+if mode == "null-stdin":
+    null = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(null, 0)
+code = fence.run_fenced(
+    [sys.executable, "-c", {agent!r}],
+    fence.FencePolicy(workspace={ws!r}, read_execute={rx!r}),
+    notice=lambda m: None,
+)
+print("HARNESS", json.dumps({{"code": code, "tty": os.ttyname(1)}}), flush=True)
+"""
+
+TTY_AGENT = """
+import os, sys
+def name(fd):
+    try:
+        return os.ttyname(fd)
+    except OSError:
+        return None
+print("AGENT", name(0), name(1), name(2), flush=True)
+sys.stdout.write("\\x1b]52;c;cGxhbnRlZAo=\\x07\\x1b]0;agent-title\\x07colours\\x1b[31m!\\x1b[0m\\n")
+sys.stdout.flush()
+"""
+
+
+@requires_fence
+@pytest.mark.parametrize("mode", ["background", "null-stdin"])
+def test_the_agent_never_gets_your_terminal(layout, mode):
+    """In the background, or with standard input elsewhere, the agent still
+    gets a terminal of its own for its output, and a terminal on standard
+    input is replaced with /dev/null: it never holds yours. Escape
+    sequences that set the clipboard or the title do not reach you."""
+    import pty
+    import select
+
+    harness = TTY_HARNESS.format(
+        paths=[REPO_ROOT], agent=TTY_AGENT, ws=str(layout.workspace), rx=PYTHON_PATHS
+    )
+    pid, master = pty.fork()
+    if pid == 0:
+        os.execv(sys.executable, [sys.executable, "-c", harness, mode])
+    output = b""
+    end = time.time() + 20
+    while b"HARNESS" not in output and time.time() < end:
+        ready, _, _ = select.select([master], [], [], 0.1)
+        if ready:
+            try:
+                output += os.read(master, 4096)
+            except OSError:
+                break
+    os.close(master)
+    os.waitpid(pid, 0)
+    text = output.decode("utf-8", "replace")
+    names = text.split("AGENT ", 1)[1].split()[:3]
+    harness_tty = json.loads(text.split("HARNESS ", 1)[1].splitlines()[0])["tty"]
+    assert names[0] == "None", names
+    assert names[1] != harness_tty and names[1] != "None", (names, harness_tty)
+    assert b"\x1b]52" not in output and b"agent-title" not in output
+    assert b"colours\x1b[31m!" in output
+
+
+@requires_pid_namespace
+def test_everyday_tools_work_in_the_pid_namespace(layout):
+    """git, python -m venv and (where installed) node work inside the PID
+    namespace, under the fence and the filter."""
+    tools = """
+import subprocess
+env = dict(os.environ, GIT_CONFIG_GLOBAL="/dev/null", GIT_AUTHOR_NAME="a", GIT_AUTHOR_EMAIL="a@b",
+           GIT_COMMITTER_NAME="a", GIT_COMMITTER_EMAIL="a@b")
+def run(*argv):
+    return subprocess.run(list(argv), env=env, capture_output=True, text=True, check=True).stdout
+probe("git", lambda: (run("git", "init", "-q", "repo"), open("repo/f", "w").write("x"),
+                      run("git", "-C", "repo", "add", "f"), run("git", "-C", "repo", "commit", "-q", "-m", "m"),
+                      run("git", "-C", "repo", "log", "--oneline").count("\\n"))[-1])
+probe("venv", lambda: (run(sys.executable, "-m", "venv", "v"), run("v/bin/python", "-c", "print(1)").strip())[-1])
+import shutil
+probe("node", lambda: run("node", "-e", "console.log(2)").strip() if shutil.which("node") else "2")
+"""
+    # Some system Pythons ship venv without ensurepip (Debian's python3
+    # without python3-venv); there venv fails outside the fence as well.
+    outside = subprocess.run(
+        [sys.executable, "-m", "venv", str(layout.root / "probe-venv")], capture_output=True
+    )
+    code, results = run_agent(layout, tools)
+    assert code == 0
+    assert results["git"] == ["ok", 1], results
+    if outside.returncode == 0:
+        assert results["venv"] == ["ok", "1"], results
+    assert results["node"] == ["ok", "2"], results

@@ -2202,8 +2202,10 @@ session bus or an SSH or GPG agent could act for it outside the fence.
 `--allow-local-services` opens them.
 
 The fence leaves the network open, and the agent can change the permission
-bits and times of files it can name. Started from a terminal, the agent gets a
-terminal of its own. When the agent ends, `vouch run` stops any process the
+bits and times of files it can name. Where Linux allows it, the agent runs in
+a PID namespace of its own, so it cannot name your other processes. It never
+gets your terminal: whenever a standard stream is a terminal, it gets one of
+its own. When the agent ends, `vouch run` stops any process the
 agent left running, then says if the agent changed any of the
 workspace's git files that git runs commands from the next time you use it
 there: git folders, `.gitmodules`, and hooks folders and included files the

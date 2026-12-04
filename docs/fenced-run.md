@@ -65,27 +65,60 @@ Two more things happen before the agent starts:
   unconnected one would let the agent reach a local service without making a
   socket. `--allow-local-services` lets one through.
 
+Your other programs stay out of the agent's reach as processes too. Where
+Linux lets an ordinary user make one, the agent runs in a process-number space
+(a PID namespace, inside a user namespace that maps you to yourself) of its
+own: it cannot name `vouch run`, its supervisor or any other process of yours,
+so it cannot signal them, change their limits or priority, or reach into them.
+When the agent ends, the kernel ends everything it started. Inside, the agent
+sees small process numbers of its own (it is usually number 2), and files that
+belong to other users, such as root's, show the owner `nobody`; access works as
+before. A `/proc` you give the agent still shows the machine's process numbers:
+`/proc/self` names the agent, `/proc/<its own number>` does not. Ubuntu
+24.04's AppArmor rule against unprivileged user namespaces,
+`kernel.unprivileged_userns_clone=0` and `user.max_user_namespaces=0` turn
+this off; the report says which isolation was used, as
+`"processIsolation": "pid-namespace"` or `"filter"`.
+
+Either way, the system call filter is a second wall: the agent cannot signal
+`vouch run` or its supervisor, take a handle to either, have the kernel signal
+them for it through signal-driven I/O, or change the resource limits, nice
+value, disk priority or scheduling of any process but itself.
+
 When the agent ends, `vouch run` stops every process it started that is still
 running, before it returns. Each run has a small supervisor process of its
-own, which starts the agent and watches the agent's whole process tree
-(Linux's child subreaper), so a process that detached itself, in a session of
-its own or by forking twice, is stopped too, and none outlives the run to read
-what you type next or to change files after the checks below. The supervisor
-stops only the agent's processes: other runs in the same program, and the
-program's own child processes, are left alone. The report counts the stopped
-ones as `leftoverProcessesEnded`, and `vouch run` says so. The agent cannot
-signal the launcher or the supervisor, take a handle to either, or have the
-kernel signal them for it through signal-driven I/O, to stop them first. If
-the supervisor ends early all the same, `vouch run` says so, and the report
-says `"supervisorLost": true`.
+own, which starts the agent. In a PID namespace the kernel ends the agent's
+processes; without one, the supervisor watches the agent's whole process tree
+(Linux's child subreaper) through a `/proc` it opened before the agent started,
+so a process that detached itself, in a session of its own or by forking
+twice, is stopped too. None outlives the run to read what you type next or to
+change files after the checks below. Only the agent's processes are stopped:
+other runs in the same program, and the program's own child processes, are
+left alone. The report counts the processes that were still running and were
+stopped as `leftoverProcessesEnded`, and `vouch run` says so. If the
+supervisor ends early, or cannot look for leftovers, `vouch run` says that
+processes the agent started may still be running, and the report says
+`"supervisorLost": true`.
 
-When you start `vouch run` from a terminal, the agent gets a terminal of its
-own (a pseudo-terminal) that `vouch run` owns, instead of yours. What you type
-reaches the agent and what it writes reaches you, the window size follows
-yours, and Ctrl-C reaches the agent. When the agent ends, `vouch run` closes
-that terminal and puts yours back as it was, so nothing the agent started can
-read what you type afterwards. Ctrl-Z is passed on to the agent as a
-keystroke rather than stopping it.
+The agent never gets your terminal. When any of its standard input, output
+and error is a terminal, it gets a terminal of its own (a pseudo-terminal)
+that `vouch run` owns instead:
+
+- started in the foreground with standard input on the terminal, what you
+  type reaches the agent and what it writes reaches you, the window size
+  follows yours, and Ctrl-C reaches the agent. Ctrl-Z is passed on to the
+  agent as a keystroke rather than stopping it;
+- otherwise (in the background, or with standard input from a file or a
+  pipe), what the agent writes reaches you, and a terminal on standard input
+  is replaced with `/dev/null`.
+
+When the agent ends, `vouch run` closes that terminal and puts yours back as
+it was, so nothing the agent started can read what you type afterwards. On the
+way, it removes the escape sequences that reach beyond the screen: setting
+your clipboard (OSC 52), setting the window or icon title (OSC 0, 1 and 2),
+and the queries a terminal answers by typing into its input (device status
+and attributes, window and colour reports, DECRQSS). Colours, cursor
+movement and links pass.
 
 ### What else the fence refuses
 
@@ -100,6 +133,9 @@ your other programs without those checks:
   signal (`F_SETSIG`), and choosing who gets the signals (`F_SETOWN`,
   `F_SETOWN_EX`, `FIOSETOWN`, `SIOCSPGRP`). Otherwise the kernel would send
   any signal the agent picks, SIGKILL included, to a process it names;
+- changing another process's resource limits (`prlimit`), nice value
+  (`setpriority`), disk priority (`ioprio_set`) or scheduling (`sched_set*`):
+  only its own, named as process 0. Reading another process's limits works;
 - making, snapshotting or removing a btrfs or bcachefs subvolume, and
   changing a btrfs subvolume's flags or received-from record. A subvolume
   looks like a folder, but these commands skip the folder checks: a snapshot
@@ -208,8 +244,8 @@ These stay open, and the agent can use them:
   files, hooks, `info`, submodule and worktree configuration, included
   files, the hooks folder) are recorded first; the rest of each git folder
   after them, up to 20,000 files. The whole check has one budget: 15
-  seconds, and 2,000 configuration files read, each file read once however
-  it is named. If the check cannot finish (out of budget, a folder it cannot
+  seconds, 64 MiB read, and 2,000 configuration files read, each file read
+  once however it is named. If the check cannot finish (out of budget, a folder it cannot
   list, any error), `vouch run` says "could not check the workspace's git
   files; treat them as changed" and records why under `gitCheck` in the
   report. It reports changes; it does not undo them.
@@ -344,9 +380,10 @@ The launcher stays outside the fence, waits, and returns the agent's exit code.
 When the agent ends, it checks the workspace's git files (section 3).
 
 The launcher starts a supervisor for the run, and the supervisor starts the
-agent (section 3). The agent runs in a session of its own, so it cannot type
-into the terminal you started it from: started from a terminal, it gets a
-pseudo-terminal of its own. The launcher passes interrupt, quit, terminate,
+agent (section 3), in a PID namespace of its own where the machine allows
+one. The agent runs in a session of its own, so it cannot type into the
+terminal you started it from: whenever a standard stream is a terminal, it
+gets a pseudo-terminal of its own. The launcher passes interrupt, quit, terminate,
 hang-up and window-size signals on through the supervisor, so Ctrl-C still
 stops the agent. If the launcher itself goes away, the supervisor stops the
 agent and everything it started.

@@ -3446,12 +3446,66 @@
       ]
     },
     {
-      "id": "cl-fence-r8-terminal",
+      "id": "cl-fence-r9-pid-namespace",
       "source": "CHANGELOG.md",
       "line": 119,
-      "text": "Started from a terminal, the agent gets a pseudo-terminal that `vouch run` owns and closes when the agent ends.",
+      "text": "Where an ordinary user may make one, the agent runs in a PID namespace of its own, so it cannot name `vouch run`, its supervisor or any other process outside, and the kernel ends everything it started when it ends; the report says `processIsolation`.",
       "tests": [
-        "tests/test_fence.py::test_the_agent_gets_a_terminal_of_its_own"
+        "tests/test_fence.py::test_the_agent_runs_in_a_pid_namespace_of_its_own",
+        "tests/test_fence.py::test_everyday_tools_work_in_the_pid_namespace"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-fence-r9-other-processes",
+      "source": "CHANGELOG.md",
+      "line": 119,
+      "text": "In every mode the agent cannot change another process's resource limits, nice value, disk priority or scheduling.",
+      "tests": [
+        "tests/test_fence.py::test_without_a_pid_namespace_the_filter_keeps_other_processes_alone",
+        "tests/test_fence.py::test_the_agent_runs_in_a_pid_namespace_of_its_own"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-fence-r9-sweep",
+      "source": "CHANGELOG.md",
+      "line": 119,
+      "text": "A supervisor that cannot look for leftover processes reports the run as lost rather than clean, and only processes still running are counted.",
+      "tests": [
+        "tests/test_fence.py::test_a_sweep_that_cannot_look_fails_closed",
+        "tests/test_fence.py::test_only_processes_still_running_are_counted",
+        "tests/test_fence.py::test_a_clean_run_reports_no_leftovers"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-fence-r9-git-bytes",
+      "source": "CHANGELOG.md",
+      "line": 119,
+      "text": "The git check also stops after 64 MiB read.",
+      "tests": [
+        "tests/test_fence.py::test_the_git_check_has_a_bytes_budget"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-fence-r9-terminal",
+      "source": "CHANGELOG.md",
+      "line": 119,
+      "text": "The agent never gets the user's terminal: whenever a standard stream is a terminal it gets a pseudo-terminal that `vouch run` owns and closes when the agent ends, with output only and `/dev/null` for input when `vouch run` is not in the foreground, and escape sequences that set the clipboard or the title, or ask the terminal to answer, are removed.",
+      "tests": [
+        "tests/test_fence.py::test_the_agent_gets_a_terminal_of_its_own",
+        "tests/test_fence.py::test_the_agent_never_gets_your_terminal",
+        "tests/test_fence.py::test_escape_sequences_that_reach_beyond_the_screen_are_removed"
       ],
       "languages": [
         "python"

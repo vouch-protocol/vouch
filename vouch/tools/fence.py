@@ -493,6 +493,8 @@ _O_ASYNC = 0o20000
 _FIOASYNC = 0x5452
 _FIOSETOWN = 0x8901
 _SIOCSPGRP = 0x8902
+_PRIO_PROCESS = 0
+_IOPRIO_WHO_PROCESS = 1
 
 # File controls that change a file through any descriptor, even one opened
 # only for reading, or that make or remove a btrfs or bcachefs subvolume
@@ -534,6 +536,14 @@ _FILTER_ARCH: Dict[str, Tuple[int, Dict[str, Any]]] = {
             "fcntl": 72,
             "socket": 41,
             "socketpair": 53,
+            # Another process's limits, priority and scheduling.
+            "prlimit64": 302,
+            "setpriority": 141,
+            "ioprio_set": 251,
+            "sched_setparam": 142,
+            "sched_setscheduler": 144,
+            "sched_setaffinity": 203,
+            "sched_setattr": 314,
             "io_uring_setup": 425,
             # Signals and process handles, kept away from the launcher.
             "kill": 62,
@@ -559,6 +569,14 @@ _FILTER_ARCH: Dict[str, Tuple[int, Dict[str, Any]]] = {
             "fcntl": 25,
             "socket": 198,
             "socketpair": 199,
+            # Another process's limits, priority and scheduling.
+            "prlimit64": 261,
+            "setpriority": 140,
+            "ioprio_set": 30,
+            "sched_setparam": 118,
+            "sched_setscheduler": 119,
+            "sched_setaffinity": 122,
+            "sched_setattr": 274,
             "io_uring_setup": 425,
             # Signals and process handles, kept away from the launcher.
             "kill": 129,
@@ -657,6 +675,14 @@ def _syscall_filter(
       ``AF_UNIX`` stream or sequenced pair), so the agent cannot ask a local
       service such as ``systemd --user`` to act outside the fence.
 
+    - changing another process's resource limits (``prlimit64`` with a new
+      limit for a process other than 0), nice value and disk priority
+      (``setpriority``, ``ioprio_set`` for anything but process 0) and
+      scheduling (``sched_setparam``, ``sched_setscheduler``,
+      ``sched_setattr``, ``sched_setaffinity`` for anything but process 0).
+      Reading another process's limits passes. A limit of 0 open files on
+      the supervisor would blind its sweep; a CPU limit on the launcher would
+      end it before its checks;
     - signal-driven I/O: turning it on (``F_SETFL`` with ``O_ASYNC``,
       ``FIOASYNC``), choosing its signal (``F_SETSIG``) and choosing who gets
       the signals (``F_SETOWN``, ``F_SETOWN_EX``, ``FIOSETOWN``,
@@ -690,6 +716,11 @@ def _syscall_filter(
     f.jeq(nr["ioctl"], "ioctl")
     f.jeq(nr["fcntl"], "fcntl")
     f.jeq(nr["file_setattr"], "deny")
+    f.jeq(nr["prlimit64"], "prlimit")
+    f.jeq(nr["setpriority"], "setpriority")
+    f.jeq(nr["ioprio_set"], "ioprio")
+    for name in ("sched_setparam", "sched_setscheduler", "sched_setattr", "sched_setaffinity"):
+        f.jeq(nr[name], "self")
     f.jeq(nr["io_uring_setup"], "deny")
     for number in nr["shared"] + nr["owner_xattr"]:
         f.jeq(number, "deny")
@@ -762,6 +793,32 @@ def _syscall_filter(
         f.mask(0xF)
         f.jeq(_SOCK_STREAM, "allow")
         f.jeq(_SOCK_SEQPACKET, "allow", "deny")
+
+    # prlimit64(pid, resource, new_limit, old_limit): another process's
+    # limits may be read (new_limit NULL, all 64 bits), not set.
+    f.label("prlimit")
+    f.load_arg(0)
+    f.jeq(0, "allow")
+    f.load_arg(2)
+    f.jeq(0, "prlimit_high", "deny")
+    f.label("prlimit_high")
+    f.load_arg_high(2)
+    f.jeq(0, "allow", "deny")
+    # setpriority(which, who, ...) and ioprio_set(which, who, ...): one
+    # process, and that process is the caller (who 0).
+    f.label("setpriority")
+    f.load_arg(0)
+    f.jeq(_PRIO_PROCESS, "who", "deny")
+    f.label("ioprio")
+    f.load_arg(0)
+    f.jeq(_IOPRIO_WHO_PROCESS, "who", "deny")
+    f.label("who")
+    f.load_arg(1)
+    f.jeq(0, "allow", "deny")
+    # sched_*(pid, ...): the caller only (pid 0).
+    f.label("self")
+    f.load_arg(0)
+    f.jeq(0, "allow", "deny")
 
     f.label("allow")
     f.ret(_SECCOMP_RET_ALLOW)
@@ -1081,7 +1138,7 @@ def _child(
     executable: str,
     argv: Sequence[str],
     env: Mapping[str, str],
-    terminal: Optional[Tuple[int, Sequence[int]]],
+    terminal: Optional[Tuple[int, Sequence[int], bool]],
 ) -> NoReturn:
     """Become the agent: fence this process, then replace it with the command.
 
@@ -1096,9 +1153,13 @@ def _child(
         # makes that its controlling terminal instead.
         os.setsid()
         if terminal is not None:
-            slave, streams = terminal
+            slave, streams, null_stdin = terminal
             for fd in streams:
                 os.dup2(slave, fd)
+            if null_stdin:
+                null = os.open(os.devnull, os.O_RDONLY)
+                os.dup2(null, 0)
+                os.close(null)
             if slave not in streams:
                 os.close(slave)
             import fcntl
@@ -1187,7 +1248,8 @@ def _spawn_and_wait(
     """Start the agent and return its exit code.
 
     The launcher starts a supervisor for the run, and the supervisor starts
-    the agent. The supervisor is a child subreaper: a process the agent
+    the agent, in a PID namespace of its own where the machine allows one
+    (see ``_supervisor``). Without one, the supervisor is a child subreaper: a process the agent
     leaves behind (detached, double-forked, in a session of its own) becomes
     the supervisor's child when its parent ends. Once the agent has ended,
     the supervisor stops and reaps those, and only those, and passes the
@@ -1221,10 +1283,10 @@ def _spawn_and_wait(
     error_read, error_write = os.pipe()
     status_read, status_write = os.pipe()
     terminal: Optional[_Terminal] = None
-    streams = _Terminal.wanted()
-    if streams:
+    wanted = _Terminal.wanted()
+    if wanted:
         try:
-            terminal = _Terminal(streams)
+            terminal = _Terminal(*wanted)
         except OSError:
             terminal = None
     quiet = _ignore_io_signals()
@@ -1253,7 +1315,9 @@ def _spawn_and_wait(
                 executable,
                 argv,
                 env,
-                (terminal.slave, terminal.streams) if terminal is not None else None,
+                (terminal.slave, terminal.streams, terminal.null_stdin)
+                if terminal is not None
+                else None,
             )
         os.close(error_write)
         os.close(status_write)
@@ -1281,7 +1345,9 @@ def _spawn_and_wait(
         quiet()
         if terminal is not None:
             terminal.close()
-    if "status" not in lines:
+    if outcome is not None and "isolation" in lines:
+        outcome["isolation"] = "pid-namespace" if lines["isolation"] else "filter"
+    if "status" not in lines or lines.get("lost"):
         # The supervisor ended before it reported: stop what is left of the
         # agent's session, as far as it can still be found.
         if lines.get("agent"):
@@ -1294,6 +1360,9 @@ def _spawn_and_wait(
             outcome["supervisorLost"] = True
         if failure and not lines.get("agent"):
             raise FenceStartError(failure.decode("utf-8", "replace"))
+        if "status" in lines:
+            code = os.waitstatus_to_exitcode(lines["status"])
+            return 128 - code if code < 0 else code
         code = os.waitstatus_to_exitcode(supervisor_status)
         return 128 - code if code < 0 else (code or 128 + int(signal.SIGKILL))
     if outcome is not None:
@@ -1327,63 +1396,87 @@ def _ignore_io_signals() -> Callable[[], None]:
     return restore
 
 
-def _children(pid: int) -> Set[int]:
-    """The processes whose parent is ``pid``, read from /proc."""
-    found: Set[int] = set()
+def _proc_stat_fields(proc: int, name: str) -> Optional[List[bytes]]:
+    """The fields of /proc/<name>/stat after the command name, read through
+    the open /proc folder ``proc``; None when the process is gone."""
     try:
-        names = os.listdir("/proc")
-    except OSError:
+        fd = os.open("%s/stat" % name, os.O_RDONLY | os.O_CLOEXEC, dir_fd=proc)
+    except (FileNotFoundError, ProcessLookupError):
+        return None
+    try:
+        data = os.read(fd, 4096)
+    finally:
+        os.close(fd)
+    # The command name is in parentheses and may hold anything, so the
+    # fields are counted from the last closing parenthesis.
+    return data[data.rfind(b")") + 2 :].split()
+
+
+def _children(pid: int, proc: Optional[int] = None, running: bool = False) -> Set[int]:
+    """The processes whose parent is ``pid``, read from /proc (through the
+    open folder ``proc`` when given); with ``running``, only those that have
+    not already ended (zombies). A /proc that cannot be read raises."""
+    opened = proc is None
+    if proc is None:
+        proc = os.open("/proc", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        found: Set[int] = set()
+        for name in os.listdir(proc):
+            if not name.isdigit():
+                continue
+            fields = _proc_stat_fields(proc, name)
+            if fields is not None and len(fields) > 1 and fields[1] == str(pid).encode():
+                if not (running and fields[0] == b"Z"):
+                    found.add(int(name))
         return found
-    for name in names:
-        if not name.isdigit():
-            continue
-        try:
-            with open("/proc/%s/stat" % name, "rb") as handle:
-                data = handle.read()
-        except OSError:
-            continue
-        # The command name is in parentheses and may hold anything, so the
-        # fields are counted from the last closing parenthesis.
-        fields = data[data.rfind(b")") + 2 :].split()
-        if len(fields) > 1 and fields[1] == str(pid).encode():
-            found.add(int(name))
-    return found
+    finally:
+        if opened:
+            os.close(proc)
 
 
 def _in_session(sid: int) -> Set[int]:
-    """The processes in session ``sid``, read from /proc."""
+    """The processes in session ``sid``, read from /proc; empty when /proc
+    cannot be read."""
     found: Set[int] = set()
     try:
-        names = os.listdir("/proc")
+        proc = os.open("/proc", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
     except OSError:
         return found
-    for name in names:
-        if not name.isdigit():
-            continue
-        try:
-            with open("/proc/%s/stat" % name, "rb") as handle:
-                data = handle.read()
-        except OSError:
-            continue
-        fields = data[data.rfind(b")") + 2 :].split()
-        if len(fields) > 3 and fields[3] == str(sid).encode():
-            found.add(int(name))
+    try:
+        for name in os.listdir(proc):
+            if not name.isdigit():
+                continue
+            try:
+                fields = _proc_stat_fields(proc, name)
+            except OSError:
+                continue
+            if fields is not None and len(fields) > 3 and fields[3] == str(sid).encode():
+                found.add(int(name))
+    except OSError:
+        pass
+    finally:
+        os.close(proc)
     return found
 
 
-def _sweep() -> int:
+def _sweep(proc: int) -> int:
     """Stop and reap every child of this process, and theirs as they become
-    its children, and return how many there were. Called by the supervisor,
-    a child subreaper whose only children are the agent's tree."""
+    its children, and return how many it stopped. Called by the supervisor,
+    a child subreaper whose only children are the agent's tree, with /proc
+    opened before the agent started. Anything it cannot read raises, so a
+    sweep that could not look is never reported as clean."""
     me = os.getpid()
-    ended: Set[int] = set()
+    stopped: Set[int] = set()
     for _ in range(100000):
-        left = _children(me)
+        left = _children(me, proc)
         if not left:
             break
+        running = _children(me, proc, running=True)
         for pid in left:
             try:
                 os.kill(pid, signal.SIGKILL)
+                if pid in running:
+                    stopped.add(pid)
             except ProcessLookupError:
                 pass
         for pid in left:
@@ -1391,7 +1484,8 @@ def _sweep() -> int:
                 os.waitpid(pid, 0)
             except ChildProcessError:
                 pass
-        ended |= left
+    else:
+        raise OSError(errno.EAGAIN, "the agent's processes kept multiplying")
     while True:
         try:
             pid, _ = os.waitpid(-1, os.WNOHANG)
@@ -1399,8 +1493,126 @@ def _sweep() -> int:
             break
         if pid == 0:
             break
-        ended.add(pid)
-    return len(ended)
+    return len(stopped)
+
+
+# Run the agent in a PID namespace of its own where the kernel lets an
+# ordinary user make one (with a user namespace that maps the user to
+# itself). Tests turn it off to check the other path.
+_USE_PID_NAMESPACE = True
+_CLONE_NEWUSER = 0x10000000
+_CLONE_NEWPID = 0x20000000
+
+
+def _enter_namespaces() -> None:
+    """Make a user namespace mapping this user to itself, and a PID
+    namespace whose first process is this process's next child."""
+    uid, gid = os.getuid(), os.getgid()
+    libc = _libc()
+    ctypes.set_errno(0)
+    if libc.unshare(ctypes.c_int(_CLONE_NEWUSER | _CLONE_NEWPID)) != 0:
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code))
+    for name, text in (
+        ("uid_map", "%d %d 1\n" % (uid, uid)),
+        ("setgroups", "deny"),
+        ("gid_map", "%d %d 1\n" % (gid, gid)),
+    ):
+        with open("/proc/self/" + name, "w") as handle:
+            handle.write(text)
+
+
+def _pid_namespace_works() -> bool:
+    """Whether this machine lets an ordinary user run a process in a PID
+    namespace of its own: tried in a throwaway child, because a half-made
+    namespace cannot be undone. Blocked by kernel.unprivileged_userns_clone
+    = 0, user.max_user_namespaces = 0, or Ubuntu's AppArmor restriction on
+    unprivileged user namespaces."""
+    if not _USE_PID_NAMESPACE or not sys.platform.startswith("linux"):
+        return False
+    try:
+        pid = os.fork()
+    except OSError:
+        return False
+    if pid == 0:
+        code = 1
+        try:
+            _enter_namespaces()
+            child = os.fork()
+            if child == 0:
+                os._exit(0 if os.getpid() == 1 else 1)
+            _, status = os.waitpid(child, 0)
+            code = 0 if os.waitstatus_to_exitcode(status) == 0 else 1
+        except BaseException:
+            code = 1
+        os._exit(code)
+    _, status = os.waitpid(pid, 0)
+    return os.waitstatus_to_exitcode(status) == 0
+
+
+def _namespace_init(status_write: int, start_agent: Callable[[], NoReturn]) -> NoReturn:
+    """The first process of the agent's PID namespace. It starts the agent,
+    passes stop requests on to it, reaps what is orphaned, and when the
+    agent ends stops everything else in the namespace, counts what it
+    stopped, and writes the agent's wait status. When this process ends,
+    the kernel ends whatever is left in the namespace."""
+    code = 1
+    try:
+        _libc().prctl(
+            ctypes.c_int(_PR_SET_PDEATHSIG),
+            ctypes.c_ulong(int(signal.SIGKILL)),
+            ctypes.c_ulong(0),
+            ctypes.c_ulong(0),
+            ctypes.c_ulong(0),
+        )
+        agent = [0]
+
+        def forward(signum: int, _frame: Any) -> None:
+            if agent[0]:
+                try:
+                    os.kill(agent[0], signum)
+                except ProcessLookupError:
+                    pass
+
+        for signum in _forwarded_signals():
+            signal.signal(signum, forward)
+        pid = os.fork()
+        if pid == 0:
+            for signum in _forwarded_signals():
+                signal.signal(signum, signal.SIG_DFL)
+            start_agent()
+        agent[0] = pid
+        status = 0
+        while True:
+            done, wait_status = os.waitpid(-1, 0)
+            if done == pid:
+                status = wait_status
+                break
+        agent[0] = 0
+        # Reap what has already ended: only what is still running counts.
+        while True:
+            try:
+                done, _ = os.waitpid(-1, os.WNOHANG)
+            except ChildProcessError:
+                break
+            if done == 0:
+                break
+        # Everything else in the namespace: the agent's leftovers.
+        try:
+            os.kill(-1, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        stopped = 0
+        while True:
+            try:
+                os.waitpid(-1, 0)
+            except ChildProcessError:
+                break
+            stopped += 1
+        os.write(status_write, b"status %d\nleftovers %d\n" % (status, stopped))
+        code = 0
+    finally:
+        os._exit(code)
 
 
 def _supervisor(
@@ -1415,12 +1627,21 @@ def _supervisor(
     executable: str,
     argv: Sequence[str],
     env: Mapping[str, str],
-    terminal: Optional[Tuple[int, Sequence[int]]],
+    terminal: Optional[Tuple[int, Sequence[int], bool]],
 ) -> NoReturn:
-    """The launcher's child for one run. It makes itself a child subreaper,
-    starts the agent as its own child, waits for it, then stops and reaps
-    everything the agent left behind (only its own descendants), and writes
-    the agent's wait status and how many it stopped to ``status_write``."""
+    """The launcher's child for one run.
+
+    Where the machine allows it, the agent runs in a PID namespace of its
+    own (``_namespace_init`` is its first process): from there the agent
+    cannot name the supervisor, the launcher or any other process outside,
+    and when the namespace's first process ends the kernel ends everything
+    left in it. Elsewhere the supervisor makes itself a child subreaper,
+    starts the agent as its own child, and when the agent ends stops and
+    reaps everything it left behind (only its own descendants), through a
+    /proc folder it opened before the agent started; a sweep that cannot
+    read /proc fails. Either way it writes the agent's wait status, how
+    many processes were stopped, and which isolation was used to
+    ``status_write``."""
     code = EXIT_CANNOT_START
     try:
         os.close(error_read)
@@ -1444,7 +1665,13 @@ def _supervisor(
             )
             if os.getppid() != launcher_pid:
                 raise ProcessLookupError("the launcher exited before the command started")
-        if sys.platform.startswith("linux"):
+        namespace = _pid_namespace_works()
+        if namespace:
+            _enter_namespaces()
+        proc: Optional[int] = None
+        if not namespace:
+            proc = os.open("/proc", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+        if sys.platform.startswith("linux") and not namespace:
             ctypes.set_errno(0)
             if (
                 libc.prctl(
@@ -1489,25 +1716,36 @@ def _supervisor(
             if signal_mask is not None:
                 signal.pthread_sigmask(signal.SIG_SETMASK, signal_mask)
             close = [status_write]
-            _child(
-                error_write,
-                close,
-                ruleset_fd,
-                syscall_filter,
-                os.getppid(),
-                workspace,
-                executable,
-                argv,
-                env,
-                terminal,
-            )
+            if proc is not None:
+                close.append(proc)
+
+            def start_agent() -> NoReturn:
+                _child(
+                    error_write,
+                    close,
+                    ruleset_fd,
+                    syscall_filter,
+                    os.getppid(),
+                    workspace,
+                    executable,
+                    argv,
+                    env,
+                    terminal,
+                )
+
+            if namespace:
+                _namespace_init(status_write, start_agent)
+            start_agent()
         agent[0] = pid
         os.close(error_write)
         if terminal is not None:
             os.close(terminal[0])
         if ruleset_fd is not None:
             os.close(ruleset_fd)
-        os.write(status_write, b"agent %d\n" % pid)
+        os.write(
+            status_write,
+            b"agent %d\nisolation %d\n" % (pid, 1 if namespace else 0),
+        )
         if signal_mask is not None:
             signal.pthread_sigmask(signal.SIG_SETMASK, signal_mask)
         try:
@@ -1519,8 +1757,18 @@ def _supervisor(
                 pass
             _, status = os.waitpid(pid, 0)
         agent[0] = 0
-        leftovers = _sweep()
-        os.write(status_write, b"status %d\nleftovers %d\n" % (status, leftovers))
+        if namespace:
+            # The namespace's first process wrote the agent's status; if it
+            # ended any other way, the run is reported as lost.
+            if os.waitstatus_to_exitcode(status) != 0:
+                os.write(status_write, b"lost 1\n")
+        else:
+            try:
+                leftovers = _sweep(proc) if proc is not None else 0
+            except OSError:
+                os.write(status_write, b"status %d\nlost 1\n" % status)
+            else:
+                os.write(status_write, b"status %d\nleftovers %d\n" % (status, leftovers))
         code = 0
     except BaseException as exc:  # nothing may escape the supervisor
         try:
@@ -1529,24 +1777,123 @@ def _supervisor(
         except OSError:
             pass
         try:
-            _sweep()
+            _sweep(os.open("/proc", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC))
         except BaseException:
             pass
     finally:
         os._exit(code)
 
 
+class _EscapeFilter:
+    """Removes, from what the agent writes to the user's terminal, the
+    escape sequences that reach beyond the screen: setting the clipboard
+    (OSC 52), setting the window or icon title (OSC 0, 1 and 2), and the
+    queries a terminal answers by typing into its input (device status and
+    attributes, window reports, colour queries, DECRQSS and similar). Works
+    on a stream: a sequence split across two writes is still caught."""
+
+    _LIMIT = 1 << 16
+
+    def __init__(self) -> None:
+        self.held = b""
+
+    def feed(self, data: bytes) -> bytes:
+        data = self.held + data
+        self.held = b""
+        out = bytearray()
+        i = 0
+        n = len(data)
+        while i < n:
+            j = data.find(b"\x1b", i)
+            if j < 0:
+                out += data[i:]
+                break
+            out += data[i:j]
+            end, keep = self._sequence(data, j)
+            if end < 0:
+                # Not complete yet: hold it for the next write, unless it is
+                # too long to be one of the sequences removed here.
+                if n - j > self._LIMIT:
+                    out += data[j:]
+                else:
+                    self.held = data[j:]
+                break
+            if keep:
+                out += data[j:end]
+            i = end
+        return bytes(out)
+
+    def flush(self) -> bytes:
+        held, self.held = self.held, b""
+        return held
+
+    @staticmethod
+    def _sequence(data: bytes, start: int) -> Tuple[int, bool]:
+        """(end, keep) for the escape sequence at ``start``, or (-1, _) when
+        it is not complete in ``data``."""
+        n = len(data)
+        if start + 1 >= n:
+            return -1, True
+        kind = data[start + 1 : start + 2]
+        if kind == b"[":
+            k = start + 2
+            while k < n and not (0x40 <= data[k] <= 0x7E):
+                k += 1
+            if k >= n:
+                return -1, True
+            final = data[k : k + 1]
+            body = data[start + 2 : k]
+            query = (
+                final in (b"n", b"c", b"t")
+                or (final == b"p" and body.endswith(b"$"))
+                or (final == b"q" and body.startswith(b">"))
+            )
+            return k + 1, not query
+        if kind in (b"]", b"P", b"_", b"^"):
+            k = start + 2
+            while k < n:
+                if data[k] == 0x07 and kind == b"]":
+                    end = k + 1
+                    break
+                if data[k] == 0x1B:
+                    if k + 1 >= n:
+                        return -1, True
+                    if data[k + 1 : k + 2] == b"\\":
+                        end = k + 2
+                        break
+                k += 1
+            else:
+                return -1, True
+            body = data[start + 2 : end]
+            if kind == b"]":
+                number, _, rest = body.partition(b";")
+                drop = number in (b"0", b"1", b"2", b"52") or rest.startswith(b"?")
+                return end, not drop
+            if kind == b"P":
+                return end, not (body.startswith(b"$q") or body.startswith(b"+q"))
+            return end, True
+        return start + 2, True
+
+
 class _Terminal:
     """A pseudo-terminal the launcher owns, standing in for the user's
-    terminal on the agent's standard streams. The launcher relays both ways,
-    keeps the window size in step, and closes it when the agent ends, so
-    nothing the agent left behind can read what the user types next."""
+    terminal on the agent's standard streams, so the agent never holds the
+    user's terminal. Started in the terminal's foreground with standard
+    input on it, the launcher relays both ways and keeps the window size in
+    step. Otherwise (in the background, or with standard input elsewhere)
+    it relays the agent's output only, and a terminal on standard input is
+    replaced with /dev/null. Either way it closes the pseudo-terminal when
+    the agent ends, so nothing the agent left behind can read what the user
+    types next, and removes the escape sequences ``_EscapeFilter`` names
+    from the output."""
 
-    def __init__(self, streams: Sequence[int]) -> None:
+    def __init__(self, streams: Sequence[int], interactive: bool, null_stdin: bool) -> None:
         import termios
 
         self.streams = list(streams)
-        self.tty = streams[0]
+        self.interactive = interactive
+        self.null_stdin = null_stdin
+        self.tty = 0 if interactive else self.streams[0]
         self.out = next((fd for fd in (1, 2) if fd in streams), self.tty)
         self.master, self.slave = os.openpty()
         self.saved = termios.tcgetattr(self.tty)
@@ -1559,27 +1906,38 @@ class _Terminal:
         self.wake_read, self.wake_write = os.pipe()
         self.thread: Optional[threading.Thread] = None
         self.raw = False
+        self.escapes = _EscapeFilter()
 
     @staticmethod
-    def wanted() -> Optional[List[int]]:
-        """The standard streams that are the user's terminal, when the
-        launcher runs in the terminal's foreground; else None."""
+    def wanted() -> Optional[Tuple[List[int], bool, bool]]:
+        """(streams, interactive, null_stdin) when any standard stream is a
+        terminal: the streams the pseudo-terminal stands in for, whether
+        the launcher relays input too (it runs in the terminal's foreground
+        with standard input on it), and whether a terminal on standard input
+        is replaced with /dev/null; else None."""
         if not sys.platform.startswith("linux"):
             return None
-        try:
-            if not os.isatty(0) or os.tcgetpgrp(0) != os.getpgrp():
-                return None
-            name = os.ttyname(0)
-        except OSError:
-            return None
-        streams = [0]
-        for fd in (1, 2):
+        ttys = []
+        for fd in (0, 1, 2):
             try:
-                if os.isatty(fd) and os.ttyname(fd) == name:
-                    streams.append(fd)
+                if os.isatty(fd):
+                    ttys.append(fd)
             except OSError:
                 continue
-        return streams
+        if not ttys:
+            return None
+        interactive = False
+        if 0 in ttys:
+            try:
+                interactive = os.tcgetpgrp(0) == os.getpgrp()
+            except OSError:
+                interactive = False
+        if interactive:
+            return ttys, True, False
+        streams = [fd for fd in ttys if fd != 0]
+        if not streams:
+            return [0], False, True
+        return streams, False, 0 in ttys
 
     def resize(self) -> None:
         import fcntl
@@ -1597,8 +1955,9 @@ class _Terminal:
 
         os.close(self.slave)
         self.slave = -1
-        tty.setraw(self.tty, termios.TCSADRAIN)
-        self.raw = True
+        if self.interactive:
+            tty.setraw(self.tty, termios.TCSADRAIN)
+            self.raw = True
         self.thread = threading.Thread(target=self._relay, name="vouch-run-terminal")
         self.thread.daemon = True
         self.thread.start()
@@ -1606,7 +1965,9 @@ class _Terminal:
     def _relay(self) -> None:
         import select
 
-        sources = [self.tty, self.master, self.wake_read]
+        sources = [self.master, self.wake_read]
+        if self.interactive:
+            sources.insert(0, self.tty)
         while self.master in sources:
             try:
                 ready, _, _ = select.select(sources, [], [])
@@ -1614,7 +1975,6 @@ class _Terminal:
                 return
             if self.wake_read in ready:
                 # The agent has ended: pass on what it wrote last, then stop.
-                sources = [self.master]
                 self._drain()
                 return
             for fd in ready:
@@ -1625,11 +1985,17 @@ class _Terminal:
                 if not data:
                     sources.remove(fd)
                     continue
-                target = self.master if fd == self.tty else self.out
                 try:
-                    _write_all(target, data)
+                    if fd == self.tty:
+                        _write_all(self.master, data)
+                    else:
+                        _write_all(self.out, self.escapes.feed(data))
                 except OSError:
                     return
+        try:
+            _write_all(self.out, self.escapes.flush())
+        except OSError:
+            pass
 
     def _drain(self) -> None:
         import select
@@ -1638,16 +2004,20 @@ class _Terminal:
             try:
                 ready, _, _ = select.select([self.master], [], [], 0.2)
                 if not ready:
-                    return
+                    break
                 data = os.read(self.master, 65536)
             except OSError:
-                return
+                break
             if not data:
-                return
+                break
             try:
-                _write_all(self.out, data)
+                _write_all(self.out, self.escapes.feed(data))
             except OSError:
                 return
+        try:
+            _write_all(self.out, self.escapes.flush())
+        except OSError:
+            pass
 
     def close(self) -> None:
         import termios
@@ -1833,6 +2203,8 @@ def run_fenced(
             syscall_filter,
             outcome,
         )
+        if outcome.get("isolation"):
+            report["processIsolation"] = outcome["isolation"]
         if outcome.get("supervisorLost"):
             report["supervisorLost"] = True
             (notice or logger.warning)(
@@ -1885,6 +2257,7 @@ _GIT_READ_LIMIT = 1 << 20  # bytes read from one file
 _GIT_FILE_LIMIT = 20000  # files recorded, after the ones that run commands
 _GIT_CONFIG_LIMIT = 2000  # configuration files read
 _GIT_TIME_LIMIT = 15.0  # seconds for one check
+_GIT_BYTES_LIMIT = 64 << 20  # bytes read for one check
 _GIT_PARTIAL = "(more than vouch run checks)"
 _GIT_FAILED = "(the check could not finish)"
 
@@ -1893,9 +2266,10 @@ class _GitBudgetSpent(Exception):
     """The git check ran out of time or configuration reads."""
 
 
-def _file_digest(path: str) -> str:
+def _file_digest(path: str, budget: Optional[List[int]] = None) -> str:
     """A short record of one file, read without following a link, without
-    blocking on a pipe or device, and at most ``_GIT_READ_LIMIT`` bytes."""
+    blocking on a pipe or device, and at most ``_GIT_READ_LIMIT`` bytes, and
+    no more than ``budget[0]`` bytes, which it lowers by what it reads."""
     try:
         st = os.lstat(path)
     except OSError as exc:
@@ -1918,12 +2292,18 @@ def _file_digest(path: str) -> str:
             return "type:%o" % stat.S_IFMT(st.st_mode)
         digest = hashlib.sha256()
         left = _GIT_READ_LIMIT
+        if budget is not None:
+            left = min(left, budget[0])
+            if left <= 0 and st.st_size > 0:
+                raise _GitBudgetSpent("bytes read")
         while left > 0:
             chunk = os.read(fd, min(left, 65536))
             if not chunk:
                 break
             digest.update(chunk)
             left -= len(chunk)
+            if budget is not None:
+                budget[0] -= len(chunk)
         return "mode:%o size:%d sha256:%s" % (
             stat.S_IMODE(st.st_mode),
             st.st_size,
@@ -1997,6 +2377,7 @@ class _GitWatch:
         self.out: Dict[str, str] = {}
         self.configs: Set[str] = set()
         self.reads = 0
+        self.bytes = [_GIT_BYTES_LIMIT]
         self.partial = False
 
     def tick(self) -> None:
@@ -2022,7 +2403,7 @@ class _GitWatch:
         if not runs_commands and len(self.out) >= _GIT_FILE_LIMIT:
             self.partial = True
             return
-        self.out[key] = _file_digest(path)
+        self.out[key] = _file_digest(path, self.bytes)
 
     def listing(self, folder: str) -> List[Any]:
         """The entries of one folder, sorted; a folder that cannot be listed
