@@ -53,13 +53,19 @@ type identity struct {
 type keyOptions struct {
 	did         string    // --did; may be empty when the key source names the DID
 	envDID      string    // VOUCH_DID: the identity to use when --did is not given
-	keyPath     string    // --key
-	seedHex     string    // VOUCH_ED25519_SEED
-	dev         bool      // --dev
+	keyPath     string    // a key file, or keyring:<did> (--key or VOUCH_KEY)
+	inlineKey   string    // a private Multikey or a key file given as VOUCH_KEY itself
+	dev         bool      // --dev, or ephemeral in --key or VOUCH_KEY
 	keystoreDir string    // where `vouch init` saves identities; "" when unknown
 	random      io.Reader // source of the --dev key
 
-	// passphrase is VOUCH_KEY_PASSPHRASE (or VOUCH_KEY_PASSWORD). It opens a locked identity in the
+	// ephemeral is true when the throwaway key comes from --key ephemeral or
+	// VOUCH_KEY=ephemeral[:<domain>]: the DID is then --did, VOUCH_DID,
+	// did:web:<ephemeralDomain>, or else the key's own did:key.
+	ephemeral       bool
+	ephemeralDomain string
+
+	// passphrase is VOUCH_KEY_PASSPHRASE. It opens a locked identity in the
 	// keystore. When it is set, an unlocked file is refused, so a locked file
 	// swapped for an unlocked one is noticed instead of used.
 	passphrase string
@@ -72,8 +78,9 @@ type keyOptions struct {
 //
 // With nothing configured it looks in the keystore, the folder where
 // `vouch init` saves identities: the identity for --did, or the only identity
-// there when --did is not given. An explicit --key file or VOUCH_ED25519_SEED
-// takes its place, and --dev swaps in a random key for one run. When none of
+// there when --did is not given. A key named by --key or VOUCH_KEY (a key
+// file, keyring:<did>, or the key itself) takes its place, and --dev (or
+// ephemeral) swaps in a random key for one run. When none of
 // these yields a key, startup fails: the sidecar never invents a lasting key.
 func resolveIdentity(o keyOptions) (identity, error) {
 	id, err := resolveIdentityKey(o)
@@ -97,54 +104,101 @@ func resolveIdentity(o keyOptions) (identity, error) {
 // resolveIdentityKey finds the identity and its key; resolveIdentity checks it.
 func resolveIdentityKey(o keyOptions) (identity, error) {
 	switch {
-	case o.keyPath != "" && o.seedHex != "":
-		return identity{}, fmt.Errorf("set only one of --key and %s", seedEnv)
+	case o.keyPath != "" && o.inlineKey != "":
+		return identity{}, fmt.Errorf("set only one of --key and %s", keyEnv)
+
+	case strings.HasPrefix(o.keyPath, keyringPrefix):
+		return identityFromKeyring(strings.TrimPrefix(o.keyPath, keyringPrefix), o.did)
 
 	case o.keyPath != "":
 		top, err := readKeyFile(o.keyPath)
 		if err != nil {
 			return identity{}, err
 		}
-		var did string
-		seed, fileDID, pq, err := keyFileKeys(top, func(fileDID string) (err error) {
-			did, err = reconcileDID(o.did, fileDID)
-			return err
-		})
+		id, err := keyFileIdentity(top)
 		if err != nil {
 			return identity{}, err
 		}
-		return identity{did: did, seed: seed, source: keyFromFile, mldsa44: pq, fileNamesIdentity: fileDID != ""}, nil
+		if id.did, err = reconcileDID(o.did, id.did); err != nil {
+			return identity{}, err
+		}
+		return id, nil
 
-	case o.seedHex != "":
-		did := chosenDID(o)
-		if did == "" {
-			return identity{}, fmt.Errorf("--did is required with %s", seedEnv)
-		}
-		// The decode error is not wrapped: it would echo part of the secret.
-		seed, err := hex.DecodeString(strings.TrimSpace(o.seedHex))
-		if err != nil || len(seed) != ed25519.SeedSize {
-			return identity{}, fmt.Errorf("%s must be %d hex characters", seedEnv, ed25519.SeedSize*2)
-		}
-		return identity{did: did, seed: seed, source: keyFromEnv}, nil
+	case o.inlineKey != "":
+		return inlineIdentity(o.inlineKey, chosenDID(o))
 
 	case o.dev:
-		if o.did == "" {
-			return identity{}, errors.New("--did is required with --dev, for example --did did:web:localhost")
-		}
 		seed := make([]byte, ed25519.SeedSize)
 		if _, err := io.ReadFull(o.random, seed); err != nil {
 			return identity{}, fmt.Errorf("generate a random key: %w", err)
 		}
-		return identity{did: o.did, seed: seed, source: keyEphemeral}, nil
+		did, err := ephemeralDID(o, seed)
+		if err != nil {
+			return identity{}, err
+		}
+		return identity{did: did, seed: seed, source: keyEphemeral}, nil
 
 	default:
 		return identityFromKeystore(o.keystoreDir, chosenDID(o), o.passphrase, o.askPassphrase)
 	}
 }
 
+// ephemeralDID is the DID a throwaway key signs as. --dev takes it from --did
+// only; ephemeral in --key or VOUCH_KEY also takes VOUCH_DID, then
+// did:web:<domain>, then the key's own did:key.
+func ephemeralDID(o keyOptions, seed []byte) (string, error) {
+	if !o.ephemeral {
+		if o.did == "" {
+			return "", errors.New("--did is required with --dev, for example --did did:web:localhost")
+		}
+		return o.did, nil
+	}
+	did := chosenDID(o)
+	if o.ephemeralDomain != "" {
+		web := "did:web:" + strings.ReplaceAll(o.ephemeralDomain, ":", "%3A")
+		if did != "" && did != web {
+			return "", fmt.Errorf("ephemeral:%s signs as %s, but the DID given is %s", o.ephemeralDomain, web, did)
+		}
+		did = web
+	}
+	if did == "" {
+		return signer.DIDKeyFromEd25519(ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey))
+	}
+	return did, nil
+}
+
+// inlineIdentity reads a key given as the value of VOUCH_KEY: a key file's
+// JSON text, or a private Ed25519 Multikey ("z3u2..."). It signs as did (from
+// --did or VOUCH_DID), else the DID the key file names, else the key's own
+// did:key. Errors never echo the value.
+func inlineIdentity(text, did string) (identity, error) {
+	if strings.HasPrefix(text, "{") {
+		id, err := parseKeyFile([]byte(text))
+		if err != nil {
+			return identity{}, fmt.Errorf("%s: the inline value is not a key file (%w)", keyEnv, err)
+		}
+		if id.did, err = reconcileDID(did, id.did); err != nil {
+			return identity{}, err
+		}
+		id.source = keyFromEnv
+		return id, nil
+	}
+	algorithm, seed, err := signer.DecodeSecretMultikey(text)
+	if err != nil || algorithm != "Ed25519" {
+		return identity{}, fmt.Errorf("%s holds no private Ed25519 Multikey: give a key file path, "+
+			"keyring:<did>, kms:..., ephemeral, or the key itself (z3u2...)", keyEnv)
+	}
+	if did == "" {
+		if did, err = signer.DIDKeyFromEd25519(ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey)); err != nil {
+			return identity{}, err
+		}
+	}
+	return identity{did: did, seed: seed, source: keyFromEnv}, nil
+}
+
 // chosenDID is --did, or VOUCH_DID when --did is not given. As in the Python
-// sidecar, it names the saved identity and the DID of VOUCH_ED25519_SEED; a
-// --key file and --dev take the DID from --did only.
+// sidecar, it names the saved identity and the DID of a key given inline in
+// VOUCH_KEY; a --key file and --dev take the DID from --did only.
 func chosenDID(o keyOptions) string {
 	if o.did != "" {
 		return o.did
@@ -307,12 +361,12 @@ func noKeyError(did string) error {
 	if did == "" {
 		return errors.New(
 			"no signing key found: create an identity with `vouch init`, " +
-				"or pass --key <file>. For local testing, --did did:web:localhost --dev uses a throwaway key",
+				"or name a key with --key or VOUCH_KEY. For local testing, VOUCH_KEY=ephemeral uses a throwaway key",
 		)
 	}
 	return fmt.Errorf(
-		"no signing key for %s: create it with `vouch init`, or pass --key <file>. "+
-			"For local testing, --dev uses a throwaway key", did,
+		"no signing key for %s: create it with `vouch init`, or name a key with --key or VOUCH_KEY. "+
+			"For local testing, VOUCH_KEY=ephemeral uses a throwaway key", did,
 	)
 }
 
@@ -672,80 +726,6 @@ func readKeyFile(path string) (map[string]json.RawMessage, error) {
 func linkLoop(path string) bool {
 	_, err := os.Stat(path)
 	return errors.Is(err, syscall.ELOOP)
-}
-
-// identityFromKeyFile reads a --key file's text: see keyFileKeys.
-func identityFromKeyFile(raw []byte) (seed []byte, did string, pq *mldsa44.PrivateKey, err error) {
-	top, err := parseIdentityJSON(raw)
-	if err != nil {
-		return nil, "", nil, keyFileError(err)
-	}
-	return keyFileKeys(top, func(string) error { return nil })
-}
-
-// keyFileKeys reads the keys of a --key file, in the reference sidecar's
-// order (vouch.sidecar._identity_from_key_file): the Ed25519 key, the stated
-// public key when the file names its identity ("id" is a string), the DID
-// (settle checks it), then the saved post-quantum key, if the file has one.
-// It returns the DID the file names ("" for a bare JWK). A locked file is
-// opened from the keystore only, as the reference sidecar does, so it is
-// refused here.
-func keyFileKeys(top map[string]json.RawMessage, settle func(fileDID string) error) (seed []byte, did string, pq *mldsa44.PrivateKey, err error) {
-	did, namesIdentity := stringField(top, "id")
-	locked, err := lockedState(top)
-	if err != nil {
-		return nil, "", nil, errors.New("the key file is damaged: its 'encrypted' member is not true or false")
-	}
-	if locked {
-		return nil, "", nil, errors.New(
-			"the key file is locked with a passphrase. Keep it in the keystore and start " +
-				"the sidecar with --did, which asks for the passphrase",
-		)
-	}
-	jwk := top
-	if inner, present := top["private_key"]; present {
-		if jwk, err = privateJWKFromValue(inner); err != nil {
-			return nil, "", nil, err
-		}
-	}
-	seed, err = checkedPrivateJWK(jwk)
-	if err != nil {
-		return nil, "", nil, err
-	}
-	if namesIdentity {
-		// An identity file states its public key; it must be this key's.
-		public, ok := stringField(top, "public_key")
-		if !ok || public == "" {
-			return nil, "", nil, keyFileError(damaged("it has no public key"))
-		}
-		canonical, _ := json.Marshal(map[string]string{"kty": "OKP", "crv": "Ed25519", "d": jwkD(jwk), "x": ed25519X(seed)})
-		if _, err := checkEd25519Halves(string(canonical), public); err != nil {
-			return nil, "", nil, keyFileError(err)
-		}
-	}
-	if err := settle(did); err != nil {
-		return nil, "", nil, err
-	}
-	if pq, err = postQuantumKey(top, nil); err != nil {
-		return nil, "", nil, keyFileError(err)
-	}
-	return seed, did, pq, nil
-}
-
-// privateJWKFromValue reads the "private_key" member of a key file: JWK text,
-// held as strictly as the file around it, or a JWK object as it is. Anything
-// else gives a nil JWK, which checkedPrivateJWK refuses.
-func privateJWKFromValue(raw json.RawMessage) (map[string]json.RawMessage, error) {
-	var text string
-	if trimmed := strings.TrimSpace(string(raw)); strings.HasPrefix(trimmed, `"`) && json.Unmarshal(raw, &text) == nil {
-		if err := jwkTextProblem(text, nil); err != nil {
-			return nil, keyFileError(err)
-		}
-		return privateJWKFromText(text)
-	}
-	var jwk map[string]json.RawMessage
-	_ = json.Unmarshal(raw, &jwk)
-	return jwk, nil
 }
 
 // privateJWKFromText reads JWK text; nil when it is JSON but not an object.

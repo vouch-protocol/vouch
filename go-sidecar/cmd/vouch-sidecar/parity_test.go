@@ -93,35 +93,38 @@ func TestBodyErrorsFollowThePythonOrder(t *testing.T) {
 
 func TestMembersAreCheckedInThePythonOrder(t *testing.T) {
 	s := newTestSigner(t)
-	h := localHandler(t, s, serverConfig{defaultValidSeconds: 300, maxValidSeconds: 3600, allowedActions: map[string]bool{"read": true}})
+	h := localHandler(t, s, serverConfig{defaultValidSeconds: 300, maxValidSeconds: 3600, policy: actionPolicy(t, "read")})
 	const validityText = "validity must be between 1 and 3600 seconds; leave it out for the default of 300"
+	const bothText = "send the lifetime once, as validSeconds or valid_seconds, not both"
+	lifetimeText := signer.ErrInvalidValidSeconds.Error()
 	for body, want := range map[string]string{
-		// Intent checks, the allow-list and the post-quantum check come before
+		// Intent checks, the policy rules and the post-quantum check come before
 		// any other member's type.
 		`{"intent":{"action":"read","resource":"r"},"validSeconds":"x"}`:               "intent.target is required and must be a string",
 		`{"intent":{"action":"read","resource":"r"},"reputationScore":"x"}`:            "intent.target is required and must be a string",
-		`{"intent":{"action":"write","target":"t","resource":"r"},"validSeconds":"x"}`: "this sidecar does not sign that action",
-		withIntent(`"validSeconds":"x"`):                                               "validSeconds must be a whole number of seconds",
-		withIntent(`"validSeconds":"60"`):                                              "validSeconds must be a whole number of seconds",
-		withIntent(`"validSeconds":1.0`):                                               "validSeconds must be a whole number of seconds",
-		withIntent(`"validSeconds":true`):                                              "validSeconds must be a whole number of seconds",
-		withIntent(`"validSeconds":[60]`):                                              "validSeconds must be a whole number of seconds",
-		withIntent(`"validSeconds":1e1`):                                               "validSeconds must be a whole number of seconds",
-		withIntent(`"valid_seconds":60.5`):                                             "validSeconds must be a whole number of seconds",
-		withIntent(`"validSeconds":60,"valid_seconds":"x"`):                            "",
-		withIntent(`"validSeconds":null,"valid_seconds":"x"`):                          "validSeconds must be a whole number of seconds",
-		withIntent(`"validSeconds":-1`):                                                validityText,
+		`{"intent":{"action":"write","target":"t","resource":"r"},"validSeconds":"x"}`: "the policy does not allow this sidecar to sign that (no matching rule)",
+		withIntent(`"validSeconds":"x"`):                                               lifetimeText,
+		withIntent(`"validSeconds":"60"`):                                              lifetimeText,
+		withIntent(`"validSeconds":1.0`):                                               lifetimeText,
+		withIntent(`"validSeconds":true`):                                              lifetimeText,
+		withIntent(`"validSeconds":[60]`):                                              lifetimeText,
+		withIntent(`"validSeconds":1e1`):                                               lifetimeText,
+		withIntent(`"valid_seconds":60.5`):                                             lifetimeText,
+		withIntent(`"validSeconds":60,"valid_seconds":"x"`):                            bothText,
+		withIntent(`"validSeconds":null,"valid_seconds":"x"`):                          bothText,
+		withIntent(`"validSeconds":0`):                                                 lifetimeText,
+		withIntent(`"validSeconds":-1`):                                                lifetimeText,
 		withIntent(`"validSeconds":3601`):                                              validityText,
 		withIntent(`"reputationScore":5.0`):                                            "reputationScore must be a whole number",
 		withIntent(`"reputationScore":"5"`):                                            "reputationScore must be a whole number",
 		withIntent(`"reputationScore":true`):                                           "reputationScore must be a whole number",
 		withIntent(`"reputationScore":[]`):                                             "reputationScore must be a whole number",
-		withIntent(`"delegationChain":[null]`):                                         "delegationChain must be a list of objects",
-		withIntent(`"delegationChain":[1]`):                                            "delegationChain must be a list of objects",
-		withIntent(`"delegationChain":[[]]`):                                           "delegationChain must be a list of objects",
-		withIntent(`"delegationChain":{"a":1}`):                                        "delegationChain must be a list of objects",
-		withIntent(`"delegationChain":true`):                                           "delegationChain must be a list of objects",
-		withIntent(`"delegationChain":"x"`):                                            "delegationChain must be a list of objects",
+		withIntent(`"delegationChain":[null]`):                                         chainNotAccepted,
+		withIntent(`"delegationChain":[1]`):                                            chainNotAccepted,
+		withIntent(`"delegationChain":[[]]`):                                           chainNotAccepted,
+		withIntent(`"delegationChain":{"a":1}`):                                        chainNotAccepted,
+		withIntent(`"delegationChain":true`):                                           chainNotAccepted,
+		withIntent(`"delegationChain":"x"`):                                            chainNotAccepted,
 		withIntent(`"credentialStatus":[]`):                                            "credentialStatus must be an object",
 		withIntent(`"credentialStatus":false`):                                         "credentialStatus must be an object",
 		withIntent(`"credentialStatus":0`):                                             "credentialStatus must be an object",
@@ -139,48 +142,32 @@ func TestMembersAreCheckedInThePythonOrder(t *testing.T) {
 	}
 }
 
-func TestFalseValuesMeanTheDefault(t *testing.T) {
+func TestOnlyALeftOutLifetimeMeansTheDefault(t *testing.T) {
 	s := newTestSigner(t)
 	pub := ed25519.PublicKey(mustPublicKey(t, s))
 	h := localHandler(t, s, serverConfig{defaultValidSeconds: 300, maxValidSeconds: 3600})
+	// Only a lifetime left out means the default. An explicit 0 or any other
+	// false value is refused (release 4.0: a lifetime is above zero).
+	rec := do(t, h, http.MethodPost, "/sign", withIntent(`"reputationScore":1`))
+	if rec.Code != http.StatusOK || window(t, decode(t, rec)) != 300*time.Second {
+		t.Fatalf("left out: %d %s", rec.Code, rec.Body.String())
+	}
 	for _, value := range []string{"0", "-0", "false", `""`, "[]", "{}", "null", "0.0", "-0.0", "1e-400", "[ ]", "{ }"} {
 		for _, name := range []string{"validSeconds", "valid_seconds"} {
 			rec := do(t, h, http.MethodPost, "/sign", withIntent(`"`+name+`":`+value))
-			if rec.Code != http.StatusOK || window(t, decode(t, rec)) != 300*time.Second {
+			if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), signer.ErrInvalidValidSeconds.Error()) {
 				t.Fatalf("%s %s: %d %s", name, value, rec.Code, rec.Body.String())
 			}
 		}
 	}
-	rec := do(t, h, http.MethodPost, "/sign", withIntent(`"validSeconds":false,"valid_seconds":60`))
-	if rec.Code != http.StatusOK || window(t, decode(t, rec)) != 60*time.Second {
-		t.Fatalf("valid_seconds after a false validSeconds: %d %s", rec.Code, rec.Body.String())
-	}
-	// A false delegationChain is no chain; a chain of objects is signed as sent
-	// and the credential verifies.
-	for _, value := range []string{"[]", "{}", "0", "false", `""`, "null"} {
-		rec := do(t, h, http.MethodPost, "/sign", withIntent(`"delegationChain":`+value))
-		cred := decode(t, rec)
-		if _, has := cred["credentialSubject"].(map[string]any)["delegationChain"]; rec.Code != http.StatusOK || has {
-			t.Fatalf("delegationChain %s: %d %v", value, rec.Code, cred)
+	// A delegationChain of any value, false ones included, is refused: the
+	// sidecar builds the links from the grant (parentCredential).
+	for _, value := range []string{"[]", "{}", "0", "false", `""`, "null", `[{}]`, `[{"a":1},{"b":[1,2]}]`} {
+		if code, text := answer(t, h, "/sign", withIntent(`"delegationChain":`+value)); code != http.StatusBadRequest || text != chainNotAccepted {
+			t.Fatalf("delegationChain %s: %d %s", value, code, text)
 		}
 	}
-	for _, value := range []string{`[{}]`, `[{"a":null}]`, `[{"a":1},{"b":[1,2]}]`} {
-		rec := do(t, h, http.MethodPost, "/sign", withIntent(`"delegationChain":`+value))
-		if rec.Code != http.StatusOK {
-			t.Fatalf("delegationChain %s: %d %s", value, rec.Code, rec.Body.String())
-		}
-		cred := decode(t, rec)
-		var want any
-		json.Unmarshal([]byte(value), &want)
-		got, _ := json.Marshal(cred["credentialSubject"].(map[string]any)["delegationChain"])
-		wantText, _ := json.Marshal(want)
-		if string(got) != string(wantText) {
-			t.Fatalf("delegationChain %s came back as %s", value, got)
-		}
-		if ok, err := signer.VerifyDataIntegrityProof(cred, pub); !ok || err != nil {
-			t.Fatalf("delegationChain %s: the credential does not verify: %v", value, err)
-		}
-	}
+	_ = pub
 }
 
 func mustPublicKey(t *testing.T, s *signer.Signer) []byte {
@@ -198,27 +185,24 @@ func mustPublicKey(t *testing.T, s *signer.Signer) []byte {
 
 func TestPayloadMembersBelongToThePayloadForm(t *testing.T) {
 	h := localHandler(t, newTestSigner(t), serverConfig{})
-	// The intent form never reads them, as the Python sidecar never does.
+	// The intent form refuses them as unknown fields.
 	for _, extra := range []string{`"sensitive":"yes"`, `"expiry_seconds":"x"`, `"recipient_kem_public_key":5`, `"payload":null`} {
-		if code, text := answer(t, h, "/sign", withIntent(extra)); code != http.StatusOK {
+		if code, text := answer(t, h, "/sign", withIntent(extra)); code != http.StatusBadRequest || !strings.Contains(text, "unknown field in the request") {
 			t.Fatalf("%s: %d %s", extra, code, text)
 		}
 	}
-	payload := `{"payload":{"action":"read"},`
-	for body, want := range map[string]string{
-		payload + `"sensitive":"yes"}`:              "sensitive must be true or false",
-		payload + `"expiry_seconds":"x"}`:           "expiry_seconds must be a whole number of seconds",
-		payload + `"expiry_seconds":1.5}`:           "expiry_seconds must be a whole number of seconds",
-		payload + `"recipient_kem_public_key":5}`:   "recipient_kem_public_key must be a string",
-		`{"payload":[1]}`:                           "payload must be an object",
-		`{"payload":{"action":"read"},"intent":{}}`: "send either intent or payload, not both",
+	// The payload form is not served, whatever else the request carries.
+	for _, body := range []string{
+		`{"payload":{"action":"read"}}`,
+		`{"payload":{"action":"read"},"sensitive":"yes"}`,
+		`{"payload":[1]}`,
+		`{"payload":{"action":"read"},"intent":{"action":"a","target":"t","resource":"r"}}`,
 	} {
-		if code, text := answer(t, h, "/sign", body); code != http.StatusBadRequest || text != want {
-			t.Errorf("%s: %d %q, want %q", body, code, text, want)
+		for _, path := range []string{"/sign", "/sign/hybrid"} {
+			if code, text := answer(t, h, path, body); code != http.StatusBadRequest || text != payloadFormRefusal {
+				t.Errorf("%s %s: %d %q, want 400 %q", path, body, code, text, payloadFormRefusal)
+			}
 		}
-	}
-	if code, text := answer(t, h, "/sign", payload+`"validSeconds":"x","sensitive":null}`); code != http.StatusOK {
-		t.Fatalf("the payload form: %d %s", code, text)
 	}
 }
 
@@ -329,56 +313,6 @@ func itohex(n int) string {
 // Allow-lists
 // ---------------------------------------------------------------------------
 
-func TestAllowlistIsReadByExactNames(t *testing.T) {
-	dir := t.TempDir()
-	write := func(text string) string {
-		path := filepath.Join(dir, "allow.json")
-		if err := os.WriteFile(path, []byte(esc(text)), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		return path
-	}
-	for text, want := range map[string]string{
-		`{"actions":[{"name":"read"}],"Actions":[{"name":"write"}]}`:                   "read",
-		`{"actions":[1,"x",null,{"name":5},{"name":""},{"Name":"w"},{"name":"read"}]}`: "read",
-		`{"actions":[{"name":"read"},{"name":"~ud800"}]}`:                              "read",
-		`{"actions":[{"name":"~ud800"},{"name":"read"}]}`:                              "read",
-		`{"actions":[{"name":"a"}],"actions":[{"name":"read"}]}`:                       "read",
-		`{"issuer":"","actions":[{"name":"read"}]}`:                                    "read",
-		`{"issuer":"` + testDID + `","actions":[{"name":"read"}]}`:                     "read",
-	} {
-		allowed, err := loadAllowlist(write(text), testDID)
-		if err != nil || len(allowed) != 1 || !allowed[want] {
-			t.Fatalf("%s: %v %v", text, allowed, err)
-		}
-	}
-	// A name with a lone surrogate is a name that never matches.
-	if allowed, err := loadAllowlist(write(`{"actions":[{"name":"~ud800"}]}`), testDID); err != nil || allowed == nil || len(allowed) != 0 {
-		t.Fatalf("a lone surrogate name: %v %v", allowed, err)
-	}
-	nest := strings.Repeat("[", 64) + strings.Repeat("]", 64)
-	for text, want := range map[string]string{
-		`{"ACTIONS":[{"NAME":"read"}]}`:                                       "names no actions",
-		`{"Actions":[{"name":"read"}]}`:                                       "names no actions",
-		`{"actions":{"name":"read"}}`:                                         "names no actions",
-		`{"actions":[{"name":NaN}]}`:                                          "is not valid JSON",
-		`{"actions":[{"name":"read"}],"x":Infinity}`:                          "is not valid JSON",
-		`{"actions":[{"name":"read"}],"x":` + nest + `}`:                      "nested too deeply (more than 64 levels)",
-		`{"actions":[{"name":"read"}],"x":` + strings.Repeat("9", 4301) + `}`: "holds a number that is too long",
-		`[{"name":"read"}]`:                                                   "is not an allow-list",
-		`{"issuer":true,"actions":[{"name":"read"}]}`:                         "cannot be used: its issuer is not a DID",
-		`{"issuer":0,"actions":[{"name":"read"}]}`:                            "cannot be used: its issuer is not a DID",
-		`{"issuer":["did:web:x"],"actions":[{"name":"read"}]}`:                "cannot be used: its issuer is not a DID",
-		`{"issuer":null,"actions":[{"name":"read"}]}`:                         "cannot be used: its issuer is not a DID",
-		`{"issuer":{},"actions":[{"name":"read"}]}`:                           "cannot be used: its issuer is not a DID",
-		`{"issuer":"did:web:other","actions":[{"name":"read"}]}`:              "but this sidecar signs as",
-	} {
-		if _, err := loadAllowlist(write(text), testDID); err == nil || !strings.Contains(err.Error(), want) {
-			t.Fatalf("%.70s: %v, want %q", text, err, want)
-		}
-	}
-}
-
 // ---------------------------------------------------------------------------
 // --key and identity files
 // ---------------------------------------------------------------------------
@@ -388,7 +322,7 @@ func TestKeyPathFollowsLinksToARegularFile(t *testing.T) {
 	// A Kubernetes Secret volume: key.json -> ..data/key.json -> ..2026/key.json.
 	versioned := filepath.Join(dir, "..2026_11_28")
 	os.Mkdir(versioned, 0o700)
-	os.WriteFile(filepath.Join(versioned, "key.json"), identityFile(t, testDID, seedOf(5)), 0o600)
+	os.WriteFile(filepath.Join(versioned, "key.json"), multikeyFile(t, testDID, seedOf(5)), 0o600)
 	os.Symlink("..2026_11_28", filepath.Join(dir, "..data"))
 	os.Symlink(filepath.Join("..data", "key.json"), filepath.Join(dir, "key.json"))
 	id, err := resolveIdentity(keyOptions{keyPath: filepath.Join(dir, "key.json")})
@@ -438,35 +372,6 @@ func TestKeyPathFollowsLinksToARegularFile(t *testing.T) {
 	os.Symlink(filepath.Join(versioned, "key.json"), path)
 	if _, err := resolveIdentity(keyOptions{did: testDID, keystoreDir: store}); err == nil || !strings.Contains(err.Error(), "no signing key") {
 		t.Fatalf("a keystore link that leads elsewhere: %v", err)
-	}
-}
-
-func TestKeyFileNeedsAPublicKeyOnlyWhenItsIDIsText(t *testing.T) {
-	without := func(edit func(map[string]any)) []byte {
-		return editedIdentity(t, func(d map[string]any) {
-			delete(d, "public_key")
-			edit(d)
-		})
-	}
-	other := privateJWK(t, seedOf(9))
-	otherPublic := string(mustJSON(t, map[string]string{"kty": "OKP", "crv": "Ed25519", "x": other["x"]}))
-	for name, raw := range map[string][]byte{
-		"id null":              without(func(d map[string]any) { d["id"] = nil }),
-		"id false":             without(func(d map[string]any) { d["id"] = false }),
-		"id 5, other key":      editedIdentity(t, func(d map[string]any) { d["id"] = 5; d["public_key"] = otherPublic }),
-		"no id, no public key": without(func(d map[string]any) { delete(d, "id") }),
-	} {
-		if _, _, _, err := identityFromKeyFile(raw); err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-	}
-	for name, raw := range map[string][]byte{
-		"id text, no public key":  without(func(map[string]any) {}),
-		"id empty, no public key": without(func(d map[string]any) { d["id"] = "" }),
-	} {
-		if _, _, _, err := identityFromKeyFile(raw); err == nil || !strings.Contains(err.Error(), "it has no public key") {
-			t.Fatalf("%s: %v", name, err)
-		}
 	}
 }
 
@@ -536,7 +441,7 @@ func TestIdentityFilesAreReadAsStrictlyAsPython(t *testing.T) {
 		want string
 	}{
 		"public NaN":       {jwkMember("public_key", `"zz":NaN`), "its Ed25519 key cannot be read"},
-		"private NaN":      {jwkMember("private_key", `"zz":NaN`), "not a JWK"},
+		"private NaN":      {jwkMember("private_key", `"zz":NaN`), "its Ed25519 key cannot be read"},
 		"public deep":      {jwkMember("public_key", `"zz":`+nest), "it is nested too deeply"},
 		"private deep":     {jwkMember("private_key", `"zz":`+nest), "it is nested too deeply"},
 		"public long":      {jwkMember("public_key", `"zz":`+strings.Repeat("7", 4301)), "it holds a number that is too long"},

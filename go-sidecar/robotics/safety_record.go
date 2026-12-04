@@ -19,7 +19,6 @@
 package robotics
 
 import (
-	"crypto/ed25519"
 	"sort"
 	"time"
 
@@ -255,24 +254,53 @@ func BuildSafetyRecord(s *signer.Signer, opts BuildSafetyRecordOptions) (map[str
 		"validFrom":         iso(issued),
 		"credentialSubject": subject,
 	}
+	if err := signer.CheckLifetime(opts.ValidSeconds); err != nil {
+		return nil, err
+	}
 	if opts.ValidSeconds > 0 {
 		cred["validUntil"] = iso(issued.Add(time.Duration(opts.ValidSeconds) * time.Second))
 	}
 	return s.AttachProof(cred)
 }
 
-// VerifySafetyRecord verifies a RobotSafetyRecordCredential: the issuer's proof
-// and the structural validity of the embedded summary. Returns (ok, subject).
-func VerifySafetyRecord(cred map[string]any, pub ed25519.PublicKey) (bool, map[string]any) {
-	if !hasType(cred["type"], SafetyRecordType) {
+// VerifySafetyRecordOptions configures VerifySafetyRecord. Entries, when
+// non-nil, must link, end at the summary's logHead with exactly totalEvents
+// entries, and reproduce the summary's counts. RobotDID, when not "", pins the
+// subject. A non-nil TrustedIssuers requires the issuer to be in it. A zero Now
+// uses the host clock.
+type VerifySafetyRecordOptions struct {
+	Entries        []map[string]any
+	RobotDID       string
+	TrustedIssuers map[string]bool
+	Now            time.Time
+}
+
+// VerifySafetyRecord verifies a RobotSafetyRecordCredential: the proof bound to
+// the issuer, validFrom present and the window current, and the structural
+// validity of the embedded summary, plus the checks in opts. Returns
+// (ok, subject).
+func VerifySafetyRecord(cred map[string]any, keys Keys, opts VerifySafetyRecordOptions) (bool, map[string]any) {
+	r := VerifyRoboticsCredential(cred, keys, SafetyRecordType, VerifyOptions{
+		Window: WindowFromRequired, Now: opts.Now, TrustedIssuers: opts.TrustedIssuers,
+	})
+	if !r.OK {
 		return false, nil
 	}
-	if ok, err := signer.VerifyDataIntegrityProof(cred, pub); err != nil || !ok {
-		return false, nil
-	}
-	subject, _ := cred["credentialSubject"].(map[string]any)
+	subject := r.Subject
 	if err := ValidateSafetySummary(subject); err != nil {
 		return false, nil
+	}
+	if opts.RobotDID != "" && subject["id"] != opts.RobotDID {
+		return false, nil
+	}
+	if opts.Entries != nil {
+		if !VerifyChainAgainstHead(opts.Entries, subject["logHead"], subject["totalEvents"], "").OK {
+			return false, nil
+		}
+		recount := SummarizeEntries(opts.Entries, "")
+		if !sameJSON(recount, subject, "eventCounts") || !sameJSON(recount, subject, "severityCounts") {
+			return false, nil
+		}
 	}
 	return true, subject
 }

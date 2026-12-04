@@ -8,7 +8,6 @@
 package robotics
 
 import (
-	"crypto/ed25519"
 	"crypto/sha256"
 	"time"
 
@@ -81,27 +80,26 @@ func BuildProvenanceAttestation(s *signer.Signer, opts BuildProvenanceOptions) (
 		"validFrom":         iso(issued),
 		"credentialSubject": subject,
 	}
+	if err := signer.CheckLifetime(opts.ValidSeconds); err != nil {
+		return nil, err
+	}
 	if opts.ValidSeconds > 0 {
 		cred["validUntil"] = iso(issued.Add(time.Duration(opts.ValidSeconds) * time.Second))
 	}
 	return s.AttachProof(cred)
 }
 
-// VerifyProvenanceAttestation verifies a ModelProvenanceAttestation proof. When
-// config is non-nil, it also checks that the recorded configHash reproduces from
-// that config. Returns (ok, credentialSubject).
-func VerifyProvenanceAttestation(att map[string]any, pub ed25519.PublicKey, config map[string]any) (bool, map[string]any) {
-	if !hasType(att["type"], ModelProvenanceType) {
+// VerifyProvenanceAttestation verifies a ModelProvenanceAttestation bound to
+// its issuer, with validFrom present and the window current at now (zero =
+// host clock). When config is non-nil, it also checks that the recorded
+// configHash reproduces from that config. Returns (ok, credentialSubject).
+func VerifyProvenanceAttestation(att map[string]any, keys Keys, config map[string]any, now time.Time) (bool, map[string]any) {
+	r := verifyBound(att, keys, ModelProvenanceType, WindowFromRequired, now)
+	if !r.OK {
 		return false, nil
 	}
-	ok, err := signer.VerifyDataIntegrityProof(att, pub)
-	if err != nil || !ok {
-		return false, nil
-	}
-
-	subject, _ := att["credentialSubject"].(map[string]any)
 	if config != nil {
-		vla, _ := subject["vla"].(map[string]any)
+		vla, _ := r.Subject["vla"].(map[string]any)
 		want, err := ConfigHash(config)
 		if err != nil {
 			return false, nil
@@ -110,5 +108,62 @@ func VerifyProvenanceAttestation(att map[string]any, pub ed25519.PublicKey, conf
 			return false, nil
 		}
 	}
-	return true, subject
+	return true, r.Subject
+}
+
+// ProvenanceAttestationID is the reference a superseding attestation uses:
+// multibase SHA-256 of the JCS form of the whole signed attestation (proof
+// included).
+func ProvenanceAttestationID(att map[string]any) (string, error) {
+	canon, err := signer.Canonicalize(att)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(canon)
+	return mb64(sum[:]), nil
+}
+
+// VerifyProvenanceChain verifies an ordered OTA history of provenance
+// attestations for robotDID: every attestation verifies and is about robotDID;
+// each one after the first names the previous by ProvenanceAttestationID as
+// supersedes and is dated no earlier. Each earlier attestation must still have
+// been valid when the next was made, and the last at now (zero = host clock).
+// Returns (ok, latestSubject).
+func VerifyProvenanceChain(atts []map[string]any, keys Keys, robotDID string, now time.Time) (bool, map[string]any) {
+	if len(atts) == 0 || robotDID == "" {
+		return false, nil
+	}
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	var prev map[string]any
+	var latest map[string]any
+	for i, att := range atts {
+		at := now
+		if i+1 < len(atts) {
+			t, ok := TimeOf(atts[i+1]["validFrom"])
+			if !ok {
+				return false, nil
+			}
+			at = t
+		}
+		ok, subject := VerifyProvenanceAttestation(att, keys, nil, at)
+		if !ok || subject["id"] != robotDID {
+			return false, nil
+		}
+		if prev != nil {
+			id, err := ProvenanceAttestationID(prev)
+			if err != nil || subject["supersedes"] != id {
+				return false, nil
+			}
+			t, _ := TimeOf(att["validFrom"])
+			pt, _ := TimeOf(prev["validFrom"])
+			if t.Before(pt) {
+				return false, nil
+			}
+		}
+		prev = att
+		latest = subject
+	}
+	return true, latest
 }

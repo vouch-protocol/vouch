@@ -49,7 +49,7 @@ func TestConsentInteropVector(t *testing.T) {
 	evidenceSubject := evidence["credentialSubject"].(map[string]any)
 	robotDID := evidenceSubject["id"].(string)
 
-	tokOK, tokSubject := VerifyConsentToken(token, bystanderPub, expectedHash, robotDID, consentInWindow)
+	tokOK, tokSubject := VerifyConsentToken(token, kd(token, bystanderPub), expectedHash, robotDID, consentInWindow)
 	if !tokOK {
 		t.Fatal("expected the Python-minted consent token to verify in Go")
 	}
@@ -58,7 +58,7 @@ func TestConsentInteropVector(t *testing.T) {
 	}
 
 	bystanderDID := token["issuer"].(string)
-	evOK, evSubject := VerifyConsentEvidence(evidence, robotPub, VerifyConsentEvidenceOptions{
+	evOK, evSubject := VerifyConsentEvidence(evidence, kd(evidence, robotPub), VerifyConsentEvidenceOptions{
 		Capture:       []byte("bystander-frame-0"),
 		ConsentTokens: []map[string]any{token},
 		BystanderKeys: map[string]ed25519.PublicKey{bystanderDID: bystanderPub},
@@ -78,7 +78,7 @@ func TestConsentTokenVerifiesForItsCapture(t *testing.T) {
 	captureHash := HashCapture([]byte("frame-0"))
 	token := consentToken(t, bystander, captureHash, robotDID)
 
-	ok, subject := VerifyConsentToken(token, bystander.PublicKeyEd25519(), captureHash, robotDID, consentInWindow)
+	ok, subject := VerifyConsentToken(token, kd(token, bystander.PublicKeyEd25519()), captureHash, robotDID, consentInWindow)
 	if !ok {
 		t.Fatal("expected the consent token to verify")
 	}
@@ -92,7 +92,7 @@ func TestConsentTokenRejectedForOtherCapture(t *testing.T) {
 	robotDID := "did:web:robot-a.example.com"
 	token := consentToken(t, bystander, HashCapture([]byte("frame-0")), robotDID)
 
-	if ok, _ := VerifyConsentToken(token, bystander.PublicKeyEd25519(), HashCapture([]byte("different-frame")), robotDID, consentInWindow); ok {
+	if ok, _ := VerifyConsentToken(token, kd(token, bystander.PublicKeyEd25519()), HashCapture([]byte("different-frame")), robotDID, consentInWindow); ok {
 		t.Fatal("expected a token checked against another capture to be rejected")
 	}
 }
@@ -102,7 +102,7 @@ func TestConsentTokenRejectedForOtherRobot(t *testing.T) {
 	captureHash := HashCapture([]byte("frame-0"))
 	token := consentToken(t, bystander, captureHash, "did:web:robot-a.example.com")
 
-	if ok, _ := VerifyConsentToken(token, bystander.PublicKeyEd25519(), captureHash, "did:web:robot-z.example.com", consentInWindow); ok {
+	if ok, _ := VerifyConsentToken(token, kd(token, bystander.PublicKeyEd25519()), captureHash, "did:web:robot-z.example.com", consentInWindow); ok {
 		t.Fatal("expected a token checked against another robot to be rejected")
 	}
 }
@@ -113,7 +113,7 @@ func TestConsentTokenOutOfWindowRejected(t *testing.T) {
 	captureHash := HashCapture([]byte("frame-0"))
 	token := consentToken(t, bystander, captureHash, robotDID)
 
-	if ok, _ := VerifyConsentToken(token, bystander.PublicKeyEd25519(), captureHash, robotDID, consentAfter); ok {
+	if ok, _ := VerifyConsentToken(token, kd(token, bystander.PublicKeyEd25519()), captureHash, robotDID, consentAfter); ok {
 		t.Fatal("expected a token checked outside its window to be rejected")
 	}
 }
@@ -136,7 +136,7 @@ func TestExplicitConsentEvidenceVerifies(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ok, subject := VerifyConsentEvidence(ev, robot.PublicKeyEd25519(), VerifyConsentEvidenceOptions{
+	ok, subject := VerifyConsentEvidence(ev, kd(ev, robot.PublicKeyEd25519()), VerifyConsentEvidenceOptions{
 		Capture:       capture,
 		ConsentTokens: []map[string]any{token},
 		BystanderKeys: map[string]ed25519.PublicKey{bystander.DID(): bystander.PublicKeyEd25519()},
@@ -176,7 +176,7 @@ func TestRedactedBasisNeedsNoToken(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ok, subject := VerifyConsentEvidence(ev, robot.PublicKeyEd25519(), VerifyConsentEvidenceOptions{Capture: capture})
+	ok, subject := VerifyConsentEvidence(ev, kd(ev, robot.PublicKeyEd25519()), VerifyConsentEvidenceOptions{Capture: capture})
 	if !ok {
 		t.Fatal("expected the redacted-basis evidence to verify")
 	}
@@ -197,7 +197,7 @@ func TestConsentWrongCaptureRejected(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if ok, _ := VerifyConsentEvidence(ev, robot.PublicKeyEd25519(), VerifyConsentEvidenceOptions{Capture: []byte("a-different-capture")}); ok {
+	if ok, _ := VerifyConsentEvidence(ev, kd(ev, robot.PublicKeyEd25519()), VerifyConsentEvidenceOptions{Capture: []byte("a-different-capture")}); ok {
 		t.Fatal("expected evidence checked against a different capture to be rejected")
 	}
 }
@@ -234,7 +234,7 @@ func TestConsentTokenForAnotherCaptureDoesNotSatisfyEvidence(t *testing.T) {
 
 	// The stray token is committed, but it is bound to a different capture, so
 	// verifying it against this evidence's capture fails.
-	if ok, _ := VerifyConsentEvidence(ev, robot.PublicKeyEd25519(), VerifyConsentEvidenceOptions{
+	if ok, _ := VerifyConsentEvidence(ev, kd(ev, robot.PublicKeyEd25519()), VerifyConsentEvidenceOptions{
 		Capture:       capture,
 		ConsentTokens: []map[string]any{stray},
 		BystanderKeys: map[string]ed25519.PublicKey{bystander.DID(): bystander.PublicKeyEd25519()},

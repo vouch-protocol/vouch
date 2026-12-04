@@ -14,7 +14,7 @@ func TestVerifyLeaseInteropVector(t *testing.T) {
 	v := loadVector(t)
 	pub := ed25519FromJWK(t, v["robot_public_key_jwk"].(map[string]any))
 	cred := v["delegation_lease_credential"].(map[string]any)
-	ok, subject := VerifyDelegationLease(cred, pub, VerifyLeaseOptions{})
+	ok, subject := VerifyDelegationLease(cred, kd(cred, pub), VerifyLeaseOptions{ExpectedRobot: "did:web:robot.example.com"})
 	if !ok {
 		t.Fatal("expected the Python-signed lease interop vector to verify in Go")
 	}
@@ -45,6 +45,7 @@ func TestVerifyQuorumInteropVector(t *testing.T) {
 		RobotDID:     "did:web:robot.example.com",
 		ApproverKeys: keys,
 		Threshold:    2,
+		Now:          quorumNow(t, v),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -68,17 +69,25 @@ func TestLeaseRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ok, subject := VerifyDelegationLease(cred, s.PublicKeyEd25519(), VerifyLeaseOptions{})
+	ok, subject := VerifyDelegationLease(cred, kd(cred, s.PublicKeyEd25519()), VerifyLeaseOptions{ExpectedRobot: "did:web:robot.example.com"})
 	if !ok {
 		t.Fatal("round-trip lease verify failed")
 	}
 
 	// An action within scope is permitted; one over force is not.
-	if !LeasePermits(subject, PhysicalAction{ForceN: f64(50)}, cred, LeasePermitsOptions{}) {
+	lk := LeasePermitsOptions{Keys: kd(cred, s.PublicKeyEd25519())}
+	if !LeasePermits(subject, PhysicalAction{ForceN: f64(50)}, cred, lk) {
 		t.Fatal("expected an in-scope action to be permitted")
 	}
-	if LeasePermits(subject, PhysicalAction{ForceN: f64(200)}, cred, LeasePermitsOptions{}) {
+	if LeasePermits(subject, PhysicalAction{ForceN: f64(200)}, cred, lk) {
 		t.Fatal("expected an over-force action to be denied")
+	}
+	// A copy with a re-dated window is no longer the signed lease (L1).
+	redated := clone(cred)
+	redated["validUntil"] = "2099-01-01T00:00:00Z"
+	lk.Now = time.Now().UTC().Add(30 * 24 * time.Hour)
+	if LeasePermits(subject, PhysicalAction{ForceN: f64(50)}, redated, lk) {
+		t.Fatal("a re-dated lease copy was honoured")
 	}
 }
 
@@ -96,7 +105,7 @@ func TestLeaseExpired(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Past the window.
-	if ok, _ := VerifyDelegationLease(cred, s.PublicKeyEd25519(), VerifyLeaseOptions{Now: start.Add(120 * time.Second)}); ok {
+	if ok, _ := VerifyDelegationLease(cred, kd(cred, s.PublicKeyEd25519()), VerifyLeaseOptions{ExpectedRobot: "did:web:robot.example.com", Now: start.Add(120 * time.Second)}); ok {
 		t.Fatal("expected an expired lease to fail verification")
 	}
 }
@@ -115,7 +124,7 @@ func TestLeaseNotYetValid(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Before the window opens.
-	if ok, _ := VerifyDelegationLease(cred, s.PublicKeyEd25519(), VerifyLeaseOptions{Now: start.Add(-60 * time.Second)}); ok {
+	if ok, _ := VerifyDelegationLease(cred, kd(cred, s.PublicKeyEd25519()), VerifyLeaseOptions{ExpectedRobot: "did:web:robot.example.com", Now: start.Add(-60 * time.Second)}); ok {
 		t.Fatal("expected a not-yet-valid lease to fail verification")
 	}
 }
@@ -140,7 +149,7 @@ func TestSubLeaseAttenuationAccept(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ok, subject := VerifyDelegationLease(cred, s.PublicKeyEd25519(), VerifyLeaseOptions{ParentScope: parent})
+	ok, subject := VerifyDelegationLease(cred, kd(cred, s.PublicKeyEd25519()), VerifyLeaseOptions{ExpectedRobot: "did:web:robot.example.com", ParentScope: parent})
 	if !ok {
 		t.Fatal("expected a properly attenuated sub-lease to verify")
 	}
@@ -168,7 +177,7 @@ func TestSubLeaseAttenuationReject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ok, _ := VerifyDelegationLease(cred, s.PublicKeyEd25519(), VerifyLeaseOptions{ParentScope: parent}); ok {
+	if ok, _ := VerifyDelegationLease(cred, kd(cred, s.PublicKeyEd25519()), VerifyLeaseOptions{ExpectedRobot: "did:web:robot.example.com", ParentScope: parent}); ok {
 		t.Fatal("expected a widening sub-lease to fail attenuation")
 	}
 }
@@ -295,10 +304,11 @@ func TestQuorumRejectNotCounted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// An approver's latest reject vetoes the action outright.
 	if authorized {
-		t.Fatal("expected a reject not to count toward the quorum")
+		t.Fatal("expected a reject to veto the quorum")
 	}
-	if len(approvers) != 1 {
-		t.Fatalf("expected only the single approve to count, got %v", approvers)
+	if len(approvers) != 0 {
+		t.Fatalf("expected no approvers to count under a veto, got %v", approvers)
 	}
 }

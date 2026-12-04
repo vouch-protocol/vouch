@@ -207,17 +207,17 @@ func TestCloudFailureGivesAFixedAnswer(t *testing.T) {
 
 func TestCloudKeySettingsThatCannotWorkAreRefused(t *testing.T) {
 	for _, c := range []struct {
-		key, seed      string
+		other          string
 		dev, hyb, sens bool
 		wantInText     string
 	}{
-		{key: "agent.jwk", wantInText: "--key"},
-		{seed: "00", wantInText: seedEnv},
+		{other: "--key", wantInText: "--key"},
+		{other: keyEnv, wantInText: keyEnv},
 		{dev: true, wantInText: "--dev"},
 		{hyb: true, wantInText: "post-quantum"},
 		{sens: true, wantInText: "--sensitive"},
 	} {
-		if err := cloudKeyConflicts(c.key, c.seed, c.dev, c.hyb, c.sens); err == nil || !strings.Contains(err.Error(), c.wantInText) {
+		if err := cloudKeyConflicts(c.other, c.dev, c.hyb, c.sens); err == nil || !strings.Contains(err.Error(), c.wantInText) {
 			t.Fatalf("expected a refusal naming %s: %v", c.wantInText, err)
 		}
 	}
@@ -252,7 +252,7 @@ func TestCloudSignerServesItsPublicEndpoints(t *testing.T) {
 		t.Fatalf("/sign/hybrid: %d %s", rec.Code, rec.Body.String())
 	}
 	rec = do(t, h, http.MethodPost, "/sign", `{"payload":{"action":"read"}}`)
-	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "cloud key signs intents only") {
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "the payload form is not served") {
 		t.Fatalf("payload form: %d %s", rec.Code, rec.Body.String())
 	}
 }

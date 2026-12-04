@@ -109,7 +109,7 @@ func TestConformanceAttestationRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ok, subject := VerifyConformanceAttestation(cred, s.PublicKeyEd25519())
+	ok, subject := VerifyConformanceAttestation(cred, kd(cred, s.PublicKeyEd25519()), VerifyConformanceAttestationOptions{})
 	if !ok {
 		t.Fatal("round-trip verify failed")
 	}
@@ -141,7 +141,7 @@ func TestConformanceAttestationWrongKeyRejected(t *testing.T) {
 	}
 
 	attacker := newRobot(t, "did:web:attacker.example.com")
-	if ok, _ := VerifyConformanceAttestation(cred, attacker.PublicKeyEd25519()); ok {
+	if ok, _ := VerifyConformanceAttestation(cred, kd(cred, attacker.PublicKeyEd25519()), VerifyConformanceAttestationOptions{}); ok {
 		t.Fatal("expected verification under the wrong key to fail")
 	}
 }
@@ -174,7 +174,7 @@ func TestConformanceAttestationTamperedReportRejected(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ok, _ := VerifyConformanceAttestation(resigned, s.PublicKeyEd25519()); ok {
+	if ok, _ := VerifyConformanceAttestation(resigned, kd(resigned, s.PublicKeyEd25519()), VerifyConformanceAttestationOptions{}); ok {
 		t.Fatal("expected a tampered embedded report to fail verification")
 	}
 }

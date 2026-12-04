@@ -1,0 +1,982 @@
+// Package policy reads vouch-policy.json, the one policy file every Vouch
+// Protocol component reads, with the same checks and the same error strings
+// as the Python reference (vouch/policy) and the TypeScript SDK
+// (packages/sdk-ts/src/policy). Go reads JSON only.
+//
+// Load finds the file (an explicit path, VOUCH_POLICY, ./vouch-policy.json),
+// reads it as a regular file of at most 1 MiB that only its owner can change,
+// parses it strictly (no byte-order mark, duplicate keys, NaN or Infinity,
+// lone surrogates, nesting deeper than 64), checks every key and value, and
+// reports every problem in one error, one line each:
+//
+//	<source>: <JSON pointer>: <message>
+//
+// The whole document is checked. The sidecar then uses the sections it reads:
+// target, signing, rules, checks.requireResource, network.allowedHosts and
+// network.allowedOrigins.
+package policy
+
+import (
+	"errors"
+	"fmt"
+	"math"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/vouch-protocol/vouch/go-sidecar/signer"
+)
+
+// MaxPolicyBytes is the largest policy file read.
+const MaxPolicyBytes = 1024 * 1024
+
+// DefaultPolicyFile is where Load looks after VOUCH_POLICY.
+const DefaultPolicyFile = "vouch-policy.json"
+
+// Error is a policy that cannot be used. Its text holds every problem, one
+// per line.
+type Error struct{ Lines []string }
+
+func (e *Error) Error() string { return strings.Join(e.Lines, "\n") }
+
+func newError(line string) *Error { return &Error{Lines: []string{line}} }
+
+// Signing is what a signer will sign. Durations are in seconds.
+type Signing struct {
+	DefaultValidity int64
+	MaxValidity     int64
+	Hybrid          bool
+	Consent         string
+	AllowAnyAction  bool
+	// AllowGrants lets the sidecar sign an intent that names a delegatee
+	// (a grant). Off by default.
+	AllowGrants bool
+}
+
+// Network holds the settings the sidecar serves under.
+type Network struct {
+	ReplayStore    string
+	DIDResolution  bool
+	FetchHosts     []string
+	AllowedHosts   []string
+	AllowedOrigins []string
+}
+
+// Policy is a loaded, checked policy.
+type Policy struct {
+	Version         int
+	Target          string
+	Issuers         []string
+	Roots           []string
+	RequireResource bool
+	Revocation      bool
+	Chain           string
+	MaxLifetime     int64
+	Rules           *RuleSet
+	Network         Network
+	Signing         Signing
+	Source          string
+}
+
+// SignerMaySign reports whether a signer with this DID may sign under the
+// policy: the rules name it (or have a "*" block), or signing.allowAnyAction.
+func (p *Policy) SignerMaySign(did string) bool {
+	return p.Signing.AllowAnyAction || len(p.Rules.byDID[did]) > 0 || len(p.Rules.byDID[Any]) > 0
+}
+
+// CheckSigner is the start-up check of a signer.
+func (p *Policy) CheckSigner(did string) error {
+	if !p.SignerMaySign(did) {
+		return newError(fmt.Sprintf("the signer has no rules for its own DID %s; add rules or set signing.allowAnyAction", cut(did)))
+	}
+	return nil
+}
+
+// Find returns the file the search order names: path, else VOUCH_POLICY,
+// else ./vouch-policy.json. An explicit path or VOUCH_POLICY is returned
+// whether or not it exists, so a typo is an error, never a fall-through.
+func Find(path string, getenv func(string) string) string {
+	if path != "" {
+		return path
+	}
+	if named := strings.TrimSpace(getenv("VOUCH_POLICY")); named != "" {
+		return named
+	}
+	if _, err := os.Lstat(DefaultPolicyFile); err == nil {
+		return DefaultPolicyFile
+	}
+	return ""
+}
+
+// NoPolicyMessage names every place a policy can come from, in the same words
+// as the Python and TypeScript loaders.
+const NoPolicyMessage = "no policy file: pass one in code (or --policy), set VOUCH_POLICY, or put vouch-policy.json in the working directory"
+
+// Load finds, reads and checks the policy file. VOUCH_REPLAY_STORE overrides
+// network.replayStore.
+func Load(path string) (*Policy, error) {
+	file := Find(path, os.Getenv)
+	if file == "" {
+		return nil, newError(NoPolicyMessage)
+	}
+	raw, err := ReadFile(file)
+	if err != nil {
+		return nil, err
+	}
+	return Parse(raw, file, os.Getenv)
+}
+
+// ReadFile reads a policy file under the file rules.
+func ReadFile(file string) ([]byte, error) {
+	f, err := openPolicy(file)
+	if err != nil {
+		return nil, newError(fmt.Sprintf("%s: cannot read the policy file (%s)", file, errorKind(err)))
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, newError(fmt.Sprintf("%s: cannot read the policy file (%s)", file, errorKind(err)))
+	}
+	if !info.Mode().IsRegular() {
+		return nil, newError(fmt.Sprintf("%s: cannot read the policy file (not a regular file)", file))
+	}
+	if othersCanWrite(info) {
+		return nil, newError(fmt.Sprintf("%s: policy file can be changed by other users", file))
+	}
+	if info.Size() > MaxPolicyBytes {
+		return nil, newError(fmt.Sprintf("%s: policy file is larger than 1 MiB", file))
+	}
+	buf := make([]byte, MaxPolicyBytes+1)
+	total := 0
+	for total <= MaxPolicyBytes {
+		n, err := f.Read(buf[total:])
+		total += n
+		if err != nil || n == 0 {
+			break
+		}
+	}
+	if total > MaxPolicyBytes {
+		return nil, newError(fmt.Sprintf("%s: policy file is larger than 1 MiB", file))
+	}
+	return buf[:total], nil
+}
+
+func errorKind(err error) string {
+	var pathErr *os.PathError
+	if errors.As(err, &pathErr) {
+		err = pathErr.Err
+	}
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return "FileNotFoundError"
+	case errors.Is(err, os.ErrPermission):
+		return "PermissionError"
+	}
+	return "OSError"
+}
+
+// Parse checks a policy document read from source.
+func Parse(raw []byte, source string, getenv func(string) string) (*Policy, error) {
+	if len(raw) >= 3 && raw[0] == 0xef && raw[1] == 0xbb && raw[2] == 0xbf {
+		return nil, newError(source + ": not valid JSON (it starts with a byte-order mark)")
+	}
+	text := string(raw)
+	if !utf8Valid(raw) {
+		return nil, newError(source + ": not valid JSON (not UTF-8 text)")
+	}
+	doc, problems, err := parseStrictJSON(text)
+	if errors.Is(err, errTooDeep) {
+		return nil, newError(fmt.Sprintf("%s: nested more than %d levels", source, MaxDepth))
+	}
+	if err != nil {
+		return nil, newError(source + ": not valid JSON")
+	}
+	r := &reader{source: source}
+	for _, pr := range problems {
+		r.err(pr.pointer, pr.message)
+	}
+	return r.policy(doc, getenv)
+}
+
+// FromDocument checks an already-parsed document (for tests and callers that
+// hold one).
+func FromDocument(doc interface{}, source string, getenv func(string) string) (*Policy, error) {
+	r := &reader{source: source}
+	return r.policy(doc, getenv)
+}
+
+// -- the checks ------------------------------------------------------------------
+
+var (
+	durationRE = regexp.MustCompile(`^(0|[1-9][0-9]{0,8})([smhd])$`)
+	didRE      = regexp.MustCompile(`^did:[a-z0-9]+:\S+$`)
+	hostRE     = regexp.MustCompile(`^[A-Za-z0-9.-]+(:[0-9]{1,5})?$`)
+	originRE   = regexp.MustCompile(`^(https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?|chrome-extension://[a-p]{32}|moz-extension://[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$`)
+	multikeyRE = regexp.MustCompile(`^z[1-9A-HJ-NP-Za-km-z]+$`)
+	replayRE   = regexp.MustCompile(`(?s)^(memory|(redis|rediss|unix)://.+)$`)
+	urlRE      = regexp.MustCompile(`^https?://`)
+	unitSecs   = map[string]int64{"s": 1, "m": 60, "h": 3600, "d": 86400}
+)
+
+const (
+	day          = 86400
+	lifetimeMax  = 12 * 3600
+	nameMax      = 256
+	listMax      = 10000
+	hostsMax     = 1000
+	defaultMaxLT = 3600
+)
+
+var limits = map[string][2]int64{
+	"maxLifetime":             {1, lifetimeMax},
+	"maxPresentationLifetime": {1, 366 * day},
+	"clockSkew":               {0, 120},
+	"statusMaxAge":            {0, 366 * day},
+	"intentSealMaxAge":        {1, day},
+	"fetchBudget":             {1, 300},
+	"clientInterval":          {1, day},
+	"validatorInterval":       {1, day},
+	"voucherValidity":         {1, 30 * day},
+	"maxTtl":                  {1, 30 * day},
+	"maxRequestAge":           {1, day},
+	"defaultValidity":         {1, lifetimeMax},
+	"maxValidity":             {1, lifetimeMax},
+}
+
+var tiers = []string{"routine", "sensitive", "critical"}
+
+// HumanDuration writes seconds the way the file does ("1h", "90s").
+func HumanDuration(seconds int64) string {
+	for _, u := range []struct {
+		unit string
+		size int64
+	}{{"d", 86400}, {"h", 3600}, {"m", 60}} {
+		if seconds >= u.size && seconds%u.size == 0 {
+			return fmt.Sprintf("%d%s", seconds/u.size, u.unit)
+		}
+	}
+	return fmt.Sprintf("%ds", seconds)
+}
+
+func duration(v interface{}) (int64, bool) {
+	s, ok := v.(string)
+	if !ok {
+		return 0, false
+	}
+	m := durationRE.FindStringSubmatch(s)
+	if m == nil {
+		return 0, false
+	}
+	n, _ := strconv.ParseInt(m[1], 10, 64)
+	return n * unitSecs[m[2]], true
+}
+
+func isName(v interface{}) bool {
+	s, ok := v.(string)
+	if !ok || s == "" || len([]rune(s)) > nameMax {
+		return false
+	}
+	for _, c := range s {
+		if c < 0x20 || c == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+type obj = map[string]interface{}
+
+type reader struct {
+	source string
+	errors []string
+}
+
+func (r *reader) err(pointer, message string) {
+	line := fmt.Sprintf("%s: %s: %s", r.source, pointer, message)
+	for _, e := range r.errors {
+		if e == line {
+			return
+		}
+	}
+	r.errors = append(r.errors, line)
+}
+
+func sortedKeys(m obj) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+func (r *reader) obj(v interface{}, pointer string, allowed ...string) obj {
+	if v == nil {
+		return obj{}
+	}
+	o, ok := v.(obj)
+	if !ok {
+		r.err(pointer, "must be an object")
+		return obj{}
+	}
+	for _, k := range sortedKeys(o) {
+		known := false
+		for _, a := range allowed {
+			if a == k {
+				known = true
+				break
+			}
+		}
+		if !known {
+			r.err(pointer, fmt.Sprintf("unknown key %q", cut(k)))
+		}
+	}
+	return o
+}
+
+func (r *reader) boolean(s obj, key, p string, fallback bool) bool {
+	v, ok := s[key]
+	if !ok {
+		return fallback
+	}
+	b, isBool := v.(bool)
+	if !isBool {
+		r.err(p+"/"+key, "must be a boolean")
+		return fallback
+	}
+	return b
+}
+
+func (r *reader) integer(s obj, key, p string, fallback, lo, hi int64) int64 {
+	v, ok := s[key]
+	if !ok {
+		return fallback
+	}
+	f, isNum := v.(float64) // a decimal ("8.0") is not an integer, as in Python
+	if !isNum || f != float64(int64(f)) {
+		r.err(p+"/"+key, "must be an integer")
+		return fallback
+	}
+	n := int64(f)
+	if n < lo || n > hi {
+		r.err(p+"/"+key, fmt.Sprintf("must be between %d and %d", lo, hi))
+		return fallback
+	}
+	return n
+}
+
+// asNumber reads any number, whether written as an integer or a decimal.
+func asNumber(v interface{}) (float64, bool) {
+	switch x := v.(type) {
+	case float64:
+		return x, true
+	case decimal:
+		return float64(x), true
+	}
+	return 0, false
+}
+
+func numText(f float64) string {
+	return strconv.FormatFloat(f, 'f', -1, 64)
+}
+
+func (r *reader) number(s obj, key, p string, fallback, lo, hi float64, aboveLo bool) float64 {
+	v, ok := s[key]
+	if !ok {
+		return fallback
+	}
+	f, isNum := asNumber(v)
+	if !isNum {
+		r.err(p+"/"+key, "must be a number")
+		return fallback
+	}
+	if (aboveLo && f <= lo) || (!aboveLo && f < lo) || f > hi {
+		low := numText(lo)
+		if aboveLo {
+			low = "more than " + low
+		}
+		r.err(p+"/"+key, fmt.Sprintf("must be between %s and %s", low, numText(hi)))
+		return fallback
+	}
+	return f
+}
+
+func (r *reader) seconds(s obj, key, p string, fallback int64, limit string) int64 {
+	v, ok := s[key]
+	if !ok {
+		return fallback
+	}
+	lim := limits[limit]
+	n, isDur := duration(v)
+	if !isDur {
+		r.err(p+"/"+key, `must be a duration like "90s", "5m", "1h" or "30d"`)
+		return fallback
+	}
+	if n < lim[0] || n > lim[1] {
+		r.err(p+"/"+key, fmt.Sprintf("must be between %s and %s", HumanDuration(lim[0]), HumanDuration(lim[1])))
+		return fallback
+	}
+	return n
+}
+
+func (r *reader) str(s obj, key, p string, maxLen int) (string, bool) {
+	v, ok := s[key]
+	if !ok {
+		return "", false
+	}
+	t, isStr := v.(string)
+	if !isStr {
+		r.err(p+"/"+key, "must be a string")
+		return "", false
+	}
+	if len([]rune(t)) > maxLen {
+		r.err(p+"/"+key, fmt.Sprintf("must be at most %d characters", maxLen))
+		return "", false
+	}
+	return t, true
+}
+
+func (r *reader) name(v interface{}, pointer string) (string, bool) {
+	s, ok := v.(string)
+	if !ok || s == "" {
+		r.err(pointer, "must be a non-empty string")
+		return "", false
+	}
+	if !isName(s) {
+		r.err(pointer, fmt.Sprintf("must be at most %d characters, with no control characters", nameMax))
+		return "", false
+	}
+	return s, true
+}
+
+func (r *reader) listOf(s obj, key, p string, maxItems int) []interface{} {
+	v, ok := s[key]
+	if !ok {
+		return nil
+	}
+	l, isList := v.([]interface{})
+	if !isList {
+		r.err(p+"/"+key, "must be a list")
+		return nil
+	}
+	if len(l) > maxItems {
+		r.err(p+"/"+key, fmt.Sprintf("must have at most %d items", maxItems))
+		return nil
+	}
+	return l
+}
+
+func (r *reader) unique(items []interface{}, pointer string) {
+	var seen []interface{}
+	for i, item := range items {
+		switch item.(type) {
+		case string, float64, decimal, bool:
+			for _, s := range seen {
+				if s == item {
+					r.err(fmt.Sprintf("%s/%d", pointer, i), fmt.Sprintf("%q is listed twice", cut(fmt.Sprint(item))))
+					break
+				}
+			}
+		}
+		seen = append(seen, item)
+	}
+}
+
+func hasSpaceOrControl(s string) bool {
+	for _, c := range s {
+		if c <= 0x20 || (c >= 0x7f && c <= 0x9f) || c == 0x85 || c == 0xa0 || c == 0x1680 ||
+			(c >= 0x2000 && c <= 0x200a) || c == 0x2028 || c == 0x2029 || c == 0x202f || c == 0x205f || c == 0x3000 {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *reader) did(v interface{}, pointer string, root bool) (string, bool) {
+	message := "is not a DID"
+	if root {
+		message = "is not a DID or a domain name"
+	}
+	s, ok := v.(string)
+	if !ok || s == "" || len(s) > 2048 || hasSpaceOrControl(s) {
+		r.err(pointer, message)
+		return "", false
+	}
+	if strings.HasPrefix(s, "did:") {
+		if !didRE.MatchString(s) {
+			r.err(pointer, message)
+			return "", false
+		}
+	} else {
+		if !root {
+			r.err(pointer, message)
+			return "", false
+		}
+		s = strings.ToLower(s)
+		host := strings.SplitN(s, ":", 2)[0]
+		if !strings.Contains(host, ".") && host != "localhost" {
+			r.err(pointer, message)
+			return "", false
+		}
+	}
+	out, err := signer.NormalizeTrustedRoot(s)
+	if err != nil {
+		r.err(pointer, message)
+		return "", false
+	}
+	return out, true
+}
+
+func (r *reader) dids(s obj, key, p string, root bool, maxItems int) []string {
+	items := r.listOf(s, key, p, maxItems)
+	r.unique(items, p+"/"+key)
+	var out []string
+	for i, item := range items {
+		if d, ok := r.did(item, fmt.Sprintf("%s/%s/%d", p, key, i), root); ok && !contains(out, d) {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+func (r *reader) hosts(s obj, key, p string) []string {
+	items := r.listOf(s, key, p, hostsMax)
+	r.unique(items, p+"/"+key)
+	var out []string
+	for i, item := range items {
+		h, ok := item.(string)
+		if !ok || len(h) > 253 || !hostRE.MatchString(h) {
+			r.err(fmt.Sprintf("%s/%s/%d", p, key, i), "is not a host name")
+			continue
+		}
+		out = append(out, strings.ToLower(h))
+	}
+	return out
+}
+
+func (r *reader) origins(s obj, key, p string) []string {
+	items := r.listOf(s, key, p, hostsMax)
+	r.unique(items, p+"/"+key)
+	var out []string
+	for i, item := range items {
+		o, ok := item.(string)
+		if !ok || !originRE.MatchString(o) {
+			r.err(fmt.Sprintf("%s/%s/%d", p, key, i), `is not an origin like "https://app.example.com"`)
+			continue
+		}
+		out = append(out, o)
+	}
+	return out
+}
+
+func (r *reader) multikey(v interface{}, pointer, want string) bool {
+	s, ok := v.(string)
+	if !ok || len(s) > 4096 || !multikeyRE.MatchString(s) {
+		r.err(pointer, fmt.Sprintf("is not an %s Multikey", want))
+		return false
+	}
+	alg, _, err := signer.MultikeyDecode(s)
+	if err != nil {
+		if want == "Ed25519" && strings.HasPrefix(err.Error(), "Ed25519 Multikey: ") {
+			r.err(pointer, "is a weak Ed25519 key")
+			return false
+		}
+		r.err(pointer, fmt.Sprintf("is not an %s Multikey", want))
+		return false
+	}
+	if alg != want {
+		r.err(pointer, fmt.Sprintf("is not an %s Multikey", want))
+		return false
+	}
+	return true
+}
+
+func contains(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+func (r *reader) policy(doc interface{}, getenv func(string) string) (*Policy, error) {
+	d, ok := doc.(obj)
+	if !ok {
+		r.err("/", "policy must be a JSON object")
+		return nil, &Error{Lines: r.errors}
+	}
+	r.obj(d, "", "$schema", "version", "description", "target", "trust", "credential", "checks", "rules", "freshness", "network", "heartbeat", "signing")
+	if v, has := d["version"]; !has {
+		r.err("/version", "version is required")
+	} else if f, isNum := v.(float64); !isNum || f != 1 {
+		r.err("/version", fmt.Sprintf("unsupported version %s; this loader reads version 1", cut(pyRepr(v))))
+	}
+	r.str(d, "$schema", "", 2048)
+	r.str(d, "description", "", 4096)
+	p := &Policy{Version: 1, Source: r.source}
+	_, targetWritten := d["target"]
+	if targetWritten {
+		p.Target, _ = r.name(d["target"], "/target")
+	}
+
+	// trust
+	t := r.obj(d["trust"], "/trust", "issuers", "keys", "roots", "acceptDelegates", "allowAnyIssuer")
+	if raw, has := t["keys"]; has {
+		keys, isObj := raw.(obj)
+		switch {
+		case !isObj:
+			r.err("/trust/keys", "must be an object")
+		case len(keys) > listMax:
+			r.err("/trust/keys", fmt.Sprintf("must have at most %d keys", listMax))
+		default:
+			seen := map[string]bool{}
+			for _, rawDID := range sortedKeys(keys) {
+				kp := "/trust/keys/" + pointerToken(cut(rawDID))
+				did, okDID := r.did(rawDID, kp, true)
+				edOK := false
+				if k, isKeyObj := keys[rawDID].(obj); isKeyObj {
+					r.obj(k, kp, "ed25519", "mldsa44")
+					if _, hasEd := k["ed25519"]; !hasEd {
+						r.err(kp, "ed25519 is required")
+					} else {
+						edOK = r.multikey(k["ed25519"], kp+"/ed25519", "Ed25519")
+					}
+					if ml, hasML := k["mldsa44"]; hasML {
+						r.multikey(ml, kp+"/mldsa44", "ML-DSA-44")
+					}
+				} else {
+					edOK = r.multikey(keys[rawDID], kp, "Ed25519")
+				}
+				if okDID && seen[did] {
+					r.err(kp, fmt.Sprintf("%q is listed twice", cut(did)))
+				} else if okDID && edOK {
+					seen[did] = true
+				}
+			}
+		}
+	}
+	accept, hasAccept := t["acceptDelegates"]
+	acceptTrue := false
+	if hasAccept {
+		b, isBool := accept.(bool)
+		if !isBool {
+			r.err("/trust/acceptDelegates", "must be a boolean")
+		}
+		acceptTrue = isBool && b
+	}
+	p.Issuers = r.dids(t, "issuers", "/trust", false, listMax)
+	p.Roots = r.dids(t, "roots", "/trust", true, listMax)
+	r.boolean(t, "allowAnyIssuer", "/trust", false)
+
+	// credential
+	c := r.obj(d["credential"], "/credential", "maxLifetime", "maxPresentationLifetime", "clockSkew", "requirePostQuantum", "maxBytes")
+	p.MaxLifetime = r.seconds(c, "maxLifetime", "/credential", defaultMaxLT, "maxLifetime")
+	r.seconds(c, "maxPresentationLifetime", "/credential", 30*day, "maxPresentationLifetime")
+	r.seconds(c, "clockSkew", "/credential", 30, "clockSkew")
+	r.boolean(c, "requirePostQuantum", "/credential", false)
+	r.integer(c, "maxBytes", "/credential", 262144, 1024, 4194304)
+
+	// checks
+	ch := r.obj(d["checks"], "/checks", "revocation", "chain", "requireResource")
+	p.Chain = "auto"
+	if v, has := ch["chain"]; has {
+		s, _ := v.(string)
+		if s != "auto" && s != "required" && s != "optional" {
+			r.err("/checks/chain", `must be "auto", "required" or "optional"`)
+		} else {
+			p.Chain = s
+		}
+	}
+	p.Revocation = r.boolean(ch, "revocation", "/checks", true)
+	p.RequireResource = r.boolean(ch, "requireResource", "/checks", true)
+
+	p.Rules = r.rules(d, p.Target, targetWritten)
+
+	// freshness
+	f := r.obj(d["freshness"], "/freshness", "defaultTier", "authorityEpochMaxStep", "tiers")
+	if v, has := f["defaultTier"]; has {
+		if s, _ := v.(string); !contains(tiers, s) {
+			r.err("/freshness/defaultTier", "must be one of routine, sensitive, critical")
+		}
+	}
+	tiersIn := r.obj(f["tiers"], "/freshness/tiers", tiers...)
+	for _, name := range tiers {
+		tp := "/freshness/tiers/" + name
+		tv := r.obj(tiersIn[name], tp, "statusMaxAge", "requireSession", "trustThreshold", "authority", "intentSealMaxAge")
+		r.number(tv, "trustThreshold", tp, 0.5, 0, 1, false)
+		if _, has := tv["authority"]; has {
+			a := r.obj(tv["authority"], tp+"/authority", "enforceEpoch", "requireLiveCosign")
+			r.boolean(a, "enforceEpoch", tp+"/authority", false)
+			r.boolean(a, "requireLiveCosign", tp+"/authority", false)
+		}
+		if v, has := tv["intentSealMaxAge"]; has && v != nil {
+			r.seconds(tv, "intentSealMaxAge", tp, 0, "intentSealMaxAge")
+		}
+		r.seconds(tv, "statusMaxAge", tp, 0, "statusMaxAge")
+		r.boolean(tv, "requireSession", tp, false)
+	}
+	r.integer(f, "authorityEpochMaxStep", "/freshness", 1, 1, 1000000)
+
+	// network
+	n := r.obj(d["network"], "/network", "replayStore", "didResolution", "fetchHosts", "fetchBudget", "allowedHosts", "allowedOrigins", "workers", "maxPending", "maxPendingPerHost")
+	store, hasStore := n["replayStore"]
+	if !hasStore {
+		store = "memory"
+	}
+	if override := strings.TrimSpace(getenv("VOUCH_REPLAY_STORE")); override != "" {
+		store = override
+	}
+	if s, isStr := store.(string); !isStr || !replayRE.MatchString(s) {
+		// Never echo the value: a Redis URL can carry a password.
+		r.err("/network/replayStore", `must be "memory" or a redis://, rediss:// or unix:// URL`)
+		p.Network.ReplayStore = "memory"
+	} else {
+		p.Network.ReplayStore = s
+	}
+	p.Network.DIDResolution = r.boolean(n, "didResolution", "/network", true)
+	p.Network.FetchHosts = r.hosts(n, "fetchHosts", "/network")
+	r.seconds(n, "fetchBudget", "/network", 20, "fetchBudget")
+	p.Network.AllowedHosts = r.hosts(n, "allowedHosts", "/network")
+	p.Network.AllowedOrigins = r.origins(n, "allowedOrigins", "/network")
+	r.integer(n, "workers", "/network", 8, 1, 256)
+	r.integer(n, "maxPending", "/network", 64, 1, 65536)
+	if v, has := n["maxPendingPerHost"]; has && v != nil {
+		r.integer(n, "maxPendingPerHost", "/network", 1, 1, 65536)
+	}
+
+	// heartbeat
+	h := r.obj(d["heartbeat"], "/heartbeat", "trustedValidators", "quorum", "client", "validator")
+	cl := r.obj(h["client"], "/heartbeat/client", "validator", "interval")
+	if url, has := r.str(cl, "validator", "/heartbeat/client", 2048); has && !urlRE.MatchString(url) {
+		r.err("/heartbeat/client/validator", "must be an http:// or https:// URL")
+	}
+	r.seconds(cl, "interval", "/heartbeat/client", 60, "clientInterval")
+	validators := r.dids(h, "trustedValidators", "/heartbeat", false, 16)
+	quorum := r.integer(h, "quorum", "/heartbeat", 1, 1, 16)
+	if _, has := h["validator"]; has {
+		r.validator(h["validator"])
+	}
+
+	// signing
+	sg := r.obj(d["signing"], "/signing", "defaultValidity", "maxValidity", "hybrid", "consent", "allowAnyAction", "allowGrants")
+	p.Signing.DefaultValidity = r.seconds(sg, "defaultValidity", "/signing", 300, "defaultValidity")
+	p.Signing.MaxValidity = r.seconds(sg, "maxValidity", "/signing", 3600, "maxValidity")
+	if p.Signing.DefaultValidity > p.Signing.MaxValidity {
+		r.err("/signing/defaultValidity", "default validity is longer than the maximum")
+	}
+	p.Signing.Consent = "never"
+	if v, has := sg["consent"]; has {
+		s, _ := v.(string)
+		if s != "never" && s != "first-use" && s != "always" {
+			r.err("/signing/consent", `must be "never", "first-use" or "always"`)
+		} else {
+			p.Signing.Consent = s
+		}
+	}
+	p.Signing.Hybrid = r.boolean(sg, "hybrid", "/signing", false)
+	p.Signing.AllowAnyAction = r.boolean(sg, "allowAnyAction", "/signing", false)
+	p.Signing.AllowGrants = r.boolean(sg, "allowGrants", "/signing", false)
+
+	if p.Chain == "required" && len(p.Roots) == 0 {
+		r.err("/checks/chain", "a chain is required but trust.roots is empty, so nothing says where a chain may start")
+	}
+	if acceptTrue && len(p.Roots) == 0 {
+		r.err("/trust/acceptDelegates", "accepting delegates needs trust.roots")
+	}
+	most := int64(len(validators))
+	if most < 1 {
+		most = 1
+	}
+	if quorum > most {
+		r.err("/heartbeat/quorum", "quorum is larger than the number of trusted validators")
+	}
+	if len(r.errors) > 0 {
+		return nil, &Error{Lines: r.errors}
+	}
+	return p, nil
+}
+
+func (r *reader) validator(v interface{}) {
+	p := "/heartbeat/validator"
+	s := r.obj(v, p, "agents", "acceptAnyDidKey", "interval", "maxMissed", "voucherValidity", "requireAudience", "quorumMembers", "initialTrust", "decayLambda", "maxTtl", "scope", "maxRequestAge", "requireActionLeafHashes")
+	r.dids(s, "quorumMembers", p, false, 16)
+	if l, isList := s["quorumMembers"].([]interface{}); isList && len(l) == 1 {
+		r.err(p+"/quorumMembers", "must name no validators, or 2 to 16")
+	}
+	if _, has := s["scope"]; has {
+		items := r.listOf(s, "scope", p, 64)
+		if l, isList := s["scope"].([]interface{}); isList && len(l) == 0 {
+			r.err(p+"/scope", "must name at least one scope")
+		}
+		for i, item := range items {
+			r.name(item, fmt.Sprintf("%s/scope/%d", p, i))
+		}
+	}
+	interval := r.seconds(s, "interval", p, 60, "validatorInterval")
+	voucher := r.seconds(s, "voucherValidity", p, 120, "voucherValidity")
+	if voucher < interval {
+		r.err(p+"/voucherValidity", "a voucher must last at least one interval")
+	}
+	r.dids(s, "agents", p, false, 100000)
+	r.boolean(s, "acceptAnyDidKey", p, false)
+	r.integer(s, "maxMissed", p, 2, 0, 1000)
+	r.boolean(s, "requireAudience", p, true)
+	r.number(s, "initialTrust", p, 1, 0, 1, false)
+	r.number(s, "decayLambda", p, 0.01, 0, 10, true)
+	r.seconds(s, "maxTtl", p, 3600, "maxTtl")
+	r.seconds(s, "maxRequestAge", p, 120, "maxRequestAge")
+	r.boolean(s, "requireActionLeafHashes", p, true)
+}
+
+func (r *reader) rules(d obj, target string, targetWritten bool) *RuleSet {
+	raw, has := d["rules"]
+	if !has {
+		return &RuleSet{byDID: map[string][]Rule{}}
+	}
+	before := len(r.errors)
+	blocks, isList := raw.([]interface{})
+	if !isList {
+		r.err("/rules", "must be a list")
+		return &RuleSet{byDID: map[string][]Rule{}}
+	}
+	if len(blocks) > listMax {
+		r.err("/rules", fmt.Sprintf("must have at most %d items", listMax))
+		return &RuleSet{byDID: map[string][]Rule{}}
+	}
+	set := &RuleSet{byDID: map[string][]Rule{}}
+	for i, b := range blocks {
+		bp := fmt.Sprintf("/rules/%d", i)
+		block, isObj := b.(obj)
+		if !isObj {
+			r.err(bp, "must be an object")
+			continue
+		}
+		r.obj(block, bp, "did", "allow")
+		did, _ := block["did"].(string)
+		if did != Any && (did == "" || len(did) > 2048 || !didRE.MatchString(did) || hasControl(did)) {
+			r.err(bp+"/did", `must be a DID or "*"`)
+		}
+		allow, isAllow := block["allow"].([]interface{})
+		if !isAllow {
+			r.err(bp+"/allow", "must be a list")
+			continue
+		}
+		if len(allow) > listMax {
+			r.err(bp+"/allow", fmt.Sprintf("must have at most %d items", listMax))
+			continue
+		}
+		for j, e := range allow {
+			ep := fmt.Sprintf("%s/allow/%d", bp, j)
+			entry, isEntry := e.(obj)
+			if !isEntry {
+				r.err(ep, "must be an object")
+				continue
+			}
+			r.obj(entry, ep, "id", "action", "target", "resource", "tier")
+			action, _ := r.name(entry["action"], ep+"/action")
+			entryTarget := target
+			if v, hasTarget := entry["target"]; hasTarget {
+				entryTarget, _ = r.name(v, ep+"/target")
+			} else if target == "" && !targetWritten {
+				r.err(ep, "has no target and the policy has no top-level target")
+			}
+			resource, isStr := entry["resource"].(string)
+			pattern := ""
+			switch {
+			case !isStr || resource == "":
+				r.err(ep+"/resource", "must be a non-empty string")
+			case len([]rune(resource)) > 4096:
+				r.err(ep+"/resource", "must be at most 4096 characters")
+			default:
+				var err error
+				pattern, err = NormalizePattern(resource)
+				if errors.Is(err, errTooManySegments) {
+					r.err(ep+"/resource", "pattern has more than 64 segments")
+				} else if err != nil {
+					r.err(ep+"/resource", "pattern is not a valid resource pattern")
+				}
+			}
+			id := ""
+			if v, hasID := entry["id"]; hasID {
+				s, isIDStr := v.(string)
+				if !isIDStr || len([]rune(s)) > 256 {
+					r.err(ep+"/id", "must be a string of at most 256 characters")
+				}
+				id = s
+			}
+			tier := ""
+			if v, hasTier := entry["tier"]; hasTier {
+				s, _ := v.(string)
+				if !contains(tiers, s) {
+					r.err(ep+"/tier", "must be one of routine, sensitive, critical")
+				}
+				tier = s
+			}
+			if id == "" {
+				id = fmt.Sprintf("%s#%d", did, j)
+			}
+			set.byDID[did] = append(set.byDID[did], Rule{Action: action, Target: entryTarget, Resource: pattern, ID: id, Tier: tier})
+		}
+	}
+	if len(r.errors) > before {
+		return &RuleSet{byDID: map[string][]Rule{}}
+	}
+	return set
+}
+
+func hasControl(s string) bool {
+	for _, c := range s {
+		if c < 0x20 || (c >= 0x7f && c <= 0x9f) {
+			return true
+		}
+	}
+	return false
+}
+
+// pyRepr writes a value the way the Python reference prints it in a message.
+func pyRepr(v interface{}) string {
+	switch x := v.(type) {
+	case nil:
+		return "None"
+	case bool:
+		if x {
+			return "True"
+		}
+		return "False"
+	case float64:
+		if x == float64(int64(x)) {
+			return strconv.FormatInt(int64(x), 10)
+		}
+		return strconv.FormatFloat(x, 'g', -1, 64)
+	case decimal:
+		// Python prints a float with a point: 1.0, 2.5.
+		f := float64(x)
+		if f == float64(int64(f)) && math.Abs(f) < 1e16 {
+			return strconv.FormatInt(int64(f), 10) + ".0"
+		}
+		return strconv.FormatFloat(f, 'g', -1, 64)
+	case string:
+		return x
+	}
+	return fmt.Sprint(v)
+}
+
+func utf8Valid(b []byte) bool {
+	return utf8.Valid(b)
+}
+
+// CLIPolicyPath is $VOUCH_DIR/policy.json (default ~/.vouch/policy.json). The
+// sidecar is a service and never reads it; it is here for tools that do.
+func CLIPolicyPath(getenv func(string) string) string {
+	dir := strings.TrimSpace(getenv("VOUCH_DIR"))
+	if dir == "" {
+		home, _ := os.UserHomeDir()
+		dir = filepath.Join(home, ".vouch")
+	}
+	return filepath.Join(dir, "policy.json")
+}

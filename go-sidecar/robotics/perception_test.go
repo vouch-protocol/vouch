@@ -115,14 +115,14 @@ func TestPerceptionAttestationBuildVerifyRoundTrip(t *testing.T) {
 	}
 
 	// Verify without the frame, then with the matching frame.
-	ok, subject := VerifyPerceptionAttestation(cred, s.PublicKeyEd25519(), nil)
+	ok, subject := VerifyPerceptionAttestation(cred, kd(cred, s.PublicKeyEd25519()), nil, noTime)
 	if !ok {
 		t.Fatal("perception attestation round-trip verify failed")
 	}
 	if subject["logHead"] != plog.Head() {
 		t.Fatalf("log head did not survive into the subject: %v", subject["logHead"])
 	}
-	if ok, _ := VerifyPerceptionAttestation(cred, s.PublicKeyEd25519(), frame); !ok {
+	if ok, _ := VerifyPerceptionAttestation(cred, kd(cred, s.PublicKeyEd25519()), frame, noTime); !ok {
 		t.Fatal("expected verification with the matching frame to succeed")
 	}
 }
@@ -141,13 +141,13 @@ func TestPerceptionAttestationRejectsWrongFrameAndTamper(t *testing.T) {
 	}
 
 	// A different frame does not reproduce the attested hash.
-	if ok, _ := VerifyPerceptionAttestation(cred, s.PublicKeyEd25519(), []byte("not-the-frame")); ok {
+	if ok, _ := VerifyPerceptionAttestation(cred, kd(cred, s.PublicKeyEd25519()), []byte("not-the-frame"), noTime); ok {
 		t.Fatal("expected a mismatched frame to fail verification")
 	}
 
 	// Tampering with the signed frame hash breaks the proof.
 	cred["credentialSubject"].(map[string]any)["frameHash"] = HashFrame([]byte("swapped"))
-	if ok, _ := VerifyPerceptionAttestation(cred, s.PublicKeyEd25519(), nil); ok {
+	if ok, _ := VerifyPerceptionAttestation(cred, kd(cred, s.PublicKeyEd25519()), nil, noTime); ok {
 		t.Fatal("expected a tampered frameHash to fail the proof")
 	}
 }

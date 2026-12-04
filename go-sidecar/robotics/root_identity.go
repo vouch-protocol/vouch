@@ -77,6 +77,11 @@ type BuildRobotIdentityOptions struct {
 	CredentialStatus map[string]any
 	// CredentialID overrides the auto-generated UUID URN.
 	CredentialID string
+	// HardwareRootKeyMultibase is the public key of the robot's secure element
+	// as the manufacturer recorded it. Bound as hardwareRootKey, it lets a
+	// verifier tell the robot's hardware attestation comes from that exact
+	// hardware; without it the chain verifies but is never hardware-rooted.
+	HardwareRootKeyMultibase string
 }
 
 // BuildRobotIdentity issues an authority robot identity: a recognized
@@ -103,6 +108,9 @@ func BuildRobotIdentity(issuerSigner *signer.Signer, opts BuildRobotIdentityOpti
 	}
 	bound["kind"] = "robot"
 	bound["hardwareKey"] = opts.HardwareKeyMultibase
+	if opts.HardwareRootKeyMultibase != "" {
+		bound["hardwareRootKey"] = opts.HardwareRootKeyMultibase
+	}
 
 	return signer.BuildAgentIdentity(issuerSigner, signer.AgentIdentityOptions{
 		SubjectDID:       opts.RobotDID,
@@ -128,9 +136,13 @@ type VerifyRobotIdentityChainOptions struct {
 	// TrustedRoots is an optional map of DID -> Ed25519 public key for offline
 	// pinning of non-did:key issuers.
 	TrustedRoots map[string]ed25519.PublicKey
-	// ClockSkewSeconds is the allowed clock drift for temporal checks.
-	// Defaults to 30.
-	ClockSkewSeconds int64
+	// ClockSkewSeconds is the allowed clock drift for temporal checks, 0 to
+	// 120. nil means the default of 30 seconds; signer.ClockSkew(0) means
+	// exactly zero.
+	ClockSkewSeconds *int64
+	// Now is the instant the robot's own credential is checked at (zero =
+	// host clock).
+	Now time.Time
 }
 
 // VerifyRobotIdentityChain verifies a robot's identity against a single pinned
@@ -142,9 +154,12 @@ type VerifyRobotIdentityChainOptions struct {
 //     pinned root for the issueRobotIdentity action, and the authority identity
 //     must be signed by that manufacturer (via the shared identity-chain verify).
 //  2. The vouched key: the authority identity must carry a hardware key.
-//  3. The hardware root: the robot's own RobotIdentityCredential must verify
-//     under RobotPublicKey and its secure-element attestation, name the same
-//     robot, and its key must equal the key the manufacturer vouched for.
+//  3. The robot credential: the robot's own RobotIdentityCredential must
+//     verify under RobotPublicKey and its secure-element attestation, name the
+//     same robot, and its key must equal the key the manufacturer vouched for.
+//  4. The hardware root: when the manufacturer bound a hardwareRootKey, the
+//     attestation's hardware key must be exactly that key (else
+//     hardware_root_mismatch), and only then is HardwareRooted true.
 //
 // Returns a RobotIdentityChainResult with a reason code on any failure, matching
 // the anchor-once, reason-code style of the underlying root_of_trust layer.
@@ -176,7 +191,10 @@ func VerifyRobotIdentityChain(
 		return RobotIdentityChainResult{Ok: false, Reason: "identity_no_hardware_key", RootDID: opts.TrustedRoot}
 	}
 
-	hwOk, hwSubject := VerifyRobotIdentity(robotHardwareCredential, opts.RobotPublicKey)
+	// The robot's own credential must verify under the supplied key, accepted
+	// for whatever DID the credential names; the next two checks pin that DID
+	// to the manufacturer's subject and the key to the vouched key.
+	hwOk, hwSubject := VerifyRobotIdentity(robotHardwareCredential, AnyDID(opts.RobotPublicKey), VerifyRobotIdentityOptions{Now: opts.Now})
 	if !hwOk || hwSubject == nil {
 		return RobotIdentityChainResult{Ok: false, Reason: "hardware_root_invalid", RootDID: opts.TrustedRoot}
 	}
@@ -192,12 +210,25 @@ func VerifyRobotIdentityChain(
 		return RobotIdentityChainResult{Ok: false, Reason: "hardware_key_mismatch", RootDID: opts.TrustedRoot}
 	}
 
+	// Hardware-rooted only when the manufacturer bound the hardware-root key and
+	// the robot's attestation was made by exactly that key.
+	hardwareRooted := false
+	if pinned, present := attributes["hardwareRootKey"]; present {
+		hw, _ := hwSubject["hardwareRoot"].(map[string]any)
+		claimed, _ := hw["publicKeyMultibase"].(string)
+		p, ok := pinned.(string)
+		if !ok || claimed != p {
+			return RobotIdentityChainResult{Ok: false, Reason: "hardware_root_mismatch", RootDID: opts.TrustedRoot}
+		}
+		hardwareRooted = true
+	}
+
 	return RobotIdentityChainResult{
 		Ok:             true,
 		RobotDID:       chain.AgentDID,
 		IssuerDID:      chain.IssuerDID,
 		RootDID:        opts.TrustedRoot,
 		Attributes:     attributes,
-		HardwareRooted: true,
+		HardwareRooted: hardwareRooted,
 	}
 }

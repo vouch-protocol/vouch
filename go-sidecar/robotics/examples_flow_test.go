@@ -165,14 +165,14 @@ func TestEvidencePackAttestationsVerify(t *testing.T) {
 		if err != nil {
 			t.Fatalf("BuildConformanceAttestation(%s): %v", pid, err)
 		}
-		ok, subject := VerifyConformanceAttestation(att, assessor.PublicKeyEd25519())
+		ok, subject := VerifyConformanceAttestation(att, kd(att, assessor.PublicKeyEd25519()), VerifyConformanceAttestationOptions{})
 		if !ok {
 			t.Fatalf("attestation for %s does not verify", pid)
 		}
 		if subject["profileId"] != pid || subject["conforms"] != true {
 			t.Errorf("attestation subject for %s wrong: %v", pid, subject)
 		}
-		if wrongOK, _ := VerifyConformanceAttestation(att, robot.PublicKeyEd25519()); wrongOK {
+		if wrongOK, _ := VerifyConformanceAttestation(att, kd(att, robot.PublicKeyEd25519()), VerifyConformanceAttestationOptions{}); wrongOK {
 			t.Errorf("attestation for %s verified under the wrong key", pid)
 		}
 	}

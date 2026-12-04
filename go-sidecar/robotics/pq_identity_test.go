@@ -36,7 +36,7 @@ func TestSignPqThenVerifyRobotIdentity(t *testing.T) {
 		t.Fatal("expected a post-quantum credential")
 	}
 
-	ok, subject := VerifyRobotIdentity(signed, s.PublicKeyEd25519(), s.PublicKeyMLDSA44())
+	ok, subject := VerifyRobotIdentity(signed, kd(signed, s.PublicKeyEd25519()), VerifyRobotIdentityOptions{Mldsa44PublicKey: s.PublicKeyMLDSA44()})
 	if !ok {
 		t.Fatal("a SignPq robot credential must verify through VerifyRobotIdentity")
 	}
@@ -49,7 +49,7 @@ func TestSignPqThenVerifyRobotIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ok, _ := VerifyRobotIdentity(signed, s.PublicKeyEd25519(), mlMultikey); !ok {
+	if ok, _ := VerifyRobotIdentity(signed, kd(signed, s.PublicKeyEd25519()), VerifyRobotIdentityOptions{Mldsa44PublicKey: mlMultikey}); !ok {
 		t.Fatal("expected a Multikey ML-DSA-44 argument to verify")
 	}
 }
@@ -85,12 +85,12 @@ func TestVerifyRobotIdentityRejectsStrippedProofSet(t *testing.T) {
 	if IsPq(stripped) {
 		t.Fatal("stripped credential should not report as post-quantum")
 	}
-	if ok, _ := VerifyRobotIdentity(stripped, s.PublicKeyEd25519(), s.PublicKeyMLDSA44()); ok {
+	if ok, _ := VerifyRobotIdentity(stripped, kd(stripped, s.PublicKeyEd25519()), VerifyRobotIdentityOptions{Mldsa44PublicKey: s.PublicKeyMLDSA44()}); ok {
 		t.Fatal("a stripped proof set must not verify when the caller requires post-quantum")
 	}
 	// The extracted classical proof is genuine, so a caller with no ML-DSA key
 	// (classical only) still accepts it.
-	if ok, _ := VerifyRobotIdentity(stripped, s.PublicKeyEd25519()); !ok {
+	if ok, _ := VerifyRobotIdentity(stripped, kd(stripped, s.PublicKeyEd25519()), VerifyRobotIdentityOptions{}); !ok {
 		t.Fatal("the genuine classical proof should verify for a classical-only caller")
 	}
 }
@@ -104,7 +104,7 @@ func TestVerifyRobotIdentityRejectsTamperedProofSet(t *testing.T) {
 	}
 	signed["credentialSubject"].(map[string]any)["make"] = "Evil Corp"
 
-	if ok, _ := VerifyRobotIdentity(signed, s.PublicKeyEd25519(), s.PublicKeyMLDSA44()); ok {
+	if ok, _ := VerifyRobotIdentity(signed, kd(signed, s.PublicKeyEd25519()), VerifyRobotIdentityOptions{Mldsa44PublicKey: s.PublicKeyMLDSA44()}); ok {
 		t.Fatal("expected a tampered proof set to fail through VerifyRobotIdentity")
 	}
 }
@@ -119,7 +119,7 @@ func TestVerifyRobotIdentityNeedsMLDSAKeyForProofSet(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if ok, _ := VerifyRobotIdentity(signed, s.PublicKeyEd25519()); ok {
+	if ok, _ := VerifyRobotIdentity(signed, kd(signed, s.PublicKeyEd25519()), VerifyRobotIdentityOptions{}); ok {
 		t.Fatal("a proof set must not verify without an ML-DSA-44 key")
 	}
 }
@@ -128,7 +128,7 @@ func TestVerifyRobotIdentityNeedsMLDSAKeyForProofSet(t *testing.T) {
 func TestVerifyRobotIdentityClassicalUnaffected(t *testing.T) {
 	cred, _, s := mintedRobotIdentity(t)
 
-	if ok, _ := VerifyRobotIdentity(cred, s.PublicKeyEd25519()); !ok {
+	if ok, _ := VerifyRobotIdentity(cred, kd(cred, s.PublicKeyEd25519()), VerifyRobotIdentityOptions{}); !ok {
 		t.Fatal("expected a classical robot credential to verify with no ML-DSA-44 key")
 	}
 }

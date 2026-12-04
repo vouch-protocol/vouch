@@ -67,6 +67,11 @@ const (
 	// ReasonMalformedDelegation is the reason a delegation chain, or a binding
 	// field in it, is present but malformed, or a grant cannot be hashed.
 	ReasonMalformedDelegation = "malformed_delegation"
+	// ReasonReplicaChainTooLong is the reason a chain goes on past a replica
+	// grant: a replica cannot hand its authority on.
+	ReasonReplicaChainTooLong = "replica_chain_too_long"
+	// ReplicaOf is the intent field that marks a replica grant.
+	ReplicaOf = "replicaOf"
 
 	// ParentGrantDigestField is the credentialSubject field where a sub-grant
 	// names its direct parent grant.
@@ -280,12 +285,41 @@ func bindingFailure(chain []map[string]any) (int, string) {
 //     delegation_parent_mismatch
 //   - a grant or the chain has no JCS form: malformed_delegation
 //
+// Then, once every link is bound: a replica grant (its intent carries
+// replicaOf) anywhere but in the last link is replica_chain_too_long (a
+// replica cannot hand its authority on).
+//
 // Verifiers run it at the end of the pre-filter, before any key is resolved,
 // and only when every link's parentCredential is an object. A link without
 // one is malformed here.
 func chainBindingProblem(chain []map[string]any) string {
-	_, reason := bindingFailure(chain)
-	return reason
+	if _, reason := bindingFailure(chain); reason != "" {
+		return reason
+	}
+	if replicaFailure(chain) >= 0 {
+		return ReasonReplicaChainTooLong
+	}
+	return ""
+}
+
+// IsReplicaGrant reports whether a grant's intent marks it as a replica
+// grant (replicaOf).
+func IsReplicaGrant(grant map[string]any) bool {
+	intent, _ := subjectOf(grant)["intent"].(map[string]any)
+	_, ok := intent[ReplicaOf]
+	return intent != nil && ok
+}
+
+// replicaFailure returns the index of the first link before the last whose
+// grant is a replica grant, or -1.
+func replicaFailure(chain []map[string]any) int {
+	for i := 0; i+1 < len(chain); i++ {
+		grant, _ := chain[i]["parentCredential"].(map[string]any)
+		if grant != nil && IsReplicaGrant(grant) {
+			return i
+		}
+	}
+	return -1
 }
 
 // presentedChainProblem is the binding rule for credentials presented one by
@@ -736,6 +770,16 @@ func checkGrantChain(grants []map[string]any, intent map[string]any) ([]map[stri
 		return nil, fmt.Errorf(
 			"Delegation refused: grant %d of the grant chain is not bound to the grant before it (%s)",
 			index+1, reason,
+		)
+	}
+	replica := replicaFailure(links)
+	if replica < 0 && len(grants) > 0 && IsReplicaGrant(grants[len(grants)-1]) && isGrantIntent(intent) {
+		replica = len(grants) - 1
+	}
+	if replica >= 0 {
+		return nil, fmt.Errorf(
+			"Delegation refused: grant %d of the grant chain is a replica grant, and a replica cannot hand its authority on (replica_chain_too_long)",
+			replica+1,
 		)
 	}
 	// A single grant has no grant before it; the signer checks the new intent

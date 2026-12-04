@@ -89,7 +89,7 @@ func TestSafetyRecordBuildVerifyRoundTrip(t *testing.T) {
 	if !hasType(cred["type"], SafetyRecordType) {
 		t.Fatal("missing RobotSafetyRecordCredential type")
 	}
-	ok, subject := VerifySafetyRecord(cred, s.PublicKeyEd25519())
+	ok, subject := VerifySafetyRecord(cred, kd(cred, s.PublicKeyEd25519()), VerifySafetyRecordOptions{})
 	if !ok {
 		t.Fatal("safety-record round-trip verify failed")
 	}

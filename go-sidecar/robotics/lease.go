@@ -16,7 +16,6 @@
 package robotics
 
 import (
-	"crypto/ed25519"
 	"errors"
 	"time"
 
@@ -77,78 +76,144 @@ func BuildDelegationLease(s *signer.Signer, opts BuildLeaseOptions) (map[string]
 	return s.AttachProof(cred)
 }
 
-// VerifyLeaseOptions configures VerifyDelegationLease. A zero Now uses the current
-// time; a nil ParentScope skips the attenuation check.
+// VerifyLeaseOptions configures VerifyDelegationLease. ExpectedRobot is
+// required: the lease must be granted to that robot. A zero Now uses the
+// current time; a nil ParentScope skips the attenuation check; a non-nil
+// TrustedIssuers requires the issuer to be in it.
 type VerifyLeaseOptions struct {
-	Now         time.Time
-	ParentScope map[string]any
+	ExpectedRobot  string
+	Now            time.Time
+	ParentScope    map[string]any
+	TrustedIssuers map[string]bool
 }
 
-// VerifyDelegationLease verifies a DelegationLeaseCredential offline: the issuer's
-// proof, that the window is current, and (when ParentScope is supplied) that this
-// lease's scope attenuates the parent. No network call. Returns (ok, subject).
-func VerifyDelegationLease(cred map[string]any, pub ed25519.PublicKey, opts VerifyLeaseOptions) (bool, map[string]any) {
-	if !hasType(cred["type"], DelegationLeaseType) {
+// VerifyDelegationLease verifies a DelegationLeaseCredential offline: the proof
+// bound to the issuer, both window bounds present and current, the lease
+// granted to ExpectedRobot with a leaseId and a well-formed scope, and (when
+// ParentScope is supplied) that this lease's scope attenuates the parent. No
+// network call. Returns (ok, subject).
+func VerifyDelegationLease(cred map[string]any, keys Keys, opts VerifyLeaseOptions) (bool, map[string]any) {
+	if opts.ExpectedRobot == "" {
 		return false, nil
 	}
-	if ok, err := signer.VerifyDataIntegrityProof(cred, pub); err != nil || !ok {
+	r := VerifyRoboticsCredential(cred, keys, DelegationLeaseType, VerifyOptions{
+		Window: WindowRequired, Now: opts.Now, TrustedIssuers: opts.TrustedIssuers,
+	})
+	if !r.OK {
 		return false, nil
 	}
-	if !leaseWindowCurrent(cred, opts.Now) {
+	if r.Subject["id"] != opts.ExpectedRobot || nonEmptyStr(r.Subject, "leaseId") == "" {
 		return false, nil
 	}
-
-	subject, _ := cred["credentialSubject"].(map[string]any)
-	scope, ok := subject["physicalScope"].(map[string]any)
-	if !ok {
+	scope, ok := r.Subject["physicalScope"].(map[string]any)
+	if !ok || len(ScopeProblems(scope)) > 0 {
 		return false, nil
 	}
 	if opts.ParentScope != nil && !Attenuates(opts.ParentScope, scope) {
 		return false, nil
 	}
-	return true, subject
+	return true, r.Subject
 }
 
-// LeasePermitsOptions configures LeasePermits. A zero Now uses the current time.
+// VerifyLeaseChain verifies a chain of leases from a trusted root down to
+// expectedRobot (leases runs root to leaf). The root is issued by one of
+// rootIssuers and has no parentLeaseId; each later lease names the previous
+// leaseId as its parentLeaseId, is issued by the party the previous lease was
+// granted to, has a window inside the previous window, and attenuates the
+// previous scope. Every lease is current at now (zero = host clock); the leaf
+// is for expectedRobot. Returns (ok, leafSubject).
+func VerifyLeaseChain(leases []map[string]any, keys Keys, expectedRobot string, rootIssuers map[string]bool, now time.Time) (bool, map[string]any) {
+	if len(leases) == 0 || len(rootIssuers) == 0 || expectedRobot == "" {
+		return false, nil
+	}
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	var prevLease, prevSub map[string]any
+	for i, lease := range leases {
+		sub, _ := lease["credentialSubject"].(map[string]any)
+		target, _ := sub["id"].(string)
+		if i+1 == len(leases) {
+			target = expectedRobot
+		}
+		if target == "" {
+			return false, nil
+		}
+		opts := VerifyLeaseOptions{ExpectedRobot: target, Now: now}
+		if prevSub != nil {
+			opts.ParentScope, _ = prevSub["physicalScope"].(map[string]any)
+			if opts.ParentScope == nil {
+				return false, nil
+			}
+			// The holder the verified parent names is the only issuer for this
+			// link, so a did:key holder verifies even with no key source.
+			holder, _ := prevSub["id"].(string)
+			opts.TrustedIssuers = map[string]bool{holder: holder != ""}
+		} else {
+			opts.TrustedIssuers = rootIssuers
+		}
+		ok, subject := VerifyDelegationLease(lease, keys, opts)
+		if !ok {
+			return false, nil
+		}
+		if prevSub != nil {
+			if pid, ok := subject["parentLeaseId"].(string); !ok || pid != nonEmptyStr(prevSub, "leaseId") {
+				return false, nil
+			}
+			if pid, _ := prevSub["id"].(string); IssuerID(lease["issuer"]) != pid {
+				return false, nil
+			}
+			f, _ := TimeOf(lease["validFrom"])
+			u, _ := TimeOf(lease["validUntil"])
+			pf, _ := TimeOf(prevLease["validFrom"])
+			pu, _ := TimeOf(prevLease["validUntil"])
+			if f.Before(pf) || u.After(pu) {
+				return false, nil
+			}
+		} else if _, present := subject["parentLeaseId"]; present {
+			return false, nil
+		}
+		prevLease, prevSub = lease, subject
+	}
+	return true, prevSub
+}
+
+// LeasePermitsOptions configures LeasePermits. A zero Now uses the current
+// time. Keys and TrustedIssuers are the lease issuer's key source and trusted
+// set, as for VerifyDelegationLease.
 type LeasePermitsOptions struct {
-	Now time.Time
+	Now            time.Time
+	Keys           Keys
+	TrustedIssuers map[string]bool
 }
 
-// LeasePermits decides whether a verified lease permits a proposed physical action:
-// the action must fit the lease scope, and (when the full credential is supplied)
-// the window must still be current. Pass cred = nil to skip the window check.
+// LeasePermits decides whether a verified lease permits a proposed physical
+// action. The full lease credential is required and is verified again here, so
+// its window is read from signed data: a copy with a re-dated validUntil no
+// longer verifies. Its verified subject must equal subject, its window (both
+// bounds) must contain now, and the action must fit the scope.
 func LeasePermits(subject map[string]any, action PhysicalAction, cred map[string]any, opts LeasePermitsOptions) bool {
-	if cred != nil && !leaseWindowCurrent(cred, opts.Now) {
+	if cred == nil || subject == nil {
 		return false
 	}
-	scope, _ := subject["physicalScope"].(map[string]any)
+	now := opts.Now
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	robot, _ := subject["id"].(string)
+	if robot == "" {
+		return false
+	}
+	ok, verified := VerifyDelegationLease(cred, opts.Keys, VerifyLeaseOptions{ExpectedRobot: robot, Now: now, TrustedIssuers: opts.TrustedIssuers})
+	if !ok || !sameJSON(map[string]any{"s": verified}, map[string]any{"s": subject}, "s") {
+		return false
+	}
+	if WindowReason(cred, WindowRequired, now, 0) != "" {
+		return false
+	}
+	scope, ok := subject["physicalScope"].(map[string]any)
+	if !ok {
+		return false
+	}
 	return CheckPhysicalAction(scope, action).OK
-}
-
-// leaseWindowCurrent reports whether the moment falls inside the credential's
-// validFrom and validUntil window.
-func leaseWindowCurrent(cred map[string]any, now time.Time) bool {
-	moment := now
-	if moment.IsZero() {
-		moment = time.Now().UTC()
-	}
-	moment = moment.UTC()
-
-	if vf, ok := cred["validFrom"].(string); ok && vf != "" {
-		t, err := parseISO(vf)
-		if err != nil || moment.Before(t) {
-			return false
-		}
-	}
-	if vu, ok := cred["validUntil"].(string); ok && vu != "" {
-		t, err := parseISO(vu)
-		if err != nil || moment.After(t) {
-			return false
-		}
-	}
-	return true
-}
-
-func parseISO(s string) (time.Time, error) {
-	return time.Parse("2006-01-02T15:04:05Z", s)
 }

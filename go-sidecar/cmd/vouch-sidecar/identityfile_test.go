@@ -185,9 +185,9 @@ func TestRequestsNoSidecarCanSignExactlyAreRefused(t *testing.T) {
 	}
 }
 
-func TestPythonOnlyKeySettingsAreRefused(t *testing.T) {
+func TestEnvironmentJWKIsRefused(t *testing.T) {
 	home := t.TempDir()
-	want := "VOUCH_PRIVATE_KEY is read by the Python sidecar only; use --key, or VOUCH_ED25519_SEED with --did, here"
+	want := "VOUCH_PRIVATE_KEY was removed in release 4.0: use VOUCH_KEY (the key inline, or a file path)"
 	for _, env := range [][]string{
 		{"VOUCH_PRIVATE_KEY={}"},
 		{"VOUCH_PRIVATE_KEY={}", "VOUCH_DID=did:web:env.example"},
@@ -218,8 +218,8 @@ func TestDIDKeyOfAnotherKeyIsRefusedForLocalKeys(t *testing.T) {
 	if _, err := resolveIdentity(keyOptions{did: other, dev: true, random: rand.Reader}); err == nil || !strings.Contains(err.Error(), "different key") {
 		t.Fatalf("--dev with another key's did:key: %v", err)
 	}
-	if _, err := resolveIdentity(keyOptions{did: other, seedHex: strings.Repeat("05", 32)}); err == nil {
-		t.Fatal("seed with another key's did:key was accepted")
+	if _, err := resolveIdentity(keyOptions{did: other, inlineKey: secretMultikey(t, seedOf(5))}); err == nil {
+		t.Fatal("an inline key with another key's did:key was accepted")
 	}
 }
 
@@ -254,21 +254,19 @@ func TestSignRequestsAreReadByExactNames(t *testing.T) {
 			t.Fatalf("%s: %d %s", name, rec.Code, rec.Body.String())
 		}
 	}
-	// ValidSeconds in another case is not the member.
+	// ValidSeconds in another case is not the member, so it is refused as
+	// unknown rather than ignored.
 	rec := do(t, h, http.MethodPost, "/sign", `{"intent":{"action":"read","target":"t","resource":"r"},"ValidSeconds":3599}`)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `unknown field in the request: "ValidSeconds"`) {
+		t.Fatalf("ValidSeconds must be refused: %d %s", rec.Code, rec.Body.String())
+	}
 	var credential map[string]any
+	rec = do(t, h, http.MethodPost, "/sign", `{"intent":{"action":"read","target":"t","resource":"r"},"valid_seconds":30}`)
 	json.Unmarshal(rec.Body.Bytes(), &credential)
 	from, _ := time.Parse(time.RFC3339, credential["validFrom"].(string))
 	until, _ := time.Parse(time.RFC3339, credential["validUntil"].(string))
-	if rec.Code != http.StatusOK || until.Sub(from) != 300*time.Second {
-		t.Fatalf("ValidSeconds must be ignored: %d %v", rec.Code, until.Sub(from))
-	}
-	rec = do(t, h, http.MethodPost, "/sign", `{"intent":{"action":"read","target":"t","resource":"r"},"validSeconds":0,"valid_seconds":30}`)
-	json.Unmarshal(rec.Body.Bytes(), &credential)
-	from, _ = time.Parse(time.RFC3339, credential["validFrom"].(string))
-	until, _ = time.Parse(time.RFC3339, credential["validUntil"].(string))
 	if until.Sub(from) != 30*time.Second {
-		t.Fatalf("valid_seconds when validSeconds is 0: %v", until.Sub(from))
+		t.Fatalf("valid_seconds: %v", until.Sub(from))
 	}
 }
 

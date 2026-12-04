@@ -286,6 +286,41 @@ func TestReceiptMustBeTheEscrowsAndNameTheAgent(t *testing.T) {
 	}
 }
 
+// The same signed receipt with the document's @context copied into its proof
+// still passes general Data Integrity verification, but an escrow never writes
+// one, so the escrow receipt check refuses it in either proof shape.
+func TestEscrowReceiptWithProofContextIsRefused(t *testing.T) {
+	_, escrowPub := testEscrowKey()
+	receipt, err := testEscrow(t)(testAgentDID, "uTG39IDdmiPTyAKDnfjQOxrgjyoEbdAs_mhtxL_RkoCk", "2026-08-02T10:00:10Z")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := VerifyEscrowReceipt(receipt, escrowPub); !ok {
+		t.Fatal("escrow receipt should verify")
+	}
+	proof := receipt["proof"].(map[string]any)
+	withContext := map[string]any{}
+	for k, v := range proof {
+		withContext[k] = v
+	}
+	withContext["@context"] = receipt["@context"]
+	second := map[string]any{}
+	for k, v := range receipt {
+		second[k] = v
+	}
+	second["proof"] = withContext
+	if ok, err := VerifyDataIntegrityProof(second, escrowPub); err != nil || !ok {
+		t.Fatalf("general verification should be unchanged: %v %v", ok, err)
+	}
+	if ok, subject := VerifyEscrowReceipt(second, escrowPub); ok || subject != nil {
+		t.Fatal("escrow receipt with a proof @context accepted")
+	}
+	second["proof"] = []any{withContext}
+	if ok, _ := VerifyEscrowReceipt(second, escrowPub); ok {
+		t.Fatal("escrow receipt with a proof @context in a list accepted")
+	}
+}
+
 func TestCheckReasonedActionRefusesSealAfterExecutionAndFuture(t *testing.T) {
 	_, escrowPub := testEscrowKey()
 	late, pub := sealedAction(t, "2026-08-02T10:00:30Z", "", "2026-08-02T10:00:20Z", TierRoutine)

@@ -24,6 +24,8 @@ package robotics
 import (
 	"crypto/ed25519"
 	"errors"
+	"strings"
+	"time"
 
 	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
@@ -149,41 +151,110 @@ func VerifyPq(credential map[string]any, ed25519PublicKey ed25519.PublicKey, mld
 	return ok
 }
 
-// VerifyRobotCredentialOptions configures VerifyRobotCredential. Mldsa44PublicKey
-// is required to verify a post-quantum credential (raw bytes or a Multikey
-// string) and ignored for a classical credential.
+// VerifyRobotCredentialOptions configures VerifyRobotCredential.
+// Mldsa44PublicKey is required to verify a post-quantum credential (raw bytes, a
+// Multikey string, or a {did: key} map whose issuer entry is used) and must be absent for a classical credential.
+// ExpectedType, when not "", must be listed in type. A zero Now uses the host
+// clock.
 type VerifyRobotCredentialOptions struct {
 	Mldsa44PublicKey any
+	ExpectedType     string
+	Now              time.Time
 }
 
 // VerifyRobotCredential verifies a robot credential whether it carries a
-// classical or a hybrid proof, auto-detected from the proof cryptosuite. A
-// hybrid credential requires opts.Mldsa44PublicKey; a classical credential
-// ignores it. This is the backward-compatible verify a fleet uses while
-// migrating to PQ.
-func VerifyRobotCredential(credential map[string]any, ed25519PublicKey ed25519.PublicKey, opts VerifyRobotCredentialOptions) bool {
-	if IsPq(credential) {
-		if opts.Mldsa44PublicKey == nil {
+// classical or a post-quantum proof, auto-detected from the proof cryptosuite,
+// with every proof bound to the issuer (assertionMethod, verificationMethod on
+// the issuer DID, the Ed25519 key resolved for the issuer from edKeys) and any
+// present window current. A post-quantum credential requires
+// opts.Mldsa44PublicKey; supplying one for a classical credential refuses it,
+// so a stripped proof set cannot pass as classical.
+func VerifyRobotCredential(credential map[string]any, edKeys Keys, opts VerifyRobotCredentialOptions) bool {
+	if credential == nil {
+		return false
+	}
+	now := opts.Now
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	if !IsPq(credential) {
+		if opts.Mldsa44PublicKey != nil {
 			return false
 		}
-		return VerifyPq(credential, ed25519PublicKey, opts.Mldsa44PublicKey)
+		return VerifyRoboticsCredential(credential, edKeys, opts.ExpectedType, VerifyOptions{Window: WindowIfPresent, Now: now}).OK
 	}
-	// Supplying an ML-DSA-44 key means the caller requires the post-quantum
-	// proof. A credential that is not a post-quantum proof set is rejected
-	// rather than verified under Ed25519 alone, so a stripped proof set cannot
-	// be accepted as classical. A caller that accepts classical credentials
-	// passes no ML-DSA key.
-	if opts.Mldsa44PublicKey != nil {
+	if opts.Mldsa44PublicKey == nil {
 		return false
 	}
-	if ed25519PublicKey == nil {
+	issuer := IssuerID(credential["issuer"])
+	if !strings.HasPrefix(issuer, "did:") {
 		return false
 	}
-	ok, err := signer.VerifyDataIntegrityProof(credential, ed25519PublicKey)
-	if err != nil {
+	if InputTooLarge(map[string]any(credential), MaxCredentialBytes) != "" {
 		return false
 	}
-	return ok
+	if opts.ExpectedType != "" && !hasType(credential["type"], opts.ExpectedType) {
+		return false
+	}
+	switch t := credential["type"].(type) {
+	case string:
+	case []any:
+		for _, x := range t {
+			if _, ok := x.(string); !ok {
+				return false
+			}
+		}
+	case []string:
+	default:
+		return false
+	}
+	var members []any
+	switch p := credential["proof"].(type) {
+	case []any:
+		members = p
+	case []map[string]any:
+		for _, m := range p {
+			members = append(members, m)
+		}
+	case map[string]any:
+		members = []any{p}
+	default:
+		return false
+	}
+	if len(members) == 0 {
+		return false
+	}
+	for _, m := range members {
+		if ProofUnboundReason(m, issuer) != "" {
+			return false
+		}
+	}
+	if WindowReason(credential, WindowIfPresent, now, 0) != "" {
+		return false
+	}
+	if edKeys.Pinned != "" && edKeys.Pinned != issuer {
+		return false
+	}
+	ed, why := ResolveIssuerKey(issuer, edKeys)
+	if ed == nil || why != "" {
+		return false
+	}
+	ml := opts.Mldsa44PublicKey
+	// A {did: key} map (as Python accepts) contributes its issuer's entry.
+	switch m := ml.(type) {
+	case map[string]any:
+		ml = m[issuer]
+	case map[string]string:
+		if v, ok := m[issuer]; ok {
+			ml = v
+		} else {
+			ml = nil
+		}
+	}
+	if ml == nil {
+		return false
+	}
+	return VerifyPq(credential, ed, ml)
 }
 
 // MigrateToPq re-signs a fielded robot's classical credential under the

@@ -286,9 +286,9 @@ func (s *Signer) unsignedCredential(opts SignOptions) (map[string]any, error) {
 
 	chain := opts.DelegationChain
 	parentDigest := ""
-	validSeconds := opts.ValidSeconds
-	if validSeconds <= 0 {
-		validSeconds = s.defaultExpiry
+	validSeconds, err := lifetimeOrDefault(opts.ValidSeconds, s.defaultExpiry)
+	if err != nil {
+		return nil, err
 	}
 	validFrom := opts.ValidFrom
 	if opts.ParentCredential != nil || opts.ParentChain != nil {

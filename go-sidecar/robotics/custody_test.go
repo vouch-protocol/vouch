@@ -26,7 +26,7 @@ func TestCustodyInteropVectors(t *testing.T) {
 	origin := v["custody_origin_actor"].(string)
 
 	// (a) the chain verifies under the per-actor keys, ending on robot-b.
-	ok, current := VerifyHandoffChain(chain, keys, VerifyHandoffChainOptions{OriginActor: origin})
+	ok, current := VerifyHandoffChain(chain, keys, VerifyHandoffChainOptions{OriginActor: origin, TaskID: v["custody_task_id"].(string), RequireRelease: true})
 	if !ok {
 		t.Fatal("expected the Python-minted custody chain to verify in Go")
 	}
@@ -69,7 +69,7 @@ func TestCustodyRoundTrip(t *testing.T) {
 	if iss, _ := cred["issuer"].(string); iss != robot.DID() {
 		t.Fatalf("expected issuer to be the receiver: %v", iss)
 	}
-	ok, subject := VerifyHandoff(cred, robot.PublicKeyEd25519())
+	ok, subject := VerifyHandoff(cred, kd(cred, robot.PublicKeyEd25519()), VerifyHandoffOptions{})
 	if !ok {
 		t.Fatal("handoff round-trip verify failed")
 	}
@@ -93,7 +93,7 @@ func TestCustodyRejectsIssuerNotReceiver(t *testing.T) {
 	// Re-point toActor away from the issuer while keeping the same signature.
 	subject := cred["credentialSubject"].(map[string]any)
 	subject["toActor"] = "did:web:other-robot.example.com"
-	if ok, _ := VerifyHandoff(cred, robot.PublicKeyEd25519()); ok {
+	if ok, _ := VerifyHandoff(cred, kd(cred, robot.PublicKeyEd25519()), VerifyHandoffOptions{}); ok {
 		t.Fatal("expected a handoff whose issuer is not the receiver to be rejected")
 	}
 }
@@ -115,11 +115,12 @@ func TestHandoffChainAcceptAndBrokenLink(t *testing.T) {
 		t.Fatal(err)
 	}
 	h2, err := BuildHandoff(robotB, BuildHandoffOptions{
-		TaskID:    "tote-42",
-		FromActor: robotA.DID(),
-		ToActor:   robotB.DID(),
-		Condition: "damaged",
-		HandoffAt: base.Add(10 * time.Minute),
+		TaskID:        "tote-42",
+		FromActor:     robotA.DID(),
+		ToActor:       robotB.DID(),
+		Condition:     "damaged",
+		HandoffAt:     base.Add(10 * time.Minute),
+		PrevHandoffID: h1["id"].(string),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -130,7 +131,7 @@ func TestHandoffChainAcceptAndBrokenLink(t *testing.T) {
 		robotB.DID(): robotB.PublicKeyEd25519(),
 	}
 
-	ok, current := VerifyHandoffChain([]map[string]any{h1, h2}, keys, VerifyHandoffChainOptions{OriginActor: origin})
+	ok, current := VerifyHandoffChain([]map[string]any{h1, h2}, keys, VerifyHandoffChainOptions{OriginActor: origin, TaskID: "tote-42"})
 	if !ok {
 		t.Fatal("expected a well-formed custody chain to verify")
 	}
@@ -139,7 +140,7 @@ func TestHandoffChainAcceptAndBrokenLink(t *testing.T) {
 	}
 
 	// Broken link: reordering makes the first fromActor miss the origin.
-	if ok, _ := VerifyHandoffChain([]map[string]any{h2, h1}, keys, VerifyHandoffChainOptions{OriginActor: origin}); ok {
+	if ok, _ := VerifyHandoffChain([]map[string]any{h2, h1}, keys, VerifyHandoffChainOptions{OriginActor: origin, TaskID: "tote-42"}); ok {
 		t.Fatal("expected an out-of-order custody chain to be rejected")
 	}
 }
@@ -175,7 +176,7 @@ func TestHandoffChainRejectsMissingKey(t *testing.T) {
 	keys := map[string]ed25519.PublicKey{
 		robotA.DID(): robotA.PublicKeyEd25519(),
 	}
-	if ok, _ := VerifyHandoffChain([]map[string]any{h1, h2}, keys, VerifyHandoffChainOptions{OriginActor: origin}); ok {
+	if ok, _ := VerifyHandoffChain([]map[string]any{h1, h2}, keys, VerifyHandoffChainOptions{OriginActor: origin, TaskID: "tote-42"}); ok {
 		t.Fatal("expected a chain with a missing receiver key to be rejected")
 	}
 }

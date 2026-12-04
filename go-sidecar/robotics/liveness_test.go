@@ -72,7 +72,7 @@ func TestHeartbeatBuildVerifyRoundTrip(t *testing.T) {
 	if !hasType(cred["type"], RobotHeartbeatType) {
 		t.Fatal("missing RobotHeartbeatCredential type")
 	}
-	ok, subject := VerifyRobotHeartbeat(cred, s.PublicKeyEd25519())
+	ok, subject := VerifyRobotHeartbeat(cred, kd(cred, s.PublicKeyEd25519()), time.Time{})
 	if !ok {
 		t.Fatal("heartbeat round-trip verify failed")
 	}
@@ -92,7 +92,7 @@ func TestHeartbeatWrongTypeRejected(t *testing.T) {
 		t.Fatal(err)
 	}
 	cred["type"] = []any{"VerifiableCredential"}
-	if ok, _ := VerifyRobotHeartbeat(cred, s.PublicKeyEd25519()); ok {
+	if ok, _ := VerifyRobotHeartbeat(cred, kd(cred, s.PublicKeyEd25519()), time.Time{}); ok {
 		t.Fatal("expected a non-heartbeat type to be rejected")
 	}
 }

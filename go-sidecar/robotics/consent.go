@@ -99,34 +99,28 @@ func BuildConsentToken(bystanderSigner *signer.Signer, opts BuildConsentTokenOpt
 		"validFrom":         iso(issued),
 		"credentialSubject": subject,
 	}
+	if err := signer.CheckLifetime(opts.ValidSeconds); err != nil {
+		return nil, err
+	}
 	if opts.ValidSeconds > 0 {
 		cred["validUntil"] = iso(issued.Add(time.Duration(opts.ValidSeconds) * time.Second))
 	}
 	return bystanderSigner.AttachProof(cred)
 }
 
-// VerifyConsentToken verifies a BystanderConsentToken: the bystander's proof,
-// that the issuer is the bystander, and that the token is bound to this capture
-// and this robot and is within its window. Returns (ok, credentialSubject).
-func VerifyConsentToken(token map[string]any, bystanderPub ed25519.PublicKey, captureHash, robotDID string, now time.Time) (bool, map[string]any) {
-	ok, subject := verifyTyped(token, bystanderPub, ConsentTokenType)
-	if !ok || subject == nil {
+// VerifyConsentToken verifies a BystanderConsentToken: the proof bound to the
+// bystander as issuer (who must also be credentialSubject.id), validFrom
+// present and the window current at now (zero = host clock), and the token
+// bound to this capture and this robot. Returns (ok, credentialSubject).
+func VerifyConsentToken(token map[string]any, bystanderKeys Keys, captureHash, robotDID string, now time.Time) (bool, map[string]any) {
+	r := verifyBound(token, bystanderKeys, ConsentTokenType, WindowFromRequired, now)
+	if !selfAttested(r) {
 		return false, nil
 	}
-	issuer, _ := token["issuer"].(string)
-	id, _ := subject["id"].(string)
-	if issuer != id {
+	if r.Subject["captureHash"] != captureHash || r.Subject["robotDid"] != robotDID {
 		return false, nil
 	}
-	subjectHash, _ := subject["captureHash"].(string)
-	subjectRobot, _ := subject["robotDid"].(string)
-	if subjectHash != captureHash || subjectRobot != robotDID {
-		return false, nil
-	}
-	if !withinWindow(token, now) {
-		return false, nil
-	}
-	return true, subject
+	return true, r.Subject
 }
 
 // ---------------------------------------------------------------------------
@@ -200,6 +194,9 @@ func BuildConsentEvidence(robotSigner *signer.Signer, opts BuildConsentEvidenceO
 		"validFrom":         iso(issued),
 		"credentialSubject": subject,
 	}
+	if err := signer.CheckLifetime(opts.ValidSeconds); err != nil {
+		return nil, err
+	}
 	if opts.ValidSeconds > 0 {
 		cred["validUntil"] = iso(issued.Add(time.Duration(opts.ValidSeconds) * time.Second))
 	}
@@ -219,58 +216,72 @@ type VerifyConsentEvidenceOptions struct {
 }
 
 // VerifyConsentEvidence verifies a BystanderConsentEvidence credential: the
-// robot's proof, that the issuer is the robot, and that the basis is accepted.
-// When Capture is supplied, its hash must reproduce the attested capture hash.
-// When ConsentTokens and BystanderKeys are supplied, every token must verify, be
-// bound to this capture and this robot, and match a committed reference, and an
-// explicit-consent evidence must carry at least one token. Returns
+// proof bound to the robot as issuer (who must also be credentialSubject.id),
+// validFrom present and the window current, and an accepted basis. When Capture
+// is supplied, its hash must reproduce the attested capture hash. Explicit
+// consent needs ConsentTokens and BystanderKeys: every token must verify bound
+// to its bystander, be bound to this capture and this robot, match a committed
+// reference, and together the tokens must cover every reference. Returns
 // (ok, credentialSubject).
-func VerifyConsentEvidence(evidence map[string]any, robotPub ed25519.PublicKey, opts VerifyConsentEvidenceOptions) (bool, map[string]any) {
-	ok, subject := verifyTyped(evidence, robotPub, ConsentEvidenceType)
-	if !ok || subject == nil {
+func VerifyConsentEvidence(evidence map[string]any, robotKeys Keys, opts VerifyConsentEvidenceOptions) (bool, map[string]any) {
+	r := verifyBound(evidence, robotKeys, ConsentEvidenceType, WindowFromRequired, opts.Now)
+	if !selfAttested(r) {
 		return false, nil
 	}
-	issuer, _ := evidence["issuer"].(string)
-	id, _ := subject["id"].(string)
-	if issuer != id {
-		return false, nil
-	}
+	subject := r.Subject
 	basis, _ := subject["basis"].(string)
 	if !isConsentBasis(basis) {
 		return false, nil
 	}
-	captureHash, _ := subject["captureHash"].(string)
+	captureHash := nonEmptyStr(subject, "captureHash")
 	if captureHash == "" {
 		return false, nil
 	}
-
 	if opts.Capture != nil && HashCapture(opts.Capture) != captureHash {
 		return false, nil
 	}
-
-	refs := toStrSlice(subject["consentTokenRefs"])
-	if basis == "explicit-consent" && len(refs) == 0 {
-		return false, nil
-	}
-
-	if opts.ConsentTokens != nil && opts.BystanderKeys != nil {
-		for _, token := range opts.ConsentTokens {
-			tokenIssuer, _ := token["issuer"].(string)
-			key, keyOK := opts.BystanderKeys[tokenIssuer]
-			if !keyOK {
+	var refs []string
+	if raw, present := subject["consentTokenRefs"]; present {
+		list, ok := raw.([]any)
+		if !ok {
+			return false, nil
+		}
+		for _, x := range list {
+			s, ok := x.(string)
+			if !ok {
 				return false, nil
 			}
-			tokOK, _ := VerifyConsentToken(token, key, captureHash, id, opts.Now)
-			if !tokOK {
+			refs = append(refs, s)
+		}
+	}
+	explicit := basis == "explicit-consent"
+	if explicit && (len(refs) == 0 || opts.ConsentTokens == nil || opts.BystanderKeys == nil) {
+		return false, nil
+	}
+	if opts.ConsentTokens != nil && opts.BystanderKeys != nil {
+		keys := KeyMap(opts.BystanderKeys)
+		matched := map[string]bool{}
+		for _, token := range opts.ConsentTokens {
+			if len(opts.BystanderKeys) == 0 {
+				return false, nil
+			}
+			if ok, _ := VerifyConsentToken(token, keys, captureHash, r.Issuer, opts.Now); !ok {
 				return false, nil
 			}
 			ref, err := tokenRef(token)
 			if err != nil || !containsString(refs, ref) {
 				return false, nil
 			}
+			matched[ref] = true
+		}
+		if explicit {
+			for _, ref := range refs {
+				if !matched[ref] {
+					return false, nil
+				}
+			}
 		}
 	}
-
 	return true, subject
 }
 

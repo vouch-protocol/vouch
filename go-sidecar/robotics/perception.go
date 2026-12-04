@@ -18,7 +18,6 @@
 package robotics
 
 import (
-	"crypto/ed25519"
 	"crypto/sha256"
 	"time"
 
@@ -127,6 +126,9 @@ func (l *PerceptionLog) Record(opts RecordOptions) (map[string]any, error) {
 	return body, nil
 }
 
+// Count returns the number of recorded frames.
+func (l *PerceptionLog) Count() int { return len(l.entries) }
+
 // Head returns the current chain head hash.
 func (l *PerceptionLog) Head() string { return l.head }
 
@@ -159,6 +161,7 @@ type BuildPerceptionOptions struct {
 	FrameHash    string
 	CapturedAt   time.Time
 	LogHead      string
+	LogCount     *int // the number of log entries up to LogHead; nil omits it
 	ValidSeconds int
 	ValidFrom    time.Time
 }
@@ -194,6 +197,12 @@ func BuildPerceptionAttestation(s *signer.Signer, opts BuildPerceptionOptions) (
 	if opts.LogHead != "" {
 		subject["logHead"] = opts.LogHead
 	}
+	if opts.LogCount != nil {
+		if *opts.LogCount < 0 {
+			return nil, &PerceptionError{"logCount must be non-negative"}
+		}
+		subject["logCount"] = *opts.LogCount
+	}
 
 	cred := map[string]any{
 		"@context":          []any{vcContextV2, vouchContextV1},
@@ -202,6 +211,9 @@ func BuildPerceptionAttestation(s *signer.Signer, opts BuildPerceptionOptions) (
 		"validFrom":         iso(issued),
 		"credentialSubject": subject,
 	}
+	if err := signer.CheckLifetime(opts.ValidSeconds); err != nil {
+		return nil, err
+	}
 	if opts.ValidSeconds > 0 {
 		cred["validUntil"] = iso(issued.Add(time.Duration(opts.ValidSeconds) * time.Second))
 	}
@@ -209,26 +221,39 @@ func BuildPerceptionAttestation(s *signer.Signer, opts BuildPerceptionOptions) (
 }
 
 // VerifyPerceptionAttestation verifies a PerceptionProvenanceCredential: the
-// robot's proof and, when the raw frame is supplied, that its hash reproduces
-// the attested frameHash. Returns (ok, credentialSubject).
-func VerifyPerceptionAttestation(cred map[string]any, pub ed25519.PublicKey, frame []byte) (bool, map[string]any) {
-	if !hasType(cred["type"], PerceptionType) {
+// proof bound to the robot as issuer (who must also be credentialSubject.id),
+// validFrom present and the window current at now (zero = host clock), a
+// non-empty frameHash and a known modality, and, when the raw frame is
+// supplied, that its hash reproduces frameHash. Returns (ok, credentialSubject).
+func VerifyPerceptionAttestation(cred map[string]any, keys Keys, frame []byte, now time.Time) (bool, map[string]any) {
+	r := verifyBound(cred, keys, PerceptionType, WindowFromRequired, now)
+	if !selfAttested(r) {
 		return false, nil
 	}
-	if ok, err := signer.VerifyDataIntegrityProof(cred, pub); err != nil || !ok {
-		return false, nil
-	}
-	subject, _ := cred["credentialSubject"].(map[string]any)
-	if subject == nil {
-		return false, nil
-	}
-	frameHash, _ := subject["frameHash"].(string)
-	modality, _ := subject["modality"].(string)
+	frameHash, _ := r.Subject["frameHash"].(string)
+	modality, _ := r.Subject["modality"].(string)
 	if frameHash == "" || !PerceptionModalities[modality] {
 		return false, nil
 	}
 	if frame != nil && HashFrame(frame) != frameHash {
 		return false, nil
 	}
-	return true, subject
+	return true, r.Subject
+}
+
+// VerifyPerceptionSegment verifies a perception log segment against a signed
+// attestation that anchors it: the attestation must verify and carry logHead
+// and logCount, and the entries must link and end at that head with exactly
+// that many entries.
+func VerifyPerceptionSegment(entries []map[string]any, att map[string]any, keys Keys, genesisPrevHash string, now time.Time) ChainResult {
+	ok, subject := VerifyPerceptionAttestation(att, keys, nil, now)
+	if !ok {
+		return ChainResult{false, "attestation does not verify"}
+	}
+	_, hasHead := subject["logHead"]
+	_, hasCount := subject["logCount"]
+	if !hasHead || !hasCount {
+		return ChainResult{false, "attestation does not anchor a log head and count"}
+	}
+	return VerifyChainAgainstHead(entries, subject["logHead"], subject["logCount"], genesisPrevHash)
 }

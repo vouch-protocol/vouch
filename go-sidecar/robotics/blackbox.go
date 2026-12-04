@@ -15,7 +15,6 @@ package robotics
 import (
 	"crypto/aes"
 	"crypto/cipher"
-	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
@@ -27,10 +26,31 @@ import (
 
 // Kill-switch and black-box constants.
 const (
-	KillSwitchType  = "KillSwitchCredential"
-	BlackboxVersion = "1.0"
-	EmergencyStop   = "emergency_stop"
+	KillSwitchType = "KillSwitchCredential"
+	// BlackboxVersion entries bind their header (every field but the
+	// ciphertext and the hash) into AES-GCM as associated data.
+	BlackboxVersion = "1.1"
+	// BlackboxLegacyVersion entries were written without associated data and
+	// still open.
+	BlackboxLegacyVersion = "1.0"
+	// BlackboxHeadType is a signed black-box head: entry count plus last hash.
+	BlackboxHeadType = "BlackBoxHeadCredential"
+	// MaxLogBytes caps a log handed to a verifier (before canonicalization).
+	MaxLogBytes   = 64 * 1024 * 1024
+	EmergencyStop = "emergency_stop"
 )
+
+// entryAAD is the entry header bound into AES-GCM: JCS of every field but the
+// ciphertext and the entry hash.
+func entryAAD(entry map[string]any) ([]byte, error) {
+	header := make(map[string]any, len(entry))
+	for k, v := range entry {
+		if k != "ciphertext" && k != "entryHash" {
+			header[k] = v
+		}
+	}
+	return signer.Canonicalize(header)
+}
 
 // GenesisPrevHash is the prevHash of the first entry: multibase of 32 zero bytes.
 var GenesisPrevHash = mb64(make([]byte, 32))
@@ -105,24 +125,27 @@ func (b *BlackBoxLog) Append(event string, payload map[string]any, timestamp str
 	if err != nil {
 		return nil, err
 	}
-	// Seal returns ciphertext || tag; prepend the nonce for the on-disk layout.
-	sealed := b.gcm.Seal(nil, nonce, plaintext, nil)
-	blob := make([]byte, 0, len(nonce)+len(sealed))
-	blob = append(blob, nonce...)
-	blob = append(blob, sealed...)
-
 	ts := timestamp
 	if ts == "" {
 		ts = iso(time.Now().UTC())
 	}
 	body := map[string]any{
-		"version":    BlackboxVersion,
-		"seq":        len(b.entries),
-		"timestamp":  ts,
-		"event":      event,
-		"ciphertext": mb64(blob),
-		"prevHash":   b.head,
+		"version":   BlackboxVersion,
+		"seq":       len(b.entries),
+		"timestamp": ts,
+		"event":     event,
+		"prevHash":  b.head,
 	}
+	aad, err := entryAAD(body)
+	if err != nil {
+		return nil, err
+	}
+	// Seal returns ciphertext || tag; prepend the nonce for the on-disk layout.
+	sealed := b.gcm.Seal(nil, nonce, plaintext, aad)
+	blob := make([]byte, 0, len(nonce)+len(sealed))
+	blob = append(blob, nonce...)
+	blob = append(blob, sealed...)
+	body["ciphertext"] = mb64(blob)
 	h, err := entryHash(body)
 	if err != nil {
 		return nil, err
@@ -135,6 +158,9 @@ func (b *BlackBoxLog) Append(event string, payload map[string]any, timestamp str
 
 // Head returns the current chain head hash.
 func (b *BlackBoxLog) Head() string { return b.head }
+
+// Count returns the number of entries.
+func (b *BlackBoxLog) Count() int { return len(b.entries) }
 
 // Entries returns a shallow copy of the entry list.
 func (b *BlackBoxLog) Entries() []map[string]any {
@@ -155,8 +181,26 @@ func (b *BlackBoxLog) OpenEntry(entry map[string]any) (map[string]any, error) {
 }
 
 // OpenEntry decrypts a black-box entry payload and returns the original object.
+// A version 1.1 entry opens with its header as associated data, so a changed
+// label, time, sequence number or link fails to decrypt; a 1.0 entry was
+// written before the header was bound and opens without it.
 func OpenEntry(entry map[string]any, key []byte) (map[string]any, error) {
-	ctField, _ := entry["ciphertext"].(string)
+	ctField, ok := entry["ciphertext"].(string)
+	if !ok {
+		return nil, &BlackBoxError{"entry has no ciphertext"}
+	}
+	var aad []byte
+	switch entry["version"] {
+	case BlackboxVersion:
+		a, err := entryAAD(entry)
+		if err != nil {
+			return nil, err
+		}
+		aad = a
+	case BlackboxLegacyVersion:
+	default:
+		return nil, &BlackBoxError{fmt.Sprintf("unsupported black-box entry version %v", entry["version"])}
+	}
 	blob, err := unmb64(ctField)
 	if err != nil {
 		return nil, &BlackBoxError{"invalid ciphertext encoding: " + err.Error()}
@@ -174,7 +218,7 @@ func OpenEntry(entry map[string]any, key []byte) (map[string]any, error) {
 		return nil, &BlackBoxError{"ciphertext too short"}
 	}
 	nonce := blob[:ns]
-	pt, err := gcm.Open(nil, nonce, blob[ns:], nil)
+	pt, err := gcm.Open(nil, nonce, blob[ns:], aad)
 	if err != nil {
 		return nil, &BlackBoxError{"decryption failed: " + err.Error()}
 	}
@@ -198,8 +242,18 @@ func VerifyBlackboxChain(entries []map[string]any, genesisPrevHash string) Chain
 		genesisPrevHash = GenesisPrevHash
 	}
 	prev := genesisPrevHash
+	asList := make([]any, len(entries))
+	for i, e := range entries {
+		if e == nil {
+			return ChainResult{false, fmt.Sprintf("entry %d is not an object", i)}
+		}
+		asList[i] = map[string]any(e)
+	}
+	if r := InputTooLarge(asList, MaxLogBytes); r != "" {
+		return ChainResult{false, r}
+	}
 	for i, entry := range entries {
-		if seq, ok := toInt(entry["seq"]); !ok || seq != i {
+		if seq, ok := StrictInt(entry["seq"]); !ok || seq != int64(i) {
 			return ChainResult{false, fmt.Sprintf("entry %d seq mismatch", i)}
 		}
 		if ph, _ := entry["prevHash"].(string); ph != prev {
@@ -218,16 +272,69 @@ func VerifyBlackboxChain(entries []map[string]any, genesisPrevHash string) Chain
 	return ChainResult{OK: true}
 }
 
-func toInt(v any) (int, bool) {
-	switch n := v.(type) {
-	case int:
-		return n, true
-	case int64:
-		return int(n), true
-	case float64:
-		return int(n), true
+// VerifyChainAgainstHead verifies the hash links AND that the log ends at a
+// known head: head and count come from something signed (a head credential, a
+// safety-record summary, a perception attestation). A log cut short, extended
+// or rebuilt does not end at that head with that many entries.
+func VerifyChainAgainstHead(entries []map[string]any, head, count any, genesisPrevHash string) ChainResult {
+	res := VerifyBlackboxChain(entries, genesisPrevHash)
+	if !res.OK {
+		return res
 	}
-	return 0, false
+	n, ok := StrictInt(count)
+	if !ok || n < 0 {
+		return ChainResult{false, "anchored count is not a non-negative integer"}
+	}
+	if int64(len(entries)) != n {
+		return ChainResult{false, fmt.Sprintf("log has %d entries, the signed head says %d", len(entries), n)}
+	}
+	last := genesisPrevHash
+	if last == "" {
+		last = GenesisPrevHash
+	}
+	if len(entries) > 0 {
+		last, _ = entries[len(entries)-1]["entryHash"].(string)
+	}
+	if h, ok := head.(string); !ok || h != last {
+		return ChainResult{false, "log does not end at the signed head"}
+	}
+	return ChainResult{OK: true}
+}
+
+// BuildBlackboxHead signs the head of a black-box log (entry count plus last
+// hash). The robot is the issuer and the subject. A zero validFrom uses now; a
+// zero validSeconds omits validUntil.
+func BuildBlackboxHead(robotSigner *signer.Signer, head string, entryCount int, validFrom time.Time, validSeconds int) (map[string]any, error) {
+	if validFrom.IsZero() {
+		validFrom = time.Now().UTC()
+	}
+	did := robotSigner.DID()
+	cred := map[string]any{
+		"@context":          []any{vcContextV2, vouchContextV1},
+		"type":              []any{"VerifiableCredential", BlackboxHeadType},
+		"issuer":            did,
+		"validFrom":         iso(validFrom),
+		"credentialSubject": map[string]any{"id": did, "logHead": head, "entryCount": entryCount},
+	}
+	if validSeconds > 0 {
+		cred["validUntil"] = iso(validFrom.Add(time.Duration(validSeconds) * time.Second))
+	}
+	return robotSigner.AttachProof(cred)
+}
+
+// VerifyBlackboxHead verifies a log against the robot's signed head: the head
+// credential must verify bound to the robot as issuer and subject, and the log
+// must link and end at the signed head with exactly the signed number of
+// entries. A zero now uses the host clock.
+func VerifyBlackboxHead(cred map[string]any, robotKeys Keys, entries []map[string]any, genesisPrevHash string, now time.Time) ChainResult {
+	r := verifyBound(cred, robotKeys, BlackboxHeadType, WindowFromRequired, now)
+	if !r.OK {
+		return ChainResult{false, r.Reason}
+	}
+	if !selfAttested(r) {
+		return ChainResult{false, "head is not issued by the robot it describes"}
+	}
+	return VerifyChainAgainstHead(entries, r.Subject["logHead"], r.Subject["entryCount"], genesisPrevHash)
 }
 
 // ---------------------------------------------------------------------------
@@ -271,28 +378,29 @@ func BuildKillswitchCredential(authority *signer.Signer, opts BuildKillswitchOpt
 		"validFrom":         iso(issued),
 		"credentialSubject": subject,
 	}
+	if err := signer.CheckLifetime(opts.ValidSeconds); err != nil {
+		return nil, err
+	}
 	if opts.ValidSeconds > 0 {
 		cred["validUntil"] = iso(issued.Add(time.Duration(opts.ValidSeconds) * time.Second))
 	}
 	return authority.AttachProof(cred)
 }
 
-// VerifyKillswitchCredential verifies a KillSwitchCredential. When
-// trustedAuthorities is non-nil, the issuer DID MUST be in it, so only an
-// attested authority can trigger the stop. Returns (ok, credentialSubject).
-func VerifyKillswitchCredential(cred map[string]any, pub ed25519.PublicKey, trustedAuthorities map[string]bool) (bool, map[string]any) {
-	if !hasType(cred["type"], KillSwitchType) {
+// VerifyKillswitchCredential verifies a KillSwitchCredential bound to its
+// issuer, with validFrom present and the window current at now (zero = host
+// clock). When trustedAuthorities is non-nil, the issuer DID MUST be in it, so
+// only an attested authority can trigger the stop; issuedBy, when present,
+// must be the issuer. Returns (ok, credentialSubject).
+func VerifyKillswitchCredential(cred map[string]any, keys Keys, trustedAuthorities map[string]bool, now time.Time) (bool, map[string]any) {
+	r := VerifyRoboticsCredential(cred, keys, KillSwitchType, VerifyOptions{
+		Window: WindowFromRequired, Now: now, TrustedIssuers: trustedAuthorities,
+	})
+	if !r.OK {
 		return false, nil
 	}
-	if ok, err := signer.VerifyDataIntegrityProof(cred, pub); err != nil || !ok {
+	if by, present := r.Subject["issuedBy"]; present && by != r.Issuer {
 		return false, nil
 	}
-	if trustedAuthorities != nil {
-		issuer, _ := cred["issuer"].(string)
-		if !trustedAuthorities[issuer] {
-			return false, nil
-		}
-	}
-	subject, _ := cred["credentialSubject"].(map[string]any)
-	return true, subject
+	return true, r.Subject
 }

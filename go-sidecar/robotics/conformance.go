@@ -21,7 +21,6 @@
 package robotics
 
 import (
-	"crypto/ed25519"
 	"crypto/sha256"
 	"errors"
 	"reflect"
@@ -421,9 +420,27 @@ func credentialSatisfies(credential map[string]any, requirement conformanceRequi
 //	  ],
 //	}
 func CheckConformance(credentials []map[string]any, profileID string) (map[string]any, error) {
+	return CheckConformanceFor(credentials, profileID, "")
+}
+
+// CheckConformanceFor is CheckConformance bound to one robot. When robotDID is
+// not "", only credentials whose credentialSubject.id is that robot count, so
+// another robot's credential mixed into the set cannot fill a gap, and the
+// report carries "robotDid". Pass it whenever the set may hold more than one
+// robot.
+func CheckConformanceFor(credentials []map[string]any, profileID, robotDID string) (map[string]any, error) {
 	prof, err := Profile(profileID)
 	if err != nil {
 		return nil, err
+	}
+	if robotDID != "" {
+		var mine []map[string]any
+		for _, c := range credentials {
+			if sub, ok := c["credentialSubject"].(map[string]any); ok && sub["id"] == robotDID {
+				mine = append(mine, c)
+			}
+		}
+		credentials = mine
 	}
 	results := make([]any, 0, len(prof.Requirements))
 	satisfied := 0
@@ -460,7 +477,7 @@ func CheckConformance(credentials []map[string]any, profileID string) (map[strin
 		results = append(results, result)
 	}
 	total := len(prof.Requirements)
-	return map[string]any{
+	report := map[string]any{
 		"profileId":      profileID,
 		"regime":         prof.Regime,
 		"version":        prof.Version,
@@ -469,7 +486,11 @@ func CheckConformance(credentials []map[string]any, profileID string) (map[strin
 		"totalCount":     total,
 		"citations":      citations,
 		"requirements":   results,
-	}, nil
+	}
+	if robotDID != "" {
+		report["robotDid"] = robotDID
+	}
+	return report, nil
 }
 
 // ReportDigest returns the multibase SHA-256 of the JCS-canonical report, for
@@ -541,26 +562,39 @@ func BuildConformanceAttestation(s *signer.Signer, opts BuildConformanceAttestat
 		"validFrom":         iso(issued),
 		"credentialSubject": subject,
 	}
+	if err := signer.CheckLifetime(opts.ValidSeconds); err != nil {
+		return nil, err
+	}
 	if opts.ValidSeconds > 0 {
 		cred["validUntil"] = iso(issued.Add(time.Duration(opts.ValidSeconds) * time.Second))
 	}
 	return s.AttachProof(cred)
 }
 
-// VerifyConformanceAttestation verifies a conformance attestation: the issuer's
-// proof, that the embedded report matches its bound digest, and that
-// subject.conforms equals the embedded report's conforms. Returns (ok, subject).
-func VerifyConformanceAttestation(cred map[string]any, pub ed25519.PublicKey) (bool, map[string]any) {
-	if !hasType(cred["type"], ConformanceAttestationType) {
+// VerifyConformanceAttestationOptions configures VerifyConformanceAttestation.
+// RobotDID, when not "", pins the subject; a non-nil TrustedIssuers requires the
+// issuer to be in it; a zero Now uses the host clock.
+type VerifyConformanceAttestationOptions struct {
+	RobotDID       string
+	TrustedIssuers map[string]bool
+	Now            time.Time
+}
+
+// VerifyConformanceAttestation verifies a conformance attestation: the proof
+// bound to the issuer, validFrom present and the window current, the embedded
+// report matches its bound digest, the summary fields (profileId, regime,
+// conforms, satisfiedCount, totalCount) equal the embedded report's, and
+// conforms is a boolean, and a report bound to a robot (robotDid) is about
+// the attested subject. With no key source, a did:key issuer verifies only when
+// it is in a non-empty TrustedIssuers set. Returns (ok, subject).
+func VerifyConformanceAttestation(cred map[string]any, keys Keys, opts VerifyConformanceAttestationOptions) (bool, map[string]any) {
+	r := VerifyRoboticsCredential(cred, keys, ConformanceAttestationType, VerifyOptions{
+		Window: WindowFromRequired, Now: opts.Now, TrustedIssuers: opts.TrustedIssuers,
+	})
+	if !r.OK {
 		return false, nil
 	}
-	if pub == nil {
-		return false, nil
-	}
-	if ok, err := signer.VerifyDataIntegrityProof(cred, pub); err != nil || !ok {
-		return false, nil
-	}
-	subject, _ := cred["credentialSubject"].(map[string]any)
+	subject := r.Subject
 	embedded, ok := subject["report"].(map[string]any)
 	if !ok {
 		return false, nil
@@ -572,10 +606,38 @@ func VerifyConformanceAttestation(cred map[string]any, pub ed25519.PublicKey) (b
 	if d, _ := subject["reportDigest"].(string); d != digest {
 		return false, nil
 	}
-	if !equalValues(subject["conforms"], embedded["conforms"]) {
+	for _, name := range []string{"profileId", "regime", "conforms", "satisfiedCount", "totalCount"} {
+		if !sameJSON(subject, embedded, name) {
+			return false, nil
+		}
+	}
+	if _, ok := subject["conforms"].(bool); !ok {
+		return false, nil
+	}
+	// A report bound to one robot cannot be attested as being about another.
+	if rd, present := embedded["robotDid"]; present && rd != subject["id"] {
+		return false, nil
+	}
+	if opts.RobotDID != "" && subject["id"] != opts.RobotDID {
 		return false, nil
 	}
 	return true, subject
+}
+
+// sameJSON reports whether a[key] and b[key] are both absent, or both present
+// with the same canonical JSON.
+func sameJSON(a, b map[string]any, key string) bool {
+	av, aok := a[key]
+	bv, bok := b[key]
+	if aok != bok {
+		return false
+	}
+	if !aok {
+		return true
+	}
+	ac, err1 := signer.Canonicalize(av)
+	bc, err2 := signer.Canonicalize(bv)
+	return err1 == nil && err2 == nil && string(ac) == string(bc)
 }
 
 // reportCitations lifts the citation summary out of a report, tolerating a
@@ -585,15 +647,4 @@ func reportCitations(report map[string]any) any {
 		return citations
 	}
 	return map[string]any{}
-}
-
-// equalValues compares two JSON-decoded booleans, tolerating either concrete
-// bool or nil.
-func equalValues(a, b any) bool {
-	ab, aok := a.(bool)
-	bb, bok := b.(bool)
-	if aok != bok {
-		return false
-	}
-	return ab == bb
 }

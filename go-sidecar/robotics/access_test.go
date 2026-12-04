@@ -24,9 +24,20 @@ func TestAccessInteropVectors(t *testing.T) {
 	operatorPub := ed25519FromJWK(t, v["access_operator_key"].(map[string]any))
 	robotPub := ed25519FromJWK(t, v["access_robot_key"].(map[string]any))
 
-	res := AuthorizeAccess(grant, request, operatorPub, robotPub, AuthorizeAccessOptions{Now: accessInWindow})
+	// The request was made at the vector's validFrom; a resource checks it
+	// within the 60 s age limit and remembers its nonce.
+	seen := map[string]bool{}
+	at := time.Date(2026, 1, 1, 0, 0, 30, 0, time.UTC)
+	res := AuthorizeAccess(grant, request, kd(grant, operatorPub), kd(request, robotPub), AuthorizeAccessOptions{SeenNonces: seen, Now: at})
 	if !res.Ok {
 		t.Fatalf("expected the Python-minted grant and request to authorize in Go, reasons: %v", res.Reasons)
+	}
+	// A replay of the same request is refused, and so is a stale one.
+	if again := AuthorizeAccess(grant, request, kd(grant, operatorPub), kd(request, robotPub), AuthorizeAccessOptions{SeenNonces: seen, Now: at}); again.Ok {
+		t.Fatal("a replayed request authorized")
+	}
+	if stale := AuthorizeAccess(grant, request, kd(grant, operatorPub), kd(request, robotPub), AuthorizeAccessOptions{SeenNonces: map[string]bool{}, Now: accessInWindow}); stale.Ok {
+		t.Fatal("a request older than the age limit authorized")
 	}
 }
 
@@ -51,7 +62,7 @@ func TestAccessGrantVerifiesInWindow(t *testing.T) {
 	robot := newRobot(t, "did:web:robot-a.example.com")
 	grant := newAccessGrant(t, operator, robot.DID())
 
-	ok, subject := VerifyAccessGrant(grant, operator.PublicKeyEd25519(), VerifyAccessGrantOptions{Now: accessInWindow})
+	ok, subject := VerifyAccessGrant(grant, kd(grant, operator.PublicKeyEd25519()), VerifyAccessGrantOptions{Now: accessInWindow})
 	if !ok {
 		t.Fatal("expected the grant to verify in window")
 	}
@@ -65,7 +76,7 @@ func TestAccessGrantOutOfWindowRejected(t *testing.T) {
 	robot := newRobot(t, "did:web:robot-a.example.com")
 	grant := newAccessGrant(t, operator, robot.DID())
 
-	if ok, _ := VerifyAccessGrant(grant, operator.PublicKeyEd25519(), VerifyAccessGrantOptions{Now: accessAfter}); ok {
+	if ok, _ := VerifyAccessGrant(grant, kd(grant, operator.PublicKeyEd25519()), VerifyAccessGrantOptions{Now: accessAfter}); ok {
 		t.Fatal("expected an out-of-window grant to be rejected")
 	}
 }
@@ -76,7 +87,7 @@ func TestAccessGrantWrongOperatorKeyRejected(t *testing.T) {
 	stranger := newRobot(t, "did:web:stranger.example.com")
 	grant := newAccessGrant(t, operator, robot.DID())
 
-	if ok, _ := VerifyAccessGrant(grant, stranger.PublicKeyEd25519(), VerifyAccessGrantOptions{Now: accessInWindow}); ok {
+	if ok, _ := VerifyAccessGrant(grant, kd(grant, stranger.PublicKeyEd25519()), VerifyAccessGrantOptions{Now: accessInWindow}); ok {
 		t.Fatal("expected a grant checked under the wrong operator key to be rejected")
 	}
 }
@@ -101,7 +112,7 @@ func TestAccessPermittedOperationAuthorized(t *testing.T) {
 	grant := newAccessGrant(t, operator, robot.DID())
 	request := newAccessRequest(t, robot, "open", "door-3")
 
-	res := AuthorizeAccess(grant, request, operator.PublicKeyEd25519(), robot.PublicKeyEd25519(), AuthorizeAccessOptions{Now: accessInWindow})
+	res := AuthorizeAccess(grant, request, kd(grant, operator.PublicKeyEd25519()), kd(request, robot.PublicKeyEd25519()), AuthorizeAccessOptions{SeenNonces: map[string]bool{}, Now: accessInWindow})
 	if !res.Ok {
 		t.Fatalf("expected a permitted operation to authorize, reasons: %v", res.Reasons)
 	}
@@ -116,7 +127,7 @@ func TestAccessOperationNotInGrantRefused(t *testing.T) {
 	grant := newAccessGrant(t, operator, robot.DID())
 	request := newAccessRequest(t, robot, "unlock_admin", "door-3")
 
-	res := AuthorizeAccess(grant, request, operator.PublicKeyEd25519(), robot.PublicKeyEd25519(), AuthorizeAccessOptions{Now: accessInWindow})
+	res := AuthorizeAccess(grant, request, kd(grant, operator.PublicKeyEd25519()), kd(request, robot.PublicKeyEd25519()), AuthorizeAccessOptions{SeenNonces: map[string]bool{}, Now: accessInWindow})
 	if res.Ok {
 		t.Fatal("expected an operation outside the grant to be refused")
 	}
@@ -131,7 +142,7 @@ func TestAccessWrongResourceRefused(t *testing.T) {
 	grant := newAccessGrant(t, operator, robot.DID())
 	request := newAccessRequest(t, robot, "open", "door-9")
 
-	res := AuthorizeAccess(grant, request, operator.PublicKeyEd25519(), robot.PublicKeyEd25519(), AuthorizeAccessOptions{Now: accessInWindow})
+	res := AuthorizeAccess(grant, request, kd(grant, operator.PublicKeyEd25519()), kd(request, robot.PublicKeyEd25519()), AuthorizeAccessOptions{SeenNonces: map[string]bool{}, Now: accessInWindow})
 	if res.Ok {
 		t.Fatal("expected a mismatched resource to be refused")
 	}
@@ -146,7 +157,7 @@ func TestAccessOutOfWindowRefused(t *testing.T) {
 	grant := newAccessGrant(t, operator, robot.DID())
 	request := newAccessRequest(t, robot, "open", "door-3")
 
-	res := AuthorizeAccess(grant, request, operator.PublicKeyEd25519(), robot.PublicKeyEd25519(), AuthorizeAccessOptions{Now: accessAfter})
+	res := AuthorizeAccess(grant, request, kd(grant, operator.PublicKeyEd25519()), kd(request, robot.PublicKeyEd25519()), AuthorizeAccessOptions{SeenNonces: map[string]bool{}, Now: accessAfter})
 	if res.Ok {
 		t.Fatal("expected an out-of-window authorization to be refused")
 	}
@@ -162,7 +173,7 @@ func TestAccessRequestFromDifferentRobotRefused(t *testing.T) {
 	grant := newAccessGrant(t, operator, robot.DID())
 	forged := newAccessRequest(t, other, "open", "door-3")
 
-	res := AuthorizeAccess(grant, forged, operator.PublicKeyEd25519(), other.PublicKeyEd25519(), AuthorizeAccessOptions{Now: accessInWindow})
+	res := AuthorizeAccess(grant, forged, kd(grant, operator.PublicKeyEd25519()), kd(forged, other.PublicKeyEd25519()), AuthorizeAccessOptions{SeenNonces: map[string]bool{}, Now: accessInWindow})
 	if res.Ok {
 		t.Fatal("expected a request from a different robot to be refused")
 	}

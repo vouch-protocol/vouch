@@ -19,8 +19,8 @@
 package robotics
 
 import (
-	"crypto/ed25519"
 	"errors"
+	"math"
 	"sync"
 	"time"
 
@@ -74,11 +74,11 @@ type MotionRecord struct {
 
 // Record records a single observed motion sample.
 func (c *MotionCollector) Record(r MotionRecord) error {
-	if r.ForceN != nil && *r.ForceN < 0 {
-		return &MotionError{"force_n must be non-negative"}
+	if r.ForceN != nil && (math.IsNaN(*r.ForceN) || math.IsInf(*r.ForceN, 0) || *r.ForceN < 0) {
+		return &MotionError{"force_n must be a finite non-negative number"}
 	}
-	if r.SpeedMps != nil && *r.SpeedMps < 0 {
-		return &MotionError{"speed_mps must be non-negative"}
+	if r.SpeedMps != nil && (math.IsNaN(*r.SpeedMps) || math.IsInf(*r.SpeedMps, 0) || *r.SpeedMps < 0) {
+		return &MotionError{"speed_mps must be a finite non-negative number"}
 	}
 
 	c.mu.Lock()
@@ -169,9 +169,9 @@ func ValidateMotionDigest(digest map[string]any) error {
 		if !ok {
 			return &MotionError{"motionDigest." + name + " is required"}
 		}
-		f, isNum := digestNum(v)
+		f, isNum := FiniteNumber(v)
 		if !isNum {
-			return &MotionError{"motionDigest." + name + " must be a number"}
+			return &MotionError{"motionDigest." + name + " must be a finite number"}
 		}
 		if f < 0 {
 			return &MotionError{"motionDigest." + name + " must be non-negative"}
@@ -181,6 +181,14 @@ func ValidateMotionDigest(digest map[string]any) error {
 		return &MotionError{"motionDigest.withinEnvelope is required"}
 	} else if _, isBool := v.(bool); !isBool {
 		return &MotionError{"motionDigest.withinEnvelope must be a boolean"}
+	}
+	breaches, _ := digestInt(digest["breachCount"])
+	zone, _ := digestInt(digest["zoneBreaches"])
+	if digest["withinEnvelope"].(bool) != (breaches == 0) {
+		return &MotionError{"motionDigest.withinEnvelope disagrees with breachCount"}
+	}
+	if zone > breaches {
+		return &MotionError{"motionDigest.zoneBreaches exceeds breachCount"}
 	}
 	return nil
 }
@@ -231,28 +239,29 @@ func BuildRobotHeartbeat(robotSigner *signer.Signer, opts BuildHeartbeatOptions)
 	return robotSigner.AttachProof(cred)
 }
 
-// VerifyRobotHeartbeat verifies a RobotHeartbeatCredential: the credential proof
-// (robot key) and the structural validity of the embedded motion digest. This
-// checks authenticity and shape only. Whether the robot is currently trusted is
-// a separate, time-dependent question answered by IsLive. Returns (ok, subject).
-func VerifyRobotHeartbeat(cred map[string]any, robotPub ed25519.PublicKey) (bool, map[string]any) {
-	if !hasType(cred["type"], RobotHeartbeatType) {
+// VerifyRobotHeartbeat verifies a RobotHeartbeatCredential: the proof bound
+// to the robot as issuer (who must also be credentialSubject.id), validFrom
+// present and the window current at now (zero = host clock), and the
+// structural validity of the embedded motion digest. Whether the robot is
+// currently trusted is answered by IsLive. Returns (ok, subject).
+func VerifyRobotHeartbeat(cred map[string]any, robotKeys Keys, now time.Time) (bool, map[string]any) {
+	r := verifyBound(cred, robotKeys, RobotHeartbeatType, WindowFromRequired, now)
+	if !selfAttested(r) {
 		return false, nil
 	}
-	if ok, err := signer.VerifyDataIntegrityProof(cred, robotPub); err != nil || !ok {
-		return false, nil
-	}
-	subject, _ := cred["credentialSubject"].(map[string]any)
-	digest, _ := subject["motionDigest"].(map[string]any)
+	digest, _ := r.Subject["motionDigest"].(map[string]any)
 	if err := ValidateMotionDigest(digest); err != nil {
 		return false, nil
 	}
-	return true, subject
+	return true, r.Subject
 }
 
+// MaxIntervalSeconds caps the cadence a heartbeat may declare for itself.
+const MaxIntervalSeconds = 3600
+
 // IsLiveOptions configures IsLive. A zero Now uses time.Now().UTC(). A zero
-// IntervalSeconds falls back to the cadence the heartbeat itself declares. A
-// zero GraceIntervals uses DefaultGraceIntervals.
+// IntervalSeconds falls back to the cadence the heartbeat declares, capped at
+// MaxIntervalSeconds. A zero GraceIntervals uses DefaultGraceIntervals.
 type IsLiveOptions struct {
 	Now             time.Time
 	IntervalSeconds int
@@ -260,29 +269,15 @@ type IsLiveOptions struct {
 }
 
 // IsLive decides whether a robot is currently trusted, given its most recent
-// heartbeat. A robot is live only if BOTH hold:
+// (already verified) heartbeat. A robot is live only if BOTH hold:
 //
 //  1. Freshness: the heartbeat was issued within GraceIntervals cadence periods
 //     of Now. A robot that stopped sending heartbeats loses trust.
-//  2. Conformance: the heartbeat's motion digest reports withinEnvelope true. A
-//     robot that exceeded its physical envelope loses trust even if recent.
+//  2. Conformance: the heartbeat's motion digest is well-formed, has at least
+//     one sample, and reports withinEnvelope true.
+//
+// Malformed input returns false.
 func IsLive(cred map[string]any, opts IsLiveOptions) (bool, error) {
-	subject, _ := cred["credentialSubject"].(map[string]any)
-	digest, _ := subject["motionDigest"].(map[string]any)
-	if within, _ := digest["withinEnvelope"].(bool); !within {
-		return false, nil
-	}
-
-	cadence := opts.IntervalSeconds
-	if cadence == 0 {
-		if n, ok := digestInt(subject["intervalSeconds"]); ok {
-			cadence = n
-		}
-	}
-	if cadence <= 0 {
-		return false, nil
-	}
-
 	grace := opts.GraceIntervals
 	if grace == 0 {
 		grace = DefaultGraceIntervals
@@ -290,30 +285,46 @@ func IsLive(cred map[string]any, opts IsLiveOptions) (bool, error) {
 	if grace < 1 {
 		return false, errors.New("robotics: grace_intervals must be at least 1")
 	}
-
-	raw, _ := cred["validFrom"].(string)
-	if raw == "" {
+	subject, _ := cred["credentialSubject"].(map[string]any)
+	digest, _ := subject["motionDigest"].(map[string]any)
+	if ValidateMotionDigest(digest) != nil {
 		return false, nil
 	}
-	issued, err := time.Parse("2006-01-02T15:04:05Z", raw)
-	if err != nil {
+	if n, _ := digestInt(digest["samples"]); n == 0 {
 		return false, nil
 	}
-	issued = issued.UTC()
-
+	if within, _ := digest["withinEnvelope"].(bool); !within {
+		return false, nil
+	}
+	cadence := int64(opts.IntervalSeconds)
+	if cadence == 0 {
+		d, ok := StrictInt(subject["intervalSeconds"])
+		if !ok || d <= 0 {
+			return false, nil
+		}
+		if d > MaxIntervalSeconds {
+			d = MaxIntervalSeconds
+		}
+		cadence = d
+	}
+	if cadence <= 0 {
+		return false, nil
+	}
+	issued, ok := TimeOf(cred["validFrom"])
+	if !ok {
+		return false, nil
+	}
 	moment := opts.Now
 	if moment.IsZero() {
 		moment = time.Now()
 	}
 	moment = moment.UTC()
-
 	cadenceDur := time.Duration(cadence) * time.Second
-	deadline := issued.Add(time.Duration(cadence*grace) * time.Second)
 	// A heartbeat from the future (clock skew beyond one cadence) is not trusted.
 	if moment.Add(cadenceDur).Before(issued) {
 		return false, nil
 	}
-	return !moment.After(deadline), nil
+	return !moment.After(issued.Add(cadenceDur * time.Duration(grace))), nil
 }
 
 // digestInt reports a value as a Go int when it is an integer, coercing the
@@ -326,24 +337,9 @@ func digestInt(v any) (int, bool) {
 	case int64:
 		return int(n), true
 	case float64:
-		if n == float64(int64(n)) {
-			return int(n), true
+		if i, ok := StrictInt(n); ok {
+			return int(i), true
 		}
-	}
-	return 0, false
-}
-
-// digestNum reports a value as a float64 when it is numeric, rejecting booleans.
-func digestNum(v any) (float64, bool) {
-	switch n := v.(type) {
-	case float64:
-		return n, true
-	case float32:
-		return float64(n), true
-	case int:
-		return float64(n), true
-	case int64:
-		return float64(n), true
 	}
 	return 0, false
 }
