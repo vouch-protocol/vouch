@@ -2987,7 +2987,47 @@ peer, err := spiffe.PeerID(tlsConn.ConnectionState(), nil, time.Now())
 decision := guard.Check(credential, signer.GuardCall{Action: "read", Resource: r, PeerSpiffeID: peer})
 \`\`\`
 
-The TypeScript SDK has no SPIFFE bridge yet, because the SPIFFE project does not maintain a library for Node.js. A binding is an ordinary Data Integrity credential, so a TypeScript server can still check one with the agent's key.
+## Let the adapter read the peer
+
+Instead of passing the peer by hand, you can ask the HTTP guard adapter to read it from the TLS connection. It is off unless you turn it on, and the rules are the same in every language:
+
+- The certificate comes from the TLS layer, never from a header such as \`X-Forwarded-Client-Cert\`.
+- The TLS layer must have verified it. A certificate the client only presented does not count.
+- The leaf has exactly one URI SAN, a workload SPIFFE ID, and is not a CA.
+- Its trust domain is in the list you gave. An empty list accepts nobody.
+
+When a rule fails, the call has no peer identity, and the guard refuses it with \`no SPIFFE ID from the mTLS peer\`.
+
+\`\`\`python
+from vouch.guard.fastapi import RouteGuard
+from vouch.identity import spiffe
+
+route_guard = RouteGuard(guard, peer_certificate=spiffe.PeerCertificate(["example.org"]))
+\`\`\`
+
+\`\`\`go
+call := spiffe.CallFromRequest(r, signer.GuardCall{Action: "read", Resource: resource}, spiffe.PeerOptions{TrustDomains: []string{"example.org"}})
+\`\`\`
+
+\`\`\`ts
+await checkRequest(guard, request, { action: 'read', peerCertificate: { socket: req.socket, trustDomains: ['example.org'] } });
+\`\`\`
+
+Python reads the ASGI \`tls\` extension your server fills in (or a transport whose SSL context verified the client). Go reads \`r.TLS.VerifiedChains\`. Node.js reads the certificate only when \`socket.authorized\` is true.
+
+## In TypeScript
+
+The TypeScript SDK has the bridge too, with no new dependency. It does not fetch an SVID from the Workload API, because the SPIFFE project does not maintain a Node.js library for that. Your mesh or SPIRE agent hands the workload its certificate, and Node.js checks it during TLS.
+
+\`\`\`ts
+import { Guard, SpiffeBindings, issueBinding } from '@vouch-protocol-official/sdk';
+
+const binding = issueBinding({ did, verificationMethod: \`\${did}#key-1\`, privateKey }, 'spiffe://example.org/ns/prod/sa/agent');
+const bindings = new SpiffeBindings([binding], { trustDomains: ['example.org'] });
+const guard = new Guard(policy, { spiffe: bindings });
+\`\`\`
+
+Pass the peer with each call as \`peerSpiffeId\`, or let \`checkRequest\` read it from the socket. A binding made in TypeScript is byte for byte the one Python and Go make from the same inputs. The repository has a runnable example, \`packages/sdk-ts/examples/spiffe-peer-guard.ts\`.
 
 The bridge depends on the SPIFFE side being sound. If an attacker can get a valid SVID for the agent's own workload, the bridge cannot tell them apart from the agent. That is the same limit mutual TLS already has.
 `,

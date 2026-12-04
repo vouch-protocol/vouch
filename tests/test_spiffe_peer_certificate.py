@@ -1,0 +1,382 @@
+"""Guard adapters read the mTLS peer certificate themselves (opt-in).
+
+The FastAPI/Starlette/ASGI adapter takes the caller's SPIFFE ID from the
+verified client certificate the server reports (the ASGI ``tls`` extension, or
+a transport whose SSL context verified it), feeds it to the SPIFFE bridge, and
+refuses everything else. Adversarial by default: a certificate the TLS layer
+did not verify, two SPIFFE SANs, a trust domain that is not listed, a spoofed
+header, and no TLS at all.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import ssl
+import tempfile
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+from _guard_kit import TARGET, guard, identity
+from _spiffe_kit import Authority, der
+from cryptography import x509
+from cryptography.hazmat.primitives import serialization
+
+from vouch.guard import Call
+from vouch.identity import spiffe as sp
+
+PEER = "spiffe://example.org/ns/prod/sa/agent"
+OTHER = "spiffe://example.org/ns/prod/sa/intruder"
+
+NOW = datetime.now(timezone.utc)
+CA = Authority("example.org", now=NOW)
+ROGUE = Authority("example.org", now=NOW)
+
+
+def svid(authority=CA, **kw):
+    kw.setdefault("not_before", NOW - timedelta(minutes=5))
+    kw.setdefault("not_after", NOW + timedelta(hours=1))
+    return authority.svid(**kw)
+
+
+def pem(cert) -> str:
+    return cert.public_bytes(serialization.Encoding.PEM).decode("ascii")
+
+
+def scope_with(tls, **extra):
+    return {"type": "http", "extensions": {"tls": tls}, **extra}
+
+
+def tls_scope(chain, **kw):
+    tls = {"tls_used": True, "client_cert_chain": [pem(c) for c in chain]}
+    tls.update(kw)
+    return scope_with(tls)
+
+
+peer_reader = sp.PeerCertificate(["example.org"])
+
+
+# ---------------------------------------------------------------------------
+# The ASGI tls extension
+# ---------------------------------------------------------------------------
+
+
+def test_a_verified_client_certificate_gives_its_spiffe_id():
+    cert, _ = svid()
+    assert peer_reader.read(tls_scope([cert])) == PEER
+
+
+def test_the_chain_is_checked_here_too_when_a_bundle_is_given():
+    reader = sp.PeerCertificate(["example.org"], bundle=[CA.cert])
+    good, _ = svid()
+    assert reader.read(tls_scope([good])) == PEER
+    rogue, _ = svid(ROGUE)
+    with pytest.raises(sp.SpiffeError) as info:
+        reader.read(tls_scope([rogue]))
+    assert info.value.reason == sp.REASON_SVID_UNTRUSTED
+
+
+@pytest.mark.parametrize(
+    "tls, reason",
+    [
+        ({"tls_used": False}, sp.REASON_SVID_UNAVAILABLE),
+        ({"tls_used": True}, sp.REASON_SVID_UNAVAILABLE),
+        ({"tls_used": True, "client_cert_chain": []}, sp.REASON_SVID_UNAVAILABLE),
+        ({"tls_used": True, "client_cert_chain": "not a list"}, sp.REASON_SVID_UNAVAILABLE),
+        ({"tls_used": "yes"}, sp.REASON_SVID_UNAVAILABLE),
+        ("a string", sp.REASON_SVID_UNAVAILABLE),
+    ],
+)
+def test_no_tls_or_no_client_certificate_gives_no_id(tls, reason):
+    with pytest.raises(sp.SpiffeError) as info:
+        peer_reader.read(scope_with(tls))
+    assert info.value.reason == reason
+
+
+def test_a_certificate_the_tls_layer_did_not_verify_is_not_read():
+    cert, _ = svid()
+    scope = tls_scope([cert], client_cert_error="certificate verify failed")
+    with pytest.raises(sp.SpiffeError) as info:
+        peer_reader.read(scope)
+    assert info.value.reason == sp.REASON_SVID_UNTRUSTED
+    assert peer_reader.read_or_none(scope) is None
+
+
+def test_two_spiffe_uri_sans_are_refused():
+    cert, _ = svid(uris=[PEER, OTHER])
+    with pytest.raises(sp.SpiffeError) as info:
+        peer_reader.read(tls_scope([cert]))
+    assert info.value.reason == sp.REASON_SVID_MALFORMED
+
+
+def test_a_trust_domain_outside_the_list_is_refused():
+    cert, _ = svid(uris=["spiffe://evil.org/ns/prod/sa/agent"])
+    with pytest.raises(sp.SpiffeError) as info:
+        peer_reader.read(tls_scope([cert]))
+    assert info.value.reason == sp.REASON_TRUST_DOMAIN
+
+
+def test_a_ca_certificate_an_id_without_a_path_and_an_expired_one_are_refused():
+    for kw in (
+        {"ca": True},
+        {"uris": ["spiffe://example.org"]},
+        {"not_before": NOW - timedelta(hours=3), "not_after": NOW - timedelta(hours=2)},
+        {"uris": ["https://example.org/x"]},
+        {"uris": []},
+    ):
+        cert, _ = svid(**kw)
+        assert peer_reader.read_or_none(tls_scope([cert])) is None, kw
+
+
+def test_the_list_of_trust_domains_is_required():
+    for empty in ([], None, "", ["Not A Domain"]):
+        with pytest.raises((ValueError, TypeError)):
+            sp.PeerCertificate(empty)
+
+
+def test_no_scope_no_extension_and_no_transport_give_no_id():
+    assert peer_reader.read_or_none({"type": "http"}) is None
+    assert peer_reader.read_or_none({"type": "http", "extensions": {}}) is None
+    assert peer_reader.read_or_none({"type": "http", "transport": object()}) is None
+    assert peer_reader.read_or_none(None) is None
+
+
+def test_the_headers_in_a_scope_are_never_the_peer():
+    headers = [
+        (b"x-forwarded-client-cert", f"URI={PEER}".encode()),
+        (b"x-spiffe-id", PEER.encode()),
+        (b"ssl-client-cert", pem(svid()[0]).replace("\n", " ").encode()),
+    ]
+    assert peer_reader.read_or_none({"type": "http", "headers": headers}) is None
+
+
+# ---------------------------------------------------------------------------
+# A transport whose SSL context verified the certificate (real TLS)
+# ---------------------------------------------------------------------------
+
+
+def _write(directory: Path, name: str, cert, key) -> tuple:
+    cert_file = directory / f"{name}.pem"
+    key_file = directory / f"{name}.key"
+    cert_file.write_text(pem(cert))
+    key_file.write_bytes(
+        key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+    )
+    return str(cert_file), str(key_file)
+
+
+async def _handshake(verify_mode, client_cert, trust_server=True):
+    """Run a real TLS handshake; give the server-side transport scope or None."""
+    with tempfile.TemporaryDirectory() as tmp:
+        directory = Path(tmp)
+        ca_file = directory / "ca.pem"
+        ca_file.write_text(pem(CA.cert))
+        server_cert, server_key = svid(uris=["spiffe://example.org/server"])
+        server_files = _write(directory, "server", server_cert, server_key)
+        server_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        server_ctx.load_cert_chain(*server_files)
+        server_ctx.load_verify_locations(str(ca_file))
+        server_ctx.verify_mode = verify_mode
+        client_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        client_ctx.check_hostname = False
+        client_ctx.verify_mode = ssl.CERT_REQUIRED
+        client_ctx.load_verify_locations(str(ca_file))
+        if client_cert is not None:
+            client_ctx.load_cert_chain(*_write(directory, "client", *client_cert))
+        got: dict = {}
+        done = asyncio.Event()
+
+        async def handle(reader, writer):
+            got["scope"] = {"type": "http", "transport": writer.transport}
+            got["id"] = peer_reader.read_or_none(got["scope"])
+            done.set()
+            await asyncio.sleep(0.05)
+            writer.close()
+
+        server = await asyncio.start_server(handle, "127.0.0.1", 0, ssl=server_ctx)
+        port = server.sockets[0].getsockname()[1]
+        try:
+            _r, w = await asyncio.open_connection("127.0.0.1", port, ssl=client_ctx)
+            w.write(b"x")
+            await w.drain()
+            await asyncio.wait_for(done.wait(), 5)
+            w.close()
+        except (ssl.SSLError, ConnectionError, asyncio.TimeoutError):
+            return None
+        finally:
+            server.close()
+        return got
+
+
+def test_a_transport_whose_context_verified_the_client_gives_its_id():
+    got = asyncio.run(_handshake(ssl.CERT_REQUIRED, svid()))
+    assert got is not None and got["id"] == PEER
+
+
+def test_a_transport_that_did_not_demand_a_client_certificate_gives_no_id():
+    # The client offers a good certificate, but the server never required or
+    # validated one, so the certificate is not trusted.
+    for mode in (ssl.CERT_NONE, ssl.CERT_OPTIONAL):
+        got = asyncio.run(_handshake(mode, svid()))
+        assert got is not None and got["id"] is None, mode
+
+
+def test_a_client_certificate_from_another_ca_never_gets_an_id():
+    got = asyncio.run(_handshake(ssl.CERT_REQUIRED, svid(ROGUE)))
+    assert got is None or got["id"] is None
+
+
+def test_a_client_with_no_certificate_gets_no_id():
+    got = asyncio.run(_handshake(ssl.CERT_OPTIONAL, None))
+    assert got is not None and got["id"] is None
+
+
+# ---------------------------------------------------------------------------
+# The FastAPI / Starlette adapter
+# ---------------------------------------------------------------------------
+
+
+def spiffe_guard(did, **kw):
+    g = guard({"issuers": [did]})
+    bindings = sp.SpiffeBindings(kw.pop("bindings"), trust_domains=["example.org"])
+    return type(g)(g.policy, replay_store=g.replay_store, spiffe=bindings)
+
+
+class InjectTls:
+    """What a TLS-terminating ASGI server does: set scope['extensions']['tls']."""
+
+    def __init__(self, app, tls):
+        self.app, self.tls = app, tls
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and self.tls is not None:
+            scope["extensions"] = {"tls": self.tls}
+        await self.app(scope, receive, send)
+
+
+@pytest.fixture
+def adapter():
+    pytest.importorskip("fastapi")
+    from fastapi import Depends, FastAPI
+    from fastapi.testclient import TestClient
+
+    from vouch.guard.fastapi import RouteGuard
+
+    did, signer = identity()
+    binding = sp.issue_binding(signer, PEER)
+
+    def build(tls=None, *, opt_in=True, bundle=None, domains=("example.org",)):
+        route_guard = RouteGuard(
+            spiffe_guard(did, bindings=[binding]),
+            peer_certificate=sp.PeerCertificate(domains, bundle=bundle) if opt_in else None,
+        )
+        api = FastAPI()
+
+        @api.get("/items")
+        async def items(passport=Depends(route_guard(action="read"))):  # noqa: B008
+            return {"iss": passport.iss}
+
+        return TestClient(InjectTls(api, tls), raise_server_exceptions=False)
+
+    def call(client, **headers):
+        credential = json.dumps(
+            signer.sign(
+                {
+                    "action": "read",
+                    "target": TARGET,
+                    "resource": "GET http://testserver/items",
+                }
+            )
+        )
+        return client.get("/items", headers={"Vouch-Credential": credential, **headers})
+
+    return build, call, did
+
+
+def tls_ext(chain, **kw):
+    out = {"tls_used": True, "client_cert_chain": [pem(c) for c in chain]}
+    out.update(kw)
+    return out
+
+
+def refused_for_no_peer(response):
+    assert response.status_code == 401, response.text
+    body = response.json()["detail"]
+    assert body["reason"] == "untrusted issuer"
+    assert body["detail"] == sp.DETAIL_NO_PEER
+
+
+def test_the_route_runs_for_the_bound_workload_over_verified_tls(adapter):
+    build, call, did = adapter
+    response = call(build(tls_ext([svid()[0]])))
+    assert response.status_code == 200, response.text
+    assert response.json() == {"iss": did}
+
+
+def test_a_certificate_the_tls_layer_did_not_verify_is_refused(adapter):
+    build, call, _ = adapter
+    refused_for_no_peer(call(build(tls_ext([svid()[0]], client_cert_error="bad certificate"))))
+
+
+def test_two_spiffe_sans_and_a_wrong_trust_domain_are_refused(adapter):
+    build, call, _ = adapter
+    refused_for_no_peer(call(build(tls_ext([svid(uris=[PEER, OTHER])[0]]))))
+    refused_for_no_peer(
+        call(build(tls_ext([svid(uris=["spiffe://evil.org/ns/prod/sa/agent"])[0]])))
+    )
+    refused_for_no_peer(call(build(tls_ext([svid()[0]]), domains=("other.org",))))
+
+
+def test_a_chain_from_another_ca_is_refused_when_a_bundle_is_given(adapter):
+    build, call, _ = adapter
+    refused_for_no_peer(call(build(tls_ext([svid(ROGUE)[0]]), bundle=[CA.cert])))
+
+
+def test_the_right_workload_is_still_checked_against_the_binding(adapter):
+    build, call, _ = adapter
+    response = call(build(tls_ext([svid(path="/ns/prod/sa/intruder")[0]])))
+    assert response.status_code == 401
+    assert response.json()["detail"]["detail"] == sp.DETAIL_MISMATCH
+
+
+def test_a_spoofed_header_is_not_a_peer(adapter):
+    build, call, _ = adapter
+    spoof = {
+        "X-Forwarded-Client-Cert": f"URI={PEER}",
+        "X-Spiffe-Id": PEER,
+        "X-Client-Cert": pem(svid()[0]),
+    }
+    # No TLS at all, and TLS without a client certificate.
+    refused_for_no_peer(call(build(None), **spoof))
+    refused_for_no_peer(call(build({"tls_used": True}), **spoof))
+    # A header cannot replace a certificate that failed, either.
+    refused_for_no_peer(call(build(tls_ext([svid()[0]], client_cert_error="bad")), **spoof))
+
+
+def test_without_the_opt_in_the_adapter_reads_no_certificate(adapter):
+    build, call, _ = adapter
+    refused_for_no_peer(call(build(tls_ext([svid()[0]]), opt_in=False)))
+
+
+def test_route_guard_takes_only_a_peer_certificate_reader():
+    pytest.importorskip("fastapi")
+    from vouch.guard.fastapi import RouteGuard
+
+    did, _signer = identity()
+    with pytest.raises(TypeError):
+        RouteGuard(guard({"issuers": [did]}), peer_certificate="spiffe://example.org/x")
+
+
+def test_a_call_made_by_hand_still_takes_the_peer_as_given():
+    did, signer = identity()
+    g = spiffe_guard(did, bindings=[sp.issue_binding(signer, PEER)])
+    credential = json.dumps(
+        signer.sign({"action": "read", "target": TARGET, "resource": "r"}, valid_seconds=60)
+    )
+    peer = sp.peer_spiffe_id(der(svid()[0]))
+    assert g.check(credential, Call("read", "r", peer_spiffe_id=peer)).allowed

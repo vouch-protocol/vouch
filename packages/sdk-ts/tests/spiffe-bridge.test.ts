@@ -1,0 +1,436 @@
+/**
+ * The SPIFFE bridge in TypeScript: the SPIFFE ID of an mTLS peer, the signed
+ * binding (byte for byte the shared vector), the guard option, and the HTTP
+ * adapter that reads the peer from the TLS connection. Adversarial by
+ * default: a certificate the TLS layer did not verify, two SPIFFE SANs, a
+ * trust domain that is not listed, a spoofed header, no TLS at all.
+ *
+ * The TLS cases run a real https server and client with certificates made by
+ * the `openssl` command line tool (skipped when it is not installed).
+ */
+
+import { execFileSync } from 'child_process';
+import * as crypto from 'crypto';
+import * as fs from 'fs';
+import * as https from 'https';
+import * as os from 'os';
+import * as path from 'path';
+
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+
+import {
+  Agent,
+  Guard,
+  MemoryReplayStore,
+  PolicyError,
+  SpiffeBindings,
+  SpiffeError,
+  checkRequest,
+  issueBinding,
+  parseSpiffeId,
+  peerSpiffeIdFromCertificate,
+  peerSpiffeIdFromSocket,
+  policyFromObject,
+  verifyBinding,
+} from '../src';
+import {
+  DETAIL_BINDING_INVALID,
+  DETAIL_MISMATCH,
+  DETAIL_NO_BINDING,
+  DETAIL_NO_PEER,
+  DETAIL_PEER_MALFORMED,
+  DETAIL_TRUST_DOMAIN,
+} from '../src/spiffe';
+
+const PEER = 'spiffe://example.org/ns/prod/sa/agent';
+const OTHER = 'spiffe://example.org/ns/prod/sa/intruder';
+const NOW = new Date('2026-12-01T12:00:00Z');
+const TARGET = 'files';
+
+const vector = JSON.parse(
+  fs.readFileSync(path.join(__dirname, '..', '..', '..', 'test-vectors', 'spiffe', 'binding.json'), 'utf8'),
+);
+
+function privateKeyFromSeed(seed: Buffer): crypto.KeyObject {
+  const der = Buffer.concat([Buffer.from('302e020100300506032b657004220420', 'hex'), seed]);
+  return crypto.createPrivateKey({ key: der, format: 'der', type: 'pkcs8' });
+}
+
+async function agent() {
+  const a = await Agent.create(undefined, { persist: false, allowKeyExport: true });
+  const privateKey = crypto.createPrivateKey({ key: JSON.parse(a.privateKeyJwk()), format: 'jwk' });
+  return { a, did: a.did, signer: { did: a.did, verificationMethod: `${a.did}#key-1`, privateKey } };
+}
+
+function guardWith(did: string, spiffe: SpiffeBindings | undefined, store = new MemoryReplayStore()) {
+  const policy = policyFromObject(
+    {
+      version: 1,
+      target: TARGET,
+      trust: { issuers: [did] },
+      checks: { revocation: false },
+      rules: [{ did: '*', allow: [{ action: '*', target: '*', resource: '**' }] }],
+    },
+    { env: {} },
+  );
+  return new Guard(policy, { replayStore: store, spiffe, log: false });
+}
+
+const intent = (resource = 'reports/q3') => ({ action: 'read', target: TARGET, resource });
+
+// ---------------------------------------------------------------------------
+// SPIFFE IDs and the binding
+// ---------------------------------------------------------------------------
+
+describe('SPIFFE IDs', () => {
+  test.each(['spiffe://example.org', PEER, 'spiffe://a-b_c.d/x.y-z_1'])('%s parses', (value) => {
+    expect(parseSpiffeId(value).trustDomain).toMatch(/\./);
+  });
+
+  test.each([
+    '',
+    'spiffe:/example.org/x',
+    'SPIFFE://example.org/x',
+    'https://example.org/x',
+    'spiffe://Example.org/x',
+    'spiffe://example.org/x/',
+    'spiffe://example.org//x',
+    'spiffe://example.org/./x',
+    'spiffe://example.org/../x',
+    'spiffe://example.org:8443/x',
+    'spiffe://user@example.org/x',
+    'spiffe://example.org/x?q=1',
+    'spiffe://example.org/x#f',
+    'spiffe://example.org/x y',
+    'spiffe:///x',
+    `spiffe://example.org/${'a'.repeat(2100)}`,
+    null,
+    42,
+  ])('%s is refused', (value) => {
+    expect(() => parseSpiffeId(value)).toThrow(SpiffeError);
+  });
+});
+
+describe('the binding', () => {
+  test('issues the shared vector byte for byte, and verifies it', () => {
+    const signer = {
+      did: vector.did,
+      verificationMethod: vector.verificationMethod,
+      privateKey: privateKeyFromSeed(Buffer.from(vector.ed25519Seed, 'base64')),
+    };
+    const made = issueBinding(signer, vector.spiffeId, {
+      now: new Date(vector.now),
+      validSeconds: vector.lifetimeSeconds,
+      credentialId: vector.credentialId,
+    });
+    expect(made).toEqual(vector.binding);
+    expect(verifyBinding(vector.binding, { now: NOW })).toMatchObject({ valid: true, spiffeId: vector.spiffeId });
+  });
+
+  test('a binding signed by another key, a tampered one, and an expired one are refused', async () => {
+    const one = await agent();
+    const two = await agent();
+    const good = issueBinding(one.signer, PEER, { now: NOW });
+    expect(verifyBinding(good, { now: NOW }).valid).toBe(true);
+    // Another key signs while claiming the first agent's DID.
+    const forged = issueBinding({ ...one.signer, privateKey: two.signer.privateKey }, PEER, { now: NOW });
+    expect(verifyBinding(forged, { now: NOW }).reason).toBe('binding_signature_invalid');
+    // Edited after signing.
+    const edited = JSON.parse(JSON.stringify(good));
+    edited.credentialSubject.spiffeId = OTHER;
+    expect(verifyBinding(edited, { now: NOW }).reason).toBe('binding_signature_invalid');
+    const late = new Date(NOW.getTime() + 3 * 24 * 3600 * 1000);
+    expect(verifyBinding(good, { now: late }).reason).toBe('binding_expired');
+    const early = new Date(NOW.getTime() - 3600 * 1000);
+    expect(verifyBinding(good, { now: early }).reason).toBe('binding_not_yet_valid');
+    expect(verifyBinding(good, { now: NOW, trustDomains: ['other.org'] }).reason).toBe('trust_domain_not_accepted');
+  });
+
+  test('it speaks for its own agent only, and is shaped as a binding', async () => {
+    const one = await agent();
+    const good = issueBinding(one.signer, PEER, { now: NOW }) as Record<string, any>;
+    const other = JSON.parse(JSON.stringify(good));
+    other.credentialSubject.id = 'did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK';
+    expect(verifyBinding(other, { now: NOW }).reason).toBe('binding_names_another_agent');
+    expect(verifyBinding('nope').reason).toBe('binding_malformed');
+    expect(verifyBinding({ ...good, type: ['VerifiableCredential'] }).reason).toBe('binding_malformed');
+    expect(() => issueBinding(one.signer, 'spiffe://example.org', { now: NOW })).toThrow(SpiffeError);
+    expect(() => issueBinding(one.signer, PEER, { validSeconds: 31 * 24 * 3600 })).toThrow(RangeError);
+    expect(() => issueBinding(one.signer, PEER, { validSeconds: 0 })).toThrow(RangeError);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The guard option
+// ---------------------------------------------------------------------------
+
+describe('the guard option', () => {
+  test('only the workload the issuer is bound to is accepted', async () => {
+    const one = await agent();
+    const bindings = new SpiffeBindings([issueBinding(one.signer, PEER)], { trustDomains: ['example.org'] });
+    const call = { action: 'read', resource: 'reports/q3' };
+    const g = guardWith(one.did, bindings);
+    expect((await g.check(await one.a.sign(intent()), { ...call, peerSpiffeId: PEER })).allowed).toBe(true);
+    const cases: Array<[string | undefined, string]> = [
+      [undefined, DETAIL_NO_PEER],
+      ['not a spiffe id', DETAIL_PEER_MALFORMED],
+      ['spiffe://evil.org/ns/prod/sa/agent', DETAIL_TRUST_DOMAIN],
+      [OTHER, DETAIL_MISMATCH],
+    ];
+    for (const [peer, detail] of cases) {
+      const d = await g.check(await one.a.sign(intent()), { ...call, peerSpiffeId: peer });
+      expect([d.allowed, d.reason, d.detail]).toEqual([false, 'untrusted issuer', detail]);
+    }
+  });
+
+  test('an agent with no binding, or only an expired one, is refused; a refusal does not use the credential up', async () => {
+    const one = await agent();
+    const two = await agent();
+    const stale = new SpiffeBindings([issueBinding(one.signer, PEER, { now: new Date('2020-01-01T00:00:00Z') })]);
+    const call = { action: 'read', resource: 'reports/q3' };
+    const g1 = guardWith(one.did, stale);
+    const credential = await one.a.sign(intent());
+    expect((await g1.check(credential, { ...call, peerSpiffeId: PEER })).detail).toBe(DETAIL_BINDING_INVALID);
+    const g2 = guardWith(two.did, new SpiffeBindings([issueBinding(one.signer, PEER)]));
+    expect((await g2.check(await two.a.sign(intent()), { ...call, peerSpiffeId: PEER })).detail).toBe(DETAIL_NO_BINDING);
+    // The refused credential is still unused: the same one passes with a good binding.
+    const store = new MemoryReplayStore();
+    const g3 = guardWith(one.did, new SpiffeBindings([issueBinding(one.signer, PEER)]), store);
+    const again = await one.a.sign(intent());
+    expect((await g3.check(again, { ...call, peerSpiffeId: OTHER })).allowed).toBe(false);
+    expect((await g3.check(again, { ...call, peerSpiffeId: PEER })).allowed).toBe(true);
+  });
+
+  test('a binding that comes with the call counts only when the bindings accept presented ones', async () => {
+    const one = await agent();
+    const presented = issueBinding(one.signer, PEER);
+    const call = { action: 'read', resource: 'reports/q3', peerSpiffeId: PEER, spiffeBinding: presented };
+    const off = guardWith(one.did, new SpiffeBindings([]));
+    expect((await off.check(await one.a.sign(intent()), call)).detail).toBe(DETAIL_NO_BINDING);
+    const on = guardWith(one.did, new SpiffeBindings([], { acceptPresented: true }));
+    expect((await on.check(await one.a.sign(intent()), call)).allowed).toBe(true);
+  });
+
+  test('a guard without the option ignores the peer, and the option must be a SpiffeBindings', async () => {
+    const one = await agent();
+    const g = guardWith(one.did, undefined);
+    expect((await g.check(await one.a.sign(intent()), { action: 'read', resource: 'reports/q3' })).allowed).toBe(true);
+    expect(() => guardWith(one.did, {} as unknown as SpiffeBindings)).toThrow(PolicyError);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The peer certificate
+// ---------------------------------------------------------------------------
+
+const openssl = (() => {
+  try {
+    execFileSync('openssl', ['version'], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+})();
+
+let dir = '';
+const files: Record<string, { cert: Buffer; key: Buffer }> = {};
+let ca: Buffer;
+let otherCa: Buffer;
+
+function run(args: string[]) {
+  execFileSync('openssl', args, { cwd: dir, stdio: 'ignore' });
+}
+
+function authority(name: string): { cert: Buffer } {
+  run([
+    'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes',
+    '-keyout', `${name}.key`, '-out', `${name}.pem`, '-subj', `/CN=${name}`, '-days', '2',
+    '-addext', 'basicConstraints=critical,CA:TRUE', '-addext', 'keyUsage=critical,keyCertSign',
+  ]);
+  return { cert: fs.readFileSync(path.join(dir, `${name}.pem`)) };
+}
+
+function leaf(name: string, issuer: string, san: string, extra = 'basicConstraints=CA:FALSE') {
+  run(['req', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-keyout', `${name}.key`, '-out', `${name}.csr`, '-subj', `/CN=${name}`]);
+  fs.writeFileSync(path.join(dir, `${name}.ext`), `${extra}\nkeyUsage=digitalSignature\nextendedKeyUsage=serverAuth,clientAuth\n${san ? `subjectAltName=${san}\n` : ''}`);
+  run(['x509', '-req', '-in', `${name}.csr`, '-CA', `${issuer}.pem`, '-CAkey', `${issuer}.key`, '-CAcreateserial', '-out', `${name}.pem`, '-days', '2', '-extfile', `${name}.ext`]);
+  files[name] = { cert: fs.readFileSync(path.join(dir, `${name}.pem`)), key: fs.readFileSync(path.join(dir, `${name}.key`)) };
+}
+
+let server: https.Server;
+let port = 0;
+const seen: Array<{ socket: any; headers: Record<string, string | string[] | undefined> }> = [];
+
+beforeAll(async () => {
+  if (!openssl) return;
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'spiffe-ts-'));
+  ca = authority('ca').cert;
+  otherCa = authority('rogue').cert;
+  leaf('good', 'ca', `URI:${PEER}`);
+  leaf('two', 'ca', `URI:${PEER},URI:${OTHER}`);
+  leaf('evil', 'ca', 'URI:spiffe://evil.org/ns/prod/sa/agent');
+  leaf('dnsonly', 'ca', 'DNS:agent.example.org');
+  leaf('rogueleaf', 'rogue', `URI:${PEER}`);
+  leaf('caleaf', 'ca', `URI:${PEER}`, 'basicConstraints=CA:TRUE');
+  leaf('serverside', 'ca', 'DNS:localhost');
+  server = https.createServer(
+    {
+      key: files.serverside.key,
+      cert: files.serverside.cert,
+      ca: [ca],
+      requestCert: true,
+      rejectUnauthorized: false,
+    },
+    (req, res) => {
+      seen.push({ socket: req.socket, headers: req.headers });
+      res.end('ok');
+    },
+  );
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  port = (server.address() as { port: number }).port;
+});
+
+afterAll(async () => {
+  if (server) await new Promise((resolve) => server.close(resolve));
+  if (dir) fs.rmSync(dir, { recursive: true, force: true });
+});
+
+/** Call the server (with a client certificate, or none) and give back what it saw. */
+async function connect(who?: string, headers: Record<string, string> = {}) {
+  const before = seen.length;
+  await new Promise<void>((resolve, reject) => {
+    const req = https.request(
+      {
+        host: '127.0.0.1',
+        port,
+        path: '/charge',
+        method: 'GET',
+        headers,
+        ca,
+        servername: 'localhost',
+        checkServerIdentity: () => undefined,
+        ...(who ? { key: files[who].key, cert: files[who].cert } : {}),
+      },
+      (res) => {
+        res.resume();
+        res.on('end', resolve);
+      },
+    );
+    req.on('error', reject);
+    req.end();
+  });
+  return seen[before];
+}
+
+const trust = { trustDomains: ['example.org'] };
+
+describe.skipIf(!openssl)('reading the peer from a real TLS connection', () => {
+  test('a certificate the TLS layer verified gives its SPIFFE ID', async () => {
+    const got = await connect('good');
+    expect(got.socket.authorized).toBe(true);
+    expect(peerSpiffeIdFromSocket(got.socket, trust)).toBe(PEER);
+  });
+
+  test('a certificate from a CA the server does not trust is not read', async () => {
+    const got = await connect('rogueleaf');
+    expect(got.socket.authorized).toBe(false);
+    expect(() => peerSpiffeIdFromSocket(got.socket, trust)).toThrow(SpiffeError);
+    // The certificate is there and says the right thing: only the verdict stops it.
+    expect(got.socket.getPeerCertificate().raw.length).toBeGreaterThan(0);
+  });
+
+  test('two SPIFFE URI SANs, no URI SAN, a CA leaf and a wrong trust domain are refused', async () => {
+    for (const who of ['two', 'dnsonly', 'caleaf', 'evil']) {
+      const got = await connect(who);
+      expect(got.socket.authorized, who).toBe(true);
+      expect(() => peerSpiffeIdFromSocket(got.socket, trust), who).toThrow(SpiffeError);
+    }
+    const evil = await connect('evil');
+    expect(() => peerSpiffeIdFromSocket(evil.socket, trust)).toThrowError(/trust_domain_not_accepted/);
+  });
+
+  test('no client certificate, and an empty trust domain list, give no ID', async () => {
+    const got = await connect();
+    expect(() => peerSpiffeIdFromSocket(got.socket, trust)).toThrow(SpiffeError);
+    const good = await connect('good');
+    expect(() => peerSpiffeIdFromSocket(good.socket, { trustDomains: [] })).toThrow(SpiffeError);
+  });
+
+  test('the guard adapter: only the verified certificate counts, never a header', async () => {
+    const one = await agent();
+    const bindings = new SpiffeBindings([issueBinding(one.signer, PEER)], trust);
+    const g = guardWith(one.did, bindings);
+    const decide = async (who: string | undefined, headers: Record<string, string> = {}) => {
+      const got = await connect(who, headers);
+      const credential = JSON.stringify(await one.a.sign(intent('GET https://svc.example/charge')));
+      const request = new Request('https://svc.example/charge', {
+        method: 'GET',
+        headers: { 'Vouch-Credential': credential, ...headers },
+      });
+      return checkRequest(g, request, {
+        action: 'read',
+        resource: 'GET https://svc.example/charge',
+        peerCertificate: { socket: got.socket, trustDomains: trust.trustDomains },
+      });
+    };
+    expect((await decide('good')).allowed).toBe(true);
+    for (const who of ['rogueleaf', 'two', 'evil', 'dnsonly', 'caleaf', undefined]) {
+      const d = await decide(who);
+      expect([who, d.allowed, d.reason, d.detail]).toEqual([who, false, 'untrusted issuer', DETAIL_NO_PEER]);
+    }
+    // A forwarded header naming the right workload does not stand in for a certificate.
+    const spoof = {
+      'X-Forwarded-Client-Cert': `URI=${PEER}`,
+      'X-Spiffe-Id': PEER,
+      'X-Client-Cert': PEER,
+    };
+    const d = await decide(undefined, spoof);
+    expect([d.allowed, d.detail]).toEqual([false, DETAIL_NO_PEER]);
+  });
+});
+
+describe('the peer certificate without a TLS server', () => {
+  test('a plain socket, a missing socket and an unverified TLS socket give no ID', async () => {
+    const good = files.good;
+    const raw = good ? new crypto.X509Certificate(good.cert).raw : Buffer.alloc(0);
+    const fake = (over: Record<string, unknown>) => ({
+      encrypted: true,
+      authorized: true,
+      getPeerCertificate: () => ({ raw }),
+      ...over,
+    });
+    if (good) expect(peerSpiffeIdFromSocket(fake({}) as never, trust)).toBe(PEER);
+    for (const socket of [
+      undefined,
+      null,
+      {},
+      fake({ encrypted: false }),
+      fake({ authorized: false }),
+      fake({ authorized: undefined }),
+      fake({ authorized: 'true' }),
+      fake({ getPeerCertificate: () => ({}) }),
+      fake({ getPeerCertificate: () => null }),
+    ]) {
+      expect(() => peerSpiffeIdFromSocket(socket as never, trust)).toThrow(SpiffeError);
+    }
+    expect(() => peerSpiffeIdFromCertificate(new Uint8Array([1, 2, 3]), trust)).toThrow(SpiffeError);
+    expect(() => peerSpiffeIdFromCertificate(new Uint8Array(0), trust)).toThrow(SpiffeError);
+  });
+
+  test('the adapter with no socket, or no opt-in, passes no peer', async () => {
+    const one = await agent();
+    const g = guardWith(one.did, new SpiffeBindings([issueBinding(one.signer, PEER)]));
+    const request = async () =>
+      new Request('https://svc.example/charge', {
+        headers: {
+          'Vouch-Credential': JSON.stringify(await one.a.sign(intent('GET https://svc.example/charge'))),
+          'X-Spiffe-Id': PEER,
+        },
+      });
+    const base = { action: 'read', resource: 'GET https://svc.example/charge' };
+    const noSocket = await checkRequest(g, await request(), { ...base, peerCertificate: { socket: undefined, trustDomains: ['example.org'] } });
+    expect(noSocket.detail).toBe(DETAIL_NO_PEER);
+    const noOptIn = await checkRequest(g, await request(), base);
+    expect(noOptIn.detail).toBe(DETAIL_NO_PEER);
+  });
+});

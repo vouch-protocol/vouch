@@ -839,7 +839,7 @@ Traces often go to shared systems that keep them for a long time, so a span leav
 
 The agent signs a small binding: "I am this agent, and I run as this SPIFFE ID". The SDK checks the agent's current SVID before it signs. A server then hands its guard the bindings it accepts, and passes the SPIFFE ID of each mutual TLS caller. A credential that arrives from any other workload is refused, so a credential copied off the agent's machine is no use elsewhere.
 
-It is in Python (the \`spiffe\` extra) and in the Go sidecar, and it is off unless you turn it on.`,
+It is in Python (the \`spiffe\` extra), in TypeScript and in the Go sidecar, and it is off unless you turn it on. The HTTP guard adapters can also read the caller's SPIFFE ID from the verified client certificate of the TLS connection, so you do not pass it by hand. They never read it from a header.`,
         helpLinks: [{ label: 'The SPIFFE bridge', href: '/help/#spiffe-bridge' }],
       },
       {

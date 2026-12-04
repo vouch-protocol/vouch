@@ -3758,6 +3758,76 @@
       "languages": [
         "python"
       ]
+    },
+    {
+      "id": "cl-s12-peercert-verified-only",
+      "source": "CHANGELOG.md",
+      "line": 130,
+      "text": "A guard adapter reads the mTLS peer only from a connection the TLS layer verified (the ASGI `tls` extension with no `client_cert_error`, a Node.js socket whose `authorized` is true, a Go request with `VerifiedChains`).",
+      "tests": [
+        "tests/test_spiffe_peer_certificate.py::test_a_certificate_the_tls_layer_did_not_verify_is_refused",
+        "tests/test_spiffe_peer_certificate.py::test_a_transport_that_did_not_demand_a_client_certificate_gives_no_id",
+        "packages/sdk-ts/tests/spiffe-bridge.test.ts::a certificate from a CA the server does not trust is not read",
+        "packages/sdk-ts/tests/spiffe-bridge.test.ts::a plain socket, a missing socket and an unverified TLS socket give no ID",
+        "go-sidecar/spiffe::TestACertificateTheTLSLayerDidNotVerifyIsNeverRead"
+      ],
+      "languages": [
+        "python",
+        "typescript",
+        "go"
+      ]
+    },
+    {
+      "id": "cl-s12-peercert-header-no-peer",
+      "source": "CHANGELOG.md",
+      "line": 130,
+      "text": "A certificate that was only presented, a forwarded header such as `X-Forwarded-Client-Cert`, and a request with no TLS give no peer, so a guard given `spiffe=` refuses the call.",
+      "tests": [
+        "tests/test_spiffe_peer_certificate.py::test_a_spoofed_header_is_not_a_peer",
+        "tests/test_spiffe_peer_certificate.py::test_the_headers_in_a_scope_are_never_the_peer",
+        "tests/test_spiffe_peer_certificate.py::test_a_client_certificate_from_another_ca_never_gets_an_id",
+        "packages/sdk-ts/tests/spiffe-bridge.test.ts::the guard adapter: only the verified certificate counts, never a header",
+        "packages/sdk-ts/tests/spiffe-bridge.test.ts::the adapter with no socket, or no opt-in, passes no peer",
+        "go-sidecar/spiffe::TestNoClientCertificateAndASpoofedHeaderGiveNoPeer",
+        "go-sidecar/spiffe::TestNoTLSAndAnEmptyTrustDomainListGiveNoPeer"
+      ],
+      "languages": [
+        "python",
+        "typescript",
+        "go"
+      ]
+    },
+    {
+      "id": "cl-s12-peercert-sans-trust-domain",
+      "source": "CHANGELOG.md",
+      "line": 131,
+      "text": "A guard adapter that reads the mTLS peer refuses a certificate with two SPIFFE URI SANs, with none, that is a CA, or whose trust domain is not in the list the adapter was given, and an empty list accepts no peer.",
+      "tests": [
+        "tests/test_spiffe_peer_certificate.py::test_two_spiffe_uri_sans_are_refused",
+        "tests/test_spiffe_peer_certificate.py::test_a_trust_domain_outside_the_list_is_refused",
+        "tests/test_spiffe_peer_certificate.py::test_a_ca_certificate_an_id_without_a_path_and_an_expired_one_are_refused",
+        "tests/test_spiffe_peer_certificate.py::test_the_list_of_trust_domains_is_required",
+        "packages/sdk-ts/tests/spiffe-bridge.test.ts::two SPIFFE URI SANs, no URI SAN, a CA leaf and a wrong trust domain are refused",
+        "packages/sdk-ts/tests/spiffe-bridge.test.ts::no client certificate, and an empty trust domain list, give no ID",
+        "go-sidecar/spiffe::TestTwoSPIFFESANsAWrongTrustDomainAndACALeafAreRefused"
+      ],
+      "languages": [
+        "python",
+        "typescript",
+        "go"
+      ]
+    },
+    {
+      "id": "cl-fence-r8-terminal",
+      "source": "CHANGELOG.md",
+      "line": 121,
+      "text": "Started from a terminal, the agent gets a pseudo-terminal that `vouch run` owns and closes when the agent ends.",
+      "tests": [
+        "tests/test_fence.py::test_the_agent_gets_a_terminal_of_its_own"
+      ],
+      "languages": [
+        "python"
+      ]
     }
   ]
 }

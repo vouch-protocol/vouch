@@ -26,6 +26,19 @@ import {
   type Decision,
   type Guard,
 } from './engine';
+import { tryPeerSpiffeId, type TlsSocketLike } from '../spiffe';
+
+/**
+ * Opt in to reading the caller's SPIFFE ID from the TLS connection. `socket`
+ * is the Node.js socket of the request (`req.socket`; with Hono's node server
+ * `c.env.incoming.socket`). The ID is read only when `socket.authorized` is
+ * true, has exactly one URI SAN, and is in `trustDomains`. A header is never
+ * read, and a request with no such certificate has no peer identity.
+ */
+export interface PeerCertificateOptions {
+  socket: TlsSocketLike | null | undefined;
+  trustDomains: readonly string[];
+}
 
 export interface CheckRequestOptions {
   action: string;
@@ -33,6 +46,8 @@ export interface CheckRequestOptions {
   bindBody?: boolean;
   header?: string;
   voucherHeader?: string;
+  /** Read the SPIFFE ID of the mTLS peer for a guard built with `spiffe`. Off unless given. */
+  peerCertificate?: PeerCertificateOptions;
 }
 
 const UNAUTHENTICATED = new Set([
@@ -116,5 +131,8 @@ export async function checkRequest(guard: Guard, request: Request, options: Chec
     sessionVoucher: voucher,
     logResource: `${request.method} ${path}`,
     resourceError,
+    peerSpiffeId: options.peerCertificate
+      ? tryPeerSpiffeId(options.peerCertificate.socket, { trustDomains: options.peerCertificate.trustDomains })
+      : undefined,
   });
 }

@@ -87,7 +87,7 @@ passport and more) on the Rust core in every language; the ROS 2 action gate
 `vouch_ros2`; ready-made aarch64 and armv7 wheels for Raspberry Pi.
 
 One line each:
-- SPIFFE: `vouch.identity.spiffe` binds an agent DID to its SPIFFE ID.
+- SPIFFE: `vouch.identity.spiffe` binds an agent DID to its SPIFFE ID (also in TypeScript and Go), and the HTTP guard adapters can read the peer from the verified TLS client certificate.
 - OpenTelemetry: `vouch.telemetry.enable()` / `enableTelemetry(tracer)`.
 - History: `vouch history <did>` shows one agent's checked timeline.
 
