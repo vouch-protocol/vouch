@@ -14,6 +14,14 @@ const (
 	opRead    = 1 << 0
 	opWrite   = 1 << 1
 	opConnect = 1 << 2
+	opPing    = 1 << 3
+
+	// What a network row is for: a port, or ICMP echo requests.
+	netPort = 0
+	netICMP = 1
+
+	// memberICMP marks a group whose rules allow ICMP echo requests.
+	memberICMP = 1 << 0
 
 	ruleSingleUse = 1 << 0
 	ruleGuarded   = 1 << 1
@@ -52,6 +60,8 @@ func opBits(ops []string) uint32 {
 			bits |= opWrite
 		case rules.OpConnect:
 			bits |= opConnect
+		case rules.OpPing:
+			bits |= opPing
 		}
 	}
 	return bits
@@ -167,31 +177,59 @@ func strictAncestors(path string) []string {
 	return out
 }
 
-// Binding records the addresses a connect rule's host was bound to when the
-// rules were loaded.
+// Binding records the addresses a connect or icmp rule's host was bound to
+// when the rules were loaded. Kind is "icmp" for an icmp rule, which has no
+// port, and empty for a connect rule.
 type Binding struct {
+	Kind      string   `json:"kind,omitempty"`
 	Host      string   `json:"host"`
-	Port      int      `json:"port"`
+	Port      int      `json:"port,omitempty"`
 	Addresses []string `json:"addresses"`
 }
 
 func netKey(cgroup uint64, addr netip.Addr, port int) enforcerNetKey {
 	// As16 writes an IPv4 address as ::ffff:a.b.c.d, the form the kernel side
 	// builds for an IPv4 destination.
-	return enforcerNetKey{Cgroup: cgroup, Addr: addr.As16(), Port: uint16(port)}
+	return enforcerNetKey{Cgroup: cgroup, Addr: addr.As16(), Port: uint16(port), Kind: netPort}
 }
 
-// netEntries returns the kernel table rows for a group's connect rules,
-// using the addresses each host was bound to.
+func icmpKey(cgroup uint64, addr netip.Addr) enforcerNetKey {
+	return enforcerNetKey{Cgroup: cgroup, Addr: addr.As16(), Kind: netICMP}
+}
+
+// isNetKind reports whether rules of this kind name a host.
+func isNetKind(kind string) bool { return kind == rules.KindConnect || kind == rules.KindICMP }
+
+// memberFlags returns the member row flags for a group's rule set.
+func memberFlags(set rules.RuleSet) uint32 {
+	for _, r := range set.Rules {
+		if r.Kind == rules.KindICMP {
+			return memberICMP
+		}
+	}
+	return 0
+}
+
+// netEntries returns the kernel table rows for a group's connect and icmp
+// rules, using the addresses each host was bound to. The kernel looks these
+// rows up when a connection is made or a datagram addressed, and again for
+// every packet the agent's sockets send.
 func netEntries(cgroup uint64, set rules.RuleSet, bound map[string][]netip.Addr) ([]netEntry, error) {
 	var out []netEntry
 	for i, r := range set.Rules {
-		if r.Kind != rules.KindConnect {
+		if !isNetKind(r.Kind) {
 			continue
 		}
 		addrs, ok := bound[r.Host]
 		if !ok || len(addrs) == 0 {
 			return nil, fmt.Errorf("the host %q has no addresses", r.Host)
+		}
+		if r.Kind == rules.KindICMP {
+			value := enforcerRuleValue{Ops: opPing, Grant: noRule, Rule: uint32(i)}
+			for _, addr := range addrs {
+				out = append(out, netEntry{Key: icmpKey(cgroup, addr), Value: value})
+			}
+			continue
 		}
 		value := enforcerRuleValue{Ops: opConnect, Grant: noRule, Rule: uint32(i)}
 		if r.SingleUse {

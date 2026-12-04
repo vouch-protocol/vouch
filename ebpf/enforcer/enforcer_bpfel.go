@@ -59,8 +59,8 @@ type enforcerNetKey struct {
 	Cgroup uint64
 	Addr   [16]uint8
 	Port   uint16
-	Pad1   uint16
-	Pad2   uint32
+	Kind   uint16
+	Pad    uint32
 }
 
 type enforcerPathKey struct {
@@ -138,6 +138,7 @@ type enforcerSpecs struct {
 type enforcerProgramSpecs struct {
 	VouchConnect4          *ebpf.ProgramSpec `ebpf:"vouch_connect4"`
 	VouchConnect6          *ebpf.ProgramSpec `ebpf:"vouch_connect6"`
+	VouchEgress            *ebpf.ProgramSpec `ebpf:"vouch_egress"`
 	VouchFileFcntl         *ebpf.ProgramSpec `ebpf:"vouch_file_fcntl"`
 	VouchFileIoctl         *ebpf.ProgramSpec `ebpf:"vouch_file_ioctl"`
 	VouchFileIoctlCompat   *ebpf.ProgramSpec `ebpf:"vouch_file_ioctl_compat"`
@@ -277,6 +278,7 @@ type enforcerVariables struct {
 type enforcerPrograms struct {
 	VouchConnect4          *ebpf.Program `ebpf:"vouch_connect4"`
 	VouchConnect6          *ebpf.Program `ebpf:"vouch_connect6"`
+	VouchEgress            *ebpf.Program `ebpf:"vouch_egress"`
 	VouchFileFcntl         *ebpf.Program `ebpf:"vouch_file_fcntl"`
 	VouchFileIoctl         *ebpf.Program `ebpf:"vouch_file_ioctl"`
 	VouchFileIoctlCompat   *ebpf.Program `ebpf:"vouch_file_ioctl_compat"`
@@ -340,6 +342,7 @@ func (p *enforcerPrograms) Close() error {
 	return _EnforcerClose(
 		p.VouchConnect4,
 		p.VouchConnect6,
+		p.VouchEgress,
 		p.VouchFileFcntl,
 		p.VouchFileIoctl,
 		p.VouchFileIoctlCompat,

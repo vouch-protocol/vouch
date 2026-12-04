@@ -3,9 +3,10 @@
  * Vouch Protocol kernel enforcer.
  *
  * Small checking programs the kernel runs before a file is opened, created,
- * removed or renamed, and before a connection is made. They act only on
- * processes in a control group (cgroup) that the launcher registered in the
- * `members` table. Everything else passes untouched.
+ * removed or renamed, before a connection is made, and on every packet an
+ * agent's socket sends. They act only on processes (and sockets) in a
+ * control group (cgroup) that the launcher registered in the `members`
+ * table. Everything else passes untouched.
  *
  * For a registered process the answer is "no" unless the rules allow it:
  *
@@ -43,6 +44,7 @@ char LICENSE[] SEC("license") = "Dual BSD/GPL";
 #define OP_READ (1U << 0)
 #define OP_WRITE (1U << 1)
 #define OP_CONNECT (1U << 2)
+#define OP_PING (1U << 3)
 
 #define RULE_SINGLE_USE (1U << 0)
 /* A folder above a single-use path: moving or removing it would move the
@@ -50,6 +52,14 @@ char LICENSE[] SEC("license") = "Dual BSD/GPL";
 #define RULE_GUARDED (1U << 1)
 
 #define NO_RULE 0xffffffffU
+
+/* What a network rule row is for: a port (TCP and UDP), or ICMP echo
+ * requests, which have no port. */
+#define NET_PORT 0
+#define NET_ICMP 1
+
+/* A group whose rules allow ICMP echo requests to some address. */
+#define MEMBER_ICMP (1U << 0)
 
 enum hook {
 	HOOK_FILE_OPEN = 1,
@@ -98,6 +108,8 @@ enum hook {
 	HOOK_NOTIFY = 44,
 	HOOK_FILE_SETATTR = 45,
 	HOOK_MQUEUE = 46,
+	HOOK_EGRESS4 = 47,
+	HOOK_EGRESS6 = 48,
 };
 
 enum reason {
@@ -114,6 +126,7 @@ enum reason {
 	REASON_GUARDED = 10,	   /* refused: the path holds or is a single-use path */
 	REASON_SOCKET = 11,	   /* refused: socket family, type or protocol not allowed */
 	REASON_OUTSIDE = 12,	   /* refused: the target process is outside the agent's tree */
+	REASON_PACKET = 13,	   /* refused: a packet form agents do not send */
 };
 
 enum stat {
@@ -128,7 +141,7 @@ enum stat {
 struct member {
 	__u64 parent; /* parent cgroup id, 0 at the root of the agent's tree */
 	__u32 depth;
-	__u32 flags;
+	__u32 flags; /* MEMBER_ICMP */
 };
 
 struct rule_value {
@@ -146,9 +159,9 @@ struct path_key {
 struct net_key {
 	__u64 cgroup;
 	__u8 addr[16]; /* IPv6, or IPv4 written as ::ffff:a.b.c.d */
-	__u16 port;    /* host byte order */
-	__u16 pad1;
-	__u32 pad2;
+	__u16 port;    /* host byte order; 0 for ICMP */
+	__u16 kind;    /* NET_PORT or NET_ICMP */
+	__u32 pad;
 };
 
 struct grant_key {
@@ -176,7 +189,7 @@ struct event {
 	__u32 rule;
 	__u16 port;
 	__u16 family;
-	__u32 extra[2]; /* socket type and protocol, or target process and signal */
+	__u32 extra[2]; /* socket type and protocol, target process and signal, or packet protocol */
 	__u8 addr[16];
 	char comm[16];
 	char path[PATH_BYTES];
@@ -1410,11 +1423,13 @@ int BPF_PROG(vouch_key_permission, void *key_ref, const struct cred *cred, unsig
 /*
  * Sockets an agent may make: TCP (also Multipath TCP) and UDP over IPv4 and
  * IPv6, whose connections and datagrams the cgroup programs below judge;
+ * ping sockets, where every level of the agent's tree has a rule for ICMP;
  * routing netlink, which talks to the kernel only; and Unix sockets, whose
  * connections, addressed sends and names (bind) are refused below, so they
  * serve only pairs made with socketpair(). Everything else (raw and packet
- * sockets, ping sockets, SCTP, CAN, Bluetooth, VSOCK and the rest) is
- * refused.
+ * sockets, SCTP, CAN, Bluetooth, VSOCK and the rest) is refused. Every
+ * packet an agent's Internet socket sends is judged again on its way out
+ * (vouch_egress below).
  */
 static __always_inline bool inet_socket_allowed(__u32 type, __u32 protocol)
 {
@@ -1426,10 +1441,38 @@ static __always_inline bool inet_socket_allowed(__u32 type, __u32 protocol)
 	return false;
 }
 
-static __always_inline bool socket_allowed(int family, __u32 type, __u32 protocol)
+/* True when every level of the tree above member cgroup `cgroup` has a
+ * rule for ICMP echo requests. */
+static __always_inline bool icmp_allowed(__u64 cgroup)
+{
+	__u64 level = cgroup;
+	int i;
+
+	for (i = 0; i < MAX_DEPTH; i++) {
+		struct member *m = member_of(level);
+		if (!m || !(m->flags & MEMBER_ICMP))
+			return false;
+		if (m->parent == 0)
+			return true;
+		level = m->parent;
+	}
+	return false;
+}
+
+/* A ping socket: ICMP echo requests over IPv4, or ICMPv6 over IPv6. */
+static __always_inline bool ping_socket(int family, __u32 type, __u32 protocol)
+{
+	if ((type & SOCK_TYPE_MASK) != SOCK_DGRAM)
+		return false;
+	return (family == AF_INET && protocol == IPPROTO_ICMP) ||
+	       (family == AF_INET6 && protocol == IPPROTO_ICMPV6);
+}
+
+static __always_inline bool socket_allowed(__u64 cgroup, int family, __u32 type, __u32 protocol)
 {
 	if (family == AF_INET || family == AF_INET6)
-		return inet_socket_allowed(type, protocol);
+		return inet_socket_allowed(type, protocol) ||
+		       (ping_socket(family, type, protocol) && icmp_allowed(cgroup));
 	if (family == AF_NETLINK) {
 		type &= SOCK_TYPE_MASK;
 		return (type == SOCK_RAW || type == SOCK_DGRAM) && protocol == NETLINK_ROUTE;
@@ -1447,7 +1490,7 @@ int BPF_PROG(vouch_socket_create, int family, int type, int protocol, int kern, 
 	if (kern)
 		return 0;
 	cgroup = bpf_get_current_cgroup_id();
-	if (!member_of(cgroup) || socket_allowed(family, type, protocol))
+	if (!member_of(cgroup) || socket_allowed(cgroup, family, type, protocol))
 		return 0;
 	return refuse_event(cgroup, HOOK_SOCKET_CREATE, OP_CONNECT, REASON_SOCKET, family,
 			    type & SOCK_TYPE_MASK, protocol);
@@ -1736,6 +1779,11 @@ static __always_inline int check_net4(struct bpf_sock_addr *ctx, __u32 hook)
 	nk.addr[10] = 0xff;
 	nk.addr[11] = 0xff;
 	__builtin_memcpy(&nk.addr[12], &ip, 4);
+	if (ctx->protocol == IPPROTO_ICMP) {
+		/* Connecting a ping socket: an ICMP rule, which has no port. */
+		nk.kind = NET_ICMP;
+		return decide(0, 0, &nk, cgroup, OP_PING, hook, 0) ? 0 : 1;
+	}
 	nk.port = bpf_ntohs((__u16)ctx->user_port);
 	return decide(0, 0, &nk, cgroup, OP_CONNECT, hook, 0) ? 0 : 1;
 }
@@ -1756,6 +1804,10 @@ static __always_inline int check_net6(struct bpf_sock_addr *ctx, __u32 hook)
 	__builtin_memcpy(&nk.addr[8], &w, 4);
 	w = ctx->user_ip6[3];
 	__builtin_memcpy(&nk.addr[12], &w, 4);
+	if (ctx->protocol == IPPROTO_ICMPV6) {
+		nk.kind = NET_ICMP;
+		return decide(0, 0, &nk, cgroup, OP_PING, hook, 0) ? 0 : 1;
+	}
 	nk.port = bpf_ntohs((__u16)ctx->user_port);
 	return decide(0, 0, &nk, cgroup, OP_CONNECT, hook, 0) ? 0 : 1;
 }
@@ -1786,9 +1838,10 @@ int vouch_sendmsg6(struct bpf_sock_addr *ctx)
 
 /*
  * Internet sockets, judged when they are made. This program runs on every
- * kernel with cgroup programs, BPF LSM or not, so ping sockets, raw sockets,
- * SCTP and the other protocols the connection programs above do not see are
- * refused everywhere. (The kernel runs it for IPv4 and IPv6 sockets only.)
+ * kernel with cgroup programs, BPF LSM or not, so raw sockets, SCTP and the
+ * other protocols the connection programs above do not see are refused
+ * everywhere, and ping sockets unless the rules allow ICMP. (The kernel runs
+ * it for IPv4 and IPv6 sockets only.)
  */
 SEC("cgroup/sock_create")
 int vouch_sock_create(struct bpf_sock *ctx)
@@ -1800,8 +1853,193 @@ int vouch_sock_create(struct bpf_sock *ctx)
 
 	if (!member_of(cgroup))
 		return 1;
-	if ((family == AF_INET || family == AF_INET6) && inet_socket_allowed(type, protocol))
+	if ((family == AF_INET || family == AF_INET6) && socket_allowed(cgroup, family, type, protocol))
 		return 1;
 	refuse_event(cgroup, HOOK_SOCK_CREATE, OP_CONNECT, REASON_SOCKET, family, type, protocol);
 	return 0;
+}
+
+/*
+ * The second wall: every packet an agent's Internet socket sends, judged on
+ * its way out by its destination. The checks above judge a connection when
+ * it is made and a datagram when it is addressed. This one sees the packet
+ * itself, so a socket that slipped past them (a ping socket sending to an
+ * address its connect never named, a raw socket on a kernel that let one be
+ * made) is still held to the same rules. Return 1 to send, 0 to drop; the
+ * sender gets EPERM.
+ *
+ * The kernel runs it for sockets made in the agent's tree, before it splits
+ * a packet into fragments, so a packet here is whole. The packet must be:
+ *
+ *   - IPv4 with no options (options can carry a source route, which sends
+ *     the packet somewhere other than its destination address) and not a
+ *     piece of a fragmented packet, or
+ *   - IPv6 with no extension headers (a routing header would do the same),
+ *     except the jumbo payload option the kernel adds to very large TCP
+ *     packets;
+ *   - carrying TCP or UDP to an address and port a rule allows, or an ICMP
+ *     echo request to an address an ICMP rule allows.
+ *
+ * Anything else is dropped. Allowed packets are not reported (there are far
+ * too many); dropped ones are. A one-use rule is spent by the connection or
+ * datagram checks above, never here, so a connection it allowed keeps
+ * working.
+ */
+struct ip4_head {
+	__u8 version_ihl;
+	__u8 tos;
+	__u16 tot_len;
+	__u16 id;
+	__u16 frag_off; /* network byte order */
+	__u8 ttl;
+	__u8 protocol;
+	__u16 check;
+	__u32 saddr;
+	__u32 daddr;
+};
+
+struct ip6_head {
+	__u32 version_flow;
+	__u16 payload_len;
+	__u8 nexthdr;
+	__u8 hop_limit;
+	__u8 saddr[16];
+	__u8 daddr[16];
+};
+
+#define IP_FRAG_OFFSET 0x1fff
+
+/* Report a dropped packet. The packet path may run for a timer or another
+ * processor, not the agent's own thread, so there is no process to name. */
+static __always_inline int drop_packet(__u64 cgroup, __u32 hook, __u32 want, __u32 reason,
+				       struct net_key *nk, __u32 proto, __u32 rule)
+{
+	struct event *e = bpf_ringbuf_reserve(&denials, sizeof(struct event), 0);
+
+	if (e) {
+		e->boot_ns = bpf_ktime_get_boot_ns();
+		e->cgroup = cgroup;
+		e->pid = 0;
+		e->tid = 0;
+		e->hook = hook;
+		e->ops = want;
+		e->port = nk->port;
+		e->family = hook == HOOK_EGRESS4 ? AF_INET : AF_INET6;
+		e->extra[0] = proto;
+		e->extra[1] = nk->kind;
+		__builtin_memcpy(e->addr, nk->addr, sizeof(e->addr));
+		__builtin_memset(e->comm, 0, sizeof(e->comm));
+		__builtin_memset(e->path, 0, sizeof(e->path));
+		finish(e, 1, reason, rule);
+	} else {
+		count(STAT_DROPPED_DENY);
+	}
+	count(STAT_DENIED);
+	return 0;
+}
+
+SEC("cgroup_skb/egress")
+int vouch_egress(struct __sk_buff *skb)
+{
+	__u64 cgroup = bpf_skb_cgroup_id(skb);
+	struct net_key nk = {};
+	__u32 hook, want = OP_CONNECT, rule = NO_RULE, reason;
+	__u32 l4, proto;
+	__u64 level;
+	int i;
+
+	if (!member_of(cgroup))
+		return 1;
+	if (skb->protocol == bpf_htons(ETH_P_IP)) {
+		struct ip4_head ip;
+
+		hook = HOOK_EGRESS4;
+		if (bpf_skb_load_bytes(skb, 0, &ip, sizeof(ip)))
+			return drop_packet(cgroup, hook, want, REASON_PACKET, &nk, 0, rule);
+		nk.addr[10] = 0xff;
+		nk.addr[11] = 0xff;
+		__builtin_memcpy(&nk.addr[12], &ip.daddr, 4);
+		proto = ip.protocol;
+		if (ip.version_ihl != 0x45 || (bpf_ntohs(ip.frag_off) & IP_FRAG_OFFSET))
+			return drop_packet(cgroup, hook, want, REASON_PACKET, &nk, proto, rule);
+		l4 = sizeof(ip);
+	} else if (skb->protocol == bpf_htons(ETH_P_IPV6)) {
+		struct ip6_head ip6;
+
+		hook = HOOK_EGRESS6;
+		if (bpf_skb_load_bytes(skb, 0, &ip6, sizeof(ip6)))
+			return drop_packet(cgroup, hook, want, REASON_PACKET, &nk, 0, rule);
+		__builtin_memcpy(nk.addr, ip6.daddr, 16);
+		proto = ip6.nexthdr;
+		l4 = sizeof(ip6);
+		if ((ip6.version_flow & 0xf0) != 0x60)
+			return drop_packet(cgroup, hook, want, REASON_PACKET, &nk, proto, rule);
+		if (proto == IPPROTO_HOPOPTS) {
+			/* Only the jumbo payload option: next header, length 0
+			 * (8 bytes), the option's type and length 4. */
+			__u8 hbh[4];
+
+			if (bpf_skb_load_bytes(skb, l4, hbh, sizeof(hbh)) || hbh[1] != 0 ||
+			    hbh[2] != IPV6_TLV_JUMBO || hbh[3] != 4)
+				return drop_packet(cgroup, hook, want, REASON_PACKET, &nk, proto, rule);
+			proto = hbh[0];
+			l4 += 8;
+		}
+	} else {
+		/* Not IP at all. An agent's sockets send nothing else. */
+		hook = HOOK_EGRESS4;
+		return drop_packet(cgroup, hook, want, REASON_PACKET, &nk, 0, rule);
+	}
+
+	if (proto == IPPROTO_TCP || proto == IPPROTO_UDP) {
+		__u16 ports[2];
+
+		if (bpf_skb_load_bytes(skb, l4, ports, sizeof(ports)))
+			return drop_packet(cgroup, hook, want, REASON_PACKET, &nk, proto, rule);
+		nk.port = bpf_ntohs(ports[1]);
+	} else if ((hook == HOOK_EGRESS4 && proto == IPPROTO_ICMP) ||
+		   (hook == HOOK_EGRESS6 && proto == IPPROTO_ICMPV6)) {
+		__u8 type;
+
+		want = OP_PING;
+		nk.kind = NET_ICMP;
+		if (bpf_skb_load_bytes(skb, l4, &type, 1) ||
+		    type != (hook == HOOK_EGRESS4 ? ICMP_ECHO : ICMPV6_ECHO_REQUEST))
+			return drop_packet(cgroup, hook, want, REASON_PACKET, &nk, proto, rule);
+	} else {
+		return drop_packet(cgroup, hook, want, REASON_PACKET, &nk, proto, rule);
+	}
+
+	/* Every level, child first, must have a rule for the destination. */
+	level = cgroup;
+	for (i = 0; i < MAX_DEPTH; i++) {
+		struct rule_value *v;
+		struct member *m;
+
+		nk.cgroup = level;
+		v = bpf_map_lookup_elem(&net_rules, &nk);
+		if (!v || v->ops == 0) {
+			reason = REASON_NO_RULE;
+			goto drop;
+		}
+		if ((v->ops & want) != want) {
+			reason = REASON_OP;
+			rule = v->rule;
+			goto drop;
+		}
+		if (i == 0)
+			rule = v->rule;
+		m = member_of(level);
+		if (!m) {
+			reason = REASON_TREE;
+			goto drop;
+		}
+		if (m->parent == 0)
+			return 1;
+		level = m->parent;
+	}
+	reason = REASON_TREE;
+drop:
+	nk.cgroup = cgroup;
+	return drop_packet(cgroup, hook, want, reason, &nk, proto, rule);
 }

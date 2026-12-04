@@ -55,9 +55,22 @@ enum bpf_map_type {
 #define SOCK_RAW 3
 #define SOCK_TYPE_MASK 0xf
 
+#define IPPROTO_HOPOPTS 0
+#define IPPROTO_ICMP 1
 #define IPPROTO_TCP 6
 #define IPPROTO_UDP 17
+#define IPPROTO_ICMPV6 58
 #define IPPROTO_MPTCP 262
+
+/* include/uapi/linux/if_ether.h */
+#define ETH_P_IP 0x0800
+#define ETH_P_IPV6 0x86DD
+
+/* ICMP echo requests (include/uapi/linux/icmp.h, icmpv6.h) */
+#define ICMP_ECHO 8
+#define ICMPV6_ECHO_REQUEST 128
+/* The IPv6 jumbo payload option (include/net/ipv6.h) */
+#define IPV6_TLV_JUMBO 0xC2
 #define NETLINK_ROUTE 0
 
 #define FMODE_READ 0x1
@@ -138,6 +151,15 @@ struct bpf_sock {
 	__u32 bound_dev_if;
 	__u32 family;
 	__u32 type;
+	__u32 protocol;
+};
+
+/* include/uapi/linux/bpf.h: the leading fields of the packet context. */
+struct __sk_buff {
+	__u32 len;
+	__u32 pkt_type;
+	__u32 mark;
+	__u32 queue_mapping;
 	__u32 protocol;
 };
 
