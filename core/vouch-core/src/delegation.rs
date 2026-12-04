@@ -85,6 +85,7 @@ pub fn verify_chain_time_bound(
     now_iso: &str,
     clock_skew_seconds: i64,
 ) -> Result<bool> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); chain);
     let skew = check_clock_skew(clock_skew_seconds)?;
     let now = parse_protocol_time_ns(now_iso)?;
     let mut eff_from: Option<i128> = None;
@@ -130,6 +131,7 @@ pub fn verify_chain_time_bound(
 /// `credentialSubject.intent`, time from `validFrom` / `validUntil`, rate and
 /// policy from `intent.rate` / `intent.policy`, subject from `intent.delegatee`.
 pub fn capability_view(credential: &Value, include_time: bool) -> Value {
+    crate::nesting::deep_guard!(Value::Null; credential);
     let intent = credential
         .get("credentialSubject")
         .and_then(|s| s.get("intent"))
@@ -512,6 +514,7 @@ pub fn verify_delegation_chain(
     root_keys: &BTreeMap<String, Vec<u8>>,
     root_dids: Option<&[String]>,
 ) -> Option<String> {
+    crate::nesting::deep_guard!(Some(crate::nesting::TOO_DEEP.into()); credential);
     let opts = ChainOptions {
         trusted_roots: root_dids,
         grant_keys: Some(root_keys),
@@ -533,6 +536,7 @@ pub fn chain_links_problem(
     clock_skew_seconds: i64,
     opts: &ChainOptions,
 ) -> Option<String> {
+    crate::nesting::deep_guard!(Some(crate::nesting::TOO_DEEP.into()); credential);
     let malformed = || Some("malformed_delegation".to_string());
     if !credential.is_object() {
         return malformed();
@@ -643,6 +647,7 @@ pub fn verify_delegation_chain_with(
     clock_skew_seconds: i64,
     opts: &ChainOptions,
 ) -> Option<String> {
+    crate::nesting::deep_guard!(Some(crate::nesting::TOO_DEEP.into()); credential);
     let malformed = || Some("malformed_delegation".to_string());
     if let Some(reason) = chain_links_problem(credential, now_iso, clock_skew_seconds, opts) {
         return Some(reason);

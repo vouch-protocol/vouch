@@ -215,6 +215,7 @@ fn window_within(child: &Value, parent: &Value) -> bool {
 /// each credential's issuer and id, and each credential's delegatee. A caller
 /// with a revocation callback passes the ones it reports as revoked.
 pub fn revocation_candidates(credentials: &[Value]) -> Vec<String> {
+    crate::nesting::deep_guard!(Vec::new(); credentials);
     let mut out: Vec<String> = Vec::new();
     let mut push = |s: Option<String>| {
         if let Some(s) = s.filter(|s| !s.is_empty()) {
@@ -241,6 +242,7 @@ pub fn revocation_candidates(credentials: &[Value]) -> Vec<String> {
 /// Verify a fleet chain: credentials presented one by one, root grant first,
 /// leaf action last. See the module documentation for every check, in order.
 pub fn verify_delegated_chain(credentials: &[Value], opts: &FleetOptions) -> FleetResult {
+    crate::nesting::deep_guard!(FleetResult::fail(crate::nesting::TOO_DEEP.into()); credentials);
     if credentials.is_empty() {
         return FleetResult::fail("empty chain".into());
     }

@@ -171,6 +171,7 @@ pub fn verify_robot_identity(
     hardware_root_key: Option<&[u8]>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let v = match bound(
         credential,
         robot_keys,
@@ -313,6 +314,7 @@ pub fn build_robot_identity(
     credential_id: &str,
     hardware_root_key_multibase: Option<&str>,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); attributes);
     if robot_did.is_empty() {
         return Err(CoreError::Json("robot_did is required".into()));
     }
@@ -382,6 +384,7 @@ pub fn verify_robot_identity_chain(
     now_iso: &str,
     clock_skew_seconds: i64,
 ) -> RobotIdentityChainResult {
+    crate::nesting::deep_guard!(RobotIdentityChainResult { ok: false, reason: Some(crate::nesting::TOO_DEEP.into()), robot_did: None, issuer_did: None, root_did: None, attributes: None, hardware_rooted: false }; authority_identity, recognized_issuer_credential, robot_hardware_credential, root_credential);
     let chain = root_of_trust::verify_identity_chain(
         authority_identity,
         recognized_issuer_credential,
@@ -493,6 +496,7 @@ pub const MODEL_PROVENANCE_TYPE: &str = "ModelProvenanceAttestation";
 /// and Rust all canonicalize identically, so the digest is the same byte string
 /// in every language.
 pub fn config_hash(config: &Value) -> String {
+    crate::nesting::deep_guard!(String::new(); config);
     let digest = Sha256::digest(jcs::canonicalize(config));
     mb64(&digest)
 }
@@ -563,6 +567,7 @@ pub fn verify_provenance_attestation(
     config: Option<&Value>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); attestation, config);
     let v = match bound(
         attestation,
         keys,
@@ -591,6 +596,7 @@ pub fn verify_provenance_attestation(
 /// The reference a superseding attestation uses: multibase SHA-256 of the JCS
 /// form of the whole signed attestation (proof included).
 pub fn provenance_attestation_id(attestation: &Value) -> String {
+    crate::nesting::deep_guard!(String::new(); attestation);
     mb64(&Sha256::digest(jcs::canonicalize(attestation)))
 }
 
@@ -606,6 +612,7 @@ pub fn verify_provenance_chain(
     robot_did: &str,
     now_iso: &str,
 ) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); attestations);
     rv::require_now(now_iso)?;
     if attestations.is_empty() || robot_did.is_empty() {
         return Ok(None);
@@ -793,6 +800,7 @@ pub fn parse_zones(v: &Value) -> Option<Vec<&str>> {
 /// Reasons the scope itself cannot be read; empty when every set dimension is
 /// well-formed.
 pub fn scope_problems(scope: &Value) -> Vec<String> {
+    crate::nesting::deep_guard!(vec![crate::nesting::TOO_DEEP.into()]; scope);
     let o = match scope.as_object() {
         Some(o) => o,
         None => return vec!["scope_malformed: not an object".into()],
@@ -828,6 +836,7 @@ pub fn verify_physical_scope_credential(
     subject_did: Option<&str>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let v = match bound(
         credential,
         keys,
@@ -858,6 +867,7 @@ pub fn verify_physical_scope_credential(
 /// allows nothing. Near humans, the speed cap is the lower of `maxSpeedMps`
 /// and `maxSpeedNearHumansMps`.
 pub fn check_physical_action(scope: &Value, action: &PhysicalAction) -> CheckResult {
+    crate::nesting::deep_guard!(CheckResult { ok: false, reasons: vec![crate::nesting::TOO_DEEP.into()] }; scope);
     let mut reasons = scope_problems(scope);
     if !reasons.is_empty() {
         return CheckResult { ok: false, reasons };
@@ -931,6 +941,7 @@ pub fn check_physical_action(scope: &Value, action: &PhysicalAction) -> CheckRes
 /// some parent window). Leaving a dimension out, or an empty list, is never an
 /// attenuation of a parent that limits it.
 pub fn attenuates(parent: &Value, child: &Value) -> bool {
+    crate::nesting::deep_guard!(false; parent, child);
     if !scope_problems(parent).is_empty() || !scope_problems(child).is_empty() {
         return false;
     }
@@ -1159,6 +1170,7 @@ pub fn build_accept(
     policy: &TrustPolicy,
     params: &BuildAccept,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); hello);
     build_accept_with(
         signer_seed,
         hello,
@@ -1215,6 +1227,7 @@ pub fn build_accept_with(
     params: &BuildAccept,
     limits: HandshakeLimits,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); hello);
     limits.check()?;
     let now = rv::require_now(&params.created)?;
     if !handshake_message_ok(hello, hello_keys, HELLO) {
@@ -1294,6 +1307,7 @@ pub fn verify_accept(
     policy: Option<&TrustPolicy>,
     now_iso: &str,
 ) -> Result<Option<BoundedSession>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); accept, hello);
     verify_accept_with(
         accept,
         accept_keys,
@@ -1315,6 +1329,7 @@ pub fn verify_accept_with(
     limits: HandshakeLimits,
     now_iso: &str,
 ) -> Result<Option<BoundedSession>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); accept, hello);
     limits.check()?;
     let now = rv::require_now(now_iso)?;
     if !hello.is_object() || !handshake_message_ok(accept, accept_keys, ACCEPT) {
@@ -1431,6 +1446,7 @@ pub fn verify_confirm(
     accept: &Value,
     now_iso: &str,
 ) -> Result<bool> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); confirm, accept);
     let now = rv::require_now(now_iso)?;
     if !accept.is_object() || !handshake_message_ok(confirm, confirm_keys, CONFIRM) {
         return Ok(false);
@@ -1502,6 +1518,7 @@ pub fn blackbox_append_entry(
     timestamp: &str,
     prev_hash: &str,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); payload);
     blackbox_append_entry_with_nonce(key, seq, event, payload, timestamp, prev_hash, None)
 }
 
@@ -1517,6 +1534,7 @@ pub fn blackbox_append_entry_with_nonce(
     prev_hash: &str,
     host_nonce: Option<&[u8]>,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); payload);
     if key.len() != 32 {
         return Err(CoreError::Crypto(
             "black box key must be 32 bytes (AES-256)".into(),
@@ -1630,6 +1648,7 @@ impl BlackBoxLog {
 
 /// Decrypt a black-box entry payload with the log key.
 pub fn open_entry(entry: &Value, key: &[u8]) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); entry);
     let obj = entry
         .as_object()
         .ok_or_else(|| CoreError::Json("entry has no ciphertext".into()))?;
@@ -1682,6 +1701,7 @@ pub fn verify_blackbox_chain(
     entries: &[Value],
     genesis_prev_hash_override: Option<&str>,
 ) -> ChainResult {
+    crate::nesting::deep_guard!(ChainResult { ok: false, reason: Some(crate::nesting::TOO_DEEP.into()) }; entries);
     verify_blackbox_chain_capped(entries, genesis_prev_hash_override, MAX_LOG_BYTES)
 }
 
@@ -1691,6 +1711,7 @@ pub fn verify_blackbox_chain_capped(
     genesis_prev_hash_override: Option<&str>,
     max_bytes: usize,
 ) -> ChainResult {
+    crate::nesting::deep_guard!(ChainResult { ok: false, reason: Some(crate::nesting::TOO_DEEP.into()) }; entries);
     let mut progress = ChainProgress::start(genesis_prev_hash_override);
     verify_chain_segment(&mut progress, entries, max_bytes);
     progress.result()
@@ -1765,6 +1786,20 @@ fn entries_too_large(entries: &[Value], max_bytes: usize) -> Option<String> {
 /// them. Every hash-linked log (black box, safety ledger, perception log)
 /// verifies through here, whole or in segments.
 pub fn verify_chain_segment(progress: &mut ChainProgress, entries: &[Value], max_bytes: usize) {
+    #[cfg(not(feature = "std"))]
+    if crate::nesting::Nested::nests_past(&entries, crate::nesting::NO_STD_MAX_NESTING) {
+        progress
+            .failure
+            .get_or_insert_with(|| crate::nesting::TOO_DEEP.into());
+        return;
+    }
+    #[cfg(not(feature = "std"))]
+    if crate::nesting::Nested::nests_past(&entries, crate::nesting::NO_STD_MAX_NESTING) {
+        progress
+            .failure
+            .get_or_insert_with(|| crate::nesting::TOO_DEEP.into());
+        return;
+    }
     if progress.failure.is_some() {
         return;
     }
@@ -1821,6 +1856,7 @@ pub fn finish_chain_against_head(
     head: Option<&Value>,
     count: Option<&Value>,
 ) -> ChainResult {
+    crate::nesting::deep_guard!(ChainResult { ok: false, reason: Some(crate::nesting::TOO_DEEP.into()) }; head, count);
     if progress.failure.is_some() {
         return progress.result();
     }
@@ -1902,6 +1938,7 @@ pub fn verify_killswitch_credential(
     trusted_authorities: Option<&HashSet<String>>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let now = rv::require_now(now_iso)?;
     let opts = VerifyOptions {
         trusted_issuers: trusted_authorities,
@@ -1931,6 +1968,7 @@ pub fn verify_chain_against_head(
     count: Option<&Value>,
     genesis_prev_hash_override: Option<&str>,
 ) -> ChainResult {
+    crate::nesting::deep_guard!(ChainResult { ok: false, reason: Some(crate::nesting::TOO_DEEP.into()) }; entries, head, count);
     verify_chain_against_head_capped(
         entries,
         head,
@@ -1948,6 +1986,7 @@ pub fn verify_chain_against_head_capped(
     genesis_prev_hash_override: Option<&str>,
     max_bytes: usize,
 ) -> ChainResult {
+    crate::nesting::deep_guard!(ChainResult { ok: false, reason: Some(crate::nesting::TOO_DEEP.into()) }; entries, head, count);
     let mut progress = ChainProgress::start(genesis_prev_hash_override);
     verify_chain_segment(&mut progress, entries, max_bytes);
     finish_chain_against_head(&progress, head, count)
@@ -1992,6 +2031,7 @@ pub fn verify_blackbox_head(
     genesis_prev_hash_override: Option<&str>,
     now_iso: &str,
 ) -> Result<ChainResult> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential, entries);
     let mut progress = ChainProgress::start(genesis_prev_hash_override);
     verify_chain_segment(&mut progress, entries, MAX_LOG_BYTES);
     finish_chain_against_head_credential(credential, robot_keys, &progress, now_iso)
@@ -2005,6 +2045,7 @@ pub fn finish_chain_against_head_credential(
     progress: &ChainProgress,
     now_iso: &str,
 ) -> Result<ChainResult> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let now = rv::require_now(now_iso)?;
     let v = match rv::verify_robotics_credential(
         credential,
@@ -2165,6 +2206,7 @@ pub fn verify_safety_evidence(
     entries: Option<&[Value]>,
     now_iso: &str,
 ) -> Result<(bool, Option<Value>)> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let v = match bound(
         credential,
         robot_keys,
@@ -2266,6 +2308,7 @@ pub fn build_passport(signer_seed: &[u8], params: &BuildPassport) -> Result<Valu
 
 /// Encode a passport into a compact `vouch-passport:` URI for a QR or NFC tag.
 pub fn encode_passport(passport: &Value) -> String {
+    crate::nesting::deep_guard!(String::new(); passport);
     format!(
         "{}{}",
         PASSPORT_URI_SCHEME,
@@ -2302,6 +2345,7 @@ pub fn verify_passport(
     trusted_issuers: Option<&HashSet<String>>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); passport);
     let now = rv::require_now(now_iso)?;
     let opts = VerifyOptions {
         trusted_issuers,
@@ -2348,6 +2392,7 @@ pub fn verify_passport_summary(
     trusted_issuers: Option<&HashSet<String>>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); passport);
     let cred = match passport {
         Value::String(uri) => match decode_passport(uri) {
             Ok(p) => p,
@@ -2512,6 +2557,7 @@ fn digest_non_negative_int(digest: &Map<String, Value>, name: &str) -> Result<()
 /// Structural validation of a `motionDigest` object. Does not judge whether the
 /// values are acceptable; that is policy, expressed through [`is_live`].
 pub fn validate_motion_digest(digest: &Value) -> Result<()> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); digest);
     let obj = digest
         .as_object()
         .ok_or_else(|| CoreError::Json("motionDigest must be an object".into()))?;
@@ -2622,6 +2668,7 @@ pub fn verify_robot_heartbeat(
     robot_keys: Keys<'_>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let v = match bound(
         credential,
         robot_keys,
@@ -2656,6 +2703,7 @@ pub fn is_live(
     interval_seconds: Option<i64>,
     grace_intervals: i64,
 ) -> Result<bool> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     is_live_capped(
         credential,
         now_iso,
@@ -2674,6 +2722,7 @@ pub fn is_live_capped(
     grace_intervals: i64,
     max_interval_seconds: i64,
 ) -> Result<bool> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     if max_interval_seconds < 1 {
         return Err(CoreError::Json(
             "max_interval_seconds must be at least 1".into(),
@@ -2788,6 +2837,7 @@ pub fn attach_credential_status(
     signer_seed: &[u8],
     params: &AttachCredentialStatus,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let entry = build_status_list_entry(
         &params.status_list_credential,
         params.status_list_index,
@@ -2844,6 +2894,7 @@ pub fn check_credential_status(
     status_list_credential: &Value,
     status_purpose: &str,
 ) -> Result<bool> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential, status_list_credential);
     check_status_inner(credential, status_list_credential, status_purpose, None)
 }
 
@@ -2858,6 +2909,7 @@ pub fn check_credential_status_signed(
     keys: Keys<'_>,
     now_iso: &str,
 ) -> Result<bool> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential, status_list_credential);
     check_status_inner(
         credential,
         status_list_credential,
@@ -3040,6 +3092,7 @@ pub fn verify_safety_log(
     entries: &[Value],
     genesis_prev_hash_override: Option<&str>,
 ) -> ChainResult {
+    crate::nesting::deep_guard!(ChainResult { ok: false, reason: Some(crate::nesting::TOO_DEEP.into()) }; entries);
     verify_blackbox_chain(entries, genesis_prev_hash_override)
 }
 
@@ -3047,6 +3100,7 @@ pub fn verify_safety_log(
 /// (info..critical), the total event count, and (when supplied) the ledger head
 /// hash that anchors the summary to a specific chain state.
 pub fn summarize_entries(entries: &[Value], head: Option<&str>) -> Value {
+    crate::nesting::deep_guard!(Value::Null; entries);
     let mut sorted_types: Vec<&str> = EVENT_TYPES.to_vec();
     sorted_types.sort_unstable();
 
@@ -3084,6 +3138,7 @@ pub fn summarize_entries(entries: &[Value], head: Option<&str>) -> Value {
 
 /// Structural validation of a safety summary.
 pub fn validate_safety_summary(summary: &Value) -> Result<()> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); summary);
     let obj = summary
         .as_object()
         .ok_or_else(|| CoreError::Json("summary must be an object".into()))?;
@@ -3189,6 +3244,7 @@ pub fn verify_safety_record(
     check: SafetyRecordCheck<'_>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let now = rv::require_now(now_iso)?;
     let opts = VerifyOptions {
         trusted_issuers: check.trusted_issuers,
@@ -3354,6 +3410,7 @@ pub fn verify_perception_log(
     entries: &[Value],
     genesis_prev_hash_override: Option<&str>,
 ) -> ChainResult {
+    crate::nesting::deep_guard!(ChainResult { ok: false, reason: Some(crate::nesting::TOO_DEEP.into()) }; entries);
     verify_blackbox_chain(entries, genesis_prev_hash_override)
 }
 
@@ -3434,6 +3491,7 @@ pub fn verify_perception_attestation(
     frame: Option<&[u8]>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let v = match bound(
         credential,
         keys,
@@ -3468,6 +3526,7 @@ pub fn verify_perception_segment(
     genesis_prev_hash_override: Option<&str>,
     now_iso: &str,
 ) -> Result<ChainResult> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); entries, attestation);
     let subject = match verify_perception_attestation(attestation, keys, None, now_iso)? {
         Some(s) => s,
         None => {
@@ -3564,6 +3623,7 @@ pub fn verify_delegation_lease(
     trusted_issuers: Option<&HashSet<String>>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential, parent_scope);
     if expected_robot.is_empty() {
         return Err(CoreError::Json("expected_robot is required".into()));
     }
@@ -3611,6 +3671,7 @@ pub fn verify_lease_chain(
     root_issuers: &HashSet<String>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); leases);
     rv::require_now(now_iso)?;
     if leases.is_empty() || root_issuers.is_empty() {
         return Ok(None);
@@ -3696,6 +3757,7 @@ pub fn lease_permits(
     trusted_issuers: Option<&HashSet<String>>,
     now_iso: &str,
 ) -> Result<bool> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); subject, credential);
     let now = rv::require_now(now_iso)?;
     let cred = match credential {
         Some(c) if c.is_object() && subject.is_object() => c,
@@ -3813,6 +3875,7 @@ pub fn verify_action_authorization(
     approver_set: Option<&HashSet<String>>,
     now_iso: &str,
 ) -> Result<(bool, Vec<String>)> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); approvals);
     verify_action_authorization_with(
         approvals,
         action_id,
@@ -3838,6 +3901,7 @@ pub fn verify_action_authorization_with(
     max_approval_seconds: i64,
     now_iso: &str,
 ) -> Result<(bool, Vec<String>)> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); approvals);
     if max_approval_seconds < 1 {
         return Err(CoreError::Json(
             "max_approval_seconds must be at least 1".into(),
@@ -4035,6 +4099,7 @@ pub fn verify_ownership_transfer(
     robot_did: Option<&str>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let v = match bound(
         credential,
         owner_keys,
@@ -4078,6 +4143,7 @@ pub fn verify_custody_chain(
     origin_owner: Option<&str>,
     now_iso: &str,
 ) -> Result<(bool, Option<String>)> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); transfers);
     rv::require_now(now_iso)?;
     if robot_did.is_empty() || origin_owner.is_none_or(str::is_empty) {
         return Ok((false, None));
@@ -4184,6 +4250,7 @@ pub fn verify_key_rotation(
     robot_did: Option<&str>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let now = rv::require_now(now_iso)?;
     let issuer = match rv::issuer_id(credential.get("issuer")) {
         Some(i) => i.to_string(),
@@ -4237,6 +4304,7 @@ pub fn verify_key_history(
     robot_did: Option<&str>,
     now_iso: &str,
 ) -> Result<(bool, Option<String>)> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); rotations);
     rv::require_now(now_iso)?;
     let origin = match multikey_raw(Some(&json!(origin_key_multibase))) {
         Some(o) => o,
@@ -4335,6 +4403,7 @@ pub fn verify_decommission(
     robot_did: Option<&str>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let now = rv::require_now(now_iso)?;
     let opts = VerifyOptions {
         trusted_issuers: trusted_authorities,
@@ -4838,6 +4907,7 @@ fn credential_satisfies(credential: &Value, requirement: &ProfileRequirement) ->
 /// satisfiedCount, totalCount, citations:{...},
 /// requirements:[{id, clause, title, satisfied, citation, citationNote?}]}`.
 pub fn check_conformance(credentials: &[Value], profile_id: &str) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credentials);
     check_conformance_for(credentials, profile_id, None)
 }
 
@@ -4850,6 +4920,7 @@ pub fn check_conformance_for(
     profile_id: &str,
     robot_did: Option<&str>,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credentials);
     let prof = conformance_profile(profile_id)
         .ok_or_else(|| CoreError::Json(format!("unknown conformance profile: {profile_id}")))?;
     if robot_did.is_some_and(str::is_empty) {
@@ -4918,6 +4989,7 @@ pub fn check_conformance_for(
 /// attestation. Every language canonicalizes identically, so the digest is the
 /// same byte string everywhere.
 pub fn report_digest(report: &Value) -> String {
+    crate::nesting::deep_guard!(String::new(); report);
     mb64(&Sha256::digest(jcs::canonicalize(report)))
 }
 
@@ -5017,6 +5089,7 @@ pub fn verify_conformance_attestation(
     trusted_issuers: Option<&HashSet<String>>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let now = rv::require_now(now_iso)?;
     let opts = VerifyOptions {
         trusted_issuers,
@@ -5151,6 +5224,7 @@ pub fn sign_pq(
     mldsa: &MlDsa44KeyPair,
     created: &str,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let ed_vm = pq_verification_method(credential);
     let ml_vm = pq_mldsa_verification_method(credential);
     hybrid::sign_dual(credential, ed25519_seed, mldsa, &ed_vm, &ml_vm, created)
@@ -5160,6 +5234,7 @@ pub fn sign_pq(
 /// holding an ML-DSA-44 proof. One proof object is never post-quantum (the
 /// earlier composite proof is refused by every verifier).
 pub fn is_pq(credential: &Value) -> bool {
+    crate::nesting::deep_guard!(false; credential);
     match credential.as_object().and_then(|o| o.get("proof")) {
         Some(Value::Array(proofs)) => proofs
             .iter()
@@ -5192,6 +5267,7 @@ pub fn verify_pq(
     ed25519_public_key: &[u8],
     mldsa44_public_key: &[u8],
 ) -> Result<bool> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let resolved_ml = coerce_mldsa44_public(mldsa44_public_key)?;
     verify_pq_proof_set(credential, ed25519_public_key, &resolved_ml)
 }
@@ -5208,6 +5284,7 @@ pub fn verify_robot_credential_keyed(
     expected_type: Option<&str>,
     now_iso: &str,
 ) -> Result<bool> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let ml = match mldsa44_keys {
         None => return verify_robot_credential(credential, ed_keys, None, expected_type, now_iso),
         Some(k) => k,
@@ -5248,6 +5325,7 @@ pub fn verify_robot_credential(
     expected_type: Option<&str>,
     now_iso: &str,
 ) -> Result<bool> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let now = rv::require_now(now_iso)?;
     if !credential.is_object() {
         return Ok(false);
@@ -5333,6 +5411,7 @@ pub fn migrate_to_pq(
     mldsa: &MlDsa44KeyPair,
     created: &str,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     sign_pq(credential, ed25519_seed, mldsa, created)
 }
 
@@ -5426,6 +5505,7 @@ pub fn verify_embodiment(
     body_hardware_roots: Option<&alloc::collections::BTreeMap<String, String>>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let v = match bound(
         credential,
         agent_keys,
@@ -5464,6 +5544,7 @@ pub fn verify_continuity_chain(
     body_hardware_roots: Option<&alloc::collections::BTreeMap<String, String>>,
     now_iso: &str,
 ) -> Result<(bool, Option<String>)> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); embodiments);
     rv::require_now(now_iso)?;
     let mut expected_from: Option<String> = origin_body.map(String::from);
     let mut current_body: Option<String> = origin_body.map(String::from);
@@ -5530,6 +5611,7 @@ fn windows_overlap(start_a: i128, end_a: Option<i128>, start_b: i128, end_b: Opt
 /// bodies whose windows overlap are a fork. Returns `(ok, conflict)` where
 /// conflict, when present, names the two conflicting bodies.
 pub fn check_no_fork(embodiments: &[Value]) -> Result<(bool, Option<ForkConflict>)> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); embodiments);
     let mut windows: Vec<(String, i128, Option<i128>)> = Vec::with_capacity(embodiments.len());
     for embodiment in embodiments {
         let subject = embodiment
@@ -5683,6 +5765,16 @@ impl ForkProgress {
 /// Check the next `embodiments` of a history (one segment) for forks and
 /// move `progress` past them.
 pub fn check_no_fork_segment(progress: &mut ForkProgress, embodiments: &[Value]) {
+    #[cfg(not(feature = "std"))]
+    if crate::nesting::Nested::nests_past(&embodiments, crate::nesting::NO_STD_MAX_NESTING) {
+        progress.failure = Some(ForkFailure::Malformed(progress.count));
+        return;
+    }
+    #[cfg(not(feature = "std"))]
+    if crate::nesting::Nested::nests_past(&embodiments, crate::nesting::NO_STD_MAX_NESTING) {
+        progress.failure = Some(ForkFailure::Malformed(progress.count));
+        return;
+    }
     for embodiment in embodiments {
         let i = progress.count;
         progress.count = progress.count.saturating_add(1);
@@ -6044,6 +6136,7 @@ pub fn verify_handoff(
     check: HandoffCheck<'_>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let now = rv::require_now(now_iso)?;
     let releaser_keys = rv::pin_if_keyless(
         check.releaser_keys.unwrap_or(receiver_keys),
@@ -6136,6 +6229,7 @@ pub fn verify_handoff_chain(
     require_release: bool,
     now_iso: &str,
 ) -> Result<(bool, Option<String>)> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); handoffs);
     rv::require_now(now_iso)?;
     if task_id.is_empty() || origin_actor.is_none_or(str::is_empty) {
         return Ok((false, None));
@@ -6198,6 +6292,7 @@ pub fn verify_handoff_chain(
 /// `at`. Returns `None` if no handoff had occurred yet or `at` is not a strict
 /// protocol time. `handoffs` is assumed in chain order.
 pub fn holder_at(handoffs: &[Value], at: &str) -> Option<String> {
+    crate::nesting::deep_guard!(None; handoffs);
     let when = crate::time::parse_protocol_time_ns(at).ok()?;
     let mut holder: Option<String> = None;
     for handoff in handoffs {
@@ -6229,6 +6324,7 @@ pub struct ConditionChange {
 /// the condition never changed. Handoffs without a condition are skipped for the
 /// comparison.
 pub fn locate_condition_change(handoffs: &[Value]) -> Option<ConditionChange> {
+    crate::nesting::deep_guard!(None; handoffs);
     let mut prev_condition: Option<String> = None;
     let mut prev_holder: Option<String> = None;
     for handoff in handoffs {
@@ -6348,6 +6444,7 @@ pub fn verify_access_grant(
     trusted_operators: Option<&HashSet<String>>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let now = rv::require_now(now_iso)?;
     let opts = VerifyOptions {
         trusted_issuers: trusted_operators,
@@ -6467,6 +6564,7 @@ pub fn authorize_access(
     replay: RequestReplay<'_>,
     now_iso: &str,
 ) -> Result<AuthorizeResult> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); grant, request);
     let current = rv::require_now(now_iso)?;
     let mut reasons: Vec<String> = Vec::new();
 
@@ -6555,6 +6653,7 @@ pub fn authorize_access(
 /// subset of the operations, and the same zone (or the parent had no zone). A
 /// sub-grant may only narrow, never widen, the access it inherits.
 pub fn attenuates_grant(parent: &Value, child: &Value) -> bool {
+    crate::nesting::deep_guard!(false; parent, child);
     let p = parent.get("credentialSubject");
     let c = child.get("credentialSubject");
     let p_resource = p.and_then(|s| s.get("resource")).and_then(|v| v.as_str());
@@ -6761,6 +6860,7 @@ pub fn verify_fused_attestation(
     fused_output: Option<&[u8]>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let v = match bound(
         credential,
         keys,
@@ -6817,6 +6917,7 @@ pub struct FusionInputsResult {
 /// do not appear as a recorded frame, so a dropped or substituted fused input is
 /// named rather than hidden.
 pub fn verify_fusion_inputs(credential: &Value, log_entries: &[Value]) -> FusionInputsResult {
+    crate::nesting::deep_guard!(FusionInputsResult { ok: false, missing: Vec::new() }; credential, log_entries);
     let recorded: HashSet<&str> = log_entries
         .iter()
         .filter_map(|e| e.get("frameHash").and_then(|v| v.as_str()))
@@ -6953,6 +7054,7 @@ pub fn verify_wear_attestation(
     keys: Keys<'_>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let v = match bound(
         credential,
         keys,
@@ -6979,6 +7081,7 @@ pub fn verify_wear_chain(
     keys: Keys<'_>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); attestations);
     rv::require_now(now_iso)?;
     if attestations.is_empty() {
         return Ok(None);
@@ -7030,6 +7133,7 @@ pub fn verify_wear_chain(
 /// broader on any dimension), so the same attenuation check the rest of Vouch uses
 /// accepts it. A wear level of 0 returns the caps unchanged.
 pub fn attenuate_for_wear(scope: &Value, wear_level: f64) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); scope);
     // `contains` is false for NaN, so a NaN wear level is refused here rather
     // than turning every cap into NaN (which a NaN-unaware check would ignore).
     if !(0.0..=1.0).contains(&wear_level) {
@@ -7170,6 +7274,7 @@ pub fn verify_consent_token(
     robot_did: &str,
     now_iso: &str,
 ) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); token);
     let v = match bound(
         token,
         bystander_keys,
@@ -7299,6 +7404,7 @@ pub fn verify_consent_evidence(
     bystander_keys: Option<&[BystanderKey]>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); evidence);
     let v = match bound(
         evidence,
         robot_keys,

@@ -212,6 +212,7 @@ pub fn verify(
     now_iso: &str,
     clock_skew_seconds: i64,
 ) -> Result<VerifyResult> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let is_authority_state = match credential.get("type") {
         // Every entry must be a string, as the reference requires.
         Some(Value::Array(arr)) => {
@@ -268,6 +269,7 @@ pub fn verify(
 /// deciding which of two credentials is newer; never a substitute for `verify`.
 /// The epoch is a whole number from 0 to 2^53 - 1.
 pub fn read_authority_epoch(credential: &Value) -> Result<i64> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     credential
         .get("credentialSubject")
         .and_then(|s| s.get("authorityEpoch"))
@@ -277,6 +279,7 @@ pub fn read_authority_epoch(credential: &Value) -> Result<i64> {
 
 /// Read `credentialSubject.status` without verifying the proof.
 pub fn read_authority_status(credential: &Value) -> Result<String> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     credential
         .get("credentialSubject")
         .and_then(|s| s.get("status"))
@@ -430,6 +433,7 @@ pub fn parse_authority_state_text(text: &str) -> Result<Value> {
 /// [`crate::grant_chain::grant_digest`]. Errors when the credential is not a
 /// JSON object.
 pub fn authority_state_digest(credential: &Value) -> Result<String> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let Some(obj) = credential.as_object() else {
         return Err(CoreError::Json(
             "an AuthorityState must be a JSON object".into(),
@@ -537,6 +541,7 @@ impl AuthorityStatePassport {
 /// raw Ed25519 key, or null for a did:key} or a list of did:key DIDs. See
 /// [`trusted_authority_keys`].
 pub fn trusted_authorities_from_json(value: &Value) -> Result<BTreeMap<String, Vec<u8>>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); value);
     use base64::{engine::general_purpose::STANDARD, Engine};
     let mut entries: Vec<(String, Option<Vec<u8>>)> = Vec::new();
     match value {
@@ -576,6 +581,7 @@ pub fn trusted_authorities_from_json(value: &Value) -> Result<BTreeMap<String, V
 /// A voucher's authority record as JSON ({digest, epoch, status, issuer}), or
 /// null.
 pub fn voucher_authority_json(voucher: &Value) -> Value {
+    crate::nesting::deep_guard!(Value::Null; voucher);
     match voucher_authority(voucher) {
         Some(a) => json!({
             "digest": a.digest,
@@ -611,6 +617,7 @@ pub fn verify_authority_state_bound(
     now_iso: &str,
     clock_skew_seconds: i64,
 ) -> Result<Option<AuthorityStatePassport>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     crate::time::check_clock_skew(clock_skew_seconds)?;
     if trusted_authorities.is_some_and(BTreeMap::is_empty) {
         return Err(empty_trusted_authorities());
@@ -714,6 +721,7 @@ pub const VOUCHER_AUTHORITY_FIELDS: [&str; 4] = [
 /// `voucher_malformed:<problem>`. The epoch's own range is checked apart, as
 /// for any voucher epoch.
 pub fn voucher_authority_problem(subject: &Value) -> Option<String> {
+    crate::nesting::deep_guard!(Some(crate::nesting::TOO_DEEP.into()); subject);
     let obj = subject.as_object()?;
     let present: Vec<&str> = VOUCHER_AUTHORITY_FIELDS
         .iter()
@@ -748,6 +756,7 @@ pub struct VoucherAuthority {
 /// `authorityStateDigest` (a state the validator verified). Read only after
 /// the voucher verified.
 pub fn voucher_authority(voucher: &Value) -> Option<VoucherAuthority> {
+    crate::nesting::deep_guard!(None; voucher);
     let subject = voucher.get("credentialSubject")?;
     let obj = subject.as_object()?;
     if voucher_authority_problem(subject).is_some() || !obj.contains_key("authorityStateDigest") {
@@ -764,6 +773,7 @@ pub fn voucher_authority(voucher: &Value) -> Option<VoucherAuthority> {
 /// The epoch a verifier may take from a voucher for Authority Freshness: the
 /// recorded one, or None for a voucher without the four authority fields.
 pub fn voucher_authority_epoch(voucher: &Value) -> Option<i64> {
+    crate::nesting::deep_guard!(None; voucher);
     voucher_authority(voucher).map(|a| a.epoch)
 }
 
@@ -790,6 +800,7 @@ pub fn check_attached_authority_state(
     now_iso: &str,
     clock_skew_seconds: i64,
 ) -> Result<core::result::Result<AuthorityStatePassport, &'static str>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); state, voucher);
     crate::time::check_clock_skew(clock_skew_seconds)?;
     if trusted_authorities.is_empty() {
         return Err(empty_trusted_authorities());
@@ -833,6 +844,7 @@ pub fn check_attached_authority_state_text(
     now_iso: &str,
     clock_skew_seconds: i64,
 ) -> Result<core::result::Result<AuthorityStatePassport, &'static str>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); voucher);
     crate::time::check_clock_skew(clock_skew_seconds)?;
     if trusted_authorities.is_empty() {
         return Err(empty_trusted_authorities());
@@ -1027,6 +1039,7 @@ pub fn evaluate_authority_freshness_with(
 /// "policy" ({tier: {enforceEpoch, requireLiveCosign}}) replaces the default
 /// rules; without it the default rules apply. Null members are unknown.
 pub fn freshness_json(req: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); req);
     let epoch = |name: &str| -> Result<Option<i64>> {
         match req.get(name).filter(|v| !v.is_null()) {
             None => Ok(None),
@@ -1109,6 +1122,7 @@ pub fn freshness_json(req: &Value) -> Result<Value> {
 /// - "readEpoch" / "readStatus" {credential (JSON text)} to the value;
 /// - "freshnessRule" {tier} to {enforceEpoch, requireLiveCosign}.
 pub fn rules_json(req: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); req);
     let text = |name: &str| {
         req.get(name)
             .and_then(Value::as_str)

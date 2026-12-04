@@ -36,6 +36,7 @@ pub struct BuildCredentialOptions {
 /// Validate that `intent` carries the REQUIRED non-empty action/target/resource
 /// (Specification 5.4.1).
 pub fn validate_intent(intent: &Value) -> Result<()> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); intent);
     let obj = intent
         .as_object()
         .ok_or_else(|| CoreError::Json("intent must be an object".into()))?;
@@ -193,6 +194,7 @@ pub fn issuer_did(credential: &Value) -> Option<&str> {
 /// DID (the part before '#' equals the issuer DID). Applies to every member of
 /// a proof set.
 pub fn proof_bound_to_issuer(proof: &Value, issuer: &str) -> bool {
+    crate::nesting::deep_guard!(false; proof);
     let Some(p) = proof.as_object() else {
         return false;
     };
@@ -208,6 +210,7 @@ pub fn proof_bound_to_issuer(proof: &Value, issuer: &str) -> bool {
 /// Refuse a credential whose `credentialSubject.vouchVersion` is missing or
 /// not one of [`SUPPORTED_VOUCH_VERSIONS`].
 pub fn check_vouch_version(credential: &Value) -> Result<()> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let version = credential
         .get("credentialSubject")
         .and_then(|s| s.get("vouchVersion"));
@@ -228,6 +231,7 @@ pub fn check_vouch_version(credential: &Value) -> Result<()> {
 /// credential is for (Specification 5.4.1); relative names such as
 /// "reports/q3.txt" are valid, so no URI syntax is required.
 pub fn check_intent_resource(credential: &Value) -> Result<()> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let resource = credential
         .get("credentialSubject")
         .and_then(|s| s.get("intent"))
@@ -245,6 +249,7 @@ pub fn check_intent_resource(credential: &Value) -> Result<()> {
 /// "VerifiableCredential" and "VouchCredential", and `credentialSubject` and
 /// its `intent` are objects.
 pub fn check_envelope(credential: &Value) -> Result<()> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let ctx_ok = credential
         .get("@context")
         .and_then(|c| c.as_array())
@@ -394,6 +399,7 @@ pub fn verify(
     now_iso: &str,
     clock_skew_seconds: i64,
 ) -> Result<VerifyResult> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let opts = crate::delegation::ChainOptions::default();
     Ok(verify_explained(
         credential,
@@ -415,6 +421,7 @@ pub fn verify_with_roots(
     clock_skew_seconds: i64,
     trusted_roots: &[String],
 ) -> Result<VerifyResult> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let opts = crate::delegation::ChainOptions {
         trusted_roots: Some(trusted_roots),
         ..Default::default()
@@ -442,6 +449,7 @@ pub fn verify_explained(
     clock_skew_seconds: i64,
     opts: &crate::delegation::ChainOptions,
 ) -> Result<(VerifyResult, Option<String>)> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     verify_with_keys(
         credential,
         raw_public_key,
@@ -496,7 +504,7 @@ pub fn verify_with_keys(
     clock_skew_seconds: i64,
     opts: &crate::delegation::ChainOptions,
 ) -> Result<(VerifyResult, Option<String>)> {
-    crate::nesting::check_value(credential)?;
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     check_clock_skew(clock_skew_seconds)?;
     if let Some(ml) = mldsa44_key {
         if ml.len() != crate::pq::MLDSA44_PUBLIC_LEN {
@@ -701,6 +709,7 @@ pub fn verify_with_did_webvh_log(
     clock_skew_seconds: i64,
     opts: &crate::delegation::ChainOptions,
 ) -> Result<DidWebvhVerifyOutcome> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     check_clock_skew(clock_skew_seconds)?;
     parse_protocol_time_ns(now_iso)?;
     let issuer = issuer_did(credential)
@@ -754,6 +763,7 @@ pub fn verify_with_did_webvh_log(
 /// [`verify_request_json_with_clock`], with did:webvh logs checked against
 /// the system clock.
 pub fn verify_request_json(request: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     verify_request_json_with_clock(request, crate::did_webvh::LogClock::System)
 }
 
@@ -791,6 +801,7 @@ pub fn verify_request_json_with_clock(
     request: &Value,
     clock: crate::did_webvh::LogClock,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     use crate::did_webvh::{base64_decode, grant_log_json, read_chain_request, request_object};
 
     let mut allowed = vec![
@@ -903,6 +914,7 @@ fn proof_shape_verifies(
 /// valid, and neither is a proof past its own `expires`. Errors on a missing
 /// or malformed time and on a skew outside 0..120 seconds.
 pub fn verify_temporal(credential: &Value, now_iso: &str, clock_skew_seconds: i64) -> Result<bool> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let skew = check_clock_skew(clock_skew_seconds)?;
     let obj = credential
         .as_object()
@@ -988,6 +1000,10 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(
+        not(feature = "std"),
+        ignore = "member order follows insertion only with std"
+    )]
     fn sub_grant_names_its_parent_one_way_only() {
         let digest = "uEiCJcGBDXiN3XLgg5yQXBbX0UV019vMoX1n9_Ttuka1VAQ";
         let sub = build_sub_grant(&opts(), digest).unwrap();

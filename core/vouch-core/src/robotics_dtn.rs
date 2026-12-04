@@ -104,6 +104,7 @@ pub fn evaluate_freshness(
     now_iso: &str,
     budget_override: Option<i64>,
 ) -> Result<FreshnessVerdict> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); snapshot);
     let tier = tier_or_critical(tier).to_string();
     let budget = budget_override.unwrap_or_else(|| default_staleness_budget_seconds(&tier));
     let now_epoch = iso_to_epoch_seconds(now_iso)
@@ -162,6 +163,7 @@ pub fn verify_status_list_signature(
     now_iso: &str,
     clock_skew_seconds: i64,
 ) -> Result<bool> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); status_list);
     let now = rv::require_now(now_iso)?;
     if !(0..=120).contains(&clock_skew_seconds) {
         return Err(CoreError::Json(
@@ -239,6 +241,7 @@ pub fn evaluate_snapshot_freshness(
     budget_override: Option<i64>,
     clock_skew_seconds: i64,
 ) -> Result<FreshnessVerdict> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential_status, snapshot);
     let mut note = "";
     let mut usable = snapshot;
     if let Some(snap) = snapshot {
@@ -371,6 +374,7 @@ pub fn epoch_acceptable(
     max_epoch_gap: Option<i64>,
     seen_epoch: Option<i64>,
 ) -> Result<bool> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); epoch);
     if verifier_epoch < 0 {
         return Err(CoreError::Json(
             "verifier_epoch must be a non-negative integer".into(),
@@ -395,6 +399,7 @@ pub fn nonce_acceptable(
     expected_nonce: Option<&str>,
     seen_nonces: Option<&HashSet<String>>,
 ) -> Result<bool> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); nonce);
     if expected_nonce.is_none() && seen_nonces.is_none() {
         return Err(CoreError::Json(
             "pass expected_nonce or a seen_nonces set (replay protection)".into(),
@@ -450,6 +455,7 @@ pub fn verify_freshness_token(
     replay: &mut Replay<'_>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); token);
     if expected_subject.is_empty() {
         return Err(CoreError::Json("expected_subject is required".into()));
     }
@@ -645,6 +651,7 @@ pub fn verify_presence_attestation(
     replay: &mut Replay<'_>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); attestation);
     if !max_tolerance_m.is_finite() {
         return Err(CoreError::Json(
             "max_tolerance_m must be a finite number".into(),
@@ -694,6 +701,7 @@ pub fn verify_presence_attestation(
 
 /// True if `position` lies inside the region predicate (sphere / box / altitudeBand).
 pub fn region_contains(region: &Value, position: [f64; 3]) -> Result<bool> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); region);
     let kind = region.get("type").and_then(|v| v.as_str());
     match kind {
         Some("sphere") => {
@@ -741,6 +749,7 @@ pub fn region_contains(region: &Value, position: [f64; 3]) -> Result<bool> {
 /// True if `child` is fully contained in `parent` (a valid shrink-only sub-region).
 /// A type mismatch is not a valid attenuation and returns false.
 pub fn region_attenuates(parent: &Value, child: &Value) -> Result<bool> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); parent, child);
     let pk = parent.get("type").and_then(|v| v.as_str());
     let ck = child.get("type").and_then(|v| v.as_str());
     if pk != ck {
@@ -805,6 +814,7 @@ pub fn build_geoscoped_grant(
     parent_grant_id: Option<&str>,
     created: &str,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); region, physical_scope);
     if grant_id.is_empty() {
         return Err(CoreError::Json("grant_id is required".into()));
     }
@@ -843,6 +853,7 @@ pub fn verify_geoscoped_grant(
     parent_region: Option<&Value>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential, parent_region);
     let _bound = match bound_typed(credential, public_key, GEOSCOPED_GRANT_TYPE, now_iso)? {
         Some(v) => v,
         None => return Ok(None),
@@ -865,6 +876,7 @@ pub fn verify_geoscoped_grant(
 
 /// Whether a verified geoscoped grant permits action at `position`.
 pub fn geoscope_permits(subject: &Value, position: [f64; 3]) -> bool {
+    crate::nesting::deep_guard!(false; subject);
     match subject.get("region") {
         Some(region) => region_contains(region, position).unwrap_or(false),
         None => false,
@@ -1038,6 +1050,7 @@ pub fn kinematically_reachable(
     prior_velocity: Option<[f64; 3]>,
     tolerance_m: f64,
 ) -> Result<bool> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); envelope);
     if elapsed_seconds < 0.0 {
         return Err(CoreError::Json(
             "elapsed_seconds must be non-negative".into(),
@@ -1119,6 +1132,7 @@ pub fn verify_range_observation(
     observer_keys: Keys<'_>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); observation);
     bound_role(
         observation,
         observer_keys,
@@ -1294,6 +1308,7 @@ pub fn verify_beam_presence(
     replay: &mut Replay<'_>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); attestation);
     let subject = match bound_subject(attestation, keys, BEAM_PRESENCE_TYPE, now_iso)? {
         Some(s) => s,
         None => return Ok(None),
@@ -1366,6 +1381,7 @@ pub fn verify_conditional_revocation(
     authority_keys: Keys<'_>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let subject = match bound_subject(
         credential,
         authority_keys,
@@ -1428,6 +1444,7 @@ pub fn conditional_revocation_active(
     authority_did: Option<&str>,
     verified_renewals: &[VerifiedPair],
 ) -> Result<bool> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); subject);
     let deadline = rv::strict_int(subject.get("deadlineEpoch"))
         .ok_or_else(|| CoreError::Json("subject missing integer deadlineEpoch".into()))?;
     if current_epoch <= deadline {
@@ -1579,6 +1596,7 @@ pub fn verify_validity_witness(
     seen_epoch: Option<i64>,
     now_iso: &str,
 ) -> Result<(bool, Option<i64>)> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); witness, signed_root);
     if credential_id.is_empty() {
         return Err(CoreError::Json("credential_id is required".into()));
     }
@@ -1785,6 +1803,7 @@ impl SparseMerkleTree {
 
 /// Verify a non-membership proof against `root` (assuming an empty leaf: not revoked).
 pub fn verify_non_revocation_proof(credential_id: &str, proof: &Value, root: &[u8; 32]) -> bool {
+    crate::nesting::deep_guard!(false; proof);
     let key = smt_key(credential_id);
     let bitmap = match proof
         .get("bitmap")
@@ -1889,6 +1908,7 @@ pub fn verify_non_revocation(
     seen_epoch: Option<i64>,
     now_iso: &str,
 ) -> Result<(bool, Option<i64>)> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); proof, signed_root_credential);
     if credential_id.is_empty() {
         return Err(CoreError::Json("credential_id is required".into()));
     }
@@ -1974,6 +1994,7 @@ pub fn verify_distress_attestation(
     observer_keys: Keys<'_>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); attestation);
     bound_role(
         attestation,
         observer_keys,
@@ -2058,6 +2079,7 @@ pub fn build_trust_state_update(
     failure_domain: &str,
     created: &str,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); change);
     if scope.is_empty() || failure_domain.is_empty() {
         return Err(CoreError::Json("scope and failure_domain required".into()));
     }
@@ -2081,6 +2103,7 @@ pub fn verify_trust_state_update(
     anchor_keys: Keys<'_>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); update);
     bound_role(update, anchor_keys, TRUST_STATE_UPDATE_TYPE, now_iso, "id")
 }
 
@@ -2109,6 +2132,7 @@ pub fn accept_trust_state_update(
     accepted: Option<&mut HashSet<(String, i64)>>,
     now_iso: &str,
 ) -> Result<bool> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); updates);
     if threshold == 0 {
         return Err(CoreError::Json(
             "threshold must be a positive integer".into(),
@@ -2268,6 +2292,7 @@ pub fn verify_key_continuity(
     reissued_credential: &Value,
     now_iso: &str,
 ) -> Result<bool> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); predelegation, approvals, superseded_credential, reissued_credential);
     let now = rv::require_now(now_iso)?;
     let pre = match rv::verify_robotics_credential(
         predelegation,
@@ -2368,6 +2393,7 @@ pub fn preserves_or_narrows(
     reissued: &Value,
     authority_did: Option<&str>,
 ) -> bool {
+    crate::nesting::deep_guard!(false; original, reissued);
     let (o_top, r_top) = match (original.as_object(), reissued.as_object()) {
         (Some(o), Some(r)) => (o, r),
         _ => return false,
@@ -2550,6 +2576,7 @@ pub fn verify_time_quality_attestation(
     expected_subject: Option<&str>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); attestation);
     let subject = match verify_node_attestation(
         attestation,
         keys,
@@ -2570,6 +2597,7 @@ pub fn verify_time_quality_attestation(
     Ok(Some(subject))
 }
 pub fn time_quality_permits(subject: &Value, tier: &str, budget_override: Option<f64>) -> bool {
+    crate::nesting::deep_guard!(false; subject);
     let unc = match rv::finite_number(subject.get("uncertaintyS")) {
         Some(u) if u >= 0.0 => u,
         _ => return false,
@@ -2585,6 +2613,7 @@ pub fn time_quality_permits(subject: &Value, tier: &str, budget_override: Option
 /// thresholds strictly ascending, each scope well-formed and an attenuation of
 /// the one before (narrow only).
 pub fn schedule_problem(steps: Option<&Value>) -> Option<&'static str> {
+    crate::nesting::deep_guard!(Some(crate::nesting::TOO_DEEP); steps);
     let arr = match steps.and_then(|v| v.as_array()) {
         Some(a) if !a.is_empty() => a,
         _ => return Some("steps must be a non-empty list"),
@@ -2620,6 +2649,7 @@ pub fn build_autonomy_schedule(
     steps: &Value,
     created: &str,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); steps);
     if let Some(problem) = schedule_problem(Some(steps)) {
         return Err(CoreError::Json(problem.into()));
     }
@@ -2645,6 +2675,7 @@ pub fn verify_autonomy_schedule(
     expected_subject: &str,
     now_iso: &str,
 ) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); schedule);
     if expected_subject.is_empty() {
         return Err(CoreError::Json("expected_subject is required".into()));
     }
@@ -2666,6 +2697,7 @@ pub fn select_envelope(
     staleness_epochs: i64,
     hold_last: bool,
 ) -> Option<Value> {
+    crate::nesting::deep_guard!(None; schedule_subject);
     if schedule_problem(schedule_subject.get("steps")).is_some() || staleness_epochs < 0 {
         return None;
     }
@@ -2687,6 +2719,7 @@ pub fn autonomy_permits(
     action: &PhysicalAction,
     hold_last: bool,
 ) -> bool {
+    crate::nesting::deep_guard!(false; schedule_subject);
     match select_envelope(schedule_subject, staleness_epochs, hold_last) {
         Some(scope) => check_physical_action(&scope, action).ok,
         None => false,
@@ -2703,6 +2736,7 @@ pub fn build_integrity_risk_attestation(
     prev_hash: Option<&str>,
     created: &str,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); metrics);
     if !(cumulative_risk.is_finite() && cumulative_risk >= 0.0) {
         return Err(CoreError::Json(
             "cumulative_risk must be finite and non-negative".into(),
@@ -2732,6 +2766,7 @@ pub fn build_integrity_risk_attestation(
 /// Multibase SHA-256 of the JCS form of a signed integrity attestation (the
 /// `prevHash` link).
 pub fn integrity_attestation_hash(attestation: &Value) -> String {
+    crate::nesting::deep_guard!(String::new(); attestation);
     mb64(&Sha256::digest(crate::jcs::canonicalize(attestation)))
 }
 /// Verify an integrity-risk attestation with the same binding, epoch and
@@ -2744,6 +2779,7 @@ pub fn verify_integrity_risk_attestation(
     expected_subject: Option<&str>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); attestation);
     let subject = match verify_node_attestation(
         attestation,
         keys,
@@ -2774,6 +2810,7 @@ pub fn verify_integrity_chain(
     max_epoch_gap: Option<i64>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); attestations);
     verify_integrity_chain_since(
         attestations,
         keys,
@@ -2805,6 +2842,7 @@ pub fn verify_integrity_chain_since(
     seen_epoch: Option<i64>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); attestations);
     if attestations.is_empty() {
         return Ok(None);
     }
@@ -2893,6 +2931,7 @@ pub fn build_perception_claim(
     epoch: i64,
     created: &str,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); value);
     if scene_nonce.is_empty() || feature.is_empty() {
         return Err(CoreError::Json("scene_nonce and feature required".into()));
     }
@@ -2916,6 +2955,7 @@ pub fn verify_perception_claim(
     keys: Keys<'_>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); claim);
     bound_role(claim, keys, PERCEPTION_CLAIM_TYPE, now_iso, "id")
 }
 fn value_distance(a: &Value, b: &Value) -> Option<f64> {
@@ -3070,6 +3110,7 @@ pub fn verify_interaction_attestation(
     attestor_keys: Keys<'_>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); attestation);
     bound_role(
         attestation,
         attestor_keys,
@@ -3148,6 +3189,7 @@ pub fn bind_credential_to_bundle(
     valid_window: Option<(&str, &str)>,
     created: &str,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); intent);
     if bundle_id.is_empty() || payload_hash.is_empty() {
         return Err(CoreError::Json(
             "bundle_id and payload_hash required".into(),
@@ -3187,6 +3229,7 @@ pub fn verify_bundle_trust(
     replay: &mut Replay<'_>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); bundle_credential);
     let subject = match bound_role(
         bundle_credential,
         originator_keys,
@@ -3239,6 +3282,7 @@ pub fn verify_custody_transfer(
     custodian_keys: Keys<'_>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); transfer);
     bound_role(
         transfer,
         custodian_keys,

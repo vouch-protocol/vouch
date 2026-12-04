@@ -225,6 +225,7 @@ fn public_json(pair: &SlhDsa128KeyPair) -> Result<Value> {
 /// `{"publicKey", "secretKey"}` (standard base64: 32 and 64 bytes) and
 /// `"publicKeyMultibase"` (the Multikey, "u" plus base64url).
 pub fn generate_json(request: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     request_object(request, &[])?;
     let pair = SlhDsa128KeyPair::generate()?;
     let mut out = public_json(&pair)?;
@@ -238,6 +239,7 @@ pub fn generate_json(request: &Value) -> Result<Value> {
 /// to `{"publicKey", "publicKeyMultibase"}`. A secret key that does not hold
 /// its own public key is refused ([`SlhDsa128KeyPair::from_secret`]).
 pub fn public_key_json(request: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let obj = request_object(request, &["secretKey"])?;
     let secret = Zeroizing::new(b64_member(obj, "secretKey")?);
     public_json(&SlhDsa128KeyPair::from_secret(&secret)?)
@@ -248,6 +250,7 @@ pub fn public_key_json(request: &Value) -> Result<Value> {
 /// two signatures over one message differ. The secret key must hold its own
 /// public key.
 pub fn sign_json(request: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let obj = request_object(request, &["secretKey", "message"])?;
     let secret = Zeroizing::new(b64_member(obj, "secretKey")?);
     let message = b64_member(obj, "message")?;
@@ -278,6 +281,7 @@ pub fn sign_json_text(mut request: String) -> Result<Value> {
 /// never an error, so a caller cannot mistake a malformed input for a
 /// failure to ask.
 pub fn verify_json(request: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let obj = request_object(
         request,
         &["publicKey", "publicKeyMultibase", "message", "signature"],

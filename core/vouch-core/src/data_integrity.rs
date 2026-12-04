@@ -94,7 +94,7 @@ fn proof_configuration(
 /// SHA-256 of the canonical proof configuration, joined with SHA-256 of the
 /// canonical unsecured document. This is the value that gets signed.
 pub fn hash_data(credential: &Value, unsigned: &Map<String, Value>) -> Result<[u8; 64]> {
-    crate::nesting::check_value(credential)?;
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential, unsigned);
     let document = unsecured_document(credential)?;
     let config = proof_configuration(&document, unsigned)?;
 
@@ -112,6 +112,7 @@ pub fn hash_data(credential: &Value, unsigned: &Map<String, Value>) -> Result<[u
 /// issued before the Data Integrity alignment continue to verify. Never used for
 /// new proofs.
 pub fn legacy_proof_digest(credential: &Value, unsigned: &Map<String, Value>) -> Result<[u8; 32]> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential, unsigned);
     let mut with_proof = credential.clone();
     with_proof
         .as_object_mut()
@@ -129,6 +130,7 @@ pub fn build_proof(
     raw_private_seed: &[u8],
     opts: &BuildProofOptions,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let kp = Ed25519KeyPair::from_seed_slice(raw_private_seed)?;
     let mut proof = unsigned_proof(opts);
     let signing_input = hash_data(credential, &proof)?;
@@ -145,6 +147,7 @@ pub fn sign(
     raw_private_seed: &[u8],
     opts: &BuildProofOptions,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let proof = build_proof(credential, raw_private_seed, opts)?;
     let mut signed = credential.clone();
     signed
@@ -164,7 +167,7 @@ pub fn sign(
 /// binding) so a credential cannot claim one method while being signed by
 /// another key you happen to trust.
 pub fn verify_proof(credential: &Value, raw_public_key: &[u8]) -> Result<bool> {
-    crate::nesting::check_value(credential)?;
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let obj = credential
         .as_object()
         .ok_or_else(|| CoreError::Json("credential must be a JSON object".into()))?;
@@ -227,6 +230,7 @@ pub fn decode_ed25519_proof_value(proof_value: &str) -> Result<Vec<u8>> {
 /// document's, so a proof `@context` that differs from the document's would be
 /// an unsigned field. Such a proof is refused.
 pub fn proof_context_matches(document: &Value, proof: &Map<String, Value>) -> bool {
+    crate::nesting::deep_guard!(false; document, proof);
     // A document with no @context reads as null, as in the reference.
     match proof.get("@context") {
         None => true,
@@ -236,6 +240,7 @@ pub fn proof_context_matches(document: &Value, proof: &Map<String, Value>) -> bo
 
 /// Convenience: derive the public key from a seed and verify (for self-checks).
 pub fn verify_with_seed(credential: &Value, raw_private_seed: &[u8]) -> Result<bool> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let kp = Ed25519KeyPair::from_seed_slice(raw_private_seed)?;
     verify_proof(credential, &kp.public_key())
 }
@@ -245,6 +250,7 @@ pub fn verify_with_seed(credential: &Value, raw_private_seed: &[u8]) -> Result<b
 /// the key is bound to the method the proof claims (see the SECURITY note on
 /// [`verify_proof`]).
 pub fn proof_verification_method(credential: &Value) -> Result<String> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     credential
         .as_object()
         .and_then(|o| o.get("proof"))
