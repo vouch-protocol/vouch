@@ -3035,7 +3035,9 @@ Before the agent starts, \`VOUCH_*\` environment variables that carry key materi
 
 ## What else is refused
 
-A small system call filter refuses what Landlock does not check: changing a file's owner or extended attributes (and io_uring), btrfs and bcachefs subvolume commands, fscrypt key changes, file controls that change a file through a read-only descriptor, System V IPC, POSIX message queues and the kernel keyring. 32-bit programs do not run inside the fence.
+A small system call filter refuses what Landlock does not check: changing a file's owner or extended attributes (and io_uring), btrfs and bcachefs subvolume commands, fscrypt key changes, file controls that change a file through a read-only descriptor, System V IPC, POSIX message queues, the kernel keyring, and signal-driven I/O, through which the kernel would signal any process the agent names. 32-bit programs do not run inside the fence.
+
+Each run has a supervisor process of its own that starts the agent and, when the agent ends, stops everything it left running, and only that. Started from a terminal, the agent gets a terminal of its own that \`vouch run\` closes when the agent ends, so nothing it started can read what you type afterwards.
 
 Local services stay closed by default (on x86-64 and 64-bit Arm; on other machines \`vouch run\` asks for \`--allow-local-services\`). The agent makes no Unix sockets other than connected pairs, and none handed in on its standard streams, and \`SSH_AUTH_SOCK\`, \`DBUS_SESSION_BUS_ADDRESS\` and \`GPG_AGENT_INFO\` are removed from its environment, because the session bus or an SSH or GPG agent could act for it outside the fence. \`--allow-local-services\` opens them for an agent you trust with them. On Linux 6.12 and newer the fence also keeps signals inside it.
 
@@ -3044,7 +3046,9 @@ Local services stay closed by default (on x86-64 and 64-bit Arm; on other machin
 - The network: the agent can connect to any host and port, including services on this machine that listen on a TCP port.
 - The permission bits and times of any file the agent can name, inside the fence or not. Build tools, git and archivers need them.
 - What files look like from outside: size, times, owner and link targets of a path the agent names, and the names of files changing in a folder it watches with inotify.
-- The workspace's git files. Git runs commands named in a repository's files the next time you use it there, outside the fence. When the agent ends, \`vouch run\` stops any process the agent left running, then says if the agent changed any of them (its git folders, \`.gitmodules\`, and the hooks folder and included files its configuration names in the workspace), and the report lists them as \`gitChanged\`.
+- The workspace's git files. Git runs commands named in a repository's files the next time you use it there, outside the fence. When the agent ends, \`vouch run\` stops any process the agent left running, then says if the agent changed any of them (its git folders, \`.gitmodules\`, and the hooks folder and included files its configuration names in the workspace), and the report lists them as \`gitChanged\`. If the check cannot finish, \`vouch run\` says to treat them as changed.
+
+An environment variable that points outside the fence, such as \`PYTHONPATH\` naming a source checkout, makes the programs that follow it fail there: unset it for the agent, or add the folder with \`--rx\`.
 
 Git reads your \`~/.gitconfig\`, which is outside the fence: set \`GIT_CONFIG_GLOBAL=/dev/null\` for the agent, or add \`--ro ~/.gitconfig\`. Python's \`multiprocessing\` Manager and \`forkserver\` start method need Unix sockets: use \`multiprocessing.set_start_method("fork")\` or \`--allow-local-services\`.
 

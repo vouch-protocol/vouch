@@ -1410,6 +1410,7 @@ def test_git_redirects_and_nested_repositories_are_watched(layout):
         ".git/modules/sub/config",
         ".gitconfig",
         ".husky/pre-commit",
+        "tools/.git",
         "tools/.git/config",
     ]
 
@@ -1486,8 +1487,13 @@ def test_without_a_filter_local_services_must_be_allowed(layout, monkeypatch):
 
 @requires_fence
 def test_who_the_user_is_and_which_system_this_is_can_be_read(layout):
-    """whoami, ssh, id and python -m venv read these; they hold no secrets."""
-    names = [p for p in ("/etc/passwd", "/etc/group", "/etc/os-release") if os.path.exists(p)]
+    """whoami, ssh, id, python -m venv and mimetypes read these; they hold no
+    secrets."""
+    names = [
+        p
+        for p in ("/etc/passwd", "/etc/group", "/etc/os-release", "/etc/mime.types")
+        if os.path.exists(p)
+    ]
     code, results = run_agent(
         layout,
         "\n".join("probe(%r, lambda: len(read(%r)) > 0)" % (p, p) for p in names) + "\n",
@@ -1495,3 +1501,296 @@ def test_who_the_user_is_and_which_system_this_is_can_be_read(layout):
     assert code == 0
     for name in names:
         assert results[name] == ["ok", True], (name, results)
+
+
+# --------------------------------------------------------------------------
+# Signal-driven I/O, the per-run supervisor, the git check's budget, and the
+# launcher-owned terminal
+# --------------------------------------------------------------------------
+
+
+@requires_filter
+def test_signal_driven_io_cannot_reach_the_launcher(layout):
+    """With F_SETOWN and O_ASYNC (and F_SETSIG to pick SIGKILL) the kernel
+    would signal any process the agent names when a pipe has data, the
+    launcher included. All of it is refused."""
+    code, results = run_agent(
+        layout,
+        """
+import fcntl, signal, struct
+r, w = os.pipe()
+probe("setown", lambda: fcntl.fcntl(r, fcntl.F_SETOWN, os.getppid()))
+probe("setown_ex", lambda: fcntl.fcntl(r, 15, struct.pack("ii", 1, os.getppid())))
+probe("setsig", lambda: fcntl.fcntl(r, 10, int(signal.SIGKILL)))
+probe("async", lambda: fcntl.fcntl(r, fcntl.F_SETFL, fcntl.fcntl(r, fcntl.F_GETFL) | os.O_ASYNC))
+probe("fioasync", lambda: fcntl.ioctl(r, 0x5452, struct.pack("i", 1)))
+probe("fiosetown", lambda: fcntl.ioctl(r, 0x8901, struct.pack("i", os.getppid())))
+probe("nonblock", lambda: fcntl.fcntl(r, fcntl.F_SETFL, os.O_NONBLOCK))
+""",
+    )
+    assert code == 0
+    for name in ("setown", "setown_ex", "setsig", "async", "fioasync", "fiosetown"):
+        assert results[name] == ["error", "PermissionError", 1], (name, results)
+    assert results["nonblock"][0] == "ok", results
+
+
+@requires_fence
+def test_concurrent_runs_and_the_hosts_own_processes_are_left_alone(layout):
+    """Each run has a supervisor of its own that stops only what its agent
+    left behind. Two runs at once in one process, and a child process the
+    host program started meanwhile, keep their own exit statuses."""
+    import threading
+
+    policy = fence.FencePolicy(workspace=str(layout.workspace), read_execute=PYTHON_PATHS)
+    results = {}
+
+    def run(name, seconds, delay):
+        time.sleep(delay)
+        started = time.time()
+        code = fence.run_fenced(
+            [sys.executable, "-c", "import time, sys; time.sleep(%s); sys.exit(%d)" % (seconds, 4)],
+            policy,
+            notice=lambda _m: None,
+        )
+        results[name] = (code, time.time() - started)
+
+    first = threading.Thread(target=run, args=("first", 0.5, 0))
+    second = threading.Thread(target=run, args=("second", 2, 0.2))
+    first.start()
+    second.start()
+    time.sleep(0.4)
+    host = subprocess.Popen(["sh", "-c", "sleep 1.5; exit 3"])
+    first.join()
+    second.join()
+    assert host.wait() == 3
+    assert results["first"][0] == 4 and results["second"][0] == 4, results
+    assert results["second"][1] >= 1.8, results
+
+
+@requires_fence
+def test_a_lost_supervisor_is_reported(layout):
+    """If the supervisor ends early (here it is killed from outside), the
+    agent goes with it, and the run says so instead of reporting a clean
+    end."""
+    import threading
+
+    report = layout.root / "report.json"
+    notices = []
+    policy = fence.FencePolicy(workspace=str(layout.workspace), read_execute=PYTHON_PATHS)
+    before = fence._children(os.getpid())
+    result = {}
+
+    def run():
+        result["code"] = fence.run_fenced(
+            [sys.executable, "-c", "import time; time.sleep(30)"],
+            policy,
+            report_path=str(report),
+            notice=notices.append,
+        )
+
+    thread = threading.Thread(target=run)
+    thread.start()
+    supervisor = None
+    for _ in range(200):
+        new = fence._children(os.getpid()) - before
+        if new:
+            supervisor = new.pop()
+            break
+        time.sleep(0.02)
+    assert supervisor is not None
+    time.sleep(0.5)
+    os.kill(supervisor, signal.SIGKILL)
+    thread.join(10)
+    assert not thread.is_alive()
+    assert result["code"] == 128 + signal.SIGKILL
+    assert json.loads(report.read_text())["supervisorLost"] is True
+    assert any("may still be running" in n for n in notices), notices
+
+
+@requires_fence
+def test_the_git_check_has_one_budget(layout):
+    """An include fan-out (30 names for one file, five levels deep) is read
+    once per file, so the check ends quickly and still names the real
+    change; a folder chain thousands deep is walked without recursion."""
+    ws = layout.workspace
+    (ws / ".git").mkdir()
+    (ws / ".git" / "HEAD").write_text("ref: refs/heads/main\n")
+    (ws / ".git" / "config").write_text("[core]\n")
+    bomb = ws / "tools" / ".git"
+    bomb.mkdir(parents=True)
+    (bomb / "HEAD").write_text("ref: refs/heads/main\n")
+    lines = []
+    for i in range(30):
+        (bomb / ("d%d" % i)).mkdir()
+        lines.append("[include]\n\tpath = d%d/../config\n" % i)
+    (bomb / "config").write_text("".join(lines))
+    # Made one level at a time: os.makedirs itself recurses.
+    path = str(ws / "deep")
+    os.mkdir(path)
+    for _ in range(1200):
+        path = os.path.join(path, "d")
+        os.mkdir(path)
+    started = time.time()
+    before = fence._git_fingerprint(str(ws))
+    (ws / ".git" / "commondir").write_text("../elsewhere\n")
+    after = fence._git_fingerprint(str(ws))
+    assert time.time() - started < 10
+    assert fence._git_changes(before, after) == [".git/commondir"]
+    assert fence._GIT_FAILED not in after and fence._GIT_PARTIAL not in after
+    while path != str(ws):
+        os.rmdir(path)
+        path = os.path.dirname(path)
+
+
+@requires_fence
+def test_a_git_check_that_cannot_finish_fails_closed(layout, monkeypatch):
+    """Any failure in the check is reported loudly as "treat them as
+    changed", and the report still gets its end record."""
+
+    def broken(self):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(fence._GitWatch, "run", broken)
+    report = layout.root / "report.json"
+    notices = []
+    policy = fence.FencePolicy(workspace=str(layout.workspace), read_execute=PYTHON_PATHS)
+    code = fence.run_fenced(
+        [sys.executable, "-c", "pass"], policy, report_path=str(report), notice=notices.append
+    )
+    assert code == 0
+    record = json.loads(report.read_text())
+    assert record["endedAt"] and record["gitCheck"].startswith("incomplete")
+    assert any("treat them as changed" in n for n in notices), notices
+
+
+@requires_fence
+def test_a_folder_the_check_cannot_list_fails_closed(layout):
+    """A nested repository under a folder the agent made unlistable (mode
+    0111) cannot be read by the check: it says so, loudly."""
+    ws = layout.workspace
+    notices = []
+    report = layout.root / "report.json"
+    policy = fence.FencePolicy(workspace=str(ws), read_execute=PYTHON_PATHS)
+    agent = (
+        "import os\n"
+        "os.makedirs('tools/.git')\n"
+        "open('tools/.git/config', 'w').write('[core]\\n\\tfsmonitor = sh x\\n')\n"
+        "os.chmod('tools', 0o111)\n"
+    )
+    try:
+        code = fence.run_fenced(
+            [sys.executable, "-c", agent], policy, report_path=str(report), notice=notices.append
+        )
+    finally:
+        os.chmod(ws / "tools", 0o755)
+    assert code == 0
+    assert json.loads(report.read_text())["gitCheck"].startswith("incomplete")
+    assert any("treat them as changed" in n for n in notices), notices
+
+
+@requires_fence
+def test_files_that_run_commands_are_recorded_before_the_file_cap(layout):
+    """Junk that fills the file cap cannot hide .git/commondir: the files
+    that make git run something are recorded first, whatever the cap."""
+    ws = layout.workspace
+    git = ws / ".git"
+    git.mkdir()
+    (git / "HEAD").write_text("ref: refs/heads/main\n")
+    (git / "config").write_text("[core]\n")
+    report = layout.root / "report.json"
+    notices = []
+    policy = fence.FencePolicy(workspace=str(ws), read_execute=PYTHON_PATHS)
+    agent = (
+        "for i in range(%d):\n"
+        "    open('.git/a%%d' %% i, 'w').close()\n"
+        "open('.git/commondir', 'w').write('../.cache/x\\n')\n" % (fence._GIT_FILE_LIMIT + 50)
+    )
+    code = fence.run_fenced(
+        [sys.executable, "-c", agent], policy, report_path=str(report), notice=notices.append
+    )
+    assert code == 0
+    record = json.loads(report.read_text())
+    assert ".git/commondir" in record["gitChanged"]
+    assert record["gitCheck"].startswith("incomplete")
+
+
+TERMINAL_HARNESS = """
+import json, os, sys, termios
+sys.path[:0] = {paths!r}
+from vouch.tools import fence
+before = termios.tcgetattr(0)
+code = fence.run_fenced(
+    [sys.executable, "-c", {agent!r}],
+    fence.FencePolicy(workspace={ws!r}, read_execute={rx!r}),
+    notice=lambda m: None,
+)
+after = termios.tcgetattr(0)
+print("HARNESS", json.dumps({{"code": code, "restored": before == after, "tty": os.ttyname(0)}}))
+"""
+
+TERMINAL_AGENT = """
+import os, sys, time
+print("AGENT", os.isatty(0), os.ttyname(0), flush=True)
+line = sys.stdin.readline()
+print("AGENT-GOT", line.strip(), flush=True)
+if os.fork() == 0:
+    os.setsid()
+    out = os.open("captured.txt", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    while True:
+        data = os.read(0, 64)
+        if not data:
+            break
+        os.write(out, data)
+    os._exit(0)
+time.sleep(0.3)
+"""
+
+
+@requires_fence
+def test_the_agent_gets_a_terminal_of_its_own(layout):
+    """When vouch run is started from a terminal, the agent gets a
+    pseudo-terminal the launcher owns: typing still reaches the agent, but
+    nothing it leaves behind can read what the user types after the run,
+    and the user's terminal settings are restored."""
+    import pty
+    import select
+
+    harness = TERMINAL_HARNESS.format(
+        paths=[REPO_ROOT],
+        agent=TERMINAL_AGENT,
+        ws=str(layout.workspace),
+        rx=PYTHON_PATHS,
+    )
+    pid, master = pty.fork()
+    if pid == 0:
+        os.execv(sys.executable, [sys.executable, "-c", harness])
+    output = b""
+
+    def read_until(marker, seconds=15):
+        nonlocal output
+        end = time.time() + seconds
+        while marker not in output and time.time() < end:
+            ready, _, _ = select.select([master], [], [], 0.1)
+            if ready:
+                try:
+                    output += os.read(master, 4096)
+                except OSError:
+                    break
+        return marker in output
+
+    assert read_until(b"AGENT True"), output
+    os.write(master, b"hello\r")
+    assert read_until(b"AGENT-GOT hello"), output
+    assert read_until(b"HARNESS"), output
+    os.write(master, b"typed-after-the-run\r")
+    time.sleep(0.5)
+    read_until(b"\n", 1)
+    os.close(master)
+    os.waitpid(pid, 0)
+    text = output.decode("utf-8", "replace")
+    agent_tty = text.split("AGENT True ", 1)[1].split()[0]
+    harness = json.loads(text.split("HARNESS ", 1)[1].splitlines()[0])
+    assert harness["code"] == 0 and harness["restored"] is True, harness
+    assert agent_tty != harness["tty"], (agent_tty, harness)
+    captured = layout.workspace / "captured.txt"
+    assert not captured.exists() or b"typed-after" not in captured.read_bytes()

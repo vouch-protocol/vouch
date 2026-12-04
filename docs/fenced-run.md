@@ -50,7 +50,7 @@ vouch run --plan -- python agent.py
 | The workspace (`--workspace`, default: current folder) | read, write, create, delete, rename, execute |
 | System runtime folders (`/usr`, `/bin`, `/lib` and friends) | read, execute |
 | A few system files (`/etc/ssl`, `/etc/resolv.conf`, `/etc/hosts`, `/dev/null` and similar) | what a program needs to start and resolve names |
-| `/etc/passwd`, `/etc/group`, `/etc/os-release`, `/etc/debian_version` | read. `whoami`, `id`, `ssh` and `python -m venv` need them; they hold no secrets |
+| `/etc/passwd`, `/etc/group`, `/etc/os-release`, `/etc/debian_version`, `/etc/mime.types` | read. `whoami`, `id`, `ssh`, `python -m venv` and file-type lookups need them; they hold no secrets |
 | A private temporary folder, set as `TMPDIR` | read, write. Removed when the agent exits |
 | Paths you add with `--ro`, `--rx`, `--rw` | the access you chose |
 
@@ -66,13 +66,26 @@ Two more things happen before the agent starts:
   socket. `--allow-local-services` lets one through.
 
 When the agent ends, `vouch run` stops every process it started that is still
-running, before it returns. It watches the agent's whole process tree
+running, before it returns. Each run has a small supervisor process of its
+own, which starts the agent and watches the agent's whole process tree
 (Linux's child subreaper), so a process that detached itself, in a session of
 its own or by forking twice, is stopped too, and none outlives the run to read
-what you type next in the terminal or to change files after the checks below.
-The report then counts them as `leftoverProcessesEnded`, and `vouch run` says
-so. The agent cannot signal the launcher, or take a handle to it, to stop it
-first.
+what you type next or to change files after the checks below. The supervisor
+stops only the agent's processes: other runs in the same program, and the
+program's own child processes, are left alone. The report counts the stopped
+ones as `leftoverProcessesEnded`, and `vouch run` says so. The agent cannot
+signal the launcher or the supervisor, take a handle to either, or have the
+kernel signal them for it through signal-driven I/O, to stop them first. If
+the supervisor ends early all the same, `vouch run` says so, and the report
+says `"supervisorLost": true`.
+
+When you start `vouch run` from a terminal, the agent gets a terminal of its
+own (a pseudo-terminal) that `vouch run` owns, instead of yours. What you type
+reaches the agent and what it writes reaches you, the window size follows
+yours, and Ctrl-C reaches the agent. When the agent ends, `vouch run` closes
+that terminal and puts yours back as it was, so nothing the agent started can
+read what you type afterwards. Ctrl-Z is passed on to the agent as a
+keystroke rather than stopping it.
 
 ### What else the fence refuses
 
@@ -83,6 +96,10 @@ your other programs without those checks:
 - changing a file's owner (`chown` in every form) and setting or removing
   its extended attributes, and so its ACLs, in every form. io_uring, which
   can set extended attributes past the filter, is refused entirely;
+- signal-driven I/O: turning it on (`O_ASYNC`, `FIOASYNC`), choosing its
+  signal (`F_SETSIG`), and choosing who gets the signals (`F_SETOWN`,
+  `F_SETOWN_EX`, `FIOSETOWN`, `SIOCSPGRP`). Otherwise the kernel would send
+  any signal the agent picks, SIGKILL included, to a process it names;
 - making, snapshotting or removing a btrfs or bcachefs subvolume, and
   changing a btrfs subvolume's flags or received-from record. A subvolume
   looks like a folder, but these commands skip the folder checks: a snapshot
@@ -145,7 +162,11 @@ Some need a small change to work inside the fence:
   `--allow-local-services`;
 - `multiprocessing.Pool` and other users of named semaphores need
   `/dev/shm`. `--rw /dev/shm` gives it, and with it the shared memory of
-  your other programs.
+  your other programs;
+- an environment variable that points outside the fence makes the programs
+  that follow it fail there. `PYTHONPATH` naming a source checkout, for
+  example, breaks `python -m venv` and anything else that starts Python.
+  Unset it for the agent, or add the folder with `--rx`.
 
 ### What the fence leaves open
 
@@ -182,9 +203,16 @@ These stay open, and the agent can use them:
   configuration or in your `~/.gitconfig`, `~/.config/git/config` or
   `/etc/gitconfig`, when they sit in the workspace. Not watched: anything
   outside the workspace, and a work tree's `.gitattributes`, which can pick
-  only filters and drivers that your configuration already defines. In a
-  workspace with more than 200,000 files and folders the check is partial,
-  and `vouch run` says so. It reports changes; it does not undo them.
+  only filters and drivers that your configuration already defines. The
+  files that make git run something (configuration, `commondir`, `.git`
+  files, hooks, `info`, submodule and worktree configuration, included
+  files, the hooks folder) are recorded first; the rest of each git folder
+  after them, up to 20,000 files. The whole check has one budget: 15
+  seconds, and 2,000 configuration files read, each file read once however
+  it is named. If the check cannot finish (out of budget, a folder it cannot
+  list, any error), `vouch run` says "could not check the workspace's git
+  files; treat them as changed" and records why under `gitCheck` in the
+  report. It reports changes; it does not undo them.
 
 ## 4. Options
 
@@ -315,11 +343,13 @@ child process inherits it.
 The launcher stays outside the fence, waits, and returns the agent's exit code.
 When the agent ends, it checks the workspace's git files (section 3).
 
-The agent runs in a session of its own, with no controlling terminal, so it
-cannot type into the terminal you started it from. The launcher passes
-interrupt, quit, terminate, hang-up and window-size signals on to it, so Ctrl-C
-still stops the agent. If the launcher itself goes away, the kernel ends the
-agent.
+The launcher starts a supervisor for the run, and the supervisor starts the
+agent (section 3). The agent runs in a session of its own, so it cannot type
+into the terminal you started it from: started from a terminal, it gets a
+pseudo-terminal of its own. The launcher passes interrupt, quit, terminate,
+hang-up and window-size signals on through the supervisor, so Ctrl-C still
+stops the agent. If the launcher itself goes away, the supervisor stops the
+agent and everything it started.
 
 ## 8. Other systems
 

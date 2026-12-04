@@ -3355,13 +3355,27 @@
       ]
     },
     {
-      "id": "cl-fence-r7-leftover",
+      "id": "cl-fence-r8-supervisor",
       "source": "CHANGELOG.md",
       "line": 119,
-      "text": "When the agent ends, `vouch run` stops every process the agent started that is still running (it is the tree's child subreaper), and the agent cannot signal the launcher.",
+      "text": "When the agent ends, `vouch run` stops every process the agent started that is still running, through a supervisor process of its own for each run that stops only those, so concurrent runs and the host program's own child processes are left alone.",
       "tests": [
         "tests/test_fence.py::test_processes_the_agent_leaves_behind_are_stopped",
-        "tests/test_fence.py::test_the_agent_cannot_signal_the_launcher"
+        "tests/test_fence.py::test_concurrent_runs_and_the_hosts_own_processes_are_left_alone",
+        "tests/test_fence.py::test_a_lost_supervisor_is_reported"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-fence-r8-no-signals",
+      "source": "CHANGELOG.md",
+      "line": 119,
+      "text": "The agent cannot signal the launcher or the supervisor, and signal-driven I/O is refused.",
+      "tests": [
+        "tests/test_fence.py::test_the_agent_cannot_signal_the_launcher",
+        "tests/test_fence.py::test_signal_driven_io_cannot_reach_the_launcher"
       ],
       "languages": [
         "python"
@@ -3405,12 +3419,39 @@
       ]
     },
     {
-      "id": "cl-fence-r7-etc-readable",
+      "id": "cl-fence-r8-etc-readable",
       "source": "CHANGELOG.md",
       "line": 119,
-      "text": "`/etc/passwd`, `/etc/group`, `/etc/os-release` and `/etc/debian_version` are readable inside the fence.",
+      "text": "`/etc/passwd`, `/etc/group`, `/etc/os-release`, `/etc/debian_version` and `/etc/mime.types` are readable inside the fence.",
       "tests": [
         "tests/test_fence.py::test_who_the_user_is_and_which_system_this_is_can_be_read"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-fence-r8-git-budget",
+      "source": "CHANGELOG.md",
+      "line": 119,
+      "text": "The git check has one budget (time and configuration reads), records the files that make git run something first, and says \"treat them as changed\" when it cannot finish.",
+      "tests": [
+        "tests/test_fence.py::test_the_git_check_has_one_budget",
+        "tests/test_fence.py::test_a_git_check_that_cannot_finish_fails_closed",
+        "tests/test_fence.py::test_a_folder_the_check_cannot_list_fails_closed",
+        "tests/test_fence.py::test_files_that_run_commands_are_recorded_before_the_file_cap"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-fence-r8-terminal",
+      "source": "CHANGELOG.md",
+      "line": 119,
+      "text": "Started from a terminal, the agent gets a pseudo-terminal that `vouch run` owns and closes when the agent ends.",
+      "tests": [
+        "tests/test_fence.py::test_the_agent_gets_a_terminal_of_its_own"
       ],
       "languages": [
         "python"

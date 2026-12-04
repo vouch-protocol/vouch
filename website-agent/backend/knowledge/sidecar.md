@@ -254,8 +254,9 @@ session bus or an SSH or GPG agent could act for it outside the fence.
 `--allow-local-services` opens them.
 
 The fence leaves the network open, and the agent can change the permission
-bits and times of files it can name. When the agent ends, `vouch run` stops
-any process the agent left running, then says if the agent changed any of the
+bits and times of files it can name. Started from a terminal, the agent gets a
+terminal of its own. When the agent ends, `vouch run` stops any process the
+agent left running, then says if the agent changed any of the
 workspace's git files that git runs commands from the next time you use it
 there: git folders, `.gitmodules`, and hooks folders and included files the
 configuration names. Git inside the fence needs `GIT_CONFIG_GLOBAL=/dev/null`
