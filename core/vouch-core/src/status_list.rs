@@ -13,11 +13,8 @@
 //! regardless of the compressor, so verification interoperates with lists
 //! produced by any SDK.
 
-use std::io::Write;
-
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
-use flate2::write::GzEncoder;
-use flate2::{Compression, Crc, Decompress, FlushDecompress, Status};
+use flate2::{Crc, Decompress, FlushDecompress, Status};
 use serde_json::{Map, Value};
 
 use crate::error::{CoreError, Result};
@@ -170,33 +167,29 @@ pub fn decode_bitstring(encoded: &str) -> Result<Vec<u8>> {
     Ok(out)
 }
 
-/// Encode a raw bitstring to the multibase GZIP form (issuer side). The gzip
-/// header MTIME is zeroed and OS byte set to 0xff for deterministic output.
-///
-/// NOTE: the pure-Rust DEFLATE backend does not produce byte-identical
-/// compressed output to zlib (Python/Node/Go), so the encoded string may differ
-/// from those SDKs even though it decodes to the same bits. Verification is
-/// unaffected (gunzip is deterministic). Issuers needing byte-identical output
-/// across SDKs should build with a zlib-backed flate2 feature.
+/// The fixed gzip header (RFC 1952): magic, CM=8, FLG=0, MTIME=0, XFL=2
+/// (maximum compression), OS=255 (unknown).
+const GZIP_HEADER: [u8; 10] = [0x1f, 0x8b, 0x08, 0x00, 0, 0, 0, 0, 0x02, 0xff];
+
+/// Encode a raw bitstring to the multibase GZIP form (issuer side): one gzip
+/// member with the fixed header above, a level-9 deflate body written exactly
+/// as zlib writes it (see [`crate::zdeflate`]), and the CRC-32 and size. Every
+/// SDK encodes through this function, so the same bits always give the same
+/// `encodedList`, the one the shared vector pins.
 pub fn encode_bitstring(bits: &[u8]) -> Result<String> {
-    let mut encoder = GzEncoder::new(Vec::new(), Compression::new(9));
-    encoder
-        .write_all(bits)
-        .map_err(|e| CoreError::Json(format!("gzip failed: {e}")))?;
-    let mut compressed = encoder
-        .finish()
-        .map_err(|e| CoreError::Json(format!("gzip finish failed: {e}")))?;
-    if compressed.len() >= 10 {
-        compressed[4] = 0;
-        compressed[5] = 0;
-        compressed[6] = 0;
-        compressed[7] = 0;
-        compressed[9] = 0xff;
+    if bits.len() > MAX_DECOMPRESSED_BYTES {
+        return Err(too_large());
     }
+    let body = crate::zdeflate::deflate_raw(bits);
+    let mut member = Vec::with_capacity(GZIP_HEADER.len() + body.len() + 8);
+    member.extend_from_slice(&GZIP_HEADER);
+    member.extend_from_slice(&body);
+    member.extend_from_slice(&crc32(bits).to_le_bytes());
+    member.extend_from_slice(&(bits.len() as u32).to_le_bytes());
     Ok(format!(
         "{}{}",
         MULTIBASE_BASE64URL_PREFIX,
-        URL_SAFE_NO_PAD.encode(compressed)
+        URL_SAFE_NO_PAD.encode(member)
     ))
 }
 
@@ -763,6 +756,11 @@ fn b64_key(request: &Value, name: &str) -> Result<Option<Vec<u8>>> {
 /// * `bit` `{credentialStatus, list}` -> `{set}`: the strict profile and the
 ///   bit (an error says why the entry and list do not fit).
 /// * `decode` `{encodedList}` -> `{bits}`: the raw bitstring, standard base64.
+/// * `encode` `{bits}` -> `{encodedList}`: the issuer side (at least 131,072
+///   bits), the same text in every SDK.
+/// * `signature` `{list, ed25519Key?, mldsa44Key?, now, clockSkewSeconds?}`
+///   -> `{ok, reason}`: the list is signed by the issuer it names (type, DID
+///   issuer, no null bound, every proof); its validity window is not judged.
 pub fn rules_json(request: &Value) -> Result<Value> {
     use serde_json::json;
     let op = request
@@ -844,6 +842,69 @@ pub fn rules_json(request: &Value) -> Result<Value> {
         "bit" => {
             let entry = request.get("credentialStatus").unwrap_or(&Value::Null);
             Ok(json!({"set": verify_status(entry, list)?}))
+        }
+        "signature" => {
+            // A list signed by the issuer it names, its validity window not
+            // judged (a host that weighs a snapshot's age does that itself):
+            // the type, a DID issuer (string or {id}), no null validity
+            // bound, and every proof as "validate" checks it.
+            let now = parse_protocol_time_ns(
+                request
+                    .get("now")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| CoreError::Json("now is required".into()))?,
+            )?;
+            let skew = match request.get("clockSkewSeconds") {
+                None | Some(Value::Null) => 0,
+                Some(v) => check_clock_skew(crate::time::clock_skew_from_json(v)?)?,
+            };
+            let ed = b64_key(request, "ed25519Key")?;
+            let ml = b64_key(request, "mldsa44Key")?;
+            let refuse = |why: &str| Ok(json!({"ok": false, "reason": why}));
+            if !list.is_object() || crate::attenuation::json_nesting_exceeds(list, 128) {
+                return refuse("status list is not a JSON object");
+            }
+            let typed = list.get("type").and_then(Value::as_array).is_some_and(|t| {
+                t.iter()
+                    .any(|v| v.as_str() == Some(BITSTRING_STATUS_LIST_CREDENTIAL_TYPE))
+            });
+            if !typed {
+                return refuse("status list type is not BitstringStatusListCredential");
+            }
+            let Some(issuer) = issuer_id(list.get("issuer")) else {
+                return refuse("status list names no issuer");
+            };
+            if ["validFrom", "validUntil"]
+                .iter()
+                .any(|k| list.get(*k).is_some_and(Value::is_null))
+            {
+                return refuse("status list validity window is malformed");
+            }
+            let checked = list_proof_ok(
+                list,
+                issuer,
+                ed.as_deref().unwrap_or(&[]),
+                ml.as_deref(),
+                now,
+                skew,
+                crate::hybrid::Required::default(),
+            );
+            Ok(match checked {
+                Ok(()) => json!({"ok": true, "reason": null}),
+                Err(why) => json!({"ok": false, "reason": why}),
+            })
+        }
+        "encode" => {
+            // The issuer side: raw bitstring bytes (standard base64) to the
+            // encodedList every SDK writes for them.
+            let bits = b64_key(request, "bits")?
+                .ok_or_else(|| CoreError::Json("bits is required".into()))?;
+            if bits.len() < DEFAULT_BITSTRING_LENGTH / 8 {
+                return Err(CoreError::Json(format!(
+                    "bitstring length must be at least {DEFAULT_BITSTRING_LENGTH} bits"
+                )));
+            }
+            Ok(json!({"encodedList": encode_bitstring(&bits)?}))
         }
         "decode" => {
             use base64::engine::general_purpose::STANDARD;

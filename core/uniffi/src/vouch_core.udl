@@ -185,6 +185,19 @@ namespace vouch_core {
     [Throws=CoreError]
     string reasoning_rules(string request_json);
 
+    // Proofs and key formats, protocol time, root of trust, recovery and
+    // status lists, each one JSON rule entry ({"op": ...}).
+    [Throws=CoreError]
+    string proof_rules(string request_json);
+    [Throws=CoreError]
+    string time_rules(string request_json);
+    [Throws=CoreError]
+    string root_of_trust_rules(string request_json);
+    [Throws=CoreError]
+    string recovery_rules(string request_json);
+    [Throws=CoreError]
+    string status_list_rules(string request_json);
+
     // Post-quantum ML-DSA-44 and dual proofs.
     [Throws=CoreError]
     MlDsaKeyPair generate_mldsa44();

@@ -1,6 +1,6 @@
 // Root of Trust for Machine Identity (Vouch Protocol).
 //
-// Mirrors vouch/root_of_trust.py. Lets Vouch Protocol act as the trust
+// Lets Vouch Protocol act as the trust
 // anchor for AI agent and robot identity. A verifier pins ONE Vouch Protocol
 // root, then verifies any agent offline by walking:
 //
@@ -25,8 +25,14 @@ package signer
 
 import (
 	"crypto/ed25519"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"math"
 	"time"
+	"unicode/utf8"
+
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
 )
 
 // Credential type identifiers (the second entry in each type array).
@@ -49,15 +55,6 @@ const (
 	issuerValidSeconds   = 365 * 24 * 3600
 	identityValidSeconds = 365 * 24 * 3600
 )
-
-// trustTypes is the set of the three trust-layer credential types. A single
-// credential must carry exactly one of these, otherwise one signed object
-// could be replayed into a different slot of the chain (type confusion).
-var trustTypes = map[string]struct{}{
-	RootOfTrustType:      {},
-	RecognizedIssuerType: {},
-	AgentIdentityType:    {},
-}
 
 // IdentityChainResult is the outcome of VerifyIdentityChain.
 //
@@ -111,33 +108,11 @@ func BuildRootOfTrust(rootSigner *Signer, opts RootOfTrustOptions) (map[string]a
 	if opts.Name == "" {
 		return nil, fmt.Errorf("vouch: root of trust name is required")
 	}
-	scope := opts.Scope
-	if scope == nil {
-		scope = []string{"ai-agent", "robot"}
+	request := map[string]any{"kind": "root", "name": opts.Name}
+	if opts.Scope != nil {
+		request["scope"] = toAnySlice(opts.Scope)
 	}
-	rootDID := rootSigner.did
-	subject := map[string]any{
-		"id":           rootDID,
-		"vouchVersion": ProtocolVersion,
-		"rootOfTrust": map[string]any{
-			"name":  opts.Name,
-			"scope": toAnySlice(scope),
-		},
-	}
-	validSeconds, err := lifetimeOrDefault(opts.ValidSeconds, rootValidSeconds)
-	if err != nil {
-		return nil, err
-	}
-	cred := trustEnvelope(
-		opts.CredentialID,
-		[]any{VCType, RootOfTrustType},
-		rootDID,
-		subject,
-		validSeconds,
-		opts.ValidFrom,
-		nil,
-	)
-	return signTrustCredential(rootSigner, cred, opts.Created)
+	return BuildTrustCredential(rootSigner, request, opts.ValidSeconds, rootValidSeconds, opts.ValidFrom, opts.Created, opts.CredentialID)
 }
 
 // RecognizedIssuerOptions configures BuildRecognizedIssuer.
@@ -169,30 +144,14 @@ func BuildRecognizedIssuer(rootSigner *Signer, opts RecognizedIssuerOptions) (ma
 	if opts.IssuerDID == "" {
 		return nil, fmt.Errorf("vouch: issuer DID is required")
 	}
-	actions := opts.RecognizedActions
-	if actions == nil {
-		actions = []string{ActionIssueAgentIdentity}
+	request := map[string]any{"kind": "recognizedIssuer", "subjectDid": opts.IssuerDID}
+	if opts.RecognizedActions != nil {
+		request["recognizedActions"] = toAnySlice(opts.RecognizedActions)
 	}
-	rootDID := rootSigner.did
-	subject := map[string]any{
-		"id":                opts.IssuerDID,
-		"recognizedActions": toAnySlice(actions),
-		"recognizedIn":      rootDID,
+	if opts.CredentialStatus != nil {
+		request["credentialStatus"] = opts.CredentialStatus
 	}
-	validSeconds, err := lifetimeOrDefault(opts.ValidSeconds, issuerValidSeconds)
-	if err != nil {
-		return nil, err
-	}
-	cred := trustEnvelope(
-		opts.CredentialID,
-		[]any{VCType, RecognizedIssuerType},
-		rootDID,
-		subject,
-		validSeconds,
-		opts.ValidFrom,
-		opts.CredentialStatus,
-	)
-	return signTrustCredential(rootSigner, cred, opts.Created)
+	return BuildTrustCredential(rootSigner, request, opts.ValidSeconds, issuerValidSeconds, opts.ValidFrom, opts.Created, opts.CredentialID)
 }
 
 // AgentIdentityOptions configures BuildAgentIdentity.
@@ -228,24 +187,53 @@ func BuildAgentIdentity(issuerSigner *Signer, opts AgentIdentityOptions) (map[st
 	if len(opts.Attributes) == 0 {
 		return nil, fmt.Errorf("vouch: attributes must be a non-empty map")
 	}
-	subject := map[string]any{
-		"id":       opts.SubjectDID,
-		"identity": copyMap(opts.Attributes),
+	request := map[string]any{"kind": "agentIdentity", "subjectDid": opts.SubjectDID, "attributes": copyMap(opts.Attributes)}
+	if opts.CredentialStatus != nil {
+		request["credentialStatus"] = opts.CredentialStatus
 	}
-	validSeconds, err := lifetimeOrDefault(opts.ValidSeconds, identityValidSeconds)
+	return BuildTrustCredential(issuerSigner, request, opts.ValidSeconds, identityValidSeconds, opts.ValidFrom, opts.Created, opts.CredentialID)
+}
+
+// BuildTrustCredential builds a trust-layer credential with the core
+// (vouch_root_of_trust_rules "build": the kind and its members in request,
+// for example {"kind": "robotIdentity", "robotDid", "hardwareKeyMultibase",
+// "attributes"}) issued by s's DID, whatever its method, and signs it with
+// s's key (in process or through its sign callback). validSeconds 0 takes
+// def; validFrom and created default to now; an empty credentialID gets a
+// fresh UUID URN.
+func BuildTrustCredential(s *Signer, request map[string]any, validSeconds, def int, validFrom, created time.Time, credentialID string) (map[string]any, error) {
+	seconds, err := lifetimeOrDefault(validSeconds, def)
 	if err != nil {
 		return nil, err
 	}
-	cred := trustEnvelope(
-		opts.CredentialID,
-		[]any{VCType, AgentIdentityType},
-		issuerSigner.did,
-		subject,
-		validSeconds,
-		opts.ValidFrom,
-		opts.CredentialStatus,
-	)
-	return signTrustCredential(issuerSigner, cred, opts.Created)
+	if validFrom.IsZero() {
+		validFrom = time.Now()
+	}
+	if credentialID == "" {
+		if credentialID, err = newUUIDURN(); err != nil {
+			return nil, err
+		}
+	}
+	build := copyMap(request)
+	build["op"] = "build"
+	build["issuerDid"] = s.did
+	build["validFrom"] = formatISO8601(validFrom)
+	build["validSeconds"] = seconds
+	build["credentialId"] = credentialID
+	if err := checkUTF8(build); err != nil {
+		return nil, err
+	}
+	out, err := core.RootOfTrustRules(build)
+	if err != nil {
+		return nil, coreError(err)
+	}
+	var answer struct {
+		Credential map[string]any `json:"credential"`
+	}
+	if err := core.IntoNumbers(out, &answer); err != nil || answer.Credential == nil {
+		return nil, errors.New("the core answered no credential")
+	}
+	return signTrustCredential(s, answer.Credential, created)
 }
 
 // ---------------------------------------------------------------------------
@@ -307,160 +295,246 @@ type VerifyIdentityChainOptions struct {
 //
 // With did:key identities this runs fully offline.
 func VerifyIdentityChain(opts VerifyIdentityChainOptions) IdentityChainResult {
-	trustedRoot := opts.TrustedRoot
-	if trustedRoot == "" {
+	if opts.TrustedRoot == "" {
 		return IdentityChainResult{Ok: false, Reason: "no_trusted_root"}
 	}
-	requiredAction := opts.RequiredAction
 	clockSkew := int64(DefaultIdentityChainClockSkew)
 	if opts.ClockSkewSeconds != nil {
 		clockSkew = *opts.ClockSkewSeconds
 	}
-	// A skew outside 0..120 is a caller error: the chain is refused.
 	if err := CheckClockSkew(clockSkew); err != nil {
 		return IdentityChainResult{Ok: false, Reason: "invalid_clock_skew"}
 	}
-
-	// 1. The recognition must be signed by the pinned root.
-	if ok, reason := verifyTrustCredential(
-		opts.RecognizedIssuerCredential, RecognizedIssuerType, opts.TrustedRoots, clockSkew,
-	); !ok {
-		return IdentityChainResult{Ok: false, Reason: "recognized_issuer_" + reason}
+	request := map[string]any{
+		"op":               "verifyChain",
+		"identity":         opts.IdentityCredential,
+		"recognized":       opts.RecognizedIssuerCredential,
+		"trustedRoot":      opts.TrustedRoot,
+		"requiredAction":   opts.RequiredAction,
+		"clockSkewSeconds": clockSkew,
+		"hasAction":        opts.ActionCredential != nil,
 	}
-	if strictIssuerOf(opts.RecognizedIssuerCredential) != trustedRoot {
-		return IdentityChainResult{Ok: false, Reason: "recognized_issuer_not_from_root"}
-	}
-
-	recSubject, ok := opts.RecognizedIssuerCredential["credentialSubject"].(map[string]any)
-	if !ok {
-		return IdentityChainResult{Ok: false, Reason: "recognized_issuer_bad_subject"}
-	}
-	recognizedDID := asString(recSubject["id"])
-	if recognizedDID == "" {
-		return IdentityChainResult{Ok: false, Reason: "recognized_issuer_no_subject"}
-	}
-	actions, ok := recSubject["recognizedActions"].([]any)
-	if !ok || requiredAction == "" || !containsString(actions, requiredAction) {
-		return IdentityChainResult{Ok: false, Reason: "issuer_not_recognized_for_action"}
-	}
-
-	// 2. The identity must be signed by the recognized issuer.
-	if ok, reason := verifyTrustCredential(
-		opts.IdentityCredential, AgentIdentityType, opts.TrustedRoots, clockSkew,
-	); !ok {
-		return IdentityChainResult{Ok: false, Reason: "identity_" + reason}
-	}
-	if strictIssuerOf(opts.IdentityCredential) != recognizedDID {
-		return IdentityChainResult{Ok: false, Reason: "identity_not_from_recognized_issuer"}
-	}
-
-	idSubject, ok := opts.IdentityCredential["credentialSubject"].(map[string]any)
-	if !ok {
-		return IdentityChainResult{Ok: false, Reason: "identity_bad_subject"}
-	}
-	agentDID := asString(idSubject["id"])
-	if agentDID == "" {
-		return IdentityChainResult{Ok: false, Reason: "identity_no_subject"}
-	}
-	attributes, _ := idSubject["identity"].(map[string]any)
-
-	// 3. Optional: confirm the root credential is genuinely self-issued.
 	if opts.RootCredential != nil {
-		if ok, reason := verifyTrustCredential(
-			opts.RootCredential, RootOfTrustType, opts.TrustedRoots, clockSkew,
-		); !ok {
-			return IdentityChainResult{Ok: false, Reason: "root_" + reason}
-		}
-		rootSub, ok := opts.RootCredential["credentialSubject"].(map[string]any)
-		if !ok {
-			return IdentityChainResult{Ok: false, Reason: "root_bad_subject"}
-		}
-		if strictIssuerOf(opts.RootCredential) != trustedRoot || asString(rootSub["id"]) != trustedRoot {
-			return IdentityChainResult{Ok: false, Reason: "root_not_self_issued"}
-		}
+		request["root"] = opts.RootCredential
 	}
-
-	// 4. Optional: bind the agent's own action to this identity.
+	// The action credential's verdict, asked for only after every link of
+	// the chain verified: the Go verifier (the core's decision), the binding
+	// to the agent is the core's.
 	var actionPassport *CredentialPassport
-	if opts.ActionCredential != nil {
-		// The identity chain names the agent's DID and the issuer is checked
-		// against it below, so the did:key is pinned by the chain.
+	action := func() (bool, string) {
 		ok, passport, _, err := verifyCredentialCfg(opts.ActionCredential, verifyConfig{skew: clockSkew, noDidKeyPin: true})
 		if err != nil || !ok || passport == nil {
-			return IdentityChainResult{Ok: false, Reason: "action_proof_invalid"}
+			return false, ""
 		}
-		if passport.Issuer != agentDID {
-			return IdentityChainResult{Ok: false, Reason: "action_not_from_agent"}
-		}
-		// Marked only now, after the binding checks (Verify keeps no store).
+		actionPassport = passport
+		return true, passport.Issuer
+	}
+	result, err := WalkRootOfTrust(request, opts.TrustedRoots, action)
+	if err != nil {
+		return IdentityChainResult{Ok: false, Reason: "malformed_request"}
+	}
+	out := IdentityChainResult{
+		Ok:        result["ok"] == true,
+		Reason:    asString(result["reason"]),
+		AgentDID:  asString(result["agentDid"]),
+		IssuerDID: asString(result["issuerDid"]),
+		RootDID:   asString(result["rootDid"]),
+	}
+	out.Attributes, _ = result["attributes"].(map[string]any)
+	if !out.Ok {
+		return IdentityChainResult{Ok: false, Reason: out.Reason}
+	}
+	if opts.ActionCredential != nil {
 		if !opts.WithoutReplay {
-			if reason := rememberOnce(passport, opts.ReplayStore, clockSkew, time.Now().UTC()); reason != "" {
+			if reason := rememberOnce(actionPassport, opts.ReplayStore, clockSkew, time.Now().UTC()); reason != "" {
 				return IdentityChainResult{Ok: false, Reason: reason}
 			}
 		}
-		actionPassport = passport
+		out.Action = actionPassport
 	}
-
-	return IdentityChainResult{
-		Ok:         true,
-		AgentDID:   agentDID,
-		IssuerDID:  recognizedDID,
-		RootDID:    trustedRoot,
-		Attributes: attributes,
-		Action:     actionPassport,
-	}
+	return out
 }
 
-// ---------------------------------------------------------------------------
-// Package-private helpers
-// ---------------------------------------------------------------------------
-
-// trustEnvelope builds the unsigned VC envelope shared by all three
-// credential types. Mirrors _envelope in root_of_trust.py.
-func trustEnvelope(
-	credentialID string,
-	types []any,
-	issuer string,
-	subject map[string]any,
-	validSeconds int,
-	validFrom time.Time,
-	credentialStatus map[string]any,
-) map[string]any {
-	issuedAt := validFrom
-	if issuedAt.IsZero() {
-		issuedAt = time.Now().UTC()
-	} else {
-		issuedAt = issuedAt.UTC()
+// WalkRootOfTrust runs a root of trust chain walk of the core
+// (vouch_root_of_trust_rules "verifyChain" or "verifyRobotChain", at the host
+// clock unless request names "now") and answers the core's questions until it
+// answers: an issuer's key from trustedRoots, else from a did:key DID (none
+// for any other DID), and the action credential's verdict from action (nil
+// when the request has no action). It returns the core's result object.
+func WalkRootOfTrust(request map[string]any, trustedRoots map[string]ed25519.PublicKey, action func() (valid bool, issuer string)) (map[string]any, error) {
+	request = copyMap(request)
+	if _, given := request["now"]; !given {
+		request["now"] = formatISO8601(time.Now())
 	}
-	expiresAt := issuedAt.Add(time.Duration(validSeconds) * time.Second)
-
-	id := credentialID
-	if id == "" {
-		if generated, err := newUUIDURN(); err == nil {
-			id = generated
+	// A credential with no canonical form (an infinity, text that is not
+	// UTF-8, nesting deeper than 500) goes over as a copy with those values
+	// as null, and its slot is named unreadable: its proof is malformed, as
+	// the reference finds when it cannot canonicalize it.
+	var unreadable []any
+	for _, slot := range credentialSlots {
+		value, given := request[slot[0]]
+		if !given || value == nil || hasCanonicalForm(value) {
+			continue
+		}
+		request[slot[0]] = readableCopy(value, 1)
+		unreadable = append(unreadable, slot[1])
+	}
+	if len(unreadable) > 0 {
+		request["unreadable"] = unreadable
+	}
+	keys := []any{}
+	request["keys"] = keys
+	if err := checkUTF8(request); err != nil {
+		return nil, err
+	}
+	// Each question is asked once: at most one per credential's key and one
+	// for the action.
+	for step := 0; step < 8; step++ {
+		out, err := core.RootOfTrustRules(request)
+		if err != nil {
+			return nil, coreError(err)
+		}
+		var answer struct {
+			Ask    map[string]any `json:"ask"`
+			Result map[string]any `json:"result"`
+		}
+		if err := core.IntoNumbers(out, &answer); err != nil {
+			return nil, err
+		}
+		if answer.Result != nil {
+			return answer.Result, nil
+		}
+		switch asString(answer.Ask["kind"]) {
+		case "key":
+			did := asString(answer.Ask["did"])
+			var key any
+			if k := resolveTrustKey(did, trustedRoots); k != nil {
+				key = b64std(k)
+			}
+			keys = append(keys, map[string]any{"did": did, "vm": answer.Ask["vm"], "publicKey": key})
+			request["keys"] = keys
+		case "action":
+			if action == nil {
+				return nil, errors.New("the walk asked for an action verdict")
+			}
+			valid, issuer := action()
+			request["action"] = map[string]any{"valid": valid, "issuer": issuer}
+		default:
+			return nil, fmt.Errorf("the walk asked %v", answer.Ask)
 		}
 	}
-
-	cred := map[string]any{
-		"@context":          []any{VCContextV2, VouchContextV1},
-		"id":                id,
-		"type":              types,
-		"issuer":            issuer,
-		"validFrom":         formatISO8601(issuedAt),
-		"validUntil":        formatISO8601(expiresAt),
-		"credentialSubject": subject,
-	}
-	if credentialStatus != nil {
-		cred["credentialStatus"] = credentialStatus
-	}
-	return cred
+	return nil, errors.New("the root of trust walk did not finish")
 }
 
-// signTrustCredential attaches an eddsa-jcs-2022 Data Integrity proof using the
-// signer's key. Handles both in-process signers (raw Ed25519 key) and backend
-// signers (a sign callback). created overrides the proof timestamp, which is
-// used to produce reproducible test vectors. Mirrors _sign in
-// root_of_trust.py.
+// credentialSlots are the request members that carry a credential, and the
+// slot the core names.
+var credentialSlots = [][2]string{
+	{"identity", "identity"},
+	{"authorityIdentity", "identity"},
+	{"recognized", "recognized"},
+	{"root", "root"},
+	{"hardwareCredential", "hardwareCredential"},
+}
+
+const (
+	// maxCanonicalDepth is the deepest nesting the reference canonicalizes.
+	maxCanonicalDepth = 500
+	// unreadableCopyDepth is how deep the null copy of an unreadable
+	// credential keeps its values (the checks before its proof read only
+	// the top levels).
+	unreadableCopyDepth = 64
+)
+
+// hasCanonicalForm reports whether value goes over to the core exactly as
+// it is: every text is UTF-8, every number is finite, and it nests at most
+// maxCanonicalDepth levels.
+func hasCanonicalForm(value any) bool {
+	if checkUTF8(value) != nil || nestingOf(value) > maxCanonicalDepth {
+		return false
+	}
+	_, err := json.Marshal(value)
+	return err == nil
+}
+
+// nestingOf is how many levels of objects and arrays value has.
+func nestingOf(value any) int {
+	deepest := 0
+	switch v := value.(type) {
+	case map[string]any:
+		for _, item := range v {
+			if d := nestingOf(item); d > deepest {
+				deepest = d
+			}
+		}
+	case []any:
+		for _, item := range v {
+			if d := nestingOf(item); d > deepest {
+				deepest = d
+			}
+		}
+	case []map[string]any:
+		for _, item := range v {
+			if d := nestingOf(item); d > deepest {
+				deepest = d
+			}
+		}
+	default:
+		return 0
+	}
+	return deepest + 1
+}
+
+// readableCopy is value with every part that has no JSON form (text that
+// is not UTF-8, a number that is not finite, a type JSON cannot write) and
+// every level past unreadableCopyDepth as null.
+func readableCopy(value any, depth int) any {
+	if depth > unreadableCopyDepth {
+		return nil
+	}
+	switch v := value.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(v))
+		for k, item := range v {
+			if utf8.ValidString(k) {
+				out[k] = readableCopy(item, depth+1)
+			}
+		}
+		return out
+	case []any:
+		out := make([]any, len(v))
+		for i, item := range v {
+			out[i] = readableCopy(item, depth+1)
+		}
+		return out
+	case []map[string]any:
+		out := make([]any, len(v))
+		for i, item := range v {
+			out[i] = readableCopy(item, depth+1)
+		}
+		return out
+	case string:
+		if utf8.ValidString(v) {
+			return v
+		}
+		return nil
+	case float64:
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return nil
+		}
+		return v
+	case float32:
+		if math.IsNaN(float64(v)) || math.IsInf(float64(v), 0) {
+			return nil
+		}
+		return v
+	case bool, json.Number, int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
+		return v
+	default:
+		return nil
+	}
+}
+
+// signTrustCredential attaches an eddsa-jcs-2022 proof made with s's key.
 func signTrustCredential(s *Signer, cred map[string]any, created time.Time) (map[string]any, error) {
 	proofOpts := BuildProofOptions{
 		VerificationMethod: s.VerificationMethodID(),
@@ -479,79 +553,8 @@ func signTrustCredential(s *Signer, cred map[string]any, created time.Time) (map
 	return cred, nil
 }
 
-// verifyTrustCredential verifies a trust-layer credential (root,
-// recognized-issuer, or identity). It checks the proof, the proof purpose,
-// that the verification method belongs to the issuer, the credential type, and
-// the validity window. Returns (ok, reason). Mirrors _verify_trust_credential.
-func verifyTrustCredential(
-	credential map[string]any,
-	expectedType string,
-	trustedRoots map[string]ed25519.PublicKey,
-	clockSkewSeconds int64,
-) (bool, string) {
-	if credential == nil {
-		return false, "not_a_credential"
-	}
-
-	types, ok := credential["type"].([]any)
-	if !ok || !containsString(types, expectedType) {
-		return false, "wrong_type"
-	}
-	// Exactly one trust-layer type, so the credential cannot double as another
-	// link in the chain.
-	if countTrustTypes(types) != 1 {
-		return false, "ambiguous_type"
-	}
-
-	issuer := strictIssuerOf(credential)
-	if issuer == "" {
-		return false, "no_issuer"
-	}
-
-	proof, ok := credential["proof"].(map[string]any)
-	if !ok {
-		return false, "no_proof"
-	}
-	if asString(proof["proofPurpose"]) != "assertionMethod" {
-		return false, "bad_proof_purpose"
-	}
-	vm := asString(proof["verificationMethod"])
-	if vm == "" || vmController(vm) != issuer {
-		return false, "vm_mismatch"
-	}
-
-	publicKey := resolveTrustKey(issuer, trustedRoots)
-	if publicKey == nil {
-		return false, "unresolved_key"
-	}
-
-	verified, err := VerifyDataIntegrityProof(credential, publicKey)
-	if err != nil {
-		return false, "proof_malformed"
-	}
-	if !verified {
-		return false, "proof_invalid"
-	}
-
-	validFrom, vfErr := parseISO8601(asString(credential["validFrom"]))
-	validUntil, vuErr := parseISO8601(asString(credential["validUntil"]))
-	if vfErr != nil || vuErr != nil {
-		return false, "no_validity_window"
-	}
-	now := time.Now().UTC()
-	skew := time.Duration(clockSkewSeconds) * time.Second
-	if now.Sub(validUntil) > skew {
-		return false, "expired"
-	}
-	if validFrom.Sub(now) > skew {
-		return false, "not_yet_valid"
-	}
-
-	return true, ""
-}
-
-// resolveTrustKey resolves an issuer's Ed25519 public key. did:key resolves
-// offline from the identifier; pinned keys come from trustedRoots.
+// resolveTrustKey finds an issuer's Ed25519 key: a pinned key first, else
+// the key a did:key DID carries.
 func resolveTrustKey(did string, trustedRoots map[string]ed25519.PublicKey) ed25519.PublicKey {
 	if trustedRoots != nil {
 		if key, ok := trustedRoots[did]; ok {
@@ -564,33 +567,6 @@ func resolveTrustKey(did string, trustedRoots map[string]ed25519.PublicKey) ed25
 		}
 	}
 	return nil
-}
-
-// vmController returns the controller DID of a verification method id, the part
-// before the first '#'.
-func vmController(vm string) string {
-	for i := 0; i < len(vm); i++ {
-		if vm[i] == '#' {
-			return vm[:i]
-		}
-	}
-	return vm
-}
-
-// countTrustTypes counts how many of the three trust-layer types appear in the
-// type array.
-func countTrustTypes(types []any) int {
-	// Distinct trust types, as the reference counts them: a repeated type is
-	// still one type.
-	seen := map[string]struct{}{}
-	for _, t := range types {
-		if s, ok := t.(string); ok {
-			if _, isTrust := trustTypes[s]; isTrust {
-				seen[s] = struct{}{}
-			}
-		}
-	}
-	return len(seen)
 }
 
 // toAnySlice converts a []string to a []any for the JSON/JCS shape.

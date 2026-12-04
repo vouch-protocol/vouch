@@ -16,6 +16,7 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"errors"
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
 	"time"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
@@ -110,28 +111,42 @@ func VerifyActionAuthorization(approvals []map[string]any, opts VerifyAuthorizat
 	return res["authorized"] == true, approvers, nil
 }
 
-// coerceEd25519 resolves an approver key entry, which may be an Ed25519 public-key
-// JWK (map with a base64url "x" field) or an ed25519.PublicKey, to raw key bytes.
+// coerceEd25519 resolves an approver key entry, which may be an Ed25519
+// public-key JWK (an object), a Multikey string or raw key bytes, to raw key
+// bytes. Every form is read by the core's key rules (proof rules "keyFrom" and
+// the strict Ed25519 check), as the reference reads an approver key: a JWK must
+// name kty OKP and crv Ed25519 with a well-formed x, and a weak key is refused.
 func coerceEd25519(entry any) (ed25519.PublicKey, bool) {
+	var request map[string]any
 	switch v := entry.(type) {
 	case ed25519.PublicKey:
-		if len(v) == ed25519.PublicKeySize {
-			return v, true
-		}
+		request = map[string]any{"op": "ed25519KeyProblem", "publicKey": base64.StdEncoding.EncodeToString(v)}
 	case []byte:
-		if len(v) == ed25519.PublicKeySize {
-			return ed25519.PublicKey(v), true
-		}
-	case map[string]any:
-		x, _ := v["x"].(string)
-		if x == "" {
+		request = map[string]any{"op": "ed25519KeyProblem", "publicKey": base64.StdEncoding.EncodeToString(v)}
+	case map[string]any, string:
+		request = map[string]any{"op": "keyFrom", "key": v}
+	default:
+		return nil, false
+	}
+	out, err := core.ProofRules(request, nil)
+	if err != nil {
+		return nil, false
+	}
+	var answer map[string]any
+	if core.Into(out, &answer) != nil {
+		return nil, false
+	}
+	if request["op"] == "ed25519KeyProblem" {
+		if answer["problem"] != nil {
 			return nil, false
 		}
-		raw, err := base64.RawURLEncoding.DecodeString(x)
-		if err != nil || len(raw) != ed25519.PublicKeySize {
-			return nil, false
-		}
+		raw, _ := base64.StdEncoding.DecodeString(request["publicKey"].(string))
 		return ed25519.PublicKey(raw), true
 	}
-	return nil, false
+	text, _ := answer["publicKey"].(string)
+	raw, err := base64.StdEncoding.DecodeString(text)
+	if err != nil || len(raw) != ed25519.PublicKeySize {
+		return nil, false
+	}
+	return ed25519.PublicKey(raw), true
 }

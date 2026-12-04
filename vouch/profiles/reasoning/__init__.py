@@ -35,7 +35,6 @@ composes with them and with the rest of Vouch: everything here is an ordinary
 from __future__ import annotations
 
 import base64
-import hashlib
 import uuid
 from datetime import datetime
 from typing import Any, Callable, Dict, List, Optional, Tuple, Union
@@ -73,8 +72,6 @@ from vouch.heartbeat.intent import (  # noqa: E402  (the core owns the error cla
     REASON_MALFORMED_TIME,
     REASON_SEAL_AFTER_DEPOSIT,
     ReasonedActionError,
-    _issuer_id,
-    _proof_bound_to_issuer,
     _type_list,
     verify_escrow_receipt,
 )
@@ -106,10 +103,6 @@ def _ns(value: Any) -> int:
         raise ReasonedActionError(f"malformed timestamp: {str(value)[:64]!r}") from exc
 
 
-def _mb64(b: bytes) -> str:
-    return "u" + base64.urlsafe_b64encode(b).rstrip(b"=").decode("ascii")
-
-
 def _raw_priv(signer: Any):
     raw = getattr(signer, "_raw_priv", None)
     if raw is None:
@@ -124,20 +117,17 @@ def _attach_proof(credential: Dict[str, Any], signer: Any) -> Dict[str, Any]:
     return credential
 
 
-def _artifact_bytes(artifact: Any) -> bytes:
-    """Canonical bytes of an evidence artifact, for content addressing."""
-    if isinstance(artifact, (bytes, bytearray)):
-        return bytes(artifact)
-    if isinstance(artifact, str):
-        return artifact.encode("utf-8")
-    if isinstance(artifact, dict):
-        return canonicalize(artifact)
-    raise ReasonedActionError("evidence artifact must be a dict, str, or bytes")
-
-
 def artifact_digest(artifact: Any) -> str:
-    """Multibase SHA-256 of an evidence artifact."""
-    return _mb64(hashlib.sha256(_artifact_bytes(artifact)).digest())
+    """Multibase SHA-256 of an evidence artifact (computed in the Rust core)."""
+    from vouch.heartbeat.intent import strict_rules
+
+    if isinstance(artifact, (bytes, bytearray)):
+        request = {"fn": "artifactDigest", "artifactBytes": base64.b64encode(artifact).decode()}
+    elif isinstance(artifact, (str, dict)):
+        request = {"fn": "artifactDigest", "artifact": artifact}
+    else:
+        raise ReasonedActionError("evidence artifact must be a dict, str, or bytes")
+    return str(strict_rules(request)["digest"])
 
 
 # ---------------------------------------------------------------------------
@@ -209,9 +199,12 @@ def build_justification(
 
 def justification_digest(justification: Dict[str, Any]) -> str:
     """Multibase SHA-256 over the JCS-canonical justification."""
+    from vouch.heartbeat.intent import strict_rules
+
     if not isinstance(justification, dict):
         raise ReasonedActionError("justification must be a JSON object")
-    return _mb64(hashlib.sha256(canonicalize(justification)).digest())
+    answer = strict_rules({"fn": "justificationDigest", "justification": justification})
+    return str(answer["digest"])
 
 
 # ---------------------------------------------------------------------------
@@ -235,19 +228,20 @@ def build_escrow_receipt(
     party distinct from the agent. In production this is a hosted escrow service or
     a transparency log; :class:`LocalEscrow` is the reference local stand-in.
     """
+    from vouch.heartbeat.intent import strict_rules
+
     deposited = timefmt.resolve_now(deposited_at, "deposited_at")
-    receipt: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "type": ["VerifiableCredential", ESCROW_RECEIPT_TYPE],
-        "id": credential_id or f"urn:uuid:{uuid.uuid4()}",
-        "issuer": escrow_signer.get_did(),
-        "validFrom": _iso(deposited),
-        "credentialSubject": {
-            "agent": agent_did,
+    receipt = strict_rules(
+        {
+            "fn": "buildEscrowReceipt",
+            "escrowDid": escrow_signer.get_did(),
+            "escrowVerificationMethod": escrow_signer.verification_method_id(),
+            "agentDid": agent_did,
             "committedDigest": committed_digest,
             "depositedAt": _iso(deposited),
-        },
-    }
+            "credentialId": credential_id or f"urn:uuid:{uuid.uuid4()}",
+        }
+    )
     return _attach_proof(receipt, escrow_signer)
 
 
@@ -329,30 +323,24 @@ def sign_reasoned_action(
     if not isinstance(intent, dict) or not intent.get("action") or not intent.get("target"):
         raise ReasonedActionError("intent must be a dict with at least action and target")
 
-    digest = justification_digest(justification)
-    executed = timefmt.resolve_now(valid_from, "valid_from")
+    from vouch.heartbeat.intent import strict_rules
 
-    jblock: Dict[str, Any] = {
-        "commitment": {"algorithm": JUSTIFICATION_ALGORITHM, "digest": digest},
+    justification_digest(justification)  # a justification that is not a JSON object
+    executed = timefmt.resolve_now(valid_from, "valid_from")
+    request: Dict[str, Any] = {
+        "fn": "signReasonedAction",
+        "issuerDid": signer.get_did(),
+        "verificationMethod": signer.verification_method_id(),
+        "intent": intent,
+        "justification": justification,
+        "validFrom": _iso(executed),
+        "credentialId": credential_id or f"urn:uuid:{uuid.uuid4()}",
+        "includeReasoning": bool(include_reasoning),
+        "escrowReceipt": escrow_receipt,
     }
     if sealed_at is not None:
-        jblock["sealedAt"] = _iso(sealed_at)
-    if "commitmentLevel" in justification:
-        jblock["commitmentLevel"] = justification["commitmentLevel"]
-    if escrow_receipt is not None:
-        jblock["escrowReceipt"] = escrow_receipt
-    if include_reasoning:
-        jblock["evidenceAnchors"] = list(justification.get("evidenceAnchors", []))
-
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "type": ["VerifiableCredential", REASONED_ACTION_TYPE],
-        "id": credential_id or f"urn:uuid:{uuid.uuid4()}",
-        "issuer": signer.get_did(),
-        "validFrom": _iso(executed),
-        "credentialSubject": {"intent": dict(intent), "justification": jblock},
-    }
-    return _attach_proof(credential, signer)
+        request["sealedAt"] = _iso(sealed_at)
+    return _attach_proof(strict_rules(request), signer)
 
 
 def check_reasoned_action(
@@ -398,69 +386,33 @@ def check_reasoned_action(
         vouch.timefmt.ProtocolTimeError: ``now`` is naive or the skew is outside
             0..120 (a caller error).
     """
-    from vouch.verifier import _coerce_ed25519_public_key
-
     from vouch._limits import too_deep
+    from vouch.heartbeat.intent import _raw_key_b64, reasoning_rules
 
-    now_ns = timefmt.datetime_to_ns(timefmt.resolve_now(now))
-    skew_ns = timefmt.check_clock_skew(clock_skew_seconds) * 1_000_000_000
+    moment = timefmt.resolve_now(now)
+    skew = timefmt.check_clock_skew(clock_skew_seconds)
 
     if not isinstance(credential, dict) or REASONED_ACTION_TYPE not in _type_list(credential):
         return REASON_NOT_REASONED_ACTION
     if too_deep(credential):
         return REASON_INVALID_PROOF
-
-    resolved = _coerce_ed25519_public_key(public_key) if public_key is not None else None
-    if resolved is None:
+    request: Dict[str, Any] = {
+        "fn": "checkReasonedAction",
+        "credential": credential,
+        "publicKey": _raw_key_b64(public_key),
+        "requireEscrow": bool(require_escrow),
+        "now": (
+            f"{moment.year:04d}-{moment.month:02d}-{moment.day:02d}T{moment.hour:02d}:"
+            f"{moment.minute:02d}:{moment.second:02d}.{moment.microsecond:06d}Z"
+        ),
+        "clockSkewSeconds": skew,
+    }
+    if escrow_public_key is not None:
+        request["escrowPublicKey"] = _raw_key_b64(escrow_public_key)
+    answer = reasoning_rules(request)
+    if answer is None:
         return REASON_INVALID_PROOF
-    if not _proof_bound_to_issuer(credential):
-        return REASON_INVALID_PROOF
-    try:
-        if not data_integrity.verify_proof(credential, resolved):
-            return REASON_INVALID_PROOF
-    except (ValueError, TypeError, RecursionError):
-        return REASON_INVALID_PROOF
-
-    subject = credential.get("credentialSubject")
-    jblock = subject.get("justification") if isinstance(subject, dict) else None
-    if not isinstance(jblock, dict):
-        return REASON_MISSING_COMMITMENT
-    commitment = jblock.get("commitment")
-    if not isinstance(commitment, dict) or not commitment.get("digest"):
-        return REASON_MISSING_COMMITMENT
-
-    try:
-        executed = _ns(credential.get("validFrom"))
-        sealed = _ns(jblock["sealedAt"]) if "sealedAt" in jblock else None
-    except ReasonedActionError:
-        return REASON_MALFORMED_TIME
-    if sealed is not None:
-        if sealed > executed:
-            return REASON_SEAL_AFTER_EXECUTION
-        if sealed > now_ns + skew_ns:
-            return REASON_SEAL_IN_FUTURE
-
-    # A present escrowReceipt that is null is malformed, not absent.
-    if "escrowReceipt" not in jblock:
-        return REASON_MISSING_ESCROW if require_escrow else None
-    receipt = jblock["escrowReceipt"]
-
-    ok, rsubject = verify_escrow_receipt(receipt, escrow_public_key)
-    if not ok or rsubject is None:
-        return REASON_ESCROW_INVALID
-    if rsubject.get("agent") != _issuer_id(credential.get("issuer")):
-        return REASON_ESCROW_AGENT_MISMATCH
-    if rsubject.get("committedDigest") != commitment.get("digest"):
-        return REASON_ESCROW_DIGEST_MISMATCH
-
-    deposited = _ns(rsubject["depositedAt"])
-    if sealed is not None and sealed > deposited:
-        return REASON_SEAL_AFTER_DEPOSIT
-    if deposited > executed:
-        return REASON_ESCROW_AFTER_EXECUTION
-    if deposited > now_ns + skew_ns:
-        return REASON_SEAL_IN_FUTURE
-    return None
+    return answer["reason"]
 
 
 def verify_reasoned_action(

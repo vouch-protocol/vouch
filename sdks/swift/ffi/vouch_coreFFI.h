@@ -379,6 +379,11 @@ RustBuffer uniffi_vouch_core_uniffi_fn_func_parse_did_webvh(RustBuffer did, Rust
 RustBuffer uniffi_vouch_core_uniffi_fn_func_presented_chain_problem(RustBuffer credentials, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_PROOF_RULES
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_PROOF_RULES
+RustBuffer uniffi_vouch_core_uniffi_fn_func_proof_rules(RustBuffer request_json, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_REASONING_RULES
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_REASONING_RULES
 RustBuffer uniffi_vouch_core_uniffi_fn_func_reasoning_rules(RustBuffer request_json, RustCallStatus *_Nonnull out_status
@@ -392,6 +397,11 @@ RustBuffer uniffi_vouch_core_uniffi_fn_func_recovery_combine_shares(RustBuffer s
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_RECOVERY_RECOVER_IDENTITY
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_RECOVERY_RECOVER_IDENTITY
 RustBuffer uniffi_vouch_core_uniffi_fn_func_recovery_recover_identity(RustBuffer shares_json, RustBuffer did, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_RECOVERY_RULES
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_RECOVERY_RULES
+RustBuffer uniffi_vouch_core_uniffi_fn_func_recovery_rules(RustBuffer request_json, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_RECOVERY_SPLIT_IDENTITY
@@ -1435,6 +1445,11 @@ RustBuffer uniffi_vouch_core_uniffi_fn_func_robotics_verify_wear_chain(RustBuffe
 RustBuffer uniffi_vouch_core_uniffi_fn_func_robotics_within_beam(RustBuffer params_json, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_ROOT_OF_TRUST_RULES
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_ROOT_OF_TRUST_RULES
+RustBuffer uniffi_vouch_core_uniffi_fn_func_root_of_trust_rules(RustBuffer request_json, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_SIGN
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_SIGN
 RustBuffer uniffi_vouch_core_uniffi_fn_func_sign(RustBuffer credential_json, RustBuffer seed, RustBuffer verification_method, RustBuffer created, RustCallStatus *_Nonnull out_status
@@ -1460,6 +1475,11 @@ RustBuffer uniffi_vouch_core_uniffi_fn_func_slhdsa128_sign(RustBuffer secret, Ru
 int8_t uniffi_vouch_core_uniffi_fn_func_slhdsa128_verify(RustBuffer public_key, RustBuffer message, RustBuffer signature, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_STATUS_LIST_RULES
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_STATUS_LIST_RULES
+RustBuffer uniffi_vouch_core_uniffi_fn_func_status_list_rules(RustBuffer request_json, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_THRESHOLD_AGGREGATE
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_THRESHOLD_AGGREGATE
 RustBuffer uniffi_vouch_core_uniffi_fn_func_threshold_aggregate(RustBuffer message, RustBuffer commitments_json, RustBuffer shares_json, RustBuffer group_public_key_json, RustCallStatus *_Nonnull out_status
@@ -1478,6 +1498,11 @@ RustBuffer uniffi_vouch_core_uniffi_fn_func_threshold_generate_key(uint16_t min_
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_THRESHOLD_SIGN_SHARE
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_THRESHOLD_SIGN_SHARE
 RustBuffer uniffi_vouch_core_uniffi_fn_func_threshold_sign_share(RustBuffer message, RustBuffer key_share_json, RustBuffer nonces_b64, RustBuffer commitments_json, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_TIME_RULES
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_TIME_RULES
+RustBuffer uniffi_vouch_core_uniffi_fn_func_time_rules(RustBuffer request_json, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VALIDATE_DELEGATION_CHAIN
@@ -2016,6 +2041,12 @@ uint16_t uniffi_vouch_core_uniffi_checksum_func_presented_chain_problem(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_PROOF_RULES
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_PROOF_RULES
+uint16_t uniffi_vouch_core_uniffi_checksum_func_proof_rules(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_REASONING_RULES
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_REASONING_RULES
 uint16_t uniffi_vouch_core_uniffi_checksum_func_reasoning_rules(void
@@ -2031,6 +2062,12 @@ uint16_t uniffi_vouch_core_uniffi_checksum_func_recovery_combine_shares(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_RECOVERY_RECOVER_IDENTITY
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_RECOVERY_RECOVER_IDENTITY
 uint16_t uniffi_vouch_core_uniffi_checksum_func_recovery_recover_identity(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_RECOVERY_RULES
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_RECOVERY_RULES
+uint16_t uniffi_vouch_core_uniffi_checksum_func_recovery_rules(void
     
 );
 #endif
@@ -3282,6 +3319,12 @@ uint16_t uniffi_vouch_core_uniffi_checksum_func_robotics_within_beam(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_ROOT_OF_TRUST_RULES
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_ROOT_OF_TRUST_RULES
+uint16_t uniffi_vouch_core_uniffi_checksum_func_root_of_trust_rules(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_SIGN
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_SIGN
 uint16_t uniffi_vouch_core_uniffi_checksum_func_sign(void
@@ -3312,6 +3355,12 @@ uint16_t uniffi_vouch_core_uniffi_checksum_func_slhdsa128_verify(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_STATUS_LIST_RULES
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_STATUS_LIST_RULES
+uint16_t uniffi_vouch_core_uniffi_checksum_func_status_list_rules(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_THRESHOLD_AGGREGATE
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_THRESHOLD_AGGREGATE
 uint16_t uniffi_vouch_core_uniffi_checksum_func_threshold_aggregate(void
@@ -3333,6 +3382,12 @@ uint16_t uniffi_vouch_core_uniffi_checksum_func_threshold_generate_key(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_THRESHOLD_SIGN_SHARE
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_THRESHOLD_SIGN_SHARE
 uint16_t uniffi_vouch_core_uniffi_checksum_func_threshold_sign_share(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_TIME_RULES
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_TIME_RULES
+uint16_t uniffi_vouch_core_uniffi_checksum_func_time_rules(void
     
 );
 #endif

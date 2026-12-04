@@ -117,6 +117,30 @@ fn case<'a>(v: &'a Value, name: &str) -> &'a Value {
 }
 
 #[test]
+fn a_host_can_ask_for_the_deactivated_logs_latest_version() {
+    let v = vector();
+    let c = case(&v, "deactivated");
+    let mut req = request(c);
+    let plain = did_webvh::verify_log_json(&req).unwrap();
+    assert_eq!(plain, c["expected"]);
+    assert!(plain.get("latestVersionId").is_none());
+    req["withLatestVersionId"] = json!(true);
+    let with = did_webvh::verify_log_json(&req).unwrap();
+    let last: Value = serde_json::from_str(
+        c["log"]
+            .as_str()
+            .unwrap()
+            .trim_end()
+            .lines()
+            .last()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(with["error"], c["expected"]["error"]);
+    assert_eq!(with["latestVersionId"], last["versionId"]);
+}
+
+#[test]
 fn a_query_never_rescues_a_bad_log() {
     // Any invalid entry refuses the whole log, even when a query names an
     // earlier, valid entry.

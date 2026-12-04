@@ -276,11 +276,11 @@ All three SDKs ship BitstringStatusList:
 - Go: `go-sidecar/signer/status_list.go`
 
 A cross-language test vector lives at
-`test-vectors/bitstring-status-list/vector.json`. Python and TypeScript
-produce byte-identical encoded output (both use zlib's DEFLATE).
-Go's `compress/flate` produces a valid DEFLATE stream that decodes to
-the same bitstring; the spec requires equivalence of the decompressed
-bitstring, not the gzip envelope, so all three interop cleanly.
+`test-vectors/bitstring-status-list/vector.json`. Every SDK writes the
+encoded list through the Rust core, which compresses it exactly as zlib does
+at its highest level, so Python, TypeScript and Go produce byte-identical
+`encodedList` text. A verifier needs only the decompressed bitstring to
+match, so a list from any other conformant writer reads the same.
 
 ## Composition: when to use which
 

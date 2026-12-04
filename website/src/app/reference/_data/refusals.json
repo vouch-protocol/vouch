@@ -1183,6 +1183,22 @@
           ]
         },
         {
+          "reason": "status list type is not BitstringStatusListCredential",
+          "meaning": "The fetched object does not say it is a BitstringStatusListCredential, so its signature is not checked as a status list.",
+          "fix": "Publish the list with a type array that includes BitstringStatusListCredential.",
+          "sources": [
+            "core/vouch-core/src/status_list.rs"
+          ]
+        },
+        {
+          "reason": "status list names no issuer",
+          "meaning": "The status list credential has no issuer DID (as text or as an object with an id), so no key can check its signature.",
+          "fix": "Set the list's issuer to the DID that signs it.",
+          "sources": [
+            "core/vouch-core/src/status_list.rs"
+          ]
+        },
+        {
           "reason": "status list type must be an array containing <value>",
           "meaning": "The fetched status list's type is not an array that holds BitstringStatusListCredential.",
           "fix": "Publish the list as built by build_status_list_credential and signed by sign_status_list.",

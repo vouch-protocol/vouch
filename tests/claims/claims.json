@@ -3355,6 +3355,136 @@
       ]
     },
     {
+      "id": "cl-s9-161-a-live-authority-co-sign-must-carry-a-st",
+      "source": "CHANGELOG.md",
+      "line": 161,
+      "text": "A live authority co-sign must carry a strict Ed25519 signature (the same rule as every other signature in the protocol).",
+      "tests": [
+        "tests/test_core_rules_strict.py::test_a_live_cosign_under_a_small_order_group_key_is_refused",
+        "tests/test_core_rules_strict.py::test_a_live_cosign_whose_signature_r_is_not_canonical_is_refused"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-s9-162-a-signature-is-always-checked-over-the-c",
+      "source": "CHANGELOG.md",
+      "line": 162,
+      "text": "A signature is always checked over the credential exactly as given.",
+      "tests": [
+        "tests/test_core_review2_edges.py::test_a_value_with_no_json_form_never_passes_for_a_signed_null",
+        "tests/test_core_review2_edges.py::test_a_receipt_with_no_json_form_never_passes_the_recheck"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-s9-162-a-credential-that-holds-a-value-with-no",
+      "source": "CHANGELOG.md",
+      "line": 162,
+      "text": "A credential that holds a value with no JSON form (a NaN, an infinity, text with a lone surrogate) never verifies, in Python, TypeScript and Go alike.",
+      "tests": [
+        "tests/test_core_review2_edges.py::test_a_value_with_no_json_form_never_passes_for_a_signed_null",
+        "packages/sdk-ts/src/root-of-trust-edges.test.ts::refuses a credential with no canonical form as a malformed proof",
+        "go-sidecar/signer::TestAnUnreadableCredentialHasAMalformedProof"
+      ],
+      "languages": [
+        "python",
+        "typescript",
+        "go"
+      ]
+    },
+    {
+      "id": "cl-s9-163-a-root-credential-with-no-json-form-is-c",
+      "source": "CHANGELOG.md",
+      "line": 163,
+      "text": "A root credential with no JSON form is checked and refused (`root_not_a_credential`) rather than skipped, and a required action with no JSON form matches no action.",
+      "tests": [
+        "tests/test_core_review2_edges.py::test_a_root_credential_with_no_json_form_is_checked_not_skipped",
+        "tests/test_core_review2_edges.py::test_a_required_action_with_no_json_form_matches_no_action",
+        "packages/sdk-ts/src/root-of-trust-edges.test.ts::checks a root credential with no JSON form instead of skipping it",
+        "packages/sdk-ts/src/root-of-trust-edges.test.ts::reads caller options with no JSON form as the reference does"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-s9-164-a-live-authority-co-sign-s-age-limit-may",
+      "source": "CHANGELOG.md",
+      "line": 164,
+      "text": "A live authority co-sign's age limit may be a whole or a fractional number of seconds.",
+      "tests": [
+        "tests/test_core_review2_edges.py::test_a_cosign_age_limit_may_be_a_float"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-s9-164-anything-else-true-or-false-text-an-infi",
+      "source": "CHANGELOG.md",
+      "line": 164,
+      "text": "Anything else (true or false, text, an infinite value) is refused as a caller error.",
+      "tests": [
+        "tests/test_core_review2_edges.py::test_a_cosign_age_limit_that_is_not_a_finite_number_is_a_caller_error"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-s9-165-a-request-nested-more-than-128-levels-de",
+      "source": "CHANGELOG.md",
+      "line": 165,
+      "text": "A request nested more than 128 levels deep is read on a thread with its own 8 MiB stack, so a deep credential is checked the same way on a thread with a small stack.",
+      "tests": [
+        "tests/test_core_review2_edges.py::test_a_deep_document_signs_on_a_thread_with_a_small_stack"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-s9-165-in-typescript-a-core-call-that-runs-out",
+      "source": "CHANGELOG.md",
+      "line": 165,
+      "text": "In TypeScript, a core call that runs out of stack stops the core for the rest of the process.",
+      "tests": [
+        "packages/sdk-ts/src/core-stop.test.ts::refuses every later call"
+      ],
+      "languages": [
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-s9-166-base58-encoding-takes-at-most-8-192-byte",
+      "source": "CHANGELOG.md",
+      "line": 166,
+      "text": "Base58 encoding takes at most 8,192 bytes.",
+      "tests": [
+        "tests/test_core_review2_edges.py::test_base58_encoding_is_capped_above_any_key_or_signature"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-s9-167-a-did-document-with-a-value-that-has-no",
+      "source": "CHANGELOG.md",
+      "line": 167,
+      "text": "A DID document with a value that has no JSON form (a lone surrogate, a NaN) requires the post-quantum proofs, so a damaged key listing cannot drop them.",
+      "tests": [
+        "tests/test_core_review2_edges.py::test_an_unreadable_document_requires_the_post_quantum_proofs"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-fence-r7-leftover",
       "source": "CHANGELOG.md",
       "line": 119,

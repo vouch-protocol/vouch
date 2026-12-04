@@ -716,5 +716,41 @@ let wasmCeiling = '';
 try { core.roboticsCallLimited('verify_safety_log', '{"entries":[]}', 1024 * 1024 * 1024, 0); } catch (e) { wasmCeiling = String(e.message ?? e); }
 ok('WASM refuses limits above its ceiling and says why', wasmCeiling.includes('WASM ceiling of 268435456 bytes') && wasmCeiling.includes('4 GiB'));
 
+// The rule entries the SDKs call (status list encoding, proofs, time, root
+// of trust), against the shared vectors.
+{
+  const sl = rd('../../test-vectors/bitstring-status-list/vector.json');
+  const bits = new Uint8Array(sl.bitstring_length_bits / 8);
+  for (const i of sl.revoked_indices) bits[i >> 3] |= 1 << (7 - (i % 8));
+  const enc = JSON.parse(core.statusListRules(JSON.stringify({ op: 'encode', bits: Buffer.from(bits).toString('base64') })));
+  ok('statusListRules encode writes the vector\'s encodedList byte for byte', enc.encodedList === sl.expected_encoded_list);
+  const di = rd('../../test-vectors/data-integrity-eddsa-jcs-2022/vector.json');
+  const v = JSON.parse(core.proofRules(JSON.stringify({ op: 'verify', document: di.signed_credential, publicKey: di.ed25519.public_key_b64 })));
+  ok('proofRules verifies the eddsa-jcs-2022 vector', v.valid === true);
+  const tampered = { ...di.signed_credential, extra: 1 };
+  ok('proofRules refuses a tampered credential',
+    JSON.parse(core.proofRules(JSON.stringify({ op: 'verify', document: tampered, publicKey: di.ed25519.public_key_b64 }))).valid === false);
+  const tv = rd('../../test-vectors/time/vector.json');
+  let timeBad = 0;
+  for (const c of tv.parse) {
+    let got;
+    try { got = JSON.parse(core.timeRules(JSON.stringify({ op: 'parse', value: c.input }))); } catch { got = null; }
+    if ((got !== null) !== c.valid || (got && got.epochSeconds !== c.epoch_seconds)) timeBad++;
+  }
+  ok(`timeRules parse matches ${tv.parse.length} time vector cases`, timeBad === 0);
+  const rot = rd('../../test-vectors/root-of-trust/vector.json');
+  const req = { op: 'verifyChain', identity: rot.agentIdentity, recognized: rot.recognizedIssuer,
+    trustedRoot: rot.trustedRoot, root: rot.rootOfTrust, now: '2026-07-01T00:00:00Z', keys: [] };
+  let answer;
+  for (let i = 0; i < 6; i++) {
+    answer = JSON.parse(core.rootOfTrustRules(JSON.stringify(req)));
+    if (!answer.ask) break;
+    const did = answer.ask.did;
+    const pk = JSON.parse(core.proofRules(JSON.stringify({ op: 'multikeyDecode', multikey: did.slice('did:key:'.length) }))).publicKey;
+    req.keys.push({ did, vm: answer.ask.vm, publicKey: pk });
+  }
+  ok('rootOfTrustRules walks the root-of-trust vector with host keys', answer.result && answer.result.ok === true);
+}
+
 console.log(`\nTOTAL: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

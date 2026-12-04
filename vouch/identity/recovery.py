@@ -23,100 +23,35 @@ Fewer than the threshold of shares reveal nothing about the keys; the length
 of a share does show roughly how long the DID is and whether a post-quantum
 key is included.
 
-The arithmetic is textbook Shamir over GF(2^8) (the AES field). The byte-level
-``split_secret`` and ``combine_shares`` carry no check value of their own.
+The arithmetic is textbook Shamir over GF(2^8) (the AES field), done in the
+Rust core (``recovery_rules``). The byte-level ``split_secret`` and
+``combine_shares`` carry no check value of their own.
 """
 
 from __future__ import annotations
 
 import base64
-import hashlib
-import hmac
 import json
-import secrets
 from typing import Any, List, Optional
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from vouch.crypto.jcs import canonicalize
 from vouch.keys import (
-    MLDSA44,
-    MLDSA44_KEY_ID,
-    IdentityError,
     KeyPair,
     StoredKey,
-    _check_stored_key,
     _ed25519_jwk_pair,
-    _json_too_deep,
-    _JSONProblem,
-    _load_json_text,
-    _TOO_DEEP_TEXT,
 )
 
-# ---------------------------------------------------------------------------
-# GF(2^8) arithmetic (AES field, reducing polynomial 0x11b)
-# ---------------------------------------------------------------------------
 
-_EXP = [0] * 512
-_LOG = [0] * 256
+def _rules(request: dict) -> Any:
+    """Run one recovery rule in the Rust core (``recovery_rules``); a refusal
+    is a ValueError with the core's text."""
+    from vouch import _corecall
 
-
-def _init_tables() -> None:
-    # 3 (not 2) is a primitive element of GF(2^8) under 0x11b, so powers of 3
-    # cycle through all 255 non-zero elements. Multiply by 3 = (x*2) XOR x.
-    x = 1
-    for i in range(255):
-        _EXP[i] = x
-        _LOG[x] = i
-        x2 = x << 1
-        if x2 & 0x100:
-            x2 ^= 0x11B
-        x = x2 ^ x
-    for i in range(255, 512):
-        _EXP[i] = _EXP[i - 255]
-
-
-_init_tables()
-
-
-def _gf_mul(a: int, b: int) -> int:
-    if a == 0 or b == 0:
-        return 0
-    return _EXP[_LOG[a] + _LOG[b]]
-
-
-def _gf_inv(a: int) -> int:
-    if a == 0:
-        raise ZeroDivisionError("no inverse for 0 in GF(2^8)")
-    return _EXP[255 - _LOG[a]]
-
-
-def _eval_poly(coeffs: List[int], x: int) -> int:
-    """Evaluate a polynomial (coeffs low-order first) at x in GF(2^8)."""
-    result = 0
-    for coeff in reversed(coeffs):
-        result = _gf_mul(result, x) ^ coeff
-    return result
-
-
-def _interpolate_at_zero(points: List[tuple]) -> int:
-    """Lagrange-interpolate the points and return the value at x = 0."""
-    result = 0
-    for i, (xi, yi) in enumerate(points):
-        num = 1
-        den = 1
-        for j, (xj, _yj) in enumerate(points):
-            if i == j:
-                continue
-            num = _gf_mul(num, xj)  # (0 - xj) == xj in GF(2^8)
-            den = _gf_mul(den, xi ^ xj)  # (xi - xj) == xi ^ xj
-        result ^= _gf_mul(yi, _gf_mul(num, _gf_inv(den)))
-    return result
-
-
-# ---------------------------------------------------------------------------
-# Byte-level split / combine
-# ---------------------------------------------------------------------------
+    try:
+        return _corecall.call_secret("recovery_rules", request)
+    except _corecall.CoreError as exc:
+        raise ValueError(_corecall.message(exc)) from None
 
 
 def split_secret(secret: bytes, *, threshold: int, shares: int) -> List[bytes]:
@@ -132,12 +67,13 @@ def split_secret(secret: bytes, *, threshold: int, shares: int) -> List[bytes]:
     if not (2 <= threshold <= shares <= 255):
         raise ValueError("require 2 <= threshold <= shares <= 255")
 
-    out = [bytearray([x]) for x in range(1, shares + 1)]
-    for byte in secret:
-        coeffs = [byte] + [secrets.randbelow(256) for _ in range(threshold - 1)]
-        for i, x in enumerate(range(1, shares + 1)):
-            out[i].append(_eval_poly(coeffs, x))
-    return [bytes(s) for s in out]
+    request = {
+        "op": "splitSecret",
+        "secret": base64.b64encode(bytes(secret)).decode("ascii"),
+        "threshold": threshold,
+        "shares": shares,
+    }
+    return [base64.b64decode(piece) for piece in _rules(request)["shares"]]
 
 
 def combine_shares(shares: List[bytes]) -> bytes:
@@ -148,28 +84,13 @@ def combine_shares(shares: List[bytes]) -> bytes:
     """
     if not shares or len(shares) < 2:
         raise ValueError("need at least 2 shares")
-    bodies = []
-    xs = []
-    for s in shares:
-        if not isinstance(s, (bytes, bytearray)) or len(s) < 2:
-            raise ValueError("malformed share")
-        if s[0] == 0:
-            # x = 0 is where the secret sits: a share there would be taken as
-            # the secret itself, whatever the other shares say.
-            raise ValueError("malformed share: index 0 is not a share")
-        xs.append(s[0])
-        bodies.append(s[1:])
-    if len(set(xs)) != len(xs):
-        raise ValueError("shares must have distinct indices")
-    length = len(bodies[0])
-    if any(len(b) != length for b in bodies):
-        raise ValueError("shares have inconsistent length")
-
-    secret = bytearray()
-    for j in range(length):
-        points = [(xs[k], bodies[k][j]) for k in range(len(shares))]
-        secret.append(_interpolate_at_zero(points))
-    return bytes(secret)
+    if any(not isinstance(s, (bytes, bytearray)) or len(s) < 2 for s in shares):
+        raise ValueError("malformed share")
+    request = {
+        "op": "combineShares",
+        "shares": [base64.b64encode(bytes(s)).decode("ascii") for s in shares],
+    }
+    return base64.b64decode(_rules(request)["secret"])
 
 
 # ---------------------------------------------------------------------------
@@ -199,24 +120,6 @@ def combine_shares(shares: List[bytes]) -> bytes:
 # recover the Ed25519 key.
 
 SHARE_PREFIX = "vouch-recovery-2:"
-_SET_ID_BYTES = 8
-_HEADER_BYTES = _SET_ID_BYTES + 2  # set_id, threshold, index
-_BACKUP_VERSION = 2
-_ROW_MEMBERS = {"id", "alg", "public_key", "private_key"}
-_WHITESPACE = " \t\r\n"
-
-
-def _strict_b64(text: Any, what: str) -> bytes:
-    """Standard, padded base64 written the one canonical way, or ValueError."""
-    if not isinstance(text, str):
-        raise ValueError(what)
-    try:
-        raw = base64.b64decode(text, validate=True)
-    except (ValueError, TypeError):
-        raise ValueError(what) from None
-    if base64.b64encode(raw).decode("ascii") != text:
-        raise ValueError(what)
-    return raw
 
 
 def _seed_from_private_jwk(private_key_jwk: str) -> bytes:
@@ -226,48 +129,6 @@ def _seed_from_private_jwk(private_key_jwk: str) -> bytes:
     if data.get("kty") != "OKP" or data.get("crv") != "Ed25519" or not data.get("d"):
         raise ValueError("expected an Ed25519 private JWK with a 'd' seed")
     return base64url_decode(data["d"])
-
-
-def _check_rows(keys: List[StoredKey]) -> None:
-    """The rules every further key of a backup follows, on split and on recovery.
-
-    Raises:
-      ValueError: a malformed or repeated row, or a key whose halves do not
-        belong together.
-    """
-    for key in keys:
-        if not all(isinstance(v, str) and v for v in (key.id, key.alg, key.public_key)):
-            raise ValueError("a key entry is malformed")
-        if not isinstance(key.private_key, (bytes, bytearray)) or not key.private_key:
-            raise ValueError("a key entry is malformed")
-        if (key.alg == MLDSA44) != (key.id == MLDSA44_KEY_ID):
-            raise ValueError("a key entry is malformed")
-        try:
-            _check_stored_key(key)
-        except IdentityError as e:
-            raise ValueError(str(e)) from None
-    if len({k.id for k in keys}) != len(keys) or len({k.alg for k in keys}) != len(keys):
-        raise ValueError("it repeats a key: one key per slot and per algorithm")
-
-
-def _backup_bytes(seed: bytes, did: Optional[str], keys: List[StoredKey]) -> bytes:
-    backup: dict = {
-        "v": _BACKUP_VERSION,
-        "seed": base64.b64encode(seed).decode("ascii"),
-        "keys": [
-            {
-                "id": key.id,
-                "alg": key.alg,
-                "public_key": key.public_key,
-                "private_key": base64.b64encode(bytes(key.private_key)).decode("ascii"),
-            }
-            for key in keys
-        ],
-    }
-    if did:
-        backup["did"] = did
-    body = canonicalize(backup)
-    return hashlib.sha256(body).digest() + body
 
 
 def split_identity(
@@ -313,14 +174,44 @@ def split_identity(
     seed = _seed_from_private_jwk(private_jwk)
     if len(seed) != 32:
         raise ValueError("expected a 32-byte Ed25519 seed")
-    _check_rows(keys)
-    data = _backup_bytes(seed, did or None, keys)
-    pieces = split_secret(data, threshold=threshold, shares=shares)
-    set_id = secrets.token_bytes(_SET_ID_BYTES)
-    return [
-        SHARE_PREFIX + base64.b64encode(set_id + bytes([threshold]) + piece).decode("ascii")
-        for piece in pieces
-    ]
+
+    def text(value: Any) -> str:
+        # A field that is not text is sent empty: the core refuses it as a
+        # malformed key entry, as the reference does.
+        return value if isinstance(value, str) else ""
+
+    def secret(value: Any) -> str:
+        if isinstance(value, (bytes, bytearray)):
+            return base64.b64encode(bytes(value)).decode("ascii")
+        return ""
+
+    identity: dict = {
+        "seed": base64.b64encode(seed).decode("ascii"),
+        "keys": [
+            {
+                "id": text(key.id),
+                "alg": text(key.alg),
+                "public_key": text(key.public_key),
+                "private_key": secret(key.private_key),
+            }
+            for key in keys
+        ],
+    }
+    if did:
+        identity["did"] = did
+    # The key rows are checked before the counts, as the reference does.
+    counts_ok = type(threshold) is int and type(shares) is int
+    request = {
+        "op": "splitIdentity",
+        "identity": identity,
+        "threshold": threshold if counts_ok and 0 <= threshold <= 65535 else 0,
+        "shares": shares if counts_ok and 0 <= shares <= 65535 else 0,
+    }
+    if not counts_ok:
+        request["threshold"] = request["shares"] = 2
+        _rules(request)  # refuses a bad key row first
+        raise ValueError("threshold and shares must be whole numbers")
+    return list(_rules(request)["shares"])
 
 
 def _did_key_of(seed: bytes) -> str:
@@ -348,104 +239,6 @@ def _keypair_from_seed(seed: bytes, did: str, keys: List[StoredKey]) -> KeyPair:
     )
 
 
-def _decode_share(share: str) -> tuple:
-    """(set_id, threshold, index | body) of a "vouch-recovery-2:" share."""
-    raw = _strict_b64(
-        share.strip(_WHITESPACE)[len(SHARE_PREFIX) :],
-        "a recovery share is damaged: it is not canonical base64",
-    )
-    if len(raw) < _HEADER_BYTES + 1:
-        raise ValueError("a recovery share is damaged: it is too short")
-    if raw[_SET_ID_BYTES] < 2:
-        raise ValueError("a recovery share is damaged: its threshold is below 2")
-    if raw[_SET_ID_BYTES + 1] == 0:
-        raise ValueError("a recovery share is damaged: index 0 is not a share")
-    return raw[:_SET_ID_BYTES], raw[_SET_ID_BYTES], raw[_SET_ID_BYTES + 1 :]
-
-
-def _parse_backup(body: bytes) -> tuple:
-    """Read J, which must be exactly its own canonical JSON with the known members.
-
-    The reasons are fixed texts, as in the Go and Rust readers: what the JSON
-    parser says about broken text is never passed on.
-    """
-    # Depth first, by the scan every reader shares, so the answer never
-    # depends on the interpreter's recursion limit.
-    if _json_too_deep(body):
-        raise ValueError(_TOO_DEEP_TEXT)
-    try:
-        backup = _load_json_text(body.decode("utf-8"))
-    except (UnicodeError, _JSONProblem):
-        raise ValueError("it is not valid JSON text") from None
-    try:
-        canonical = canonicalize(backup)
-    except (ValueError, TypeError, UnicodeError, RecursionError):
-        raise ValueError("it is not valid JSON text") from None
-    if canonical != body:
-        raise ValueError("it is not in canonical form")
-    if not isinstance(backup, dict) or not (
-        {"v", "seed", "keys"} <= set(backup) <= {"v", "seed", "keys", "did"}
-    ):
-        raise ValueError("it has unexpected members")
-    if type(backup["v"]) is not int or backup["v"] != _BACKUP_VERSION:
-        raise ValueError("unknown backup version")
-    seed = _strict_b64(backup["seed"], "the seed is not canonical base64")
-    if len(seed) != 32:
-        raise ValueError("the seed is not 32 bytes")
-    did = backup.get("did")
-    if "did" in backup and (not isinstance(did, str) or not did):
-        raise ValueError("its DID is not a DID")
-    rows = backup["keys"]
-    if not isinstance(rows, list):
-        raise ValueError("its key list is not a list")
-    keys: List[StoredKey] = []
-    for row in rows:
-        if not isinstance(row, dict) or set(row) != _ROW_MEMBERS:
-            raise ValueError("a key entry is malformed")
-        if not all(isinstance(row[name], str) for name in _ROW_MEMBERS):
-            raise ValueError("a key entry is malformed")
-        keys.append(
-            StoredKey(
-                id=row["id"],
-                alg=row["alg"],
-                public_key=row["public_key"],
-                private_key=_strict_b64(row["private_key"], "a key entry is malformed"),
-            )
-        )
-    _check_rows(keys)
-    return seed, did, keys
-
-
-def _recover_backup(shares: List[str]) -> tuple:
-    decoded = [_decode_share(s) for s in shares]
-    if len({d[0] for d in decoded}) != 1 or len({d[1] for d in decoded}) != 1:
-        raise ValueError(
-            "these shares come from different backups, or one of them is damaged; "
-            "use shares from one backup"
-        )
-    threshold = decoded[0][1]
-    if len({d[2][0] for d in decoded}) != len(decoded):
-        raise ValueError("the same share was given twice")
-    if len(decoded) < threshold:
-        raise ValueError(
-            f"this backup needs {threshold} shares to recover, and {len(decoded)} were given"
-        )
-    data = combine_shares([d[2] for d in decoded])
-    digest, body = data[:32], data[32:]
-    if len(data) < 33 or not hmac.compare_digest(digest, hashlib.sha256(body).digest()):
-        raise ValueError("the shares do not recover a backup: one of them is damaged or altered")
-    try:
-        return _parse_backup(body)
-    except ValueError as e:
-        raise ValueError(f"the recovered backup cannot be read: {e}") from None
-
-
-_OLD_SHARES_NEED_DID = (
-    "these shares come from an older backup that does not hold the DID; "
-    "pass the DID to recover them"
-)
-
-
 def recover_identity(shares: List[str], *, did: Optional[str] = None) -> KeyPair:
     """Recover an identity from `threshold` recovery shares.
 
@@ -466,43 +259,17 @@ def recover_identity(shares: List[str], *, did: Optional[str] = None) -> KeyPair
         raise ValueError("no recovery shares were given")
     if not all(isinstance(s, str) for s in shares):
         raise ValueError("each recovery share must be text")
-    did = did or None
-    new_format = [s.strip(_WHITESPACE).startswith(SHARE_PREFIX) for s in shares]
-    if any(new_format) and not all(new_format):
-        raise ValueError("these shares come from different backups; use shares from one backup")
-
-    if all(new_format):
-        seed, saved_did, keys = _recover_backup(list(shares))
-        if did and saved_did and did != saved_did:
-            raise ValueError(f"these shares are for {saved_did}, not {did}")
-        chosen = saved_did or did or _did_key_of(seed)
-        _check_did_key(chosen, seed)
-        return _keypair_from_seed(seed, chosen, keys)
-
-    # Shares made before the backup format carry the Ed25519 seed only, with
-    # no check value: too few or wrong shares give a different key. They do
-    # not say which DID they belong to, so the caller must.
-    if not did:
-        raise ValueError(_OLD_SHARES_NEED_DID)
-    raw = [
-        _strict_b64(s.strip(_WHITESPACE), "a recovery share is damaged: it is not canonical base64")
-        for s in shares
-    ]
-    seed = combine_shares(raw)
-    if len(seed) != 32:
-        raise ValueError("recovered seed is not 32 bytes; wrong or too few shares")
-    # A did:key names its own key, so it checks the recovery these shares
-    # cannot check themselves.
-    _check_did_key(did, seed)
-    return _keypair_from_seed(seed, did, [])
-
-
-def _check_did_key(did: str, seed: bytes) -> None:
-    """Refuse a did:key that is not the did:key of the recovered key."""
-    if did.startswith("did:key:") and did != _did_key_of(seed):
-        raise ValueError(
-            f"the recovered key is not the key of {did}: wrong, damaged or too few shares"
+    out = _rules({"op": "recoverIdentity", "shares": list(shares), "did": did or None})
+    keys = [
+        StoredKey(
+            id=row["id"],
+            alg=row["alg"],
+            public_key=row["public_key"],
+            private_key=base64.b64decode(row["private_key"]),
         )
+        for row in out["keys"]
+    ]
+    return _keypair_from_seed(base64.b64decode(out["seed"]), out["did"], keys)
 
 
 __all__ = [

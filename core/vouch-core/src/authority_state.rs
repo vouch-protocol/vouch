@@ -1168,6 +1168,28 @@ pub fn rules_json(req: &Value) -> Result<Value> {
             let r = freshness_rule(&text("tier"));
             Ok(json!({"enforceEpoch": r.enforce_epoch, "requireLiveCosign": r.require_live_cosign}))
         }
+        "cosignSigningInput" => {
+            // {authority, authorityEpoch, status, nonce, created} to the JCS
+            // bytes a quorum co-signs (standard base64); `created` is written
+            // in whole seconds.
+            let created = crate::time::parse_protocol_time_ns(&text("created"))?;
+            let epoch = req
+                .get("authorityEpoch")
+                .and_then(epoch_of)
+                .ok_or_else(|| {
+                    CoreError::Json("authorityEpoch must be a whole number from 0 to 2^53-1".into())
+                })?;
+            let input = cosign_signing_input(
+                &json!(text("authority")),
+                epoch,
+                &text("status"),
+                &text("nonce"),
+                created,
+            );
+            use base64::{engine::general_purpose::STANDARD, Engine};
+            Ok(json!({ "signingInput": STANDARD.encode(input) }))
+        }
+        "verifyLiveCosign" => Ok(verify_live_cosign_json(req)?),
         other => Err(CoreError::Json(format!(
             "unknown authority state rule {:?}",
             other.chars().take(40).collect::<String>()
@@ -1175,9 +1197,245 @@ pub fn rules_json(req: &Value) -> Result<Value> {
     }
 }
 
+/// The type a live authority co-sign carries.
+pub const LIVE_COSIGN_TYPE: &str = "AuthorityStateCosign";
+/// The default freshness window of a live co-sign.
+pub const DEFAULT_COSIGN_MAX_AGE_SECONDS: i64 = 30;
+
+/// The canonical bytes an authority quorum co-signs to attest its current
+/// state at action time (domain-separated by `type`), with `created` written
+/// in whole seconds.
+pub fn cosign_signing_input(
+    authority: &Value,
+    authority_epoch: i64,
+    status: &str,
+    nonce: &str,
+    created_ns: i128,
+) -> Vec<u8> {
+    signing_input_any_nonce(
+        authority,
+        authority_epoch,
+        status,
+        &Value::String(nonce.into()),
+        created_ns,
+    )
+}
+
+/// The signing input with the nonce as the co-sign carries it (the
+/// reference signs any JSON nonce as it is).
+fn signing_input_any_nonce(
+    authority: &Value,
+    authority_epoch: i64,
+    status: &str,
+    nonce: &Value,
+    created_ns: i128,
+) -> Vec<u8> {
+    let created = crate::time::epoch_seconds_to_iso(created_ns.div_euclid(1_000_000_000) as i64);
+    crate::jcs::canonicalize(&json!({
+        "type": LIVE_COSIGN_TYPE,
+        "authority": authority,
+        "authorityEpoch": authority_epoch,
+        "status": status,
+        "nonce": nonce,
+        "created": created,
+    }))
+}
+
+/// A live co-sign's age limit in seconds, as the caller gave it.
+#[derive(Clone, Copy)]
+enum MaxAge {
+    Whole(i64),
+    Float(f64),
+}
+
+/// Verify a live authority co-sign, the reference's checks in its order:
+/// shape, type, nonce, status, epoch, created, age (stale, then future-dated),
+/// proofValue, key, signature (strict Ed25519), then an active status.
+///
+/// Request `{cosign, groupPublicKey (raw, standard base64) or null,
+/// expectedNonce, maxAgeSeconds? (30; a whole number, or a float compared
+/// with the age in seconds as a float), now}` to `{ok, reason,
+/// authorityEpoch, status}`.
+fn verify_live_cosign_json(req: &Value) -> Result<Value> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let out = |ok: bool, reason: String, epoch: Option<i64>, status: Option<&str>| json!({"ok": ok, "reason": reason, "authorityEpoch": epoch, "status": status});
+    let fail = |reason: &str| Ok(out(false, reason.to_string(), None, None));
+    let now = crate::time::parse_protocol_time_ns(
+        req.get("now")
+            .and_then(Value::as_str)
+            .ok_or_else(|| CoreError::Json("now is required".into()))?,
+    )?;
+    // A whole number is compared exactly; a float as the reference compares
+    // it, against the age in seconds as a float.
+    let max_age = match req.get("maxAgeSeconds") {
+        None | Some(Value::Null) => MaxAge::Whole(DEFAULT_COSIGN_MAX_AGE_SECONDS),
+        Some(Value::Number(n)) if n.is_f64() => MaxAge::Float(n.as_f64().unwrap_or(f64::NAN)),
+        Some(v) => MaxAge::Whole(
+            v.as_i64()
+                .ok_or_else(|| CoreError::Json("maxAgeSeconds must be a number".into()))?,
+        ),
+    };
+    let Some(cosign) = req.get("cosign").and_then(Value::as_object) else {
+        return fail("cosign_malformed");
+    };
+    if cosign.get("type").and_then(Value::as_str) != Some(LIVE_COSIGN_TYPE) {
+        return fail("cosign_wrong_type");
+    }
+    let nonce = cosign.get("nonce").unwrap_or(&Value::Null);
+    if Some(nonce) != req.get("expectedNonce") || req.get("expectedNonce").is_none() {
+        return fail("cosign_nonce_mismatch");
+    }
+    let status = match cosign.get("status").and_then(Value::as_str) {
+        Some(s) if VALID_AUTHORITY_STATUSES.contains(&s) => s,
+        _ => return fail("cosign_bad_status"),
+    };
+    let Some(epoch) = cosign.get("authorityEpoch").and_then(epoch_of) else {
+        return fail("cosign_bad_epoch");
+    };
+    let Some(created) = cosign
+        .get("created")
+        .and_then(Value::as_str)
+        .and_then(|t| crate::time::parse_protocol_time_ns(t).ok())
+    else {
+        return fail("cosign_bad_created");
+    };
+    // The reference compares at microseconds (its clock and its parse).
+    let micros = |ns: i128| ns.div_euclid(1_000);
+    let age_us = micros(now) - micros(created);
+    let (stale, future) = match max_age {
+        MaxAge::Whole(m) => (
+            age_us > i128::from(m) * 1_000_000,
+            age_us < -i128::from(m) * 1_000_000,
+        ),
+        MaxAge::Float(m) => {
+            let age = age_us as f64 / 1e6;
+            (age > m, age < -m)
+        }
+    };
+    if stale {
+        let whole = age_us / 1_000_000; // toward zero, as int() does
+        let limit = match max_age {
+            MaxAge::Whole(m) => m.to_string(),
+            MaxAge::Float(m) => crate::grant_chain::py_repr_float(m),
+        };
+        return fail(&format!("cosign_stale:age={whole}s>{limit}s"));
+    }
+    if future {
+        return fail("cosign_future_dated");
+    }
+    let signature = match cosign.get("proofValue").and_then(Value::as_str) {
+        Some(pv) if pv.starts_with('z') => match crate::multikey::decode_base58_bounded(&pv[1..]) {
+            Ok(sig) => sig,
+            Err(_) => return fail("cosign_bad_proof_value"),
+        },
+        _ => return fail("cosign_bad_proof_value"),
+    };
+    let key = req
+        .get("groupPublicKey")
+        .and_then(Value::as_str)
+        .and_then(|k| STANDARD.decode(k).ok())
+        .filter(|k| crate::proof_json::ed25519_public_key_problem(k).is_none());
+    let Some(key) = key else {
+        return fail("cosign_bad_key");
+    };
+    // Any JSON authority is written as it is (the reference signs what it
+    // was given; a wrong one fails the signature).
+    let authority = cosign.get("authority").cloned().unwrap_or(json!(""));
+    // Any JSON nonce (it matched the expected one) is signed as it is.
+    let input = signing_input_any_nonce(&authority, epoch, status, nonce, created);
+    if !crate::keys::verify(&key, &input, &signature).unwrap_or(false) {
+        return fail("cosign_signature_invalid");
+    }
+    if status != STATUS_ACTIVE {
+        return Ok(out(
+            false,
+            format!("cosign_status_not_active:status={status}"),
+            Some(epoch),
+            Some(status),
+        ));
+    }
+    Ok(out(
+        true,
+        "live co-sign fresh and valid".into(),
+        Some(epoch),
+        Some(status),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A live co-sign created at 10:00:00, checked `age` seconds later.
+    fn cosign_at(max_age: Value, now: &str) -> Value {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        use ed25519_dalek::{Signer, SigningKey};
+        let key = SigningKey::from_bytes(&[7u8; 32]);
+        let created = "2026-08-02T10:00:00Z";
+        let created_ns = crate::time::parse_protocol_time_ns(created).unwrap();
+        let input =
+            cosign_signing_input(&json!("did:web:a.example"), 3, "active", "n1", created_ns);
+        let signature = key.sign(&input).to_bytes();
+        let cosign = json!({
+            "type": LIVE_COSIGN_TYPE, "authority": "did:web:a.example", "authorityEpoch": 3,
+            "status": "active", "nonce": "n1", "created": created,
+            "proofValue": format!("z{}", bs58::encode(signature).into_string()),
+        });
+        verify_live_cosign_json(&json!({
+            "cosign": cosign,
+            "groupPublicKey": STANDARD.encode(key.verifying_key().to_bytes()),
+            "expectedNonce": "n1", "maxAgeSeconds": max_age, "now": now,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_float_cosign_age_limit_is_read_as_the_reference_reads_it() {
+        let reason = |max_age: Value, now: &str| cosign_at(max_age, now)["reason"].clone();
+        let fresh = json!("live co-sign fresh and valid");
+        assert_eq!(reason(json!(2.5), "2026-08-02T10:00:02.400000Z"), fresh);
+        assert_eq!(reason(json!(2.5), "2026-08-02T09:59:57.600000Z"), fresh);
+        assert_eq!(reason(json!(5.0), "2026-08-02T10:00:02Z"), fresh);
+        assert_eq!(
+            reason(json!(2.5), "2026-08-02T10:00:02.600000Z"),
+            json!("cosign_stale:age=2s>2.5s")
+        );
+        assert_eq!(
+            reason(json!(1.5), "2026-08-02T10:00:02Z"),
+            json!("cosign_stale:age=2s>1.5s")
+        );
+        assert_eq!(
+            reason(json!(2.5), "2026-08-02T09:59:57.400000Z"),
+            json!("cosign_future_dated")
+        );
+        assert_eq!(
+            reason(json!(1), "2026-08-02T10:00:02Z"),
+            json!("cosign_stale:age=2s>1s")
+        );
+        assert_eq!(reason(json!(null), "2026-08-02T10:00:02Z"), fresh);
+        assert!(verify_live_cosign_json(
+            &json!({"maxAgeSeconds": "5", "now": "2026-08-02T10:00:02Z"})
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn a_nonce_that_is_not_text_is_signed_as_it_is() {
+        // It matched the expected nonce, so the signature decides.
+        for nonce in [json!(null), json!(5), json!(["n1"])] {
+            let mut request = json!({
+                "cosign": {"type": LIVE_COSIGN_TYPE, "authority": "did:web:a.example",
+                           "authorityEpoch": 3, "status": "active", "nonce": nonce,
+                           "created": "2026-08-02T10:00:00Z", "proofValue": "z2"},
+                "groupPublicKey": "A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=",
+                "expectedNonce": nonce, "now": "2026-08-02T10:00:02Z",
+            });
+            request["cosign"]["proofValue"] =
+                json!(format!("z{}", bs58::encode([1u8; 64]).into_string()));
+            let got = verify_live_cosign_json(&request).unwrap();
+            assert_eq!(got["reason"], json!("cosign_signature_invalid"), "{nonce}");
+        }
+    }
 
     #[test]
     fn freshness_options_are_read_strictly() {

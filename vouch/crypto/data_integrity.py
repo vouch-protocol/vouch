@@ -22,22 +22,25 @@ Verification recomputes hashData, and also accepts the pre-alignment signing
 input (a single SHA-256 over the JCS form of the credential with the unsigned
 proof attached) so credentials issued before this alignment keep verifying.
 See :func:`legacy_proof_digest`.
+
+Every step except the signature itself runs in the Rust core
+(``proof_rules``): the signing input, the proof's shape, the proofValue
+encoding and the whole verification. Python keeps the key: an Ed25519 private
+key signs here, or a callable signs wherever the key lives.
 """
 
 from __future__ import annotations
 
-import hashlib
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, Union
 
-from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey,
     Ed25519PublicKey,
 )
 
-from vouch.crypto import jcs
-from vouch.crypto.multikey import _b58encode
+from vouch.crypto._proofcore import b64, proof_rules, unb64
+from vouch.crypto.multikey import _b58encode  # noqa: F401 - imported from here by callers
 
 
 CRYPTOSUITE_ID = "eddsa-jcs-2022"
@@ -72,7 +75,7 @@ def content_digest(credential: Dict[str, Any]) -> bytes:
       ValueError: the credential is not a JSON object.
       TypeError / ValueError: it has no JCS form (see `vouch.crypto.jcs`).
     """
-    return hashlib.sha256(jcs.canonicalize(unsecured_document(credential))).digest()
+    return unb64(proof_rules("contentDigest", document=unsecured_document(credential))["digest"])
 
 
 def proof_configuration(document: Dict[str, Any], unsigned_proof: Dict[str, Any]) -> Dict[str, Any]:
@@ -103,14 +106,11 @@ def decode_proof_value(proof_value: Any) -> bytes:
     Raises:
       ValueError: for anything else.
     """
-    from vouch.crypto.ed25519_check import SIGNATURE_SIZE, check_signature
-    from vouch.crypto.multikey import b58decode_exact
-
-    if not isinstance(proof_value, str) or not proof_value.startswith("z"):
-        raise ValueError("Missing or malformed proofValue")
-    signature = b58decode_exact(proof_value[1:], SIGNATURE_SIZE)
-    check_signature(signature)
-    return signature
+    return unb64(
+        proof_rules("decodeProofValue", cryptosuite=CRYPTOSUITE_ID, proofValue=proof_value)[
+            "signature"
+        ]
+    )
 
 
 def hash_data(credential: Dict[str, Any], unsigned_proof: Dict[str, Any]) -> bytes:
@@ -118,11 +118,8 @@ def hash_data(credential: Dict[str, Any], unsigned_proof: Dict[str, Any]) -> byt
     cryptosuite: SHA-256 of the canonical proof configuration, joined with
     SHA-256 of the canonical unsecured document. This is the value that gets
     signed."""
-    document = unsecured_document(credential)
-    config = proof_configuration(document, unsigned_proof)
-    config_hash = hashlib.sha256(jcs.canonicalize(config)).digest()
-    document_hash = hashlib.sha256(jcs.canonicalize(document)).digest()
-    return config_hash + document_hash
+    unsecured_document(credential)
+    return unb64(proof_rules("hashData", document=credential, proof=unsigned_proof)["hashData"])
 
 
 def legacy_proof_digest(credential: Dict[str, Any], unsigned_proof: Dict[str, Any]) -> bytes:
@@ -132,9 +129,7 @@ def legacy_proof_digest(credential: Dict[str, Any], unsigned_proof: Dict[str, An
     Never used for new proofs."""
     if not isinstance(credential, dict):
         raise ValueError("credential must be a JSON object")
-    with_proof = dict(credential)
-    with_proof["proof"] = {k: v for k, v in unsigned_proof.items() if k != "proofValue"}
-    return hashlib.sha256(jcs.canonicalize(with_proof)).digest()
+    return unb64(proof_rules("legacyDigest", document=credential, proof=unsigned_proof)["digest"])
 
 
 def build_proof(
@@ -154,17 +149,14 @@ def build_proof(
 
     Conforms to eddsa-jcs-2022 §3.1.
     """
-    proof = {
-        "type": PROOF_TYPE,
-        "cryptosuite": CRYPTOSUITE_ID,
-        "created": _format_iso8601(created or datetime.now(timezone.utc)),
-        "verificationMethod": verification_method,
-        "proofPurpose": proof_purpose,
-    }
-
-    # The 64-byte Data Integrity signing input: SHA-256 of the canonical proof
-    # configuration, then SHA-256 of the canonical unsecured document.
-    signing_input = hash_data(credential, proof)
+    prepared = proof_rules(
+        "prepare",
+        document=credential,
+        verificationMethod=verification_method,
+        proofPurpose=proof_purpose,
+        created=_format_iso8601(created or datetime.now(timezone.utc)),
+    )
+    signing_input = unb64(prepared["signingInput"])
 
     if isinstance(private_key, Ed25519PrivateKey):
         signature = private_key.sign(signing_input)
@@ -174,14 +166,11 @@ def build_proof(
         # without a signature.
         if not isinstance(signature, (bytes, bytearray)) or len(signature) != 64:
             raise ValueError("the signing backend returned no valid Ed25519 signature")
-        signature = bytes(signature)
     else:
         raise TypeError(
             "private_key must be an Ed25519PrivateKey or a sign(signing_input) callable"
         )
-
-    proof["proofValue"] = "z" + _b58encode(signature)
-    return proof
+    return proof_rules("attach", proof=prepared["proof"], signature=b64(signature))["proof"]
 
 
 def verify_proof(credential: Dict[str, Any], public_key: Ed25519PublicKey) -> bool:
@@ -198,40 +187,14 @@ def verify_proof(credential: Dict[str, Any], public_key: Ed25519PublicKey) -> bo
     :func:`decode_proof_value`) and a public key the strict Ed25519 rules
     refuse.
     """
-    proof = credential.get("proof")
-    if not isinstance(proof, dict):
-        raise ValueError("Credential has no proof object")
+    from vouch.crypto.ed25519_check import raw_public_key
 
-    if proof.get("type") != PROOF_TYPE:
-        raise ValueError(f"Unexpected proof type: {proof.get('type')}")
-    if proof.get("cryptosuite") != CRYPTOSUITE_ID:
-        raise ValueError(f"Unexpected cryptosuite: {proof.get('cryptosuite')}")
-
-    from vouch.crypto.ed25519_check import check_public_key, raw_public_key
-
-    signature = decode_proof_value(proof.get("proofValue"))
-    # The key must pass the strict checks too, whoever decoded it.
-    check_public_key(raw_public_key(public_key))
-
-    # Reconstruct the signing input by removing proofValue from the proof
-    # (keeping all other proof fields). A proof @context that is not the
-    # document's is refused before either signing input is tried.
-    proof_without_value = {k: v for k, v in proof.items() if k != "proofValue"}
-    proof_configuration(unsecured_document(credential), proof_without_value)
-
-    try:
-        public_key.verify(signature, hash_data(credential, proof_without_value))
-        return True
-    except InvalidSignature:
-        pass
-
-    # Fall back to the pre-alignment signing input so credentials issued before
-    # the Data Integrity alignment still verify.
-    try:
-        public_key.verify(signature, legacy_proof_digest(credential, proof_without_value))
-        return True
-    except InvalidSignature:
-        return False
+    credential.get("proof")  # a credential that is not a mapping fails here, as before
+    return bool(
+        proof_rules("verify", document=credential, publicKey=b64(raw_public_key(public_key)))[
+            "valid"
+        ]
+    )
 
 
 def _format_iso8601(dt: datetime) -> str:

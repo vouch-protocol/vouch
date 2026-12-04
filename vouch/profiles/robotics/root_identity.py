@@ -31,11 +31,9 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Callable, Dict, Optional
 
-from vouch.crypto import multikey
 from vouch.identity import root_of_trust
 from vouch.verifier import _coerce_ed25519_public_key
 
-from vouch.profiles.robotics.identity import verify_robot_identity
 
 ACTION_ISSUE_ROBOT_IDENTITY = root_of_trust.ACTION_ISSUE_ROBOT_IDENTITY
 
@@ -92,32 +90,19 @@ def build_robot_identity(
     it so a verifier can tell the robot's hardware attestation comes from genuine
     hardware; without it, the chain verifies but is never marked hardware-rooted.
     """
-    if not robot_did:
-        raise ValueError("robot_did is required")
-    if not hardware_key_multibase:
-        raise ValueError("hardware_key_multibase is required")
-    if not isinstance(attributes, dict) or not attributes:
-        raise ValueError("attributes must be a non-empty dict")
-
-    bound = dict(attributes)
-    bound["kind"] = "robot"
-    bound["hardwareKey"] = hardware_key_multibase
-    if hardware_root_key_multibase is not None:
-        if not isinstance(hardware_root_key_multibase, str) or not hardware_root_key_multibase:
-            raise ValueError("hardware_root_key_multibase must be a multikey string")
-        bound["hardwareRootKey"] = hardware_root_key_multibase
-
-    kwargs: Dict[str, Any] = {
-        "subject_did": robot_did,
-        "attributes": bound,
-        "valid_from": valid_from,
-        "created": created,
-        "credential_status": credential_status,
-        "credential_id": credential_id,
-    }
-    if valid_seconds is not None:
-        kwargs["valid_seconds"] = valid_seconds
-    return root_of_trust.build_agent_identity(issuer_signer, **kwargs)
+    credential = root_of_trust._build(
+        "robotIdentity",
+        issuer_did=issuer_signer.did,
+        valid_seconds=valid_seconds,
+        valid_from=valid_from,
+        credential_id=credential_id,
+        credential_status=credential_status,
+        robotDid=robot_did,
+        hardwareKeyMultibase=hardware_key_multibase,
+        attributes=attributes,
+        hardwareRootKeyMultibase=hardware_root_key_multibase,
+    )
+    return root_of_trust._sign(issuer_signer, credential, created=created)
 
 
 def verify_robot_identity_chain(
@@ -153,77 +138,42 @@ def verify_robot_identity_chain(
     Returns a :class:`RobotIdentityChainResult` with a reason code on any failure,
     matching the anchor-once, reason-code style of the underlying root_of_trust.
     """
-    chain = root_of_trust.verify_identity_chain(
-        authority_identity,
-        recognized_issuer_credential,
-        trusted_root=trusted_root,
-        required_action=ACTION_ISSUE_ROBOT_IDENTITY,
-        root_credential=root_credential,
-        allow_did_resolution=allow_did_resolution,
-        trusted_roots=trusted_roots,
-        clock_skew_seconds=clock_skew_seconds,
-        is_revoked=is_revoked,
-    )
-    if not chain.ok:
-        return RobotIdentityChainResult(ok=False, reason=chain.reason, root_did=trusted_root)
+    import base64
 
-    attributes = chain.attributes if isinstance(chain.attributes, dict) else {}
-    hardware_key = attributes.get("hardwareKey")
-    if not hardware_key:
-        return RobotIdentityChainResult(
-            ok=False, reason="identity_no_hardware_key", root_did=trusted_root
-        )
+    from vouch import timefmt
+    from vouch.crypto.ed25519_check import raw_public_key
 
-    # The robot's own credential must verify under the supplied key. The key is
-    # accepted for whatever DID the credential names; the next two checks then
-    # pin that DID to the manufacturer's subject and the key to the key the
-    # manufacturer vouched for.
-    hw_ok, hw_subject = verify_robot_identity(
-        robot_hardware_credential, lambda _did: robot_public_key
-    )
-    if not hw_ok or hw_subject is None:
-        return RobotIdentityChainResult(
-            ok=False, reason="hardware_root_invalid", root_did=trusted_root
-        )
-    if hw_subject.get("id") != chain.agent_did:
-        return RobotIdentityChainResult(
-            ok=False, reason="hardware_subject_mismatch", root_did=trusted_root
-        )
-
+    # A caller error, not a verdict: a skew outside 0..120 is refused outright.
+    timefmt.check_clock_skew(clock_skew_seconds)
     resolved = (
         _coerce_ed25519_public_key(robot_public_key) if robot_public_key is not None else None
     )
-    if resolved is None:
-        return RobotIdentityChainResult(
-            ok=False, reason="hardware_key_unresolvable", root_did=trusted_root
-        )
-    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
-
-    robot_key_mb = multikey.encode_ed25519_public(
-        resolved.public_bytes(Encoding.Raw, PublicFormat.Raw)
+    result = root_of_trust.walk_chain(
+        {
+            "op": "verifyRobotChain",
+            "authorityIdentity": authority_identity,
+            "recognized": recognized_issuer_credential,
+            "hardwareCredential": robot_hardware_credential,
+            "robotPublicKey": None
+            if resolved is None
+            else base64.b64encode(raw_public_key(resolved)).decode("ascii"),
+            "trustedRoot": root_of_trust.root_of_trust_pin(trusted_root),
+            "root": root_credential,
+            "clockSkewSeconds": clock_skew_seconds,
+        },
+        credentials={"recognized": recognized_issuer_credential, "identity": authority_identity},
+        trusted_roots=trusted_roots,
+        allow_did_resolution=allow_did_resolution,
+        is_revoked=is_revoked,
     )
-    if robot_key_mb != hardware_key:
-        return RobotIdentityChainResult(
-            ok=False, reason="hardware_key_mismatch", root_did=trusted_root
-        )
-
-    pinned_root = attributes.get("hardwareRootKey")
-    hardware_rooted = False
-    if pinned_root is not None:
-        claimed_root = (hw_subject.get("hardwareRoot") or {}).get("publicKeyMultibase")
-        if not isinstance(pinned_root, str) or claimed_root != pinned_root:
-            return RobotIdentityChainResult(
-                ok=False, reason="hardware_root_mismatch", root_did=trusted_root
-            )
-        hardware_rooted = True
-
     return RobotIdentityChainResult(
-        ok=True,
-        robot_did=chain.agent_did,
-        issuer_did=chain.issuer_did,
-        root_did=trusted_root,
-        attributes=attributes,
-        hardware_rooted=hardware_rooted,
+        ok=bool(result["ok"]),
+        reason=result["reason"],
+        robot_did=result["robotDid"],
+        issuer_did=result["issuerDid"],
+        root_did=result["rootDid"],
+        attributes=result["attributes"],
+        hardware_rooted=bool(result["hardwareRooted"]),
     )
 
 

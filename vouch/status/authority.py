@@ -55,19 +55,16 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, Optional, Tuple, Union
 
-from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from vouch.crypto import data_integrity, jcs
+from vouch.crypto import data_integrity
 from vouch import timefmt
-from vouch.crypto.multikey import _b58decode
 from vouch.status.list import (
     CONSEQUENCE_CRITICAL,
     CONSEQUENCE_ROUTINE,
     CONSEQUENCE_SENSITIVE,
-    VALID_CONSEQUENCE_TIERS,
 )
 from vouch._lifetime import check_valid_seconds
 
@@ -618,15 +615,17 @@ def cosign_signing_input(
     replayed as any other signed object. JCS-canonicalized so every language
     produces identical bytes.
     """
-    payload = {
-        "type": LIVE_COSIGN_TYPE,
-        "authority": authority_did,
-        "authorityEpoch": authority_epoch,
-        "status": status,
-        "nonce": nonce,
-        "created": _iso(created),
-    }
-    return jcs.canonicalize(payload)
+    import base64
+
+    answer = _rule(
+        "cosignSigningInput",
+        authority=authority_did,
+        authorityEpoch=authority_epoch,
+        status=status,
+        nonce=nonce,
+        created=_iso(created),
+    )
+    return base64.b64decode(answer["signingInput"])
 
 
 def build_live_authority_cosign(
@@ -689,7 +688,7 @@ def verify_live_authority_cosign(
     group_public_key: Union[Ed25519PublicKey, str],
     *,
     expected_nonce: str,
-    max_age_seconds: int = DEFAULT_COSIGN_MAX_AGE_SECONDS,
+    max_age_seconds: Union[int, float] = DEFAULT_COSIGN_MAX_AGE_SECONDS,
     now: Optional[datetime] = None,
 ) -> LiveCosignResult:
     """
@@ -704,72 +703,80 @@ def verify_live_authority_cosign(
     that produced it lives entirely on the signing side. Returns a
     LiveCosignResult; feed `.ok` to `evaluate_authority_freshness(live_cosign_ok=...)`.
     Malformed input (a proofValue that is not base58, an authority that is not
-    a string) is a refusal, never an exception.
+    a string) is a refusal, never an exception. ``max_age_seconds`` is a whole
+    or fractional number of seconds; anything else is a caller error
+    (TypeError, or ValueError for a float that is not finite).
     """
+    import base64
+
+    from vouch._corecall import CoreError, call
+    from vouch.crypto.ed25519_check import raw_public_key
     from vouch.verifier import _coerce_ed25519_public_key
 
-    if not isinstance(cosign, dict):
-        return LiveCosignResult(False, "cosign_malformed")
-    if cosign.get("type") != LIVE_COSIGN_TYPE:
-        return LiveCosignResult(False, "cosign_wrong_type")
-    if cosign.get("nonce") != expected_nonce:
-        return LiveCosignResult(False, "cosign_nonce_mismatch")
-
-    status = cosign.get("status")
-    if status not in VALID_AUTHORITY_STATUSES:
-        return LiveCosignResult(False, "cosign_bad_status")
-    epoch = cosign.get("authorityEpoch")
-    if not _is_epoch(epoch):
-        return LiveCosignResult(False, "cosign_bad_epoch")
-
-    created = _parse_iso_opt(cosign.get("created"))
-    if created is None:
-        return LiveCosignResult(False, "cosign_bad_created")
-    moment = timefmt.resolve_now(now)
-    age = (moment - created).total_seconds()
-    if age > max_age_seconds:
-        return LiveCosignResult(False, f"cosign_stale:age={int(age)}s>{max_age_seconds}s")
-    # A co-sign dated in the future beyond skew is not trustworthy either.
-    if age < -max_age_seconds:
-        return LiveCosignResult(False, "cosign_future_dated")
-
-    proof_value = cosign.get("proofValue")
-    if not isinstance(proof_value, str) or not proof_value.startswith("z"):
-        return LiveCosignResult(False, "cosign_bad_proof_value")
-
-    try:
-        signature = _b58decode(proof_value[1:])
-    except (ValueError, TypeError):
-        return LiveCosignResult(False, "cosign_bad_proof_value")
-
     key = _coerce_ed25519_public_key(group_public_key)
-    if key is None:
-        return LiveCosignResult(False, "cosign_bad_key")
-
+    moment = timefmt.resolve_now(now)
+    max_age = _cosign_max_age(max_age_seconds)
+    if (
+        isinstance(cosign, dict)
+        and cosign.get("type") == LIVE_COSIGN_TYPE
+        and not (_readable(expected_nonce) and _readable(cosign.get("nonce")))
+        and cosign.get("nonce") != expected_nonce
+    ):
+        # A nonce with no JSON form (a NaN, a lone surrogate) the core cannot
+        # be shown: it matches no other nonce, as the reference compares them.
+        return LiveCosignResult(False, "cosign_nonce_mismatch")
+    request = {
+        "fn": "verifyLiveCosign",
+        "cosign": cosign,
+        "groupPublicKey": None
+        if key is None
+        else base64.b64encode(raw_public_key(key)).decode("ascii"),
+        "expectedNonce": expected_nonce,
+        "maxAgeSeconds": max_age,
+        "now": _micro(moment),
+    }
     try:
-        signing_input = cosign_signing_input(
-            authority_did=cosign.get("authority", ""),
-            authority_epoch=epoch,
-            status=status,
-            nonce=cosign["nonce"],
-            created=created,
-        )
-    except (TypeError, ValueError, RecursionError):
+        answer = call("authority_state_rules", request)
+    except (CoreError, TypeError, ValueError, RecursionError):
         return LiveCosignResult(False, "cosign_malformed")
-    try:
-        key.verify(signature, signing_input)
-    except (InvalidSignature, ValueError):
-        return LiveCosignResult(False, "cosign_signature_invalid")
-
-    if status != STATUS_ACTIVE:
-        return LiveCosignResult(False, f"cosign_status_not_active:status={status}", epoch, status)
-
-    return LiveCosignResult(True, "live co-sign fresh and valid", epoch, status)
+    return LiveCosignResult(
+        bool(answer["ok"]), answer["reason"], answer["authorityEpoch"], answer["status"]
+    )
 
 
 # --------------------------------------------------------------------------- #
 # helpers
 # --------------------------------------------------------------------------- #
+
+
+def _readable(value: Any) -> bool:
+    from vouch import _corecall
+
+    return _corecall.readable(value, _corecall._RULE_DEPTH)
+
+
+def _cosign_max_age(max_age_seconds: Any) -> Union[int, float]:
+    """A live co-sign's age limit as the core reads it: a whole number as it
+    is (one past 64 bits as a float, which compares the same), a float as it
+    is.
+
+    Raises:
+      TypeError: not a number (True and False are not numbers of seconds).
+      ValueError: a float that is not finite.
+    """
+    import math
+
+    if isinstance(max_age_seconds, bool) or not isinstance(max_age_seconds, (int, float)):
+        raise TypeError(
+            f"max_age_seconds must be a number of seconds, not {type(max_age_seconds).__name__}"
+        )
+    if isinstance(max_age_seconds, float):
+        if not math.isfinite(max_age_seconds):
+            raise ValueError("max_age_seconds must be finite")
+        return float(max_age_seconds)
+    if not -(2**63) <= max_age_seconds < 2**63:
+        return float(max_age_seconds)
+    return int(max_age_seconds)
 
 
 def _epoch_str(epoch: Optional[int]) -> str:
@@ -786,14 +793,6 @@ def _micro(moment: datetime) -> str:
 
 def _iso(dt: datetime) -> str:
     return timefmt.format_protocol_time(dt)
-
-
-def _parse_iso_opt(value: Optional[str]) -> Optional[datetime]:
-    """Parse a protocol time with the strict grammar; None when absent or malformed."""
-    try:
-        return timefmt.parse_protocol_time(value)  # type: ignore[arg-type]
-    except timefmt.ProtocolTimeError:
-        return None
 
 
 def _b58encode(data: bytes) -> str:

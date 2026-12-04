@@ -57,6 +57,10 @@ The protocol's rules now run on the Rust core in every SDK: the TypeScript SDK t
 - OpenTelemetry spans for sign, delegate, verify, guard, heartbeat and session voucher checks: `vouch.telemetry.enable()` in Python (the `tracing` extra), `enableTelemetry(tracer)` in TypeScript. The Go sidecar's span carries `vouch.operation` and `vouch.decision`. Off by default. Names: `docs/observability/opentelemetry.md`.
 - `vouch history <did>` (and `vouch.accountability.history`) merges the audit trail, flight recorder, transparency log receipts, grants, a validator's revocations and session lineage, and session vouchers for one agent into one timeline, and checks every record. It exits with 1 when a record failed its check. Guide: `docs/agent-history.md`.
 - Robustness checks: `tests/claims` lists every security claim of this changelog and of the specification with the tests that check it, and `tests/claims/check_claims.py` fails when one has no test. `tests/xlang` runs the same cases through Python, TypeScript, Go and the Rust core, `tests/differential` compares them on seeded random cases, and the core has cargo-fuzz targets (`core/vouch-core/fuzz`). The workflows `robustness.yml`, `fuzz.yml`, `mutation.yml`, `fresh-install-journey.yml` and `sidecar-release-recheck.yml` run them.
+- Rust core: one JSON entry each for Data Integrity proofs and key formats (`vouch_proof_rules`, WASM `proofRules`), protocol times (`vouch_time_rules`, `timeRules`), the root of trust (`vouch_root_of_trust_rules`, `rootOfTrustRules`) and identity recovery (`vouch_recovery_rules`, `recoveryRules`), with the same functions in UniFFI (Swift, Kotlin) and the Python extension. WASM also gains `reasoningRules` and `authorityStateRules`.
+- Root of trust: credentials can be built for any issuer DID and signed by any signer, a cloud KMS key included, and a robot's identity chain can be checked against pinned trusted roots in every SDK.
+- Live authority co-sign: building the signed bytes and checking a co-sign run on the core (`cosignSigningInput`, `verifyLiveCosign`).
+- Key files: reading and writing a `secretKeyMultibase` runs on the core (`secretMultikeyEncode`, `secretMultikeyDecode`).
 
 ### Changed
 
@@ -113,6 +117,10 @@ The protocol's rules now run on the Rust core in every SDK: the TypeScript SDK t
 - The autosign warning for a missing identity says that calls under a grant and calls through a framework integration are refused, and that only a call wrapped with `@signed` and no grant runs unsigned.
 - The short-link service shows "Verified Paper" only for a record the project wrote with `"source": "project"`. Every other paper record shows as registered, with details that have not been checked.
 - `sign_intent` and the tool wrappers take `post_quantum=True` to sign each call with the post-quantum proof set.
+- Every SDK now writes a status list's `encodedList` with the same bytes. The core compresses the list exactly as zlib does at its highest level, so Python, TypeScript and Go all produce the text the shared vector pins.
+- Data Integrity proofs, proof sets, Multikey and base58, the strict Ed25519 checks, ML-DSA-44 key checks, protocol times, the root of trust, identity backups and recovery, reasoned actions and the intent recheck, did:webvh log checks and DID document keys run on the core in Python, TypeScript and Go. Each SDK keeps its own fetching, caching, stores and key handling, and gives the same reason in the same words.
+- A reasoned action, an escrow receipt and a resealed intent signed by the core carry the time of signing as their proof's `created`, as the Python SDK always wrote it.
+- A did:webvh log is checked in one call, so a resolution deadline is checked just before and just after the log check rather than between its entries.
 
 ### Security-relevant behaviour
 
@@ -156,6 +164,13 @@ The protocol's rules now run on the Rust core in every SDK: the TypeScript SDK t
 - `vouch history` never marks a post-quantum proof set verified on its Ed25519 proof alone, and a proof set that is not well formed fails.
 - The Rust core reads a JWK's `x` with no padding or exactly the padding its length needs, as the Python reference does, so `x` with extra `=` signs is not a usable key in any SDK.
 - A JWK's `x` is read only in the base64url alphabet: the Python verifier, `did_key_from_public_jwk` and the TypeScript intent-freshness check refuse `+` and `/`, as the Rust core and Go do.
+- A live authority co-sign must carry a strict Ed25519 signature (the same rule as every other signature in the protocol).
+- A signature is always checked over the credential exactly as given. A credential that holds a value with no JSON form (a NaN, an infinity, text with a lone surrogate) never verifies, in Python, TypeScript and Go alike.
+- A root credential with no JSON form is checked and refused (`root_not_a_credential`) rather than skipped, and a required action with no JSON form matches no action.
+- A live authority co-sign's age limit may be a whole or a fractional number of seconds. Anything else (true or false, text, an infinite value) is refused as a caller error.
+- A request nested more than 128 levels deep is read on a thread with its own 8 MiB stack, so a deep credential is checked the same way on a thread with a small stack. In TypeScript, a core call that runs out of stack stops the core for the rest of the process.
+- Base58 encoding takes at most 8,192 bytes.
+- A DID document with a value that has no JSON form (a lone surrogate, a NaN) requires the post-quantum proofs, so a damaged key listing cannot drop them.
 
 ### Removed
 

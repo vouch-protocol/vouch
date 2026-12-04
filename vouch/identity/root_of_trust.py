@@ -26,10 +26,11 @@ issuers, so the model stays self-sovereign.
 from __future__ import annotations
 
 import json
+import math
 import uuid
-from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
-from typing import Any, Callable, Dict, List, Optional
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from jwcrypto.common import base64url_decode
 
@@ -37,9 +38,7 @@ from vouch.crypto import data_integrity, multikey
 from vouch import timefmt
 from vouch.keys import KeyPair, generate_identity
 from vouch.signer import Signer
-from vouch.credential import PROTOCOL_VERSION, VC_CONTEXT_V2, VC_TYPE, VOUCH_CONTEXT_V1
-from vouch.verifier import Verifier, CredentialPassport, _parse_iso8601, remember_once
-from vouch._lifetime import check_valid_seconds
+from vouch.verifier import Verifier, CredentialPassport, remember_once
 
 __all__ = [
     "ROOT_OF_TRUST_TYPE",
@@ -53,6 +52,7 @@ __all__ = [
     "build_recognized_issuer",
     "build_agent_identity",
     "verify_identity_chain",
+    "walk_chain",
     "register_recognized_issuer",
     "IDENTITY_BUNDLE_TYPE",
     "build_identity_bundle",
@@ -158,23 +158,14 @@ def build_root_of_trust(
       valid_seconds: Validity window. Defaults to ten years.
       credential_id: Optional credential id. Defaults to a fresh UUID URN.
     """
-    check_valid_seconds(valid_seconds)
-    root_did = root_signer.did
-    subject = {
-        "id": root_did,
-        "vouchVersion": PROTOCOL_VERSION,
-        "rootOfTrust": {
-            "name": name,
-            "scope": scope or ["ai-agent", "robot"],
-        },
-    }
-    credential = _envelope(
-        credential_id=credential_id,
-        types=[VC_TYPE, ROOT_OF_TRUST_TYPE],
-        issuer=root_did,
-        subject=subject,
+    credential = _build(
+        "root",
+        issuer_did=root_signer.did,
         valid_seconds=valid_seconds,
         valid_from=valid_from,
+        credential_id=credential_id,
+        name=name,
+        scope=scope,
     )
     return _sign(root_signer, credential, created=created)
 
@@ -207,23 +198,19 @@ def build_recognized_issuer(
         (e.g. via `vouch.status.list.build_status_list_entry`).
       credential_id: Optional credential id.
     """
-    check_valid_seconds(valid_seconds)
-    if not issuer_did:
-        raise ValueError("issuer_did is required")
-    root_did = root_signer.did
-    subject = {
-        "id": issuer_did,
-        "recognizedActions": list(recognized_actions or [ACTION_ISSUE_AGENT_IDENTITY]),
-        "recognizedIn": root_did,
-    }
-    credential = _envelope(
-        credential_id=credential_id,
-        types=[VC_TYPE, RECOGNIZED_ISSUER_TYPE],
-        issuer=root_did,
-        subject=subject,
+    credential = _build(
+        "recognizedIssuer",
+        issuer_did=root_signer.did,
         valid_seconds=valid_seconds,
         valid_from=valid_from,
+        credential_id=credential_id,
         credential_status=credential_status,
+        subjectDid=issuer_did,
+        recognizedActions=(
+            list(recognized_actions)
+            if isinstance(recognized_actions, (list, tuple))
+            else recognized_actions
+        ),
     )
     return _sign(root_signer, credential, created=created)
 
@@ -255,23 +242,15 @@ def build_agent_identity(
       credential_status: Optional W3C `credentialStatus` entry for revocation.
       credential_id: Optional credential id.
     """
-    check_valid_seconds(valid_seconds)
-    if not subject_did:
-        raise ValueError("subject_did is required")
-    if not isinstance(attributes, dict) or not attributes:
-        raise ValueError("attributes must be a non-empty dict")
-    subject = {
-        "id": subject_did,
-        "identity": dict(attributes),
-    }
-    credential = _envelope(
-        credential_id=credential_id,
-        types=[VC_TYPE, AGENT_IDENTITY_TYPE],
-        issuer=issuer_signer.did,
-        subject=subject,
+    credential = _build(
+        "agentIdentity",
+        issuer_did=issuer_signer.did,
         valid_seconds=valid_seconds,
         valid_from=valid_from,
+        credential_id=credential_id,
         credential_status=credential_status,
+        subjectDid=subject_did,
+        attributes=attributes,
     )
     return _sign(issuer_signer, credential, created=created)
 
@@ -337,99 +316,199 @@ def verify_identity_chain(
     """
     # A caller error, not a verdict: a skew outside 0..120 is refused outright.
     timefmt.check_clock_skew(clock_skew_seconds)
-    if not trusted_root:
-        return IdentityChainResult(ok=False, reason="no_trusted_root")
+    action: Dict[str, Any] = {}
 
-    resolve_opts = dict(
-        trusted_roots=trusted_roots,
-        allow_did_resolution=allow_did_resolution,
-        clock_skew_seconds=clock_skew_seconds,
-    )
-
-    # 1. The recognition must be signed by the pinned root.
-    ok, reason = _verify_trust_credential(
-        recognized_issuer_credential, expected_type=RECOGNIZED_ISSUER_TYPE, **resolve_opts
-    )
-    if not ok:
-        return IdentityChainResult(ok=False, reason=f"recognized_issuer_{reason}")
-    if _issuer_of(recognized_issuer_credential) != trusted_root:
-        return IdentityChainResult(ok=False, reason="recognized_issuer_not_from_root")
-
-    rec_subject = recognized_issuer_credential.get("credentialSubject")
-    if not isinstance(rec_subject, dict):
-        return IdentityChainResult(ok=False, reason="recognized_issuer_bad_subject")
-    recognized_did = rec_subject.get("id")
-    if not isinstance(recognized_did, str) or not recognized_did:
-        return IdentityChainResult(ok=False, reason="recognized_issuer_no_subject")
-    actions = rec_subject.get("recognizedActions")
-    if not isinstance(actions, list) or required_action not in actions:
-        return IdentityChainResult(ok=False, reason="issuer_not_recognized_for_action")
-    if is_revoked is not None and is_revoked(recognized_issuer_credential):
-        return IdentityChainResult(ok=False, reason="recognized_issuer_revoked")
-
-    # 2. The identity must be signed by the recognized issuer.
-    ok, reason = _verify_trust_credential(
-        identity_credential, expected_type=AGENT_IDENTITY_TYPE, **resolve_opts
-    )
-    if not ok:
-        return IdentityChainResult(ok=False, reason=f"identity_{reason}")
-    if _issuer_of(identity_credential) != recognized_did:
-        return IdentityChainResult(ok=False, reason="identity_not_from_recognized_issuer")
-    if is_revoked is not None and is_revoked(identity_credential):
-        return IdentityChainResult(ok=False, reason="identity_revoked")
-
-    id_subject = identity_credential.get("credentialSubject")
-    if not isinstance(id_subject, dict):
-        return IdentityChainResult(ok=False, reason="identity_bad_subject")
-    agent_did = id_subject.get("id")
-    if not isinstance(agent_did, str) or not agent_did:
-        return IdentityChainResult(ok=False, reason="identity_no_subject")
-    attributes = id_subject.get("identity")
-
-    # 3. Optional: confirm the root credential is genuinely self-issued.
-    if root_credential is not None:
-        ok, reason = _verify_trust_credential(
-            root_credential, expected_type=ROOT_OF_TRUST_TYPE, **resolve_opts
-        )
-        if not ok:
-            return IdentityChainResult(ok=False, reason=f"root_{reason}")
-        root_sub = root_credential.get("credentialSubject")
-        if not isinstance(root_sub, dict):
-            return IdentityChainResult(ok=False, reason="root_bad_subject")
-        if _issuer_of(root_credential) != trusted_root or root_sub.get("id") != trusted_root:
-            return IdentityChainResult(ok=False, reason="root_not_self_issued")
-
-    # 4. Optional: bind the agent's own action to this identity.
-    action_passport: Optional[CredentialPassport] = None
-    if action_credential is not None:
+    def verify_action() -> Dict[str, Any]:
+        # The issuer must be the agent the chain names (checked in the core).
         verifier = Verifier(
             trusted_roots=trusted_roots or None,
             allow_did_resolution=allow_did_resolution,
             clock_skew_seconds=clock_skew_seconds,
             replay_store=False,  # marked below, after the binding checks
         )
-        # The issuer must be the agent the chain above names (checked next).
         ok, passport = verifier.check_vouch_credential(
             action_credential, require_pinned_did_key=False
         )
-        if not ok or passport is None:
-            return IdentityChainResult(ok=False, reason="action_proof_invalid")
-        if passport.iss != agent_did:
-            return IdentityChainResult(ok=False, reason="action_not_from_agent")
+        verified = bool(ok) and passport is not None
+        action["passport"] = passport if verified else None
+        return {"valid": verified, "issuer": passport.iss if verified else None}
+
+    result = walk_chain(
+        {
+            "op": "verifyChain",
+            "identity": identity_credential,
+            "recognized": recognized_issuer_credential,
+            "trustedRoot": root_of_trust_pin(trusted_root),
+            "root": root_credential,
+            "hasAction": action_credential is not None,
+            "requiredAction": required_action,
+            "clockSkewSeconds": clock_skew_seconds,
+        },
+        credentials={"recognized": recognized_issuer_credential, "identity": identity_credential},
+        trusted_roots=trusted_roots,
+        allow_did_resolution=allow_did_resolution,
+        is_revoked=is_revoked,
+        verify_action=verify_action,
+    )
+    if not result["ok"]:
+        return IdentityChainResult(ok=False, reason=result["reason"])
+    action_passport: Optional[CredentialPassport] = action.get("passport")
+    if action_passport is not None:
         replay_reason = remember_once(
-            passport.raw_credential, replay_store, clock_skew_seconds=clock_skew_seconds
+            action_passport.raw_credential, replay_store, clock_skew_seconds=clock_skew_seconds
         )
         if replay_reason is not None:
             return IdentityChainResult(ok=False, reason=replay_reason)
-        action_passport = passport
-
     return IdentityChainResult(
         ok=True,
-        agent_did=agent_did,
-        issuer_did=recognized_did,
-        root_did=trusted_root,
-        attributes=attributes,
+        agent_did=result["agentDid"],
+        issuer_did=result["issuerDid"],
+        root_did=result["rootDid"],
+        attributes=result["attributes"],
         action=action_passport,
+    )
+
+
+def walk_chain(
+    request: Dict[str, Any],
+    *,
+    credentials: Dict[str, Any],
+    trusted_roots: Optional[Dict[str, str]],
+    allow_did_resolution: bool,
+    is_revoked: Optional[Callable[[Dict[str, Any]], bool]],
+    verify_action: Optional[Callable[[], Dict[str, Any]]] = None,
+) -> Dict[str, Any]:
+    """Walk a chain in the Rust core (``root_of_trust_rules``), answering
+    what it asks, one question at a time, in the reference's order: an
+    issuer's key (from the verifier's resolver), whether a credential is
+    revoked (``is_revoked``), and the action credential's verdict. Returns
+    the core's result object. Used for agent and robot identity chains."""
+    import base64
+
+    from vouch import _corecall
+    from vouch.crypto.ed25519_check import raw_public_key
+
+    request = dict(
+        request,
+        now=_now_text(),
+        keys=[],
+        checkRevoked=is_revoked is not None,
+        revoked={},
+    )
+    # A credential with no canonical form (a NaN, an infinity, a lone
+    # surrogate, a number out of range, nesting too deep) is handed over with
+    # those values as null and named unreadable: its proof is malformed, as
+    # the reference finds when it cannot canonicalize it.
+    unreadable = []
+    for member, slot in _CREDENTIAL_SLOTS:
+        if member in request and request[member] is not None:
+            copy, readable = _readable(request[member])
+            if not readable:
+                request[member] = copy
+                unreadable.append(slot)
+    # A required action with no JSON form is one no issuer holds, as the
+    # reference's ``in`` finds it.
+    if "requiredAction" in request and not _corecall.readable(request["requiredAction"]):
+        request["requiredAction"] = None
+        unreadable.append("requiredAction")
+    if unreadable:
+        request["unreadable"] = unreadable
+    # Each question is asked once: two keys, two revocations, one action.
+    for _ in range(16):
+        out = _corecall.call("root_of_trust_rules", request)
+        if "result" in out:
+            return out["result"]
+        ask = out["ask"]
+        if ask["kind"] == "key":
+            key = _resolve_key(ask["did"], ask["vm"], trusted_roots, allow_did_resolution)
+            raw = None if key is None else base64.b64encode(raw_public_key(key)).decode("ascii")
+            request["keys"].append({"did": ask["did"], "vm": ask["vm"], "publicKey": raw})
+        elif ask["kind"] == "revoked" and is_revoked is not None:
+            which = ask["which"]
+            request["revoked"][which] = bool(is_revoked(credentials[which]))
+        elif ask["kind"] == "action" and verify_action is not None:
+            request["action"] = verify_action()
+        else:  # pragma: no cover - the core asks only what the request allows
+            raise RuntimeError(f"unexpected root of trust question: {ask!r}")
+    raise RuntimeError("the root of trust walk did not finish")  # pragma: no cover
+
+
+def root_of_trust_pin(trusted_root: Any) -> Any:
+    """The pinned root as the core reads it: text as given, a false value as
+    no root, and any other value as a root no issuer can be (the reference
+    compares it and never matches)."""
+    if isinstance(trusted_root, str):
+        # Text with a lone surrogate is no DID an issuer can name.
+        return trusted_root if _is_text(trusted_root) else True
+    if not trusted_root:
+        return ""
+    return True
+
+
+# The request members that carry a credential, and the slot the core names.
+_CREDENTIAL_SLOTS = (
+    ("identity", "identity"),
+    ("authorityIdentity", "identity"),
+    ("recognized", "recognized"),
+    ("root", "root"),
+    ("hardwareCredential", "hardwareCredential"),
+)
+
+# How deep the null copy of an unreadable credential keeps its values: the
+# checks before its proof read only the top levels (type, issuer, proof).
+_UNREADABLE_COPY_DEPTH = 64
+
+
+def _readable(value: Any) -> Tuple[Any, bool]:
+    """(value, True) when it has a canonical JSON form, else a copy with every
+    value that has none (and every level past the first 64) as None, and
+    False."""
+    from vouch import _corecall
+    from vouch.crypto import jcs
+
+    try:
+        jcs.canonicalize(value)
+        return value, True
+    except (_corecall.CoreError, TypeError, ValueError, UnicodeError, RecursionError):
+        pass
+
+    def clean(v: Any, depth: int) -> Any:
+        if depth > _UNREADABLE_COPY_DEPTH:
+            return None
+        if isinstance(v, dict):
+            return {
+                k: clean(x, depth + 1) for k, x in v.items() if isinstance(k, str) and _is_text(k)
+            }
+        if isinstance(v, (list, tuple)):
+            return [clean(x, depth + 1) for x in v]
+        if isinstance(v, str):
+            return v if _is_text(v) else None
+        if isinstance(v, bool) or v is None:
+            return v
+        if isinstance(v, int):
+            return v if -(2**63) <= v < 2**64 else None
+        if isinstance(v, float):
+            return v if math.isfinite(v) else None
+        return None
+
+    return clean(value, 1), False
+
+
+def _is_text(value: str) -> bool:
+    """True when the string encodes as UTF-8 (no lone surrogate)."""
+    try:
+        value.encode("utf-8")
+    except UnicodeError:
+        return False
+    return True
+
+
+def _now_text() -> str:
+    """The time now as a protocol time, to the microsecond."""
+    u = datetime.now(timezone.utc)
+    return (
+        f"{u.year:04d}-{u.month:02d}-{u.day:02d}T{u.hour:02d}:{u.minute:02d}:"
+        f"{u.second:02d}.{u.microsecond:06d}Z"
     )
 
 
@@ -555,32 +634,42 @@ def register_recognized_issuer(registry: Any, recognized_issuer_credential: Dict
 # ---------------------------------------------------------------------------
 
 
-def _envelope(
+def _build(
+    kind: str,
     *,
+    issuer_did: str,
+    valid_seconds: Any,
+    valid_from: Optional[datetime],
     credential_id: Optional[str],
-    types: List[str],
-    issuer: str,
-    subject: Dict[str, Any],
-    valid_seconds: int,
-    valid_from: Optional[datetime] = None,
     credential_status: Optional[Dict[str, Any]] = None,
+    **fields: Any,
 ) -> Dict[str, Any]:
-    """Build the unsigned VC envelope shared by all three credential types."""
-    check_valid_seconds(valid_seconds)
-    issued_at = (valid_from or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    expires_at = issued_at + timedelta(seconds=valid_seconds)
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "id": credential_id or f"urn:uuid:{uuid.uuid4()}",
-        "type": types,
-        "issuer": issuer,
-        "validFrom": _iso(issued_at),
-        "validUntil": _iso(expires_at),
-        "credentialSubject": subject,
+    """The unsigned trust credential of ``kind``, built in the Rust core
+    (``root_of_trust_rules`` build): the envelope, the subject, the window,
+    the checks of its inputs."""
+    from vouch import _corecall
+
+    request: Dict[str, Any] = {
+        "op": "build",
+        "kind": kind,
+        "issuerDid": issuer_did,
+        "credentialId": credential_id or f"urn:uuid:{uuid.uuid4()}",
+        "validFrom": _iso(valid_from or datetime.now(timezone.utc)),
+        "validSeconds": valid_seconds,
+        "credentialStatus": credential_status,
     }
-    if credential_status is not None:
-        credential["credentialStatus"] = credential_status
-    return credential
+    request.update({k: v for k, v in fields.items() if v is not None})
+    if valid_seconds is None and kind == "robotIdentity":
+        # The robot builder's "no lifetime given": the identity default.
+        del request["validSeconds"]
+    if isinstance(valid_seconds, bool) or (
+        valid_seconds is not None and not isinstance(valid_seconds, int)
+    ):
+        request["validSeconds"] = 0  # refused with the reference's text
+    try:
+        return _corecall.call("root_of_trust_rules", request)["credential"]
+    except _corecall.CoreError as exc:
+        raise ValueError(_corecall.message(exc)) from None
 
 
 def _sign(
@@ -603,68 +692,6 @@ def _sign(
         credential, key, signer.verification_method_id(), created=created
     )
     return credential
-
-
-def _verify_trust_credential(
-    credential: Dict[str, Any],
-    *,
-    expected_type: str,
-    trusted_roots: Optional[Dict[str, str]],
-    allow_did_resolution: bool,
-    clock_skew_seconds: int,
-) -> tuple[bool, Optional[str]]:
-    """Verify a trust-layer credential (root, recognized-issuer, or identity).
-
-    Unlike :meth:`Verifier.verify`, this does not require an ``intent.resource``
-    (those credentials carry claims, not an agent action). It checks the proof,
-    the proof purpose, that the verification method belongs to the issuer, the
-    credential type, and the validity window. Returns (ok, reason).
-    """
-    if not isinstance(credential, dict):
-        return False, "not_a_credential"
-
-    types = credential.get("type")
-    if not isinstance(types, list) or expected_type not in types:
-        return False, "wrong_type"
-    # Exactly one trust-layer type, so the credential cannot double as another
-    # link in the chain.
-    if len(_TRUST_TYPES.intersection(types)) != 1:
-        return False, "ambiguous_type"
-
-    issuer = _issuer_of(credential)
-    if not issuer:
-        return False, "no_issuer"
-
-    proof = credential.get("proof")
-    if not isinstance(proof, dict):
-        return False, "no_proof"
-    if proof.get("proofPurpose") != "assertionMethod":
-        return False, "bad_proof_purpose"
-    vm = proof.get("verificationMethod")
-    if not isinstance(vm, str) or not vm or vm.split("#", 1)[0] != issuer:
-        return False, "vm_mismatch"
-
-    public_key = _resolve_key(issuer, vm, trusted_roots, allow_did_resolution)
-    if public_key is None:
-        return False, "unresolved_key"
-
-    try:
-        if not data_integrity.verify_proof(credential, public_key):
-            return False, "proof_invalid"
-    except ValueError:
-        return False, "proof_malformed"
-
-    now = datetime.now(timezone.utc)
-    valid_from = _parse_iso8601(credential.get("validFrom"))
-    valid_until = _parse_iso8601(credential.get("validUntil"))
-    if valid_from is None or valid_until is None:
-        return False, "no_validity_window"
-    if (now - valid_until).total_seconds() > clock_skew_seconds:
-        return False, "expired"
-    if (valid_from - now).total_seconds() > clock_skew_seconds:
-        return False, "not_yet_valid"
-
-    return True, None
 
 
 def _resolve_key(

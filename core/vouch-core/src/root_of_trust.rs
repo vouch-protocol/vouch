@@ -218,16 +218,221 @@ pub fn build_agent_identity(
 // Verification
 // ---------------------------------------------------------------------------
 
+/// What a host is asked for while a chain is walked (see [`walk_identity_chain`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ChainAsk {
+    /// The Ed25519 public key of `did` for the proof's verification method.
+    Key { did: String, vm: String },
+    /// Whether the recognized-issuer ("recognized") or the identity
+    /// ("identity") credential is revoked.
+    Revoked(&'static str),
+    /// The action credential's verdict: does it verify (the host's verifier,
+    /// which runs the core decision), and who issued it.
+    Action,
+}
+
+/// A host's answers. Each method answers None when it has not been asked
+/// before: the walk then stops with that [`ChainAsk`], the host finds the
+/// answer, and the walk runs again from the start with it.
+pub trait ChainHost {
+    /// The issuer's key: Some(Some(key)), Some(None) when it cannot be
+    /// resolved, None when not yet asked.
+    fn key(&mut self, did: &str, vm: &str) -> Option<Option<Vec<u8>>>;
+    /// Whether a credential is revoked; a host with no revocation check
+    /// answers Some(false).
+    fn revoked(&mut self, which: &'static str) -> Option<bool>;
+    /// The action credential's (verifies, issuer).
+    fn action(&mut self) -> Option<(bool, Option<String>)>;
+    /// Whether the credential in a slot ("recognized", "identity", "root")
+    /// has no JSON form the host could hand over (a NaN, an infinity, a lone
+    /// surrogate, a number out of range, nesting too deep): the host sends a
+    /// copy with those values as null, and its proof is malformed. The slot
+    /// "requiredAction" names a required action with no JSON form, which no
+    /// issuer holds.
+    fn unreadable(&mut self, _slot: &'static str) -> bool {
+        false
+    }
+}
+
+/// Where a walk stopped.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ChainWalk {
+    Done(IdentityChainResult),
+    Ask(ChainAsk),
+}
+
+/// Why a trust credential check stopped: a reason code, or a question.
+enum Stop {
+    Reason(&'static str),
+    Ask(ChainAsk),
+}
+
+/// Walk an agent identity to a pinned Vouch root, the reference's checks in
+/// the reference's order:
+///
+/// 1. the recognized-issuer credential is a valid trust credential, issued
+///    by `trusted_root`, with a subject that is recognized for
+///    `required_action`, and not revoked;
+/// 2. the identity credential is a valid trust credential issued by that
+///    recognized issuer, not revoked, with a subject;
+/// 3. when given, the root credential is a valid trust credential issued by
+///    `trusted_root` about itself;
+/// 4. when `has_action`, the action credential verifies and its issuer is the
+///    agent the identity names.
+///
+/// Keys, revocation and the action verdict come from the host, one question
+/// at a time, so it is asked only what the reference would ask, in the
+/// reference's order. A replay check of the action credential stays with the
+/// host (its store), after a result that is ok.
+#[allow(clippy::too_many_arguments)]
+pub fn walk_identity_chain(
+    identity_credential: &Value,
+    recognized_issuer_credential: &Value,
+    trusted_root: &str,
+    root_credential: Option<&Value>,
+    has_action: bool,
+    required_action: &Value,
+    now_iso: &str,
+    clock_skew_seconds: i64,
+    host: &mut dyn ChainHost,
+) -> ChainWalk {
+    let fail = |r: &str| ChainWalk::Done(IdentityChainResult::fail(r));
+    // A skew outside 0..120 is a caller error: the chain is refused.
+    if crate::time::check_clock_skew(clock_skew_seconds).is_err() {
+        return fail("invalid_clock_skew");
+    }
+    if trusted_root.is_empty() {
+        return fail("no_trusted_root");
+    }
+    macro_rules! check {
+        ($cred:expr, $ty:expr, $slot:expr, $prefix:expr) => {
+            match verify_trust_credential($cred, $ty, $slot, now_iso, clock_skew_seconds, host) {
+                Ok(()) => {}
+                Err(Stop::Ask(ask)) => return ChainWalk::Ask(ask),
+                Err(Stop::Reason(r)) => return fail(&format!("{}{r}", $prefix)),
+            }
+        };
+    }
+
+    // 1. The recognition must be signed by the pinned root.
+    check!(
+        recognized_issuer_credential,
+        RECOGNIZED_ISSUER_TYPE,
+        "recognized",
+        "recognized_issuer_"
+    );
+    if issuer_of(recognized_issuer_credential).as_deref() != Some(trusted_root) {
+        return fail("recognized_issuer_not_from_root");
+    }
+    let rec_subject = match recognized_issuer_credential.get("credentialSubject") {
+        Some(Value::Object(o)) => o,
+        _ => return fail("recognized_issuer_bad_subject"),
+    };
+    let recognized_did = match rec_subject.get("id").and_then(|v| v.as_str()) {
+        Some(s) if !s.is_empty() => s.to_string(),
+        _ => return fail("recognized_issuer_no_subject"),
+    };
+    let actions_ok = rec_subject
+        .get("recognizedActions")
+        .and_then(|v| v.as_array())
+        // Any JSON value the caller names, compared as the reference's `in`
+        // compares it: a value that is not one of the actions matches none.
+        .map(|a| a.iter().any(|x| x == required_action))
+        .unwrap_or(false)
+        // An action the host could not hand over (no JSON form) is one no
+        // issuer holds.
+        && !host.unreadable("requiredAction");
+    if !actions_ok {
+        return fail("issuer_not_recognized_for_action");
+    }
+    match host.revoked("recognized") {
+        None => return ChainWalk::Ask(ChainAsk::Revoked("recognized")),
+        Some(true) => return fail("recognized_issuer_revoked"),
+        Some(false) => {}
+    }
+
+    // 2. The identity must be signed by the recognized issuer.
+    check!(
+        identity_credential,
+        AGENT_IDENTITY_TYPE,
+        "identity",
+        "identity_"
+    );
+    if issuer_of(identity_credential).as_deref() != Some(recognized_did.as_str()) {
+        return fail("identity_not_from_recognized_issuer");
+    }
+    match host.revoked("identity") {
+        None => return ChainWalk::Ask(ChainAsk::Revoked("identity")),
+        Some(true) => return fail("identity_revoked"),
+        Some(false) => {}
+    }
+    let id_subject = match identity_credential.get("credentialSubject") {
+        Some(Value::Object(o)) => o,
+        _ => return fail("identity_bad_subject"),
+    };
+    let agent_did = match id_subject.get("id").and_then(|v| v.as_str()) {
+        Some(s) if !s.is_empty() => s.to_string(),
+        _ => return fail("identity_no_subject"),
+    };
+    let attributes = id_subject.get("identity").cloned();
+
+    // 3. Optional: confirm the root credential is genuinely self-issued.
+    if let Some(root_cred) = root_credential {
+        check!(root_cred, ROOT_OF_TRUST_TYPE, "root", "root_");
+        let root_sub = match root_cred.get("credentialSubject") {
+            Some(Value::Object(o)) => o,
+            _ => return fail("root_bad_subject"),
+        };
+        if issuer_of(root_cred).as_deref() != Some(trusted_root)
+            || root_sub.get("id").and_then(|v| v.as_str()) != Some(trusted_root)
+        {
+            return fail("root_not_self_issued");
+        }
+    }
+
+    // 4. Optional: bind the agent's own action to this identity.
+    if has_action {
+        match host.action() {
+            None => return ChainWalk::Ask(ChainAsk::Action),
+            Some((false, _)) => return fail("action_proof_invalid"),
+            Some((true, issuer)) => {
+                if issuer.as_deref() != Some(agent_did.as_str()) {
+                    return fail("action_not_from_agent");
+                }
+            }
+        }
+    }
+
+    ChainWalk::Done(IdentityChainResult {
+        ok: true,
+        reason: None,
+        agent_did: Some(agent_did),
+        issuer_did: Some(recognized_did),
+        root_did: Some(trusted_root.to_string()),
+        attributes,
+    })
+}
+
+/// The offline host: did:key issuers only, no revocation check.
+struct DidKeyHost;
+
+impl ChainHost for DidKeyHost {
+    fn key(&mut self, did: &str, _vm: &str) -> Option<Option<Vec<u8>>> {
+        Some(resolve_key(did))
+    }
+    fn revoked(&mut self, _which: &'static str) -> Option<bool> {
+        Some(false)
+    }
+    fn action(&mut self) -> Option<(bool, Option<String>)> {
+        None
+    }
+}
+
 /// Verify an agent identity against a pinned Vouch root, fully offline for
-/// did:key issuers.
-///
-/// Walks the chain: the recognized-issuer credential must be signed by the
-/// pinned root and grant `required_action`; the identity credential must be
-/// signed by that recognized issuer. Everything anchors at `trusted_root`, the
-/// ONE DID the verifier trusts up front. `now_iso` is the current instant used
-/// for the temporal window; `clock_skew_seconds` is the allowed drift.
-///
-/// The reason codes returned on failure match the Python reference exactly.
+/// did:key issuers (see [`walk_identity_chain`] for a host that resolves
+/// other DIDs, checks revocation, and verifies the action credential with its
+/// verifier). `action_credential`, when given, must verify under its did:key
+/// issuer inside its window and be issued by the agent.
 #[allow(clippy::too_many_arguments)]
 pub fn verify_identity_chain(
     identity_credential: &Value,
@@ -239,115 +444,43 @@ pub fn verify_identity_chain(
     now_iso: &str,
     clock_skew_seconds: i64,
 ) -> IdentityChainResult {
-    // A skew outside 0..120 is a caller error: the chain is refused.
-    if crate::time::check_clock_skew(clock_skew_seconds).is_err() {
-        return IdentityChainResult::fail("invalid_clock_skew");
-    }
-    if trusted_root.is_empty() {
-        return IdentityChainResult::fail("no_trusted_root");
-    }
-
-    // 1. The recognition must be signed by the pinned root.
-    if let Err(reason) = verify_trust_credential(
-        recognized_issuer_credential,
-        RECOGNIZED_ISSUER_TYPE,
-        now_iso,
-        clock_skew_seconds,
-    ) {
-        return IdentityChainResult::fail(format!("recognized_issuer_{reason}"));
-    }
-    if issuer_of(recognized_issuer_credential).as_deref() != Some(trusted_root) {
-        return IdentityChainResult::fail("recognized_issuer_not_from_root");
-    }
-
-    let rec_subject = match recognized_issuer_credential.get("credentialSubject") {
-        Some(Value::Object(o)) => o,
-        _ => return IdentityChainResult::fail("recognized_issuer_bad_subject"),
-    };
-    let recognized_did = match rec_subject.get("id").and_then(|v| v.as_str()) {
-        Some(s) if !s.is_empty() => s.to_string(),
-        _ => return IdentityChainResult::fail("recognized_issuer_no_subject"),
-    };
-    let actions_ok = rec_subject
-        .get("recognizedActions")
-        .and_then(|v| v.as_array())
-        .map(|a| a.iter().any(|x| x.as_str() == Some(required_action)))
-        .unwrap_or(false);
-    if !actions_ok {
-        return IdentityChainResult::fail("issuer_not_recognized_for_action");
-    }
-
-    // 2. The identity must be signed by the recognized issuer.
-    if let Err(reason) = verify_trust_credential(
+    let walked = walk_identity_chain(
         identity_credential,
-        AGENT_IDENTITY_TYPE,
+        recognized_issuer_credential,
+        trusted_root,
+        root_credential,
+        false,
+        &Value::String(required_action.to_string()),
         now_iso,
         clock_skew_seconds,
-    ) {
-        return IdentityChainResult::fail(format!("identity_{reason}"));
-    }
-    if issuer_of(identity_credential).as_deref() != Some(recognized_did.as_str()) {
-        return IdentityChainResult::fail("identity_not_from_recognized_issuer");
-    }
-
-    let id_subject = match identity_credential.get("credentialSubject") {
-        Some(Value::Object(o)) => o,
-        _ => return IdentityChainResult::fail("identity_bad_subject"),
+        &mut DidKeyHost,
+    );
+    let result = match walked {
+        ChainWalk::Done(r) => r,
+        // The offline host answers every question.
+        ChainWalk::Ask(_) => return IdentityChainResult::fail("unresolved_key"),
     };
-    let agent_did = match id_subject.get("id").and_then(|v| v.as_str()) {
-        Some(s) if !s.is_empty() => s.to_string(),
-        _ => return IdentityChainResult::fail("identity_no_subject"),
+    let Some(action_cred) = action_credential.filter(|_| result.ok) else {
+        return result;
     };
-    let attributes = id_subject.get("identity").cloned();
-
-    // 3. Optional: confirm the root credential is genuinely self-issued.
-    if let Some(root_cred) = root_credential {
-        if let Err(reason) =
-            verify_trust_credential(root_cred, ROOT_OF_TRUST_TYPE, now_iso, clock_skew_seconds)
-        {
-            return IdentityChainResult::fail(format!("root_{reason}"));
-        }
-        let root_sub = match root_cred.get("credentialSubject") {
-            Some(Value::Object(o)) => o,
-            _ => return IdentityChainResult::fail("root_bad_subject"),
-        };
-        let root_sub_id = root_sub.get("id").and_then(|v| v.as_str());
-        if issuer_of(root_cred).as_deref() != Some(trusted_root)
-            || root_sub_id != Some(trusted_root)
-        {
-            return IdentityChainResult::fail("root_not_self_issued");
-        }
+    let action_issuer = match issuer_of(action_cred) {
+        Some(i) => i,
+        None => return IdentityChainResult::fail("action_proof_invalid"),
+    };
+    match resolve_key(&action_issuer) {
+        Some(pk) => match data_integrity::verify_proof(action_cred, &pk) {
+            Ok(true) => {}
+            _ => return IdentityChainResult::fail("action_proof_invalid"),
+        },
+        None => return IdentityChainResult::fail("action_proof_invalid"),
     }
-
-    // 4. Optional: bind the agent's own action to this identity.
-    if let Some(action_cred) = action_credential {
-        let action_issuer = match issuer_of(action_cred) {
-            Some(i) => i,
-            None => return IdentityChainResult::fail("action_proof_invalid"),
-        };
-        match resolve_key(&action_issuer) {
-            Some(pk) => match data_integrity::verify_proof(action_cred, &pk) {
-                Ok(true) => {}
-                _ => return IdentityChainResult::fail("action_proof_invalid"),
-            },
-            None => return IdentityChainResult::fail("action_proof_invalid"),
-        }
-        if !within_window(action_cred, now_iso, clock_skew_seconds) {
-            return IdentityChainResult::fail("action_proof_invalid");
-        }
-        if action_issuer != agent_did {
-            return IdentityChainResult::fail("action_not_from_agent");
-        }
+    if !within_window(action_cred, now_iso, clock_skew_seconds) {
+        return IdentityChainResult::fail("action_proof_invalid");
     }
-
-    IdentityChainResult {
-        ok: true,
-        reason: None,
-        agent_did: Some(agent_did),
-        issuer_did: Some(recognized_did),
-        root_did: Some(trusted_root.to_string()),
-        attributes,
+    if Some(action_issuer.as_str()) != result.agent_did.as_deref() {
+        return IdentityChainResult::fail("action_not_from_agent");
     }
+    result
 }
 
 // ---------------------------------------------------------------------------
@@ -366,7 +499,15 @@ fn envelope(
     credential_status: Option<Value>,
 ) -> Result<Value> {
     let from = iso_to_epoch_seconds(valid_from)?;
-    let valid_until = epoch_to_iso(from + valid_seconds);
+    // The last instant a protocol time can name.
+    const LAST_SECOND: i64 = 253_402_300_799; // 9999-12-31T23:59:59Z
+    let until = from
+        .checked_add(valid_seconds)
+        .filter(|u| *u <= LAST_SECOND)
+        .ok_or_else(|| {
+            CoreError::Json("valid_seconds puts validUntil past 9999-12-31T23:59:59Z".into())
+        })?;
+    let valid_until = epoch_to_iso(until);
     let types_val: Vec<Value> = types.iter().map(|t| json!(t)).collect();
 
     let mut vc = Map::new();
@@ -397,89 +538,91 @@ fn did_of_seed(seed: &[u8]) -> Result<String> {
 
 /// Verify a trust-layer credential (root, recognized-issuer, or identity).
 ///
-/// Checks the type (exactly one trust type), the proof, the proof purpose, that
-/// the verification method belongs to the issuer, and the validity window.
-/// Returns the Python reason code on failure.
+/// Checks the type (exactly one trust type), the issuer, the proof purpose,
+/// that the verification method belongs to the issuer, the issuer's key
+/// (from the host), the proof, and the validity window. Returns the Python
+/// reason code on failure.
 fn verify_trust_credential(
     credential: &Value,
     expected_type: &str,
+    slot: &'static str,
     now_iso: &str,
     clock_skew_seconds: i64,
-) -> std::result::Result<(), &'static str> {
-    let obj = match credential.as_object() {
-        Some(o) => o,
-        None => return Err("not_a_credential"),
+    host: &mut dyn ChainHost,
+) -> std::result::Result<(), Stop> {
+    let reason = |r: &'static str| Err(Stop::Reason(r));
+    let Some(obj) = credential.as_object() else {
+        return reason("not_a_credential");
     };
-
     let types = match obj.get("type").and_then(|v| v.as_array()) {
-        Some(t) => t,
-        None => return Err("wrong_type"),
+        Some(t) if t.iter().any(|t| t.as_str() == Some(expected_type)) => t,
+        _ => return reason("wrong_type"),
     };
-    if !types.iter().any(|t| t.as_str() == Some(expected_type)) {
-        return Err("wrong_type");
-    }
     // Exactly one trust-layer type, so the credential cannot double as another
     // link in the chain.
     let trust_count = TRUST_TYPES
         .iter()
         .filter(|tt| types.iter().any(|t| t.as_str() == Some(**tt)))
         .count();
-    if trust_count != 1 {
-        return Err("ambiguous_type");
+    // A list or object inside `type` cannot be compared with the trust types
+    // (the reference stops there): never one clear type.
+    let nested = types.iter().any(|t| t.is_array() || t.is_object());
+    if trust_count != 1 || nested {
+        return reason("ambiguous_type");
     }
-
     let issuer = match issuer_of(credential) {
         Some(i) if !i.is_empty() => i,
-        _ => return Err("no_issuer"),
+        _ => return reason("no_issuer"),
     };
-
-    let proof = match obj.get("proof").and_then(|p| p.as_object()) {
-        Some(p) => p,
-        None => return Err("no_proof"),
+    let Some(proof) = obj.get("proof").and_then(|p| p.as_object()) else {
+        return reason("no_proof");
     };
     if proof.get("proofPurpose").and_then(|v| v.as_str()) != Some("assertionMethod") {
-        return Err("bad_proof_purpose");
+        return reason("bad_proof_purpose");
     }
-    match proof.get("verificationMethod").and_then(|v| v.as_str()) {
-        Some(vm) if !vm.is_empty() && vm.split('#').next() == Some(issuer.as_str()) => {}
-        _ => return Err("vm_mismatch"),
-    }
-
-    let public_key = match resolve_key(&issuer) {
-        Some(k) => k,
-        None => return Err("unresolved_key"),
+    let vm = match proof.get("verificationMethod").and_then(|v| v.as_str()) {
+        Some(vm) if !vm.is_empty() && vm.split('#').next() == Some(issuer.as_str()) => vm,
+        _ => return reason("vm_mismatch"),
     };
-    match data_integrity::verify_proof(credential, &public_key) {
+    let public_key = match host.key(&issuer, vm) {
+        None => {
+            return Err(Stop::Ask(ChainAsk::Key {
+                did: issuer,
+                vm: vm.to_string(),
+            }))
+        }
+        Some(None) => return reason("unresolved_key"),
+        Some(Some(k)) => k,
+    };
+    // A credential with no JSON form has no signing input: its proof is
+    // malformed, as the reference finds when it cannot canonicalize it.
+    if host.unreadable(slot) {
+        return reason("proof_malformed");
+    }
+    match crate::proof_json::verify_eddsa(credential, &public_key) {
         Ok(true) => {}
-        Ok(false) => return Err("proof_invalid"),
-        Err(_) => return Err("proof_malformed"),
+        Ok(false) => return reason("proof_invalid"),
+        Err(_) => return reason("proof_malformed"),
     }
 
     // Temporal window.
-    let vf = obj.get("validFrom").and_then(|v| v.as_str());
-    let vu = obj.get("validUntil").and_then(|v| v.as_str());
-    let (vf, vu) = match (vf, vu) {
-        (Some(a), Some(b)) => (a, b),
-        _ => return Err("no_validity_window"),
+    let time = |name: &str| {
+        obj.get(name)
+            .and_then(|v| v.as_str())
+            .and_then(|t| parse_protocol_time_ns(t).ok())
     };
-    let now = match parse_protocol_time_ns(now_iso) {
-        Ok(n) => n,
-        Err(_) => return Err("no_validity_window"),
+    let (Some(valid_from), Some(valid_until)) = (time("validFrom"), time("validUntil")) else {
+        return reason("no_validity_window");
     };
-    let valid_from = match parse_protocol_time_ns(vf) {
-        Ok(t) => t,
-        Err(_) => return Err("no_validity_window"),
-    };
-    let valid_until = match parse_protocol_time_ns(vu) {
-        Ok(t) => t,
-        Err(_) => return Err("no_validity_window"),
+    let Ok(now) = parse_protocol_time_ns(now_iso) else {
+        return reason("no_validity_window");
     };
     let skew = seconds_to_ns(clock_skew_seconds);
     if now - valid_until > skew {
-        return Err("expired");
+        return reason("expired");
     }
     if valid_from - now > skew {
-        return Err("not_yet_valid");
+        return reason("not_yet_valid");
     }
     Ok(())
 }
@@ -557,6 +700,417 @@ fn civil_from_days(z: i64) -> (i64, i64, i64) {
     let d = doy - (153 * mp + 2) / 5 + 1;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     (if m <= 2 { y + 1 } else { y }, m, d)
+}
+
+// ---------------------------------------------------------------------------
+// JSON entry (for the language SDKs)
+// ---------------------------------------------------------------------------
+
+/// The answers a host has given so far, read from a JSON request.
+struct JsonHost<'a> {
+    unreadable: &'a [Value],
+    keys: &'a [Value],
+    check_revoked: bool,
+    revoked: Option<&'a Map<String, Value>>,
+    action: Option<&'a Value>,
+}
+
+impl ChainHost for JsonHost<'_> {
+    fn key(&mut self, did: &str, vm: &str) -> Option<Option<Vec<u8>>> {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        let entry = self.keys.iter().find(|k| {
+            k.get("did").and_then(Value::as_str) == Some(did)
+                && k.get("vm").and_then(Value::as_str) == Some(vm)
+        })?;
+        Some(
+            entry
+                .get("publicKey")
+                .and_then(Value::as_str)
+                .and_then(|k| STANDARD.decode(k).ok()),
+        )
+    }
+    fn revoked(&mut self, which: &'static str) -> Option<bool> {
+        if !self.check_revoked {
+            return Some(false);
+        }
+        self.revoked?.get(which).and_then(Value::as_bool)
+    }
+    fn unreadable(&mut self, slot: &'static str) -> bool {
+        self.unreadable.iter().any(|v| v.as_str() == Some(slot))
+    }
+    fn action(&mut self) -> Option<(bool, Option<String>)> {
+        let a = self.action.filter(|a| a.is_object())?;
+        Some((
+            a.get("valid").and_then(Value::as_bool) == Some(true),
+            a.get("issuer").and_then(Value::as_str).map(String::from),
+        ))
+    }
+}
+
+fn ask_json(ask: &ChainAsk) -> Value {
+    match ask {
+        ChainAsk::Key { did, vm } => json!({"kind": "key", "did": did, "vm": vm}),
+        ChainAsk::Revoked(which) => json!({"kind": "revoked", "which": which}),
+        ChainAsk::Action => json!({"kind": "action"}),
+    }
+}
+
+fn chain_json(r: &IdentityChainResult) -> Value {
+    json!({
+        "ok": r.ok, "reason": r.reason, "agentDid": r.agent_did,
+        "issuerDid": r.issuer_did, "rootDid": r.root_did, "attributes": r.attributes,
+    })
+}
+
+/// The pinned root as the reference reads it: a root that is not given (or
+/// false, zero, empty) pins nothing; a value that is not text pins a root no
+/// issuer can be.
+fn trusted_root_of(request: &Value) -> String {
+    match request.get("trustedRoot") {
+        Some(Value::String(s)) => s.clone(),
+        None | Some(Value::Null) | Some(Value::Bool(false)) => String::new(),
+        Some(Value::Number(n)) if n.as_f64() == Some(0.0) => String::new(),
+        Some(Value::Array(a)) if a.is_empty() => String::new(),
+        Some(Value::Object(o)) if o.is_empty() => String::new(),
+        // NUL never appears in a DID.
+        Some(_) => "\u{0}not a DID".to_string(),
+    }
+}
+
+/// A true-or-false member: absent or null is false; anything else that is
+/// not a boolean is a malformed request.
+fn optional_bool(request: &Value, name: &str) -> Result<bool> {
+    match request.get(name) {
+        None | Some(Value::Null) => Ok(false),
+        Some(Value::Bool(b)) => Ok(*b),
+        Some(_) => Err(CoreError::Json(format!("{name} must be true or false"))),
+    }
+}
+
+fn optional_array<'a>(request: &'a Value, name: &str) -> Result<Option<&'a Vec<Value>>> {
+    match request.get(name) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Array(a)) => Ok(Some(a)),
+        Some(_) => Err(CoreError::Json(format!("{name} must be a list"))),
+    }
+}
+
+fn required_text<'a>(request: &'a Value, name: &str) -> Result<&'a str> {
+    request
+        .get(name)
+        .and_then(Value::as_str)
+        .ok_or_else(|| CoreError::Json(format!("{name} must be text")))
+}
+
+fn optional_object<'a>(request: &'a Value, name: &str) -> Option<&'a Value> {
+    request.get(name).filter(|v| !v.is_null())
+}
+
+/// The valid_seconds rule every builder applies, with the reference's text.
+fn valid_seconds_of(request: &Value, default: i64) -> Result<i64> {
+    let refused = || {
+        CoreError::Json("valid_seconds must be a whole number of seconds greater than zero".into())
+    };
+    match request.get("validSeconds") {
+        None => Ok(default),
+        Some(v) => v
+            .as_i64()
+            .filter(|n| *n > 0 && !v.is_f64())
+            .ok_or_else(refused),
+    }
+}
+
+fn walk_json(
+    request: &Value,
+    identity: &Value,
+    recognized: &Value,
+    required_action: &Value,
+    has_action: bool,
+) -> Result<std::result::Result<IdentityChainResult, Value>> {
+    let skew = match request.get("clockSkewSeconds") {
+        None | Some(Value::Null) => 30,
+        Some(v) => crate::time_json::check_skew(v)?,
+    };
+    let empty = Vec::new();
+    let unreadable = optional_array(request, "unreadable")?.unwrap_or(&empty);
+    // A root credential the host could not hand over is still a root
+    // credential given: it is checked (and is not a credential when its
+    // copy is not an object), never skipped as absent.
+    let root = if unreadable.iter().any(|v| v.as_str() == Some("root")) {
+        Some(request.get("root").unwrap_or(&Value::Null))
+    } else {
+        optional_object(request, "root")
+    };
+    let mut host = JsonHost {
+        unreadable,
+        keys: request
+            .get("keys")
+            .and_then(Value::as_array)
+            .unwrap_or(&empty),
+        check_revoked: optional_bool(request, "checkRevoked")?,
+        revoked: request.get("revoked").and_then(Value::as_object),
+        action: optional_object(request, "action"),
+    };
+    let walked = walk_identity_chain(
+        identity,
+        recognized,
+        &trusted_root_of(request),
+        root,
+        has_action,
+        required_action,
+        required_text(request, "now")?,
+        skew,
+        &mut host,
+    );
+    Ok(match walked {
+        ChainWalk::Done(r) => Ok(r),
+        ChainWalk::Ask(ask) => Err(json!({ "ask": ask_json(&ask) })),
+    })
+}
+
+/// The root of trust rules, `{"op": ...}` in:
+///
+/// * `verifyChain` `{identity, recognized, trustedRoot, root?, hasAction?,
+///   requiredAction? (issueAgentIdentity), now, clockSkewSeconds? (30),
+///   keys?: [{did, vm, publicKey (standard base64) or null}],
+///   checkRevoked?, revoked?: {recognized?, identity?}, action?: {valid,
+///   issuer}}` -> `{"ask": {kind: "key" (did, vm) | "revoked" (which) |
+///   "action"}}` or `{"result": {ok, reason, agentDid, issuerDid, rootDid,
+///   attributes}}`. `requiredAction`, when given, is compared as given (a
+///   value that is not one of the issuer's actions matches none);
+///   `checkRevoked` and `hasAction` must be true or false. `unreadable`
+///   names the slots ("recognized", "identity", "root", and for a robot
+///   chain "hardwareCredential") whose credential had no JSON form: the host
+///   sends them with those values as null and their proof is malformed. An
+///   unreadable "requiredAction" is one no issuer holds. The host answers the ask (adds the key, null when it
+///   cannot resolve one; the revocation answer; the action verdict from its
+///   verifier) and calls again with the same request plus the answer. A
+///   replay check of the action stays with the host, after an ok result.
+/// * `verifyRobotChain` `{authorityIdentity, recognized, hardwareCredential,
+///   robotPublicKey (standard base64 raw Ed25519), trustedRoot, root?, now,
+///   clockSkewSeconds?, keys?, checkRevoked?, revoked?}` -> an ask, or
+///   `{"result": {ok, reason, robotDid, issuerDid, rootDid, attributes,
+///   hardwareRooted}}`: the chain for `issueRobotIdentity`, then the robot's
+///   own credential, its subject, its key and the hardware root.
+/// * `build` `{kind: "root" | "recognizedIssuer" | "agentIdentity" |
+///   "robotIdentity", issuerDid, credentialId, validFrom, validSeconds?,
+///   credentialStatus?, ...}` -> `{credential}`: the unsigned credential, for
+///   the host to sign with the issuer's key (proof rules `prepare` and
+///   `attach`). `root`: `name`, `scope?`; `recognizedIssuer`:
+///   `subjectDid`, `recognizedActions?`; `agentIdentity`: `subjectDid`,
+///   `attributes`; `robotIdentity`: `robotDid`, `hardwareKeyMultibase`,
+///   `attributes`, `hardwareRootKeyMultibase?`.
+pub fn rules_json(request: &Value) -> Result<Value> {
+    let op = required_text(request, "op")?;
+    let field = |name: &str| request.get(name).unwrap_or(&Value::Null);
+    match op {
+        "verifyChain" => {
+            // Absent: the default action. Present: compared as given, so a
+            // value that is not an action the issuer holds matches none.
+            let default_action = Value::String(ACTION_ISSUE_AGENT_IDENTITY.into());
+            let required = request.get("requiredAction").unwrap_or(&default_action);
+            let has_action = optional_bool(request, "hasAction")?;
+            Ok(
+                match walk_json(
+                    request,
+                    field("identity"),
+                    field("recognized"),
+                    required,
+                    has_action,
+                )? {
+                    Ok(r) => json!({ "result": chain_json(&r) }),
+                    Err(ask) => ask,
+                },
+            )
+        }
+        "verifyRobotChain" => {
+            use base64::{engine::general_purpose::STANDARD, Engine};
+            let root = request
+                .get("trustedRoot")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let robot_action = Value::String(ACTION_ISSUE_ROBOT_IDENTITY.into());
+            let chain = match walk_json(
+                request,
+                field("authorityIdentity"),
+                field("recognized"),
+                &robot_action,
+                false,
+            )? {
+                Ok(r) => r,
+                Err(ask) => return Ok(ask),
+            };
+            let key = request
+                .get("robotPublicKey")
+                .and_then(Value::as_str)
+                .and_then(|k| STANDARD.decode(k).ok())
+                .unwrap_or_default();
+            let r = crate::robotics::robot_identity_chain_tail(
+                chain,
+                // A robot credential with no JSON form cannot verify.
+                if optional_array(request, "unreadable")?
+                    .is_some_and(|u| u.iter().any(|v| v.as_str() == Some("hardwareCredential")))
+                {
+                    &Value::Null
+                } else {
+                    field("hardwareCredential")
+                },
+                root,
+                &key,
+                required_text(request, "now")?,
+            );
+            Ok(json!({"result": {
+                "ok": r.ok, "reason": r.reason, "robotDid": r.robot_did,
+                "issuerDid": r.issuer_did, "rootDid": r.root_did,
+                "attributes": r.attributes, "hardwareRooted": r.hardware_rooted,
+            }}))
+        }
+        "build" => {
+            let issuer = required_text(request, "issuerDid")?;
+            let status = optional_object(request, "credentialStatus").cloned();
+            // The reference checks the lifetime first, except for a robot
+            // identity, whose own checks come before it.
+            if request.get("kind").and_then(Value::as_str) != Some("robotIdentity") {
+                valid_seconds_of(request, 1)?;
+            }
+            let (types, subject, default_seconds, status) = match required_text(request, "kind")? {
+                "root" => {
+                    let scope = match list_or_default(request, "scope", "scope")? {
+                        Some(a) => Value::Array(a.clone()),
+                        None => json!(["ai-agent", "robot"]),
+                    };
+                    let mut subject = Map::new();
+                    subject.insert("id".into(), json!(issuer));
+                    subject.insert("vouchVersion".into(), json!(PROTOCOL_VERSION));
+                    subject.insert(
+                        "rootOfTrust".into(),
+                        json!({"name": field("name"), "scope": scope}),
+                    );
+                    (ROOT_OF_TRUST_TYPE, subject, ROOT_VALID_SECONDS, None)
+                }
+                "recognizedIssuer" => {
+                    let subject_did = request
+                        .get("subjectDid")
+                        .and_then(Value::as_str)
+                        .filter(|d| !d.is_empty())
+                        .ok_or_else(|| CoreError::Json("issuer_did is required".into()))?;
+                    let actions = match list_or_default(
+                        request,
+                        "recognizedActions",
+                        "recognized_actions",
+                    )? {
+                        Some(a) => Value::Array(a.clone()),
+                        None => json!([ACTION_ISSUE_AGENT_IDENTITY]),
+                    };
+                    let mut subject = Map::new();
+                    subject.insert("id".into(), json!(subject_did));
+                    subject.insert("recognizedActions".into(), actions);
+                    subject.insert("recognizedIn".into(), json!(issuer));
+                    (
+                        RECOGNIZED_ISSUER_TYPE,
+                        subject,
+                        ISSUER_VALID_SECONDS,
+                        status,
+                    )
+                }
+                kind @ ("agentIdentity" | "robotIdentity") => {
+                    let robot = kind == "robotIdentity";
+                    let name = if robot { "robotDid" } else { "subjectDid" };
+                    let subject_did = request
+                        .get(name)
+                        .and_then(Value::as_str)
+                        .filter(|d| !d.is_empty())
+                        .ok_or_else(|| {
+                            CoreError::Json(if robot {
+                                "robot_did is required".into()
+                            } else {
+                                "subject_did is required".into()
+                            })
+                        })?;
+                    let attributes = if robot {
+                        let hw = request
+                            .get("hardwareKeyMultibase")
+                            .and_then(Value::as_str)
+                            .filter(|k| !k.is_empty())
+                            .ok_or_else(|| {
+                                CoreError::Json("hardware_key_multibase is required".into())
+                            })?;
+                        let mut attributes = attribute_map(field("attributes"))?;
+                        attributes.insert("kind".into(), json!("robot"));
+                        attributes.insert("hardwareKey".into(), json!(hw));
+                        match optional_object(request, "hardwareRootKeyMultibase") {
+                            None => {}
+                            Some(Value::String(k)) if !k.is_empty() => {
+                                attributes.insert("hardwareRootKey".into(), json!(k));
+                            }
+                            Some(_) => {
+                                return Err(CoreError::Json(
+                                    "hardware_root_key_multibase must be a multikey string".into(),
+                                ))
+                            }
+                        }
+                        attributes
+                    } else {
+                        attribute_map(field("attributes"))?
+                    };
+                    let mut subject = Map::new();
+                    subject.insert("id".into(), json!(subject_did));
+                    subject.insert("identity".into(), Value::Object(attributes));
+                    (AGENT_IDENTITY_TYPE, subject, IDENTITY_VALID_SECONDS, status)
+                }
+                other => {
+                    return Err(CoreError::Json(format!(
+                        "no root of trust credential of kind {other:?}"
+                    )))
+                }
+            };
+            let valid_seconds = valid_seconds_of(request, default_seconds)?;
+            let credential = envelope(
+                required_text(request, "credentialId")?,
+                &[VC_TYPE, types],
+                issuer,
+                Value::Object(subject),
+                required_text(request, "validFrom")?,
+                valid_seconds,
+                status,
+            )?;
+            Ok(json!({ "credential": credential }))
+        }
+        other => Err(CoreError::Json(format!(
+            "unknown root of trust op {other:?}"
+        ))),
+    }
+}
+
+/// [`rules_json`] on request text, read with the nesting the reference's
+/// canonical form allows (see [`crate::jcs::parse_deep`]), so a credential
+/// nested 130 levels is judged by its proof, not refused unread.
+pub fn rules_json_text(text: &str) -> Result<Value> {
+    rules_json(&crate::jcs::parse_deep(text)?)
+}
+
+/// A list member that falls back to its default when absent, null or empty
+/// (as the reference's `x or default`); any other type is refused.
+fn list_or_default<'a>(
+    request: &'a Value,
+    name: &str,
+    text: &str,
+) -> Result<Option<&'a Vec<Value>>> {
+    match request.get(name) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Array(a)) if a.is_empty() => Ok(None),
+        Some(Value::Array(a)) => Ok(Some(a)),
+        Some(_) => Err(CoreError::Json(format!("{text} must be a list"))),
+    }
+}
+
+fn attribute_map(v: &Value) -> Result<Map<String, Value>> {
+    match v.as_object() {
+        Some(o) if !o.is_empty() => Ok(o.clone()),
+        _ => Err(CoreError::Json(
+            "attributes must be a non-empty dict".into(),
+        )),
+    }
 }
 
 #[cfg(test)]
@@ -736,17 +1290,10 @@ mod tests {
     fn tampered_identity_proof_is_rejected() {
         let vector = load_vector();
         let mut identity = vector["agentIdentity"].clone();
-        let original = identity["proof"]["proofValue"]
-            .as_str()
-            .unwrap()
-            .to_string();
-        // Flip one base58 character so the value still decodes but the signature
-        // no longer matches.
-        let mut chars: Vec<char> = original.chars().collect();
-        let idx = chars.len() - 1;
-        chars[idx] = if chars[idx] == 'A' { 'B' } else { 'A' };
-        identity["proof"]["proofValue"] = json!(chars.into_iter().collect::<String>());
-
+        // Edit a signed attribute: the proof no longer matches. (A changed
+        // proofValue whose S is no longer below the group order is a
+        // malformed proof instead, as in the reference.)
+        identity["credentialSubject"]["identity"]["capabilityClass"] = json!("admin");
         let result = verify_identity_chain(
             &identity,
             &vector["recognizedIssuer"],
@@ -824,5 +1371,177 @@ mod tests {
         assert_eq!(epoch_to_iso(0), "1970-01-01T00:00:00Z");
         let from = iso_to_epoch_seconds(VALID_FROM).unwrap();
         assert_eq!(epoch_to_iso(from + VALID_SECONDS), "2125-12-08T00:00:00Z");
+    }
+
+    fn walk_request(extra: Value) -> Value {
+        let (root, recognition, identity) = build_all();
+        let mut req = json!({
+            "op": "verifyChain",
+            "identity": identity,
+            "recognized": recognition,
+            "trustedRoot": did_of_seed(&ROOT_SEED).unwrap(),
+            "root": root,
+            "now": NOW,
+        });
+        for (k, v) in extra.as_object().unwrap() {
+            req[k] = v.clone();
+        }
+        req
+    }
+
+    /// Walk with the offline keys: answer every key ask from the did:key.
+    fn walk(mut req: Value) -> Value {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        for _ in 0..8 {
+            let out = rules_json(&req).unwrap();
+            let Some(ask) = out.get("ask") else {
+                return out["result"].clone();
+            };
+            assert_eq!(ask["kind"], "key", "{out}");
+            let did = ask["did"].as_str().unwrap();
+            let key = did_key_to_ed25519(did).unwrap();
+            let keys = req
+                .as_object_mut()
+                .unwrap()
+                .entry("keys")
+                .or_insert(json!([]));
+            keys.as_array_mut()
+                .unwrap()
+                .push(json!({"did": did, "vm": ask["vm"], "publicKey": STANDARD.encode(key)}));
+        }
+        panic!("the walk did not finish");
+    }
+
+    #[test]
+    fn a_required_action_is_compared_as_given() {
+        assert_eq!(walk(walk_request(json!({})))["ok"], json!(true));
+        for odd in [
+            json!(null),
+            json!(5),
+            json!(["issueAgentIdentity"]),
+            json!(""),
+        ] {
+            let got = walk(walk_request(json!({ "requiredAction": odd })));
+            assert_eq!(
+                got["reason"],
+                json!("issuer_not_recognized_for_action"),
+                "{odd}"
+            );
+        }
+    }
+
+    #[test]
+    fn flags_that_are_not_true_or_false_are_refused() {
+        for (name, value) in [("checkRevoked", json!(1)), ("hasAction", json!("true"))] {
+            let err = rules_json(&walk_request(json!({ name: value }))).unwrap_err();
+            assert_eq!(
+                err,
+                CoreError::Json(format!("{name} must be true or false"))
+            );
+        }
+    }
+
+    #[test]
+    fn an_unreadable_credential_has_a_malformed_proof() {
+        let got = walk(walk_request(json!({"unreadable": ["identity"]})));
+        assert_eq!(got["reason"], json!("identity_proof_malformed"));
+        let got = walk(walk_request(json!({"unreadable": ["recognized"]})));
+        assert_eq!(got["reason"], json!("recognized_issuer_proof_malformed"));
+    }
+
+    #[test]
+    fn an_unreadable_required_action_matches_no_action() {
+        let got = walk(walk_request(json!({
+            "requiredAction": null, "unreadable": ["requiredAction"]
+        })));
+        assert_eq!(got["reason"], json!("issuer_not_recognized_for_action"));
+        let got = walk(walk_request(json!({
+            "requiredAction": "issueAgentIdentity", "unreadable": ["requiredAction"]
+        })));
+        assert_eq!(got["reason"], json!("issuer_not_recognized_for_action"));
+    }
+
+    #[test]
+    fn an_unreadable_root_that_is_not_an_object_is_not_a_credential() {
+        // The host's copy of a root with no JSON form (a NaN, a lone
+        // surrogate) is null: the root was still given, so it is checked.
+        let got = walk(walk_request(json!({"root": null, "unreadable": ["root"]})));
+        assert_eq!(got["reason"], json!("root_not_a_credential"));
+        let got = walk(walk_request(json!({"root": null})));
+        assert_eq!(got["ok"], json!(true));
+    }
+
+    #[test]
+    fn a_trust_type_list_with_a_nested_list_is_ambiguous() {
+        let (_, mut recognition, identity) = build_all();
+        recognition["type"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!(["VouchRootOfTrust"]));
+        let got = walk(walk_request(
+            json!({"recognized": recognition, "identity": identity}),
+        ));
+        assert_eq!(got["reason"], json!("recognized_issuer_ambiguous_type"));
+    }
+
+    #[test]
+    fn a_trusted_root_that_is_not_text_pins_nothing_an_issuer_can_be() {
+        let got = walk(walk_request(json!({"trustedRoot": 5})));
+        assert_eq!(got["reason"], json!("recognized_issuer_not_from_root"));
+        let got = walk(walk_request(json!({"trustedRoot": ""})));
+        assert_eq!(got["reason"], json!("no_trusted_root"));
+    }
+
+    #[test]
+    fn a_deep_credential_is_read_and_judged_by_its_proof() {
+        let (_, recognition, mut identity) = build_all();
+        let deep =
+            crate::jcs::parse_deep(&format!("{}{}", "[".repeat(130), "]".repeat(130))).unwrap();
+        identity["x"] = deep;
+        let mut req = walk_request(json!({"recognized": recognition}));
+        req["identity"] = identity;
+        let text = req.to_string();
+        assert!(
+            serde_json::from_str::<Value>(&text).is_err(),
+            "deeper than the default reader"
+        );
+        let out = rules_json_text(&text).unwrap();
+        assert!(out.get("ask").is_some() || out.get("result").is_some());
+    }
+
+    #[test]
+    fn build_refuses_wrong_types_and_a_window_past_year_9999() {
+        let base = json!({"op": "build", "issuerDid": "did:web:a.example", "credentialId": "urn:x",
+                          "validFrom": "2026-01-01T00:00:00Z"});
+        let with = |k: &str, v: Value, kind: &str| {
+            let mut r = base.clone();
+            r["kind"] = json!(kind);
+            r["name"] = json!("n");
+            r["subjectDid"] = json!("did:web:b.example");
+            r[k] = v;
+            rules_json(&r)
+        };
+        assert_eq!(
+            with("scope", json!("robot"), "root").unwrap_err(),
+            CoreError::Json("scope must be a list".into())
+        );
+        assert_eq!(
+            with("recognizedActions", json!({"a": 1}), "recognizedIssuer").unwrap_err(),
+            CoreError::Json("recognized_actions must be a list".into())
+        );
+        assert!(with("validSeconds", json!(null), "root").is_err());
+        let err = with("validSeconds", json!(i64::MAX), "root").unwrap_err();
+        assert_eq!(
+            err,
+            CoreError::Json("valid_seconds puts validUntil past 9999-12-31T23:59:59Z".into())
+        );
+        let mut r = base.clone();
+        r["kind"] = json!("root");
+        r["validFrom"] = json!("9999-12-31T23:59:58Z");
+        r["validSeconds"] = json!(1);
+        assert_eq!(
+            rules_json(&r).unwrap()["credential"]["validUntil"],
+            json!("9999-12-31T23:59:59Z")
+        );
     }
 }

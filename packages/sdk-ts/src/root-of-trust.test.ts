@@ -132,6 +132,17 @@ describe('Root of Trust: reproduce the vector byte-for-byte', () => {
 });
 
 describe('Root of Trust: adversarial rejection', () => {
+  it('rejects the chain when a signed identity attribute is edited', async () => {
+    const tampered = JSON.parse(JSON.stringify(vector.agentIdentity));
+    tampered.credentialSubject.identity.capabilityClass = 'admin';
+    const result = await verifyIdentityChain(tampered, vector.recognizedIssuer, {
+      trustedRoot: vector.trustedRoot,
+      rootCredential: vector.rootOfTrust,
+    });
+    expect(result.ok).toBe(false);
+    expect(result.reason).toBe('identity_proof_invalid');
+  });
+
   it('rejects the chain when the identity proofValue is tampered', async () => {
     const tampered = {
       ...vector.agentIdentity,
@@ -148,7 +159,9 @@ describe('Root of Trust: adversarial rejection', () => {
     });
 
     expect(result.ok).toBe(false);
-    expect(result.reason).toBe('identity_proof_invalid');
+    // The flipped character pushes S past the group order, so the reference
+    // reads the proof as malformed (strict Ed25519), not merely invalid.
+    expect(result.reason).toBe('identity_proof_malformed');
   });
 });
 

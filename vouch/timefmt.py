@@ -27,12 +27,14 @@ A caller-supplied ``now`` without a timezone is refused: a naive datetime
 means "local time" to Python, so the same value would name a different moment
 on every host. Clock skew is a whole number of seconds from 0 to 120; anything
 else (0.5 included) is refused.
+
+The grammar, the clock-skew rule and the window check run in the Rust core
+(``time_rules``), the one copy every SDK uses. This module keeps the
+conversions between Python ``datetime`` values and protocol times.
 """
 
 from __future__ import annotations
 
-import math
-import re
 from datetime import datetime, timedelta, timezone
 from typing import Optional, Union
 
@@ -55,42 +57,21 @@ MAX_CLOCK_SKEW_SECONDS = 120
 
 _NS_PER_SECOND = 1_000_000_000
 
-# re.ASCII keeps \d to the ten ASCII digits (no full-width or other Unicode
-# digits). fullmatch is used everywhere, so nothing may follow the offset
-# (Python's "$" would let a trailing newline through).
-_GRAMMAR = re.compile(
-    r"(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:\d{2})",
-    re.ASCII,
-)
-
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
-# Smallest and largest instants the grammar allows once moved to UTC.
-_MIN_NS = -62135596800 * _NS_PER_SECOND  # 0001-01-01T00:00:00Z
-_MAX_NS = 253402300799 * _NS_PER_SECOND + 999_999_999  # 9999-12-31T23:59:59.999999999Z
 
 
 class ProtocolTimeError(ValueError):
     """A protocol time, ``now`` value or clock skew is not acceptable."""
 
 
-def _days_in_month(year: int, month: int) -> int:
-    if month == 2:
-        leap = year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
-        return 29 if leap else 28
-    if month in (4, 6, 9, 11):
-        return 30
-    return 31
+def _time_rules(request: dict) -> dict:
+    """Run one time rule in the core; a refusal is a ProtocolTimeError."""
+    from vouch import _corecall
 
-
-def _days_from_civil(year: int, month: int, day: int) -> int:
-    """Days since 1970-01-01 for a proleptic Gregorian date (no range limits)."""
-    y = year - (1 if month <= 2 else 0)
-    era = (y if y >= 0 else y - 399) // 400
-    yoe = y - era * 400
-    mp = (month + 9) % 12
-    doy = (153 * mp + 2) // 5 + day - 1
-    doe = yoe * 365 + yoe // 4 - yoe // 100 + doy
-    return era * 146097 + doe - 719468
+    try:
+        return _corecall.call("time_rules", request)
+    except _corecall.CoreError as exc:
+        raise ProtocolTimeError(_corecall.message(exc)) from None
 
 
 def parse_protocol_time_ns(value: str) -> int:
@@ -108,35 +89,11 @@ def parse_protocol_time_ns(value: str) -> int:
     """
     if not isinstance(value, str):
         raise ProtocolTimeError(f"a protocol time is a string, not {type(value).__name__}")
-    m = _GRAMMAR.fullmatch(value)
-    if m is None:
+    if not value.isascii():
+        # The grammar is ASCII only; text that is not (a lone surrogate
+        # included, which has no UTF-8 form to hand over) never matches.
         raise ProtocolTimeError(f"not a protocol time: {value[:64]!r}")
-    year, month, day, hour, minute, second = (int(m.group(i)) for i in range(1, 7))
-    fraction = m.group(7) or ""
-    offset = m.group(8)
-    if not 1 <= year <= 9999:
-        raise ProtocolTimeError(f"year out of range: {value[:64]!r}")
-    if not 1 <= month <= 12:
-        raise ProtocolTimeError(f"month out of range: {value[:64]!r}")
-    if not 1 <= day <= _days_in_month(year, month):
-        raise ProtocolTimeError(f"no such calendar day: {value[:64]!r}")
-    if hour > 23 or minute > 59 or second > 59:
-        raise ProtocolTimeError(f"time of day out of range: {value[:64]!r}")
-    offset_seconds = 0
-    if offset != "Z":
-        off_h = int(offset[1:3])
-        off_m = int(offset[4:6])
-        if off_h > 23 or off_m > 59:
-            raise ProtocolTimeError(f"offset out of range: {value[:64]!r}")
-        offset_seconds = (off_h * 3600 + off_m * 60) * (1 if offset[0] == "+" else -1)
-    nanos = int(fraction.ljust(9, "0")) if fraction else 0
-    seconds = (
-        _days_from_civil(year, month, day) * 86400 + hour * 3600 + minute * 60 + second
-    ) - offset_seconds
-    total = seconds * _NS_PER_SECOND + nanos
-    if not _MIN_NS <= total <= _MAX_NS:
-        raise ProtocolTimeError(f"instant out of range once moved to UTC: {value[:64]!r}")
-    return total
+    return int(_time_rules({"op": "parse", "value": value})["ns"])
 
 
 def parse_protocol_time(value: str) -> datetime:
@@ -151,7 +108,7 @@ def parse_protocol_time(value: str) -> datetime:
         ProtocolTimeError: The value does not follow the grammar.
     """
     total = parse_protocol_time_ns(value)
-    seconds, nanos = divmod(total, _NS_PER_SECOND)
+    seconds, nanos = divmod(total, 1_000_000_000)
     return _EPOCH + timedelta(seconds=seconds, microseconds=nanos // 1000)
 
 
@@ -198,7 +155,7 @@ def datetime_to_ns(dt: datetime) -> int:
     """Exact nanoseconds since the epoch for an aware ``datetime``."""
     aware = require_aware(dt, "datetime")
     delta = aware - _EPOCH
-    return (delta.days * 86400 + delta.seconds) * _NS_PER_SECOND + delta.microseconds * 1000
+    return (delta.days * 86400 + delta.seconds) * 1_000_000_000 + delta.microseconds * 1000
 
 
 def check_clock_skew(seconds: Union[int, float]) -> int:
@@ -216,26 +173,43 @@ def check_clock_skew(seconds: Union[int, float]) -> int:
         raise ProtocolTimeError(
             f"clock skew must be a number of seconds, not {type(seconds).__name__}"
         )
-    if isinstance(seconds, float):
-        if not math.isfinite(seconds):
-            raise ProtocolTimeError("clock skew must be finite")
-        if not seconds.is_integer():
-            raise ProtocolTimeError("clock skew must be a whole number of seconds")
-    if seconds < 0 or seconds > MAX_CLOCK_SKEW_SECONDS:
+    if isinstance(seconds, float) and seconds != seconds:
+        raise ProtocolTimeError("clock skew must be finite")
+    if isinstance(seconds, float) and seconds in (float("inf"), float("-inf")):
+        raise ProtocolTimeError("clock skew must be finite")
+    if isinstance(seconds, int) and not 0 <= seconds <= MAX_CLOCK_SKEW_SECONDS:
+        # Out of range whatever its size (the core reads numbers only as wide
+        # as 64 bits).
         raise ProtocolTimeError(
             f"clock skew must be between 0 and {MAX_CLOCK_SKEW_SECONDS} seconds"
         )
-    return int(seconds)
+    return int(_time_rules({"op": "checkSkew", "seconds": seconds})["seconds"])
 
 
-def _skew_ns(seconds: Union[int, float]) -> int:
-    return check_clock_skew(seconds) * _NS_PER_SECOND
-
-
-def _to_ns(value: Union[str, datetime], name: str) -> int:
+def _as_protocol_time(value: Union[str, datetime], name: str) -> str:
+    """A bound or ``now`` as protocol-time text: text as it is (the core
+    checks it), an aware datetime at its full microsecond precision."""
     if isinstance(value, datetime):
-        return datetime_to_ns(require_aware(value, name))
-    return parse_protocol_time_ns(value)
+        u = require_aware(value, name)
+        return (
+            f"{u.year:04d}-{u.month:02d}-{u.day:02d}T{u.hour:02d}:{u.minute:02d}:"
+            f"{u.second:02d}.{u.microsecond:06d}Z"
+        )
+    if not isinstance(value, str):
+        if isinstance(value, (int, float, list, dict)) and not isinstance(value, bool):
+            # The core refuses it in its turn, after the times before it, with
+            # the reference's text, which names only its type: a value the
+            # core cannot read (a NaN, a lone surrogate, nesting too deep)
+            # goes over as an empty one of the same type.
+            from vouch import _corecall
+
+            if not _corecall.readable(value, _corecall._RULE_DEPTH):
+                return type(value)() if type(value) in (int, float, list, dict) else 0
+            return value
+        raise ProtocolTimeError(f"a protocol time is a string, not {type(value).__name__}")
+    if not value.isascii():
+        raise ProtocolTimeError(f"not a protocol time: {value[:64]!r}")
+    return value
 
 
 def window_state(
@@ -260,17 +234,13 @@ def window_state(
         ProtocolTimeError: ``now`` is naive, a bound is malformed, or the skew
             is out of range.
     """
-    skew = _skew_ns(clock_skew_seconds)
-    now_ns = _to_ns(now, "now")
-    from_ns = None if valid_from is None else _to_ns(valid_from, "valid_from")
-    until_ns = None if valid_until is None else _to_ns(valid_until, "valid_until")
-    if from_ns is not None and until_ns is not None and from_ns > until_ns:
-        return "inverted"
-    if from_ns is not None and from_ns - now_ns > skew:
-        return "not_yet_valid"
-    if until_ns is not None and now_ns - until_ns > skew:
-        return "expired"
-    return "ok"
+    skew = check_clock_skew(clock_skew_seconds)
+    request = {"op": "window", "clockSkewSeconds": skew, "now": _as_protocol_time(now, "now")}
+    if valid_from is not None:
+        request["validFrom"] = _as_protocol_time(valid_from, "valid_from")
+    if valid_until is not None:
+        request["validUntil"] = _as_protocol_time(valid_until, "valid_until")
+    return str(_time_rules(request)["state"])
 
 
 def format_protocol_time(dt: datetime) -> str:

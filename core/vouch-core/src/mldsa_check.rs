@@ -189,25 +189,18 @@ fn same_bytes(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
-/// Whether `secret_key` is the ML-DSA-44 private key of `public_key`.
-///
-/// Both are the raw FIPS 204 encodings. Returns false for any length, range or
-/// value that key generation could not have produced; never panics for bad
-/// bytes. The secret parts it unpacks are wiped from memory before it returns.
-pub fn mldsa44_keys_match(public_key: &[u8], secret_key: &[u8]) -> bool {
-    if public_key.len() != PUBLIC_KEY_BYTES || secret_key.len() != SECRET_KEY_BYTES {
-        return false;
-    }
-
+/// The public key and the packed t0 a secret key's parts give, or None when
+/// a coefficient is out of range. The secret parts unpacked here are wiped.
+#[allow(clippy::type_complexity)]
+fn derive(secret_key: &[u8]) -> Option<(Vec<u8>, Zeroizing<Vec<u8>>)> {
     let rho = &secret_key[0..32];
-    let tr = &secret_key[64..128];
     let mut offset = 128;
     let mut s_polys: Zeroizing<Vec<Poly>> = Zeroizing::new(vec![[0u32; N]; L_COLS + K_ROWS]);
     let mut fields: Zeroizing<Poly> = Zeroizing::new([0u32; N]);
     for poly in s_polys.iter_mut() {
         unpack(&secret_key[offset..offset + 96], 3, &mut fields[..]);
         if fields.iter().any(|&f| f > 2 * ETA) {
-            return false;
+            return None;
         }
         for (coefficient, &f) in poly.iter_mut().zip(fields.iter()) {
             *coefficient = (ETA + Q - f) % Q;
@@ -215,7 +208,6 @@ pub fn mldsa44_keys_match(public_key: &[u8], secret_key: &[u8]) -> bool {
         offset += 96;
     }
     let (s1, s2) = s_polys.split_at(L_COLS);
-    let saved_t0 = &secret_key[offset..];
 
     let mut s1_hat: Zeroizing<Vec<Poly>> = Zeroizing::new(s1.to_vec());
     for p in s1_hat.iter_mut() {
@@ -252,9 +244,28 @@ pub fn mldsa44_keys_match(public_key: &[u8], secret_key: &[u8]) -> bool {
         pack(&t0_fields[..], 13, &mut t0_bytes);
     }
 
-    if public_key[..32] != *rho || public_key[32..] != t1_bytes[..] {
+    let mut public = Vec::with_capacity(PUBLIC_KEY_BYTES);
+    public.extend_from_slice(rho);
+    public.extend_from_slice(&t1_bytes);
+    Some((public, t0_bytes))
+}
+
+/// Whether `secret_key` is the ML-DSA-44 private key of `public_key`.
+///
+/// Both are the raw FIPS 204 encodings. Returns false for any length, range or
+/// value that key generation could not have produced; never panics for bad
+/// bytes. The secret parts it unpacks are wiped from memory before it returns.
+pub fn mldsa44_keys_match(public_key: &[u8], secret_key: &[u8]) -> bool {
+    if public_key.len() != PUBLIC_KEY_BYTES || secret_key.len() != SECRET_KEY_BYTES {
         return false;
     }
+    let Some((computed, t0_bytes)) = derive(secret_key) else {
+        return false;
+    };
+    if computed != public_key {
+        return false;
+    }
+    let tr = &secret_key[64..128];
     let mut computed_tr = [0u8; 64];
     let mut hasher = sha3::Shake256::default();
     hasher.update(public_key);
@@ -262,7 +273,18 @@ pub fn mldsa44_keys_match(public_key: &[u8], secret_key: &[u8]) -> bool {
     if computed_tr[..] != *tr {
         return false;
     }
-    same_bytes(&t0_bytes, saved_t0)
+    same_bytes(&t0_bytes, &secret_key[128 + 96 * (L_COLS + K_ROWS)..])
+}
+
+/// The ML-DSA-44 public key that belongs to `secret_key`, recomputed as
+/// [`mldsa44_keys_match`] checks it, or None when the bytes are not a secret
+/// key generation could have produced.
+pub fn mldsa44_public_from_secret(secret_key: &[u8]) -> Option<Vec<u8>> {
+    if secret_key.len() != SECRET_KEY_BYTES {
+        return None;
+    }
+    let (public, _) = derive(secret_key)?;
+    mldsa44_keys_match(&public, secret_key).then_some(public)
 }
 
 #[cfg(test)]

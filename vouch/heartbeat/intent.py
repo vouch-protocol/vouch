@@ -37,7 +37,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, Optional, Tuple, Union
 
 from vouch.crypto import data_integrity
 from vouch import timefmt
@@ -49,7 +49,6 @@ REASON_ESCROW_AFTER_EXECUTION = "escrow_after_execution"
 REASON_ESCROW_AGENT_MISMATCH = "escrow_agent_mismatch"
 REASON_SEAL_AFTER_DEPOSIT = "seal_after_deposit"
 REASON_MALFORMED_TIME = "malformed_time"
-_ASSERTION_METHOD = "assertionMethod"
 
 
 class ReasonedActionError(Exception):
@@ -177,18 +176,6 @@ def _issuer_id(value: Any) -> Optional[str]:
     return None
 
 
-def _proof_bound_to_issuer(credential: Dict[str, Any]) -> bool:
-    """The proof uses proofPurpose assertionMethod and a key of the issuer's DID."""
-    proof = credential.get("proof")
-    issuer = _issuer_id(credential.get("issuer"))
-    if not isinstance(proof, dict) or issuer is None:
-        return False
-    if proof.get("proofPurpose") != _ASSERTION_METHOD:
-        return False
-    vm = proof.get("verificationMethod")
-    return isinstance(vm, str) and vm.split("#", 1)[0] == issuer
-
-
 def _type_list(credential: Dict[str, Any]) -> list:
     t = credential.get("type") or []
     if isinstance(t, str):
@@ -209,40 +196,118 @@ def verify_escrow_receipt(
     an ``@context`` is refused: an escrow never writes one, and with one the
     same signed receipt would have a second form with different bytes.
     """
-    from vouch.verifier import _coerce_ed25519_public_key
-
     from vouch._limits import too_deep
 
-    if not isinstance(receipt, dict) or ESCROW_RECEIPT_TYPE not in _type_list(receipt):
+    if not isinstance(receipt, dict) or too_deep(receipt):
         return False, None
-    if too_deep(receipt):
-        return False, None
-    proofs = receipt.get("proof")
-    if any(
-        isinstance(item, dict) and "@context" in item
-        for item in (proofs if isinstance(proofs, list) else [proofs])
-    ):
-        return False, None
-    resolved = (
-        _coerce_ed25519_public_key(escrow_public_key) if escrow_public_key is not None else None
+    answer = reasoning_rules(
+        {
+            "fn": "verifyEscrowReceipt",
+            "receipt": receipt,
+            "escrowPublicKey": _raw_key_b64(escrow_public_key),
+        }
     )
-    if resolved is None:
+    if answer is None or not answer["valid"]:
         return False, None
-    if not _proof_bound_to_issuer(receipt):
-        return False, None
+    return True, receipt.get("credentialSubject")
+
+
+def _raw_key_b64(public_key: Any) -> str:
+    """An Ed25519 public key in any form the SDK reads, as base64 raw bytes for
+    the core; a key that is not usable is sent as no bytes (it verifies
+    nothing)."""
+    import base64
+
+    from vouch.crypto.ed25519_check import raw_public_key
+    from vouch.verifier import _coerce_ed25519_public_key
+
+    resolved = _coerce_ed25519_public_key(public_key) if public_key is not None else None
+    raw = b"" if resolved is None else raw_public_key(resolved)
+    return base64.b64encode(raw).decode("ascii")
+
+
+def strict_rules(request: Dict[str, Any]) -> Dict[str, Any]:
+    """Run one reasoned-action rule in the Rust core; a refusal is a
+    :class:`ReasonedActionError` with the core's text."""
+    from vouch import _corecall
+
     try:
-        if not data_integrity.verify_proof(receipt, resolved):
-            return False, None
-    except (ValueError, TypeError, RecursionError):
-        return False, None
-    subject = receipt.get("credentialSubject")
-    if not isinstance(subject, dict):
-        return False, None
-    if not subject.get("committedDigest") or not isinstance(subject.get("agent"), str):
-        return False, None
-    if not timefmt.is_protocol_time(subject.get("depositedAt")):
-        return False, None
-    return True, subject
+        return _corecall.call_secret("reasoning_rules", _readable_request(request))
+    except _corecall.CoreError as exc:
+        text = _corecall.message(exc)
+        raise ReasonedActionError(_corecall.message(ValueError(text))) from None
+
+
+def _requirement_json(requirement: "FreshnessRequirement") -> Dict[str, Any]:
+    return {
+        "requireFreshSeal": bool(requirement.require_fresh_seal),
+        "maxAgeSeconds": requirement.max_age_seconds,
+    }
+
+
+def _micro_text(moment: datetime) -> str:
+    """An aware datetime as a protocol time, to the microsecond."""
+    return (
+        f"{moment.year:04d}-{moment.month:02d}-{moment.day:02d}T{moment.hour:02d}:"
+        f"{moment.minute:02d}:{moment.second:02d}.{moment.microsecond:06d}Z"
+    )
+
+
+def reasoning_rules(request: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Run one reasoned-action rule in the Rust core (``reasoning_rules``).
+    None when the core cannot read the request (a value with no JSON form)."""
+    from vouch import _corecall
+
+    try:
+        return _corecall.call_secret("reasoning_rules", _readable_request(request))
+    except (TypeError, ValueError, RecursionError):
+        return None
+
+
+def _readable_request(request: Dict[str, Any]) -> Dict[str, Any]:
+    """The request as the core can read it, without ever handing a changed
+    copy of signed data to a rule that checks a signature:
+
+    - ``sealTimestamp`` only reads fields: it gets a readable view;
+    - ``checkReasonedAction`` checks the credential's proof: an unreadable
+      credential goes as a view with ``credentialUnreadable`` (the core
+      answers without a signature check, as the reference finds it cannot
+      compute the signing input);
+    - ``recheckIntentFreshness`` checks the escrow receipt's proof: the
+      receipt goes exactly as given, or, when it is unreadable, the core is
+      told so (``receiptUnreadable``) and never verifies it; the rest of the
+      credential is only read.
+    """
+    from vouch import _corecall
+
+    if "credential" not in request:
+        return request
+    credential = request["credential"]
+    fn = request.get("fn")
+    if fn == "sealTimestamp":
+        return dict(request, credential=_corecall.json_view(credential))
+    if _corecall.readable(credential):
+        return request
+    view = _corecall.json_view(credential)
+    if fn == "checkReasonedAction":
+        return dict(request, credential=view, credentialUnreadable=True)
+    if fn == "recheckIntentFreshness":
+        out = dict(request, credential=view)
+        jblock = _jblock(credential)
+        view_block = _jblock(view)
+        if (
+            "escrowReceipt" in jblock
+            and _corecall.readable(jblock["escrowReceipt"])
+            and "escrowReceipt" in view_block
+        ):
+            # The receipt itself is verified: it goes as given.
+            view_block["escrowReceipt"] = jblock["escrowReceipt"]
+        else:
+            # A receipt that cannot be read, or cannot be found in the
+            # credential as given, is never verified from the view.
+            out["receiptUnreadable"] = True
+        return out
+    return request
 
 
 def _jblock(credential: Dict[str, Any]) -> Dict[str, Any]:
@@ -260,14 +325,8 @@ def seal_timestamp(credential: Dict[str, Any]) -> Optional[str]:
     This only reads the field. :func:`verify_intent_freshness` verifies the
     receipt before it relies on ``depositedAt``.
     """
-    jblock = _jblock(credential)
-    receipt = jblock.get("escrowReceipt")
-    if isinstance(receipt, dict):
-        rsubject = receipt.get("credentialSubject")
-        deposited = rsubject.get("depositedAt") if isinstance(rsubject, dict) else None
-        return deposited if isinstance(deposited, str) and deposited else None
-    sealed = jblock.get("sealedAt")
-    return sealed if isinstance(sealed, str) and sealed else None
+    answer = reasoning_rules({"fn": "sealTimestamp", "credential": credential})
+    return None if answer is None else answer["sealedAt"]
 
 
 def check_seal_freshness(
@@ -288,15 +347,18 @@ def check_seal_freshness(
     """
     if not requirement.require_fresh_seal:
         return None
-    sealed = _ns(sealed_at)
-    executed = _ns(exec_time)
-    pulse = _ns(last_pulse)
-    if sealed < pulse:
-        return f"{REASON_INTENT_SEAL_STALE}:sealed_at={sealed_at},last_pulse={last_pulse}"
-    if requirement.max_age_seconds is not None:
-        if executed - sealed > requirement.max_age_seconds * _NS:
-            return f"{REASON_INTENT_SEAL_EXPIRED}:sealed_at={sealed_at},max_age={requirement.max_age_seconds}s"
-    return None
+    for value in (sealed_at, exec_time, last_pulse):
+        _ns(value)  # a malformed time is a ReasonedActionError
+    answer = strict_rules(
+        {
+            "fn": "checkSealFreshness",
+            "sealedAt": sealed_at,
+            "execTime": exec_time,
+            "lastPulse": last_pulse,
+            "requirement": _requirement_json(requirement),
+        }
+    )
+    return answer["reason"]
 
 
 def verify_intent_freshness(
@@ -366,46 +428,33 @@ def verify_intent_freshness(
     req = requirement if requirement is not None else default_requirement(tier)
     if not req.require_fresh_seal:
         return None
-    now_ns = timefmt.datetime_to_ns(timefmt.resolve_now(now))
-    skew_ns = timefmt.check_clock_skew(clock_skew_seconds) * _NS
+    moment = timefmt.resolve_now(now)
+    skew = timefmt.check_clock_skew(clock_skew_seconds)
     _ns(last_pulse)
-
-    jblock = _jblock(credential)
-    # A present escrowReceipt that is null is malformed, not "no seal".
-    if "escrowReceipt" not in jblock:
+    # The receipt is found as the reference finds it: in a credential, a
+    # subject and a justification that are dicts. Anything else carries no
+    # seal (and a receipt in some other mapping is never read).
+    if "escrowReceipt" not in _jblock(credential):
         return f"{REASON_INTENT_SEAL_MISSING}:tier={tier}"
-    receipt = jblock["escrowReceipt"]
-
-    ok, rsubject = verify_escrow_receipt(receipt, escrow_public_key)
-    if not ok or rsubject is None:
+    request: Dict[str, Any] = {
+        "fn": "recheckIntentFreshness",
+        "credential": credential,
+        "tier": tier,
+        "lastPulse": last_pulse,
+        "requirement": _requirement_json(req),
+        "now": _micro_text(moment),
+        "clockSkewSeconds": skew,
+    }
+    if escrow_public_key is not None:
+        request["escrowPublicKey"] = _raw_key_b64(escrow_public_key)
+    answer = reasoning_rules(request)
+    if answer is None:
         return REASON_ESCROW_INVALID
-    if rsubject.get("agent") != _issuer_id(credential.get("issuer")):
-        return REASON_ESCROW_AGENT_MISMATCH
-    commitment = jblock.get("commitment")
-    digest = commitment.get("digest") if isinstance(commitment, dict) else None
-    if not digest or rsubject.get("committedDigest") != digest:
-        return REASON_ESCROW_DIGEST_MISMATCH
-
-    exec_time = credential.get("validFrom")
-    deposited_at = rsubject["depositedAt"]
-    try:
-        executed = _ns(exec_time)
-        deposited = _ns(deposited_at)
-        sealed = _ns(jblock["sealedAt"]) if "sealedAt" in jblock else None
-    except ReasonedActionError:
-        return REASON_MALFORMED_TIME
-    if sealed is not None and sealed > deposited:
-        return REASON_SEAL_AFTER_DEPOSIT
-    if deposited > executed:
-        return REASON_ESCROW_AFTER_EXECUTION
-    if deposited > now_ns + skew_ns:
-        return f"{REASON_INTENT_SEAL_FUTURE}:sealed_at={deposited_at}"
-    if abs(executed - now_ns) > skew_ns:
-        return f"{REASON_INTENT_EXECUTION_NOT_CURRENT}:valid_from={exec_time}"
-    stale = check_seal_freshness(deposited_at, exec_time, last_pulse, req)
-    if stale is not None:
-        return stale
+    reason = answer["reason"]
+    if reason is not None:
+        return reason
     if consumed_receipts is not None:
+        receipt = _jblock(credential)["escrowReceipt"]
         receipt_id = data_integrity.content_digest(receipt).hex()
         if receipt_id in consumed_receipts:
             return f"{REASON_INTENT_SEAL_REUSED}:receipt={receipt_id[:16]}"

@@ -7,18 +7,18 @@ point that is not on the curve, and the small-order points (the eight points
 whose multiples never leave a group of size 8). A small-order key verifies
 signatures that its holder never made, for many messages at once. The Rust
 core uses ed25519-dalek's ``verify_strict``, which refuses all of these, so
-this module gives Python the same rules:
+the core decides for Python too (``proof_rules``), with the same rules:
 
   - a public key must be a canonical encoding of a point on the curve that is
     not of small order;
   - a signature's R must be a canonical encoding that is not of small order,
     and its S must be below the group order L (OpenSSL already checks S).
 
-The small-order encodings are computed here from the curve itself, not copied
-from a list: a point of order 8 is found by multiplying curve points by L, and
-its multiples are encoded with every sign-bit and unreduced-y variant.
-
-Pure Python integer arithmetic; no dependency.
+The checks themselves run in the Rust core. The small-order encodings are
+also listed here, computed from the curve itself rather than copied from a
+list (a point of order 8 is found by multiplying curve points by L, and its
+multiples are encoded with every sign-bit and unreduced-y variant), for the
+shared vector's generator and for tests.
 """
 
 from __future__ import annotations
@@ -144,23 +144,15 @@ def check_point_encoding(encoded: bytes, what: str = "Ed25519 point") -> None:
 
 @functools.lru_cache(maxsize=4096)
 def _public_key_problem(raw: bytes) -> Optional[str]:
-    try:
-        check_point_encoding(raw, "Ed25519 public key")
-    except WeakKeyError as e:
-        return str(e)
-    y, sign = _split(raw)
-    x = _x_for(y, sign)
-    if x is None:
-        return "Ed25519 public key is not a point on the curve"
-    if x == 0 and sign == 1:
-        return "Ed25519 public key is not a canonical encoding"
-    return None
+    from vouch.crypto._proofcore import b64, proof_rules
+
+    return proof_rules("ed25519KeyProblem", publicKey=b64(raw))["problem"]
 
 
 def check_public_key(raw: bytes) -> None:
     """Refuse an Ed25519 public key that Rust's ``verify_strict`` refuses:
-    not 32 bytes, y >= p, not on the curve, a sign bit set where x is zero,
-    or a point of small order.
+    not 32 bytes, y >= p, not on the curve, or a point of small order (the
+    Rust core's rule).
 
     Raises:
       WeakKeyError: with the reason.
@@ -174,16 +166,18 @@ def check_public_key(raw: bytes) -> None:
 
 def check_signature(signature: bytes) -> None:
     """Refuse a 64-byte Ed25519 signature whose R is not canonical or is of
-    small order, or whose S is not below L.
+    small order, or whose S is not below L (the Rust core's rule).
 
     Raises:
       WeakKeyError: with the reason.
     """
+    from vouch.crypto._proofcore import b64, proof_rules
+
     if not isinstance(signature, (bytes, bytearray)) or len(signature) != SIGNATURE_SIZE:
         raise WeakKeyError("Ed25519 signature must be 64 bytes")
-    check_point_encoding(bytes(signature[:32]), "Ed25519 signature R")
-    if int.from_bytes(bytes(signature[32:]), "little") >= L:
-        raise WeakKeyError("Ed25519 signature S is not below the group order")
+    problem = proof_rules("ed25519SignatureProblem", signature=b64(signature))["problem"]
+    if problem is not None:
+        raise WeakKeyError(problem)
 
 
 def public_key_from_bytes(raw: bytes):

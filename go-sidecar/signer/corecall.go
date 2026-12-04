@@ -1,6 +1,7 @@
 package signer
 
 import (
+	"encoding/base64"
 	"errors"
 	"strings"
 	"time"
@@ -54,7 +55,32 @@ func coreError(err error) error {
 
 // coreText strips the core's error-kind prefix from a message.
 func coreText(msg string) string {
-	return strings.TrimPrefix(msg, "json error: ")
+	for _, prefix := range []string{"json error: ", "crypto error: ", "invalid did: "} {
+		if strings.HasPrefix(msg, prefix) {
+			return msg[len(prefix):]
+		}
+	}
+	return msg
+}
+
+// proofRules runs one Data Integrity proof or key-format rule of the core
+// (vouch_proof_rules) and decodes its answer. secrets are spliced into the
+// request and wiped after the call. A refusal comes back with the
+// reference's text.
+func proofRules(op string, request map[string]any, secrets map[string][]byte) (map[string]any, error) {
+	request["op"] = op
+	if err := checkUTF8(request); err != nil {
+		return nil, err
+	}
+	out, err := core.ProofRules(request, secrets)
+	if err != nil {
+		return nil, coreError(err)
+	}
+	var answer map[string]any
+	if err := core.Into(out, &answer); err != nil {
+		return nil, err
+	}
+	return answer, nil
 }
 
 // formatProtocolTime writes t as a protocol time, keeping a fraction of a
@@ -77,3 +103,6 @@ func strictIssuerOf(credential map[string]any) string {
 	}
 	return ""
 }
+
+// b64std is standard base64, the form the core reads bytes in.
+func b64std(b []byte) string { return base64.StdEncoding.EncodeToString(b) }

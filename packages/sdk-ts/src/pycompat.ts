@@ -10,7 +10,6 @@
  *     form (`base64.b64decode(s, validate=True)`) and its lenient form
  *     (`base64.b64decode(s)`), so a key file is accepted or refused exactly as
  *     the Python keystore accepts or refuses it.
- *   - `pyTruthy` is Python's truth test for a parsed JSON value.
  *   - `parsePyJson` reads JSON text the way Python's `json.loads` does, and
  *     keeps what `JSON.parse` loses: a number written with a fraction or an
  *     exponent stays a float (`PyFloat`), and an integer too large for a
@@ -660,22 +659,6 @@ export function strictB64url(value: unknown): Uint8Array {
 /** Standard base64 with padding, as Python's `base64.b64encode` writes it. */
 export function pyB64Encode(bytes: Uint8Array): string {
   return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64');
-}
-
-/**
- * Python's truth test for a parsed JSON value: `null`, `false`, `0`, `""`,
- * `[]` and `{}` are false, everything else is true.
- */
-export function pyTruthy(value: unknown): boolean {
-  if (value === null || value === undefined) return false;
-  if (typeof value === 'boolean') return value;
-  if (typeof value === 'number') return value !== 0;
-  if (typeof value === 'bigint') return value !== BigInt(0);
-  if (value instanceof PyFloat) return value.value !== 0;
-  if (typeof value === 'string') return value.length > 0;
-  if (Array.isArray(value)) return value.length > 0;
-  if (typeof value === 'object') return Object.keys(value as object).length > 0;
-  return true;
 }
 
 /** True for a JSON object (not an array, not null, not a `PyFloat`). */

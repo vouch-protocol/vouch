@@ -16,19 +16,19 @@
  *   3. Agent identity credential     issued by a recognized issuer, binding an
  *                                    agent key to real attributes (issuer != subject)
  *
- * Mirrors `vouch/root_of_trust.py` with byte-identical output. Cross-language
- * interop is REQUIRED: Python and TypeScript produce identical proofValues and
- * verify each other's credentials.
+ * The credential shapes and the chain walk run in the Rust core
+ * (`rootOfTrustRules`), the reference's rules; this module keeps the host's
+ * jobs: key resolution, the revocation callback, the verifier for the action
+ * credential and its replay store.
  */
 
-import * as crypto from 'crypto';
-
-import { verifyProof } from './data-integrity';
-import { decode as decodeMultikey } from './multikey';
-import { isProtocolTime, windowState } from './timefmt';
+import { checkValidSeconds } from './lifetime';
+import { b64, ruleCall, toJsonText, unb64 } from './core';
+import { jsonText } from './jcs';
+import { isWellFormedText, nestingTooDeep } from './pycompat';
+import { proofCall } from './proof-rules';
 import type { Signer } from './signer';
 import type { CredentialPassport } from './types';
-import { PROTOCOL_VERSION, VC_CONTEXT_V2, VC_TYPE, VOUCH_CONTEXT_V1 } from './vc';
 import type { ReplayStore } from './replay';
 import {
   chooseReplayStore,
@@ -37,7 +37,6 @@ import {
   verify as verifyCredential,
   Verifier,
 } from './verifier';
-import { lifetimeMs } from './lifetime';
 
 // Credential type identifiers (the second entry in each `type` array).
 export const ROOT_OF_TRUST_TYPE = 'VouchRootOfTrust';
@@ -47,21 +46,6 @@ export const AGENT_IDENTITY_TYPE = 'AgentIdentityCredential';
 // Actions an issuer can be recognized to perform.
 export const ACTION_ISSUE_AGENT_IDENTITY = 'issueAgentIdentity';
 export const ACTION_ISSUE_ROBOT_IDENTITY = 'issueRobotIdentity';
-
-// The three trust-layer credential types. A single credential must carry
-// exactly one of these, otherwise one signed object could be replayed into a
-// different slot of the chain (type confusion).
-const TRUST_TYPES: readonly string[] = [
-  ROOT_OF_TRUST_TYPE,
-  RECOGNIZED_ISSUER_TYPE,
-  AGENT_IDENTITY_TYPE,
-];
-
-// Default validity windows. Roots are long lived; issuer and identity
-// credentials rotate more often. All are overridable per call.
-const ROOT_VALID_SECONDS = 10 * 365 * 24 * 3600;
-const ISSUER_VALID_SECONDS = 365 * 24 * 3600;
-const IDENTITY_VALID_SECONDS = 365 * 24 * 3600;
 
 /** Outcome of {@link verifyIdentityChain}. */
 export interface IdentityChainResult {
@@ -153,6 +137,31 @@ export interface VerifyIdentityChainOptions {
 // ---------------------------------------------------------------------------
 
 /**
+ * The unsigned credential of one kind for `issuerDid` (the core's shape),
+ * signed by `signer` with its own key and verification method.
+ */
+export async function buildTrustCredential(
+  signer: Signer,
+  request: Record<string, unknown> & {
+    validFrom?: Date;
+    created?: Date;
+    credentialId?: string;
+  }
+): Promise<Record<string, unknown>> {
+  const { created, validFrom, credentialId, ...rest } = request;
+  // The SDK's one lifetime rule (its own wording, as every TS builder).
+  checkValidSeconds(rest.validSeconds);
+  const { credential } = ruleCall<{ credential: Record<string, unknown> }>('rootOfTrustRules', {
+    ...rest,
+    op: 'build',
+    issuerDid: signer.getDid(),
+    credentialId: credentialId ?? newUuidUrn(),
+    validFrom: iso(validFrom ?? new Date()),
+  });
+  return signer.attachProof(credential, { created });
+}
+
+/**
  * Self-issue the Vouch Root of Trust credential.
  *
  * Issuer and subject are both the root's own DID. Verifiers pin the root DID
@@ -162,24 +171,15 @@ export async function buildRootOfTrust(
   rootSigner: Signer,
   opts: BuildRootOfTrustOptions
 ): Promise<Record<string, unknown>> {
-  const rootDid = rootSigner.getDid();
-  const subject: Record<string, unknown> = {
-    id: rootDid,
-    vouchVersion: PROTOCOL_VERSION,
-    rootOfTrust: {
-      name: opts.name,
-      scope: opts.scope ?? ['ai-agent', 'robot'],
-    },
-  };
-  const credential = envelope({
-    credentialId: opts.credentialId,
-    types: [VC_TYPE, ROOT_OF_TRUST_TYPE],
-    issuer: rootDid,
-    subject,
-    validSeconds: opts.validSeconds ?? ROOT_VALID_SECONDS,
+  return buildTrustCredential(rootSigner, {
+    kind: 'root',
+    name: opts.name,
+    scope: opts.scope,
+    validSeconds: opts.validSeconds,
     validFrom: opts.validFrom,
+    created: opts.created,
+    credentialId: opts.credentialId,
   });
-  return rootSigner.attachProof(credential, { created: opts.created });
 }
 
 /**
@@ -193,25 +193,16 @@ export async function buildRecognizedIssuer(
   rootSigner: Signer,
   opts: BuildRecognizedIssuerOptions
 ): Promise<Record<string, unknown>> {
-  if (!opts.issuerDid) {
-    throw new Error('issuerDid is required');
-  }
-  const rootDid = rootSigner.getDid();
-  const subject: Record<string, unknown> = {
-    id: opts.issuerDid,
-    recognizedActions: [...(opts.recognizedActions ?? [ACTION_ISSUE_AGENT_IDENTITY])],
-    recognizedIn: rootDid,
-  };
-  const credential = envelope({
-    credentialId: opts.credentialId,
-    types: [VC_TYPE, RECOGNIZED_ISSUER_TYPE],
-    issuer: rootDid,
-    subject,
-    validSeconds: opts.validSeconds ?? ISSUER_VALID_SECONDS,
+  return buildTrustCredential(rootSigner, {
+    kind: 'recognizedIssuer',
+    subjectDid: opts.issuerDid,
+    recognizedActions: opts.recognizedActions,
+    validSeconds: opts.validSeconds,
     validFrom: opts.validFrom,
+    created: opts.created,
     credentialStatus: opts.credentialStatus,
+    credentialId: opts.credentialId,
   });
-  return rootSigner.attachProof(credential, { created: opts.created });
 }
 
 /**
@@ -225,160 +216,228 @@ export async function buildAgentIdentity(
   issuerSigner: Signer,
   opts: BuildAgentIdentityOptions
 ): Promise<Record<string, unknown>> {
-  if (!opts.subjectDid) {
-    throw new Error('subjectDid is required');
-  }
-  if (
-    !opts.attributes ||
-    typeof opts.attributes !== 'object' ||
-    Array.isArray(opts.attributes) ||
-    Object.keys(opts.attributes).length === 0
-  ) {
-    throw new Error('attributes must be a non-empty object');
-  }
-  const subject: Record<string, unknown> = {
-    id: opts.subjectDid,
-    identity: { ...opts.attributes },
-  };
-  const credential = envelope({
-    credentialId: opts.credentialId,
-    types: [VC_TYPE, AGENT_IDENTITY_TYPE],
-    issuer: issuerSigner.getDid(),
-    subject,
-    validSeconds: opts.validSeconds ?? IDENTITY_VALID_SECONDS,
+  return buildTrustCredential(issuerSigner, {
+    kind: 'agentIdentity',
+    subjectDid: opts.subjectDid,
+    attributes: opts.attributes,
+    validSeconds: opts.validSeconds,
     validFrom: opts.validFrom,
+    created: opts.created,
     credentialStatus: opts.credentialStatus,
+    credentialId: opts.credentialId,
   });
-  return issuerSigner.attachProof(credential, { created: opts.created });
 }
 
 // ---------------------------------------------------------------------------
 // Verification
 // ---------------------------------------------------------------------------
 
+/** What a chain walk needs from this host besides the credentials. */
+export interface ChainHostOptions {
+  trustedRoots?: Record<string, string>;
+  isRevoked?: (credential: Record<string, unknown>) => boolean | Promise<boolean>;
+}
+
+/** The core's answer when the walk is done. */
+type ChainOutcome = Record<string, unknown> & { ok: boolean; reason?: string | null };
+
+/**
+ * Walk a chain in the core (`verifyChain` or `verifyRobotChain`), answering
+ * each question it asks in the reference's order: an issuer's key (pinned in
+ * `trustedRoots`, or from a did:key), whether a credential is revoked, and,
+ * for an action credential, `action()`'s verdict.
+ */
+/** The request members that carry a credential, and the slot the core names. */
+const CREDENTIAL_SLOTS: Array<[string, string]> = [
+  ['identity', 'identity'],
+  ['authorityIdentity', 'identity'],
+  ['recognized', 'recognized'],
+  ['root', 'root'],
+  ['hardwareCredential', 'hardwareCredential'],
+];
+
+/** The deepest nesting the reference canonicalizes. */
+const MAX_CANONICAL_DEPTH = 500;
+/** How deep the null copy of an unreadable credential keeps its values. */
+const UNREADABLE_COPY_DEPTH = 64;
+
+/**
+ * True when the value goes over to the core exactly as it is: it has a
+ * canonical form, every part of it has a JSON form (no bigint, function or
+ * symbol, no value that writes as nothing), and it nests at most 500 levels.
+ */
+function hasCanonicalForm(value: unknown): boolean {
+  try {
+    toJsonText(value);
+    const text = jsonText(value);
+    return typeof text === 'string' && !nestingTooDeep(text, MAX_CANONICAL_DEPTH);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The pinned root as the core reads it: text as given (text that is not
+ * valid Unicode is no DID an issuer can name), and any other value by its
+ * truthiness: a false one pins nothing, a true one pins a root no issuer
+ * can be.
+ */
+function rootOfTrustPin(trustedRoot: unknown): unknown {
+  if (typeof trustedRoot === 'string') return isWellFormedText(trustedRoot) ? trustedRoot : true;
+  return trustedRoot ? true : '';
+}
+
+function readableCopy(value: unknown, depth: number): unknown {
+  if (depth > UNREADABLE_COPY_DEPTH) return null;
+  if (Array.isArray(value)) return value.map((v) => (v === undefined ? null : readableCopy(v, depth + 1)));
+  if (value !== null && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined && isWellFormedText(k)) out[k] = readableCopy(v, depth + 1);
+    }
+    return out;
+  }
+  if (typeof value === 'string') return isWellFormedText(value) ? value : null;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (typeof value === 'boolean') return value;
+  return null;
+}
+
+export async function walkChain(
+  request: Record<string, unknown>,
+  credentials: { recognized: Record<string, unknown>; identity: Record<string, unknown> },
+  host: ChainHostOptions,
+  action?: () => Promise<{ valid: boolean; issuer: string | null }>
+): Promise<ChainOutcome> {
+  const keys: Array<{ did: string; vm: string; publicKey: string | null }> = [];
+  const revoked: Record<string, boolean> = {};
+  let actionVerdict: { valid: boolean; issuer: string | null } | undefined;
+  // A credential with no canonical form (an infinity, a lone surrogate,
+  // nesting deeper than 500) goes over as a copy with those values as null,
+  // and its slot is named unreadable: its proof is malformed, as the
+  // reference finds when it cannot canonicalize it.
+  request = { ...request };
+  const unreadable: string[] = [];
+  for (const [member, slot] of CREDENTIAL_SLOTS) {
+    const value = request[member];
+    if (value === undefined || value === null) continue;
+    // A value that writes as null (a toJSON answering null) was still
+    // given: it goes over named unreadable, so the core checks it.
+    if (!hasCanonicalForm(value) || toJsonText(value) === 'null') {
+      request[member] = readableCopy(value, 1);
+      unreadable.push(slot);
+    }
+  }
+  // A required action with no JSON form is one no issuer holds, as the
+  // reference's `in` finds it.
+  if ('requiredAction' in request && !hasCanonicalForm(request.requiredAction)) {
+    request.requiredAction = null;
+    unreadable.push('requiredAction');
+  }
+  if ('trustedRoot' in request) request.trustedRoot = rootOfTrustPin(request.trustedRoot);
+  if (unreadable.length) request.unreadable = unreadable;
+  for (;;) {
+    const out = ruleCall<{ ask?: { kind: string; did?: string; vm?: string; which?: string }; result?: ChainOutcome }>(
+      'rootOfTrustRules',
+      {
+        ...request,
+        now: request.now ?? new Date().toISOString(),
+        keys,
+        checkRevoked: host.isRevoked !== undefined,
+        revoked,
+        action: actionVerdict,
+      }
+    );
+    if (out.result) return out.result;
+    const ask = out.ask ?? { kind: '' };
+    if (ask.kind === 'key' && ask.did && ask.vm) {
+      const key = resolveKey(ask.did, host.trustedRoots);
+      keys.push({ did: ask.did, vm: ask.vm, publicKey: key ? b64(key) : null });
+    } else if (ask.kind === 'revoked' && host.isRevoked) {
+      const which = ask.which === 'recognized' ? 'recognized' : 'identity';
+      // Revoked when the answer is true in any form, as the reference reads
+      // it; an answer that is a promise is awaited first.
+      revoked[which] = Boolean(await host.isRevoked(credentials[which]));
+    } else if (ask.kind === 'action' && action) {
+      actionVerdict = await action();
+    } else {
+      throw new Error(`the root of trust walk asked for something this host cannot answer: ${ask.kind}`);
+    }
+  }
+}
+
 /**
  * Verify an agent identity against a pinned Vouch root.
  *
- * Walks the chain: the recognized-issuer credential must be signed by the
- * pinned root and grant `requiredAction`; the identity credential must be
- * signed by that recognized issuer; the optional action credential must be
- * signed by the agent the identity describes. Everything anchors at
- * `trustedRoot`, the ONE DID the verifier trusts up front.
+ * Walks the chain (in the core): the recognized-issuer credential must be
+ * signed by the pinned root and grant `requiredAction`; the identity
+ * credential must be signed by that recognized issuer; the optional action
+ * credential must be signed by the agent the identity describes. Everything
+ * anchors at `trustedRoot`, the ONE DID the verifier trusts up front.
  *
- * With did:key identities this runs fully offline.
+ * With did:key identities this runs fully offline; other issuers need their
+ * keys pinned in `trustedRoots`.
+ *
+ * @throws Error when `clockSkewSeconds` is not a whole number from 0 to 120.
  */
 export async function verifyIdentityChain(
   identityCredential: Record<string, unknown>,
   recognizedIssuerCredential: Record<string, unknown>,
   opts: VerifyIdentityChainOptions
 ): Promise<IdentityChainResult> {
-  const trustedRoot = opts.trustedRoot;
-  if (!trustedRoot) {
-    return { ok: false, reason: 'no_trusted_root' };
-  }
-
-  const requiredAction = opts.requiredAction ?? ACTION_ISSUE_AGENT_IDENTITY;
   const clockSkew = opts.clockSkewSeconds ?? 30;
-  const trustedRoots = opts.trustedRoots;
-  const allowDidResolution = opts.allowDidResolution ?? false;
-  const resolveOpts = { trustedRoots, allowDidResolution, clockSkew };
-
-  // 1. The recognition must be signed by the pinned root.
-  let check = await verifyTrustCredential(
-    recognizedIssuerCredential,
-    RECOGNIZED_ISSUER_TYPE,
-    resolveOpts
-  );
-  if (!check.ok) {
-    return { ok: false, reason: `recognized_issuer_${check.reason}` };
-  }
-  if (issuerOf(recognizedIssuerCredential) !== trustedRoot) {
-    return { ok: false, reason: 'recognized_issuer_not_from_root' };
-  }
-
-  const recSubject = recognizedIssuerCredential.credentialSubject;
-  if (!isPlainObject(recSubject)) {
-    return { ok: false, reason: 'recognized_issuer_bad_subject' };
-  }
-  const recognizedDid = recSubject.id;
-  if (!recognizedDid || typeof recognizedDid !== 'string') {
-    return { ok: false, reason: 'recognized_issuer_no_subject' };
-  }
-  const actions = recSubject.recognizedActions;
-  if (!Array.isArray(actions) || !actions.includes(requiredAction)) {
-    return { ok: false, reason: 'issuer_not_recognized_for_action' };
-  }
-  if (opts.isRevoked && opts.isRevoked(recognizedIssuerCredential)) {
-    return { ok: false, reason: 'recognized_issuer_revoked' };
-  }
-
-  // 2. The identity must be signed by the recognized issuer.
-  check = await verifyTrustCredential(identityCredential, AGENT_IDENTITY_TYPE, resolveOpts);
-  if (!check.ok) {
-    return { ok: false, reason: `identity_${check.reason}` };
-  }
-  if (issuerOf(identityCredential) !== recognizedDid) {
-    return { ok: false, reason: 'identity_not_from_recognized_issuer' };
-  }
-  if (opts.isRevoked && opts.isRevoked(identityCredential)) {
-    return { ok: false, reason: 'identity_revoked' };
-  }
-
-  const idSubject = identityCredential.credentialSubject;
-  if (!isPlainObject(idSubject)) {
-    return { ok: false, reason: 'identity_bad_subject' };
-  }
-  const agentDid = idSubject.id;
-  if (!agentDid || typeof agentDid !== 'string') {
-    return { ok: false, reason: 'identity_no_subject' };
-  }
-  const attributes = isPlainObject(idSubject.identity)
-    ? (idSubject.identity as Record<string, unknown>)
-    : undefined;
-
-  // 3. Optional: confirm the root credential is genuinely self-issued.
-  if (opts.rootCredential !== undefined && opts.rootCredential !== null) {
-    check = await verifyTrustCredential(opts.rootCredential, ROOT_OF_TRUST_TYPE, resolveOpts);
-    if (!check.ok) {
-      return { ok: false, reason: `root_${check.reason}` };
-    }
-    const rootSub = opts.rootCredential.credentialSubject;
-    if (!isPlainObject(rootSub)) {
-      return { ok: false, reason: 'root_bad_subject' };
-    }
-    if (issuerOf(opts.rootCredential) !== trustedRoot || rootSub.id !== trustedRoot) {
-      return { ok: false, reason: 'root_not_self_issued' };
-    }
-  }
-
-  // 4. Optional: bind the agent's own action to this identity.
+  const hasAction = opts.actionCredential !== undefined && opts.actionCredential !== null;
   let actionPassport: CredentialPassport | undefined;
-  if (opts.actionCredential !== undefined && opts.actionCredential !== null) {
+  const out = await walkChain(
+    {
+      op: 'verifyChain',
+      identity: identityCredential,
+      recognized: recognizedIssuerCredential,
+      trustedRoot: opts.trustedRoot ?? '',
+      root: opts.rootCredential ?? null,
+      hasAction,
+      requiredAction: opts.requiredAction === undefined ? ACTION_ISSUE_AGENT_IDENTITY : opts.requiredAction,
+      clockSkewSeconds: clockSkew,
+    },
+    { recognized: recognizedIssuerCredential, identity: identityCredential },
+    opts,
+    async () => {
+      // Checked without marking: the action is marked as used only once every
+      // check of the binding has passed, so a refused binding does not use it up.
+      const { passport } = await verifyActionCredential(
+        opts.actionCredential as Record<string, unknown>,
+        opts.trustedRoots,
+        clockSkew
+      );
+      actionPassport = passport ?? undefined;
+      return { valid: passport !== null, issuer: passport ? passport.iss : null };
+    }
+  );
+  if (!out.ok) return { ok: false, reason: out.reason ?? undefined };
+  if (hasAction && actionPassport) {
     const store = chooseReplayStore(opts.replayStore);
-    // Checked without marking: the action is marked as used only once every
-    // check of the binding has passed, so a refused binding does not use it up.
-    const { passport } = await verifyActionCredential(opts.actionCredential, trustedRoots, clockSkew);
-    if (!passport) {
-      return { ok: false, reason: 'action_proof_invalid' };
-    }
-    if (passport.iss !== agentDid) {
-      return { ok: false, reason: 'action_not_from_agent' };
-    }
     if (store) {
-      const marked = await rememberOnce(store, opts.actionCredential, passport.iss, clockSkew);
+      const marked = await rememberOnce(
+        store,
+        opts.actionCredential as Record<string, unknown>,
+        actionPassport.iss,
+        clockSkew
+      );
       if (marked !== null) {
         return { ok: false, reason: marked === REASON_WINDOW_MALFORMED ? 'action_proof_invalid' : marked };
       }
     }
-    actionPassport = passport;
   }
-
+  const attributes = out.attributes;
   return {
     ok: true,
-    agentDid,
-    issuerDid: recognizedDid,
-    rootDid: trustedRoot,
-    attributes,
+    agentDid: out.agentDid as string,
+    issuerDid: out.issuerDid as string,
+    rootDid: out.rootDid as string,
+    attributes:
+      attributes && typeof attributes === 'object' && !Array.isArray(attributes)
+        ? (attributes as Record<string, unknown>)
+        : undefined,
     action: actionPassport,
   };
 }
@@ -395,7 +454,10 @@ export function registerRecognizedIssuer(
   recognizedIssuerCredential: Record<string, unknown>
 ): string {
   const subject = recognizedIssuerCredential.credentialSubject;
-  const issuerDid = isPlainObject(subject) ? subject.id : undefined;
+  const issuerDid =
+    subject && typeof subject === 'object' && !Array.isArray(subject)
+      ? (subject as Record<string, unknown>).id
+      : undefined;
   if (!issuerDid || typeof issuerDid !== 'string') {
     throw new Error('recognized-issuer credential has no subject id');
   }
@@ -406,113 +468,6 @@ export function registerRecognizedIssuer(
 // ---------------------------------------------------------------------------
 // Module-private helpers
 // ---------------------------------------------------------------------------
-
-interface EnvelopeOptions {
-  credentialId?: string;
-  types: string[];
-  issuer: string;
-  subject: Record<string, unknown>;
-  validSeconds: number;
-  validFrom?: Date;
-  credentialStatus?: Record<string, unknown>;
-}
-
-/** Build the unsigned VC envelope shared by all three credential types. */
-function envelope(opts: EnvelopeOptions): Record<string, unknown> {
-  const issuedAt = opts.validFrom ?? new Date();
-  const expiresAt = new Date(issuedAt.getTime() + lifetimeMs(opts.validSeconds));
-  const credential: Record<string, unknown> = {
-    '@context': [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-    id: opts.credentialId ?? newUuidUrn(),
-    type: opts.types,
-    issuer: opts.issuer,
-    validFrom: iso(issuedAt),
-    validUntil: iso(expiresAt),
-    credentialSubject: opts.subject,
-  };
-  if (opts.credentialStatus !== undefined) {
-    credential.credentialStatus = opts.credentialStatus;
-  }
-  return credential;
-}
-
-interface ResolveContext {
-  trustedRoots?: Record<string, string>;
-  allowDidResolution: boolean;
-  clockSkew: number;
-}
-
-/**
- * Verify a trust-layer credential (root, recognized-issuer, or identity).
- *
- * Checks the proof, the proof purpose, that the verification method belongs to
- * the issuer, the credential type, and the validity window. Returns
- * {ok, reason}.
- */
-async function verifyTrustCredential(
-  credential: unknown,
-  expectedType: string,
-  ctx: ResolveContext
-): Promise<{ ok: boolean; reason?: string }> {
-  if (!isPlainObject(credential)) {
-    return { ok: false, reason: 'not_a_credential' };
-  }
-
-  const types = credential.type;
-  if (!Array.isArray(types) || !types.includes(expectedType)) {
-    return { ok: false, reason: 'wrong_type' };
-  }
-  // Exactly one trust-layer type, so the credential cannot double as another
-  // link in the chain.
-  if (TRUST_TYPES.filter((t) => types.includes(t)).length !== 1) {
-    return { ok: false, reason: 'ambiguous_type' };
-  }
-
-  const issuer = issuerOf(credential);
-  if (!issuer) {
-    return { ok: false, reason: 'no_issuer' };
-  }
-
-  const proof = credential.proof;
-  if (!isPlainObject(proof)) {
-    return { ok: false, reason: 'no_proof' };
-  }
-  if (proof.proofPurpose !== 'assertionMethod') {
-    return { ok: false, reason: 'bad_proof_purpose' };
-  }
-  const vm = proof.verificationMethod;
-  if (typeof vm !== 'string' || !vm || vm.split('#', 1)[0] !== issuer) {
-    return { ok: false, reason: 'vm_mismatch' };
-  }
-
-  const publicKey = await resolveKey(issuer, vm, ctx.trustedRoots, ctx.allowDidResolution);
-  if (!publicKey) {
-    return { ok: false, reason: 'unresolved_key' };
-  }
-
-  try {
-    if (!verifyProof(credential, publicKey)) {
-      return { ok: false, reason: 'proof_invalid' };
-    }
-  } catch {
-    return { ok: false, reason: 'proof_malformed' };
-  }
-
-  let state: string;
-  try {
-    if (!isProtocolTime(credential.validFrom) || !isProtocolTime(credential.validUntil)) {
-      return { ok: false, reason: 'no_validity_window' };
-    }
-    state = windowState(new Date(), credential.validFrom, credential.validUntil, ctx.clockSkew);
-  } catch {
-    return { ok: false, reason: 'no_validity_window' };
-  }
-  if (state === 'expired') return { ok: false, reason: 'expired' };
-  if (state === 'not_yet_valid') return { ok: false, reason: 'not_yet_valid' };
-  if (state === 'inverted') return { ok: false, reason: 'no_validity_window' };
-
-  return { ok: true };
-}
 
 /**
  * Verify the agent's own action credential and return its passport, or null on
@@ -543,49 +498,32 @@ async function verifyActionCredential(
   }
 }
 
-/**
- * Resolve an issuer's Ed25519 public key. did:key resolves offline from the
- * identifier; pinned keys come from `trustedRoots`.
- */
-async function resolveKey(
-  did: string,
-  _vmId: string,
-  trustedRoots: Record<string, string> | undefined,
-  _allowDidResolution: boolean
-): Promise<crypto.KeyObject | null> {
-  if (trustedRoots && trustedRoots[did]) {
-    const key = coercePublicKey(trustedRoots[did]);
-    if (key) return key;
-  }
-  if (did.startsWith('did:key:')) {
-    return coercePublicKey(did.slice('did:key:'.length));
-  }
-  // did:web resolution over the network is not implemented in this offline
-  // port; pin the key via `trustedRoots` instead.
-  return null;
+/** A key as a caller wrote it (Multikey or JWK text), read by the core; null when unusable. */
+function keyFrom(key: unknown): Uint8Array | null {
+  const out = proofCall<{ publicKey: string | null }>({ op: 'keyFrom', key });
+  return out.publicKey === null ? null : unb64(out.publicKey);
 }
 
-/** Coerce a Multikey string or JWK JSON string into an Ed25519 public key. */
-function coercePublicKey(value: string): crypto.KeyObject | null {
-  try {
-    if (value.startsWith('z')) {
-      const { algorithm, rawKey } = decodeMultikey(value);
-      if (algorithm !== 'Ed25519') return null;
-      return crypto.createPublicKey({
-        key: {
-          kty: 'OKP',
-          crv: 'Ed25519',
-          x: Buffer.from(rawKey).toString('base64url'),
-        } as crypto.JsonWebKey,
-        format: 'jwk',
-      });
-    }
-    const jwk = JSON.parse(value) as Record<string, unknown>;
-    if (jwk.kty !== 'OKP' || jwk.crv !== 'Ed25519') return null;
-    return crypto.createPublicKey({ key: jwk as crypto.JsonWebKey, format: 'jwk' });
-  } catch {
-    return null;
+function sameKey(a: Uint8Array, b: Uint8Array): boolean {
+  return a.length === b.length && a.every((x, i) => x === b[i]);
+}
+
+/**
+ * Resolve an issuer's Ed25519 public key, the reference's way: a did:key
+ * that does not decode has no key; a key pinned in `trustedRoots` for the DID
+ * is the only one used (and must be the did:key's own key for a did:key);
+ * otherwise a did:key resolves offline from the identifier. did:web
+ * resolution over the network is not done here; pin the key instead.
+ */
+function resolveKey(did: string, trustedRoots: Record<string, string> | undefined): Uint8Array | null {
+  const didKey = did.startsWith('did:key:') ? keyFrom(did.slice('did:key:'.length)) : null;
+  if (did.startsWith('did:key:') && didKey === null) return null;
+  if (trustedRoots && Object.prototype.hasOwnProperty.call(trustedRoots, did)) {
+    const pinned = keyFrom(trustedRoots[did]);
+    if (pinned === null || (didKey !== null && !sameKey(pinned, didKey))) return null;
+    return pinned;
   }
+  return didKey;
 }
 
 function issuerOf(credential: Record<string, unknown>): string | null {
@@ -594,10 +532,6 @@ function issuerOf(credential: Record<string, unknown>): string | null {
     return issuer.length > 0 && typeof issuer[0] === 'string' ? issuer[0] : null;
   }
   return typeof issuer === 'string' ? issuer : null;
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function iso(d: Date): string {

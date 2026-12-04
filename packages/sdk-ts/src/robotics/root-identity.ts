@@ -24,12 +24,9 @@
 
 import * as crypto from 'crypto';
 
-import { encodeEd25519Public } from '../multikey';
-import { ACTION_ISSUE_ROBOT_IDENTITY, buildAgentIdentity, verifyIdentityChain } from '../root-of-trust';
+import { ed25519RawPublicKey } from '../data-integrity';
+import { ACTION_ISSUE_ROBOT_IDENTITY, buildTrustCredential, walkChain } from '../root-of-trust';
 import type { Signer } from '../signer';
-
-import { verifyRobotIdentity } from './identity';
-import { anyDid } from './verify';
 
 export { ACTION_ISSUE_ROBOT_IDENTITY };
 
@@ -109,32 +106,14 @@ export async function buildRobotIdentity(
   issuerSigner: Signer,
   opts: BuildRobotIdentityOptions
 ): Promise<Record<string, unknown>> {
-  if (!opts.robotDid) {
-    throw new Error('robotDid is required');
-  }
-  if (!opts.hardwareKeyMultibase) {
-    throw new Error('hardwareKeyMultibase is required');
-  }
-  if (
-    !opts.attributes ||
-    typeof opts.attributes !== 'object' ||
-    Array.isArray(opts.attributes) ||
-    Object.keys(opts.attributes).length === 0
-  ) {
-    throw new Error('attributes must be a non-empty object');
-  }
-
-  const bound: Record<string, unknown> = { ...opts.attributes };
-  bound.kind = 'robot';
-  bound.hardwareKey = opts.hardwareKeyMultibase;
-  if (opts.hardwareRootKeyMultibase !== undefined) {
-    if (!opts.hardwareRootKeyMultibase) throw new Error('hardwareRootKeyMultibase must be a multikey string');
-    bound.hardwareRootKey = opts.hardwareRootKeyMultibase;
-  }
-
-  return buildAgentIdentity(issuerSigner, {
-    subjectDid: opts.robotDid,
-    attributes: bound,
+  // The core binds the robot marker and the keys into the attributes, with
+  // the reference's refusals, for any issuer DID the signer holds.
+  return buildTrustCredential(issuerSigner, {
+    kind: 'robotIdentity',
+    robotDid: opts.robotDid,
+    hardwareKeyMultibase: opts.hardwareKeyMultibase,
+    hardwareRootKeyMultibase: opts.hardwareRootKeyMultibase,
+    attributes: opts.attributes,
     validSeconds: opts.validSeconds,
     validFrom: opts.validFrom,
     created: opts.created,
@@ -151,7 +130,8 @@ export async function buildRobotIdentity(
  *
  * 1. The authority chain: the recognized manufacturer must be recognized by the
  *    pinned root for the `issueRobotIdentity` action, and the authority identity
- *    must be signed by that manufacturer (via the shared identity-chain verify).
+ *    must be signed by that manufacturer (via the shared identity-chain walk;
+ *    keys of issuers that are not did:key come from `trustedRoots`).
  * 2. The vouched key: the authority identity must carry a hardware key.
  * 3. The robot credential: the robot's own RobotIdentityCredential must verify
  *    under `robotPublicKey` and its secure-element attestation, name the same
@@ -160,8 +140,10 @@ export async function buildRobotIdentity(
  *    attestation's hardware key must be exactly that key (else
  *    `hardware_root_mismatch`), and only then is `hardwareRooted` true.
  *
- * Returns a {@link RobotIdentityChainResult} with a reason code on any failure,
- * matching the anchor-once, reason-code style of the underlying root_of_trust.
+ * Every rule runs in the Rust core (`rootOfTrustRules` `verifyRobotChain`);
+ * returns a {@link RobotIdentityChainResult} with a reason code on any failure.
+ *
+ * @throws Error when `clockSkewSeconds` is not a whole number from 0 to 120.
  */
 export async function verifyRobotIdentityChain(
   authorityIdentity: Record<string, unknown>,
@@ -169,100 +151,33 @@ export async function verifyRobotIdentityChain(
   robotHardwareCredential: Record<string, unknown>,
   opts: VerifyRobotIdentityChainOptions
 ): Promise<RobotIdentityChainResult> {
-  const trustedRoot = opts.trustedRoot;
-
-  const chain = await verifyIdentityChain(authorityIdentity, recognizedIssuerCredential, {
-    trustedRoot,
-    requiredAction: ACTION_ISSUE_ROBOT_IDENTITY,
-    rootCredential: opts.rootCredential,
-    allowDidResolution: opts.allowDidResolution,
-    trustedRoots: opts.trustedRoots,
-    clockSkewSeconds: opts.clockSkewSeconds,
-    isRevoked: opts.isRevoked,
-  });
-  if (!chain.ok) {
-    return { ok: false, reason: chain.reason, rootDid: trustedRoot, hardwareRooted: false };
+  const raw = opts.robotPublicKey ? ed25519RawPublicKey(opts.robotPublicKey) : null;
+  const now =
+    opts.now instanceof Date ? opts.now.toISOString() : typeof opts.now === 'string' ? opts.now : undefined;
+  const out = await walkChain(
+    {
+      op: 'verifyRobotChain',
+      authorityIdentity,
+      recognized: recognizedIssuerCredential,
+      hardwareCredential: robotHardwareCredential,
+      robotPublicKey: raw ? Buffer.from(raw).toString('base64') : '',
+      trustedRoot: opts.trustedRoot ?? '',
+      root: opts.rootCredential ?? null,
+      clockSkewSeconds: opts.clockSkewSeconds ?? 30,
+      now,
+    },
+    { recognized: recognizedIssuerCredential, identity: authorityIdentity },
+    opts
+  );
+  if (!out.ok) {
+    return { ok: false, reason: out.reason ?? undefined, rootDid: opts.trustedRoot, hardwareRooted: false };
   }
-
-  const attributes =
-    chain.attributes && typeof chain.attributes === 'object' && !Array.isArray(chain.attributes)
-      ? chain.attributes
-      : {};
-  const hardwareKey = attributes.hardwareKey;
-  if (!hardwareKey) {
-    return {
-      ok: false,
-      reason: 'identity_no_hardware_key',
-      rootDid: trustedRoot,
-      hardwareRooted: false,
-    };
-  }
-
-  // The robot's own credential must verify under the supplied key, accepted
-  // for whatever DID the credential names; the next two checks pin that DID
-  // to the manufacturer's subject and the key to the vouched key.
-  const hw = verifyRobotIdentity(robotHardwareCredential, anyDid(opts.robotPublicKey), { now: opts.now });
-  if (!hw.ok || !hw.subject) {
-    return {
-      ok: false,
-      reason: 'hardware_root_invalid',
-      rootDid: trustedRoot,
-      hardwareRooted: false,
-    };
-  }
-  if (hw.subject.id !== chain.agentDid) {
-    return {
-      ok: false,
-      reason: 'hardware_subject_mismatch',
-      rootDid: trustedRoot,
-      hardwareRooted: false,
-    };
-  }
-
-  let robotKeyMb: string;
-  try {
-    robotKeyMb = encodeEd25519Public(rawPublicOf(opts.robotPublicKey));
-  } catch {
-    return {
-      ok: false,
-      reason: 'hardware_key_unresolvable',
-      rootDid: trustedRoot,
-      hardwareRooted: false,
-    };
-  }
-  if (robotKeyMb !== hardwareKey) {
-    return {
-      ok: false,
-      reason: 'hardware_key_mismatch',
-      rootDid: trustedRoot,
-      hardwareRooted: false,
-    };
-  }
-
-  // Hardware-rooted only when the manufacturer bound the hardware-root key and
-  // the robot's attestation was made by exactly that key.
-  let hardwareRooted = false;
-  if (attributes.hardwareRootKey !== undefined) {
-    const claimed = ((hw.subject.hardwareRoot ?? {}) as Record<string, unknown>).publicKeyMultibase;
-    if (typeof attributes.hardwareRootKey !== 'string' || claimed !== attributes.hardwareRootKey) {
-      return { ok: false, reason: 'hardware_root_mismatch', rootDid: trustedRoot, hardwareRooted: false };
-    }
-    hardwareRooted = true;
-  }
-
   return {
     ok: true,
-    robotDid: chain.agentDid,
-    issuerDid: chain.issuerDid,
-    rootDid: trustedRoot,
-    attributes,
-    hardwareRooted,
+    robotDid: out.robotDid as string,
+    issuerDid: out.issuerDid as string,
+    rootDid: out.rootDid as string,
+    attributes: out.attributes as Record<string, unknown>,
+    hardwareRooted: out.hardwareRooted === true,
   };
-}
-
-/** Raw Ed25519 public key bytes from a Node KeyObject (same encoding path as verifyRobotIdentity). */
-function rawPublicOf(key: crypto.KeyObject): Uint8Array {
-  const jwk = key.export({ format: 'jwk' }) as { x?: string };
-  if (!jwk.x) throw new Error('cannot extract Ed25519 public key bytes');
-  return new Uint8Array(Buffer.from(jwk.x, 'base64url'));
 }

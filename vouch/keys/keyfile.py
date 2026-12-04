@@ -35,7 +35,6 @@ from __future__ import annotations
 import base64
 import json
 import os
-import re
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -47,9 +46,6 @@ from vouch.crypto import multikey
 ED25519_SECRET_SIZE = 32
 MLDSA44_SECRET_SIZE = 2560
 SLHDSA128_SECRET_SIZE = 64
-# An SLH-DSA-SHA2-128s secretKeyMultibase after its "u": 66 bytes (the 2-byte
-# prefix and the 64-byte key) in base64url without padding.
-_SLHDSA128_SECRET_BODY = re.compile(r"[A-Za-z0-9_-]{88}", re.ASCII)
 
 # The keyring service a key file is saved under; the account is the DID.
 # `vouch.keys.store.KeyringKeyStore`, `vouch keys convert --to-keyring` and the
@@ -102,74 +98,35 @@ def _ed25519_public(seed: bytes) -> bytes:
     )
 
 
+def _secret_rule(op: str, request: Dict[str, Any]) -> Dict[str, Any]:
+    """Run one secret-key rule of the core; a refusal is a KeyFileError with
+    the reference's text."""
+    from vouch import _corecall
+
+    try:
+        return _corecall.call_secret("proof_rules", dict(request, op=op))
+    except (_corecall.CoreError, TypeError, ValueError) as exc:
+        raise KeyFileError(_corecall.message(exc)) from None
+
+
 def encode_secret(algorithm: str, raw: bytes) -> str:
     """A secret key as a ``secretKeyMultibase`` value."""
-    if algorithm == "Ed25519" and len(raw) == ED25519_SECRET_SIZE:
-        return "z" + multikey._b58encode(multikey.ED25519_PRIV_PREFIX + raw)
-    if algorithm == "ML-DSA-44" and len(raw) == MLDSA44_SECRET_SIZE:
-        return "z" + multikey._b58encode(multikey.MLDSA44_PRIV_PREFIX + raw)
-    if algorithm == multikey.SLHDSA128 and len(raw) == SLHDSA128_SECRET_SIZE:
-        return "u" + multikey._b64u_encode(multikey.SLHDSA128_PRIV_PREFIX + raw)
-    raise KeyFileError(f"cannot encode a {len(raw)}-byte {algorithm} secret key")
+    if not isinstance(raw, (bytes, bytearray)):
+        raise KeyFileError(f"cannot encode a {len(raw)}-byte {algorithm} secret key")
+    answer = _secret_rule(
+        "secretMultikeyEncode",
+        {"algorithm": algorithm, "secretKey": base64.b64encode(bytes(raw)).decode("ascii")},
+    )
+    return answer["secretKeyMultibase"]
 
 
 def decode_secret(value: Any) -> Tuple[str, bytes]:
     """Read a ``secretKeyMultibase`` value: (algorithm, raw secret key)."""
-    if isinstance(value, str) and value.startswith("u"):
-        return _decode_slhdsa128_secret(value[1:])
-    if not isinstance(value, str) or not value.startswith("z"):
-        raise KeyFileError(
-            "secretKeyMultibase must use base58btc encoding (z-prefix), or base64url "
-            "(u-prefix) for an SLH-DSA key"
-        )
-    if len(value) > multikey.MAX_BASE58_LEN:
-        raise KeyFileError("secretKeyMultibase is too long")
-    try:
-        raw = multikey._b58decode(value[1:])
-    except ValueError:
-        raise KeyFileError("secretKeyMultibase is not base58btc") from None
-    for prefix, algorithm, size in (
-        (multikey.ED25519_PRIV_PREFIX, "Ed25519", ED25519_SECRET_SIZE),
-        (multikey.MLDSA44_PRIV_PREFIX, "ML-DSA-44", MLDSA44_SECRET_SIZE),
-    ):
-        if raw.startswith(prefix):
-            body = raw[len(prefix) :]
-            if len(body) != size:
-                raise KeyFileError(
-                    f"an {algorithm} secret key is {size} bytes, this one is {len(body)}"
-                )
-            return algorithm, body
-    if raw.startswith(multikey.ED25519_PUB_PREFIX) or raw.startswith(multikey.MLDSA44_PUB_PREFIX):
-        raise KeyFileError("secretKeyMultibase carries a public key, not a secret key")
-    if raw.startswith(multikey.SLHDSA128_PRIV_PREFIX):
-        raise KeyFileError("an SLH-DSA secretKeyMultibase is base64url (u-prefix)")
-    raise KeyFileError("secretKeyMultibase carries an unknown key type")
-
-
-def _decode_slhdsa128_secret(body: str) -> Tuple[str, bytes]:
-    """The SLH-DSA-SHA2-128s secret key in a u-prefixed (base64url)
-    secretKeyMultibase body: the only secret key with this spelling."""
-    if len(body) < 3 or not re.fullmatch(r"[A-Za-z0-9_-]+", body, re.ASCII):
-        raise KeyFileError("secretKeyMultibase is not base64url")
-    if len(body) > 4 * SLHDSA128_SECRET_SIZE:
-        raise KeyFileError("secretKeyMultibase is too long")
-    try:
-        raw = base64.urlsafe_b64decode(body + "=" * (-len(body) % 4))
-    except ValueError:
-        raise KeyFileError("secretKeyMultibase is not base64url") from None
-    if multikey._b64u_encode(raw) != body:
-        raise KeyFileError("secretKeyMultibase is not canonical base64url")
-    if raw[:2] == multikey.SLHDSA128_PUB_PREFIX:
-        raise KeyFileError("secretKeyMultibase carries a public key, not a secret key")
-    if raw[:2] != multikey.SLHDSA128_PRIV_PREFIX:
-        raise KeyFileError("secretKeyMultibase carries an unknown key type")
-    secret = raw[2:]
-    if len(secret) != SLHDSA128_SECRET_SIZE:
-        raise KeyFileError(
-            f"an {multikey.SLHDSA128} secret key is {SLHDSA128_SECRET_SIZE} bytes, "
-            f"this one is {len(secret)}"
-        )
-    return multikey.SLHDSA128, secret
+    answer = _secret_rule(
+        "secretMultikeyDecode",
+        {"secretKeyMultibase": value if isinstance(value, str) else None},
+    )
+    return answer["algorithm"], base64.b64decode(answer["secretKey"])
 
 
 def dumps(keys: KeyFile) -> str:

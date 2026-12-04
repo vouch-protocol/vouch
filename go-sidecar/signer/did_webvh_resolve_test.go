@@ -50,48 +50,25 @@ func TestDIDWebVHLimitCaps(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// The entry body is hashed once and shared by every proof
+// Every proof on an entry is checked, each by an authorized key
 // ---------------------------------------------------------------------------
 
-func TestDIDWebVHSigningInputIsHashData(t *testing.T) {
+func TestDIDWebVHEveryProofOnAnEntryCounts(t *testing.T) {
 	k1, k2 := newWebvhTestKey(t, 1), newWebvhTestKey(t, 2)
 	l := newWebvhLog(t, map[string]any{"updateKeys": []any{k1.mk, k2.mk}}, webvhDocument(webvhTestDIDTemplate, k1.mk, ""), "2025-01-01T00:00:00Z", k1, k2)
 	if _, err := VerifyDIDWebVHLog(l.did, l.bytes(), webvhNow(t), DIDWebVHOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	entries, err := readWebvhLog(l.bytes(), DefaultDIDWebVHLimits())
-	if err != nil {
-		t.Fatal(err)
-	}
-	entry := entries[0]
-	document := unsecuredDocument(entry.raw)
-	var documentHash []byte
-	for i, proof := range entry.proofs {
-		unsigned := map[string]any{}
-		for k, v := range proof {
-			if k != "proofValue" {
-				unsigned[k] = v
-			}
-		}
-		want, err := HashData(entry.raw, unsigned)
-		if err != nil {
-			t.Fatal(err)
-		}
-		got, err := webvhSigningInput(document, &documentHash, unsigned)
-		if err != nil || !bytes.Equal(got, want) {
-			t.Fatalf("proof %d: signing input %x, HashData %x (%v)", i+1, got, want, err)
-		}
-	}
 	// A second signature over the same entry by a key that is not authorized
-	// still fails on its own: the shared hash changes nothing else.
+	// fails the entry.
 	k3 := newWebvhTestKey(t, 3)
 	bad := newWebvhLog(t, map[string]any{"updateKeys": []any{k1.mk}}, webvhDocument(webvhTestDIDTemplate, k1.mk, ""), "2025-01-01T00:00:00Z", k1, k3)
-	_, err = VerifyDIDWebVHLog(bad.did, bad.bytes(), webvhNow(t), DIDWebVHOptions{})
+	_, err := VerifyDIDWebVHLog(bad.did, bad.bytes(), webvhNow(t), DIDWebVHOptions{})
 	wantWebvhError(t, err, DIDWebVHInvalidDID, "a log entry proof is not made by an authorized update key", 1)
 }
 
 // ---------------------------------------------------------------------------
-// One deadline for fetching and verifying, checked before each entry
+// One deadline for fetching and verifying, checked before and after
 // ---------------------------------------------------------------------------
 
 // longWebvhLog builds a log of n entries, one second apart.
@@ -123,7 +100,7 @@ func TestDIDWebVHDeadline(t *testing.T) {
 	_, err := verifyWebvhLog(l.did, log, now, DIDWebVHOptions{}, time.Now().Add(-time.Second))
 	wantWebvhError(t, err, DIDWebVHTimeout, "resolving the DID took too long", 0)
 
-	// A deadline that passes part way through the entries stops there.
+	// A deadline that passes while the log is verified refuses the result.
 	_, err = verifyWebvhLog(l.did, log, now, DIDWebVHOptions{}, time.Now().Add(took/4))
 	wantWebvhError(t, err, DIDWebVHTimeout, "resolving the DID took too long", 0)
 

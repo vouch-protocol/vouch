@@ -222,9 +222,10 @@ pub fn decode_ed25519_proof_value(proof_value: &str) -> Result<Vec<u8>> {
 /// document's, so a proof `@context` that differs from the document's would be
 /// an unsigned field. Such a proof is refused.
 pub fn proof_context_matches(document: &Value, proof: &Map<String, Value>) -> bool {
+    // A document with no @context reads as null, as in the reference.
     match proof.get("@context") {
         None => true,
-        Some(ctx) => document.get("@context") == Some(ctx),
+        Some(ctx) => document.get("@context").unwrap_or(&Value::Null) == ctx,
     }
 }
 

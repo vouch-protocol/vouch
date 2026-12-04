@@ -895,7 +895,7 @@ const PARAMETERS: [&str; 9] = [
 /// level and every `]` or `}` takes one away (escapes inside strings are
 /// honoured, and a string with no closing quote runs to the end), so the
 /// answer does not depend on what else is wrong with the text.
-fn json_too_deep(text: &[u8], limit: usize) -> bool {
+pub(crate) fn json_too_deep(text: &[u8], limit: usize) -> bool {
     let mut depth: i64 = 0;
     let mut i = 0;
     while i < text.len() {
@@ -2462,7 +2462,8 @@ fn request_text<'a>(obj: &'a Map<String, Value>, name: &str) -> Result<&'a str> 
 ///
 /// Returns `{"document", "metadata", "versionNumber", "latestVersionId"}`,
 /// or `{"error": {"code", "text", "entry"}}` when the DID or the log is
-/// refused. A malformed request (a missing member, two queries, bad limits,
+/// refused (with `"withLatestVersionId": true` in the request, a deactivated
+/// DID's answer also carries the log's `"latestVersionId"`). A malformed request (a missing member, two queries, bad limits,
 /// a seenVersionId that is not a versionId) is an `Err`.
 ///
 /// The checks run in the reference's order, so a request that has both a
@@ -2471,7 +2472,21 @@ fn request_text<'a>(obj: &'a Map<String, Value>, name: &str) -> Result<&'a str> 
 /// of the right type); then the log; and only then the form of the version
 /// seen before, and the rest of step 3.
 pub fn verify_log_json(request: &Value) -> Result<Value> {
-    let obj = request_object(request, &["did", "log", "logB64", "now", "options"])?;
+    let obj = request_object(
+        request,
+        &[
+            "did",
+            "log",
+            "logB64",
+            "now",
+            "options",
+            "withLatestVersionId",
+        ],
+    )?;
+    // A host that records versions asks for the deactivated log's latest
+    // versionId beside the error (the shared vectors' answers stay as they
+    // are without it).
+    let with_latest = obj.get("withLatestVersionId").and_then(Value::as_bool) == Some(true);
     let did = request_text(obj, "did")?;
     let log = log_bytes(obj, "log", "logB64")?;
     let now_ns = time::parse_protocol_time_ns(request_text(obj, "now")?)?;
@@ -2485,7 +2500,10 @@ pub fn verify_log_json(request: &Value) -> Result<Value> {
         Some(v) => Limits::from_json(v)?,
         None => Limits::default(),
     };
-    let refused = |e: DidWebvhError| json!({"error": e.to_json()});
+    let refused = |e: DidWebvhError| match (&e.latest_version_id, with_latest) {
+        (Some(latest), true) => json!({"error": e.to_json(), "latestVersionId": latest}),
+        _ => json!({"error": e.to_json()}),
+    };
     let parsed = match parse(did) {
         Ok(parsed) => parsed,
         Err(e) => return Ok(refused(e)),

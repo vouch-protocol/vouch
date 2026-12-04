@@ -389,6 +389,10 @@ func TestStatusListInteropEncodingDecodesEquivalent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The core writes zlib's level-9 bytes, so the text is the vector's.
+	if goEncoded != v.ExpectedEncodedList {
+		t.Errorf("Encode() = %q, want the vector's %q", goEncoded, v.ExpectedEncodedList)
+	}
 
 	goDecoded, err := DecodeStatusList(goEncoded, v.StatusListID, v.StatusPurpose)
 	if err != nil {

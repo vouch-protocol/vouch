@@ -69,7 +69,7 @@ const UINT64_MAX = BigInt(2) ** BigInt(64) - BigInt(1);
  * function or a symbol. A bigint is written exactly within 64 bits, else as
  * the nearest double, and refused when no double is near it.
  */
-function jsonText(value: unknown): string {
+export function jsonText(value: unknown): string {
     if (value === undefined) throw new TypeError('JCS cannot serialize undefined');
     // An exact integer rides through JSON.stringify as a tagged string, then
     // is written as bare digits. The tag is fresh and random, so no text can
