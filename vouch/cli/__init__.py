@@ -3898,7 +3898,12 @@ def main(argv: "list[str] | None" = None) -> int:
     p_delegate.add_argument(
         "--action", required=True, help="The action, or a comma-separated list of actions"
     )
-    p_delegate.add_argument("--resource", required=True, help="The resource the grant covers")
+    p_delegate.add_argument(
+        "--resource",
+        required=True,
+        help="The resource the grant covers, and anything under it at a / (reports covers"
+        " reports/q3). It is a plain prefix, not a pattern",
+    )
     p_delegate.add_argument("--target", help="The target (optional for a grant)")
     p_delegate.add_argument(
         "--parent",

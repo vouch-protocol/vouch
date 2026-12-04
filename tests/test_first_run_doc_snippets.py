@@ -13,7 +13,9 @@ and has to print what the page says it prints:
 
 from __future__ import annotations
 
+import json
 import os
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -206,3 +208,56 @@ def test_every_runnable_cli_example_runs_in_order(tmp_path):
             assert result.returncode == 0, f"{example.command}\n{result.stdout}{result.stderr}"
             ran += 1
     assert ran >= 20
+
+
+def test_the_documented_delegate_example_works_end_to_end(tmp_path):
+    """The grant from the `vouch delegate` example lets the delegatee act on
+    reports/q3, and only on what sits under reports."""
+    from vouch.cli._examples import EXAMPLES
+
+    if sys.platform == "win32":
+        pytest.skip("the examples are POSIX shell lines")
+    (example,) = EXAMPLES["delegate"]
+    env = {k: v for k, v in os.environ.items() if not k.startswith("VOUCH_")}
+    env["PYTHONPATH"] = str(REPO)
+
+    def vouch(home, *args):
+        run_env = dict(env, HOME=str(home), USERPROFILE=str(home))
+        return subprocess.run(
+            [sys.executable, "-m", "vouch.cli", *args],
+            cwd=tmp_path,
+            env=run_env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            stdin=subprocess.DEVNULL,
+        )
+
+    issuer, delegatee = tmp_path / "issuer", tmp_path / "delegatee"
+    for home in (issuer, delegatee):
+        home.mkdir()
+        assert vouch(home, "init", "--yes").returncode == 0
+    issuer_did = vouch(issuer, "whoami").stdout.strip()
+    delegatee_did = vouch(delegatee, "whoami").stdout.strip()
+
+    # The documented command line, with the delegatee's DID in place of the sample one.
+    argv = shlex.split(example.command)
+    assert argv[0] == "vouch"
+    argv[argv.index("--to") + 1] = delegatee_did
+    granted = vouch(issuer, *argv[1:])
+    assert granted.returncode == 0, granted.stderr
+    assert "reports/q3" in example.says
+
+    intent = {"action": "read", "target": "svc", "resource": "reports/q3"}
+    signed = vouch(delegatee, "sign", json.dumps(intent), "--json", "--parent", "grant.json")
+    assert signed.returncode == 0, signed.stderr
+    (tmp_path / "cred.json").write_text(signed.stdout)
+    checked = vouch(delegatee, "verify", "cred.json", "--trust", issuer_did)
+    assert checked.returncode == 0, checked.stdout + checked.stderr
+    assert "VALID" in checked.stdout
+
+    # Outside the grant, and a name that only shares the prefix, are refused.
+    for resource in ("secrets/keys", "reportsX/q3", "reports/../secrets"):
+        outside = dict(intent, resource=resource)
+        refused = vouch(delegatee, "sign", json.dumps(outside), "--json", "--parent", "grant.json")
+        assert refused.returncode != 0, resource

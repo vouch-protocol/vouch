@@ -72,8 +72,9 @@ EXAMPLES: Dict[str, List[Example]] = {
     "delegate": [
         Example(
             "vouch delegate --to did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK "
-            "--action read --resource 'reports/**' --valid-for 8h --out grant.json",
-            "Let another agent read reports for eight hours, and save the grant to hand it.",
+            "--action read --resource reports --valid-for 8h --out grant.json",
+            "Let another agent read reports and anything under reports/ (reports/q3, for"
+            " example) for eight hours, and save the grant to hand it.",
             True,
         ),
     ],

@@ -393,7 +393,7 @@
             "--resource"
           ],
           "positional": false,
-          "help": "The resource the grant covers",
+          "help": "The resource the grant covers, and anything under it at a / (reports covers reports/q3). It is a plain prefix, not a pattern",
           "required": true,
           "repeatable": false,
           "takesValue": true
@@ -467,8 +467,8 @@
       ],
       "examples": [
         {
-          "command": "vouch delegate --to did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK --action read --resource 'reports/**' --valid-for 8h --out grant.json",
-          "says": "Let another agent read reports for eight hours, and save the grant to hand it.",
+          "command": "vouch delegate --to did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK --action read --resource reports --valid-for 8h --out grant.json",
+          "says": "Let another agent read reports and anything under reports/ (reports/q3, for example) for eight hours, and save the grant to hand it.",
           "runs": true
         }
       ]
