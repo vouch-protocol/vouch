@@ -21,9 +21,9 @@ on:
       - 'scripts/reference/**'
   workflow_dispatch:
 
-# Allow the workflow to push commits back to the repository.
+# Nothing gets write access by default. Only the commit job below can push.
 permissions:
-  contents: write
+  contents: read
 
 # If a new push comes in while one is running, cancel the in-flight job
 # so the latest version is the one that ships.
@@ -32,18 +32,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build-and-deploy:
+  # Everything that installs packages or runs build tools happens here, with a
+  # read-only token that is not kept in the checkout. The built site is handed
+  # to the commit job as an artifact.
+  build:
     runs-on: ubuntu-latest
     # The Python API pages import the package, which compiles its Rust core.
     timeout-minutes: 25
+    permissions:
+      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@v7
         with:
-          # Need full history so the commit-back step has a clean base
-          fetch-depth: 0
-          # Use a token that allows pushing back
-          token: ${{ secrets.GITHUB_TOKEN }}
+          persist-credentials: false
 
       - name: Setup Node
         uses: actions/setup-node@v7
@@ -77,12 +79,14 @@ jobs:
           done
           echo "build=$need" >> "$GITHUB_OUTPUT"
 
+      # Installs the repository itself plus the pinned pdoc, and the pinned
+      # TypeDoc and TypeScript with their install scripts turned off.
       - name: Build the API reference pages
         if: steps.api.outputs.build == 'true'
         run: |
           python -m pip install --upgrade pip
           python -m pip install -e . "$(python scripts/reference/gen_api_docs.py --print-pdoc)"
-          npm install --no-audit --no-fund --prefix "$RUNNER_TEMP/typedoc" \
+          npm install --ignore-scripts --no-audit --no-fund --prefix "$RUNNER_TEMP/typedoc" \
             "$(python scripts/reference/gen_api_docs.py --print-typedoc)" typescript@5.9.3
           TYPEDOC="$RUNNER_TEMP/typedoc/node_modules/.bin/typedoc" \
             python scripts/reference/gen_api_docs.py --reuse docs/reference
@@ -102,17 +106,54 @@ jobs:
           NEXT_PUBLIC_VOUCH_AGENT_URL: ${{ vars.VOUCH_AGENT_URL }}
         run: npm run build
 
+      - name: Check every published page is on the current build
+        run: |
+          rm -rf docs/_next
+          cp -r website/out/. docs/
+          node website/scripts/check-pages.mjs docs
+
+      - name: Hand the static export to the commit job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: site
+          path: website/out/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  # Copies the built site into docs/ and commits it. It installs and runs
+  # nothing from the build.
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          # Need full history so the commit-back step has a clean base
+          fetch-depth: 0
+          # Use a token that allows pushing back
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Fetch the static export
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: site
+          path: ${{ runner.temp }}/site
+
       - name: Copy output into docs/
+        env:
+          SITE: ${{ runner.temp }}/site
         run: |
           # The hashed build assets are replaced as a set, so bundles from
           # earlier builds do not pile up next to the current one.
           rm -rf docs/_next
           # Preserve the other files kept in docs/ (disclosures, specs, images).
           # Next.js output is merged on top (overwrites overlapping files).
-          cp -rv website/out/. docs/
-
-      - name: Check every published page is on the current build
-        run: node website/scripts/check-pages.mjs docs
+          cp -r "$SITE/." docs/
 
       - name: Detect changes
         id: detect
