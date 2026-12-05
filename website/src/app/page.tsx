@@ -1,6 +1,8 @@
 import Link from 'next/link';
 import CodeBlock from '@/components/CodeBlock';
 import LangCodeBlock from '@/components/LangCodeBlock';
+import PathChooser from '@/components/PathChooser';
+import SignFirstAction from '@/components/SignFirstAction';
 
 const FEATURES: Array<{ num: string; title: string; body: string; spec: string; href?: string }> = [
   {
@@ -193,34 +195,38 @@ export default function HomePage() {
     <>
       {/* Hero */}
       <section className="border-b border-rule">
-        <div className="container-wide py-20 md:py-28">
-          <div className="eyebrow mb-6">SDKs on every platform &middot; standards-aligned</div>
-          <h1 className="font-serif font-semibold text-ink leading-[1.05] tracking-tight mb-6 max-w-[920px] text-[clamp(2.5rem,5.2vw,4rem)]">
-            Cryptographic identity &amp; accountability for autonomous AI agents and robots.
-          </h1>
-          <p className="drop-cap text-[1.2rem] leading-snug text-ink-soft max-w-prose mb-8">
-            The Vouch Protocol is an open standard specification for establishing continuous state
-            verifiability of autonomous AI agents, a layer that sits beneath, and complements, agent
-            identity and delegation specifications. Built on Verifiable Credentials, Data Integrity
-            proofs, and Decentralized Identifiers, with one byte-exact core and SDKs for every major
-            platform: web, mobile, JVM, .NET, and native, plus the Python, TypeScript, and Go references.
-            The same credentials extend to robots and embodied agents, with hardware-rooted identity,
-            enforceable physical limits, a tamper-evident black box, one accountable identity that
-            carries across robot bodies, and bounded, revocable access to physical infrastructure like
-            doors, elevators, and chargers. Agents can be reached by who they are, not where they are.
-          </p>
-          <div className="flex flex-wrap gap-3 items-center">
-            <Link href="/faq/" className="btn-primary">Read the FAQ</Link>
-            <Link href="/help/" className="btn-secondary">Browse guides</Link>
-            <a
-              href="https://github.com/vouch-protocol/vouch"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="btn-secondary"
-            >
-              View on GitHub
-            </a>
+        <div className="container-wide py-20 md:py-24 grid lg:grid-cols-[minmax(0,1fr)_400px] gap-12 lg:gap-14 items-start">
+          <div>
+            <div className="eyebrow mb-6">SDKs on every platform &middot; standards-aligned</div>
+            <h1 className="font-serif font-semibold text-ink leading-[1.05] tracking-tight mb-6 max-w-[920px] text-[clamp(2.5rem,5.2vw,4rem)]">
+              Cryptographic identity &amp; accountability for autonomous AI agents and robots.
+            </h1>
+            <p className="drop-cap text-[1.2rem] leading-snug text-ink-soft max-w-prose mb-8">
+              Vouch Protocol gives every AI agent and robot an identity it can prove, and signs what it
+              does. So anyone can check who acted, on whose authority, and whether it was allowed. It is
+              an open standard, with one core and SDKs for every major language.
+            </p>
+            <div className="flex flex-wrap gap-3 items-center">
+              <Link href="/faq/" className="btn-primary">Read the FAQ</Link>
+              <Link href="/help/" className="btn-secondary">Browse guides</Link>
+              <a
+                href="https://github.com/vouch-protocol/vouch"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn-secondary"
+              >
+                View on GitHub
+              </a>
+            </div>
           </div>
+          <SignFirstAction />
+        </div>
+      </section>
+
+      {/* What brings you here? */}
+      <section className="border-b border-rule">
+        <div className="container-wide py-14">
+          <PathChooser />
         </div>
       </section>
 
@@ -325,7 +331,7 @@ export default function HomePage() {
           </p>
           <div className="grid md:grid-cols-3 gap-6">
             {LANGUAGE_TILES.map((lang) => (
-              <div key={lang.name} className="border border-rule p-6">
+              <div key={lang.name} className="border border-rule p-6 min-w-0">
                 <h3 className="font-serif font-semibold text-[1.2rem] mb-3">{lang.name}</h3>
                 <CodeBlock code={lang.install} className="text-[0.75rem] mb-3" />
                 <p className="text-ink-soft text-[0.9rem] leading-relaxed mb-3">{lang.note}</p>
@@ -344,7 +350,7 @@ export default function HomePage() {
           </p>
           <div className="grid md:grid-cols-3 gap-6">
             {AI_ASSISTANTS.map((a) => (
-              <div key={a.name} className="border border-rule p-6">
+              <div key={a.name} className="border border-rule p-6 min-w-0">
                 <h3 className="font-serif font-semibold text-[1.2rem] mb-3">{a.name}</h3>
                 <p className="text-ink-soft text-[0.9rem] leading-relaxed">{a.note}</p>
               </div>

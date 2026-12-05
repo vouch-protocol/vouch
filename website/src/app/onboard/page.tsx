@@ -16,7 +16,7 @@ export default function OnboardPage() {
         <div className="container-wide py-16 md:py-20">
           <div className="eyebrow mb-5">Onboarding</div>
           <h1 className="font-serif font-semibold text-ink leading-[1.1] tracking-tight mb-5 text-[clamp(2rem,4.2vw,3rem)]">
-            Adopt Vouch in six guided steps.
+            Adopt Vouch Protocol in six guided steps.
           </h1>
           <p className="text-ink-soft text-[1.05rem] leading-relaxed max-w-prose mb-4">
             The Vouch Protocol paper describes a six-step adoption path. The{' '}
@@ -24,7 +24,8 @@ export default function OnboardPage() {
             walks you through each step, generates the artifacts, and persists your
             progress so an interrupted session resumes where you left off. This page
             mirrors the wizard step-by-step; use it to look before you leap, then run
-            the command on your own machine.
+            the command on your own machine. Four more steps after the wizard connect an
+            MCP client and your framework, hand out grants, and run the agent under its grant.
           </p>
           <p className="text-ink-soft text-[0.98rem] leading-relaxed max-w-prose mb-8 italic">
             Every step below has a{' '}

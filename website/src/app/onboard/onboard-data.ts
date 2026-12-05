@@ -1,9 +1,11 @@
 /**
- * Six-step adoption path from the Vouch Protocol paper, section 12.2.
+ * Six-step adoption path from the Vouch Protocol paper, section 12.2, plus
+ * the steps that come after the wizard.
  *
- * This data drives the /onboard stepper page. Each step mirrors a step in
- * the `vouch onboard` CLI wizard (see vouch/onboard.py and
- * docs/onboarding-wizard-spec.md). The command shown is the literal CLI
+ * This data drives the /onboard stepper page. Steps 1 to 6 mirror the steps
+ * of the `vouch onboard` CLI wizard (see vouch/onboard.py and
+ * docs/onboarding-wizard-spec.md). Steps marked `afterWizard` are the common
+ * next moves once the wizard is done, each with its own command. The command shown is the literal CLI
  * invocation; the preview is a snapshot of the artifact the wizard would
  * write at that step for a representative input.
  */
@@ -11,7 +13,7 @@
 export interface OnboardStep {
   /** URL anchor and stepper id. */
   id: string;
-  /** Step number (1 to 6). */
+  /** Step number, from 1. */
   num: number;
   /** Short heading shown in the stepper rail. */
   short: string;
@@ -29,6 +31,8 @@ export interface OnboardStep {
   preview: string;
   /** Estimated time to complete this step. */
   eta: string;
+  /** True for a step that comes after the wizard's six. */
+  afterWizard?: boolean;
 }
 
 export const ONBOARD_STEPS: OnboardStep[] = [
@@ -38,7 +42,7 @@ export const ONBOARD_STEPS: OnboardStep[] = [
     short: 'Identity',
     title: 'Generate the issuer DID',
     blurb:
-      'The wizard generates an Ed25519 keypair, derives a did:web identifier from your domain, and writes a standards-aligned DID Document. You publish the document at /.well-known/did.json on the domain you chose; everything downstream resolves the issuer through that path.\n\nTRY IT LOCALLY FIRST: pass --domain localhost. The wizard still emits a valid keypair and a did.json, but you do not publish it. The key is saved in ~/.vouch/keys, so the signer in later steps can sign as that identity, and you can try the wizard before owning a domain.\n\nPOST-QUANTUM: add --post-quantum to sign with both proofs. The did.json then also lists the post-quantum key as #key-2, and the policy file the wizard writes sets signing.hybrid. Without the flag, did.json lists the Ed25519 key only.',
+      'The wizard generates an Ed25519 keypair, derives a did:web identifier from your domain, and writes a standards-aligned DID Document. You publish the document at /.well-known/did.json on the domain you chose; everything downstream resolves the issuer through that path.\n\nTRY IT LOCALLY FIRST: pass --domain localhost. The wizard still emits a valid keypair and a did.json, but you do not publish it. The key is saved in ~/.vouch/keys, so the signer in later steps can sign as that identity, and you can try the wizard before owning a domain.\n\nPOST-QUANTUM: add --post-quantum to sign with both proofs. The did.json then also lists the post-quantum key as #key-2, and the policy file the wizard writes sets signing.hybrid. Without the flag, did.json lists the Ed25519 key only. For an optional third proof, a hash-based SLH-DSA one (FIPS 205), add that key with vouch init --add-post-quantum-key --slh-dsa.',
     command:
       'vouch onboard --domain agent.acme.example --tier standard --lang python',
     artifact: 'did.json',
@@ -354,5 +358,98 @@ spec:
           requests:
             storage: 16Mi`,
     eta: '5 minutes',
+  },
+  {
+    id: 'mcp',
+    num: 7,
+    short: 'MCP client',
+    title: 'Connect an MCP client',
+    blurb:
+      'Claude Desktop, Cursor and any other MCP client can sign and verify through vouch-mcp-signer, the Vouch Protocol MCP server. It signs only what your policy file allows for its own DID. The key stays in the server\'s process, so the model only sees signed credentials. Add the server to your client\'s MCP config as shown below.\n\nRunning your own MCP server? Change one import and every tool on it checks a credential before it runs: vouch.guard.mcp in Python (pip install "vouch-protocol[mcp]"), or the @vouch-protocol-official/mcp-guard package in TypeScript.\n\nTRY IT LOCALLY FIRST: the config below starts the server over stdio, on your own machine, for the one client that launched it. Point --policy at the vouch-policy.json from step 3.',
+    command: 'pip install vouch-mcp-signer',
+    artifact: 'your MCP client config',
+    previewLanguage: 'json',
+    preview: `{
+  "mcpServers": {
+    "vouch": {
+      "command": "vouch-mcp-signer",
+      "args": ["--policy", "/path/to/vouch-policy.json"]
+    }
+  }
+}`,
+    eta: '5 minutes',
+    afterWizard: true,
+  },
+  {
+    id: 'framework',
+    num: 8,
+    short: 'Framework',
+    title: 'Sign tool calls in your framework',
+    blurb:
+      'If your agent runs on a framework, one install extra signs each tool call before it runs. The extras include langchain, langgraph, crewai, openai, agent-framework, pydantic-ai, strands, llama-index, claude-agent-sdk, a2a and goose. Each is one install and one import with the same name, and sign_tools wraps your tools in every framework module. The LangChain version is shown below.\n\nTRY IT LOCALLY FIRST: signing uses the identity vouch init made. Pass on_signed to collect each credential as it is signed, so you can see exactly what your agent signed on a local run.',
+    command: 'pip install "vouch-protocol[langchain]"',
+    artifact: 'agent.py',
+    previewLanguage: 'python',
+    preview: `from langchain.agents import create_agent
+from vouch.integrations.langchain import sign_tools
+
+seen = []
+tools = sign_tools([search, fetch_page], on_signed=seen.append)
+agent = create_agent(model, tools=tools)`,
+    eta: '5 minutes',
+    afterWizard: true,
+  },
+  {
+    id: 'grants',
+    num: 9,
+    short: 'Grants',
+    title: 'Hand out a delegation grant',
+    blurb:
+      'A grant gives another agent part of what you may do: an action, a resource and, optionally, a target, for a set time. The agent can pass a narrower part on to a worker, and a grant broader than its parent is refused. The verifier names where a chain may start (the trusted roots) and checks every link.\n\nTRY IT LOCALLY FIRST: with did:key identities nothing needs to be hosted. The same flow runs in one Python file with three in-memory identities, as shown below.',
+    command:
+      'vouch delegate --to <agent DID> --action submit_claim --target claim:HC-001 --resource orders --valid-for 8h --out grant.json',
+    artifact: 'delegate.py',
+    previewLanguage: 'python',
+    preview: `import vouch
+from vouch import Agent
+
+company, agent, worker = Agent(persist=False), Agent(persist=False), Agent(persist=False)
+
+grant = company.delegate(
+    action="submit_claim", target="claim:HC-001", resource="orders", to=agent.did,
+)
+sub_grant = agent.delegate(
+    action="submit_claim", target="claim:HC-001", resource="orders/HC-001",
+    to=worker.did, parent_credential=grant,
+)
+chain = vouch.grant_chain(grant, sub_grant)   # a list of grants, root first
+
+action = worker.sign(
+    action="submit_claim", target="claim:HC-001", resource="orders/HC-001",
+    parent_credential=chain,
+)
+ok, passport = vouch.verify(action, trusted_roots=[company.did])
+print(ok, passport.iss == worker.did)   # True True`,
+    eta: '10 minutes',
+    afterWizard: true,
+  },
+  {
+    id: 'fence',
+    num: 10,
+    short: 'Fence',
+    title: 'Run the agent under its grant',
+    blurb:
+      'vouch run starts the agent inside a fence the Linux kernel enforces: it reaches its workspace and the paths you add, and never the folder that holds your keys. Add --grant and a small helper, vouch-ebpf, also holds the agent to what a signed grant lists in its kernelScope. Every file open, create, remove and rename, every outgoing connection and every packet it sends is checked, and anything not listed is refused. --grant-issuer names who must have issued the root grant, and --audit writes each decision as one line of JSON.\n\nTRY IT LOCALLY FIRST: start with the plain fence, vouch run -- python agent.py, and add --plan to see the fence without running anything. It needs Linux 5.13 or newer with Landlock, and no administrator rights.',
+    command:
+      'vouch run --grant ~/grants/agent.json --grant-issuer did:key:z6Mk... --audit ~/agent-logs/run-1.jsonl -- python agent.py',
+    artifact: 'kernelScope in the grant',
+    previewLanguage: 'json',
+    preview: `"kernelScope": [
+  {"kind": "file", "path": "/srv/project", "ops": ["read", "write"]},
+  {"kind": "connect", "host": "api.example.com", "port": 443},
+  {"kind": "icmp", "host": "192.0.2.10"}
+]`,
+    eta: '10 minutes',
+    afterWizard: true,
   },
 ];

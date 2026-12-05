@@ -5,18 +5,23 @@ const FOOTER_GROUPS = [
   {
     title: 'Product',
     links: [
+      { label: 'Start here', href: '/start/' },
+      { label: 'Demos', href: '/demos/' },
+      { label: 'Docs', href: '/docs/' },
       { label: 'Tools', href: '/tools/' },
       { label: 'Robotics', href: '/robotics/' },
       { label: 'FAQ', href: '/faq/' },
       { label: 'Help & Guides', href: '/help/' },
       { label: 'Developer reference', href: '/reference/' },
       { label: 'Agent Trust Index', href: '/agent-trust-index/' },
+      { label: 'Onboard wizard', href: '/onboard/' },
       { label: 'Support', href: '/support/' },
     ],
   },
   {
     title: 'Resources',
     links: [
+      { label: 'Blog', href: '/blog/' },
       { label: 'GitHub', href: 'https://github.com/vouch-protocol/vouch', external: true },
       { label: 'Specification', href: 'https://github.com/vouch-protocol/vouch/blob/main/docs/specs/cg-report-executive-summary.md', external: true },
       { label: 'Prior Art Disclosures', href: '/disclosures/' },
@@ -40,6 +45,7 @@ const FOOTER_GROUPS = [
   {
     title: 'Community',
     links: [
+      { label: 'About', href: '/about/' },
       { label: 'Contributors', href: '/contributors/' },
       { label: 'Adopters', href: '/adopters/' },
       { label: 'Discord', href: 'https://discord.gg/mMqx5cG9Y', external: true },
