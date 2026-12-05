@@ -202,15 +202,9 @@ export default function HomePage() {
               Cryptographic identity &amp; accountability for autonomous AI agents and robots.
             </h1>
             <p className="drop-cap text-[1.2rem] leading-snug text-ink-soft max-w-prose mb-8">
-              The Vouch Protocol is an open standard specification for establishing continuous state
-              verifiability of autonomous AI agents, a layer that sits beneath, and complements, agent
-              identity and delegation specifications. Built on Verifiable Credentials, Data Integrity
-              proofs, and Decentralized Identifiers, with one byte-exact core and SDKs for every major
-              platform: web, mobile, JVM, .NET, and native, plus the Python, TypeScript, and Go references.
-              The same credentials extend to robots and embodied agents, with hardware-rooted identity,
-              enforceable physical limits, a tamper-evident black box, one accountable identity that
-              carries across robot bodies, and bounded, revocable access to physical infrastructure like
-              doors, elevators, and chargers. Agents can be reached by who they are, not where they are.
+              Vouch Protocol gives every AI agent and robot an identity it can prove, and signs what it
+              does. So anyone can check who acted, on whose authority, and whether it was allowed. It is
+              an open standard, with one core and SDKs for every major language.
             </p>
             <div className="flex flex-wrap gap-3 items-center">
               <Link href="/faq/" className="btn-primary">Read the FAQ</Link>

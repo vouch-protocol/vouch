@@ -242,7 +242,7 @@ export default function SupportPage() {
           <ol className="list-decimal list-outside ml-6 space-y-3 text-ink-soft max-w-prose-wide">
             <li>
               <strong>Check the CHANGELOG.</strong> The feature may already have shipped (or been deprecated) in a version
-              you do not have. Current release is 4.2.0.
+              you do not have. Current release is 4.2.2.
             </li>
             <li>
               <strong>Search the FAQ.</strong> Most cross-language verification mismatches, install failures, and verifier
