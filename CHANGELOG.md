@@ -5,7 +5,7 @@ All notable changes to Vouch Protocol will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [4.1.0] - 2026-12-05
 
 The protocol's rules now run on the Rust core in every SDK: the TypeScript SDK through WebAssembly, the Python SDK through a built-in extension and the Go sidecar through cgo. Verifying, signing, delegation and grant chains, attenuation, authority state, session vouchers, the robotics profile and status lists are written once, in Rust, and every SDK gets the same answer in the same words. A proof set can carry a third proof, SLH-DSA, and a verifier can name the proofs it requires.
 
@@ -1398,7 +1398,7 @@ and MultiEdit operations automatically, plus the `who_wrote_this` runnable
 example. The attribution engine itself shipped earlier; this release adds the
 Claude Code integration and the example on top of it.
 
-## [Unreleased]
+## [4.1.0] - 2026-12-05
 
 ### Added
 

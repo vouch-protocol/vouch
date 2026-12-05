@@ -1,6 +1,6 @@
 {
   "name": "vouch",
-  "version": "4.0.0",
+  "version": "4.1.0",
   "description": "Vouch Protocol for Gemini CLI: sign each action your agent takes as a Verifiable Credential, check credentials other agents present, and hand out narrowed grants, with the key kept out of the model.",
   "contextFileName": "GEMINI.md",
   "mcpServers": {
