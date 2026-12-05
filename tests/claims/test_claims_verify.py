@@ -222,3 +222,22 @@ def test_a_fresh_did_key_given_no_key_source_is_refused():
     cred = b.issue(b.Party(31), now=b.wall_now(-10))
     ok, _ = vouch.verify(cred)
     assert ok is False
+
+
+def test_a_did_key_signer_names_its_key_by_value_or_key_1_only(xresults):
+    assert_accepted(xresults, "verify.did_key_names_key_value")
+    assert_accepted(xresults, "verify.did_key_names_key_1")
+    assert_accepted(xresults, "verify.did_key_earlier_form")
+    for cid in (
+        "verify.did_key_names_other_key",
+        "verify.did_key_names_unknown_label",
+        "verify.did_key_names_no_fragment",
+    ):
+        assert_refused(xresults, cid, "a proof's verificationMethod does not belong to the issuer")
+
+
+def test_a_proof_context_must_start_the_document_context(xresults):
+    assert_accepted(xresults, "verify.proof_context_copy")
+    assert_accepted(xresults, "verify.proof_context_absent")
+    assert_refused(xresults, "verify.proof_context_reordered")
+    assert_refused(xresults, "verify.proof_context_other")

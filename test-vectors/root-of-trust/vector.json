@@ -34,12 +34,16 @@
       }
     },
     "proof": {
+      "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+      ],
       "type": "DataIntegrityProof",
       "cryptosuite": "eddsa-jcs-2022",
       "created": "2026-01-01T00:00:00Z",
-      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#key-1",
+      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
       "proofPurpose": "assertionMethod",
-      "proofValue": "z4sLMQPSi2z84CaiQx2GwB1ngLiL5MD4fYGapPxTwy87LDjrn213GAjZ6UWrLUdfm3JHWCeukBXhKCsQewGrBVScs"
+      "proofValue": "z26izSsegw3CQ588fKzDzg57NLoCdCJREbDU2qcnWLWt1mKEbXYhUbA8y7CVC2fPbA9CYb5aNdifEHuiCmxe3HRvX"
     }
   },
   "recognizedIssuer": {
@@ -63,12 +67,16 @@
       "recognizedIn": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
     },
     "proof": {
+      "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+      ],
       "type": "DataIntegrityProof",
       "cryptosuite": "eddsa-jcs-2022",
       "created": "2026-01-01T00:00:00Z",
-      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#key-1",
+      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
       "proofPurpose": "assertionMethod",
-      "proofValue": "z2TsbcJLsKuMU8Wymmk6iBXJL16YQ3ZQpEs3mBKojhDNd6pc3dBpSTDC5fbHKDYXuWeq4efw1cuXzGpNr1DJup6PW"
+      "proofValue": "z3zXiV1zvv9vjHiDjT6g2CaHQAfeqHv1awrEqwn2hr3yAYxvWbfRaKxayPAmznjA8CtY3ZzftUvbPd1b4tJxkknUK"
     }
   },
   "agentIdentity": {
@@ -93,12 +101,16 @@
       }
     },
     "proof": {
+      "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+      ],
       "type": "DataIntegrityProof",
       "cryptosuite": "eddsa-jcs-2022",
       "created": "2026-01-01T00:00:00Z",
-      "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#key-1",
+      "verificationMethod": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
       "proofPurpose": "assertionMethod",
-      "proofValue": "z5xvHQpshw77haRdcMN1CcerNt2GDyY2dkT8j5btwMbK2MdmEx2YaMqfTbQGuN7gJ39UaKRBjU4zGp7oNA1VMgAwm"
+      "proofValue": "z3na393NtvUaqNbtJF3jQxWP1MyVRC1Nwm5fQQG4cR7oKBuQiJSbEZkL5aorwxSTJjey7FtDTYXCFEFk7QGTrCYwZ"
     }
   },
   "robotRecognizedIssuer": {
@@ -122,12 +134,16 @@
       "recognizedIn": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
     },
     "proof": {
+      "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+      ],
       "type": "DataIntegrityProof",
       "cryptosuite": "eddsa-jcs-2022",
       "created": "2026-01-01T00:00:00Z",
-      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#key-1",
+      "verificationMethod": "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX#z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX",
       "proofPurpose": "assertionMethod",
-      "proofValue": "z23fKqRJX2MoVjcDc9JpcLWGzJTuLvSvcZRsnWGfHkMiQYgtNJUR1p6CyYMN5dteRtwi7LHnjrbX2bMjj4YfXFVcR"
+      "proofValue": "z4tufPWzBwj8dmNwNa97vi4Dc4H1tMydF9mT3K8meDtdUrkkfgybULBQXtsX8JmqqimfubV8tNT6XLggA64NeM8FP"
     }
   },
   "robotHardwareCredential": {
@@ -160,12 +176,16 @@
     },
     "validUntil": "2125-12-08T00:00:00Z",
     "proof": {
+      "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+      ],
       "type": "DataIntegrityProof",
       "cryptosuite": "eddsa-jcs-2022",
       "created": "2026-01-01T00:00:00Z",
-      "verificationMethod": "did:key:z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2#key-1",
+      "verificationMethod": "did:key:z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2#z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2",
       "proofPurpose": "assertionMethod",
-      "proofValue": "z39Mwmy7iNDwnY1tW8Kri2oFSroYV6DHFGLqbHeJyDkyqeBkkSBjVQ6pxrjWdBUKYADgw86Hn1cCxLXiQYZszwURE"
+      "proofValue": "z3u3DKPNrMSKr86BoCFe6NJ6SyWQXCf5JXKy76v6XNGaWc7qV9CwZCaLUZZH2ALUNT3TV2GyrtRpqzWWiLAKWmWdV"
     }
   },
   "robotAuthorityIdentity": {
@@ -193,12 +213,16 @@
       }
     },
     "proof": {
+      "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+      ],
       "type": "DataIntegrityProof",
       "cryptosuite": "eddsa-jcs-2022",
       "created": "2026-01-01T00:00:00Z",
-      "verificationMethod": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP#key-1",
+      "verificationMethod": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP#z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
       "proofPurpose": "assertionMethod",
-      "proofValue": "zEreFK71p6bwpadcYEhoPZAQN4M9EhGTZsoqCd1Gz3XmFXE7XFrN6J1ogyYQPgWYHxFmGt2MVaVjaW1M4rKdLWN2"
+      "proofValue": "z4sn967i81VjTZfUJsyKQSrDyBKcKzbEQkwDn4YyUfeQM49aLEkbs1aBSJYZbVvzBRDP7ofjLLk3UDZodch8AGcLD"
     }
   },
   "robotPublicKey": {

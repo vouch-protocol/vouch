@@ -203,6 +203,44 @@ def build_cases() -> List[Dict[str, Any]]:
     tampered["credentialSubject"]["intent"]["resource"] = "https://files.example/q4"
     add(_decision("verify.tampered_intent", tampered))
     add(_decision("verify.signature_other_key", good, publicKey=OTHER.multikey))
+
+    # did:key key names: the key value (what signers write) or the earlier
+    # #key-1; any other fragment, or none, is refused.
+    def named(vm: str, drop_context: bool = False) -> Dict[str, Any]:
+        from vouch import timefmt
+        from vouch.crypto import data_integrity
+
+        unsigned = {k: v for k, v in good.items() if k != "proof"}
+        proof = data_integrity.build_proof(
+            unsigned, AGENT.priv, vm, created=timefmt.parse_protocol_time(b.START)
+        )
+        if drop_context:
+            proof.pop("@context")
+        return dict(unsigned, proof=proof)
+
+    mb = AGENT.did[len("did:key:") :]
+    add(_decision("verify.did_key_names_key_value", named(f"{AGENT.did}#{mb}")))
+    add(_decision("verify.did_key_names_key_1", named(f"{AGENT.did}#key-1")))
+    add(_decision("verify.did_key_earlier_form", named(f"{AGENT.did}#key-1", drop_context=True)))
+    add(_decision("verify.did_key_names_other_key", named(f"{AGENT.did}#{OTHER.multikey}")))
+    add(_decision("verify.did_key_names_unknown_label", named(f"{AGENT.did}#primary")))
+    add(_decision("verify.did_key_names_no_fragment", named(AGENT.did)))
+    # Proof @context: a copy of the document's; without one the proof is
+    # checked as before; one the document's does not start with is refused.
+    add(_decision("verify.proof_context_copy", good))
+    add(_decision("verify.proof_context_absent", b.with_proof(good, **{"@context": None})))
+    add(
+        _decision(
+            "verify.proof_context_reordered",
+            b.with_proof(good, **{"@context": list(reversed(good["@context"]))}),
+        )
+    )
+    add(
+        _decision(
+            "verify.proof_context_other",
+            b.with_proof(good, **{"@context": ["https://other.example"]}),
+        )
+    )
     add(_decision("verify.expired", good, now="2026-05-01T12:05:31Z"))
     add(_decision("verify.not_yet_valid", good, now="2026-05-01T11:58:00Z"))
     add(

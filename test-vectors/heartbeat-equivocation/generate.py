@@ -61,7 +61,9 @@ class _Key:
         self.did = did
 
     def verification_method_id(self) -> str:
-        return self.did + "#key-1"
+        from vouch.crypto.data_integrity import signer_verification_method
+
+        return signer_verification_method(self.did)
 
 
 def _did(seed: bytes) -> str:

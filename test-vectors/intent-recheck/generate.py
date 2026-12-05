@@ -138,10 +138,25 @@ def _case(
             receipt["validFrom"] = deposited_at
             receipt["credentialSubject"]["depositedAt"] = deposited_at
             receipt = _resign(receipt, escrow or ESCROW)
-        if receipt_proof_context:
-            # The same signed receipt with the document's @context copied into
-            # its proof. An escrow never writes one, so every SDK refuses it.
-            receipt["proof"]["@context"] = list(receipt["@context"])
+        if receipt_proof_context == "absent":
+            # The same signed receipt without the @context the escrow copies
+            # into its proof: the form written before proofs carried it.
+            del receipt["proof"]["@context"]
+        elif receipt_proof_context == "partial":
+            # A receipt whose proof @context is only the start of its own,
+            # signed over that shorter context. General Data Integrity
+            # verification takes it; the escrow receipt check takes only an
+            # exact copy, so every SDK refuses it.
+            from vouch.crypto import data_integrity
+            from vouch.crypto.multikey import _b58encode
+
+            unsigned = {k: v for k, v in receipt.items() if k != "proof"}
+            proof = {k: v for k, v in receipt["proof"].items() if k != "proofValue"}
+            proof["@context"] = list(receipt["@context"])[:1]
+            signer = escrow or ESCROW
+            signature = signer._raw_priv.sign(data_integrity.hash_data(unsigned, proof))
+            proof["proofValue"] = "z" + _b58encode(signature)
+            receipt = dict(unsigned, proof=proof)
     cred = sign_reasoned_action(
         AGENT,
         intent=INTENT,
@@ -412,16 +427,28 @@ def main():
             expected_check="escrow_receipt_invalid",
         ),
         _case(
-            "reject_receipt_with_proof_context",
+            "reject_receipt_with_partial_proof_context",
             TIER_HIGH,
             "2026-08-02T10:00:20Z",
             "2026-08-02T10:00:20Z",
             "urn:uuid:00000000-0000-4000-8000-000000000021",
             sealed_at="2026-08-02T10:00:10Z",
             deposited_at="2026-08-02T10:00:10Z",
-            receipt_proof_context=True,
+            receipt_proof_context="partial",
             expected_freshness="escrow_receipt_invalid",
             expected_check="escrow_receipt_invalid",
+        ),
+        _case(
+            "accept_receipt_without_proof_context",
+            TIER_HIGH,
+            "2026-08-02T10:00:20Z",
+            "2026-08-02T10:00:20Z",
+            "urn:uuid:00000000-0000-4000-8000-000000000022",
+            sealed_at="2026-08-02T10:00:10Z",
+            deposited_at="2026-08-02T10:00:10Z",
+            receipt_proof_context="absent",
+            expected_freshness=None,
+            expected_check=None,
         ),
     ]
     vector = {

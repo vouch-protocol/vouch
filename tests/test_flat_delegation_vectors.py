@@ -63,7 +63,7 @@ def test_layout():
         "fleet",
     }
     # Long chains are described generatively; the concrete cases stay small.
-    assert len((FOLDER / "flat.json").read_bytes()) < 400 * 1024
+    assert len((FOLDER / "flat.json").read_bytes()) < 450 * 1024
 
 
 @pytest.mark.parametrize("case", FLAT["digests"], ids=_ids("digests"))

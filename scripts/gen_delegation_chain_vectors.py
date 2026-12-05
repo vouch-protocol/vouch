@@ -974,7 +974,7 @@ def pq_vector() -> Dict[str, Any]:
                 cred,
                 ed25519_private_key=root._raw_priv,
                 mldsa44_secret_key=ml_secret,
-                ed25519_verification_method=root.did + "#key-1",
+                ed25519_verification_method=root.verification_method_id(),
                 mldsa44_verification_method=root.did + "#key-2",
                 created=T0,
             )
@@ -1777,8 +1777,9 @@ def flat_vector() -> Dict[str, Any]:
                 "VouchCredential], issuer, validFrom 2026-11-10T00:00:00Z, validUntil "
                 "2026-11-11T00:00:00Z, credentialSubject {id: the issuer, vouchVersion: '1.0', "
                 "intent, and parentGrantDigest or delegationChain when present}, and one "
-                "eddsa-jcs-2022 proof created at validFrom by '<issuer>#key-1' for "
-                "assertionMethod"
+                "eddsa-jcs-2022 proof created at validFrom by '<issuer>#<mb>' (the did:key's "
+                "key value as the fragment) for assertionMethod, carrying a copy of the "
+                "credential's @context"
             ),
             "ids": (
                 "grant j (1 to links) is urn:uuid:00000000-0000-4000-P{links:03d}-{j:012d} and "

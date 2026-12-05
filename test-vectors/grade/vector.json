@@ -27,7 +27,7 @@
             "id": "did:web:grade.example#mldsa44-1",
             "type": "Multikey",
             "controller": "did:web:grade.example",
-            "publicKeyMultibase": "z4sds3jnJckKVrdVkoSoZNK9GyFQAjjzba7eGTZhhNCTfMRCavksxRmN6nSsEpDyfbc4BLVwc2KnajniBF3LGnUJbfbsg7fApPEMwhtmLUx5yzkDjmquqsdY3oBF6ZYh6uDraZ7PcVHzfHR7ajbq9RZVLaZFvFeWSk2cRtNj1j2A6qco9f4fzgGwSNX8zfac6MUpJiSEgUHNQh2DJpy6swoyx9asQcU84y4XxX7CBMLoWSHrDQ8yibQhcrsB7ANiNiami2XGhYo8WKa9RyqmnA6jPcvcNwqRqavkDWbLrMNjDfPUoXdFV3WcKfRibKttqGZQvcpBrzNSu2jfDCoXHcYvMo88FdJ93pSEDRmo2KYDs5TT9m7E8tQ1ywAC2Uz3MonP93yVFFDWwaZ9cFyxM8kH4LJfE31cRzFHaWX5JLGzQRKDEuKmbBopR68GqhZLAP7QgAX9KQBXhx8StXR9iLSFSjyAxJgg53uDkqWMsJGuHzoSkj9iJdSSe7BpBpy6JMQiwqdvu5PgdgS5VTQ9XJekjERrSLyT1XcmeroEVrdo77ZDfduSwfkA1D1gC3vnUBxvoqyNnSUubmQo6xwkBL5FdgQNqpWywmNeh6sQQzK9dTdPuMBMtumyZ7jBpv1c5agxfjJSvJiEqJ4HLWruHPewnG7MtTViBMCSJsnjzwUSpQPbLXks4BwGWf599wA2k6c4n2hkq3ZenPfdaf2D3M4Zig7fkuHw7Ay2GH1bQk9Esn7ELFEU84rMNi8RrAyvDxP8u7DSzJBfG3KtVRPFpFnsGJP9Gz2Y4W1AXyEAfGwGdJ4WTrXAshbXt7USac9rtH6TjNu5YKW3hA91NmE3m7Lk3XXjVruyHWtvEgvY49Q1yRPFFphYzfo2prYdw6uwQTzAyf7nzV7AaADyRzz4NLcBMXJ9TXekSXuNwb3t7t9oZBP9TpN7NsqogqMTSyCQ8KmEU9zWDwiwJUFz5dkmbqysGi79zdULu5NKouLeddBDHyVUNuPeSvG94QRuWWm3kqoMVqrDRGUbowpmMAroBSkahaXK5mt4aaARTkfvMCuS8unD5bhFPHFv4vM8PtEBvio984nR3qKDJiiH9AN584vwiGy78K8He3vEcfe4Vmte8LBUWkQH1ETnDuP1wBhRjWrcy7NuNu7UhQSaHKjqC2tzYPRuUqBBSsBgS1QBDQSLtjJStyT2XoqsPPYw85g6anYZBhK7v8rDuUe7oosNcULPrt9Pv6bD6SJEo2vXcUJvcx5M9KHjEPis8B2c8R9kUsd5yWc68A1TfkrvgPiyz5eWB76SCFYgoBiN7H65b2GR47LLfqQ4mBLXuAATfjEVCVmhsHYt4gqhsPQy8YUihTKhRaYCNV1xH3HS85RHW69MmBUGosiSiJJfekoQ17UnupsDTzYCH4mZmyTeq3WayJP26ANZMTH3UQRWa3qQCZmj3dfLQN2ZgGU3DgYSgwFQEc9ma2VUV8yb16pHjzsvNw8Q9ckyYfKDxiq3wvGXRGbg8bchdApFxikn1YDAND6LboyQqffTEFG5JXpAp6m6AusA1KXfdKWQqXMPkfu1bbv31th1kJWK4xsrKGzzb8Eg2NxXHMdMiAoiyAMpjzCQFhi2hz9FfdHQ4Vw5xgo5KQHymt8yQ3rPrvZmchDyRtytKcySqNPK6HAg23sBYQTZWp4tscB17UFMubwCn4FxM4G6JyGnsVa4qSECZE4GLenEcnuqACQ8V3TnV1npmEpNf3NEdWkzvtNgM8eFfDWrsQnvgrpk1cz3NyZkjFLseyYw5ZDo"
+            "publicKeyMultibase": "z4sdqEemDXEPUC8cYXXkapMu2y9JiJYkheTBzd5XQnhBkK2wvmPNmSUrmS4kpHP9PkMLJmqoCDbcmZ7PXfVXj6WsfMSbrkBqAXMhGdp5PkptNzjWav5rtyCZ8u7ZbNbC6TyVbkoPsS8Ndbb6KC9FmSVwLcDcexy8o8f15PK8zp35b2xBtFfJHeHzCUB3fwbeX2SEvDJ91R75PeMKYEmdEJtZoNNsWpWAAzw9qXizPFFYhYMddZTFnCTWEx4mKQhapV1JPkurKEfbDADrsGhm36kFs2P7uwMUy5CDe63d56pPZRc1NfJVQ2JVZo3H58jewSdMejFThiu6g4Ep7R2BtxwU8mJ8dWfc5S7KZz6sCESdmqL2wL2LgVsVYbT8pPZyvtzyBnCQEt1c8MzNtRXZT8yY9Hf69jx2UD26nQP22Rmadfow1huSdAdLeh7PiHK3yEvWR66SG7a5shjqtcDwPH172eC97KezMevd3zsNAzNkvhhQ4rLZiNCX3vJQRowbSc7JzPahYa6smyoyYq25BHV9P5bzrfLC7PZjgDVDFUE4dXJxWDEig7uJ71uJuH9j6fbaxxdgmpQgR5dhooLbprGX9eJC9ZaMqdBCXg8AfTUEgA6MjnD17ksrSvhvwZC7JEJX39HiMtc5fBLMhBPdQToTbGvdQvNeeEGJPW4eZRxRriJEFStMQtKLZXYpwaLJecwnLrmLnttQUvFZSn2NkheajKzrxWxrQiHBVDLQqREM9yWdkRtNApyLPkTfH1zZTje8E25oAriLzfftTUeJnFNezobJKnWasjYNJhdusw4aC2Yi5TQP1ZGR6CAsevHQrvXThmnnPPVJHVoNEvbhqx6if3Xsoh7pC3yhTnRWoZDL77VvniXVpCCXrSkHr6LhoGGYX7sVP3dDkgJt8YHJQLHZBSDzcdncqrdo6bhZUWefUm6MZDbUv2A7x1rfgLPaTCYGHVPw99z38n9jwB3qFCwyWL3ky2GX3mdVbCpr7b97yKiRnfMdmJ2auxdHEdQGNG5E6PGSjdWcdf8XnP63VnTsWKPjn6hS1xQEnP7UiPngSmhp3sVWS7yL7iVVArR3Bep5dHnxrFf9efqfuMZj9E76BMB3Z9u4e8bUJfDRCtwqzzeV8vxjkjizhGHiK1rs5anoT7cdV6oCey6J4hj4Sx8c7VQJg9owbUyJPaEPozbzSsg5AGoRBwBfxURxSwHJg85byanLWU8yEQfLbX28EWDEpRAVKLoTmL1sruRNMFnAVxvuu3M6bLsLEfFzCztNQUQLLcb3paounxvSbc2wypQx5XnFexRDXqR6HoSS9qQ5o9VbzaAmxJCYRR4agUbtbuMUei9ZfNgsCUxk3SNwMPVoJsjKV8Kg87X4idSk4VGgranEEZDsydtEic9VCzBZBL7EkdBxBbLo8Gk2umrq4pDvJPqrnAvuM3oTNkx2T6zzjQ26LyFXZ4R5FEkJodghgBx1bLNjdAuWfKbMVaRxoEZ3i9NAYudHudBSkxcPx1RaKepPVjWVfmuZ5NMELN5NpjwManJqBoycaN5HBEekRCDef8FuaQa6DW9ZCPAboThZ5msVYmJvVJftZucMD9Hgi6wpxKNKuMi2wcD7LWxELvuYvidzmWsaPvw84nswkdArXGjipamW43T7rcFbDVQ2a5dWYAwxkxzXEUNU8ZFYG68e3x8CtoSPu8ZibZ7naDqZReyghGVVNCawvYNiA3CLa3VC4v9FVeiSSee6Z26mQC2FhJaqSGAWJ1tk7DRUN2vAK9LJXRG4bRS5CB813GiWJPFZ"
           }
         ],
         "authentication": [
@@ -65,6 +65,9 @@
             "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
           },
           "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
             "type": "DataIntegrityProof",
             "cryptosuite": "eddsa-jcs-2022",
             "created": "2026-01-01T00:00:00Z",
@@ -119,6 +122,10 @@
               }
             },
             "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1"
+              ],
               "type": "DataIntegrityProof",
               "cryptosuite": "eddsa-jcs-2022",
               "created": "2026-01-01T00:00:00Z",
@@ -208,6 +215,9 @@
             "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
           },
           "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
             "type": "DataIntegrityProof",
             "cryptosuite": "eddsa-jcs-2022",
             "created": "2026-01-01T00:00:00Z",
@@ -255,7 +265,7 @@
             "id": "did:web:grade.example#mldsa44-1",
             "type": "Multikey",
             "controller": "did:web:grade.example",
-            "publicKeyMultibase": "z4sds3jnJckKVrdVkoSoZNK9GyFQAjjzba7eGTZhhNCTfMRCavksxRmN6nSsEpDyfbc4BLVwc2KnajniBF3LGnUJbfbsg7fApPEMwhtmLUx5yzkDjmquqsdY3oBF6ZYh6uDraZ7PcVHzfHR7ajbq9RZVLaZFvFeWSk2cRtNj1j2A6qco9f4fzgGwSNX8zfac6MUpJiSEgUHNQh2DJpy6swoyx9asQcU84y4XxX7CBMLoWSHrDQ8yibQhcrsB7ANiNiami2XGhYo8WKa9RyqmnA6jPcvcNwqRqavkDWbLrMNjDfPUoXdFV3WcKfRibKttqGZQvcpBrzNSu2jfDCoXHcYvMo88FdJ93pSEDRmo2KYDs5TT9m7E8tQ1ywAC2Uz3MonP93yVFFDWwaZ9cFyxM8kH4LJfE31cRzFHaWX5JLGzQRKDEuKmbBopR68GqhZLAP7QgAX9KQBXhx8StXR9iLSFSjyAxJgg53uDkqWMsJGuHzoSkj9iJdSSe7BpBpy6JMQiwqdvu5PgdgS5VTQ9XJekjERrSLyT1XcmeroEVrdo77ZDfduSwfkA1D1gC3vnUBxvoqyNnSUubmQo6xwkBL5FdgQNqpWywmNeh6sQQzK9dTdPuMBMtumyZ7jBpv1c5agxfjJSvJiEqJ4HLWruHPewnG7MtTViBMCSJsnjzwUSpQPbLXks4BwGWf599wA2k6c4n2hkq3ZenPfdaf2D3M4Zig7fkuHw7Ay2GH1bQk9Esn7ELFEU84rMNi8RrAyvDxP8u7DSzJBfG3KtVRPFpFnsGJP9Gz2Y4W1AXyEAfGwGdJ4WTrXAshbXt7USac9rtH6TjNu5YKW3hA91NmE3m7Lk3XXjVruyHWtvEgvY49Q1yRPFFphYzfo2prYdw6uwQTzAyf7nzV7AaADyRzz4NLcBMXJ9TXekSXuNwb3t7t9oZBP9TpN7NsqogqMTSyCQ8KmEU9zWDwiwJUFz5dkmbqysGi79zdULu5NKouLeddBDHyVUNuPeSvG94QRuWWm3kqoMVqrDRGUbowpmMAroBSkahaXK5mt4aaARTkfvMCuS8unD5bhFPHFv4vM8PtEBvio984nR3qKDJiiH9AN584vwiGy78K8He3vEcfe4Vmte8LBUWkQH1ETnDuP1wBhRjWrcy7NuNu7UhQSaHKjqC2tzYPRuUqBBSsBgS1QBDQSLtjJStyT2XoqsPPYw85g6anYZBhK7v8rDuUe7oosNcULPrt9Pv6bD6SJEo2vXcUJvcx5M9KHjEPis8B2c8R9kUsd5yWc68A1TfkrvgPiyz5eWB76SCFYgoBiN7H65b2GR47LLfqQ4mBLXuAATfjEVCVmhsHYt4gqhsPQy8YUihTKhRaYCNV1xH3HS85RHW69MmBUGosiSiJJfekoQ17UnupsDTzYCH4mZmyTeq3WayJP26ANZMTH3UQRWa3qQCZmj3dfLQN2ZgGU3DgYSgwFQEc9ma2VUV8yb16pHjzsvNw8Q9ckyYfKDxiq3wvGXRGbg8bchdApFxikn1YDAND6LboyQqffTEFG5JXpAp6m6AusA1KXfdKWQqXMPkfu1bbv31th1kJWK4xsrKGzzb8Eg2NxXHMdMiAoiyAMpjzCQFhi2hz9FfdHQ4Vw5xgo5KQHymt8yQ3rPrvZmchDyRtytKcySqNPK6HAg23sBYQTZWp4tscB17UFMubwCn4FxM4G6JyGnsVa4qSECZE4GLenEcnuqACQ8V3TnV1npmEpNf3NEdWkzvtNgM8eFfDWrsQnvgrpk1cz3NyZkjFLseyYw5ZDo"
+            "publicKeyMultibase": "z4sdqEemDXEPUC8cYXXkapMu2y9JiJYkheTBzd5XQnhBkK2wvmPNmSUrmS4kpHP9PkMLJmqoCDbcmZ7PXfVXj6WsfMSbrkBqAXMhGdp5PkptNzjWav5rtyCZ8u7ZbNbC6TyVbkoPsS8Ndbb6KC9FmSVwLcDcexy8o8f15PK8zp35b2xBtFfJHeHzCUB3fwbeX2SEvDJ91R75PeMKYEmdEJtZoNNsWpWAAzw9qXizPFFYhYMddZTFnCTWEx4mKQhapV1JPkurKEfbDADrsGhm36kFs2P7uwMUy5CDe63d56pPZRc1NfJVQ2JVZo3H58jewSdMejFThiu6g4Ep7R2BtxwU8mJ8dWfc5S7KZz6sCESdmqL2wL2LgVsVYbT8pPZyvtzyBnCQEt1c8MzNtRXZT8yY9Hf69jx2UD26nQP22Rmadfow1huSdAdLeh7PiHK3yEvWR66SG7a5shjqtcDwPH172eC97KezMevd3zsNAzNkvhhQ4rLZiNCX3vJQRowbSc7JzPahYa6smyoyYq25BHV9P5bzrfLC7PZjgDVDFUE4dXJxWDEig7uJ71uJuH9j6fbaxxdgmpQgR5dhooLbprGX9eJC9ZaMqdBCXg8AfTUEgA6MjnD17ksrSvhvwZC7JEJX39HiMtc5fBLMhBPdQToTbGvdQvNeeEGJPW4eZRxRriJEFStMQtKLZXYpwaLJecwnLrmLnttQUvFZSn2NkheajKzrxWxrQiHBVDLQqREM9yWdkRtNApyLPkTfH1zZTje8E25oAriLzfftTUeJnFNezobJKnWasjYNJhdusw4aC2Yi5TQP1ZGR6CAsevHQrvXThmnnPPVJHVoNEvbhqx6if3Xsoh7pC3yhTnRWoZDL77VvniXVpCCXrSkHr6LhoGGYX7sVP3dDkgJt8YHJQLHZBSDzcdncqrdo6bhZUWefUm6MZDbUv2A7x1rfgLPaTCYGHVPw99z38n9jwB3qFCwyWL3ky2GX3mdVbCpr7b97yKiRnfMdmJ2auxdHEdQGNG5E6PGSjdWcdf8XnP63VnTsWKPjn6hS1xQEnP7UiPngSmhp3sVWS7yL7iVVArR3Bep5dHnxrFf9efqfuMZj9E76BMB3Z9u4e8bUJfDRCtwqzzeV8vxjkjizhGHiK1rs5anoT7cdV6oCey6J4hj4Sx8c7VQJg9owbUyJPaEPozbzSsg5AGoRBwBfxURxSwHJg85byanLWU8yEQfLbX28EWDEpRAVKLoTmL1sruRNMFnAVxvuu3M6bLsLEfFzCztNQUQLLcb3paounxvSbc2wypQx5XnFexRDXqR6HoSS9qQ5o9VbzaAmxJCYRR4agUbtbuMUei9ZfNgsCUxk3SNwMPVoJsjKV8Kg87X4idSk4VGgranEEZDsydtEic9VCzBZBL7EkdBxBbLo8Gk2umrq4pDvJPqrnAvuM3oTNkx2T6zzjQ26LyFXZ4R5FEkJodghgBx1bLNjdAuWfKbMVaRxoEZ3i9NAYudHudBSkxcPx1RaKepPVjWVfmuZ5NMELN5NpjwManJqBoycaN5HBEekRCDef8FuaQa6DW9ZCPAboThZ5msVYmJvVJftZucMD9Hgi6wpxKNKuMi2wcD7LWxELvuYvidzmWsaPvw84nswkdArXGjipamW43T7rcFbDVQ2a5dWYAwxkxzXEUNU8ZFYG68e3x8CtoSPu8ZibZ7naDqZReyghGVVNCawvYNiA3CLa3VC4v9FVeiSSee6Z26mQC2FhJaqSGAWJ1tk7DRUN2vAK9LJXRG4bRS5CB813GiWJPFZ"
           }
         ],
         "authentication": [
@@ -292,6 +302,9 @@
             "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
           },
           "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
             "type": "DataIntegrityProof",
             "cryptosuite": "eddsa-jcs-2022",
             "created": "2026-01-01T00:00:00Z",
@@ -339,7 +352,7 @@
             "id": "did:web:grade.example#mldsa44-1",
             "type": "Multikey",
             "controller": "did:web:grade.example",
-            "publicKeyMultibase": "zstrQH37FtxPrJnV3pXwTaZgsMUuWAjxQpGhCuir2BJNNqyzz3Eozimf1nHNFn5gZJuq7EMXbHVTDsEQcokLSFo8QFFCagThBvn5EoAbKZsX8eS6AFhyPM4Qk63Hfe61RyP7F5Aewtt8KDiNEjL4ipEfsefiyLNdC7FpnAuZnmfmNSL4msgCFnkbkPgsg6oU3Ni5U4TD7dnddi4F1SrN4McZS49FQtuofXhztgU15cJLMgcctTjJadBZbQbv42kMnDds5RXkAvVtW8WYwZoPvGM2Vz1K7XukdgpQE3oBjE5agWZaekZHKhEtomZzAifUhgWta35j91nHmoNLz3qYrk2fhMeSWySqfqmEEmazPn8u8MVahoiwoY3VJi3xAWgxTusnKoL63KF2wjB7BC6HoAMQQrmTWuheqKC1Lq3ncdheUiHNGw6a7ypu8WHjJM1iYk95o7NpfnS5kJYhDnM6jvJKX8Hko9Y4BdJPcusVcdgVKXuxg1AMm43dxKmDsk4vKfuYuhzXNqe5ETykbyuEDA1Pi75rhKgRb8CUcJGkExv3Hthw4q8h2Xd2QZn8VJd8X8EYunQ4VtBZM2mRv1AnPStM6JXn3cLhW5uVa3ozYZfCtM2ZhpfGPNyK9muJCZJv9YFsv5rpsghk7apexFUhsSpJWFajUJP1z92f2zVKZjU9UW8nCxFWiuArmRW32PtbgnZ82kDecvckMzh1NkmsNmJqQpH2nqF57nmhAX3Mna8g9QceSRoURtWYCaraoDSeptgrR4j8zpGvFaHCRZEKs2L6HB14d2i2FGu1DjrmUB2jD2FNwij7W8pn7T9y6hXLKbmaAVZkM3xSQpack6g9BVwcTrZHWS9DoebGLU5mfc82163KmLcLs2NFvNDSrNWYbfL2WUpaR3JaLmB4rPSgj3zB63ykAfTcEoJfCLggAn3PhR3pmGCsGbcxF8MVYJzMEmTcc7ghYRudapMBZoAeoSa96EdUZHAVZi5iSTChUEBwbYptdnutdzMQRnyJZa6A2YM3ukmxLpVH5GMUE7JG47hiNBwr7YWMkJzenEoXQYN6sUTkdruCPiScnAYajRHXJB12bqogcR4hGLmthBfYWSN1Hkyfp9uFjoVuwX9VitaLLJKvQt3GTcXBdLVJiPkfdftCMUctBSwJmHDXS6B1grPZ2umWsLXThpjTxpqzBkMNEfPdhRvpJs3MUmPgffmK5RpcxMRDwo3UJ8xTvDKVRmitBEEMBnMsAoxEbseJ6jaSpNNnPGa8Znjd4dcbkzGHjjcZjxXcc7uG8DftyMPRiP6FXP5MDp48Hvn7QamzZ1KbEfpWBxyb2SGcP1nTuAQ9x1AG22nZ6rYv6z61oZ7Gxoq8P6i6KakLVcSdVeDoTzdRWZTh5EvQQQVEzW6DG4aWe8JKoZtwqtLD173E9j3iJXpNZUzdMTHscfdc8SU1MZnn19gjuLqdzRhqBmjXLzdz1G8NyykPEb7oF1Hw9ajuYkN72kwxCrSbNiFGAMHQdADVTRQFYDyQVwn67AZ2dizTTxNiPMVbikHqNwBqHFyTG9ePGynudpSntHQHEoDpiScM95zGFPW1u5izA4dA6GLGGQ14hvYt1s1Ss9oAHarDr6fuLHpjHNqj2a6ezW1yjS9LEQ6yswh54XXxDHXumQJyL2ThQspbjBMAkhNRLMyJdVXLAnK9iWzJMbwKpQnAXeQQZEYgzDvtJVpUh7dZ6PV1QYTKPySiF9necXKXQyVvUiy71Q7L1K42PaMzbZ98Lte5xEzKigf9c25UF8DqUmPg6V"
+            "publicKeyMultibase": "zstqzU8kcrFcAKVSioqqtxwPCMux89Z739CZ617tcGuHA54qS1YDLNGMVLRt3MRZLnqnG9LXdqdCTJm5EFcxkquiKE3uxYubnPpBnx5AgqTbSKExGCXLUgmtdjGYMJGCfHRc4aczeQsfek4vWiHwUXa9yTsfxjAvVvUCsNL2meB6u6hyvcs8rEN7gEc3Un1LwhcKrTYGW2NqdZFAoAf7e8c5ANiodbFK8EdSViETLYPb7CULAAaFmji4cavze67kqVANvT2CqQhNnbBPicyCMLKKaqxwb4jb13YQouhoF1KFbaJkspTpoy5Cxk7Msh2M3BW9YmxtpZCFjsi2uZtrqUJ2JjrJnh1hRim5kkUERLrZpCZcRFMKTw2wHR3gHSbeaz62Y5rDfHuN9qLutKhtEb79g7pPNWgkms6PXDh7DQhFCWfX4q8cqQBo9dnvm2NWxiaQ8VsanSczhx27Fn5AaXqVU1FyiPCdrNfXaxN7LoAVw5d3ESjJXdbT37D75HuD9QdheHhTBfwYwZPnGs62RaZiFdvtacAKDN1cAdJGy1hFAayXdktanWySNxMNMsv3C1aydcxEKu38iqC4MU6dDXFXxaMCTQsVEdkPovjX1ZTD3Wm7yTjcyAFq1qhKFYWyU2hnoHUVkQopcsc3m3QewZGzcKwvT95T7BGGX9XiLFNVUwCcSoXTFoJ7v97nSgGKwpJXKyie8gHebGXuxy3fSyYf8vteVzWmo4DLzAqSvXDGdNDQS87A2MU3tXxoDuv7xt1H6EKcmLnmLBd8MmFT7RqwLAaqD8A2ymGFS4qEMQU1EVUtJmGQgwF4tvSXLmxFUzCVGawEgXt3Nw1HJ8QkiV2jc1envVjQoSXvCCSnSRYWw32K4X26FmkhCiyqHAT1WjwiiS2u7wRe5q1FrED6jtL5BFGmn3BPQ2YHg8NrjWq96usRX3NjNZRgeobbHdP5aRknsqhMsyRVx69pcoruA3wVPtq2N8bT19GYK5x5fYkGUoYSkag9DvNjMm1xehcetuAJz9wKGXGn1UzGii225s3P3oqfK4GdvLK5PgXkN2He73uM8pEvGdKqCDLycDF68fJpC4AUvcqBM8QKCujB2A5oJFxrsxJ8xeGFRX13hKKMPaR3hmoPbbtb3ZLL31RVE6PkynEFXKAtedYWPNJzzMJUJJy7c5HuDgVQh9veqPt5W9rRkuf76w5J6mAqvXt8WFBeHiY9wdhP515SVYyU5MSndjvzdCtNposVXTN9fh93V5Wf5A5tjZhcGTxZAwgjvnceXGRCgqEmrNdACZcZozY4HwfDE1W7zBtx1Z3XYovCMxREx6PRJwj1YjVvoajWCrxCiVg7t8g1nkttkp7RZHVcma9iiXxzM4Bp3NEqNMmpwKrfsM8vcYYeySwRU18HqjeZ62aM5A1wDBCm8SnnGgdYait9sjaA5G4Fu6fqxjbNqiUwpdpho614E5pzEkS5M9qcscHTKZHgwxpEj1fvXFxtv6hgQFZqB1Z7ngHXb5fMzWKEm4xtNxQacefN9rUbqF8P9uXQHzEVrdmSt8CCNaE4etryWMdykm5aPhEmxtnLCykdCQ6KeY1ostWW2suVoCyBGVPrvdV5fnnqq2Bj8EGPbMckAVE1DDiUbQn2jBPYnFfUYfdVL8jLPwWW7S9xynRpPeNhKaRXEuSdbwx7bExyQN7mpE1Cp2XGXqfRHxQfDEJ9frW5oaX7hBowA7CENrtSovykeYbK3dxBRido33YspV4Gh93ZQK4soKET4c9ubWkPkZQvZivy12azcHCd7Q"
           }
         ],
         "authentication": [
@@ -377,6 +390,9 @@
             "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
           },
           "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
             "type": "DataIntegrityProof",
             "cryptosuite": "eddsa-jcs-2022",
             "created": "2026-01-01T00:00:00Z",
@@ -424,7 +440,7 @@
             "id": "did:web:grade.example#mldsa44-1",
             "type": "Multikey",
             "controller": "did:web:other.example",
-            "publicKeyMultibase": "z4sds3jnJckKVrdVkoSoZNK9GyFQAjjzba7eGTZhhNCTfMRCavksxRmN6nSsEpDyfbc4BLVwc2KnajniBF3LGnUJbfbsg7fApPEMwhtmLUx5yzkDjmquqsdY3oBF6ZYh6uDraZ7PcVHzfHR7ajbq9RZVLaZFvFeWSk2cRtNj1j2A6qco9f4fzgGwSNX8zfac6MUpJiSEgUHNQh2DJpy6swoyx9asQcU84y4XxX7CBMLoWSHrDQ8yibQhcrsB7ANiNiami2XGhYo8WKa9RyqmnA6jPcvcNwqRqavkDWbLrMNjDfPUoXdFV3WcKfRibKttqGZQvcpBrzNSu2jfDCoXHcYvMo88FdJ93pSEDRmo2KYDs5TT9m7E8tQ1ywAC2Uz3MonP93yVFFDWwaZ9cFyxM8kH4LJfE31cRzFHaWX5JLGzQRKDEuKmbBopR68GqhZLAP7QgAX9KQBXhx8StXR9iLSFSjyAxJgg53uDkqWMsJGuHzoSkj9iJdSSe7BpBpy6JMQiwqdvu5PgdgS5VTQ9XJekjERrSLyT1XcmeroEVrdo77ZDfduSwfkA1D1gC3vnUBxvoqyNnSUubmQo6xwkBL5FdgQNqpWywmNeh6sQQzK9dTdPuMBMtumyZ7jBpv1c5agxfjJSvJiEqJ4HLWruHPewnG7MtTViBMCSJsnjzwUSpQPbLXks4BwGWf599wA2k6c4n2hkq3ZenPfdaf2D3M4Zig7fkuHw7Ay2GH1bQk9Esn7ELFEU84rMNi8RrAyvDxP8u7DSzJBfG3KtVRPFpFnsGJP9Gz2Y4W1AXyEAfGwGdJ4WTrXAshbXt7USac9rtH6TjNu5YKW3hA91NmE3m7Lk3XXjVruyHWtvEgvY49Q1yRPFFphYzfo2prYdw6uwQTzAyf7nzV7AaADyRzz4NLcBMXJ9TXekSXuNwb3t7t9oZBP9TpN7NsqogqMTSyCQ8KmEU9zWDwiwJUFz5dkmbqysGi79zdULu5NKouLeddBDHyVUNuPeSvG94QRuWWm3kqoMVqrDRGUbowpmMAroBSkahaXK5mt4aaARTkfvMCuS8unD5bhFPHFv4vM8PtEBvio984nR3qKDJiiH9AN584vwiGy78K8He3vEcfe4Vmte8LBUWkQH1ETnDuP1wBhRjWrcy7NuNu7UhQSaHKjqC2tzYPRuUqBBSsBgS1QBDQSLtjJStyT2XoqsPPYw85g6anYZBhK7v8rDuUe7oosNcULPrt9Pv6bD6SJEo2vXcUJvcx5M9KHjEPis8B2c8R9kUsd5yWc68A1TfkrvgPiyz5eWB76SCFYgoBiN7H65b2GR47LLfqQ4mBLXuAATfjEVCVmhsHYt4gqhsPQy8YUihTKhRaYCNV1xH3HS85RHW69MmBUGosiSiJJfekoQ17UnupsDTzYCH4mZmyTeq3WayJP26ANZMTH3UQRWa3qQCZmj3dfLQN2ZgGU3DgYSgwFQEc9ma2VUV8yb16pHjzsvNw8Q9ckyYfKDxiq3wvGXRGbg8bchdApFxikn1YDAND6LboyQqffTEFG5JXpAp6m6AusA1KXfdKWQqXMPkfu1bbv31th1kJWK4xsrKGzzb8Eg2NxXHMdMiAoiyAMpjzCQFhi2hz9FfdHQ4Vw5xgo5KQHymt8yQ3rPrvZmchDyRtytKcySqNPK6HAg23sBYQTZWp4tscB17UFMubwCn4FxM4G6JyGnsVa4qSECZE4GLenEcnuqACQ8V3TnV1npmEpNf3NEdWkzvtNgM8eFfDWrsQnvgrpk1cz3NyZkjFLseyYw5ZDo"
+            "publicKeyMultibase": "z4sdqEemDXEPUC8cYXXkapMu2y9JiJYkheTBzd5XQnhBkK2wvmPNmSUrmS4kpHP9PkMLJmqoCDbcmZ7PXfVXj6WsfMSbrkBqAXMhGdp5PkptNzjWav5rtyCZ8u7ZbNbC6TyVbkoPsS8Ndbb6KC9FmSVwLcDcexy8o8f15PK8zp35b2xBtFfJHeHzCUB3fwbeX2SEvDJ91R75PeMKYEmdEJtZoNNsWpWAAzw9qXizPFFYhYMddZTFnCTWEx4mKQhapV1JPkurKEfbDADrsGhm36kFs2P7uwMUy5CDe63d56pPZRc1NfJVQ2JVZo3H58jewSdMejFThiu6g4Ep7R2BtxwU8mJ8dWfc5S7KZz6sCESdmqL2wL2LgVsVYbT8pPZyvtzyBnCQEt1c8MzNtRXZT8yY9Hf69jx2UD26nQP22Rmadfow1huSdAdLeh7PiHK3yEvWR66SG7a5shjqtcDwPH172eC97KezMevd3zsNAzNkvhhQ4rLZiNCX3vJQRowbSc7JzPahYa6smyoyYq25BHV9P5bzrfLC7PZjgDVDFUE4dXJxWDEig7uJ71uJuH9j6fbaxxdgmpQgR5dhooLbprGX9eJC9ZaMqdBCXg8AfTUEgA6MjnD17ksrSvhvwZC7JEJX39HiMtc5fBLMhBPdQToTbGvdQvNeeEGJPW4eZRxRriJEFStMQtKLZXYpwaLJecwnLrmLnttQUvFZSn2NkheajKzrxWxrQiHBVDLQqREM9yWdkRtNApyLPkTfH1zZTje8E25oAriLzfftTUeJnFNezobJKnWasjYNJhdusw4aC2Yi5TQP1ZGR6CAsevHQrvXThmnnPPVJHVoNEvbhqx6if3Xsoh7pC3yhTnRWoZDL77VvniXVpCCXrSkHr6LhoGGYX7sVP3dDkgJt8YHJQLHZBSDzcdncqrdo6bhZUWefUm6MZDbUv2A7x1rfgLPaTCYGHVPw99z38n9jwB3qFCwyWL3ky2GX3mdVbCpr7b97yKiRnfMdmJ2auxdHEdQGNG5E6PGSjdWcdf8XnP63VnTsWKPjn6hS1xQEnP7UiPngSmhp3sVWS7yL7iVVArR3Bep5dHnxrFf9efqfuMZj9E76BMB3Z9u4e8bUJfDRCtwqzzeV8vxjkjizhGHiK1rs5anoT7cdV6oCey6J4hj4Sx8c7VQJg9owbUyJPaEPozbzSsg5AGoRBwBfxURxSwHJg85byanLWU8yEQfLbX28EWDEpRAVKLoTmL1sruRNMFnAVxvuu3M6bLsLEfFzCztNQUQLLcb3paounxvSbc2wypQx5XnFexRDXqR6HoSS9qQ5o9VbzaAmxJCYRR4agUbtbuMUei9ZfNgsCUxk3SNwMPVoJsjKV8Kg87X4idSk4VGgranEEZDsydtEic9VCzBZBL7EkdBxBbLo8Gk2umrq4pDvJPqrnAvuM3oTNkx2T6zzjQ26LyFXZ4R5FEkJodghgBx1bLNjdAuWfKbMVaRxoEZ3i9NAYudHudBSkxcPx1RaKepPVjWVfmuZ5NMELN5NpjwManJqBoycaN5HBEekRCDef8FuaQa6DW9ZCPAboThZ5msVYmJvVJftZucMD9Hgi6wpxKNKuMi2wcD7LWxELvuYvidzmWsaPvw84nswkdArXGjipamW43T7rcFbDVQ2a5dWYAwxkxzXEUNU8ZFYG68e3x8CtoSPu8ZibZ7naDqZReyghGVVNCawvYNiA3CLa3VC4v9FVeiSSee6Z26mQC2FhJaqSGAWJ1tk7DRUN2vAK9LJXRG4bRS5CB813GiWJPFZ"
           }
         ],
         "authentication": [
@@ -462,6 +478,9 @@
             "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
           },
           "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
             "type": "DataIntegrityProof",
             "cryptosuite": "eddsa-jcs-2022",
             "created": "2026-01-01T00:00:00Z",
@@ -512,7 +531,7 @@
             "publicKeyJwk": {
               "kty": "AKP",
               "alg": "ML-DSA-44",
-              "pub": "3DCU4a0QwMUBf1Kru0Jhm-Vxs9jgRGH_3cFegwuScRs8DoKs2lI4ViWNkWDdrzbcVi2NbP5esMEXvfvjDhxrl0C6w8UbM-n6Lso3sGAivTadA0DsGqCMuBzS2GcCxwEXbuL4NW-9RCUPHDbcM1xcCrOxkyYK4ztOQn-EDLbcflSmZqrD6aIadEtuI6_xN8v5DGSMkMUo8eu2q1aYICit2bXDc9VE2gqA88GBAoSquWZFWXEE0YpCKGCpB0KntzDwmY1jfQc65GA__wNzxlFdEZQRgaDa_wkhxlqKj2IENv-yBlkWguYCvgtgieGCNW85COxpF33FJTYGNRNgLd80qlxqre15KRyQ3NNj-gSVYO6eFrq_ppVzVr3_nJ3avYKGn2UOJSe7ArUXD4LECdyG1P4Zk2kfUXQ7kLiOA4i9ZMWpgjVxuy0SRDlVrgCTuPuahTko3MwovJZZdefqSBrF3Wg1lpON-qVMZ8_XN_d7FDP_STkdOVrpnEJBpLu-l0WXi16jNQdtMUuDeB9MOv-adiMUASY4ACCFl9vZxyCGipGBl98gKWe0BjWc-zW2LMqNiUXRqst4jBpkkkhA7KQ_dr2ek1JgZjRFF0c2II6060YdnVBKtqpg6ykOtclGgbE5ZkuFUbssRtqaq1DNUwgsa_U17PWjL3VNKA090D7Fo3Fg77m1FDVJx3a6nMe3RgImuuLmlwy-UsH0-_sG9joTl5M3scrXUpuYDxQhUQvJS5z82REIWmG5hd3DUy_p8CnZkFUrAeVs1jKXW3M8JxXVsOGt2evhemIDPUx5-iKwyWVItFoCqFSyuOiLuJE5LKJJRHr-J3phP2ipNjmTsahEwrU2Y8SNC-SCB-MJyY-0Eftkuv46wVJTlh14J4RxCM7bMxFTc3VDMeMbM9Z_1R6xyH6PJGCYFhp6IxPobDRvDOoq-l18P9ucdT7fg2_-J7DwqpN1txb6wTv8ttm4uEa6I4_ithF2T0qf_E83iXk65kILhp-2tHO1sTLKx-UypaPDqNFndYjRtXaqfggOUNhEIhyNY1SZc5UdO5yR4AUzZR6JctkQGoAaGRQaO_uz4pmocr2F_tEUU3l__kcLHukB9E18PChrvr4Xu3jr_CFOcbtFIEHcOTS9CTEr6vraA-ULJh7u2DdnS0UVuzzCeEuXSawjrmoXOavCfkp5yqW3pu5NUv4j8j1n62AQOq5yY234AkpVvIeYlnh6PvPeoDW7ULZooWD4vyqG_qpSiDlXYsS9j5xgWsMaWtlw4Y0I0sWSuVAuliPQHyQCpw7ZRIygCvoHV_y6GHtKsMFLqo6Ecj_XijnoD9T2MbbPhipiW8Fly-fbR2zo9LqHE04fJ8sRMoDXrRe063EKYTkzEXn4fKSFfiSmggxMig1iMpBPLwZJwodaPmTkDEAeqs9ZUcEo4NKWWPKIemH5eNjWIILmIIWEIYWntzBJAdue4dy8nvFTSLANAclZm9Yrg3dCqz2dhDapGX0OEolBwwdV87OYA5HBFRw373JXGIe4hqjYwMX8IFzrH93g3sKTBDDglwRhnRPcft7OmHLb2zAxxjWN4isXl65yDVEswYNAfxKDZwZnBhlt6X3k8v-yhhj0KSCehq67kI7Fkvb-dQ6xndACLM-xjFsTJt-OyNBS6vDBNubRYg6qg3WC8xbTD5znHyNedacoLRkMRGkETfoN5qbi4dm_nlEG2p4vA_fpzqZ7ocW8vMxd7Ob84ZA_C1D4-QDKRg"
+              "pub": "xYpHFuTsVXvSQoUWbHMCNPkiWWJdsFFInNTEHIk91-aK0BHeIe9T46muXVleZb1xvWoYeortULLJ5YR5tpIQrpKQKk7wKuMqUnGRyw3boZi5v2z1apGdvee4p7D3lLxRPEweW0hGeQG9y33zQjT5Um0yKGof8HCBI429zD0HDbEXBCineOhoajOvi0N2tAWAusK3nI14hFRB-2kfagOSVupkrXF-nTnd4ebuvLiQe81tjvDPBMPNn0NClmHVQzM5Vy7xv0GqfAlGyZeNFah_sVBQUa3T5ZD-fzGh_Fwl3aZXnYfv1igcvoG2rxiStDNFqpu8xv71DfPfw9KUj4DIWhVMuFxtK7tWB7Yej90P4XPXjj6Jt_o9-pjutOgqngCOgp1mbmN8SoprQoMfBSZgJ2nzPLLgfMIHSc77v9uQLWIFvIQxymk3bFxUVxVfe18KCm7mNNy5-xTvq43grxfFw2EnViE9JnIAycv5jrdS6u6q9kxnDVyDqnvByH2UawY3fA0Q2G5fl25vpmfUSphVCfXEDqHGvaAkCL3Zc8VQvzZ7-3vOIjCfD7o9A0e37CLU1twSpea-2A67JfwVR__5jNCvSkEVVQ5XKBTDidGZbgQKDHuoB2IcsTjkNJvzvQH13gCWnUltp1SGynha7BhJl5Q1QrJ6lcFv62WcSdPJx1Hk0HEEOEW4t_-JdZVeryNn41RQlPkZkVHQQJQCvyN8yCTI5OUyoDiiQuLAVw-2X6yir2w6ZoDlu3MZmEcwNouRvSfGWr9__pR3BBEw7Thdu3bkhGevr4X5dlxCi-YFH05e5KY_6lzmBBpuv60pcSIM18BPpgGmxCL5ugZUF4scT7PlavmphXs8V6DJDqHb4bxc8mRQRYl3e0ZF4qmP3rIp6TFXsLbZiDnj7UsPxhkfBh36YYKXjhvHTPt1QwT77HPBo6OHc-VsSCxXmnMp4uOK21W5TKUWV6j3XCYtiU3J9jCNKwd0aR0VTUTmXnPwMVyGvhIo8O_A6o4BDjcTlWznalfh9MQ4Fy30oLc_IcVAe15bOYOpjplHBD5hZ-U1Z_iUmuXaWp2ER_kgxswsOA93mnITx5nGplhmGXSpUHj5vn-Khx1kvY-YgK96dM8r7cu8ISxyF1EcTsAePgGM1kf2NG_5tbDrDKYsCRBEUaBhrVLZPqJwf3hE5Io28Qn2W-Wk7ZaDzJmhdwAoh7vV5v81YVsjdTbbZ5u8LYNYfhgAupZOM-cCFhFIY-xTuHCLfVsN4wT8jl6IAu0Ef2wXF77NueGgBTQYBHijxTgPssYUzVtMQBoipAcR9K--YMVWB9qGSB71xEElIs-69JwIWyT0E3saUUPxBWFzbJ-FKeJqDcJ9NEUbFSaTq3TzWWckloC7bDpzRWTkhTpBSbuQB-NbnMxA6Ip6VI_PXiW1jD5i99kmvdQn7ACIUwwGXfJbfbCw10HA9eRVIg3ssw4_7Piyfwk1LUcg1A3CM-12MK4zSLt4r0NqsnyK5oyO5Fekl5C4VMCr4sdDPao15FrKcX2AO-yjVZEVWsv1-Kj9wx4Ns7k8idziF1QUQ26NI9wvlfP3naQ3XNUp0yNip2RAVp95zLSydRJljCml4wuUFdBxvs0HIdBS47zuP180fnP_to7vH5jh7NYTlUyj7eG6gVVsbQ788z-Zr39fx0q9hH7Yn9Q_ILi3RLGSCn1Wek1C19a3syJ3v_1SDoKxmZd_zi-P9OckQhY3KJDyRNspmFfbPA"
             }
           }
         ],
@@ -551,6 +570,9 @@
             "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
           },
           "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
             "type": "DataIntegrityProof",
             "cryptosuite": "eddsa-jcs-2022",
             "created": "2026-01-01T00:00:00Z",
@@ -598,7 +620,7 @@
             "id": "did:web:grade.example#mldsa44-1",
             "type": "Multikey",
             "controller": "did:web:grade.example",
-            "publicKeyMultibase": "z4sds3jnJckKVrdVkoSoZNK9GyFQAjjzba7eGTZhhNCTfMRCavksxRmN6nSsEpDyfbc4BLVwc2KnajniBF3LGnUJbfbsg7fApPEMwhtmLUx5yzkDjmquqsdY3oBF6ZYh6uDraZ7PcVHzfHR7ajbq9RZVLaZFvFeWSk2cRtNj1j2A6qco9f4fzgGwSNX8zfac6MUpJiSEgUHNQh2DJpy6swoyx9asQcU84y4XxX7CBMLoWSHrDQ8yibQhcrsB7ANiNiami2XGhYo8WKa9RyqmnA6jPcvcNwqRqavkDWbLrMNjDfPUoXdFV3WcKfRibKttqGZQvcpBrzNSu2jfDCoXHcYvMo88FdJ93pSEDRmo2KYDs5TT9m7E8tQ1ywAC2Uz3MonP93yVFFDWwaZ9cFyxM8kH4LJfE31cRzFHaWX5JLGzQRKDEuKmbBopR68GqhZLAP7QgAX9KQBXhx8StXR9iLSFSjyAxJgg53uDkqWMsJGuHzoSkj9iJdSSe7BpBpy6JMQiwqdvu5PgdgS5VTQ9XJekjERrSLyT1XcmeroEVrdo77ZDfduSwfkA1D1gC3vnUBxvoqyNnSUubmQo6xwkBL5FdgQNqpWywmNeh6sQQzK9dTdPuMBMtumyZ7jBpv1c5agxfjJSvJiEqJ4HLWruHPewnG7MtTViBMCSJsnjzwUSpQPbLXks4BwGWf599wA2k6c4n2hkq3ZenPfdaf2D3M4Zig7fkuHw7Ay2GH1bQk9Esn7ELFEU84rMNi8RrAyvDxP8u7DSzJBfG3KtVRPFpFnsGJP9Gz2Y4W1AXyEAfGwGdJ4WTrXAshbXt7USac9rtH6TjNu5YKW3hA91NmE3m7Lk3XXjVruyHWtvEgvY49Q1yRPFFphYzfo2prYdw6uwQTzAyf7nzV7AaADyRzz4NLcBMXJ9TXekSXuNwb3t7t9oZBP9TpN7NsqogqMTSyCQ8KmEU9zWDwiwJUFz5dkmbqysGi79zdULu5NKouLeddBDHyVUNuPeSvG94QRuWWm3kqoMVqrDRGUbowpmMAroBSkahaXK5mt4aaARTkfvMCuS8unD5bhFPHFv4vM8PtEBvio984nR3qKDJiiH9AN584vwiGy78K8He3vEcfe4Vmte8LBUWkQH1ETnDuP1wBhRjWrcy7NuNu7UhQSaHKjqC2tzYPRuUqBBSsBgS1QBDQSLtjJStyT2XoqsPPYw85g6anYZBhK7v8rDuUe7oosNcULPrt9Pv6bD6SJEo2vXcUJvcx5M9KHjEPis8B2c8R9kUsd5yWc68A1TfkrvgPiyz5eWB76SCFYgoBiN7H65b2GR47LLfqQ4mBLXuAATfjEVCVmhsHYt4gqhsPQy8YUihTKhRaYCNV1xH3HS85RHW69MmBUGosiSiJJfekoQ17UnupsDTzYCH4mZmyTeq3WayJP26ANZMTH3UQRWa3qQCZmj3dfLQN2ZgGU3DgYSgwFQEc9ma2VUV8yb16pHjzsvNw8Q9ckyYfKDxiq3wvGXRGbg8bchdApFxikn1YDAND6LboyQqffTEFG5JXpAp6m6AusA1KXfdKWQqXMPkfu1bbv31th1kJWK4xsrKGzzb8Eg2NxXHMdMiAoiyAMpjzCQFhi2hz9FfdHQ4Vw5xgo5KQHymt8yQ3rPrvZmchDyRtytKcySqNPK6HAg23sBYQTZWp4tscB17UFMubwCn4FxM4G6JyGnsVa4qSECZE4GLenEcnuqACQ8V3TnV1npmEpNf3NEdWkzvtNgM8eFfDWrsQnvgrpk1cz3NyZkjFLseyYw5ZDo"
+            "publicKeyMultibase": "z4sdqEemDXEPUC8cYXXkapMu2y9JiJYkheTBzd5XQnhBkK2wvmPNmSUrmS4kpHP9PkMLJmqoCDbcmZ7PXfVXj6WsfMSbrkBqAXMhGdp5PkptNzjWav5rtyCZ8u7ZbNbC6TyVbkoPsS8Ndbb6KC9FmSVwLcDcexy8o8f15PK8zp35b2xBtFfJHeHzCUB3fwbeX2SEvDJ91R75PeMKYEmdEJtZoNNsWpWAAzw9qXizPFFYhYMddZTFnCTWEx4mKQhapV1JPkurKEfbDADrsGhm36kFs2P7uwMUy5CDe63d56pPZRc1NfJVQ2JVZo3H58jewSdMejFThiu6g4Ep7R2BtxwU8mJ8dWfc5S7KZz6sCESdmqL2wL2LgVsVYbT8pPZyvtzyBnCQEt1c8MzNtRXZT8yY9Hf69jx2UD26nQP22Rmadfow1huSdAdLeh7PiHK3yEvWR66SG7a5shjqtcDwPH172eC97KezMevd3zsNAzNkvhhQ4rLZiNCX3vJQRowbSc7JzPahYa6smyoyYq25BHV9P5bzrfLC7PZjgDVDFUE4dXJxWDEig7uJ71uJuH9j6fbaxxdgmpQgR5dhooLbprGX9eJC9ZaMqdBCXg8AfTUEgA6MjnD17ksrSvhvwZC7JEJX39HiMtc5fBLMhBPdQToTbGvdQvNeeEGJPW4eZRxRriJEFStMQtKLZXYpwaLJecwnLrmLnttQUvFZSn2NkheajKzrxWxrQiHBVDLQqREM9yWdkRtNApyLPkTfH1zZTje8E25oAriLzfftTUeJnFNezobJKnWasjYNJhdusw4aC2Yi5TQP1ZGR6CAsevHQrvXThmnnPPVJHVoNEvbhqx6if3Xsoh7pC3yhTnRWoZDL77VvniXVpCCXrSkHr6LhoGGYX7sVP3dDkgJt8YHJQLHZBSDzcdncqrdo6bhZUWefUm6MZDbUv2A7x1rfgLPaTCYGHVPw99z38n9jwB3qFCwyWL3ky2GX3mdVbCpr7b97yKiRnfMdmJ2auxdHEdQGNG5E6PGSjdWcdf8XnP63VnTsWKPjn6hS1xQEnP7UiPngSmhp3sVWS7yL7iVVArR3Bep5dHnxrFf9efqfuMZj9E76BMB3Z9u4e8bUJfDRCtwqzzeV8vxjkjizhGHiK1rs5anoT7cdV6oCey6J4hj4Sx8c7VQJg9owbUyJPaEPozbzSsg5AGoRBwBfxURxSwHJg85byanLWU8yEQfLbX28EWDEpRAVKLoTmL1sruRNMFnAVxvuu3M6bLsLEfFzCztNQUQLLcb3paounxvSbc2wypQx5XnFexRDXqR6HoSS9qQ5o9VbzaAmxJCYRR4agUbtbuMUei9ZfNgsCUxk3SNwMPVoJsjKV8Kg87X4idSk4VGgranEEZDsydtEic9VCzBZBL7EkdBxBbLo8Gk2umrq4pDvJPqrnAvuM3oTNkx2T6zzjQ26LyFXZ4R5FEkJodghgBx1bLNjdAuWfKbMVaRxoEZ3i9NAYudHudBSkxcPx1RaKepPVjWVfmuZ5NMELN5NpjwManJqBoycaN5HBEekRCDef8FuaQa6DW9ZCPAboThZ5msVYmJvVJftZucMD9Hgi6wpxKNKuMi2wcD7LWxELvuYvidzmWsaPvw84nswkdArXGjipamW43T7rcFbDVQ2a5dWYAwxkxzXEUNU8ZFYG68e3x8CtoSPu8ZibZ7naDqZReyghGVVNCawvYNiA3CLa3VC4v9FVeiSSee6Z26mQC2FhJaqSGAWJ1tk7DRUN2vAK9LJXRG4bRS5CB813GiWJPFZ"
           }
         ],
         "authentication": [
@@ -636,6 +658,9 @@
             "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
           },
           "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
             "type": "DataIntegrityProof",
             "cryptosuite": "eddsa-jcs-2022",
             "created": "2026-01-01T00:00:00Z",
@@ -707,6 +732,9 @@
             "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
           },
           "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
             "type": "DataIntegrityProof",
             "cryptosuite": "eddsa-jcs-2022",
             "created": "2026-01-01T00:00:00Z",
@@ -754,7 +782,7 @@
             "id": "did:web:grade.example#mldsa44-1",
             "type": "Multikey",
             "controller": "did:web:grade.example",
-            "publicKeyMultibase": "z4sds3jnJckKVrdVkoSoZNK9GyFQAjjzba7eGTZhhNCTfMRCavksxRmN6nSsEpDyfbc4BLVwc2KnajniBF3LGnUJbfbsg7fApPEMwhtmLUx5yzkDjmquqsdY3oBF6ZYh6uDraZ7PcVHzfHR7ajbq9RZVLaZFvFeWSk2cRtNj1j2A6qco9f4fzgGwSNX8zfac6MUpJiSEgUHNQh2DJpy6swoyx9asQcU84y4XxX7CBMLoWSHrDQ8yibQhcrsB7ANiNiami2XGhYo8WKa9RyqmnA6jPcvcNwqRqavkDWbLrMNjDfPUoXdFV3WcKfRibKttqGZQvcpBrzNSu2jfDCoXHcYvMo88FdJ93pSEDRmo2KYDs5TT9m7E8tQ1ywAC2Uz3MonP93yVFFDWwaZ9cFyxM8kH4LJfE31cRzFHaWX5JLGzQRKDEuKmbBopR68GqhZLAP7QgAX9KQBXhx8StXR9iLSFSjyAxJgg53uDkqWMsJGuHzoSkj9iJdSSe7BpBpy6JMQiwqdvu5PgdgS5VTQ9XJekjERrSLyT1XcmeroEVrdo77ZDfduSwfkA1D1gC3vnUBxvoqyNnSUubmQo6xwkBL5FdgQNqpWywmNeh6sQQzK9dTdPuMBMtumyZ7jBpv1c5agxfjJSvJiEqJ4HLWruHPewnG7MtTViBMCSJsnjzwUSpQPbLXks4BwGWf599wA2k6c4n2hkq3ZenPfdaf2D3M4Zig7fkuHw7Ay2GH1bQk9Esn7ELFEU84rMNi8RrAyvDxP8u7DSzJBfG3KtVRPFpFnsGJP9Gz2Y4W1AXyEAfGwGdJ4WTrXAshbXt7USac9rtH6TjNu5YKW3hA91NmE3m7Lk3XXjVruyHWtvEgvY49Q1yRPFFphYzfo2prYdw6uwQTzAyf7nzV7AaADyRzz4NLcBMXJ9TXekSXuNwb3t7t9oZBP9TpN7NsqogqMTSyCQ8KmEU9zWDwiwJUFz5dkmbqysGi79zdULu5NKouLeddBDHyVUNuPeSvG94QRuWWm3kqoMVqrDRGUbowpmMAroBSkahaXK5mt4aaARTkfvMCuS8unD5bhFPHFv4vM8PtEBvio984nR3qKDJiiH9AN584vwiGy78K8He3vEcfe4Vmte8LBUWkQH1ETnDuP1wBhRjWrcy7NuNu7UhQSaHKjqC2tzYPRuUqBBSsBgS1QBDQSLtjJStyT2XoqsPPYw85g6anYZBhK7v8rDuUe7oosNcULPrt9Pv6bD6SJEo2vXcUJvcx5M9KHjEPis8B2c8R9kUsd5yWc68A1TfkrvgPiyz5eWB76SCFYgoBiN7H65b2GR47LLfqQ4mBLXuAATfjEVCVmhsHYt4gqhsPQy8YUihTKhRaYCNV1xH3HS85RHW69MmBUGosiSiJJfekoQ17UnupsDTzYCH4mZmyTeq3WayJP26ANZMTH3UQRWa3qQCZmj3dfLQN2ZgGU3DgYSgwFQEc9ma2VUV8yb16pHjzsvNw8Q9ckyYfKDxiq3wvGXRGbg8bchdApFxikn1YDAND6LboyQqffTEFG5JXpAp6m6AusA1KXfdKWQqXMPkfu1bbv31th1kJWK4xsrKGzzb8Eg2NxXHMdMiAoiyAMpjzCQFhi2hz9FfdHQ4Vw5xgo5KQHymt8yQ3rPrvZmchDyRtytKcySqNPK6HAg23sBYQTZWp4tscB17UFMubwCn4FxM4G6JyGnsVa4qSECZE4GLenEcnuqACQ8V3TnV1npmEpNf3NEdWkzvtNgM8eFfDWrsQnvgrpk1cz3NyZkjFLseyYw5ZDo"
+            "publicKeyMultibase": "z4sdqEemDXEPUC8cYXXkapMu2y9JiJYkheTBzd5XQnhBkK2wvmPNmSUrmS4kpHP9PkMLJmqoCDbcmZ7PXfVXj6WsfMSbrkBqAXMhGdp5PkptNzjWav5rtyCZ8u7ZbNbC6TyVbkoPsS8Ndbb6KC9FmSVwLcDcexy8o8f15PK8zp35b2xBtFfJHeHzCUB3fwbeX2SEvDJ91R75PeMKYEmdEJtZoNNsWpWAAzw9qXizPFFYhYMddZTFnCTWEx4mKQhapV1JPkurKEfbDADrsGhm36kFs2P7uwMUy5CDe63d56pPZRc1NfJVQ2JVZo3H58jewSdMejFThiu6g4Ep7R2BtxwU8mJ8dWfc5S7KZz6sCESdmqL2wL2LgVsVYbT8pPZyvtzyBnCQEt1c8MzNtRXZT8yY9Hf69jx2UD26nQP22Rmadfow1huSdAdLeh7PiHK3yEvWR66SG7a5shjqtcDwPH172eC97KezMevd3zsNAzNkvhhQ4rLZiNCX3vJQRowbSc7JzPahYa6smyoyYq25BHV9P5bzrfLC7PZjgDVDFUE4dXJxWDEig7uJ71uJuH9j6fbaxxdgmpQgR5dhooLbprGX9eJC9ZaMqdBCXg8AfTUEgA6MjnD17ksrSvhvwZC7JEJX39HiMtc5fBLMhBPdQToTbGvdQvNeeEGJPW4eZRxRriJEFStMQtKLZXYpwaLJecwnLrmLnttQUvFZSn2NkheajKzrxWxrQiHBVDLQqREM9yWdkRtNApyLPkTfH1zZTje8E25oAriLzfftTUeJnFNezobJKnWasjYNJhdusw4aC2Yi5TQP1ZGR6CAsevHQrvXThmnnPPVJHVoNEvbhqx6if3Xsoh7pC3yhTnRWoZDL77VvniXVpCCXrSkHr6LhoGGYX7sVP3dDkgJt8YHJQLHZBSDzcdncqrdo6bhZUWefUm6MZDbUv2A7x1rfgLPaTCYGHVPw99z38n9jwB3qFCwyWL3ky2GX3mdVbCpr7b97yKiRnfMdmJ2auxdHEdQGNG5E6PGSjdWcdf8XnP63VnTsWKPjn6hS1xQEnP7UiPngSmhp3sVWS7yL7iVVArR3Bep5dHnxrFf9efqfuMZj9E76BMB3Z9u4e8bUJfDRCtwqzzeV8vxjkjizhGHiK1rs5anoT7cdV6oCey6J4hj4Sx8c7VQJg9owbUyJPaEPozbzSsg5AGoRBwBfxURxSwHJg85byanLWU8yEQfLbX28EWDEpRAVKLoTmL1sruRNMFnAVxvuu3M6bLsLEfFzCztNQUQLLcb3paounxvSbc2wypQx5XnFexRDXqR6HoSS9qQ5o9VbzaAmxJCYRR4agUbtbuMUei9ZfNgsCUxk3SNwMPVoJsjKV8Kg87X4idSk4VGgranEEZDsydtEic9VCzBZBL7EkdBxBbLo8Gk2umrq4pDvJPqrnAvuM3oTNkx2T6zzjQ26LyFXZ4R5FEkJodghgBx1bLNjdAuWfKbMVaRxoEZ3i9NAYudHudBSkxcPx1RaKepPVjWVfmuZ5NMELN5NpjwManJqBoycaN5HBEekRCDef8FuaQa6DW9ZCPAboThZ5msVYmJvVJftZucMD9Hgi6wpxKNKuMi2wcD7LWxELvuYvidzmWsaPvw84nswkdArXGjipamW43T7rcFbDVQ2a5dWYAwxkxzXEUNU8ZFYG68e3x8CtoSPu8ZibZ7naDqZReyghGVVNCawvYNiA3CLa3VC4v9FVeiSSee6Z26mQC2FhJaqSGAWJ1tk7DRUN2vAK9LJXRG4bRS5CB813GiWJPFZ"
           }
         ],
         "authentication": [
@@ -792,6 +820,9 @@
             "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
           },
           "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
             "type": "DataIntegrityProof",
             "cryptosuite": "eddsa-jcs-2022",
             "created": "2026-01-01T00:00:00Z",
@@ -839,7 +870,7 @@
             "id": "did:web:grade.example#mldsa44-1",
             "type": "Multikey",
             "controller": "did:web:grade.example",
-            "publicKeyMultibase": "z4sds3jnJckKVrdVkoSoZNK9GyFQAjjzba7eGTZhhNCTfMRCavksxRmN6nSsEpDyfbc4BLVwc2KnajniBF3LGnUJbfbsg7fApPEMwhtmLUx5yzkDjmquqsdY3oBF6ZYh6uDraZ7PcVHzfHR7ajbq9RZVLaZFvFeWSk2cRtNj1j2A6qco9f4fzgGwSNX8zfac6MUpJiSEgUHNQh2DJpy6swoyx9asQcU84y4XxX7CBMLoWSHrDQ8yibQhcrsB7ANiNiami2XGhYo8WKa9RyqmnA6jPcvcNwqRqavkDWbLrMNjDfPUoXdFV3WcKfRibKttqGZQvcpBrzNSu2jfDCoXHcYvMo88FdJ93pSEDRmo2KYDs5TT9m7E8tQ1ywAC2Uz3MonP93yVFFDWwaZ9cFyxM8kH4LJfE31cRzFHaWX5JLGzQRKDEuKmbBopR68GqhZLAP7QgAX9KQBXhx8StXR9iLSFSjyAxJgg53uDkqWMsJGuHzoSkj9iJdSSe7BpBpy6JMQiwqdvu5PgdgS5VTQ9XJekjERrSLyT1XcmeroEVrdo77ZDfduSwfkA1D1gC3vnUBxvoqyNnSUubmQo6xwkBL5FdgQNqpWywmNeh6sQQzK9dTdPuMBMtumyZ7jBpv1c5agxfjJSvJiEqJ4HLWruHPewnG7MtTViBMCSJsnjzwUSpQPbLXks4BwGWf599wA2k6c4n2hkq3ZenPfdaf2D3M4Zig7fkuHw7Ay2GH1bQk9Esn7ELFEU84rMNi8RrAyvDxP8u7DSzJBfG3KtVRPFpFnsGJP9Gz2Y4W1AXyEAfGwGdJ4WTrXAshbXt7USac9rtH6TjNu5YKW3hA91NmE3m7Lk3XXjVruyHWtvEgvY49Q1yRPFFphYzfo2prYdw6uwQTzAyf7nzV7AaADyRzz4NLcBMXJ9TXekSXuNwb3t7t9oZBP9TpN7NsqogqMTSyCQ8KmEU9zWDwiwJUFz5dkmbqysGi79zdULu5NKouLeddBDHyVUNuPeSvG94QRuWWm3kqoMVqrDRGUbowpmMAroBSkahaXK5mt4aaARTkfvMCuS8unD5bhFPHFv4vM8PtEBvio984nR3qKDJiiH9AN584vwiGy78K8He3vEcfe4Vmte8LBUWkQH1ETnDuP1wBhRjWrcy7NuNu7UhQSaHKjqC2tzYPRuUqBBSsBgS1QBDQSLtjJStyT2XoqsPPYw85g6anYZBhK7v8rDuUe7oosNcULPrt9Pv6bD6SJEo2vXcUJvcx5M9KHjEPis8B2c8R9kUsd5yWc68A1TfkrvgPiyz5eWB76SCFYgoBiN7H65b2GR47LLfqQ4mBLXuAATfjEVCVmhsHYt4gqhsPQy8YUihTKhRaYCNV1xH3HS85RHW69MmBUGosiSiJJfekoQ17UnupsDTzYCH4mZmyTeq3WayJP26ANZMTH3UQRWa3qQCZmj3dfLQN2ZgGU3DgYSgwFQEc9ma2VUV8yb16pHjzsvNw8Q9ckyYfKDxiq3wvGXRGbg8bchdApFxikn1YDAND6LboyQqffTEFG5JXpAp6m6AusA1KXfdKWQqXMPkfu1bbv31th1kJWK4xsrKGzzb8Eg2NxXHMdMiAoiyAMpjzCQFhi2hz9FfdHQ4Vw5xgo5KQHymt8yQ3rPrvZmchDyRtytKcySqNPK6HAg23sBYQTZWp4tscB17UFMubwCn4FxM4G6JyGnsVa4qSECZE4GLenEcnuqACQ8V3TnV1npmEpNf3NEdWkzvtNgM8eFfDWrsQnvgrpk1cz3NyZkjFLseyYw5ZDo"
+            "publicKeyMultibase": "z4sdqEemDXEPUC8cYXXkapMu2y9JiJYkheTBzd5XQnhBkK2wvmPNmSUrmS4kpHP9PkMLJmqoCDbcmZ7PXfVXj6WsfMSbrkBqAXMhGdp5PkptNzjWav5rtyCZ8u7ZbNbC6TyVbkoPsS8Ndbb6KC9FmSVwLcDcexy8o8f15PK8zp35b2xBtFfJHeHzCUB3fwbeX2SEvDJ91R75PeMKYEmdEJtZoNNsWpWAAzw9qXizPFFYhYMddZTFnCTWEx4mKQhapV1JPkurKEfbDADrsGhm36kFs2P7uwMUy5CDe63d56pPZRc1NfJVQ2JVZo3H58jewSdMejFThiu6g4Ep7R2BtxwU8mJ8dWfc5S7KZz6sCESdmqL2wL2LgVsVYbT8pPZyvtzyBnCQEt1c8MzNtRXZT8yY9Hf69jx2UD26nQP22Rmadfow1huSdAdLeh7PiHK3yEvWR66SG7a5shjqtcDwPH172eC97KezMevd3zsNAzNkvhhQ4rLZiNCX3vJQRowbSc7JzPahYa6smyoyYq25BHV9P5bzrfLC7PZjgDVDFUE4dXJxWDEig7uJ71uJuH9j6fbaxxdgmpQgR5dhooLbprGX9eJC9ZaMqdBCXg8AfTUEgA6MjnD17ksrSvhvwZC7JEJX39HiMtc5fBLMhBPdQToTbGvdQvNeeEGJPW4eZRxRriJEFStMQtKLZXYpwaLJecwnLrmLnttQUvFZSn2NkheajKzrxWxrQiHBVDLQqREM9yWdkRtNApyLPkTfH1zZTje8E25oAriLzfftTUeJnFNezobJKnWasjYNJhdusw4aC2Yi5TQP1ZGR6CAsevHQrvXThmnnPPVJHVoNEvbhqx6if3Xsoh7pC3yhTnRWoZDL77VvniXVpCCXrSkHr6LhoGGYX7sVP3dDkgJt8YHJQLHZBSDzcdncqrdo6bhZUWefUm6MZDbUv2A7x1rfgLPaTCYGHVPw99z38n9jwB3qFCwyWL3ky2GX3mdVbCpr7b97yKiRnfMdmJ2auxdHEdQGNG5E6PGSjdWcdf8XnP63VnTsWKPjn6hS1xQEnP7UiPngSmhp3sVWS7yL7iVVArR3Bep5dHnxrFf9efqfuMZj9E76BMB3Z9u4e8bUJfDRCtwqzzeV8vxjkjizhGHiK1rs5anoT7cdV6oCey6J4hj4Sx8c7VQJg9owbUyJPaEPozbzSsg5AGoRBwBfxURxSwHJg85byanLWU8yEQfLbX28EWDEpRAVKLoTmL1sruRNMFnAVxvuu3M6bLsLEfFzCztNQUQLLcb3paounxvSbc2wypQx5XnFexRDXqR6HoSS9qQ5o9VbzaAmxJCYRR4agUbtbuMUei9ZfNgsCUxk3SNwMPVoJsjKV8Kg87X4idSk4VGgranEEZDsydtEic9VCzBZBL7EkdBxBbLo8Gk2umrq4pDvJPqrnAvuM3oTNkx2T6zzjQ26LyFXZ4R5FEkJodghgBx1bLNjdAuWfKbMVaRxoEZ3i9NAYudHudBSkxcPx1RaKepPVjWVfmuZ5NMELN5NpjwManJqBoycaN5HBEekRCDef8FuaQa6DW9ZCPAboThZ5msVYmJvVJftZucMD9Hgi6wpxKNKuMi2wcD7LWxELvuYvidzmWsaPvw84nswkdArXGjipamW43T7rcFbDVQ2a5dWYAwxkxzXEUNU8ZFYG68e3x8CtoSPu8ZibZ7naDqZReyghGVVNCawvYNiA3CLa3VC4v9FVeiSSee6Z26mQC2FhJaqSGAWJ1tk7DRUN2vAK9LJXRG4bRS5CB813GiWJPFZ"
           }
         ],
         "authentication": [
@@ -877,6 +908,9 @@
             "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
           },
           "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
             "type": "DataIntegrityProof",
             "cryptosuite": "eddsa-jcs-2022",
             "created": "2026-01-01T00:00:00Z",
@@ -924,7 +958,7 @@
             "id": "did:web:grade.example#mldsa44-1",
             "type": "Multikey",
             "controller": "did:web:grade.example",
-            "publicKeyMultibase": "z4sds3jnJckKVrdVkoSoZNK9GyFQAjjzba7eGTZhhNCTfMRCavksxRmN6nSsEpDyfbc4BLVwc2KnajniBF3LGnUJbfbsg7fApPEMwhtmLUx5yzkDjmquqsdY3oBF6ZYh6uDraZ7PcVHzfHR7ajbq9RZVLaZFvFeWSk2cRtNj1j2A6qco9f4fzgGwSNX8zfac6MUpJiSEgUHNQh2DJpy6swoyx9asQcU84y4XxX7CBMLoWSHrDQ8yibQhcrsB7ANiNiami2XGhYo8WKa9RyqmnA6jPcvcNwqRqavkDWbLrMNjDfPUoXdFV3WcKfRibKttqGZQvcpBrzNSu2jfDCoXHcYvMo88FdJ93pSEDRmo2KYDs5TT9m7E8tQ1ywAC2Uz3MonP93yVFFDWwaZ9cFyxM8kH4LJfE31cRzFHaWX5JLGzQRKDEuKmbBopR68GqhZLAP7QgAX9KQBXhx8StXR9iLSFSjyAxJgg53uDkqWMsJGuHzoSkj9iJdSSe7BpBpy6JMQiwqdvu5PgdgS5VTQ9XJekjERrSLyT1XcmeroEVrdo77ZDfduSwfkA1D1gC3vnUBxvoqyNnSUubmQo6xwkBL5FdgQNqpWywmNeh6sQQzK9dTdPuMBMtumyZ7jBpv1c5agxfjJSvJiEqJ4HLWruHPewnG7MtTViBMCSJsnjzwUSpQPbLXks4BwGWf599wA2k6c4n2hkq3ZenPfdaf2D3M4Zig7fkuHw7Ay2GH1bQk9Esn7ELFEU84rMNi8RrAyvDxP8u7DSzJBfG3KtVRPFpFnsGJP9Gz2Y4W1AXyEAfGwGdJ4WTrXAshbXt7USac9rtH6TjNu5YKW3hA91NmE3m7Lk3XXjVruyHWtvEgvY49Q1yRPFFphYzfo2prYdw6uwQTzAyf7nzV7AaADyRzz4NLcBMXJ9TXekSXuNwb3t7t9oZBP9TpN7NsqogqMTSyCQ8KmEU9zWDwiwJUFz5dkmbqysGi79zdULu5NKouLeddBDHyVUNuPeSvG94QRuWWm3kqoMVqrDRGUbowpmMAroBSkahaXK5mt4aaARTkfvMCuS8unD5bhFPHFv4vM8PtEBvio984nR3qKDJiiH9AN584vwiGy78K8He3vEcfe4Vmte8LBUWkQH1ETnDuP1wBhRjWrcy7NuNu7UhQSaHKjqC2tzYPRuUqBBSsBgS1QBDQSLtjJStyT2XoqsPPYw85g6anYZBhK7v8rDuUe7oosNcULPrt9Pv6bD6SJEo2vXcUJvcx5M9KHjEPis8B2c8R9kUsd5yWc68A1TfkrvgPiyz5eWB76SCFYgoBiN7H65b2GR47LLfqQ4mBLXuAATfjEVCVmhsHYt4gqhsPQy8YUihTKhRaYCNV1xH3HS85RHW69MmBUGosiSiJJfekoQ17UnupsDTzYCH4mZmyTeq3WayJP26ANZMTH3UQRWa3qQCZmj3dfLQN2ZgGU3DgYSgwFQEc9ma2VUV8yb16pHjzsvNw8Q9ckyYfKDxiq3wvGXRGbg8bchdApFxikn1YDAND6LboyQqffTEFG5JXpAp6m6AusA1KXfdKWQqXMPkfu1bbv31th1kJWK4xsrKGzzb8Eg2NxXHMdMiAoiyAMpjzCQFhi2hz9FfdHQ4Vw5xgo5KQHymt8yQ3rPrvZmchDyRtytKcySqNPK6HAg23sBYQTZWp4tscB17UFMubwCn4FxM4G6JyGnsVa4qSECZE4GLenEcnuqACQ8V3TnV1npmEpNf3NEdWkzvtNgM8eFfDWrsQnvgrpk1cz3NyZkjFLseyYw5ZDo"
+            "publicKeyMultibase": "z4sdqEemDXEPUC8cYXXkapMu2y9JiJYkheTBzd5XQnhBkK2wvmPNmSUrmS4kpHP9PkMLJmqoCDbcmZ7PXfVXj6WsfMSbrkBqAXMhGdp5PkptNzjWav5rtyCZ8u7ZbNbC6TyVbkoPsS8Ndbb6KC9FmSVwLcDcexy8o8f15PK8zp35b2xBtFfJHeHzCUB3fwbeX2SEvDJ91R75PeMKYEmdEJtZoNNsWpWAAzw9qXizPFFYhYMddZTFnCTWEx4mKQhapV1JPkurKEfbDADrsGhm36kFs2P7uwMUy5CDe63d56pPZRc1NfJVQ2JVZo3H58jewSdMejFThiu6g4Ep7R2BtxwU8mJ8dWfc5S7KZz6sCESdmqL2wL2LgVsVYbT8pPZyvtzyBnCQEt1c8MzNtRXZT8yY9Hf69jx2UD26nQP22Rmadfow1huSdAdLeh7PiHK3yEvWR66SG7a5shjqtcDwPH172eC97KezMevd3zsNAzNkvhhQ4rLZiNCX3vJQRowbSc7JzPahYa6smyoyYq25BHV9P5bzrfLC7PZjgDVDFUE4dXJxWDEig7uJ71uJuH9j6fbaxxdgmpQgR5dhooLbprGX9eJC9ZaMqdBCXg8AfTUEgA6MjnD17ksrSvhvwZC7JEJX39HiMtc5fBLMhBPdQToTbGvdQvNeeEGJPW4eZRxRriJEFStMQtKLZXYpwaLJecwnLrmLnttQUvFZSn2NkheajKzrxWxrQiHBVDLQqREM9yWdkRtNApyLPkTfH1zZTje8E25oAriLzfftTUeJnFNezobJKnWasjYNJhdusw4aC2Yi5TQP1ZGR6CAsevHQrvXThmnnPPVJHVoNEvbhqx6if3Xsoh7pC3yhTnRWoZDL77VvniXVpCCXrSkHr6LhoGGYX7sVP3dDkgJt8YHJQLHZBSDzcdncqrdo6bhZUWefUm6MZDbUv2A7x1rfgLPaTCYGHVPw99z38n9jwB3qFCwyWL3ky2GX3mdVbCpr7b97yKiRnfMdmJ2auxdHEdQGNG5E6PGSjdWcdf8XnP63VnTsWKPjn6hS1xQEnP7UiPngSmhp3sVWS7yL7iVVArR3Bep5dHnxrFf9efqfuMZj9E76BMB3Z9u4e8bUJfDRCtwqzzeV8vxjkjizhGHiK1rs5anoT7cdV6oCey6J4hj4Sx8c7VQJg9owbUyJPaEPozbzSsg5AGoRBwBfxURxSwHJg85byanLWU8yEQfLbX28EWDEpRAVKLoTmL1sruRNMFnAVxvuu3M6bLsLEfFzCztNQUQLLcb3paounxvSbc2wypQx5XnFexRDXqR6HoSS9qQ5o9VbzaAmxJCYRR4agUbtbuMUei9ZfNgsCUxk3SNwMPVoJsjKV8Kg87X4idSk4VGgranEEZDsydtEic9VCzBZBL7EkdBxBbLo8Gk2umrq4pDvJPqrnAvuM3oTNkx2T6zzjQ26LyFXZ4R5FEkJodghgBx1bLNjdAuWfKbMVaRxoEZ3i9NAYudHudBSkxcPx1RaKepPVjWVfmuZ5NMELN5NpjwManJqBoycaN5HBEekRCDef8FuaQa6DW9ZCPAboThZ5msVYmJvVJftZucMD9Hgi6wpxKNKuMi2wcD7LWxELvuYvidzmWsaPvw84nswkdArXGjipamW43T7rcFbDVQ2a5dWYAwxkxzXEUNU8ZFYG68e3x8CtoSPu8ZibZ7naDqZReyghGVVNCawvYNiA3CLa3VC4v9FVeiSSee6Z26mQC2FhJaqSGAWJ1tk7DRUN2vAK9LJXRG4bRS5CB813GiWJPFZ"
           }
         ],
         "authentication": [
@@ -962,6 +996,9 @@
             "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
           },
           "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
             "type": "DataIntegrityProof",
             "cryptosuite": "eddsa-jcs-2022",
             "created": "2026-01-01T00:00:00Z",
@@ -1009,7 +1046,7 @@
             "id": "did:web:grade.example#mldsa44-1",
             "type": "Multikey",
             "controller": "did:web:grade.example",
-            "publicKeyMultibase": "z4sds3jnJckKVrdVkoSoZNK9GyFQAjjzba7eGTZhhNCTfMRCavksxRmN6nSsEpDyfbc4BLVwc2KnajniBF3LGnUJbfbsg7fApPEMwhtmLUx5yzkDjmquqsdY3oBF6ZYh6uDraZ7PcVHzfHR7ajbq9RZVLaZFvFeWSk2cRtNj1j2A6qco9f4fzgGwSNX8zfac6MUpJiSEgUHNQh2DJpy6swoyx9asQcU84y4XxX7CBMLoWSHrDQ8yibQhcrsB7ANiNiami2XGhYo8WKa9RyqmnA6jPcvcNwqRqavkDWbLrMNjDfPUoXdFV3WcKfRibKttqGZQvcpBrzNSu2jfDCoXHcYvMo88FdJ93pSEDRmo2KYDs5TT9m7E8tQ1ywAC2Uz3MonP93yVFFDWwaZ9cFyxM8kH4LJfE31cRzFHaWX5JLGzQRKDEuKmbBopR68GqhZLAP7QgAX9KQBXhx8StXR9iLSFSjyAxJgg53uDkqWMsJGuHzoSkj9iJdSSe7BpBpy6JMQiwqdvu5PgdgS5VTQ9XJekjERrSLyT1XcmeroEVrdo77ZDfduSwfkA1D1gC3vnUBxvoqyNnSUubmQo6xwkBL5FdgQNqpWywmNeh6sQQzK9dTdPuMBMtumyZ7jBpv1c5agxfjJSvJiEqJ4HLWruHPewnG7MtTViBMCSJsnjzwUSpQPbLXks4BwGWf599wA2k6c4n2hkq3ZenPfdaf2D3M4Zig7fkuHw7Ay2GH1bQk9Esn7ELFEU84rMNi8RrAyvDxP8u7DSzJBfG3KtVRPFpFnsGJP9Gz2Y4W1AXyEAfGwGdJ4WTrXAshbXt7USac9rtH6TjNu5YKW3hA91NmE3m7Lk3XXjVruyHWtvEgvY49Q1yRPFFphYzfo2prYdw6uwQTzAyf7nzV7AaADyRzz4NLcBMXJ9TXekSXuNwb3t7t9oZBP9TpN7NsqogqMTSyCQ8KmEU9zWDwiwJUFz5dkmbqysGi79zdULu5NKouLeddBDHyVUNuPeSvG94QRuWWm3kqoMVqrDRGUbowpmMAroBSkahaXK5mt4aaARTkfvMCuS8unD5bhFPHFv4vM8PtEBvio984nR3qKDJiiH9AN584vwiGy78K8He3vEcfe4Vmte8LBUWkQH1ETnDuP1wBhRjWrcy7NuNu7UhQSaHKjqC2tzYPRuUqBBSsBgS1QBDQSLtjJStyT2XoqsPPYw85g6anYZBhK7v8rDuUe7oosNcULPrt9Pv6bD6SJEo2vXcUJvcx5M9KHjEPis8B2c8R9kUsd5yWc68A1TfkrvgPiyz5eWB76SCFYgoBiN7H65b2GR47LLfqQ4mBLXuAATfjEVCVmhsHYt4gqhsPQy8YUihTKhRaYCNV1xH3HS85RHW69MmBUGosiSiJJfekoQ17UnupsDTzYCH4mZmyTeq3WayJP26ANZMTH3UQRWa3qQCZmj3dfLQN2ZgGU3DgYSgwFQEc9ma2VUV8yb16pHjzsvNw8Q9ckyYfKDxiq3wvGXRGbg8bchdApFxikn1YDAND6LboyQqffTEFG5JXpAp6m6AusA1KXfdKWQqXMPkfu1bbv31th1kJWK4xsrKGzzb8Eg2NxXHMdMiAoiyAMpjzCQFhi2hz9FfdHQ4Vw5xgo5KQHymt8yQ3rPrvZmchDyRtytKcySqNPK6HAg23sBYQTZWp4tscB17UFMubwCn4FxM4G6JyGnsVa4qSECZE4GLenEcnuqACQ8V3TnV1npmEpNf3NEdWkzvtNgM8eFfDWrsQnvgrpk1cz3NyZkjFLseyYw5ZDo"
+            "publicKeyMultibase": "z4sdqEemDXEPUC8cYXXkapMu2y9JiJYkheTBzd5XQnhBkK2wvmPNmSUrmS4kpHP9PkMLJmqoCDbcmZ7PXfVXj6WsfMSbrkBqAXMhGdp5PkptNzjWav5rtyCZ8u7ZbNbC6TyVbkoPsS8Ndbb6KC9FmSVwLcDcexy8o8f15PK8zp35b2xBtFfJHeHzCUB3fwbeX2SEvDJ91R75PeMKYEmdEJtZoNNsWpWAAzw9qXizPFFYhYMddZTFnCTWEx4mKQhapV1JPkurKEfbDADrsGhm36kFs2P7uwMUy5CDe63d56pPZRc1NfJVQ2JVZo3H58jewSdMejFThiu6g4Ep7R2BtxwU8mJ8dWfc5S7KZz6sCESdmqL2wL2LgVsVYbT8pPZyvtzyBnCQEt1c8MzNtRXZT8yY9Hf69jx2UD26nQP22Rmadfow1huSdAdLeh7PiHK3yEvWR66SG7a5shjqtcDwPH172eC97KezMevd3zsNAzNkvhhQ4rLZiNCX3vJQRowbSc7JzPahYa6smyoyYq25BHV9P5bzrfLC7PZjgDVDFUE4dXJxWDEig7uJ71uJuH9j6fbaxxdgmpQgR5dhooLbprGX9eJC9ZaMqdBCXg8AfTUEgA6MjnD17ksrSvhvwZC7JEJX39HiMtc5fBLMhBPdQToTbGvdQvNeeEGJPW4eZRxRriJEFStMQtKLZXYpwaLJecwnLrmLnttQUvFZSn2NkheajKzrxWxrQiHBVDLQqREM9yWdkRtNApyLPkTfH1zZTje8E25oAriLzfftTUeJnFNezobJKnWasjYNJhdusw4aC2Yi5TQP1ZGR6CAsevHQrvXThmnnPPVJHVoNEvbhqx6if3Xsoh7pC3yhTnRWoZDL77VvniXVpCCXrSkHr6LhoGGYX7sVP3dDkgJt8YHJQLHZBSDzcdncqrdo6bhZUWefUm6MZDbUv2A7x1rfgLPaTCYGHVPw99z38n9jwB3qFCwyWL3ky2GX3mdVbCpr7b97yKiRnfMdmJ2auxdHEdQGNG5E6PGSjdWcdf8XnP63VnTsWKPjn6hS1xQEnP7UiPngSmhp3sVWS7yL7iVVArR3Bep5dHnxrFf9efqfuMZj9E76BMB3Z9u4e8bUJfDRCtwqzzeV8vxjkjizhGHiK1rs5anoT7cdV6oCey6J4hj4Sx8c7VQJg9owbUyJPaEPozbzSsg5AGoRBwBfxURxSwHJg85byanLWU8yEQfLbX28EWDEpRAVKLoTmL1sruRNMFnAVxvuu3M6bLsLEfFzCztNQUQLLcb3paounxvSbc2wypQx5XnFexRDXqR6HoSS9qQ5o9VbzaAmxJCYRR4agUbtbuMUei9ZfNgsCUxk3SNwMPVoJsjKV8Kg87X4idSk4VGgranEEZDsydtEic9VCzBZBL7EkdBxBbLo8Gk2umrq4pDvJPqrnAvuM3oTNkx2T6zzjQ26LyFXZ4R5FEkJodghgBx1bLNjdAuWfKbMVaRxoEZ3i9NAYudHudBSkxcPx1RaKepPVjWVfmuZ5NMELN5NpjwManJqBoycaN5HBEekRCDef8FuaQa6DW9ZCPAboThZ5msVYmJvVJftZucMD9Hgi6wpxKNKuMi2wcD7LWxELvuYvidzmWsaPvw84nswkdArXGjipamW43T7rcFbDVQ2a5dWYAwxkxzXEUNU8ZFYG68e3x8CtoSPu8ZibZ7naDqZReyghGVVNCawvYNiA3CLa3VC4v9FVeiSSee6Z26mQC2FhJaqSGAWJ1tk7DRUN2vAK9LJXRG4bRS5CB813GiWJPFZ"
           }
         ],
         "authentication": [
@@ -1047,6 +1084,9 @@
             "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
           },
           "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
             "type": "DataIntegrityProof",
             "cryptosuite": "eddsa-jcs-2022",
             "created": "2026-01-01T00:00:00Z",
@@ -1094,7 +1134,7 @@
             "id": "did:web:grade.example#mldsa44-1",
             "type": "Multikey",
             "controller": "did:web:grade.example",
-            "publicKeyMultibase": "z4sds3jnJckKVrdVkoSoZNK9GyFQAjjzba7eGTZhhNCTfMRCavksxRmN6nSsEpDyfbc4BLVwc2KnajniBF3LGnUJbfbsg7fApPEMwhtmLUx5yzkDjmquqsdY3oBF6ZYh6uDraZ7PcVHzfHR7ajbq9RZVLaZFvFeWSk2cRtNj1j2A6qco9f4fzgGwSNX8zfac6MUpJiSEgUHNQh2DJpy6swoyx9asQcU84y4XxX7CBMLoWSHrDQ8yibQhcrsB7ANiNiami2XGhYo8WKa9RyqmnA6jPcvcNwqRqavkDWbLrMNjDfPUoXdFV3WcKfRibKttqGZQvcpBrzNSu2jfDCoXHcYvMo88FdJ93pSEDRmo2KYDs5TT9m7E8tQ1ywAC2Uz3MonP93yVFFDWwaZ9cFyxM8kH4LJfE31cRzFHaWX5JLGzQRKDEuKmbBopR68GqhZLAP7QgAX9KQBXhx8StXR9iLSFSjyAxJgg53uDkqWMsJGuHzoSkj9iJdSSe7BpBpy6JMQiwqdvu5PgdgS5VTQ9XJekjERrSLyT1XcmeroEVrdo77ZDfduSwfkA1D1gC3vnUBxvoqyNnSUubmQo6xwkBL5FdgQNqpWywmNeh6sQQzK9dTdPuMBMtumyZ7jBpv1c5agxfjJSvJiEqJ4HLWruHPewnG7MtTViBMCSJsnjzwUSpQPbLXks4BwGWf599wA2k6c4n2hkq3ZenPfdaf2D3M4Zig7fkuHw7Ay2GH1bQk9Esn7ELFEU84rMNi8RrAyvDxP8u7DSzJBfG3KtVRPFpFnsGJP9Gz2Y4W1AXyEAfGwGdJ4WTrXAshbXt7USac9rtH6TjNu5YKW3hA91NmE3m7Lk3XXjVruyHWtvEgvY49Q1yRPFFphYzfo2prYdw6uwQTzAyf7nzV7AaADyRzz4NLcBMXJ9TXekSXuNwb3t7t9oZBP9TpN7NsqogqMTSyCQ8KmEU9zWDwiwJUFz5dkmbqysGi79zdULu5NKouLeddBDHyVUNuPeSvG94QRuWWm3kqoMVqrDRGUbowpmMAroBSkahaXK5mt4aaARTkfvMCuS8unD5bhFPHFv4vM8PtEBvio984nR3qKDJiiH9AN584vwiGy78K8He3vEcfe4Vmte8LBUWkQH1ETnDuP1wBhRjWrcy7NuNu7UhQSaHKjqC2tzYPRuUqBBSsBgS1QBDQSLtjJStyT2XoqsPPYw85g6anYZBhK7v8rDuUe7oosNcULPrt9Pv6bD6SJEo2vXcUJvcx5M9KHjEPis8B2c8R9kUsd5yWc68A1TfkrvgPiyz5eWB76SCFYgoBiN7H65b2GR47LLfqQ4mBLXuAATfjEVCVmhsHYt4gqhsPQy8YUihTKhRaYCNV1xH3HS85RHW69MmBUGosiSiJJfekoQ17UnupsDTzYCH4mZmyTeq3WayJP26ANZMTH3UQRWa3qQCZmj3dfLQN2ZgGU3DgYSgwFQEc9ma2VUV8yb16pHjzsvNw8Q9ckyYfKDxiq3wvGXRGbg8bchdApFxikn1YDAND6LboyQqffTEFG5JXpAp6m6AusA1KXfdKWQqXMPkfu1bbv31th1kJWK4xsrKGzzb8Eg2NxXHMdMiAoiyAMpjzCQFhi2hz9FfdHQ4Vw5xgo5KQHymt8yQ3rPrvZmchDyRtytKcySqNPK6HAg23sBYQTZWp4tscB17UFMubwCn4FxM4G6JyGnsVa4qSECZE4GLenEcnuqACQ8V3TnV1npmEpNf3NEdWkzvtNgM8eFfDWrsQnvgrpk1cz3NyZkjFLseyYw5ZDo"
+            "publicKeyMultibase": "z4sdqEemDXEPUC8cYXXkapMu2y9JiJYkheTBzd5XQnhBkK2wvmPNmSUrmS4kpHP9PkMLJmqoCDbcmZ7PXfVXj6WsfMSbrkBqAXMhGdp5PkptNzjWav5rtyCZ8u7ZbNbC6TyVbkoPsS8Ndbb6KC9FmSVwLcDcexy8o8f15PK8zp35b2xBtFfJHeHzCUB3fwbeX2SEvDJ91R75PeMKYEmdEJtZoNNsWpWAAzw9qXizPFFYhYMddZTFnCTWEx4mKQhapV1JPkurKEfbDADrsGhm36kFs2P7uwMUy5CDe63d56pPZRc1NfJVQ2JVZo3H58jewSdMejFThiu6g4Ep7R2BtxwU8mJ8dWfc5S7KZz6sCESdmqL2wL2LgVsVYbT8pPZyvtzyBnCQEt1c8MzNtRXZT8yY9Hf69jx2UD26nQP22Rmadfow1huSdAdLeh7PiHK3yEvWR66SG7a5shjqtcDwPH172eC97KezMevd3zsNAzNkvhhQ4rLZiNCX3vJQRowbSc7JzPahYa6smyoyYq25BHV9P5bzrfLC7PZjgDVDFUE4dXJxWDEig7uJ71uJuH9j6fbaxxdgmpQgR5dhooLbprGX9eJC9ZaMqdBCXg8AfTUEgA6MjnD17ksrSvhvwZC7JEJX39HiMtc5fBLMhBPdQToTbGvdQvNeeEGJPW4eZRxRriJEFStMQtKLZXYpwaLJecwnLrmLnttQUvFZSn2NkheajKzrxWxrQiHBVDLQqREM9yWdkRtNApyLPkTfH1zZTje8E25oAriLzfftTUeJnFNezobJKnWasjYNJhdusw4aC2Yi5TQP1ZGR6CAsevHQrvXThmnnPPVJHVoNEvbhqx6if3Xsoh7pC3yhTnRWoZDL77VvniXVpCCXrSkHr6LhoGGYX7sVP3dDkgJt8YHJQLHZBSDzcdncqrdo6bhZUWefUm6MZDbUv2A7x1rfgLPaTCYGHVPw99z38n9jwB3qFCwyWL3ky2GX3mdVbCpr7b97yKiRnfMdmJ2auxdHEdQGNG5E6PGSjdWcdf8XnP63VnTsWKPjn6hS1xQEnP7UiPngSmhp3sVWS7yL7iVVArR3Bep5dHnxrFf9efqfuMZj9E76BMB3Z9u4e8bUJfDRCtwqzzeV8vxjkjizhGHiK1rs5anoT7cdV6oCey6J4hj4Sx8c7VQJg9owbUyJPaEPozbzSsg5AGoRBwBfxURxSwHJg85byanLWU8yEQfLbX28EWDEpRAVKLoTmL1sruRNMFnAVxvuu3M6bLsLEfFzCztNQUQLLcb3paounxvSbc2wypQx5XnFexRDXqR6HoSS9qQ5o9VbzaAmxJCYRR4agUbtbuMUei9ZfNgsCUxk3SNwMPVoJsjKV8Kg87X4idSk4VGgranEEZDsydtEic9VCzBZBL7EkdBxBbLo8Gk2umrq4pDvJPqrnAvuM3oTNkx2T6zzjQ26LyFXZ4R5FEkJodghgBx1bLNjdAuWfKbMVaRxoEZ3i9NAYudHudBSkxcPx1RaKepPVjWVfmuZ5NMELN5NpjwManJqBoycaN5HBEekRCDef8FuaQa6DW9ZCPAboThZ5msVYmJvVJftZucMD9Hgi6wpxKNKuMi2wcD7LWxELvuYvidzmWsaPvw84nswkdArXGjipamW43T7rcFbDVQ2a5dWYAwxkxzXEUNU8ZFYG68e3x8CtoSPu8ZibZ7naDqZReyghGVVNCawvYNiA3CLa3VC4v9FVeiSSee6Z26mQC2FhJaqSGAWJ1tk7DRUN2vAK9LJXRG4bRS5CB813GiWJPFZ"
           }
         ],
         "authentication": [
@@ -1132,6 +1172,9 @@
             "encodedList": "uH4sIAAAAAAAC_2NgGAWjYBSMVAAALq-17wAEAAA"
           },
           "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
             "type": "DataIntegrityProof",
             "cryptosuite": "eddsa-jcs-2022",
             "created": "2026-01-01T00:00:00Z",
@@ -1179,7 +1222,7 @@
             "id": "did:web:grade.example#mldsa44-1",
             "type": "Multikey",
             "controller": "did:web:grade.example",
-            "publicKeyMultibase": "z4sds3jnJckKVrdVkoSoZNK9GyFQAjjzba7eGTZhhNCTfMRCavksxRmN6nSsEpDyfbc4BLVwc2KnajniBF3LGnUJbfbsg7fApPEMwhtmLUx5yzkDjmquqsdY3oBF6ZYh6uDraZ7PcVHzfHR7ajbq9RZVLaZFvFeWSk2cRtNj1j2A6qco9f4fzgGwSNX8zfac6MUpJiSEgUHNQh2DJpy6swoyx9asQcU84y4XxX7CBMLoWSHrDQ8yibQhcrsB7ANiNiami2XGhYo8WKa9RyqmnA6jPcvcNwqRqavkDWbLrMNjDfPUoXdFV3WcKfRibKttqGZQvcpBrzNSu2jfDCoXHcYvMo88FdJ93pSEDRmo2KYDs5TT9m7E8tQ1ywAC2Uz3MonP93yVFFDWwaZ9cFyxM8kH4LJfE31cRzFHaWX5JLGzQRKDEuKmbBopR68GqhZLAP7QgAX9KQBXhx8StXR9iLSFSjyAxJgg53uDkqWMsJGuHzoSkj9iJdSSe7BpBpy6JMQiwqdvu5PgdgS5VTQ9XJekjERrSLyT1XcmeroEVrdo77ZDfduSwfkA1D1gC3vnUBxvoqyNnSUubmQo6xwkBL5FdgQNqpWywmNeh6sQQzK9dTdPuMBMtumyZ7jBpv1c5agxfjJSvJiEqJ4HLWruHPewnG7MtTViBMCSJsnjzwUSpQPbLXks4BwGWf599wA2k6c4n2hkq3ZenPfdaf2D3M4Zig7fkuHw7Ay2GH1bQk9Esn7ELFEU84rMNi8RrAyvDxP8u7DSzJBfG3KtVRPFpFnsGJP9Gz2Y4W1AXyEAfGwGdJ4WTrXAshbXt7USac9rtH6TjNu5YKW3hA91NmE3m7Lk3XXjVruyHWtvEgvY49Q1yRPFFphYzfo2prYdw6uwQTzAyf7nzV7AaADyRzz4NLcBMXJ9TXekSXuNwb3t7t9oZBP9TpN7NsqogqMTSyCQ8KmEU9zWDwiwJUFz5dkmbqysGi79zdULu5NKouLeddBDHyVUNuPeSvG94QRuWWm3kqoMVqrDRGUbowpmMAroBSkahaXK5mt4aaARTkfvMCuS8unD5bhFPHFv4vM8PtEBvio984nR3qKDJiiH9AN584vwiGy78K8He3vEcfe4Vmte8LBUWkQH1ETnDuP1wBhRjWrcy7NuNu7UhQSaHKjqC2tzYPRuUqBBSsBgS1QBDQSLtjJStyT2XoqsPPYw85g6anYZBhK7v8rDuUe7oosNcULPrt9Pv6bD6SJEo2vXcUJvcx5M9KHjEPis8B2c8R9kUsd5yWc68A1TfkrvgPiyz5eWB76SCFYgoBiN7H65b2GR47LLfqQ4mBLXuAATfjEVCVmhsHYt4gqhsPQy8YUihTKhRaYCNV1xH3HS85RHW69MmBUGosiSiJJfekoQ17UnupsDTzYCH4mZmyTeq3WayJP26ANZMTH3UQRWa3qQCZmj3dfLQN2ZgGU3DgYSgwFQEc9ma2VUV8yb16pHjzsvNw8Q9ckyYfKDxiq3wvGXRGbg8bchdApFxikn1YDAND6LboyQqffTEFG5JXpAp6m6AusA1KXfdKWQqXMPkfu1bbv31th1kJWK4xsrKGzzb8Eg2NxXHMdMiAoiyAMpjzCQFhi2hz9FfdHQ4Vw5xgo5KQHymt8yQ3rPrvZmchDyRtytKcySqNPK6HAg23sBYQTZWp4tscB17UFMubwCn4FxM4G6JyGnsVa4qSECZE4GLenEcnuqACQ8V3TnV1npmEpNf3NEdWkzvtNgM8eFfDWrsQnvgrpk1cz3NyZkjFLseyYw5ZDo"
+            "publicKeyMultibase": "z4sdqEemDXEPUC8cYXXkapMu2y9JiJYkheTBzd5XQnhBkK2wvmPNmSUrmS4kpHP9PkMLJmqoCDbcmZ7PXfVXj6WsfMSbrkBqAXMhGdp5PkptNzjWav5rtyCZ8u7ZbNbC6TyVbkoPsS8Ndbb6KC9FmSVwLcDcexy8o8f15PK8zp35b2xBtFfJHeHzCUB3fwbeX2SEvDJ91R75PeMKYEmdEJtZoNNsWpWAAzw9qXizPFFYhYMddZTFnCTWEx4mKQhapV1JPkurKEfbDADrsGhm36kFs2P7uwMUy5CDe63d56pPZRc1NfJVQ2JVZo3H58jewSdMejFThiu6g4Ep7R2BtxwU8mJ8dWfc5S7KZz6sCESdmqL2wL2LgVsVYbT8pPZyvtzyBnCQEt1c8MzNtRXZT8yY9Hf69jx2UD26nQP22Rmadfow1huSdAdLeh7PiHK3yEvWR66SG7a5shjqtcDwPH172eC97KezMevd3zsNAzNkvhhQ4rLZiNCX3vJQRowbSc7JzPahYa6smyoyYq25BHV9P5bzrfLC7PZjgDVDFUE4dXJxWDEig7uJ71uJuH9j6fbaxxdgmpQgR5dhooLbprGX9eJC9ZaMqdBCXg8AfTUEgA6MjnD17ksrSvhvwZC7JEJX39HiMtc5fBLMhBPdQToTbGvdQvNeeEGJPW4eZRxRriJEFStMQtKLZXYpwaLJecwnLrmLnttQUvFZSn2NkheajKzrxWxrQiHBVDLQqREM9yWdkRtNApyLPkTfH1zZTje8E25oAriLzfftTUeJnFNezobJKnWasjYNJhdusw4aC2Yi5TQP1ZGR6CAsevHQrvXThmnnPPVJHVoNEvbhqx6if3Xsoh7pC3yhTnRWoZDL77VvniXVpCCXrSkHr6LhoGGYX7sVP3dDkgJt8YHJQLHZBSDzcdncqrdo6bhZUWefUm6MZDbUv2A7x1rfgLPaTCYGHVPw99z38n9jwB3qFCwyWL3ky2GX3mdVbCpr7b97yKiRnfMdmJ2auxdHEdQGNG5E6PGSjdWcdf8XnP63VnTsWKPjn6hS1xQEnP7UiPngSmhp3sVWS7yL7iVVArR3Bep5dHnxrFf9efqfuMZj9E76BMB3Z9u4e8bUJfDRCtwqzzeV8vxjkjizhGHiK1rs5anoT7cdV6oCey6J4hj4Sx8c7VQJg9owbUyJPaEPozbzSsg5AGoRBwBfxURxSwHJg85byanLWU8yEQfLbX28EWDEpRAVKLoTmL1sruRNMFnAVxvuu3M6bLsLEfFzCztNQUQLLcb3paounxvSbc2wypQx5XnFexRDXqR6HoSS9qQ5o9VbzaAmxJCYRR4agUbtbuMUei9ZfNgsCUxk3SNwMPVoJsjKV8Kg87X4idSk4VGgranEEZDsydtEic9VCzBZBL7EkdBxBbLo8Gk2umrq4pDvJPqrnAvuM3oTNkx2T6zzjQ26LyFXZ4R5FEkJodghgBx1bLNjdAuWfKbMVaRxoEZ3i9NAYudHudBSkxcPx1RaKepPVjWVfmuZ5NMELN5NpjwManJqBoycaN5HBEekRCDef8FuaQa6DW9ZCPAboThZ5msVYmJvVJftZucMD9Hgi6wpxKNKuMi2wcD7LWxELvuYvidzmWsaPvw84nswkdArXGjipamW43T7rcFbDVQ2a5dWYAwxkxzXEUNU8ZFYG68e3x8CtoSPu8ZibZ7naDqZReyghGVVNCawvYNiA3CLa3VC4v9FVeiSSee6Z26mQC2FhJaqSGAWJ1tk7DRUN2vAK9LJXRG4bRS5CB813GiWJPFZ"
           }
         ],
         "authentication": [
@@ -1236,7 +1279,7 @@
             "id": "did:web:grade.example#mldsa44-1",
             "type": "Multikey",
             "controller": "did:web:grade.example",
-            "publicKeyMultibase": "z4sds3jnJckKVrdVkoSoZNK9GyFQAjjzba7eGTZhhNCTfMRCavksxRmN6nSsEpDyfbc4BLVwc2KnajniBF3LGnUJbfbsg7fApPEMwhtmLUx5yzkDjmquqsdY3oBF6ZYh6uDraZ7PcVHzfHR7ajbq9RZVLaZFvFeWSk2cRtNj1j2A6qco9f4fzgGwSNX8zfac6MUpJiSEgUHNQh2DJpy6swoyx9asQcU84y4XxX7CBMLoWSHrDQ8yibQhcrsB7ANiNiami2XGhYo8WKa9RyqmnA6jPcvcNwqRqavkDWbLrMNjDfPUoXdFV3WcKfRibKttqGZQvcpBrzNSu2jfDCoXHcYvMo88FdJ93pSEDRmo2KYDs5TT9m7E8tQ1ywAC2Uz3MonP93yVFFDWwaZ9cFyxM8kH4LJfE31cRzFHaWX5JLGzQRKDEuKmbBopR68GqhZLAP7QgAX9KQBXhx8StXR9iLSFSjyAxJgg53uDkqWMsJGuHzoSkj9iJdSSe7BpBpy6JMQiwqdvu5PgdgS5VTQ9XJekjERrSLyT1XcmeroEVrdo77ZDfduSwfkA1D1gC3vnUBxvoqyNnSUubmQo6xwkBL5FdgQNqpWywmNeh6sQQzK9dTdPuMBMtumyZ7jBpv1c5agxfjJSvJiEqJ4HLWruHPewnG7MtTViBMCSJsnjzwUSpQPbLXks4BwGWf599wA2k6c4n2hkq3ZenPfdaf2D3M4Zig7fkuHw7Ay2GH1bQk9Esn7ELFEU84rMNi8RrAyvDxP8u7DSzJBfG3KtVRPFpFnsGJP9Gz2Y4W1AXyEAfGwGdJ4WTrXAshbXt7USac9rtH6TjNu5YKW3hA91NmE3m7Lk3XXjVruyHWtvEgvY49Q1yRPFFphYzfo2prYdw6uwQTzAyf7nzV7AaADyRzz4NLcBMXJ9TXekSXuNwb3t7t9oZBP9TpN7NsqogqMTSyCQ8KmEU9zWDwiwJUFz5dkmbqysGi79zdULu5NKouLeddBDHyVUNuPeSvG94QRuWWm3kqoMVqrDRGUbowpmMAroBSkahaXK5mt4aaARTkfvMCuS8unD5bhFPHFv4vM8PtEBvio984nR3qKDJiiH9AN584vwiGy78K8He3vEcfe4Vmte8LBUWkQH1ETnDuP1wBhRjWrcy7NuNu7UhQSaHKjqC2tzYPRuUqBBSsBgS1QBDQSLtjJStyT2XoqsPPYw85g6anYZBhK7v8rDuUe7oosNcULPrt9Pv6bD6SJEo2vXcUJvcx5M9KHjEPis8B2c8R9kUsd5yWc68A1TfkrvgPiyz5eWB76SCFYgoBiN7H65b2GR47LLfqQ4mBLXuAATfjEVCVmhsHYt4gqhsPQy8YUihTKhRaYCNV1xH3HS85RHW69MmBUGosiSiJJfekoQ17UnupsDTzYCH4mZmyTeq3WayJP26ANZMTH3UQRWa3qQCZmj3dfLQN2ZgGU3DgYSgwFQEc9ma2VUV8yb16pHjzsvNw8Q9ckyYfKDxiq3wvGXRGbg8bchdApFxikn1YDAND6LboyQqffTEFG5JXpAp6m6AusA1KXfdKWQqXMPkfu1bbv31th1kJWK4xsrKGzzb8Eg2NxXHMdMiAoiyAMpjzCQFhi2hz9FfdHQ4Vw5xgo5KQHymt8yQ3rPrvZmchDyRtytKcySqNPK6HAg23sBYQTZWp4tscB17UFMubwCn4FxM4G6JyGnsVa4qSECZE4GLenEcnuqACQ8V3TnV1npmEpNf3NEdWkzvtNgM8eFfDWrsQnvgrpk1cz3NyZkjFLseyYw5ZDo"
+            "publicKeyMultibase": "z4sdqEemDXEPUC8cYXXkapMu2y9JiJYkheTBzd5XQnhBkK2wvmPNmSUrmS4kpHP9PkMLJmqoCDbcmZ7PXfVXj6WsfMSbrkBqAXMhGdp5PkptNzjWav5rtyCZ8u7ZbNbC6TyVbkoPsS8Ndbb6KC9FmSVwLcDcexy8o8f15PK8zp35b2xBtFfJHeHzCUB3fwbeX2SEvDJ91R75PeMKYEmdEJtZoNNsWpWAAzw9qXizPFFYhYMddZTFnCTWEx4mKQhapV1JPkurKEfbDADrsGhm36kFs2P7uwMUy5CDe63d56pPZRc1NfJVQ2JVZo3H58jewSdMejFThiu6g4Ep7R2BtxwU8mJ8dWfc5S7KZz6sCESdmqL2wL2LgVsVYbT8pPZyvtzyBnCQEt1c8MzNtRXZT8yY9Hf69jx2UD26nQP22Rmadfow1huSdAdLeh7PiHK3yEvWR66SG7a5shjqtcDwPH172eC97KezMevd3zsNAzNkvhhQ4rLZiNCX3vJQRowbSc7JzPahYa6smyoyYq25BHV9P5bzrfLC7PZjgDVDFUE4dXJxWDEig7uJ71uJuH9j6fbaxxdgmpQgR5dhooLbprGX9eJC9ZaMqdBCXg8AfTUEgA6MjnD17ksrSvhvwZC7JEJX39HiMtc5fBLMhBPdQToTbGvdQvNeeEGJPW4eZRxRriJEFStMQtKLZXYpwaLJecwnLrmLnttQUvFZSn2NkheajKzrxWxrQiHBVDLQqREM9yWdkRtNApyLPkTfH1zZTje8E25oAriLzfftTUeJnFNezobJKnWasjYNJhdusw4aC2Yi5TQP1ZGR6CAsevHQrvXThmnnPPVJHVoNEvbhqx6if3Xsoh7pC3yhTnRWoZDL77VvniXVpCCXrSkHr6LhoGGYX7sVP3dDkgJt8YHJQLHZBSDzcdncqrdo6bhZUWefUm6MZDbUv2A7x1rfgLPaTCYGHVPw99z38n9jwB3qFCwyWL3ky2GX3mdVbCpr7b97yKiRnfMdmJ2auxdHEdQGNG5E6PGSjdWcdf8XnP63VnTsWKPjn6hS1xQEnP7UiPngSmhp3sVWS7yL7iVVArR3Bep5dHnxrFf9efqfuMZj9E76BMB3Z9u4e8bUJfDRCtwqzzeV8vxjkjizhGHiK1rs5anoT7cdV6oCey6J4hj4Sx8c7VQJg9owbUyJPaEPozbzSsg5AGoRBwBfxURxSwHJg85byanLWU8yEQfLbX28EWDEpRAVKLoTmL1sruRNMFnAVxvuu3M6bLsLEfFzCztNQUQLLcb3paounxvSbc2wypQx5XnFexRDXqR6HoSS9qQ5o9VbzaAmxJCYRR4agUbtbuMUei9ZfNgsCUxk3SNwMPVoJsjKV8Kg87X4idSk4VGgranEEZDsydtEic9VCzBZBL7EkdBxBbLo8Gk2umrq4pDvJPqrnAvuM3oTNkx2T6zzjQ26LyFXZ4R5FEkJodghgBx1bLNjdAuWfKbMVaRxoEZ3i9NAYudHudBSkxcPx1RaKepPVjWVfmuZ5NMELN5NpjwManJqBoycaN5HBEekRCDef8FuaQa6DW9ZCPAboThZ5msVYmJvVJftZucMD9Hgi6wpxKNKuMi2wcD7LWxELvuYvidzmWsaPvw84nswkdArXGjipamW43T7rcFbDVQ2a5dWYAwxkxzXEUNU8ZFYG68e3x8CtoSPu8ZibZ7naDqZReyghGVVNCawvYNiA3CLa3VC4v9FVeiSSee6Z26mQC2FhJaqSGAWJ1tk7DRUN2vAK9LJXRG4bRS5CB813GiWJPFZ"
           }
         ],
         "authentication": [
@@ -1274,6 +1317,9 @@
             "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
           },
           "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
             "type": "DataIntegrityProof",
             "cryptosuite": "eddsa-jcs-2022",
             "created": "2026-01-01T00:00:00Z",
@@ -1344,7 +1390,7 @@
             "id": "did:web:grade.example#mldsa44-1",
             "type": "Multikey",
             "controller": "did:web:grade.example",
-            "publicKeyMultibase": "z4sds3jnJckKVrdVkoSoZNK9GyFQAjjzba7eGTZhhNCTfMRCavksxRmN6nSsEpDyfbc4BLVwc2KnajniBF3LGnUJbfbsg7fApPEMwhtmLUx5yzkDjmquqsdY3oBF6ZYh6uDraZ7PcVHzfHR7ajbq9RZVLaZFvFeWSk2cRtNj1j2A6qco9f4fzgGwSNX8zfac6MUpJiSEgUHNQh2DJpy6swoyx9asQcU84y4XxX7CBMLoWSHrDQ8yibQhcrsB7ANiNiami2XGhYo8WKa9RyqmnA6jPcvcNwqRqavkDWbLrMNjDfPUoXdFV3WcKfRibKttqGZQvcpBrzNSu2jfDCoXHcYvMo88FdJ93pSEDRmo2KYDs5TT9m7E8tQ1ywAC2Uz3MonP93yVFFDWwaZ9cFyxM8kH4LJfE31cRzFHaWX5JLGzQRKDEuKmbBopR68GqhZLAP7QgAX9KQBXhx8StXR9iLSFSjyAxJgg53uDkqWMsJGuHzoSkj9iJdSSe7BpBpy6JMQiwqdvu5PgdgS5VTQ9XJekjERrSLyT1XcmeroEVrdo77ZDfduSwfkA1D1gC3vnUBxvoqyNnSUubmQo6xwkBL5FdgQNqpWywmNeh6sQQzK9dTdPuMBMtumyZ7jBpv1c5agxfjJSvJiEqJ4HLWruHPewnG7MtTViBMCSJsnjzwUSpQPbLXks4BwGWf599wA2k6c4n2hkq3ZenPfdaf2D3M4Zig7fkuHw7Ay2GH1bQk9Esn7ELFEU84rMNi8RrAyvDxP8u7DSzJBfG3KtVRPFpFnsGJP9Gz2Y4W1AXyEAfGwGdJ4WTrXAshbXt7USac9rtH6TjNu5YKW3hA91NmE3m7Lk3XXjVruyHWtvEgvY49Q1yRPFFphYzfo2prYdw6uwQTzAyf7nzV7AaADyRzz4NLcBMXJ9TXekSXuNwb3t7t9oZBP9TpN7NsqogqMTSyCQ8KmEU9zWDwiwJUFz5dkmbqysGi79zdULu5NKouLeddBDHyVUNuPeSvG94QRuWWm3kqoMVqrDRGUbowpmMAroBSkahaXK5mt4aaARTkfvMCuS8unD5bhFPHFv4vM8PtEBvio984nR3qKDJiiH9AN584vwiGy78K8He3vEcfe4Vmte8LBUWkQH1ETnDuP1wBhRjWrcy7NuNu7UhQSaHKjqC2tzYPRuUqBBSsBgS1QBDQSLtjJStyT2XoqsPPYw85g6anYZBhK7v8rDuUe7oosNcULPrt9Pv6bD6SJEo2vXcUJvcx5M9KHjEPis8B2c8R9kUsd5yWc68A1TfkrvgPiyz5eWB76SCFYgoBiN7H65b2GR47LLfqQ4mBLXuAATfjEVCVmhsHYt4gqhsPQy8YUihTKhRaYCNV1xH3HS85RHW69MmBUGosiSiJJfekoQ17UnupsDTzYCH4mZmyTeq3WayJP26ANZMTH3UQRWa3qQCZmj3dfLQN2ZgGU3DgYSgwFQEc9ma2VUV8yb16pHjzsvNw8Q9ckyYfKDxiq3wvGXRGbg8bchdApFxikn1YDAND6LboyQqffTEFG5JXpAp6m6AusA1KXfdKWQqXMPkfu1bbv31th1kJWK4xsrKGzzb8Eg2NxXHMdMiAoiyAMpjzCQFhi2hz9FfdHQ4Vw5xgo5KQHymt8yQ3rPrvZmchDyRtytKcySqNPK6HAg23sBYQTZWp4tscB17UFMubwCn4FxM4G6JyGnsVa4qSECZE4GLenEcnuqACQ8V3TnV1npmEpNf3NEdWkzvtNgM8eFfDWrsQnvgrpk1cz3NyZkjFLseyYw5ZDo"
+            "publicKeyMultibase": "z4sdqEemDXEPUC8cYXXkapMu2y9JiJYkheTBzd5XQnhBkK2wvmPNmSUrmS4kpHP9PkMLJmqoCDbcmZ7PXfVXj6WsfMSbrkBqAXMhGdp5PkptNzjWav5rtyCZ8u7ZbNbC6TyVbkoPsS8Ndbb6KC9FmSVwLcDcexy8o8f15PK8zp35b2xBtFfJHeHzCUB3fwbeX2SEvDJ91R75PeMKYEmdEJtZoNNsWpWAAzw9qXizPFFYhYMddZTFnCTWEx4mKQhapV1JPkurKEfbDADrsGhm36kFs2P7uwMUy5CDe63d56pPZRc1NfJVQ2JVZo3H58jewSdMejFThiu6g4Ep7R2BtxwU8mJ8dWfc5S7KZz6sCESdmqL2wL2LgVsVYbT8pPZyvtzyBnCQEt1c8MzNtRXZT8yY9Hf69jx2UD26nQP22Rmadfow1huSdAdLeh7PiHK3yEvWR66SG7a5shjqtcDwPH172eC97KezMevd3zsNAzNkvhhQ4rLZiNCX3vJQRowbSc7JzPahYa6smyoyYq25BHV9P5bzrfLC7PZjgDVDFUE4dXJxWDEig7uJ71uJuH9j6fbaxxdgmpQgR5dhooLbprGX9eJC9ZaMqdBCXg8AfTUEgA6MjnD17ksrSvhvwZC7JEJX39HiMtc5fBLMhBPdQToTbGvdQvNeeEGJPW4eZRxRriJEFStMQtKLZXYpwaLJecwnLrmLnttQUvFZSn2NkheajKzrxWxrQiHBVDLQqREM9yWdkRtNApyLPkTfH1zZTje8E25oAriLzfftTUeJnFNezobJKnWasjYNJhdusw4aC2Yi5TQP1ZGR6CAsevHQrvXThmnnPPVJHVoNEvbhqx6if3Xsoh7pC3yhTnRWoZDL77VvniXVpCCXrSkHr6LhoGGYX7sVP3dDkgJt8YHJQLHZBSDzcdncqrdo6bhZUWefUm6MZDbUv2A7x1rfgLPaTCYGHVPw99z38n9jwB3qFCwyWL3ky2GX3mdVbCpr7b97yKiRnfMdmJ2auxdHEdQGNG5E6PGSjdWcdf8XnP63VnTsWKPjn6hS1xQEnP7UiPngSmhp3sVWS7yL7iVVArR3Bep5dHnxrFf9efqfuMZj9E76BMB3Z9u4e8bUJfDRCtwqzzeV8vxjkjizhGHiK1rs5anoT7cdV6oCey6J4hj4Sx8c7VQJg9owbUyJPaEPozbzSsg5AGoRBwBfxURxSwHJg85byanLWU8yEQfLbX28EWDEpRAVKLoTmL1sruRNMFnAVxvuu3M6bLsLEfFzCztNQUQLLcb3paounxvSbc2wypQx5XnFexRDXqR6HoSS9qQ5o9VbzaAmxJCYRR4agUbtbuMUei9ZfNgsCUxk3SNwMPVoJsjKV8Kg87X4idSk4VGgranEEZDsydtEic9VCzBZBL7EkdBxBbLo8Gk2umrq4pDvJPqrnAvuM3oTNkx2T6zzjQ26LyFXZ4R5FEkJodghgBx1bLNjdAuWfKbMVaRxoEZ3i9NAYudHudBSkxcPx1RaKepPVjWVfmuZ5NMELN5NpjwManJqBoycaN5HBEekRCDef8FuaQa6DW9ZCPAboThZ5msVYmJvVJftZucMD9Hgi6wpxKNKuMi2wcD7LWxELvuYvidzmWsaPvw84nswkdArXGjipamW43T7rcFbDVQ2a5dWYAwxkxzXEUNU8ZFYG68e3x8CtoSPu8ZibZ7naDqZReyghGVVNCawvYNiA3CLa3VC4v9FVeiSSee6Z26mQC2FhJaqSGAWJ1tk7DRUN2vAK9LJXRG4bRS5CB813GiWJPFZ"
           }
         ],
         "authentication": [
@@ -1382,6 +1428,9 @@
             "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
           },
           "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
             "type": "DataIntegrityProof",
             "cryptosuite": "eddsa-jcs-2022",
             "created": "2026-01-01T00:00:00Z",
@@ -1456,7 +1505,7 @@
             "id": "did:web:grade.example#mldsa44-1",
             "type": "Multikey",
             "controller": "did:web:grade.example",
-            "publicKeyMultibase": "z4sds3jnJckKVrdVkoSoZNK9GyFQAjjzba7eGTZhhNCTfMRCavksxRmN6nSsEpDyfbc4BLVwc2KnajniBF3LGnUJbfbsg7fApPEMwhtmLUx5yzkDjmquqsdY3oBF6ZYh6uDraZ7PcVHzfHR7ajbq9RZVLaZFvFeWSk2cRtNj1j2A6qco9f4fzgGwSNX8zfac6MUpJiSEgUHNQh2DJpy6swoyx9asQcU84y4XxX7CBMLoWSHrDQ8yibQhcrsB7ANiNiami2XGhYo8WKa9RyqmnA6jPcvcNwqRqavkDWbLrMNjDfPUoXdFV3WcKfRibKttqGZQvcpBrzNSu2jfDCoXHcYvMo88FdJ93pSEDRmo2KYDs5TT9m7E8tQ1ywAC2Uz3MonP93yVFFDWwaZ9cFyxM8kH4LJfE31cRzFHaWX5JLGzQRKDEuKmbBopR68GqhZLAP7QgAX9KQBXhx8StXR9iLSFSjyAxJgg53uDkqWMsJGuHzoSkj9iJdSSe7BpBpy6JMQiwqdvu5PgdgS5VTQ9XJekjERrSLyT1XcmeroEVrdo77ZDfduSwfkA1D1gC3vnUBxvoqyNnSUubmQo6xwkBL5FdgQNqpWywmNeh6sQQzK9dTdPuMBMtumyZ7jBpv1c5agxfjJSvJiEqJ4HLWruHPewnG7MtTViBMCSJsnjzwUSpQPbLXks4BwGWf599wA2k6c4n2hkq3ZenPfdaf2D3M4Zig7fkuHw7Ay2GH1bQk9Esn7ELFEU84rMNi8RrAyvDxP8u7DSzJBfG3KtVRPFpFnsGJP9Gz2Y4W1AXyEAfGwGdJ4WTrXAshbXt7USac9rtH6TjNu5YKW3hA91NmE3m7Lk3XXjVruyHWtvEgvY49Q1yRPFFphYzfo2prYdw6uwQTzAyf7nzV7AaADyRzz4NLcBMXJ9TXekSXuNwb3t7t9oZBP9TpN7NsqogqMTSyCQ8KmEU9zWDwiwJUFz5dkmbqysGi79zdULu5NKouLeddBDHyVUNuPeSvG94QRuWWm3kqoMVqrDRGUbowpmMAroBSkahaXK5mt4aaARTkfvMCuS8unD5bhFPHFv4vM8PtEBvio984nR3qKDJiiH9AN584vwiGy78K8He3vEcfe4Vmte8LBUWkQH1ETnDuP1wBhRjWrcy7NuNu7UhQSaHKjqC2tzYPRuUqBBSsBgS1QBDQSLtjJStyT2XoqsPPYw85g6anYZBhK7v8rDuUe7oosNcULPrt9Pv6bD6SJEo2vXcUJvcx5M9KHjEPis8B2c8R9kUsd5yWc68A1TfkrvgPiyz5eWB76SCFYgoBiN7H65b2GR47LLfqQ4mBLXuAATfjEVCVmhsHYt4gqhsPQy8YUihTKhRaYCNV1xH3HS85RHW69MmBUGosiSiJJfekoQ17UnupsDTzYCH4mZmyTeq3WayJP26ANZMTH3UQRWa3qQCZmj3dfLQN2ZgGU3DgYSgwFQEc9ma2VUV8yb16pHjzsvNw8Q9ckyYfKDxiq3wvGXRGbg8bchdApFxikn1YDAND6LboyQqffTEFG5JXpAp6m6AusA1KXfdKWQqXMPkfu1bbv31th1kJWK4xsrKGzzb8Eg2NxXHMdMiAoiyAMpjzCQFhi2hz9FfdHQ4Vw5xgo5KQHymt8yQ3rPrvZmchDyRtytKcySqNPK6HAg23sBYQTZWp4tscB17UFMubwCn4FxM4G6JyGnsVa4qSECZE4GLenEcnuqACQ8V3TnV1npmEpNf3NEdWkzvtNgM8eFfDWrsQnvgrpk1cz3NyZkjFLseyYw5ZDo"
+            "publicKeyMultibase": "z4sdqEemDXEPUC8cYXXkapMu2y9JiJYkheTBzd5XQnhBkK2wvmPNmSUrmS4kpHP9PkMLJmqoCDbcmZ7PXfVXj6WsfMSbrkBqAXMhGdp5PkptNzjWav5rtyCZ8u7ZbNbC6TyVbkoPsS8Ndbb6KC9FmSVwLcDcexy8o8f15PK8zp35b2xBtFfJHeHzCUB3fwbeX2SEvDJ91R75PeMKYEmdEJtZoNNsWpWAAzw9qXizPFFYhYMddZTFnCTWEx4mKQhapV1JPkurKEfbDADrsGhm36kFs2P7uwMUy5CDe63d56pPZRc1NfJVQ2JVZo3H58jewSdMejFThiu6g4Ep7R2BtxwU8mJ8dWfc5S7KZz6sCESdmqL2wL2LgVsVYbT8pPZyvtzyBnCQEt1c8MzNtRXZT8yY9Hf69jx2UD26nQP22Rmadfow1huSdAdLeh7PiHK3yEvWR66SG7a5shjqtcDwPH172eC97KezMevd3zsNAzNkvhhQ4rLZiNCX3vJQRowbSc7JzPahYa6smyoyYq25BHV9P5bzrfLC7PZjgDVDFUE4dXJxWDEig7uJ71uJuH9j6fbaxxdgmpQgR5dhooLbprGX9eJC9ZaMqdBCXg8AfTUEgA6MjnD17ksrSvhvwZC7JEJX39HiMtc5fBLMhBPdQToTbGvdQvNeeEGJPW4eZRxRriJEFStMQtKLZXYpwaLJecwnLrmLnttQUvFZSn2NkheajKzrxWxrQiHBVDLQqREM9yWdkRtNApyLPkTfH1zZTje8E25oAriLzfftTUeJnFNezobJKnWasjYNJhdusw4aC2Yi5TQP1ZGR6CAsevHQrvXThmnnPPVJHVoNEvbhqx6if3Xsoh7pC3yhTnRWoZDL77VvniXVpCCXrSkHr6LhoGGYX7sVP3dDkgJt8YHJQLHZBSDzcdncqrdo6bhZUWefUm6MZDbUv2A7x1rfgLPaTCYGHVPw99z38n9jwB3qFCwyWL3ky2GX3mdVbCpr7b97yKiRnfMdmJ2auxdHEdQGNG5E6PGSjdWcdf8XnP63VnTsWKPjn6hS1xQEnP7UiPngSmhp3sVWS7yL7iVVArR3Bep5dHnxrFf9efqfuMZj9E76BMB3Z9u4e8bUJfDRCtwqzzeV8vxjkjizhGHiK1rs5anoT7cdV6oCey6J4hj4Sx8c7VQJg9owbUyJPaEPozbzSsg5AGoRBwBfxURxSwHJg85byanLWU8yEQfLbX28EWDEpRAVKLoTmL1sruRNMFnAVxvuu3M6bLsLEfFzCztNQUQLLcb3paounxvSbc2wypQx5XnFexRDXqR6HoSS9qQ5o9VbzaAmxJCYRR4agUbtbuMUei9ZfNgsCUxk3SNwMPVoJsjKV8Kg87X4idSk4VGgranEEZDsydtEic9VCzBZBL7EkdBxBbLo8Gk2umrq4pDvJPqrnAvuM3oTNkx2T6zzjQ26LyFXZ4R5FEkJodghgBx1bLNjdAuWfKbMVaRxoEZ3i9NAYudHudBSkxcPx1RaKepPVjWVfmuZ5NMELN5NpjwManJqBoycaN5HBEekRCDef8FuaQa6DW9ZCPAboThZ5msVYmJvVJftZucMD9Hgi6wpxKNKuMi2wcD7LWxELvuYvidzmWsaPvw84nswkdArXGjipamW43T7rcFbDVQ2a5dWYAwxkxzXEUNU8ZFYG68e3x8CtoSPu8ZibZ7naDqZReyghGVVNCawvYNiA3CLa3VC4v9FVeiSSee6Z26mQC2FhJaqSGAWJ1tk7DRUN2vAK9LJXRG4bRS5CB813GiWJPFZ"
           }
         ],
         "authentication": [
@@ -1494,6 +1543,9 @@
             "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
           },
           "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
             "type": "DataIntegrityProof",
             "cryptosuite": "eddsa-jcs-2022",
             "created": "2026-01-01T00:00:00Z",
@@ -1548,6 +1600,10 @@
               }
             },
             "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1"
+              ],
               "type": "DataIntegrityProof",
               "cryptosuite": "eddsa-jcs-2022",
               "created": "2026-01-01T00:00:00Z",
@@ -1595,7 +1651,7 @@
             "id": "did:web:grade.example#mldsa44-1",
             "type": "Multikey",
             "controller": "did:web:grade.example",
-            "publicKeyMultibase": "z4sds3jnJckKVrdVkoSoZNK9GyFQAjjzba7eGTZhhNCTfMRCavksxRmN6nSsEpDyfbc4BLVwc2KnajniBF3LGnUJbfbsg7fApPEMwhtmLUx5yzkDjmquqsdY3oBF6ZYh6uDraZ7PcVHzfHR7ajbq9RZVLaZFvFeWSk2cRtNj1j2A6qco9f4fzgGwSNX8zfac6MUpJiSEgUHNQh2DJpy6swoyx9asQcU84y4XxX7CBMLoWSHrDQ8yibQhcrsB7ANiNiami2XGhYo8WKa9RyqmnA6jPcvcNwqRqavkDWbLrMNjDfPUoXdFV3WcKfRibKttqGZQvcpBrzNSu2jfDCoXHcYvMo88FdJ93pSEDRmo2KYDs5TT9m7E8tQ1ywAC2Uz3MonP93yVFFDWwaZ9cFyxM8kH4LJfE31cRzFHaWX5JLGzQRKDEuKmbBopR68GqhZLAP7QgAX9KQBXhx8StXR9iLSFSjyAxJgg53uDkqWMsJGuHzoSkj9iJdSSe7BpBpy6JMQiwqdvu5PgdgS5VTQ9XJekjERrSLyT1XcmeroEVrdo77ZDfduSwfkA1D1gC3vnUBxvoqyNnSUubmQo6xwkBL5FdgQNqpWywmNeh6sQQzK9dTdPuMBMtumyZ7jBpv1c5agxfjJSvJiEqJ4HLWruHPewnG7MtTViBMCSJsnjzwUSpQPbLXks4BwGWf599wA2k6c4n2hkq3ZenPfdaf2D3M4Zig7fkuHw7Ay2GH1bQk9Esn7ELFEU84rMNi8RrAyvDxP8u7DSzJBfG3KtVRPFpFnsGJP9Gz2Y4W1AXyEAfGwGdJ4WTrXAshbXt7USac9rtH6TjNu5YKW3hA91NmE3m7Lk3XXjVruyHWtvEgvY49Q1yRPFFphYzfo2prYdw6uwQTzAyf7nzV7AaADyRzz4NLcBMXJ9TXekSXuNwb3t7t9oZBP9TpN7NsqogqMTSyCQ8KmEU9zWDwiwJUFz5dkmbqysGi79zdULu5NKouLeddBDHyVUNuPeSvG94QRuWWm3kqoMVqrDRGUbowpmMAroBSkahaXK5mt4aaARTkfvMCuS8unD5bhFPHFv4vM8PtEBvio984nR3qKDJiiH9AN584vwiGy78K8He3vEcfe4Vmte8LBUWkQH1ETnDuP1wBhRjWrcy7NuNu7UhQSaHKjqC2tzYPRuUqBBSsBgS1QBDQSLtjJStyT2XoqsPPYw85g6anYZBhK7v8rDuUe7oosNcULPrt9Pv6bD6SJEo2vXcUJvcx5M9KHjEPis8B2c8R9kUsd5yWc68A1TfkrvgPiyz5eWB76SCFYgoBiN7H65b2GR47LLfqQ4mBLXuAATfjEVCVmhsHYt4gqhsPQy8YUihTKhRaYCNV1xH3HS85RHW69MmBUGosiSiJJfekoQ17UnupsDTzYCH4mZmyTeq3WayJP26ANZMTH3UQRWa3qQCZmj3dfLQN2ZgGU3DgYSgwFQEc9ma2VUV8yb16pHjzsvNw8Q9ckyYfKDxiq3wvGXRGbg8bchdApFxikn1YDAND6LboyQqffTEFG5JXpAp6m6AusA1KXfdKWQqXMPkfu1bbv31th1kJWK4xsrKGzzb8Eg2NxXHMdMiAoiyAMpjzCQFhi2hz9FfdHQ4Vw5xgo5KQHymt8yQ3rPrvZmchDyRtytKcySqNPK6HAg23sBYQTZWp4tscB17UFMubwCn4FxM4G6JyGnsVa4qSECZE4GLenEcnuqACQ8V3TnV1npmEpNf3NEdWkzvtNgM8eFfDWrsQnvgrpk1cz3NyZkjFLseyYw5ZDo"
+            "publicKeyMultibase": "z4sdqEemDXEPUC8cYXXkapMu2y9JiJYkheTBzd5XQnhBkK2wvmPNmSUrmS4kpHP9PkMLJmqoCDbcmZ7PXfVXj6WsfMSbrkBqAXMhGdp5PkptNzjWav5rtyCZ8u7ZbNbC6TyVbkoPsS8Ndbb6KC9FmSVwLcDcexy8o8f15PK8zp35b2xBtFfJHeHzCUB3fwbeX2SEvDJ91R75PeMKYEmdEJtZoNNsWpWAAzw9qXizPFFYhYMddZTFnCTWEx4mKQhapV1JPkurKEfbDADrsGhm36kFs2P7uwMUy5CDe63d56pPZRc1NfJVQ2JVZo3H58jewSdMejFThiu6g4Ep7R2BtxwU8mJ8dWfc5S7KZz6sCESdmqL2wL2LgVsVYbT8pPZyvtzyBnCQEt1c8MzNtRXZT8yY9Hf69jx2UD26nQP22Rmadfow1huSdAdLeh7PiHK3yEvWR66SG7a5shjqtcDwPH172eC97KezMevd3zsNAzNkvhhQ4rLZiNCX3vJQRowbSc7JzPahYa6smyoyYq25BHV9P5bzrfLC7PZjgDVDFUE4dXJxWDEig7uJ71uJuH9j6fbaxxdgmpQgR5dhooLbprGX9eJC9ZaMqdBCXg8AfTUEgA6MjnD17ksrSvhvwZC7JEJX39HiMtc5fBLMhBPdQToTbGvdQvNeeEGJPW4eZRxRriJEFStMQtKLZXYpwaLJecwnLrmLnttQUvFZSn2NkheajKzrxWxrQiHBVDLQqREM9yWdkRtNApyLPkTfH1zZTje8E25oAriLzfftTUeJnFNezobJKnWasjYNJhdusw4aC2Yi5TQP1ZGR6CAsevHQrvXThmnnPPVJHVoNEvbhqx6if3Xsoh7pC3yhTnRWoZDL77VvniXVpCCXrSkHr6LhoGGYX7sVP3dDkgJt8YHJQLHZBSDzcdncqrdo6bhZUWefUm6MZDbUv2A7x1rfgLPaTCYGHVPw99z38n9jwB3qFCwyWL3ky2GX3mdVbCpr7b97yKiRnfMdmJ2auxdHEdQGNG5E6PGSjdWcdf8XnP63VnTsWKPjn6hS1xQEnP7UiPngSmhp3sVWS7yL7iVVArR3Bep5dHnxrFf9efqfuMZj9E76BMB3Z9u4e8bUJfDRCtwqzzeV8vxjkjizhGHiK1rs5anoT7cdV6oCey6J4hj4Sx8c7VQJg9owbUyJPaEPozbzSsg5AGoRBwBfxURxSwHJg85byanLWU8yEQfLbX28EWDEpRAVKLoTmL1sruRNMFnAVxvuu3M6bLsLEfFzCztNQUQLLcb3paounxvSbc2wypQx5XnFexRDXqR6HoSS9qQ5o9VbzaAmxJCYRR4agUbtbuMUei9ZfNgsCUxk3SNwMPVoJsjKV8Kg87X4idSk4VGgranEEZDsydtEic9VCzBZBL7EkdBxBbLo8Gk2umrq4pDvJPqrnAvuM3oTNkx2T6zzjQ26LyFXZ4R5FEkJodghgBx1bLNjdAuWfKbMVaRxoEZ3i9NAYudHudBSkxcPx1RaKepPVjWVfmuZ5NMELN5NpjwManJqBoycaN5HBEekRCDef8FuaQa6DW9ZCPAboThZ5msVYmJvVJftZucMD9Hgi6wpxKNKuMi2wcD7LWxELvuYvidzmWsaPvw84nswkdArXGjipamW43T7rcFbDVQ2a5dWYAwxkxzXEUNU8ZFYG68e3x8CtoSPu8ZibZ7naDqZReyghGVVNCawvYNiA3CLa3VC4v9FVeiSSee6Z26mQC2FhJaqSGAWJ1tk7DRUN2vAK9LJXRG4bRS5CB813GiWJPFZ"
           }
         ],
         "authentication": [
@@ -1633,6 +1689,9 @@
             "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
           },
           "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
             "type": "DataIntegrityProof",
             "cryptosuite": "eddsa-jcs-2022",
             "created": "2026-01-01T00:00:00Z",
@@ -1687,6 +1746,10 @@
               }
             },
             "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1"
+              ],
               "type": "DataIntegrityProof",
               "cryptosuite": "eddsa-jcs-2022",
               "created": "2026-01-01T00:00:00Z",
@@ -1734,7 +1797,7 @@
             "id": "did:web:grade.example#mldsa44-1",
             "type": "Multikey",
             "controller": "did:web:grade.example",
-            "publicKeyMultibase": "z4sds3jnJckKVrdVkoSoZNK9GyFQAjjzba7eGTZhhNCTfMRCavksxRmN6nSsEpDyfbc4BLVwc2KnajniBF3LGnUJbfbsg7fApPEMwhtmLUx5yzkDjmquqsdY3oBF6ZYh6uDraZ7PcVHzfHR7ajbq9RZVLaZFvFeWSk2cRtNj1j2A6qco9f4fzgGwSNX8zfac6MUpJiSEgUHNQh2DJpy6swoyx9asQcU84y4XxX7CBMLoWSHrDQ8yibQhcrsB7ANiNiami2XGhYo8WKa9RyqmnA6jPcvcNwqRqavkDWbLrMNjDfPUoXdFV3WcKfRibKttqGZQvcpBrzNSu2jfDCoXHcYvMo88FdJ93pSEDRmo2KYDs5TT9m7E8tQ1ywAC2Uz3MonP93yVFFDWwaZ9cFyxM8kH4LJfE31cRzFHaWX5JLGzQRKDEuKmbBopR68GqhZLAP7QgAX9KQBXhx8StXR9iLSFSjyAxJgg53uDkqWMsJGuHzoSkj9iJdSSe7BpBpy6JMQiwqdvu5PgdgS5VTQ9XJekjERrSLyT1XcmeroEVrdo77ZDfduSwfkA1D1gC3vnUBxvoqyNnSUubmQo6xwkBL5FdgQNqpWywmNeh6sQQzK9dTdPuMBMtumyZ7jBpv1c5agxfjJSvJiEqJ4HLWruHPewnG7MtTViBMCSJsnjzwUSpQPbLXks4BwGWf599wA2k6c4n2hkq3ZenPfdaf2D3M4Zig7fkuHw7Ay2GH1bQk9Esn7ELFEU84rMNi8RrAyvDxP8u7DSzJBfG3KtVRPFpFnsGJP9Gz2Y4W1AXyEAfGwGdJ4WTrXAshbXt7USac9rtH6TjNu5YKW3hA91NmE3m7Lk3XXjVruyHWtvEgvY49Q1yRPFFphYzfo2prYdw6uwQTzAyf7nzV7AaADyRzz4NLcBMXJ9TXekSXuNwb3t7t9oZBP9TpN7NsqogqMTSyCQ8KmEU9zWDwiwJUFz5dkmbqysGi79zdULu5NKouLeddBDHyVUNuPeSvG94QRuWWm3kqoMVqrDRGUbowpmMAroBSkahaXK5mt4aaARTkfvMCuS8unD5bhFPHFv4vM8PtEBvio984nR3qKDJiiH9AN584vwiGy78K8He3vEcfe4Vmte8LBUWkQH1ETnDuP1wBhRjWrcy7NuNu7UhQSaHKjqC2tzYPRuUqBBSsBgS1QBDQSLtjJStyT2XoqsPPYw85g6anYZBhK7v8rDuUe7oosNcULPrt9Pv6bD6SJEo2vXcUJvcx5M9KHjEPis8B2c8R9kUsd5yWc68A1TfkrvgPiyz5eWB76SCFYgoBiN7H65b2GR47LLfqQ4mBLXuAATfjEVCVmhsHYt4gqhsPQy8YUihTKhRaYCNV1xH3HS85RHW69MmBUGosiSiJJfekoQ17UnupsDTzYCH4mZmyTeq3WayJP26ANZMTH3UQRWa3qQCZmj3dfLQN2ZgGU3DgYSgwFQEc9ma2VUV8yb16pHjzsvNw8Q9ckyYfKDxiq3wvGXRGbg8bchdApFxikn1YDAND6LboyQqffTEFG5JXpAp6m6AusA1KXfdKWQqXMPkfu1bbv31th1kJWK4xsrKGzzb8Eg2NxXHMdMiAoiyAMpjzCQFhi2hz9FfdHQ4Vw5xgo5KQHymt8yQ3rPrvZmchDyRtytKcySqNPK6HAg23sBYQTZWp4tscB17UFMubwCn4FxM4G6JyGnsVa4qSECZE4GLenEcnuqACQ8V3TnV1npmEpNf3NEdWkzvtNgM8eFfDWrsQnvgrpk1cz3NyZkjFLseyYw5ZDo"
+            "publicKeyMultibase": "z4sdqEemDXEPUC8cYXXkapMu2y9JiJYkheTBzd5XQnhBkK2wvmPNmSUrmS4kpHP9PkMLJmqoCDbcmZ7PXfVXj6WsfMSbrkBqAXMhGdp5PkptNzjWav5rtyCZ8u7ZbNbC6TyVbkoPsS8Ndbb6KC9FmSVwLcDcexy8o8f15PK8zp35b2xBtFfJHeHzCUB3fwbeX2SEvDJ91R75PeMKYEmdEJtZoNNsWpWAAzw9qXizPFFYhYMddZTFnCTWEx4mKQhapV1JPkurKEfbDADrsGhm36kFs2P7uwMUy5CDe63d56pPZRc1NfJVQ2JVZo3H58jewSdMejFThiu6g4Ep7R2BtxwU8mJ8dWfc5S7KZz6sCESdmqL2wL2LgVsVYbT8pPZyvtzyBnCQEt1c8MzNtRXZT8yY9Hf69jx2UD26nQP22Rmadfow1huSdAdLeh7PiHK3yEvWR66SG7a5shjqtcDwPH172eC97KezMevd3zsNAzNkvhhQ4rLZiNCX3vJQRowbSc7JzPahYa6smyoyYq25BHV9P5bzrfLC7PZjgDVDFUE4dXJxWDEig7uJ71uJuH9j6fbaxxdgmpQgR5dhooLbprGX9eJC9ZaMqdBCXg8AfTUEgA6MjnD17ksrSvhvwZC7JEJX39HiMtc5fBLMhBPdQToTbGvdQvNeeEGJPW4eZRxRriJEFStMQtKLZXYpwaLJecwnLrmLnttQUvFZSn2NkheajKzrxWxrQiHBVDLQqREM9yWdkRtNApyLPkTfH1zZTje8E25oAriLzfftTUeJnFNezobJKnWasjYNJhdusw4aC2Yi5TQP1ZGR6CAsevHQrvXThmnnPPVJHVoNEvbhqx6if3Xsoh7pC3yhTnRWoZDL77VvniXVpCCXrSkHr6LhoGGYX7sVP3dDkgJt8YHJQLHZBSDzcdncqrdo6bhZUWefUm6MZDbUv2A7x1rfgLPaTCYGHVPw99z38n9jwB3qFCwyWL3ky2GX3mdVbCpr7b97yKiRnfMdmJ2auxdHEdQGNG5E6PGSjdWcdf8XnP63VnTsWKPjn6hS1xQEnP7UiPngSmhp3sVWS7yL7iVVArR3Bep5dHnxrFf9efqfuMZj9E76BMB3Z9u4e8bUJfDRCtwqzzeV8vxjkjizhGHiK1rs5anoT7cdV6oCey6J4hj4Sx8c7VQJg9owbUyJPaEPozbzSsg5AGoRBwBfxURxSwHJg85byanLWU8yEQfLbX28EWDEpRAVKLoTmL1sruRNMFnAVxvuu3M6bLsLEfFzCztNQUQLLcb3paounxvSbc2wypQx5XnFexRDXqR6HoSS9qQ5o9VbzaAmxJCYRR4agUbtbuMUei9ZfNgsCUxk3SNwMPVoJsjKV8Kg87X4idSk4VGgranEEZDsydtEic9VCzBZBL7EkdBxBbLo8Gk2umrq4pDvJPqrnAvuM3oTNkx2T6zzjQ26LyFXZ4R5FEkJodghgBx1bLNjdAuWfKbMVaRxoEZ3i9NAYudHudBSkxcPx1RaKepPVjWVfmuZ5NMELN5NpjwManJqBoycaN5HBEekRCDef8FuaQa6DW9ZCPAboThZ5msVYmJvVJftZucMD9Hgi6wpxKNKuMi2wcD7LWxELvuYvidzmWsaPvw84nswkdArXGjipamW43T7rcFbDVQ2a5dWYAwxkxzXEUNU8ZFYG68e3x8CtoSPu8ZibZ7naDqZReyghGVVNCawvYNiA3CLa3VC4v9FVeiSSee6Z26mQC2FhJaqSGAWJ1tk7DRUN2vAK9LJXRG4bRS5CB813GiWJPFZ"
           }
         ],
         "authentication": [
@@ -1772,6 +1835,9 @@
             "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
           },
           "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
             "type": "DataIntegrityProof",
             "cryptosuite": "eddsa-jcs-2022",
             "created": "2026-01-01T00:00:00Z",
@@ -1848,6 +1914,10 @@
               }
             },
             "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1"
+              ],
               "type": "DataIntegrityProof",
               "cryptosuite": "eddsa-jcs-2022",
               "created": "2026-01-01T00:00:00Z",

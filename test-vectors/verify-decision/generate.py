@@ -250,7 +250,9 @@ class Party:
 
     @property
     def vm(self) -> str:
-        return f"{self.did}#key-1"
+        from vouch.crypto import data_integrity
+
+        return data_integrity.signer_verification_method(self.did)
 
     def signer(self):
         from vouch.signer import Signer
@@ -459,6 +461,57 @@ def build_cases():
     add("proofValue S not below L", with_proof(good, proofValue=b58(good_sig[:32] + b"\xff" * 32)))
     add("proof @context differs", with_proof(good, **{"@context": ["https://other.example"]}))
     add("proof @context equal", with_proof(good, **{"@context": good["@context"]}))
+
+    # did:key key names: the key value as the fragment (what a signer writes),
+    # or the earlier #key-1. Any other fragment, or none, is refused.
+    def named(vm, party=agent, cred=None, drop_context=False):
+        unsigned = {k: v for k, v in (cred or good).items() if k != "proof"}
+        proof = data_integrity.build_proof(unsigned, party.priv, vm, created=_start())
+        if drop_context:
+            proof.pop("@context", None)
+        return dict(unsigned, proof=proof)
+
+    add("did:key proof names its key by its value", named(f"{agent.did}#{agent.multikey}"))
+    add("did:key proof names #key-1", named(f"{agent.did}#key-1"))
+    add(
+        "did:key credential in the earlier form (#key-1, no proof @context)",
+        named(f"{agent.did}#key-1", drop_context=True),
+    )
+    add("did:key proof names another key's value", named(f"{agent.did}#{other.multikey}"))
+    add("did:key proof names an unknown label", named(f"{agent.did}#primary"))
+    add("did:key proof names the post-quantum slot", named(f"{agent.did}#key-2"))
+    add("did:key proof names no fragment", named(agent.did))
+
+    # Proof @context: a signer copies the document's @context into the proof.
+    # A proof without one verifies as before; a proof @context the document's
+    # does not start with is refused; one the document's starts with, signed
+    # over it, verifies.
+    assert good["proof"]["@context"] == good["@context"]
+    add("proof without @context", with_proof(good, **{"@context": None}))
+    add(
+        "proof @context out of order",
+        with_proof(good, **{"@context": list(reversed(good["@context"]))}),
+    )
+    add(
+        "proof @context longer than the document's",
+        with_proof(good, **{"@context": good["@context"] + ["https://other.example"]}),
+    )
+    add("proof @context is text", with_proof(good, **{"@context": good["@context"][0]}))
+
+    def prefix_signed(cred, party=agent):
+        unsigned = {k: v for k, v in cred.items() if k != "proof"}
+        proof = {k: v for k, v in cred["proof"].items() if k != "proofValue"}
+        proof["@context"] = cred["@context"][:1]
+        signature = party.priv.sign(data_integrity.hash_data(unsigned, proof))
+        proof["proofValue"] = b58(signature)
+        return dict(unsigned, proof=proof)
+
+    prefixed = prefix_signed(good)
+    add("proof @context the document's starts with, signed over it", prefixed)
+    add(
+        "proof @context the document's starts with, signature over the full context",
+        with_proof(good, **{"@context": good["@context"][:1]}),
+    )
     add(
         "allowed issuer refused",
         good,
@@ -548,6 +601,23 @@ def build_cases():
         dual,
         mldsa44Keys={agent.did: pq_web.ml_multikey()},
     )
+    assert all(p["@context"] == dual["@context"] for p in dual["proof"])
+    dual_no_ctx = copy.deepcopy(dual)
+    for member in dual_no_ctx["proof"]:
+        member.pop("@context")
+    add(
+        "did:key proof set without proof @context",
+        dual_no_ctx,
+        mldsa44Keys={agent.did: agent.ml_multikey()},
+    )
+    for index, suite in ((0, "Ed25519"), (1, "ML-DSA-44")):
+        changed = copy.deepcopy(dual)
+        changed["proof"][index]["@context"] = ["https://other.example"]
+        add(
+            f"did:key proof set, {suite} proof @context tampered",
+            changed,
+            mldsa44Keys={agent.did: agent.ml_multikey()},
+        )
     dual_tampered = copy.deepcopy(dual)
     dual_tampered["credentialSubject"]["intent"]["action"] = "write"
     add("proof set, tampered", dual_tampered, mldsa44Keys={agent.did: agent.ml_multikey()})

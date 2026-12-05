@@ -69,7 +69,7 @@ def resign(cred, party, *, purpose="assertionMethod", vm=None, created=T0):
     c["proof"] = data_integrity.build_proof(
         c,
         party.signer._raw_priv,
-        verification_method=vm or f"{party.did}#key-1",
+        verification_method=vm or data_integrity.signer_verification_method(party.did),
         proof_purpose=purpose,
         created=created,
     )
@@ -164,6 +164,7 @@ def main():
         if trusted is not None:
             case["trustedIssuers"] = trusted
         cases.append(case)
+        return case
 
     good = resign(base_cred(web.did), web)
     credential_case(
@@ -314,6 +315,24 @@ def main():
         None,
         WINDOW_FROM_REQUIRED,
     )
+
+    dk_mb = dk.did[len("did:key:") :]
+    dk2_mb = dk2.did[len("did:key:") :]
+    for label, vm, mode, expected_ok in (
+        ("the key value", f"{dk.did}#{dk_mb}", "accepted", True),
+        ("#key-1", f"{dk.did}#key-1", "accepted", True),
+        ("another key's value", f"{dk.did}#{dk2_mb}", "refused", False),
+        ("an unknown label", f"{dk.did}#primary", "refused", False),
+        ("no fragment", dk.did, "refused", False),
+    ):
+        case = credential_case(
+            f"did:key proof that names {label} is {mode}",
+            resign(base_cred(dk.did), dk, vm=vm),
+            "bare",
+            dk.x,
+            WINDOW_FROM_REQUIRED,
+        )
+        assert case["expect"]["ok"] is expected_ok, case["name"]
 
     expired = resign(base_cred(web.did, validUntil="2026-01-01T00:01:00Z"), web)
     credential_case("expired window is refused", expired, "map", keymap(web), WINDOW_FROM_REQUIRED)
