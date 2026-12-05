@@ -24,6 +24,8 @@ import {
   MemoryReplayStore,
   PeerSpiffe,
   PolicyError,
+  REASON_SVID_UNAVAILABLE,
+  REASON_SVID_UNTRUSTED,
   SpiffeBindings,
   SpiffeError,
   checkRequest,
@@ -32,6 +34,7 @@ import {
   peerSpiffeIdFromCertificate,
   peerSpiffeIdFromSocket,
   type PeerSpiffeOptions,
+  type TlsSocketLike,
   policyFromObject,
   verifyBinding,
 } from '../src';
@@ -347,7 +350,7 @@ describe.skipIf(!openssl)('reading the peer from a real TLS connection', () => {
   test('a certificate from a CA the server does not trust is not read', async () => {
     const got = await connect('rogueleaf');
     expect(got.socket.authorized).toBe(false);
-    expect(() => peerSpiffeIdFromSocket(got.socket, trust)).toThrow(SpiffeError);
+    expect(() => peerSpiffeIdFromSocket(got.socket, trust)).toThrowError(/svid_untrusted/);
     // The certificate is there and says the right thing: only the verdict stops it.
     expect(got.socket.getPeerCertificate().raw.length).toBeGreaterThan(0);
   });
@@ -362,9 +365,9 @@ describe.skipIf(!openssl)('reading the peer from a real TLS connection', () => {
     expect(() => peerSpiffeIdFromSocket(evil.socket, trust)).toThrowError(/trust_domain_not_accepted/);
   });
 
-  test('no client certificate gives no ID', async () => {
+  test('no client certificate gives no ID, with the reason Python and Go give', async () => {
     const got = await connect();
-    expect(() => peerSpiffeIdFromSocket(got.socket, trust)).toThrow(SpiffeError);
+    expect(() => peerSpiffeIdFromSocket(got.socket, trust)).toThrowError(/svid_unavailable/);
   });
 
   test('a federated partner CA the server trusts for TLS cannot mint IDs for another trust domain', async () => {
@@ -495,6 +498,39 @@ describe('the peer certificate without a TLS server', () => {
 // The shared chain vector: the same verdicts as Python and Go
 // ---------------------------------------------------------------------------
 
+describe('no TLS, or no client certificate: the reason Python and Go give', () => {
+  const vector = JSON.parse(
+    fs.readFileSync(path.join(__dirname, '..', '..', '..', 'test-vectors', 'spiffe', 'svid-chains.json'), 'utf8'),
+  );
+  const reader = () => new PeerSpiffe({ bundles: { 'example.org': vector.cases[0].bundle } });
+  const reason = (socket: unknown) => {
+    try {
+      reader().fromSocket(socket as TlsSocketLike);
+      return 'accepted';
+    } catch (error) {
+      return error instanceof SpiffeError ? error.reason : String(error);
+    }
+  };
+
+  test('a missing socket, a plain socket and an empty chain are svid_unavailable', () => {
+    expect(REASON_SVID_UNAVAILABLE).toBe('svid_unavailable');
+    expect(reason(undefined)).toBe(REASON_SVID_UNAVAILABLE);
+    expect(reason(null)).toBe(REASON_SVID_UNAVAILABLE);
+    expect(reason({ encrypted: false, authorized: true, getPeerCertificate: () => ({}) })).toBe(REASON_SVID_UNAVAILABLE);
+    expect(reason({ authorized: true })).toBe(REASON_SVID_UNAVAILABLE);
+    expect(reason({ encrypted: true, authorized: true })).toBe(REASON_SVID_UNAVAILABLE);
+    for (const authorized of [true, false]) {
+      expect(reason({ encrypted: true, authorized, getPeerCertificate: () => ({}) })).toBe(REASON_SVID_UNAVAILABLE);
+      expect(reason({ encrypted: true, authorized, getPeerCertificate: () => null })).toBe(REASON_SVID_UNAVAILABLE);
+    }
+  });
+
+  test('a certificate the TLS layer did not verify is svid_untrusted', () => {
+    const raw = new Uint8Array([0x30, 0x03, 0x02, 0x01, 0x00]);
+    expect(reason({ encrypted: true, authorized: false, getPeerCertificate: () => ({ raw }) })).toBe(REASON_SVID_UNTRUSTED);
+  });
+});
+
 describe('the shared SVID chain vector', () => {
   const chains = JSON.parse(
     fs.readFileSync(path.join(__dirname, '..', '..', '..', 'test-vectors', 'spiffe', 'svid-chains.json'), 'utf8'),
@@ -517,7 +553,7 @@ describe('the shared SVID chain vector', () => {
 
   test('there are cases for name constraints, path length, critical extensions and key usage', () => {
     const names = chains.cases.map((c: { name: string }) => c.name).join(' ');
-    for (const word of ['name_constraints', 'path_length', 'critical', 'key_cert_sign', 'basic_constraints']) {
+    for (const word of ['name_constraints', 'path_length', 'critical', 'key_cert_sign', 'basic_constraints', 'out_of_order', 'expired_extra', 'unread_kind']) {
       expect(names).toContain(word);
     }
   });
@@ -687,5 +723,38 @@ describe.skipIf(!openssl)('hostile chains', () => {
     // A minimum of zero is allowed.
     const zero = permitted(tree(uri('example.org'), { tag: 0x80, value: Buffer.from([0]) }));
     expect(() => reader.fromChain([leaf, withNameConstraints(inter, zero)])).toThrowError(/svid_untrusted/); // the signature no longer matches
+  });
+
+  test('a BOOLEAN must be exactly one byte long', () => {
+    // Uses the certificates the test above made.
+    const reader = new PeerSpiffe({ bundles: { 'example.org': [fs.readFileSync(path.join(work, 'anchor.pem'), 'utf8')] } });
+    const leaf = raw('ncleaf.pem');
+    const inter = raw('inter.pem');
+    /** The certificate with one extension rewritten by `edit`. */
+    const rewrite = (der: Uint8Array, oid: number[], edit: (ext: Node) => void): Uint8Array => {
+      const [cert] = parse(der);
+      const exts = cert.kids![0].kids!.find((k) => k.tag === 0xa3)!.kids![0];
+      edit(exts.kids!.find((e) => Buffer.from(e.kids![0].value!).equals(Buffer.from(oid)))!);
+      return new Uint8Array(enc(cert));
+    };
+    const reason = (chain: Uint8Array[]) => {
+      try {
+        return reader.fromChain(chain);
+      } catch (error) {
+        return error instanceof SpiffeError ? error.reason : String(error);
+      }
+    };
+    for (const value of [Buffer.alloc(0), Buffer.from([0xff, 0xff])]) {
+      // The critical flag of the leaf's KeyUsage.
+      const badLeaf = rewrite(leaf, [0x55, 0x1d, 0x0f], (ext) => {
+        ext.kids![1] = { tag: 0x01, value };
+      });
+      expect(reason([badLeaf, inter]), `critical flag of ${value.length} bytes`).toBe('svid_malformed');
+      // The CA flag in the intermediate's BasicConstraints.
+      const badInter = rewrite(inter, [0x55, 0x1d, 0x13], (ext) => {
+        ext.kids![ext.kids!.length - 1] = { tag: 0x04, value: enc({ tag: 0x30, kids: [{ tag: 0x01, value }] }) };
+      });
+      expect(reason([leaf, badInter]), `CA flag of ${value.length} bytes`).toBe('svid_malformed');
+    }
   });
 });

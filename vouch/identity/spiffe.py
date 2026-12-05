@@ -328,36 +328,75 @@ def _bundle(bundle: Any) -> Tuple[List[Any], Optional[str]]:
     return _certificates(bundle), None
 
 
+_MAX_CHAIN_DEPTH = 8
+"""The most intermediates one path may hold."""
+
+_MAX_SIGNATURE_CHECKS = 64
+"""The most signature checks one chain may cost."""
+
+
 def _chains_to(chain: Sequence[Any], roots: Sequence[Any], moment: datetime) -> Any:
-    """The anchor in ``roots`` that ``chain`` (leaf first) is signed up to,
-    every certificate on the way inside its validity window, and every
-    certificate that signs another one allowed to (see :func:`_may_sign_for`);
+    """The anchor in ``roots`` that ``chain`` (leaf first) is signed up to, or
     None when there is no such anchor.
 
-    These are the rules Go's ``x509svid.Verify`` applies, so a chain one SDK
-    accepts the other accepts too: without them, any workload could sign a
+    The path runs from the leaf through some of the intermediates the peer
+    sent, in any order, to an anchor. Every certificate on the path is inside
+    its validity window and allowed to sign the one below it (see
+    :func:`_may_sign_for`). A certificate the peer sent that is not on the
+    path is ignored, whatever its window. These are the rules of Go's
+    ``x509svid.Verify`` and of the TypeScript SDK, so a chain one SDK accepts
+    the others accept too: without them, any workload could sign a
     certificate for another workload's SPIFFE ID with its own SVID key.
     """
+    from cryptography.hazmat.primitives import hashes
+
     leaf = chain[0]
     if not _leaf_may_be_an_svid(leaf) or _unhandled_critical(leaf):
         return None
-    current = leaf
-    rest = list(chain[1:])
-    signers: List[Any] = []
-    while True:
+    sent: List[Any] = []
+    seen = set()
+    for cert in chain[1:]:
+        # Each certificate once: a copy adds no new path.
+        key = cert.fingerprint(hashes.SHA256())
+        if key not in seen:
+            seen.add(key)
+            sent.append(cert)
+    budget = [_MAX_SIGNATURE_CHECKS]
+
+    def issued_by(below: Any, signer: Any) -> bool:
+        if below.issuer != signer.subject:
+            return False
+        # Signature checks are the cost of the search: stop after a fixed number.
+        if budget[0] <= 0:
+            raise SpiffeError(REASON_SVID_UNTRUSTED)
+        budget[0] -= 1
+        return _issued_by(below, signer)
+
+    on_path = {id(leaf)}
+
+    def search(current: Any, signers: List[Any]) -> Any:
         for root in roots:
-            if _issued_by(current, root):
-                path = signers + [root]
-                if _inside(root, moment) and _may_sign_for(path, leaf, anchor=root):
+            if _inside(root, moment) and issued_by(current, root):
+                if _may_sign_for(signers + [root], leaf, anchor=root):
                     return root
-                return None
-        if not rest:
+        if len(signers) >= _MAX_CHAIN_DEPTH:
             return None
-        issuer = rest.pop(0)
-        if not _issued_by(current, issuer) or not _inside(issuer, moment):
-            return None
-        signers.append(issuer)
-        current = issuer
+        for candidate in sent:
+            if id(candidate) in on_path or not _inside(candidate, moment):
+                continue
+            if not issued_by(current, candidate):
+                continue
+            on_path.add(id(candidate))
+            found = search(candidate, signers + [candidate])
+            on_path.discard(id(candidate))
+            if found is not None:
+                return found
+        return None
+
+    try:
+        return search(leaf, [])
+    except SpiffeError:
+        return None
 
 
 def _extension(cert: Any, kind: Any) -> Any:
@@ -450,8 +489,13 @@ def _may_sign_for(path: Sequence[Any], leaf: Any, *, anchor: Any) -> bool:
             return False
         if _unhandled_critical(signer):
             return False
-        names = _extension(signer, x509.NameConstraints)
-        if names is not None and not _fits_name_constraints(leaf, names):
+        try:
+            names = signer.extensions.get_extension_for_class(x509.NameConstraints)
+        except x509.ExtensionNotFound:
+            names = None
+        if names is not None and not _fits_name_constraints(
+            leaf, names.value, critical=names.critical
+        ):
             return False
     return True
 
@@ -468,14 +512,16 @@ def _domain_fits(host: str, constraint: str) -> bool:
     return host == constraint or host.endswith("." + constraint)
 
 
-def _fits_name_constraints(leaf: Any, names: Any) -> bool:
+def _fits_name_constraints(leaf: Any, names: Any, *, critical: bool = True) -> bool:
     """True when the leaf's URI and DNS names fit ``names`` (a NameConstraints).
 
     URI constraints are matched against the URI's host, which for a SPIFFE
-    ID is its trust domain. A constraint on a kind of name this check does
-    not read (an IP address, an email address, a directory name) refuses the
-    chain when the leaf could carry such a name, so nothing is let through
-    unchecked.
+    ID is its trust domain. An IP address or email address constraint refuses
+    the chain when the leaf carries a name of that kind, whatever the
+    constraint says, as Go and TypeScript do. A constraint on any other kind
+    of name (a directory name, an otherName, a registeredID) is one this
+    check does not understand: in a critical extension it refuses the chain,
+    in a non-critical one it is ignored (RFC 5280 4.2).
     """
     from urllib.parse import urlsplit
 
@@ -501,7 +547,10 @@ def _fits_name_constraints(leaf: Any, names: Any) -> bool:
         for tree in subtrees:
             kind = type(tree)
             if kind not in leaf_names:
-                if kind is x509.DirectoryName or _leaf_has(san, kind):
+                if kind in (x509.IPAddress, x509.RFC822Name):
+                    if _leaf_has(san, kind):
+                        return False
+                elif critical:
                     return False
                 continue
             by_kind.setdefault(kind, []).append(tree.value)
@@ -539,11 +588,12 @@ def x509_svid_facts(
     """Check an X.509-SVID and read its SPIFFE ID.
 
     The leaf must carry exactly one URI SAN, a SPIFFE ID with a path, and
-    must not be a CA certificate. Every certificate must be inside its
-    validity window. With ``bundle`` (the trust domain's X.509 authorities:
+    must not be a CA certificate, and must be inside its validity window.
+    With ``bundle`` (the trust domain's X.509 authorities:
     a py-spiffe ``X509Bundle``, ``cryptography`` certificates or PEM), the
-    chain must lead to one of them, and the SPIFFE ID's trust domain must be
-    the bundle's (or ``trust_domain``).
+    chain must lead to one of them through the intermediates it carries (in
+    any order, each inside its window; the others are ignored), and the
+    SPIFFE ID's trust domain must be the bundle's (or ``trust_domain``).
 
     Args:
       svid: a py-spiffe ``X509Svid``, a certificate chain (leaf first) as
@@ -558,8 +608,9 @@ def x509_svid_facts(
     chain = _certificates(svid)
     leaf = chain[0]
     spiffe_id = _leaf_spiffe_id(leaf)
-    for cert in chain:
-        _window(cert, moment)
+    # The leaf's own window. A certificate above it counts only when it is on
+    # the path to the bundle, and is checked there.
+    _window(leaf, moment)
     roots, bundle_domain = _bundle(bundle)
     expected = trust_domain or bundle_domain
     if expected is not None and spiffe_id.trust_domain != expected:
@@ -1003,7 +1054,10 @@ def _binding_key(did: str, public_key: Any, key_resolver: Optional[Callable[[str
 
     candidate = public_key
     if candidate is None and key_resolver is not None:
-        candidate = key_resolver(did)
+        try:
+            candidate = key_resolver(did)
+        except Exception:  # noqa: BLE001 - a resolver that fails resolved no key
+            raise SpiffeError(REASON_BINDING_KEY_UNRESOLVED) from None
     if candidate is not None:
         key = _coerce_any_public_key(candidate)
         if key is None:

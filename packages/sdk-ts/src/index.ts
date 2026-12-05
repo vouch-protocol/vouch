@@ -197,6 +197,11 @@ export {
   peerSpiffeIdFromSocket,
   PeerSpiffe,
   BINDING_TYPE,
+  REASON_SVID_MALFORMED,
+  REASON_SVID_EXPIRED,
+  REASON_SVID_NOT_YET_VALID,
+  REASON_SVID_UNTRUSTED,
+  REASON_SVID_UNAVAILABLE,
 } from './spiffe';
 export type {
   BindingCheck,

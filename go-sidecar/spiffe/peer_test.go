@@ -254,8 +254,12 @@ func TestNoTLSAndMalformedStatesGiveNoPeer(t *testing.T) {
 		t.Fatalf("incomplete handshake: %q %v", id, err)
 	}
 	fake.TLS = &tls.ConnectionState{HandshakeComplete: true}
-	if id, err := reader.PeerFromRequest(fake); id != "" || err == nil {
+	if id, err := reader.PeerFromRequest(fake); id != "" || spiffe.ReasonOf(err) != spiffe.ReasonSVIDUnavailable {
 		t.Fatalf("no client certificate: %q %v", id, err)
+	}
+	// PeerID gives the same reason as Python and TypeScript for no certificate.
+	if id, err := spiffe.PeerID(tls.ConnectionState{HandshakeComplete: true}, ca.bundle(), time.Now()); id != "" || spiffe.ReasonOf(err) != spiffe.ReasonSVIDUnavailable {
+		t.Fatalf("PeerID with no client certificate: %q %v", id, err)
 	}
 	_, leaf := ca.svidWith(t, []string{peer}, false)
 	fake.TLS = &tls.ConnectionState{HandshakeComplete: true, PeerCertificates: []*x509.Certificate{leaf}}

@@ -5,12 +5,17 @@
  * `go-sidecar/spiffe`, with the same reason codes and the same binding bytes
  * (the shared vector is `test-vectors/spiffe/binding.json`).
  *
+ * Reading the peer: Node's TLS layer checks the client's chain against the
+ * `ca` you give `tls.createServer` (with `requestCert: true`). {@link PeerSpiffe}
+ * reads the certificate only when Node reports it as verified, and then walks
+ * the chain the peer sent itself, up to an authority of the trust domain the
+ * leaf's own SPIFFE ID names, with the rules Python and Go apply (the shared
+ * vector is `test-vectors/spiffe/svid-chains.json`). So a certificate authority
+ * of one trust domain cannot mint IDs for another.
+ *
  * What this module does not do: fetch an SVID from the SPIFFE Workload API
  * (no maintained Node.js library exists, and this package adds no
- * dependencies), or check an SVID chain itself. Node's TLS layer checks the
- * client's chain against the trust bundle you give `tls.createServer`
- * (`ca`, `requestCert: true`); this module reads the SPIFFE ID from the
- * certificate Node reports as verified, and only then.
+ * dependencies).
  *
  * Usage (see `examples/spiffe-peer-guard.ts` for one that runs):
  * ```ts
@@ -18,8 +23,8 @@
  *
  * const binding = issueBinding({ did, verificationMethod: `${did}#key-1`, privateKey }, 'spiffe://example.org/ns/prod/sa/agent');
  * const bindings = new SpiffeBindings([binding], { trustDomains: ['example.org'] });
- * // per request, on a tls server with requestCert: true
- * const peer = peerSpiffeIdFromSocket(req.socket, { trustDomains: ['example.org'] });
+ * // per request, on a tls server with requestCert: true and the bundle as `ca`
+ * const peer = peerSpiffeIdFromSocket(req.socket, { bundles: { 'example.org': [bundlePem] } });
  * ```
  */
 
@@ -40,6 +45,7 @@ export const REASON_SVID_MALFORMED = 'svid_malformed';
 export const REASON_SVID_EXPIRED = 'svid_expired';
 export const REASON_SVID_NOT_YET_VALID = 'svid_not_yet_valid';
 export const REASON_SVID_UNTRUSTED = 'svid_untrusted';
+export const REASON_SVID_UNAVAILABLE = 'svid_unavailable';
 export const REASON_TRUST_DOMAIN = 'trust_domain_not_accepted';
 export const REASON_BINDING_MALFORMED = 'binding_malformed';
 export const REASON_BINDING_KEY_UNRESOLVED = 'binding_key_unresolved';
@@ -212,7 +218,8 @@ const SKI_OID = Uint8Array.from([0x55, 0x1d, 0x0e]); // 2.5.29.14
 
 const TAG_DNS = 0x82;
 const TAG_URI = 0x86;
-const TAG_DIRECTORY = 0xa4;
+const TAG_EMAIL = 0x81;
+const TAG_IP = 0x87;
 
 /** One name constraint: a kind of name (its GeneralName tag) and its text. */
 interface Subtree {
@@ -232,6 +239,8 @@ interface CertInfo {
   keyUsage: number | null;
   permitted: Subtree[] | null;
   excluded: Subtree[] | null;
+  /** True when the NameConstraints extension is marked critical. */
+  nameConstraintsCritical: boolean;
   /** True when a critical extension is not one this module reads. */
   unhandledCritical: boolean;
 }
@@ -275,6 +284,7 @@ function certificateInfo(der: Uint8Array): CertInfo {
     keyUsage: null,
     permitted: null,
     excluded: null,
+    nameConstraintsCritical: false,
     unhandledCritical: false,
   };
   const seen = new Set<string>();
@@ -288,7 +298,9 @@ function certificateInfo(der: Uint8Array): CertInfo {
       const oid = parts[0];
       const value = parts[parts.length - 1];
       if (!oid || oid.tag !== 0x06 || !value || value.tag !== 0x04) throw new SpiffeError(REASON_SVID_MALFORMED);
-      const critical = parts.length === 3 && parts[1].tag === 0x01 && der[parts[1].start] !== 0;
+      // A BOOLEAN is exactly one byte long.
+      if (parts.length === 3 && (parts[1].tag !== 0x01 || parts[1].end - parts[1].start !== 1)) throw new SpiffeError(REASON_SVID_MALFORMED);
+      const critical = parts.length === 3 && der[parts[1].start] !== 0;
       const oidKey = Buffer.from(der.subarray(oid.start, oid.end)).toString('hex');
       if (seen.has(oidKey)) throw new SpiffeError(REASON_SVID_MALFORMED); // an extension twice
       seen.add(oidKey);
@@ -313,7 +325,10 @@ function certificateInfo(der: Uint8Array): CertInfo {
         let ca = false;
         let pathLen: number | null = null;
         for (const item of children(der, body)) {
-          if (item.tag === 0x01) ca = der[item.start] !== 0;
+          if (item.tag === 0x01) {
+            if (item.end - item.start !== 1) throw new SpiffeError(REASON_SVID_MALFORMED);
+            ca = der[item.start] !== 0;
+          }
           else if (item.tag === 0x02) {
             if (item.end - item.start < 1 || item.end - item.start > 4 || (der[item.start] & 0x80) !== 0) throw new SpiffeError(REASON_SVID_MALFORMED);
             pathLen = 0;
@@ -322,6 +337,7 @@ function certificateInfo(der: Uint8Array): CertInfo {
         }
         info.basic = { ca, pathLen };
       } else if (sameBytes(der, oid, NAME_CONSTRAINTS_OID)) {
+        info.nameConstraintsCritical = critical;
         const body = readTlv(der, value.start, value.end);
         if (body.tag !== 0x30 || body.end !== value.end) throw new SpiffeError(REASON_SVID_MALFORMED);
         for (const item of children(der, body)) {
@@ -349,9 +365,12 @@ function domainFits(host: string, constraint: string): boolean {
 
 /**
  * True when the leaf's URI host (its trust domain) and DNS names fit a signer's
- * name constraints. A constraint on a kind of name this module does not read
- * refuses the chain when the leaf could carry such a name (and always for a
- * directory name), so nothing is let through unchecked. As in Python and Go.
+ * name constraints. An IP address or email address constraint refuses the chain
+ * when the leaf carries a name of that kind, whatever the constraint says. A
+ * constraint on any other kind of name (a directory name, an otherName, a
+ * registeredID) is one this module does not understand: in a critical extension
+ * it refuses the chain, in a non-critical one it is ignored (RFC 5280 4.2). As in
+ * Python and Go.
  */
 function fitsNameConstraints(leaf: CertInfo, leafHost: string, signer: CertInfo): boolean {
   for (const [subtrees, permitted] of [
@@ -362,7 +381,11 @@ function fitsNameConstraints(leaf: CertInfo, leafHost: string, signer: CertInfo)
     const byKind = new Map<number, string[]>();
     for (const tree of subtrees) {
       if (tree.tag !== TAG_URI && tree.tag !== TAG_DNS) {
-        if (tree.tag === TAG_DIRECTORY || leaf.sanTags.has(tree.tag)) return false;
+        if (tree.tag === TAG_IP || tree.tag === TAG_EMAIL) {
+          if (leaf.sanTags.has(tree.tag)) return false;
+        } else if (signer.nameConstraintsCritical) {
+          return false;
+        }
         continue;
       }
       byKind.set(tree.tag, [...(byKind.get(tree.tag) ?? []), tree.value]);
@@ -573,12 +596,14 @@ export class PeerSpiffe {
    * The SPIFFE ID of the client on a Node.js TLS socket (`req.socket` of an `https`
    * server made with `requestCert: true`). It reads the certificate only when
    * `socket.authorized` is `true`, the TLS layer's own verdict that the chain verified.
-   * Anything else is refused, and no header is ever read.
-   * @throws SpiffeError `svid_untrusted` for a socket that is not an authorized TLS socket, else as {@link PeerSpiffe.fromChain}
+   * Anything else is refused, and no header is ever read. The reasons are Python's
+   * and Go's: no TLS or no client certificate is `svid_unavailable`, a certificate
+   * the TLS layer did not verify is `svid_untrusted`.
+   * @throws SpiffeError `svid_unavailable`, `svid_untrusted`, else as {@link PeerSpiffe.fromChain}
    */
   fromSocket(socket: TlsSocketLike | null | undefined, now: Date = new Date()): string {
-    if (!socket || socket.encrypted !== true || socket.authorized !== true || typeof socket.getPeerCertificate !== 'function') {
-      throw new SpiffeError(REASON_SVID_UNTRUSTED);
+    if (!socket || socket.encrypted !== true || typeof socket.getPeerCertificate !== 'function') {
+      throw new SpiffeError(REASON_SVID_UNAVAILABLE);
     }
     let certificate = socket.getPeerCertificate(true) as DetailedCertificate | null | undefined;
     const chain: Uint8Array[] = [];
@@ -589,7 +614,9 @@ export class PeerSpiffe {
       if (!issuer || issuer === certificate) break;
       certificate = issuer;
     }
-    if (chain.length === 0) throw new SpiffeError(REASON_SVID_MALFORMED);
+    if (chain.length === 0) throw new SpiffeError(REASON_SVID_UNAVAILABLE);
+    // A certificate is there, but Node's TLS layer did not verify it.
+    if (socket.authorized !== true) throw new SpiffeError(REASON_SVID_UNTRUSTED);
     return this.fromChain(chain, now);
   }
 

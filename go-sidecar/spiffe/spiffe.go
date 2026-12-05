@@ -118,9 +118,10 @@ type SVIDFacts struct {
 }
 
 // X509SVIDFacts checks an X.509-SVID chain (leaf first) at now: the leaf
-// names one SPIFFE ID with a path and is no CA, every certificate is inside
-// its window, and, with a bundle source, the chain leads to that trust
-// domain's authorities. trustDomain, when not zero, is the only trust domain
+// names one SPIFFE ID with a path, is no CA and is inside its window, and,
+// with a bundle source, the chain leads to that trust domain's authorities
+// through the intermediates it carries (in any order, each inside its
+// window; the others are ignored). trustDomain, when not zero, is the only trust domain
 // accepted.
 func X509SVIDFacts(chain []*x509.Certificate, bundles x509bundle.Source, trustDomain spiffeid.TrustDomain, now time.Time) (SVIDFacts, error) {
 	if len(chain) == 0 || chain[0] == nil {
@@ -136,13 +137,15 @@ func X509SVIDFacts(chain []*x509.Certificate, bundles x509bundle.Source, trustDo
 	if err != nil || id.Path() == "" {
 		return SVIDFacts{}, refuse(ReasonSVIDMalformed)
 	}
-	for _, cert := range chain {
-		if now.Before(cert.NotBefore) {
-			return SVIDFacts{}, refuse(ReasonSVIDNotYetValid)
-		}
-		if now.After(cert.NotAfter) {
-			return SVIDFacts{}, refuse(ReasonSVIDExpired)
-		}
+	// The leaf's own window. A certificate above it counts only when it is
+	// on the path to the bundle, and x509svid.Verify checks it there; one the
+	// peer sent that is not on the path is ignored, as in Python and
+	// TypeScript.
+	if now.Before(leaf.NotBefore) {
+		return SVIDFacts{}, refuse(ReasonSVIDNotYetValid)
+	}
+	if now.After(leaf.NotAfter) {
+		return SVIDFacts{}, refuse(ReasonSVIDExpired)
 	}
 	if !trustDomain.IsZero() && id.TrustDomain() != trustDomain {
 		return SVIDFacts{}, refuse(ReasonTrustDomain)
@@ -195,7 +198,10 @@ func anyChainReadable(chains [][]*x509.Certificate) bool {
 // leafFitsUnreadConstraints is the Python and TypeScript rule for name
 // constraints on kinds of name the SPIFFE check does not read: when a signer
 // constrains IP addresses or email addresses and the leaf carries a name of that
-// kind, the chain is refused, whatever the constraint says. Go's own verifier
+// kind, the chain is refused, whatever the constraint says. (A constraint on any
+// other kind of name, a directory name say, refuses the chain when the extension
+// is critical and is ignored when it is not: crypto/x509 does that itself, and
+// Python and TypeScript do the same.) Go's own verifier
 // would place the name inside or outside the subtree; the other SDKs refuse it
 // either way, so a chain every SDK judges alike is not one that depends on how
 // each reads those names.
@@ -221,7 +227,7 @@ func leafFitsUnreadConstraints(chain []*x509.Certificate) bool {
 // the presented chain here as well.
 func PeerID(state tls.ConnectionState, bundles x509bundle.Source, now time.Time) (string, error) {
 	if len(state.PeerCertificates) == 0 {
-		return "", refuse(ReasonSVIDMalformed)
+		return "", refuse(ReasonSVIDUnavailable)
 	}
 	facts, err := X509SVIDFacts(state.PeerCertificates, bundles, spiffeid.TrustDomain{}, now)
 	if err != nil {

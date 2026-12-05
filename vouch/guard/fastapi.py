@@ -109,8 +109,9 @@ class RouteGuard:
       peer_certificate: a :class:`vouch.identity.spiffe.PeerCertificate`. With
         it, each request's mTLS peer SPIFFE ID is read from the verified client
         certificate the server reports in the ASGI ``tls`` extension (never from
-        a header), and must chain to its own trust domain's bundle
-        and passed to a guard built with ``spiffe=``. Off unless given.
+        a header). The certificate must chain to the bundle of the trust domain
+        its own SPIFFE ID names. The ID is then passed to the guard, which
+        checks it when built with ``spiffe=``. Off unless given.
     """
 
     def __init__(

@@ -79,7 +79,10 @@ def _cert(
     basic_constraints=True,
     extensions=(),
     name_constraints=None,
+    name_constraints_critical=True,
     extra_sans=(),
+    not_before=None,
+    not_after=None,
 ):
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes
@@ -94,8 +97,8 @@ def _cert(
         .issuer_name(name(issuer_name))
         .public_key(public_key)
         .serial_number(x509.random_serial_number())
-        .not_valid_before(NOW - timedelta(days=30))
-        .not_valid_after(NOW + timedelta(days=3650))
+        .not_valid_before(not_before or NOW - timedelta(days=30))
+        .not_valid_after(not_after or NOW + timedelta(days=3650))
     )
     if basic_constraints:
         builder = builder.add_extension(
@@ -133,7 +136,7 @@ def _cert(
         permitted, excluded = name_constraints
         builder = builder.add_extension(
             x509.NameConstraints(permitted_subtrees=permitted, excluded_subtrees=excluded),
-            critical=True,
+            critical=name_constraints_critical,
         )
     for value, critical in extensions:
         builder = builder.add_extension(value, critical=critical)
@@ -319,7 +322,10 @@ def svid_chains() -> None:
         "A bundle certificate must say it is a CA, like every other signer.",
     )
 
-    odd = (_x509.UnrecognizedExtension(_x509.ObjectIdentifier("1.3.6.1.4.1.99999.1"), b"\x05\x00"), True)
+    odd = (
+        _x509.UnrecognizedExtension(_x509.ObjectIdentifier("1.3.6.1.4.1.99999.1"), b"\x05\x00"),
+        True,
+    )
     odd_key, odd_mid = mid("unknown critical", ca=True, extensions=[odd])
     _, odd_leaf = leaf("agent", "unknown critical", odd_key)
     case(
@@ -351,8 +357,13 @@ def svid_chains() -> None:
 
     import ipaddress
 
-    def nc_case(name, note, nc, extra=(), accept=False, reason="svid_untrusted"):
-        nc_key, nc_mid = mid(name + " intermediate", ca=True, name_constraints=nc)
+    def nc_case(name, note, nc, extra=(), accept=False, reason="svid_untrusted", critical=True):
+        nc_key, nc_mid = mid(
+            name + " intermediate",
+            ca=True,
+            name_constraints=nc,
+            name_constraints_critical=critical,
+        )
         k = key()
         leaf_cert = _cert(
             "agent",
@@ -406,6 +417,70 @@ def svid_chains() -> None:
         ([dns_name("example.org")], None),
         extra=[dns_name("x.example.org")],
         accept=True,
+    )
+
+    from cryptography.x509.oid import NameOID
+
+    other_name = _x509.OtherName(_x509.ObjectIdentifier("1.3.6.1.4.1.99999.2"), b"\x0c\x01x")
+    nc_case(
+        "name_constraints_critical_unread_kind",
+        "A critical name constraint on a kind of name the check does not read (an otherName) refuses the chain.",
+        ([other_name, uri_name("example.org")], None),
+    )
+    directory = _x509.DirectoryName(
+        _x509.Name([_x509.NameAttribute(NameOID.ORGANIZATION_NAME, "example")])
+    )
+    nc_case(
+        "name_constraints_noncritical_unread_kind",
+        "A non-critical name constraint on a kind of name the check does not read (a directory name) is ignored.",
+        ([directory, uri_name("example.org")], None),
+        accept=True,
+        critical=False,
+    )
+
+    # Only the path to the bundle counts: certificates the peer sent that are
+    # not on it are ignored, and the intermediates may come in any order.
+    stale_key = key()
+    stale_ca = _cert(
+        "stale unrelated CA",
+        "stale unrelated CA",
+        stale_key.public_key(),
+        stale_key,
+        ca=True,
+        not_before=NOW - timedelta(days=400),
+        not_after=NOW - timedelta(days=30),
+    )
+    case(
+        "expired_extra_certificate_at_the_end",
+        [good_leaf, good_mid, stale_ca],
+        [root],
+        SPIFFE_ID,
+        "An expired CA the peer sent that is not on the path to the bundle is ignored.",
+    )
+    upper_key, upper = mid("upper", ca=True, path_length=1)
+    lower_key, lower = mid("lower", signing_key=upper_key, issuer="upper", ca=True, path_length=0)
+    _, lower_leaf = leaf("agent", "lower", lower_key)
+    case(
+        "intermediates_out_of_order",
+        [lower_leaf, upper, lower],
+        [root],
+        SPIFFE_ID,
+        "The intermediates may come in any order.",
+    )
+    old_key, old_mid = mid(
+        "expired intermediate",
+        ca=True,
+        path_length=0,
+        not_before=NOW - timedelta(days=400),
+        not_after=NOW - timedelta(days=30),
+    )
+    _, old_leaf = leaf("agent", "expired intermediate", old_key)
+    case(
+        "expired_intermediate_on_the_path",
+        [old_leaf, old_mid],
+        [root],
+        None,
+        "An intermediate on the path to the bundle must be inside its window.",
     )
 
     vector = {
