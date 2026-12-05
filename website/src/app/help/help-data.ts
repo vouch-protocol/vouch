@@ -3159,7 +3159,7 @@ A \`file\` entry covers the path and everything beneath it. A \`connect\` entry 
 ## Rules for running with a grant
 
 - \`--grant-issuer DID\` names who must have issued the root grant. It is required. \`--grant-any-issuer\` accepts any issuer, for a grant you signed for that one run.
-- A grant file the agent can write to (in the workspace, in a \`--rw\` path, or behind a symbolic link in one of them) is refused.
+- A grant file the agent can write to (in the workspace, in a \`--rw\` path, in a path the grant itself lets it write, or behind a symbolic link or bind mount into one of them) is refused, and so is a grant file with a second hard link.
 - \`--audit FILE\` writes each allow and deny decision as one line of JSON.
 - A grant chain becomes nested control groups. Each grant can only narrow the one above it, and the kernel checks every level.
 - \`vouch run\` stops if the kernel cannot enforce both the file and the connection rules, if the agent would run as root, or if a grant has been revoked. \`--kernel-optional\`, \`--allow-privileged-agent\` and \`--grant-offline\` turn those checks off, and the report says so.

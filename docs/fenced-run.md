@@ -719,9 +719,10 @@ that this DID did not issue. Later grants in a chain are tied to the root by
 the delegatee each grant names.
 
 `vouch run` also refuses a grant file that sits where the agent can write:
-in the workspace, in a `--rw` path, or behind a symbolic link in one of
-those (every link on the way is followed). The agent could otherwise swap
-the grant for the next run. Keep grants in a folder the agent cannot reach,
+in the workspace, in a `--rw` path, in a path the grant itself lets the
+agent write, or behind a symbolic link or bind mount into one of those
+(every link on the way is followed). A grant file with a second hard link
+is refused too. The agent could otherwise swap the grant for the next run. Keep grants in a folder the agent cannot reach,
 such as `~/grants`.
 
 For a grant you signed yourself for this one run, `--grant-any-issuer`
