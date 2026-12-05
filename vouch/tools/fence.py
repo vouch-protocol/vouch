@@ -1169,32 +1169,37 @@ _MAX_LINK_HOPS = 40
 _ANONYMOUS_STREAM = re.compile(r"^(pipe|socket):\[[0-9]+\]$")
 
 
-def _walk_grant_path(path: str) -> Tuple[List[str], str, Set[str]]:
+def _walk_grant_path(path: str) -> Tuple[List[Tuple[str, bool]], str]:
     """Resolve ``path`` one step at a time, the way the kernel does.
 
     Returns every place met on the way (each folder, each symbolic link
-    name, each place a link leads to, through any number of hops), the
-    final real path, and the folders the path only passed through and left
-    again with ``..``. A final path of ``""`` means the grant is read from
-    an unnamed pipe or socket (``/dev/stdin`` fed by a pipe), which has no
-    file anyone could replace.
+    name, each place a link leads to, through any number of hops) with a
+    flag that is true when the path left that very visit again with
+    ``..``, and the final real path. A final path of ``""`` means the grant
+    is read from an unnamed pipe or socket (``/dev/stdin`` fed by a pipe),
+    which has no file anyone could replace; the places walked to reach it
+    still count.
     """
-    left: Set[str] = set()
-    visited: List[str] = ["/"]
+    visited: List[List[Any]] = [["/", False]]
     pending = [part for part in path.split("/") if part]
     pending.reverse()
     current = "/"
+    # The visit the walk is standing in now (an index into visited).
+    here = 0
     hops = 0
+    stack: List[int] = []
     while pending:
         part = pending.pop()
         if part == ".":
             continue
         if part == "..":
-            left.add(current)
-            current = os.path.dirname(current)
+            if current != "/":
+                visited[here][1] = True
+                current = os.path.dirname(current)
+                here = stack.pop() if stack else 0
             continue
         candidate = os.path.join(current, part)
-        visited.append(candidate)
+        visited.append([candidate, False])
         try:
             info = os.lstat(candidate)
         except OSError as exc:
@@ -1205,42 +1210,63 @@ def _walk_grant_path(path: str) -> Tuple[List[str], str, Set[str]]:
                 raise FenceError("the grant file %r is behind too many links" % path)
             link = os.readlink(candidate)
             if candidate.startswith("/proc/") and _ANONYMOUS_STREAM.match(link):
-                return visited, "", left
+                return [(item[0], item[1]) for item in visited], ""
             if link.startswith("/"):
                 current = "/"
+                here = 0
+                stack = []
             parts = [item for item in link.split("/") if item]
             parts.reverse()
             pending.extend(parts)
             continue
+        stack.append(here)
+        here = len(visited) - 1
         current = candidate
-    return visited, current, left
+    return [(item[0], item[1]) for item in visited], current
+
+
+_OCTAL_ESCAPE = re.compile(rb"\\([0-7]{3})")
+
+
+def _mount_field(raw: bytes) -> str:
+    """A path field of /proc/self/mountinfo, with every octal escape decoded."""
+    decoded = _OCTAL_ESCAPE.sub(lambda m: bytes([int(m.group(1), 8)]), raw)
+    return os.fsdecode(decoded)
 
 
 def _fs_place(path: str) -> Optional[Tuple[int, str]]:
-    """``path``'s device and its path inside that file system, from
-    /proc/self/mountinfo (the mount whose point is the longest prefix of
-    ``path`` and whose device matches). None when it cannot be read."""
+    """``path``'s device and its path inside that file system: the mount it
+    sits on is found by the kernel's mount id (``mnt_id`` of an O_PATH
+    handle), so stacked or hidden mounts cannot be mistaken for it. None
+    when that cannot be read."""
     try:
-        dev = os.stat(path).st_dev
-        with open("/proc/self/mountinfo", "r", encoding="utf-8") as handle:
-            lines = handle.read().splitlines()
+        fd = os.open(path, getattr(os, "O_PATH", os.O_RDONLY) | os.O_CLOEXEC)
     except OSError:
         return None
-    major, minor = os.major(dev), os.minor(dev)
-    best: Optional[Tuple[str, str]] = None
-    for line in lines:
-        fields = line.split()
-        if len(fields) < 5 or fields[2] != "%d:%d" % (major, minor):
-            continue
-        root = fields[3].replace("\\040", " ")
-        point = fields[4].replace("\\040", " ")
-        if _is_within(path, point) and (best is None or len(point) > len(best[1])):
-            best = (root, point)
-    if best is None:
+    try:
+        dev = os.fstat(fd).st_dev
+        with open("/proc/self/fdinfo/%d" % fd, "rb") as handle:
+            fdinfo = handle.read()
+        with open("/proc/self/mountinfo", "rb") as handle:
+            table = handle.read()
+    except OSError:
         return None
-    root, point = best
-    rest = path[len(point) :].lstrip("/") if point != "/" else path.lstrip("/")
-    return dev, os.path.normpath(os.path.join(root, rest)) if rest else root
+    finally:
+        os.close(fd)
+    found = re.search(rb"^mnt_id:\s*([0-9]+)", fdinfo, re.M)
+    if found is None:
+        return None
+    for line in table.splitlines():
+        fields = line.split()
+        if len(fields) < 5 or fields[0] != found.group(1):
+            continue
+        root = _mount_field(fields[3])
+        point = _mount_field(fields[4])
+        if not _is_within(path, point):
+            return None
+        rest = path[len(point) :].lstrip("/") if point != "/" else path.lstrip("/")
+        return dev, os.path.normpath(os.path.join(root, rest)) if rest else root
+    return None
 
 
 def _kernel_writable_paths(kernel: Any) -> List[str]:
@@ -1276,28 +1302,28 @@ def _check_grant_file(
     given = os.path.expanduser(grant_file)
     if not given.startswith("/"):
         given = os.getcwd() + "/" + given
-    visited, final, left = _walk_grant_path(given)
-    if final == "":
-        return
-    try:
-        final_info = os.stat(final)
-    except OSError as exc:
-        raise FenceError("cannot check the grant file %r: %s" % (grant_file, exc))
+    visited, final = _walk_grant_path(given)
     refusal = FenceError(
         "the grant file %r sits where the fenced process can write, so it could "
         "swap the grant for the next run; keep it outside the fence (or pass "
         "--grant-any-issuer for a grant you signed for this run alone)" % grant_file
     )
-    if final_info.st_nlink > 1:
+    final_info: Optional[os.stat_result] = None
+    if final:
+        try:
+            final_info = os.stat(final)
+        except OSError as exc:
+            raise FenceError("cannot check the grant file %r: %s" % (grant_file, exc))
+    if final_info is not None and final_info.st_nlink > 1:
         raise FenceError(
             "the grant file %r has another hard link, which the fenced process might "
             "reach; keep a single copy outside the fence" % grant_file
         )
 
-    def inside(place: str, root: str, is_dir: bool = True) -> bool:
+    def inside(place: str, was_left: bool, root: str, is_dir: bool = True) -> bool:
         if not is_dir:
             return place == root
-        if place in left:
+        if was_left:
             # A folder the path only passed through and left with "..": the
             # agent can replace it only when it sits strictly inside a
             # writable folder (the writable folder itself is not its to move).
@@ -1310,8 +1336,8 @@ def _check_grant_file(
             roots.append((item.grant.path, item.grant.is_dir, item.fd))
     writable: Set[Tuple[int, int]] = set()
     for root, is_dir, fd in roots:
-        for place in visited:
-            if inside(place, root, is_dir):
+        for place, was_left in visited:
+            if inside(place, was_left, root, is_dir):
                 raise refusal
         try:
             info = os.fstat(fd) if fd is not None else os.stat(root)
@@ -1324,8 +1350,8 @@ def _check_grant_file(
     # folder walked through is an ancestor of the file or of a link target,
     # so comparing each one by identity finds a writable folder, or one of
     # its parents, under any name.
-    for place in visited:
-        if place in left:
+    for place, was_left in visited:
+        if was_left:
             continue
         try:
             info = os.lstat(place)
@@ -1335,7 +1361,7 @@ def _check_grant_file(
             raise refusal
     # A bind mount of a folder inside a writable one: compare paths inside
     # the file system, from the mount table.
-    grant_place = _fs_place(final)
+    grant_place = _fs_place(final) if final else None
     if grant_place is None:
         return
     for root, is_dir, _fd in roots:

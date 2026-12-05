@@ -1697,6 +1697,44 @@ def test_grant_file_check_accepts_a_grant_from_a_pipe(tmp_path):
         fence._check_grant_file(str(fifo), [_writable(ws)])
 
 
+def test_grant_file_check_refuses_a_workspace_link_to_a_pipe(tmp_path):
+    """A link the agent made in the workspace that leads to a pipe is refused:
+    the places walked to reach the pipe still count."""
+    import subprocess
+
+    home, ws, safe = _home_with_workspace(tmp_path)
+    os.symlink("/proc/self/fd/0", str(ws / "g.json"))
+    script = (
+        "import sys; sys.path.insert(0, %r)\n"
+        "from vouch.tools import fence\n"
+        "g = fence.Grant(path=%r, kind=fence.KIND_WORKSPACE, is_dir=True, access=0)\n"
+        "try:\n"
+        "    fence._check_grant_file(%r, [fence._Prepared(grant=g, fd=None)])\n"
+        "except fence.FenceError:\n"
+        "    print('refused')\n"
+        "else:\n"
+        "    print('accepted')\n"
+    ) % (
+        os.path.dirname(os.path.dirname(fence.__file__)),
+        os.path.realpath(str(ws)),
+        str(ws / "g.json"),
+    )
+    result = subprocess.run(
+        [sys.executable, "-c", script], input="{}", capture_output=True, text=True
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "refused"
+
+
+def test_mount_table_fields_decode_every_escape():
+    """Spaces, tabs, backslashes and bytes that are not UTF-8 in a mount point
+    are read back exactly."""
+    assert fence._mount_field(b"/mnt/a\\040b") == "/mnt/a b"
+    assert fence._mount_field(b"/mnt/t\\011ab") == "/mnt/t\tab"
+    assert fence._mount_field(b"/mnt/a\\134b") == "/mnt/a\\b"
+    assert fence._mount_field(b"/mnt/n\xff") == os.fsdecode(b"/mnt/n\xff")
+
+
 @pytest.mark.skipif(not os.path.exists("/proc/self/mountinfo"), reason="needs /proc")
 def test_grant_file_check_sees_a_bind_mount_of_a_subfolder(tmp_path):
     """A folder inside the workspace bind-mounted elsewhere: a grant file
