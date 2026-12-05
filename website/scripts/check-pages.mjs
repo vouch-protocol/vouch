@@ -22,6 +22,12 @@ const site = resolve(process.argv[2] ?? join(here, '..', '..', 'docs'));
 // styles and are not part of the Next.js build.
 const SELF_STYLED = ['c/', 'i/'];
 
+// The Python and TypeScript API reference pages are rendered by pdoc and
+// TypeDoc (scripts/reference/gen_api_docs.py) into website/public and copied
+// in by the build. The deploy replaces each folder as a whole, so a page there
+// is always from the current build.
+const API_PAGES = ['reference/python/', 'reference/typescript/'];
+
 async function exists(path) {
     try {
         await access(path);
@@ -49,6 +55,7 @@ const problems = [];
 let built = 0;
 let redirected = 0;
 let selfStyled = 0;
+let apiPages = 0;
 
 for (const file of await htmlFiles(site)) {
     const path = relative(site, file).split(sep).join('/');
@@ -83,6 +90,11 @@ for (const file of await htmlFiles(site)) {
         continue;
     }
 
+    if (API_PAGES.some((prefix) => path.startsWith(prefix))) {
+        apiPages += 1;
+        continue;
+    }
+
     problems.push(`${path}: not produced by the site build`);
 }
 
@@ -96,5 +108,5 @@ if (problems.length > 0) {
 }
 
 console.log(
-    `All pages in ${site} are current: ${built} built, ${redirected} redirects, ${selfStyled} certificate pages.`,
+    `All pages in ${site} are current: ${built} built, ${redirected} redirects, ${selfStyled} certificate pages, ${apiPages} API reference pages.`,
 );
