@@ -57,7 +57,9 @@ export default function DemosPage() {
               <a href="/demos/delegation/" className="prose-link">delegation chain demo</a> verifies a grant that
               narrows at every hop and refuses each attempt to go beyond it. The{' '}
               <a href="/demos/validity/" className="prose-link">credential validity demo</a> signs a credential for as
-              long as you ask and shows it stop verifying when its time is up.
+              long as you ask and shows it stop verifying when its time is up. The{' '}
+              <a href="/demos/first-run/" className="prose-link">first signed agent action demo</a> walks the terminal
+              journey step by step: make an identity, sign a payment, trust the agent, and watch tampering get refused.
             </p>
           </div>
         </div>
