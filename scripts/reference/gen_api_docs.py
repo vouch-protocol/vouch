@@ -181,7 +181,9 @@ def build_python(reuse: "Path | None" = None) -> int:
         template_directory=Path(__file__).resolve().parent / "pdoc-templates",
         favicon="/favicon.ico",
     )
-    pdoc.pdoc(*modules, output_directory=out)
+    # pdoc walks every submodule of "vouch" itself, so a module whose optional
+    # dependency is missing must be named as an exclusion or the build stops.
+    pdoc.pdoc(*modules, *("!" + name for name in skipped), output_directory=out)
     _scrub(out)
     (out / STAMP).write_text(digest + "\n")
     print(f"Python API: {len(modules)} modules written to {out.relative_to(REPO)}")
