@@ -298,11 +298,26 @@ def test_openings_ride_on_resends_after_a_lineage_refusal(tmp_path):
 # ---------------------------------------------------------------------------
 
 
-def test_junk_pushes_never_keep_a_suspension_out():
+def test_junk_pushes_never_keep_a_suspension_out(monkeypatch):
+    import time as real_time
+
     from fastapi.testclient import TestClient
 
+    from vouch.servers.validator import server as validator_server
     from vouch.status.authority import sign_authority_state
     from vouch.servers.validator.server import create_validator_app
+
+    class _StoppedClock:
+        # The refused-push limit refills five a second; with its clock
+        # stopped, a slow machine cannot refill it between the junk pushes.
+        def __getattr__(self, name):
+            return getattr(real_time, name)
+
+        @staticmethod
+        def monotonic():
+            return 1000.0
+
+    monkeypatch.setattr(validator_server, "time", _StoppedClock())
 
     now = datetime.now(timezone.utc).replace(microsecond=0)
     clock = Clock(now)
