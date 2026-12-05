@@ -13,6 +13,11 @@
 set -euo pipefail
 
 tarball="${1:-}"
+# npm reads a bare relative path such as tarballs/x.tgz as a GitHub
+# owner/repo shorthand, so give it an explicit path.
+if [ -n "$tarball" ] && [ "${tarball#/}" = "$tarball" ] && [ "${tarball#./}" = "$tarball" ]; then
+  tarball="./$tarball"
+fi
 if [ -n "$tarball" ]; then
   manifest=$(tar -xOzf "$tarball" package/package.json)
   name=$(node -e 'process.stdout.write(JSON.parse(process.argv[1]).name)' "$manifest")
