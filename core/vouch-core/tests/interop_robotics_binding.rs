@@ -5,7 +5,8 @@
 //! requires the same verdict: proofs bound to the issuer DID, strict windows,
 //! and threshold predicates that count verified issuers.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
+use vouch_core::collections::HashSet;
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;

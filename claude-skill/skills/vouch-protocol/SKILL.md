@@ -5,7 +5,7 @@ description: Help developers integrate Vouch Protocol (cryptographic identity fo
 
 # Vouch Protocol
 
-This skill describes Vouch Protocol 4.0.
+This skill describes Vouch Protocol 4.2.
 
 Vouch Protocol is an open standard that gives autonomous AI agents
 cryptographic identity, intent attestation, and continuous trust
@@ -242,6 +242,9 @@ On Linux, `vouch run -- python agent.py` starts the agent inside a fence
 the kernel enforces. It can reach its workspace and the paths you add,
 and never the key store, so the key is out of the agent's reach on disk
 too. `vouch run --plan -- python agent.py` shows the fence first.
+With `vouch run --grant FILE --grant-issuer DID`, the kernel also holds the
+agent to the files, connections and pings a signed grant lists, through the
+`vouch-ebpf` helper.
 
 See `reference/sidecar.md`.
 
@@ -729,8 +732,10 @@ like any other Vouch credential. See `reference/verified-contributor.md`.
 - **User caps what an agent spends** -> `vouch.delegate(..., max_spend=...)` on the grant and `amount=` on the signing wrappers (`signAiSdkTools` and the other TypeScript wrappers take `amount`). See `reference/integrations.md`.
 - **User wants agent identity backed by an authority, not a bare self-asserted DID** -> the Root of Trust for Machine Identity (`vouch.identity.root_of_trust`): pin one root, recognize issuers, and have a recognized issuer bind an agent DID to attributes; `verify_identity_chain` walks the chain back to the pinned root, offline with `did:key`. Additive to the agent's own `vouch init`. See `reference/root-of-trust.md`.
 - **User builds with Microsoft Agent Framework, Pydantic AI, AWS Strands, LlamaIndex, the Claude Agent SDK or Mastra** -> `sign_tools` from `vouch.integrations.<framework>` (extras `agent-framework`, `pydantic-ai`, `strands`, `llama-index`, `claude-agent-sdk`), or the framework-wide `signing_middleware` / `sign_toolset` / `signing_hook`; `signMastraTools` in TypeScript. These never run a tool unsigned: a call that cannot be signed answers the model with the refusal. See `reference/integrations.md`.
+- **User wants the kernel to hold an agent to what a signed grant allows** -> `vouch run --grant FILE --grant-issuer DID` (Linux, with the `vouch-ebpf` helper): the grant's `kernelScope` lists `file`, `connect` and `icmp` entries, and anything not listed is refused for the agent and its whole process tree, including every outgoing packet; it also cannot signal or trace processes outside its tree. `--grant-any-issuer` accepts any issuer; a grant file the agent can write is refused; `--audit FILE` records each decision. See `reference/sidecar.md`.
+- **User wants to verify credentials on a microcontroller (Raspberry Pi Pico, ESP32-C3, no operating system)** -> build `vouch-core` with `default-features = false, features = ["alloc"]`; pass the time in, read JSON with `vouch_core::nesting::parse`, and give the main stack about 48 KiB. Randomness, the system clock, gzip status lists and transcendental math stay in the default build and return an error. See `reference/microcontrollers.md`.
 - **User runs a robot on ROS 2, or on a Raspberry Pi** -> the `vouch_ros2` action gate (signed action requests from trusted planners, or under an operator's grant; only checked fields reach the actuators, the rest under `extra`; `verify_blackbox_file` checks the log). Ready-made aarch64 and armv7 wheels cover 64-bit and 32-bit Raspberry Pi OS. See `reference/robotics.md`.
-- **User already runs SPIFFE or SPIRE** -> the SPIFFE bridge: the agent signs a `VouchSpiffeBinding` from its checked SVID (`vouch.identity.spiffe.issue_binding`, Go `spiffe.IssueBinding`), and `Guard(policy, spiffe=SpiffeBindings(...))` refuses a call whose mTLS peer is not the bound workload (extra `spiffe`). See `reference/python-sdk.md` and `reference/go-sidecar.md`.
+- **User already runs SPIFFE or SPIRE** -> the SPIFFE bridge: the agent signs a `VouchSpiffeBinding` from its checked SVID (`vouch.identity.spiffe.issue_binding`, Go `spiffe.IssueBinding`), and `Guard(policy, spiffe=SpiffeBindings(...))` refuses a call whose mTLS peer is not the bound workload (extra `spiffe`). The HTTP guard adapters can read the peer from the verified TLS client certificate on request (`RouteGuard(peer_certificate=PeerCertificate({domain: bundle}))`, TypeScript `checkRequest(..., { peerCertificate: { socket, peer: new PeerSpiffe({ bundles }) } })`, Go `spiffe.NewPeerReader`), checked against the trust bundle of the domain the ID names, never from a header. TypeScript has the bridge too. See `reference/python-sdk.md`, `reference/typescript-sdk.md` and `reference/go-sidecar.md`.
 - **User wants decisions in traces, or what one agent did** -> `vouch.telemetry.enable()` / `enableTelemetry(tracer)` for OpenTelemetry spans (no arguments, keys or refused issuers on a span unless named with `record_refused_issuers`), and `vouch history <did>` for one checked timeline from local records. See `reference/python-sdk.md`.
 - **User wants to test, certify, or prove that an implementation, SDK, or port is conformant** -> the conformance levels L1 to L3 and the self-test runner (`python -m vouch.tools.conformance`), with a hosted verifier that mints a re-checkable badge coming. See `reference/conformance.md`.
 
@@ -757,13 +762,14 @@ For depth on any topic, read the relevant file under `reference/`:
 - `reference/integrations.md` - LangChain, CrewAI, MCP, AutoGen, Vertex AI, Microsoft Agent Framework, Pydantic AI, Strands, LlamaIndex, Claude Agent SDK and Mastra patterns
 - `reference/sidecar.md` - Identity Sidecar architecture and deployment
 - `reference/sidecar-tiers.md` - The sidecar: one program for every language, launched as the Go binary, `vouch sidecar` or `vouch-sidecar-ts`
+- `reference/microcontrollers.md` - The Rust core without the standard library, for the Raspberry Pi Pico and the ESP32-C3: how to build it, what it checks, the nesting limit, stack and flash sizes, and what stays in the default build
 - `reference/disconnected-edge.md` - Trust at the disconnected edge (space, subsea, tactical): offline verification and bounded-staleness revocation
 - `reference/ai-assistants.md` - The four AI surfaces (Claude Skill, OpenAI GPT, Gemini Gem, Vouch Assistant) and how they compare
 - `reference/conformance.md` - Implementation conformance levels (L1-L3), the self-test runner, and the verified re-checkable badge
 - `reference/pacing-profile.md` - The Pacing Profile (`vouch.profiles.pacing`, Python): what each of the eleven modules answers, the main function names, how they compose, and a minimal example
 - `reference/troubleshooting.md` - Common errors and fixes
 - `reference/verified-contributor.md` - The Vouch Verified Contributor credential earned on a merged PR, and how to verify it
-- `reference/release-history.md` - What changed in each release, newest first (v4.0 to v4.4), and the names and settings each release removed
+- `reference/release-history.md` - What changed in each release, newest first (v4.0 to v4.5), and the names and settings each release removed
 
 ## What this skill does NOT do
 

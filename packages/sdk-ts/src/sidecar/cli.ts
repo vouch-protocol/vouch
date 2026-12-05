@@ -6,26 +6,58 @@
  * command runs it with exactly the flags it was given; `vouch-sidecar-ts
  * --help` lists them. When no binary is found it downloads the ready-made one
  * for this platform and checks its SHA-256 before running it (see launcher.ts).
- * Use `SidecarClient` to talk to it.
+ * `--help` never downloads. Use `SidecarClient` to talk to it.
  */
 
-import { BinaryNotFoundError, findOrDownloadSidecarBinary, NOT_FOUND_STATUS, runSidecar } from './launcher';
+import {
+  BinaryNotFoundError,
+  findOrDownloadSidecarBinary,
+  findSidecarBinary,
+  launcherHelp,
+  NOT_FOUND_STATUS,
+  runSidecar,
+  wantsHelp,
+} from './launcher';
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-findOrDownloadSidecarBinary().then(
-  (binary) =>
-    runSidecar(binary, process.argv.slice(2)).then(
-      (code) => process.exit(code),
-      (error: unknown) => {
-        process.stderr.write(`vouch-sidecar-ts: ${message(error)}\n`);
-        process.exit(1);
-      }
-    ),
-  (error: unknown) => {
-    process.stderr.write(`vouch-sidecar-ts: ${message(error)}\n`);
-    process.exit(error instanceof BinaryNotFoundError ? NOT_FOUND_STATUS : 1);
+/** The installed binary, or undefined when there is none. Never downloads. */
+function installedBinary(): string | undefined {
+  try {
+    return findSidecarBinary();
+  } catch (error) {
+    if (error instanceof BinaryNotFoundError) return undefined;
+    throw error;
   }
-);
+}
+
+async function main(args: string[]): Promise<number> {
+  let binary: string;
+  try {
+    if (wantsHelp(args)) {
+      // A help request never downloads: an installed binary prints its own
+      // flags, and with none this prints what the command does.
+      const installed = installedBinary();
+      if (installed === undefined) {
+        await new Promise<void>((resolve) => process.stdout.write(launcherHelp(), () => resolve()));
+        return 0;
+      }
+      binary = installed;
+    } else {
+      binary = await findOrDownloadSidecarBinary();
+    }
+  } catch (error) {
+    process.stderr.write(`vouch-sidecar-ts: ${message(error)}\n`);
+    return error instanceof BinaryNotFoundError ? NOT_FOUND_STATUS : 1;
+  }
+  try {
+    return await runSidecar(binary, args);
+  } catch (error) {
+    process.stderr.write(`vouch-sidecar-ts: ${message(error)}\n`);
+    return 1;
+  }
+}
+
+main(process.argv.slice(2)).then((code) => process.exit(code));

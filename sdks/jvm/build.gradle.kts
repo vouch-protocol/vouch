@@ -6,7 +6,7 @@ plugins {
 }
 
 group = "io.github.vouch-protocol"
-version = "4.1.0"
+version = "4.2.0"
 description = "Vouch Protocol JVM SDK (Kotlin + Java) over the canonical Rust core via JNA / UniFFI."
 
 repositories { mavenCentral() }

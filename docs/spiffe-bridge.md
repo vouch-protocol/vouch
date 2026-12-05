@@ -1,6 +1,6 @@
 # SPIFFE Bridge
 
-**Applies to:** `vouch.identity.spiffe` (Python), `go-sidecar/spiffe` (Go), the guard in both
+**Applies to:** `vouch.identity.spiffe` (Python), `go-sidecar/spiffe` (Go), `@vouch-protocol-official/sdk` (TypeScript), the guard in all three
 **Install:** `pip install "vouch-protocol[spiffe]"` (Python 3.10 or later) to read SVIDs from the Workload API
 
 ## The problem
@@ -114,17 +114,81 @@ decision := guard.Check(credential, signer.GuardCall{Action: "read", Resource: r
 
 The Go package uses go-spiffe for SPIFFE IDs, SVID chains and the Workload API. A binding made in Python is byte for byte the binding Go makes from the same inputs. The shared vector is `test-vectors/spiffe/binding.json`. The SVID chain vector, `test-vectors/spiffe/svid-chains.json`, holds chains both must accept or refuse alike.
 
+## Reading the peer from the connection
+
+So far, the server passed the peer's SPIFFE ID to the guard by hand. The HTTP guard adapters can also read it themselves from the TLS connection. This is opt-in. Without it, nothing changes.
+
+The rules are the same in every language, and every one of them is a refusal:
+
+- The certificate has to come from the TLS connection. A header such as `X-Forwarded-Client-Cert` is never read, because anyone can send one.
+- The leaf certificate has exactly one URI SAN, a workload SPIFFE ID with a path, and it is not a CA. Its key usage allows `digitalSignature` and not `keyCertSign` or `cRLSign`.
+- The leaf has to chain to an authority of the trust domain its own SPIFFE ID names. You give the adapter the trust bundle of each trust domain you accept. A certificate authority that belongs to another domain, a federated partner for example, cannot mint IDs for yours, even when your server trusts that authority for TLS.
+- The path to the authority runs through the intermediates the peer sent, in any order. Every certificate on the path has to be inside its validity window. A certificate the peer sent that is not on the path is ignored, whatever its dates.
+- A name constraint on a kind of name the check does not read (a directory name, an otherName, a registeredID) refuses the chain when its extension is marked critical, and is ignored when it is not, as RFC 5280 says.
+- No bundle, no reader. An adapter given no bundle, or a trust domain with no authority, refuses to build.
+
+When any rule fails, the call has no peer identity. A guard given the bridge then refuses it with `no SPIFFE ID from the mTLS peer`.
+
+In Python, give the FastAPI or Starlette `RouteGuard` a `PeerCertificate` made from your bundles. It reads the ASGI `tls` extension: the connection must say `tls_used`, carry a `client_cert_chain`, and have no `client_cert_error`.
+
+```python
+from vouch.guard.fastapi import RouteGuard
+from vouch.identity import spiffe
+
+route_guard = RouteGuard(
+    Guard(policy, spiffe=spiffe.SpiffeBindings([binding], trust_domains=["example.org"])),
+    peer_certificate=spiffe.PeerCertificate({"example.org": [example_org_ca]}),
+)
+```
+
+One thing to know before you rely on this. The `tls` extension is part of the ASGI specification, but the common servers do not fill in the client certificate today. I read the source of uvicorn, Hypercorn, Daphne and Granian, and none of them sets `client_cert_chain`. So with those servers the adapter sees no peer, and it refuses the call. That is the safe direction, but it means the feature does nothing until something sets the extension. Two ways to do that, neither with a new dependency: terminate TLS in a layer you control that sets `scope["extensions"]["tls"]`, or subclass your server's protocol and set it from the connection with `spiffe.tls_extension_from_ssl_object(transport.get_extra_info("ssl_object"))`. That helper reports a client certificate only when the connection's SSL context requires one and the handshake validated it. On Python 3.13 and later it also passes the verified chain, so a workload certificate issued through an intermediate works. On earlier versions it passes the leaf alone, so only a leaf signed directly by an authority in your bundle is accepted.
+
+In Go, build a `spiffe.PeerReader` with `NewPeerReader`, giving it the trust domains and a bundle source such as a go-spiffe `x509bundle.Set`. `PeerFromRequest` takes the certificates the client presented (`r.TLS.PeerCertificates`) and verifies them itself with go-spiffe against the bundle of the leaf's own trust domain. It therefore works with `tls.RequireAndVerifyClientCert`, with `tls.RequestClientCert`, and with go-spiffe's `tlsconfig.MTLSServerConfig`, which verifies in its own callback and leaves `r.TLS.VerifiedChains` empty. `CallFromRequest` fills `PeerSpiffeID` on a `GuardCall` and replaces any value that was already there.
+
+```go
+reader, err := spiffe.NewPeerReader(spiffe.PeerOptions{TrustDomains: []string{"example.org"}, Bundles: bundles})
+call := reader.CallFromRequest(r, signer.GuardCall{Action: "read", Resource: resource})
+decision := guard.Check(credential, call)
+```
+
+In TypeScript, build a `PeerSpiffe` from your bundles and give `checkRequest` the Node.js socket of the request. It reads the certificate only when `socket.authorized` is `true`, which is Node's own verdict that the chain verified against the `ca` you gave `https.createServer`. It then walks the chain the peer sent, trying every certificate that could have issued the one below it, up to an authority of the leaf's trust domain. Every signer on the way has to be a CA that may sign certificates, inside its validity window, within its path length and its name constraints (matched against the SPIFFE ID's trust domain), and with no critical extension the check does not read. These are the same rules Python and Go apply, and `test-vectors/spiffe/svid-chains.json` holds the chains all three must judge alike. Two details are worth knowing. A signer that constrains IP or email names refuses a leaf that carries one, and so does a DNS constraint with a leaf name written with a trailing dot: all three refuse, rather than each placing the name its own way. And Go's certificate parser cannot load a URI name constraint written with a trailing dot at all, so Go refuses such a chain before the SPIFFE check runs. The TypeScript search is bounded: it refuses a chain of more than nine certificates, counts a certificate sent twice once, and stops after 64 signature checks. Set `requestCert: true` on the server, and `rejectUnauthorized: false` if you want the guard to answer a caller with no certificate instead of the handshake failing.
+
+```ts
+const peer = new PeerSpiffe({ bundles: { 'example.org': [exampleOrgCa] } });
+const decision = await checkRequest(guard, request, {
+  action: 'read',
+  peerCertificate: { socket: req.socket, peer },
+});
+```
+
 ## TypeScript
 
-The SPIFFE project does not maintain a library for Node.js, and the community packages are young. So the TypeScript SDK has no SPIFFE bridge yet.
+The TypeScript SDK has the bridge too, and it adds no dependency. It does not fetch an SVID from the Workload API, because the SPIFFE project does not maintain a Node.js library for that. Your mesh or SPIRE agent hands the workload its certificate, and Node.js checks it as part of TLS.
 
-A TypeScript server can still take part. A binding is an ordinary Data Integrity credential, so it can be checked with the agent's key. The peer's SPIFFE ID is in the URI SAN of the certificate Node.js returns from `tlsSocket.getPeerCertificate()`. I would rather add the guard option once there is a maintained library to read SVIDs with.
+```ts
+import { Agent, Guard, SpiffeBindings, issueBinding } from '@vouch-protocol-official/sdk';
+
+const binding = issueBinding({ did, verificationMethod: `${did}#key-1`, privateKey }, 'spiffe://example.org/ns/prod/sa/agent');
+const bindings = new SpiffeBindings([binding], { trustDomains: ['example.org'] });
+const guard = new Guard(policy, { spiffe: bindings });
+```
+
+Pass the peer with each call as `peerSpiffeId`, or let `checkRequest` read it from the socket as above. `peerSpiffeIdFromSocket(socket, { bundles })` and `peerSpiffeIdFromCertificate(chain, { bundles })` give you the ID directly. Node.js reports the certificate as DER bytes, and the SDK reads the URI SAN from those bytes itself, so a SAN written to look like two entries cannot fool it.
+
+A binding made in TypeScript is byte for byte the binding Python and Go make from the same inputs. `test-vectors/spiffe/binding.json` checks all three. A runnable example is `packages/sdk-ts/examples/spiffe-peer-guard.ts`. It makes a small trust domain with `openssl`, starts an https server, and shows the bound workload allowed, another workload refused, and a spoofed header ignored.
 
 ## Reason codes
 
-Every refusal from the bridge is one of these fixed words, the same in Python and Go:
+Every refusal from the bridge is one of these fixed words, the same in Python, TypeScript and Go:
 
 `spiffe_id_malformed`, `svid_malformed`, `svid_expired`, `svid_not_yet_valid`, `svid_untrusted`, `svid_unavailable`, `trust_domain_not_accepted`, `binding_malformed`, `binding_key_unresolved`, `binding_signature_invalid`, `binding_expired`, `binding_not_yet_valid`, `binding_lifetime_too_long`, `binding_names_another_agent`.
+
+A few that are easy to mix up, when the adapter reads the peer:
+
+- No TLS, or TLS with no client certificate: `svid_unavailable`.
+- A client certificate the TLS layer did not verify (a `client_cert_error` in the ASGI extension, a Node.js socket whose `authorized` is not `true`): `svid_untrusted`.
+- A leaf outside its own validity window: `svid_expired` or `svid_not_yet_valid`. An intermediate outside its window cannot be on the path, so a chain that has no other path is `svid_untrusted`.
+- A binding whose agent key cannot be found, including a key resolver that fails: `binding_key_unresolved`.
 
 ## What it protects against
 
@@ -133,5 +197,6 @@ Every refusal from the bridge is one of these fixed words, the same in Python an
 - A binding forged with another key, or edited after signing.
 - A binding for a trust domain the server does not accept.
 - A binding made from an expired SVID.
+- A client identity taken from a forwarded header, or from a certificate that does not chain to the trust bundle of the domain it names.
 
 The bridge depends on the SPIFFE side being sound. If an attacker can get a valid SVID for the agent's own workload, the bridge cannot tell them apart from the agent, which is the same limit mutual TLS already has.

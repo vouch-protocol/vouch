@@ -313,7 +313,9 @@ func TestFleetAcceptsOlderNestedChainsAndMixedChains(t *testing.T) {
 		t.Fatalf("nested action: %s", r.Reason)
 	}
 	g3 := mustSign(t, p.b, SignOptions{Intent: grantTo(p.c.DID(), nil), ParentCredential: g2n, ValidSeconds: 900})
-	if r := fleetOf([]map[string]any{c.g1, g2n, g3, leaf}, roots); !r.OK {
+	// Signed after g3, so the action never starts before the grant it uses.
+	mixedLeaf := mustSign(t, p.c, SignOptions{Intent: readIntent(nil), ValidSeconds: 300})
+	if r := fleetOf([]map[string]any{c.g1, g2n, g3, mixedLeaf}, roots); !r.OK {
 		t.Fatalf("mixed: %s", r.Reason)
 	}
 	// The same nested sub-grant one place later does not follow on.

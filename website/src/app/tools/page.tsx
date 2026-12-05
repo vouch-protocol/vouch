@@ -57,7 +57,7 @@ const GROUPS: Group[] = [
             },
             {
                 name: 'vouch run',
-                blurb: 'Start an agent inside a fence the Linux kernel enforces. It can reach its workspace and the paths you add, and never the folder that holds your keys.',
+                blurb: 'Start an agent inside a fence the Linux kernel enforces. It can reach its workspace and the paths you add, and never the folder that holds your keys. Add --grant and the kernel also holds it to what a signed grant allows.',
                 start: 'vouch run -- python agent.py',
             },
             {
@@ -108,7 +108,7 @@ const GROUPS: Group[] = [
             },
             {
                 name: 'SPIFFE bridge',
-                blurb: 'Already run SPIFFE or SPIRE? The agent signs a binding to the workload it runs as, and the guard refuses a credential that arrives from any other workload. Python and the Go sidecar.',
+                blurb: 'Already run SPIFFE or SPIRE? The agent signs a binding to the workload it runs as, and the guard refuses a credential that arrives from any other workload. The guard can read the caller from the TLS connection. Python, TypeScript and the Go sidecar.',
                 start: 'pip install "vouch-protocol[spiffe]"',
             },
             {
@@ -200,7 +200,7 @@ const GROUPS: Group[] = [
             { name: 'Python', blurb: 'The full reference implementation, running on the shared core.', start: 'pip install vouch-protocol' },
             { name: 'TypeScript', blurb: 'For the browser and Node, running on the shared core.', start: 'npm i @vouch-protocol-official/sdk' },
             { name: 'Go', blurb: 'The one signing sidecar, for every language, running on the shared core.', start: 'docker run ghcr.io/vouch-protocol/sidecar:latest' },
-            { name: 'Rust', blurb: 'The shared core that every wrapper is built on.', start: 'cargo add vouch-core' },
+            { name: 'Rust', blurb: 'The shared core that every wrapper is built on. It also builds for microcontrollers.', start: 'cargo add vouch-core' },
             { name: 'Java and Kotlin', blurb: 'On the JVM.', start: 'io.github.vouch-protocol:vouch-core' },
             { name: '.NET', blurb: 'For C#.', start: 'VouchProtocol.Core', tag: 'Preview' },
             { name: 'Swift', blurb: 'For iOS and macOS.', start: 'github.com/vouch-protocol/vouch-swift', tag: 'Preview' },

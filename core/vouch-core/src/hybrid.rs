@@ -16,6 +16,9 @@
 //! is refused by every verifier as of 4.0; such credentials are issued again
 //! as a proof set.
 
+#[allow(unused_imports)]
+use crate::prelude::*;
+
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use serde_json::{Map, Value};
 
@@ -70,6 +73,7 @@ impl Suite {
 
     /// The suite of one proof, from its `cryptosuite` member.
     pub fn of_proof(proof: &Value) -> Option<Suite> {
+        crate::nesting::deep_guard!(None; proof);
         proof
             .get("cryptosuite")
             .and_then(Value::as_str)
@@ -88,6 +92,7 @@ pub struct SetMembers<'a> {
 impl SetMembers<'_> {
     /// The suites of the set, in a fixed order.
     pub fn suites(&self) -> Vec<Suite> {
+        crate::nesting::deep_guard!(Vec::new(); self);
         let mut out = vec![Suite::Eddsa];
         if self.mldsa44.is_some() {
             out.push(Suite::Mldsa44);
@@ -104,6 +109,7 @@ impl SetMembers<'_> {
 /// one proof of each post-quantum suite and no proof of any other suite.
 /// None for every other array.
 pub fn set_members(items: &[Value]) -> Option<SetMembers<'_>> {
+    crate::nesting::deep_guard!(None; items);
     let (mut eddsa, mut mldsa44, mut slhdsa128) = (None, None, None);
     for p in items {
         let slot = match Suite::of_proof(p)? {
@@ -129,6 +135,7 @@ pub fn set_members(items: &[Value]) -> Option<SetMembers<'_>> {
 /// them: one `eddsa-jcs-2022` proof object is that one suite, a well-formed
 /// proof set is its members' suites, anything else is none.
 pub fn proof_suites(credential: &Value) -> Vec<Suite> {
+    crate::nesting::deep_guard!(Vec::new(); credential);
     match credential.get("proof") {
         Some(p @ Value::Object(_)) if Suite::of_proof(p) == Some(Suite::Eddsa) => {
             vec![Suite::Eddsa]
@@ -189,6 +196,7 @@ impl Required {
 /// identifiers (`eddsa-jcs-2022`, `mldsa44-jcs-2024`, `slhdsa128-jcs-2024`),
 /// each at most once. Anything else is an error.
 pub fn required_suites_from_json(v: &Value) -> Result<Vec<Suite>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); v);
     let bad = || {
         CoreError::Json(
             "requireSuites must be a list of eddsa-jcs-2022, mldsa44-jcs-2024 or slhdsa128-jcs-2024, each at most once"
@@ -266,6 +274,7 @@ pub fn build_proof_set(
     slhdsa: Option<PqSigner<'_, SlhDsa128KeyPair>>,
     created: &str,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     if mldsa.is_none() && slhdsa.is_none() {
         return Err(CoreError::Crypto(
             "a proof set needs at least one post-quantum key".into(),
@@ -311,6 +320,7 @@ pub fn sign_set(
     slhdsa: Option<PqSigner<'_, SlhDsa128KeyPair>>,
     created: &str,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let proof = build_proof_set(
         credential,
         ed25519_seed,
@@ -337,6 +347,7 @@ pub fn build_dual_proof(
     mldsa_verification_method: &str,
     created: &str,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     build_proof_set(
         credential,
         ed25519_seed,
@@ -359,6 +370,7 @@ pub fn sign_dual(
     mldsa_verification_method: &str,
     created: &str,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     sign_set(
         credential,
         ed25519_seed,
@@ -555,6 +567,7 @@ pub fn verify_set(
     mldsa_public: Option<&[u8]>,
     slhdsa_public: Option<&[u8]>,
 ) -> Result<bool> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     Ok(verify_members(
         credential,
         ed25519_public,
@@ -576,6 +589,7 @@ pub fn verify_set_known_keys(
     mldsa_public: Option<&[u8]>,
     slhdsa_public: Option<&[u8]>,
 ) -> Result<bool> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     Ok(verify_members(
         credential,
         ed25519_public,
@@ -591,6 +605,7 @@ pub fn verify_set_known_keys(
 /// that also carries an SLH-DSA proof fails here, because this call has no
 /// key to check it with; use [`verify_set`] for such a set.
 pub fn verify_dual(credential: &Value, ed25519_public: &[u8], mldsa_public: &[u8]) -> Result<bool> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     // Both members of the set must be present, so a credential cannot drop the
     // post-quantum proof and still be accepted as a proof set.
     Ok(
@@ -637,6 +652,9 @@ pub(crate) fn composite_for_tests(
     signed
 }
 
+// What the no_std depth guard checks in the JSON these types carry.
+crate::nesting::nested_fields!(SetMembers<'_>; eddsa, mldsa44, slhdsa128);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -655,6 +673,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn dual_proof_roundtrip() {
         let seed = [4u8; 32];
         let ml = MlDsa44KeyPair::generate().unwrap();
@@ -673,6 +692,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn dual_proof_tamper_fails() {
         let seed = [4u8; 32];
         let ml = MlDsa44KeyPair::generate().unwrap();
@@ -693,6 +713,7 @@ mod tests {
     /// A failing proof cannot be masked by appending a second, valid proof of
     /// the same cryptosuite after it.
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn appended_valid_proof_cannot_mask_a_failing_one() {
         let seed = [4u8; 32];
         let ml = MlDsa44KeyPair::generate().unwrap();
@@ -725,6 +746,7 @@ mod tests {
     /// composite, no `eddsa-jcs-2022` proof or two of them, or two proofs of
     /// one post-quantum suite.
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn an_array_that_is_not_a_proof_set_is_refused() {
         let seed = [4u8; 32];
         let ml = MlDsa44KeyPair::generate().unwrap();
@@ -809,6 +831,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn proof_set_without_the_post_quantum_member_fails() {
         let seed = [4u8; 32];
         let ml = MlDsa44KeyPair::generate().unwrap();
@@ -837,6 +860,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn every_member_must_be_bound_to_the_issuer() {
         let (s, ed, ml) = signed(
             "did:web:agent.example.com#key-1",
@@ -857,6 +881,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn mldsa_member_type_and_proof_value_are_strict() {
         let (s, ed, ml) = signed(
             "did:web:agent.example.com#key-1",
@@ -916,6 +941,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn a_set_of_three_needs_every_key_and_every_proof() {
         let (s, ed, ml, slh_key) = three("did:web:agent.example.com");
         let (mlp, slhp) = (ml.public_key(), slh_key.public_key());
@@ -953,6 +979,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn set_shape_and_required_suites() {
         let (s, _, _, _) = three("did:web:agent.example.com");
         let p = s["proof"].as_array().unwrap().clone();
@@ -1011,6 +1038,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn a_valid_composite_credential_is_refused() {
         // Both signatures in the composite proof are valid; no verifier here
         // reads it.

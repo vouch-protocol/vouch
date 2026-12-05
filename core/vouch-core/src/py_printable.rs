@@ -12,6 +12,9 @@
 //! for cp in range(0x80, 0x110000): not chr(cp).isprintable()
 //! ```
 
+#[allow(unused_imports)]
+use crate::prelude::*;
+
 /// Inclusive `(first, last)` ranges of the code points at or above 0x80 that
 /// Python's `str.isprintable()` rejects, sorted, as flat pairs (711 ranges,
 /// Unicode 15.0.0, Python 3.12.3).

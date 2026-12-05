@@ -14,6 +14,7 @@
 use pyo3::create_exception;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use pyo3::types::PyString;
 use serde_json::{json, Value};
 use vouch_core::error::{CoreError as RustError, Result};
 
@@ -152,6 +153,14 @@ fn issue_prepare(request: &Value) -> Result<Value> {
     vouch_core::issuance::issue_json(&request)
 }
 
+/// {"did"} to the did:webvh DID's parts or {"error"} (see
+/// `vouch_core::did_webvh::parse_json`).
+fn parse_did_webvh(request: &Value) -> Result<Value> {
+    Ok(vouch_core::did_webvh::parse_json(text_field(
+        request, "did",
+    )?))
+}
+
 /// The JSON entry points, by name. Each takes one JSON request and answers
 /// in JSON; the names match the C ABI's `vouch_<name>` functions.
 fn entry(name: &str) -> Option<Entry> {
@@ -184,6 +193,9 @@ fn entry(name: &str) -> Option<Entry> {
         "voucher_authority" => voucher_authority,
         "check_attached_authority_state" => check_attached_authority_state,
         "status_list_rules" => vouch_core::status_list::rules_json,
+        "time_rules" => vouch_core::time_json::rules_json,
+        "verify_did_webvh_log" => vouch_core::did_webvh::verify_log_json,
+        "parse_did_webvh" => parse_did_webvh,
         _ => return None,
     })
 }
@@ -262,6 +274,19 @@ fn threshold(py: Python<'_>, op: &str, request: String) -> PyResult<String> {
 /// The request and the answer are JSON text.
 #[pyfunction]
 fn call(py: Python<'_>, name: &str, request: &str) -> PyResult<String> {
+    if name == "root_of_trust_rules" {
+        // Read with the nesting the reference's canonical form allows.
+        let deep = vouch_core::jcs::needs_deep_stack(request);
+        return py
+            .detach(|| {
+                vouch_core::jcs::on_deep_stack(deep, || {
+                    vouch_core::root_of_trust::rules_json_text(request)
+                        .map(|v| v.to_string())
+                        .map_err(|e| e.to_string())
+                })
+            })
+            .map_err(refused);
+    }
     let f = entry(name).ok_or_else(|| refused(format!("no core entry point named {name:?}")))?;
     py.detach(|| {
         let request: Value = serde_json::from_str(request).map_err(|e| format!("json: {e}"))?;
@@ -270,6 +295,33 @@ fn call(py: Python<'_>, name: &str, request: &str) -> PyResult<String> {
             .map_err(|e| e.to_string())
     })
     .map_err(refused)
+}
+
+/// Run one rule entry whose request may carry a secret (a seed, an ML-DSA-44
+/// secret key, recovery shares): `call_secret("proof_rules", text)`, also
+/// "recovery_rules" and "reasoning_rules". The core wipes its copy of the
+/// request once it is parsed. Answers in JSON text.
+#[pyfunction]
+fn call_secret(py: Python<'_>, name: &str, request: String) -> PyResult<Py<PyString>> {
+    let f: fn(String) -> Result<Value> = match name {
+        "proof_rules" => vouch_core::proof_json::rules_json_text,
+        "recovery_rules" => vouch_core::recovery_json::rules_json_text,
+        "reasoning_rules" => vouch_core::reasoning_json::rules_json_text,
+        other => return Err(refused(format!("no core entry point named {other:?}"))),
+    };
+    // The answer may hold a secret: its text is wiped once Python has its
+    // own copy.
+    let deep = vouch_core::jcs::needs_deep_stack(&request);
+    let text = py
+        .detach(|| {
+            vouch_core::jcs::on_deep_stack(deep, || {
+                f(request)
+                    .map(|v| zeroize::Zeroizing::new(vouch_core::jcs::secret_json_text(v)))
+                    .map_err(|e| e.to_string())
+            })
+        })
+        .map_err(refused)?;
+    Ok(PyString::new(py, &text).unbind())
 }
 
 /// The host clock as a protocol time (whole seconds, UTC).
@@ -380,16 +432,19 @@ const MAX_JCS_DEPTH: usize = 512;
 /// depend on its shape.
 #[pyfunction]
 fn canonicalize(py: Python<'_>, text: &str) -> PyResult<String> {
+    let depth = nesting(text);
+    if depth > MAX_JCS_DEPTH {
+        return Err(refused("json: the value is nested too deeply".to_string()));
+    }
     py.detach(|| {
-        if nesting(text) > MAX_JCS_DEPTH {
-            return Err("json: the value is nested too deeply".to_string());
-        }
-        let mut de = serde_json::Deserializer::from_str(text);
-        de.disable_recursion_limit();
-        let value: Value =
-            serde::Deserialize::deserialize(&mut de).map_err(|e| format!("json: {e}"))?;
-        de.end().map_err(|e| format!("json: {e}"))?;
-        Ok(vouch_core::jcs::canonicalize_to_string(&value))
+        vouch_core::jcs::on_deep_stack(depth > vouch_core::jcs::SHALLOW_NESTING, || {
+            let mut de = serde_json::Deserializer::from_str(text);
+            de.disable_recursion_limit();
+            let value: Value =
+                serde::Deserialize::deserialize(&mut de).map_err(|e| format!("json: {e}"))?;
+            de.end().map_err(|e| format!("json: {e}"))?;
+            Ok::<_, String>(vouch_core::jcs::canonicalize_to_string(&value))
+        })
     })
     .map_err(refused)
 }
@@ -438,6 +493,7 @@ fn version() -> &'static str {
 fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("CoreError", m.py().get_type::<CoreError>())?;
     m.add_function(wrap_pyfunction!(call, m)?)?;
+    m.add_function(wrap_pyfunction!(call_secret, m)?)?;
     m.add_function(wrap_pyfunction!(threshold, m)?)?;
     m.add_function(wrap_pyfunction!(issue_credential, m)?)?;
     m.add_function(wrap_pyfunction!(robotics, m)?)?;

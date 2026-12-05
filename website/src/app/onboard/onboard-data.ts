@@ -322,7 +322,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: validator
-          image: ghcr.io/vouch-protocol/heartbeat:4.0.0
+          image: ghcr.io/vouch-protocol/heartbeat:4.2.0
           args: ["--host", "0.0.0.0", "--create-identity", "--policy", "/etc/vouch/vouch-policy.json"]
           ports:
             - containerPort: 8088

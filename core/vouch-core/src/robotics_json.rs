@@ -22,8 +22,11 @@
 //!   ABI wrappers fill from the host clock. The core never treats a missing
 //!   clock as "skip the window check".
 
+#[allow(unused_imports)]
+use crate::prelude::*;
+
+use crate::collections::HashSet;
 use serde_json::{json, Value};
-use std::collections::HashSet;
 
 use crate::error::{CoreError, Result};
 use crate::robotics as r;
@@ -160,6 +163,7 @@ fn parse_long_with(s: &str, limits: LogLimits) -> Result<Value> {
             limits.max_bytes
         )));
     }
+    crate::nesting::check_text(s.as_bytes())?;
     let v: Value = serde_json::from_str(s).map_err(|e| CoreError::Json(format!("json: {e}")))?;
     check_lists_capped(&v, limits.max_items)?;
     Ok(v)
@@ -175,6 +179,7 @@ fn parse(s: &str) -> Result<Value> {
             "json: input is larger than {MAX_INPUT_BYTES} bytes"
         )));
     }
+    crate::nesting::check_text(s.as_bytes())?;
     let v: Value = serde_json::from_str(s).map_err(|e| CoreError::Json(format!("json: {e}")))?;
     check_lists(&v)?;
     Ok(v)
@@ -1558,10 +1563,16 @@ pub fn verify_robot_credential(
 ) -> Result<bool> {
     let cred = parse(credential_json)?;
     // An ML-DSA-44 source given as a JSON object is a {did: multikey} map.
-    if let Some(raw) = mldsa44_public.filter(|b| b.first() == Some(&b'{')) {
+    // Input of exactly the raw key length is always the raw key: a raw key
+    // may begin with the byte `{`, and a map that names any key is longer
+    // (one ML-DSA-44 Multikey alone is 1,796 characters).
+    if let Some(raw) = mldsa44_public
+        .filter(|b| b.len() != crate::pq::MLDSA44_PUBLIC_LEN && b.first() == Some(&b'{'))
+    {
+        crate::nesting::check_text(raw)?;
         let m: Value = serde_json::from_slice(raw)
             .map_err(|e| CoreError::Json(format!("mldsa44 key map: {e}")))?;
-        let mut map = std::collections::BTreeMap::new();
+        let mut map = alloc::collections::BTreeMap::new();
         for (d, k) in m.as_object().into_iter().flatten() {
             let k = k
                 .as_str()
@@ -1637,20 +1648,20 @@ pub fn verify_continuity_chain(
     let embodiments: Vec<Value> = garr(&p, "embodiments")?;
     let origin = gos(&p, "originBody")?;
     let agent = gos(&p, "agentDid")?;
-    let roots: Option<std::collections::BTreeMap<String, String>> = match p.get("bodyHardwareRoots")
-    {
-        None | Some(Value::Null) => None,
-        Some(Value::Object(o)) => Some(
-            o.iter()
-                .map(|(k, v)| {
-                    v.as_str()
-                        .map(|s| (k.clone(), s.to_string()))
-                        .ok_or_else(|| wrong_type("bodyHardwareRoots", "an object of strings"))
-                })
-                .collect::<Result<_>>()?,
-        ),
-        Some(_) => return Err(wrong_type("bodyHardwareRoots", "an object")),
-    };
+    let roots: Option<alloc::collections::BTreeMap<String, String>> =
+        match p.get("bodyHardwareRoots") {
+            None | Some(Value::Null) => None,
+            Some(Value::Object(o)) => Some(
+                o.iter()
+                    .map(|(k, v)| {
+                        v.as_str()
+                            .map(|s| (k.clone(), s.to_string()))
+                            .ok_or_else(|| wrong_type("bodyHardwareRoots", "an object of strings"))
+                    })
+                    .collect::<Result<_>>()?,
+            ),
+            Some(_) => return Err(wrong_type("bodyHardwareRoots", "an object")),
+        };
     let now = now_or(&p, host_now)?;
     let (ok, current) = r::verify_continuity_chain(
         &embodiments,
@@ -2164,7 +2175,7 @@ pub fn verify_consent_evidence(
 // (else `host_now`, the wrapper's clock). Each builder takes the signer seed
 // and a params object. Every result is a JSON object.
 
-fn pk_map(p: &Value) -> Result<std::collections::BTreeMap<String, Vec<u8>>> {
+fn pk_map(p: &Value) -> Result<alloc::collections::BTreeMap<String, Vec<u8>>> {
     let keys = owner_keys(p.get("publicKeys").unwrap_or(&Value::Null))?;
     Ok(Keys::map_of(
         keys.into_iter().map(|k| (k.did, k.public_key)),
@@ -2641,7 +2652,7 @@ fn b(x: bool) -> String {
 
 /// The `publicKeys` map of a request (an empty map when absent).
 struct KeyIn {
-    map: std::collections::BTreeMap<String, Vec<u8>>,
+    map: alloc::collections::BTreeMap<String, Vec<u8>>,
     given: bool,
 }
 impl KeyIn {
@@ -3395,6 +3406,14 @@ pub fn kinematically_reachable(params_json: &str, _host_now: &str) -> Result<Str
 /// `{pointing, peerDirection, beamwidthRad}` -> bool.
 pub fn within_beam(params_json: &str, _host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    #[cfg(not(feature = "std"))]
+    {
+        let _ = p;
+        Err(CoreError::Json(
+            "within_beam needs the std feature of vouch-core (transcendental math)".into(),
+        ))
+    }
+    #[cfg(feature = "std")]
     Ok(b(dtn::within_beam(
         rv3(&p, "pointing")?,
         rv3(&p, "peerDirection")?,
@@ -3549,6 +3568,19 @@ pub fn verify_interaction_attestation(params_json: &str, host_now: &str) -> Resu
 /// memberDids, positiveOutcomes? (ok, success, authenticated), now?}` -> standing.
 pub fn node_standing(params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    #[cfg(not(feature = "std"))]
+    {
+        let _ = (p, host_now);
+        Err(CoreError::Json(
+            "node_standing needs the std feature of vouch-core (transcendental math)".into(),
+        ))
+    }
+    #[cfg(feature = "std")]
+    node_standing_std(p, host_now)
+}
+
+#[cfg(feature = "std")]
+fn node_standing_std(p: Value, host_now: &str) -> Result<String> {
     let k = KeyIn::from(&p, "publicKeys")?;
     let now = now_or(&p, host_now)?;
     // Only a trustedIssuers set names issuers that verify without a key in
@@ -4018,7 +4050,7 @@ fn opt_trusted(p: &Value, k: &str) -> Result<Option<HashSet<String>>> {
 /// key for a did:key issuer), else `pinnedIssuer` (a self-attestation whose
 /// issuer the caller names), else no key from the caller.
 struct ParamKeys {
-    map: Option<std::collections::BTreeMap<String, Vec<u8>>>,
+    map: Option<alloc::collections::BTreeMap<String, Vec<u8>>>,
     issuer: Option<String>,
     pinned: Option<String>,
 }
@@ -4223,7 +4255,7 @@ pub fn verify_decommission_params(
     )?))
 }
 
-fn body_roots(p: &Value) -> Result<Option<std::collections::BTreeMap<String, String>>> {
+fn body_roots(p: &Value) -> Result<Option<alloc::collections::BTreeMap<String, String>>> {
     match present(p, "bodyHardwareRoots") {
         None => Ok(None),
         Some(Value::Object(o)) => Ok(Some(

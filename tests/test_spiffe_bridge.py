@@ -256,6 +256,45 @@ def test_an_intermediate_that_may_not_sign_certificates_is_untrusted():
     assert sp.x509_svid_facts([leaf, good], bundle=[root.cert], now=NOW).spiffe_id == PEER
 
 
+def test_only_the_path_to_the_bundle_counts():
+    """Intermediates in any order are found, and a certificate off the path is
+    ignored whatever its window (the shared vectors pin the rest)."""
+    root = Authority()
+    upper, upper_key = _ca_cert(root.key, root.cert.subject)
+    lower, lower_key = _ca_cert(upper_key, upper.subject)
+    issuer = Authority()
+    issuer.key, issuer.cert = lower_key, lower
+    leaf, _ = issuer.svid()
+    assert sp.x509_svid_facts([leaf, upper, lower], bundle=[root.cert], now=NOW).spiffe_id == PEER
+    # An expired CA that even shares the root's name, sent along: ignored.
+    stale = Authority(now=NOW - timedelta(days=400))
+    assert sp._not_after(stale.cert) < NOW
+    chain = [leaf, stale.cert, lower, upper]
+    assert sp.x509_svid_facts(chain, bundle=[root.cert], now=NOW).spiffe_id == PEER
+
+
+def test_a_crowd_of_lookalike_signers_cannot_make_the_search_explode():
+    import time
+
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    root = Authority()
+    signer, signer_key = _ca_cert(root.key, root.cert.subject)
+    # Forty CAs that all name themselves like the real signer: every one looks
+    # like a possible issuer, none is.
+    crowd = [
+        _ca_cert(ec.generate_private_key(ec.SECP256R1()), signer.subject)[0] for _ in range(40)
+    ]
+    issuer = Authority()
+    issuer.key, issuer.cert = signer_key, signer
+    leaf, _ = issuer.svid()
+    start = time.monotonic()
+    with pytest.raises(sp.SpiffeError) as info:
+        sp.x509_svid_facts([leaf, *crowd], bundle=[root.cert], now=NOW)
+    assert info.value.reason == sp.REASON_SVID_UNTRUSTED
+    assert time.monotonic() - start < 5
+
+
 def test_a_bare_certificate_bundle_vouches_only_for_its_own_trust_domain():
     from cryptography import x509
     from cryptography.hazmat.primitives import hashes
@@ -341,6 +380,18 @@ def test_the_svid_chain_vectors(case):
         with pytest.raises(sp.SpiffeError) as info:
             sp.x509_svid_facts(chain, bundle=bundle, trust_domain=vector["trustDomain"], now=at)
         assert info.value.reason == case["reason"], case["note"]
+
+
+def test_without_a_bundle_only_the_leaf_window_counts():
+    """With no bundle the intermediates are not looked at, so an expired one
+    after a leaf inside its window does not stop the leaf being read."""
+    from datetime import datetime
+
+    vector = _svid_chain_vectors()
+    case = next(c for c in vector["cases"] if c["name"] == "expired_intermediate_on_the_path")
+    at = datetime.fromisoformat(vector["now"].replace("Z", "+00:00"))
+    facts = sp.x509_svid_facts("".join(case["chain"]).encode("ascii"), now=at)
+    assert facts.spiffe_id == "spiffe://example.org/ns/prod/sa/agent"
 
 
 # ---------------------------------------------------------------------------
@@ -488,6 +539,18 @@ def test_a_did_web_binding_needs_its_key():
     assert sp.verify_binding(b, now=NOW).reason == sp.REASON_BINDING_KEY_UNRESOLVED
     key = signer.get_public_key_multikey()
     assert sp.verify_binding(b, now=NOW, key_resolver=lambda d: key if d == did else None).valid
+
+
+def test_a_key_resolver_that_raises_resolves_no_key():
+    """A resolver that fails (a KeyError for an unknown DID, say) gives
+    binding_key_unresolved, as in TypeScript, and never escapes."""
+    did, signer = identity("agents.example.com")
+    b = binding(signer)
+    keys = {}
+    check = sp.verify_binding(b, now=NOW, key_resolver=lambda d: keys[d])
+    assert not check.valid and check.reason == sp.REASON_BINDING_KEY_UNRESOLVED
+    bindings = sp.SpiffeBindings(key_resolver=lambda d: keys[d], accept_presented=True)
+    assert bindings.refusal(did, PEER, now=NOW, presented=b) == sp.DETAIL_BINDING_INVALID
 
 
 # ---------------------------------------------------------------------------

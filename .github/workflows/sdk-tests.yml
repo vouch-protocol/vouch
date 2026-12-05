@@ -1,6 +1,7 @@
 name: SDK Tests
 
-# Compiles and tests the Go, Rust, TypeScript, and WebAssembly SDKs on every PR.
+# Compiles and tests the Go, Rust, TypeScript, WebAssembly, C, .NET, Swift and
+# JVM SDKs on every PR.
 # The existing Tests workflow covers Python only; this closes the gap so a change
 # that breaks one of the other language implementations is caught in CI rather
 # than after a merge. Byte-identical interop is exercised by each SDK's robotics
@@ -51,6 +52,31 @@ jobs:
         run: cargo build --manifest-path core/uniffi/Cargo.toml
       - name: Build the WebAssembly facade
         run: cargo build --manifest-path core/wasm/Cargo.toml --target wasm32-unknown-unknown
+
+  microcontrollers:
+    name: Rust core without std (microcontrollers)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: thumbv6m-none-eabi, riscv32imc-unknown-none-elf
+      - name: Build the core for the Raspberry Pi Pico (RP2040, Cortex-M0+)
+        run: cargo build --release --manifest-path core/vouch-core/Cargo.toml --no-default-features --features alloc --target thumbv6m-none-eabi
+      - name: Build the core for the ESP32-C3 (RISC-V)
+        run: cargo build --release --manifest-path core/vouch-core/Cargo.toml --no-default-features --features alloc --target riscv32imc-unknown-none-elf
+      - name: Test the verify example's allocator on the host
+        run: cargo test --manifest-path core/embedded-verify/Cargo.toml
+      - name: Link the verify example for both boards and print its size
+        run: |
+          for target in thumbv6m-none-eabi riscv32imc-unknown-none-elf; do
+            cargo build --release --manifest-path core/embedded-verify/Cargo.toml --target "$target"
+            size -A "core/embedded-verify/target/$target/release/vouch-core-embedded-verify"
+          done
+      # The same tests and shared vectors as the default build, against the
+      # library compiled without std.
+      - name: Test the core without std on the host
+        run: cargo test --manifest-path core/vouch-core/Cargo.toml --no-default-features --features alloc
 
   typescript:
     name: TypeScript SDK
@@ -221,24 +247,93 @@ jobs:
 
   swift:
     name: Swift SDK
-    # Swift previously had no PR-triggered job, so Swift changes could merge
-    # having been compiled nowhere: `swift test` ran only from
-    # swift-xcframework.yml on workflow_dispatch or a swift-v* tag. This builds
-    # on Linux in the official Swift container. The package resolves VouchCore
-    # from a prebuilt XCFramework binaryTarget, which is Apple-platform only, so
-    # this job builds the sources it can and is allowed to fail while that is
-    # the case -- it exists to surface syntax and API breakage early rather than
-    # to gate the merge.
-    runs-on: ubuntu-latest
-    continue-on-error: true
-    container: swift:6.0
+    # Builds the Rust core from this commit into a macOS XCFramework, points
+    # the Swift package at that local build for this run only (the change to
+    # Package.swift is never committed), then runs `swift build` and
+    # `swift test`. The steps mirror swift-xcframework.yml, limited to the
+    # macOS slice.
+    runs-on: macos-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
-      - name: Resolve and build
+      - name: Select Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - name: Install Rust and the macOS targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+      - name: Cache cargo and target
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core/uniffi -> target
+      - name: Build the XCFramework from this commit
+        env:
+          VOUCH_XCFRAMEWORK_MACOS_ONLY: "1"
+        run: bash sdks/swift/build-xcframework.sh
+      - name: Check the committed C header matches the core
+        run: |
+          # build-xcframework.sh regenerates the UniFFI header from the core.
+          # A difference means the committed binding is out of date.
+          git diff --exit-code -- sdks/swift/ffi/vouch_coreFFI.h
+      - name: Point Package.swift at the local framework
         working-directory: sdks/swift
         run: |
+          python3 - <<'PY'
+          import pathlib, re
+          p = pathlib.Path("Package.swift")
+          s = p.read_text()
+          out, n = re.subn(
+              r'\.binaryTarget\(\s*name: "vouch_coreFFI",\s*url: "[^"]*",\s*checksum: "[^"]*"\s*\)',
+              '.binaryTarget(name: "vouch_coreFFI", path: "Frameworks/vouch_coreFFI.xcframework")',
+              s,
+          )
+          assert n == 1, "binaryTarget url block not found in Package.swift"
+          p.write_text(out)
+          PY
+          grep -n 'binaryTarget' -A1 Package.swift
+      - name: Build
+        working-directory: sdks/swift
+        shell: bash
+        run: |
+          set -o pipefail
           swift --version
-          swift build 2>&1 | tail -40
+          swift build 2>&1 | tee "$RUNNER_TEMP/swift-build.log"
+      # SwiftPM copies a symlinked resource into the test bundle as the link
+      # itself, where its relative target no longer resolves. Swap each one for
+      # the file it points to, the same way the vouch-swift mirror copies them.
+      - name: Replace symlinked test resources with real files
+        working-directory: sdks/swift
+        run: |
+          find Tests -type l | while read -r link; do
+            target=$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$link")
+            test -f "$target"
+            rm "$link"
+            cp "$target" "$link"
+            echo "resolved $link"
+          done
+      - name: Test
+        working-directory: sdks/swift
+        shell: bash
+        run: |
+          set -o pipefail
+          swift test 2>&1 | tee "$RUNNER_TEMP/swift-test.log"
+      - name: Show the failure in the job summary
+        if: failure()
+        shell: bash
+        run: |
+          {
+            echo "## Swift SDK failed"
+            for f in "$RUNNER_TEMP/swift-build.log" "$RUNNER_TEMP/swift-test.log"; do
+              [ -f "$f" ] || continue
+              echo ""
+              echo "### $(basename "$f")"
+              echo '```'
+              grep -E "error:|failed|FAIL" "$f" | head -60 || true
+              echo '```'
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
 
   jvm:
     name: JVM SDK

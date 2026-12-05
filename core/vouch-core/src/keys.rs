@@ -5,6 +5,9 @@
 //! the Ed25519 multikey (`did:key:z6Mk...`). Interop is asserted against the
 //! shared vectors (a seed -> public-key known-answer test).
 
+#[allow(unused_imports)]
+use crate::prelude::*;
+
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 
 use crate::error::{CoreError, Result};
@@ -25,7 +28,7 @@ impl Ed25519KeyPair {
     /// wrapper crate).
     pub fn generate() -> Result<Self> {
         let mut seed = [0u8; ED25519_SEED_LEN];
-        getrandom::getrandom(&mut seed).map_err(|e| CoreError::Crypto(format!("rng: {e}")))?;
+        crate::random::fill(&mut seed).map_err(|e| CoreError::Crypto(format!("rng: {e}")))?;
         Ok(Self::from_seed(&seed))
     }
 
@@ -285,6 +288,7 @@ pub(crate) mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn sign_verify_roundtrip() {
         let kp = Ed25519KeyPair::generate().unwrap();
         let msg = b"vouch protocol";
@@ -294,6 +298,7 @@ pub(crate) mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn did_key_roundtrip() {
         let kp = Ed25519KeyPair::generate().unwrap();
         let did = kp.did_key();

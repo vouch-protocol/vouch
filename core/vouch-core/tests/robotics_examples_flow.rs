@@ -250,6 +250,7 @@ fn every_signed_attestation_verifies() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
 fn vla_gate_allows_safe_and_denies_unsafe_actions() {
     let scope = scope_credential()["credentialSubject"]["physicalScope"].clone();
 

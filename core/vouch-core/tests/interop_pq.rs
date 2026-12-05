@@ -69,8 +69,12 @@ fn imports_shared_keypair_and_signs() {
         .decode(v["mldsa44"]["secret_key_b64"].as_str().unwrap())
         .unwrap();
     let kp = pq::MlDsa44KeyPair::from_bytes(&sk, &pk).unwrap();
-    let sig = kp.sign(b"interop").unwrap();
-    assert!(pq::verify(&kp.public_key(), b"interop", &sig).unwrap());
+    assert_eq!(kp.public_key().to_vec(), pk);
+    // Signing is hedged with fresh randomness, which only the std build has.
+    if cfg!(feature = "std") {
+        let sig = kp.sign(b"interop").unwrap();
+        assert!(pq::verify(&kp.public_key(), b"interop", &sig).unwrap());
+    }
 }
 
 #[test]

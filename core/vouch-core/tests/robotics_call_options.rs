@@ -50,6 +50,7 @@ fn log_appends_number_their_entries() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
 fn blackbox_append_takes_a_host_nonce() {
     let key = STANDARD.encode([3u8; 32]);
     let nonce = STANDARD.encode([4u8; 12]);
@@ -224,6 +225,7 @@ fn a_member_list_without_a_trusted_set_is_no_quarantine_quorum() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "std"), ignore = "needs transcendental math (std)")]
 fn a_member_list_without_a_trusted_set_gives_no_standing() {
     let node = "did:web:node.example";
     let ms = members();

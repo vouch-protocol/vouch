@@ -14,7 +14,9 @@
 //! [`SlhDsa128KeyPair::sign_deterministic`] is the deterministic variant, for
 //! reproducible test vectors.
 
-use rand_core::OsRng;
+#[allow(unused_imports)]
+use crate::prelude::*;
+
 use slh_dsa::signature::{Keypair, RandomizedSigner, Signer, Verifier};
 use slh_dsa::{Sha2_128s, Signature, SigningKey, VerifyingKey};
 
@@ -39,7 +41,7 @@ pub struct SlhDsa128KeyPair {
 impl SlhDsa128KeyPair {
     /// Generate a fresh key pair using the platform CSPRNG.
     pub fn generate() -> Result<Self> {
-        let sk = SigningKey::<Sha2_128s>::new(&mut OsRng);
+        let sk = SigningKey::<Sha2_128s>::new(&mut crate::random::rng()?);
         Self::from_signing_key(&sk)
     }
 
@@ -122,11 +124,12 @@ impl SlhDsa128KeyPair {
     /// Sign a message (pure SLH-DSA, empty context, hedged), returning the
     /// 7856-byte signature.
     pub fn sign(&self, message: &[u8]) -> Result<Vec<u8>> {
+        let mut rng = crate::random::rng()?;
         let sig = self
             .signing_key()?
-            .try_sign_with_rng(&mut OsRng, message)
+            .try_sign_with_rng(&mut rng, message)
             .map_err(|e| CoreError::Crypto(format!("slh-dsa sign: {e}")))?;
-        Ok(sig.to_vec())
+        Ok(sig.to_bytes().to_vec())
     }
 
     /// Sign a message with the deterministic variant (pure SLH-DSA, empty
@@ -137,7 +140,7 @@ impl SlhDsa128KeyPair {
             .signing_key()?
             .try_sign(message)
             .map_err(|e| CoreError::Crypto(format!("slh-dsa sign: {e}")))?;
-        Ok(sig.to_vec())
+        Ok(sig.to_bytes().to_vec())
     }
 }
 
@@ -222,6 +225,7 @@ fn public_json(pair: &SlhDsa128KeyPair) -> Result<Value> {
 /// `{"publicKey", "secretKey"}` (standard base64: 32 and 64 bytes) and
 /// `"publicKeyMultibase"` (the Multikey, "u" plus base64url).
 pub fn generate_json(request: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     request_object(request, &[])?;
     let pair = SlhDsa128KeyPair::generate()?;
     let mut out = public_json(&pair)?;
@@ -235,6 +239,7 @@ pub fn generate_json(request: &Value) -> Result<Value> {
 /// to `{"publicKey", "publicKeyMultibase"}`. A secret key that does not hold
 /// its own public key is refused ([`SlhDsa128KeyPair::from_secret`]).
 pub fn public_key_json(request: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let obj = request_object(request, &["secretKey"])?;
     let secret = Zeroizing::new(b64_member(obj, "secretKey")?);
     public_json(&SlhDsa128KeyPair::from_secret(&secret)?)
@@ -245,6 +250,7 @@ pub fn public_key_json(request: &Value) -> Result<Value> {
 /// two signatures over one message differ. The secret key must hold its own
 /// public key.
 pub fn sign_json(request: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let obj = request_object(request, &["secretKey", "message"])?;
     let secret = Zeroizing::new(b64_member(obj, "secretKey")?);
     let message = b64_member(obj, "message")?;
@@ -255,6 +261,10 @@ pub fn sign_json(request: &Value) -> Result<Value> {
 /// [`sign_json`] for a request the caller hands over as text: the text and
 /// the parsed secret key are wiped once the message is signed.
 pub fn sign_json_text(mut request: String) -> Result<Value> {
+    if let Err(e) = crate::nesting::check_text(request.as_bytes()) {
+        request.zeroize();
+        return Err(e);
+    }
     let parsed = serde_json::from_str::<Value>(&request);
     request.zeroize();
     let mut parsed = parsed.map_err(|e| refused(format!("the request is not JSON: {e}")))?;
@@ -271,6 +281,7 @@ pub fn sign_json_text(mut request: String) -> Result<Value> {
 /// never an error, so a caller cannot mistake a malformed input for a
 /// failure to ask.
 pub fn verify_json(request: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let obj = request_object(
         request,
         &["publicKey", "publicKeyMultibase", "message", "signature"],
@@ -297,6 +308,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn sizes_match_fips_205() {
         let kp = SlhDsa128KeyPair::generate().unwrap();
         assert_eq!(kp.public_key().len(), SLHDSA128_PUBLIC_LEN);
@@ -308,6 +320,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn sign_verify_tamper_wrong_key_truncated() {
         let kp = SlhDsa128KeyPair::generate().unwrap();
         let other = SlhDsa128KeyPair::generate().unwrap();
@@ -323,6 +336,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn hedged_signatures_differ_and_deterministic_ones_repeat() {
         let kp = SlhDsa128KeyPair::generate().unwrap();
         assert_ne!(kp.sign(b"m").unwrap(), kp.sign(b"m").unwrap());
@@ -332,6 +346,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn json_entry_points_round_trip() {
         let made = generate_json(&json!({})).unwrap();
         let secret = made["secretKey"].as_str().unwrap();
@@ -371,6 +386,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn import_refuses_a_pair_that_does_not_belong_together() {
         let kp = SlhDsa128KeyPair::generate().unwrap();
         let other = SlhDsa128KeyPair::generate().unwrap();

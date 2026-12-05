@@ -13,7 +13,8 @@ extern "C" {
 #endif // __cplusplus
 
 /**
- * Free a string returned by this library.
+ * Free a string returned by this library. Its bytes are wiped first, since
+ * some results hold secrets (key shares, recovered seeds, nonces).
  */
 void vouch_string_free(char *s);
 
@@ -2183,6 +2184,43 @@ char *vouch_reasoning_rules(const char *request_json, char **err_out);
  * "bit" | "decode", ...} to that rule's JSON answer.
  */
 char *vouch_status_list_rules(const char *request_json, char **err_out);
+
+/**
+ * Data Integrity proofs and key formats (vouch_core::proof_json::rules_json):
+ * {"op": "hashData" | "legacyDigest" | "contentDigest" | "prepare" | "attach"
+ * | "verify" | "verifySet" | "proofSuites" | "decodeProofValue" |
+ * "multikeyDecode" | "multikeyEncode" | "ed25519KeyProblem" |
+ * "ed25519SignatureProblem" | "ed25519Verify" | "mldsa44KeysMatch" |
+ * "mldsa44PublicFromSecret" | "pairedMethods" | "keyFrom" | "documentKey" |
+ * "documentPublishes", ...} to that rule's JSON answer (bytes in standard
+ * base64). A refusal is NULL with *err_out set: "crypto error: ..." for a key
+ * or signature the strict Ed25519 rules refuse, "json error: ..." otherwise,
+ * each with the reference's text. A request may carry an ML-DSA-44 secret
+ * key: the core wipes its copy.
+ */
+char *vouch_proof_rules(const char *request_json, char **err_out);
+
+/**
+ * The protocol time rules (vouch_core::time_json::rules_json): {"op":
+ * "parse" | "isTime" | "window" | "checkSkew" | "compare" | "format", ...},
+ * refusals with the reference's text.
+ */
+char *vouch_time_rules(const char *request_json, char **err_out);
+
+/**
+ * The root of trust rules (vouch_core::root_of_trust::rules_json): {"op":
+ * "verifyChain" | "verifyRobotChain" | "build", ...}. A chain walk answers
+ * {"ask": ...} until the host has given every key, revocation answer and
+ * action verdict the walk needs, then {"result": ...}.
+ */
+char *vouch_root_of_trust_rules(const char *request_json, char **err_out);
+
+/**
+ * The recovery rules (vouch_core::recovery_json::rules_json_text): {"op":
+ * "splitSecret" | "combineShares" | "splitIdentity" | "recoverIdentity",
+ * ...}. The request carries secrets: the core wipes its copy.
+ */
+char *vouch_recovery_rules(const char *request_json, char **err_out);
 
 /**
  * Every robotics facade through one entry point

@@ -377,10 +377,21 @@ Vouch Protocol runs a test registry at [revocation.vouch-protocol.com](https://r
 
 The Vouch Protocol key store is always outside the fence. So the sidecar keeps the key away from the model, and the fence keeps it away from the agent on disk. The fence also closes local services by default, such as the session bus and SSH or GPG agents, which could otherwise act for the agent outside it, and when the agent ends, \`vouch run\` stops anything it left running.
 
-The fence does not close everything. The network stays open, and the agent can still change the permission bits and times of files it can name. The fenced runs guide lists exactly what is refused and what is left open.
+The fence does not close everything. On its own, the network stays open (a signed grant can close it, see the next question), and the agent can still change the permission bits and times of files it can name. The fenced runs guide lists exactly what is refused and what is left open.
 
 \`vouch run --plan -- python agent.py\` shows the fence without running anything. It needs Linux 5.13 or newer and no administrator rights.`,
         helpLinks: [{ label: 'Fencing an agent with vouch run', href: '/help/#fenced-run' }],
+      },
+      {
+        q: 'Can the kernel hold my agent to what its signed grant allows?',
+        a: `Yes, on Linux. Start the agent with \`vouch run --grant FILE --grant-issuer DID\`, and the kernel itself enforces the grant, for the agent and for every process it starts.
+
+The grant lists what the agent may do: which files it may read and write, which hosts and ports it may connect to, and which hosts it may ping. Anything not on the list is refused. That includes every file open, create, remove and rename, every outgoing connection, and every packet the agent's sockets send. The agent also cannot signal or trace a process outside its own tree.
+
+A few things keep it honest. You name who must have issued the grant, with \`--grant-issuer\`. A grant file the agent can write to is refused, so it cannot rewrite its own rules. \`--audit FILE\` records every allow and deny as one line of JSON. And if the kernel cannot enforce the file and connection rules, \`vouch run\` stops instead of running the agent half-fenced.
+
+It uses a small helper program, \`vouch-ebpf\`, and needs administrator rights to load it.`,
+        helpLinks: [{ label: 'Kernel enforcement from a grant', href: '/help/#fenced-run' }],
       },
       {
         q: 'What stops a copied key from running two sessions?',
@@ -673,8 +684,19 @@ A fleet does not have to list every planner on every robot. An operator can sign
         q: 'Does Vouch Protocol run on a Raspberry Pi?',
         a: `Yes. There are ready-made wheels for both 64-bit and 32-bit Raspberry Pi OS, so \`pip install vouch-protocol\` needs no compiler. It covers the Pi 2, 3, 4, 5 and Zero 2 W.
 
-Install it into a virtual environment and upgrade pip first, so pip knows the newest wheel names. The original Pi Zero and Pi 1 use an older chip and have no ready-made wheel. The Pico is a microcontroller and does not run Python packages from PyPI.`,
+Install it into a virtual environment and upgrade pip first, so pip knows the newest wheel names. The original Pi Zero and Pi 1 use an older chip and have no ready-made wheel. The Pico is a microcontroller, so it does not run Python packages, but it can run the Rust core directly (see the next question).`,
         helpLinks: [{ label: 'Raspberry Pi', href: '/help/#raspberry-pi' }],
+      },
+      {
+        q: 'Can Vouch Protocol run on a microcontroller?',
+        a: `Yes. The Rust core builds without the standard library, for small chips with no operating system. I build and test it for the Raspberry Pi Pico and the ESP32-C3.
+
+It verifies Ed25519 credentials, canonicalizes JSON, reads did:key, checks that a grant only narrows the one above it, and checks a robot command against its signed limits. You pass in the time. The answers are the same bytes and verdicts as on a laptop.
+
+Verifying one credential takes about 287 KiB of flash on the Pico and 357 KiB on the ESP32-C3. Give the main stack about 48 KiB.
+
+On a board, anything that needs a random source, the system clock, reading gzip or transcendental math returns an error, and so does JSON nested more than 32 levels deep. Pass in a seed or a nonce where you need one.`,
+        helpLinks: [{ label: 'Microcontrollers', href: '/help/#microcontrollers' }],
       },
       {
         q: 'Which languages can I use for robots?',
@@ -839,7 +861,16 @@ Traces often go to shared systems that keep them for a long time, so a span leav
 
 The agent signs a small binding: "I am this agent, and I run as this SPIFFE ID". The SDK checks the agent's current SVID before it signs. A server then hands its guard the bindings it accepts, and passes the SPIFFE ID of each mutual TLS caller. A credential that arrives from any other workload is refused, so a credential copied off the agent's machine is no use elsewhere.
 
-It is in Python (the \`spiffe\` extra) and in the Go sidecar, and it is off unless you turn it on.`,
+It is in Python (the \`spiffe\` extra), in TypeScript and in the Go sidecar, and it is off unless you turn it on. The HTTP guard adapters can also read the caller's SPIFFE ID from the client certificate of the TLS connection, so you do not pass it by hand. They check that it chains to the trust bundle of the domain it names, and they never read it from a header.`,
+        helpLinks: [{ label: 'The SPIFFE bridge', href: '/help/#spiffe-bridge' }],
+      },
+      {
+        q: 'How does a guard learn who the mTLS caller is?',
+        a: `It can read it straight from the TLS connection, so you do not pass the caller's SPIFFE ID by hand. You turn it on, and give it the trust bundle of each trust domain you accept.
+
+In Python, that is a \`PeerCertificate\` on the route guard. In TypeScript, it is the \`peerCertificate\` option on \`checkRequest\`. In Go, it is \`spiffe.NewPeerReader\`. Each one feeds the SPIFFE bridge.
+
+The ID is only taken from a certificate that chains to the bundle of the domain the ID names. A forwarded header, a certificate from another domain, or a request with no TLS gives no caller, and a guard that asks for a SPIFFE match then refuses the call.`,
         helpLinks: [{ label: 'The SPIFFE bridge', href: '/help/#spiffe-bridge' }],
       },
       {

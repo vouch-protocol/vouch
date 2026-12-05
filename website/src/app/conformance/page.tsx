@@ -155,7 +155,7 @@ export default function ConformancePage() {
   "type": "VouchConformanceDeclaration",
   "deployment": "did:web:example.com",
   "level": "L2",
-  "implementations": ["vouch-protocol==4.0.0", "vouch-sidecar"],
+  "implementations": ["vouch-protocol==4.2.0", "vouch-sidecar"],
   "validated": "2026-12-04T00:00:00Z",
   "testVectorsPassing": ["jcs", "eddsa-jcs-2022", "bitstring-status-list",
                          "delegation-chain", "proof-set", "http-resource"]

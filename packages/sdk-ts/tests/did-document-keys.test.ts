@@ -207,7 +207,7 @@ describe('the assertion key rules, in order', () => {
     // A type that is not text is no known type.
     const listed = doc();
     methods(listed)[0].type = ['Multikey'];
-    expect(edOutcome(listed)).toBe("the verificationMethod's type cannot carry this key");
+    expect(edOutcome(listed)).toBe('a None verificationMethod cannot carry this key');
   });
 
   it('reads an ML-DSA-44 key only from a Multikey method', () => {
@@ -222,7 +222,9 @@ describe('the assertion key rules, in order', () => {
     const legacy = doc();
     methods(legacy).push(pqMethod({ type: 'Ed25519VerificationKey2020' }));
     (legacy.assertionMethod as string[]).push(PQ);
-    expect(() => mldsa44KeyFromDocument(legacy, DID, PQ)).toThrow("type cannot carry this key");
+    expect(() => mldsa44KeyFromDocument(legacy, DID, PQ)).toThrow(
+      "a 'Ed25519VerificationKey2020' verificationMethod cannot carry this key"
+    );
   });
 
   it('holds a JWK to the signature rules', () => {
@@ -237,7 +239,7 @@ describe('the assertion key rules, in order', () => {
       [{ alg: 'ES256' }, 'the publicKeyJwk names another algorithm'],
       [{ crv: 'X25519' }, 'the publicKeyJwk is not an Ed25519 key'],
       [{ x: b64url(rawPublic(100)) + '=' }, 'the publicKeyJwk x is not a 32-byte base64url value'],
-      [{ x: b64url(new Uint8Array(32)) }, 'the publicKeyJwk is not a usable Ed25519 key'],
+      [{ x: b64url(new Uint8Array(32)) }, 'Ed25519 public key is a small-order point'],
       // A private member that is not "d" is not looked at (as in the reference).
       [{ priv: 'x' }, true],
     ];

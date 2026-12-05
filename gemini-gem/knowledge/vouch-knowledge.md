@@ -28,6 +28,7 @@ This file consolidates the Vouch Protocol knowledge corpus. Each section below i
 - Troubleshooting Reference
 - Robotics: the complete guide to Vouch Protocol for robots and embodied agents
 - Disconnected-Edge Trust (including space)
+- Microcontrollers: the Rust core without the standard library
 - Pacing Profile Reference
 - did:webvh Reference
 - Go Sidecar Reference
@@ -132,6 +133,7 @@ everywhere, byte for byte.
 - JVM (Java and Kotlin): the `io.github.vouch-protocol:vouch-core` Gradle module
 - .NET: `VouchProtocol.Core` on NuGet, over the C ABI
 - C and C++: the C bindings shipped with the core (header plus prebuilt library)
+- Microcontrollers (Raspberry Pi Pico, ESP32-C3): `vouch-core` built without the standard library; see microcontrollers.md
 
 Every implementation produces and verifies identical bytes and passes the same
 shared test vectors. See language-sdks.md for what each one covers and how to
@@ -173,7 +175,9 @@ delegate, verify, guard, heartbeat), with no call arguments or keys on a span.
 `vouch history <did>` reads every local record about one agent and checks
 each one. A team that already runs SPIFFE or SPIRE can tie an agent to the
 workload it runs as, so a stolen credential sent from another workload is
-refused. See python-sdk.md.
+refused. The HTTP guard adapters can read the caller's SPIFFE ID from the
+verified TLS client certificate (Python, TypeScript and Go). See python-sdk.md,
+typescript-sdk.md and go-sidecar.md.
 
 ### Repository
 
@@ -1799,11 +1803,11 @@ All three SDKs ship BitstringStatusList:
 - Go: `go-sidecar/signer/status_list.go`
 
 A cross-language test vector lives at
-`test-vectors/bitstring-status-list/vector.json`. Python and TypeScript
-produce byte-identical encoded output (both use zlib's DEFLATE).
-Go's `compress/flate` produces a valid DEFLATE stream that decodes to
-the same bitstring; the spec requires equivalence of the decompressed
-bitstring, not the gzip envelope, so all three interop cleanly.
+`test-vectors/bitstring-status-list/vector.json`. Every SDK writes the
+encoded list through the Rust core, which compresses it exactly as zlib does
+at its highest level, so Python, TypeScript and Go produce byte-identical
+`encodedList` text. A verifier needs only the decompressed bitstring to
+match, so a list from any other conformant writer reads the same.
 
 ### Composition: when to use which
 
@@ -1825,7 +1829,8 @@ Reading a status list (which keys to ask for, the list's checks, the bit and
 the decoding) runs on the Rust core in every SDK: C ABI
 `vouch_status_list_rules`, WASM `statusListRules`. A fetched list is cached
 only after it passed those checks, so a bad list is never served from the
-cache.
+cache. Writing a status list runs on the core too: Python, TypeScript and Go
+all produce the same `encodedList` text for the same list, byte for byte.
 
 ### Cache TTL tuning
 
@@ -2205,7 +2210,7 @@ makes no Unix sockets other than connected pairs, and `SSH_AUTH_SOCK`,
 session bus or an SSH or GPG agent could act for it outside the fence.
 `--allow-local-services` opens them.
 
-The fence leaves the network open, and the agent can change the permission
+On its own the fence leaves the network open (a grant, below, closes it), and the agent can change the permission
 bits and times of files it can name. Where Linux allows it, the agent runs in
 a PID namespace of its own, so it cannot name your other processes. It never
 gets your terminal: whenever a standard stream is a terminal, it gets one of
@@ -2236,6 +2241,40 @@ From Python, `vouch.tools.fence.run_fenced(command, FencePolicy(...))` does the
 same. The full guide is `docs/fenced-run.md`. PAD-136 describes how the
 kernel can go further and enforce what the agent's signed credential allows.
 
+#### Kernel enforcement from a grant
+
+`vouch run --grant` makes the kernel enforce what a signed grant allows. A
+small helper program, `vouch-ebpf`, loads checks into the Linux kernel. They
+cover the agent and every process it starts, and the agent cannot switch them
+off.
+
+```bash
+vouch run --grant ~/grants/agent.json --grant-issuer did:key:z6Mk... \
+  --audit ~/agent-logs/run-1.jsonl -- python agent.py
+```
+
+The grant lists what the agent may do in its `kernelScope`: `file` entries
+(read, write), `connect` entries (a host and a port) and `icmp` entries (a
+host the agent may ping). Anything not listed is refused. That covers every
+file open, create, remove and rename, every outgoing connection, and every
+packet an agent's sockets send, checked by destination address and port, so a
+ping or raw socket cannot slip past. The agent also cannot signal or trace a
+process outside its own tree.
+
+- `--grant-issuer DID` names who must have issued the root grant. It is
+  required. `--grant-any-issuer` accepts any issuer, for a grant you signed for
+  that one run.
+- `vouch run` refuses a grant file the agent can write to, so the agent cannot
+  rewrite its own rules.
+- `--audit FILE` writes each allow and deny decision as one JSON line.
+- A grant chain becomes nested cgroups (Linux resource groups). Each grant can
+  only narrow the one above it, and the kernel checks every level.
+- It refuses to start if the kernel cannot enforce both the file and the
+  connection rules, if the agent would run as root, or if a grant is revoked.
+  `--kernel-optional`, `--allow-privileged-agent` and `--grant-offline` turn
+  those checks off, and the report says so.
+- If the helper stops, `vouch run` ends the agent's whole tree at once.
+
 ### Deployment patterns
 
 #### Local development
@@ -2257,7 +2296,7 @@ services:
             - vouch-sidecar
 
     vouch-sidecar:
-        image: ghcr.io/vouch-protocol/sidecar:0.4.0
+        image: ghcr.io/vouch-protocol/sidecar:0.6.0
         user: "1000:1000" # your own user and group ids, from `id -u` and `id -g`
         command: --did did:web:agent.example.com --key /keys/agent.json --policy /etc/vouch/vouch-policy.json --host 0.0.0.0
         environment:
@@ -2276,7 +2315,7 @@ The image is published at `ghcr.io/vouch-protocol/sidecar`, with a tag
 for each release (such as `0.3.0`) and `latest`. It works on Intel and
 Arm machines, runs one binary, and is signed with cosign and a
 build provenance record. Check an image with
-`gh attestation verify oci://ghcr.io/vouch-protocol/sidecar:0.4.0 --repo vouch-protocol/vouch`.
+`gh attestation verify oci://ghcr.io/vouch-protocol/sidecar:0.6.0 --repo vouch-protocol/vouch`.
 
 The sidecar listens on `127.0.0.1` by default. Here the app reaches it from
 another container, so it listens on all addresses and `/sign` requires the
@@ -2296,7 +2335,7 @@ spec:
         - name: llm-app
           image: your-llm-app
         - name: vouch-sidecar
-          image: ghcr.io/vouch-protocol/sidecar:0.4.0
+          image: ghcr.io/vouch-protocol/sidecar:0.6.0
           args: ["--did", "did:web:agent.example.com", "--key", "/keys/agent.json", "--policy", "/etc/vouch/vouch-policy.json"]
           volumeMounts:
               - name: vouch-key
@@ -3247,21 +3286,27 @@ the same shared test vectors.
   `import vouch` gives you 42 names. The rest is imported from its module, such as
   `vouch.crypto`, `vouch.profiles` and `vouch.servers`. Its verifier, signer,
   delegation and grant-chain checks, attenuation, authority state, session
-  vouchers and JSON canonicalization run on the Rust core through an extension
+  vouchers and JSON canonicalization,
+  Data Integrity proofs and key formats, protocol times, status lists, the
+  root of trust, recovery, reasoned actions and did:webvh log checks run on the Rust core through an extension
   built into the package. There is one ready-made wheel per platform, covering
   Python 3.9 and later, so `pip install` needs no compiler. A platform without a
   ready-made wheel builds from source, which needs a Rust toolchain, and so does
   an editable install from a checkout (`pip install -e ".[dev]"`).
 - **TypeScript** (`npm install @vouch-protocol-official/sdk`): the full SDK for
   Node and the browser. Its verifier, signer, delegation and grant-chain checks,
-  authority state and the guard's session checks run on the Rust core through
+  authority state and the guard's session checks, Data Integrity proofs and
+  key formats, protocol times, status lists, the root of trust, recovery and
+  did:webvh log checks run on the Rust core through
   `@vouch-protocol-official/core-wasm`, which installs with it. Node loads the
   core on first use. In a browser or an edge runtime, call `initCore(bytes)` once
   with the core's `.wasm` bytes before using the SDK. The TypeScript SDK has the
   same `Guard` and policy file as Python, and `@vouch-protocol-official/mcp-guard`
   guards an MCP server written in TypeScript.
 - **Go** (the Go module and the `vouch-sidecar` binary): the verifier, signer,
-  delegation and grant-chain checks and authority state call the Rust core
+  delegation and grant-chain checks and authority state, Data Integrity proofs
+  and key formats, protocol times, status lists, the root of trust, recovery,
+  reasoned actions and did:webvh log checks call the Rust core
   through cgo. The Go code around them handles keys, stores, fetching and the
   sidecar's HTTP server.
 - **Browser and Node.js, WebAssembly** (`npm install @vouch-protocol-official/core-wasm`):
@@ -3274,6 +3319,10 @@ the same shared test vectors.
 - **C and C++**: the C bindings shipped with the core, a header plus a prebuilt
   library, with a Makefile and CMake example. This is bindings, not a separate
   code SDK.
+- **Microcontrollers, Rust** (`vouch-core` with `default-features = false` and the
+  `alloc` feature): the core without the standard library, for the Raspberry Pi
+  Pico and the ESP32-C3. It verifies credentials and checks grants and robot
+  commands, with the time passed in. See `microcontrollers.md`.
 
 There are also auto-generated HTTP clients for the media server (sign, verify,
 audio) in TypeScript (`@vouch-protocol-official/api-client`) and Python
@@ -8530,7 +8579,8 @@ python3 -m venv ~/vouch-env
 ```
 
 The original Pi Zero, Pi Zero W and Pi 1 (ARMv6) have no ready-made wheel. The
-Raspberry Pi Pico is a microcontroller and does not run PyPI packages.
+Raspberry Pi Pico is a microcontroller and does not run PyPI packages, but it can
+run the Rust core built without the standard library. See `microcontrollers.md`.
 
 ### Worked accountability flows
 
@@ -8752,6 +8802,114 @@ adapters (`capture_presence_attestation`, `verify_presence_live`,
 duck-types the Protocol; the trust logic is unchanged. This is the boundary between
 the deterministic, testable trust predicates and platform sensing (radio ranging,
 IMU/GNSS, laser terminal attitude, TPM, radiation monitor, relay epoch counter).
+
+---
+
+## Microcontrollers: the Rust core without the standard library
+
+The Rust core (`vouch-core`) also builds without the Rust standard library, so a
+small chip with no operating system can check a Vouch Protocol credential before
+it acts. It is built and tested for the Raspberry Pi Pico (RP2040, target
+`thumbv6m-none-eabi`) and the ESP32-C3 (target `riscv32imc-unknown-none-elf`).
+The full guide is `docs/microcontrollers.md` in the repository.
+
+### How to build it
+
+Turn off the default `std` feature and turn on `alloc`. The chip needs a heap
+(any global allocator) and nothing else from an operating system.
+
+```toml
+[dependencies]
+vouch-core = { version = "4", default-features = false, features = ["alloc"] }
+```
+
+```bash
+rustup target add thumbv6m-none-eabi riscv32imc-unknown-none-elf
+cargo build --release --manifest-path core/vouch-core/Cargo.toml --no-default-features --features alloc --target thumbv6m-none-eabi
+```
+
+`core/embedded-verify` is a small example that links for both chips and verifies
+one signed credential.
+
+### What it can do
+
+- Verify Ed25519 credentials signed with `eddsa-jcs-2022`.
+- Canonicalize JSON with JCS (RFC 8785).
+- Turn a `did:key` into its public key.
+- Check that each grant in a chain only narrows what the grant above it allowed.
+- Check a robot command against its signed physical scope (force, speed, speed
+  near people, zones, shift windows).
+- Verify ML-DSA-44 and SLH-DSA proofs, when there is flash for them.
+
+The answers are the same as the default build: the same canonical bytes, the
+same signatures, the same verdicts. CI runs the shared test vectors against both
+builds.
+
+### The caller passes in the time
+
+The core never reads a clock. Every check that cares about time takes `now` from
+the caller, as an ISO 8601 string such as `2026-05-01T12:01:00Z`, for example from
+an RTC, GPS or a time value a gateway signed.
+
+```rust
+use vouch_core::credentials;
+use vouch_core::serde_json::Value;
+
+fn allowed(credential: &Value, issuer_key: &[u8], now: &str) -> bool {
+    match credentials::verify(credential, issuer_key, now, 60) {
+        Ok(r) => r.proof_valid && r.time_valid && r.chain_valid,
+        Err(_) => false,
+    }
+}
+```
+
+Read JSON with `vouch_core::nesting::parse`, and build values with the
+`serde_json` that `vouch-core` re-exports.
+
+### Nesting limit and stack
+
+On a chip, running out of stack silently overwrites other memory. So this build
+refuses JSON nested more than 32 levels deep (`NO_STD_MAX_NESTING`), before
+anything recursive reads it. Every public function that takes JSON, directly or
+inside a parameter struct such as `DecisionInput`, `IssueRequest` or a robotics
+`Build...` struct, checks it first. A batch skips a deep credential on its own.
+A credential nests 3 to 12 levels, so normal use never meets the limit. A
+delegation chain in the older nested form grows 4 levels per link, so a nested
+chain of more than seven links is refused; the flat form stays shallow at any
+length.
+
+Measured stack use, including the thread's own start-up of about 6 KiB: about
+20 KiB to verify a proof or a credential, 21 KiB for a six-link delegation chain,
+7 KiB for a robot command check, 20 KiB to parse JSON at the 32-level limit, and
+56 KiB to build a revocation tree root over 64 ids (issuer work). These numbers
+come from an x86-64 host, so give the main stack about twice the largest number
+used: 48 KiB covers everything a verifier does.
+
+### Size
+
+The example that verifies one credential takes about 287 KiB of flash on the Pico
+and 357 KiB on the ESP32-C3. Checking only the proof takes about 148 KiB and
+189 KiB. The Pico has 2 MiB of flash and ESP32-C3 boards usually have 4 MiB.
+
+### What stays in the default build
+
+Each of these returns an error in the microcontroller build, so nothing fails
+silently:
+
+- Fresh randomness: a new key, a random credential id, or a hedged post-quantum
+  signature. Pass in a seed (`Ed25519KeyPair::from_seed`), a host nonce, or a
+  `stateKey` instead.
+- The system clock (`LogClock::System`). Pass the time in.
+- Reading gzip, so bitstring status lists cannot be read, and a check that needs
+  one fails closed. Writing a status list works, with the same bytes as the
+  default build.
+- Transcendental math: exponential trust decay, two-body orbit propagation and
+  the narrow-beam check.
+- Threshold signing (FROST) and identity recovery (Shamir shares).
+
+JSON text the microcontroller build hands back lists object members in sorted
+order, where the default build keeps the order they were written in. Canonical
+bytes and signatures are the same.
 
 ---
 
@@ -9502,7 +9660,7 @@ docker run --rm -p 127.0.0.1:8877:8877 \
   -e VOUCH_SIDECAR_TOKEN -e VOUCH_POLICY=/home/vouch/vouch-policy.json \
   -v "$HOME/.vouch/keys:/home/vouch/.vouch/keys:ro" \
   -v "$PWD/vouch-policy.json:/home/vouch/vouch-policy.json:ro" \
-  ghcr.io/vouch-protocol/sidecar:0.4.0 --host 0.0.0.0
+  ghcr.io/vouch-protocol/sidecar:0.6.0 --host 0.0.0.0
 ```
 
 Inside a container the sidecar listens on all addresses for the port mapping to
@@ -9616,7 +9774,17 @@ decision := guard.Check(credential, signer.GuardCall{Action: "read", Resource: r
 ```
 
 A call whose mTLS peer is not the workload the agent bound itself to is
-refused with `untrusted issuer` and a fixed detail. The shared vectors are
+refused with `untrusted issuer` and a fixed detail.
+
+For an HTTP server, `spiffe.NewPeerReader(spiffe.PeerOptions{TrustDomains, Bundles})`
+builds a reader (it refuses to build without a bundle for every trust domain).
+`reader.PeerFromRequest(r)` verifies the certificates the client presented
+(`r.TLS.PeerCertificates`) against the bundle of the leaf's own trust domain, so
+it works with go-spiffe's `tlsconfig.MTLSServerConfig` as well as `crypto/tls`
+client verification. `reader.CallFromRequest(r, call)` puts the peer on a
+`GuardCall`, replacing any value already there. A header, two SPIFFE URI SANs, a
+CA leaf, a certificate from another domain's CA or a trust domain outside the
+list gives no peer. The shared vectors are
 `test-vectors/spiffe/binding.json` and `test-vectors/spiffe/svid-chains.json`.
 
 With `--otel-endpoint`, the sidecar's span for each signing request carries
@@ -9630,7 +9798,7 @@ same attribute names as the Python and TypeScript SDKs.
 | `signer` | Credential issuance and verification (Ed25519 and the post-quantum proof set) |
 | `signer.NewStatusList`, etc. | BitstringStatusList primitives |
 | `cmd/vouch-sidecar` | HTTP daemon entrypoint |
-| `spiffe` | The SPIFFE bridge: SVID checks, bindings, `PeerID`, a guard peer check |
+| `spiffe` | The SPIFFE bridge: SVID checks, bindings, `PeerID`, `NewPeerReader`, a guard peer check |
 | `internal/core` | The cgo bridge to the Rust core |
 
 ---
@@ -10069,6 +10237,28 @@ Go sidecar has the same bridge
 (`go-sidecar/spiffe`), and a binding made in Python is byte for byte the one Go
 makes. The full guide is `docs/spiffe-bridge.md`.
 
+To have the FastAPI or Starlette adapter read the peer for you, give
+`RouteGuard` a `PeerCertificate` built from the trust bundle of each trust
+domain you accept (off unless given; no bundle, no reader):
+
+```python
+from vouch.guard.fastapi import RouteGuard
+
+route_guard = RouteGuard(guard, peer_certificate=spiffe.PeerCertificate({"example.org": [ca]}))
+```
+
+It reads the client certificate from the ASGI `tls` extension, never from a
+header. The leaf must have exactly one SPIFFE URI SAN, not be a CA, and chain to
+the bundle of the trust domain its own ID names, so another domain's CA cannot
+mint its IDs. Anything else gives no peer, and the guard refuses with `no SPIFFE
+ID from the mTLS peer`. Today uvicorn, Hypercorn, Daphne and Granian do not fill
+in the `tls` extension's client certificate, so with them the adapter sees no
+peer and refuses. Set the extension from your own TLS layer or a server hook;
+`spiffe.tls_extension_from_ssl_object(ssl_object)` builds it from a connection
+whose context required and validated a client certificate (on Python 3.13 and
+later with the verified chain; before that with the leaf alone, so only a leaf
+signed directly by a bundle authority works).
+
 ### One agent's history
 
 `vouch history <did>` reads what this machine keeps about one agent (the audit
@@ -10383,6 +10573,40 @@ to one hour by default, binds it to the exact call, accepts it once, and always
 applies the rules. For an MCP server, `@vouch-protocol-official/mcp-guard` is a
 thin adapter over `Guard` (`McpServer`, `guardServer`, `VouchRefusedError`).
 
+### SPIFFE bridge
+
+The SDK ties an agent DID to the SPIFFE ID of the workload it runs as, with no
+new dependency. It does not fetch an SVID from the Workload API (no maintained
+Node.js library exists); Node.js checks the client certificate during TLS.
+
+```ts
+import { Guard, PeerSpiffe, SpiffeBindings, issueBinding, checkRequest } from '@vouch-protocol-official/sdk';
+
+const binding = issueBinding({ did, verificationMethod: `${did}#key-1`, privateKey }, 'spiffe://example.org/ns/prod/sa/agent');
+const guard = new Guard(policy, { spiffe: new SpiffeBindings([binding], { trustDomains: ['example.org'] }) });
+
+// on an https server made with requestCert: true and the trust bundle as ca
+const decision = await checkRequest(guard, request, {
+  action: 'read',
+  peerCertificate: { socket: req.socket, peer: new PeerSpiffe({ bundles: { 'example.org': [exampleOrgCa] } }) },
+});
+```
+
+`peerCertificate` is off unless given. It reads the certificate only when
+`socket.authorized` is true, never from a header, and it needs exactly one
+`spiffe://` URI SAN on a non-CA leaf whose key usage allows `digitalSignature`.
+The leaf must chain, through the intermediates the peer sent, to an authority in
+the bundle of the trust domain its own ID names (`PeerSpiffe` will not build
+without a bundle), so another domain's CA cannot mint its IDs. Every signer on
+the way follows the rules Python and Go apply: a CA, within its path length and
+name constraints, with no unread critical extension. Anything else
+gives no peer, and the guard refuses with `untrusted issuer` and `no SPIFFE ID
+from the mTLS peer`. Without `checkRequest`, pass `peerSpiffeId` on the call, or
+use `peerSpiffeIdFromSocket` and `peerSpiffeIdFromCertificate` (both take `{ bundles }`). `verifyBinding`
+and `bindingDigest` are there too. A binding made in TypeScript is byte for byte
+the one Python and Go make (`test-vectors/spiffe/binding.json`). The runnable
+example is `packages/sdk-ts/examples/spiffe-peer-guard.ts`.
+
 ### Sidecar client (talk to a sidecar)
 
 If you run the Go sidecar (`vouch-sidecar`), the TS SDK has a client:
@@ -10513,6 +10737,7 @@ list.
 | `guard` | The guard engine: `Guard`, `requireGuard`, `requireAll`, `checkRequest` |
 | `policy` | The policy file reader and rule matcher |
 | `vouch-client` | `SidecarClient`, the client for the sidecar |
+| `spiffe` | The SPIFFE bridge: `SpiffeBindings`, `issueBinding`, `verifyBinding`, `peerSpiffeIdFromSocket` |
 | `telemetry` | `enableTelemetry`, `disableTelemetry` (OpenTelemetry spans) |
 | `integrations/ai-sdk`, `integrations/mastra` | `signAiSdkTools`, `signMastraTools` |
 | `types` | TypeScript types |
@@ -10864,6 +11089,31 @@ What changed in Vouch Protocol, newest first. Each entry is one version of this
 knowledge set (the version the assistants show as "Version: v4.x"). Earlier
 releases are described in the CHANGELOG in the repository. A setting or name
 that a release removed is gone: do not suggest it.
+
+### v4.5
+
+This version covers Vouch Protocol 4.2.
+
+- Kernel enforcement from a grant: `vouch run --grant FILE --grant-issuer DID`
+  has the Linux kernel hold the agent to the files, connections, pings
+  (`icmp` entries) and packets the signed grant lists, and refuse signals and
+  tracing of processes outside the agent's tree. The `vouch-ebpf` helper does
+  the work. A grant file the agent can write is refused, and `--audit FILE`
+  records each decision.
+- Microcontrollers: `vouch-core` builds without the standard library for the
+  Raspberry Pi Pico and the ESP32-C3. It verifies credentials, canonicalizes
+  JSON, checks grant chains and robot commands, and gives the same answers as
+  the default build.
+- Guard adapters can read the mTLS peer's SPIFFE ID from the TLS connection,
+  given the trust bundle of each trust domain you accept (Python
+  `PeerCertificate`, TypeScript `peerCertificate`, Go `spiffe.NewPeerReader`).
+  TypeScript gets the SPIFFE bridge too.
+- The remaining protocol rules run on the shared Rust core in Python,
+  TypeScript and Go: Data Integrity proofs, protocol times, the root of trust,
+  identity recovery and status lists. Every SDK writes the same status list
+  bytes.
+- A raw ML-DSA-44 public key is always read as the key, so post-quantum robot
+  credentials verify under every key.
 
 ### v4.4
 

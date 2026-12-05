@@ -1452,7 +1452,8 @@ python3 -m venv ~/vouch-env
 ```
 
 The original Pi Zero, Pi Zero W and Pi 1 (ARMv6) have no ready-made wheel. The
-Raspberry Pi Pico is a microcontroller and does not run PyPI packages.
+Raspberry Pi Pico is a microcontroller and does not run PyPI packages, but it can
+run the Rust core built without the standard library. See `microcontrollers.md`.
 
 ## Worked accountability flows
 

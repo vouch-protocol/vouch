@@ -43,6 +43,7 @@ import {
 } from '../policy';
 import { type ReplayStore } from '../replay';
 import { safeFetchJson, type JsonFetcher } from '../safe-fetch';
+import { type SpiffeBindings } from '../spiffe';
 import {
   ATTR_ACTION,
   ATTR_CREDENTIAL_ID,
@@ -172,6 +173,13 @@ export interface Call {
   consume?: boolean;
   tier?: string;
   sessionVoucher?: unknown;
+  /**
+   * The caller's SPIFFE ID, read from its verified mTLS certificate
+   * (`peerSpiffeIdFromSocket`). Used only by a guard given `spiffe`.
+   */
+  peerSpiffeId?: string;
+  /** A `VouchSpiffeBinding` that came with the call. Used only by bindings that accept presented ones. */
+  spiffeBinding?: unknown;
   /** What the decision log line shows for the call. */
   logResource?: string;
   /** Set by an adapter that could not compute the resource (the error's name, for the log). */
@@ -228,6 +236,12 @@ export interface GuardOptions {
   statusFetch?: JsonFetcher;
   didFetch?: JsonFetcher;
   authoritySource?: AuthoritySource;
+  /**
+   * With it, a call is allowed only when `peerSpiffeId` (the caller's mTLS
+   * SPIFFE ID) is the one a valid binding, signed by the verified issuer,
+   * names. Off when not given.
+   */
+  spiffe?: SpiffeBindings;
   now?: () => Date;
   /**
    * Where the one line per decision goes. Left out or `true`: stderr, as
@@ -364,6 +378,9 @@ export class Guard {
     this.validators = validatorKeys(policy);
     this.policy = policy;
     this.options = options;
+    if (options.spiffe !== undefined && typeof (options.spiffe as { refusal?: unknown }).refusal !== 'function') {
+      throw new PolicyError('spiffe must be a SpiffeBindings');
+    }
     if (options.log !== undefined && typeof options.log !== 'boolean' && typeof options.log !== 'function') {
       throw new PolicyError('log must be true, false or a function');
     }
@@ -533,6 +550,19 @@ export class Guard {
     // 8. Freshness for the tier.
     const fresh = await this.freshness(tier, call, passport, issuerKey);
     if (fresh) return deny(fresh[0], undefined, { passport, issuer: shown, note: fresh[1] });
+
+    // 8b. The caller's mTLS workload must be the one the verified issuer
+    // bound itself to.
+    if (this.options.spiffe) {
+      const pinnedKeys = p.trust.keys.get(passport.issuer as string);
+      const postQuantum = Boolean(p.credential.requirePostQuantum || pinnedKeys?.mldsa44 || pinnedKeys?.slhdsa128);
+      const detail = this.options.spiffe.refusal(passport.issuer as string, call.peerSpiffeId, {
+        now: this.now(),
+        presented: call.spiffeBinding,
+        postQuantum,
+      });
+      if (detail !== undefined) return deny(REASON_UNTRUSTED_ISSUER, detail, { issuer: shown, passport });
+    }
 
     // 9. Mark it used, last.
     if (call.consume !== false) {

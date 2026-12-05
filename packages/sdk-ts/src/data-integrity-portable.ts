@@ -3,8 +3,8 @@
  *
  * Byte-compatible with the Node `buildProof`/`verifyProof` in
  * `./data-integrity`, but with NO Node `crypto` and NO `jose`: signing uses
- * `@noble/ed25519` + `@noble/hashes` and the vendored base58btc from
- * `./multikey`, so these run in React Native / browsers.
+ * `@noble/ed25519`; the signing input, the proof and verification run in the
+ * Rust core (`proofRules`).
  *
  * Algorithm (identical to the Node path, [VC-DI-EDDSA] eddsa-jcs-2022, the
  * W3C Data Integrity hashing algorithm):
@@ -26,18 +26,10 @@
  */
 
 import * as ed25519 from '@noble/ed25519';
-import { sha256 } from '@noble/hashes/sha256';
 import { sha512 } from '@noble/hashes/sha512';
 
-import { isStrictEd25519Signature, isWeakEd25519Point } from './ed25519-strict';
-import { canonicalize } from './jcs';
-import { b58decode, b58encode } from './multikey';
+import { proofCall, proofVerdict } from './proof-rules';
 import type { DataIntegrityProof } from './data-integrity';
-
-// Re-declared locally so this module does not import ./data-integrity (which
-// pulls in Node `crypto`). These literals MUST match that module.
-const CRYPTOSUITE_ID = 'eddsa-jcs-2022';
-const PROOF_TYPE = 'DataIntegrityProof';
 
 // @noble/ed25519 v3's synchronous API needs a sha512 implementation wired in.
 // Done lazily (not at import time) so merely importing this module stays
@@ -50,50 +42,33 @@ function ensureEd(): void {
   edReady = true;
 }
 
-/** Strip any `proof` member, yielding the unsecured document. */
-function unsecuredDocument(
-  credential: Record<string, unknown>
-): Record<string, unknown> {
-  const doc: Record<string, unknown> = { ...credential };
-  delete doc.proof;
-  return doc;
+function b64(bytes: Uint8Array): string {
+  let text = '';
+  for (const b of bytes) text += String.fromCharCode(b);
+  return btoa(text);
 }
 
-/**
- * Build the proof configuration: the unsigned proof carrying the document's
- * `@context`, per the Data Integrity proof configuration algorithm.
- */
-function proofConfiguration(
-  document: Record<string, unknown>,
-  unsignedProof: Record<string, unknown>
-): Record<string, unknown> {
-  const config: Record<string, unknown> = { ...unsignedProof };
-  delete config.proofValue;
-  if (document['@context'] !== undefined) {
-    config['@context'] = document['@context'];
-  }
-  return config;
+function unb64(text: string): Uint8Array {
+  const raw = atob(text);
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out;
 }
 
 /**
  * Compute the 64-byte W3C Data Integrity signing input for a JCS cryptosuite:
  * SHA-256 of the canonical proof configuration, joined with SHA-256 of the
- * canonical unsecured document. Byte-identical to the Node `hashData`.
+ * canonical unsecured document (in the core). Byte-identical to the Node
+ * `hashData`.
  */
 export function hashDataPortable(
   credential: Record<string, unknown>,
   unsignedProof: Record<string, unknown>
 ): Uint8Array {
-  const document = unsecuredDocument(credential);
-  const config = proofConfiguration(document, unsignedProof);
-
-  const configHash = sha256(canonicalize(config));
-  const documentHash = sha256(canonicalize(document));
-
-  const out = new Uint8Array(64);
-  out.set(configHash, 0);
-  out.set(documentHash, 32);
-  return out;
+  return unb64(
+    proofCall<{ hashData: string }>({ op: 'hashData', document: credential, proof: unsignedProof })
+      .hashData
+  );
 }
 
 /**
@@ -106,11 +81,10 @@ export function legacyProofDigestPortable(
   credential: Record<string, unknown>,
   unsignedProof: Record<string, unknown>
 ): Uint8Array {
-  const withProof: Record<string, unknown> = {
-    ...credential,
-    proof: unsignedProof,
-  };
-  return sha256(canonicalize(withProof));
+  return unb64(
+    proofCall<{ digest: string }>({ op: 'legacyDigest', document: credential, proof: unsignedProof })
+      .digest
+  );
 }
 
 export interface BuildProofPortableOptions {
@@ -124,7 +98,8 @@ export interface BuildProofPortableOptions {
 /**
  * Build an `eddsa-jcs-2022` Data Integrity proof for `credential` using a raw
  * 32-byte Ed25519 seed. Returns the proof object (the caller attaches it).
- * Byte-compatible with the Node `buildProof`.
+ * Byte-compatible with the Node `buildProof`: the proof, its signing input and
+ * the proofValue come from the core; only the signature is made here.
  */
 export function buildProofPortable(
   credential: Record<string, unknown>,
@@ -136,31 +111,28 @@ export function buildProofPortable(
     );
   }
   ensureEd();
-
-  const proof: DataIntegrityProof = {
-    type: PROOF_TYPE,
-    cryptosuite: CRYPTOSUITE_ID,
-    created: formatIso8601(opts.created ?? new Date()),
+  const prepared = proofCall<{ proof: DataIntegrityProof; signingInput: string }>({
+    op: 'prepare',
+    document: credential,
     verificationMethod: opts.verificationMethod,
     proofPurpose: opts.proofPurpose ?? 'assertionMethod',
-  };
-
-  const signingInput = hashDataPortable(
-    credential,
-    proof as unknown as Record<string, unknown>
-  );
-  const signature = ed25519.sign(signingInput, opts.rawPrivateKey);
-
-  proof.proofValue = 'z' + b58encode(signature);
-  return proof;
+    created: formatIso8601(opts.created ?? new Date()),
+  });
+  const signature = ed25519.sign(unb64(prepared.signingInput), opts.rawPrivateKey);
+  return proofCall<{ proof: DataIntegrityProof }>({
+    op: 'attach',
+    proof: prepared.proof,
+    signature: b64(signature),
+  }).proof;
 }
 
 /**
  * Verify an `eddsa-jcs-2022` Data Integrity proof attached to `credential`
- * using a raw 32-byte Ed25519 public key. Returns true on success, false on
- * signature failure. Throws on malformed proof structure. Byte-compatible with
- * the Node `verifyProof`, including its acceptance of the pre-alignment
- * signing input.
+ * using a raw 32-byte Ed25519 public key (in the core). Returns true on
+ * success, false on signature failure (including a key or signature the
+ * strict Ed25519 rules refuse). Throws on malformed proof structure.
+ * Byte-compatible with the Node `verifyProof`, including its acceptance of
+ * the pre-alignment signing input.
  */
 export function verifyProofPortable(
   credential: Record<string, unknown>,
@@ -171,58 +143,7 @@ export function verifyProofPortable(
       `Ed25519 public key must be 32 bytes, got ${rawPublicKey.length}`
     );
   }
-  ensureEd();
-
-  const proof = (credential as { proof?: DataIntegrityProof }).proof;
-  if (!proof || typeof proof !== 'object' || Array.isArray(proof)) {
-    throw new Error('Credential has no proof object');
-  }
-  if (proof.type !== PROOF_TYPE) {
-    throw new Error(`Unexpected proof type: ${proof.type}`);
-  }
-  if (proof.cryptosuite !== CRYPTOSUITE_ID) {
-    throw new Error(`Unexpected cryptosuite: ${proof.cryptosuite}`);
-  }
-  if (typeof proof.proofValue !== 'string' || !proof.proofValue.startsWith('z')) {
-    throw new Error('Missing or malformed proofValue');
-  }
-
-  const signature = b58decode(proof.proofValue.slice(1));
-  if (signature.length !== 64) {
-    throw new Error(`Ed25519 proofValue must decode to 64 bytes, got ${signature.length}`);
-  }
-  if (Object.prototype.hasOwnProperty.call(proof, '@context')) {
-    const own = canonicalize((proof as unknown as Record<string, unknown>)['@context']);
-    const doc = credential['@context'];
-    if (doc === undefined || !sameBytes(own, canonicalize(doc))) {
-      throw new Error("the proof's @context differs from the document's");
-    }
-  }
-  // Strict checks, as the Node verifyProof and the Rust core make them: the
-  // key and R must be canonical and not of small order, and S < L.
-  if (isWeakEd25519Point(rawPublicKey) || !isStrictEd25519Signature(signature)) {
-    return false;
-  }
-
-  const proofWithoutValue: Partial<DataIntegrityProof> = { ...proof };
-  delete proofWithoutValue.proofValue;
-  const unsignedProof = proofWithoutValue as unknown as Record<string, unknown>;
-
-  const strict = { zip215: false };
-  const signingInput = hashDataPortable(credential, unsignedProof);
-  if (ed25519.verify(signature, signingInput, rawPublicKey, strict)) {
-    return true;
-  }
-  // Fall back to the pre-alignment signing input so credentials issued before
-  // the Data Integrity alignment still verify.
-  const legacy = legacyProofDigestPortable(credential, unsignedProof);
-  return ed25519.verify(signature, legacy, rawPublicKey, strict);
-}
-
-function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
-  return true;
+  return proofVerdict({ op: 'verify', document: credential, publicKey: b64(rawPublicKey) });
 }
 
 function formatIso8601(d: Date): string {

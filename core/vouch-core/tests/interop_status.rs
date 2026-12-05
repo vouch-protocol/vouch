@@ -23,6 +23,7 @@ fn vector() -> Value {
 }
 
 #[test]
+#[cfg_attr(not(feature = "std"), ignore = "needs gunzip (std)")]
 fn decodes_shared_list_and_reports_correct_bits() {
     let v = vector();
     let encoded = v["expected_encoded_list"].as_str().unwrap();
@@ -43,6 +44,7 @@ fn decodes_shared_list_and_reports_correct_bits() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "std"), ignore = "needs gunzip (std)")]
 fn verify_status_matches_sample_entries() {
     let v = vector();
     let sl = &v["status_list_credential"];
@@ -57,23 +59,32 @@ fn verify_status_matches_sample_entries() {
 }
 
 #[test]
-fn reencode_is_semantically_equivalent_to_shared_vector() {
+fn reencode_matches_shared_vector_byte_for_byte() {
     // Rebuild the bitstring from revoked_indices, encode it, and confirm it
-    // decodes to the SAME bits as the Python-generated list. The compressed
-    // bytes need not be identical (pure-Rust DEFLATE differs from zlib's), but
-    // the decoded content is, which is what a verifier relies on.
+    // decodes to the SAME bits as the Python-generated list, and that the
+    // encoded text is the vector's, byte for byte (the core writes zlib's
+    // level-9 stream). The encoder is pure Rust, so the bytes are checked in
+    // the no_std build too; reading them back needs gunzip (std).
     let v = vector();
     let mut bits = vec![0u8; DEFAULT_BITSTRING_LENGTH / 8];
     for idx in v["revoked_indices"].as_array().unwrap() {
         set_status(&mut bits, idx.as_u64().unwrap() as usize, true).unwrap();
     }
     let rust_encoded = encode_bitstring(&bits).unwrap();
-    let from_rust = decode_bitstring(&rust_encoded).unwrap();
-    let from_vector = decode_bitstring(v["expected_encoded_list"].as_str().unwrap()).unwrap();
     assert_eq!(
-        from_rust, from_vector,
-        "Rust-encoded list must decode to the same bits as the shared vector"
+        rust_encoded,
+        v["expected_encoded_list"].as_str().unwrap(),
+        "the core must write the shared vector's encodedList byte for byte"
     );
+    #[cfg(feature = "std")]
+    {
+        let from_rust = decode_bitstring(&rust_encoded).unwrap();
+        let from_vector = decode_bitstring(v["expected_encoded_list"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            from_rust, from_vector,
+            "Rust-encoded list must decode to the same bits as the shared vector"
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -90,6 +101,7 @@ fn strict_vector() -> Value {
 }
 
 #[test]
+#[cfg_attr(not(feature = "std"), ignore = "needs gunzip (std)")]
 fn strict_profile_cases_match_reference() {
     let v = strict_vector();
     let cases = v["profile_cases"].as_array().expect("profile cases");
@@ -107,6 +119,7 @@ fn strict_profile_cases_match_reference() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "std"), ignore = "needs gunzip (std)")]
 fn full_status_check_matches_reference() {
     use vouch_core::status_list::check_credential_status;
     let v = strict_vector();

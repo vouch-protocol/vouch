@@ -36,6 +36,10 @@ pinned version is hashed again before every run; one that does not match the
 pin is deleted. Set
 ``VOUCH_SIDECAR_NO_DOWNLOAD=1`` to turn the download off; the command then says
 how to get a binary and exits with status 127.
+
+``vouch sidecar --help`` (or ``-h``) never downloads. When a binary is already
+installed it prints the sidecar's own flags; when none is, it prints what the
+command does and how it gets the binary, and exits with status 0.
 """
 
 from __future__ import annotations
@@ -61,7 +65,7 @@ BINARY_NAME = "vouch-sidecar"
 NOT_FOUND_STATUS = 127
 
 #: The sidecar release this package downloads (the ``sidecar-v<version>`` tag).
-SIDECAR_VERSION = "0.5.0"
+SIDECAR_VERSION = "0.6.0"
 #: Download a different sidecar release.
 VERSION_ENV = "VOUCH_SIDECAR_VERSION"
 #: Where the releases are, for a mirror: https only (plain http only on this machine).
@@ -100,6 +104,52 @@ INSTALL_HELP = (
     "    go build ./cmd/vouch-sidecar in go-sidecar (needs Rust, Go and a C compiler)\n"
     f"Or set {BINARY_ENV} to the path of a vouch-sidecar binary you already have."
 )
+
+
+#: The arguments that ask for help. The Go flag package accepts all three.
+HELP_FLAGS = ("-h", "--help", "-help")
+
+
+def wants_help(args: List[str]) -> bool:
+    """Whether args ask for help: a help flag before any ``--``."""
+    for arg in args:
+        if arg == "--":
+            return False
+        if arg in HELP_FLAGS:
+            return True
+    return False
+
+
+def launcher_help(environ: Optional[Mapping[str, str]] = None) -> str:
+    """What ``vouch sidecar --help`` prints when no binary is installed yet."""
+    env = os.environ if environ is None else environ
+    try:
+        version = _version(env)
+    except DownloadRefused:
+        version = SIDECAR_VERSION
+    return (
+        "usage: vouch sidecar [flags]\n"
+        "\n"
+        "Runs the Vouch Protocol signing sidecar, the Go program vouch-sidecar, with\n"
+        "the flags you give it. The sidecar holds the agent's key and signs what the\n"
+        "agent is about to do.\n"
+        "\n"
+        "The vouch-sidecar binary is not installed yet, so its flags cannot be listed\n"
+        "here. The first `vouch sidecar` run downloads the ready-made binary for this\n"
+        f"platform from the sidecar-v{version} release, checks its SHA-256 against the\n"
+        f"hash pinned in this package and the release's {CHECKSUMS_NAME}, and saves it in\n"
+        f"{cache_dir(env)}. After that, `vouch sidecar --help` lists every flag.\n"
+        "\n"
+        "Where it looks for the binary, in order:\n"
+        f"  {BINARY_ENV}, vouch-sidecar on the PATH, {cache_dir(env)},\n"
+        "  then $GOBIN, $GOPATH/bin and ~/go/bin\n"
+        "\n"
+        "Environment:\n"
+        f"  {BINARY_ENV}           the path of a vouch-sidecar binary to run\n"
+        f"  {VERSION_ENV}       download a different sidecar release\n"
+        f"  {RELEASES_ENV}      download from a mirror (https only)\n"
+        f"  {NO_DOWNLOAD_ENV}=1  never download\n"
+    )
 
 
 class BinaryNotFound(RuntimeError):
@@ -503,11 +553,20 @@ def main(argv: Optional[List[str]] = None) -> int:
     """Run the Go sidecar with ``argv``; returns its exit status, or 127 when
     there is no binary to run."""
     args = list(sys.argv[1:] if argv is None else argv)
-    try:
-        binary = find_binary(download=True)
-    except BinaryNotFound as e:
-        print(f"vouch sidecar: {e}", file=sys.stderr)
-        return NOT_FOUND_STATUS
+    if wants_help(args):
+        # A help request never downloads: an installed binary prints its own
+        # flags, and with none this prints what the command does.
+        try:
+            binary = find_binary(download=False)
+        except BinaryNotFound:
+            sys.stdout.write(launcher_help())
+            return 0
+    else:
+        try:
+            binary = find_binary(download=True)
+        except BinaryNotFound as e:
+            print(f"vouch sidecar: {e}", file=sys.stderr)
+            return NOT_FOUND_STATUS
     if os.name == "posix":
         # Become the sidecar, so signals and the exit status are its own.
         sys.stdout.flush()

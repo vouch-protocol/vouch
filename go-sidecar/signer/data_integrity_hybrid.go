@@ -21,7 +21,10 @@
 //     "u" + base64url-nopad(signature), the only form accepted for a
 //     post-quantum member.
 //
-// SLH-DSA runs on the Rust core (internal/core); ML-DSA-44 uses CIRCL.
+// The proof rules (unsigned proofs, signing inputs, proofValue encodings, the
+// proof-set shape and every verification) run in the Rust core
+// (vouch_proof_rules). Signing stays here: SLH-DSA on the Rust core
+// (internal/core), ML-DSA-44 with CIRCL.
 //
 // DID Document layout:
 //
@@ -42,7 +45,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
@@ -196,7 +198,9 @@ func BuildDualProof(credential map[string]any, opts BuildDualProofOptions) ([]an
 // BuildProofSet builds a proof set for a credential: the eddsa-jcs-2022 proof
 // first, then an mldsa44-jcs-2024 proof and an slhdsa128-jcs-2024 proof for
 // each post-quantum key in opts, each over the same unsecured document with
-// its own proof configuration. At least one post-quantum key is required.
+// its own proof configuration. At least one post-quantum key is required. The
+// core writes each unsigned proof and its signing input and encodes each
+// signature; the keys sign here.
 func BuildProofSet(credential map[string]any, opts BuildDualProofOptions) ([]any, error) {
 	if opts.Ed25519PrivateKey == nil {
 		return nil, errors.New("Ed25519PrivateKey is required")
@@ -207,7 +211,6 @@ func BuildProofSet(credential map[string]any, opts BuildDualProofOptions) ([]any
 	if opts.Ed25519VerificationMethod == "" {
 		return nil, errors.New("Ed25519VerificationMethod is required")
 	}
-
 	mldsaVM := opts.MLDSA44VerificationMethod
 	if mldsaVM == "" {
 		_, mldsaVM = HybridVerificationMethodPair(opts.Ed25519VerificationMethod)
@@ -216,7 +219,6 @@ func BuildProofSet(credential map[string]any, opts BuildDualProofOptions) ([]any
 	if slhVM == "" {
 		slhVM = SLHDSA128VerificationMethodFor(opts.Ed25519VerificationMethod)
 	}
-
 	purpose := opts.ProofPurpose
 	if purpose == "" {
 		purpose = "assertionMethod"
@@ -225,66 +227,54 @@ func BuildProofSet(credential map[string]any, opts BuildDualProofOptions) ([]any
 	if created.IsZero() {
 		created = time.Now().UTC()
 	}
-
 	base := unsecuredDocument(credential)
 
-	edProof, err := BuildDataIntegrityProof(base, BuildProofOptions{
-		PrivateKey:         opts.Ed25519PrivateKey,
-		VerificationMethod: opts.Ed25519VerificationMethod,
-		ProofPurpose:       purpose,
-		Created:            created,
+	// member signs one proof of a cryptosuite with sign.
+	member := func(cryptosuite, vm string, sign func([]byte) ([]byte, error)) (map[string]any, error) {
+		unsigned, input, err := prepareProof(base, cryptosuite, vm, purpose, created)
+		if err != nil {
+			return nil, err
+		}
+		signature, err := sign(input)
+		if err != nil {
+			return nil, err
+		}
+		return attachSignature(unsigned, signature)
+	}
+	edProof, err := member(CryptosuiteEddsaJcs2022, opts.Ed25519VerificationMethod, func(m []byte) ([]byte, error) {
+		return ed25519.Sign(opts.Ed25519PrivateKey, m), nil
 	})
 	if err != nil {
 		return nil, fmt.Errorf("build eddsa-jcs-2022 proof: %w", err)
 	}
-
-	proofs := []any{proofToMap(edProof)}
-	unsigned := func(cryptosuite, verificationMethod string) map[string]any {
-		return map[string]any{
-			"type":               ProofTypeDataIntegrity,
-			"cryptosuite":        cryptosuite,
-			"created":            formatISO8601(created),
-			"verificationMethod": verificationMethod,
-			"proofPurpose":       purpose,
-		}
-	}
-
+	proofs := []any{edProof}
 	if opts.MLDSA44PrivateKey != nil {
-		mlProof := unsigned(CryptosuiteMLDSA44Jcs2024, mldsaVM)
-		signingInput, err := HashData(base, mlProof)
+		mlProof, err := member(CryptosuiteMLDSA44Jcs2024, mldsaVM, func(m []byte) ([]byte, error) {
+			// crypto.Hash(0): the 64-byte signing input is the message.
+			sig, err := opts.MLDSA44PrivateKey.Sign(rand.Reader, m, crypto.Hash(0))
+			if err != nil {
+				return nil, fmt.Errorf("ML-DSA-44 sign: %w", err)
+			}
+			return sig, nil
+		})
 		if err != nil {
 			return nil, err
 		}
-		// crypto.Hash(0) tells CIRCL the message is unhashed; ML-DSA itself
-		// internally hashes. We pass the 64-byte signing input as the message.
-		mlSig, err := opts.MLDSA44PrivateKey.Sign(rand.Reader, signingInput, crypto.Hash(0))
-		if err != nil {
-			return nil, fmt.Errorf("ML-DSA-44 sign: %w", err)
-		}
-		if len(mlSig) != mldsa44SignatureSize {
-			return nil, fmt.Errorf("unexpected ML-DSA-44 sig size %d", len(mlSig))
-		}
-		mlProof["proofValue"] = "u" + base64.RawURLEncoding.EncodeToString(mlSig)
 		proofs = append(proofs, mlProof)
 	}
-
 	if opts.SLHDSA128SecretKey != nil {
-		slhProof := unsigned(CryptosuiteSLHDSA128Jcs2024, slhVM)
-		signingInput, err := HashData(base, slhProof)
+		slhProof, err := member(CryptosuiteSLHDSA128Jcs2024, slhVM, func(m []byte) ([]byte, error) {
+			sig, err := SLHDSA128Sign(opts.SLHDSA128SecretKey, m)
+			if err != nil {
+				return nil, fmt.Errorf("SLH-DSA sign: %w", err)
+			}
+			return sig, nil
+		})
 		if err != nil {
 			return nil, err
 		}
-		slhSig, err := SLHDSA128Sign(opts.SLHDSA128SecretKey, signingInput)
-		if err != nil {
-			return nil, fmt.Errorf("SLH-DSA sign: %w", err)
-		}
-		if len(slhSig) != SLHDSA128SignatureSize {
-			return nil, fmt.Errorf("unexpected SLH-DSA sig size %d", len(slhSig))
-		}
-		slhProof["proofValue"] = "u" + base64.RawURLEncoding.EncodeToString(slhSig)
 		proofs = append(proofs, slhProof)
 	}
-
 	return proofs, nil
 }
 
@@ -312,80 +302,32 @@ func SignProofSet(credential map[string]any, opts BuildDualProofOptions) (map[st
 	return signed, nil
 }
 
-// seenSuites says which members of a proof set verified.
-type seenSuites struct{ eddsa, mldsa44, slhdsa128 bool }
-
-// verifyMembers checks every member of a proof set. ok is false when the
-// array is not a proof set, a member did not verify, or its key is not known.
-func verifyMembers(
-	credential map[string]any,
-	ed25519Public ed25519.PublicKey,
-	mldsa44Public *mldsa44.PublicKey,
-	slhdsa128Public []byte,
-) (seen seenSuites, ok bool, err error) {
-	proofs, isSet := proofSet(credential["proof"])
-	if !isSet {
-		return seen, false, errors.New("dual proof requires a proof array of proof objects")
+// verifySet runs the core's proof-set check (dual: exactly the Ed25519 and
+// the ML-DSA-44 proof).
+func verifySet(credential map[string]any, ed25519Public ed25519.PublicKey, mldsa44Public *mldsa44.PublicKey, slhdsa128Public []byte, dual bool) (bool, error) {
+	request := map[string]any{
+		"document":   credential,
+		"ed25519Key": base64.StdEncoding.EncodeToString(ed25519Public),
+		"dual":       dual,
 	}
-	// The array must be a proof set and nothing else: exactly one
-	// eddsa-jcs-2022 proof, at least one post-quantum proof, at most one of
-	// each post-quantum suite, and no member of any other suite (the v1.6.x
-	// composite included). Anything else is refused before a signature is
-	// checked, so no member is ever left out of the answer.
-	if len(ProofSuites(credential)) < 2 {
-		return seen, false, nil
+	if mldsa44Public != nil {
+		request["mldsa44Key"] = base64.StdEncoding.EncodeToString(mldsa44Public.Bytes())
 	}
-	base := unsecuredDocument(credential)
-
-	// Every proof in the set must verify.
-	for _, p := range proofs {
-		switch cs, _ := p["cryptosuite"].(string); cs {
-		case CryptosuiteEddsaJcs2022:
-			candidate := copyMap(base)
-			candidate["proof"] = p
-			verified, err := VerifyDataIntegrityProof(candidate, ed25519Public)
-			if err != nil {
-				return seen, false, err
-			}
-			if !verified {
-				return seen, false, nil
-			}
-			seen.eddsa = true
-		case CryptosuiteMLDSA44Jcs2024, CryptosuiteMLDSA44JcsLegacy:
-			// A post-quantum member with no key to check it with fails the
-			// set: a proof this verifier knows is never skipped.
-			if mldsa44Public == nil {
-				return seen, false, nil
-			}
-			verified, err := verifyMLDSA44Proof(base, p, mldsa44Public)
-			if err != nil {
-				return seen, false, err
-			}
-			if !verified {
-				return seen, false, nil
-			}
-			seen.mldsa44 = true
-		case CryptosuiteSLHDSA128Jcs2024:
-			if slhdsa128Public == nil {
-				return seen, false, nil
-			}
-			verified, err := verifySLHDSA128Proof(base, p, slhdsa128Public)
-			if err != nil {
-				return seen, false, err
-			}
-			if !verified {
-				return seen, false, nil
-			}
-			seen.slhdsa128 = true
-		}
+	if slhdsa128Public != nil {
+		request["slhdsa128Key"] = base64.StdEncoding.EncodeToString(slhdsa128Public)
 	}
-	return seen, true, nil
+	answer, err := proofRules("verifySet", request, nil)
+	if err != nil {
+		return false, err
+	}
+	valid, _ := answer["valid"].(bool)
+	return valid, nil
 }
 
-// VerifyDualProof verifies a proof set: both the Ed25519 and the ML-DSA-44
-// proof in the array MUST validate. Returns true only when the array is a
-// proof set of those two proofs and both are valid. A set that also carries an SLH-DSA proof fails here, because
-// this call has no key to check it with; use VerifyProofSet for one.
+// VerifyDualProof verifies a proof set of exactly two proofs, eddsa-jcs-2022
+// and mldsa44-jcs-2024: both must be present and both must verify. Returns an
+// error on a malformed proof structure; ErrMissingMLDSA44Key without an
+// ML-DSA-44 key.
 func VerifyDualProof(
 	credential map[string]any,
 	ed25519Public ed25519.PublicKey,
@@ -396,199 +338,54 @@ func VerifyDualProof(
 			return false, ErrMissingMLDSA44Key
 		}
 	}
-	seen, ok, err := verifyMembers(credential, ed25519Public, mldsa44Public, nil)
-	if err != nil {
-		return false, err
-	}
-	return ok && seen.eddsa && seen.mldsa44, nil
+	return verifySet(credential, ed25519Public, mldsa44Public, nil, true)
 }
 
 // VerifyProofSet verifies a proof set with the issuer's keys: the Ed25519
-// proof and every post-quantum proof in the array MUST validate. Returns
-// true only when the array is a proof set and every proof in it verified. A
-// post-quantum proof whose key is nil fails the set.
-//
-// The array must be a proof set: exactly one eddsa-jcs-2022 proof, at least
-// one post-quantum proof, and at most one proof of each post-quantum suite.
-// A member of any other cryptosuite (the v1.6.x composite included), a
-// missing or second eddsa-jcs-2022 proof, or two proofs of one post-quantum
-// suite makes the answer false.
+// proof and every post-quantum proof in the array must verify, and a
+// post-quantum proof whose key is not given fails the set. The array must be
+// a proof set (exactly one eddsa-jcs-2022 proof, at least one post-quantum
+// proof, at most one of each post-quantum suite, nothing else).
 func VerifyProofSet(
 	credential map[string]any,
 	ed25519Public ed25519.PublicKey,
 	mldsa44Public *mldsa44.PublicKey,
 	slhdsa128Public []byte,
 ) (bool, error) {
-	seen, ok, err := verifyMembers(credential, ed25519Public, mldsa44Public, slhdsa128Public)
-	if err != nil {
-		return false, err
-	}
-	return ok && seen.eddsa && (seen.mldsa44 || seen.slhdsa128), nil
+	return verifySet(credential, ed25519Public, mldsa44Public, slhdsa128Public, false)
 }
 
-// ProofSuites lists the cryptosuites of a credential's proof as a verifier
+// ProofSuites returns the cryptosuites of a credential's proof as a verifier
 // counts them: one eddsa-jcs-2022 proof object is that one suite; a proof set
-// (exactly one eddsa-jcs-2022 proof, at least one post-quantum proof, at most
-// one of each) is its members' suites, in the order of ProofSetSuites;
-// anything else is none.
+// is its members' suites, in ProofSetSuites order; anything else is none.
 func ProofSuites(credential map[string]any) []string {
-	if single, isObject := credential["proof"].(map[string]any); isObject {
-		if cs, _ := single["cryptosuite"].(string); cs == CryptosuiteEddsaJcs2022 {
-			return []string{CryptosuiteEddsaJcs2022}
-		}
+	answer, err := proofRules("proofSuites", map[string]any{"document": credential}, nil)
+	if err != nil {
 		return nil
 	}
-	proofs, isSet := proofSet(credential["proof"])
-	if !isSet {
-		return nil
-	}
-	found := map[string]bool{}
-	for _, p := range proofs {
-		cs, _ := p["cryptosuite"].(string)
-		if cs == CryptosuiteMLDSA44JcsLegacy {
-			cs = CryptosuiteMLDSA44Jcs2024
-		}
-		known := false
-		for _, suite := range ProofSetSuites {
-			known = known || suite == cs
-		}
-		if !known || found[cs] {
-			return nil
-		}
-		found[cs] = true
-	}
-	if !found[CryptosuiteEddsaJcs2022] || len(found) < 2 {
-		return nil
-	}
+	list, _ := answer["suites"].([]any)
 	var out []string
-	for _, suite := range ProofSetSuites {
-		if found[suite] {
+	for _, item := range list {
+		if suite, ok := item.(string); ok {
 			out = append(out, suite)
 		}
 	}
 	return out
 }
 
-// verifySLHDSA128Proof checks a single slhdsa128-jcs-2024 proof against the
-// unsecured document. The proofValue is base64url-nopad ("u"), exactly 7856
-// bytes, over the 64-byte signing input.
-func verifySLHDSA128Proof(base map[string]any, proof map[string]any, public []byte) (bool, error) {
-	if len(public) != SLHDSA128PublicKeySize {
-		return false, fmt.Errorf("SLH-DSA-SHA2-128s public key must be %d bytes", SLHDSA128PublicKeySize)
-	}
-	if t, _ := proof["type"].(string); t != ProofTypeDataIntegrity {
-		return false, fmt.Errorf("unexpected proof type: %v", proof["type"])
-	}
-	signature, err := decodeSLHDSA128ProofValue(proof["proofValue"])
-	if err != nil {
-		return false, err
-	}
-	unsigned := copyMap(proof)
-	delete(unsigned, "proofValue")
-	signingInput, err := HashData(base, unsigned)
-	if err != nil {
-		return false, err
-	}
-	return SLHDSA128Verify(public, signingInput, signature), nil
-}
-
-// decodeSLHDSA128ProofValue decodes an SLH-DSA-SHA2-128s proofValue to
-// exactly 7856 bytes: multibase base64url without padding ("u"), decoded
-// strictly, so each signature has exactly one spelling.
+// decodeSLHDSA128ProofValue decodes an slhdsa128-jcs-2024 proofValue.
 func decodeSLHDSA128ProofValue(raw any) ([]byte, error) {
-	pv, _ := raw.(string)
-	if pv == "" {
-		return nil, errors.New("slh-dsa proof missing proofValue")
-	}
-	if pv[0] != 'u' {
-		return nil, errors.New("SLH-DSA proofValue must be multibase base64url (u)")
-	}
-	// Nothing longer than a signature is decoded.
-	if len(pv) > 1+base64.RawURLEncoding.EncodedLen(SLHDSA128SignatureSize) {
-		return nil, fmt.Errorf("SLH-DSA proofValue must decode to %d bytes", SLHDSA128SignatureSize)
-	}
-	signature, err := decodeBase64URLStrict(pv[1:])
-	if err != nil {
-		return nil, fmt.Errorf("decode proofValue: %w", err)
-	}
-	if len(signature) != SLHDSA128SignatureSize {
-		return nil, fmt.Errorf("SLH-DSA proofValue must decode to %d bytes, got %d", SLHDSA128SignatureSize, len(signature))
-	}
-	return signature, nil
+	return decodeProofValue(CryptosuiteSLHDSA128Jcs2024, raw)
 }
 
 // ErrMissingMLDSA44Key is returned when a credential carries an ML-DSA-44
-// proof but no ML-DSA-44 public key was supplied to check it with. Verification
-// reports this rather than passing on the strength of the Ed25519 proof alone.
+// proof but the caller supplied no ML-DSA-44 public key.
 var ErrMissingMLDSA44Key = errors.New(
 	"vouch: credential carries an ML-DSA-44 proof but no ML-DSA-44 public key was supplied",
 )
 
-// verifyMLDSA44Proof checks a single mldsa44-jcs proof against the unsecured
-// document. The proofValue is base64url-nopad ("u"); the aligned 64-byte
-// signing input and the pre-alignment 32-byte digest are both accepted.
-func verifyMLDSA44Proof(
-	base map[string]any,
-	proof map[string]any,
-	mldsa44Public *mldsa44.PublicKey,
-) (bool, error) {
-	if mldsa44Public == nil {
-		return false, ErrMissingMLDSA44Key
-	}
-	if t, _ := proof["type"].(string); t != ProofTypeDataIntegrity {
-		return false, fmt.Errorf("unexpected proof type: %v", proof["type"])
-	}
-	if cs, _ := proof["cryptosuite"].(string); cs != CryptosuiteMLDSA44Jcs2024 && cs != CryptosuiteMLDSA44JcsLegacy {
-		return false, fmt.Errorf("unexpected cryptosuite: %v", proof["cryptosuite"])
-	}
-	signature, err := decodeMLDSA44ProofValue(proof["proofValue"])
-	if err != nil {
-		return false, err
-	}
-
-	unsigned := copyMap(proof)
-	delete(unsigned, "proofValue")
-
-	signingInput, err := HashData(base, unsigned)
-	if err != nil {
-		return false, err
-	}
-	if mldsa44.Verify(mldsa44Public, signingInput, nil, signature) {
-		return true, nil
-	}
-	legacy, err := LegacyProofDigest(base, unsigned)
-	if err != nil {
-		return false, err
-	}
-	return mldsa44.Verify(mldsa44Public, legacy, nil, signature), nil
-}
-
-// decodeMLDSA44ProofValue decodes an ML-DSA-44 proofValue to exactly 2420
-// bytes. It is multibase base64url without padding ("u"), decoded strictly:
-// only the base64url alphabet, no padding, no line breaks, and the unused
-// trailing bits must be zero, so each signature has exactly one spelling.
-func decodeMLDSA44ProofValue(raw any) ([]byte, error) {
-	pv, _ := raw.(string)
-	if pv == "" {
-		return nil, errors.New("ml-dsa proof missing proofValue")
-	}
-	if pv[0] != 'u' {
-		return nil, errors.New("ML-DSA-44 proofValue must be multibase base64url (u)")
-	}
-	signature, err := decodeBase64URLStrict(pv[1:])
-	if err != nil {
-		return nil, fmt.Errorf("decode proofValue: %w", err)
-	}
-	if len(signature) != mldsa44SignatureSize {
-		return nil, fmt.Errorf("ML-DSA-44 proofValue must decode to %d bytes, got %d", mldsa44SignatureSize, len(signature))
-	}
-	return signature, nil
-}
-
-// decodeBase64URLStrict decodes unpadded base64url and refuses anything a
-// lenient decoder would skip or repair: characters outside the base64url
-// alphabet (Go's decoder silently drops CR and LF), padding, and non-zero
-// unused trailing bits.
+// decodeBase64URLStrict decodes base64url without padding, refusing any other
+// character and non-canonical trailing bits (secret Multikey files).
 func decodeBase64URLStrict(s string) ([]byte, error) {
 	for i := 0; i < len(s); i++ {
 		c := s[i]
@@ -601,19 +398,10 @@ func decodeBase64URLStrict(s string) ([]byte, error) {
 	return base64.RawURLEncoding.Strict().DecodeString(s)
 }
 
-// VerifyProof verifies whichever proof shape a credential carries, so callers
-// that do not know in advance whether a credential is classical or
-// post-quantum have one entry point:
-//
-//   - a `proof` ARRAY takes the proof-set path (VerifyDualProof): both the
-//     Ed25519 and the ML-DSA-44 proof must verify;
-//   - a `proof` OBJECT takes the single eddsa-jcs-2022 path. A proof object
-//     of any other cryptosuite is an error: the earlier composite proof is
-//     refused (ErrUnsupportedCryptosuite).
-//
-// Every path keeps the pre-alignment signing-input fallback. When the
-// credential carries an ML-DSA-44 proof and mldsa44Public is nil, this returns
-// ErrMissingMLDSA44Key rather than passing on the Ed25519 proof alone.
+// VerifyProof verifies a credential's proof: a proof set (Ed25519 and
+// ML-DSA-44) when the proof is an array, else the single eddsa-jcs-2022 proof.
+// A credential whose single proof uses another cryptosuite (the v1.6.x
+// composite included) is refused with ErrUnsupportedCryptosuite.
 func VerifyProof(
 	credential map[string]any,
 	ed25519Public ed25519.PublicKey,
@@ -629,9 +417,6 @@ func VerifyProof(
 		if cs, _ := proof["cryptosuite"].(string); cs != CryptosuiteEddsaJcs2022 {
 			return false, ErrUnsupportedCryptosuite
 		}
-		// A single classical proof with an ML-DSA-44 key supplied means the
-		// caller requires post-quantum: reject rather than accept a possibly
-		// stripped proof set as a classical credential.
 		if mldsa44Public != nil {
 			return false, nil
 		}
@@ -644,12 +429,10 @@ func VerifyProof(
 	}
 }
 
-// ErrUnsupportedCryptosuite is returned for one proof object that is not an
-// eddsa-jcs-2022 proof, the earlier composite proof included.
+// ErrUnsupportedCryptosuite is ReasonUnsupportedCryptosuite as an error.
 var ErrUnsupportedCryptosuite = errors.New(ReasonUnsupportedCryptosuite)
 
-// proofSet normalizes a credential's proof member into a slice of proof
-// objects. Returns false when the member is not an array.
+// proofSet reads a proof array whose members are all objects.
 func proofSet(raw any) ([]map[string]any, bool) {
 	switch v := raw.(type) {
 	case []any:
@@ -657,8 +440,6 @@ func proofSet(raw any) ([]map[string]any, bool) {
 		for _, item := range v {
 			m, ok := item.(map[string]any)
 			if !ok {
-				// A member that is not a proof object cannot be checked, so
-				// the set is refused rather than read without it.
 				return nil, false
 			}
 			out = append(out, m)
@@ -671,34 +452,30 @@ func proofSet(raw any) ([]map[string]any, bool) {
 	}
 }
 
-// HybridVerificationMethodPair returns the (#key-1, #key-2) DID URL pair
-// derived from a single verificationMethod identifier. The convention is
-// that the Ed25519 key sits at #key-1 and the ML-DSA-44 key at the parallel
-// #key-2 slot on the same DID. If the input does not end with "#key-1" it is
-// returned unchanged as the Ed25519 slot, with "#key-2" appended for the
-// ML-DSA-44 slot when a fragment is present, or the input again if no
-// fragment.
-func HybridVerificationMethodPair(verificationMethod string) (ed25519VM, mldsa44VM string) {
-	if strings.HasSuffix(verificationMethod, "#key-1") {
-		base := strings.TrimSuffix(verificationMethod, "#key-1")
-		return verificationMethod, base + "#key-2"
+// pairedMethods is the core's (ML-DSA-44, SLH-DSA) verificationMethod slots
+// for an Ed25519 one.
+func pairedMethods(verificationMethod string) (string, string) {
+	answer, err := proofRules("pairedMethods", map[string]any{"verificationMethod": verificationMethod}, nil)
+	if err != nil {
+		return verificationMethod + "#key-2", verificationMethod + "#key-3"
 	}
-	if strings.Contains(verificationMethod, "#") {
-		// Best-effort: replace fragment with "#key-2"
-		idx := strings.Index(verificationMethod, "#")
-		return verificationMethod, verificationMethod[:idx] + "#key-2"
-	}
-	return verificationMethod, verificationMethod + "#key-2"
+	ml, _ := answer["mldsa44"].(string)
+	slh, _ := answer["slhdsa128"].(string)
+	return ml, slh
 }
 
-// SLHDSA128VerificationMethodFor returns the SLH-DSA verificationMethod that
-// pairs with an Ed25519 one: the #key-3 slot of the same DID.
+// HybridVerificationMethodPair derives the (Ed25519, ML-DSA-44)
+// verificationMethod pair from a single identifier: the Ed25519 key at the
+// given method (#key-1 by convention) and the ML-DSA-44 key at the #key-2
+// slot of the same DID.
+func HybridVerificationMethodPair(verificationMethod string) (ed25519VM, mldsa44VM string) {
+	ml, _ := pairedMethods(verificationMethod)
+	return verificationMethod, ml
+}
+
+// SLHDSA128VerificationMethodFor is the SLH-DSA verificationMethod that pairs
+// with an Ed25519 one: the #key-3 slot of the same DID.
 func SLHDSA128VerificationMethodFor(verificationMethod string) string {
-	if strings.HasSuffix(verificationMethod, "#key-1") {
-		return strings.TrimSuffix(verificationMethod, "#key-1") + "#key-3"
-	}
-	if idx := strings.Index(verificationMethod, "#"); idx >= 0 {
-		return verificationMethod[:idx] + "#key-3"
-	}
-	return verificationMethod + "#key-3"
+	_, slh := pairedMethods(verificationMethod)
+	return slh
 }

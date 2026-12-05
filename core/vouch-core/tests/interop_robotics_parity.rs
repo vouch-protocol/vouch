@@ -6,7 +6,8 @@
 //! the PAD-120 validity witness, the verified snapshot freshness gate, the
 //! signed status-list check, ML-DSA-44 key maps and the passport issuer.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
+use vouch_core::collections::HashSet;
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
@@ -226,6 +227,32 @@ fn run(c: &Value) -> Value {
     }
 }
 
+/// Status lists are gzip-compressed, and gzip is in the std build only.
+/// Without std a case that reads one may differ from Python, but only by
+/// failing closed.
+fn reads_a_status_list(case: &Value) -> bool {
+    !cfg!(feature = "std")
+        && matches!(
+            case["kind"].as_str(),
+            Some("snapshot_freshness") | Some("status_check")
+        )
+}
+
+/// A status-list case that differs from Python in the no_std build must have
+/// failed closed: a status check reports an error, a snapshot denies.
+fn assert_fails_closed(case: &Value, got: &Value) {
+    let name = &case["name"];
+    match case["kind"].as_str() {
+        Some("status_check") => {
+            assert_eq!(got["error"], json!(true), "{name}: must be an error: {got}")
+        }
+        Some("snapshot_freshness") => {
+            assert_eq!(got["allow"], json!(false), "{name}: must deny: {got}")
+        }
+        other => panic!("{name}: kind {other:?} reads no status list"),
+    }
+}
+
 #[test]
 fn every_parity_case_matches_python() {
     let v = vector();
@@ -234,6 +261,15 @@ fn every_parity_case_matches_python() {
     let mut bad = Vec::new();
     for case in cases {
         let got = run(case);
+        let matches = case["expect"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .all(|(k, w)| &got[k] == w);
+        if !matches && reads_a_status_list(case) {
+            assert_fails_closed(case, &got);
+            continue;
+        }
         for (k, w) in case["expect"].as_object().unwrap() {
             if &got[k] != w {
                 bad.push(format!("{}: {k} = {} (python {w})", case["name"], got[k]));
@@ -386,6 +422,15 @@ fn every_parity_case_matches_python_through_the_facades() {
     let mut bad = Vec::new();
     for case in v["cases"].as_array().unwrap() {
         let got = run_facade(case);
+        let matches = case["expect"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .all(|(k, w)| &got[k] == w);
+        if !matches && reads_a_status_list(case) {
+            assert_fails_closed(case, &got);
+            continue;
+        }
         for (k, w) in case["expect"].as_object().unwrap() {
             if &got[k] != w {
                 bad.push(format!("{}: {k} = {} (python {w})", case["name"], got[k]));

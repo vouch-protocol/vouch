@@ -199,7 +199,10 @@ func TestTheSVIDChainVectors(t *testing.T) {
 			}
 			cert, err := x509.ParseCertificate(block.Bytes)
 			if err != nil {
-				t.Fatal(err)
+				// Go's parser cannot load some certificates the other SDKs refuse
+				// on their rules (a URI name constraint with a trailing dot): a
+				// chain it cannot load is a refusal.
+				return nil
 			}
 			out = append(out, cert)
 		}
@@ -210,7 +213,14 @@ func TestTheSVIDChainVectors(t *testing.T) {
 	}
 	for _, c := range v.Cases {
 		bundle := x509bundle.FromX509Authorities(td, parse(c.Bundle))
-		facts, err := spiffe.X509SVIDFacts(parse(c.Chain), bundle, td, at)
+		chain := parse(c.Chain)
+		if len(chain) != len(c.Chain) {
+			if c.SpiffeID != "" {
+				t.Errorf("%s: Go could not load a certificate the vector accepts", c.Name)
+			}
+			continue
+		}
+		facts, err := spiffe.X509SVIDFacts(chain, bundle, td, at)
 		if c.SpiffeID != "" {
 			if err != nil || facts.ID.String() != c.SpiffeID {
 				t.Errorf("%s: want %s, got %v %v (%s)", c.Name, c.SpiffeID, facts.ID, err, c.Note)

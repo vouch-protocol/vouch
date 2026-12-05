@@ -18,8 +18,8 @@
  *    clock.
  */
 
-import { core, coreMessage } from './core';
-import { decode as decodeMultikey } from './multikey';
+import { coreMessage, ruleCall } from './core';
+import { proofCall } from './proof-rules';
 
 /** Consequence tiers, as in Python (`vouch.heartbeat.intent`). */
 export const INTENT_TIERS = Object.freeze({ routine: 0, low: 1, medium: 2, high: 3, critical: 4 });
@@ -40,37 +40,24 @@ export interface IntentFreshnessOptions {
   clockSkewSeconds?: number;
 }
 
+/**
+ * A key as the caller wrote it, read by the core the reference's way (a
+ * Multikey, a JWK object or its JSON text, strictly checked), or 32 raw bytes.
+ */
 function rawEd25519(key: string | Record<string, unknown> | Uint8Array, what: string): Uint8Array {
   if (key instanceof Uint8Array) {
     if (key.length !== 32) throw new Error(`${what} must be a 32-byte Ed25519 key`);
     return key;
   }
-  let jwk: Record<string, unknown> | undefined;
-  if (typeof key === 'string') {
-    const text = key.trim();
-    if (text.startsWith('z')) {
-      const decoded = decodeMultikey(text);
-      if (decoded.algorithm !== 'Ed25519') throw new Error(`${what} is not an Ed25519 key`);
-      return decoded.rawKey;
-    }
-    try {
-      jwk = JSON.parse(text) as Record<string, unknown>;
-    } catch {
-      throw new Error(`${what} is neither a Multikey nor a JWK`);
-    }
-  } else {
-    jwk = key;
-  }
-  if (!jwk || jwk.kty !== 'OKP' || jwk.crv !== 'Ed25519' || typeof jwk.x !== 'string') {
-    throw new Error(`${what} is not an Ed25519 JWK`);
-  }
-  // x is base64url: Buffer would also read "+" and "/", so refuse them first.
-  if (!/^[A-Za-z0-9_-]+$/.test(jwk.x.replace(/=+$/, ''))) {
+  const value = typeof key === 'string' ? key.trim() : key;
+  // x is base64url: say so when a JWK's x uses another alphabet.
+  const jwk = typeof value === 'object' && value !== null && !(value instanceof Uint8Array) ? value : undefined;
+  if (jwk && typeof jwk.x === 'string' && !/^[A-Za-z0-9_-]+$/.test(jwk.x.replace(/=+$/, ''))) {
     throw new Error(`${what} is not a base64url Ed25519 JWK`);
   }
-  const raw = Buffer.from(jwk.x, 'base64url');
-  if (raw.length !== 32) throw new Error(`${what} must be a 32-byte Ed25519 key`);
-  return new Uint8Array(raw);
+  const out = proofCall<{ publicKey: string | null }>({ op: 'keyFrom', key: value });
+  if (out.publicKey === null) throw new Error(`${what} is neither a Multikey nor a JWK of a usable Ed25519 key`);
+  return new Uint8Array(Buffer.from(out.publicKey, 'base64'));
 }
 
 function isoSeconds(moment: Date): string {
@@ -103,13 +90,30 @@ export function checkIntentFreshness(credential: unknown, options: IntentFreshne
   if (!credential || typeof credential !== 'object' || Array.isArray(credential)) {
     return 'malformed_credential';
   }
-  const text = JSON.stringify(credential);
-  try {
-    const refused = core().reasoningCheckReasonedActionAt(text, agent, escrow, tier >= INTENT_TIERS.high, now, skew);
-    if (refused) return refused;
-    const stale = core().reasoningRecheckIntentFreshness(text, tier, options.lastPulse, now, skew, escrow);
-    return stale ?? null;
-  } catch (error) {
-    throw new Error(coreMessage(error));
-  }
+  const reasoning = (request: Record<string, unknown>): string | null => {
+    try {
+      return ruleCall<{ reason: string | null }>('reasoningRules', request).reason ?? null;
+    } catch (error) {
+      throw new Error(coreMessage(error));
+    }
+  };
+  const refused = reasoning({
+    fn: 'checkReasonedAction',
+    credential,
+    publicKey: agent,
+    escrowPublicKey: escrow,
+    requireEscrow: tier >= INTENT_TIERS.high,
+    now,
+    clockSkewSeconds: skew,
+  });
+  if (refused) return refused;
+  return reasoning({
+    fn: 'recheckIntentFreshness',
+    credential,
+    tier,
+    lastPulse: options.lastPulse,
+    now,
+    clockSkewSeconds: skew,
+    escrowPublicKey: escrow,
+  });
 }

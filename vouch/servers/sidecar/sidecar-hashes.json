@@ -5,5 +5,12 @@
     "vouch-sidecar-linux-amd64": "6330c00d4a5f9b652c452bdef7d6778ae6aff3eb3b131dc17a13a94f777501b3",
     "vouch-sidecar-linux-arm64": "721afd71549505faac861f97c5f3ad2f3eb82b0c1951e2bb6abccea23f0f9626",
     "vouch-sidecar-windows-amd64.exe": "90ea744ef31fdc28f0f7ae4b5d6f46c5760aff9705bb901d27b16d1f3dc0af8c"
+  },
+  "0.6.0": {
+    "vouch-sidecar-darwin-amd64": "81068bb3d9aed99e305cfce274a7c1fe74b0dc99094997e8e1ec5bf339e316dc",
+    "vouch-sidecar-darwin-arm64": "362ff8711f8f7e7169d25548323dec31c385c46c951fae2f47703ab5344c995a",
+    "vouch-sidecar-linux-amd64": "ed476e3273deda24d09d4e6fe5e10bd4dc8da0b5dd3b41d60a3b806d77cb1019",
+    "vouch-sidecar-linux-arm64": "938985f955eec70cfb910e441f1d6210255f0b7ab44b429df3f3f21bf559dd25",
+    "vouch-sidecar-windows-amd64.exe": "0eaa70b8d5d9e066ea7b5963eb317d42cadd4cd97cd10c8798d25c38f1ec8c2a"
   }
 }

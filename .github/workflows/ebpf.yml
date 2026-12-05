@@ -1,0 +1,175 @@
+name: Kernel enforcement (eBPF)
+
+# Builds and tests the vouch-ebpf helper (ebpf/) and its use by `vouch run`.
+#
+# - unit:   the rule compiler, digests, delegation checks and table layout,
+#           with no special rights.
+# - vm:     the kernel tests as administrator inside a throwaway virtual
+#           machine, booted with "bpf" in the lsm= setting so file rules run,
+#           again without it to check the fallback to connection rules, and
+#           again with preempt=full, where the kernel can preempt the checks.
+#           The btrfs and ext4 tests mount small images made on the runner.
+# - runner: the kernel tests with sudo on the runner itself, whose kernel does
+#           not run BPF security programs, and the Python end-to-end test as
+#           the ordinary runner user with only the helper behind sudo.
+# - source: the C program still compiles with the runner's clang.
+
+on:
+  pull_request:
+    paths:
+      - "ebpf/**"
+      - "vouch/tools/fence.py"
+      - "vouch/tools/kernel_enforce.py"
+      - "vouch/tools/kernel_rules.py"
+      - "tests/test_fence_kernel.py"
+      - "tests/test_kernel_rules.py"
+      - "test-vectors/kernel-rules/**"
+      - ".github/workflows/ebpf.yml"
+  push:
+    branches: [main]
+    paths:
+      - "ebpf/**"
+      - "vouch/tools/kernel_enforce.py"
+      - "vouch/tools/kernel_rules.py"
+      - ".github/workflows/ebpf.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    name: Rules and tables
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: ebpf/go.mod
+          cache-dependency-path: ebpf/go.sum
+      - name: Vet and test
+        working-directory: ebpf
+        run: |
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          go vet -tags vouch_ebpf_integration ./...
+          go test ./...
+
+  vm:
+    name: Kernel tests in a virtual machine
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: ebpf/go.mod
+          cache-dependency-path: ebpf/go.sum
+      - name: Install QEMU and allow KVM
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-system-x86 btrfs-progs e2fsprogs
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm || true
+      - name: Fetch the Ubuntu generic kernel and its protocol and file system modules
+        run: |
+          image=$(apt-cache depends linux-image-generic | awk '/Depends: linux-image-[0-9]/ {print $2; exit}')
+          version=${image#linux-image-}
+          mkdir -p "$RUNNER_TEMP/kernel" && cd "$RUNNER_TEMP/kernel"
+          apt-get download "linux-image-unsigned-$version" "linux-modules-$version"
+          dpkg-deb -x linux-image-unsigned-*.deb root
+          dpkg-deb -x linux-modules-*.deb root
+          sudo chmod a+r root/boot/vmlinuz-*
+          mkdir -p "$RUNNER_TEMP/modules"
+          for m in libcrc32c udp_tunnel ip6_udp_tunnel sctp can can-raw xor raid6_pq blake2b_generic xxhash_generic btrfs; do
+            find root/lib/modules -name "$m.ko*" -exec cp {} "$RUNNER_TEMP/modules/" \;
+          done
+          ls "$RUNNER_TEMP/modules"
+          echo "KERNEL_IMAGE=$(ls "$PWD"/root/boot/vmlinuz-*)" >> "$GITHUB_ENV"
+          echo "KERNEL_MODULES=$RUNNER_TEMP/modules" >> "$GITHUB_ENV"
+      - name: Make the btrfs, ext4 and encrypted ext4 images the tests mount
+        run: |
+          mkdir -p "$RUNNER_TEMP/img" && cd "$RUNNER_TEMP/img"
+          truncate -s 128M btrfs.img
+          mkfs.btrfs -q btrfs.img
+          truncate -s 16M ext4.img
+          mkfs.ext4 -q -F ext4.img
+          truncate -s 16M ext4enc.img
+          mkfs.ext4 -q -F -O encrypt ext4enc.img
+          ls -l
+          echo "VMTEST_IMG=$RUNNER_TEMP/img" >> "$GITHUB_ENV"
+      - name: Kernel tests with file and connection rules
+        working-directory: ebpf
+        run: go run ./vmtest -kernel "$KERNEL_IMAGE" -modules "$KERNEL_MODULES" -m 2G -require files,network,protocols,images
+      - name: Kernel tests without BPF security programs (fallback)
+        working-directory: ebpf
+        run: go run ./vmtest -kernel "$KERNEL_IMAGE" -modules "$KERNEL_MODULES" -m 2G -lsm landlock,lockdown,yama -require network,protocols
+      - name: Kernel tests on a kernel that preempts kernel code (preempt=full)
+        working-directory: ebpf
+        env:
+          VMTEST_APPEND: preempt=full
+        run: go run ./vmtest -kernel "$KERNEL_IMAGE" -modules "$KERNEL_MODULES" -m 2G -require files,network,protocols,images
+
+  runner:
+    name: Kernel tests on the runner (sudo)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # The runner's own kernel moves as GitHub updates its images, so this job
+    # reports without blocking; the virtual machine job above is the gate.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: ebpf/go.mod
+          cache-dependency-path: ebpf/go.sum
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Build the helper and the tests
+        working-directory: ebpf
+        run: |
+          go build -o "$RUNNER_TEMP/bin/vouch-ebpf" ./cmd/vouch-ebpf
+          # The tests start the fenced agent from their own binary, some as
+          # the nobody user, who cannot enter the runner's home folder.
+          install -d -m 0755 /tmp/vouch-ebpf-tests
+          go test -c -tags vouch_ebpf_integration -o /tmp/vouch-ebpf-tests/enforcer.test ./enforcer
+          go test -c -tags vouch_ebpf_integration -o /tmp/vouch-ebpf-tests/serve.test ./cmd/vouch-ebpf
+      - name: Go kernel tests as administrator
+        run: |
+          cat /sys/kernel/security/lsm || true
+          sudo VOUCH_EBPF_REQUIRE=network /tmp/vouch-ebpf-tests/enforcer.test -test.v -test.count=1
+          sudo VOUCH_EBPF_REQUIRE=network /tmp/vouch-ebpf-tests/serve.test -test.v -test.count=1
+      # The Python package carries the Rust protocol core as the vouch._core
+      # extension, which pip builds from core/python with maturin.
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - name: Install Vouch Protocol for Python
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+      - name: vouch run end to end, only the helper as administrator
+        run: |
+          VOUCH_EBPF_HELPER="sudo -n $RUNNER_TEMP/bin/vouch-ebpf" VOUCH_EBPF_E2E=1 \
+            python -m pytest tests/test_fence_kernel.py tests/test_kernel_rules.py -v
+
+  source:
+    name: C program compiles
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: ebpf/go.mod
+          cache-dependency-path: ebpf/go.sum
+      - name: Install clang
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang llvm
+      - name: Regenerate the kernel programs and test the result
+        working-directory: ebpf
+        run: |
+          go generate ./...
+          go vet ./...
+          go test ./...

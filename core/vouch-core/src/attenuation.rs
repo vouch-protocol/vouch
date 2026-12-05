@@ -30,7 +30,10 @@
 //! * There is no fixed depth limit; a caller may set `maxDepth`. An encoded
 //!   chain larger than 1 MiB is refused before anything else is checked.
 
-use std::collections::BTreeSet;
+#[allow(unused_imports)]
+use crate::prelude::*;
+
+use alloc::collections::BTreeSet;
 
 use serde_json::{json, Map, Value};
 
@@ -118,7 +121,7 @@ pub struct VerifierBudget {
     pub max_cumulative_ttl_seconds: Option<i64>,
 }
 
-type DResult = std::result::Result<(), DelegationReject>;
+type DResult = core::result::Result<(), DelegationReject>;
 
 // --------------------------------------------------------------------------
 // Small value checks
@@ -137,7 +140,7 @@ pub fn as_int(v: &Value, low: i64, high: i64) -> Option<i64> {
         return None; // above i64::MAX, so above every range used here
     } else {
         let f = n.as_f64()?;
-        if !f.is_finite() || f.fract() != 0.0 || f.abs() > MAX_SAFE_INTEGER as f64 {
+        if !f.is_finite() || crate::float::fract(f) != 0.0 || f.abs() > MAX_SAFE_INTEGER as f64 {
             return None;
         }
         f as i64
@@ -182,7 +185,8 @@ pub fn encoded_size(value: &Value) -> usize {
 pub fn chain_budget_exceeded(
     chain: &Value,
     max_depth: Option<usize>,
-) -> std::result::Result<Option<&'static str>, String> {
+) -> core::result::Result<Option<&'static str>, String> {
+    crate::nesting::deep_guard!(Err(crate::nesting::TOO_DEEP.into()); chain);
     if let (Some(max), Some(links)) = (max_depth, chain.as_array()) {
         if links.len() > max {
             return Ok(Some("depth"));
@@ -204,6 +208,7 @@ fn is_number(v: &Value) -> bool {
 /// Equality in the JSON data model: numbers by value (9 == 9.0), a boolean is
 /// never a number, and containers compare element by element.
 pub fn json_equal(a: &Value, b: &Value) -> bool {
+    crate::nesting::deep_guard!(false; a, b);
     match (a, b) {
         (Value::Number(x), Value::Number(y)) => {
             if let (Some(i), Some(j)) = (x.as_i64(), y.as_i64()) {
@@ -482,6 +487,7 @@ fn window(link: &Value) -> Result<(Option<i128>, Option<i128>)> {
 /// and a positive duration window; policy an object nested no deeper than 128
 /// levels. `null` is malformed everywhere.
 pub fn malformed_dimension(link: &Value) -> Option<Dimension> {
+    crate::nesting::deep_guard!(Some(Dimension::Action); link);
     let Some(obj) = link.as_object() else {
         return Some(Dimension::Action);
     };
@@ -530,7 +536,8 @@ pub fn malformed_dimension(link: &Value) -> Option<Dimension> {
 /// ([`malformed_dimension`]) is reported as that dimension: a child cannot
 /// erase a bound with `null`, and nothing can be shown to sit inside a
 /// malformed parent bound.
-pub fn non_expansion(parent: &Value, child: &Value) -> std::result::Result<(), Dimension> {
+pub fn non_expansion(parent: &Value, child: &Value) -> core::result::Result<(), Dimension> {
+    crate::nesting::deep_guard!(Err(Dimension::Action); parent, child);
     if let Some(dim) = malformed_dimension(child) {
         return Err(dim);
     }
@@ -613,6 +620,7 @@ pub fn non_expansion(parent: &Value, child: &Value) -> std::result::Result<(), D
 /// unchanged from its parent's effective capability (Specification 9.2).
 /// `amount` is per action and is never inherited.
 pub fn inherit(parent_effective: &Value, child: &Value) -> Value {
+    crate::nesting::deep_guard!(Value::Null; parent_effective, child);
     let mut out = child.as_object().cloned().unwrap_or_default();
     let mut c_intent = child
         .get("intent")
@@ -643,7 +651,8 @@ pub fn inherit(parent_effective: &Value, child: &Value) -> Value {
 /// Walk root to leaf comparing each step against its parent's EFFECTIVE
 /// capability (inherited dimensions included). Returns the first offending
 /// dimension; a malformed dimension on the root is reported too.
-pub fn first_broader_step(views: &[Value]) -> std::result::Result<(), Dimension> {
+pub fn first_broader_step(views: &[Value]) -> core::result::Result<(), Dimension> {
+    crate::nesting::deep_guard!(Err(Dimension::Action); views);
     let Some(first) = views.first() else {
         return Ok(());
     };
@@ -692,6 +701,7 @@ pub fn validate_chain(
     now_iso: &str,
     clock_skew_seconds: i64,
 ) -> DResult {
+    crate::nesting::deep_guard!(Err(malformed(crate::nesting::TOO_DEEP)); chain);
     if !(0..=MAX_CLOCK_SKEW_SECONDS).contains(&clock_skew_seconds) {
         return Err(malformed(format!(
             "clockSkewSeconds must be an integer from 0 to {MAX_CLOCK_SKEW_SECONDS}"
@@ -821,6 +831,9 @@ pub fn validate_chain(
 ///
 /// Response: `{"valid": true}` or `{"valid": false, "code": "..", ..detail..}`.
 pub fn validate_chain_json(request_json: &str) -> String {
+    if let Err(e) = crate::nesting::check_text(request_json.as_bytes()) {
+        return verdict_malformed(&format!("request {e}"));
+    }
     let req: Value = match serde_json::from_str(request_json) {
         Ok(v) => v,
         Err(e) => return verdict_malformed(&format!("request json: {e}")),
@@ -955,6 +968,7 @@ fn reject_to_json(r: &DelegationReject) -> Value {
 /// A grant's effective capability: its own capability view, inheriting from
 /// the grants in its own embedded delegation chain (root first).
 pub fn effective_capability(credential: &Value, include_time: bool) -> Value {
+    crate::nesting::deep_guard!(Value::Null; credential);
     let mut effective: Option<Value> = None;
     if let Some(links) = credential
         .get("credentialSubject")
@@ -997,6 +1011,7 @@ pub fn effective_capability(credential: &Value, include_time: bool) -> Value {
 ///   dimension, or null;
 /// - `effectiveCapability` (`credential`, `includeTime`) -> the view.
 pub fn rules_json(request: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let arg = |name: &str| request.get(name).unwrap_or(&Value::Null);
     let name = request.get("fn").and_then(Value::as_str).unwrap_or("");
     let ok = match name {

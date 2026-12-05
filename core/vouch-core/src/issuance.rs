@@ -9,6 +9,9 @@
 //! parent grant digest of a sub-grant, and the window clamped to the parent
 //! grant) and the refusals, in the reference's words.
 
+#[allow(unused_imports)]
+use crate::prelude::*;
+
 use serde_json::{json, Map, Value};
 
 use crate::attenuation;
@@ -107,7 +110,7 @@ pub fn format_protocol_time(ns: i128) -> Result<String> {
 /// A fresh credential id, `urn:uuid:` and a random (version 4) UUID.
 pub fn new_credential_id() -> Result<String> {
     let mut b = [0u8; 16];
-    getrandom::getrandom(&mut b).map_err(|e| CoreError::Crypto(format!("rng: {e}")))?;
+    crate::random::fill(&mut b).map_err(|e| CoreError::Crypto(format!("rng: {e}")))?;
     b[6] = (b[6] & 0x0f) | 0x40;
     b[8] = (b[8] & 0x3f) | 0x80;
     let h: String = b.iter().map(|x| format!("{x:02x}")).collect();
@@ -139,6 +142,7 @@ pub fn did_key_mismatch(did: &str, public_key: &[u8]) -> Option<String> {
 /// `target`, unless the intent is a grant that names a delegatee) present and
 /// neither null nor ""; and `resource` a string.
 pub fn validate_intent(intent: &Value) -> Result<()> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); intent);
     let Some(obj) = intent.as_object() else {
         return Err(refused("intent must be a dict"));
     };
@@ -185,6 +189,7 @@ fn truthy(v: Option<&Value>) -> bool {
 /// names this signer, a chain whose grants follow on from and are bound to
 /// each other, and the non-expansion rule.
 pub fn links_from_parent(parent: &Value, intent: &Value, signer_did: &str) -> Result<Vec<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); parent, intent);
     let grants = grant_chain::parent_grants(parent)?;
     let last = grants.last().expect("parent_grants is never empty");
     let Some(parent_intent) = last
@@ -271,6 +276,7 @@ fn clamp_to_parent(parent: &Value, start_ns: i128, valid_seconds: i64) -> Result
 /// The unsigned credential the reference builds for `req` (everything but
 /// the proof). Errors with the reference's refusal text.
 pub fn prepare_credential(req: &IssueRequest) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); req);
     check_issuer(&req.issuer_did)?;
     let now = to_micros(parse_protocol_time_ns(&req.now)?);
     let mut valid_seconds = match req.valid_seconds {
@@ -362,6 +368,7 @@ fn truthy_chain(v: &Value) -> bool {
 
 /// The Ed25519 verificationMethod for `req`.
 pub fn verification_method(req: &IssueRequest) -> String {
+    crate::nesting::deep_guard!(String::new(); req);
     req.verification_method
         .clone()
         .unwrap_or_else(|| format!("{}#key-1", req.issuer_did))
@@ -422,6 +429,7 @@ fn check_signer(req: &IssueRequest, ed25519_seed: &[u8]) -> Result<()> {
 /// Issue a credential with one eddsa-jcs-2022 proof (the reference's
 /// `Signer.sign`).
 pub fn issue_credential(req: &IssueRequest, ed25519_seed: &[u8]) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); req);
     check_signer(req, ed25519_seed)?;
     let unsigned = prepare_credential(req)?;
     let opts = BuildProofOptions::new(verification_method(req), created(req)?);
@@ -438,6 +446,7 @@ pub fn issue_credential_dual(
     ed25519_seed: &[u8],
     mldsa44: &crate::pq::MlDsa44KeyPair,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); req);
     issue_credential_set(req, ed25519_seed, Some(mldsa44), None)
 }
 
@@ -453,6 +462,7 @@ pub fn issue_credential_set(
     mldsa44: Option<&crate::pq::MlDsa44KeyPair>,
     slhdsa128: Option<&crate::slh::SlhDsa128KeyPair>,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); req);
     check_signer(req, ed25519_seed)?;
     let unsigned = prepare_credential(req)?;
     let ed_vm = verification_method(req);
@@ -480,6 +490,7 @@ pub fn issue_credential_set(
 /// `signingInput` the 64 bytes to sign (base64). The host signs, sets
 /// `proof.proofValue` to "z" plus the base58btc signature, and attaches it.
 pub fn prepare_signing(req: &IssueRequest) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); req);
     use base64::{engine::general_purpose::STANDARD, Engine};
     let unsigned = prepare_credential(req)?;
     let mut proof = Map::new();
@@ -545,6 +556,7 @@ fn b64(obj: &Map<String, Value>, name: &str) -> Result<Option<Vec<u8>>> {
 
 /// Read an issuance request (see [`issue_json`]).
 pub fn issue_request_from_json(obj: &Map<String, Value>) -> Result<IssueRequest> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); obj);
     if let Some(name) = obj.keys().find(|k| !REQUEST_MEMBERS.contains(&k.as_str())) {
         return Err(refused(format!(
             "the request holds an unknown member {:?}",
@@ -566,7 +578,7 @@ pub fn issue_request_from_json(obj: &Map<String, Value>) -> Result<IssueRequest>
                 .or_else(|| {
                     n.as_f64()
                         .filter(|f| f.is_finite())
-                        .map(|f| f.trunc() as i64)
+                        .map(|f| crate::float::trunc(f) as i64)
                 })
                 .map(Some)
                 .ok_or_else(|| refused(format!("{name} must be a number"))),
@@ -599,6 +611,7 @@ pub fn issue_request_from_json(obj: &Map<String, Value>) -> Result<IssueRequest>
 /// signed credential. With `"prepare": true` and no key, returns
 /// [`prepare_signing`] instead.
 pub fn issue_json(request: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let obj = request
         .as_object()
         .ok_or_else(|| refused("the request must be a JSON object"))?;
@@ -656,6 +669,10 @@ pub fn wipe_secrets(request: &mut Value) {
 /// request's secrets are wiped once the credential is signed, and so is the
 /// text. Errors as [`issue_json`] does, and on text that is not JSON.
 pub fn issue_json_text(mut request: String) -> Result<Value> {
+    if let Err(e) = crate::nesting::check_text(request.as_bytes()) {
+        request.zeroize();
+        return Err(e);
+    }
     let parsed = serde_json::from_str::<Value>(&request);
     request.zeroize();
     let mut parsed = parsed.map_err(|e| refused(format!("the request is not JSON: {e}")))?;
@@ -667,6 +684,7 @@ pub fn issue_json_text(mut request: String) -> Result<Value> {
 /// [`links_from_parent`] as JSON: `{"parentCredential", "intent",
 /// "signerDid"}` to the list of links.
 pub fn delegation_links_json(request: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let obj = request
         .as_object()
         .ok_or_else(|| refused("the request must be a JSON object"))?;
@@ -675,6 +693,9 @@ pub fn delegation_links_json(request: &Value) -> Result<Value> {
     let signer = text(obj, "signerDid")?.unwrap_or_default();
     Ok(Value::Array(links_from_parent(parent, intent, &signer)?))
 }
+
+// What the no_std depth guard checks in the JSON these types carry.
+crate::nesting::nested_fields!(IssueRequest; intent, delegation_chain, parent_credential, credential_status);
 
 #[cfg(test)]
 mod tests {
@@ -691,6 +712,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn credential_ids_are_uuid_v4() {
         let id = new_credential_id().unwrap();
         assert_eq!(id.len(), "urn:uuid:".len() + 36);

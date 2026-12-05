@@ -34,10 +34,12 @@ import {
   downloadSidecarBinary,
   findOrDownloadSidecarBinary,
   findSidecarBinary,
+  launcherHelp,
   loadPinnedHashes,
   parseChecksums,
   platformTag,
   runSidecar,
+  wantsHelp,
 } from '../src/sidecar/launcher';
 
 const FAKE_BINARY = Buffer.from("#!/bin/sh\nprintf 'fake sidecar %s\\n' \"$*\"\nexit 5\n");
@@ -541,7 +543,7 @@ describe.skipIf(process.platform === 'win32')('vouch-sidecar-ts launcher', () =>
 
     it('exits 127 with the install help when no binary is found and downloading is off', async () => {
       const empty = tmp('vsl-cli-none-');
-      const result = await run(['--help'], { PATH: empty, HOME: empty, [NO_DOWNLOAD_ENV]: '1' });
+      const result = await run(['--did', 'did:web:a.example'], { PATH: empty, HOME: empty, [NO_DOWNLOAD_ENV]: '1' });
       expect(result.status).toBe(127);
       expect(result.stderr).toContain('https://github.com/vouch-protocol/vouch/releases');
       expect(result.stderr).toContain('build-native.sh');
@@ -572,7 +574,7 @@ describe.skipIf(process.platform === 'win32')('vouch-sidecar-ts launcher', () =>
           version: UNPINNED,
         })
       );
-      const result = await run(['--help'], {
+      const result = await run(['--did', 'did:web:a.example'], {
         PATH: '',
         HOME: home,
         [RELEASES_ENV]: server.base,
@@ -584,17 +586,68 @@ describe.skipIf(process.platform === 'win32')('vouch-sidecar-ts launcher', () =>
       expect(nothingInstalled(home)).toBe(true);
     });
 
+    it.each(['--help', '-h', '-help'])('prints its own help for %s without downloading', async (flag) => {
+      const home = tmp('vsl-cli-help-');
+      const server = await releaseServer(release({ asset, version: UNPINNED }));
+      const result = await run(['--did', 'did:web:a.example', flag], {
+        PATH: '',
+        HOME: home,
+        [RELEASES_ENV]: server.base,
+        [VERSION_ENV]: UNPINNED,
+      });
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout.startsWith('usage: vouch-sidecar-ts')).toBe(true);
+      expect(result.stdout).toContain(`sidecar-v${UNPINNED}`);
+      expect(result.stdout).toContain(NO_DOWNLOAD_ENV);
+      expect(result.stderr).not.toContain('downloading');
+      expect(server.asked).toEqual([]);
+      expect(nothingInstalled(home)).toBe(true);
+    });
+
+    it('prints its help with downloading off', async () => {
+      const empty = tmp('vsl-cli-help-off-');
+      const result = await run(['--help'], { PATH: empty, HOME: empty, [NO_DOWNLOAD_ENV]: '1' });
+      expect(result.status).toBe(0);
+      expect(result.stdout.startsWith('usage: vouch-sidecar-ts')).toBe(true);
+    });
+
+    it('hands --help to an installed binary', async () => {
+      const dir = tmp('vsl-cli-help-bin-');
+      const out = path.join(dir, 'args');
+      const binary = fakeBinary(dir, `printf '%s\\n' "$@" > ${out}; exit 2`);
+      const result = await run(['--help'], { PATH: '', HOME: dir, [BINARY_ENV]: binary });
+      expect(result.status).toBe(2);
+      expect(fs.readFileSync(out, 'utf8')).toBe('--help\n');
+    });
+
     it.skipIf(!(SIDECAR_VERSION in loadPinnedHashes()))(
       'refuses a release that does not match the pinned hash of the default version',
       async () => {
         const home = tmp('vsl-cli-pin-');
         const server = await releaseServer(release({ asset }));
-        const result = await run(['--help'], { PATH: '', HOME: home, [RELEASES_ENV]: server.base });
+        const result = await run(['--did', 'did:web:a.example'], { PATH: '', HOME: home, [RELEASES_ENV]: server.base });
         expect(result.status).toBe(127);
         expect(result.stderr).toContain('pinned');
         expect(nothingInstalled(home)).toBe(true);
       }
     );
+  });
+});
+
+describe('help', () => {
+  it('asks for help only before a --', () => {
+    expect(wantsHelp(['--help'])).toBe(true);
+    expect(wantsHelp(['--did', 'did:web:a.example', '-h'])).toBe(true);
+    expect(wantsHelp(['--', '--help'])).toBe(false);
+    expect(wantsHelp(['--did', 'did:web:a.example'])).toBe(false);
+    expect(wantsHelp(['--helpful'])).toBe(false);
+  });
+
+  it('names the version it would download and how to turn the download off', () => {
+    const text = launcherHelp({ HOME: '/home/someone' });
+    expect(text).toContain(`sidecar-v${SIDECAR_VERSION}`);
+    expect(text).toContain(NO_DOWNLOAD_ENV);
+    expect(text).toContain(path.join('/home/someone', '.vouch', 'bin'));
   });
 });
 

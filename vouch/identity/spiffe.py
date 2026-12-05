@@ -54,6 +54,8 @@ __all__ = [
     "x509_svid_facts",
     "jwt_svid_facts",
     "peer_spiffe_id",
+    "PeerCertificate",
+    "tls_extension_from_ssl_object",
     "fetch_svid",
     "issue_binding",
     "verify_binding",
@@ -326,36 +328,75 @@ def _bundle(bundle: Any) -> Tuple[List[Any], Optional[str]]:
     return _certificates(bundle), None
 
 
+_MAX_CHAIN_DEPTH = 8
+"""The most intermediates one path may hold."""
+
+_MAX_SIGNATURE_CHECKS = 64
+"""The most signature checks one chain may cost."""
+
+
 def _chains_to(chain: Sequence[Any], roots: Sequence[Any], moment: datetime) -> Any:
-    """The anchor in ``roots`` that ``chain`` (leaf first) is signed up to,
-    every certificate on the way inside its validity window, and every
-    certificate that signs another one allowed to (see :func:`_may_sign_for`);
+    """The anchor in ``roots`` that ``chain`` (leaf first) is signed up to, or
     None when there is no such anchor.
 
-    These are the rules Go's ``x509svid.Verify`` applies, so a chain one SDK
-    accepts the other accepts too: without them, any workload could sign a
+    The path runs from the leaf through some of the intermediates the peer
+    sent, in any order, to an anchor. Every certificate on the path is inside
+    its validity window and allowed to sign the one below it (see
+    :func:`_may_sign_for`). A certificate the peer sent that is not on the
+    path is ignored, whatever its window. These are the rules of Go's
+    ``x509svid.Verify`` and of the TypeScript SDK, so a chain one SDK accepts
+    the others accept too: without them, any workload could sign a
     certificate for another workload's SPIFFE ID with its own SVID key.
     """
+    from cryptography.hazmat.primitives import hashes
+
     leaf = chain[0]
     if not _leaf_may_be_an_svid(leaf) or _unhandled_critical(leaf):
         return None
-    current = leaf
-    rest = list(chain[1:])
-    signers: List[Any] = []
-    while True:
+    sent: List[Any] = []
+    seen = set()
+    for cert in chain[1:]:
+        # Each certificate once: a copy adds no new path.
+        key = cert.fingerprint(hashes.SHA256())
+        if key not in seen:
+            seen.add(key)
+            sent.append(cert)
+    budget = [_MAX_SIGNATURE_CHECKS]
+
+    def issued_by(below: Any, signer: Any) -> bool:
+        if below.issuer != signer.subject:
+            return False
+        # Signature checks are the cost of the search: stop after a fixed number.
+        if budget[0] <= 0:
+            raise SpiffeError(REASON_SVID_UNTRUSTED)
+        budget[0] -= 1
+        return _issued_by(below, signer)
+
+    on_path = {id(leaf)}
+
+    def search(current: Any, signers: List[Any]) -> Any:
         for root in roots:
-            if _issued_by(current, root):
-                path = signers + [root]
-                if _inside(root, moment) and _may_sign_for(path, leaf, anchor=root):
+            if _inside(root, moment) and issued_by(current, root):
+                if _may_sign_for(signers + [root], leaf, anchor=root):
                     return root
-                return None
-        if not rest:
+        if len(signers) >= _MAX_CHAIN_DEPTH:
             return None
-        issuer = rest.pop(0)
-        if not _issued_by(current, issuer) or not _inside(issuer, moment):
-            return None
-        signers.append(issuer)
-        current = issuer
+        for candidate in sent:
+            if id(candidate) in on_path or not _inside(candidate, moment):
+                continue
+            if not issued_by(current, candidate):
+                continue
+            on_path.add(id(candidate))
+            found = search(candidate, signers + [candidate])
+            on_path.discard(id(candidate))
+            if found is not None:
+                return found
+        return None
+
+    try:
+        return search(leaf, [])
+    except SpiffeError:
+        return None
 
 
 def _extension(cert: Any, kind: Any) -> Any:
@@ -448,8 +489,13 @@ def _may_sign_for(path: Sequence[Any], leaf: Any, *, anchor: Any) -> bool:
             return False
         if _unhandled_critical(signer):
             return False
-        names = _extension(signer, x509.NameConstraints)
-        if names is not None and not _fits_name_constraints(leaf, names):
+        try:
+            names = signer.extensions.get_extension_for_class(x509.NameConstraints)
+        except x509.ExtensionNotFound:
+            names = None
+        if names is not None and not _fits_name_constraints(
+            leaf, names.value, critical=names.critical
+        ):
             return False
     return True
 
@@ -466,14 +512,16 @@ def _domain_fits(host: str, constraint: str) -> bool:
     return host == constraint or host.endswith("." + constraint)
 
 
-def _fits_name_constraints(leaf: Any, names: Any) -> bool:
+def _fits_name_constraints(leaf: Any, names: Any, *, critical: bool = True) -> bool:
     """True when the leaf's URI and DNS names fit ``names`` (a NameConstraints).
 
     URI constraints are matched against the URI's host, which for a SPIFFE
-    ID is its trust domain. A constraint on a kind of name this check does
-    not read (an IP address, an email address, a directory name) refuses the
-    chain when the leaf could carry such a name, so nothing is let through
-    unchecked.
+    ID is its trust domain. An IP address or email address constraint refuses
+    the chain when the leaf carries a name of that kind, whatever the
+    constraint says, as Go and TypeScript do. A constraint on any other kind
+    of name (a directory name, an otherName, a registeredID) is one this
+    check does not understand: in a critical extension it refuses the chain,
+    in a non-critical one it is ignored (RFC 5280 4.2).
     """
     from urllib.parse import urlsplit
 
@@ -499,13 +547,18 @@ def _fits_name_constraints(leaf: Any, names: Any) -> bool:
         for tree in subtrees:
             kind = type(tree)
             if kind not in leaf_names:
-                if kind is x509.DirectoryName or _leaf_has(san, kind):
+                if kind in (x509.IPAddress, x509.RFC822Name):
+                    if _leaf_has(san, kind):
+                        return False
+                elif critical:
                     return False
                 continue
             by_kind.setdefault(kind, []).append(tree.value)
         for kind, constraints in by_kind.items():
             for host in leaf_names[kind]:
-                if not host:
+                # An empty name, or one written with a trailing dot, is not a name
+                # this check can place inside a subtree: refuse (Go does too).
+                if not host or host.endswith("."):
                     return False
                 hit = any(_domain_fits(host, c) for c in constraints)
                 if hit != permitted:
@@ -535,11 +588,12 @@ def x509_svid_facts(
     """Check an X.509-SVID and read its SPIFFE ID.
 
     The leaf must carry exactly one URI SAN, a SPIFFE ID with a path, and
-    must not be a CA certificate. Every certificate must be inside its
-    validity window. With ``bundle`` (the trust domain's X.509 authorities:
+    must not be a CA certificate, and must be inside its validity window.
+    With ``bundle`` (the trust domain's X.509 authorities:
     a py-spiffe ``X509Bundle``, ``cryptography`` certificates or PEM), the
-    chain must lead to one of them, and the SPIFFE ID's trust domain must be
-    the bundle's (or ``trust_domain``).
+    chain must lead to one of them through the intermediates it carries (in
+    any order, each inside its window; the others are ignored), and the
+    SPIFFE ID's trust domain must be the bundle's (or ``trust_domain``).
 
     Args:
       svid: a py-spiffe ``X509Svid``, a certificate chain (leaf first) as
@@ -554,8 +608,9 @@ def x509_svid_facts(
     chain = _certificates(svid)
     leaf = chain[0]
     spiffe_id = _leaf_spiffe_id(leaf)
-    for cert in chain:
-        _window(cert, moment)
+    # The leaf's own window. A certificate above it counts only when it is on
+    # the path to the bundle, and is checked there.
+    _window(leaf, moment)
     roots, bundle_domain = _bundle(bundle)
     expected = trust_domain or bundle_domain
     if expected is not None and spiffe_id.trust_domain != expected:
@@ -597,6 +652,149 @@ def peer_spiffe_id(
     return x509_svid_facts(
         peer_certificate, bundle=bundle, trust_domain=trust_domain, now=now
     ).spiffe_id
+
+
+class PeerCertificate:
+    """Opt-in: read the mTLS peer's SPIFFE ID from the TLS connection itself.
+
+    Give it to a guard adapter (``RouteGuard(guard, peer_certificate=...)``)
+    and the adapter reads the caller's verified client certificate from the
+    ASGI scope, takes its one SPIFFE URI SAN, and puts that ID on the call.
+    The rules, all of them refusals:
+
+    * The certificate must come from the TLS layer, never from a header. A
+      forwarded header (``X-Forwarded-Client-Cert`` and the like) is not read.
+    * The TLS layer must have verified it: the ASGI ``tls`` extension must say
+      TLS is used, carry a client certificate chain and have no
+      ``client_cert_error``.
+    * The leaf has exactly one URI SAN, a workload SPIFFE ID, and is no CA.
+    * The leaf must chain to an authority of the trust domain its own SPIFFE ID
+      names, taken from ``bundles``. So a certificate authority of another
+      trust domain (a federated partner, say) cannot mint IDs for this one.
+
+    Any refusal leaves the call with no peer identity, so a guard given
+    ``spiffe=`` refuses it with ``no SPIFFE ID from the mTLS peer``.
+
+    No bundle, no reader: an empty ``bundles`` raises ``ValueError``.
+
+    Args:
+      bundles: ``{trust domain: trust bundle}`` for each trust domain you
+        accept, such as ``{"example.org": [ca_cert]}``. A bundle is what
+        :func:`x509_svid_facts` takes: a py-spiffe ``X509Bundle``,
+        ``cryptography`` certificates or PEM.
+    """
+
+    def __init__(self, bundles: Any) -> None:
+        if not isinstance(bundles, dict) or not bundles:
+            raise ValueError("bundles must map each accepted trust domain to its trust bundle")
+        accepted = _accepted(list(bundles))
+        assert accepted is not None
+        for domain, bundle in bundles.items():
+            try:
+                roots, named = _bundle(bundle)
+            except SpiffeError as exc:
+                raise ValueError(f"the bundle for {domain} cannot be read") from exc
+            if not roots:
+                raise ValueError(f"the bundle for {domain} holds no authority")
+            if named is not None and named != domain:
+                raise ValueError(f"the bundle for {domain} belongs to {named}")
+        self._bundles: Dict[str, Any] = dict(bundles)
+
+    def read(self, scope: Any, *, now: Optional[datetime] = None) -> str:
+        """The peer's SPIFFE ID from an ASGI ``scope``.
+
+        Raises:
+          SpiffeError: ``svid_unavailable`` (no TLS or no client certificate),
+            ``svid_untrusted`` (the TLS layer did not verify it, or it does not
+            chain to its trust domain's bundle), ``trust_domain_not_accepted``,
+            or as :func:`x509_svid_facts`.
+        """
+        chain = _scope_certificates(scope)
+        named = x509_svid_facts(chain, now=now)
+        bundle = self._bundles.get(named.trust_domain)
+        if bundle is None:
+            raise SpiffeError(REASON_TRUST_DOMAIN)
+        return x509_svid_facts(
+            chain, bundle=bundle, trust_domain=named.trust_domain, now=now
+        ).spiffe_id
+
+    def read_or_none(self, scope: Any, *, now: Optional[datetime] = None) -> Optional[str]:
+        """:meth:`read`, but None on any refusal (what an adapter uses)."""
+        try:
+            return self.read(scope, now=now)
+        except Exception:  # noqa: BLE001 - any failure means no peer identity
+            return None
+
+
+def _scope_certificates(scope: Any) -> Any:
+    """The verified client certificate chain (leaf first) of an ASGI scope's
+    ``tls`` extension."""
+    if not isinstance(scope, dict):
+        raise SpiffeError(REASON_SVID_UNAVAILABLE)
+    extensions = scope.get("extensions")
+    tls = extensions.get("tls") if isinstance(extensions, dict) else None
+    if not isinstance(tls, dict) or tls.get("tls_used") is not True:
+        raise SpiffeError(REASON_SVID_UNAVAILABLE)
+    if tls.get("client_cert_error"):
+        raise SpiffeError(REASON_SVID_UNTRUSTED)
+    chain = tls.get("client_cert_chain")
+    if isinstance(chain, (str, bytes)) or not chain:
+        raise SpiffeError(REASON_SVID_UNAVAILABLE)
+    items = list(chain)
+    if not items or not all(isinstance(item, str) for item in items):
+        raise SpiffeError(REASON_SVID_MALFORMED)
+    return items
+
+
+def tls_extension_from_ssl_object(ssl_object: Any) -> Dict[str, Any]:
+    """The ASGI ``tls`` extension for a connection, for server integrators.
+
+    Common ASGI servers (uvicorn, Hypercorn, Daphne, Granian) do not fill the
+    ``tls`` extension with a client certificate today. A server hook or a
+    protocol subclass can, with this: pass it the connection's
+    ``ssl.SSLObject`` (``transport.get_extra_info("ssl_object")``) and set
+    ``scope["extensions"]["tls"]`` to the result.
+
+    It reports a client certificate only when the connection's context
+    requires one (``CERT_REQUIRED``) and the handshake validated it (so
+    ``getpeercert()`` is not empty). Otherwise ``client_cert_chain`` is left
+    out and ``client_cert_error`` says why.
+
+    The chain is the verified chain on Python 3.13 and later
+    (``SSLObject.get_verified_chain``). On earlier versions it is the leaf
+    alone, so only a leaf signed directly by an authority in the trust bundle
+    is accepted; a leaf issued through an intermediate is refused.
+    """
+    import ssl
+
+    if ssl_object is None:
+        return {"tls_used": False}
+    out: Dict[str, Any] = {"tls_used": True}
+    context = getattr(ssl_object, "context", None)
+    if getattr(context, "verify_mode", None) != ssl.CERT_REQUIRED:
+        out["client_cert_error"] = "the server does not require and verify a client certificate"
+        return out
+    if not ssl_object.getpeercert():
+        out["client_cert_error"] = "no validated client certificate"
+        return out
+    der = ssl_object.getpeercert(binary_form=True)
+    if der:
+        chain = [der]
+        # Python 3.13 and later give the whole verified chain, so a workload
+        # certificate issued through an intermediate can be read. Earlier
+        # versions give the leaf alone: then only a leaf signed directly by an
+        # authority in the trust bundle works through this helper.
+        getter = getattr(ssl_object, "get_verified_chain", None)
+        if callable(getter):
+            try:
+                verified = list(getter())
+            except Exception:  # noqa: BLE001 - fall back to the leaf alone
+                verified = []
+            if verified and all(isinstance(item, (bytes, bytearray)) for item in verified):
+                if bytes(verified[0]) == bytes(der):
+                    chain = [bytes(item) for item in verified]
+        out["client_cert_chain"] = [ssl.DER_cert_to_PEM_cert(item) for item in chain]
+    return out
 
 
 def _py_spiffe() -> Any:
@@ -856,7 +1054,10 @@ def _binding_key(did: str, public_key: Any, key_resolver: Optional[Callable[[str
 
     candidate = public_key
     if candidate is None and key_resolver is not None:
-        candidate = key_resolver(did)
+        try:
+            candidate = key_resolver(did)
+        except Exception:  # noqa: BLE001 - a resolver that fails resolved no key
+            raise SpiffeError(REASON_BINDING_KEY_UNRESOLVED) from None
     if candidate is not None:
         key = _coerce_any_public_key(candidate)
         if key is None:

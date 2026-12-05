@@ -11,7 +11,10 @@
 //! Nothing here does I/O: the host passes the keys, the clock and what its
 //! authority source said.
 
-use std::collections::BTreeMap;
+#[allow(unused_imports)]
+use crate::prelude::*;
+
+use alloc::collections::BTreeMap;
 
 use serde_json::{json, Map, Value};
 
@@ -82,6 +85,7 @@ pub struct TrustInputs {
 /// The trust parameters of a voucher, refused as the reference refuses them
 /// (the error text is the reference's `TrustEntropyError`).
 pub fn trust_inputs(voucher: &Value) -> Result<TrustInputs> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); voucher);
     let obj = voucher
         .as_object()
         .ok_or_else(|| bad("session_voucher must be a dict"))?;
@@ -273,6 +277,7 @@ fn det_scalbn(x: f64, mut n: i32) -> f64 {
 /// The voucher's trust at `at_us`: initialTrust * exp(-decayLambda *
 /// seconds since validFrom) (Specification 11.5).
 pub fn compute_trust_at(voucher: &Value, at_us: i128) -> Result<f64> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); voucher);
     let inputs = trust_inputs(voucher)?;
     Ok(trust_of(&inputs, elapsed_seconds(&inputs, at_us)))
 }
@@ -291,6 +296,7 @@ pub struct TrustEvaluation {
 
 /// [`compute_trust_at`] with the parameters that gave it.
 pub fn evaluate_trust(voucher: &Value, threshold: f64, at_us: i128) -> Result<TrustEvaluation> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); voucher);
     if threshold < 0.0 {
         return Err(bad(format!(
             "threshold must be non-negative, got {}",
@@ -319,6 +325,7 @@ pub fn evaluate_trust(voucher: &Value, threshold: f64, at_us: i128) -> Result<Tr
 /// a Multikey, or a JWK (object or text). Also returns the DID when the key
 /// was given as a did:key. None when it is none of these.
 pub fn key_from_json(v: &Value) -> Option<(Vec<u8>, Option<String>)> {
+    crate::nesting::deep_guard!(None; v);
     if let Some(s) = v.as_str() {
         if s.starts_with("did:key:") {
             let did = s.split('#').next().unwrap_or(s).to_string();
@@ -337,6 +344,7 @@ pub fn key_from_json(v: &Value) -> Option<(Vec<u8>, Option<String>)> {
 /// the key given for a did:key is the key it carries, and no two validators
 /// share a key.
 pub fn validator_key_map(value: &Value) -> Result<Vec<(String, Vec<u8>)>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); value);
     let items: Vec<(String, Option<&Value>)> = match value {
         Value::Object(m) => m.iter().map(|(d, k)| (d.clone(), Some(k))).collect(),
         Value::Array(a) => a
@@ -420,7 +428,7 @@ fn is_epoch(v: &Value) -> bool {
 
 /// The shape checks both voucher checks share: Err(reason) or the window
 /// in microseconds.
-fn voucher_basics(voucher: &Value, at_us: i128) -> std::result::Result<(i128, i128), String> {
+fn voucher_basics(voucher: &Value, at_us: i128) -> core::result::Result<(i128, i128), String> {
     let Some(obj) = voucher.as_object() else {
         return Err("voucher_malformed:not an object".into());
     };
@@ -565,7 +573,8 @@ pub fn verify_session_voucher(
     clock_skew_seconds: i64,
     allow_self_issued: bool,
     subject_key: Option<&[u8]>,
-) -> Result<std::result::Result<(), String>> {
+) -> Result<core::result::Result<(), String>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); voucher, validator_key);
     let skew = check_clock_skew(clock_skew_seconds)?;
     let agent_keys = subject_keys(Some(voucher), subject_key);
     let (from, until) = match voucher_basics(voucher, at_us) {
@@ -610,7 +619,8 @@ pub fn verify_session_voucher_quorum(
     at_us: i128,
     clock_skew_seconds: i64,
     subject_key: Option<&[u8]>,
-) -> Result<std::result::Result<(), String>> {
+) -> Result<core::result::Result<(), String>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); voucher);
     let skew = check_clock_skew(clock_skew_seconds)?;
     if threshold < 1 || threshold as usize > validators.len() {
         return Err(bad(format!(
@@ -714,6 +724,7 @@ pub fn session_refusal(
     at_us: i128,
     clock_skew_seconds: i64,
 ) -> Refusal {
+    crate::nesting::deep_guard!(refuse(REASON_NO_SESSION, crate::nesting::TOO_DEEP); voucher);
     let Some(voucher) = voucher else {
         return if require_session {
             refuse(REASON_NO_SESSION, "voucher_missing")
@@ -869,7 +880,7 @@ fn attached_authority(
     caller: &str,
     now: &str,
     skew: i64,
-) -> Result<std::result::Result<(i64, String), &'static str>> {
+) -> Result<core::result::Result<(i64, String), &'static str>> {
     let keys = match trusted {
         Some(t) if !t.is_null() => authority_state::trusted_authorities_from_json(t)?,
         _ => BTreeMap::new(),
@@ -913,6 +924,7 @@ pub fn authority_refusal(
     now: &str,
     clock_skew_seconds: i64,
 ) -> Result<Refusal> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); voucher, facts);
     if let Some(proofs) = facts.equivocations.as_ref().filter(|p| truthy(p)) {
         if let Some(problem) =
             equivocated(proofs, issuer, issuer_key, chain, &facts.equivocation_keys)
@@ -1077,6 +1089,7 @@ fn refusal_json(r: Refusal) -> Value {
 /// did:keys), "quorum", "now", "clockSkewSeconds"}` to `{"refusal": null
 /// or {"reason", "note"}}`.
 pub fn session_refusal_json(request: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let obj = request
         .as_object()
         .ok_or_else(|| bad("the request must be a JSON object"))?;
@@ -1125,6 +1138,7 @@ pub fn session_refusal_json(request: &Value) -> Result<Value> {
 /// trustedAuthorities, voucherEpoch, equivocations, equivocationKeys}),
 /// "now", "clockSkewSeconds"}` to `{"refusal"}`.
 pub fn authority_refusal_json(request: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let obj = request
         .as_object()
         .ok_or_else(|| bad("the request must be a JSON object"))?;
@@ -1190,6 +1204,7 @@ pub fn authority_refusal_json(request: &Value) -> Result<Value> {
 /// With one validator, a threshold of 1 and a single voucher, the voucher's
 /// one proof is checked (`verify_session_voucher`); otherwise M of N.
 pub fn verify_session_voucher_json(request: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let obj = request
         .as_object()
         .ok_or_else(|| bad("the request must be a JSON object"))?;
@@ -1234,6 +1249,7 @@ pub fn verify_session_voucher_json(request: &Value) -> Result<Value> {
 /// `{"trust", "threshold", "passed", "elapsedSeconds", "initialTrust",
 /// "decayLambda"}`. Errors with the reference's `TrustEntropyError` text.
 pub fn evaluate_trust_json(request: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let obj = request
         .as_object()
         .ok_or_else(|| bad("the request must be a JSON object"))?;
@@ -1250,6 +1266,9 @@ pub fn evaluate_trust_json(request: &Value) -> Result<Value> {
         "decayLambda": e.decay_lambda,
     }))
 }
+
+// What the no_std depth guard checks in the JSON these types carry.
+crate::nesting::nested_fields!(AuthorityFacts; last_seen_epoch, state, trusted_authorities, voucher_epoch, equivocations, equivocation_keys);
 
 #[cfg(test)]
 mod tests {

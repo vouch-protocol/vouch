@@ -15,6 +15,9 @@
 //! inside the near-human envelope; the recipient signs an acknowledgement bound
 //! to that one handover by its proof value.
 
+#[allow(unused_imports)]
+use crate::prelude::*;
+
 use serde_json::{json, Map, Value};
 
 use crate::data_integrity::{self, BuildProofOptions};
@@ -73,6 +76,7 @@ pub fn build_odd_credential(
     valid_from: &str,
     valid_until: Option<&str>,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); domain);
     if robot_did.is_empty() {
         return Err(CoreError::Json("robot_did is required".into()));
     }
@@ -98,9 +102,10 @@ pub fn verify_odd_credential(
     credential: &Value,
     operator_keys: Keys<'_>,
     robot_did: Option<&str>,
-    trusted_operators: Option<&std::collections::HashSet<String>>,
+    trusted_operators: Option<&crate::collections::HashSet<String>>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let now = rv::require_now(now_iso)?;
     let opts = VerifyOptions {
         trusted_issuers: trusted_operators,
@@ -145,6 +150,7 @@ fn num_text(v: &Value) -> String {
 pub const ODD_DIMENSIONS: [&str; 4] = ["maxSpeedMps", "allowedZones", "conditions", "timeWindows"];
 
 pub fn check_in_domain(domain: &Value, observed: &Value) -> OddResult {
+    crate::nesting::deep_guard!(OddResult { ok: false, reasons: vec![crate::nesting::TOO_DEEP.into()] }; domain, observed);
     let (d, o) = match (domain.as_object(), observed.as_object()) {
         (Some(d), Some(o)) => (d, o),
         _ => {
@@ -278,6 +284,7 @@ pub fn build_odd_conformance(
     valid_from: &str,
     valid_until: Option<&str>,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); domain, observed);
     if robot_did.is_empty() {
         return Err(CoreError::Json("robot_did is required".into()));
     }
@@ -309,6 +316,7 @@ pub fn verify_odd_conformance(
     domain: &Value,
     now_iso: &str,
 ) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential, domain);
     let now = rv::require_now(now_iso)?;
     let v = match rv::verify_robotics_credential(
         credential,
@@ -342,6 +350,7 @@ pub fn verify_odd_conformance(
 /// non-negative, force within `maxForceN`, and speed within the lower of
 /// `maxSpeedNearHumansMps` and `maxSpeedMps`.
 pub fn handover_in_envelope(force_n: &Value, speed_mps: &Value, scope: &Value) -> bool {
+    crate::nesting::deep_guard!(false; force_n, speed_mps, scope);
     if !scope_problems(scope).is_empty() {
         return false;
     }
@@ -379,6 +388,7 @@ pub struct BuildHumanHandover {
 
 /// Build a signed `HumanHandoverCredential` (issued by the robot).
 pub fn build_human_handover(robot_seed: &[u8], params: &BuildHumanHandover) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); params);
     if params.robot_did.is_empty() || params.recipient.is_empty() || params.object_id.is_empty() {
         return Err(CoreError::Json(
             "robot_did, recipient, and object_id are required".into(),
@@ -418,6 +428,7 @@ pub fn verify_human_handover(
     scope: Option<&Value>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential, scope);
     let now = rv::require_now(now_iso)?;
     let v = match rv::verify_robotics_credential(
         credential,
@@ -465,6 +476,7 @@ pub fn build_handover_ack(
     handover: &Value,
     valid_from: &str,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); handover);
     let r = handover
         .get("proof")
         .and_then(|p| p.get("proofValue"))
@@ -502,6 +514,7 @@ pub fn verify_handover_ack(
     handover: &Value,
     now_iso: &str,
 ) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); ack, handover);
     let now = rv::require_now(now_iso)?;
     let v = match rv::verify_robotics_credential(
         ack,
@@ -587,10 +600,11 @@ pub fn verify_swarm_membership(
     coordinator_did: Option<&str>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let now = rv::require_now(now_iso)?;
     // A named coordinator is a trusted set of one: with no key, a did:key
     // coordinator verifies under its own key only when named here.
-    let named: Option<std::collections::HashSet<String>> =
+    let named: Option<crate::collections::HashSet<String>> =
         coordinator_did.map(|c| [c.to_string()].into_iter().collect());
     let v = match rv::verify_robotics_credential(
         credential,
@@ -663,6 +677,7 @@ pub fn verify_collective_action(
     memberships: Option<&[Value]>,
     now_iso: &str,
 ) -> Result<(bool, Vec<String>)> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential, memberships);
     let now = rv::require_now(now_iso)?;
     let v = match rv::verify_robotics_credential(
         credential,
@@ -692,7 +707,7 @@ pub fn verify_collective_action(
         Some(t) if rv::time_ns(credential.get("validFrom")).is_some() => t.to_string(),
         _ => return Ok((false, Vec::new())),
     };
-    let mut covered = std::collections::HashSet::new();
+    let mut covered = crate::collections::HashSet::new();
     for m in memberships {
         if let Some(sub) = verify_swarm_membership(
             m,
@@ -784,6 +799,7 @@ pub fn verify_control_handoff(
     robot_did: Option<&str>,
     now_iso: &str,
 ) -> Result<Option<Value>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let now = rv::require_now(now_iso)?;
     let v = match rv::verify_robotics_credential(
         credential,
@@ -831,6 +847,7 @@ pub fn verify_control_chain(
     origin_controller: Option<&str>,
     now_iso: &str,
 ) -> Result<(bool, Option<String>)> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); handoffs);
     rv::require_now(now_iso)?;
     if robot_did.is_empty() || origin_controller.is_none_or(str::is_empty) {
         return Ok((false, None));
@@ -883,6 +900,7 @@ pub fn verify_control_chain(
 /// The controller in charge at protocol time `at`: the toController of the
 /// most recent handoff at or before `at` (handoffs in chain order).
 pub fn controller_at(handoffs: &[Value], at: &str) -> Option<String> {
+    crate::nesting::deep_guard!(None; handoffs);
     let when = crate::time::parse_protocol_time_ns(at).ok()?;
     let mut holder = None;
     for h in handoffs {
@@ -905,6 +923,7 @@ pub fn controller_at(handoffs: &[Value], at: &str) -> Option<String> {
 /// handoff's fromController is the previous toController. Returns `(ok,
 /// seams)` where each seam is `{expected, found}`.
 pub fn check_control_continuity(handoffs: &[Value]) -> (bool, Vec<Value>) {
+    crate::nesting::deep_guard!((false, Vec::new()); handoffs);
     let mut seams = Vec::new();
     let mut prev_to: Option<String> = None;
     for h in handoffs {
@@ -927,12 +946,15 @@ pub fn check_control_continuity(handoffs: &[Value]) -> (bool, Vec<Value>) {
     (seams.is_empty(), seams)
 }
 
+// What the no_std depth guard checks in the JSON these types carry.
+crate::nesting::nested_fields!(BuildHumanHandover; scope);
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::keys::Ed25519KeyPair;
     use crate::robotics_verify::test_keys::TNOW;
-    use std::collections::BTreeMap;
+    use alloc::collections::BTreeMap;
 
     const T0: &str = "2026-01-01T00:00:00Z";
 

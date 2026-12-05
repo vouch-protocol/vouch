@@ -209,7 +209,7 @@ python3 -m venv ~/vouch-env
 ~/vouch-env/bin/pip install vouch-protocol
 \`\`\`
 
-The original Pi Zero, Pi Zero W and Pi 1 use an older ARMv6 chip and have no ready-made wheel. The Raspberry Pi Pico is a microcontroller and does not run Python packages from PyPI. Neither is covered.
+The original Pi Zero, Pi Zero W and Pi 1 use an older ARMv6 chip and have no ready-made wheel. The Raspberry Pi Pico is a microcontroller, so it does not run Python packages, but it can run the Rust core directly: see Microcontrollers.
 `,
       },
       {
@@ -415,7 +415,7 @@ This makes prompt-injection key-exfiltration impossible: even if the LLM is jail
         id: 'other-languages',
         title: 'Swift, JVM, .NET, C and the browser',
         summary:
-          'The same Rust core, called from Swift, Java and Kotlin, C#, C and C++, and WebAssembly.',
+          'The same Rust core, called from Swift, Java and Kotlin, C#, C and C++, and WebAssembly, and built for microcontrollers.',
         body: `
 Every Vouch Protocol SDK runs the same Rust core. Python, TypeScript and Go use it for every rule. The SDKs below wrap it for other platforms, so a credential checked here gets the same answer as anywhere else.
 
@@ -462,9 +462,21 @@ let result = try Vouch.verify(signedCredentialJson, publicKey: publicKey, now: "
 
 ### Install
 
+You build the JVM package from source. Clone the repository and build it once (this needs Rust and a JDK):
+
+\`\`\`bash
+git clone https://github.com/vouch-protocol/vouch
+cd vouch/sdks/jvm
+./build-native.sh              # builds the native core and refreshes the Kotlin binding
+./gradlew publishToMavenLocal  # puts the jar in your local Maven repository
+\`\`\`
+
+Then add it to your project from the local repository:
+
 \`\`\`kotlin
 // build.gradle.kts
-dependencies { implementation("io.github.vouch-protocol:vouch-core:0.1.0") }
+repositories { mavenLocal(); mavenCentral() }
+dependencies { implementation("io.github.vouch-protocol:vouch-core:4.2.0") }
 \`\`\`
 
 The host native library is bundled inside the jar, so it loads with no extra setup.
@@ -581,6 +593,24 @@ await init({ module_or_path: readFileSync(wasmPath) });
 Save it as an \`.mjs\` file, or as a \`.js\` file in a package with \`"type": "module"\`, because it uses top-level \`await\` and \`import\`.
 
 With Next.js App Router, call \`init()\` in a client component before using the API. The WASM build verifies with the exact same bytes as every other SDK.
+
+## Microcontrollers (Raspberry Pi Pico, ESP32-C3) {#microcontrollers}
+
+The Rust core also builds without the standard library, so a chip with no operating system can check a credential before it acts. It needs a heap and nothing else.
+
+\`\`\`toml
+[dependencies]
+vouch-core = { version = "4", default-features = false, features = ["alloc"] }
+\`\`\`
+
+\`\`\`bash
+rustup target add thumbv6m-none-eabi riscv32imc-unknown-none-elf
+cargo build --release --manifest-path core/vouch-core/Cargo.toml --no-default-features --features alloc --target thumbv6m-none-eabi
+\`\`\`
+
+It verifies credentials, checks grants and checks robot commands. You pass in the time as an ISO 8601 string. Read JSON with \`vouch_core::nesting::parse\`, which refuses anything nested more than 32 levels deep. Give the main stack about 48 KiB.
+
+Randomness, the system clock, reading gzip status lists and transcendental math stay in the default build and return an error on a board. Writing a status list works on a board too. The [microcontroller guide](https://github.com/vouch-protocol/vouch/blob/main/docs/microcontrollers.md) has the full list, the measured stack and flash sizes, and a small example that links for both chips.
 `,
       },
     ],
@@ -2718,7 +2748,7 @@ The sidecar is published as a ready-made image for Intel and Arm machines:
 docker pull ghcr.io/vouch-protocol/sidecar:latest
 \`\`\`
 
-Each release also has its own version tag, such as \`ghcr.io/vouch-protocol/sidecar:0.4.0\`. Pin a version in production. The image holds one binary and runs as a non-root user. This is the one sidecar: the Python \`vouch sidecar\` and the TypeScript \`vouch-sidecar-ts\` commands find this binary and start it (you can also point \`VOUCH_SIDECAR_BIN\` at one you already have, or download the binary for your platform from a \`sidecar-v*\` release on GitHub).
+Each release also has its own version tag, such as \`ghcr.io/vouch-protocol/sidecar:0.6.0\`. Pin a version in production. The image holds one binary and runs as a non-root user. This is the one sidecar: the Python \`vouch sidecar\` and the TypeScript \`vouch-sidecar-ts\` commands find this binary and start it (you can also point \`VOUCH_SIDECAR_BIN\` at one you already have, or download the binary for your platform from a \`sidecar-v*\` release on GitHub).
 
 The sidecar needs a policy file, \`vouch-policy.json\`, and does not start without one. Its \`rules\` say what the sidecar may sign, and its \`signing\` section sets how long a credential lasts, whether it signs with the post-quantum profile, and browser consent. \`vouch policy init\` writes a starter and \`vouch policy check\` tells you if it is right.
 
@@ -2730,7 +2760,7 @@ docker run --rm -p 127.0.0.1:8877:8877 \\
   -e VOUCH_SIDECAR_TOKEN -e VOUCH_POLICY=/home/vouch/vouch-policy.json \\
   -v "$HOME/.vouch/keys:/home/vouch/.vouch/keys:ro" \\
   -v "$PWD/vouch-policy.json:/home/vouch/vouch-policy.json:ro" \\
-  ghcr.io/vouch-protocol/sidecar:0.4.0 --host 0.0.0.0
+  ghcr.io/vouch-protocol/sidecar:0.6.0 --host 0.0.0.0
 \`\`\`
 
 \`vouch init\` saves identity files so only you can read them, so the container runs as your own user. It finds the identity in the mounted folder the same way the sidecar does on your machine.
@@ -2742,7 +2772,7 @@ Inside a container the sidecar listens on all addresses so the port mapping can 
 Every published image is signed with cosign and carries a build provenance record. To check an image came from this repository's release workflow:
 
 \`\`\`bash
-gh attestation verify oci://ghcr.io/vouch-protocol/sidecar:0.4.0 --repo vouch-protocol/vouch
+gh attestation verify oci://ghcr.io/vouch-protocol/sidecar:0.6.0 --repo vouch-protocol/vouch
 \`\`\`
 
 To build the image yourself, run \`docker build -t vouch-sidecar .\` inside the \`go-sidecar\` folder.
@@ -2987,7 +3017,48 @@ peer, err := spiffe.PeerID(tlsConn.ConnectionState(), nil, time.Now())
 decision := guard.Check(credential, signer.GuardCall{Action: "read", Resource: r, PeerSpiffeID: peer})
 \`\`\`
 
-The TypeScript SDK has no SPIFFE bridge yet, because the SPIFFE project does not maintain a library for Node.js. A binding is an ordinary Data Integrity credential, so a TypeScript server can still check one with the agent's key.
+## Let the adapter read the peer
+
+Instead of passing the peer by hand, you can ask the HTTP guard adapter to read it from the TLS connection. It is off unless you turn it on, and the rules are the same in every language:
+
+- The certificate comes from the TLS connection, never from a header such as \`X-Forwarded-Client-Cert\`.
+- The leaf has exactly one URI SAN, a workload SPIFFE ID, is not a CA, and its key usage allows digitalSignature.
+- It chains to an authority of the trust domain its own ID names, so a certificate authority of another domain cannot mint IDs for yours. You give the adapter the trust bundle of each domain you accept, and with no bundle it refuses to build.
+
+When a rule fails, the call has no peer identity, and the guard refuses it with \`no SPIFFE ID from the mTLS peer\`.
+
+\`\`\`python
+from vouch.guard.fastapi import RouteGuard
+from vouch.identity import spiffe
+
+route_guard = RouteGuard(guard, peer_certificate=spiffe.PeerCertificate({"example.org": [ca]}))
+\`\`\`
+
+\`\`\`go
+reader, err := spiffe.NewPeerReader(spiffe.PeerOptions{TrustDomains: []string{"example.org"}, Bundles: bundles})
+call := reader.CallFromRequest(r, signer.GuardCall{Action: "read", Resource: resource})
+\`\`\`
+
+\`\`\`ts
+const peer = new PeerSpiffe({ bundles: { 'example.org': [ca] } });
+await checkRequest(guard, request, { action: 'read', peerCertificate: { socket: req.socket, peer } });
+\`\`\`
+
+Go verifies the certificates the client presented against your bundle, so it works with go-spiffe's own mutual TLS server config. Node.js reads the certificate only when \`socket.authorized\` is true. Python reads the ASGI \`tls\` extension, and today uvicorn, Hypercorn, Daphne and Granian do not fill in the client certificate there, so with them the adapter sees no peer and refuses the call. Set the extension from your own TLS layer or a small server hook (\`spiffe.tls_extension_from_ssl_object\` builds it from the connection, with the verified chain on Python 3.13 and later and the leaf alone before that).
+
+## In TypeScript
+
+The TypeScript SDK has the bridge too, with no new dependency. It does not fetch an SVID from the Workload API, because the SPIFFE project does not maintain a Node.js library for that. Your mesh or SPIRE agent hands the workload its certificate, and Node.js checks it during TLS.
+
+\`\`\`ts
+import { Guard, SpiffeBindings, issueBinding } from '@vouch-protocol-official/sdk';
+
+const binding = issueBinding({ did, verificationMethod: \`\${did}#key-1\`, privateKey }, 'spiffe://example.org/ns/prod/sa/agent');
+const bindings = new SpiffeBindings([binding], { trustDomains: ['example.org'] });
+const guard = new Guard(policy, { spiffe: bindings });
+\`\`\`
+
+Pass the peer with each call as \`peerSpiffeId\`, or let \`checkRequest\` read it from the socket. A binding made in TypeScript is byte for byte the one Python and Go make from the same inputs. The repository has a runnable example, \`packages/sdk-ts/examples/spiffe-peer-guard.ts\`.
 
 The bridge depends on the SPIFFE side being sound. If an attacker can get a valid SVID for the agent's own workload, the bridge cannot tell them apart from the agent. That is the same limit mutual TLS already has.
 `,
@@ -3076,7 +3147,37 @@ Run the sidecar outside the fence as usual. The agent calls it to sign, and the 
 
 Where the kernel cannot enforce the fence, \`vouch run\` stops with exit code 125. \`--allow-unfenced\` runs the command anyway, and the report then says \`"fenced": false\`.
 
-The full guide is [docs/fenced-run.md](https://github.com/vouch-protocol/vouch/blob/main/docs/fenced-run.md). PAD-136 describes how the kernel can go further and enforce what the agent's signed credential allows.
+## Kernel enforcement from a grant
+
+The fence above is a list the agent applies to itself. A signed grant can add a second layer that the kernel enforces from outside the agent's process tree. A small helper program, \`vouch-ebpf\`, loads the checks.
+
+\`\`\`bash
+vouch run --grant ~/grants/agent.json --grant-issuer did:key:z6Mk... \\
+  --audit ~/agent-logs/run-1.jsonl -- python agent.py
+\`\`\`
+
+The grant lists what the agent may do in its \`kernelScope\`:
+
+\`\`\`json
+"kernelScope": [
+  {"kind": "file", "path": "/srv/project", "ops": ["read", "write"]},
+  {"kind": "connect", "host": "api.example.com", "port": 443},
+  {"kind": "icmp", "host": "192.0.2.10"}
+]
+\`\`\`
+
+A \`file\` entry covers the path and everything beneath it. A \`connect\` entry allows one host and port. An \`icmp\` entry allows ping to one host. Anything not listed is refused: every file open, create, remove and rename, every outgoing connection, and every packet the agent's sockets send, checked by destination address and port. The agent also cannot signal or trace a process outside its own tree.
+
+## Rules for running with a grant
+
+- \`--grant-issuer DID\` names who must have issued the root grant. It is required. \`--grant-any-issuer\` accepts any issuer, for a grant you signed for that one run.
+- A grant file the agent can write to (in the workspace, in a \`--rw\` path, in a path the grant itself lets it write, or behind a symbolic link or bind mount into one of them) is refused, and so is a grant file with a second hard link.
+- \`--audit FILE\` writes each allow and deny decision as one line of JSON.
+- A grant chain becomes nested control groups. Each grant can only narrow the one above it, and the kernel checks every level.
+- \`vouch run\` stops if the kernel cannot enforce both the file and the connection rules, if the agent would run as root, or if a grant has been revoked. \`--kernel-optional\`, \`--allow-privileged-agent\` and \`--grant-offline\` turn those checks off, and the report says so.
+- If the helper stops, \`vouch run\` ends the agent's whole process tree at once.
+
+The full guide is [docs/fenced-run.md](https://github.com/vouch-protocol/vouch/blob/main/docs/fenced-run.md).
 `,
       },
       {
@@ -3324,7 +3425,7 @@ TypeScript and Go callers fetch the published status credential using their plat
 
 ## Cross-language interop
 
-Python and TypeScript produce byte-identical encoded output (both use zlib's DEFLATE encoder). Go's \`compress/flate\` produces a valid DEFLATE stream that decodes to the same bitstring; BitstringStatusList §4.2 requires equivalence of the **decompressed** bitstring, not the gzip envelope, so all three implementations interop cleanly. The canonical test vector at \`test-vectors/bitstring-status-list/vector.json\` is exercised by all three test suites.
+Every SDK writes the encoded list through the Rust core, which compresses it exactly as zlib does at its highest level, so Python, TypeScript and Go produce byte-identical \`encodedList\` text. BitstringStatusList §4.2 asks only that the **decompressed** bitstring match, so a list from any other conformant writer reads the same. The canonical test vector at \`test-vectors/bitstring-status-list/vector.json\` is exercised by all three test suites.
 
 ## Sizing
 
@@ -5040,6 +5141,10 @@ Start a command inside a fence the Linux kernel enforces (Landlock, Linux 5.13 o
 - \`--plan\` print the fence and exit
 - \`--allow-unfenced\` run anyway on a machine that cannot enforce the fence; the report says \`"fenced": false\`
 - \`--allow-local-services\` let the agent reach local services over Unix sockets and keep \`SSH_AUTH_SOCK\`, \`DBUS_SESSION_BUS_ADDRESS\` and \`GPG_AGENT_INFO\`
+- \`--grant <FILE>\` have the kernel enforce a signed grant's \`kernelScope\` (needs \`--grant-issuer\`)
+- \`--grant-issuer <DID>\` the DID that must have issued the root grant; \`--grant-any-issuer\` accepts any issuer
+- \`--audit <FILE>\` write each kernel allow and deny decision as a JSON line
+- \`--kernel-optional\`, \`--allow-privileged-agent\`, \`--grant-offline\` run with a grant even where the kernel cannot enforce all of it, as root, or without a revocation check; the report says so
 
 ## Attribution
 
@@ -5489,8 +5594,17 @@ Function names are camelCase. Everything else matches Python and Go byte for byt
 
 ## Go {#robotics-quickstart-go}
 
+To run the sidecar, use the ready-made binary. \`vouch sidecar\` (Python) and \`vouch-sidecar-ts\` (TypeScript) download the \`vouch-sidecar\` binary for your platform, check its SHA-256 against the hash pinned in the package, and start it. You can also download the binary from a \`sidecar-v*\` release on GitHub and check it against that release's \`SHA256SUMS\`.
+
+To call the robotics package from your own Go program, build the Go module from a clone. It runs the Rust core through cgo, so the build needs Rust and a C compiler:
+
 \`\`\`bash
-go get github.com/vouch-protocol/vouch/go-sidecar
+git clone https://github.com/vouch-protocol/vouch
+cd vouch/go-sidecar
+bash build-native.sh   # builds the Rust core into lib/
+# in your own module, next to the clone:
+go mod edit -require github.com/vouch-protocol/vouch/go-sidecar@v0.0.0 \\
+  -replace github.com/vouch-protocol/vouch/go-sidecar=../vouch/go-sidecar
 \`\`\`
 
 \`\`\`go

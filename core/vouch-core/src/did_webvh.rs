@@ -69,9 +69,13 @@
 //! name, a number outside +/-(2^53 - 1) and a lone surrogate, in the same
 //! order as the reference's reader.
 
-use std::cell::RefCell;
-use std::collections::{BTreeMap, HashSet};
-use std::fmt;
+#[allow(unused_imports)]
+use crate::prelude::*;
+
+use crate::collections::HashSet;
+use alloc::collections::BTreeMap;
+use core::cell::RefCell;
+use core::fmt;
 
 use serde_json::{json, Map, Number, Value};
 use sha2::{Digest, Sha256};
@@ -174,10 +178,10 @@ impl fmt::Display for DidWebvhError {
     }
 }
 
-impl std::error::Error for DidWebvhError {}
+impl core::error::Error for DidWebvhError {}
 
 /// A result whose error is a did:webvh refusal.
-pub type Refusal<T> = std::result::Result<T, DidWebvhError>;
+pub type Refusal<T> = core::result::Result<T, DidWebvhError>;
 
 fn invalid(text: &'static str) -> DidWebvhError {
     DidWebvhError::new(INVALID_DID, text)
@@ -354,7 +358,7 @@ fn parse_domain(component: &str) -> Refusal<(String, Option<u16>)> {
     }
     let decoded = decode_once(host_part);
     if decoded.iter().any(|c| *c >= 0x80) {
-        if std::str::from_utf8(&decoded).is_err() {
+        if core::str::from_utf8(&decoded).is_err() {
             return Err(invalid("the domain does not decode to UTF-8 text"));
         }
         return Err(DidWebvhError::new(
@@ -602,6 +606,7 @@ impl Limits {
     /// `maxLineBytes`, `maxProofs`, `maxUpdateKeys` and `maxNextKeyHashes`;
     /// the rest keep their defaults.
     pub fn from_json(value: &Value) -> Result<Self> {
+        crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); value);
         let obj = value
             .as_object()
             .ok_or_else(|| CoreError::Json("limits must be a JSON object".into()))?;
@@ -749,6 +754,7 @@ impl VerifyOptions {
     /// number), and optionally `seenVersionId` and `limits` (see
     /// [`Limits::from_json`]). A null member counts as absent.
     pub fn from_json(value: &Value) -> Result<Self> {
+        crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); value);
         let obj = value
             .as_object()
             .ok_or_else(|| CoreError::Json("options must be a JSON object".into()))?;
@@ -849,6 +855,7 @@ pub struct Resolution {
 impl Resolution {
     /// `{"document", "metadata", "versionNumber", "latestVersionId"}`.
     pub fn to_json(&self) -> Value {
+        crate::nesting::deep_guard!(Value::Null; self);
         json!({
             "document": self.document,
             "metadata": self.metadata,
@@ -890,44 +897,7 @@ const PARAMETERS: [&str; 9] = [
     "ttl",
 ];
 
-/// Whether JSON text nests objects and lists more than `limit` deep: one scan
-/// of the raw bytes, before parsing. Every `[` or `{` outside a string adds a
-/// level and every `]` or `}` takes one away (escapes inside strings are
-/// honoured, and a string with no closing quote runs to the end), so the
-/// answer does not depend on what else is wrong with the text.
-fn json_too_deep(text: &[u8], limit: usize) -> bool {
-    let mut depth: i64 = 0;
-    let mut i = 0;
-    while i < text.len() {
-        match text[i] {
-            b'"' => {
-                i += 1;
-                while i < text.len() {
-                    match text[i] {
-                        b'"' => {
-                            i += 1;
-                            break;
-                        }
-                        b'\\' if i + 1 < text.len() => i += 2,
-                        b'\\' => break,
-                        _ => i += 1,
-                    }
-                }
-                continue;
-            }
-            b'[' | b'{' => {
-                depth += 1;
-                if depth > limit as i64 {
-                    return true;
-                }
-            }
-            b']' | b'}' => depth -= 1,
-            _ => {}
-        }
-        i += 1;
-    }
-    false
-}
+pub(crate) use crate::nesting::text_too_deep as json_too_deep;
 
 /// Why a log line could not be read as JSON.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -963,7 +933,7 @@ impl<'a> LineReader<'a> {
         self.b.get(self.i).copied()
     }
 
-    fn literal(&mut self, word: &[u8], value: Value) -> std::result::Result<Value, JsonProblem> {
+    fn literal(&mut self, word: &[u8], value: Value) -> core::result::Result<Value, JsonProblem> {
         if self.b[self.i..].starts_with(word) {
             self.i += word.len();
             Ok(value)
@@ -972,7 +942,7 @@ impl<'a> LineReader<'a> {
         }
     }
 
-    fn value(&mut self, depth: usize) -> std::result::Result<Value, JsonProblem> {
+    fn value(&mut self, depth: usize) -> core::result::Result<Value, JsonProblem> {
         if depth > MAX_READER_DEPTH {
             return Err(JsonProblem::Invalid);
         }
@@ -991,7 +961,7 @@ impl<'a> LineReader<'a> {
         }
     }
 
-    fn object(&mut self, depth: usize) -> std::result::Result<Value, JsonProblem> {
+    fn object(&mut self, depth: usize) -> core::result::Result<Value, JsonProblem> {
         self.i += 1; // '{'
         let mut map = Map::new();
         let mut names: HashSet<Vec<u16>> = HashSet::new();
@@ -1038,7 +1008,7 @@ impl<'a> LineReader<'a> {
         Ok(Value::Object(map))
     }
 
-    fn array(&mut self, depth: usize) -> std::result::Result<Value, JsonProblem> {
+    fn array(&mut self, depth: usize) -> core::result::Result<Value, JsonProblem> {
         self.i += 1; // '['
         let mut items = Vec::new();
         self.skip_ws();
@@ -1067,7 +1037,7 @@ impl<'a> LineReader<'a> {
     /// A number, matched the way Python's scanner matches one (an integer
     /// part, then a fraction only when a digit follows the dot, then an
     /// exponent only when it has digits), and range-checked at once.
-    fn number(&mut self) -> std::result::Result<Value, JsonProblem> {
+    fn number(&mut self) -> core::result::Result<Value, JsonProblem> {
         let b = self.b;
         let n = b.len();
         let start = self.i;
@@ -1115,7 +1085,7 @@ impl<'a> LineReader<'a> {
         }
         self.i = i;
         // ASCII digits and signs only.
-        let text = std::str::from_utf8(&b[start..i]).map_err(|_| JsonProblem::Invalid)?;
+        let text = core::str::from_utf8(&b[start..i]).map_err(|_| JsonProblem::Invalid)?;
         if is_float {
             let value: f64 = text.parse().map_err(|_| JsonProblem::Invalid)?;
             // Also refuses infinity (1e400).
@@ -1141,7 +1111,7 @@ impl<'a> LineReader<'a> {
     /// A string after its opening quote: the text, and its UTF-16 code units
     /// (lone surrogates included, so member names compare exactly as the
     /// reference compares them).
-    fn string(&mut self) -> std::result::Result<(String, Vec<u16>), JsonProblem> {
+    fn string(&mut self) -> core::result::Result<(String, Vec<u16>), JsonProblem> {
         let b = self.b;
         let n = b.len();
         let mut units: Vec<u16> = Vec::new();
@@ -1152,7 +1122,7 @@ impl<'a> LineReader<'a> {
                 i += 1;
             }
             // The run ends at an ASCII byte, so it is whole UTF-8 text.
-            let text = std::str::from_utf8(&b[run..i]).map_err(|_| JsonProblem::Invalid)?;
+            let text = core::str::from_utf8(&b[run..i]).map_err(|_| JsonProblem::Invalid)?;
             units.extend(text.encode_utf16());
             if i >= n {
                 return Err(JsonProblem::Invalid); // no closing quote
@@ -1204,7 +1174,7 @@ impl<'a> LineReader<'a> {
 }
 
 /// One log line as JSON, and whether it held a lone surrogate.
-fn read_json_line(line: &[u8]) -> std::result::Result<(Value, bool), JsonProblem> {
+fn read_json_line(line: &[u8]) -> core::result::Result<(Value, bool), JsonProblem> {
     let mut reader = LineReader {
         b: line,
         i: 0,
@@ -1234,7 +1204,12 @@ fn read_line(line: &[u8], number: usize, limits: &Limits) -> Refusal<Value> {
     if line[0] != b'{' || line[line.len() - 1] != b'}' {
         return Err(fail(INVALID_DID, "a DID log line is not one JSON object"));
     }
-    if json_too_deep(line, MAX_LOG_DEPTH) {
+    // The no_std build reads no JSON nested past its own, lower limit.
+    #[cfg(not(feature = "std"))]
+    let max_depth = MAX_LOG_DEPTH.min(crate::nesting::NO_STD_MAX_NESTING);
+    #[cfg(feature = "std")]
+    let max_depth = MAX_LOG_DEPTH;
+    if json_too_deep(line, max_depth) {
         return Err(fail(INVALID_DID, "a DID log line is nested too deeply"));
     }
     let (entry, lone_surrogate) = match read_json_line(line) {
@@ -1313,7 +1288,7 @@ fn read_log(log: &[u8], limits: &Limits) -> Refusal<Vec<Value>> {
     if log.starts_with(b"\xef\xbb\xbf") {
         return Err(invalid("the DID log starts with a byte order mark"));
     }
-    if std::str::from_utf8(log).is_err() {
+    if core::str::from_utf8(log).is_err() {
         return Err(invalid("the DID log is not UTF-8 text"));
     }
     // More than max_entries + 1 pieces always means too many entries, even
@@ -1551,7 +1526,7 @@ fn whole_ttl(value: &Value) -> Option<i64> {
         Some(i) => i,
         None => {
             let f = n.as_f64()?;
-            if f.fract() != 0.0 || !(0.0..=MAX_TTL as f64).contains(&f) {
+            if crate::float::fract(f) != 0.0 || !(0.0..=MAX_TTL as f64).contains(&f) {
                 return None;
             }
             f as i64
@@ -2261,7 +2236,10 @@ impl LogClock {
     }
 }
 
-#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+#[cfg(all(
+    feature = "std",
+    not(all(target_arch = "wasm32", target_os = "unknown"))
+))]
 fn system_now_ns() -> Option<i128> {
     use std::time::{SystemTime, UNIX_EPOCH};
     Some(match SystemTime::now().duration_since(UNIX_EPOCH) {
@@ -2270,7 +2248,10 @@ fn system_now_ns() -> Option<i128> {
     })
 }
 
-#[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+#[cfg(any(
+    not(feature = "std"),
+    all(target_arch = "wasm32", target_os = "unknown")
+))]
 fn system_now_ns() -> Option<i128> {
     None
 }
@@ -2462,7 +2443,8 @@ fn request_text<'a>(obj: &'a Map<String, Value>, name: &str) -> Result<&'a str> 
 ///
 /// Returns `{"document", "metadata", "versionNumber", "latestVersionId"}`,
 /// or `{"error": {"code", "text", "entry"}}` when the DID or the log is
-/// refused. A malformed request (a missing member, two queries, bad limits,
+/// refused (with `"withLatestVersionId": true` in the request, a deactivated
+/// DID's answer also carries the log's `"latestVersionId"`). A malformed request (a missing member, two queries, bad limits,
 /// a seenVersionId that is not a versionId) is an `Err`.
 ///
 /// The checks run in the reference's order, so a request that has both a
@@ -2471,7 +2453,22 @@ fn request_text<'a>(obj: &'a Map<String, Value>, name: &str) -> Result<&'a str> 
 /// of the right type); then the log; and only then the form of the version
 /// seen before, and the rest of step 3.
 pub fn verify_log_json(request: &Value) -> Result<Value> {
-    let obj = request_object(request, &["did", "log", "logB64", "now", "options"])?;
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
+    let obj = request_object(
+        request,
+        &[
+            "did",
+            "log",
+            "logB64",
+            "now",
+            "options",
+            "withLatestVersionId",
+        ],
+    )?;
+    // A host that records versions asks for the deactivated log's latest
+    // versionId beside the error (the shared vectors' answers stay as they
+    // are without it).
+    let with_latest = obj.get("withLatestVersionId").and_then(Value::as_bool) == Some(true);
     let did = request_text(obj, "did")?;
     let log = log_bytes(obj, "log", "logB64")?;
     let now_ns = time::parse_protocol_time_ns(request_text(obj, "now")?)?;
@@ -2485,7 +2482,10 @@ pub fn verify_log_json(request: &Value) -> Result<Value> {
         Some(v) => Limits::from_json(v)?,
         None => Limits::default(),
     };
-    let refused = |e: DidWebvhError| json!({"error": e.to_json()});
+    let refused = |e: DidWebvhError| match (&e.latest_version_id, with_latest) {
+        (Some(latest), true) => json!({"error": e.to_json(), "latestVersionId": latest}),
+        _ => json!({"error": e.to_json()}),
+    };
     let parsed = match parse(did) {
         Ok(parsed) => parsed,
         Err(e) => return Ok(refused(e)),
@@ -2696,6 +2696,7 @@ pub(crate) fn grant_log_json(outcomes: &BTreeMap<String, Refusal<String>>) -> (V
 /// [`crate::credentials::verify_with_did_webvh_log`] as JSON, with the logs
 /// checked against the system clock (see [`verify_credential_json_with_clock`]).
 pub fn verify_credential_json(request: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     verify_credential_json_with_clock(request, LogClock::System)
 }
 
@@ -2724,6 +2725,7 @@ pub fn verify_credential_json(request: &Value) -> Result<Value> {
 /// not valid); `grantVersionIds` and `grantLogErrors` say the same, by DID,
 /// for the grant issuers' logs the chain needed.
 pub fn verify_credential_json_with_clock(request: &Value, clock: LogClock) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let mut allowed = vec!["credential", "issuerLog", "issuerLogB64", "seenVersionId"];
     allowed.extend(CHAIN_REQUEST_MEMBERS);
     let obj = request_object(request, &allowed)?;
@@ -2779,6 +2781,9 @@ pub fn verify_credential_json_with_clock(request: &Value, clock: LogClock) -> Re
         "grantLogErrors": grant_errors,
     }))
 }
+
+// What the no_std depth guard checks in the JSON these types carry.
+crate::nesting::nested_fields!(Resolution; document, metadata);
 
 #[cfg(test)]
 mod tests {

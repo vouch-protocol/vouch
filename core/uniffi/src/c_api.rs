@@ -5686,10 +5686,16 @@ pub extern "C" fn vouch_reasoning_rules(
     request_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
-    guard(err_out, move || {
-        let request: serde_json::Value =
-            serde_json::from_str(&cstr_in(request_json)?).map_err(|e| format!("json: {e}"))?;
-        reasoning_rules(&request).map(|v| v.to_string())
+    guard_secret(err_out, move || {
+        // The request may hold a seed: the core wipes its text and parsed
+        // strings. It is read as deep as the reference canonicalizes.
+        let text = cstr_in(request_json)?;
+        let deep = vouch_core::jcs::needs_deep_stack(&text);
+        vouch_core::jcs::on_deep_stack(deep, || {
+            vouch_core::reasoning_json::rules_json_text(text)
+                .map(vouch_core::jcs::secret_json_text)
+                .map_err(|e| e.to_string())
+        })
     })
 }
 
@@ -5709,16 +5715,6 @@ fn opt_str(request: &serde_json::Value, name: &str) -> Result<Option<String>, St
     }
 }
 
-fn req_value<'a>(
-    request: &'a serde_json::Value,
-    name: &str,
-) -> Result<&'a serde_json::Value, String> {
-    request
-        .get(name)
-        .filter(|v| !v.is_null())
-        .ok_or_else(|| format!("{name} is required"))
-}
-
 /// A whole number, given as a JSON integer (never a float, string or bool).
 fn req_int(request: &serde_json::Value, name: &str) -> Result<i64, String> {
     request
@@ -5727,193 +5723,12 @@ fn req_int(request: &serde_json::Value, name: &str) -> Result<i64, String> {
         .ok_or_else(|| format!("{name} must be a whole number"))
 }
 
-fn opt_int(request: &serde_json::Value, name: &str) -> Result<Option<i64>, String> {
-    match request.get(name) {
-        None | Some(serde_json::Value::Null) => Ok(None),
-        Some(v) => v
-            .as_i64()
-            .map(Some)
-            .ok_or_else(|| format!("{name} must be a whole number")),
-    }
-}
-
 fn req_epoch(request: &serde_json::Value, name: &str) -> Result<i64, String> {
     let epoch = req_int(request, name)?;
     if !(0..=vouch_core::authority_state::MAX_AUTHORITY_EPOCH).contains(&epoch) {
         return Err(format!("{name} must be a whole number from 0 to 2^53-1"));
     }
     Ok(epoch)
-}
-
-/// A flag: a real boolean, never a truthy value; `default` when absent.
-fn opt_bool(request: &serde_json::Value, name: &str, default: bool) -> Result<bool, String> {
-    match request.get(name) {
-        None | Some(serde_json::Value::Null) => Ok(default),
-        Some(serde_json::Value::Bool(b)) => Ok(*b),
-        Some(_) => Err(format!("{name} must be true or false")),
-    }
-}
-
-fn opt_b64(request: &serde_json::Value, name: &str) -> Result<Option<Vec<u8>>, String> {
-    opt_str(request, name)?.map(|s| unb64(&s)).transpose()
-}
-
-fn req_array(request: &serde_json::Value, name: &str) -> Result<Vec<serde_json::Value>, String> {
-    match request.get(name) {
-        Some(serde_json::Value::Array(a)) => Ok(a.clone()),
-        _ => Err(format!("{name} must be a JSON array")),
-    }
-}
-
-fn skew_in(request: &serde_json::Value) -> Result<i64, String> {
-    let skew = opt_int(request, "clockSkewSeconds")?.unwrap_or(30);
-    if !(0..=120).contains(&skew) {
-        return Err("clockSkewSeconds must be a whole number of seconds from 0 to 120".into());
-    }
-    Ok(skew)
-}
-
-pub(crate) fn reasoning_rules(request: &serde_json::Value) -> Result<serde_json::Value, String> {
-    use serde_json::json;
-    use vouch_core::reasoning as r;
-    let e = |err: vouch_core::error::CoreError| err.to_string();
-    let function = req_str(request, "fn")?;
-    match function.as_str() {
-        "artifactDigest" => {
-            Ok(json!({"digest": r::artifact_digest(req_value(request, "artifact")?).map_err(e)?}))
-        }
-        "evidenceAnchor" => r::evidence_anchor(
-            &req_str(request, "claim")?,
-            &req_str(request, "reference")?,
-            request.get("evidence").filter(|v| !v.is_null()),
-            opt_str(request, "evidenceHash")?.as_deref(),
-            &req_str(request, "anchorType")?,
-        )
-        .map_err(e),
-        "buildJustification" => r::build_justification(
-            req_value(request, "intent")?,
-            &req_array(request, "anchors")?,
-            opt_int(request, "commitmentLevel")?,
-        )
-        .map_err(e),
-        "justificationDigest" => Ok(json!({
-            "digest": r::justification_digest(req_value(request, "justification")?).map_err(e)?
-        })),
-        "buildEscrowReceipt" => r::build_escrow_receipt(
-            &unb64(&req_str(request, "escrowSeed")?)?,
-            &req_str(request, "escrowDid")?,
-            &req_str(request, "escrowVerificationMethod")?,
-            &req_str(request, "agentDid")?,
-            &req_str(request, "committedDigest")?,
-            &req_str(request, "depositedAt")?,
-            &req_str(request, "credentialId")?,
-        )
-        .map_err(e),
-        "verifyEscrowReceipt" => {
-            let (valid, subject) = r::verify_escrow_receipt(
-                req_value(request, "receipt")?,
-                &unb64(&req_str(request, "escrowPublicKey")?)?,
-            );
-            Ok(json!({"valid": valid, "subject": subject}))
-        }
-        "signReasonedAction" => {
-            let opts = r::SignReasonedActionOptions {
-                include_reasoning: opt_bool(request, "includeReasoning", true)?,
-                escrow_receipt: request
-                    .get("escrowReceipt")
-                    .filter(|v| !v.is_null())
-                    .cloned(),
-                sealed_at: opt_str(request, "sealedAt")?,
-            };
-            r::sign_reasoned_action(
-                &unb64_secret(&req_str(request, "seed")?)?,
-                &req_str(request, "issuerDid")?,
-                &req_str(request, "verificationMethod")?,
-                req_value(request, "intent")?,
-                req_value(request, "justification")?,
-                &req_str(request, "validFrom")?,
-                &req_str(request, "credentialId")?,
-                &opts,
-            )
-            .map_err(e)
-        }
-        "checkReasonedAction" => {
-            let credential = req_value(request, "credential")?;
-            let key = unb64(&req_str(request, "publicKey")?)?;
-            let escrow = opt_b64(request, "escrowPublicKey")?;
-            let require = match request.get("requireEscrow") {
-                Some(serde_json::Value::Bool(b)) => *b,
-                _ => return Err("requireEscrow must be true or false".into()),
-            };
-            let reason = match opt_str(request, "now")? {
-                Some(now) => r::check_reasoned_action_at(
-                    credential,
-                    &key,
-                    escrow.as_deref(),
-                    require,
-                    &now,
-                    skew_in(request)?,
-                )
-                .map_err(e)?,
-                None => r::check_reasoned_action(credential, &key, escrow.as_deref(), require),
-            };
-            Ok(json!({"reason": reason}))
-        }
-        "pulseWindow" => {
-            let w = r::pulse_window(
-                &req_str(request, "lastPulse")?,
-                req_int(request, "intervalSeconds")?,
-                &req_str(request, "execTime")?,
-            )
-            .map_err(e)?;
-            Ok(
-                json!({"inWindow": w.in_window, "inGap": w.in_gap, "secondsIntoWindow": w.seconds_into_window}),
-            )
-        }
-        "defaultRequirement" => {
-            let req = r::default_requirement(req_int(request, "tier")?);
-            Ok(
-                json!({"requireFreshSeal": req.require_fresh_seal, "maxAgeSeconds": req.max_age_seconds}),
-            )
-        }
-        "verifyIntentFreshness" => {
-            let tier = req_int(request, "tier")?;
-            Ok(json!({"reason": r::verify_intent_freshness(
-                req_value(request, "credential")?,
-                tier,
-                &req_str(request, "lastPulse")?,
-                r::default_requirement(tier),
-            )
-            .map_err(e)?}))
-        }
-        "recheckIntentFreshness" => {
-            let tier = req_int(request, "tier")?;
-            let escrow = opt_b64(request, "escrowPublicKey")?;
-            Ok(json!({"reason": r::recheck_intent_freshness(
-                req_value(request, "credential")?,
-                tier,
-                &req_str(request, "lastPulse")?,
-                r::default_requirement(tier),
-                &req_str(request, "now")?,
-                skew_in(request)?,
-                escrow.as_deref(),
-            )
-            .map_err(e)?}))
-        }
-        "resealIntent" => r::reseal_intent(
-            &unb64_secret(&req_str(request, "seed")?)?,
-            &req_str(request, "issuerDid")?,
-            &req_str(request, "verificationMethod")?,
-            req_value(request, "intent")?,
-            &req_array(request, "anchors")?,
-            opt_int(request, "commitmentLevel")?,
-            &req_str(request, "now")?,
-            &req_str(request, "credentialId")?,
-            opt_bool(request, "includeReasoning", true)?,
-        )
-        .map_err(e),
-        other => Err(format!("unknown reasoning function {other:?}")),
-    }
 }
 
 /// The status list rules for a host that fetches and caches lists itself
@@ -5925,6 +5740,80 @@ pub extern "C" fn vouch_status_list_rules(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     json_entry(request_json, err_out, vouch_core::status_list::rules_json)
+}
+
+/// Data Integrity proofs and key formats (vouch_core::proof_json::rules_json):
+/// {"op": "hashData" | "legacyDigest" | "contentDigest" | "prepare" | "attach"
+/// | "verify" | "verifySet" | "proofSuites" | "decodeProofValue" |
+/// "multikeyDecode" | "multikeyEncode" | "ed25519KeyProblem" |
+/// "ed25519SignatureProblem" | "ed25519Verify" | "mldsa44KeysMatch" |
+/// "mldsa44PublicFromSecret" | "pairedMethods" | "keyFrom" | "documentKey" |
+/// "documentPublishes", ...} to that rule's JSON answer (bytes in standard
+/// base64). A refusal is NULL with *err_out set: "crypto error: ..." for a key
+/// or signature the strict Ed25519 rules refuse, "json error: ..." otherwise,
+/// each with the reference's text. A request may carry an ML-DSA-44 secret
+/// key: the core wipes its copy.
+#[no_mangle]
+pub extern "C" fn vouch_proof_rules(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    // The answer may hold a secret (a decoded secret key, a recovered seed).
+    guard_secret(err_out, move || {
+        let text = cstr_in(request_json)?;
+        let deep = vouch_core::jcs::needs_deep_stack(&text);
+        vouch_core::jcs::on_deep_stack(deep, || {
+            vouch_core::proof_json::rules_json_text(text)
+                .map(vouch_core::jcs::secret_json_text)
+                .map_err(|e| e.to_string())
+        })
+    })
+}
+
+/// The protocol time rules (vouch_core::time_json::rules_json): {"op":
+/// "parse" | "isTime" | "window" | "checkSkew" | "compare" | "format", ...},
+/// refusals with the reference's text.
+#[no_mangle]
+pub extern "C" fn vouch_time_rules(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    json_entry(request_json, err_out, vouch_core::time_json::rules_json)
+}
+
+/// The root of trust rules (vouch_core::root_of_trust::rules_json): {"op":
+/// "verifyChain" | "verifyRobotChain" | "build", ...}. A chain walk answers
+/// {"ask": ...} until the host has given every key, revocation answer and
+/// action verdict the walk needs, then {"result": ...}.
+#[no_mangle]
+pub extern "C" fn vouch_root_of_trust_rules(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    guard(err_out, move || {
+        let text = cstr_in(request_json)?;
+        vouch_core::jcs::on_deep_stack(vouch_core::jcs::needs_deep_stack(&text), || {
+            vouch_core::root_of_trust::rules_json_text(&text)
+                .map(|v| v.to_string())
+                .map_err(|e| e.to_string())
+        })
+    })
+}
+
+/// The recovery rules (vouch_core::recovery_json::rules_json_text): {"op":
+/// "splitSecret" | "combineShares" | "splitIdentity" | "recoverIdentity",
+/// ...}. The request carries secrets: the core wipes its copy.
+#[no_mangle]
+pub extern "C" fn vouch_recovery_rules(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    // The answer may hold a secret (a decoded secret key, a recovered seed).
+    guard_secret(err_out, move || {
+        vouch_core::recovery_json::rules_json_text(cstr_in(request_json)?)
+            .map(vouch_core::jcs::secret_json_text)
+            .map_err(|e| e.to_string())
+    })
 }
 
 /// Every robotics facade through one entry point

@@ -6,6 +6,9 @@
 //! caller already holds, such as the verified state of a did:webvh log
 //! ([`crate::did_webvh::verify_log`]).
 
+#[allow(unused_imports)]
+use crate::prelude::*;
+
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use serde_json::{Map, Value};
 
@@ -92,6 +95,7 @@ pub fn assertion_key(
     verification_method: &str,
     algorithm: &str,
 ) -> Result<Vec<u8>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); document);
     if document_id(document) != did {
         return Err(refuse("the DID document's id is not the DID"));
     }
@@ -170,6 +174,7 @@ pub struct ProofMethodRefs<'a> {
 /// [`publishes_slhdsa128_assertion_key`]). A key the document does not allow
 /// is None.
 pub fn proof_keys_for(document: &Value, did: &str, methods: ProofMethodRefs<'_>) -> ProofKeys {
+    crate::nesting::deep_guard!(ProofKeys::default(); document);
     let key = |vm: Option<&str>, algorithm: &str| {
         vm.and_then(|vm| assertion_key(document, did, vm, algorithm).ok())
     };
@@ -190,6 +195,7 @@ pub fn proof_keys(
     ed25519_method: Option<&str>,
     mldsa44_method: Option<&str>,
 ) -> ProofKeys {
+    crate::nesting::deep_guard!(ProofKeys::default(); document);
     proof_keys_for(
         document,
         did,
@@ -221,6 +227,7 @@ fn assertion_methods<'a>(document: &'a Value, did: &str) -> Vec<&'a Map<String, 
 /// Multikey names the ML-DSA-44 codec. A verifier then requires the
 /// post-quantum proof, so it cannot be dropped from a credential.
 pub fn publishes_mldsa44_assertion_key(document: &Value, did: &str) -> bool {
+    crate::nesting::deep_guard!(true; document);
     assertion_methods(document, did).into_iter().any(|vm| {
         let Some(body) = vm
             .get("publicKeyMultibase")
@@ -239,6 +246,7 @@ pub fn publishes_mldsa44_assertion_key(document: &Value, did: &str) -> bool {
 /// written). A verifier then requires the SLH-DSA proof, so it cannot be
 /// dropped from a credential.
 pub fn publishes_slhdsa128_assertion_key(document: &Value, did: &str) -> bool {
+    crate::nesting::deep_guard!(true; document);
     assertion_methods(document, did).into_iter().any(|vm| {
         let Some(body) = vm
             .get("publicKeyMultibase")
@@ -256,6 +264,15 @@ pub fn publishes_slhdsa128_assertion_key(document: &Value, did: &str) -> bool {
     })
 }
 
+/// The raw key of one verification method, checked strictly (the method's
+/// type, one kind of key material, the algorithm, the strict decoding), with
+/// no rule about the document it sits in: for display and tooling that lists
+/// a document's keys. A proof's key comes from [`assertion_key`].
+pub fn method_key(vm: &Map<String, Value>, algorithm: &str) -> Result<Vec<u8>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); vm);
+    key_material(vm, algorithm)
+}
+
 /// The raw key of a verification method, checked strictly.
 fn key_material(vm: &Map<String, Value>, algorithm: &str) -> Result<Vec<u8>> {
     let has_multibase = vm.contains_key("publicKeyMultibase");
@@ -264,6 +281,14 @@ fn key_material(vm: &Map<String, Value>, algorithm: &str) -> Result<Vec<u8>> {
         return Err(refuse("the verificationMethod carries more than one key"));
     }
     let vm_type = vm.get("type").and_then(Value::as_str);
+    // The reference names the type as Python's repr does ('Multikey', or None
+    // for a type that is not text).
+    let cannot_carry = || {
+        let named = vm_type.map_or_else(|| "None".to_string(), crate::grant_chain::py_repr_str);
+        refuse(&format!(
+            "a {named} verificationMethod cannot carry this key"
+        ))
+    };
     if has_multibase {
         let allowed: &[&str] = match vm_type {
             Some("Multikey") => &[ED25519, MLDSA44, SLHDSA128],
@@ -271,19 +296,24 @@ fn key_material(vm: &Map<String, Value>, algorithm: &str) -> Result<Vec<u8>> {
             _ => &[],
         };
         if !allowed.contains(&algorithm) {
-            return Err(refuse("this verificationMethod type cannot carry this key"));
+            return Err(cannot_carry());
         }
-        let value = vm
-            .get("publicKeyMultibase")
-            .and_then(Value::as_str)
-            .ok_or_else(|| refuse("the publicKeyMultibase is not a string"))?;
-        let decoded = multikey::decode(value)?;
-        if decoded.algorithm != algorithm {
-            return Err(refuse(
-                "the verificationMethod holds a key of another algorithm",
-            ));
+        // The reference's Multikey reader and its refusals.
+        let value = match vm.get("publicKeyMultibase") {
+            Some(Value::String(v)) => v.as_str(),
+            _ => "",
+        };
+        // A key the strict Ed25519 rules refuse stays a weak-key refusal.
+        let (alg, raw) = crate::proof_json::multikey_decode(value).map_err(|e| match e {
+            CoreError::Json(m) => refuse(&m),
+            other => other,
+        })?;
+        if alg != algorithm {
+            return Err(refuse(&format!(
+                "the verificationMethod holds an {alg} key, not {algorithm}"
+            )));
         }
-        return Ok(decoded.raw_key);
+        return Ok(raw);
     }
     if has_jwk {
         let jwk_type = matches!(
@@ -291,7 +321,7 @@ fn key_material(vm: &Map<String, Value>, algorithm: &str) -> Result<Vec<u8>> {
             Some("JsonWebKey2020" | "JsonWebKey" | "Ed25519VerificationKey2020")
         );
         if !jwk_type || algorithm != ED25519 {
-            return Err(refuse("this verificationMethod type cannot carry this key"));
+            return Err(cannot_carry());
         }
         let jwk = vm
             .get("publicKeyJwk")
@@ -332,7 +362,9 @@ fn key_material(vm: &Map<String, Value>, algorithm: &str) -> Result<Vec<u8>> {
             .ok()
             .filter(|raw| URL_SAFE_NO_PAD.encode(raw) == x)
             .ok_or_else(|| refuse("the publicKeyJwk x is not canonical base64url"))?;
-        crate::keys::strict_verifying_key(&raw)?;
+        if let Some(problem) = crate::proof_json::ed25519_public_key_problem(&raw) {
+            return Err(CoreError::Crypto(problem));
+        }
         return Ok(raw);
     }
     Err(refuse("the verificationMethod carries no public key"))

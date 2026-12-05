@@ -18,6 +18,9 @@
 //! shares, which carry no check value and do not hold the DID, so recovering
 //! them needs the DID from the caller.
 
+#[allow(unused_imports)]
+use crate::prelude::*;
+
 use crate::error::{CoreError, Result};
 use crate::keys::{Ed25519KeyPair, ED25519_SEED_LEN};
 
@@ -130,8 +133,7 @@ pub fn split_secret(secret: &[u8], threshold: u16, shares: u16) -> Result<Vec<Ve
         let mut coeffs = zeroize::Zeroizing::new(vec![0u8; threshold as usize]);
         coeffs[0] = b;
         if threshold > 1 {
-            getrandom::getrandom(&mut coeffs[1..])
-                .map_err(|e| recovery_err(format!("rng: {e}")))?;
+            crate::random::fill(&mut coeffs[1..]).map_err(|e| recovery_err(format!("rng: {e}")))?;
         }
         for (i, out_share) in out.iter_mut().enumerate() {
             out_share.push(eval_poly(&coeffs, (i + 1) as u8));
@@ -148,7 +150,7 @@ pub fn combine_shares(shares: &[Vec<u8>]) -> Result<Vec<u8>> {
     }
     let mut xs = Vec::with_capacity(shares.len());
     let mut bodies = Vec::with_capacity(shares.len());
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = crate::collections::HashSet::new();
     for s in shares {
         if s.len() < 2 {
             return Err(recovery_err("malformed share"));
@@ -204,6 +206,13 @@ pub struct RecoveredIdentity {
     pub did: String,
     pub seed: [u8; ED25519_SEED_LEN],
     pub public_key: [u8; 32],
+}
+
+impl Drop for RecoveredIdentity {
+    fn drop(&mut self) {
+        use zeroize::Zeroize;
+        self.seed.zeroize();
+    }
 }
 
 /// A did:key names its own key: refuse one that is not the did:key of the
@@ -269,6 +278,9 @@ const SET_ID_LEN: usize = 8;
 const BACKUP_VERSION: u64 = 2;
 const MLDSA44: &str = "ML-DSA-44";
 const MLDSA44_KEY_ID: &str = "#key-2";
+/// The deepest nesting a backup's JSON may have (the reference's limit for
+/// every saved-identity text).
+const MAX_BACKUP_DEPTH: usize = 64;
 
 /// A further key of an identity carried in a backup, such as its ML-DSA-44
 /// key in the "#key-2" slot. The private key is wiped from memory on drop.
@@ -289,8 +301,8 @@ impl Drop for BackupKey {
     }
 }
 
-impl std::fmt::Debug for BackupKey {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for BackupKey {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("BackupKey")
             .field("id", &self.id)
             .field("alg", &self.alg)
@@ -315,10 +327,12 @@ impl Drop for RecoveredBackup {
     }
 }
 
-/// Checks one further key: slot and algorithm agree, and an ML-DSA-44 key's
-/// private half is exactly the one key generation makes for its public half
-/// (see [`crate::mldsa_check`]).
-fn check_backup_key(key: &BackupKey) -> std::result::Result<(), String> {
+/// Checks one further key as the reference does: every field present, slot
+/// and algorithm agree, and a post-quantum key's halves belong together (an
+/// ML-DSA-44 private half is exactly the one key generation makes for its
+/// public half, see [`crate::mldsa_check`]; an SLH-DSA-SHA2-128s public key is
+/// the one its secret key makes). The texts are the reference's.
+fn check_backup_key(key: &BackupKey) -> core::result::Result<(), String> {
     if key.id.is_empty()
         || key.alg.is_empty()
         || key.public_key.is_empty()
@@ -329,27 +343,50 @@ fn check_backup_key(key: &BackupKey) -> std::result::Result<(), String> {
     if (key.alg == MLDSA44) != (key.id == MLDSA44_KEY_ID) {
         return Err("a key entry is malformed".into());
     }
-    if key.alg != MLDSA44 {
-        return Ok(());
+    let (want_alg, public_len, private_len) = match key.alg.as_str() {
+        MLDSA44 => (
+            MLDSA44,
+            crate::pq::MLDSA44_PUBLIC_LEN,
+            crate::pq::MLDSA44_SECRET_LEN,
+        ),
+        crate::multikey::SLHDSA128 => (
+            crate::multikey::SLHDSA128,
+            crate::slh::SLHDSA128_PUBLIC_LEN,
+            crate::slh::SLHDSA128_SECRET_LEN,
+        ),
+        _ => return Ok(()),
+    };
+    let alg = &key.alg;
+    let (decoded_alg, public) = crate::proof_json::multikey_decode(&key.public_key)
+        .map_err(|_| format!("saved {alg} public key is not a Multikey"))?;
+    if decoded_alg != want_alg || public.len() != public_len {
+        return Err(format!("saved {alg} public key is not an {want_alg} key"));
     }
-    let decoded = crate::multikey::decode(&key.public_key)
-        .map_err(|_| "the ML-DSA-44 public key is not a Multikey".to_string())?;
-    if decoded.algorithm != MLDSA44 || decoded.raw_key.len() != crate::pq::MLDSA44_PUBLIC_LEN {
-        return Err("the ML-DSA-44 public key is not an ML-DSA-44 key".into());
+    if key.private_key.len() != private_len {
+        return Err(format!("saved {alg} private key is the wrong size"));
     }
-    if key.private_key.len() != crate::pq::MLDSA44_SECRET_LEN {
-        return Err("the ML-DSA-44 private key is the wrong size".into());
-    }
-    if !crate::mldsa_check::mldsa44_keys_match(&decoded.raw_key, &key.private_key) {
-        return Err("the ML-DSA-44 public key does not match its private key".into());
+    let matches = if want_alg == MLDSA44 {
+        crate::mldsa_check::mldsa44_keys_match(&public, &key.private_key)
+    } else {
+        crate::slh::SlhDsa128KeyPair::from_secret(&key.private_key)
+            .is_ok_and(|pair| pair.public_key()[..] == public[..])
+    };
+    if !matches {
+        return Err(format!(
+            "saved {alg} public key does not match its private key"
+        ));
     }
     Ok(())
 }
 
 /// The rules every set of further keys follows, on split and on recovery.
-fn check_backup_keys(keys: &[BackupKey]) -> std::result::Result<(), String> {
-    for (i, key) in keys.iter().enumerate() {
+fn check_backup_keys(keys: &[BackupKey]) -> core::result::Result<(), String> {
+    // Every key is checked before repeats are looked for, as the reference
+    // does.
+    for key in keys {
         check_backup_key(key)?;
+    }
+    for (i, key) in keys.iter().enumerate() {
         if keys[..i].iter().any(|k| k.id == key.id || k.alg == key.alg) {
             return Err("it repeats a key: one key per slot and per algorithm".into());
         }
@@ -403,7 +440,7 @@ pub fn split_backup(
 
     let pieces = split_secret(&data, threshold, shares)?;
     let mut set_id = [0u8; SET_ID_LEN];
-    getrandom::getrandom(&mut set_id).map_err(|e| recovery_err(format!("rng: {e}")))?;
+    crate::random::fill(&mut set_id).map_err(|e| recovery_err(format!("rng: {e}")))?;
     Ok(pieces
         .into_iter()
         .map(|piece| {
@@ -437,7 +474,14 @@ fn same_bytes(a: &[u8], b: &[u8]) -> bool {
 }
 
 /// Reads J, which must be exactly its own canonical JSON with the known members.
-fn parse_backup(body: &[u8]) -> std::result::Result<RecoveredBackup, String> {
+fn parse_backup(body: &[u8]) -> core::result::Result<RecoveredBackup, String> {
+    // Depth first, by the scan every reader shares, so the answer never
+    // depends on a parser's recursion limit.
+    if crate::did_webvh::json_too_deep(body, MAX_BACKUP_DEPTH) {
+        return Err(format!(
+            "it is nested too deeply (more than {MAX_BACKUP_DEPTH} levels)"
+        ));
+    }
     let backup: serde_json::Value =
         serde_json::from_slice(body).map_err(|_| "it is not valid JSON text".to_string())?;
     if crate::jcs::canonicalize(&backup) != body {
@@ -511,9 +555,9 @@ pub fn recover_backup(shares: &[String]) -> Result<RecoveredBackup> {
     if shares.is_empty() {
         return Err(recovery_err("no recovery shares were given"));
     }
-    let mut set_id: Option<Vec<u8>> = None;
-    let mut threshold: Option<u8> = None;
-    let mut pieces: Vec<Zeroizing<Vec<u8>>> = Vec::with_capacity(shares.len());
+    // Every share is read first (the first damaged one is the answer), and
+    // only then are the shares compared, as the reference does.
+    let mut decoded: Vec<Zeroizing<Vec<u8>>> = Vec::with_capacity(shares.len());
     for share in shares {
         let text = trim_share(share)
             .strip_prefix(SHARE_PREFIX)
@@ -536,22 +580,27 @@ pub fn recover_backup(shares: &[String]) -> Result<RecoveredBackup> {
                 "a recovery share is damaged: index 0 is not a share",
             ));
         }
-        let (id, rest) = raw.split_at(SET_ID_LEN);
-        if set_id.get_or_insert_with(|| id.to_vec()) != id
-            || *threshold.get_or_insert(rest[0]) != rest[0]
-        {
-            return Err(recovery_err(
-                "these shares come from different backups, or one of them is damaged; \
-                 use shares from one backup",
-            ));
-        }
-        pieces.push(Zeroizing::new(rest[1..].to_vec()));
+        decoded.push(raw);
     }
-    let mut indices = std::collections::HashSet::new();
+    let (first_id, first_threshold) = (&decoded[0][..SET_ID_LEN], decoded[0][SET_ID_LEN]);
+    if decoded
+        .iter()
+        .any(|raw| &raw[..SET_ID_LEN] != first_id || raw[SET_ID_LEN] != first_threshold)
+    {
+        return Err(recovery_err(
+            "these shares come from different backups, or one of them is damaged; \
+             use shares from one backup",
+        ));
+    }
+    let pieces: Vec<Zeroizing<Vec<u8>>> = decoded
+        .iter()
+        .map(|raw| Zeroizing::new(raw[SET_ID_LEN + 1..].to_vec()))
+        .collect();
+    let mut indices = crate::collections::HashSet::new();
     if !pieces.iter().all(|p| indices.insert(p[0])) {
         return Err(recovery_err("the same share was given twice"));
     }
-    let needed = threshold.unwrap_or(0) as usize;
+    let needed = first_threshold as usize;
     if pieces.len() < needed {
         return Err(recovery_err(format!(
             "this backup needs {needed} shares to recover, and {} were given",

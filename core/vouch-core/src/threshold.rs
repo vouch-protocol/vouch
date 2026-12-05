@@ -48,14 +48,17 @@
 //! explicit escape hatch documented as NOT required for signing; Vouch does
 //! not wrap or expose it, so nothing in this module can assemble the full key.
 
-use std::collections::BTreeMap;
+#[allow(unused_imports)]
+use crate::prelude::*;
+
+use alloc::collections::BTreeMap;
 
 use frost_ed25519 as frost;
 use rand_core::OsRng;
 
 use crate::error::{CoreError, Result};
 
-fn threshold_err<E: std::fmt::Display>(e: E) -> CoreError {
+fn threshold_err<E: core::fmt::Display>(e: E) -> CoreError {
     CoreError::Threshold(e.to_string())
 }
 

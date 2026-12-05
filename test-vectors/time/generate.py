@@ -19,6 +19,7 @@ Run from the repository root:
 """
 
 import json
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -221,9 +222,17 @@ WINDOW_CASES = [
 SKEW_CASES = [0, 1, 30, 120, -1, 121, 3600, 2**63, -(2**63), "30", None, True, False, 0.5, 119.5]
 
 
+# The grammar, written here independently of the SDK (which runs it in the
+# Rust core), so the vector's answers are checked a second way.
+_GRAMMAR = re.compile(
+    r"(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}:\d{2})",
+    re.ASCII,
+)
+
+
 def _independent_ns(value):
     """Nanoseconds via Python's datetime, for the cases datetime can hold."""
-    m = timefmt._GRAMMAR.fullmatch(value)
+    m = _GRAMMAR.fullmatch(value)
     if m is None:
         return None
     frac = (m.group(7) or "").ljust(9, "0")

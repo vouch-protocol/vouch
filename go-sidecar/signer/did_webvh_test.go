@@ -74,9 +74,9 @@ const webvhTestDIDTemplate = "did:webvh:{SCID}:example.com"
 func newWebvhLog(t *testing.T, params, state map[string]any, at string, signers ...webvhTestKey) *webvhLog {
 	t.Helper()
 	params["method"] = DIDWebVHMethod
-	params["scid"] = webvhSCIDPlaceholder
+	params["scid"] = "{SCID}"
 	entry := map[string]any{
-		"versionId":   webvhSCIDPlaceholder,
+		"versionId":   "{SCID}",
 		"versionTime": at,
 		"parameters":  params,
 		"state":       state,
@@ -85,8 +85,8 @@ func newWebvhLog(t *testing.T, params, state map[string]any, at string, signers 
 	if err != nil {
 		t.Fatal(err)
 	}
-	entry = replaceDeep(entry, webvhSCIDPlaceholder, scid).(map[string]any)
-	l := &webvhLog{t: t, scid: scid, did: strings.ReplaceAll(webvhTestDIDTemplate, webvhSCIDPlaceholder, scid)}
+	entry = replaceDeep(entry, "{SCID}", scid).(map[string]any)
+	l := &webvhLog{t: t, scid: scid, did: strings.ReplaceAll(webvhTestDIDTemplate, "{SCID}", scid)}
 	l.finish(entry, scid, signers)
 	return l
 }
@@ -280,8 +280,11 @@ func TestDIDWebVHLinesMatchPython(t *testing.T) {
 	if len(cases) != 56 {
 		t.Fatalf("%d cases", len(cases))
 	}
+	// Each line is a one-line log: the core reads it before any entry is
+	// verified, so the line's own refusal is the answer.
+	did := "did:webvh:QmfGEUAcMpzo25kF2Rhn8L5FAXysfGnkzjwdKoNPi615XQ:example.com"
 	for _, c := range cases {
-		_, err := readWebvhLine([]byte(c.Line), 1, DefaultDIDWebVHLimits())
+		_, err := VerifyDIDWebVHLog(did, []byte(c.Line), webvhNow(t), DIDWebVHOptions{})
 		var refused *DIDWebVHError
 		if !errors.As(err, &refused) || refused.Code != c.Code || refused.Text != c.Text || refused.Entry != 1 {
 			t.Errorf("%s: got %v, want %s %q", c.Name, err, c.Code, c.Text)

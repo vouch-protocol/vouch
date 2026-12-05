@@ -7,7 +7,10 @@
 //! capability-attenuation rule across the other dimensions lives with the SDKs;
 //! this core provides the link structure plus the deterministic temporal checks.
 
-use std::collections::BTreeMap;
+#[allow(unused_imports)]
+use crate::prelude::*;
+
+use alloc::collections::BTreeMap;
 
 use serde_json::{json, Map, Value};
 
@@ -32,6 +35,7 @@ pub struct DelegationLinkInput {
 
 /// Build a delegation link object (field order matches the SDK).
 pub fn build_delegation_link(input: &DelegationLinkInput) -> Value {
+    crate::nesting::deep_guard!(Value::Null; input);
     let mut link = Map::new();
     link.insert("issuer".into(), json!(input.issuer));
     link.insert("subject".into(), json!(input.subject));
@@ -82,6 +86,7 @@ pub fn verify_chain_time_bound(
     now_iso: &str,
     clock_skew_seconds: i64,
 ) -> Result<bool> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); chain);
     let skew = check_clock_skew(clock_skew_seconds)?;
     let now = parse_protocol_time_ns(now_iso)?;
     let mut eff_from: Option<i128> = None;
@@ -127,6 +132,7 @@ pub fn verify_chain_time_bound(
 /// `credentialSubject.intent`, time from `validFrom` / `validUntil`, rate and
 /// policy from `intent.rate` / `intent.policy`, subject from `intent.delegatee`.
 pub fn capability_view(credential: &Value, include_time: bool) -> Value {
+    crate::nesting::deep_guard!(Value::Null; credential);
     let intent = credential
         .get("credentialSubject")
         .and_then(|s| s.get("intent"))
@@ -509,6 +515,7 @@ pub fn verify_delegation_chain(
     root_keys: &BTreeMap<String, Vec<u8>>,
     root_dids: Option<&[String]>,
 ) -> Option<String> {
+    crate::nesting::deep_guard!(Some(crate::nesting::TOO_DEEP.into()); credential);
     let opts = ChainOptions {
         trusted_roots: root_dids,
         grant_keys: Some(root_keys),
@@ -530,6 +537,7 @@ pub fn chain_links_problem(
     clock_skew_seconds: i64,
     opts: &ChainOptions,
 ) -> Option<String> {
+    crate::nesting::deep_guard!(Some(crate::nesting::TOO_DEEP.into()); credential, opts);
     let malformed = || Some("malformed_delegation".to_string());
     if !credential.is_object() {
         return malformed();
@@ -640,6 +648,7 @@ pub fn verify_delegation_chain_with(
     clock_skew_seconds: i64,
     opts: &ChainOptions,
 ) -> Option<String> {
+    crate::nesting::deep_guard!(Some(crate::nesting::TOO_DEEP.into()); credential, opts);
     let malformed = || Some("malformed_delegation".to_string());
     if let Some(reason) = chain_links_problem(credential, now_iso, clock_skew_seconds, opts) {
         return Some(reason);
@@ -778,6 +787,10 @@ pub fn verify_delegation_chain_with(
     }
     None
 }
+
+// What the no_std depth guard checks in the JSON these types carry.
+crate::nesting::nested_fields!(DelegationLinkInput; intent);
+crate::nesting::nested_fields!(ChainOptions<'_>; grant_documents);
 
 #[cfg(test)]
 mod tests {
@@ -960,6 +973,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn post_quantum_profile_requires_a_valid_dual_proof_on_every_grant() {
         let (root, leaf) = (party(3), party(4));
         let ml = crate::pq::MlDsa44KeyPair::generate().unwrap();
@@ -1112,6 +1126,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn a_known_mldsa_key_checks_the_grant_member() {
         let (root, leaf) = (party(9), party(10));
         let ml = crate::pq::MlDsa44KeyPair::generate().unwrap();
@@ -1165,6 +1180,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn a_grant_may_carry_an_slhdsa_proof() {
         let (root, leaf) = (party(21), party(22));
         let ml = crate::pq::MlDsa44KeyPair::generate().unwrap();

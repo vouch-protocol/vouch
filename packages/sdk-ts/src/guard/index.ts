@@ -17,7 +17,7 @@ export type { AuthorityFacts, AuthoritySource, Call, Decision, GuardLogSink, Gua
 export { Refused, guardHandler as require, guardHandler, requireAll } from './function';
 export type { RequireOptions } from './function';
 export { checkRequest, refusalResponse, statusFor } from './http';
-export type { CheckRequestOptions } from './http';
+export type { CheckRequestOptions, PeerCertificateOptions } from './http';
 export const CREDENTIAL_ARG = 'credential';
 export const CREDENTIAL_META_KEY = 'com.vouch-protocol/credential';
 export const SESSION_VOUCHER_META_KEY = 'com.vouch-protocol/session-voucher';

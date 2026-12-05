@@ -14,7 +14,10 @@
 //! and Python ports mirror it and share the interop vector in
 //! `test-vectors/authority-state/`.
 
-use std::collections::BTreeMap;
+#[allow(unused_imports)]
+use crate::prelude::*;
+
+use alloc::collections::BTreeMap;
 
 use serde_json::{json, Map, Value};
 
@@ -156,8 +159,9 @@ fn epoch_of(v: &Value) -> Option<i64> {
 /// no epoch literal passes here and is refused by the later shape check.
 pub fn check_epoch_literal(credential_text: &str) -> Result<()> {
     use serde_json::value::RawValue;
-    type Raw = std::collections::HashMap<String, Box<RawValue>>;
+    type Raw = crate::collections::HashMap<String, Box<RawValue>>;
     let json_err = |e: serde_json::Error| CoreError::Json(e.to_string());
+    crate::nesting::check_text(credential_text.as_bytes())?;
     let top: Raw = serde_json::from_str(credential_text).map_err(json_err)?;
     let Some(subject) = top.get("credentialSubject") else {
         return Ok(());
@@ -208,6 +212,7 @@ pub fn verify(
     now_iso: &str,
     clock_skew_seconds: i64,
 ) -> Result<VerifyResult> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let is_authority_state = match credential.get("type") {
         // Every entry must be a string, as the reference requires.
         Some(Value::Array(arr)) => {
@@ -264,6 +269,7 @@ pub fn verify(
 /// deciding which of two credentials is newer; never a substitute for `verify`.
 /// The epoch is a whole number from 0 to 2^53 - 1.
 pub fn read_authority_epoch(credential: &Value) -> Result<i64> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     credential
         .get("credentialSubject")
         .and_then(|s| s.get("authorityEpoch"))
@@ -273,6 +279,7 @@ pub fn read_authority_epoch(credential: &Value) -> Result<i64> {
 
 /// Read `credentialSubject.status` without verifying the proof.
 pub fn read_authority_status(credential: &Value) -> Result<String> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     credential
         .get("credentialSubject")
         .and_then(|s| s.get("status"))
@@ -302,36 +309,36 @@ pub fn parse_json_no_duplicates(text: &str) -> Result<Value> {
     struct Visit;
     impl<'de> serde::de::Visitor<'de> for Visit {
         type Value = Value;
-        fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        fn expecting(&self, f: &mut core::fmt::Formatter) -> core::fmt::Result {
             f.write_str("JSON")
         }
-        fn visit_bool<E>(self, v: bool) -> std::result::Result<Value, E> {
+        fn visit_bool<E>(self, v: bool) -> core::result::Result<Value, E> {
             Ok(Value::Bool(v))
         }
-        fn visit_i64<E>(self, v: i64) -> std::result::Result<Value, E> {
+        fn visit_i64<E>(self, v: i64) -> core::result::Result<Value, E> {
             Ok(Value::from(v))
         }
-        fn visit_u64<E>(self, v: u64) -> std::result::Result<Value, E> {
+        fn visit_u64<E>(self, v: u64) -> core::result::Result<Value, E> {
             Ok(Value::from(v))
         }
-        fn visit_f64<E: serde::de::Error>(self, v: f64) -> std::result::Result<Value, E> {
+        fn visit_f64<E: serde::de::Error>(self, v: f64) -> core::result::Result<Value, E> {
             serde_json::Number::from_f64(v)
                 .map(Value::Number)
                 .ok_or_else(|| E::custom("a number that is not finite"))
         }
-        fn visit_str<E>(self, v: &str) -> std::result::Result<Value, E> {
+        fn visit_str<E>(self, v: &str) -> core::result::Result<Value, E> {
             Ok(Value::String(v.to_owned()))
         }
-        fn visit_string<E>(self, v: String) -> std::result::Result<Value, E> {
+        fn visit_string<E>(self, v: String) -> core::result::Result<Value, E> {
             Ok(Value::String(v))
         }
-        fn visit_unit<E>(self) -> std::result::Result<Value, E> {
+        fn visit_unit<E>(self) -> core::result::Result<Value, E> {
             Ok(Value::Null)
         }
         fn visit_seq<A: serde::de::SeqAccess<'de>>(
             self,
             mut seq: A,
-        ) -> std::result::Result<Value, A::Error> {
+        ) -> core::result::Result<Value, A::Error> {
             let mut out = Vec::new();
             while let Some(NoDup(v)) = seq.next_element()? {
                 out.push(v);
@@ -341,7 +348,7 @@ pub fn parse_json_no_duplicates(text: &str) -> Result<Value> {
         fn visit_map<A: serde::de::MapAccess<'de>>(
             self,
             mut map: A,
-        ) -> std::result::Result<Value, A::Error> {
+        ) -> core::result::Result<Value, A::Error> {
             let mut out = Map::new();
             while let Some(key) = map.next_key::<String>()? {
                 if out.contains_key(&key) {
@@ -354,7 +361,7 @@ pub fn parse_json_no_duplicates(text: &str) -> Result<Value> {
         }
     }
     impl<'de> serde::Deserialize<'de> for NoDup {
-        fn deserialize<D: serde::Deserializer<'de>>(d: D) -> std::result::Result<Self, D::Error> {
+        fn deserialize<D: serde::Deserializer<'de>>(d: D) -> core::result::Result<Self, D::Error> {
             d.deserialize_any(Visit).map(NoDup)
         }
     }
@@ -364,6 +371,7 @@ pub fn parse_json_no_duplicates(text: &str) -> Result<Value> {
              JSON reading"
         )));
     }
+    crate::nesting::check_text(text.as_bytes())?;
     serde_json::from_str::<NoDup>(text)
         .map(|NoDup(v)| v)
         .map_err(|e| CoreError::Json(e.to_string()))
@@ -425,6 +433,7 @@ pub fn parse_authority_state_text(text: &str) -> Result<Value> {
 /// [`crate::grant_chain::grant_digest`]. Errors when the credential is not a
 /// JSON object.
 pub fn authority_state_digest(credential: &Value) -> Result<String> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let Some(obj) = credential.as_object() else {
         return Err(CoreError::Json(
             "an AuthorityState must be a JSON object".into(),
@@ -532,6 +541,7 @@ impl AuthorityStatePassport {
 /// raw Ed25519 key, or null for a did:key} or a list of did:key DIDs. See
 /// [`trusted_authority_keys`].
 pub fn trusted_authorities_from_json(value: &Value) -> Result<BTreeMap<String, Vec<u8>>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); value);
     use base64::{engine::general_purpose::STANDARD, Engine};
     let mut entries: Vec<(String, Option<Vec<u8>>)> = Vec::new();
     match value {
@@ -571,6 +581,7 @@ pub fn trusted_authorities_from_json(value: &Value) -> Result<BTreeMap<String, V
 /// A voucher's authority record as JSON ({digest, epoch, status, issuer}), or
 /// null.
 pub fn voucher_authority_json(voucher: &Value) -> Value {
+    crate::nesting::deep_guard!(Value::Null; voucher);
     match voucher_authority(voucher) {
         Some(a) => json!({
             "digest": a.digest,
@@ -606,6 +617,7 @@ pub fn verify_authority_state_bound(
     now_iso: &str,
     clock_skew_seconds: i64,
 ) -> Result<Option<AuthorityStatePassport>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     crate::time::check_clock_skew(clock_skew_seconds)?;
     if trusted_authorities.is_some_and(BTreeMap::is_empty) {
         return Err(empty_trusted_authorities());
@@ -709,6 +721,7 @@ pub const VOUCHER_AUTHORITY_FIELDS: [&str; 4] = [
 /// `voucher_malformed:<problem>`. The epoch's own range is checked apart, as
 /// for any voucher epoch.
 pub fn voucher_authority_problem(subject: &Value) -> Option<String> {
+    crate::nesting::deep_guard!(Some(crate::nesting::TOO_DEEP.into()); subject);
     let obj = subject.as_object()?;
     let present: Vec<&str> = VOUCHER_AUTHORITY_FIELDS
         .iter()
@@ -743,6 +756,7 @@ pub struct VoucherAuthority {
 /// `authorityStateDigest` (a state the validator verified). Read only after
 /// the voucher verified.
 pub fn voucher_authority(voucher: &Value) -> Option<VoucherAuthority> {
+    crate::nesting::deep_guard!(None; voucher);
     let subject = voucher.get("credentialSubject")?;
     let obj = subject.as_object()?;
     if voucher_authority_problem(subject).is_some() || !obj.contains_key("authorityStateDigest") {
@@ -759,6 +773,7 @@ pub fn voucher_authority(voucher: &Value) -> Option<VoucherAuthority> {
 /// The epoch a verifier may take from a voucher for Authority Freshness: the
 /// recorded one, or None for a voucher without the four authority fields.
 pub fn voucher_authority_epoch(voucher: &Value) -> Option<i64> {
+    crate::nesting::deep_guard!(None; voucher);
     voucher_authority(voucher).map(|a| a.epoch)
 }
 
@@ -784,7 +799,8 @@ pub fn check_attached_authority_state(
     caller: Option<&str>,
     now_iso: &str,
     clock_skew_seconds: i64,
-) -> Result<std::result::Result<AuthorityStatePassport, &'static str>> {
+) -> Result<core::result::Result<AuthorityStatePassport, &'static str>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); state, voucher);
     crate::time::check_clock_skew(clock_skew_seconds)?;
     if trusted_authorities.is_empty() {
         return Err(empty_trusted_authorities());
@@ -827,7 +843,8 @@ pub fn check_attached_authority_state_text(
     caller: Option<&str>,
     now_iso: &str,
     clock_skew_seconds: i64,
-) -> Result<std::result::Result<AuthorityStatePassport, &'static str>> {
+) -> Result<core::result::Result<AuthorityStatePassport, &'static str>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); voucher);
     crate::time::check_clock_skew(clock_skew_seconds)?;
     if trusted_authorities.is_empty() {
         return Err(empty_trusted_authorities());
@@ -1022,6 +1039,7 @@ pub fn evaluate_authority_freshness_with(
 /// "policy" ({tier: {enforceEpoch, requireLiveCosign}}) replaces the default
 /// rules; without it the default rules apply. Null members are unknown.
 pub fn freshness_json(req: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); req);
     let epoch = |name: &str| -> Result<Option<i64>> {
         match req.get(name).filter(|v| !v.is_null()) {
             None => Ok(None),
@@ -1104,6 +1122,7 @@ pub fn freshness_json(req: &Value) -> Result<Value> {
 /// - "readEpoch" / "readStatus" {credential (JSON text)} to the value;
 /// - "freshnessRule" {tier} to {enforceEpoch, requireLiveCosign}.
 pub fn rules_json(req: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); req);
     let text = |name: &str| {
         req.get(name)
             .and_then(Value::as_str)
@@ -1111,6 +1130,7 @@ pub fn rules_json(req: &Value) -> Result<Value> {
             .to_string()
     };
     let parse = |t: &str| -> Result<Value> {
+        crate::nesting::check_text(t.as_bytes())?;
         serde_json::from_str(t).map_err(|e| CoreError::Json(e.to_string()))
     };
     match req.get("fn").and_then(Value::as_str).unwrap_or("") {
@@ -1168,6 +1188,28 @@ pub fn rules_json(req: &Value) -> Result<Value> {
             let r = freshness_rule(&text("tier"));
             Ok(json!({"enforceEpoch": r.enforce_epoch, "requireLiveCosign": r.require_live_cosign}))
         }
+        "cosignSigningInput" => {
+            // {authority, authorityEpoch, status, nonce, created} to the JCS
+            // bytes a quorum co-signs (standard base64); `created` is written
+            // in whole seconds.
+            let created = crate::time::parse_protocol_time_ns(&text("created"))?;
+            let epoch = req
+                .get("authorityEpoch")
+                .and_then(epoch_of)
+                .ok_or_else(|| {
+                    CoreError::Json("authorityEpoch must be a whole number from 0 to 2^53-1".into())
+                })?;
+            let input = cosign_signing_input(
+                &json!(text("authority")),
+                epoch,
+                &text("status"),
+                &text("nonce"),
+                created,
+            );
+            use base64::{engine::general_purpose::STANDARD, Engine};
+            Ok(json!({ "signingInput": STANDARD.encode(input) }))
+        }
+        "verifyLiveCosign" => Ok(verify_live_cosign_json(req)?),
         other => Err(CoreError::Json(format!(
             "unknown authority state rule {:?}",
             other.chars().take(40).collect::<String>()
@@ -1175,9 +1217,246 @@ pub fn rules_json(req: &Value) -> Result<Value> {
     }
 }
 
+/// The type a live authority co-sign carries.
+pub const LIVE_COSIGN_TYPE: &str = "AuthorityStateCosign";
+/// The default freshness window of a live co-sign.
+pub const DEFAULT_COSIGN_MAX_AGE_SECONDS: i64 = 30;
+
+/// The canonical bytes an authority quorum co-signs to attest its current
+/// state at action time (domain-separated by `type`), with `created` written
+/// in whole seconds.
+pub fn cosign_signing_input(
+    authority: &Value,
+    authority_epoch: i64,
+    status: &str,
+    nonce: &str,
+    created_ns: i128,
+) -> Vec<u8> {
+    crate::nesting::deep_guard!(Vec::new(); authority);
+    signing_input_any_nonce(
+        authority,
+        authority_epoch,
+        status,
+        &Value::String(nonce.into()),
+        created_ns,
+    )
+}
+
+/// The signing input with the nonce as the co-sign carries it (the
+/// reference signs any JSON nonce as it is).
+fn signing_input_any_nonce(
+    authority: &Value,
+    authority_epoch: i64,
+    status: &str,
+    nonce: &Value,
+    created_ns: i128,
+) -> Vec<u8> {
+    let created = crate::time::epoch_seconds_to_iso(created_ns.div_euclid(1_000_000_000) as i64);
+    crate::jcs::canonicalize(&json!({
+        "type": LIVE_COSIGN_TYPE,
+        "authority": authority,
+        "authorityEpoch": authority_epoch,
+        "status": status,
+        "nonce": nonce,
+        "created": created,
+    }))
+}
+
+/// A live co-sign's age limit in seconds, as the caller gave it.
+#[derive(Clone, Copy)]
+enum MaxAge {
+    Whole(i64),
+    Float(f64),
+}
+
+/// Verify a live authority co-sign, the reference's checks in its order:
+/// shape, type, nonce, status, epoch, created, age (stale, then future-dated),
+/// proofValue, key, signature (strict Ed25519), then an active status.
+///
+/// Request `{cosign, groupPublicKey (raw, standard base64) or null,
+/// expectedNonce, maxAgeSeconds? (30; a whole number, or a float compared
+/// with the age in seconds as a float), now}` to `{ok, reason,
+/// authorityEpoch, status}`.
+fn verify_live_cosign_json(req: &Value) -> Result<Value> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let out = |ok: bool, reason: String, epoch: Option<i64>, status: Option<&str>| json!({"ok": ok, "reason": reason, "authorityEpoch": epoch, "status": status});
+    let fail = |reason: &str| Ok(out(false, reason.to_string(), None, None));
+    let now = crate::time::parse_protocol_time_ns(
+        req.get("now")
+            .and_then(Value::as_str)
+            .ok_or_else(|| CoreError::Json("now is required".into()))?,
+    )?;
+    // A whole number is compared exactly; a float as the reference compares
+    // it, against the age in seconds as a float.
+    let max_age = match req.get("maxAgeSeconds") {
+        None | Some(Value::Null) => MaxAge::Whole(DEFAULT_COSIGN_MAX_AGE_SECONDS),
+        Some(Value::Number(n)) if n.is_f64() => MaxAge::Float(n.as_f64().unwrap_or(f64::NAN)),
+        Some(v) => MaxAge::Whole(
+            v.as_i64()
+                .ok_or_else(|| CoreError::Json("maxAgeSeconds must be a number".into()))?,
+        ),
+    };
+    let Some(cosign) = req.get("cosign").and_then(Value::as_object) else {
+        return fail("cosign_malformed");
+    };
+    if cosign.get("type").and_then(Value::as_str) != Some(LIVE_COSIGN_TYPE) {
+        return fail("cosign_wrong_type");
+    }
+    let nonce = cosign.get("nonce").unwrap_or(&Value::Null);
+    if Some(nonce) != req.get("expectedNonce") || req.get("expectedNonce").is_none() {
+        return fail("cosign_nonce_mismatch");
+    }
+    let status = match cosign.get("status").and_then(Value::as_str) {
+        Some(s) if VALID_AUTHORITY_STATUSES.contains(&s) => s,
+        _ => return fail("cosign_bad_status"),
+    };
+    let Some(epoch) = cosign.get("authorityEpoch").and_then(epoch_of) else {
+        return fail("cosign_bad_epoch");
+    };
+    let Some(created) = cosign
+        .get("created")
+        .and_then(Value::as_str)
+        .and_then(|t| crate::time::parse_protocol_time_ns(t).ok())
+    else {
+        return fail("cosign_bad_created");
+    };
+    // The reference compares at microseconds (its clock and its parse).
+    let micros = |ns: i128| ns.div_euclid(1_000);
+    let age_us = micros(now) - micros(created);
+    let (stale, future) = match max_age {
+        MaxAge::Whole(m) => (
+            age_us > i128::from(m) * 1_000_000,
+            age_us < -i128::from(m) * 1_000_000,
+        ),
+        MaxAge::Float(m) => {
+            let age = age_us as f64 / 1e6;
+            (age > m, age < -m)
+        }
+    };
+    if stale {
+        let whole = age_us / 1_000_000; // toward zero, as int() does
+        let limit = match max_age {
+            MaxAge::Whole(m) => m.to_string(),
+            MaxAge::Float(m) => crate::grant_chain::py_repr_float(m),
+        };
+        return fail(&format!("cosign_stale:age={whole}s>{limit}s"));
+    }
+    if future {
+        return fail("cosign_future_dated");
+    }
+    let signature = match cosign.get("proofValue").and_then(Value::as_str) {
+        Some(pv) if pv.starts_with('z') => match crate::multikey::decode_base58_bounded(&pv[1..]) {
+            Ok(sig) => sig,
+            Err(_) => return fail("cosign_bad_proof_value"),
+        },
+        _ => return fail("cosign_bad_proof_value"),
+    };
+    let key = req
+        .get("groupPublicKey")
+        .and_then(Value::as_str)
+        .and_then(|k| STANDARD.decode(k).ok())
+        .filter(|k| crate::proof_json::ed25519_public_key_problem(k).is_none());
+    let Some(key) = key else {
+        return fail("cosign_bad_key");
+    };
+    // Any JSON authority is written as it is (the reference signs what it
+    // was given; a wrong one fails the signature).
+    let authority = cosign.get("authority").cloned().unwrap_or(json!(""));
+    // Any JSON nonce (it matched the expected one) is signed as it is.
+    let input = signing_input_any_nonce(&authority, epoch, status, nonce, created);
+    if !crate::keys::verify(&key, &input, &signature).unwrap_or(false) {
+        return fail("cosign_signature_invalid");
+    }
+    if status != STATUS_ACTIVE {
+        return Ok(out(
+            false,
+            format!("cosign_status_not_active:status={status}"),
+            Some(epoch),
+            Some(status),
+        ));
+    }
+    Ok(out(
+        true,
+        "live co-sign fresh and valid".into(),
+        Some(epoch),
+        Some(status),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A live co-sign created at 10:00:00, checked `age` seconds later.
+    fn cosign_at(max_age: Value, now: &str) -> Value {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        use ed25519_dalek::{Signer, SigningKey};
+        let key = SigningKey::from_bytes(&[7u8; 32]);
+        let created = "2026-08-02T10:00:00Z";
+        let created_ns = crate::time::parse_protocol_time_ns(created).unwrap();
+        let input =
+            cosign_signing_input(&json!("did:web:a.example"), 3, "active", "n1", created_ns);
+        let signature = key.sign(&input).to_bytes();
+        let cosign = json!({
+            "type": LIVE_COSIGN_TYPE, "authority": "did:web:a.example", "authorityEpoch": 3,
+            "status": "active", "nonce": "n1", "created": created,
+            "proofValue": format!("z{}", bs58::encode(signature).into_string()),
+        });
+        verify_live_cosign_json(&json!({
+            "cosign": cosign,
+            "groupPublicKey": STANDARD.encode(key.verifying_key().to_bytes()),
+            "expectedNonce": "n1", "maxAgeSeconds": max_age, "now": now,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_float_cosign_age_limit_is_read_as_the_reference_reads_it() {
+        let reason = |max_age: Value, now: &str| cosign_at(max_age, now)["reason"].clone();
+        let fresh = json!("live co-sign fresh and valid");
+        assert_eq!(reason(json!(2.5), "2026-08-02T10:00:02.400000Z"), fresh);
+        assert_eq!(reason(json!(2.5), "2026-08-02T09:59:57.600000Z"), fresh);
+        assert_eq!(reason(json!(5.0), "2026-08-02T10:00:02Z"), fresh);
+        assert_eq!(
+            reason(json!(2.5), "2026-08-02T10:00:02.600000Z"),
+            json!("cosign_stale:age=2s>2.5s")
+        );
+        assert_eq!(
+            reason(json!(1.5), "2026-08-02T10:00:02Z"),
+            json!("cosign_stale:age=2s>1.5s")
+        );
+        assert_eq!(
+            reason(json!(2.5), "2026-08-02T09:59:57.400000Z"),
+            json!("cosign_future_dated")
+        );
+        assert_eq!(
+            reason(json!(1), "2026-08-02T10:00:02Z"),
+            json!("cosign_stale:age=2s>1s")
+        );
+        assert_eq!(reason(json!(null), "2026-08-02T10:00:02Z"), fresh);
+        assert!(verify_live_cosign_json(
+            &json!({"maxAgeSeconds": "5", "now": "2026-08-02T10:00:02Z"})
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn a_nonce_that_is_not_text_is_signed_as_it_is() {
+        // It matched the expected nonce, so the signature decides.
+        for nonce in [json!(null), json!(5), json!(["n1"])] {
+            let mut request = json!({
+                "cosign": {"type": LIVE_COSIGN_TYPE, "authority": "did:web:a.example",
+                           "authorityEpoch": 3, "status": "active", "nonce": nonce,
+                           "created": "2026-08-02T10:00:00Z", "proofValue": "z2"},
+                "groupPublicKey": "A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=",
+                "expectedNonce": nonce, "now": "2026-08-02T10:00:02Z",
+            });
+            request["cosign"]["proofValue"] =
+                json!(format!("z{}", bs58::encode([1u8; 64]).into_string()));
+            let got = verify_live_cosign_json(&request).unwrap();
+            assert_eq!(got["reason"], json!("cosign_signature_invalid"), "{nonce}");
+        }
+    }
 
     #[test]
     fn freshness_options_are_read_strictly() {

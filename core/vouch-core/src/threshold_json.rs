@@ -6,6 +6,9 @@
 //! [`crate::robotics_json`]), so UniFFI, the C ABI, and WASM all share one
 //! implementation instead of re-deriving the plumbing per language.
 
+#[allow(unused_imports)]
+use crate::prelude::*;
+
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 
@@ -67,11 +70,11 @@ fn group_public_key_from_json(v: &Value) -> Result<t::GroupPublicKey> {
 
 /// A map keyed by base64-encoded participant identifier, valued by
 /// base64-encoded bytes (a commitment or a signature share).
-fn b64_map_from_json(v: &Value) -> Result<std::collections::BTreeMap<Vec<u8>, Vec<u8>>> {
+fn b64_map_from_json(v: &Value) -> Result<alloc::collections::BTreeMap<Vec<u8>, Vec<u8>>> {
     let obj = v
         .as_object()
         .ok_or_else(|| CoreError::Json("expected a JSON object".into()))?;
-    let mut out = std::collections::BTreeMap::new();
+    let mut out = alloc::collections::BTreeMap::new();
     for (id_b64, val) in obj {
         let val_b64 = val
             .as_str()
@@ -156,7 +159,7 @@ mod tests {
         let message = b"read did:web:files https://files/x";
         let chosen = [&shares[0], &shares[2]];
 
-        let mut nonces_by_id = std::collections::HashMap::new();
+        let mut nonces_by_id = crate::collections::HashMap::new();
         let mut commitments_obj = serde_json::Map::new();
         for share in &chosen {
             let round1_json = commit(&share.to_string()).expect("commit");

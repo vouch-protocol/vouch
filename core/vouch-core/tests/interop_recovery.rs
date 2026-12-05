@@ -6,6 +6,9 @@
 //! Also checks that what the Rust core splits, it recovers, with the same
 //! rules the vector pins.
 
+// Identity recovery (Shamir shares) is part of the std build only.
+#![cfg(feature = "std")]
+
 use serde_json::{json, Value};
 use std::fs;
 

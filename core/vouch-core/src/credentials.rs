@@ -5,6 +5,9 @@
 //! caller supplies the credential id and the validity window (the SDK/wrapper
 //! computes them); verification takes the current instant as a parameter.
 
+#[allow(unused_imports)]
+use crate::prelude::*;
+
 use serde_json::{json, Map, Value};
 
 use crate::data_integrity::{self, BuildProofOptions};
@@ -33,6 +36,7 @@ pub struct BuildCredentialOptions {
 /// Validate that `intent` carries the REQUIRED non-empty action/target/resource
 /// (Specification 5.4.1).
 pub fn validate_intent(intent: &Value) -> Result<()> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); intent);
     let obj = intent
         .as_object()
         .ok_or_else(|| CoreError::Json("intent must be an object".into()))?;
@@ -51,6 +55,7 @@ pub fn validate_intent(intent: &Value) -> Result<()> {
 
 /// Construct an unsigned Vouch Credential matching `buildVouchCredential`.
 pub fn build_vouch_credential(opts: &BuildCredentialOptions) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); opts);
     build_credential(opts, None)
 }
 
@@ -65,6 +70,7 @@ pub fn build_vouch_credential(opts: &BuildCredentialOptions) -> Result<Value> {
 /// `opts.delegation_chain` is a non-empty list (a grant names its parent one
 /// way, never both).
 pub fn build_sub_grant(opts: &BuildCredentialOptions, parent_grant_digest: &str) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); opts);
     build_credential(opts, Some(parent_grant_digest))
 }
 
@@ -76,6 +82,7 @@ pub fn sign_sub_grant(
     raw_private_seed: &[u8],
     proof_opts: &BuildProofOptions,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); opts);
     let cred = build_sub_grant(opts, parent_grant_digest)?;
     data_integrity::sign(&cred, raw_private_seed, proof_opts)
 }
@@ -139,6 +146,7 @@ pub fn sign_vouch_credential(
     raw_private_seed: &[u8],
     proof_opts: &BuildProofOptions,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); opts);
     let cred = build_vouch_credential(opts)?;
     data_integrity::sign(&cred, raw_private_seed, proof_opts)
 }
@@ -190,6 +198,7 @@ pub fn issuer_did(credential: &Value) -> Option<&str> {
 /// DID (the part before '#' equals the issuer DID). Applies to every member of
 /// a proof set.
 pub fn proof_bound_to_issuer(proof: &Value, issuer: &str) -> bool {
+    crate::nesting::deep_guard!(false; proof);
     let Some(p) = proof.as_object() else {
         return false;
     };
@@ -205,6 +214,7 @@ pub fn proof_bound_to_issuer(proof: &Value, issuer: &str) -> bool {
 /// Refuse a credential whose `credentialSubject.vouchVersion` is missing or
 /// not one of [`SUPPORTED_VOUCH_VERSIONS`].
 pub fn check_vouch_version(credential: &Value) -> Result<()> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let version = credential
         .get("credentialSubject")
         .and_then(|s| s.get("vouchVersion"));
@@ -225,6 +235,7 @@ pub fn check_vouch_version(credential: &Value) -> Result<()> {
 /// credential is for (Specification 5.4.1); relative names such as
 /// "reports/q3.txt" are valid, so no URI syntax is required.
 pub fn check_intent_resource(credential: &Value) -> Result<()> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let resource = credential
         .get("credentialSubject")
         .and_then(|s| s.get("intent"))
@@ -242,6 +253,7 @@ pub fn check_intent_resource(credential: &Value) -> Result<()> {
 /// "VerifiableCredential" and "VouchCredential", and `credentialSubject` and
 /// its `intent` are objects.
 pub fn check_envelope(credential: &Value) -> Result<()> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let ctx_ok = credential
         .get("@context")
         .and_then(|c| c.as_array())
@@ -391,6 +403,7 @@ pub fn verify(
     now_iso: &str,
     clock_skew_seconds: i64,
 ) -> Result<VerifyResult> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let opts = crate::delegation::ChainOptions::default();
     Ok(verify_explained(
         credential,
@@ -412,6 +425,7 @@ pub fn verify_with_roots(
     clock_skew_seconds: i64,
     trusted_roots: &[String],
 ) -> Result<VerifyResult> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let opts = crate::delegation::ChainOptions {
         trusted_roots: Some(trusted_roots),
         ..Default::default()
@@ -439,6 +453,7 @@ pub fn verify_explained(
     clock_skew_seconds: i64,
     opts: &crate::delegation::ChainOptions,
 ) -> Result<(VerifyResult, Option<String>)> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential, opts);
     verify_with_keys(
         credential,
         raw_public_key,
@@ -493,6 +508,7 @@ pub fn verify_with_keys(
     clock_skew_seconds: i64,
     opts: &crate::delegation::ChainOptions,
 ) -> Result<(VerifyResult, Option<String>)> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential, opts);
     check_clock_skew(clock_skew_seconds)?;
     if let Some(ml) = mldsa44_key {
         if ml.len() != crate::pq::MLDSA44_PUBLIC_LEN {
@@ -614,13 +630,13 @@ pub struct DidWebvhVerifyOutcome {
     /// The issuer's log: its latest versionId (remember it as the version
     /// seen for this DID), or why it was refused (then the proof is not
     /// valid).
-    pub log: std::result::Result<String, crate::did_webvh::DidWebvhError>,
+    pub log: core::result::Result<String, crate::did_webvh::DidWebvhError>,
     /// The logs of the grant issuers the delegation chain needed, by DID, as
     /// [`crate::did_webvh::LogSet::outcomes`] reports them (the issuer's own
     /// log is in `log`).
-    pub grant_logs: std::collections::BTreeMap<
+    pub grant_logs: alloc::collections::BTreeMap<
         String,
-        std::result::Result<String, crate::did_webvh::DidWebvhError>,
+        core::result::Result<String, crate::did_webvh::DidWebvhError>,
     >,
 }
 
@@ -697,6 +713,7 @@ pub fn verify_with_did_webvh_log(
     clock_skew_seconds: i64,
     opts: &crate::delegation::ChainOptions,
 ) -> Result<DidWebvhVerifyOutcome> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential, opts);
     check_clock_skew(clock_skew_seconds)?;
     parse_protocol_time_ns(now_iso)?;
     let issuer = issuer_did(credential)
@@ -750,6 +767,7 @@ pub fn verify_with_did_webvh_log(
 /// [`verify_request_json_with_clock`], with did:webvh logs checked against
 /// the system clock.
 pub fn verify_request_json(request: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     verify_request_json_with_clock(request, crate::did_webvh::LogClock::System)
 }
 
@@ -787,6 +805,7 @@ pub fn verify_request_json_with_clock(
     request: &Value,
     clock: crate::did_webvh::LogClock,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     use crate::did_webvh::{base64_decode, grant_log_json, read_chain_request, request_object};
 
     let mut allowed = vec![
@@ -899,6 +918,7 @@ fn proof_shape_verifies(
 /// valid, and neither is a proof past its own `expires`. Errors on a missing
 /// or malformed time and on a skew outside 0..120 seconds.
 pub fn verify_temporal(credential: &Value, now_iso: &str, clock_skew_seconds: i64) -> Result<bool> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let skew = check_clock_skew(clock_skew_seconds)?;
     let obj = credential
         .as_object()
@@ -943,6 +963,9 @@ pub fn verify_temporal(credential: &Value, now_iso: &str, clock_skew_seconds: i6
     Ok(true)
 }
 
+// What the no_std depth guard checks in the JSON these types carry.
+crate::nesting::nested_fields!(BuildCredentialOptions; intent, delegation_chain, credential_status);
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -984,6 +1007,10 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(
+        not(feature = "std"),
+        ignore = "member order follows insertion only with std"
+    )]
     fn sub_grant_names_its_parent_one_way_only() {
         let digest = "uEiCJcGBDXiN3XLgg5yQXBbX0UV019vMoX1n9_Ttuka1VAQ";
         let sub = build_sub_grant(&opts(), digest).unwrap();
@@ -1322,6 +1349,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn every_proof_shape_through_one_verifier() {
         use crate::delegation::ChainOptions;
         let seed = [5u8; 32];

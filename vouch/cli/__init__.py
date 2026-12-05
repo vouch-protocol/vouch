@@ -3544,6 +3544,7 @@ def cmd_run(args) -> int:
     including the Vouch Protocol key store.
     """
     from vouch.tools import fence
+    from vouch.tools import kernel_enforce
 
     command = list(args.agent_command)
     if command and command[0] == "--":
@@ -3565,18 +3566,69 @@ def cmd_run(args) -> int:
         system_paths=not args.no_system_paths,
         allow_local_services=args.allow_local_services,
     )
+    kernel = None
     try:
+        if args.grant and not args.grant_issuer and not args.grant_any_issuer:
+            print(
+                "vouch run: --grant needs --grant-issuer DID, the DID that must have issued "
+                "the root grant; for a grant you signed yourself, pass --grant-any-issuer",
+                file=sys.stderr,
+            )
+            return fence.EXIT_LAUNCHER_ERROR
+        if args.grant:
+            if not args.grant_issuer:
+                print(
+                    "vouch run: the grant's issuer is not pinned (--grant-any-issuer): "
+                    "a grant from anyone is accepted",
+                    file=sys.stderr,
+                )
+            kernel = kernel_enforce.plan_kernel(
+                kernel_enforce.load_grant_file(args.grant),
+                trusted_issuer=args.grant_issuer,
+                check_status=not args.grant_offline,
+            )
+        elif (
+            args.audit
+            or args.kernel_optional
+            or args.grant_offline
+            or args.allow_privileged_agent
+            or args.grant_without_landlock
+            or args.grant_issuer
+            or args.grant_any_issuer
+        ):
+            print(
+                "vouch run: --audit, --kernel-optional, --grant-offline, --grant-issuer, "
+                "--grant-any-issuer, --allow-privileged-agent and --grant-without-landlock "
+                "need --grant",
+                file=sys.stderr,
+            )
+            return fence.EXIT_LAUNCHER_ERROR
         if args.plan:
             plan = fence.plan_fence(command, policy)
-            print(json.dumps(plan.to_dict(), indent=2, sort_keys=True))
+            out = plan.to_dict()
+            if kernel is not None:
+                out["kernel"] = kernel.to_dict()
+            print(json.dumps(out, indent=2, sort_keys=True))
             return 0
+        helper = kernel_enforce.find_helper(args.ebpf_helper) if kernel is not None else None
         return fence.run_fenced(
             command,
             policy,
             allow_unfenced=args.allow_unfenced,
             report_path=args.report,
+            kernel=kernel,
+            kernel_helper=helper,
+            audit_path=args.audit,
+            require_kernel=not args.kernel_optional,
+            allow_privileged_agent=args.allow_privileged_agent,
+            allow_grant_without_landlock=args.grant_without_landlock,
+            grant_file=args.grant,
+            allow_any_grant_issuer=args.grant_any_issuer,
             notice=lambda message: print(f"vouch run: {message}", file=sys.stderr),
         )
+    except kernel_enforce.KernelRefusedError as e:
+        print(f"vouch run: the grant was refused: {e}", file=sys.stderr)
+        return fence.EXIT_LAUNCHER_ERROR
     except fence.FenceCommandNotFoundError as e:
         print(f"vouch run: {e}", file=sys.stderr)
         return fence.EXIT_NOT_FOUND
@@ -3590,7 +3642,7 @@ def cmd_run(args) -> int:
             )
         return fence.EXIT_CANNOT_START
     except fence.FenceUnavailableError as e:
-        if "--allow-local-services" in str(e):
+        if str(e).startswith("kernel") or "--allow-local-services" in str(e):
             print(f"vouch run: {e}", file=sys.stderr)
         else:
             print(f"vouch run: {e}. Pass --allow-unfenced to run without one.", file=sys.stderr)
@@ -4475,6 +4527,78 @@ def main(argv: "list[str] | None" = None) -> int:
         "--plan",
         action="store_true",
         help="Print the fence that would be applied, then exit without running",
+    )
+    p_run.add_argument(
+        "--grant",
+        metavar="FILE",
+        help=(
+            "Signed grant (or grant chain, root first) whose kernelScope the kernel "
+            "enforces on the agent's whole process tree"
+        ),
+    )
+    p_run.add_argument(
+        "--grant-issuer",
+        dest="grant_issuer",
+        metavar="DID",
+        help=(
+            "The DID that must have issued the root grant; needed with --grant unless "
+            "--grant-any-issuer is given"
+        ),
+    )
+    p_run.add_argument(
+        "--grant-any-issuer",
+        dest="grant_any_issuer",
+        action="store_true",
+        help=(
+            "With --grant, accept a root grant from any issuer and a grant file the agent "
+            "could change (for a grant you signed for this run alone); the report says "
+            "issuerPinned: false"
+        ),
+    )
+    p_run.add_argument(
+        "--audit",
+        metavar="FILE",
+        help="Write every kernel allow and deny decision as JSON lines (outside the fence)",
+    )
+    p_run.add_argument(
+        "--kernel-optional",
+        dest="kernel_optional",
+        action="store_true",
+        help=(
+            "With --grant, run even when the kernel cannot enforce all of the grant "
+            "(by default vouch run then refuses to start)"
+        ),
+    )
+    p_run.add_argument(
+        "--grant-offline",
+        dest="grant_offline",
+        action="store_true",
+        help="Do not check the grant's revocation status (for a machine with no network)",
+    )
+    p_run.add_argument(
+        "--allow-privileged-agent",
+        dest="allow_privileged_agent",
+        action="store_true",
+        help=(
+            "With --grant, run even as administrator or with capabilities; kernel rules "
+            "cannot hold back such an agent"
+        ),
+    )
+    p_run.add_argument(
+        "--grant-without-landlock",
+        dest="grant_without_landlock",
+        action="store_true",
+        help=(
+            "With --grant and --allow-unfenced, run even where Landlock is unavailable; "
+            "without the BPF security programs nothing then keeps the agent out of the "
+            "user's other processes"
+        ),
+    )
+    p_run.add_argument(
+        "--ebpf-helper",
+        dest="ebpf_helper",
+        metavar="CMD",
+        help="Command for the vouch-ebpf helper (default: $VOUCH_EBPF_HELPER, then vouch-ebpf on PATH)",
     )
     p_run.add_argument(
         "agent_command",

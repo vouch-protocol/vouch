@@ -20,6 +20,9 @@
 //! runs. This is a line-for-line port of the Python reference
 //! (`vouch/mldsa_check.py`); Go and TypeScript follow the same steps.
 
+#[allow(unused_imports)]
+use crate::prelude::*;
+
 use sha3::digest::{ExtendableOutput, Update, XofReader};
 use zeroize::{Zeroize, Zeroizing};
 
@@ -64,16 +67,27 @@ fn bit_reverse_8(mut m: u32) -> u32 {
 }
 
 /// zetas[m] = 1753^brv8(m) mod q, where 1753 is the 512th root of unity FIPS 204 uses.
+fn compute_zetas() -> Poly {
+    let mut z = [0u32; N];
+    for (m, slot) in z.iter_mut().enumerate() {
+        *slot = pow_mod(1753, bit_reverse_8(m as u32));
+    }
+    z
+}
+
+/// Computed once per process with `std`.
+#[cfg(feature = "std")]
 fn zetas() -> &'static Poly {
     use std::sync::OnceLock;
     static ZETAS: OnceLock<Poly> = OnceLock::new();
-    ZETAS.get_or_init(|| {
-        let mut z = [0u32; N];
-        for (m, slot) in z.iter_mut().enumerate() {
-            *slot = pow_mod(1753, bit_reverse_8(m as u32));
-        }
-        z
-    })
+    ZETAS.get_or_init(compute_zetas)
+}
+
+/// Without `std` there is no once-cell that works on every board (the
+/// Cortex-M0+ has no atomic compare-and-swap), so the table is computed per call.
+#[cfg(not(feature = "std"))]
+fn zetas() -> Poly {
+    compute_zetas()
 }
 
 fn n_inverse() -> u32 {
@@ -189,25 +203,18 @@ fn same_bytes(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
-/// Whether `secret_key` is the ML-DSA-44 private key of `public_key`.
-///
-/// Both are the raw FIPS 204 encodings. Returns false for any length, range or
-/// value that key generation could not have produced; never panics for bad
-/// bytes. The secret parts it unpacks are wiped from memory before it returns.
-pub fn mldsa44_keys_match(public_key: &[u8], secret_key: &[u8]) -> bool {
-    if public_key.len() != PUBLIC_KEY_BYTES || secret_key.len() != SECRET_KEY_BYTES {
-        return false;
-    }
-
+/// The public key and the packed t0 a secret key's parts give, or None when
+/// a coefficient is out of range. The secret parts unpacked here are wiped.
+#[allow(clippy::type_complexity)]
+fn derive(secret_key: &[u8]) -> Option<(Vec<u8>, Zeroizing<Vec<u8>>)> {
     let rho = &secret_key[0..32];
-    let tr = &secret_key[64..128];
     let mut offset = 128;
     let mut s_polys: Zeroizing<Vec<Poly>> = Zeroizing::new(vec![[0u32; N]; L_COLS + K_ROWS]);
     let mut fields: Zeroizing<Poly> = Zeroizing::new([0u32; N]);
     for poly in s_polys.iter_mut() {
         unpack(&secret_key[offset..offset + 96], 3, &mut fields[..]);
         if fields.iter().any(|&f| f > 2 * ETA) {
-            return false;
+            return None;
         }
         for (coefficient, &f) in poly.iter_mut().zip(fields.iter()) {
             *coefficient = (ETA + Q - f) % Q;
@@ -215,7 +222,6 @@ pub fn mldsa44_keys_match(public_key: &[u8], secret_key: &[u8]) -> bool {
         offset += 96;
     }
     let (s1, s2) = s_polys.split_at(L_COLS);
-    let saved_t0 = &secret_key[offset..];
 
     let mut s1_hat: Zeroizing<Vec<Poly>> = Zeroizing::new(s1.to_vec());
     for p in s1_hat.iter_mut() {
@@ -252,9 +258,28 @@ pub fn mldsa44_keys_match(public_key: &[u8], secret_key: &[u8]) -> bool {
         pack(&t0_fields[..], 13, &mut t0_bytes);
     }
 
-    if public_key[..32] != *rho || public_key[32..] != t1_bytes[..] {
+    let mut public = Vec::with_capacity(PUBLIC_KEY_BYTES);
+    public.extend_from_slice(rho);
+    public.extend_from_slice(&t1_bytes);
+    Some((public, t0_bytes))
+}
+
+/// Whether `secret_key` is the ML-DSA-44 private key of `public_key`.
+///
+/// Both are the raw FIPS 204 encodings. Returns false for any length, range or
+/// value that key generation could not have produced; never panics for bad
+/// bytes. The secret parts it unpacks are wiped from memory before it returns.
+pub fn mldsa44_keys_match(public_key: &[u8], secret_key: &[u8]) -> bool {
+    if public_key.len() != PUBLIC_KEY_BYTES || secret_key.len() != SECRET_KEY_BYTES {
         return false;
     }
+    let Some((computed, t0_bytes)) = derive(secret_key) else {
+        return false;
+    };
+    if computed != public_key {
+        return false;
+    }
+    let tr = &secret_key[64..128];
     let mut computed_tr = [0u8; 64];
     let mut hasher = sha3::Shake256::default();
     hasher.update(public_key);
@@ -262,7 +287,18 @@ pub fn mldsa44_keys_match(public_key: &[u8], secret_key: &[u8]) -> bool {
     if computed_tr[..] != *tr {
         return false;
     }
-    same_bytes(&t0_bytes, saved_t0)
+    same_bytes(&t0_bytes, &secret_key[128 + 96 * (L_COLS + K_ROWS)..])
+}
+
+/// The ML-DSA-44 public key that belongs to `secret_key`, recomputed as
+/// [`mldsa44_keys_match`] checks it, or None when the bytes are not a secret
+/// key generation could have produced.
+pub fn mldsa44_public_from_secret(secret_key: &[u8]) -> Option<Vec<u8>> {
+    if secret_key.len() != SECRET_KEY_BYTES {
+        return None;
+    }
+    let (public, _) = derive(secret_key)?;
+    mldsa44_keys_match(&public, secret_key).then_some(public)
 }
 
 #[cfg(test)]
@@ -288,6 +324,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn fresh_keys_match() {
         for _ in 0..10 {
             let (pk, sk) = pair();
@@ -314,6 +351,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn another_keys_private_half_is_refused() {
         let (pk, sk) = pair();
         let (other_pk, other_sk) = pair();
@@ -322,6 +360,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn damage_anywhere_but_k_is_refused_every_time() {
         let (pk, sk) = pair();
         // rho, rho end, tr, tr end, s1, s1 end, s2, s2 end, t0, t0 middle, t0 end.
@@ -339,6 +378,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn every_byte_but_k_is_checked() {
         // One flipped bit in each byte of rho, tr, s1, s2 and t0.
         let (pk, sk) = pair();
@@ -352,6 +392,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn k_is_the_signing_seed_and_any_k_is_a_working_key() {
         let (pk, sk) = pair();
         assert!(mldsa44_keys_match(&pk, &flip(&sk, 40, 0xFF)));
@@ -361,6 +402,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn public_key_damage_is_refused() {
         let (pk, sk) = pair();
         for where_ in [0, 31, 32, 700, PUBLIC_KEY_BYTES - 1] {
@@ -373,6 +415,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn out_of_range_secret_coefficient_is_refused() {
         let (pk, sk) = pair();
         let mut damaged = sk.clone();

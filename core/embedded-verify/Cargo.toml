@@ -1,0 +1,20 @@
+[package]
+name = "vouch-core-embedded-verify"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "Size probe: the smallest Vouch Protocol credential check, linked for a microcontroller (no_std)."
+license = "Apache-2.0"
+
+[dependencies]
+vouch-core = { path = "../vouch-core", default-features = false, features = ["alloc"] }
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+opt-level = "s"
+lto = true
+codegen-units = 1
+debug = false

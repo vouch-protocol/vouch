@@ -15,6 +15,9 @@
 //! regenerate (scripts/gen_robotics_call.py) rather than editing the table
 //! by hand.
 
+#[allow(unused_imports)]
+use crate::prelude::*;
+
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::Value;
 use zeroize::Zeroizing;
@@ -369,6 +372,7 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
             "json: input is larger than {limit} bytes"
         )));
     }
+    crate::nesting::check_text(request_json.as_bytes())?;
     let req_value: Value =
         serde_json::from_str(request_json).map_err(|e| CoreError::Json(format!("json: {e}")))?;
     if !req_value.is_object() {

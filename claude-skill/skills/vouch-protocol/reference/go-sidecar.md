@@ -279,7 +279,7 @@ docker run --rm -p 127.0.0.1:8877:8877 \
   -e VOUCH_SIDECAR_TOKEN -e VOUCH_POLICY=/home/vouch/vouch-policy.json \
   -v "$HOME/.vouch/keys:/home/vouch/.vouch/keys:ro" \
   -v "$PWD/vouch-policy.json:/home/vouch/vouch-policy.json:ro" \
-  ghcr.io/vouch-protocol/sidecar:0.4.0 --host 0.0.0.0
+  ghcr.io/vouch-protocol/sidecar:0.6.0 --host 0.0.0.0
 ```
 
 Inside a container the sidecar listens on all addresses for the port mapping to
@@ -393,7 +393,17 @@ decision := guard.Check(credential, signer.GuardCall{Action: "read", Resource: r
 ```
 
 A call whose mTLS peer is not the workload the agent bound itself to is
-refused with `untrusted issuer` and a fixed detail. The shared vectors are
+refused with `untrusted issuer` and a fixed detail.
+
+For an HTTP server, `spiffe.NewPeerReader(spiffe.PeerOptions{TrustDomains, Bundles})`
+builds a reader (it refuses to build without a bundle for every trust domain).
+`reader.PeerFromRequest(r)` verifies the certificates the client presented
+(`r.TLS.PeerCertificates`) against the bundle of the leaf's own trust domain, so
+it works with go-spiffe's `tlsconfig.MTLSServerConfig` as well as `crypto/tls`
+client verification. `reader.CallFromRequest(r, call)` puts the peer on a
+`GuardCall`, replacing any value already there. A header, two SPIFFE URI SANs, a
+CA leaf, a certificate from another domain's CA or a trust domain outside the
+list gives no peer. The shared vectors are
 `test-vectors/spiffe/binding.json` and `test-vectors/spiffe/svid-chains.json`.
 
 With `--otel-endpoint`, the sidecar's span for each signing request carries
@@ -407,5 +417,5 @@ same attribute names as the Python and TypeScript SDKs.
 | `signer` | Credential issuance and verification (Ed25519 and the post-quantum proof set) |
 | `signer.NewStatusList`, etc. | BitstringStatusList primitives |
 | `cmd/vouch-sidecar` | HTTP daemon entrypoint |
-| `spiffe` | The SPIFFE bridge: SVID checks, bindings, `PeerID`, a guard peer check |
+| `spiffe` | The SPIFFE bridge: SVID checks, bindings, `PeerID`, `NewPeerReader`, a guard peer check |
 | `internal/core` | The cgo bridge to the Rust core |

@@ -50,7 +50,10 @@
 //! Anything else carries `links` as its `delegationChain`. Hand the delegatee
 //! of a new sub-grant [`grant_chain`]`(parent, sub_grant)`.
 
-use std::fmt;
+#[allow(unused_imports)]
+use crate::prelude::*;
+
+use core::fmt;
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use serde_json::{json, Map, Value};
@@ -94,7 +97,7 @@ impl fmt::Display for GrantDigestError {
     }
 }
 
-impl std::error::Error for GrantDigestError {}
+impl core::error::Error for GrantDigestError {}
 
 impl From<GrantDigestError> for CoreError {
     fn from(e: GrantDigestError) -> Self {
@@ -113,7 +116,7 @@ impl fmt::Display for GrantChainError {
     }
 }
 
-impl std::error::Error for GrantChainError {}
+impl core::error::Error for GrantChainError {}
 
 impl From<GrantChainError> for CoreError {
     fn from(e: GrantChainError) -> Self {
@@ -133,6 +136,7 @@ fn refused(msg: impl Into<String>) -> GrantChainError {
 ///
 /// Errors when the grant is not a JSON object.
 pub fn grant_digest(grant: &Value) -> Result<String, GrantDigestError> {
+    crate::nesting::deep_guard!(Err(GrantDigestError(crate::nesting::TOO_DEEP.into())); grant);
     if !grant.is_object() {
         return Err(GrantDigestError("a grant must be a JSON object".into()));
     }
@@ -166,6 +170,7 @@ fn subject_of(grant: &Value) -> Option<&Map<String, Value>> {
 /// `subject` is the credential's `credentialSubject`; anything that is not an
 /// object carries no binding fields.
 pub fn binding_fields_problem(subject: &Value) -> Option<&'static str> {
+    crate::nesting::deep_guard!(Some(crate::nesting::TOO_DEEP); subject);
     // Anything that is not an object carries no binding fields.
     let subject = subject.as_object()?;
     let digest = subject.get(PARENT_GRANT_DIGEST);
@@ -266,6 +271,7 @@ fn binding_failure(chain: &[Value]) -> Option<(usize, &'static str)> {
 /// `replicaOf`) anywhere but in the last link is `replica_chain_too_long` (a
 /// replica cannot hand its authority on).
 pub fn chain_binding_problem(chain: &[Value]) -> Option<&'static str> {
+    crate::nesting::deep_guard!(Some(crate::nesting::TOO_DEEP); chain);
     binding_failure(chain)
         .or_else(|| replica_failure(chain))
         .map(|(_, reason)| reason)
@@ -273,6 +279,7 @@ pub fn chain_binding_problem(chain: &[Value]) -> Option<&'static str> {
 
 /// True when a grant's intent marks it as a replica grant (`replicaOf`).
 pub fn is_replica_grant(grant: &Value) -> bool {
+    crate::nesting::deep_guard!(false; grant);
     subject_of(grant)
         .and_then(|s| s.get("intent"))
         .and_then(Value::as_object)
@@ -315,6 +322,7 @@ fn replica_failure(chain: &[Value]) -> Option<(usize, &'static str)> {
 /// `"credential {i}: {reason}"`. (The reference's last rule, a credential with
 /// no JCS form, cannot arise here: every `serde_json::Value` has one.)
 pub fn presented_chain_problem(credentials: &[Value]) -> Option<(usize, &'static str)> {
+    crate::nesting::deep_guard!(Some((0, crate::nesting::TOO_DEEP)); credentials);
     for (i, cred) in credentials.iter().enumerate() {
         if !cred.is_object() {
             return Some((i, REASON_MALFORMED));
@@ -367,6 +375,7 @@ fn embedded_chain(grant: &Value) -> &[Value] {
 /// True when an intent names a delegatee (a non-empty string), so what is
 /// signed with it is a grant.
 pub fn is_grant_intent(intent: &Value) -> bool {
+    crate::nesting::deep_guard!(false; intent);
     intent
         .get("delegatee")
         .and_then(Value::as_str)
@@ -385,6 +394,7 @@ pub fn is_grant_intent(intent: &Value) -> bool {
 /// names a parent grant without its ancestors, embeds a chain that is not a
 /// list of links carrying grants, or is neither an object nor an array.
 pub fn parent_grants(parent: &Value) -> Result<Vec<Value>, GrantChainError> {
+    crate::nesting::deep_guard!(Err(GrantChainError(crate::nesting::TOO_DEEP.into())); parent);
     match parent {
         Value::Object(_) => {
             let subject = subject_of(parent);
@@ -493,6 +503,7 @@ fn link_for(grant: &Value, intent: &Value) -> Result<Value, GrantChainError> {
 /// the ones it embeds, or a link it embeds names another issuer or subject
 /// than its grant.
 pub fn chain_links(grants: &[Value], intent: &Value) -> Result<Vec<Value>, GrantChainError> {
+    crate::nesting::deep_guard!(Err(GrantChainError(crate::nesting::TOO_DEEP.into())); grants, intent);
     for grant in grants {
         intent_of(grant)?;
     }
@@ -733,6 +744,7 @@ pub(crate) fn py_repr_str(s: &str) -> String {
 ///
 /// Errors: the first rule the chain breaks.
 pub fn check_grant_chain(grants: &[Value], intent: &Value) -> Result<Vec<Value>, GrantChainError> {
+    crate::nesting::deep_guard!(Err(GrantChainError(crate::nesting::TOO_DEEP.into())); grants, intent);
     for (j, grant) in grants.iter().enumerate() {
         intent_of(grant)?;
         if !truthy(grant.get("issuer"))
@@ -824,6 +836,7 @@ pub fn check_grant_chain(grants: &[Value], intent: &Value) -> Result<Vec<Value>,
 ///
 /// Errors when `grants` is empty.
 pub fn chain_capability(grants: &[Value], include_time: bool) -> Result<Value, GrantChainError> {
+    crate::nesting::deep_guard!(Err(GrantChainError(crate::nesting::TOO_DEEP.into())); grants);
     let mut effective: Option<Value> = None;
     for grant in grants {
         let view = delegation::capability_view(grant, include_time);
@@ -847,6 +860,7 @@ pub fn chain_capability(grants: &[Value], include_time: bool) -> Result<Value, G
 /// delegatee of the last parent grant, or is not bound to it, or the chain
 /// itself breaks a rule of [`check_grant_chain`].
 pub fn grant_chain(parent: &Value, grant: &Value) -> Result<Vec<Value>, GrantChainError> {
+    crate::nesting::deep_guard!(Err(GrantChainError(crate::nesting::TOO_DEEP.into())); parent, grant);
     let mut grants = parent_grants(parent)?;
     if !grant.is_object() {
         return Err(refused("grant must be a signed grant (a dict)"));
@@ -878,6 +892,7 @@ pub fn grant_chain(parent: &Value, grant: &Value) -> Result<Vec<Value>, GrantCha
 /// "type" marks the refusals the reference raises as a TypeError (a value of
 /// the wrong kind).
 pub fn rules_json(request: &Value) -> crate::error::Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let arg = |name: &str| request.get(name).unwrap_or(&Value::Null);
     let list = |name: &str| -> Vec<Value> { arg(name).as_array().cloned().unwrap_or_default() };
     let chain_error = |e: GrantChainError| {
@@ -1179,7 +1194,7 @@ mod tests {
             Some((1, REASON_MALFORMED))
         );
         assert_eq!(
-            presented_chain_problem(std::slice::from_ref(&bad)),
+            presented_chain_problem(core::slice::from_ref(&bad)),
             Some((0, REASON_MALFORMED))
         );
         // Credentials without a binding are read as before.
@@ -1388,6 +1403,10 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(
+        not(feature = "std"),
+        ignore = "member order follows insertion only with std"
+    )]
     fn grant_chains_for_signing() {
         let g = flat3();
         let leaf_intent = json!({"action": "read", "target": "t", "resource": "https://x/a"});
@@ -1792,7 +1811,7 @@ mod tests {
         let leaf = json!({"action": "read", "target": "t", "resource": "https://x/a"});
         let mut root = grant("did:web:root", "did:web:a", json!({}));
         root["issuer"] = json!({"id": "did:web:root", "name": "Root"});
-        let links = check_grant_chain(std::slice::from_ref(&root), &leaf).unwrap();
+        let links = check_grant_chain(core::slice::from_ref(&root), &leaf).unwrap();
         assert_eq!(links[0]["issuer"], json!("did:web:root"));
         assert_eq!(links[0]["parentCredential"], root);
         assert_eq!(chain_binding_problem(&links), None);
@@ -1800,7 +1819,7 @@ mod tests {
         let mut odd = root.clone();
         odd["issuer"] = json!(42);
         assert_eq!(
-            chain_links(std::slice::from_ref(&odd), &leaf).unwrap()[0]["issuer"],
+            chain_links(core::slice::from_ref(&odd), &leaf).unwrap()[0]["issuer"],
             json!("")
         );
     }

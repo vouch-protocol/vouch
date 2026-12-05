@@ -11,10 +11,13 @@
  * starts. A resolver reads every entry, checks every hash and signature, and
  * uses the last entry's `state` as the DID document.
  *
- * Mirrors `vouch/did_webvh.py`, the Python reference, rule for rule. The shared
- * cases in test-vectors/did-webvh are the contract: every refusal has a stable
- * code and a fixed text, and the same log gets the same answer in every
- * language.
+ * The DID syntax and every log rule run in the Rust core (`parseDidWebvh`,
+ * `verifyDidWebvhLog`), the reference's rules. This module keeps the host's
+ * jobs: fetching the log, the deadline, the record of the highest version
+ * seen, the cache of verified states, and creating a new DID's first entry.
+ * The shared cases in test-vectors/did-webvh are the contract: every refusal
+ * has a stable code and a fixed text, and the same log gets the same answer
+ * in every language.
  *
  * What is supported: `"method": "did:webvh:1.0"` logs with SHA-256 multihashes
  * and `eddsa-jcs-2022` log proofs; the full DID syntax with A-label domains, a
@@ -65,7 +68,7 @@
  * entry. Log proofs are checked with the Data Integrity signing input
  * (`hashData`) and strict Ed25519 only, never with `verifyProof`, which also
  * accepts an older signing input. When resolving, the deadline is checked
- * before each entry, so a large log cannot run past it.
+ * before and after the core verifies the log.
  *
  * Mistakes by the caller (a wrong argument type, two queries at once, bad
  * limits) throw a plain `TypeError` or `RangeError`, never a `DidWebvhError`.
@@ -73,16 +76,17 @@
 
 import * as crypto from 'crypto';
 
-import { decodeEd25519ProofValue, hashData, verifyEd25519Strict } from './data-integrity';
+import { core, coreMessage, stripKind, toJsonText } from './core';
+import { hashData } from './data-integrity';
 import { canonicalize } from './jcs';
-import { b58decode, b58encode, decode as decodeMultikey, encodeEd25519Public } from './multikey';
-import { isWellFormedText, nestingTooDeep, parsePyJson, pyKeys, PyFloat, PyRepeatedMember } from './pycompat';
+import { b58encode, encodeEd25519Public } from './multikey';
+import { isWellFormedText } from './pycompat';
 import { DEFAULT_FETCH_TIMEOUT_MS, safeFetchBytes, SafeFetchError } from './safe-fetch';
-import { dateToNs, isProtocolTime, parseProtocolTimeNs, resolveNowNs } from './timefmt';
+import { dateToNs, resolveNowNs } from './timefmt';
 
 type Obj = Record<string, unknown>;
 
-/** Every did:webvh DID starts with this, colon included. */
+/** The did:webvh prefix. */
 export const DID_WEBVH_PREFIX = 'did:webvh:';
 /** The only method version accepted. */
 export const DID_WEBVH_METHOD = 'did:webvh:1.0';
@@ -175,19 +179,12 @@ function invalid(text: string, entry: number | null = null): DidWebvhError {
   return new DidWebvhError('invalidDid', text, entry);
 }
 
-function hasOwn(obj: object, key: string): boolean {
-  return Object.prototype.hasOwnProperty.call(obj, key);
-}
-
 function isObj(value: unknown): value is Obj {
-  return value !== null && typeof value === 'object' && !Array.isArray(value) && !(value instanceof PyFloat);
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
-
-// Strict UTF-8 that keeps a leading U+FEFF, as Python's decoder does.
-const UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 // ---------------------------------------------------------------------------
-// The DID: syntax and the DID-to-HTTPS transformation (spec 3.3, 3.4)
+// The DID: syntax and the DID-to-HTTPS transformation (spec 3.3, 3.4), in the core
 // ---------------------------------------------------------------------------
 
 /** A did:webvh DID, split into its parts. */
@@ -204,159 +201,28 @@ export interface DidWebvhParts {
   path: string[];
 }
 
-const SCID_RE = /^[1-9A-HJ-NP-Za-km-z]{46}$/;
-const DOMAIN_CHARS = /^(?:[A-Za-z0-9.-]|%[0-9A-Fa-f]{2})+$/;
-const SEGMENT_CHARS = /^(?:[A-Za-z0-9._-]|%[0-9A-Fa-f]{2})+$/;
-const ESCAPE = /%([0-9A-Fa-f]{2})/g;
-const PORT_RE = /^[1-9][0-9]{0,4}$/;
-const LDH = /^(?!-)[A-Za-z0-9-]{1,63}(?<!-)$/;
-const HEX_LABEL = /^0[xX][0-9A-Fa-f]*$/;
-const UNRESERVED = new Set(
-  [...'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~'].map((c) => c.charCodeAt(0))
-);
-// Unicode White_Space, written out so every language uses the same set.
-const WHITESPACE = new Set<number>([
-  0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x20, 0x85, 0xa0, 0x1680,
-  0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200a,
-  0x2028, 0x2029, 0x202f, 0x205f, 0x3000,
-]);
-
-/** Percent-decode `text` exactly once (every `%` already starts a valid escape). */
-function decodeOnce(text: string): Uint8Array {
-  const out: number[] = [];
-  for (let i = 0; i < text.length; ) {
-    if (text[i] === '%') {
-      out.push(parseInt(text.slice(i + 1, i + 3), 16));
-      i += 3;
-    } else {
-      out.push(text.charCodeAt(i));
-      i += 1;
-    }
-  }
-  return Uint8Array.from(out);
-}
-
-const UINT64_MAX = (1n << 64n) - 1n;
-
-/**
- * A number the way C's `strtoul(.., 0)` reads one inside `inet_aton` ("0x"
- * hex, a leading "0" octal, else decimal), up to 2^64 - 1. Null when it is
- * not one.
- */
-function cNumber(part: string): bigint | null {
-  let digits: string;
-  let pattern: RegExp;
-  let prefix: string;
-  if (part.startsWith('0x') || part.startsWith('0X')) {
-    digits = part.slice(2);
-    pattern = /^[0-9A-Fa-f]+$/;
-    prefix = '0x';
-  } else if (part.length > 1 && part.startsWith('0')) {
-    digits = part.slice(1);
-    pattern = /^[0-7]+$/;
-    prefix = '0o';
-  } else {
-    digits = part;
-    pattern = /^[0-9]+$/;
-    prefix = '';
-  }
-  if (!pattern.test(digits)) return null;
-  const value = BigInt(prefix + digits);
-  return value <= UINT64_MAX ? value : null;
-}
-
-/** True when `host` is an IPv4 address in any form `inet_aton` accepts. */
-function isInetAtonAddress(host: string): boolean {
-  const parts = host.split('.');
-  if (parts.length === 0 || parts.length > 4) return false;
-  const values: bigint[] = [];
-  for (const part of parts) {
-    const value = cNumber(part);
-    if (value === null) return false;
-    values.push(value);
-  }
-  if (values.slice(0, -1).some((v) => v > 255n)) return false;
-  return values[values.length - 1] < 1n << BigInt(8 * (5 - parts.length));
-}
-
-/** The host and port of the domain component (spec 3.3, "webvh-domain"). */
-function parseDomain(component: string): [string, number | null] {
-  if (!DOMAIN_CHARS.test(component)) throw invalid('the domain holds a character a did:webvh domain cannot');
-  const colons: number[] = [];
-  for (const m of component.matchAll(ESCAPE)) {
-    if (m[1].toLowerCase() === '3a') colons.push(m.index as number);
-  }
-  let port: number | null = null;
-  if (colons.length > 1) throw invalid('the domain has more than one port separator');
-  if (colons.length === 1) {
-    const portText = component.slice(colons[0] + 3);
-    if (!/^[0-9]+$/.test(portText)) throw invalid('a percent-encoded colon may only come before the port');
-    if (!PORT_RE.test(portText) || Number(portText) > 65535) {
-      throw invalid('the port must be 1 to 65535, with no leading zero');
-    }
-    port = Number(portText);
-    component = component.slice(0, colons[0]);
-  }
-  const rawLabels = component.split('.');
-  if (rawLabels.some((label) => !label)) throw invalid('a did:webvh domain label is empty');
-  if (rawLabels.length < 2) throw invalid('a did:webvh domain needs at least two labels');
-  const decoded = decodeOnce(component);
-  if (decoded.some((b) => b >= 0x80)) {
-    try {
-      UTF8.decode(decoded);
-    } catch {
-      throw invalid('the domain does not decode to UTF-8 text');
-    }
-    throw fail('unsupported', 'internationalized domains must be written in their A-label (xn--) form');
-  }
-  const host = UTF8.decode(decoded);
-  const labels = host.split('.');
-  if (labels.some((label) => !label)) throw invalid('a did:webvh domain label is empty');
-  if (!labels.every((label) => LDH.test(label))) {
-    throw invalid(
-      'a domain label must be 1 to 63 letters, digits or hyphens, not starting or ending with a hyphen'
-    );
-  }
-  if (host.length > 253) throw invalid('the domain is longer than 253 characters');
-  const last = labels[labels.length - 1];
-  if (/^[0-9]+$/.test(last) || HEX_LABEL.test(last) || isInetAtonAddress(host)) {
-    throw invalid('the domain is an IP address, not a domain name');
-  }
-  if (last.toLowerCase() === 'localhost') throw invalid('localhost is not a did:webvh domain');
-  return [host.toLowerCase(), port];
-}
-
-/** One path segment, percent-decoded once (spec 3.3, "webvh-path-segment"). */
-function parseSegment(segment: string): string {
-  if (!segment) throw invalid('a did:webvh path segment is empty');
-  if (!SEGMENT_CHARS.test(segment)) throw invalid('a did:webvh path segment holds a character it cannot');
-  let decoded: string;
-  try {
-    decoded = UTF8.decode(decodeOnce(segment));
-  } catch {
-    throw invalid('a did:webvh path segment does not decode to UTF-8 text');
-  }
-  if (decoded === '.' || decoded === '..') throw invalid('a did:webvh path segment is . or ..');
-  const points = Array.from(decoded, (ch) => ch.codePointAt(0) as number);
-  if (points.some((c) => c === 0x2f || c === 0x5c || c < 0x20 || c === 0x7f)) {
-    throw invalid('a did:webvh path segment holds /, \\ or a control character');
-  }
-  if (WHITESPACE.has(points[0]) || WHITESPACE.has(points[points.length - 1])) {
-    throw invalid('a did:webvh path segment begins or ends with whitespace');
-  }
-  return decoded;
+/** The core's reading of a DID: its parts and log URL, or the refusal. */
+function parsed(did: unknown): DidWebvhParts & { url: string } {
+  if (typeof did !== 'string' || !did.startsWith(DID_WEBVH_PREFIX)) throw invalid('not a did:webvh DID');
+  const out = JSON.parse(core().parseDidWebvh(did)) as {
+    error?: { code: DidWebvhErrorCode; text: string };
+    scid: string;
+    host: string;
+    port: number | null;
+    path: string[];
+    url: string;
+  };
+  if (out.error) throw fail(out.error.code, out.error.text);
+  return { did, scid: out.scid, host: out.host, port: out.port ?? null, path: out.path, url: out.url };
 }
 
 /**
- * Split a did:webvh DID into its parts, strictly (spec 3.3), before anything
- * is fetched:
+ * Check a did:webvh DID and split it into its parts (spec 3.3), in the core:
  *
- * - the DID starts with `did:webvh:`; the SCID is exactly 46 base58btc
- *   characters (so the `{SCID}` placeholder never parses);
- * - the domain is letters, digits, hyphens, dots and `%XX` escapes. A `%3A`
- *   (either case) followed by 1 to 5 digits at its end is the port, 1 to 65535
- *   with no leading zero; any other `%3A` is refused. It is decoded once, must
- *   be ASCII (a U-label is `unsupported`), and must then be two or more LDH
+ * - `did:webvh:`, then the 46-character base58btc SCID, then the domain, then
+ *   optional path segments, separated by `:`;
+ * - the domain is letters, digits, `.`, `-` and `%XX` escapes (an optional
+ *   port as `%3A` and 1 to 65535), decoded once to ASCII, with two or more
  *   labels of 1 to 63 characters, at most 253 characters in all, not an IP
  *   address in any form, and not `localhost` or a name under it;
  * - every path segment is letters, digits, `.`, `-`, `_` and `%XX` escapes,
@@ -368,41 +234,13 @@ function parseSegment(segment: string): string {
  * @throws DidWebvhError `invalidDid` or `unsupported`, with the rule that failed.
  */
 export function parseDidWebvh(did: unknown): DidWebvhParts {
-  if (typeof did !== 'string' || !did.startsWith(DID_WEBVH_PREFIX)) throw invalid('not a did:webvh DID');
-  let cut = did.length;
-  for (const mark of ['/', '?', '#']) {
-    const index = did.indexOf(mark);
-    if (index !== -1) cut = Math.min(cut, index);
-  }
-  const bare = did.slice(0, cut);
-  const suffix = did.slice(cut);
-  const parts = bare.slice(DID_WEBVH_PREFIX.length).split(':');
-  if (!SCID_RE.test(parts[0])) throw invalid('the SCID is not 46 base58btc characters');
-  if (parts.length < 2) throw invalid('a did:webvh DID needs a domain after the SCID');
-  const [host, port] = parseDomain(parts[1]);
-  const path = parts.slice(2).map(parseSegment);
-  if (suffix) throw fail('unsupported', 'did:webvh DID URLs (a path, query or fragment) are not supported');
-  return { did: bare, scid: parts[0], host, port, path };
+  const { url: _url, ...parts } = parsed(did);
+  return parts;
 }
 
 /** True when `did` is a string that starts with `did:webvh:` (colon included). */
 export function isDidWebvh(did: unknown): boolean {
   return typeof did === 'string' && did.startsWith(DID_WEBVH_PREFIX);
-}
-
-/** A decoded path segment encoded for a URL: unreserved bytes as they are, the rest as uppercase `%XX`. */
-function encodeSegment(segment: string): string {
-  let out = '';
-  for (const b of new TextEncoder().encode(segment)) {
-    out += UNRESERVED.has(b) ? String.fromCharCode(b) : '%' + b.toString(16).toUpperCase().padStart(2, '0');
-  }
-  return out;
-}
-
-function logUrl(parsed: DidWebvhParts): string {
-  const authority = parsed.port === null ? parsed.host : `${parsed.host}:${parsed.port}`;
-  if (parsed.path.length) return `https://${authority}/${parsed.path.map(encodeSegment).join('/')}/did.jsonl`;
-  return `https://${authority}/.well-known/did.jsonl`;
 }
 
 /**
@@ -414,7 +252,7 @@ function logUrl(parsed: DidWebvhParts): string {
  * @throws DidWebvhError the DID breaks a rule of {@link parseDidWebvh}.
  */
 export function didWebvhToUrl(did: string): string {
-  return logUrl(parseDidWebvh(did));
+  return parsed(did).url;
 }
 
 // ---------------------------------------------------------------------------
@@ -525,500 +363,17 @@ export interface WebvhResolution {
 }
 
 // ---------------------------------------------------------------------------
-// Reading the log (step 1 of the check order)
+// Verifying a log (in the core)
 // ---------------------------------------------------------------------------
 
-const ENTRY_MEMBERS = ['versionId', 'versionTime', 'parameters', 'state', 'proof'];
-const PROOF_MEMBERS = new Set(['type', 'cryptosuite', 'verificationMethod', 'created', 'proofPurpose', 'proofValue']);
-const PROOF_REQUIRED = ['type', 'cryptosuite', 'verificationMethod', 'proofPurpose', 'proofValue'];
-const PARAMETERS = [
-  'method',
-  'scid',
-  'updateKeys',
-  'nextKeyHashes',
-  'witness',
-  'watchers',
-  'portable',
-  'deactivated',
-  'ttl',
-];
-
-class OutOfRange extends Error {}
-
-/** Refuse a number outside +/-(2^53 - 1) as it is read, in document order. */
-function boundNumber(lexeme: string, isFloat: boolean): void {
-  if (isFloat) {
-    // Also refuses one too large for a double (1e400 is Infinity).
-    if (!(Math.abs(Number(lexeme)) <= MAX_SAFE_INTEGER)) throw new OutOfRange();
-    return;
-  }
-  if (lexeme.length - (lexeme.startsWith('-') ? 1 : 0) > 16) throw new OutOfRange(); // 2^53 - 1 has 16 digits
-  const value = BigInt(lexeme);
-  if (value > BigInt(MAX_SAFE_INTEGER) || value < -BigInt(MAX_SAFE_INTEGER)) throw new OutOfRange();
-}
-
-/** The parsed value with every float as a plain number, member order kept. */
-function plain(value: unknown): unknown {
-  if (value instanceof PyFloat) return value.value;
-  if (Array.isArray(value)) return value.map(plain);
-  if (isObj(value)) {
-    const out: Obj = {};
-    for (const key of pyKeys(value)) {
-      // Own data property, so a member named "__proto__" stays data.
-      Object.defineProperty(out, key, { value: plain(value[key]), writable: true, enumerable: true, configurable: true });
-    }
-    return out;
-  }
-  return value;
-}
-
-/** True when any string in `value`, member names included, holds a lone surrogate. */
-function hasLoneSurrogate(value: unknown): boolean {
-  const stack: unknown[] = [value];
-  while (stack.length) {
-    const item = stack.pop();
-    if (typeof item === 'string') {
-      if (!isWellFormedText(item)) return true;
-    } else if (Array.isArray(item)) {
-      // One at a time: spreading a very long list into push() overflows the
-      // call stack.
-      for (const element of item) stack.push(element);
-    } else if (isObj(item)) {
-      for (const key of Object.keys(item)) {
-        stack.push(key, item[key]);
-      }
-    }
-  }
-  return false;
-}
-
-/** One log line as an entry object, checked for shape. */
-function readLine(line: Uint8Array, number: number, limits: WebvhLimits): Obj {
-  if (line.length === 0) throw invalid('the DID log has a blank line', number);
-  if (line.length > limits.maxLineBytes) throw fail('tooLarge', 'a DID log line is longer than the limit', number);
-  if (line[line.length - 1] === 0x0d) throw invalid('the DID log uses CRLF line endings', number);
-  if (line[0] !== 0x7b || line[line.length - 1] !== 0x7d) throw invalid('a DID log line is not one JSON object', number);
-  if (nestingTooDeep(line, DID_WEBVH_MAX_DEPTH)) throw invalid('a DID log line is nested too deeply', number);
-  let parsed: unknown;
-  try {
-    parsed = parsePyJson(UTF8.decode(line), { uniqueMembers: true, onNumber: boundNumber });
-  } catch (e) {
-    if (e instanceof PyRepeatedMember) throw invalid('a DID log line repeats a member name', number);
-    if (e instanceof OutOfRange) {
-      throw invalid('a DID log line holds a number beyond 2^53 - 1, which not every reader holds exactly', number);
-    }
-    throw invalid('a DID log line is not valid JSON', number);
-  }
-  const entry = plain(parsed);
-  if (!isObj(entry)) throw invalid('a DID log line is not one JSON object', number);
-  if (hasLoneSurrogate(entry)) throw invalid('a DID log line holds text that is not valid Unicode', number);
-  if (ENTRY_MEMBERS.some((name) => !hasOwn(entry, name))) throw invalid('a DID log entry is missing a member', number);
-  if (Object.keys(entry).length !== ENTRY_MEMBERS.length) {
-    throw invalid('a DID log entry has a member did:webvh does not define', number);
-  }
-  if (
-    !(
-      typeof entry.versionId === 'string' &&
-      typeof entry.versionTime === 'string' &&
-      isObj(entry.parameters) &&
-      isObj(entry.state)
-    )
-  ) {
-    throw invalid('a DID log entry member has the wrong type', number);
-  }
-  const proofs = entry.proof;
-  if (!Array.isArray(proofs) || proofs.length === 0) {
-    throw invalid("a DID log entry's proof is not a non-empty list", number);
-  }
-  if (proofs.length > limits.maxProofs) throw fail('tooLarge', 'a DID log entry has more proofs than the limit', number);
-  if (!proofs.every(isObj)) throw invalid("a DID log entry's proof is not a JSON object", number);
-  return entry;
-}
-
-/** Every entry of a log, read and shape-checked. */
-function readLog(bytes: Uint8Array, limits: WebvhLimits): Obj[] {
-  if (bytes.length > limits.maxBytes) throw fail('tooLarge', 'the DID log is larger than the limit');
-  if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
-    throw invalid('the DID log starts with a byte order mark');
-  }
-  try {
-    UTF8.decode(bytes);
-  } catch {
-    throw invalid('the DID log is not UTF-8 text');
-  }
-  const lines: Uint8Array[] = [];
-  let start = 0;
-  for (let i = 0; i < bytes.length; i++) {
-    if (bytes[i] !== 0x0a) continue;
-    lines.push(bytes.subarray(start, i));
-    start = i + 1;
-    // Past this many pieces the count is over the limit even after the final
-    // newline is set aside; stop splitting.
-    if (lines.length > limits.maxEntries + 1) throw fail('tooLarge', 'the DID log has more entries than the limit');
-  }
-  lines.push(bytes.subarray(start));
-  if (lines[lines.length - 1].length === 0) lines.pop(); // the final newline
-  if (lines.length === 0) throw invalid('the DID log is empty');
-  if (lines.length > limits.maxEntries) throw fail('tooLarge', 'the DID log has more entries than the limit');
-  return lines.map((line, i) => readLine(line, i + 1, limits));
-}
-
-// ---------------------------------------------------------------------------
-// Hashes (spec 3.7.2, 3.7.3, 3.7.6)
-// ---------------------------------------------------------------------------
-
-/** base58btc(0x12 0x20 || SHA-256(data)): a SHA-256 multihash. */
-function multihashB58(data: Uint8Array): string {
-  const digest = crypto.createHash('sha256').update(data).digest();
+/** base58btc(0x12 0x20 || SHA-256(JCS(value))): a SHA-256 multihash, for creating a DID. */
+function jcsHash(value: unknown): string {
+  const digest = crypto.createHash('sha256').update(canonicalize(value)).digest();
   const out = new Uint8Array(34);
   out[0] = 0x12;
   out[1] = 0x20;
   out.set(digest, 2);
   return b58encode(out);
-}
-
-function jcsHash(value: unknown): string {
-  return multihashB58(canonicalize(value));
-}
-
-function isSha256Multihash(text: string): boolean {
-  let raw: Uint8Array;
-  try {
-    raw = b58decode(text);
-  } catch {
-    return false;
-  }
-  return raw.length === 34 && raw[0] === 0x12 && raw[1] === 0x20 && b58encode(raw) === text;
-}
-
-/** A pre-rotation hash: base58btc(multihash(UTF-8 of the Multikey)). */
-function keyHash(key: string): string {
-  return multihashB58(new TextEncoder().encode(key));
-}
-
-/** Every member name and every string value in `value`. */
-function stringsAndKeys(value: unknown): [string[], string[]] {
-  const keys: string[] = [];
-  const strings: string[] = [];
-  const stack: unknown[] = [value];
-  while (stack.length) {
-    const item = stack.pop();
-    if (typeof item === 'string') {
-      strings.push(item);
-    } else if (Array.isArray(item)) {
-      for (const element of item) stack.push(element);
-    } else if (isObj(item)) {
-      for (const key of Object.keys(item)) {
-        keys.push(key);
-        stack.push(item[key]);
-      }
-    }
-  }
-  return [keys, strings];
-}
-
-/** `value` with every occurrence of the SCID in a string replaced by `{SCID}`. */
-function withPlaceholder(value: unknown, scid: string): unknown {
-  if (typeof value === 'string') return value.split(scid).join(SCID_PLACEHOLDER);
-  if (Array.isArray(value)) return value.map((v) => withPlaceholder(v, scid));
-  if (isObj(value)) {
-    const out: Obj = {};
-    for (const key of Object.keys(value)) {
-      Object.defineProperty(out, key, {
-        value: withPlaceholder(value[key], scid),
-        writable: true,
-        enumerable: true,
-        configurable: true,
-      });
-    }
-    return out;
-  }
-  return value;
-}
-
-/** The entry without its proof, every other member kept as data. */
-function withoutProof(entry: Obj): Obj {
-  const out: Obj = {};
-  for (const key of Object.keys(entry)) {
-    if (key === 'proof') continue;
-    Object.defineProperty(out, key, { value: entry[key], writable: true, enumerable: true, configurable: true });
-  }
-  return out;
-}
-
-/**
- * The SCID is the hash of the first entry with the SCID written as `{SCID}`
- * (spec 3.7.2). The replacement is done on the parsed strings, so an escaped
- * spelling of the SCID is replaced too. A first entry that names the SCID in a
- * member name, or holds the literal `{SCID}`, is refused: readers that replace
- * text and readers that replace values would hash it differently.
- */
-function checkScid(entry: Obj, scid: string): void {
-  const body = withoutProof(entry);
-  const [keys, strings] = stringsAndKeys(body);
-  if (keys.some((key) => key.includes(scid))) throw invalid('the first entry uses the SCID in a member name', 1);
-  if ([...keys, ...strings].some((text) => text.includes(SCID_PLACEHOLDER))) {
-    throw invalid('the first entry holds the literal {SCID}', 1);
-  }
-  const preliminary = withPlaceholder(body, scid) as Obj;
-  preliminary.versionId = SCID_PLACEHOLDER;
-  if (jcsHash(preliminary) !== scid) throw invalid('the SCID is not the hash of the first entry', 1);
-}
-
-// ---------------------------------------------------------------------------
-// Verifying the entries (step 2 of the check order)
-// ---------------------------------------------------------------------------
-
-const METHOD_VERSION = /^did:webvh:(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$/;
-
-function checkMethod(value: unknown, number: number): void {
-  if (typeof value !== 'string') throw invalid('method is not a did:webvh method version', number);
-  if (value === DID_WEBVH_METHOD) return;
-  const m = METHOD_VERSION.exec(value);
-  if (!m) throw invalid('method is not a did:webvh method version', number);
-  if (number > 1 && Number(m[1]) < 1) throw invalid('a did:webvh log cannot move to a lower method version', number);
-  throw fail('unsupported', 'only did:webvh:1.0 logs are supported', number);
-}
-
-function isStringList(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every((item) => typeof item === 'string');
-}
-
-/** The parameters in force after an entry. */
-interface Active {
-  method?: string;
-  scid?: string;
-  updateKeys: string[];
-  nextKeyHashes: string[];
-  witness: Obj;
-  watchers: string[];
-  portable: boolean;
-  deactivated: boolean;
-  ttl: number;
-}
-
-function ed25519Multikey(key: unknown): boolean {
-  try {
-    return decodeMultikey(key as string).algorithm === 'Ed25519';
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Check one entry's parameters and return the parameters active after it
- * (spec 3.7.1), in a fixed order: unknown names, then null, then that the
- * first entry sets method, scid and updateKeys, then each parameter in turn.
- */
-function checkParameters(given: Obj, active: Active | null, number: number, limits: WebvhLimits): Active {
-  const names = Object.keys(given);
-  if (names.some((name) => !PARAMETERS.includes(name))) {
-    throw invalid('the parameters hold a member did:webvh v1.0 does not define', number);
-  }
-  if (names.some((name) => given[name] === null)) throw invalid('a did:webvh parameter is null', number);
-  const first = number === 1;
-  for (const required of ['method', 'scid', 'updateKeys']) {
-    if (first && !hasOwn(given, required)) throw invalid(`the first entry does not set ${required}`, number);
-  }
-
-  if (hasOwn(given, 'method')) checkMethod(given.method, number);
-  if (hasOwn(given, 'scid')) {
-    if (!first) throw invalid('only the first entry may set scid', number);
-    if (typeof given.scid !== 'string' || !SCID_RE.test(given.scid)) {
-      throw invalid('scid is not 46 base58btc characters', number);
-    }
-  }
-  if (hasOwn(given, 'updateKeys')) {
-    const keys = given.updateKeys;
-    if (!isStringList(keys)) throw invalid('updateKeys must be a list of Multikey strings', number);
-    if (keys.length > limits.maxUpdateKeys) throw fail('tooLarge', 'updateKeys holds more keys than the limit', number);
-    for (const key of keys) {
-      if (!ed25519Multikey(key)) throw invalid('an updateKeys entry is not an Ed25519 Multikey', number);
-    }
-    if (new Set(keys).size !== keys.length) throw invalid('updateKeys lists a key twice', number);
-  }
-  if (hasOwn(given, 'nextKeyHashes')) {
-    const hashes = given.nextKeyHashes;
-    if (!isStringList(hashes)) throw invalid('nextKeyHashes must be a list of strings', number);
-    if (hashes.length > limits.maxNextKeyHashes) {
-      throw fail('tooLarge', 'nextKeyHashes holds more hashes than the limit', number);
-    }
-    if (new Set(hashes).size !== hashes.length) throw invalid('nextKeyHashes lists a hash twice', number);
-  }
-  if (hasOwn(given, 'witness')) {
-    if (!isObj(given.witness)) throw invalid('witness must be a JSON object', number);
-    if (Object.keys(given.witness).length > 0) throw fail('unsupported', 'did:webvh witnesses are not supported', number);
-  }
-  if (hasOwn(given, 'watchers')) {
-    const watchers = given.watchers;
-    if (!isStringList(watchers)) throw invalid('watchers must be a list of strings', number);
-    if (new Set(watchers).size !== watchers.length) throw invalid('watchers lists a URL twice', number);
-  }
-  if (hasOwn(given, 'portable')) {
-    if (typeof given.portable !== 'boolean') throw invalid('portable must be true or false', number);
-    if (given.portable && !first) throw invalid('only the first entry may set portable to true', number);
-  }
-  if (hasOwn(given, 'deactivated') && typeof given.deactivated !== 'boolean') {
-    throw invalid('deactivated must be true or false', number);
-  }
-  if (hasOwn(given, 'ttl')) {
-    const ttl = given.ttl;
-    if (typeof ttl !== 'number' || !Number.isInteger(ttl) || ttl < 0 || ttl > MAX_TTL) {
-      throw invalid('ttl must be a whole number of seconds from 0 to 2^31', number);
-    }
-  }
-
-  const after: Active =
-    first || active === null
-      ? { updateKeys: [], nextKeyHashes: [], witness: {}, watchers: [], portable: false, deactivated: false, ttl: DEFAULT_TTL }
-      : { ...active, updateKeys: [...active.updateKeys], nextKeyHashes: [...active.nextKeyHashes], witness: { ...active.witness }, watchers: [...active.watchers] };
-  if (hasOwn(given, 'method')) after.method = given.method as string;
-  if (hasOwn(given, 'scid')) after.scid = given.scid as string;
-  if (hasOwn(given, 'updateKeys')) after.updateKeys = [...(given.updateKeys as string[])];
-  if (hasOwn(given, 'nextKeyHashes')) after.nextKeyHashes = [...(given.nextKeyHashes as string[])];
-  if (hasOwn(given, 'witness')) after.witness = {};
-  if (hasOwn(given, 'watchers')) after.watchers = [...(given.watchers as string[])];
-  if (hasOwn(given, 'portable')) after.portable = given.portable as boolean;
-  if (hasOwn(given, 'deactivated')) after.deactivated = given.deactivated as boolean;
-  if (hasOwn(given, 'ttl')) after.ttl = given.ttl as number;
-  return after;
-}
-
-/**
- * The Multikey a log proof's `did:key:<key>#<key>` names (spec 3.7.4, 3.7.8:
- * the body and the fragment must be the same).
- */
-function proofKey(verificationMethod: unknown, number: number): string {
-  const shape = "a log entry proof's verificationMethod must be did:key:<key>#<key>";
-  if (typeof verificationMethod !== 'string' || !verificationMethod.startsWith('did:key:')) throw invalid(shape, number);
-  const rest = verificationMethod.slice('did:key:'.length);
-  const hashMark = rest.indexOf('#');
-  if (hashMark === -1) throw invalid(shape, number);
-  const body = rest.slice(0, hashMark);
-  if (body !== rest.slice(hashMark + 1)) throw invalid(shape, number);
-  if (!ed25519Multikey(body)) throw invalid("a log entry proof's key is not an Ed25519 Multikey", number);
-  return body;
-}
-
-const ED25519_P = 2n ** 255n - 19n;
-const ED25519_L = 2n ** 252n + 27742317777372353535851937790883648493n;
-// Every 32-byte string that decodes to a point of small order (the reference's
-// vouch.ed25519_check.small_order_encodings): the eight torsion points, the
-// x = 0 points with either sign bit, and the unreduced forms that fit.
-const SMALL_ORDER_ENCODINGS = new Set([
-  '0000000000000000000000000000000000000000000000000000000000000000',
-  '0000000000000000000000000000000000000000000000000000000000000080',
-  '0100000000000000000000000000000000000000000000000000000000000000',
-  '0100000000000000000000000000000000000000000000000000000000000080',
-  '26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05',
-  '26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc85',
-  'c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a',
-  'c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac03fa',
-  'ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f',
-  'ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff',
-  'edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f',
-  'edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff',
-  'eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f',
-  'eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff',
-]);
-
-function littleEndian(bytes: Uint8Array): bigint {
-  let n = 0n;
-  for (let i = bytes.length - 1; i >= 0; i--) n = (n << 8n) | BigInt(bytes[i]);
-  return n;
-}
-
-/**
- * The reference's check of a signature's form (vouch.ed25519_check.check_signature):
- * R is a reduced encoding (y < p) that is not of small order, and S is below
- * the group order. An R that is not on the curve passes here and then fails
- * verification, so it is "does not verify", never a malformed proofValue.
- */
-function signatureFormOk(signature: Uint8Array): boolean {
-  const r = signature.subarray(0, 32);
-  const y = littleEndian(Uint8Array.from(r, (b, i) => (i === 31 ? b & 0x7f : b)));
-  if (y >= ED25519_P) return false;
-  if (SMALL_ORDER_ENCODINGS.has(Buffer.from(r).toString('hex'))) return false;
-  return littleEndian(signature.subarray(32)) < ED25519_L;
-}
-
-/**
- * Every proof on the entry is a valid eddsa-jcs-2022 proof by an authorized
- * update key (spec 3.6.2 step 2, 3.7.4). The signing input is `hashData`:
- * SHA-256 of the JCS proof configuration joined with SHA-256 of the JCS entry
- * without its proof. The entry's half is computed once and shared by every
- * proof. The key and the signature follow the strict Ed25519 rules.
- */
-function checkProofs(entry: Obj, authorized: string[], number: number): void {
-  // An entry has exactly the five did:webvh members, so it has no @context
-  // and the proof configuration is the proof without its proofValue.
-  let documentHash: Buffer | null = null;
-  for (const proof of entry.proof as Obj[]) {
-    if (Object.keys(proof).some((name) => !PROOF_MEMBERS.has(name))) {
-      throw invalid('a log entry proof has a member it may not have', number);
-    }
-    if (PROOF_REQUIRED.some((name) => !hasOwn(proof, name))) throw invalid('a log entry proof is missing a member', number);
-    if (proof.type !== PROOF_TYPE) throw invalid('a log entry proof is not a DataIntegrityProof', number);
-    if (proof.cryptosuite !== CRYPTOSUITE) throw invalid('a log entry proof must use eddsa-jcs-2022', number);
-    if (proof.proofPurpose !== PROOF_PURPOSE) {
-      throw invalid("a log entry proof's proofPurpose must be assertionMethod", number);
-    }
-    if (hasOwn(proof, 'created') && !isProtocolTime(proof.created)) {
-      throw invalid("a log entry proof's created is not a valid time", number);
-    }
-    const key = proofKey(proof.verificationMethod, number);
-    if (!authorized.includes(key)) throw invalid('a log entry proof is not made by an authorized update key', number);
-    let signature: Uint8Array;
-    try {
-      signature = decodeEd25519ProofValue(proof.proofValue);
-    } catch {
-      throw invalid("a log entry proof's proofValue is not an Ed25519 signature", number);
-    }
-    if (!signatureFormOk(signature)) {
-      throw invalid("a log entry proof's proofValue is not an Ed25519 signature", number);
-    }
-    const unsigned: Obj = {};
-    for (const name of Object.keys(proof)) if (name !== 'proofValue') unsigned[name] = proof[name];
-    const rawKey = decodeMultikey(key).rawKey;
-    if (documentHash === null) documentHash = crypto.createHash('sha256').update(canonicalize(withoutProof(entry))).digest();
-    const signingInput = new Uint8Array(64);
-    signingInput.set(crypto.createHash('sha256').update(canonicalize(unsigned)).digest(), 0);
-    signingInput.set(documentHash, 32);
-    if (!verifyEd25519Strict(rawKey, signingInput, signature)) {
-      throw invalid('a log entry proof does not verify', number);
-    }
-  }
-}
-
-/**
- * The state's `id` parses as a did:webvh DID with the log's SCID (spec 3.6.2
- * step 6), and is the first entry's id: a DID that is not portable may not
- * move (spec 3.7.7), and moves of a portable DID are not supported.
- */
-function checkStateId(state: Obj, scid: string, firstId: string | null, portable: boolean, number: number): string {
-  const stateId = hasOwn(state, 'id') ? state.id : undefined;
-  if (typeof stateId !== 'string') throw invalid('the state has no id', number);
-  let parsed: DidWebvhParts;
-  try {
-    parsed = parseDidWebvh(stateId);
-  } catch (e) {
-    if (e instanceof DidWebvhError) throw invalid('the state id is not a bare did:webvh DID', number);
-    throw e;
-  }
-  if (parsed.scid !== scid) throw invalid("the state id's SCID is not the DID's SCID", number);
-  if (firstId !== null && stateId !== firstId) {
-    if (!portable) throw invalid('the state id changed, but the DID is not portable', number);
-    throw fail('unsupported', 'did:webvh DIDs that move (portability) are not supported', number);
-  }
-  return stateId;
-}
-
-interface Verified {
-  entries: Obj[];
-  /** The parameters active after each entry. */
-  after: Active[];
-  /** Each entry's versionTime, in nanoseconds. */
-  times: bigint[];
 }
 
 /** A monotonic clock, in milliseconds. */
@@ -1034,170 +389,12 @@ function checkDeadline(deadline: number | null): void {
   if (deadline !== null && monotonicMs() > deadline) throw fail('timeout', 'resolving the DID took too long');
 }
 
-/**
- * Verify every entry in order, then that the DID appears. The deadline, when
- * there is one, is checked before each entry.
- */
-function verifyEntries(
-  did: DidWebvhParts,
-  entries: Obj[],
-  nowNs: bigint,
-  limits: WebvhLimits,
-  deadline: number | null = null
-): Verified {
-  let active: Active | null = null;
-  const afterEach: Active[] = [];
-  const times: bigint[] = [];
-  let previousId = '';
-  let previousNs: bigint | null = null;
-  let firstId: string | null = null;
-  let matches = 0;
-  const scid = did.scid;
-  const limitNs = nowNs + BigInt(DID_WEBVH_MAX_FUTURE_SECONDS) * NS_PER_SECOND;
-
-  for (let index = 0; index < entries.length; index++) {
-    checkDeadline(deadline);
-    const entry = entries[index];
-    const number = index + 1;
-    const preRotation = active !== null && active.nextKeyHashes.length > 0;
-    if (active !== null && active.deactivated) {
-      throw invalid('the DID log has an entry after the DID was deactivated', number);
-    }
-    if (active !== null && !preRotation && active.updateKeys.length === 0) {
-      throw invalid('the DID log has an entry after updateKeys was emptied', number);
-    }
-
-    // versionId: "<number>-<entryHash>" (spec 3.6.2 step 3).
-    const versionId = entry.versionId as string;
-    const pieces = versionId.split('-');
-    if (pieces.length !== 2) throw invalid('a versionId must be its number, one dash and the entry hash', number);
-    if (!/^[1-9][0-9]*$/.test(pieces[0])) {
-      throw invalid('a versionId number must be written without leading zeros', number);
-    }
-    if (pieces[0].length > 9 || Number(pieces[0]) !== number) {
-      throw invalid('the versionId numbers must run 1, 2, 3 and so on', number);
-    }
-    if (!isSha256Multihash(pieces[1])) throw invalid('the entry hash is not a SHA-256 multihash', number);
-
-    // versionTime (spec 3.6.2 step 4).
-    const versionTime = entry.versionTime as string;
-    let momentNs: bigint;
-    try {
-      momentNs = parseProtocolTimeNs(versionTime);
-    } catch {
-      throw invalid('a versionTime is not a valid time', number);
-    }
-    if (!(versionTime.endsWith('Z') || versionTime.endsWith('+00:00'))) {
-      throw invalid('a versionTime must be in UTC (Z or +00:00)', number);
-    }
-    if (previousNs !== null && momentNs <= previousNs) {
-      throw invalid('each versionTime must be later than the one before', number);
-    }
-    if (momentNs > limitNs) throw invalid('a versionTime is more than five minutes in the future', number);
-
-    // Parameters (spec 3.6.2 step 1, 3.7.1).
-    const given = entry.parameters as Obj;
-    const after = checkParameters(given, active, number, limits);
-
-    // Pre-rotation (spec 3.6.2 step 7, 3.7.6).
-    if (preRotation) {
-      if (!hasOwn(given, 'updateKeys')) throw invalid('under pre-rotation every entry must set updateKeys', number);
-      const committed = (active as Active).nextKeyHashes;
-      if ((given.updateKeys as string[]).some((key) => !committed.includes(keyHash(key)))) {
-        throw invalid('an updateKeys key is not committed in the previous nextKeyHashes', number);
-      }
-      if (!hasOwn(given, 'nextKeyHashes')) throw invalid('under pre-rotation every entry must set nextKeyHashes', number);
-    }
-
-    // SCID (spec 3.6.2 step 5, 3.7.2).
-    if (number === 1) {
-      if (given.scid !== scid) throw invalid("the log's scid is not the DID's SCID", number);
-      checkScid(entry, scid);
-    }
-
-    // Entry hash (spec 3.6.2 step 3, 3.7.3).
-    const body = withoutProof(entry);
-    body.versionId = number === 1 ? scid : previousId;
-    if (jcsHash(body) !== pieces[1]) throw invalid('the entry hash does not match the entry', number);
-
-    // Proofs by an authorized key (spec 3.6.2 step 2, 3.7.4, 3.7.5).
-    const authorized =
-      number === 1 || preRotation ? [...(given.updateKeys as string[])] : [...(active as Active).updateKeys];
-    checkProofs(entry, authorized, number);
-
-    // The state's id (spec 3.6.2 step 6).
-    const stateId = checkStateId(entry.state as Obj, scid, firstId, after.portable, number);
-    if (firstId === null) firstId = stateId;
-    if (stateId === did.did) matches += 1;
-
-    active = after;
-    afterEach.push(after);
-    times.push(momentNs);
-    previousId = versionId;
-    previousNs = momentNs;
-  }
-
-  if (matches === 0) throw invalid("no entry's state id is the DID being resolved");
-  return { entries, after: afterEach, times };
-}
-
 /** The version number in a versionId, or null when it is not one. */
 function versionNumberOf(versionId: string): number | null {
   const dash = versionId.indexOf('-');
   if (dash === -1) return null;
   const head = versionId.slice(0, dash);
   return /^[1-9][0-9]{0,8}$/.test(head) ? Number(head) : null;
-}
-
-/**
- * The version remembered from an earlier resolution is still in the log
- * (spec 4, "Truncation or withholding of log entries" and "split view").
- */
-function checkSeen(verified: Verified, seenVersionId: string): void {
-  const seen = versionNumberOf(seenVersionId);
-  if (seen === null) throw new RangeError('seenVersionId is not a did:webvh versionId');
-  if (seen > verified.entries.length) throw invalid('the DID log is older than a version seen before');
-  if (verified.entries[seen - 1].versionId !== seenVersionId) {
-    throw invalid('the DID log does not include a version seen before');
-  }
-}
-
-/** The index of the entry a query names, else of the last entry. */
-function select(
-  verified: Verified,
-  versionId: string | undefined,
-  versionTime: string | Date | undefined,
-  versionNumber: number | undefined
-): number {
-  const entries = verified.entries;
-  if (versionId !== undefined) {
-    const index = entries.findIndex((entry) => entry.versionId === versionId);
-    if (index === -1) throw fail('notFound', 'no entry has that versionId');
-    return index;
-  }
-  if (versionNumber !== undefined) {
-    if (versionNumber >= 1 && versionNumber <= entries.length) return versionNumber - 1;
-    throw fail('notFound', 'no entry has that version number');
-  }
-  if (versionTime !== undefined) {
-    let wanted: bigint;
-    if (versionTime instanceof Date) {
-      wanted = dateToNs(versionTime, 'versionTime');
-    } else {
-      try {
-        wanted = parseProtocolTimeNs(versionTime);
-      } catch {
-        throw invalid('the versionTime query is not a valid time');
-      }
-    }
-    let found = -1;
-    verified.times.forEach((moment, index) => {
-      if (moment <= wanted) found = index;
-    });
-    if (found === -1) throw fail('notFound', 'the DID did not exist at that time');
-    return found;
-  }
-  return entries.length - 1;
 }
 
 /** Options for {@link verifyDidWebvhLog}. */
@@ -1226,7 +423,7 @@ function absent(value: unknown): boolean {
 /**
  * Verify a did:webvh log you already hold and resolve one version of it.
  * Pure and offline: nothing is fetched. Every entry is checked in the order
- * the module docs list, and any failure refuses the whole log.
+ * the module docs list (in the core), and any failure refuses the whole log.
  *
  * @param did The DID being resolved (a bare did:webvh DID).
  * @param logBytes The `did.jsonl` bytes.
@@ -1247,7 +444,8 @@ export function verifyDidWebvhLog(
 
 /**
  * {@link verifyDidWebvhLog}, with the resolution's deadline (a
- * {@link monotonicMs} value, or null) checked before each entry.
+ * {@link monotonicMs} value, or null) checked before and after the core's
+ * check.
  */
 function verifyLog(
   did: string,
@@ -1255,7 +453,6 @@ function verifyLog(
   options: VerifyDidWebvhLogOptions,
   deadline: number | null
 ): WebvhResolution {
-  const parsed = parseDidWebvh(did);
   if (!(logBytes instanceof Uint8Array)) throw new TypeError('logBytes must be bytes (a Uint8Array)');
   const limits = webvhLimits(options.limits ?? {});
   const versionId = absent(options.versionId) ? undefined : options.versionId;
@@ -1275,39 +472,50 @@ function verifyLog(
   if (seenVersionId !== undefined && typeof seenVersionId !== 'string') {
     throw new TypeError('seenVersionId must be a string');
   }
-  const nowNs = resolveNowNs(options.now);
-
-  const entries = readLog(logBytes, limits);
-  const verified = verifyEntries(parsed, entries, nowNs, limits, deadline);
-  if (seenVersionId !== undefined) checkSeen(verified, seenVersionId);
-  const index = select(verified, versionId, versionTime, versionNumber);
-
-  const last = verified.after[verified.after.length - 1];
-  if (index === entries.length - 1 && last.deactivated) {
-    const error = fail('deactivated', 'the DID is deactivated');
-    // The whole log verified, so its latest version is known: a caller records
-    // it, and a log from before the deactivation is then refused.
-    error.latestVersionId = entries[entries.length - 1].versionId as string;
+  if (typeof did !== 'string') throw invalid('not a did:webvh DID');
+  // A Date is a valid time by construction once checked; a string goes to the
+  // core as it is (the core's grammar is the reference's).
+  resolveNowNs(options.now);
+  const now = options.now instanceof Date ? options.now.toISOString() : options.now ?? new Date().toISOString();
+  if (versionTime instanceof Date) dateToNs(versionTime, 'versionTime');
+  const query =
+    versionTime instanceof Date
+      ? { versionTime: versionTime.toISOString() }
+      : versionTime !== undefined
+        ? { versionTime }
+        : versionId !== undefined
+          ? { versionId }
+          : versionNumber !== undefined
+            ? { versionNumber }
+            : {};
+  checkDeadline(deadline);
+  let answer: string;
+  try {
+    answer = core().verifyDidWebvhLog(
+      toJsonText({
+        did,
+        logB64: Buffer.from(logBytes.buffer, logBytes.byteOffset, logBytes.byteLength).toString('base64'),
+        now,
+        options: { ...query, seenVersionId, limits },
+        withLatestVersionId: true,
+      })
+    );
+  } catch (e) {
+    // A caller's mistake the core found (the form of the version seen).
+    throw new RangeError(stripKind(coreMessage(e)));
+  }
+  checkDeadline(deadline);
+  const out = JSON.parse(answer) as
+    | { error: { code: DidWebvhErrorCode; text: string; entry: number | null }; latestVersionId?: string }
+    | WebvhResolution;
+  if ('error' in out) {
+    const error = fail(out.error.code, out.error.text, out.error.entry ?? null);
+    // A deactivated log verified as a whole, so its latest version is known:
+    // a caller records it, and a log from before the deactivation is then refused.
+    if (typeof out.latestVersionId === 'string') error.latestVersionId = out.latestVersionId;
     throw error;
   }
-  const selected = entries[index];
-  return {
-    document: selected.state as Obj,
-    metadata: {
-      versionId: selected.versionId as string,
-      versionTime: selected.versionTime as string,
-      created: entries[0].versionTime as string,
-      updated: entries[entries.length - 1].versionTime as string,
-      scid: parsed.scid,
-      portable: last.portable,
-      deactivated: last.deactivated,
-      ttl: String(last.ttl),
-      witness: { ...last.witness },
-      watchers: [...last.watchers],
-    },
-    versionNumber: index + 1,
-    latestVersionId: entries[entries.length - 1].versionId as string,
-  };
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -1705,7 +913,8 @@ function didLocation(domain: unknown, path: unknown): string {
   const colon = domain.indexOf(':');
   const host = colon === -1 ? domain : domain.slice(0, colon);
   const component = host.toLowerCase() + (colon === -1 ? '' : '%3A' + domain.slice(colon + 1));
-  parseDomain(component); // a "/", "?" or "#" here is part of no domain
+  // A "/", "?" or "#" here is part of no domain.
+  if (/[/?#]/.test(component)) throw invalid('the domain holds a character a did:webvh domain cannot');
   let segments: string[];
   if (path === undefined || path === null) {
     segments = [];

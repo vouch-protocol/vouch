@@ -2263,7 +2263,7 @@
       "path": "run",
       "summary": "Run an agent inside a file-access fence (vouch run -- python agent.py)",
       "description": "Run a command where the kernel only lets it reach its workspace, the system runtime folders, and the paths listed here. The Vouch Protocol key store always stays outside.",
-      "usage": "vouch run [-h] [--workspace DIR] [--ro PATH] [--rx PATH] [--rw PATH] [--protect PATH] [--drop-env NAME] [--no-system-paths] [--allow-unfenced] [--allow-local-services] [--report FILE] [--plan] ...",
+      "usage": "vouch run [-h] [--workspace DIR] [--ro PATH] [--rx PATH] [--rw PATH] [--protect PATH] [--drop-env NAME] [--no-system-paths] [--allow-unfenced] [--allow-local-services] [--report FILE] [--plan] [--grant FILE] [--grant-issuer DID] [--grant-any-issuer] [--audit FILE] [--kernel-optional] [--grant-offline] [--allow-privileged-agent] [--grant-without-landlock] [--ebpf-helper CMD] ...",
       "group": false,
       "source": "python",
       "options": [
@@ -2388,6 +2388,105 @@
           "required": false,
           "repeatable": false,
           "takesValue": false
+        },
+        {
+          "name": "--grant FILE",
+          "flags": [
+            "--grant"
+          ],
+          "positional": false,
+          "help": "Signed grant (or grant chain, root first) whose kernelScope the kernel enforces on the agent's whole process tree",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true
+        },
+        {
+          "name": "--grant-issuer DID",
+          "flags": [
+            "--grant-issuer"
+          ],
+          "positional": false,
+          "help": "The DID that must have issued the root grant; needed with --grant unless --grant-any-issuer is given",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true
+        },
+        {
+          "name": "--grant-any-issuer",
+          "flags": [
+            "--grant-any-issuer"
+          ],
+          "positional": false,
+          "help": "With --grant, accept a root grant from any issuer and a grant file the agent could change (for a grant you signed for this run alone); the report says issuerPinned: false",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false
+        },
+        {
+          "name": "--audit FILE",
+          "flags": [
+            "--audit"
+          ],
+          "positional": false,
+          "help": "Write every kernel allow and deny decision as JSON lines (outside the fence)",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true
+        },
+        {
+          "name": "--kernel-optional",
+          "flags": [
+            "--kernel-optional"
+          ],
+          "positional": false,
+          "help": "With --grant, run even when the kernel cannot enforce all of the grant (by default vouch run then refuses to start)",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false
+        },
+        {
+          "name": "--grant-offline",
+          "flags": [
+            "--grant-offline"
+          ],
+          "positional": false,
+          "help": "Do not check the grant's revocation status (for a machine with no network)",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false
+        },
+        {
+          "name": "--allow-privileged-agent",
+          "flags": [
+            "--allow-privileged-agent"
+          ],
+          "positional": false,
+          "help": "With --grant, run even as administrator or with capabilities; kernel rules cannot hold back such an agent",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false
+        },
+        {
+          "name": "--grant-without-landlock",
+          "flags": [
+            "--grant-without-landlock"
+          ],
+          "positional": false,
+          "help": "With --grant and --allow-unfenced, run even where Landlock is unavailable; without the BPF security programs nothing then keeps the agent out of the user's other processes",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false
+        },
+        {
+          "name": "--ebpf-helper CMD",
+          "flags": [
+            "--ebpf-helper"
+          ],
+          "positional": false,
+          "help": "Command for the vouch-ebpf helper (default: $VOUCH_EBPF_HELPER, then vouch-ebpf on PATH)",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true
         },
         {
           "name": "-- COMMAND ...",
