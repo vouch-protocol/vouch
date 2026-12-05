@@ -57,7 +57,7 @@ const GROUPS: Group[] = [
             },
             {
                 name: 'vouch run',
-                blurb: 'Start an agent inside a fence the Linux kernel enforces. It can reach its workspace and the paths you add, and never the folder that holds your keys.',
+                blurb: 'Start an agent inside a fence the Linux kernel enforces. It can reach its workspace and the paths you add, and never the folder that holds your keys. Add --grant and the kernel also holds it to what a signed grant allows.',
                 start: 'vouch run -- python agent.py',
             },
             {
@@ -108,7 +108,7 @@ const GROUPS: Group[] = [
             },
             {
                 name: 'SPIFFE bridge',
-                blurb: 'Already run SPIFFE or SPIRE? The agent signs a binding to the workload it runs as, and the guard refuses a credential that arrives from any other workload. Python, TypeScript and the Go sidecar.',
+                blurb: 'Already run SPIFFE or SPIRE? The agent signs a binding to the workload it runs as, and the guard refuses a credential that arrives from any other workload. The guard can read the caller from the TLS connection. Python, TypeScript and the Go sidecar.',
                 start: 'pip install "vouch-protocol[spiffe]"',
             },
             {

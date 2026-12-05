@@ -3135,7 +3135,37 @@ Run the sidecar outside the fence as usual. The agent calls it to sign, and the 
 
 Where the kernel cannot enforce the fence, \`vouch run\` stops with exit code 125. \`--allow-unfenced\` runs the command anyway, and the report then says \`"fenced": false\`.
 
-The full guide is [docs/fenced-run.md](https://github.com/vouch-protocol/vouch/blob/main/docs/fenced-run.md). PAD-136 describes how the kernel can go further and enforce what the agent's signed credential allows.
+## Kernel enforcement from a grant
+
+The fence above is a list the agent applies to itself. A signed grant can add a second layer that the kernel enforces from outside the agent's process tree. A small helper program, \`vouch-ebpf\`, loads the checks.
+
+\`\`\`bash
+vouch run --grant ~/grants/agent.json --grant-issuer did:key:z6Mk... \\
+  --audit ~/agent-logs/run-1.jsonl -- python agent.py
+\`\`\`
+
+The grant lists what the agent may do in its \`kernelScope\`:
+
+\`\`\`json
+"kernelScope": [
+  {"kind": "file", "path": "/srv/project", "ops": ["read", "write"]},
+  {"kind": "connect", "host": "api.example.com", "port": 443},
+  {"kind": "icmp", "host": "192.0.2.10"}
+]
+\`\`\`
+
+A \`file\` entry covers the path and everything beneath it. A \`connect\` entry allows one host and port. An \`icmp\` entry allows ping to one host. Anything not listed is refused: every file open, create, remove and rename, every outgoing connection, and every packet the agent's sockets send, checked by destination address and port. The agent also cannot signal or trace a process outside its own tree.
+
+## Rules for running with a grant
+
+- \`--grant-issuer DID\` names who must have issued the root grant. It is required. \`--grant-any-issuer\` accepts any issuer, for a grant you signed for that one run.
+- A grant file the agent can write to (in the workspace, in a \`--rw\` path, or behind a symbolic link in one of them) is refused.
+- \`--audit FILE\` writes each allow and deny decision as one line of JSON.
+- A grant chain becomes nested control groups. Each grant can only narrow the one above it, and the kernel checks every level.
+- \`vouch run\` stops if the kernel cannot enforce both the file and the connection rules, if the agent would run as root, or if a grant has been revoked. \`--kernel-optional\`, \`--allow-privileged-agent\` and \`--grant-offline\` turn those checks off, and the report says so.
+- If the helper stops, \`vouch run\` ends the agent's whole process tree at once.
+
+The full guide is [docs/fenced-run.md](https://github.com/vouch-protocol/vouch/blob/main/docs/fenced-run.md).
 `,
       },
       {
@@ -5099,6 +5129,10 @@ Start a command inside a fence the Linux kernel enforces (Landlock, Linux 5.13 o
 - \`--plan\` print the fence and exit
 - \`--allow-unfenced\` run anyway on a machine that cannot enforce the fence; the report says \`"fenced": false\`
 - \`--allow-local-services\` let the agent reach local services over Unix sockets and keep \`SSH_AUTH_SOCK\`, \`DBUS_SESSION_BUS_ADDRESS\` and \`GPG_AGENT_INFO\`
+- \`--grant <FILE>\` have the kernel enforce a signed grant's \`kernelScope\` (needs \`--grant-issuer\`)
+- \`--grant-issuer <DID>\` the DID that must have issued the root grant; \`--grant-any-issuer\` accepts any issuer
+- \`--audit <FILE>\` write each kernel allow and deny decision as a JSON line
+- \`--kernel-optional\`, \`--allow-privileged-agent\`, \`--grant-offline\` run with a grant even where the kernel cannot enforce all of it, as root, or without a revocation check; the report says so
 
 ## Attribution
 
