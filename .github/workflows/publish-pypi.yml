@@ -56,8 +56,8 @@ jobs:
           # Intel macOS wheel, cross-built on an Apple Silicon runner (the
           # Intel runners are retired). It cannot be imported there, so the
           # import check skips this row.
-          - { os: macos-14, target: x86_64, cross: true }
-          - { os: macos-14, target: aarch64 }
+          - { os: macos-latest, target: x86_64, cross: true }
+          - { os: macos-latest, target: aarch64 }
           - { os: windows-latest, target: x64 }
     steps:
       - uses: actions/checkout@v7
@@ -74,7 +74,7 @@ jobs:
           manylinux: ${{ matrix.manylinux || 'auto' }}
           args: --release --out dist
       - name: Check the wheel imports (native targets)
-        if: (!matrix.cross) && (matrix.target == 'x86_64' && matrix.manylinux != 'musllinux_1_2' || matrix.os == 'macos-14' || matrix.os == 'windows-latest')
+        if: (!matrix.cross) && (matrix.target == 'x86_64' && matrix.manylinux != 'musllinux_1_2' || matrix.os == 'macos-latest' || matrix.os == 'windows-latest')
         shell: bash
         run: |
           python -m pip install dist/*.whl
@@ -84,13 +84,13 @@ jobs:
       # Rosetta with an x86_64 Python: install it, import the core, and sign
       # and verify one credential.
       - name: Set up an x86_64 Python (Intel macOS wheel, under Rosetta)
-        if: matrix.cross && matrix.os == 'macos-14' && matrix.target == 'x86_64'
+        if: matrix.cross && matrix.os == 'macos-latest' && matrix.target == 'x86_64'
         uses: actions/setup-python@v7
         with:
           python-version: "3.11"
           architecture: x64
       - name: Check the wheel imports (Intel macOS, under Rosetta)
-        if: matrix.cross && matrix.os == 'macos-14' && matrix.target == 'x86_64'
+        if: matrix.cross && matrix.os == 'macos-latest' && matrix.target == 'x86_64'
         shell: bash
         run: |
           python -c "import platform; m = platform.machine(); print(m); assert m == 'x86_64', m"
