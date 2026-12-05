@@ -128,8 +128,23 @@ jobs:
           # Installing the wheel brings a newer anyio into /usr/local, and its
           # pytest plugin needs a newer pytest than the one apt gives humble
           # (ModuleNotFoundError: _pytest.scope). Nothing here uses anyio's
-          # plugin, so keep pytest to the one the distribution ships.
-          export PYTEST_ADDOPTS="-p no:anyio"
+          # plugin, and humble's pytest loads it before reading -p no:anyio,
+          # so take that plugin's entry point out and keep the distribution's
+          # pytest.
+          for ep in /usr/local/lib/python3*/dist-packages/anyio-*.dist-info/entry_points.txt; do
+            [ -f "$ep" ] || continue
+            python3 - "$ep" <<'PY'
+          import sys
+          path = sys.argv[1]
+          kept, skip = [], False
+          for line in open(path).read().splitlines():
+              if line.startswith("["):
+                  skip = line.strip() == "[pytest11]"
+              if not skip:
+                  kept.append(line)
+          open(path, "w").write("\n".join(kept) + "\n")
+          PY
+          done
           colcon test --packages-select vouch_ros2 --event-handlers console_direct+ \
             --pytest-args -v -s
           colcon test-result --verbose
