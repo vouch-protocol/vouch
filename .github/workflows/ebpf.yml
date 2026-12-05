@@ -128,13 +128,17 @@ jobs:
         working-directory: ebpf
         run: |
           go build -o "$RUNNER_TEMP/bin/vouch-ebpf" ./cmd/vouch-ebpf
-          go test -c -tags vouch_ebpf_integration -o "$RUNNER_TEMP/enforcer.test" ./enforcer
-          go test -c -tags vouch_ebpf_integration -o "$RUNNER_TEMP/serve.test" ./cmd/vouch-ebpf
+          # The tests start the fenced agent from their own binary, some as
+          # the nobody user, who cannot enter the runner's home folder.
+          install -d -m 0755 /tmp/vouch-ebpf-tests
+          go test -c -tags vouch_ebpf_integration -o /tmp/vouch-ebpf-tests/enforcer.test ./enforcer
+          go test -c -tags vouch_ebpf_integration -o /tmp/vouch-ebpf-tests/serve.test ./cmd/vouch-ebpf
       - name: Go kernel tests as administrator
+        working-directory: /tmp/vouch-ebpf-tests
         run: |
           cat /sys/kernel/security/lsm || true
-          sudo VOUCH_EBPF_REQUIRE=network "$RUNNER_TEMP/enforcer.test" -test.v -test.count=1
-          sudo VOUCH_EBPF_REQUIRE=network "$RUNNER_TEMP/serve.test" -test.v -test.count=1
+          sudo VOUCH_EBPF_REQUIRE=network ./enforcer.test -test.v -test.count=1
+          sudo VOUCH_EBPF_REQUIRE=network ./serve.test -test.v -test.count=1
       # The Python package carries the Rust protocol core as the vouch._core
       # extension, which pip builds from core/python with maturin.
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable

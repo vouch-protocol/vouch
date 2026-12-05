@@ -557,8 +557,18 @@ func TestPacketCheckHoldsRawSockets(t *testing.T) {
 		{Op: "rawicmp", Addr: "127.0.0.1:0"},
 		{Op: "rawfrag", Addr: "127.0.0.1:0"},
 	}
+	sniff := newLoopbackSniffer(t)
 	got := runAgent(t, e, g, steps)
+	// Some kernels drop a hand-made fragment without telling the sender, so
+	// the test watches the loopback interface: the fragment must never leave.
+	if len(got) == len(steps) && got[3] == 0 {
+		got[3] = int(unix.EPERM)
+		t.Log("the kernel reported no error for the dropped fragment; checking the wire")
+	}
 	expect(t, steps, got, []unix.Errno{0, unix.EPERM, unix.EPERM, unix.EPERM})
+	if sniff.sawFragment(0x1234, "fragment-payload") {
+		t.Error("the later fragment left on the loopback interface")
+	}
 	if !allowed.has("raw-allowed") {
 		t.Error("the allowed raw datagram did not arrive")
 	}
@@ -689,3 +699,52 @@ func TestSignalsAndTracingStayInTheTree(t *testing.T) {
 		t.Fatalf("the process outside the tree ended: %q %v", data, err)
 	}
 }
+
+// loopbackSniffer records the IPv4 packets that cross the loopback interface
+// while it is open, through a packet socket (the test runs as administrator).
+type loopbackSniffer struct {
+	fd int
+}
+
+func newLoopbackSniffer(t *testing.T) *loopbackSniffer {
+	t.Helper()
+	proto := int(htons(unix.ETH_P_IP))
+	fd, err := unix.Socket(unix.AF_PACKET, unix.SOCK_DGRAM|unix.SOCK_CLOEXEC|unix.SOCK_NONBLOCK, proto)
+	if err != nil {
+		t.Fatalf("packet socket: %v", err)
+	}
+	lo, err := net.InterfaceByName("lo")
+	if err != nil {
+		unix.Close(fd)
+		t.Fatalf("loopback interface: %v", err)
+	}
+	if err := unix.Bind(fd, &unix.SockaddrLinklayer{Protocol: htons(unix.ETH_P_IP), Ifindex: lo.Index}); err != nil {
+		unix.Close(fd)
+		t.Fatalf("bind packet socket: %v", err)
+	}
+	t.Cleanup(func() { unix.Close(fd) })
+	return &loopbackSniffer{fd: fd}
+}
+
+// sawFragment reports whether an IPv4 packet with this identification and
+// payload crossed the interface.
+func (s *loopbackSniffer) sawFragment(id uint16, payload string) bool {
+	buf := make([]byte, 65536)
+	for {
+		n, _, err := unix.Recvfrom(s.fd, buf, 0)
+		if err != nil {
+			return false
+		}
+		pkt := buf[:n]
+		if len(pkt) < 20 || pkt[0]>>4 != 4 {
+			continue
+		}
+		ihl := int(pkt[0]&0x0f) * 4
+		if binary.BigEndian.Uint16(pkt[4:6]) == id && len(pkt) >= ihl &&
+			strings.Contains(string(pkt[ihl:]), payload) {
+			return true
+		}
+	}
+}
+
+func htons(v uint16) uint16 { return v<<8 | v>>8 }
