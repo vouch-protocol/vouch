@@ -5,6 +5,16 @@ All notable changes to Vouch Protocol will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.2.2] - 2026-12-05
+
+### Changed
+
+- On a console that cannot show emoji, the `vouch` command now leaves them out, with no `?` in their place, and a few arrows print as `->` and `<-`. A console that can show them, such as Windows Terminal, still does.
+
+### Added
+
+- vouch-mcp-signer is listed in the official MCP registry automatically after each PyPI release.
+
 ## [4.2.1] - 2026-12-05
 
 ### Fixed
