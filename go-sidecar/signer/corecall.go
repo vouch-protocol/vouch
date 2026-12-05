@@ -74,19 +74,22 @@ func checkUTF8Value(v reflect.Value, depth int) error {
 	}
 	// A type that writes its own JSON hands the core those bytes as they are,
 	// and the core refuses bytes that are not UTF-8. A type that writes itself
-	// as text is quoted by encoding/json, so its text is checked here.
+	// as text is quoted by encoding/json, so its text is checked here. Like
+	// encoding/json, a method on the pointer counts when the value is
+	// addressable (a slice element, or a field reached through a pointer),
+	// and a JSON method wins over a text one.
+	addressable := v.Kind() != reflect.Pointer && v.CanAddr()
+	if addressable && reflect.PointerTo(v.Type()).Implements(jsonMarshalerType) {
+		return nil
+	}
 	if v.Type().Implements(jsonMarshalerType) {
 		return nil
 	}
+	if addressable && reflect.PointerTo(v.Type()).Implements(textMarshalerType) && v.Addr().CanInterface() {
+		return checkMarshaledText(v.Addr().Interface().(encoding.TextMarshaler))
+	}
 	if v.Type().Implements(textMarshalerType) && v.CanInterface() {
-		text, err := v.Interface().(encoding.TextMarshaler).MarshalText()
-		if err != nil {
-			return err
-		}
-		if !utf8.Valid(text) {
-			return errNotUTF8
-		}
-		return nil
+		return checkMarshaledText(v.Interface().(encoding.TextMarshaler))
 	}
 	switch v.Kind() {
 	case reflect.String:
@@ -130,6 +133,19 @@ func checkUTF8Value(v reflect.Value, depth int) error {
 				return err
 			}
 		}
+	}
+	return nil
+}
+
+// checkMarshaledText checks the text a TextMarshaler writes, which
+// encoding/json puts in the signing input as a JSON string.
+func checkMarshaledText(m encoding.TextMarshaler) error {
+	text, err := m.MarshalText()
+	if err != nil {
+		return err
+	}
+	if !utf8.Valid(text) {
+		return errNotUTF8
 	}
 	return nil
 }

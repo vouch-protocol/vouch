@@ -61,3 +61,52 @@ func TestCheckUTF8WalksTypedContainers(t *testing.T) {
 		}
 	}
 }
+
+// ptrText writes itself as text through a method on its pointer.
+type ptrText struct{ s string }
+
+func (p *ptrText) MarshalText() ([]byte, error) { return []byte(p.s), nil }
+
+// ptrJSON writes its own JSON through a method on its pointer, and also has
+// a text method that encoding/json never calls for it.
+type ptrJSON struct{ s string }
+
+func (p *ptrJSON) MarshalJSON() ([]byte, error) { return []byte(`"ok"`), nil }
+func (p *ptrJSON) MarshalText() ([]byte, error) { return []byte(p.s), nil }
+
+// A pointer-receiver text method is called by encoding/json on an
+// addressable value (a slice element, a field behind a pointer), so its text
+// is checked there too.
+func TestCheckUTF8UsesPointerMethodsOnAddressableValues(t *testing.T) {
+	type wrap struct {
+		Items []ptrText `json:"items"`
+	}
+	type field struct {
+		Item ptrText `json:"item"`
+	}
+	bad := map[string]any{
+		"slice element":         wrap{Items: []ptrText{{"x\xff"}}},
+		"field behind pointer":  &field{Item: ptrText{"\xfe"}},
+		"array behind pointer":  &[1]ptrText{{"\xff"}},
+		"pointer in a slice":    []*ptrText{{"\xff"}},
+		"slice of the bad type": []ptrText{{"\xff"}},
+	}
+	for name, value := range bad {
+		if _, err := json.Marshal(value); err != nil {
+			t.Fatalf("%s: encoding/json refused it: %v", name, err)
+		}
+		if checkUTF8(value) == nil {
+			t.Errorf("%s: accepted text that is not UTF-8", name)
+		}
+	}
+	good := map[string]any{
+		"valid text in a slice":           wrap{Items: []ptrText{{"ok é"}}},
+		"json method wins over text":      []ptrJSON{{"\xff"}},
+		"not addressable, fields skipped": field{Item: ptrText{"\xff"}},
+	}
+	for name, value := range good {
+		if err := checkUTF8(value); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
