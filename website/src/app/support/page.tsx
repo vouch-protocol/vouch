@@ -20,7 +20,7 @@ const PRIMARY: Channel[] = [
   {
     eyebrow: 'For quick answers',
     title: 'Vouch Assistant',
-    body: 'A retrieval-grounded assistant that knows the specification, the SDKs, the conformance levels, and the compliance mappings. Every reply is itself signed by a real Vouch credential. Use the web chat for the fastest path, or send an email if you prefer text in your inbox.',
+    body: 'A retrieval-grounded assistant that knows the specification, the SDKs, the conformance levels, and the compliance mappings. Every reply is itself signed by a real Vouch Protocol credential. Use the web chat for the fastest path, or email if you prefer.',
     cta: { label: 'Open the chat', href: '/ask/' },
     secondary: { label: 'ask@vouch-protocol.com', href: 'mailto:ask@vouch-protocol.com' },
   },
@@ -51,7 +51,7 @@ const CHANNELS: Channel[] = [
     title: 'GitHub Issues',
     body: 'Bugs in the Python, TypeScript, or Go reference implementations belong on the issue tracker. Include the SDK version, a minimal reproducer, and the cross-language scenario if applicable.',
     cta: { label: 'Open an issue', href: 'https://github.com/vouch-protocol/vouch/issues/new' },
-    secondary: { label: 'Browse open issues', href: 'https://github.com/vouch-protocol/vouch/issues' },
+    secondary: { label: 'browse open issues', href: 'https://github.com/vouch-protocol/vouch/issues' },
   },
   {
     eyebrow: 'For community discussion',
@@ -75,30 +75,36 @@ const QUICK_LINKS = [
 ];
 
 function ChannelCard({ channel }: { channel: Channel }) {
+  // Equal-height flex column: the body grows and the button sits at the bottom,
+  // so a row of cards puts every button on the same line. A second link goes
+  // above the button as plain text, so it never pushes one card's button down.
   return (
-    <div className="border-t-2 border-ink pt-5">
+    <div className="border-t-2 border-ink pt-5 flex flex-col h-full">
       <div className="eyebrow mb-2">{channel.eyebrow}</div>
       <h2 className="font-serif font-semibold text-[1.4rem] tracking-tight mb-3">{channel.title}</h2>
       <p className="text-ink-soft leading-relaxed mb-5">{channel.body}</p>
-      <div className="flex flex-wrap gap-3">
+      <div className="mt-auto">
+        {channel.secondary && (
+          <p className="mb-3 text-[0.9rem] text-ink-soft">
+            or{' '}
+            <a
+              href={channel.secondary.href}
+              target={channel.secondary.href.startsWith('http') ? '_blank' : undefined}
+              rel={channel.secondary.href.startsWith('http') ? 'noopener noreferrer' : undefined}
+              className="text-burgundy underline decoration-1 underline-offset-2 hover:text-burgundy-dark break-all"
+            >
+              {channel.secondary.label}
+            </a>
+          </p>
+        )}
         <a
           href={channel.cta.href}
           target={channel.cta.href.startsWith('http') ? '_blank' : undefined}
           rel={channel.cta.href.startsWith('http') ? 'noopener noreferrer' : undefined}
-          className="btn-primary"
+          className={`btn-primary max-w-full ${channel.cta.label.includes('@') ? 'break-all' : ''}`}
         >
           {channel.cta.label}
         </a>
-        {channel.secondary && (
-          <a
-            href={channel.secondary.href}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="btn-secondary"
-          >
-            {channel.secondary.label}
-          </a>
-        )}
       </div>
     </div>
   );
