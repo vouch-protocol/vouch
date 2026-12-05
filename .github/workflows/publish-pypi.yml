@@ -123,12 +123,27 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       id-token: write # required for PyPI trusted publishing (OIDC)
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/download-artifact@v4
         with:
           pattern: core-*
           path: dist
           merge-multiple: true
+      - name: Read the vouch-protocol version from the sdist
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdist=$(ls dist/vouch_protocol-*.tar.gz)
+          version=$(basename "$sdist" .tar.gz)
+          version=${version#vouch_protocol-}
+          if ! [[ "$version" =~ ^[0-9][0-9A-Za-z.+-]*$ ]]; then
+            echo "::error::could not read the version from $sdist"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Publish vouch-protocol to PyPI
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
@@ -175,9 +190,12 @@ jobs:
           name: pkg-${{ matrix.name }}
           path: ${{ matrix.dir }}/dist/*
 
-  # Publishing only downloads what the build job made.
+  # Publishing only downloads what the build job made. It runs after
+  # vouch-protocol is published, because vouch-mcp-signer and vouch-mcp
+  # require the new vouch-protocol version and cannot be installed until it
+  # is live on PyPI.
   publish:
-    needs: [build]
+    needs: [build, publish-core]
     runs-on: ubuntu-latest
     permissions:
       id-token: write # required for PyPI trusted publishing (OIDC)
@@ -198,6 +216,32 @@ jobs:
           - vouch-safetensors
     name: publish ${{ matrix.name }}
     steps:
+      - name: Wait until vouch-protocol ${{ needs.publish-core.outputs.version }} is listed on PyPI
+        if: matrix.name == 'vouch-mcp-signer' || matrix.name == 'vouch-mcp'
+        shell: bash
+        env:
+          VERSION: ${{ needs.publish-core.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [ -z "$VERSION" ]; then
+            echo "::error::publish-core did not report a version"
+            exit 1
+          fi
+          # Up to 30 checks, 20 seconds apart (10 minutes). Both the JSON API
+          # and the simple index that pip reads must list the version.
+          for attempt in $(seq 1 30); do
+            index=$(curl -fsS -H 'Accept: application/vnd.pypi.simple.v1+json' \
+              "https://pypi.org/simple/vouch-protocol/" || true)
+            if curl -fsS -o /dev/null "https://pypi.org/pypi/vouch-protocol/$VERSION/json" \
+              && grep -qF "\"$VERSION\"" <<<"$index"; then
+              echo "vouch-protocol $VERSION is live on PyPI (check $attempt)"
+              exit 0
+            fi
+            echo "vouch-protocol $VERSION is not listed yet (check $attempt of 30)"
+            sleep 20
+          done
+          echo "::error::vouch-protocol $VERSION did not appear on PyPI within 10 minutes"
+          exit 1
       - uses: actions/download-artifact@v4
         with:
           name: pkg-${{ matrix.name }}
