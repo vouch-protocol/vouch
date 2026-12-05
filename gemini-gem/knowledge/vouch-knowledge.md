@@ -2296,7 +2296,7 @@ services:
             - vouch-sidecar
 
     vouch-sidecar:
-        image: ghcr.io/vouch-protocol/sidecar:0.4.0
+        image: ghcr.io/vouch-protocol/sidecar:0.6.0
         user: "1000:1000" # your own user and group ids, from `id -u` and `id -g`
         command: --did did:web:agent.example.com --key /keys/agent.json --policy /etc/vouch/vouch-policy.json --host 0.0.0.0
         environment:
@@ -2315,7 +2315,7 @@ The image is published at `ghcr.io/vouch-protocol/sidecar`, with a tag
 for each release (such as `0.3.0`) and `latest`. It works on Intel and
 Arm machines, runs one binary, and is signed with cosign and a
 build provenance record. Check an image with
-`gh attestation verify oci://ghcr.io/vouch-protocol/sidecar:0.4.0 --repo vouch-protocol/vouch`.
+`gh attestation verify oci://ghcr.io/vouch-protocol/sidecar:0.6.0 --repo vouch-protocol/vouch`.
 
 The sidecar listens on `127.0.0.1` by default. Here the app reaches it from
 another container, so it listens on all addresses and `/sign` requires the
@@ -2335,7 +2335,7 @@ spec:
         - name: llm-app
           image: your-llm-app
         - name: vouch-sidecar
-          image: ghcr.io/vouch-protocol/sidecar:0.4.0
+          image: ghcr.io/vouch-protocol/sidecar:0.6.0
           args: ["--did", "did:web:agent.example.com", "--key", "/keys/agent.json", "--policy", "/etc/vouch/vouch-policy.json"]
           volumeMounts:
               - name: vouch-key
@@ -9660,7 +9660,7 @@ docker run --rm -p 127.0.0.1:8877:8877 \
   -e VOUCH_SIDECAR_TOKEN -e VOUCH_POLICY=/home/vouch/vouch-policy.json \
   -v "$HOME/.vouch/keys:/home/vouch/.vouch/keys:ro" \
   -v "$PWD/vouch-policy.json:/home/vouch/vouch-policy.json:ro" \
-  ghcr.io/vouch-protocol/sidecar:0.4.0 --host 0.0.0.0
+  ghcr.io/vouch-protocol/sidecar:0.6.0 --host 0.0.0.0
 ```
 
 Inside a container the sidecar listens on all addresses for the port mapping to

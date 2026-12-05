@@ -279,7 +279,7 @@ docker run --rm -p 127.0.0.1:8877:8877 \
   -e VOUCH_SIDECAR_TOKEN -e VOUCH_POLICY=/home/vouch/vouch-policy.json \
   -v "$HOME/.vouch/keys:/home/vouch/.vouch/keys:ro" \
   -v "$PWD/vouch-policy.json:/home/vouch/vouch-policy.json:ro" \
-  ghcr.io/vouch-protocol/sidecar:0.4.0 --host 0.0.0.0
+  ghcr.io/vouch-protocol/sidecar:0.6.0 --host 0.0.0.0
 ```
 
 Inside a container the sidecar listens on all addresses for the port mapping to
