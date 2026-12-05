@@ -8,7 +8,7 @@ import { ONBOARD_STEPS } from './onboard-data';
 const STORAGE_KEY = 'vouch-onboard-cursor';
 
 /**
- * Six-step adoption path stepper. State (current step + completed set) is
+ * Adoption path stepper: the wizard's six steps, then the steps after it. State (current step + completed set) is
  * held locally in useState and mirrored to localStorage so a returning
  * visitor lands on the step they were last reading. Nothing is sent to
  * the server; the page is purely educational.
@@ -66,13 +66,19 @@ export default function OnboardClient() {
   return (
     <div className="grid lg:grid-cols-[220px_1fr] gap-10 lg:gap-16">
       {/* Stepper rail */}
-      <nav aria-label="Onboarding steps" className="lg:sticky lg:top-24 lg:self-start">
+      <nav aria-label="Onboarding steps" className="lg:sticky lg:top-24 lg:self-start min-w-0">
         <ol className="space-y-1">
           {ONBOARD_STEPS.map((s, i) => {
             const done = completed.has(s.num);
             const current = i === cursor;
+            const firstAfter = s.afterWizard && !ONBOARD_STEPS[i - 1]?.afterWizard;
             return (
               <li key={s.id}>
+                {firstAfter && (
+                  <div className="font-mono uppercase text-[0.6rem] tracking-[0.16em] text-ink-faint px-3 pt-4 pb-1">
+                    After the wizard
+                  </div>
+                )}
                 <button
                   type="button"
                   onClick={() => setCursor(i)}
@@ -112,9 +118,10 @@ export default function OnboardClient() {
       </nav>
 
       {/* Step body */}
-      <article>
+      <article className="min-w-0">
         <div className="eyebrow mb-3">
-          Step {step.num} of {ONBOARD_STEPS.length} . {step.eta}
+          Step {step.num} of {ONBOARD_STEPS.length}
+          {step.afterWizard ? ' · After the wizard' : ''} · {step.eta}
         </div>
         <h2 className="font-serif font-semibold text-ink leading-tight tracking-tight mb-5 text-[clamp(1.6rem,3.2vw,2.2rem)]">
           {step.title}
@@ -129,17 +136,21 @@ export default function OnboardClient() {
           const local = idx === -1 ? '' : step.blurb.slice(idx + MARKER.length).trim();
           return (
             <>
-              <p className="text-ink-soft text-[1.02rem] leading-relaxed max-w-prose mb-6">
-                {main}
-              </p>
+              {main.split('\n\n').map((para) => (
+                <p key={para} className="text-ink-soft text-[1.02rem] leading-relaxed max-w-prose mb-6">
+                  {para}
+                </p>
+              ))}
               {local && (
                 <div className="border-l-2 border-burgundy pl-4 py-2 mb-8 max-w-prose">
                   <div className="font-mono uppercase text-[0.62rem] tracking-[0.18em] text-burgundy mb-1">
                     Try it locally first
                   </div>
-                  <p className="text-ink-soft text-[0.95rem] leading-relaxed">
-                    {local}
-                  </p>
+                  {local.split('\n\n').map((para) => (
+                    <p key={para} className="text-ink-soft text-[0.95rem] leading-relaxed mt-2 first:mt-0">
+                      {para}
+                    </p>
+                  ))}
                 </div>
               )}
             </>
@@ -193,7 +204,7 @@ export default function OnboardClient() {
         {/* All-done banner */}
         {allDone && (
           <div className="mt-10 border-t-2 border-burgundy pt-5">
-            <div className="eyebrow text-burgundy mb-2">All six steps complete</div>
+            <div className="eyebrow text-burgundy mb-2">All {ONBOARD_STEPS.length} steps complete</div>
             <h3 className="font-serif font-semibold text-ink text-[1.4rem] tracking-tight mb-3">
               You have a deployable adoption set.
             </h3>
@@ -201,8 +212,10 @@ export default function OnboardClient() {
               Commit <code className="font-mono text-[0.95em]">did.json</code> to your domain at{' '}
               <code className="font-mono text-[0.95em]">/.well-known/did.json</code>, drop the
               tool-call wrapper into your agent runtime, mount the verifier middleware at
-              your API boundary, and bring up the heartbeat validator. The corresponding CLI
-              command on your machine writes every file you just previewed.
+              your API boundary, and bring up the heartbeat validator. Then connect your MCP
+              client and your framework, hand out narrow grants, and run the agent under its
+              grant. <code className="font-mono text-[0.95em]">vouch onboard</code> writes the
+              wizard&apos;s files on your own machine.
             </p>
             <div className="flex flex-wrap gap-3">
               <a

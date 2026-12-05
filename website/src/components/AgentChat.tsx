@@ -18,6 +18,8 @@ type Message = {
     credential?: Credential;
     /** 'reply' when the credential signs this answer's text, 'action' for a confirmed action. */
     credentialKind?: 'reply' | 'action';
+    /** True when the server could not sign this reply. */
+    unsigned?: boolean;
     /** An action the assistant proposed; runs only when the visitor clicks it. */
     action?: ActionProposal;
     actionUsed?: boolean;
@@ -700,6 +702,15 @@ export default function AgentChat({ apiBase, initialPrompt }: Props) {
                     }
                     return next;
                 });
+            } else if (event === 'unsigned') {
+                setMessages((prev) => {
+                    const next = [...prev];
+                    const last = next[next.length - 1];
+                    if (last && last.role === 'assistant' && !last.credential) {
+                        last.unsigned = true;
+                    }
+                    return next;
+                });
             } else if (event === 'done') {
                 // Defensive fallback: if the server never sent a followups
                 // frame (e.g. older deploy), use whatever we parsed inline
@@ -799,6 +810,11 @@ export default function AgentChat({ apiBase, initialPrompt }: Props) {
                             {m.files && <StarterFiles files={m.files} />}
                             {m.credential && (
                                 <CredentialView credential={m.credential} compact={m.credentialKind === 'reply'} />
+                            )}
+                            {m.unsigned && !m.credential && (
+                                <p className="mt-2 font-mono text-[0.65rem] uppercase tracking-[0.12em] text-ink-soft">
+                                    Not signed: signing is unavailable right now
+                                </p>
                             )}
                             {m.role === 'assistant' && m.action && !m.actionUsed && !busy && actionsEnabled && (
                                 <button

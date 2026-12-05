@@ -61,6 +61,20 @@ const GROUPS: Group[] = [
                 start: 'vouch run -- python agent.py',
             },
             {
+                name: 'vouch run --grant',
+                blurb: 'Kernel enforcement from a signed grant. A small helper, vouch-ebpf, loads eBPF checks that hold every file open, create, remove and rename, every outbound connection and every packet the agent sends to what the grant lists. Anything else is refused, and --audit writes each decision as one line of JSON.',
+                start: 'vouch run --grant grant.json --grant-issuer did:key:z6Mk... -- python agent.py',
+                href: '/help/#fenced-run',
+                hrefLabel: 'The guide →',
+            },
+            {
+                name: 'Post-quantum proof sets',
+                blurb: 'Add a post-quantum key, and each credential carries an Ed25519 proof and an ML-DSA-44 proof over the same bytes. --slh-dsa adds a hash-based SLH-DSA key (FIPS 205) for an optional third proof. A verifier names the proofs it requires with requireSuites in the policy file.',
+                start: 'vouch init --add-post-quantum-key --slh-dsa',
+                href: '/help/#hybrid-pq',
+                hrefLabel: 'The guide →',
+            },
+            {
                 name: 'vouch media',
                 blurb: 'Sign images so their origin can be verified, with C2PA support.',
                 start: 'vouch media sign photo.jpg',
@@ -99,7 +113,8 @@ const GROUPS: Group[] = [
             },
             {
                 name: 'Identity Sidecar',
-                blurb: 'Holds signing keys outside the model context, so a prompt injection cannot read or misuse them. One Go binary serves every language, and a policy file says what it may sign.',
+                blurb: 'Holds signing keys outside the model context, so a prompt injection cannot read or misuse them. One Go binary serves every language, and a policy file says what it may sign. Ready-made binaries for Linux, macOS and Windows come with every sidecar release, and vouch sidecar downloads and checks the right one for you.',
+                start: 'vouch sidecar --policy vouch-policy.json',
             },
             {
                 name: 'Guards and the policy file',
@@ -108,7 +123,7 @@ const GROUPS: Group[] = [
             },
             {
                 name: 'SPIFFE bridge',
-                blurb: 'Already run SPIFFE or SPIRE? The agent signs a binding to the workload it runs as, and the guard refuses a credential that arrives from any other workload. The guard can read the caller from the TLS connection. Python, TypeScript and the Go sidecar.',
+                blurb: 'Already run SPIFFE or SPIRE? The agent signs a binding to the workload it runs as, and the guard refuses a credential that arrives from any other workload. Given the trust bundle of each trust domain you accept, the guard reads the caller’s SPIFFE ID from its TLS peer certificate itself. Python, TypeScript and Go.',
                 start: 'pip install "vouch-protocol[spiffe]"',
             },
             {
@@ -199,8 +214,22 @@ const GROUPS: Group[] = [
         tools: [
             { name: 'Python', blurb: 'The full reference implementation, running on the shared core.', start: 'pip install vouch-protocol' },
             { name: 'TypeScript', blurb: 'For the browser and Node, running on the shared core.', start: 'npm i @vouch-protocol-official/sdk' },
-            { name: 'Go', blurb: 'The one signing sidecar, for every language, running on the shared core.', start: 'docker run ghcr.io/vouch-protocol/sidecar:latest' },
+            { name: 'Go', blurb: 'The one signing sidecar, for every language, running on the shared core. Ready-made binaries for Linux, macOS and Windows, or the container image.', start: 'docker run ghcr.io/vouch-protocol/sidecar:latest' },
             { name: 'Rust', blurb: 'The shared core that every wrapper is built on. It also builds for microcontrollers.', start: 'cargo add vouch-core' },
+            {
+                name: 'Raspberry Pi',
+                blurb: 'Ready-made wheels for 64-bit and 32-bit Raspberry Pi OS, so the install needs no compiler. Covers the Pi 2, 3, 4, 5 and Zero 2 W.',
+                start: 'pip install vouch-protocol',
+                href: '/help/#raspberry-pi',
+                hrefLabel: 'Raspberry Pi guide →',
+            },
+            {
+                name: 'Microcontrollers',
+                blurb: 'The Rust core without the standard library, for the Raspberry Pi Pico (RP2040) and the ESP32-C3. It verifies credentials and checks grant chains and robot commands, with the time passed in, and gives the same verdicts as the full build.',
+                start: 'cargo add vouch-core --no-default-features --features alloc',
+                href: '/help/#microcontrollers',
+                hrefLabel: 'Microcontroller guide →',
+            },
             { name: 'Java and Kotlin', blurb: 'On the JVM.', start: 'io.github.vouch-protocol:vouch-core' },
             { name: '.NET', blurb: 'For C#.', start: 'VouchProtocol.Core', tag: 'Preview' },
             { name: 'Swift', blurb: 'For iOS and macOS.', start: 'github.com/vouch-protocol/vouch-swift', tag: 'Preview' },
@@ -316,7 +345,7 @@ export default function ToolsPage() {
 
                             <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
                                 {group.tools.map((tool) => (
-                                    <article key={tool.name} className="bg-parchment-warm border border-rule p-6 flex flex-col">
+                                    <article key={tool.name} className="bg-parchment-warm border border-rule p-6 flex flex-col min-w-0">
                                         <div className="flex items-baseline justify-between gap-3">
                                             <h3 className="font-serif text-[1.2rem] font-semibold tracking-tight">{tool.name}</h3>
                                             {tool.tag && (
