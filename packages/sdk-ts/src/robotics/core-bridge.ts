@@ -239,8 +239,8 @@ export async function signedBuild(
     throw wrap(e);
   }
   // The proof names the Signer's own verification method (as attachProof
-  // always has), which is the builder's `{issuer}#key-1` whenever the Signer
-  // is the issuer.
+  // always has), which is the builder's own method for the issuer
+  // (`did:key:<mb>#<mb>` for a did:key) whenever the Signer is the issuer.
   const { proof, ...body } = prepared.credential;
   const config: Obj = { ...(proof as Obj), verificationMethod: signer.verificationMethodId() };
   prepared.credential = { ...body, proof: config };

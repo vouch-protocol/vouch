@@ -13,7 +13,7 @@
 import * as crypto from 'crypto';
 
 import { core, coreMessage, toJsonText } from './core';
-import { ed25519RawPublicKey } from './data-integrity';
+import { ed25519RawPublicKey, proofNamesIssuer } from './data-integrity';
 import { MLDSA44_CRYPTOSUITE_ID } from './data-integrity-hybrid';
 import {
   ed25519KeyFromDidKey,
@@ -669,7 +669,7 @@ async function checkList(
   let ml: Uint8Array | null = null;
   if (needed.issuer === issuer) {
     for (const p of needed.proofs) {
-      if (p.verificationMethod.split('#')[0] !== issuer) continue;
+      if (!proofNamesIssuer(p, issuer)) continue;
       if (p.cryptosuite === 'eddsa-jcs-2022' && ed === null) {
         const k = coerceEd25519(await resolveKey(resolver, issuer, p.verificationMethod));
         if (k) ed = ed25519RawPublicKey(k);

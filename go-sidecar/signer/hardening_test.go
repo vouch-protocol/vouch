@@ -388,10 +388,26 @@ func TestVerifierRefusesProofsNotBoundToTheIssuer(t *testing.T) {
 	if ok, _, err := verifyAnyDidKey(resign(t, s, cred, func(_, _ map[string]any) {}), nil, 30); !ok || err != nil {
 		t.Fatalf("re-signed baseline refused: %v", err)
 	}
-	// A VM with no fragment equal to the issuer DID is bound.
-	noFrag := resign(t, s, cred, func(_, p map[string]any) { p["verificationMethod"] = s.DID() })
-	if ok, _, _ := verifyAnyDidKey(noFrag, nil, 30); !ok {
-		t.Fatal("a VM equal to the issuer DID was refused")
+	// A did:key signer names its key by its value or the earlier #key-1;
+	// a VM with no fragment, another key's value or any other label is not
+	// bound to the issuer.
+	mb := strings.TrimPrefix(s.DID(), "did:key:")
+	for _, vm := range []string{s.DID() + "#" + mb, s.DID() + "#key-1"} {
+		named := resign(t, s, cred, func(_, p map[string]any) { p["verificationMethod"] = vm })
+		if ok, _, err := verifyAnyDidKey(named, nil, 30); !ok {
+			t.Fatalf("%s refused: %v", vm, err)
+		}
+	}
+	otherKey := didKeySigner(t)
+	for _, vm := range []string{
+		s.DID(),
+		s.DID() + "#" + strings.TrimPrefix(otherKey.DID(), "did:key:"),
+		s.DID() + "#primary",
+	} {
+		named := resign(t, s, cred, func(_, p map[string]any) { p["verificationMethod"] = vm })
+		if ok, _, _ := verifyAnyDidKey(named, nil, 30); ok {
+			t.Fatalf("%s accepted", vm)
+		}
 	}
 }
 

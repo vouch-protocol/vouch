@@ -41,6 +41,12 @@ int main() {
     check(agent.did().rfind("did:key:", 0) == 0, "did:key identity");
     std::string signed_cred = agent.sign("write", "t", "r");
     check(agent.verify(signed_cred), "did:key self verify");
+    std::string mb = agent.did().substr(8);
+    check(signed_cred.find("\"verificationMethod\":\"" + agent.did() + "#" + mb + "\"") !=
+              std::string::npos,
+          "did:key names its key by its value");
+    check(signed_cred.find("\"proof\":{\"@context\":") != std::string::npos,
+          "the proof carries the document's @context");
   }
 
   // did:key resolution across issuers.

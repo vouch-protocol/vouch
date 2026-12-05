@@ -49,7 +49,7 @@ public final class VouchFleet {
         String credentialId = "urn:uuid:" + UUID.randomUUID();
         String unsigned = VouchCredentials.build(
                 root.did(), action, target, resource, deviceDid, validFrom, validUntil, credentialId);
-        return Vouch.sign(unsigned, root.seedB64(), root.did() + "#key-1", validFrom);
+        return Vouch.sign(unsigned, root.seedB64(), VouchAgent.signerMethod(root.did()), validFrom);
     }
 
     /** Reports whether an identifier (a device DID or a credential id) has been revoked. */

@@ -26,7 +26,7 @@
 
 import * as crypto from 'crypto';
 
-import { CRYPTOSUITE_ID as CLASSICAL_CRYPTOSUITE_ID } from '../data-integrity';
+import { CRYPTOSUITE_ID as CLASSICAL_CRYPTOSUITE_ID, signerVerificationMethod } from '../data-integrity';
 import { MLDSA44_CRYPTOSUITE_ID, hybridVerificationMethodPair } from '../data-integrity-hybrid';
 import { decode as decodeMultikey } from '../multikey';
 import type { Signer } from '../signer';
@@ -82,9 +82,10 @@ function coerceMldsa44Public(publicKey: Uint8Array | string): Uint8Array {
 
 /**
  * The Ed25519 and ML-DSA-44 verification method slots for a robot credential:
- * `{issuer}#key-1` and `{issuer}#key-2`, the convention the core and every SDK
- * derive for the two members of a post-quantum proof set. Falls back to the
- * signer's own slots when the credential carries no issuer.
+ * the issuer's Ed25519 method (`did:key:<mb>#<mb>` for a did:key,
+ * `{issuer}#key-1` otherwise) and `{issuer}#key-2`, the convention the core and
+ * every SDK derive for the two members of a post-quantum proof set. Falls back
+ * to the signer's own slots when the credential carries no issuer.
  */
 function pqVerificationMethods(
   credential: Record<string, unknown>,
@@ -92,7 +93,7 @@ function pqVerificationMethods(
 ): { ed25519: string; mldsa44: string } {
   const issuer = credential.issuer;
   if (typeof issuer === 'string' && issuer.length > 0) {
-    return { ed25519: `${issuer}#key-1`, mldsa44: `${issuer}#key-2` };
+    return { ed25519: signerVerificationMethod(issuer), mldsa44: `${issuer}#key-2` };
   }
   const vm = signer.verificationMethodId();
   return { ed25519: vm, mldsa44: hybridVerificationMethodPair(vm).mldsa44 };

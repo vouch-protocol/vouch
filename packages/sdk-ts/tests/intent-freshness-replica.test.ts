@@ -41,7 +41,8 @@ const PYTHON: Record<string, string | null> = {
   reject_seal_age_over_by_one_nanosecond: 'intent_seal_expired:sealed_at=2026-08-02T10:00:10Z,max_age=60s',
   reject_sealed_at_one_nanosecond_after_deposit: 'seal_after_deposit',
   reject_null_escrow_receipt: 'escrow_receipt_invalid',
-  reject_receipt_with_proof_context: 'escrow_receipt_invalid',
+  reject_receipt_with_partial_proof_context: 'escrow_receipt_invalid',
+  accept_receipt_without_proof_context: null,
 };
 
 const TIER_NAMES = Object.fromEntries(Object.entries(INTENT_TIERS).map(([k, v]) => [v, k])) as Record<

@@ -286,10 +286,11 @@ func TestReceiptMustBeTheEscrowsAndNameTheAgent(t *testing.T) {
 	}
 }
 
-// The same signed receipt with the document's @context copied into its proof
-// still passes general Data Integrity verification, but an escrow never writes
-// one, so the escrow receipt check refuses it in either proof shape.
-func TestEscrowReceiptWithProofContextIsRefused(t *testing.T) {
+// An escrow writes a copy of the receipt's @context into its proof. The same
+// signed receipt without it (the earlier form) verifies too. A proof @context
+// that is not an exact copy is refused in either proof shape, even one that
+// passes general Data Integrity verification.
+func TestEscrowReceiptTakesOnlyACopiedProofContext(t *testing.T) {
 	_, escrowPub := testEscrowKey()
 	receipt, err := testEscrow(t)(testAgentDID, "uTG39IDdmiPTyAKDnfjQOxrgjyoEbdAs_mhtxL_RkoCk", "2026-08-02T10:00:10Z")
 	if err != nil {
@@ -299,25 +300,36 @@ func TestEscrowReceiptWithProofContextIsRefused(t *testing.T) {
 		t.Fatal("escrow receipt should verify")
 	}
 	proof := receipt["proof"].(map[string]any)
-	withContext := map[string]any{}
+	if _, has := proof["@context"]; !has {
+		t.Fatal("the escrow's proof carries no @context")
+	}
+	withProof := func(p any) map[string]any {
+		out := map[string]any{}
+		for k, v := range receipt {
+			out[k] = v
+		}
+		out["proof"] = p
+		return out
+	}
+	older := map[string]any{}
 	for k, v := range proof {
-		withContext[k] = v
+		if k != "@context" {
+			older[k] = v
+		}
 	}
-	withContext["@context"] = receipt["@context"]
-	second := map[string]any{}
-	for k, v := range receipt {
-		second[k] = v
+	if ok, _ := VerifyEscrowReceipt(withProof(older), escrowPub); !ok {
+		t.Fatal("escrow receipt without a proof @context refused")
 	}
-	second["proof"] = withContext
-	if ok, err := VerifyDataIntegrityProof(second, escrowPub); err != nil || !ok {
-		t.Fatalf("general verification should be unchanged: %v %v", ok, err)
+	odd := map[string]any{}
+	for k, v := range proof {
+		odd[k] = v
 	}
-	if ok, subject := VerifyEscrowReceipt(second, escrowPub); ok || subject != nil {
-		t.Fatal("escrow receipt with a proof @context accepted")
+	odd["@context"] = []any{"https://other.example"}
+	if ok, subject := VerifyEscrowReceipt(withProof(odd), escrowPub); ok || subject != nil {
+		t.Fatal("escrow receipt with another proof @context accepted")
 	}
-	second["proof"] = []any{withContext}
-	if ok, _ := VerifyEscrowReceipt(second, escrowPub); ok {
-		t.Fatal("escrow receipt with a proof @context in a list accepted")
+	if ok, _ := VerifyEscrowReceipt(withProof([]any{odd}), escrowPub); ok {
+		t.Fatal("escrow receipt with another proof @context in a list accepted")
 	}
 }
 

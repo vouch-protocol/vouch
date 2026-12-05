@@ -27,6 +27,9 @@ const (
 
 // DataIntegrityProof represents a Data Integrity proof object.
 type DataIntegrityProof struct {
+	// Context is a copy of the document's @context (nil when the document has
+	// none), as eddsa-jcs-2022 describes.
+	Context            any    `json:"@context,omitempty"`
 	Type               string `json:"type"`
 	Cryptosuite        string `json:"cryptosuite"`
 	Created            string `json:"created"`
@@ -64,11 +67,44 @@ func bytesField(answer map[string]any, name string) ([]byte, error) {
 	return base64.StdEncoding.DecodeString(text)
 }
 
+// SignerVerificationMethod is the verificationMethod an Ed25519 proof by did
+// names. A did:key names its key the way the did:key method does, with the
+// key value as the fragment (did:key:<mb>#<mb>); any other DID names
+// <did>#key-1.
+func SignerVerificationMethod(did string) string {
+	answer, err := proofRules("signerMethod", map[string]any{"did": did}, nil)
+	if err != nil {
+		// The core reads any text; a DID that is not valid UTF-8 names #key-1.
+		return did + "#key-1"
+	}
+	vm, _ := answer["verificationMethod"].(string)
+	return vm
+}
+
+// ProofNamesIssuer reports whether a proof's verificationMethod names a key
+// of issuer. An Ed25519 proof by a did:key issuer names exactly <did>#<mb>
+// (the key value) or <did>#key-1. Any other DID, and every post-quantum
+// proof, needs the part before '#' to be the issuer.
+func ProofNamesIssuer(proof map[string]any, issuer string) bool {
+	named := map[string]any{}
+	for _, k := range []string{"cryptosuite", "verificationMethod"} {
+		if v, ok := proof[k].(string); ok {
+			named[k] = v
+		}
+	}
+	answer, err := proofRules("proofNamesIssuer", map[string]any{"proof": named, "issuer": issuer}, nil)
+	if err != nil {
+		return false
+	}
+	names, _ := answer["names"].(bool)
+	return names
+}
+
 // HashData computes the 64-byte W3C Data Integrity signing input for a JCS
 // cryptosuite: SHA-256 of the canonical proof configuration joined with SHA-256
 // of the canonical unsecured document, proof configuration hash first. This is
-// the value that gets signed. A proof that carries an @context other than the
-// document's is refused.
+// the value that gets signed. A proof that carries an @context the document's
+// @context does not start with is refused.
 func HashData(credential, unsignedProof map[string]any) ([]byte, error) {
 	answer, err := proofRules("hashData", map[string]any{
 		"document": credential, "proof": unsignedProof,
@@ -171,6 +207,7 @@ func BuildDataIntegrityProof(
 	}
 	text := func(k string) string { s, _ := signed[k].(string); return s }
 	return DataIntegrityProof{
+		Context:            signed["@context"],
 		Type:               text("type"),
 		Cryptosuite:        text("cryptosuite"),
 		Created:            text("created"),
@@ -235,6 +272,9 @@ func proofToMap(p DataIntegrityProof) map[string]any {
 	}
 	if p.ProofValue != "" {
 		m["proofValue"] = p.ProofValue
+	}
+	if p.Context != nil {
+		m["@context"] = p.Context
 	}
 	return m
 }

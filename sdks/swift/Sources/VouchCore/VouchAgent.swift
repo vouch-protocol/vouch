@@ -75,7 +75,7 @@ public struct VouchAgent {
             validFrom: validFrom, validUntil: validUntil, credentialId: credentialId
         )
         return try Vouch.sign(
-            unsigned, seed: seed, verificationMethod: "\(did)#key-1", created: validFrom
+            unsigned, seed: seed, verificationMethod: VouchAgent.signerMethod(did), created: validFrom
         )
     }
 
@@ -146,6 +146,20 @@ public struct VouchAgent {
     public static func publicKeyForIssuer(_ issuer: String?) -> Data? {
         guard let issuer = issuer, issuer.hasPrefix("did:key:") else { return nil }
         return try? Vouch.ed25519(fromDidKey: issuer)
+    }
+
+    /// The verificationMethod an Ed25519 proof by `did` names: a did:key names
+    /// its key the way the did:key method does, with the key value as the
+    /// fragment (`did:key:<mb>#<mb>`); any other DID names `<did>#key-1`.
+    public static func signerMethod(_ did: String) -> String {
+        let prefix = "did:key:"
+        if did.hasPrefix(prefix) {
+            let mb = String(did.dropFirst(prefix.count))
+            if !mb.isEmpty && !mb.contains("#") {
+                return "\(did)#\(mb)"
+            }
+        }
+        return "\(did)#key-1"
     }
 
     static func iso(_ date: Date) -> String {
