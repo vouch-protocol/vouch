@@ -41,6 +41,7 @@ var hookNames = map[uint32]string{
 	31: "connect_handed_in", 32: "sendmsg_handed_in", 33: "bind", 34: "fcntl", 35: "ioctl",
 	36: "setnice", 37: "setioprio", 38: "setscheduler", 39: "prlimit", 40: "ptrace", 41: "setsockopt",
 	42: "sysv_ipc", 43: "key", 44: "notify", 45: "file_setattr", 46: "mqueue",
+	47: "egress4", 48: "egress6",
 }
 
 var reasonNames = map[uint32]string{
@@ -48,6 +49,7 @@ var reasonNames = map[uint32]string{
 	4: "one_use_grant_already_used", 5: "path_unreadable_or_too_long", 6: "tree_broken_or_too_deep",
 	7: "no_room_to_report", 8: "never_allowed_for_an_agent", 9: "socket_family_not_allowed",
 	10: "path_holds_a_single_use_path", 11: "socket_kind_not_allowed", 12: "process_outside_the_agent_tree",
+	13: "packet_form_not_allowed",
 }
 
 func cString(b []int8) string {
@@ -71,6 +73,9 @@ func opNames(bits uint32) []string {
 	}
 	if bits&opConnect != 0 {
 		out = append(out, "connect")
+	}
+	if bits&opPing != 0 {
+		out = append(out, "ping")
 	}
 	return out
 }
@@ -100,6 +105,16 @@ func (e *Enforcer) decode(raw enforcerEvent) Event {
 	case 13, 14, 15, 16, 31, 32:
 		addr := netip.AddrFrom16(raw.Addr).Unmap()
 		ev.Object = netip.AddrPortFrom(addr, raw.Port).String()
+	case 47, 48:
+		// A packet: its destination, and the IP protocol it carries.
+		addr := netip.AddrFrom16(raw.Addr).Unmap()
+		if raw.Extra[1] == netICMP {
+			ev.Object = addr.String() + " ping"
+		} else if raw.Extra[0] == 6 || raw.Extra[0] == 17 {
+			ev.Object = netip.AddrPortFrom(addr, raw.Port).String() + " protocol " + strconv.Itoa(int(raw.Extra[0]))
+		} else {
+			ev.Object = addr.String() + " protocol " + strconv.Itoa(int(raw.Extra[0]))
+		}
 	case 34, 35:
 		ev.Object = "command 0x" + strconv.FormatUint(uint64(raw.Extra[0]), 16) + " argument 0x" +
 			strconv.FormatUint(uint64(raw.Extra[1]), 16)

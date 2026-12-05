@@ -173,6 +173,70 @@ func TestNetEntries(t *testing.T) {
 	}
 }
 
+// An icmp rule gets one row per address, marked as an ICMP row with no
+// port, so the kernel never takes it for a TCP or UDP rule. A group with
+// one is marked as allowed to make ping sockets; a group without is not.
+func TestICMPEntries(t *testing.T) {
+	set := mustCompile(t, `[
+		{"kind": "connect", "host": "10.0.0.5", "port": 7},
+		{"kind": "icmp", "host": "10.0.0.5"},
+		{"kind": "icmp", "host": "gw.example.com"}
+	]`)
+	bound := map[string][]netip.Addr{
+		"10.0.0.5":       {netip.MustParseAddr("10.0.0.5")},
+		"gw.example.com": {netip.MustParseAddr("2001:db8::1")},
+	}
+	rows, err := netEntries(7, set, bound)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 3 {
+		t.Fatalf("%d rows, want 3", len(rows))
+	}
+	if rows[0].Key.Kind != netPort || rows[0].Key.Port != 7 || rows[0].Value.Ops != opConnect {
+		t.Errorf("connect row %+v %+v", rows[0].Key, rows[0].Value)
+	}
+	for _, r := range rows[1:] {
+		if r.Key.Kind != netICMP || r.Key.Port != 0 || r.Value.Ops != opPing || r.Value.Flags != 0 || r.Value.Grant != noRule {
+			t.Errorf("icmp row %+v %+v", r.Key, r.Value)
+		}
+	}
+	if rows[0].Key.Addr != rows[1].Key.Addr || rows[0].Key == rows[1].Key {
+		t.Error("the connect and icmp rows for one address must be different rows")
+	}
+	if rows[2].Key.Addr != netip.MustParseAddr("2001:db8::1").As16() || rows[2].Value.Rule != 2 {
+		t.Errorf("IPv6 icmp row %+v %+v", rows[2].Key, rows[2].Value)
+	}
+	if memberFlags(set) != memberICMP {
+		t.Error("a group with an icmp rule is not marked for ping sockets")
+	}
+	if memberFlags(mustCompile(t, `[{"kind": "connect", "host": "10.0.0.5", "port": 7}]`)) != 0 {
+		t.Error("a group without an icmp rule is marked for ping sockets")
+	}
+}
+
+// The packet check is one of the cgroup programs, so a tree is made only
+// when it attaches.
+func TestEgressProgramIsRequired(t *testing.T) {
+	spec, err := loadEnforcer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, c := range cgroupPrograms {
+		if c.name == "vouch_egress" {
+			found = true
+			p := spec.Programs[c.name]
+			if p == nil || p.SectionName != "cgroup_skb/egress" {
+				t.Fatalf("vouch_egress is not a cgroup packet program: %+v", p)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("vouch_egress is not attached with the other cgroup programs")
+	}
+}
+
 func TestGrantEntries(t *testing.T) {
 	set := mustCompile(t, `[
 		{"kind": "connect", "host": "10.0.0.5", "port": 1, "singleUse": true},
@@ -248,5 +312,25 @@ func TestBPFLSMActive(t *testing.T) {
 	}
 	if _, err := bpfLSMActive(dir + "/missing"); err == nil {
 		t.Error("a missing file was read as an answer")
+	}
+}
+
+// A dropped packet reads as its destination and protocol in the audit file.
+func TestDecodePacketEvents(t *testing.T) {
+	e := &Enforcer{}
+	udp := e.decode(enforcerEvent{
+		Hook: 47, Denied: 1, Reason: 2, Ops: opConnect, Rule: noRule, Port: 53,
+		Addr: netip.MustParseAddr("10.0.0.9").As16(), Extra: [2]uint32{17, netPort},
+	})
+	if udp.Hook != "egress4" || udp.Decision != "deny" || udp.Reason != "no_rule" || udp.Object != "10.0.0.9:53 protocol 17" {
+		t.Errorf("UDP packet %+v", udp)
+	}
+	ping := e.decode(enforcerEvent{
+		Hook: 48, Denied: 1, Reason: 13, Ops: opPing, Rule: noRule,
+		Addr: netip.MustParseAddr("2001:db8::2").As16(), Extra: [2]uint32{58, netICMP},
+	})
+	if ping.Hook != "egress6" || ping.Reason != "packet_form_not_allowed" || ping.Object != "2001:db8::2 ping" ||
+		len(ping.Ops) != 1 || ping.Ops[0] != "ping" {
+		t.Errorf("ping packet %+v", ping)
 	}
 }

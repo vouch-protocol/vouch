@@ -58,6 +58,11 @@ type Options struct {
 	// FilesOff loads only the connection programs, even where file rules
 	// could be enforced.
 	FilesOff bool
+
+	// unattached names programs to load but leave unattached. Only the
+	// package's own tests set it, to take away one wall and show that the
+	// next one holds.
+	unattached map[string]bool
 }
 
 // Group is one cgroup in the agent's tree, with the rules loaded for it.
@@ -112,7 +117,9 @@ type cgroupProgram struct {
 }
 
 // The cgroup programs, attached to the root of the agent's tree. They run on
-// every kernel with cgroup v2, BPF LSM or not.
+// every kernel with cgroup v2, BPF LSM or not. Every one must attach, or the
+// tree is not made: vouch_egress, the packet check, is the second wall
+// behind the connection checks, and a tree without it is refused.
 var cgroupPrograms = []struct {
 	name   string
 	attach ebpf.AttachType
@@ -122,6 +129,7 @@ var cgroupPrograms = []struct {
 	{"vouch_sendmsg4", ebpf.AttachCGroupUDP4Sendmsg},
 	{"vouch_sendmsg6", ebpf.AttachCGroupUDP6Sendmsg},
 	{"vouch_sock_create", ebpf.AttachCGroupInetSockCreate},
+	{"vouch_egress", ebpf.AttachCGroupInetEgress},
 }
 
 // The security programs, loaded where the kernel runs BPF LSM. Every one of
@@ -284,10 +292,16 @@ func New(opts Options) (*Enforcer, error) {
 		Stats: coll.Maps["stats"],
 	}
 	for _, c := range cgroupPrograms {
+		if opts.unattached[c.name] {
+			continue
+		}
 		e.cgroupProg = append(e.cgroupProg, cgroupProgram{name: c.name, attach: c.attach, prog: coll.Programs[c.name]})
 	}
 	if support.Files {
 		for _, name := range lsmNames {
+			if opts.unattached[name] {
+				continue
+			}
 			l, err := link.AttachLSM(link.LSMOptions{Program: coll.Programs[name]})
 			if err != nil {
 				e.closeLoaded()
@@ -533,7 +547,7 @@ func (e *Enforcer) bind(set rules.RuleSet) (map[string][]netip.Addr, []Binding, 
 	bound := map[string][]netip.Addr{}
 	var bindings []Binding
 	for _, r := range set.Rules {
-		if r.Kind != rules.KindConnect {
+		if !isNetKind(r.Kind) {
 			continue
 		}
 		addrs, ok := bound[r.Host]
@@ -562,6 +576,9 @@ func (e *Enforcer) bind(set rules.RuleSet) (map[string][]netip.Addr, []Binding, 
 			bound[r.Host] = addrs
 		}
 		b := Binding{Host: r.Host, Port: r.Port}
+		if r.Kind == rules.KindICMP {
+			b.Kind = rules.KindICMP
+		}
 		for _, a := range addrs {
 			b.Addresses = append(b.Addresses, a.String())
 		}
@@ -591,7 +608,7 @@ func (e *Enforcer) load(g *Group, bound map[string][]netip.Addr) error {
 	}
 	for _, n := range nets {
 		if err := e.maps.NetRules.Update(&n.Key, &n.Value, ebpf.UpdateNoExist); err != nil {
-			return fmt.Errorf("loading a connect rule: %w", err)
+			return fmt.Errorf("loading a network rule: %w", err)
 		}
 	}
 	for _, gr := range grantEntries(g.ID, g.Rules, e.nextSerial) {
@@ -599,7 +616,7 @@ func (e *Enforcer) load(g *Group, bound map[string][]netip.Addr) error {
 			return fmt.Errorf("loading a one-use grant: %w", err)
 		}
 	}
-	m := enforcerMember{Depth: uint32(g.Depth)}
+	m := enforcerMember{Depth: uint32(g.Depth), Flags: memberFlags(g.Rules)}
 	if g.parent != nil {
 		m.Parent = g.parent.ID
 	}
