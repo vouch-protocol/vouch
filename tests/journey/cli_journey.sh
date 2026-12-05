@@ -90,7 +90,12 @@ c = a.get("credential", a)
 assert c["proof"], a
 json.dump(c, open("sidecar-only.json", "w"))
 PY
-  lead verify sidecar-only.json || fail "the sidecar's credential did not verify"
+  # The sidecar runs with a key of its own, so the verifier names it.
+  SIDECAR_DID=$(jsonget sidecar-only.json '["issuer"]')
+  lead verify sidecar-only.json --trust "$SIDECAR_DID" || fail "the sidecar's credential did not verify"
+  if lead verify sidecar-only.json > unpinned.log 2>&1; then
+    fail "a credential from a did:key nobody named verified"
+  fi
   kill $SIDECAR 2>/dev/null
 fi
 
