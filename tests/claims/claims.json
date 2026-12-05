@@ -3991,13 +3991,18 @@
       "id": "cl-ebpf1-grant-issuer-pinned",
       "source": "CHANGELOG.md",
       "line": 12,
-      "text": "`--grant` needs `--grant-issuer DID`, and `vouch run` refuses a root grant from any other issuer and a grant file that sits where the agent can write (the workspace, a `--rw` path, or behind a symbolic link in one of them); `--grant-any-issuer` accepts both, for a grant the user signed for that run, and the report records `issuerPinned`.",
+      "text": "`--grant` needs `--grant-issuer DID`, and `vouch run` refuses a root grant from any other issuer and a grant file that sits where the agent can write (the workspace or a `--rw` path, reached directly, through any chain of symbolic links or through a bind mount, or a grant file with a second hard link); `--grant-any-issuer` accepts both, for a grant the user signed for that run, and the report records `issuerPinned`.",
       "tests": [
         "tests/test_fence_kernel.py::test_cli_grant_needs_an_issuer",
         "tests/test_fence_kernel.py::test_plan_refuses_other_issuer",
         "tests/test_fence_kernel.py::test_plan_records_whether_the_issuer_was_pinned",
         "tests/test_fence_kernel.py::test_grant_file_the_agent_can_write_refused",
         "tests/test_fence_kernel.py::test_grant_file_outside_or_waived_runs",
+        "tests/test_fence_kernel.py::test_grant_file_check_follows_every_link",
+        "tests/test_fence_kernel.py::test_grant_file_check_refuses_a_hard_link",
+        "tests/test_fence_kernel.py::test_grant_file_check_compares_identity",
+        "tests/test_fence_kernel.py::test_grant_file_check_sees_a_bind_mount",
+        "tests/test_fence_kernel.py::test_grant_file_check_usual_places_pass",
         "tests/test_fence_kernel.py::test_report_says_issuer_not_pinned"
       ],
       "languages": [

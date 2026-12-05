@@ -1479,6 +1479,143 @@ def test_grant_file_outside_or_waived_runs(tmp_path, keys, fake_helper):
     assert code == 0 and marker.read_text() == "ran"
 
 
+def _writable(path, is_dir=True, kind=fence.KIND_WORKSPACE):
+    grant = fence.Grant(path=os.path.realpath(str(path)), kind=kind, is_dir=is_dir, access=0)
+    return fence._Prepared(grant=grant, fd=None)
+
+
+def _home_with_workspace(tmp_path):
+    home = tmp_path / "home"
+    ws = home / "proj"
+    ws.mkdir(parents=True)
+    safe = tmp_path / "etc-vouch"
+    safe.mkdir()
+    (safe / "g.json").write_text("{}")
+    return home, ws, safe
+
+
+def test_grant_file_check_follows_every_link(tmp_path):
+    """Each link met while resolving the path is checked, through any number
+    of hops and for links to folders as well as to files."""
+    home, ws, safe = _home_with_workspace(tmp_path)
+    prepared = [_writable(ws)]
+    # Two hops: ~/g.json -> ~/proj/l/g.json, and ~/proj/l -> the safe folder.
+    (ws / "l").symlink_to(safe)
+    (home / "g.json").symlink_to(ws / "l" / "g.json")
+    with pytest.raises(fence.FenceError, match="grant file"):
+        fence._check_grant_file(str(home / "g.json"), prepared)
+    # A folder link of the same shape, with a relative target.
+    (home / "r").symlink_to("proj/l")
+    with pytest.raises(fence.FenceError, match="grant file"):
+        fence._check_grant_file(str(home / "r" / "g.json"), prepared)
+    # A link reached through ".." after a link still resolves like the kernel.
+    (home / "up").symlink_to(ws / "l")
+    with pytest.raises(fence.FenceError, match="grant file"):
+        fence._check_grant_file(str(home / "up" / ".." / "l" / "g.json"), prepared)
+    # A link chain that never enters a writable place is fine.
+    (home / "ok").symlink_to(safe)
+    (home / "ok2").symlink_to(home / "ok" / "g.json")
+    fence._check_grant_file(str(home / "ok2"), prepared)
+
+
+def test_grant_file_check_refuses_a_hard_link(tmp_path):
+    home, ws, safe = _home_with_workspace(tmp_path)
+    os.link(str(safe / "g.json"), str(ws / "copy.json"))
+    with pytest.raises(fence.FenceError, match="hard link"):
+        fence._check_grant_file(str(safe / "g.json"), [_writable(ws)])
+
+
+def test_grant_file_check_compares_identity(tmp_path):
+    """A writable place seen under another name (as a bind mount shows it) is
+    found by device and inode."""
+    home, ws, safe = _home_with_workspace(tmp_path)
+    # Make the writable grant name a path that is the safe folder itself,
+    # reached by a name the walk never meets.
+    alias = tmp_path / "alias"
+    alias.symlink_to(safe)
+    grant = fence.Grant(path=str(alias), kind=fence.KIND_READ_WRITE, is_dir=True, access=0)
+    with pytest.raises(fence.FenceError, match="grant file"):
+        fence._check_grant_file(str(safe / "g.json"), [fence._Prepared(grant=grant, fd=None)])
+    # A file grant that is the grant file itself under another name.
+    file_grant = fence.Grant(
+        path=str(tmp_path / "alias" / "g.json"),
+        kind=fence.KIND_READ_WRITE,
+        is_dir=False,
+        access=0,
+    )
+    with pytest.raises(fence.FenceError, match="grant file"):
+        fence._check_grant_file(str(safe / "g.json"), [fence._Prepared(grant=file_grant, fd=None)])
+
+
+def test_grant_file_check_usual_places_pass(tmp_path, monkeypatch):
+    """A grant in the home folder above the workspace, in a sibling folder, or
+    given as a relative path, passes; read-only places never count."""
+    home, ws, safe = _home_with_workspace(tmp_path)
+    (home / "g.json").write_text("{}")
+    prepared = [_writable(ws), _writable(safe, kind=fence.KIND_READ_ONLY)]
+    fence._check_grant_file(str(home / "g.json"), prepared)
+    fence._check_grant_file(str(safe / "g.json"), prepared)
+    monkeypatch.chdir(str(home))
+    fence._check_grant_file("g.json", prepared)
+    with pytest.raises(fence.FenceError, match="cannot check"):
+        fence._check_grant_file(str(home / "missing.json"), prepared)
+
+
+def _can_bind_mount():
+    import shutil
+    import subprocess
+
+    if shutil.which("unshare") is None:
+        return False
+    probe = subprocess.run(
+        ["unshare", "-rm", "sh", "-c", "mount --bind / /mnt 2>/dev/null || mount --bind /tmp /tmp"],
+        capture_output=True,
+    )
+    return probe.returncode == 0
+
+
+@pytest.mark.skipif(not _can_bind_mount(), reason="needs unshare -rm with bind mounts")
+def test_grant_file_check_sees_a_bind_mount(tmp_path):
+    """The workspace bind-mounted from another folder: a grant file in that
+    folder is the same file as one in the workspace, and is refused."""
+    import subprocess
+
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "g.json").write_text("{}")
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    script = (
+        "import os, sys; sys.path.insert(0, %r)\n"
+        "from vouch.tools import fence\n"
+        "g = fence.Grant(path=%r, kind=fence.KIND_WORKSPACE, is_dir=True, access=0)\n"
+        "try:\n"
+        "    fence._check_grant_file(%r, [fence._Prepared(grant=g, fd=None)])\n"
+        "except fence.FenceError:\n"
+        "    print('refused')\n"
+        "else:\n"
+        "    print('accepted')\n"
+    ) % (os.path.dirname(os.path.dirname(fence.__file__)), str(ws), str(data / "g.json"))
+    result = subprocess.run(
+        [
+            "unshare",
+            "-rm",
+            "sh",
+            "-c",
+            'mount --bind "$1" "$2" && exec "$3" -c "$4"',
+            "sh",
+            str(data),
+            str(ws),
+            sys.executable,
+            script,
+        ],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "refused"
+
+
 def test_report_says_issuer_not_pinned(tmp_path, keys, fake_helper):
     marker = tmp_path / "ws" / "marker"
     report = tmp_path / "report.json"

@@ -1162,35 +1162,104 @@ def _checked_report_path(
     return real
 
 
+# How many symbolic links a path may pass through, as Linux allows.
+_MAX_LINK_HOPS = 40
+
+
+def _walk_grant_path(path: str) -> Tuple[List[str], str]:
+    """Resolve ``path`` one step at a time, the way the kernel does.
+
+    Returns every place met on the way (each folder, each symbolic link
+    name, each place a link leads to, through any number of hops) and the
+    final real path.
+    """
+    visited: List[str] = ["/"]
+    pending = [part for part in path.split("/") if part]
+    pending.reverse()
+    current = "/"
+    hops = 0
+    while pending:
+        part = pending.pop()
+        if part == ".":
+            continue
+        if part == "..":
+            current = os.path.dirname(current)
+            continue
+        candidate = os.path.join(current, part)
+        visited.append(candidate)
+        try:
+            info = os.lstat(candidate)
+        except OSError as exc:
+            raise FenceError("cannot check the grant file %r: %s" % (path, exc))
+        if stat.S_ISLNK(info.st_mode):
+            hops += 1
+            if hops > _MAX_LINK_HOPS:
+                raise FenceError("the grant file %r is behind too many links" % path)
+            link = os.readlink(candidate)
+            if link.startswith("/"):
+                current = "/"
+            parts = [item for item in link.split("/") if item]
+            parts.reverse()
+            pending.extend(parts)
+            continue
+        current = candidate
+    return visited, current
+
+
 def _check_grant_file(grant_file: str, prepared: Sequence[_Prepared]) -> None:
     """Refuse a grant file the agent could change or replace.
 
-    The file itself, and every folder or symbolic link on its path, is
-    checked: a link the agent can rewrite would let it point the next run
-    at a grant of its own, wherever that grant sits.
+    The path is resolved one step at a time. Every folder and every
+    symbolic link met on the way, through any number of hops, must sit
+    outside the places the fenced process can write: a link the agent can
+    rewrite would let it point the next run at a grant of its own. Each
+    place is also compared by device and inode with the writable places,
+    so the same folder seen through a bind mount counts, and a grant file
+    with a second hard link is refused.
     """
-    target = os.path.abspath(os.path.expanduser(grant_file))
-    places = {os.path.realpath(target)}
-    step = target
-    while True:
-        # This step as the kernel finds it: the folders above it resolved,
-        # the step itself (a link, maybe) as it is.
-        places.add(os.path.join(os.path.realpath(os.path.dirname(step)), os.path.basename(step)))
-        parent = os.path.dirname(step)
-        if parent == step:
-            break
-        step = parent
+    given = os.path.expanduser(grant_file)
+    if not given.startswith("/"):
+        given = os.getcwd() + "/" + given
+    visited, final = _walk_grant_path(given)
+    try:
+        final_info = os.stat(final)
+    except OSError as exc:
+        raise FenceError("cannot check the grant file %r: %s" % (grant_file, exc))
+    refusal = FenceError(
+        "the grant file %r sits where the fenced process can write, so it could "
+        "swap the grant for the next run; keep it outside the fence (or pass "
+        "--grant-any-issuer for a grant you signed for this run alone)" % grant_file
+    )
+    if final_info.st_nlink > 1:
+        raise FenceError(
+            "the grant file %r has another hard link, which the fenced process might "
+            "reach; keep a single copy outside the fence" % grant_file
+        )
+    writable: Set[Tuple[int, int]] = set()
     for item in prepared:
         grant = item.grant
         if grant.kind not in _WRITABLE_KINDS:
             continue
-        for place in places:
+        for place in visited:
             if _is_within(place, grant.path) if grant.is_dir else place == grant.path:
-                raise FenceError(
-                    "the grant file %r sits where the fenced process can write, so it could "
-                    "swap the grant for the next run; keep it outside the fence (or pass "
-                    "--grant-any-issuer for a grant you signed for this run alone)" % grant_file
-                )
+                raise refusal
+        try:
+            info = os.fstat(item.fd) if item.fd is not None else os.stat(grant.path)
+        except OSError:
+            continue
+        writable.add((info.st_dev, info.st_ino))
+    if not writable:
+        return
+    # The same folder can appear at a second path through a bind mount. Every
+    # folder walked through is an ancestor of the file or of a link target,
+    # so comparing each one by identity finds a writable folder under any name.
+    for place in visited:
+        try:
+            info = os.lstat(place)
+        except OSError:
+            continue
+        if (info.st_dev, info.st_ino) in writable:
+            raise refusal
 
 
 def _write_report(path: str, report: Mapping[str, Any]) -> None:
