@@ -1361,15 +1361,37 @@ def _check_grant_file(
             raise refusal
     # A bind mount of a folder inside a writable one: compare paths inside
     # the file system, from the mount table.
-    grant_place = _fs_place(final) if final else None
-    if grant_place is None:
-        return
+    # Every folder on the way is compared too (the folder of each link name
+    # and each folder walked through), so a link reached through a bind of
+    # an inner folder counts. A folder the path left again with ".." counts
+    # only when it sits strictly inside a writable folder.
+    root_places = []
     for root, is_dir, _fd in roots:
-        root_place = _fs_place(root)
-        if root_place is None or root_place[0] != grant_place[0]:
+        place = _fs_place(root)
+        if place is not None:
+            root_places.append((place, is_dir))
+    if not root_places:
+        return
+    checks: List[Tuple[str, bool]] = [(final, False)] if final else []
+    for place, was_left in visited:
+        try:
+            info = os.lstat(place)
+        except OSError:
             continue
-        if _is_within(grant_place[1], root_place[1]) if is_dir else grant_place[1] == root_place[1]:
-            raise refusal
+        folder = place if stat.S_ISDIR(info.st_mode) else os.path.dirname(place)
+        checks.append((folder, was_left and folder == place))
+    for path, was_left in checks:
+        here = _fs_place(path)
+        if here is None:
+            continue
+        for (dev, inner), is_dir in root_places:
+            if here[0] != dev:
+                continue
+            if not is_dir:
+                if here[1] == inner:
+                    raise refusal
+            elif _is_within(here[1], inner) and not (was_left and here[1] == inner):
+                raise refusal
 
 
 def _write_report(path: str, report: Mapping[str, Any]) -> None:
