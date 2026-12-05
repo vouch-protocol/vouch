@@ -3801,6 +3801,27 @@ def _package_version() -> str:
     return str(getattr(vouch, "__version__", "unknown"))
 
 
+def _console_safe_output() -> None:
+    """Let the CLI print on a console that cannot show every character.
+
+    A Windows console often uses a legacy code page (cp1252 and the like)
+    that has no emoji or many other symbols; printing one would stop the
+    command with UnicodeEncodeError. On such a stream, a character the console
+    cannot show is replaced by "?" instead. A UTF-8 stream is left as it is.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        encoding = (
+            (getattr(stream, "encoding", None) or "").lower().replace("-", "").replace("_", "")
+        )
+        reconfigure = getattr(stream, "reconfigure", None)
+        if encoding == "utf8" or reconfigure is None:
+            continue
+        try:
+            reconfigure(errors="replace")
+        except (ValueError, OSError):
+            continue
+
+
 def main(argv: "list[str] | None" = None) -> int:
     """Main entry point for the CLI.
 
@@ -3808,6 +3829,7 @@ def main(argv: "list[str] | None" = None) -> int:
     explicitly (e.g. from tests) to drive the CLI without touching the process
     arguments.
     """
+    _console_safe_output()
     parser = argparse.ArgumentParser(
         prog="vouch", description="Vouch Protocol CLI - Identity & Reputation for AI Agents"
     )
