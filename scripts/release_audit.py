@@ -96,7 +96,15 @@ def versions(ref: str) -> Dict[str, str]:
     sidecar = re.search(r'^SIDECAR_VERSION\s*=\s*"([^"]+)"', launcher, re.M)
     if not sidecar:
         raise SystemExit("no SIDECAR_VERSION at %s" % ref)
+    csproj = git_show(ref, "sdks/dotnet/VouchCore/VouchCore.csproj")
+    dotnet = re.search(r"<Version>([^<]+)</Version>", csproj)
+    server = json.loads(git_show(ref, "packages/vouch-mcp-signer/server.json"))
+    package_swift = git_show(ref, "sdks/swift/Package.swift")
+    swift = re.search(r"releases/download/(swift-v[^/]+)/", package_swift)
     return {
+        "nuget:VouchProtocol.Core": dotnet.group(1) if dotnet else "missing",
+        "mcp-registry:" + str(server.get("name")): str(server.get("version")),
+        "swift-binary": swift.group(1) if swift else "missing",
         "pypi:vouch-protocol": toml_version("pyproject.toml"),
         "pypi:vouch-mcp-signer": toml_version("packages/vouch-mcp-signer/pyproject.toml"),
         "pypi:vouch-mcp": toml_version("packages/vouch-mcp/pyproject.toml"),
@@ -228,6 +236,70 @@ def check_registries(audit: Audit, found: Dict[str, str]) -> None:
         audit.check(status == 200, "%s %s on %s" % (name, version, kind), url)
 
 
+def ghcr_tags(image: str) -> List[str]:
+    status, body = fetch("https://ghcr.io/token?scope=repository:%s:pull" % image)
+    if status != 200:
+        return []
+    token = json.loads(body.decode())["token"]
+    request = urllib.request.Request(
+        "https://ghcr.io/v2/%s/tags/list?n=1000" % image,
+        headers={"User-Agent": USER_AGENT, "Authorization": "Bearer " + token},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return list(json.loads(response.read().decode()).get("tags") or [])
+    except (urllib.error.URLError, OSError):
+        return []
+
+
+def check_other_channels(audit: Audit, found: Dict[str, str]) -> None:
+    audit.section("Other channels")
+    version = found["nuget:VouchProtocol.Core"]
+    status, body = fetch("https://api.nuget.org/v3-flatcontainer/vouchprotocol.core/index.json")
+    listed = json.loads(body.decode()).get("versions", []) if status == 200 else []
+    audit.check(
+        version in listed,
+        "VouchProtocol.Core %s on NuGet" % version,
+        "listed: %s" % ", ".join(listed[-3:]),
+    )
+
+    for key, wanted in found.items():
+        if key.startswith("mcp-registry:"):
+            name = key.split(":", 1)[1]
+            status, body = fetch(
+                "https://registry.modelcontextprotocol.io/v0/servers?search=%s&version=latest"
+                % name
+            )
+            got = []
+            if status == 200:
+                got = [
+                    s["server"]["version"]
+                    for s in json.loads(body.decode()).get("servers", [])
+                    if s["server"].get("name") == name
+                ]
+            audit.check(
+                wanted in got, "%s %s in the MCP registry" % (name, wanted), "listed: %s" % got
+            )
+
+    sidecar_tags = ghcr_tags("vouch-protocol/sidecar")
+    audit.check(
+        found["sidecar"] in sidecar_tags, "ghcr.io/vouch-protocol/sidecar:%s" % found["sidecar"]
+    )
+    heartbeat = found["pypi:vouch-protocol"]
+    heartbeat_tags = ghcr_tags("vouch-protocol/heartbeat")
+    audit.check(heartbeat in heartbeat_tags, "ghcr.io/vouch-protocol/heartbeat:%s" % heartbeat)
+
+    swift = found["swift-binary"]
+    core = found["crates:vouch-core"]
+    audit.check(
+        swift == "swift-v" + core, "Package.swift downloads the core built for %s" % core, swift
+    )
+    status, _ = fetch(
+        "https://github.com/%s/releases/download/%s/vouch_coreFFI.xcframework.zip" % (REPO, swift)
+    )
+    audit.check(status == 200, "the Swift core binary %s is on GitHub" % swift)
+
+
 def check_sidecar(audit: Audit, found: Dict[str, str], ref: str) -> None:
     version = found["sidecar"]
     tag = "sidecar-v" + version
@@ -327,6 +399,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     check_tag_runs(audit, found)
     check_registries(audit, found)
     check_sidecar(audit, found, args.ref)
+    check_other_channels(audit, found)
     check_site(audit)
     check_journey(audit, args.since)
 
