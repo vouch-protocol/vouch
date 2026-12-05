@@ -726,3 +726,57 @@ def test_vouch_sidecar_hands_every_flag_to_the_binary(tmp_path):
     result = _run_vouch(["sidecar", *args], _env(tmp_path, **{BINARY_ENV: fake}))
     assert result.returncode == 7
     assert out.read_text().splitlines() == args
+
+
+# --- help never downloads ----------------------------------------------------
+
+
+@pytest.mark.parametrize("flag", ["--help", "-h", "-help"])
+def test_vouch_sidecar_help_prints_the_launcher_help_without_downloading(tmp_path, flag):
+    (tmp_path / "empty").mkdir()
+    asset = asset_name(platform_tag())
+    with _release_server(_release(asset=asset, version=UNPINNED)) as (base, asked):
+        env = _env(tmp_path, **{RELEASES_ENV: base, VERSION_ENV: UNPINNED})
+        result = _run_vouch(["sidecar", "--did", "did:web:a.example", flag], env)
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.startswith("usage: vouch sidecar")
+    assert f"sidecar-v{UNPINNED}" in result.stdout
+    assert NO_DOWNLOAD_ENV in result.stdout
+    assert "downloading" not in result.stderr
+    assert asked == []
+    assert not _cache(tmp_path).exists()
+
+
+def test_vouch_sidecar_help_works_with_downloading_off(tmp_path):
+    (tmp_path / "empty").mkdir()
+    result = _run_vouch(["sidecar", "--help"], _env(tmp_path, **{NO_DOWNLOAD_ENV: "1"}))
+    assert result.returncode == 0
+    assert result.stdout.startswith("usage: vouch sidecar")
+
+
+def test_vouch_sidecar_help_after_a_double_dash_goes_to_the_binary(tmp_path):
+    (tmp_path / "empty").mkdir()
+    env = _env(tmp_path, **{NO_DOWNLOAD_ENV: "1"})
+    result = _run_vouch(["sidecar", "--", "--help"], env)
+    assert result.returncode == 127
+    assert "none was found" in result.stderr
+
+
+def test_wants_help_stops_at_a_double_dash():
+    assert launcher.wants_help(["--help"])
+    assert launcher.wants_help(["--did", "did:web:a.example", "-h"])
+    assert not launcher.wants_help(["--", "--help"])
+    assert not launcher.wants_help(["--did", "did:web:a.example"])
+    assert not launcher.wants_help(["--helpful"])
+
+
+def test_launcher_help_never_touches_the_network(monkeypatch, tmp_path):
+    def no_network(*args, **kwargs):
+        raise AssertionError("help must not download")
+
+    monkeypatch.setattr(launcher, "_fetch", no_network)
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+    for name in (BINARY_ENV, VERSION_ENV, NO_DOWNLOAD_ENV, "GOBIN", "GOPATH"):
+        monkeypatch.delenv(name, raising=False)
+    assert launcher.main(["--help"]) == 0

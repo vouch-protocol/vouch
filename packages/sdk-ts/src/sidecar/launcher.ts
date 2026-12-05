@@ -25,6 +25,10 @@
  *
  * `findSidecarBinary` never downloads. Only `findOrDownloadSidecarBinary`
  * (what the command uses) and `downloadSidecarBinary` do.
+ *
+ * `vouch-sidecar-ts --help` (or `-h`) never downloads. When a binary is
+ * already installed it prints the sidecar's own flags; when none is, it prints
+ * what the command does and how it gets the binary, and exits with status 0.
  */
 
 import { spawn } from 'child_process';
@@ -73,6 +77,52 @@ export const INSTALL_HELP =
   '  build it from source: bash go-sidecar/build-native.sh, then\n' +
   '    go build ./cmd/vouch-sidecar in go-sidecar (needs Rust, Go and a C compiler)\n' +
   `Or set ${BINARY_ENV} to the path of a vouch-sidecar binary you already have.`;
+
+/** The arguments that ask for help. The Go flag package accepts all three. */
+export const HELP_FLAGS = ['-h', '--help', '-help'];
+
+/** Whether args ask for help: a help flag before any `--`. */
+export function wantsHelp(args: string[]): boolean {
+  for (const arg of args) {
+    if (arg === '--') return false;
+    if (HELP_FLAGS.includes(arg)) return true;
+  }
+  return false;
+}
+
+/** What `vouch-sidecar-ts --help` prints when no binary is installed yet. */
+export function launcherHelp(env: NodeJS.ProcessEnv = process.env): string {
+  let v = SIDECAR_VERSION;
+  try {
+    v = sidecarVersion(env);
+  } catch {
+    // A bad VOUCH_SIDECAR_VERSION is reported when the command runs.
+  }
+  const cache = cacheDir(env);
+  return (
+    'usage: vouch-sidecar-ts [flags]\n' +
+    '\n' +
+    'Runs the Vouch Protocol signing sidecar, the Go program vouch-sidecar, with\n' +
+    "the flags you give it. The sidecar holds the agent's key and signs what the\n" +
+    'agent is about to do.\n' +
+    '\n' +
+    'The vouch-sidecar binary is not installed yet, so its flags cannot be listed\n' +
+    'here. The first `vouch-sidecar-ts` run downloads the ready-made binary for this\n' +
+    `platform from the sidecar-v${v} release, checks its SHA-256 against the\n` +
+    `hash pinned in this package and the release's ${CHECKSUMS_NAME}, and saves it in\n` +
+    `${cache}. After that, \`vouch-sidecar-ts --help\` lists every flag.\n` +
+    '\n' +
+    'Where it looks for the binary, in order:\n' +
+    `  ${BINARY_ENV}, vouch-sidecar on the PATH, ${cache},\n` +
+    '  then $GOBIN, $GOPATH/bin and ~/go/bin\n' +
+    '\n' +
+    'Environment:\n' +
+    `  ${BINARY_ENV}           the path of a vouch-sidecar binary to run\n` +
+    `  ${VERSION_ENV}       download a different sidecar release\n` +
+    `  ${RELEASES_ENV}      download from a mirror (https only)\n` +
+    `  ${NO_DOWNLOAD_ENV}=1  never download\n`
+  );
+}
 
 export class BinaryNotFoundError extends Error {
   constructor(message: string) {
