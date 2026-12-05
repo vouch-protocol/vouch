@@ -69,6 +69,14 @@ def with_proof_context(credential):
     return other
 
 
+def without_proof_context(credential):
+    """The same signed credential without a proof @context (the form signed
+    before proofs carried a copy of the document's)."""
+    other = copy.deepcopy(credential)
+    other["proof"].pop("@context", None)
+    return other
+
+
 def unsigned(credential):
     """The credential without its proof: a draft that was never signed."""
     return {key: value for key, value in credential.items() if key != "proof"}
@@ -123,7 +131,9 @@ def test_a_record_is_placed_by_its_signed_form():
     key = ordering_mod.position_key(record)
     # The proof @context form is the same signed record, so it shares the key.
     assert ordering_mod.position_key(with_proof_context(record)) == key
-    assert ordering_mod.signed_form(with_proof_context(record)) == record
+    assert ordering_mod.position_key(without_proof_context(record)) == key
+    assert ordering_mod.signed_form(record) == without_proof_context(record)
+    assert ordering_mod.signed_form(without_proof_context(record)) == without_proof_context(record)
     # A draft and a second signature over the same content are placed apart.
     assert ordering_mod.position_key(unsigned(record)) != key
     assert ordering_mod.position_key(signed_again(record, signer)) != key

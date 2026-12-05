@@ -583,7 +583,7 @@ class Signer:
 
     def mldsa44_verification_method_id(self) -> str:
         """Return the verification method ID of this signer's ML-DSA-44 key,
-        the #key-2 slot alongside the Ed25519 #key-1 entry."""
+        the #key-2 slot of the same DID as the Ed25519 key."""
         _, mldsa_vm = data_integrity_hybrid.hybrid_verification_method_pair(
             self.verification_method_id()
         )
@@ -610,7 +610,7 @@ class Signer:
 
     def slhdsa128_verification_method_id(self) -> str:
         """Return the verification method ID of this signer's SLH-DSA key,
-        the #key-3 slot alongside the Ed25519 #key-1 entry."""
+        the #key-3 slot of the same DID as the Ed25519 key."""
         return data_integrity_hybrid.slhdsa128_verification_method_for(
             self.verification_method_id()
         )
@@ -807,8 +807,13 @@ class Signer:
         return multikey.encode_ed25519_public(raw)
 
     def verification_method_id(self) -> str:
-        """Return the canonical verification method ID for this signer."""
-        return f"{self.did}#key-1"
+        """Return the verification method ID this signer's Ed25519 proofs name.
+
+        A did:key names its key the way the did:key method does, with the key
+        value as the fragment (``did:key:<mb>#<mb>``); any other DID names
+        ``<did>#key-1``.
+        """
+        return data_integrity.signer_verification_method(self.did)
 
     def get_did(self) -> str:
         """Returns the DID of this signer."""

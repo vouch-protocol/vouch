@@ -200,7 +200,7 @@ def _proof_acceptable(link: Dict[str, Any], moment: datetime, skew: Union[int, f
         or proof.get("cryptosuite") != data_integrity.CRYPTOSUITE_ID
         or proof.get("proofPurpose") != "assertionMethod"
         or not isinstance(vm, str)
-        or vm.split("#", 1)[0] != issuer
+        or not data_integrity.proof_names_issuer(proof, issuer)
         or not isinstance(proof.get("proofValue"), str)
     ):
         return False

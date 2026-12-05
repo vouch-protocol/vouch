@@ -192,9 +192,10 @@ def verify_escrow_receipt(
     The proof must use ``proofPurpose: assertionMethod`` with a key of the
     receipt issuer's DID and verify under ``escrow_public_key``. The subject
     must name the ``agent`` and carry the ``committedDigest`` and a
-    ``depositedAt`` in the strict protocol time grammar. A proof that carries
-    an ``@context`` is refused: an escrow never writes one, and with one the
-    same signed receipt would have a second form with different bytes.
+    ``depositedAt`` in the strict protocol time grammar. A proof ``@context``
+    must be an exact copy of the receipt's own (the form an escrow writes);
+    any other proof ``@context`` is refused. A receipt signed before proofs
+    carried it has none and is checked as before.
     """
     from vouch._limits import too_deep
 

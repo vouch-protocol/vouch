@@ -101,7 +101,9 @@ def _artifact_digest(artifact: Optional[Dict[str, Any]]) -> str:
 
 
 def _verification_method_id(did: str) -> str:
-    return f"{did}#key-1"
+    from vouch.crypto.data_integrity import signer_verification_method
+
+    return signer_verification_method(did)
 
 
 # ---------------------------------------------------------------------------

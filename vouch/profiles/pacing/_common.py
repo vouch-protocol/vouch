@@ -107,14 +107,22 @@ def content_digest_of(credential: Any) -> str:
 
 def proof_carries_context(credential: Any) -> bool:
     """
-    True when a credential's proof (or any proof in a proof set) has an ``@context``.
+    True when a credential's proof (or any proof in a proof set) carries an
+    ``@context`` other than an exact copy of the credential's own.
 
-    Vouch Protocol never writes one into the proof of its own record types, so
-    the verifiers for those types refuse it.
+    Vouch Protocol writes the credential's ``@context`` into the proof of its
+    own record types (records signed before that carry none), so the
+    verifiers for those types refuse any other proof ``@context``.
     """
-    proof = credential.get("proof") if isinstance(credential, dict) else None
+    if not isinstance(credential, dict):
+        return False
+    proof = credential.get("proof")
     proofs = proof if isinstance(proof, list) else [proof]
-    return any(isinstance(item, dict) and "@context" in item for item in proofs)
+    context = credential.get("@context")
+    return any(
+        isinstance(item, dict) and "@context" in item and item["@context"] != context
+        for item in proofs
+    )
 
 
 def blinded_commitment(value: Any, blinding: bytes) -> str:
@@ -166,9 +174,9 @@ def verify_credential(credential: Any, public_key: Any, expected_type: str) -> b
     positive is an escalation. A credential nested deeper than
     ``vouch._limits.MAX_NESTING`` is refused before it is canonicalized.
 
-    A proof that carries an ``@context`` is refused. Vouch Protocol never writes
-    one into the proof of a pacing credential, and with one the same signed
-    record would have a second form with different bytes.
+    A proof ``@context`` must be an exact copy of the credential's own, the
+    form Vouch Protocol writes; any other proof ``@context`` is refused. A
+    record signed before proofs carried it has none and is checked as before.
     """
     from vouch._limits import too_deep
     from vouch.verifier import _coerce_ed25519_public_key

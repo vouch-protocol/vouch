@@ -54,6 +54,7 @@ from typing import (
 
 from vouch import timefmt
 from vouch._limits import MAX_NESTING, too_deep
+from vouch.crypto import data_integrity
 
 __all__ = [
     "ASSERTION_METHOD",
@@ -346,14 +347,16 @@ def proof_unbound_reason(proof: Any, issuer: str) -> Optional[str]:
     """Why ``proof`` is not an assertion by ``issuer``, or None when it is.
 
     The proof must have ``proofPurpose`` assertionMethod and a
-    ``verificationMethod`` whose DID part is exactly ``issuer``.
+    ``verificationMethod`` that names a key of ``issuer``: for a did:key
+    issuer's Ed25519 proof, ``<did>#<mb>`` or ``<did>#key-1``; otherwise one
+    whose DID part is exactly ``issuer``.
     """
     if not isinstance(proof, dict):
         return "proof is not an object"
     if proof.get("proofPurpose") != ASSERTION_METHOD:
         return "proofPurpose is not assertionMethod"
     vm = proof.get("verificationMethod")
-    if not isinstance(vm, str) or vm.split("#", 1)[0] != issuer:
+    if not isinstance(vm, str) or not data_integrity.proof_names_issuer(proof, issuer):
         return "proof verificationMethod is not a key of the issuer"
     return None
 

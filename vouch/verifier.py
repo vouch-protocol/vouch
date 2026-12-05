@@ -1735,7 +1735,7 @@ def _status_list_passes(
         ed_vm = ml_vm = None
         for proof in needed["proofs"]:
             vm = proof["verificationMethod"]
-            if vm.split("#", 1)[0] != issuer:
+            if not data_integrity.proof_names_issuer(proof, issuer):
                 continue
             if proof["cryptosuite"] == data_integrity_hybrid.CRYPTOSUITE_MLDSA44:
                 ml_vm = ml_vm or vm
