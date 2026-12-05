@@ -4143,7 +4143,7 @@
       "id": "cl-cli-verify-json-reason",
       "source": "CHANGELOG.md",
       "line": 12,
-      "text": "`vouch verify --json` says why a credential was refused: `{\"valid\": false, \"reason\": \"...\", \"iss\": \"...\"}`, with the same reason the plain output prints (for example \"the signature does not verify\" or \"the credential expired\"). The exit code stays 1, and the output for a valid credential is unchanged.",
+      "text": "`vouch verify --json` says why a credential was refused: `{\"valid\": false, \"reason\": \"...\", \"iss\": \"...\"}`, with the same reason the plain output prints (for example \"the signature does not verify\" or \"the credential expired\").",
       "tests": [
         "tests/test_cli_verify_json_reason.py::test_an_unnamed_did_key_signer_is_refused_with_its_reason",
         "tests/test_cli_verify_json_reason.py::test_a_tampered_credential_gives_a_different_reason",
