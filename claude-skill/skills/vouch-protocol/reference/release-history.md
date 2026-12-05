@@ -5,6 +5,31 @@ knowledge set (the version the assistants show as "Version: v4.x"). Earlier
 releases are described in the CHANGELOG in the repository. A setting or name
 that a release removed is gone: do not suggest it.
 
+## v4.5
+
+This version covers Vouch Protocol 4.2.
+
+- Kernel enforcement from a grant: `vouch run --grant FILE --grant-issuer DID`
+  has the Linux kernel hold the agent to the files, connections, pings
+  (`icmp` entries) and packets the signed grant lists, and refuse signals and
+  tracing of processes outside the agent's tree. The `vouch-ebpf` helper does
+  the work. A grant file the agent can write is refused, and `--audit FILE`
+  records each decision.
+- Microcontrollers: `vouch-core` builds without the standard library for the
+  Raspberry Pi Pico and the ESP32-C3. It verifies credentials, canonicalizes
+  JSON, checks grant chains and robot commands, and gives the same answers as
+  the default build.
+- Guard adapters can read the mTLS peer's SPIFFE ID from the TLS connection,
+  given the trust bundle of each trust domain you accept (Python
+  `PeerCertificate`, TypeScript `peerCertificate`, Go `spiffe.NewPeerReader`).
+  TypeScript gets the SPIFFE bridge too.
+- The remaining protocol rules run on the shared Rust core in Python,
+  TypeScript and Go: Data Integrity proofs, protocol times, the root of trust,
+  identity recovery and status lists. Every SDK writes the same status list
+  bytes.
+- A raw ML-DSA-44 public key is always read as the key, so post-quantum robot
+  credentials verify under every key.
+
 ## v4.4
 
 - Signed tool calls in Microsoft Agent Framework, Pydantic AI, AWS Strands

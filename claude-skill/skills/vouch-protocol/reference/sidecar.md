@@ -253,7 +253,7 @@ makes no Unix sockets other than connected pairs, and `SSH_AUTH_SOCK`,
 session bus or an SSH or GPG agent could act for it outside the fence.
 `--allow-local-services` opens them.
 
-The fence leaves the network open, and the agent can change the permission
+On its own the fence leaves the network open (a grant, below, closes it), and the agent can change the permission
 bits and times of files it can name. Where Linux allows it, the agent runs in
 a PID namespace of its own, so it cannot name your other processes. It never
 gets your terminal: whenever a standard stream is a terminal, it gets one of
@@ -283,6 +283,40 @@ Run the sidecar outside the fence as usual. The agent still calls it on
 From Python, `vouch.tools.fence.run_fenced(command, FencePolicy(...))` does the
 same. The full guide is `docs/fenced-run.md`. PAD-136 describes how the
 kernel can go further and enforce what the agent's signed credential allows.
+
+### Kernel enforcement from a grant
+
+`vouch run --grant` makes the kernel enforce what a signed grant allows. A
+small helper program, `vouch-ebpf`, loads checks into the Linux kernel. They
+cover the agent and every process it starts, and the agent cannot switch them
+off.
+
+```bash
+vouch run --grant ~/grants/agent.json --grant-issuer did:key:z6Mk... \
+  --audit ~/agent-logs/run-1.jsonl -- python agent.py
+```
+
+The grant lists what the agent may do in its `kernelScope`: `file` entries
+(read, write), `connect` entries (a host and a port) and `icmp` entries (a
+host the agent may ping). Anything not listed is refused. That covers every
+file open, create, remove and rename, every outgoing connection, and every
+packet an agent's sockets send, checked by destination address and port, so a
+ping or raw socket cannot slip past. The agent also cannot signal or trace a
+process outside its own tree.
+
+- `--grant-issuer DID` names who must have issued the root grant. It is
+  required. `--grant-any-issuer` accepts any issuer, for a grant you signed for
+  that one run.
+- `vouch run` refuses a grant file the agent can write to, so the agent cannot
+  rewrite its own rules.
+- `--audit FILE` writes each allow and deny decision as one JSON line.
+- A grant chain becomes nested cgroups (Linux resource groups). Each grant can
+  only narrow the one above it, and the kernel checks every level.
+- It refuses to start if the kernel cannot enforce both the file and the
+  connection rules, if the agent would run as root, or if a grant is revoked.
+  `--kernel-optional`, `--allow-privileged-agent` and `--grant-offline` turn
+  those checks off, and the report says so.
+- If the helper stops, `vouch run` ends the agent's whole tree at once.
 
 ## Deployment patterns
 

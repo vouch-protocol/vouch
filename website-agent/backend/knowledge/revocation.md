@@ -302,7 +302,8 @@ Reading a status list (which keys to ask for, the list's checks, the bit and
 the decoding) runs on the Rust core in every SDK: C ABI
 `vouch_status_list_rules`, WASM `statusListRules`. A fetched list is cached
 only after it passed those checks, so a bad list is never served from the
-cache.
+cache. Writing a status list runs on the core too: Python, TypeScript and Go
+all produce the same `encodedList` text for the same list, byte for byte.
 
 ## Cache TTL tuning
 

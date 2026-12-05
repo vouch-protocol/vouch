@@ -1829,7 +1829,8 @@ Reading a status list (which keys to ask for, the list's checks, the bit and
 the decoding) runs on the Rust core in every SDK: C ABI
 `vouch_status_list_rules`, WASM `statusListRules`. A fetched list is cached
 only after it passed those checks, so a bad list is never served from the
-cache.
+cache. Writing a status list runs on the core too: Python, TypeScript and Go
+all produce the same `encodedList` text for the same list, byte for byte.
 
 ### Cache TTL tuning
 
@@ -2209,7 +2210,7 @@ makes no Unix sockets other than connected pairs, and `SSH_AUTH_SOCK`,
 session bus or an SSH or GPG agent could act for it outside the fence.
 `--allow-local-services` opens them.
 
-The fence leaves the network open, and the agent can change the permission
+On its own the fence leaves the network open (a grant, below, closes it), and the agent can change the permission
 bits and times of files it can name. Where Linux allows it, the agent runs in
 a PID namespace of its own, so it cannot name your other processes. It never
 gets your terminal: whenever a standard stream is a terminal, it gets one of
@@ -2239,6 +2240,40 @@ Run the sidecar outside the fence as usual. The agent still calls it on
 From Python, `vouch.tools.fence.run_fenced(command, FencePolicy(...))` does the
 same. The full guide is `docs/fenced-run.md`. PAD-136 describes how the
 kernel can go further and enforce what the agent's signed credential allows.
+
+#### Kernel enforcement from a grant
+
+`vouch run --grant` makes the kernel enforce what a signed grant allows. A
+small helper program, `vouch-ebpf`, loads checks into the Linux kernel. They
+cover the agent and every process it starts, and the agent cannot switch them
+off.
+
+```bash
+vouch run --grant ~/grants/agent.json --grant-issuer did:key:z6Mk... \
+  --audit ~/agent-logs/run-1.jsonl -- python agent.py
+```
+
+The grant lists what the agent may do in its `kernelScope`: `file` entries
+(read, write), `connect` entries (a host and a port) and `icmp` entries (a
+host the agent may ping). Anything not listed is refused. That covers every
+file open, create, remove and rename, every outgoing connection, and every
+packet an agent's sockets send, checked by destination address and port, so a
+ping or raw socket cannot slip past. The agent also cannot signal or trace a
+process outside its own tree.
+
+- `--grant-issuer DID` names who must have issued the root grant. It is
+  required. `--grant-any-issuer` accepts any issuer, for a grant you signed for
+  that one run.
+- `vouch run` refuses a grant file the agent can write to, so the agent cannot
+  rewrite its own rules.
+- `--audit FILE` writes each allow and deny decision as one JSON line.
+- A grant chain becomes nested cgroups (Linux resource groups). Each grant can
+  only narrow the one above it, and the kernel checks every level.
+- It refuses to start if the kernel cannot enforce both the file and the
+  connection rules, if the agent would run as root, or if a grant is revoked.
+  `--kernel-optional`, `--allow-privileged-agent` and `--grant-offline` turn
+  those checks off, and the report says so.
+- If the helper stops, `vouch run` ends the agent's whole tree at once.
 
 ### Deployment patterns
 
@@ -11054,6 +11089,31 @@ What changed in Vouch Protocol, newest first. Each entry is one version of this
 knowledge set (the version the assistants show as "Version: v4.x"). Earlier
 releases are described in the CHANGELOG in the repository. A setting or name
 that a release removed is gone: do not suggest it.
+
+### v4.5
+
+This version covers Vouch Protocol 4.2.
+
+- Kernel enforcement from a grant: `vouch run --grant FILE --grant-issuer DID`
+  has the Linux kernel hold the agent to the files, connections, pings
+  (`icmp` entries) and packets the signed grant lists, and refuse signals and
+  tracing of processes outside the agent's tree. The `vouch-ebpf` helper does
+  the work. A grant file the agent can write is refused, and `--audit FILE`
+  records each decision.
+- Microcontrollers: `vouch-core` builds without the standard library for the
+  Raspberry Pi Pico and the ESP32-C3. It verifies credentials, canonicalizes
+  JSON, checks grant chains and robot commands, and gives the same answers as
+  the default build.
+- Guard adapters can read the mTLS peer's SPIFFE ID from the TLS connection,
+  given the trust bundle of each trust domain you accept (Python
+  `PeerCertificate`, TypeScript `peerCertificate`, Go `spiffe.NewPeerReader`).
+  TypeScript gets the SPIFFE bridge too.
+- The remaining protocol rules run on the shared Rust core in Python,
+  TypeScript and Go: Data Integrity proofs, protocol times, the root of trust,
+  identity recovery and status lists. Every SDK writes the same status list
+  bytes.
+- A raw ML-DSA-44 public key is always read as the key, so post-quantum robot
+  credentials verify under every key.
 
 ### v4.4
 
