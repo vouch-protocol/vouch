@@ -1,0 +1,2168 @@
+{
+  "description": "Python (vouch.tools.kernel_rules) is the source of truth. The Go helper\n(ebpf/rules) MUST give the same answer for every case:\n\n  - `compile`: compiling `scope` gives exactly `ruleSet`, whose canonical form\n    (RFC 8785) is `canonical` and whose digest is `digest`\n    (\"u\" + base64url_nopad(0x12 0x20 || SHA-256(canonical))).\n  - `refuse`: compiling `scope` is refused.\n  - `narrower`: check_narrower(child, parent) is accepted when `ok` is true and\n    refused when it is false. Both sides are given as kernel scopes.\n\nRun from the repo root:  python test-vectors/kernel-rules/generate.py",
+  "profile": "vouch-kernel-rules/1",
+  "compile": [
+    {
+      "name": "one folder",
+      "scope": [
+        {
+          "kind": "file",
+          "path": "/srv/project",
+          "ops": [
+            "write",
+            "read"
+          ]
+        }
+      ],
+      "ruleSet": {
+        "profile": "vouch-kernel-rules/1",
+        "rules": [
+          {
+            "kind": "file",
+            "path": "/srv/project",
+            "ops": [
+              "read",
+              "write"
+            ],
+            "singleUse": false
+          }
+        ]
+      },
+      "canonical": "{\"profile\":\"vouch-kernel-rules/1\",\"rules\":[{\"kind\":\"file\",\"ops\":[\"read\",\"write\"],\"path\":\"/srv/project\",\"singleUse\":false}]}",
+      "digest": "uEiCFox7XtxQ0GPMPMdY-DjEXfM8OG8H0xjaYF63P2d9PtQ"
+    },
+    {
+      "name": "paths are normalized and merged",
+      "scope": [
+        {
+          "kind": "file",
+          "path": "//srv///project/",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/srv/project",
+          "ops": [
+            "write"
+          ],
+          "singleUse": false
+        },
+        {
+          "kind": "file",
+          "path": "/srv/project/deploy.sh",
+          "ops": [
+            "write"
+          ],
+          "singleUse": true
+        },
+        {
+          "kind": "file",
+          "path": "/",
+          "ops": [
+            "read"
+          ]
+        }
+      ],
+      "ruleSet": {
+        "profile": "vouch-kernel-rules/1",
+        "rules": [
+          {
+            "kind": "file",
+            "path": "/",
+            "ops": [
+              "read"
+            ],
+            "singleUse": false
+          },
+          {
+            "kind": "file",
+            "path": "/srv/project",
+            "ops": [
+              "read",
+              "write"
+            ],
+            "singleUse": false
+          },
+          {
+            "kind": "file",
+            "path": "/srv/project/deploy.sh",
+            "ops": [
+              "write"
+            ],
+            "singleUse": true
+          }
+        ]
+      },
+      "canonical": "{\"profile\":\"vouch-kernel-rules/1\",\"rules\":[{\"kind\":\"file\",\"ops\":[\"read\"],\"path\":\"/\",\"singleUse\":false},{\"kind\":\"file\",\"ops\":[\"read\",\"write\"],\"path\":\"/srv/project\",\"singleUse\":false},{\"kind\":\"file\",\"ops\":[\"write\"],\"path\":\"/srv/project/deploy.sh\",\"singleUse\":true}]}",
+      "digest": "uEiDaO2hBUW_oOJn2N6PJyWrH4YTX66e0eH36Jqx1Jrg-9g"
+    },
+    {
+      "name": "single use wins when entries merge",
+      "scope": [
+        {
+          "kind": "file",
+          "path": "/data/x",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/data/x",
+          "ops": [
+            "read"
+          ],
+          "singleUse": true
+        }
+      ],
+      "ruleSet": {
+        "profile": "vouch-kernel-rules/1",
+        "rules": [
+          {
+            "kind": "file",
+            "path": "/data/x",
+            "ops": [
+              "read"
+            ],
+            "singleUse": true
+          }
+        ]
+      },
+      "canonical": "{\"profile\":\"vouch-kernel-rules/1\",\"rules\":[{\"kind\":\"file\",\"ops\":[\"read\"],\"path\":\"/data/x\",\"singleUse\":true}]}",
+      "digest": "uEiAGx1MBELk-2XWZjkZty9IaXLxnjrof33RmiqD7EhpWYQ"
+    },
+    {
+      "name": "hosts and addresses",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "API.Example.COM",
+          "port": 443
+        },
+        {
+          "kind": "connect",
+          "host": "2001:DB8:0:0:0:0:0:1",
+          "port": 8443,
+          "ops": [
+            "connect"
+          ]
+        },
+        {
+          "kind": "connect",
+          "host": "2001:db8:0:1:1:1:1:1",
+          "port": 1
+        },
+        {
+          "kind": "connect",
+          "host": "10.0.0.5",
+          "port": 8080,
+          "singleUse": true
+        },
+        {
+          "kind": "connect",
+          "host": "10.0.0.5",
+          "port": 80
+        },
+        {
+          "kind": "connect",
+          "host": "api.example.com",
+          "port": 443,
+          "singleUse": true
+        }
+      ],
+      "ruleSet": {
+        "profile": "vouch-kernel-rules/1",
+        "rules": [
+          {
+            "kind": "connect",
+            "host": "10.0.0.5",
+            "port": 80,
+            "ops": [
+              "connect"
+            ],
+            "singleUse": false
+          },
+          {
+            "kind": "connect",
+            "host": "10.0.0.5",
+            "port": 8080,
+            "ops": [
+              "connect"
+            ],
+            "singleUse": true
+          },
+          {
+            "kind": "connect",
+            "host": "2001:db8:0:1:1:1:1:1",
+            "port": 1,
+            "ops": [
+              "connect"
+            ],
+            "singleUse": false
+          },
+          {
+            "kind": "connect",
+            "host": "2001:db8::1",
+            "port": 8443,
+            "ops": [
+              "connect"
+            ],
+            "singleUse": false
+          },
+          {
+            "kind": "connect",
+            "host": "api.example.com",
+            "port": 443,
+            "ops": [
+              "connect"
+            ],
+            "singleUse": true
+          }
+        ]
+      },
+      "canonical": "{\"profile\":\"vouch-kernel-rules/1\",\"rules\":[{\"host\":\"10.0.0.5\",\"kind\":\"connect\",\"ops\":[\"connect\"],\"port\":80,\"singleUse\":false},{\"host\":\"10.0.0.5\",\"kind\":\"connect\",\"ops\":[\"connect\"],\"port\":8080,\"singleUse\":true},{\"host\":\"2001:db8:0:1:1:1:1:1\",\"kind\":\"connect\",\"ops\":[\"connect\"],\"port\":1,\"singleUse\":false},{\"host\":\"2001:db8::1\",\"kind\":\"connect\",\"ops\":[\"connect\"],\"port\":8443,\"singleUse\":false},{\"host\":\"api.example.com\",\"kind\":\"connect\",\"ops\":[\"connect\"],\"port\":443,\"singleUse\":true}]}",
+      "digest": "uEiAeltiS9JV50thpyxNH5z1wsXb3mjOhXC8aFuZBjqsG0A"
+    },
+    {
+      "name": "unicode and escapes in paths",
+      "scope": [
+        {
+          "kind": "file",
+          "path": "/data/café",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/data/tab\there",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/data/quote\"back\\slash",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/data/ line",
+          "ops": [
+            "read"
+          ]
+        }
+      ],
+      "ruleSet": {
+        "profile": "vouch-kernel-rules/1",
+        "rules": [
+          {
+            "kind": "file",
+            "path": "/data/café",
+            "ops": [
+              "read"
+            ],
+            "singleUse": false
+          },
+          {
+            "kind": "file",
+            "path": "/data/quote\"back\\slash",
+            "ops": [
+              "read"
+            ],
+            "singleUse": false
+          },
+          {
+            "kind": "file",
+            "path": "/data/tab\there",
+            "ops": [
+              "read"
+            ],
+            "singleUse": false
+          },
+          {
+            "kind": "file",
+            "path": "/data/ line",
+            "ops": [
+              "read"
+            ],
+            "singleUse": false
+          }
+        ]
+      },
+      "canonical": "{\"profile\":\"vouch-kernel-rules/1\",\"rules\":[{\"kind\":\"file\",\"ops\":[\"read\"],\"path\":\"/data/café\",\"singleUse\":false},{\"kind\":\"file\",\"ops\":[\"read\"],\"path\":\"/data/quote\\\"back\\\\slash\",\"singleUse\":false},{\"kind\":\"file\",\"ops\":[\"read\"],\"path\":\"/data/tab\\there\",\"singleUse\":false},{\"kind\":\"file\",\"ops\":[\"read\"],\"path\":\"/data/ line\",\"singleUse\":false}]}",
+      "digest": "uEiDzttOOtKQtv76gy_yKCs_mvIUGqC3XV4J5I72HEIacVg"
+    },
+    {
+      "name": "empty scope",
+      "scope": [],
+      "ruleSet": {
+        "profile": "vouch-kernel-rules/1",
+        "rules": []
+      },
+      "canonical": "{\"profile\":\"vouch-kernel-rules/1\",\"rules\":[]}",
+      "digest": "uEiDSLlGjlwStoDOwbwmSultH38lPDpUbEUfM0TimA9xDRQ"
+    }
+  ],
+  "refuse": [
+    {
+      "name": "relative path",
+      "scope": [
+        {
+          "kind": "file",
+          "path": "srv",
+          "ops": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "dot dot",
+      "scope": [
+        {
+          "kind": "file",
+          "path": "/srv/../etc",
+          "ops": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "single dot",
+      "scope": [
+        {
+          "kind": "file",
+          "path": "/srv/./x",
+          "ops": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "unknown op",
+      "scope": [
+        {
+          "kind": "file",
+          "path": "/srv",
+          "ops": [
+            "execute"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "no ops",
+      "scope": [
+        {
+          "kind": "file",
+          "path": "/srv",
+          "ops": []
+        }
+      ]
+    },
+    {
+      "name": "unknown field",
+      "scope": [
+        {
+          "kind": "file",
+          "path": "/srv",
+          "ops": [
+            "read"
+          ],
+          "deny": true
+        }
+      ]
+    },
+    {
+      "name": "unknown kind",
+      "scope": [
+        {
+          "kind": "listen",
+          "host": "0.0.0.0",
+          "port": 80
+        }
+      ]
+    },
+    {
+      "name": "port zero",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "10.0.0.1",
+          "port": 0
+        }
+      ]
+    },
+    {
+      "name": "port too big",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "10.0.0.1",
+          "port": 65536
+        }
+      ]
+    },
+    {
+      "name": "port as text",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "10.0.0.1",
+          "port": "443"
+        }
+      ]
+    },
+    {
+      "name": "port as boolean",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "10.0.0.1",
+          "port": true
+        }
+      ]
+    },
+    {
+      "name": "singleUse as text",
+      "scope": [
+        {
+          "kind": "file",
+          "path": "/srv",
+          "ops": [
+            "read"
+          ],
+          "singleUse": "yes"
+        }
+      ]
+    },
+    {
+      "name": "mapped address",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "::ffff:10.0.0.1",
+          "port": 80
+        }
+      ]
+    },
+    {
+      "name": "zone",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "fe80::1%eth0",
+          "port": 80
+        }
+      ]
+    },
+    {
+      "name": "bad host",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "exa mple.com",
+          "port": 80
+        }
+      ]
+    },
+    {
+      "name": "non-ascii host",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "bücher.example",
+          "port": 80
+        }
+      ]
+    },
+    {
+      "name": "kelvin sign host",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "Kexample.com",
+          "port": 80
+        }
+      ]
+    },
+    {
+      "name": "numeric last label",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "1.2.3",
+          "port": 80
+        }
+      ]
+    },
+    {
+      "name": "leading zero address",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "010.0.0.1",
+          "port": 80
+        }
+      ]
+    },
+    {
+      "name": "hyphen edge",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "-bad.example",
+          "port": 80
+        }
+      ]
+    },
+    {
+      "name": "connect ops",
+      "scope": [
+        {
+          "kind": "connect",
+          "host": "10.0.0.1",
+          "port": 80,
+          "ops": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "path too long",
+      "scope": [
+        {
+          "kind": "file",
+          "path": "/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "ops": [
+            "read"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "not an object",
+      "scope": [
+        "/srv"
+      ]
+    },
+    {
+      "name": "too many entries",
+      "scope": [
+        {
+          "kind": "file",
+          "path": "/f0",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f1",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f2",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f3",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f4",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f5",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f6",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f7",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f8",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f9",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f10",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f11",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f12",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f13",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f14",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f15",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f16",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f17",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f18",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f19",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f20",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f21",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f22",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f23",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f24",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f25",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f26",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f27",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f28",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f29",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f30",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f31",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f32",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f33",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f34",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f35",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f36",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f37",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f38",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f39",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f40",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f41",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f42",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f43",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f44",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f45",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f46",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f47",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f48",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f49",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f50",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f51",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f52",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f53",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f54",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f55",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f56",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f57",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f58",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f59",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f60",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f61",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f62",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f63",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f64",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f65",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f66",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f67",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f68",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f69",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f70",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f71",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f72",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f73",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f74",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f75",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f76",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f77",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f78",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f79",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f80",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f81",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f82",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f83",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f84",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f85",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f86",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f87",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f88",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f89",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f90",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f91",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f92",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f93",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f94",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f95",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f96",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f97",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f98",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f99",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f100",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f101",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f102",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f103",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f104",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f105",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f106",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f107",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f108",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f109",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f110",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f111",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f112",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f113",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f114",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f115",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f116",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f117",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f118",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f119",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f120",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f121",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f122",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f123",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f124",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f125",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f126",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f127",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/f128",
+          "ops": [
+            "read"
+          ]
+        }
+      ]
+    }
+  ],
+  "narrower": [
+    {
+      "name": "same rules",
+      "parent": [
+        {
+          "kind": "file",
+          "path": "/srv/project",
+          "ops": [
+            "read",
+            "write"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/srv/project/secret",
+          "ops": [
+            "read"
+          ],
+          "singleUse": true
+        },
+        {
+          "kind": "file",
+          "path": "/usr",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "connect",
+          "host": "api.example.com",
+          "port": 443
+        },
+        {
+          "kind": "connect",
+          "host": "10.0.0.5",
+          "port": 8080,
+          "singleUse": true
+        }
+      ],
+      "child": [
+        {
+          "kind": "file",
+          "path": "/srv/project",
+          "ops": [
+            "read",
+            "write"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/srv/project/secret",
+          "ops": [
+            "read"
+          ],
+          "singleUse": true
+        },
+        {
+          "kind": "file",
+          "path": "/usr",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "connect",
+          "host": "api.example.com",
+          "port": 443
+        },
+        {
+          "kind": "connect",
+          "host": "10.0.0.5",
+          "port": 8080,
+          "singleUse": true
+        }
+      ],
+      "ok": true
+    },
+    {
+      "name": "nothing",
+      "parent": [
+        {
+          "kind": "file",
+          "path": "/srv/project",
+          "ops": [
+            "read",
+            "write"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/srv/project/secret",
+          "ops": [
+            "read"
+          ],
+          "singleUse": true
+        },
+        {
+          "kind": "file",
+          "path": "/usr",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "connect",
+          "host": "api.example.com",
+          "port": 443
+        },
+        {
+          "kind": "connect",
+          "host": "10.0.0.5",
+          "port": 8080,
+          "singleUse": true
+        }
+      ],
+      "child": [],
+      "ok": true
+    },
+    {
+      "name": "a sub-folder, read only",
+      "parent": [
+        {
+          "kind": "file",
+          "path": "/srv/project",
+          "ops": [
+            "read",
+            "write"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/srv/project/secret",
+          "ops": [
+            "read"
+          ],
+          "singleUse": true
+        },
+        {
+          "kind": "file",
+          "path": "/usr",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "connect",
+          "host": "api.example.com",
+          "port": 443
+        },
+        {
+          "kind": "connect",
+          "host": "10.0.0.5",
+          "port": 8080,
+          "singleUse": true
+        }
+      ],
+      "child": [
+        {
+          "kind": "file",
+          "path": "/srv/project/src",
+          "ops": [
+            "read"
+          ]
+        }
+      ],
+      "ok": true
+    },
+    {
+      "name": "write where the parent only reads",
+      "parent": [
+        {
+          "kind": "file",
+          "path": "/srv/project",
+          "ops": [
+            "read",
+            "write"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/srv/project/secret",
+          "ops": [
+            "read"
+          ],
+          "singleUse": true
+        },
+        {
+          "kind": "file",
+          "path": "/usr",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "connect",
+          "host": "api.example.com",
+          "port": 443
+        },
+        {
+          "kind": "connect",
+          "host": "10.0.0.5",
+          "port": 8080,
+          "singleUse": true
+        }
+      ],
+      "child": [
+        {
+          "kind": "file",
+          "path": "/usr/lib",
+          "ops": [
+            "write"
+          ]
+        }
+      ],
+      "ok": false
+    },
+    {
+      "name": "a wider folder",
+      "parent": [
+        {
+          "kind": "file",
+          "path": "/srv/project",
+          "ops": [
+            "read",
+            "write"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/srv/project/secret",
+          "ops": [
+            "read"
+          ],
+          "singleUse": true
+        },
+        {
+          "kind": "file",
+          "path": "/usr",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "connect",
+          "host": "api.example.com",
+          "port": 443
+        },
+        {
+          "kind": "connect",
+          "host": "10.0.0.5",
+          "port": 8080,
+          "singleUse": true
+        }
+      ],
+      "child": [
+        {
+          "kind": "file",
+          "path": "/srv",
+          "ops": [
+            "read"
+          ]
+        }
+      ],
+      "ok": false
+    },
+    {
+      "name": "a folder that only shares a name prefix",
+      "parent": [
+        {
+          "kind": "file",
+          "path": "/srv/project",
+          "ops": [
+            "read",
+            "write"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/srv/project/secret",
+          "ops": [
+            "read"
+          ],
+          "singleUse": true
+        },
+        {
+          "kind": "file",
+          "path": "/usr",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "connect",
+          "host": "api.example.com",
+          "port": 443
+        },
+        {
+          "kind": "connect",
+          "host": "10.0.0.5",
+          "port": 8080,
+          "singleUse": true
+        }
+      ],
+      "child": [
+        {
+          "kind": "file",
+          "path": "/srv/projectx",
+          "ops": [
+            "read"
+          ]
+        }
+      ],
+      "ok": false
+    },
+    {
+      "name": "dropping the single-use limit",
+      "parent": [
+        {
+          "kind": "file",
+          "path": "/srv/project",
+          "ops": [
+            "read",
+            "write"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/srv/project/secret",
+          "ops": [
+            "read"
+          ],
+          "singleUse": true
+        },
+        {
+          "kind": "file",
+          "path": "/usr",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "connect",
+          "host": "api.example.com",
+          "port": 443
+        },
+        {
+          "kind": "connect",
+          "host": "10.0.0.5",
+          "port": 8080,
+          "singleUse": true
+        }
+      ],
+      "child": [
+        {
+          "kind": "file",
+          "path": "/srv/project/secret",
+          "ops": [
+            "read"
+          ]
+        }
+      ],
+      "ok": false
+    },
+    {
+      "name": "dropping the single-use limit through the folder above",
+      "parent": [
+        {
+          "kind": "file",
+          "path": "/srv/project",
+          "ops": [
+            "read",
+            "write"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/srv/project/secret",
+          "ops": [
+            "read"
+          ],
+          "singleUse": true
+        },
+        {
+          "kind": "file",
+          "path": "/usr",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "connect",
+          "host": "api.example.com",
+          "port": 443
+        },
+        {
+          "kind": "connect",
+          "host": "10.0.0.5",
+          "port": 8080,
+          "singleUse": true
+        }
+      ],
+      "child": [
+        {
+          "kind": "file",
+          "path": "/srv/project",
+          "ops": [
+            "read"
+          ]
+        }
+      ],
+      "ok": false
+    },
+    {
+      "name": "keeping the single-use limit",
+      "parent": [
+        {
+          "kind": "file",
+          "path": "/srv/project",
+          "ops": [
+            "read",
+            "write"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/srv/project/secret",
+          "ops": [
+            "read"
+          ],
+          "singleUse": true
+        },
+        {
+          "kind": "file",
+          "path": "/usr",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "connect",
+          "host": "api.example.com",
+          "port": 443
+        },
+        {
+          "kind": "connect",
+          "host": "10.0.0.5",
+          "port": 8080,
+          "singleUse": true
+        }
+      ],
+      "child": [
+        {
+          "kind": "file",
+          "path": "/srv/project/secret",
+          "ops": [
+            "read"
+          ],
+          "singleUse": true
+        }
+      ],
+      "ok": true
+    },
+    {
+      "name": "another port",
+      "parent": [
+        {
+          "kind": "file",
+          "path": "/srv/project",
+          "ops": [
+            "read",
+            "write"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/srv/project/secret",
+          "ops": [
+            "read"
+          ],
+          "singleUse": true
+        },
+        {
+          "kind": "file",
+          "path": "/usr",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "connect",
+          "host": "api.example.com",
+          "port": 443
+        },
+        {
+          "kind": "connect",
+          "host": "10.0.0.5",
+          "port": 8080,
+          "singleUse": true
+        }
+      ],
+      "child": [
+        {
+          "kind": "connect",
+          "host": "api.example.com",
+          "port": 80
+        }
+      ],
+      "ok": false
+    },
+    {
+      "name": "another host",
+      "parent": [
+        {
+          "kind": "file",
+          "path": "/srv/project",
+          "ops": [
+            "read",
+            "write"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/srv/project/secret",
+          "ops": [
+            "read"
+          ],
+          "singleUse": true
+        },
+        {
+          "kind": "file",
+          "path": "/usr",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "connect",
+          "host": "api.example.com",
+          "port": 443
+        },
+        {
+          "kind": "connect",
+          "host": "10.0.0.5",
+          "port": 8080,
+          "singleUse": true
+        }
+      ],
+      "child": [
+        {
+          "kind": "connect",
+          "host": "evil.example",
+          "port": 443
+        }
+      ],
+      "ok": false
+    },
+    {
+      "name": "a connect the parent allows once",
+      "parent": [
+        {
+          "kind": "file",
+          "path": "/srv/project",
+          "ops": [
+            "read",
+            "write"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/srv/project/secret",
+          "ops": [
+            "read"
+          ],
+          "singleUse": true
+        },
+        {
+          "kind": "file",
+          "path": "/usr",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "connect",
+          "host": "api.example.com",
+          "port": 443
+        },
+        {
+          "kind": "connect",
+          "host": "10.0.0.5",
+          "port": 8080,
+          "singleUse": true
+        }
+      ],
+      "child": [
+        {
+          "kind": "connect",
+          "host": "10.0.0.5",
+          "port": 8080
+        }
+      ],
+      "ok": false
+    },
+    {
+      "name": "the same connect once",
+      "parent": [
+        {
+          "kind": "file",
+          "path": "/srv/project",
+          "ops": [
+            "read",
+            "write"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/srv/project/secret",
+          "ops": [
+            "read"
+          ],
+          "singleUse": true
+        },
+        {
+          "kind": "file",
+          "path": "/usr",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "connect",
+          "host": "api.example.com",
+          "port": 443
+        },
+        {
+          "kind": "connect",
+          "host": "10.0.0.5",
+          "port": 8080,
+          "singleUse": true
+        }
+      ],
+      "child": [
+        {
+          "kind": "connect",
+          "host": "10.0.0.5",
+          "port": 8080,
+          "singleUse": true
+        }
+      ],
+      "ok": true
+    },
+    {
+      "name": "adding a single-use limit",
+      "parent": [
+        {
+          "kind": "file",
+          "path": "/srv/project",
+          "ops": [
+            "read",
+            "write"
+          ]
+        },
+        {
+          "kind": "file",
+          "path": "/srv/project/secret",
+          "ops": [
+            "read"
+          ],
+          "singleUse": true
+        },
+        {
+          "kind": "file",
+          "path": "/usr",
+          "ops": [
+            "read"
+          ]
+        },
+        {
+          "kind": "connect",
+          "host": "api.example.com",
+          "port": 443
+        },
+        {
+          "kind": "connect",
+          "host": "10.0.0.5",
+          "port": 8080,
+          "singleUse": true
+        }
+      ],
+      "child": [
+        {
+          "kind": "file",
+          "path": "/usr/lib",
+          "ops": [
+            "read"
+          ],
+          "singleUse": true
+        }
+      ],
+      "ok": true
+    }
+  ]
+}

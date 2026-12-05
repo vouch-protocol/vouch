@@ -24,8 +24,12 @@ requires_fence = pytest.mark.skipif(
     fence.landlock_abi() == 0, reason="needs Linux with Landlock enabled"
 )
 
+def _plain_filter(local_services=False):
+    return fence._syscall_filter(False, grant=False, local_services=local_services)
+
+
 requires_filter = pytest.mark.skipif(
-    fence.landlock_abi() == 0 or fence._syscall_filter() is None,
+    fence.landlock_abi() == 0 or _plain_filter() is None,
     reason="needs Landlock, and the system call filter is written for x86-64 and 64-bit Arm",
 )
 
@@ -963,7 +967,7 @@ open("typing", "w").write(outcome)
 
 
 def test_filter_program_shape():
-    program = fence._syscall_filter()
+    program = _plain_filter()
     if program is None:
         pytest.skip("the filter is written for x86-64 and 64-bit Arm")
     assert len(program) % 8 == 0 and len(program) // 8 < 256
@@ -1219,8 +1223,8 @@ def test_cli_allow_local_services_keeps_the_environment(layout, monkeypatch, cap
 @requires_fence
 def test_landlock_scopes_are_asked_for_whenever_the_kernel_has_them(layout, monkeypatch):
     """On Linux 6.12 and newer (Landlock ABI 6) the fence keeps signals and
-    abstract Unix sockets inside it. Allowing local services leaves abstract
-    Unix sockets open."""
+    abstract Unix sockets inside it, with or without a grant. Allowing local
+    services leaves abstract Unix sockets open."""
     seen = []
     build = fence._build_ruleset
 
