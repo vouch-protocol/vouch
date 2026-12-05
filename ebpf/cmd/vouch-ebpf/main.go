@@ -30,9 +30,13 @@
 // stops only when standard input closes, and then always ends the agent's
 // tree first. The kernel's out-of-memory killer never picks it, and the
 // agent's tree has a memory limit and a limit on processes and threads of
-// its own ("limits" in the ready line). If it is killed outright anyway, the
-// kernel drops its programs, so the launcher treats the end of the helper's
-// output as the end of enforcement and stops the agent.
+// its own ("limits" in the ready line), no higher than those on the
+// launcher's own cgroup. If it is killed outright anyway, the kernel drops
+// its programs, so the launcher treats the end of the helper's output as
+// the end of enforcement and stops the agent. For that, the ready line's
+// "killFile" names the root group's cgroup.kill, which the helper made
+// writable by the launcher's user, so the launcher can end the whole tree
+// at once (absent on kernels before 5.14).
 package main
 
 import (
@@ -198,7 +202,7 @@ func serve(args []string, in io.Reader, out io.Writer) int {
 		return 1
 	}
 
-	e, err := enforcer.New(enforcer.Options{CgroupParent: *cgroupParent})
+	e, err := enforcer.New(enforcer.Options{CgroupParent: *cgroupParent, LimitsFrom: req.Launcher})
 	if err != nil {
 		status := "refused"
 		if errors.Is(err, enforcer.ErrUnavailable) {
@@ -224,6 +228,10 @@ func serve(args []string, in io.Reader, out io.Writer) int {
 		parent = g
 	}
 	leaf := parent
+	// The launcher can end the whole tree at once if this helper is lost.
+	// Kernels before 5.14 have no cgroup.kill; the launcher then signals
+	// the processes one by one.
+	killFile, killErr := e.HandOverKill(owner)
 
 	// Whatever happens from here on, the agent's tree ends before the
 	// helper does.
@@ -247,7 +255,7 @@ func serve(args []string, in io.Reader, out io.Writer) int {
 	}()
 
 	support := e.Support()
-	s.reply(map[string]any{
+	ready := map[string]any{
 		"status":      "ready",
 		"files":       onOff(support.Files),
 		"filesReason": support.FilesReason,
@@ -255,7 +263,11 @@ func serve(args []string, in io.Reader, out io.Writer) int {
 		"groups":      groups,
 		"profile":     rules.ProfileID,
 		"limits":      e.Limits(),
-	})
+	}
+	if killErr == nil {
+		ready["killFile"] = killFile
+	}
+	s.reply(ready)
 
 	placed := false
 	for {

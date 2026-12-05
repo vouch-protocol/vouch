@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -222,5 +223,19 @@ func TestHelperSparedByOutOfMemoryAndTreeLimited(t *testing.T) {
 	}
 	if pids, _ := limits["pidsMax"].(float64); pids <= 0 {
 		t.Fatalf("no process limit: %v", limits)
+	}
+	// The launcher can end the whole tree at once: the ready line names the
+	// root group's cgroup.kill, which the helper handed to its user.
+	groups, _ := status["groups"].([]any)
+	if len(groups) == 0 {
+		t.Fatalf("the ready line has no groups: %v", status)
+	}
+	first, _ := groups[0].(map[string]any)
+	root, _ := first["cgroup"].(string)
+	kill := filepath.Join(root, "cgroup.kill")
+	if _, err := os.Stat(kill); err == nil {
+		if got, _ := status["killFile"].(string); got != kill {
+			t.Fatalf("the ready line names kill file %q, want %q", got, kill)
+		}
 	}
 }

@@ -58,6 +58,12 @@ type Options struct {
 	// FilesOff loads only the connection programs, even where file rules
 	// could be enforced.
 	FilesOff bool
+	// LimitsFrom is the process id of the launcher. The tree's memory and
+	// process limits are capped at the lowest ones set on that process's
+	// cgroup and on every cgroup above it, so a tree made outside the
+	// user's own session never gets more than the user had. 0 leaves the
+	// defaults.
+	LimitsFrom int
 
 	// unattached names programs to load but leave unattached. Only the
 	// package's own tests set it, to take away one wall and show that the
@@ -344,9 +350,70 @@ func New(opts Options) (*Enforcer, error) {
 	if err := enableControllers(support.CgroupMount, e.base); err != nil {
 		e.limits = Limits{Reason: err.Error()}
 	} else {
-		e.limits = Limits{MemoryMax: memoryLimit(), PidsMax: DefaultPidsMax}
+		mem, pids := memoryLimit(), DefaultPidsMax
+		if opts.LimitsFrom > 0 {
+			rel, err := processCgroup(opts.LimitsFrom)
+			if err != nil {
+				e.closeLoaded()
+				_ = os.Remove(e.base)
+				return nil, fmt.Errorf("%w: reading the launcher's cgroup: %v", ErrUnavailable, err)
+			}
+			mem, pids = capLimits(support.CgroupMount, rel, mem, pids)
+		}
+		e.limits = Limits{MemoryMax: mem, PidsMax: pids}
 	}
 	return e, nil
+}
+
+// processCgroup returns the cgroup v2 path of a process, relative to the
+// cgroup mount.
+func processCgroup(pid int) (string, error) {
+	data, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/cgroup")
+	if err != nil {
+		return "", err
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		if rel, ok := strings.CutPrefix(line, "0::"); ok {
+			return rel, nil
+		}
+	}
+	return "", fmt.Errorf("process %d has no cgroup v2 entry", pid)
+}
+
+// capLimits lowers mem and pids to the lowest memory.max and pids.max set
+// on the cgroup rel (relative to mount) and on every cgroup above it, up to
+// the mount. A level without a limit ("max"), or without the file, leaves
+// them as they are.
+func capLimits(mount, rel string, mem uint64, pids int) (uint64, int) {
+	mount = filepath.Clean(mount)
+	// Cleaning against "/" keeps ".." from climbing out of the mount.
+	dir := filepath.Join(mount, filepath.Clean("/"+rel))
+	for {
+		if v, ok := readLimit(filepath.Join(dir, "memory.max")); ok && v < mem {
+			mem = v
+		}
+		if v, ok := readLimit(filepath.Join(dir, "pids.max")); ok && v < uint64(pids) {
+			pids = int(v)
+		}
+		if dir == mount || !strings.HasPrefix(dir, mount+string(filepath.Separator)) {
+			return mem, pids
+		}
+		dir = filepath.Dir(dir)
+	}
+}
+
+// readLimit reads a cgroup limit file holding a number. False for "max",
+// or when the file cannot be read.
+func readLimit(path string) (uint64, bool) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return 0, false
+	}
+	v, err := strconv.ParseUint(strings.TrimSpace(string(data)), 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	return v, true
 }
 
 // Limits are the resource limits on the agent's tree. The tree sits outside
@@ -355,9 +422,12 @@ func New(opts Options) (*Enforcer, error) {
 // every process on the machine.
 type Limits struct {
 	// MemoryMax is the tree's memory limit in bytes (memory.max): three
-	// quarters of the machine's memory.
+	// quarters of the machine's memory, or the launcher's own cgroup limit
+	// where that is lower (see Options.LimitsFrom).
 	MemoryMax uint64 `json:"memoryMax,omitempty"`
-	// PidsMax caps the processes and threads in the tree (pids.max).
+	// PidsMax caps the processes and threads in the tree (pids.max):
+	// DefaultPidsMax, or the launcher's own cgroup limit where that is
+	// lower.
 	PidsMax int `json:"pidsMax,omitempty"`
 	// Reason says why there are no limits, where the cgroup controllers
 	// could not be turned on.
@@ -752,6 +822,27 @@ func (e *Enforcer) read(r *ringbuf.Reader) (Event, error) {
 func (e *Enforcer) StopEvents() {
 	_ = e.reader.Flush()
 	_ = e.denyReader.Flush()
+}
+
+// HandOverKill gives user uid the right to write the root group's
+// cgroup.kill, and only that file, and returns its path. The launcher can
+// then end the whole tree at once if the helper is lost: the kernel ends
+// every process in the tree, and any being forked meanwhile, so none can
+// slip away by forking. The agent runs as the same user, but writing the
+// file only ends its own tree. Kernels before 5.14 have no cgroup.kill;
+// HandOverKill then returns an error and the launcher signals the
+// processes one by one.
+func (e *Enforcer) HandOverKill(uid int) (string, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.closed || len(e.groups) == 0 {
+		return "", errors.New("the tree has no root group")
+	}
+	kill := filepath.Join(e.groups[0].Path, "cgroup.kill")
+	if err := os.Chown(kill, uid, -1); err != nil {
+		return "", err
+	}
+	return kill, nil
 }
 
 // EndTree ends every process left in the tree and waits until the kernel

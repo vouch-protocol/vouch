@@ -323,3 +323,39 @@ func TestTreeHasMemoryAndProcessLimits(t *testing.T) {
 		}
 	}
 }
+
+// The launcher's user gets the root group's cgroup.kill and nothing else,
+// so the launcher can end the whole tree at once if the helper is lost.
+func TestKillFileHandedOverAlone(t *testing.T) {
+	e := newEnforcer(t)
+	ws, _ := workspace(t)
+	g := addGroup(t, e, nil, `[{"kind": "file", "path": `+q(ws)+`, "ops": ["read"]}]`)
+	const uid = 4242
+	kill, err := e.HandOverKill(uid)
+	if os.IsNotExist(err) {
+		t.Skip("this kernel has no cgroup.kill")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kill != filepath.Join(g.Path, "cgroup.kill") {
+		t.Fatalf("handed over %s, want the root group's cgroup.kill", kill)
+	}
+	for _, file := range []string{"cgroup.kill", "cgroup.procs", "cgroup.subtree_control", "memory.max", "pids.max"} {
+		var st unix.Stat_t
+		if err := unix.Stat(filepath.Join(g.Path, file), &st); err != nil {
+			t.Fatalf("%s: %v", file, err)
+		}
+		want := uint32(0)
+		if file == "cgroup.kill" {
+			want = uid
+		}
+		if st.Uid != want {
+			t.Fatalf("%s is owned by %d, want %d", file, st.Uid, want)
+		}
+	}
+	var dir unix.Stat_t
+	if err := unix.Stat(g.Path, &dir); err != nil || dir.Uid != 0 {
+		t.Fatalf("the root group's folder changed owner (%v, uid %d)", err, dir.Uid)
+	}
+}
