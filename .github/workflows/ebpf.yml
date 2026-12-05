@@ -134,11 +134,10 @@ jobs:
           go test -c -tags vouch_ebpf_integration -o /tmp/vouch-ebpf-tests/enforcer.test ./enforcer
           go test -c -tags vouch_ebpf_integration -o /tmp/vouch-ebpf-tests/serve.test ./cmd/vouch-ebpf
       - name: Go kernel tests as administrator
-        working-directory: /tmp/vouch-ebpf-tests
         run: |
           cat /sys/kernel/security/lsm || true
-          sudo VOUCH_EBPF_REQUIRE=network ./enforcer.test -test.v -test.count=1
-          sudo VOUCH_EBPF_REQUIRE=network ./serve.test -test.v -test.count=1
+          sudo VOUCH_EBPF_REQUIRE=network /tmp/vouch-ebpf-tests/enforcer.test -test.v -test.count=1
+          sudo VOUCH_EBPF_REQUIRE=network /tmp/vouch-ebpf-tests/serve.test -test.v -test.count=1
       # The Python package carries the Rust protocol core as the vouch._core
       # extension, which pip builds from core/python with maturin.
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
