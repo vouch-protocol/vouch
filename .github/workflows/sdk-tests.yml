@@ -300,6 +300,19 @@ jobs:
           set -o pipefail
           swift --version
           swift build 2>&1 | tee "$RUNNER_TEMP/swift-build.log"
+      # SwiftPM copies a symlinked resource into the test bundle as the link
+      # itself, where its relative target no longer resolves. Swap each one for
+      # the file it points to, the same way the vouch-swift mirror copies them.
+      - name: Replace symlinked test resources with real files
+        working-directory: sdks/swift
+        run: |
+          find Tests -type l | while read -r link; do
+            target=$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$link")
+            test -f "$target"
+            rm "$link"
+            cp "$target" "$link"
+            echo "resolved $link"
+          done
       - name: Test
         working-directory: sdks/swift
         shell: bash
