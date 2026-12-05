@@ -1,6 +1,6 @@
 {
   "name": "@vouch-protocol-official/mcp-guard",
-  "version": "4.2.0",
+  "version": "4.3.0",
   "description": "Vouch Protocol guarded MCP servers: change one import and every tool checks a credential before it acts. A thin adapter over the SDK's guard engine.",
   "license": "Apache-2.0",
   "repository": {
