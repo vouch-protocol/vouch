@@ -393,7 +393,7 @@ secret can never be read as a verification key. The key must have exactly
 its algorithm's length (Ed25519 32 bytes, ML-DSA-44 1312 bytes,
 SLH-DSA-SHA2-128s 32 bytes), and an Ed25519 key must pass the strict checks
 of <code><a href="ed25519_check.html">vouch.crypto.ed25519_check</a></code>. An SLH-DSA-SHA2-128s key is base64url
-("u"); the other two are base58btc ("z").</p>
+("u"); the other two are base58btc ("z"). The Rust core decides.</p>
 
 <p>Raises ValueError if the format is unrecognized or the key is malformed.</p>
 </div>

@@ -231,6 +231,13 @@ descriptors the launcher inherited are closed before the agent starts.</p>
 <p>Scope: file access, and local services (Unix sockets) unless the caller
 allows them. The network stays open. The launcher refuses to start the agent when the kernel
 cannot enforce the fence, unless the caller passes <code>allow_unfenced=True</code>.</p>
+
+<p>Kernel enforcement from a grant: pass <code>kernel=plan_kernel(grants)</code> (see
+<code><a href="kernel_enforce.html">vouch.tools.kernel_enforce</a></code>) and the run adds a second layer. Kernel
+programs then enforce the grant's file and connection rules on the agent's
+whole process tree, from outside it. Where this machine cannot enforce all of
+the grant, the run stops, unless <code>require_kernel=False</code>: then it keeps the
+Landlock fence, says plainly what is not enforced, and goes on.</p>
 </div>
 
                 
@@ -488,7 +495,7 @@ over Unix sockets (the session bus, an SSH or GPG agent, Docker),
 and keep <code>SSH_AUTH_SOCK</code>, <code>DBUS_SESSION_BUS_ADDRESS</code> and
 <code>GPG_AGENT_INFO</code> in its environment. Off by default: a local
 service such as <code>systemd --user</code> can run commands outside the
-fence on the agent's behalf.</li>
+fence on the agent's behalf. Not available with a grant.</li>
 </ul>
 </div>
 
@@ -784,7 +791,7 @@ fence on the agent's behalf.</li>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">run_fenced</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">command</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">policy</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#FencePolicy">FencePolicy</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">allow_unfenced</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">report_path</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">env</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">notice</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">NoneType</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="nb">int</span>:</span></span>
+        <span class="name">run_fenced</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">command</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">policy</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#FencePolicy">FencePolicy</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">allow_unfenced</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">report_path</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">env</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">kernel</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">kernel_helper</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">audit_path</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_kernel</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">allow_privileged_agent</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">allow_grant_without_landlock</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">grant_file</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">allow_any_grant_issuer</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">notice</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">NoneType</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="nb">int</span>:</span></span>
 
         
     </div>
@@ -807,8 +814,35 @@ the fence. The report then says <code>"fenced": false</code>.</li>
 <li><strong>report_path:</strong>  Where to write a JSON record of the fence that was
 applied. Must be outside every path the agent can write.</li>
 <li><strong>env:</strong>  Environment for the agent. Defaults to this process's.</li>
+<li><strong>kernel:</strong>  A <code><a href="kernel_enforce.html#KernelPlan">vouch.tools.kernel_enforce.KernelPlan</a></code>: the checked
+grants whose rules the kernel enforces on the agent's tree.</li>
+<li><strong>kernel_helper:</strong>  The <code>vouch-ebpf</code> helper command. Defaults to
+<code><a href="kernel_enforce.html#find_helper">vouch.tools.kernel_enforce.find_helper()</a></code>.</li>
+<li><strong>audit_path:</strong>  Where to write every kernel decision as one JSON line.
+Must be outside every path the agent can write. Needs <code>kernel</code>.</li>
+<li><strong>require_kernel:</strong>  With <code>kernel</code>, refuse to run unless the kernel
+enforces both the file and the connection rules (the default).
+False runs on with what this machine can do, and says so.</li>
+<li><strong>allow_privileged_agent:</strong>  With <code>kernel</code>, run even when the launcher,
+and so the agent, runs as administrator or holds capabilities.
+Kernel rules cannot hold back such an agent, so this is refused
+unless asked for.</li>
+<li><strong>allow_grant_without_landlock:</strong>  With <code>kernel</code> and <code>allow_unfenced</code>,
+run even when this machine cannot apply the Landlock fence. The
+fence also keeps the agent from reaching into the user's other
+processes (tracing them, reading their memory, taking their open
+files) where the kernel does not run BPF security programs, so
+this is refused unless asked for.</li>
+<li><strong>grant_file:</strong>  With <code>kernel</code>, the file the grants were read from. It
+is refused when it sits where the agent can write (the workspace,
+the temporary folder or a read-write path, with every symbolic
+link on the way followed), because the agent could then swap the
+grant used by the next run.</li>
+<li><strong>allow_any_grant_issuer:</strong>  Accept <code>grant_file</code> wherever it sits. For
+a grant the user signed for this run alone.</li>
 <li><strong>notice:</strong>  Called with a plain sentence when the agent changed the
-workspace's git files that make git run commands. Defaults to a
+workspace's git files that make git run commands, and when kernel
+enforcement is off, partly off, or ended early. Defaults to a
 logged warning.</li>
 </ul>
 
@@ -816,15 +850,23 @@ logged warning.</li>
 
 <blockquote>
   <p>The command's exit code, or 128 plus the signal number when a signal
-  ended it.</p>
+  ended it. If the kernel helper stops while the agent runs, the agent
+  is stopped at once (usually 137) and the report says the kernel
+  enforcement ended early.</p>
 </blockquote>
 
 <h6 id="raises">Raises:</h6>
 
 <ul>
 <li><strong>FenceUnavailableError:</strong>  The fence cannot be enforced here and
-<code>allow_unfenced</code> is False.</li>
-<li><strong>FenceError:</strong>  The policy was refused or a path cannot be used.</li>
+<code>allow_unfenced</code> is False (or, with <code>kernel</code>,
+<code>allow_grant_without_landlock</code> is False), or kernel enforcement
+is off or partly off and <code>require_kernel</code> is True.</li>
+<li><strong>KernelRefusedError:</strong>  The helper refused the grants or their digests.</li>
+<li><strong>FenceError:</strong>  The policy was refused or a path cannot be used, or, with
+<code>kernel</code>, standard input, output or error is a socket other
+than a connected local (Unix) one, or <code>grant_file</code> sits where
+the agent can write.</li>
 <li><strong>FenceCommandNotFoundError:</strong>  The command does not exist.</li>
 <li><strong>FenceStartError:</strong>  The fenced process could not start the command.</li>
 </ul>

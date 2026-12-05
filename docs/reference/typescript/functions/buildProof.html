@@ -18,7 +18,8 @@
 <div class="tsd-comment tsd-typography"><p>Generate a Data Integrity proof object for <code>credential</code>.</p>
 <p>Sign either with <code>opts.privateKey</code> (in process) or <code>opts.sign</code> (a callback
 that signs the digest without exposing the key). Returns the proof dict
-(caller attaches it to the credential).</p>
+(caller attaches it to the credential). The proof, its signing input and
+the proofValue come from the core.</p>
 <p>Conforms to eddsa-jcs-2022 §3.1.</p>
 </div>
 <div class="tsd-parameters">

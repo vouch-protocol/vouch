@@ -16,12 +16,13 @@
 <div class="tsd-signature tsd-anchor-link" id="verifyidentitychain"><span class="tsd-kind-call-signature">verifyIdentityChain</span><span class="tsd-signature-symbol">(</span><br/>    <span class="tsd-kind-parameter">identityCredential</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">Record</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">unknown</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">,</span><br/>    <span class="tsd-kind-parameter">recognizedIssuerCredential</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">Record</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">unknown</span><span class="tsd-signature-symbol">&gt;</span><span class="tsd-signature-symbol">,</span><br/>    <span class="tsd-kind-parameter">opts</span><span class="tsd-signature-symbol">:</span> <a href="../interfaces/VerifyIdentityChainOptions.html" class="tsd-signature-type tsd-kind-interface">VerifyIdentityChainOptions</a><span class="tsd-signature-symbol">,</span><br/><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><a href="../interfaces/IdentityChainResult.html" class="tsd-signature-type tsd-kind-interface">IdentityChainResult</a><span class="tsd-signature-symbol">&gt;</span><a href="#verifyidentitychain" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
 <div class="tsd-description">
 <div class="tsd-comment tsd-typography"><p>Verify an agent identity against a pinned Vouch root.</p>
-<p>Walks the chain: the recognized-issuer credential must be signed by the
-pinned root and grant <code>requiredAction</code>; the identity credential must be
-signed by that recognized issuer; the optional action credential must be
-signed by the agent the identity describes. Everything anchors at
-<code>trustedRoot</code>, the ONE DID the verifier trusts up front.</p>
-<p>With did:key identities this runs fully offline.</p>
+<p>Walks the chain (in the core): the recognized-issuer credential must be
+signed by the pinned root and grant <code>requiredAction</code>; the identity
+credential must be signed by that recognized issuer; the optional action
+credential must be signed by the agent the identity describes. Everything
+anchors at <code>trustedRoot</code>, the ONE DID the verifier trusts up front.</p>
+<p>With did:key identities this runs fully offline; other issuers need their
+keys pinned in <code>trustedRoots</code>.</p>
 </div>
 <div class="tsd-parameters">
 <h4 class="tsd-parameters-title">Parameters</h4>
@@ -29,7 +30,11 @@ signed by the agent the identity describes. Everything anchors at
 <li><span><span class="tsd-kind-parameter">identityCredential</span>: <span class="tsd-signature-type">Record</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">unknown</span><span class="tsd-signature-symbol">&gt;</span></span></li>
 <li><span><span class="tsd-kind-parameter">recognizedIssuerCredential</span>: <span class="tsd-signature-type">Record</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">unknown</span><span class="tsd-signature-symbol">&gt;</span></span></li>
 <li><span><span class="tsd-kind-parameter">opts</span>: <a href="../interfaces/VerifyIdentityChainOptions.html" class="tsd-signature-type tsd-kind-interface">VerifyIdentityChainOptions</a></span></li></ul></div>
-<h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><a href="../interfaces/IdentityChainResult.html" class="tsd-signature-type tsd-kind-interface">IdentityChainResult</a><span class="tsd-signature-symbol">&gt;</span></h4></div></li></ul></section></div>
+<h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><a href="../interfaces/IdentityChainResult.html" class="tsd-signature-type tsd-kind-interface">IdentityChainResult</a><span class="tsd-signature-symbol">&gt;</span></h4>
+<div class="tsd-comment tsd-typography">
+<div class="tsd-tag-throws">
+<h4 class="tsd-anchor-link" id="throws">Throws<a href="#throws" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><p>Error when <code>clockSkewSeconds</code> is not a whole number from 0 to 120.</p>
+</div></div></div></li></ul></section></div>
 <div class="col-sidebar">
 <div class="page-menu">
 <div class="tsd-navigation settings">

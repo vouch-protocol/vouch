@@ -172,9 +172,10 @@ SHA-256(canonical proof configuration) || SHA-256(canonical document). See
   </ul>
 </blockquote>
 
-<p>SLH-DSA runs on the Rust core (<code>vouch._core</code>); ML-DSA-44 uses <code>pqcrypto</code>.</p>
-
-<p>Mirrors core/vouch-core/src/hybrid.rs.</p>
+<p>The proof shapes, the encodings and every verification run in the Rust core
+(<code>proof_rules</code>). Signing stays with the key: SLH-DSA on the Rust core
+(<code>vouch._core</code>), ML-DSA-44 with <code>pqcrypto</code>, Ed25519 in process or through a
+callable.</p>
 
 <h6 id="did-document-layout">DID Document layout:</h6>
 

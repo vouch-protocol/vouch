@@ -1054,9 +1054,10 @@ DEFAULT_BITSTRING_LENGTH (131,072) per the specification.</li>
             <div class="docstring"><p>Return the multibase (base64url, no pad) string of the gzip-compressed
 bitstring, per BitstringStatusList §4.2.</p>
 
-<p>The gzip header is written here byte for byte (no file name, mtime 0,
-XFL 2 for maximum compression, OS 255 "unknown") so the encoded output
-is the same across runs, Python versions and language implementations.</p>
+<p>The Rust core writes it: a fixed gzip header (no file name, mtime 0,
+XFL 2 for maximum compression, OS 255 "unknown") and zlib's level-9
+deflate stream, so the encoded output is the same across runs, Python
+versions and language implementations.</p>
 </div>
 
 

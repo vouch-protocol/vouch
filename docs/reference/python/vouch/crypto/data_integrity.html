@@ -107,6 +107,11 @@ document's <code>@context</code>, and JCS-canonicalize it (RFC 8785).</li>
 input (a single SHA-256 over the JCS form of the credential with the unsigned
 proof attached) so credentials issued before this alignment keep verifying.
 See <code><a href="#legacy_proof_digest">legacy_proof_digest()</a></code>.</p>
+
+<p>Every step except the signature itself runs in the Rust core
+(<code>proof_rules</code>): the signing input, the proof's shape, the proofValue
+encoding and the whole verification. Python keeps the key: an Ed25519 private
+key signs here, or a callable signs wherever the key lives.</p>
 </div>
 
                 

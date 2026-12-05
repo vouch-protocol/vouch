@@ -80,8 +80,8 @@ public key, and the computed t0 must be the saved t0.</li>
 </ol>
 
 <p>K is the private key's signing seed. Any K makes a working key, so it is not
-checked. No signature is made, so the answer never changes between runs, and
-the Rust core, Go and TypeScript readers follow these same steps.</p>
+checked. No signature is made, so the answer never changes between runs. The
+steps run in the Rust core (<code>proof_rules</code>), the one copy every SDK uses.</p>
 </div>
 
                 

@@ -19,20 +19,19 @@
 post-quantum proof in the array MUST validate. Returns true only when the
 array is a proof set and every proof in it verified. A post-quantum proof
 whose key is not given fails the set.</p>
-<p>The rules, in order:</p>
+<p>The rules run in the core, in the reference's order:</p>
 <ul>
-<li><code>proof</code> must be an array of proof objects; a member that is not an
-object makes the set malformed (throws).</li>
-<li>The <code>eddsa-jcs-2022</code> member must verify with the Ed25519 key, the
-ML-DSA-44 member (exact <code>DataIntegrityProof</code> type, exact cryptosuite,
-proofValue of exactly 2420 bytes) with the ML-DSA-44 key, and the
-SLH-DSA member (proofValue of exactly 7856 bytes) with the SLH-DSA key.
-One failing member fails the whole set.</li>
+<li><code>proof</code> must be an array (else throws).</li>
 <li>The array must be a proof set: exactly one <code>eddsa-jcs-2022</code> proof, at
 least one post-quantum proof, and at most one proof of each post-quantum
 suite. A member of any other cryptosuite (the v1.6.x composite
 included), a missing or second <code>eddsa-jcs-2022</code> proof, or two proofs of
 one post-quantum suite makes the answer false.</li>
+<li>The <code>eddsa-jcs-2022</code> member must verify with the Ed25519 key, the
+ML-DSA-44 member (exact <code>DataIntegrityProof</code> type, exact cryptosuite,
+proofValue of exactly 2420 bytes) with the ML-DSA-44 key, and the
+SLH-DSA member (proofValue of exactly 7856 bytes) with the SLH-DSA key.
+One failing member fails the whole set; a malformed member throws.</li>
 </ul>
 <p>Binding each member to the issuer (proofPurpose and verificationMethod) is
 the caller's job; <a href="../classes/Verifier.html#verify" class="tsd-kind-method">Verifier.verify</a> does it for every member.</p>

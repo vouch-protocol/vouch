@@ -87,8 +87,9 @@ Fewer than the threshold of shares reveal nothing about the keys; the length
 of a share does show roughly how long the DID is and whether a post-quantum
 key is included.</p>
 
-<p>The arithmetic is textbook Shamir over GF(2^8) (the AES field). The byte-level
-<code><a href="#split_secret">split_secret</a></code> and <code><a href="#combine_shares">combine_shares</a></code> carry no check value of their own.</p>
+<p>The arithmetic is textbook Shamir over GF(2^8) (the AES field), done in the
+Rust core (<code>recovery_rules</code>). The byte-level <code><a href="#split_secret">split_secret</a></code> and
+<code><a href="#combine_shares">combine_shares</a></code> carry no check value of their own.</p>
 </div>
 
                 

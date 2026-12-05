@@ -15,15 +15,12 @@
 <li class="">
 <div class="tsd-signature tsd-anchor-link" id="parsedidwebvh"><span class="tsd-kind-call-signature">parseDidWebvh</span><span class="tsd-signature-symbol">(</span><span class="tsd-kind-parameter">did</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">unknown</span><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <a href="../interfaces/DidWebvhParts.html" class="tsd-signature-type tsd-kind-interface">DidWebvhParts</a><a href="#parsedidwebvh" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
 <div class="tsd-description">
-<div class="tsd-comment tsd-typography"><p>Split a did:webvh DID into its parts, strictly (spec 3.3), before anything
-is fetched:</p>
+<div class="tsd-comment tsd-typography"><p>Check a did:webvh DID and split it into its parts (spec 3.3), in the core:</p>
 <ul>
-<li>the DID starts with <code>did:webvh:</code>; the SCID is exactly 46 base58btc
-characters (so the <code>{SCID}</code> placeholder never parses);</li>
-<li>the domain is letters, digits, hyphens, dots and <code>%XX</code> escapes. A <code>%3A</code>
-(either case) followed by 1 to 5 digits at its end is the port, 1 to 65535
-with no leading zero; any other <code>%3A</code> is refused. It is decoded once, must
-be ASCII (a U-label is <code>unsupported</code>), and must then be two or more LDH
+<li><code>did:webvh:</code>, then the 46-character base58btc SCID, then the domain, then
+optional path segments, separated by <code>:</code>;</li>
+<li>the domain is letters, digits, <code>.</code>, <code>-</code> and <code>%XX</code> escapes (an optional
+port as <code>%3A</code> and 1 to 65535), decoded once to ASCII, with two or more
 labels of 1 to 63 characters, at most 253 characters in all, not an IP
 address in any form, and not <code>localhost</code> or a name under it;</li>
 <li>every path segment is letters, digits, <code>.</code>, <code>-</code>, <code>_</code> and <code>%XX</code> escapes,

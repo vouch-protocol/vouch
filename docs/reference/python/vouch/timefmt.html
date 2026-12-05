@@ -118,6 +118,10 @@ UTC, must still fall in the years 0001-9999.</li>
 means "local time" to Python, so the same value would name a different moment
 on every host. Clock skew is a whole number of seconds from 0 to 120; anything
 else (0.5 included) is refused.</p>
+
+<p>The grammar, the clock-skew rule and the window check run in the Rust core
+(<code>time_rules</code>), the one copy every SDK uses. This module keeps the
+conversions between Python <code>datetime</code> values and protocol times.</p>
 </div>
 
                 

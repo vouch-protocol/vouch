@@ -140,6 +140,24 @@
                     <a class="function" href="#peer_spiffe_id">peer_spiffe_id</a>
             </li>
             <li>
+                    <a class="class" href="#PeerCertificate">PeerCertificate</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#PeerCertificate.__init__">PeerCertificate</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#PeerCertificate.read">read</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#PeerCertificate.read_or_none">read_or_none</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="function" href="#tls_extension_from_ssl_object">tls_extension_from_ssl_object</a>
+            </li>
+            <li>
                     <a class="function" href="#fetch_svid">fetch_svid</a>
             </li>
             <li>
@@ -645,11 +663,12 @@ or <code>..</code> and no trailing slash. No port, user, query or fragment. At m
             <div class="docstring"><p>Check an X.509-SVID and read its SPIFFE ID.</p>
 
 <p>The leaf must carry exactly one URI SAN, a SPIFFE ID with a path, and
-must not be a CA certificate. Every certificate must be inside its
-validity window. With <code>bundle</code> (the trust domain's X.509 authorities:
+must not be a CA certificate, and must be inside its validity window.
+With <code>bundle</code> (the trust domain's X.509 authorities:
 a py-spiffe <code>X509Bundle</code>, <code>cryptography</code> certificates or PEM), the
-chain must lead to one of them, and the SPIFFE ID's trust domain must be
-the bundle's (or <code>trust_domain</code>).</p>
+chain must lead to one of them through the intermediates it carries (in
+any order, each inside its window; the others are ignored), and the
+SPIFFE ID's trust domain must be the bundle's (or <code>trust_domain</code>).</p>
 
 <h6 id="arguments">Arguments:</h6>
 
@@ -724,6 +743,134 @@ SPIFFE trust bundle; give <code>bundle</code> to check the chain here as well.</
 <ul>
 <li><strong>SpiffeError:</strong>  as <code><a href="#x509_svid_facts">x509_svid_facts()</a></code>.</li>
 </ul>
+</div>
+
+
+                </section>
+                <section id="PeerCertificate">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">PeerCertificate</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#PeerCertificate"></a>
+    
+            <div class="docstring"><p>Opt-in: read the mTLS peer's SPIFFE ID from the TLS connection itself.</p>
+
+<p>Give it to a guard adapter (<code>RouteGuard(guard, peer_certificate=...)</code>)
+and the adapter reads the caller's verified client certificate from the
+ASGI scope, takes its one SPIFFE URI SAN, and puts that ID on the call.
+The rules, all of them refusals:</p>
+
+<ul>
+<li>The certificate must come from the TLS layer, never from a header. A
+forwarded header (<code>X-Forwarded-Client-Cert</code> and the like) is not read.</li>
+<li>The TLS layer must have verified it: the ASGI <code>tls</code> extension must say
+TLS is used, carry a client certificate chain and have no
+<code>client_cert_error</code>.</li>
+<li>The leaf has exactly one URI SAN, a workload SPIFFE ID, and is no CA.</li>
+<li>The leaf must chain to an authority of the trust domain its own SPIFFE ID
+names, taken from <code>bundles</code>. So a certificate authority of another
+trust domain (a federated partner, say) cannot mint IDs for this one.</li>
+</ul>
+
+<p>Any refusal leaves the call with no peer identity, so a guard given
+<code>spiffe=</code> refuses it with <code>no SPIFFE ID from the mTLS peer</code>.</p>
+
+<p>No bundle, no reader: an empty <code>bundles</code> raises <code>ValueError</code>.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>bundles:</strong>  <code>{trust domain: trust bundle}</code> for each trust domain you
+accept, such as <code>{"example.org": [ca_cert]}</code>. A bundle is what
+<code><a href="#x509_svid_facts">x509_svid_facts()</a></code> takes: a py-spiffe <code>X509Bundle</code>,
+<code>cryptography</code> certificates or PEM.</li>
+</ul>
+</div>
+
+
+                            <div id="PeerCertificate.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">PeerCertificate</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">bundles</span><span class="p">:</span> <span class="n">Any</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#PeerCertificate.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="PeerCertificate.read" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">read</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">scope</span><span class="p">:</span> <span class="n">Any</span>, </span><span class="param"><span class="o">*</span>, </span><span class="param"><span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#PeerCertificate.read"></a>
+    
+            <div class="docstring"><p>The peer's SPIFFE ID from an ASGI <code>scope</code>.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>SpiffeError:</strong>  <code>svid_unavailable</code> (no TLS or no client certificate),
+<code>svid_untrusted</code> (the TLS layer did not verify it, or it does not
+chain to its trust domain's bundle), <code>trust_domain_not_accepted</code>,
+or as <code><a href="#x509_svid_facts">x509_svid_facts()</a></code>.</li>
+</ul>
+</div>
+
+
+                            </div>
+                            <div id="PeerCertificate.read_or_none" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">read_or_none</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">scope</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#PeerCertificate.read_or_none"></a>
+    
+            <div class="docstring"><p><code><a href="#PeerCertificate.read">read()</a></code>, but None on any refusal (what an adapter uses).</p>
+</div>
+
+
+                            </div>
+                </section>
+                <section id="tls_extension_from_ssl_object">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">tls_extension_from_ssl_object</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">ssl_object</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#tls_extension_from_ssl_object"></a>
+    
+            <div class="docstring"><p>The ASGI <code>tls</code> extension for a connection, for server integrators.</p>
+
+<p>Common ASGI servers (uvicorn, Hypercorn, Daphne, Granian) do not fill the
+<code>tls</code> extension with a client certificate today. A server hook or a
+protocol subclass can, with this: pass it the connection's
+<code>ssl.SSLObject</code> (<code>transport.get_extra_info("ssl_object")</code>) and set
+<code>scope["extensions"]["tls"]</code> to the result.</p>
+
+<p>It reports a client certificate only when the connection's context
+requires one (<code>CERT_REQUIRED</code>) and the handshake validated it (so
+<code>getpeercert()</code> is not empty). Otherwise <code>client_cert_chain</code> is left
+out and <code>client_cert_error</code> says why.</p>
+
+<p>The chain is the verified chain on Python 3.13 and later
+(<code>SSLObject.get_verified_chain</code>). On earlier versions it is the leaf
+alone, so only a leaf signed directly by an authority in the trust bundle
+is accepted; a leaf issued through an intermediate is refused.</p>
 </div>
 
 

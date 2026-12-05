@@ -10,33 +10,7 @@
 <ul class="tsd-breadcrumb" aria-label="Breadcrumb">
 <li><a href="" aria-current="page">MAX_CLOCK_SKEW_SECONDS</a></li></ul>
 <h1>Variable MAX_CLOCK_SKEW_SECONDS<code class="tsd-tag">Const</code></h1></div>
-<div class="tsd-signature"><span class="tsd-kind-variable">MAX_CLOCK_SKEW_SECONDS</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">120</span></div>
-<div class="tsd-comment tsd-typography"><p>One strict grammar for every protocol time in Vouch Protocol.</p>
-<p>Credentials, status lists, delegation grants and every other signed object
-carry their times as strings. If two modules read the same string
-differently, a time one of them refuses can pass in another. So every module
-in this SDK that parses a protocol time goes through this one. Mirrors
-<code>vouch/timefmt.py</code>; the shared cases are in test-vectors/time.</p>
-<p>The grammar (the same in every language):</p>
-<pre><code>YYYY-MM-DDTHH:MM:SS[.fraction](Z | +HH:MM | -HH:MM)
-</code></pre>
-<ul>
-<li><code>T</code> and <code>Z</code> are upper case, and nothing else may be in the string: no
-spaces, no trailing newline, no week dates, no missing offset.</li>
-<li>Years run 0001-9999, days are real calendar days (2026-02-29 is refused,
-2024-02-29 is fine), hours 00-23, minutes and seconds 00-59 (no leap
-second).</li>
-<li>The fraction has 1 to 9 digits and is kept at full precision: times are
-compared as exact nanosecond counts (BigInt), not as JavaScript <code>Date</code>
-values, which only hold milliseconds.</li>
-<li>The offset is at most 23:59 either way, and the instant it names, moved to
-UTC, must still fall in the years 0001-9999.</li>
-</ul>
-<p><code>Date.parse</code> is never used: it accepts prose dates, reads a string with no
-offset as local time, and rolls 2026-02-31 over to March.</p>
-<p>Clock skew is a whole number of seconds from 0 to 120; anything else is
-refused.</p>
-</div></div>
+<div class="tsd-signature"><span class="tsd-kind-variable">MAX_CLOCK_SKEW_SECONDS</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">120</span></div></div>
 <div class="col-sidebar">
 <div class="page-menu">
 <div class="tsd-navigation settings">

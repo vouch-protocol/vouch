@@ -80,7 +80,7 @@ point that is not on the curve, and the small-order points (the eight points
 whose multiples never leave a group of size 8). A small-order key verifies
 signatures that its holder never made, for many messages at once. The Rust
 core uses ed25519-dalek's <code>verify_strict</code>, which refuses all of these, so
-this module gives Python the same rules:</p>
+the core decides for Python too (<code>proof_rules</code>), with the same rules:</p>
 
 <ul>
 <li>a public key must be a canonical encoding of a point on the curve that is
@@ -89,11 +89,11 @@ not of small order;</li>
 and its S must be below the group order L (OpenSSL already checks S).</li>
 </ul>
 
-<p>The small-order encodings are computed here from the curve itself, not copied
-from a list: a point of order 8 is found by multiplying curve points by L, and
-its multiples are encoded with every sign-bit and unreduced-y variant.</p>
-
-<p>Pure Python integer arithmetic; no dependency.</p>
+<p>The checks themselves run in the Rust core. The small-order encodings are
+also listed here, computed from the curve itself rather than copied from a
+list (a point of order 8 is found by multiplying curve points by L, and its
+multiples are encoded with every sign-bit and unreduced-y variant), for the
+shared vector's generator and for tests.</p>
 </div>
 
                 
@@ -150,8 +150,8 @@ to verify.)</p>
     <a class="headerlink" href="#check_public_key"></a>
     
             <div class="docstring"><p>Refuse an Ed25519 public key that Rust's <code>verify_strict</code> refuses:
-not 32 bytes, y &gt;= p, not on the curve, a sign bit set where x is zero,
-or a point of small order.</p>
+not 32 bytes, y &gt;= p, not on the curve, or a point of small order (the
+Rust core's rule).</p>
 
 <h6 id="raises">Raises:</h6>
 
@@ -173,7 +173,7 @@ or a point of small order.</p>
     <a class="headerlink" href="#check_signature"></a>
     
             <div class="docstring"><p>Refuse a 64-byte Ed25519 signature whose R is not canonical or is of
-small order, or whose S is not below L.</p>
+small order, or whose S is not below L (the Rust core's rule).</p>
 
 <h6 id="raises">Raises:</h6>
 

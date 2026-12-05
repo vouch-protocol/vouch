@@ -68,6 +68,15 @@
                     <a class="variable" href="#INSTALL_HELP">INSTALL_HELP</a>
             </li>
             <li>
+                    <a class="variable" href="#HELP_FLAGS">HELP_FLAGS</a>
+            </li>
+            <li>
+                    <a class="function" href="#wants_help">wants_help</a>
+            </li>
+            <li>
+                    <a class="function" href="#launcher_help">launcher_help</a>
+            </li>
+            <li>
                     <a class="class" href="#BinaryNotFound">BinaryNotFound</a>
                             <ul class="memberlist">
                 </ul>
@@ -161,6 +170,10 @@ pinned version is hashed again before every run; one that does not match the
 pin is deleted. Set
 <code>VOUCH_SIDECAR_NO_DOWNLOAD=1</code> to turn the download off; the command then says
 how to get a binary and exits with status 127.</p>
+
+<p><code>vouch sidecar --help</code> (or <code>-h</code>) never downloads. When a binary is already
+installed it prints the sidecar's own flags; when none is, it prints what the
+command does and how it gets the binary, and exits with status 0.</p>
 </div>
 
                 
@@ -206,7 +219,7 @@ how to get a binary and exits with status 127.</p>
                 <section id="SIDECAR_VERSION">
                     <div class="attr variable">
             <span class="name">SIDECAR_VERSION</span>        =
-<span class="default_value">&#39;0.5.0&#39;</span>
+<span class="default_value">&#39;0.6.0&#39;</span>
 
         
     </div>
@@ -311,6 +324,48 @@ how to get a binary and exits with status 127.</p>
     <a class="headerlink" href="#INSTALL_HELP"></a>
     
     
+
+                </section>
+                <section id="HELP_FLAGS">
+                    <div class="attr variable">
+            <span class="name">HELP_FLAGS</span>        =
+<span class="default_value">(&#39;-h&#39;, &#39;--help&#39;, &#39;-help&#39;)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#HELP_FLAGS"></a>
+    
+    
+
+                </section>
+                <section id="wants_help">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">wants_help</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">args</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#wants_help"></a>
+    
+            <div class="docstring"><p>Whether args ask for help: a help flag before any <code>--</code>.</p>
+</div>
+
+
+                </section>
+                <section id="launcher_help">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">launcher_help</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">environ</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#launcher_help"></a>
+    
+            <div class="docstring"><p>What <code>vouch sidecar --help</code> prints when no binary is installed yet.</p>
+</div>
+
 
                 </section>
                 <section id="BinaryNotFound">

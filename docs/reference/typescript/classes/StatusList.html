@@ -96,9 +96,9 @@ with bit position <code>7 - (i % 8)</code> (most significant bit first within ea
 <div class="tsd-description">
 <div class="tsd-comment tsd-typography"><p>Return the multibase (base64url, no pad) string of the gzip-compressed
 bitstring per BitstringStatusList §4.2.</p>
-<p>The gzip mtime and OS bytes are normalized to fixed values (mtime=0,
-OS=255) so the encoded output is deterministic across runs and
-platforms, matching the Python and Go reference implementations.</p>
+<p>The core writes it (one gzip member with a fixed header and zlib's
+level-9 deflate stream), so every SDK gives the same text for the same
+bits.</p>
 </div>
 <h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">string</span></h4></div></li></ul></section>
 <section class="tsd-panel tsd-member">

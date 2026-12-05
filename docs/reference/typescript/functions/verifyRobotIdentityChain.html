@@ -21,7 +21,8 @@ provenance and hardware-rooting.</p>
 <ol>
 <li>The authority chain: the recognized manufacturer must be recognized by the
 pinned root for the <code>issueRobotIdentity</code> action, and the authority identity
-must be signed by that manufacturer (via the shared identity-chain verify).</li>
+must be signed by that manufacturer (via the shared identity-chain walk;
+keys of issuers that are not did:key come from <code>trustedRoots</code>).</li>
 <li>The vouched key: the authority identity must carry a hardware key.</li>
 <li>The robot credential: the robot's own RobotIdentityCredential must verify
 under <code>robotPublicKey</code> and its secure-element attestation, name the same
@@ -30,8 +31,8 @@ robot, and its key must equal the key the manufacturer vouched for.</li>
 attestation's hardware key must be exactly that key (else
 <code>hardware_root_mismatch</code>), and only then is <code>hardwareRooted</code> true.</li>
 </ol>
-<p>Returns a <a href="../interfaces/RobotIdentityChainResult.html" class="tsd-kind-interface">RobotIdentityChainResult</a> with a reason code on any failure,
-matching the anchor-once, reason-code style of the underlying root_of_trust.</p>
+<p>Every rule runs in the Rust core (<code>rootOfTrustRules</code> <code>verifyRobotChain</code>);
+returns a <a href="../interfaces/RobotIdentityChainResult.html" class="tsd-kind-interface">RobotIdentityChainResult</a> with a reason code on any failure.</p>
 </div>
 <div class="tsd-parameters">
 <h4 class="tsd-parameters-title">Parameters</h4>
@@ -40,7 +41,11 @@ matching the anchor-once, reason-code style of the underlying root_of_trust.</p>
 <li><span><span class="tsd-kind-parameter">recognizedIssuerCredential</span>: <span class="tsd-signature-type">Record</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">unknown</span><span class="tsd-signature-symbol">&gt;</span></span></li>
 <li><span><span class="tsd-kind-parameter">robotHardwareCredential</span>: <span class="tsd-signature-type">Record</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span> <span class="tsd-signature-type">unknown</span><span class="tsd-signature-symbol">&gt;</span></span></li>
 <li><span><span class="tsd-kind-parameter">opts</span>: <a href="../interfaces/VerifyRobotIdentityChainOptions.html" class="tsd-signature-type tsd-kind-interface">VerifyRobotIdentityChainOptions</a></span></li></ul></div>
-<h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><a href="../interfaces/RobotIdentityChainResult.html" class="tsd-signature-type tsd-kind-interface">RobotIdentityChainResult</a><span class="tsd-signature-symbol">&gt;</span></h4></div></li></ul></section></div>
+<h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><a href="../interfaces/RobotIdentityChainResult.html" class="tsd-signature-type tsd-kind-interface">RobotIdentityChainResult</a><span class="tsd-signature-symbol">&gt;</span></h4>
+<div class="tsd-comment tsd-typography">
+<div class="tsd-tag-throws">
+<h4 class="tsd-anchor-link" id="throws">Throws<a href="#throws" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></h4><p>Error when <code>clockSkewSeconds</code> is not a whole number from 0 to 120.</p>
+</div></div></div></li></ul></section></div>
 <div class="col-sidebar">
 <div class="page-menu">
 <div class="tsd-navigation settings">
