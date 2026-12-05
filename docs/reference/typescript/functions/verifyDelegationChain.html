@@ -1,0 +1,83 @@
+<!DOCTYPE html><html class="default" lang="en" data-base="../"><head><meta charset="utf-8"/><meta http-equiv="x-ua-compatible" content="IE=edge"/><title>verifyDelegationChain | Vouch Protocol TypeScript SDK</title><meta name="description" content="Documentation for Vouch Protocol TypeScript SDK"/><meta name="viewport" content="width=device-width, initial-scale=1"/><link rel="stylesheet" href="../assets/style.css"/><link rel="stylesheet" href="../assets/highlight.css"/><script defer src="../assets/main.js"></script><script async src="../assets/icons.js" id="tsd-icons-script"></script><script async src="../assets/search.js" id="tsd-search-script"></script><script async src="../assets/navigation.js" id="tsd-nav-script"></script><script async src="../assets/hierarchy.js" id="tsd-hierarchy-script"></script></head><body><script>document.documentElement.dataset.theme = localStorage.getItem("tsd-theme") || "os";document.body.style.display="none";setTimeout(() => window.app?app.showPage():document.body.style.removeProperty("display"),500)</script><header class="tsd-page-toolbar">
+<div class="tsd-toolbar-contents container"><a href="../index.html" class="title">Vouch Protocol TypeScript SDK</a>
+<div id="tsd-toolbar-links"><a href="/reference/">Developer reference</a></div><button id="tsd-search-trigger" class="tsd-widget" aria-label="Search"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-search"></use></svg></button><dialog id="tsd-search" aria-label="Search"><input role="combobox" id="tsd-search-input" aria-controls="tsd-search-results" aria-autocomplete="list" aria-expanded="true" autocapitalize="off" autocomplete="off" placeholder="Search the docs" maxLength="100"/>
+<ul role="listbox" id="tsd-search-results"></ul>
+<div id="tsd-search-status" aria-live="polite" aria-atomic="true">
+<div>Preparing search index...</div></div></dialog><a href="#" class="tsd-widget menu" id="tsd-toolbar-menu-trigger" data-toggle="menu" aria-label="Menu"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-menu"></use></svg></a></div></header>
+<div class="container container-main">
+<div class="col-content">
+<div class="tsd-page-title">
+<ul class="tsd-breadcrumb" aria-label="Breadcrumb">
+<li><a href="" aria-current="page">verifyDelegationChain</a></li></ul>
+<h1>Function verifyDelegationChain</h1></div>
+<section class="tsd-panel">
+<ul class="tsd-signatures">
+<li class="">
+<div class="tsd-signature tsd-anchor-link" id="verifydelegationchain"><span class="tsd-kind-call-signature">verifyDelegationChain</span><span class="tsd-signature-symbol">(</span><br/>    <span class="tsd-kind-parameter">credential</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">Obj</span><span class="tsd-signature-symbol">,</span><br/>    <span class="tsd-kind-parameter">options</span><span class="tsd-signature-symbol">?:</span> <a href="../interfaces/VerifyOptions.html" class="tsd-signature-type tsd-kind-interface">VerifyOptions</a> <span class="tsd-signature-symbol">&amp;</span> <span class="tsd-signature-symbol">{</span> <span class="tsd-kind-property">clockSkewSeconds</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span> <span class="tsd-signature-symbol">}</span><span class="tsd-signature-symbol">,</span><br/><span class="tsd-signature-symbol">)</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">null</span><span class="tsd-signature-symbol">&gt;</span><a href="#verifydelegationchain" aria-label="Permalink" class="tsd-anchor-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><use href="../assets/icons.svg#icon-anchor"></use></svg></a></div>
+<div class="tsd-description">
+<div class="tsd-comment tsd-typography"><p>Verify a credential's embedded <code>delegationChain</code>. Resolves to null when the
+chain is valid (or absent), otherwise a stable reason code. A faithful port
+of <code>vouch.verifier.verify_delegation_chain</code>, run in the core; the shared vectors in
+test-vectors/delegation-chain are the contract.</p>
+<p>First, before any signature is checked:</p>
+<ul>
+<li>the credential's own binding fields: a present delegationChain is a list
+(null, {}, &quot;&quot;, 0 or false is malformed), a present parentGrantDigest is a
+string, and the credential does not carry a digest together with a
+non-empty delegationChain (<code>bindingFieldsProblem</code>) -&gt; malformed_delegation</li>
+<li>the chain is a list of links, encoded no larger than 1 MiB (and no longer
+than <code>maxDepth</code> links when given; there is no fixed depth limit)
+-&gt; verifier_budget_exceeded</li>
+<li>trusted starting points are known: <code>trustedRoots</code> -&gt; untrusted_principal</li>
+<li>every link names an issuer and a subject, each link's issuer is the
+previous link's subject, the last subject is the credential's issuer
+-&gt; delegation_subject_issuer_mismatch, and the first issuer is a trusted
+root -&gt; untrusted_principal</li>
+<li>when every link carries its grant as an object, each grant is bound to
+the grant before it (<code>chainBindingProblem</code>): the first grant is a root
+grant, and every later grant carries the digest of the grant before it
+(<code>parentGrantDigest</code>) or embeds a chain equal to the links before it
+-&gt; delegation_parent_mismatch (a binding field of the wrong type, both
+bindings on one grant, or no JCS form -&gt; malformed_delegation)</li>
+</ul>
+<p>Then for every link, in order (first failure wins): delegation_link_unsigned,
+delegation_link_issuer_mismatch, delegation_issuer_key_unresolved,
+delegation_signature_invalid (every proof on the grant is the issuer's, for
+assertionMethod, and its eddsa-jcs-2022 proof verifies; with
+<code>requirePostQuantum</code>, or when the grant issuer's DID document publishes an
+ML-DSA-44 key, its post-quantum proof too), delegation_link_tampered,
+delegation_no_delegatee, delegation_subject_mismatch, delegation_expired /
+delegation_not_yet_valid. Then across the chain:
+delegation_subject_issuer_mismatch, untrusted_principal and
+scope_exceeds_parent:<dimension>.</p>
+<p>Keys resolve from <code>trustedRoots</code> (when it is a <code>{did: key}</code> map), then
+<code>keyResolver</code>, then did:key (offline), then (only with
+<code>allowDidResolution: true</code> here) the did:web or did:webvh document's
+assertionMethod key the grant's proof names. Revocation is not checked here; the full verifier
+checks a grant's credentialStatus with the credential's.</p>
+</div>
+<div class="tsd-parameters">
+<h4 class="tsd-parameters-title">Parameters</h4>
+<ul class="tsd-parameter-list">
+<li><span><span class="tsd-kind-parameter">credential</span>: <span class="tsd-signature-type">string</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">Obj</span></span></li>
+<li><span><span class="tsd-kind-parameter">options</span>: <a href="../interfaces/VerifyOptions.html" class="tsd-signature-type tsd-kind-interface">VerifyOptions</a> <span class="tsd-signature-symbol">&amp;</span> <span class="tsd-signature-symbol">{</span> <span class="tsd-kind-property">clockSkewSeconds</span><span class="tsd-signature-symbol">?:</span> <span class="tsd-signature-type">number</span> <span class="tsd-signature-symbol">}</span><span class="tsd-signature-symbol"> = {}</span></span></li></ul></div>
+<h4 class="tsd-returns-title">Returns <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">string</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">null</span><span class="tsd-signature-symbol">&gt;</span></h4></div></li></ul></section></div>
+<div class="col-sidebar">
+<div class="page-menu">
+<div class="tsd-navigation settings">
+<details class="tsd-accordion"><summary class="tsd-accordion-summary"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true"><use href="../assets/icons.svg#icon-chevronDown"></use></svg>
+<h3>Settings</h3></summary>
+<div class="tsd-accordion-details">
+<div class="tsd-filter-visibility"><span class="settings-label">Member Visibility</span>
+<ul id="tsd-filter-options">
+<li class="tsd-filter-item"><label class="tsd-filter-input"><input type="checkbox" id="tsd-filter-protected" name="protected"/><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect class="tsd-checkbox-background" width="30" height="30" x="1" y="1" rx="6" fill="none"></rect><path class="tsd-checkbox-checkmark" d="M8.35422 16.8214L13.2143 21.75L24.6458 10.25" stroke="none" stroke-width="3.5" stroke-linejoin="round" fill="none"></path></svg><span>Protected</span></label></li>
+<li class="tsd-filter-item"><label class="tsd-filter-input"><input type="checkbox" id="tsd-filter-inherited" name="inherited" checked/><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect class="tsd-checkbox-background" width="30" height="30" x="1" y="1" rx="6" fill="none"></rect><path class="tsd-checkbox-checkmark" d="M8.35422 16.8214L13.2143 21.75L24.6458 10.25" stroke="none" stroke-width="3.5" stroke-linejoin="round" fill="none"></path></svg><span>Inherited</span></label></li>
+<li class="tsd-filter-item"><label class="tsd-filter-input"><input type="checkbox" id="tsd-filter-external" name="external"/><svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><rect class="tsd-checkbox-background" width="30" height="30" x="1" y="1" rx="6" fill="none"></rect><path class="tsd-checkbox-checkmark" d="M8.35422 16.8214L13.2143 21.75L24.6458 10.25" stroke="none" stroke-width="3.5" stroke-linejoin="round" fill="none"></path></svg><span>External</span></label></li></ul></div>
+<div class="tsd-theme-toggle"><label class="settings-label" for="tsd-theme">Theme</label><select id="tsd-theme"><option value="os">OS</option><option value="light">Light</option><option value="dark">Dark</option></select></div></div></details></div></div>
+<div class="site-menu">
+<nav id="tsd-sidebar-links" class="tsd-navigation"><a href="/reference/" class="tsd-nav-link">Developer reference</a></nav>
+<nav class="tsd-navigation"><a href="../modules.html">Vouch Protocol TypeScript SDK</a>
+<ul class="tsd-small-nested-navigation" id="tsd-nav-container">
+<li>Loading...</li></ul></nav></div></div></div><footer>
+<p class="tsd-generator">Generated using <a href="https://typedoc.org/" target="_blank">TypeDoc</a></p></footer>
+<div class="overlay"></div></body></html>

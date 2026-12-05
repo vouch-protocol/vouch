@@ -1,0 +1,1256 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="generator" content="pdoc 16.0.0"/>
+    <title>vouch.profiles.pacing.ordering: Vouch Protocol Python API</title>
+            <link rel="icon" href="/favicon.ico"/>
+
+    <style>/*! * Bootstrap Reboot v5.0.0 (https://getbootstrap.com/) * Copyright 2011-2021 The Bootstrap Authors * Copyright 2011-2021 Twitter, Inc. * Licensed under MIT (https://github.com/twbs/bootstrap/blob/main/LICENSE) * Forked from Normalize.css, licensed MIT (https://github.com/necolas/normalize.css/blob/master/LICENSE.md) */*,::after,::before{box-sizing:border-box}@media (prefers-reduced-motion:no-preference){:root{scroll-behavior:smooth}}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,"Noto Sans","Liberation Sans",sans-serif,"Apple Color Emoji","Segoe UI Emoji","Segoe UI Symbol","Noto Color Emoji";font-size:1rem;font-weight:400;line-height:1.5;color:#212529;background-color:#fff;-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}hr{margin:1rem 0;color:inherit;background-color:currentColor;border:0;opacity:.25}hr:not([size]){height:1px}h1,h2,h3,h4,h5,h6{margin-top:0;margin-bottom:.5rem;font-weight:500;line-height:1.2}h1{font-size:calc(1.375rem + 1.5vw)}@media (min-width:1200px){h1{font-size:2.5rem}}h2{font-size:calc(1.325rem + .9vw)}@media (min-width:1200px){h2{font-size:2rem}}h3{font-size:calc(1.3rem + .6vw)}@media (min-width:1200px){h3{font-size:1.75rem}}h4{font-size:calc(1.275rem + .3vw)}@media (min-width:1200px){h4{font-size:1.5rem}}h5{font-size:1.25rem}h6{font-size:1rem}p{margin-top:0;margin-bottom:1rem}abbr[data-bs-original-title],abbr[title]{-webkit-text-decoration:underline dotted;text-decoration:underline dotted;cursor:help;-webkit-text-decoration-skip-ink:none;text-decoration-skip-ink:none}address{margin-bottom:1rem;font-style:normal;line-height:inherit}ol,ul{padding-left:2rem}dl,ol,ul{margin-top:0;margin-bottom:1rem}ol ol,ol ul,ul ol,ul ul{margin-bottom:0}dt{font-weight:700}dd{margin-bottom:.5rem;margin-left:0}blockquote{margin:0 0 1rem}b,strong{font-weight:bolder}small{font-size:.875em}mark{padding:.2em;background-color:#fcf8e3}sub,sup{position:relative;font-size:.75em;line-height:0;vertical-align:baseline}sub{bottom:-.25em}sup{top:-.5em}a{color:#0d6efd;text-decoration:underline}a:hover{color:#0a58ca}a:not([href]):not([class]),a:not([href]):not([class]):hover{color:inherit;text-decoration:none}code,kbd,pre,samp{font-family:SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono","Courier New",monospace;font-size:1em;direction:ltr;unicode-bidi:bidi-override}pre{display:block;margin-top:0;margin-bottom:1rem;overflow:auto;font-size:.875em}pre code{font-size:inherit;color:inherit;word-break:normal}code{font-size:.875em;color:#d63384;word-wrap:break-word}a>code{color:inherit}kbd{padding:.2rem .4rem;font-size:.875em;color:#fff;background-color:#212529;border-radius:.2rem}kbd kbd{padding:0;font-size:1em;font-weight:700}figure{margin:0 0 1rem}img,svg{vertical-align:middle}table{caption-side:bottom;border-collapse:collapse}caption{padding-top:.5rem;padding-bottom:.5rem;color:#6c757d;text-align:left}th{text-align:inherit;text-align:-webkit-match-parent}tbody,td,tfoot,th,thead,tr{border-color:inherit;border-style:solid;border-width:0}label{display:inline-block}button{border-radius:0}button:focus:not(:focus-visible){outline:0}button,input,optgroup,select,textarea{margin:0;font-family:inherit;font-size:inherit;line-height:inherit}button,select{text-transform:none}[role=button]{cursor:pointer}select{word-wrap:normal}select:disabled{opacity:1}[list]::-webkit-calendar-picker-indicator{display:none}[type=button],[type=reset],[type=submit],button{-webkit-appearance:button}[type=button]:not(:disabled),[type=reset]:not(:disabled),[type=submit]:not(:disabled),button:not(:disabled){cursor:pointer}::-moz-focus-inner{padding:0;border-style:none}textarea{resize:vertical}fieldset{min-width:0;padding:0;margin:0;border:0}legend{float:left;width:100%;padding:0;margin-bottom:.5rem;font-size:calc(1.275rem + .3vw);line-height:inherit}@media (min-width:1200px){legend{font-size:1.5rem}}legend+*{clear:left}::-webkit-datetime-edit-day-field,::-webkit-datetime-edit-fields-wrapper,::-webkit-datetime-edit-hour-field,::-webkit-datetime-edit-minute,::-webkit-datetime-edit-month-field,::-webkit-datetime-edit-text,::-webkit-datetime-edit-year-field{padding:0}::-webkit-inner-spin-button{height:auto}[type=search]{outline-offset:-2px;-webkit-appearance:textfield}::-webkit-search-decoration{-webkit-appearance:none}::-webkit-color-swatch-wrapper{padding:0}::file-selector-button{font:inherit}::-webkit-file-upload-button{font:inherit;-webkit-appearance:button}output{display:inline-block}iframe{border:0}summary{display:list-item;cursor:pointer}progress{vertical-align:baseline}[hidden]{display:none!important}</style>
+    <style>/*! syntax-highlighting.css */pre{line-height:125%;}span.linenos{color:inherit; background-color:transparent; padding-left:5px; padding-right:20px;}.pdoc-code .hll{background-color:#ffffcc}.pdoc-code{background:#f8f8f8;}.pdoc-code .c{color:#3D7B7B; font-style:italic}.pdoc-code .err{border:1px solid #FF0000}.pdoc-code .k{color:#008000; font-weight:bold}.pdoc-code .o{color:#666666}.pdoc-code .ch{color:#3D7B7B; font-style:italic}.pdoc-code .cm{color:#3D7B7B; font-style:italic}.pdoc-code .cp{color:#9C6500}.pdoc-code .cpf{color:#3D7B7B; font-style:italic}.pdoc-code .c1{color:#3D7B7B; font-style:italic}.pdoc-code .cs{color:#3D7B7B; font-style:italic}.pdoc-code .gd{color:#A00000}.pdoc-code .ge{font-style:italic}.pdoc-code .gr{color:#E40000}.pdoc-code .gh{color:#000080; font-weight:bold}.pdoc-code .gi{color:#008400}.pdoc-code .go{color:#717171}.pdoc-code .gp{color:#000080; font-weight:bold}.pdoc-code .gs{font-weight:bold}.pdoc-code .gu{color:#800080; font-weight:bold}.pdoc-code .gt{color:#0044DD}.pdoc-code .kc{color:#008000; font-weight:bold}.pdoc-code .kd{color:#008000; font-weight:bold}.pdoc-code .kn{color:#008000; font-weight:bold}.pdoc-code .kp{color:#008000}.pdoc-code .kr{color:#008000; font-weight:bold}.pdoc-code .kt{color:#B00040}.pdoc-code .m{color:#666666}.pdoc-code .s{color:#BA2121}.pdoc-code .na{color:#687822}.pdoc-code .nb{color:#008000}.pdoc-code .nc{color:#0000FF; font-weight:bold}.pdoc-code .no{color:#880000}.pdoc-code .nd{color:#AA22FF}.pdoc-code .ni{color:#717171; font-weight:bold}.pdoc-code .ne{color:#CB3F38; font-weight:bold}.pdoc-code .nf{color:#0000FF}.pdoc-code .nl{color:#767600}.pdoc-code .nn{color:#0000FF; font-weight:bold}.pdoc-code .nt{color:#008000; font-weight:bold}.pdoc-code .nv{color:#19177C}.pdoc-code .ow{color:#AA22FF; font-weight:bold}.pdoc-code .w{color:#bbbbbb}.pdoc-code .mb{color:#666666}.pdoc-code .mf{color:#666666}.pdoc-code .mh{color:#666666}.pdoc-code .mi{color:#666666}.pdoc-code .mo{color:#666666}.pdoc-code .sa{color:#BA2121}.pdoc-code .sb{color:#BA2121}.pdoc-code .sc{color:#BA2121}.pdoc-code .dl{color:#BA2121}.pdoc-code .sd{color:#BA2121; font-style:italic}.pdoc-code .s2{color:#BA2121}.pdoc-code .se{color:#AA5D1F; font-weight:bold}.pdoc-code .sh{color:#BA2121}.pdoc-code .si{color:#A45A77; font-weight:bold}.pdoc-code .sx{color:#008000}.pdoc-code .sr{color:#A45A77}.pdoc-code .s1{color:#BA2121}.pdoc-code .ss{color:#19177C}.pdoc-code .bp{color:#008000}.pdoc-code .fm{color:#0000FF}.pdoc-code .vc{color:#19177C}.pdoc-code .vg{color:#19177C}.pdoc-code .vi{color:#19177C}.pdoc-code .vm{color:#19177C}.pdoc-code .il{color:#666666}</style>
+    <style>/*! theme.css */:root{--pdoc-background:#fff;}.pdoc{--text:#212529;--muted:#6c757d;--link:#3660a5;--link-hover:#1659c5;--code:#f8f8f8;--active:#fff598;--accent:#eee;--accent2:#c1c1c1;--nav-hover:rgba(255, 255, 255, 0.5);--name:#0066BB;--def:#008800;--annotation:#007020;}</style>
+    <style>/*! layout.css */html, body{width:100%;height:100%;}html, main{scroll-behavior:smooth;}body{background-color:var(--pdoc-background);}@media (max-width:769px){#navtoggle{cursor:pointer;position:absolute;width:50px;height:40px;top:1rem;right:1rem;border-color:var(--text);color:var(--text);display:flex;opacity:0.8;z-index:999;}#navtoggle:hover{opacity:1;}#togglestate + div{display:none;}#togglestate:checked + div{display:inherit;}main, header{padding:2rem 3vw;}header + main{margin-top:-3rem;}.git-button{display:none !important;}nav input[type="search"]{max-width:77%;}nav input[type="search"]:first-child{margin-top:-6px;}nav input[type="search"]:valid ~ *{display:none !important;}}@media (min-width:770px){:root{--sidebar-width:clamp(12.5rem, 28vw, 22rem);}nav{position:fixed;overflow:auto;height:100vh;width:var(--sidebar-width);}main, header{padding:3rem 2rem 3rem calc(var(--sidebar-width) + 3rem);width:calc(54rem + var(--sidebar-width));max-width:100%;}header + main{margin-top:-4rem;}#navtoggle{display:none;}}#togglestate{position:absolute;height:0;opacity:0;}nav.pdoc{--pad:clamp(0.5rem, 2vw, 1.75rem);--indent:1.5rem;background-color:var(--accent);border-right:1px solid var(--accent2);box-shadow:0 0 20px rgba(50, 50, 50, .2) inset;padding:0 0 0 var(--pad);overflow-wrap:anywhere;scrollbar-width:thin; scrollbar-color:var(--accent2) transparent; z-index:1}nav.pdoc::-webkit-scrollbar{width:.4rem; }nav.pdoc::-webkit-scrollbar-thumb{background-color:var(--accent2); }nav.pdoc > div{padding:var(--pad) 0;}nav.pdoc .module-list-button{display:inline-flex;align-items:center;color:var(--text);border-color:var(--muted);margin-bottom:1rem;}nav.pdoc .module-list-button:hover{border-color:var(--text);}nav.pdoc input[type=search]{display:block;outline-offset:0;width:calc(100% - var(--pad));}nav.pdoc .logo{max-width:calc(100% - var(--pad));max-height:35vh;display:block;margin:0 auto 1rem;transform:translate(calc(-.5 * var(--pad)), 0);}nav.pdoc ul{list-style:none;padding-left:0;}nav.pdoc > div > ul{margin-left:calc(0px - var(--pad));}nav.pdoc li a{padding:.2rem 0 .2rem calc(var(--pad) + var(--indent));}nav.pdoc > div > ul > li > a{padding-left:var(--pad);}nav.pdoc li{transition:all 100ms;}nav.pdoc li:hover{background-color:var(--nav-hover);}nav.pdoc a, nav.pdoc a:hover{color:var(--text);}nav.pdoc a{display:block;}nav.pdoc > h2:first-of-type{margin-top:1.5rem;}nav.pdoc .class:before{content:"class ";color:var(--muted);}nav.pdoc .function:after{content:"()";color:var(--muted);}nav.pdoc footer:before{content:"";display:block;width:calc(100% - var(--pad));border-top:solid var(--accent2) 1px;margin-top:1.5rem;padding-top:.5rem;}nav.pdoc footer{font-size:small;}</style>
+    <style>/*! content.css */.pdoc{color:var(--text);box-sizing:border-box;line-height:1.5;background:none;}.pdoc .pdoc-button{cursor:pointer;display:inline-block;border:solid black 1px;border-radius:2px;font-size:.75rem;padding:calc(0.5em - 1px) 1em;transition:100ms all;}.pdoc .alert{padding:1rem 1rem 1rem calc(1.5rem + 24px);border:1px solid transparent;border-radius:.25rem;background-repeat:no-repeat;background-position:.75rem center;margin-bottom:1rem;}.pdoc .alert > em{display:none;}.pdoc .alert > *:last-child{margin-bottom:0;}.pdoc .alert.note{color:#084298;background-color:#cfe2ff;border-color:#b6d4fe;background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%23084298%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cpath%20d%3D%22M8%2016A8%208%200%201%200%208%200a8%208%200%200%200%200%2016zm.93-9.412-1%204.705c-.07.34.029.533.304.533.194%200%20.487-.07.686-.246l-.088.416c-.287.346-.92.598-1.465.598-.703%200-1.002-.422-.808-1.319l.738-3.468c.064-.293.006-.399-.287-.47l-.451-.081.082-.381%202.29-.287zM8%205.5a1%201%200%201%201%200-2%201%201%200%200%201%200%202z%22/%3E%3C/svg%3E");}.pdoc .alert.tip{color:#0a3622;background-color:#d1e7dd;border-color:#a3cfbb;background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%230a3622%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cpath%20d%3D%22M2%206a6%206%200%201%201%2010.174%204.31c-.203.196-.359.4-.453.619l-.762%201.769A.5.5%200%200%201%2010.5%2013a.5.5%200%200%201%200%201%20.5.5%200%200%201%200%201l-.224.447a1%201%200%200%201-.894.553H6.618a1%201%200%200%201-.894-.553L5.5%2015a.5.5%200%200%201%200-1%20.5.5%200%200%201%200-1%20.5.5%200%200%201-.46-.302l-.761-1.77a2%202%200%200%200-.453-.618A5.98%205.98%200%200%201%202%206m6-5a5%205%200%200%200-3.479%208.592c.263.254.514.564.676.941L5.83%2012h4.342l.632-1.467c.162-.377.413-.687.676-.941A5%205%200%200%200%208%201%22/%3E%3C/svg%3E");}.pdoc .alert.important{color:#055160;background-color:#cff4fc;border-color:#9eeaf9;background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%23055160%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cpath%20d%3D%22M2%200a2%202%200%200%200-2%202v12a2%202%200%200%200%202%202h12a2%202%200%200%200%202-2V2a2%202%200%200%200-2-2zm6%204c.535%200%20.954.462.9.995l-.35%203.507a.552.552%200%200%201-1.1%200L7.1%204.995A.905.905%200%200%201%208%204m.002%206a1%201%200%201%201%200%202%201%201%200%200%201%200-2%22/%3E%3C/svg%3E");}.pdoc .alert.warning{color:#664d03;background-color:#fff3cd;border-color:#ffecb5;background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%23664d03%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cpath%20d%3D%22M8.982%201.566a1.13%201.13%200%200%200-1.96%200L.165%2013.233c-.457.778.091%201.767.98%201.767h13.713c.889%200%201.438-.99.98-1.767L8.982%201.566zM8%205c.535%200%20.954.462.9.995l-.35%203.507a.552.552%200%200%201-1.1%200L7.1%205.995A.905.905%200%200%201%208%205zm.002%206a1%201%200%201%201%200%202%201%201%200%200%201%200-2z%22/%3E%3C/svg%3E");}.pdoc .alert.caution{color:#842029;background-color:#f8d7da;border-color:#f5c2c7;background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%23842029%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cpath%20d%3D%22M11.46.146A.5.5%200%200%200%2011.107%200H4.893a.5.5%200%200%200-.353.146L.146%204.54A.5.5%200%200%200%200%204.893v6.214a.5.5%200%200%200%20.146.353l4.394%204.394a.5.5%200%200%200%20.353.146h6.214a.5.5%200%200%200%20.353-.146l4.394-4.394a.5.5%200%200%200%20.146-.353V4.893a.5.5%200%200%200-.146-.353zM8%204c.535%200%20.954.462.9.995l-.35%203.507a.552.552%200%200%201-1.1%200L7.1%204.995A.905.905%200%200%201%208%204m.002%206a1%201%200%201%201%200%202%201%201%200%200%201%200-2%22/%3E%3C/svg%3E");}.pdoc .alert.danger{color:#842029;background-color:#f8d7da;border-color:#f5c2c7;background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%23842029%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cpath%20d%3D%22M5.52.359A.5.5%200%200%201%206%200h4a.5.5%200%200%201%20.474.658L8.694%206H12.5a.5.5%200%200%201%20.395.807l-7%209a.5.5%200%200%201-.873-.454L6.823%209.5H3.5a.5.5%200%200%201-.48-.641l2.5-8.5z%22/%3E%3C/svg%3E");}.pdoc .visually-hidden{position:absolute !important;width:1px !important;height:1px !important;padding:0 !important;margin:-1px !important;overflow:hidden !important;clip:rect(0, 0, 0, 0) !important;white-space:nowrap !important;border:0 !important;}.pdoc h1, .pdoc h2, .pdoc h3{font-weight:300;margin:.3em 0;padding:.2em 0;}.pdoc > section:not(.module-info) h1{font-size:1.5rem;font-weight:500;}.pdoc > section:not(.module-info) h2{font-size:1.4rem;font-weight:500;}.pdoc > section:not(.module-info) h3{font-size:1.3rem;font-weight:500;}.pdoc > section:not(.module-info) h4{font-size:1.2rem;}.pdoc > section:not(.module-info) h5{font-size:1.1rem;}.pdoc a{text-decoration:none;color:var(--link);}.pdoc a:hover{color:var(--link-hover);}.pdoc blockquote{margin-left:2rem;}.pdoc pre{border-top:1px solid var(--accent2);border-bottom:1px solid var(--accent2);margin-top:0;margin-bottom:1em;padding:.5rem 0 .5rem .5rem;overflow-x:auto;background-color:var(--code);}.pdoc code{color:var(--text);padding:.2em .4em;margin:0;font-size:85%;background-color:var(--accent);border-radius:6px;}.pdoc a > code{color:inherit;}.pdoc pre > code{display:inline-block;font-size:inherit;background:none;border:none;padding:0;}.pdoc > section:not(.module-info){margin-bottom:1.5rem;}.pdoc .modulename{margin-top:0;font-weight:bold;}.pdoc .modulename a{color:var(--link);transition:100ms all;}.pdoc .git-button{float:right;border:solid var(--link) 1px;}.pdoc .git-button:hover{background-color:var(--link);color:var(--pdoc-background);}.view-source-toggle-state,.view-source-toggle-state ~ .pdoc-code{display:none;}.view-source-toggle-state:checked ~ .pdoc-code{display:block;}.view-source-button{display:inline-block;float:right;font-size:.75rem;line-height:1.5rem;color:var(--muted);padding:0 .4rem 0 1.3rem;cursor:pointer;text-indent:-2px;}.view-source-button > span{visibility:hidden;}.module-info .view-source-button{float:none;display:flex;justify-content:flex-end;margin:-1.2rem .4rem -.2rem 0;}.view-source-button::before{position:absolute;content:"View Source";display:list-item;list-style-type:disclosure-closed;}.view-source-toggle-state:checked ~ .attr .view-source-button::before,.view-source-toggle-state:checked ~ .view-source-button::before{list-style-type:disclosure-open;}.pdoc .docstring{margin-bottom:1.5rem;}.pdoc section:not(.module-info) .docstring{margin-left:clamp(0rem, 5vw - 2rem, 1rem);}.pdoc .docstring .pdoc-code{margin-left:1em;margin-right:1em;}.pdoc h1:target,.pdoc h2:target,.pdoc h3:target,.pdoc h4:target,.pdoc h5:target,.pdoc h6:target,.pdoc .pdoc-code > pre > span:target{background-color:var(--active);box-shadow:-1rem 0 0 0 var(--active);}.pdoc .pdoc-code > pre > span:target{display:block;}.pdoc div:target > .attr,.pdoc section:target > .attr,.pdoc dd:target > a{background-color:var(--active);}.pdoc *{scroll-margin:2rem;}.pdoc .pdoc-code .linenos{user-select:none;}.pdoc .attr:hover{filter:contrast(0.95);}.pdoc section, .pdoc .classattr{position:relative;}.pdoc .headerlink{--width:clamp(1rem, 3vw, 2rem);position:absolute;top:0;left:calc(0rem - var(--width));transition:all 100ms ease-in-out;opacity:0;}.pdoc .headerlink::before{content:"#";display:block;text-align:center;width:var(--width);height:2.3rem;line-height:2.3rem;font-size:1.5rem;}.pdoc .attr:hover ~ .headerlink,.pdoc *:target > .headerlink,.pdoc .headerlink:hover{opacity:1;}.pdoc .attr{display:block;margin:.5rem 0 .5rem;padding:.4rem .4rem .4rem 1rem;background-color:var(--accent);overflow-x:auto;}.pdoc .classattr{margin-left:2rem;}.pdoc .decorator-deprecated{color:#842029;}.pdoc .decorator-deprecated ~ span{filter:grayscale(1) opacity(0.8);}.pdoc .name{color:var(--name);font-weight:bold;}.pdoc .def{color:var(--def);font-weight:bold;}.pdoc .signature{background-color:transparent;}.pdoc .param, .pdoc .return-annotation{white-space:pre;}.pdoc .signature.multiline .param{display:block;}.pdoc .signature.condensed .param{display:inline-block;}.pdoc .annotation{color:var(--annotation);}.pdoc .view-value-toggle-state,.pdoc .view-value-toggle-state ~ .default_value{display:none;}.pdoc .view-value-toggle-state:checked ~ .default_value{display:inherit;}.pdoc .view-value-button{font-size:.5rem;vertical-align:middle;border-style:dashed;margin-top:-0.1rem;}.pdoc .view-value-button:hover{background:white;}.pdoc .view-value-button::before{content:"show";text-align:center;width:2.2em;display:inline-block;}.pdoc .view-value-toggle-state:checked ~ .view-value-button::before{content:"hide";}.pdoc .inherited{margin-left:2rem;}.pdoc .inherited dt{font-weight:700;}.pdoc .inherited dt, .pdoc .inherited dd{display:inline;margin-left:0;margin-bottom:.5rem;}.pdoc .inherited dd:not(:last-child):after{content:", ";}.pdoc .inherited .class:before{content:"class ";}.pdoc .inherited .function a:after{content:"()";}.pdoc .search-result .docstring{overflow:auto;max-height:25vh;}.pdoc .search-result.focused > .attr{background-color:var(--active);}.pdoc .attribution{margin-top:2rem;display:block;opacity:0.5;transition:all 200ms;filter:grayscale(100%);}.pdoc .attribution:hover{opacity:1;filter:grayscale(0%);}.pdoc .attribution img{margin-left:5px;height:27px;vertical-align:bottom;width:50px;transition:all 200ms;}.pdoc table{display:block;width:max-content;max-width:100%;overflow:auto;margin-bottom:1rem;}.pdoc table th{font-weight:600;}.pdoc table th, .pdoc table td{padding:6px 13px;border:1px solid var(--accent2);}</style>
+    <style>/*! custom.css */</style></head>
+<body>
+    <nav class="pdoc">
+        <label id="navtoggle" for="togglestate" class="pdoc-button"><svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30'><path stroke-linecap='round' stroke="currentColor" stroke-miterlimit='10' stroke-width='2' d='M4 7h22M4 15h22M4 23h22'/></svg></label>
+        <input id="togglestate" type="checkbox" aria-hidden="true" tabindex="-1">
+        <div>            <a class="pdoc-button module-list-button" href="../pacing.html">
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-box-arrow-in-left" viewBox="0 0 16 16">
+  <path fill-rule="evenodd" d="M10 3.5a.5.5 0 0 0-.5-.5h-8a.5.5 0 0 0-.5.5v9a.5.5 0 0 0 .5.5h8a.5.5 0 0 0 .5-.5v-2a.5.5 0 0 1 1 0v2A1.5 1.5 0 0 1 9.5 14h-8A1.5 1.5 0 0 1 0 12.5v-9A1.5 1.5 0 0 1 1.5 2h8A1.5 1.5 0 0 1 11 3.5v2a.5.5 0 0 1-1 0v-2z"/>
+  <path fill-rule="evenodd" d="M4.146 8.354a.5.5 0 0 1 0-.708l3-3a.5.5 0 1 1 .708.708L5.707 7.5H14.5a.5.5 0 0 1 0 1H5.707l2.147 2.146a.5.5 0 0 1-.708.708l-3-3z"/>
+</svg>                &nbsp;vouch.profiles.pacing</a>
+
+    <a class="pdoc-button" href="/reference/">Vouch Protocol developer reference</a>
+    
+
+
+
+
+            <h2>API Documentation</h2>
+                <ul class="memberlist">
+            <li>
+                    <a class="variable" href="#ORDERING_PROVEN">ORDERING_PROVEN</a>
+            </li>
+            <li>
+                    <a class="variable" href="#ORDERING_OBSERVED">ORDERING_OBSERVED</a>
+            </li>
+            <li>
+                    <a class="variable" href="#ORDERING_ASSERTED">ORDERING_ASSERTED</a>
+            </li>
+            <li>
+                    <a class="variable" href="#REASON_ORDERING_UNPROVEN">REASON_ORDERING_UNPROVEN</a>
+            </li>
+            <li>
+                    <a class="variable" href="#REASON_LOG_EVIDENCE_INVALID">REASON_LOG_EVIDENCE_INVALID</a>
+            </li>
+            <li>
+                    <a class="variable" href="#REASON_LOG_INDEX_MISMATCH">REASON_LOG_INDEX_MISMATCH</a>
+            </li>
+            <li>
+                    <a class="variable" href="#REASON_TRUSTED_HEAD_MISSING">REASON_TRUSTED_HEAD_MISSING</a>
+            </li>
+            <li>
+                    <a class="variable" href="#REASON_TRUSTED_HEAD_EMPTY">REASON_TRUSTED_HEAD_EMPTY</a>
+            </li>
+            <li>
+                    <a class="variable" href="#REASON_LOG_SCAN_MISSING">REASON_LOG_SCAN_MISSING</a>
+            </li>
+            <li>
+                    <a class="variable" href="#REASON_LOG_SCAN_MISMATCH">REASON_LOG_SCAN_MISMATCH</a>
+            </li>
+            <li>
+                    <a class="variable" href="#REASON_LOG_SCAN_INCOMPLETE">REASON_LOG_SCAN_INCOMPLETE</a>
+            </li>
+            <li>
+                    <a class="class" href="#Reasons">Reasons</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#Reasons.__init__">Reasons</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Reasons.ordering">ordering</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#TrustedLog">TrustedLog</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#TrustedLog.__init__">TrustedLog</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#TrustedLog.public_key">public_key</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#TrustedLog.log_id">log_id</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#TrustedLog.head">head</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#TrustedLog.verified_head">verified_head</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#TrustedLog.current_size">current_size</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#TrustedLog.head_failure">head_failure</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#TrustedLog.consistent_with_head">consistent_with_head</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#LogPosition">LogPosition</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#LogPosition.__init__">LogPosition</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#LogPosition.index">index</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#LogPosition.tree_size">tree_size</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#LogPosition.logged_by">logged_by</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="function" href="#log_evidence">log_evidence</a>
+            </li>
+            <li>
+                    <a class="function" href="#as_record">as_record</a>
+            </li>
+            <li>
+                    <a class="function" href="#is_opaque">is_opaque</a>
+            </li>
+            <li>
+                    <a class="function" href="#signed_form">signed_form</a>
+            </li>
+            <li>
+                    <a class="function" href="#position_key">position_key</a>
+            </li>
+            <li>
+                    <a class="function" href="#evidence_key">evidence_key</a>
+            </li>
+            <li>
+                    <a class="function" href="#content_key">content_key</a>
+            </li>
+            <li>
+                    <a class="function" href="#proven_positions">proven_positions</a>
+            </li>
+            <li>
+                    <a class="function" href="#prove_position">prove_position</a>
+            </li>
+            <li>
+                    <a class="function" href="#scan_evidence">scan_evidence</a>
+            </li>
+            <li>
+                    <a class="class" href="#LogScan">LogScan</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#LogScan.__init__">LogScan</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#LogScan.log">log</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#LogScan.size">size</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#LogScan.entries">entries</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#LogScan.logged_by">logged_by</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#LogScan.opaque">opaque</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#LogScan.first_index">first_index</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#LogScan.position">position</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#LogScan.opaque_below">opaque_below</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#LogScan.opaque_between">opaque_between</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#LogScan.records">records</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#LogScanError">LogScanError</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#LogScanError.__init__">LogScanError</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#LogScanError.reason">reason</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#LogScanError.index">index</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="function" href="#read_log">read_log</a>
+            </li>
+            <li>
+                    <a class="function" href="#asserted_index">asserted_index</a>
+            </li>
+            <li>
+                    <a class="function" href="#claimed_index_conflicts">claimed_index_conflicts</a>
+            </li>
+            <li>
+                    <a class="function" href="#evidence_for">evidence_for</a>
+            </li>
+    </ul>
+
+
+            <footer>Vouch Protocol Python API</footer>
+
+        <a class="attribution" title="pdoc: Python API documentation generator" href="https://pdoc.dev" target="_blank">
+            built with <span class="visually-hidden">pdoc</span><img
+                alt="pdoc logo"
+                src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20role%3D%22img%22%20aria-label%3D%22pdoc%20logo%22%20width%3D%22300%22%20height%3D%22160%22%20viewBox%3D%220%200%20150%2080%22%3E%3Ctitle%3Epdoc%3C/title%3E%3Cpath%20d%3D%22M132.316%2048.886c.276-4.679%202.342-6.698%204.409-7.982s4.27-1.165%206.751-1.055c1.586.07%203.044.156%204.222-.482%201.142-.619%202.026-1.932%202.162-3.739.268-3.576-1.929-5.368-5.006-5.551s-7.599.524-10.517%201.606c-4.455%201.652-8.588%206.606-9.552%208.992s-2.342%206.193-1.745%2010.873%202.664%209.221%205.878%2011.79%205.878%203.808%2010.103%204.312%203.444.229%206.062.229%205.006-2.202%204.914-4.909-2.296-5.001-4.501-4.863-3.077.505-5.281.229-7.715-2.064-7.899-9.451z%22%20fill%3D%22%23198754%22/%3E%3Ccircle%20cx%3D%22101.504%22%20cy%3D%2248.943%22%20r%3D%2214.208%22%20fill%3D%22none%22%20stroke%3D%22%23198754%22%20stroke-width%3D%229.354%22/%3E%3Cpath%20d%3D%22M87.81.002c-3.637.065-5.001.454-7.014%201.232s-3.443%201.363-6.3%204.282c-1.723%201.76-3.148%205.019-3.776%207.329-.413%201.521-.316%202.63-.316%202.63l-.195%2034.612c.065%205.774-6.755%208.305-9.612%208.37s-9.678-1.038-9.743-9.408%207.128-9.521%208.362-9.521c1.413-.13%202.526-.021%203.718-.016%202.071.009%204.157-.778%204.092-4.671s-4.157-4.736-4.157-4.736c-6.3-.843-11.43%202.206-11.43%202.206S40.917%2038.15%2041.372%2049.634%2051.568%2068.19%2061.311%2068.125s18.316-7.007%2018.445-17.193l.13-22.772c.046-2.291%202.683-3.644%204.476-4.203.745-.232%201.694-.274%201.694-.274l10.457-.13s4.871-.324%207.729-3.114%204.352-6.294%204.352-6.294.974-3.049.13-4.606-.195-1.233-2.792-3.309-8.573-4.477-8.573-4.477S91.447-.063%2087.81.002zM0%2047.169l.065%2028.417S0%2080.127%204.481%2079.997s5.072-3.866%205.049-4.152l-.113-28.482s1.624-7.656%209.937-7.721%2010.002%206.942%2010.002%208.499-.909%2010.51-9.093%2010.51c-.948%200-2.99-.567-4.145-.272-3.919%201-3.194%204.554-3.194%204.554s.065%205.061%207.404%204.996%2018.575-6.034%2018.575-19.074S26.953%2030.04%2019.549%2029.91%201.234%2035.296%200%2047.169z%22%20fill%3D%22%23198754%22/%3E%3Cg%20transform%3D%22matrix%28.325601%200%200%20.325256%20-10.32669%20-45.802786%29%22%3E%3Ccircle%20cx%3D%22297.554%22%20cy%3D%22172.286%22%20r%3D%2216.5%22%20fill%3D%22%23fff%22/%3E%3Cellipse%20cx%3D%22297.709%22%20cy%3D%22172.642%22%20rx%3D%2211.071%22%20ry%3D%2210.871%22%20fill%3D%22%23105a48%22/%3E%3Ccircle%20cx%3D%22304.104%22%20cy%3D%22167.667%22%20r%3D%224.5%22%20fill%3D%22%23fff%22/%3E%3C/g%3E%3Cpath%20d%3D%22M94.661%2017.032l.893-1.476s.99.714%201.916.925%201.575.114%202.955.114l14.565-.162c1.283-.032%203.085-.762%203.02-3.293s-.373-3.503-.373-3.503l1.283-.487s.52.503.877%201.573.309%201.995.292%202.66-.227%201.541-.227%201.541%201.564-.308%202.359-1.038.823-.779%201.489-1.508.812-.86.812-.86.552-.13.877.26.341.957.065%201.46-1.672%202.206-3.247%203.066-2.76%201.427-3.929%201.768-3.848.73-7.063.714l-10.944-.114s-2.143-.081-3.02-.373-2.241-.973-2.598-1.265z%22%20fill%3D%22%23d36d49%22/%3E%3Cg%20fill%3D%22%23105a48%22%3E%3Cellipse%20cx%3D%2293.052%22%20cy%3D%2243.567%22%20rx%3D%22.869%22%20ry%3D%221.014%22%20transform%3D%22rotate%28341.022%29%22/%3E%3Cellipse%20cx%3D%22104.3%22%20cy%3D%22-16.184%22%20rx%3D%22.865%22%20ry%3D%221.009%22%20transform%3D%22rotate%2814.786%29%22/%3E%3C/g%3E%3C/svg%3E"/>
+        </a>
+</div>
+    </nav>
+    <main class="pdoc">
+            <section class="module-info">
+                    <h1 class="modulename">
+<a href="./../../../vouch.html">vouch</a><wbr>.<a href="./../../profiles.html">profiles</a><wbr>.<a href="./../pacing.html">pacing</a><wbr>.ordering    </h1>
+
+                        <div class="docstring"><p>Proven ordering for Pacing Profile records.</p>
+
+<p>Several pacing checks turn on which of two records came first. A red line policy
+must be in the log before the measurement it governs. A disclosure commitment
+must be in the log before the round closes. A pre-registration's challenge window
+must start when the registration became public. A log index or a date that the
+signer writes into its own record proves none of this, because the signer can
+write any number it likes.</p>
+
+<p>This module lets a verifier prove the order instead. The verifier names a log it
+trusts by that log's public key and its log identifier. Each record comes with
+evidence: its index in the log, a Signed Tree Head from that log, and an
+inclusion proof. The module checks the tree head's signature, that the head
+names the trusted log, and the inclusion proof over the record's own canonical
+digest, and returns the proven index and the time by which the record was in
+the log (the tree head's timestamp).</p>
+
+<p>One key can sign tree heads for more than one log (shards, for example), so the
+log identifier is required: indices from two different logs are never compared
+as one order. The verifier also holds a current tree head of its own
+(<code><a href="#TrustedLog.head">TrustedLog.head</a></code>), and a proven check refuses without one, or with one of
+size 0, which pins nothing. Every evidence head must be consistent with that
+head and no larger than it (the same tree, or a prefix of it shown by a
+consistency proof), and every proven index must sit below it, so a log that
+forked its history, before or after the verifier's head, cannot place one record
+in each branch.</p>
+
+<p>A record's place in the log is given by its signed form, never by the
+credential <code>id</code> its signer chose. Its position key (<code><a href="#position_key">position_key()</a></code>) is
+the SHA-256 of its canonical JSON with its proof kept, after removing a proof
+<code>@context</code> that equals the document's (the one change to a signed record that
+leaves what was signed the same). So the same signed record logged with and
+without that proof <code>@context</code> has one position, while an unsigned draft of it,
+or a copy signed again, has a position of its own. Inclusion is always proven
+for the exact bytes that were logged (evidence carries them as <code>entry</code>), and a
+record's place is the first index of any entry with its position key: an
+evidence map may hold a list of evidence for one record, and the lowest proven
+index counts. <code><a href="#scan_evidence">scan_evidence()</a></code> builds the map from a scan of the log and
+keeps that first index. Which signed records are the same record (identity and
+duplicates) is still decided by content, the record without its proof.</p>
+
+<p>Every entry that gives a record its position verifies as that record, so the
+checks that count records (operator policies, commitments, device records)
+count every entry that could give a position. They read a proof <code>@context</code>
+that equals the document's as absent before they verify (<code><a href="#signed_form">signed_form()</a></code>).</p>
+
+<p>A check that must see every entry in a range, such as the red line rule that the
+shown policy is the operator's latest, takes the verifier's own read of the log
+instead (<code><a href="#LogScan">LogScan</a></code>): every entry from index 0 up to the verifier's head,
+which must hash to that head's root. Indexes then come from the scan itself.
+The scan is only as complete as what the verifier can read. An entry held only
+by its digest, or a JSON object logged as text that is not its canonical form,
+could be any record, so the scan marks its index as opaque, and checks that
+need the entries in a range refuse with <code>log_scan_incomplete</code> when an opaque
+index lies in it. A verifier must hold every entry of its log in full.</p>
+
+<p>Without a trusted log, ordering checks in this package refuse by default. A
+caller that accepts the signers' own numbers passes
+<code>allow_asserted_ordering=True</code>, and the result then says the ordering is
+asserted rather than proven.</p>
+</div>
+
+                
+                
+                
+            </section>
+                <section id="ORDERING_PROVEN">
+                    <div class="attr variable">
+            <span class="name">ORDERING_PROVEN</span>        =
+<span class="default_value">&#39;proven&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ORDERING_PROVEN"></a>
+    
+            <div class="docstring"><p>Ordering established by inclusion proofs against the verifier's trusted log.</p>
+</div>
+
+
+                </section>
+                <section id="ORDERING_OBSERVED">
+                    <div class="attr variable">
+            <span class="name">ORDERING_OBSERVED</span>        =
+<span class="default_value">&#39;observed&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ORDERING_OBSERVED"></a>
+    
+            <div class="docstring"><p>Ordering established by a time the verifier observed itself.</p>
+</div>
+
+
+                </section>
+                <section id="ORDERING_ASSERTED">
+                    <div class="attr variable">
+            <span class="name">ORDERING_ASSERTED</span>        =
+<span class="default_value">&#39;asserted&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ORDERING_ASSERTED"></a>
+    
+            <div class="docstring"><p>Ordering taken from the signers' own values under <code>allow_asserted_ordering</code>.</p>
+</div>
+
+
+                </section>
+                <section id="REASON_ORDERING_UNPROVEN">
+                    <div class="attr variable">
+            <span class="name">REASON_ORDERING_UNPROVEN</span>        =
+<span class="default_value">&#39;ordering_not_proven&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#REASON_ORDERING_UNPROVEN"></a>
+    
+    
+
+                </section>
+                <section id="REASON_LOG_EVIDENCE_INVALID">
+                    <div class="attr variable">
+            <span class="name">REASON_LOG_EVIDENCE_INVALID</span>        =
+<span class="default_value">&#39;log_inclusion_not_proven&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#REASON_LOG_EVIDENCE_INVALID"></a>
+    
+    
+
+                </section>
+                <section id="REASON_LOG_INDEX_MISMATCH">
+                    <div class="attr variable">
+            <span class="name">REASON_LOG_INDEX_MISMATCH</span>        =
+<span class="default_value">&#39;log_index_mismatch&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#REASON_LOG_INDEX_MISMATCH"></a>
+    
+    
+
+                </section>
+                <section id="REASON_TRUSTED_HEAD_MISSING">
+                    <div class="attr variable">
+            <span class="name">REASON_TRUSTED_HEAD_MISSING</span>        =
+<span class="default_value">&#39;trusted_head_missing&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#REASON_TRUSTED_HEAD_MISSING"></a>
+    
+            <div class="docstring"><p>The verifier's <code><a href="#TrustedLog">TrustedLog</a></code> has no head of its own, or one that does not verify.</p>
+</div>
+
+
+                </section>
+                <section id="REASON_TRUSTED_HEAD_EMPTY">
+                    <div class="attr variable">
+            <span class="name">REASON_TRUSTED_HEAD_EMPTY</span>        =
+<span class="default_value">&#39;trusted_head_empty&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#REASON_TRUSTED_HEAD_EMPTY"></a>
+    
+            <div class="docstring"><p>The verifier's head is for an empty log, so it pins no history.</p>
+</div>
+
+
+                </section>
+                <section id="REASON_LOG_SCAN_MISSING">
+                    <div class="attr variable">
+            <span class="name">REASON_LOG_SCAN_MISSING</span>        =
+<span class="default_value">&#39;log_scan_not_supplied&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#REASON_LOG_SCAN_MISSING"></a>
+    
+            <div class="docstring"><p>A check that needs the verifier's own read of the log was not given one.</p>
+</div>
+
+
+                </section>
+                <section id="REASON_LOG_SCAN_MISMATCH">
+                    <div class="attr variable">
+            <span class="name">REASON_LOG_SCAN_MISMATCH</span>        =
+<span class="default_value">&#39;log_scan_mismatch&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#REASON_LOG_SCAN_MISMATCH"></a>
+    
+            <div class="docstring"><p>The entries the verifier read do not hash to its head's root.</p>
+</div>
+
+
+                </section>
+                <section id="REASON_LOG_SCAN_INCOMPLETE">
+                    <div class="attr variable">
+            <span class="name">REASON_LOG_SCAN_INCOMPLETE</span>        =
+<span class="default_value">&#39;log_scan_incomplete&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#REASON_LOG_SCAN_INCOMPLETE"></a>
+    
+            <div class="docstring"><p>The verifier holds an entry in a range it must read only by its digest, or as
+non-canonical JSON text, so it cannot tell what that entry is.</p>
+</div>
+
+
+                </section>
+                <section id="Reasons">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">Reasons</span><wbr>(<span class="base">builtins.list</span>):
+
+        
+    </div>
+    <a class="headerlink" href="#Reasons"></a>
+    
+            <div class="docstring"><p>A list of refusal reasons that also records how ordering was established.</p>
+
+<p>It compares equal to a plain list, so an empty result still means "no
+reasons". <code><a href="#Reasons.ordering">ordering</a></code> is one of <code><a href="#ORDERING_PROVEN">ORDERING_PROVEN</a></code>,
+<code><a href="#ORDERING_OBSERVED">ORDERING_OBSERVED</a></code>, <code><a href="#ORDERING_ASSERTED">ORDERING_ASSERTED</a></code>, or None when no
+ordering decision was made.</p>
+</div>
+
+
+                            <div id="Reasons.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">Reasons</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">items</span><span class="p">:</span> <span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>, </span><span class="param"><span class="n">ordering</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Reasons.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="Reasons.ordering" class="classattr">
+                                <div class="attr variable">
+            <span class="name">ordering</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Reasons.ordering"></a>
+    
+    
+
+                            </div>
+                </section>
+                <section id="TrustedLog">
+                    <div class="attr class">
+                    <div class="decorator decorator-dataclass">@dataclass(frozen=True)</div>
+
+    <span class="def">class</span>
+    <span class="name">TrustedLog</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#TrustedLog"></a>
+    
+            <div class="docstring"><p>The verifier's trust anchor for an append-only log.</p>
+
+<h6 id="attributes">Attributes:</h6>
+
+<ul>
+<li><strong>public_key:</strong>  The key the log signs its tree heads with.</li>
+<li><strong>log_id:</strong>  The log identifier every tree head must name. Required, because
+one key may sign heads for several logs, and an index in one of them
+says nothing about order in another. <code>sign_tree_head</code> writes the
+<code><a href="#TrustedLog.log_id">log_id</a></code> its caller names into every head.</li>
+<li><strong>head:</strong>  The latest Signed Tree Head the verifier holds for this log.
+Every proven check needs it and refuses with <code>trusted_head_missing</code>
+without it, and with <code>trusted_head_empty</code> when it is for an empty
+log. Every evidence head must be consistent with it and no larger
+than it, every proven index must sit below its size, and checks
+that need the log's current size, such as whether a disclosure
+round has closed, read it from here.</li>
+</ul>
+</div>
+
+
+                            <div id="TrustedLog.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">TrustedLog</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">public_key</span><span class="p">:</span> <span class="n">Any</span>, </span><span class="param"><span class="n">log_id</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">head</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#TrustedLog.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="TrustedLog.public_key" class="classattr">
+                                <div class="attr variable">
+            <span class="name">public_key</span><span class="annotation">: Any</span>
+
+        
+    </div>
+    <a class="headerlink" href="#TrustedLog.public_key"></a>
+    
+    
+
+                            </div>
+                            <div id="TrustedLog.log_id" class="classattr">
+                                <div class="attr variable">
+            <span class="name">log_id</span><span class="annotation">: str</span>
+
+        
+    </div>
+    <a class="headerlink" href="#TrustedLog.log_id"></a>
+    
+    
+
+                            </div>
+                            <div id="TrustedLog.head" class="classattr">
+                                <div class="attr variable">
+            <span class="name">head</span><span class="annotation">: Optional[Dict[str, Any]]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#TrustedLog.head"></a>
+    
+    
+
+                            </div>
+                            <div id="TrustedLog.verified_head" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">verified_head</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">tree_head</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#TrustedLog.verified_head"></a>
+    
+            <div class="docstring"><p>Return a tree head's subject if this log signed it for this log_id, else None.</p>
+</div>
+
+
+                            </div>
+                            <div id="TrustedLog.current_size" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">current_size</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#TrustedLog.current_size"></a>
+    
+            <div class="docstring"><p>The log size the verifier's own trusted head proves, or None.</p>
+</div>
+
+
+                            </div>
+                            <div id="TrustedLog.head_failure" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">head_failure</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#TrustedLog.head_failure"></a>
+    
+            <div class="docstring"><p>None when the verifier holds a head of its own that verifies for this log
+and covers at least one entry.</p>
+
+<p>Otherwise <code>trusted_head_missing</code>, or <code>trusted_head_empty</code> for a head
+of size 0. A proven check cannot tell one history from a fork of it
+without a head that pins some history, so it refuses.</p>
+</div>
+
+
+                            </div>
+                            <div id="TrustedLog.consistent_with_head" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">consistent_with_head</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">tree_head</span><span class="p">:</span> <span class="n">Any</span>, </span><span class="param"><span class="n">proof</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#TrustedLog.consistent_with_head"></a>
+    
+            <div class="docstring"><p>True when <code>tree_head</code> describes a prefix of the verifier's own head.</p>
+
+<p>Without a verifier head the result is False, because nothing shows the
+evidence head belongs to the history the verifier follows. A head larger
+than the verifier's is refused too: the entries past the verifier's head
+are not pinned by anything the verifier holds, so a log could fork after
+it. Two heads of the same size must carry the same root. A smaller head
+needs an RFC 6962 consistency proof from its tree to the verifier's (see
+<code><a href="#log_evidence">log_evidence()</a></code>).</p>
+</div>
+
+
+                            </div>
+                </section>
+                <section id="LogPosition">
+                    <div class="attr class">
+                    <div class="decorator decorator-dataclass">@dataclass(frozen=True)</div>
+
+    <span class="def">class</span>
+    <span class="name">LogPosition</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#LogPosition"></a>
+    
+            <div class="docstring"><p>Where a record sits in the trusted log, as proven by its evidence.</p>
+</div>
+
+
+                            <div id="LogPosition.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">LogPosition</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">index</span><span class="p">:</span> <span class="nb">int</span>, </span><span class="param"><span class="n">tree_size</span><span class="p">:</span> <span class="nb">int</span>, </span><span class="param"><span class="n">logged_by</span><span class="p">:</span> <span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#LogPosition.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="LogPosition.index" class="classattr">
+                                <div class="attr variable">
+            <span class="name">index</span><span class="annotation">: int</span>
+
+        
+    </div>
+    <a class="headerlink" href="#LogPosition.index"></a>
+    
+    
+
+                            </div>
+                            <div id="LogPosition.tree_size" class="classattr">
+                                <div class="attr variable">
+            <span class="name">tree_size</span><span class="annotation">: int</span>
+
+        
+    </div>
+    <a class="headerlink" href="#LogPosition.tree_size"></a>
+    
+    
+
+                            </div>
+                            <div id="LogPosition.logged_by" class="classattr">
+                                <div class="attr variable">
+            <span class="name">logged_by</span><span class="annotation">: datetime.datetime</span>
+
+        
+    </div>
+    <a class="headerlink" href="#LogPosition.logged_by"></a>
+    
+    
+
+                            </div>
+                </section>
+                <section id="log_evidence">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">log_evidence</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">log</span><span class="p">:</span> <span class="n"><a href="../../accountability/transparency.html#TransparencyLog">vouch.accountability.transparency.TransparencyLog</a></span>,</span><span class="param">	<span class="n">index</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">tree_head</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">trusted_head</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">entry</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#log_evidence"></a>
+    
+            <div class="docstring"><p>Build the inclusion evidence for the entry at <code>index</code>.</p>
+
+<p>The proof is computed against the tree the given Signed Tree Head commits
+to, so an older head (an earlier, and therefore stronger, logged-by time)
+can be used after the log has grown. A verifier that holds a current head
+needs that older head shown consistent with it: pass the verifier's head as
+<code>trusted_head</code> and the evidence carries the consistency proof from the
+older tree to it. Evidence against a head larger than the verifier's does
+not verify.</p>
+
+<p>Pass the exact entry that sits at <code>index</code> as <code>entry</code> when it may differ
+in its bytes from the form a verifier is shown (the same signed record with
+or without a proof <code>@context</code>): the evidence then carries it, inclusion is
+proven for those bytes, and the verifier checks that both forms have the
+same position key (<code><a href="#position_key">position_key()</a></code>).</p>
+</div>
+
+
+                </section>
+                <section id="as_record">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">as_record</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">entry</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#as_record"></a>
+    
+            <div class="docstring"><p>The JSON object a log entry stands for, or None when it is not one.</p>
+
+<p>A dict is returned as it is, unless it nests deeper than
+<code>vouch._limits.MAX_NESTING</code> (no record verifies at that depth, so it is
+passed over). A string whose bytes are exactly the canonical JSON of an
+object stands for that object, because the log stores the same entry for
+both, so it is parsed. Any other string is not an object.</p>
+</div>
+
+
+                </section>
+                <section id="is_opaque">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">is_opaque</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">entry</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#is_opaque"></a>
+    
+            <div class="docstring"><p>True when the verifier holds a log entry in a form it cannot read as what it is.</p>
+
+<p>That is an entry held only by its 32-byte digest, and a string that parses
+as a JSON object but is not that object's canonical JSON. Either could be a
+signed record that a check needs to see, so a check that must read every
+entry in a range refuses when one lies in it (<code>log_scan_incomplete</code>).</p>
+</div>
+
+
+                </section>
+                <section id="signed_form">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">signed_form</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">record</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n">Any</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#signed_form"></a>
+    
+            <div class="docstring"><p>A record with every proof <code>@context</code> that equals the document's removed.</p>
+
+<p>A Data Integrity proof may carry the document's <code>@context</code> or leave it out
+without changing what was signed, so the two forms are one signed record.
+This returns the form without it (a copy; the input is not changed), which
+is the form pacing verifiers accept. A proof <code>@context</code> that differs from
+the document's is kept, so such a record still fails to verify. Anything
+that is not a JSON object is returned as it is.</p>
+</div>
+
+
+                </section>
+                <section id="position_key">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">position_key</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">record</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#position_key"></a>
+    
+            <div class="docstring"><p>The key that gives a record its place in the log.</p>
+
+<p>For a JSON object it is the multibase SHA-256 of the canonical JSON of its
+<code><a href="#signed_form">signed_form()</a></code>: the record with its proof kept, and a proof
+<code>@context</code> equal to the document's removed. So the same signed record
+logged with and without that <code>@context</code> shares one key, while an unsigned
+draft of it, or a copy signed again, never shares a key with it. A string
+holding exactly an object's canonical JSON is that object. Any other string
+entry is keyed by the SHA-256 of its UTF-8 bytes, the way the log stores it.
+Returns None for any other input, or for an object that cannot be
+canonicalized or nests too deep.</p>
+</div>
+
+
+                </section>
+                <section id="evidence_key">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">evidence_key</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">record</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#evidence_key"></a>
+    
+            <div class="docstring"><p>The key a record's evidence is filed under: its <code><a href="#position_key">position_key()</a></code>.</p>
+
+<p>Evidence maps and scans are keyed by where a signed record sits, so an entry
+files evidence only for records it would verify as. Which records are the
+same record (identity, duplicates) is decided by their content
+(<code><a href="../../crypto/data_integrity.html#content_digest">vouch.crypto.data_integrity.content_digest</a></code>), not by this key.</p>
+</div>
+
+
+                </section>
+                <section id="content_key">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">content_key</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">record</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#content_key"></a>
+    
+            <div class="docstring"><p>A record's identity: the multibase SHA-256 of its canonical JSON without its proof.</p>
+
+<p>Two forms of one signed record, and two signatures over the same content,
+share it. Returns None for anything that is not a JSON object with a
+canonical form.</p>
+</div>
+
+
+                </section>
+                <section id="proven_positions">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">proven_positions</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">entry</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">evidence</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">log</span><span class="p">:</span> <span class="n"><a href="#TrustedLog">TrustedLog</a></span></span><span class="return-annotation">) -> <span class="n">List</span><span class="p">[</span><span class="n"><a href="#LogPosition">LogPosition</a></span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#proven_positions"></a>
+    
+            <div class="docstring"><p>Every index at which <code>entry</code>, in any of its forms, is proven to sit in the trusted log.</p>
+
+<p><code>evidence</code> is one evidence object or a list of them, since one record can
+be appended more than once and in more than one form. Evidence that does
+not verify is ignored. The result is sorted by index, with each index once.
+<code>entry</code> is a record (a JSON object) or a plain string entry.</p>
+</div>
+
+
+                </section>
+                <section id="prove_position">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">prove_position</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">record</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">evidence</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">log</span><span class="p">:</span> <span class="n"><a href="#TrustedLog">TrustedLog</a></span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#LogPosition">LogPosition</a></span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#prove_position"></a>
+    
+            <div class="docstring"><p>Verify that <code>record</code> is in the trusted log, and return its first position.</p>
+
+<p>Inclusion is proven for the exact entry that was logged: the record itself,
+or the form the evidence carries as <code>entry</code>, which must have the same
+position key (<code><a href="#position_key">position_key()</a></code>). An unsigned draft of the record, or a
+copy signed again, never proves its position. <code>evidence</code> is one evidence object or a list of them (a record
+appended twice sits at two indexes), and the lowest proven index is
+returned, because a record's place in the log is where any form of it first
+appeared. Each evidence head must be signed by the trusted log for its
+<code>log_id</code>, be no larger than the verifier's own head and consistent with
+it, and the index must sit below that head. Default-deny: any malformed
+input returns None.</p>
+</div>
+
+
+                </section>
+                <section id="scan_evidence">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">scan_evidence</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">log</span><span class="p">:</span> <span class="n"><a href="../../accountability/transparency.html#TransparencyLog">vouch.accountability.transparency.TransparencyLog</a></span>,</span><span class="param">	<span class="n">entries</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">tree_head</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">trusted_head</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">every_index</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#scan_evidence"></a>
+    
+            <div class="docstring"><p>Build an evidence map from a scan of the log, the first index of each record winning.</p>
+
+<p>Entries are grouped by <code><a href="#position_key">position_key()</a></code>, so two forms of one signed
+record (with and without a proof <code>@context</code> equal to the document's) share
+one key and the first index of either counts. Each piece of evidence carries the exact entry logged at its index
+as <code>entry</code>.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>log:</strong>  The log, as the verifier read it.</li>
+<li><strong>entries:</strong>  The records (objects or strings) the log holds, in log order
+from index 0, so <code>entries[i]</code> is the entry at index <code>i</code>. Only
+entries inside <code>tree_head</code> are used.</li>
+<li><strong>tree_head:</strong>  The Signed Tree Head the inclusion proofs are built against.</li>
+<li><strong>trusted_head:</strong>  The verifier's own head, when it differs from
+<code>tree_head</code> (see <code><a href="#log_evidence">log_evidence()</a></code>).</li>
+<li><strong>every_index:</strong>  Keep a list of evidence for every index a record sits at,
+in any form, instead of the first one only.</li>
+</ul>
+
+<h6 id="returns">Returns:</h6>
+
+<blockquote>
+  <p>A map from <code><a href="#evidence_key">evidence_key()</a></code> to evidence (or, with <code>every_index</code>,
+  to a list of evidence in index order).</p>
+</blockquote>
+</div>
+
+
+                </section>
+                <section id="LogScan">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">LogScan</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#LogScan"></a>
+    
+            <div class="docstring"><p>The verifier's own read of its trusted log, checked against its own head.</p>
+
+<p><code><a href="#LogScan.entries">entries</a></code> is every entry of the log from index 0, in order, as the
+verifier read it: records (objects), plain strings, or 32-byte digests for
+entries it holds only by digest. Entries past the head are ignored. The
+first <code>treeSize</code> entries must hash to the head's root, so the scan is the
+log exactly as the head commits to it: no entry can be dropped from it or
+added to it. Indexes then come from the scan: <code><a href="#LogScan.first_index">first_index()</a></code> gives the
+first index at which a signed record sits, in any of its forms
+(<code><a href="#position_key">position_key()</a></code>).</p>
+
+<p>A scan can only show what the verifier can read. <code><a href="#LogScan.opaque">opaque</a></code> lists the
+indexes of entries it holds only by digest, or as JSON object text that is
+not canonical (<code><a href="#is_opaque">is_opaque()</a></code>): each could be any record. A check that
+must see every entry in a range refuses with <code>log_scan_incomplete</code> when
+one of these indexes lies in it (<code><a href="#LogScan.opaque_below">opaque_below()</a></code>,
+<code><a href="#LogScan.opaque_between">opaque_between()</a></code>).</p>
+
+<p>Build one with <code><a href="#read_log">read_log()</a></code>, which returns the refusal reason instead
+of raising.</p>
+</div>
+
+
+                            <div id="LogScan.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">LogScan</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">log</span><span class="p">:</span> <span class="n"><a href="#TrustedLog">TrustedLog</a></span>,</span><span class="param">	<span class="n">entries</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#LogScan.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="LogScan.log" class="classattr">
+                                <div class="attr variable">
+            <span class="name">log</span>
+
+        
+    </div>
+    <a class="headerlink" href="#LogScan.log"></a>
+    
+    
+
+                            </div>
+                            <div id="LogScan.size" class="classattr">
+                                <div class="attr variable">
+            <span class="name">size</span>
+
+        
+    </div>
+    <a class="headerlink" href="#LogScan.size"></a>
+    
+    
+
+                            </div>
+                            <div id="LogScan.entries" class="classattr">
+                                <div class="attr variable">
+            <span class="name">entries</span><span class="annotation">: Tuple[Any, ...]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#LogScan.entries"></a>
+    
+    
+
+                            </div>
+                            <div id="LogScan.logged_by" class="classattr">
+                                <div class="attr variable">
+            <span class="name">logged_by</span>
+
+        
+    </div>
+    <a class="headerlink" href="#LogScan.logged_by"></a>
+    
+    
+
+                            </div>
+                            <div id="LogScan.opaque" class="classattr">
+                                <div class="attr variable">
+            <span class="name">opaque</span><span class="annotation">: Tuple[int, ...]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#LogScan.opaque"></a>
+    
+    
+
+                            </div>
+                            <div id="LogScan.first_index" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">first_index</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">record</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#LogScan.first_index"></a>
+    
+            <div class="docstring"><p>The first index at which <code>record</code>, in any of its signed forms, sits in the scan, or None.</p>
+</div>
+
+
+                            </div>
+                            <div id="LogScan.position" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">position</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">record</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#LogPosition">LogPosition</a></span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#LogScan.position"></a>
+    
+            <div class="docstring"><p>The record's first position, logged by the verifier head's time, or None.</p>
+</div>
+
+
+                            </div>
+                            <div id="LogScan.opaque_below" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">opaque_below</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">index</span><span class="p">:</span> <span class="nb">int</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#LogScan.opaque_below"></a>
+    
+            <div class="docstring"><p>True when an entry the verifier cannot read sits at an index below <code>index</code>.</p>
+</div>
+
+
+                            </div>
+                            <div id="LogScan.opaque_between" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">opaque_between</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">low</span><span class="p">:</span> <span class="nb">int</span>, </span><span class="param"><span class="n">high</span><span class="p">:</span> <span class="nb">int</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#LogScan.opaque_between"></a>
+    
+            <div class="docstring"><p>True when an entry the verifier cannot read sits strictly between two indexes.</p>
+</div>
+
+
+                            </div>
+                            <div id="LogScan.records" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">records</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="n">Iterator</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#LogScan.records"></a>
+    
+            <div class="docstring"><p>Every entry that is a JSON object, with its index, in log order.</p>
+
+<p>Each is given in its <code><a href="#signed_form">signed_form()</a></code> (a proof <code>@context</code> equal to
+the document's read as absent), so a check that verifies what it reads
+counts every form that gives a record its position.</p>
+</div>
+
+
+                            </div>
+                </section>
+                <section id="LogScanError">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">LogScanError</span><wbr>(<span class="base">vouch.profiles.pacing._common.PacingError</span>):
+
+        
+    </div>
+    <a class="headerlink" href="#LogScanError"></a>
+    
+            <div class="docstring"><p>A log scan could not be built. <code><a href="#LogScanError.reason">reason</a></code> is the refusal reason.</p>
+
+<p><code><a href="#LogScanError.index">index</a></code> names the entry that could not be read, when one entry is the cause.</p>
+</div>
+
+
+                            <div id="LogScanError.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">LogScanError</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">reason</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">index</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#LogScanError.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="LogScanError.reason" class="classattr">
+                                <div class="attr variable">
+            <span class="name">reason</span>
+
+        
+    </div>
+    <a class="headerlink" href="#LogScanError.reason"></a>
+    
+    
+
+                            </div>
+                            <div id="LogScanError.index" class="classattr">
+                                <div class="attr variable">
+            <span class="name">index</span>
+
+        
+    </div>
+    <a class="headerlink" href="#LogScanError.index"></a>
+    
+    
+
+                            </div>
+                </section>
+                <section id="read_log">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">read_log</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">log</span><span class="p">:</span> <span class="n"><a href="#TrustedLog">TrustedLog</a></span>,</span><span class="param">	<span class="n">entries</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#LogScan">LogScan</a></span><span class="p">],</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#read_log"></a>
+    
+            <div class="docstring"><p>Build the verifier's <code><a href="#LogScan">LogScan</a></code>, or say why it cannot be built.</p>
+
+<p>Returns <code>(scan, None)</code>, or <code>(None, reason)</code>: <code>trusted_head_missing</code>
+or <code>trusted_head_empty</code> for the verifier's head, <code>log_scan_not_supplied</code>
+when <code>entries</code> is None, and <code>log_scan_mismatch</code> when the entries do not
+hash to the head's root.</p>
+</div>
+
+
+                </section>
+                <section id="asserted_index">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">asserted_index</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">subject</span><span class="p">:</span> <span class="n">Any</span>, </span><span class="param"><span class="n">field_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'logIndex'</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#asserted_index"></a>
+    
+            <div class="docstring"><p>A signer-written log index, if it is a well-formed non-negative int.</p>
+</div>
+
+
+                </section>
+                <section id="claimed_index_conflicts">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">claimed_index_conflicts</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">subject</span><span class="p">:</span> <span class="n">Any</span>, </span><span class="param"><span class="n">proven</span><span class="p">:</span> <span class="nb">int</span>, </span><span class="param"><span class="n">field_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'logIndex'</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#claimed_index_conflicts"></a>
+    
+            <div class="docstring"><p>True when a record names a log index and it is not the proven one.</p>
+</div>
+
+
+                </section>
+                <section id="evidence_for">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">evidence_for</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">evidence</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>, </span><span class="param"><span class="n">record</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n">Any</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#evidence_for"></a>
+    
+            <div class="docstring"><p>Look up a record's evidence by its position key (<code><a href="#position_key">position_key()</a></code>).</p>
+
+<p>The value may be one evidence object or a list of them. The signer-chosen
+credential <code>id</code> is never used, so a rival record that reuses an <code>id</code>
+cannot take another record's evidence.</p>
+</div>
+
+
+                </section>
+    </main>
+</body>
+</html>

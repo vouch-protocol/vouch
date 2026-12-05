@@ -36,6 +36,14 @@
   <url><loc>https://vouch-protocol.org/key-ceremony/</loc></url>
   <url><loc>https://vouch-protocol.org/onboard/</loc></url>
   <url><loc>https://vouch-protocol.org/privacy/</loc></url>
+  <url><loc>https://vouch-protocol.org/reference/</loc></url>
+  <url><loc>https://vouch-protocol.org/reference/cli/</loc></url>
+  <url><loc>https://vouch-protocol.org/reference/policy/</loc></url>
+  <url><loc>https://vouch-protocol.org/reference/python/</loc></url>
+  <url><loc>https://vouch-protocol.org/reference/refusals/</loc></url>
+  <url><loc>https://vouch-protocol.org/reference/sdks/</loc></url>
+  <url><loc>https://vouch-protocol.org/reference/sidecar/</loc></url>
+  <url><loc>https://vouch-protocol.org/reference/typescript/</loc></url>
   <url><loc>https://vouch-protocol.org/robotics/</loc></url>
   <url><loc>https://vouch-protocol.org/support/</loc></url>
   <url><loc>https://vouch-protocol.org/terms/</loc></url>

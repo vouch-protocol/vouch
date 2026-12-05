@@ -1,0 +1,1460 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="generator" content="pdoc 16.0.0"/>
+    <title>vouch.status.list: Vouch Protocol Python API</title>
+            <link rel="icon" href="/favicon.ico"/>
+
+    <style>/*! * Bootstrap Reboot v5.0.0 (https://getbootstrap.com/) * Copyright 2011-2021 The Bootstrap Authors * Copyright 2011-2021 Twitter, Inc. * Licensed under MIT (https://github.com/twbs/bootstrap/blob/main/LICENSE) * Forked from Normalize.css, licensed MIT (https://github.com/necolas/normalize.css/blob/master/LICENSE.md) */*,::after,::before{box-sizing:border-box}@media (prefers-reduced-motion:no-preference){:root{scroll-behavior:smooth}}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,"Noto Sans","Liberation Sans",sans-serif,"Apple Color Emoji","Segoe UI Emoji","Segoe UI Symbol","Noto Color Emoji";font-size:1rem;font-weight:400;line-height:1.5;color:#212529;background-color:#fff;-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}hr{margin:1rem 0;color:inherit;background-color:currentColor;border:0;opacity:.25}hr:not([size]){height:1px}h1,h2,h3,h4,h5,h6{margin-top:0;margin-bottom:.5rem;font-weight:500;line-height:1.2}h1{font-size:calc(1.375rem + 1.5vw)}@media (min-width:1200px){h1{font-size:2.5rem}}h2{font-size:calc(1.325rem + .9vw)}@media (min-width:1200px){h2{font-size:2rem}}h3{font-size:calc(1.3rem + .6vw)}@media (min-width:1200px){h3{font-size:1.75rem}}h4{font-size:calc(1.275rem + .3vw)}@media (min-width:1200px){h4{font-size:1.5rem}}h5{font-size:1.25rem}h6{font-size:1rem}p{margin-top:0;margin-bottom:1rem}abbr[data-bs-original-title],abbr[title]{-webkit-text-decoration:underline dotted;text-decoration:underline dotted;cursor:help;-webkit-text-decoration-skip-ink:none;text-decoration-skip-ink:none}address{margin-bottom:1rem;font-style:normal;line-height:inherit}ol,ul{padding-left:2rem}dl,ol,ul{margin-top:0;margin-bottom:1rem}ol ol,ol ul,ul ol,ul ul{margin-bottom:0}dt{font-weight:700}dd{margin-bottom:.5rem;margin-left:0}blockquote{margin:0 0 1rem}b,strong{font-weight:bolder}small{font-size:.875em}mark{padding:.2em;background-color:#fcf8e3}sub,sup{position:relative;font-size:.75em;line-height:0;vertical-align:baseline}sub{bottom:-.25em}sup{top:-.5em}a{color:#0d6efd;text-decoration:underline}a:hover{color:#0a58ca}a:not([href]):not([class]),a:not([href]):not([class]):hover{color:inherit;text-decoration:none}code,kbd,pre,samp{font-family:SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono","Courier New",monospace;font-size:1em;direction:ltr;unicode-bidi:bidi-override}pre{display:block;margin-top:0;margin-bottom:1rem;overflow:auto;font-size:.875em}pre code{font-size:inherit;color:inherit;word-break:normal}code{font-size:.875em;color:#d63384;word-wrap:break-word}a>code{color:inherit}kbd{padding:.2rem .4rem;font-size:.875em;color:#fff;background-color:#212529;border-radius:.2rem}kbd kbd{padding:0;font-size:1em;font-weight:700}figure{margin:0 0 1rem}img,svg{vertical-align:middle}table{caption-side:bottom;border-collapse:collapse}caption{padding-top:.5rem;padding-bottom:.5rem;color:#6c757d;text-align:left}th{text-align:inherit;text-align:-webkit-match-parent}tbody,td,tfoot,th,thead,tr{border-color:inherit;border-style:solid;border-width:0}label{display:inline-block}button{border-radius:0}button:focus:not(:focus-visible){outline:0}button,input,optgroup,select,textarea{margin:0;font-family:inherit;font-size:inherit;line-height:inherit}button,select{text-transform:none}[role=button]{cursor:pointer}select{word-wrap:normal}select:disabled{opacity:1}[list]::-webkit-calendar-picker-indicator{display:none}[type=button],[type=reset],[type=submit],button{-webkit-appearance:button}[type=button]:not(:disabled),[type=reset]:not(:disabled),[type=submit]:not(:disabled),button:not(:disabled){cursor:pointer}::-moz-focus-inner{padding:0;border-style:none}textarea{resize:vertical}fieldset{min-width:0;padding:0;margin:0;border:0}legend{float:left;width:100%;padding:0;margin-bottom:.5rem;font-size:calc(1.275rem + .3vw);line-height:inherit}@media (min-width:1200px){legend{font-size:1.5rem}}legend+*{clear:left}::-webkit-datetime-edit-day-field,::-webkit-datetime-edit-fields-wrapper,::-webkit-datetime-edit-hour-field,::-webkit-datetime-edit-minute,::-webkit-datetime-edit-month-field,::-webkit-datetime-edit-text,::-webkit-datetime-edit-year-field{padding:0}::-webkit-inner-spin-button{height:auto}[type=search]{outline-offset:-2px;-webkit-appearance:textfield}::-webkit-search-decoration{-webkit-appearance:none}::-webkit-color-swatch-wrapper{padding:0}::file-selector-button{font:inherit}::-webkit-file-upload-button{font:inherit;-webkit-appearance:button}output{display:inline-block}iframe{border:0}summary{display:list-item;cursor:pointer}progress{vertical-align:baseline}[hidden]{display:none!important}</style>
+    <style>/*! syntax-highlighting.css */pre{line-height:125%;}span.linenos{color:inherit; background-color:transparent; padding-left:5px; padding-right:20px;}.pdoc-code .hll{background-color:#ffffcc}.pdoc-code{background:#f8f8f8;}.pdoc-code .c{color:#3D7B7B; font-style:italic}.pdoc-code .err{border:1px solid #FF0000}.pdoc-code .k{color:#008000; font-weight:bold}.pdoc-code .o{color:#666666}.pdoc-code .ch{color:#3D7B7B; font-style:italic}.pdoc-code .cm{color:#3D7B7B; font-style:italic}.pdoc-code .cp{color:#9C6500}.pdoc-code .cpf{color:#3D7B7B; font-style:italic}.pdoc-code .c1{color:#3D7B7B; font-style:italic}.pdoc-code .cs{color:#3D7B7B; font-style:italic}.pdoc-code .gd{color:#A00000}.pdoc-code .ge{font-style:italic}.pdoc-code .gr{color:#E40000}.pdoc-code .gh{color:#000080; font-weight:bold}.pdoc-code .gi{color:#008400}.pdoc-code .go{color:#717171}.pdoc-code .gp{color:#000080; font-weight:bold}.pdoc-code .gs{font-weight:bold}.pdoc-code .gu{color:#800080; font-weight:bold}.pdoc-code .gt{color:#0044DD}.pdoc-code .kc{color:#008000; font-weight:bold}.pdoc-code .kd{color:#008000; font-weight:bold}.pdoc-code .kn{color:#008000; font-weight:bold}.pdoc-code .kp{color:#008000}.pdoc-code .kr{color:#008000; font-weight:bold}.pdoc-code .kt{color:#B00040}.pdoc-code .m{color:#666666}.pdoc-code .s{color:#BA2121}.pdoc-code .na{color:#687822}.pdoc-code .nb{color:#008000}.pdoc-code .nc{color:#0000FF; font-weight:bold}.pdoc-code .no{color:#880000}.pdoc-code .nd{color:#AA22FF}.pdoc-code .ni{color:#717171; font-weight:bold}.pdoc-code .ne{color:#CB3F38; font-weight:bold}.pdoc-code .nf{color:#0000FF}.pdoc-code .nl{color:#767600}.pdoc-code .nn{color:#0000FF; font-weight:bold}.pdoc-code .nt{color:#008000; font-weight:bold}.pdoc-code .nv{color:#19177C}.pdoc-code .ow{color:#AA22FF; font-weight:bold}.pdoc-code .w{color:#bbbbbb}.pdoc-code .mb{color:#666666}.pdoc-code .mf{color:#666666}.pdoc-code .mh{color:#666666}.pdoc-code .mi{color:#666666}.pdoc-code .mo{color:#666666}.pdoc-code .sa{color:#BA2121}.pdoc-code .sb{color:#BA2121}.pdoc-code .sc{color:#BA2121}.pdoc-code .dl{color:#BA2121}.pdoc-code .sd{color:#BA2121; font-style:italic}.pdoc-code .s2{color:#BA2121}.pdoc-code .se{color:#AA5D1F; font-weight:bold}.pdoc-code .sh{color:#BA2121}.pdoc-code .si{color:#A45A77; font-weight:bold}.pdoc-code .sx{color:#008000}.pdoc-code .sr{color:#A45A77}.pdoc-code .s1{color:#BA2121}.pdoc-code .ss{color:#19177C}.pdoc-code .bp{color:#008000}.pdoc-code .fm{color:#0000FF}.pdoc-code .vc{color:#19177C}.pdoc-code .vg{color:#19177C}.pdoc-code .vi{color:#19177C}.pdoc-code .vm{color:#19177C}.pdoc-code .il{color:#666666}</style>
+    <style>/*! theme.css */:root{--pdoc-background:#fff;}.pdoc{--text:#212529;--muted:#6c757d;--link:#3660a5;--link-hover:#1659c5;--code:#f8f8f8;--active:#fff598;--accent:#eee;--accent2:#c1c1c1;--nav-hover:rgba(255, 255, 255, 0.5);--name:#0066BB;--def:#008800;--annotation:#007020;}</style>
+    <style>/*! layout.css */html, body{width:100%;height:100%;}html, main{scroll-behavior:smooth;}body{background-color:var(--pdoc-background);}@media (max-width:769px){#navtoggle{cursor:pointer;position:absolute;width:50px;height:40px;top:1rem;right:1rem;border-color:var(--text);color:var(--text);display:flex;opacity:0.8;z-index:999;}#navtoggle:hover{opacity:1;}#togglestate + div{display:none;}#togglestate:checked + div{display:inherit;}main, header{padding:2rem 3vw;}header + main{margin-top:-3rem;}.git-button{display:none !important;}nav input[type="search"]{max-width:77%;}nav input[type="search"]:first-child{margin-top:-6px;}nav input[type="search"]:valid ~ *{display:none !important;}}@media (min-width:770px){:root{--sidebar-width:clamp(12.5rem, 28vw, 22rem);}nav{position:fixed;overflow:auto;height:100vh;width:var(--sidebar-width);}main, header{padding:3rem 2rem 3rem calc(var(--sidebar-width) + 3rem);width:calc(54rem + var(--sidebar-width));max-width:100%;}header + main{margin-top:-4rem;}#navtoggle{display:none;}}#togglestate{position:absolute;height:0;opacity:0;}nav.pdoc{--pad:clamp(0.5rem, 2vw, 1.75rem);--indent:1.5rem;background-color:var(--accent);border-right:1px solid var(--accent2);box-shadow:0 0 20px rgba(50, 50, 50, .2) inset;padding:0 0 0 var(--pad);overflow-wrap:anywhere;scrollbar-width:thin; scrollbar-color:var(--accent2) transparent; z-index:1}nav.pdoc::-webkit-scrollbar{width:.4rem; }nav.pdoc::-webkit-scrollbar-thumb{background-color:var(--accent2); }nav.pdoc > div{padding:var(--pad) 0;}nav.pdoc .module-list-button{display:inline-flex;align-items:center;color:var(--text);border-color:var(--muted);margin-bottom:1rem;}nav.pdoc .module-list-button:hover{border-color:var(--text);}nav.pdoc input[type=search]{display:block;outline-offset:0;width:calc(100% - var(--pad));}nav.pdoc .logo{max-width:calc(100% - var(--pad));max-height:35vh;display:block;margin:0 auto 1rem;transform:translate(calc(-.5 * var(--pad)), 0);}nav.pdoc ul{list-style:none;padding-left:0;}nav.pdoc > div > ul{margin-left:calc(0px - var(--pad));}nav.pdoc li a{padding:.2rem 0 .2rem calc(var(--pad) + var(--indent));}nav.pdoc > div > ul > li > a{padding-left:var(--pad);}nav.pdoc li{transition:all 100ms;}nav.pdoc li:hover{background-color:var(--nav-hover);}nav.pdoc a, nav.pdoc a:hover{color:var(--text);}nav.pdoc a{display:block;}nav.pdoc > h2:first-of-type{margin-top:1.5rem;}nav.pdoc .class:before{content:"class ";color:var(--muted);}nav.pdoc .function:after{content:"()";color:var(--muted);}nav.pdoc footer:before{content:"";display:block;width:calc(100% - var(--pad));border-top:solid var(--accent2) 1px;margin-top:1.5rem;padding-top:.5rem;}nav.pdoc footer{font-size:small;}</style>
+    <style>/*! content.css */.pdoc{color:var(--text);box-sizing:border-box;line-height:1.5;background:none;}.pdoc .pdoc-button{cursor:pointer;display:inline-block;border:solid black 1px;border-radius:2px;font-size:.75rem;padding:calc(0.5em - 1px) 1em;transition:100ms all;}.pdoc .alert{padding:1rem 1rem 1rem calc(1.5rem + 24px);border:1px solid transparent;border-radius:.25rem;background-repeat:no-repeat;background-position:.75rem center;margin-bottom:1rem;}.pdoc .alert > em{display:none;}.pdoc .alert > *:last-child{margin-bottom:0;}.pdoc .alert.note{color:#084298;background-color:#cfe2ff;border-color:#b6d4fe;background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%23084298%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cpath%20d%3D%22M8%2016A8%208%200%201%200%208%200a8%208%200%200%200%200%2016zm.93-9.412-1%204.705c-.07.34.029.533.304.533.194%200%20.487-.07.686-.246l-.088.416c-.287.346-.92.598-1.465.598-.703%200-1.002-.422-.808-1.319l.738-3.468c.064-.293.006-.399-.287-.47l-.451-.081.082-.381%202.29-.287zM8%205.5a1%201%200%201%201%200-2%201%201%200%200%201%200%202z%22/%3E%3C/svg%3E");}.pdoc .alert.tip{color:#0a3622;background-color:#d1e7dd;border-color:#a3cfbb;background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%230a3622%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cpath%20d%3D%22M2%206a6%206%200%201%201%2010.174%204.31c-.203.196-.359.4-.453.619l-.762%201.769A.5.5%200%200%201%2010.5%2013a.5.5%200%200%201%200%201%20.5.5%200%200%201%200%201l-.224.447a1%201%200%200%201-.894.553H6.618a1%201%200%200%201-.894-.553L5.5%2015a.5.5%200%200%201%200-1%20.5.5%200%200%201%200-1%20.5.5%200%200%201-.46-.302l-.761-1.77a2%202%200%200%200-.453-.618A5.98%205.98%200%200%201%202%206m6-5a5%205%200%200%200-3.479%208.592c.263.254.514.564.676.941L5.83%2012h4.342l.632-1.467c.162-.377.413-.687.676-.941A5%205%200%200%200%208%201%22/%3E%3C/svg%3E");}.pdoc .alert.important{color:#055160;background-color:#cff4fc;border-color:#9eeaf9;background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%23055160%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cpath%20d%3D%22M2%200a2%202%200%200%200-2%202v12a2%202%200%200%200%202%202h12a2%202%200%200%200%202-2V2a2%202%200%200%200-2-2zm6%204c.535%200%20.954.462.9.995l-.35%203.507a.552.552%200%200%201-1.1%200L7.1%204.995A.905.905%200%200%201%208%204m.002%206a1%201%200%201%201%200%202%201%201%200%200%201%200-2%22/%3E%3C/svg%3E");}.pdoc .alert.warning{color:#664d03;background-color:#fff3cd;border-color:#ffecb5;background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%23664d03%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cpath%20d%3D%22M8.982%201.566a1.13%201.13%200%200%200-1.96%200L.165%2013.233c-.457.778.091%201.767.98%201.767h13.713c.889%200%201.438-.99.98-1.767L8.982%201.566zM8%205c.535%200%20.954.462.9.995l-.35%203.507a.552.552%200%200%201-1.1%200L7.1%205.995A.905.905%200%200%201%208%205zm.002%206a1%201%200%201%201%200%202%201%201%200%200%201%200-2z%22/%3E%3C/svg%3E");}.pdoc .alert.caution{color:#842029;background-color:#f8d7da;border-color:#f5c2c7;background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%23842029%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cpath%20d%3D%22M11.46.146A.5.5%200%200%200%2011.107%200H4.893a.5.5%200%200%200-.353.146L.146%204.54A.5.5%200%200%200%200%204.893v6.214a.5.5%200%200%200%20.146.353l4.394%204.394a.5.5%200%200%200%20.353.146h6.214a.5.5%200%200%200%20.353-.146l4.394-4.394a.5.5%200%200%200%20.146-.353V4.893a.5.5%200%200%200-.146-.353zM8%204c.535%200%20.954.462.9.995l-.35%203.507a.552.552%200%200%201-1.1%200L7.1%204.995A.905.905%200%200%201%208%204m.002%206a1%201%200%201%201%200%202%201%201%200%200%201%200-2%22/%3E%3C/svg%3E");}.pdoc .alert.danger{color:#842029;background-color:#f8d7da;border-color:#f5c2c7;background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%23842029%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cpath%20d%3D%22M5.52.359A.5.5%200%200%201%206%200h4a.5.5%200%200%201%20.474.658L8.694%206H12.5a.5.5%200%200%201%20.395.807l-7%209a.5.5%200%200%201-.873-.454L6.823%209.5H3.5a.5.5%200%200%201-.48-.641l2.5-8.5z%22/%3E%3C/svg%3E");}.pdoc .visually-hidden{position:absolute !important;width:1px !important;height:1px !important;padding:0 !important;margin:-1px !important;overflow:hidden !important;clip:rect(0, 0, 0, 0) !important;white-space:nowrap !important;border:0 !important;}.pdoc h1, .pdoc h2, .pdoc h3{font-weight:300;margin:.3em 0;padding:.2em 0;}.pdoc > section:not(.module-info) h1{font-size:1.5rem;font-weight:500;}.pdoc > section:not(.module-info) h2{font-size:1.4rem;font-weight:500;}.pdoc > section:not(.module-info) h3{font-size:1.3rem;font-weight:500;}.pdoc > section:not(.module-info) h4{font-size:1.2rem;}.pdoc > section:not(.module-info) h5{font-size:1.1rem;}.pdoc a{text-decoration:none;color:var(--link);}.pdoc a:hover{color:var(--link-hover);}.pdoc blockquote{margin-left:2rem;}.pdoc pre{border-top:1px solid var(--accent2);border-bottom:1px solid var(--accent2);margin-top:0;margin-bottom:1em;padding:.5rem 0 .5rem .5rem;overflow-x:auto;background-color:var(--code);}.pdoc code{color:var(--text);padding:.2em .4em;margin:0;font-size:85%;background-color:var(--accent);border-radius:6px;}.pdoc a > code{color:inherit;}.pdoc pre > code{display:inline-block;font-size:inherit;background:none;border:none;padding:0;}.pdoc > section:not(.module-info){margin-bottom:1.5rem;}.pdoc .modulename{margin-top:0;font-weight:bold;}.pdoc .modulename a{color:var(--link);transition:100ms all;}.pdoc .git-button{float:right;border:solid var(--link) 1px;}.pdoc .git-button:hover{background-color:var(--link);color:var(--pdoc-background);}.view-source-toggle-state,.view-source-toggle-state ~ .pdoc-code{display:none;}.view-source-toggle-state:checked ~ .pdoc-code{display:block;}.view-source-button{display:inline-block;float:right;font-size:.75rem;line-height:1.5rem;color:var(--muted);padding:0 .4rem 0 1.3rem;cursor:pointer;text-indent:-2px;}.view-source-button > span{visibility:hidden;}.module-info .view-source-button{float:none;display:flex;justify-content:flex-end;margin:-1.2rem .4rem -.2rem 0;}.view-source-button::before{position:absolute;content:"View Source";display:list-item;list-style-type:disclosure-closed;}.view-source-toggle-state:checked ~ .attr .view-source-button::before,.view-source-toggle-state:checked ~ .view-source-button::before{list-style-type:disclosure-open;}.pdoc .docstring{margin-bottom:1.5rem;}.pdoc section:not(.module-info) .docstring{margin-left:clamp(0rem, 5vw - 2rem, 1rem);}.pdoc .docstring .pdoc-code{margin-left:1em;margin-right:1em;}.pdoc h1:target,.pdoc h2:target,.pdoc h3:target,.pdoc h4:target,.pdoc h5:target,.pdoc h6:target,.pdoc .pdoc-code > pre > span:target{background-color:var(--active);box-shadow:-1rem 0 0 0 var(--active);}.pdoc .pdoc-code > pre > span:target{display:block;}.pdoc div:target > .attr,.pdoc section:target > .attr,.pdoc dd:target > a{background-color:var(--active);}.pdoc *{scroll-margin:2rem;}.pdoc .pdoc-code .linenos{user-select:none;}.pdoc .attr:hover{filter:contrast(0.95);}.pdoc section, .pdoc .classattr{position:relative;}.pdoc .headerlink{--width:clamp(1rem, 3vw, 2rem);position:absolute;top:0;left:calc(0rem - var(--width));transition:all 100ms ease-in-out;opacity:0;}.pdoc .headerlink::before{content:"#";display:block;text-align:center;width:var(--width);height:2.3rem;line-height:2.3rem;font-size:1.5rem;}.pdoc .attr:hover ~ .headerlink,.pdoc *:target > .headerlink,.pdoc .headerlink:hover{opacity:1;}.pdoc .attr{display:block;margin:.5rem 0 .5rem;padding:.4rem .4rem .4rem 1rem;background-color:var(--accent);overflow-x:auto;}.pdoc .classattr{margin-left:2rem;}.pdoc .decorator-deprecated{color:#842029;}.pdoc .decorator-deprecated ~ span{filter:grayscale(1) opacity(0.8);}.pdoc .name{color:var(--name);font-weight:bold;}.pdoc .def{color:var(--def);font-weight:bold;}.pdoc .signature{background-color:transparent;}.pdoc .param, .pdoc .return-annotation{white-space:pre;}.pdoc .signature.multiline .param{display:block;}.pdoc .signature.condensed .param{display:inline-block;}.pdoc .annotation{color:var(--annotation);}.pdoc .view-value-toggle-state,.pdoc .view-value-toggle-state ~ .default_value{display:none;}.pdoc .view-value-toggle-state:checked ~ .default_value{display:inherit;}.pdoc .view-value-button{font-size:.5rem;vertical-align:middle;border-style:dashed;margin-top:-0.1rem;}.pdoc .view-value-button:hover{background:white;}.pdoc .view-value-button::before{content:"show";text-align:center;width:2.2em;display:inline-block;}.pdoc .view-value-toggle-state:checked ~ .view-value-button::before{content:"hide";}.pdoc .inherited{margin-left:2rem;}.pdoc .inherited dt{font-weight:700;}.pdoc .inherited dt, .pdoc .inherited dd{display:inline;margin-left:0;margin-bottom:.5rem;}.pdoc .inherited dd:not(:last-child):after{content:", ";}.pdoc .inherited .class:before{content:"class ";}.pdoc .inherited .function a:after{content:"()";}.pdoc .search-result .docstring{overflow:auto;max-height:25vh;}.pdoc .search-result.focused > .attr{background-color:var(--active);}.pdoc .attribution{margin-top:2rem;display:block;opacity:0.5;transition:all 200ms;filter:grayscale(100%);}.pdoc .attribution:hover{opacity:1;filter:grayscale(0%);}.pdoc .attribution img{margin-left:5px;height:27px;vertical-align:bottom;width:50px;transition:all 200ms;}.pdoc table{display:block;width:max-content;max-width:100%;overflow:auto;margin-bottom:1rem;}.pdoc table th{font-weight:600;}.pdoc table th, .pdoc table td{padding:6px 13px;border:1px solid var(--accent2);}</style>
+    <style>/*! custom.css */</style></head>
+<body>
+    <nav class="pdoc">
+        <label id="navtoggle" for="togglestate" class="pdoc-button"><svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30'><path stroke-linecap='round' stroke="currentColor" stroke-miterlimit='10' stroke-width='2' d='M4 7h22M4 15h22M4 23h22'/></svg></label>
+        <input id="togglestate" type="checkbox" aria-hidden="true" tabindex="-1">
+        <div>            <a class="pdoc-button module-list-button" href="../status.html">
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-box-arrow-in-left" viewBox="0 0 16 16">
+  <path fill-rule="evenodd" d="M10 3.5a.5.5 0 0 0-.5-.5h-8a.5.5 0 0 0-.5.5v9a.5.5 0 0 0 .5.5h8a.5.5 0 0 0 .5-.5v-2a.5.5 0 0 1 1 0v2A1.5 1.5 0 0 1 9.5 14h-8A1.5 1.5 0 0 1 0 12.5v-9A1.5 1.5 0 0 1 1.5 2h8A1.5 1.5 0 0 1 11 3.5v2a.5.5 0 0 1-1 0v-2z"/>
+  <path fill-rule="evenodd" d="M4.146 8.354a.5.5 0 0 1 0-.708l3-3a.5.5 0 1 1 .708.708L5.707 7.5H14.5a.5.5 0 0 1 0 1H5.707l2.147 2.146a.5.5 0 0 1-.708.708l-3-3z"/>
+</svg>                &nbsp;vouch.status</a>
+
+    <a class="pdoc-button" href="/reference/">Vouch Protocol developer reference</a>
+    
+
+
+
+
+            <h2>API Documentation</h2>
+                <ul class="memberlist">
+            <li>
+                    <a class="variable" href="#DEFAULT_BITSTRING_LENGTH">DEFAULT_BITSTRING_LENGTH</a>
+            </li>
+            <li>
+                    <a class="variable" href="#STATUS_PURPOSE_REVOCATION">STATUS_PURPOSE_REVOCATION</a>
+            </li>
+            <li>
+                    <a class="variable" href="#STATUS_PURPOSE_SUSPENSION">STATUS_PURPOSE_SUSPENSION</a>
+            </li>
+            <li>
+                    <a class="variable" href="#STATUS_PURPOSE_MESSAGE">STATUS_PURPOSE_MESSAGE</a>
+            </li>
+            <li>
+                    <a class="variable" href="#VALID_STATUS_PURPOSES">VALID_STATUS_PURPOSES</a>
+            </li>
+            <li>
+                    <a class="variable" href="#BITSTRING_STATUS_LIST_CREDENTIAL_TYPE">BITSTRING_STATUS_LIST_CREDENTIAL_TYPE</a>
+            </li>
+            <li>
+                    <a class="variable" href="#BITSTRING_STATUS_LIST_SUBJECT_TYPE">BITSTRING_STATUS_LIST_SUBJECT_TYPE</a>
+            </li>
+            <li>
+                    <a class="variable" href="#BITSTRING_STATUS_LIST_ENTRY_TYPE">BITSTRING_STATUS_LIST_ENTRY_TYPE</a>
+            </li>
+            <li>
+                    <a class="variable" href="#MULTIBASE_BASE64URL_PREFIX">MULTIBASE_BASE64URL_PREFIX</a>
+            </li>
+            <li>
+                    <a class="variable" href="#MAX_DECODED_BITSTRING_BYTES">MAX_DECODED_BITSTRING_BYTES</a>
+            </li>
+            <li>
+                    <a class="variable" href="#MAX_STATUS_ENTRIES">MAX_STATUS_ENTRIES</a>
+            </li>
+            <li>
+                    <a class="variable" href="#STATUS_OK">STATUS_OK</a>
+            </li>
+            <li>
+                    <a class="variable" href="#STATUS_NONE">STATUS_NONE</a>
+            </li>
+            <li>
+                    <a class="variable" href="#STATUS_REVOKED">STATUS_REVOKED</a>
+            </li>
+            <li>
+                    <a class="variable" href="#STATUS_SUSPENDED">STATUS_SUSPENDED</a>
+            </li>
+            <li>
+                    <a class="variable" href="#STATUS_UNAVAILABLE">STATUS_UNAVAILABLE</a>
+            </li>
+            <li>
+                    <a class="class" href="#StatusCheckResult">StatusCheckResult</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#StatusCheckResult.__init__">StatusCheckResult</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#StatusCheckResult.ok">ok</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#StatusCheckResult.reason">reason</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#StatusCheckResult.detail">detail</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="function" href="#check_credential_status">check_credential_status</a>
+            </li>
+            <li>
+                    <a class="function" href="#verify_status_list_signature">verify_status_list_signature</a>
+            </li>
+            <li>
+                    <a class="function" href="#default_key_resolver">default_key_resolver</a>
+            </li>
+            <li>
+                    <a class="function" href="#decode_bitstring">decode_bitstring</a>
+            </li>
+            <li>
+                    <a class="variable" href="#CONSEQUENCE_ROUTINE">CONSEQUENCE_ROUTINE</a>
+            </li>
+            <li>
+                    <a class="variable" href="#CONSEQUENCE_SENSITIVE">CONSEQUENCE_SENSITIVE</a>
+            </li>
+            <li>
+                    <a class="variable" href="#CONSEQUENCE_CRITICAL">CONSEQUENCE_CRITICAL</a>
+            </li>
+            <li>
+                    <a class="variable" href="#VALID_CONSEQUENCE_TIERS">VALID_CONSEQUENCE_TIERS</a>
+            </li>
+            <li>
+                    <a class="variable" href="#DEFAULT_STALENESS_BUDGETS">DEFAULT_STALENESS_BUDGETS</a>
+            </li>
+            <li>
+                    <a class="class" href="#FreshnessVerdict">FreshnessVerdict</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#FreshnessVerdict.__init__">FreshnessVerdict</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#FreshnessVerdict.allow">allow</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#FreshnessVerdict.tier">tier</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#FreshnessVerdict.reason">reason</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#FreshnessVerdict.staleness">staleness</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#FreshnessVerdict.budget">budget</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#StatusList">StatusList</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#StatusList.__init__">StatusList</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#StatusList.status_list_id">status_list_id</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#StatusList.status_purpose">status_purpose</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#StatusList.length">length</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#StatusList.allocate_index">allocate_index</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#StatusList.set_status">set_status</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#StatusList.get_status">get_status</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#StatusList.revoke">revoke</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#StatusList.reinstate">reinstate</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#StatusList.is_set">is_set</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#StatusList.encode">encode</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#StatusList.decode">decode</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#StatusList.to_state_dict">to_state_dict</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#StatusList.from_state_dict">from_state_dict</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#StatusListError">StatusListError</a>
+                            <ul class="memberlist">
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#FilesystemStatusListStore">FilesystemStatusListStore</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#FilesystemStatusListStore.__init__">FilesystemStatusListStore</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#FilesystemStatusListStore.path">path</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#FilesystemStatusListStore.save">save</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#FilesystemStatusListStore.load">load</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="function" href="#build_status_list_credential">build_status_list_credential</a>
+            </li>
+            <li>
+                    <a class="function" href="#build_status_list_entry">build_status_list_entry</a>
+            </li>
+            <li>
+                    <a class="function" href="#verify_status">verify_status</a>
+            </li>
+            <li>
+                    <a class="function" href="#evaluate_freshness">evaluate_freshness</a>
+            </li>
+            <li>
+                    <a class="function" href="#evaluate_snapshot_freshness">evaluate_snapshot_freshness</a>
+            </li>
+    </ul>
+
+
+            <footer>Vouch Protocol Python API</footer>
+
+        <a class="attribution" title="pdoc: Python API documentation generator" href="https://pdoc.dev" target="_blank">
+            built with <span class="visually-hidden">pdoc</span><img
+                alt="pdoc logo"
+                src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20role%3D%22img%22%20aria-label%3D%22pdoc%20logo%22%20width%3D%22300%22%20height%3D%22160%22%20viewBox%3D%220%200%20150%2080%22%3E%3Ctitle%3Epdoc%3C/title%3E%3Cpath%20d%3D%22M132.316%2048.886c.276-4.679%202.342-6.698%204.409-7.982s4.27-1.165%206.751-1.055c1.586.07%203.044.156%204.222-.482%201.142-.619%202.026-1.932%202.162-3.739.268-3.576-1.929-5.368-5.006-5.551s-7.599.524-10.517%201.606c-4.455%201.652-8.588%206.606-9.552%208.992s-2.342%206.193-1.745%2010.873%202.664%209.221%205.878%2011.79%205.878%203.808%2010.103%204.312%203.444.229%206.062.229%205.006-2.202%204.914-4.909-2.296-5.001-4.501-4.863-3.077.505-5.281.229-7.715-2.064-7.899-9.451z%22%20fill%3D%22%23198754%22/%3E%3Ccircle%20cx%3D%22101.504%22%20cy%3D%2248.943%22%20r%3D%2214.208%22%20fill%3D%22none%22%20stroke%3D%22%23198754%22%20stroke-width%3D%229.354%22/%3E%3Cpath%20d%3D%22M87.81.002c-3.637.065-5.001.454-7.014%201.232s-3.443%201.363-6.3%204.282c-1.723%201.76-3.148%205.019-3.776%207.329-.413%201.521-.316%202.63-.316%202.63l-.195%2034.612c.065%205.774-6.755%208.305-9.612%208.37s-9.678-1.038-9.743-9.408%207.128-9.521%208.362-9.521c1.413-.13%202.526-.021%203.718-.016%202.071.009%204.157-.778%204.092-4.671s-4.157-4.736-4.157-4.736c-6.3-.843-11.43%202.206-11.43%202.206S40.917%2038.15%2041.372%2049.634%2051.568%2068.19%2061.311%2068.125s18.316-7.007%2018.445-17.193l.13-22.772c.046-2.291%202.683-3.644%204.476-4.203.745-.232%201.694-.274%201.694-.274l10.457-.13s4.871-.324%207.729-3.114%204.352-6.294%204.352-6.294.974-3.049.13-4.606-.195-1.233-2.792-3.309-8.573-4.477-8.573-4.477S91.447-.063%2087.81.002zM0%2047.169l.065%2028.417S0%2080.127%204.481%2079.997s5.072-3.866%205.049-4.152l-.113-28.482s1.624-7.656%209.937-7.721%2010.002%206.942%2010.002%208.499-.909%2010.51-9.093%2010.51c-.948%200-2.99-.567-4.145-.272-3.919%201-3.194%204.554-3.194%204.554s.065%205.061%207.404%204.996%2018.575-6.034%2018.575-19.074S26.953%2030.04%2019.549%2029.91%201.234%2035.296%200%2047.169z%22%20fill%3D%22%23198754%22/%3E%3Cg%20transform%3D%22matrix%28.325601%200%200%20.325256%20-10.32669%20-45.802786%29%22%3E%3Ccircle%20cx%3D%22297.554%22%20cy%3D%22172.286%22%20r%3D%2216.5%22%20fill%3D%22%23fff%22/%3E%3Cellipse%20cx%3D%22297.709%22%20cy%3D%22172.642%22%20rx%3D%2211.071%22%20ry%3D%2210.871%22%20fill%3D%22%23105a48%22/%3E%3Ccircle%20cx%3D%22304.104%22%20cy%3D%22167.667%22%20r%3D%224.5%22%20fill%3D%22%23fff%22/%3E%3C/g%3E%3Cpath%20d%3D%22M94.661%2017.032l.893-1.476s.99.714%201.916.925%201.575.114%202.955.114l14.565-.162c1.283-.032%203.085-.762%203.02-3.293s-.373-3.503-.373-3.503l1.283-.487s.52.503.877%201.573.309%201.995.292%202.66-.227%201.541-.227%201.541%201.564-.308%202.359-1.038.823-.779%201.489-1.508.812-.86.812-.86.552-.13.877.26.341.957.065%201.46-1.672%202.206-3.247%203.066-2.76%201.427-3.929%201.768-3.848.73-7.063.714l-10.944-.114s-2.143-.081-3.02-.373-2.241-.973-2.598-1.265z%22%20fill%3D%22%23d36d49%22/%3E%3Cg%20fill%3D%22%23105a48%22%3E%3Cellipse%20cx%3D%2293.052%22%20cy%3D%2243.567%22%20rx%3D%22.869%22%20ry%3D%221.014%22%20transform%3D%22rotate%28341.022%29%22/%3E%3Cellipse%20cx%3D%22104.3%22%20cy%3D%22-16.184%22%20rx%3D%22.865%22%20ry%3D%221.009%22%20transform%3D%22rotate%2814.786%29%22/%3E%3C/g%3E%3C/svg%3E"/>
+        </a>
+</div>
+    </nav>
+    <main class="pdoc">
+            <section class="module-info">
+                    <h1 class="modulename">
+<a href="./../../vouch.html">vouch</a><wbr>.<a href="./../status.html">status</a><wbr>.list    </h1>
+
+                        <div class="docstring"><p>BitstringStatusList implementation for Vouch Protocol.</p>
+
+<p>Implements credential-level revocation and suspension status per
+[VC-BITSTRING-STATUS-LIST] (https://www.w3.org/TR/vc-bitstring-status-list/),
+referenced in Specification §11.2.</p>
+
+<p>This module provides:</p>
+
+<ul>
+<li><code><a href="#StatusList">StatusList</a></code>: in-memory bitstring with standards-compliant gzip + base64url encoding.</li>
+<li><code><a href="#build_status_list_credential">build_status_list_credential</a></code>: constructs an unsigned BitstringStatusListCredential VC.</li>
+<li><code><a href="#build_status_list_entry">build_status_list_entry</a></code>: constructs the <code>credentialStatus</code> property for a Vouch Credential.</li>
+<li><code><a href="#verify_status">verify_status</a></code>: looks up a credential's bit in a fetched status list credential.</li>
+</ul>
+
+<p>The in-memory StatusList is intended as a reference implementation suitable for
+development, testing, and small deployments. Production deployments SHOULD pair
+this with persistent storage and an HTTP endpoint that publishes the signed
+status list credential at the URL referenced by issued credentials.</p>
+</div>
+
+                
+                
+                
+            </section>
+                <section id="DEFAULT_BITSTRING_LENGTH">
+                    <div class="attr variable">
+            <span class="name">DEFAULT_BITSTRING_LENGTH</span>        =
+<span class="default_value">131072</span>
+
+        
+    </div>
+    <a class="headerlink" href="#DEFAULT_BITSTRING_LENGTH"></a>
+    
+    
+
+                </section>
+                <section id="STATUS_PURPOSE_REVOCATION">
+                    <div class="attr variable">
+            <span class="name">STATUS_PURPOSE_REVOCATION</span>        =
+<span class="default_value">&#39;revocation&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#STATUS_PURPOSE_REVOCATION"></a>
+    
+    
+
+                </section>
+                <section id="STATUS_PURPOSE_SUSPENSION">
+                    <div class="attr variable">
+            <span class="name">STATUS_PURPOSE_SUSPENSION</span>        =
+<span class="default_value">&#39;suspension&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#STATUS_PURPOSE_SUSPENSION"></a>
+    
+    
+
+                </section>
+                <section id="STATUS_PURPOSE_MESSAGE">
+                    <div class="attr variable">
+            <span class="name">STATUS_PURPOSE_MESSAGE</span>        =
+<span class="default_value">&#39;message&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#STATUS_PURPOSE_MESSAGE"></a>
+    
+    
+
+                </section>
+                <section id="VALID_STATUS_PURPOSES">
+                    <div class="attr variable">
+            <span class="name">VALID_STATUS_PURPOSES</span>        =
+<span class="default_value">(&#39;revocation&#39;, &#39;suspension&#39;, &#39;message&#39;)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VALID_STATUS_PURPOSES"></a>
+    
+    
+
+                </section>
+                <section id="BITSTRING_STATUS_LIST_CREDENTIAL_TYPE">
+                    <div class="attr variable">
+            <span class="name">BITSTRING_STATUS_LIST_CREDENTIAL_TYPE</span>        =
+<span class="default_value">&#39;BitstringStatusListCredential&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#BITSTRING_STATUS_LIST_CREDENTIAL_TYPE"></a>
+    
+    
+
+                </section>
+                <section id="BITSTRING_STATUS_LIST_SUBJECT_TYPE">
+                    <div class="attr variable">
+            <span class="name">BITSTRING_STATUS_LIST_SUBJECT_TYPE</span>        =
+<span class="default_value">&#39;BitstringStatusList&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#BITSTRING_STATUS_LIST_SUBJECT_TYPE"></a>
+    
+    
+
+                </section>
+                <section id="BITSTRING_STATUS_LIST_ENTRY_TYPE">
+                    <div class="attr variable">
+            <span class="name">BITSTRING_STATUS_LIST_ENTRY_TYPE</span>        =
+<span class="default_value">&#39;BitstringStatusListEntry&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#BITSTRING_STATUS_LIST_ENTRY_TYPE"></a>
+    
+    
+
+                </section>
+                <section id="MULTIBASE_BASE64URL_PREFIX">
+                    <div class="attr variable">
+            <span class="name">MULTIBASE_BASE64URL_PREFIX</span>        =
+<span class="default_value">&#39;u&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#MULTIBASE_BASE64URL_PREFIX"></a>
+    
+    
+
+                </section>
+                <section id="MAX_DECODED_BITSTRING_BYTES">
+                    <div class="attr variable">
+            <span class="name">MAX_DECODED_BITSTRING_BYTES</span>        =
+<span class="default_value">16777216</span>
+
+        
+    </div>
+    <a class="headerlink" href="#MAX_DECODED_BITSTRING_BYTES"></a>
+    
+    
+
+                </section>
+                <section id="MAX_STATUS_ENTRIES">
+                    <div class="attr variable">
+            <span class="name">MAX_STATUS_ENTRIES</span>        =
+<span class="default_value">8</span>
+
+        
+    </div>
+    <a class="headerlink" href="#MAX_STATUS_ENTRIES"></a>
+    
+    
+
+                </section>
+                <section id="STATUS_OK">
+                    <div class="attr variable">
+            <span class="name">STATUS_OK</span>        =
+<span class="default_value">&#39;status_ok&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#STATUS_OK"></a>
+    
+    
+
+                </section>
+                <section id="STATUS_NONE">
+                    <div class="attr variable">
+            <span class="name">STATUS_NONE</span>        =
+<span class="default_value">&#39;no_status&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#STATUS_NONE"></a>
+    
+    
+
+                </section>
+                <section id="STATUS_REVOKED">
+                    <div class="attr variable">
+            <span class="name">STATUS_REVOKED</span>        =
+<span class="default_value">&#39;revoked&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#STATUS_REVOKED"></a>
+    
+    
+
+                </section>
+                <section id="STATUS_SUSPENDED">
+                    <div class="attr variable">
+            <span class="name">STATUS_SUSPENDED</span>        =
+<span class="default_value">&#39;suspended&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#STATUS_SUSPENDED"></a>
+    
+    
+
+                </section>
+                <section id="STATUS_UNAVAILABLE">
+                    <div class="attr variable">
+            <span class="name">STATUS_UNAVAILABLE</span>        =
+<span class="default_value">&#39;status_unavailable&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#STATUS_UNAVAILABLE"></a>
+    
+    
+
+                </section>
+                <section id="StatusCheckResult">
+                    <div class="attr class">
+                    <div class="decorator decorator-dataclass">@dataclass(frozen=True)</div>
+
+    <span class="def">class</span>
+    <span class="name">StatusCheckResult</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#StatusCheckResult"></a>
+    
+            <div class="docstring"><p>Outcome of <code><a href="#check_credential_status">check_credential_status()</a></code>.</p>
+
+<h6 id="attributes">Attributes:</h6>
+
+<ul>
+<li><strong>ok:</strong>  True when the credential may be accepted on status grounds (it has
+no status entry, or every entry was checked and none is set).</li>
+<li><strong>reason:</strong>  One of <code>status_ok</code>, <code>no_status</code>, <code>revoked</code>, <code>suspended</code>
+or <code>status_unavailable</code>.</li>
+<li><strong>detail:</strong>  A short fixed explanation for logs. It never contains a fetched
+body or a fetch error message.</li>
+</ul>
+</div>
+
+
+                            <div id="StatusCheckResult.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">StatusCheckResult</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">ok</span><span class="p">:</span> <span class="nb">bool</span>, </span><span class="param"><span class="n">reason</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">detail</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">''</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#StatusCheckResult.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="StatusCheckResult.ok" class="classattr">
+                                <div class="attr variable">
+            <span class="name">ok</span><span class="annotation">: bool</span>
+
+        
+    </div>
+    <a class="headerlink" href="#StatusCheckResult.ok"></a>
+    
+    
+
+                            </div>
+                            <div id="StatusCheckResult.reason" class="classattr">
+                                <div class="attr variable">
+            <span class="name">reason</span><span class="annotation">: str</span>
+
+        
+    </div>
+    <a class="headerlink" href="#StatusCheckResult.reason"></a>
+    
+    
+
+                            </div>
+                            <div id="StatusCheckResult.detail" class="classattr">
+                                <div class="attr variable">
+            <span class="name">detail</span><span class="annotation">: str</span>        =
+<span class="default_value">&#39;&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#StatusCheckResult.detail"></a>
+    
+    
+
+                            </div>
+                </section>
+                <section id="check_credential_status">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">check_credential_status</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">fetch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">deadline</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#StatusCheckResult">StatusCheckResult</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#check_credential_status"></a>
+    
+            <div class="docstring"><p>Check every status entry a credential carries, failing closed.</p>
+
+<p>For each <code>credentialStatus</code> entry (one object, or an array of them):</p>
+
+<ol>
+<li>The entry must be a <code>BitstringStatusListEntry</code>. Any other entry type
+cannot be checked, so the result is <code>status_unavailable</code>.</li>
+<li>The status list credential is fetched (<code>fetch(url)</code>; by default the
+shared <code>~<a href="../net/fetch.html#StatusListFetcher">vouch.net.fetch.StatusListFetcher</a></code>, which goes
+through <a href="../net/ssrf.html">vouch.net.ssrf</a>).</li>
+<li>The list's <code>issuer</code> must equal the credential's issuer, <code>now</code> must
+fall inside the list's validity window, and every proof on the list
+must use <code>proofPurpose: assertionMethod</code> with a verificationMethod of
+the issuer's DID and must verify with the key ``key_resolver(issuer,
+verificationMethod)`<code>returns (by default</code>default_key_resolver()`).</li>
+<li>The strict profile of <code><a href="#verify_status">verify_status()</a></code> is applied and the bit read.
+A set <code>revocation</code> bit gives <code>revoked</code>, a set <code>suspension</code> bit
+gives <code>suspended</code>; a <code>message</code> bit does not refuse.</li>
+</ol>
+
+<p>Any failure along the way gives <code>status_unavailable</code>; nothing is
+cached here, so a later call tries again.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>credential:</strong>  The credential whose status is checked.</li>
+<li><strong>fetch:</strong>  <code>url -&gt; status list credential dict</code>. Must raise on failure.</li>
+<li><strong>key_resolver:</strong>  <code>(issuer DID, verificationMethod id) -&gt; key</code>. The key
+may be an Ed25519PublicKey, 32 raw bytes, a JWK (jwcrypto or dict)
+or a Multikey string; for an ML-DSA-44 proof, 1312 raw bytes or a
+Multikey string. It returns None (or raises) when the method is
+not one of the issuer's assertionMethod keys.</li>
+<li><strong>now:</strong>  The verifier's clock, timezone-aware. Defaults to the current UTC
+time.</li>
+<li><strong>clock_skew_seconds:</strong>  Tolerance on the list's validity window, 0 to 120.</li>
+<li><strong>deadline:</strong>  Optional <code>time.monotonic()</code> value by which every fetch must
+be done (a verifier's fetch budget). Each fetch of the shared
+fetcher gets only the time left, and once it is spent no further
+list is fetched: the result is <code>status_unavailable</code>.</li>
+</ul>
+
+<h6 id="returns">Returns:</h6>
+
+<blockquote>
+  <p>A <code><a href="#StatusCheckResult">StatusCheckResult</a></code>.</p>
+</blockquote>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong><a href="../timefmt.html#ProtocolTimeError">vouch.timefmt.ProtocolTimeError</a>:</strong>  <code>now</code> is naive or the skew is out
+of range (a caller error, not a status result).</li>
+</ul>
+</div>
+
+
+                </section>
+                <section id="verify_status_list_signature">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">verify_status_list_signature</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">status_list_credential</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="mi">30</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#verify_status_list_signature"></a>
+    
+            <div class="docstring"><p>True when a status list credential is signed by the issuer it names.</p>
+
+<p>Checks the type (an array holding BitstringStatusListCredential), that the
+issuer is a DID (string or <code>{id}</code>), that no validity bound is null, and
+every proof as <code><a href="#check_credential_status">check_credential_status()</a></code> does (assertionMethod, a
+method of the issuer's DID, created and expires, the signature, with the
+key from <code>key_resolver</code>, by default <code><a href="#default_key_resolver">default_key_resolver()</a></code>). It
+does not judge the list's validity window; callers that weigh a snapshot's
+age (<code><a href="#evaluate_freshness">evaluate_freshness()</a></code>) do that themselves.</p>
+</div>
+
+
+                </section>
+                <section id="default_key_resolver">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">default_key_resolver</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">issuer</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">verification_method</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="n">Any</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#default_key_resolver"></a>
+    
+            <div class="docstring"><p>Resolve the key a status list proof names, for a did:key, did:web or
+did:webvh issuer.</p>
+
+<p>A did:key carries its key in the identifier. A did:web issuer is resolved
+through its DID document (<a href="../did/web.html">vouch.did.web</a>, fetched through <a href="../net/ssrf.html">vouch.net.ssrf</a>), a
+did:webvh issuer through the latest state of its verified log
+(<a href="../did/webvh.html">vouch.did.webvh</a>, checked against <code><a href="../did/webvh.html#DEFAULT_RECORD">vouch.did.webvh.DEFAULT_RECORD</a></code> so a
+rolled-back log is refused), and the method must be one of the
+document's assertionMethod keys.</p>
+
+<h6 id="returns">Returns:</h6>
+
+<blockquote>
+  <p>The key (an Ed25519PublicKey for a did:key), or None when it cannot be
+  resolved.</p>
+</blockquote>
+</div>
+
+
+                </section>
+                <section id="decode_bitstring">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">decode_bitstring</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">encoded</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="nb">bytes</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#decode_bitstring"></a>
+    
+            <div class="docstring"><p>Decode an <code>encodedList</code> under the strict profile.</p>
+
+<p>The value must be the multibase prefix <code>u</code> followed by base64url with
+no padding and canonical trailing bits. It must hold exactly one gzip
+member and nothing after it (RFC 1952: compression method 8, no reserved
+flag bits, a correct header CRC when one is present, a correct CRC-32 and
+size). The member decompresses to at most 16 MiB, and the bitstring must
+be at least 131,072 bits long.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>StatusListError:</strong>  on any deviation from the profile.</li>
+</ul>
+</div>
+
+
+                </section>
+                <section id="CONSEQUENCE_ROUTINE">
+                    <div class="attr variable">
+            <span class="name">CONSEQUENCE_ROUTINE</span>        =
+<span class="default_value">&#39;routine&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#CONSEQUENCE_ROUTINE"></a>
+    
+    
+
+                </section>
+                <section id="CONSEQUENCE_SENSITIVE">
+                    <div class="attr variable">
+            <span class="name">CONSEQUENCE_SENSITIVE</span>        =
+<span class="default_value">&#39;sensitive&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#CONSEQUENCE_SENSITIVE"></a>
+    
+    
+
+                </section>
+                <section id="CONSEQUENCE_CRITICAL">
+                    <div class="attr variable">
+            <span class="name">CONSEQUENCE_CRITICAL</span>        =
+<span class="default_value">&#39;critical&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#CONSEQUENCE_CRITICAL"></a>
+    
+    
+
+                </section>
+                <section id="VALID_CONSEQUENCE_TIERS">
+                    <div class="attr variable">
+            <span class="name">VALID_CONSEQUENCE_TIERS</span>        =
+<span class="default_value">(&#39;routine&#39;, &#39;sensitive&#39;, &#39;critical&#39;)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VALID_CONSEQUENCE_TIERS"></a>
+    
+    
+
+                </section>
+                <section id="DEFAULT_STALENESS_BUDGETS">
+                    <div class="attr variable">
+            <span class="name">DEFAULT_STALENESS_BUDGETS</span><span class="annotation">: Dict[str, datetime.timedelta]</span>        =
+<input id="DEFAULT_STALENESS_BUDGETS-view-value" class="view-value-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
+            <label class="view-value-button pdoc-button" for="DEFAULT_STALENESS_BUDGETS-view-value"></label><span class="default_value">{&#39;routine&#39;: datetime.timedelta(days=30), &#39;sensitive&#39;: datetime.timedelta(days=1), &#39;critical&#39;: datetime.timedelta(seconds=3600)}</span>
+
+        
+    </div>
+    <a class="headerlink" href="#DEFAULT_STALENESS_BUDGETS"></a>
+    
+    
+
+                </section>
+                <section id="FreshnessVerdict">
+                    <div class="attr class">
+                    <div class="decorator decorator-dataclass">@dataclass(frozen=True)</div>
+
+    <span class="def">class</span>
+    <span class="name">FreshnessVerdict</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#FreshnessVerdict"></a>
+    
+            <div class="docstring"><p>Outcome of a bounded-staleness freshness evaluation.</p>
+
+<h6 id="attributes">Attributes:</h6>
+
+<ul>
+<li><strong>allow:</strong>  Whether the snapshot is fresh enough for the requested tier. This is
+the freshness judgement ONLY; a caller still denies on a set revocation
+bit (<code><a href="#verify_status">verify_status</a></code>) regardless of this verdict.</li>
+<li><strong>tier:</strong>  The consequence tier the decision was made against (after coercing an
+unknown tier to <code>critical</code>).</li>
+<li><strong>reason:</strong>  Human-readable explanation, suitable for an audit log.</li>
+<li><strong>staleness:</strong>  Age of the snapshot (now − validFrom), or None when there was no
+usable snapshot.</li>
+<li><strong>budget:</strong>  The staleness budget applied for <code><a href="#FreshnessVerdict.tier">tier</a></code>.</li>
+</ul>
+</div>
+
+
+                            <div id="FreshnessVerdict.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">FreshnessVerdict</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">allow</span><span class="p">:</span> <span class="nb">bool</span>,</span><span class="param">	<span class="n">tier</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">reason</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">staleness</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">timedelta</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">budget</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">timedelta</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#FreshnessVerdict.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="FreshnessVerdict.allow" class="classattr">
+                                <div class="attr variable">
+            <span class="name">allow</span><span class="annotation">: bool</span>
+
+        
+    </div>
+    <a class="headerlink" href="#FreshnessVerdict.allow"></a>
+    
+    
+
+                            </div>
+                            <div id="FreshnessVerdict.tier" class="classattr">
+                                <div class="attr variable">
+            <span class="name">tier</span><span class="annotation">: str</span>
+
+        
+    </div>
+    <a class="headerlink" href="#FreshnessVerdict.tier"></a>
+    
+    
+
+                            </div>
+                            <div id="FreshnessVerdict.reason" class="classattr">
+                                <div class="attr variable">
+            <span class="name">reason</span><span class="annotation">: str</span>
+
+        
+    </div>
+    <a class="headerlink" href="#FreshnessVerdict.reason"></a>
+    
+    
+
+                            </div>
+                            <div id="FreshnessVerdict.staleness" class="classattr">
+                                <div class="attr variable">
+            <span class="name">staleness</span><span class="annotation">: Optional[datetime.timedelta]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#FreshnessVerdict.staleness"></a>
+    
+    
+
+                            </div>
+                            <div id="FreshnessVerdict.budget" class="classattr">
+                                <div class="attr variable">
+            <span class="name">budget</span><span class="annotation">: Optional[datetime.timedelta]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#FreshnessVerdict.budget"></a>
+    
+    
+
+                            </div>
+                </section>
+                <section id="StatusList">
+                    <div class="attr class">
+                    <div class="decorator decorator-dataclass">@dataclass</div>
+
+    <span class="def">class</span>
+    <span class="name">StatusList</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#StatusList"></a>
+    
+            <div class="docstring"><p>An in-memory bitstring for credential status tracking.</p>
+
+<p>Each bit represents the status of one credential. A bit value of 0 is the
+default state (e.g., not revoked); a bit value of 1 indicates the status
+has been set (e.g., revoked, suspended, or message-bit-on).</p>
+
+<p>Bit ordering follows BitstringStatusList §4.2: bit at index <code>i</code> is
+stored at byte <code>i // 8</code>, with bit position <code>7 - (i % 8)</code> (most significant
+bit first within each byte).</p>
+
+<h6 id="attributes">Attributes:</h6>
+
+<ul>
+<li><strong>status_list_id:</strong>  Stable URL where the signed BitstringStatusListCredential
+is published (e.g., "https://issuer.example/status/3").</li>
+<li><strong>status_purpose:</strong>  One of "revocation", "suspension", "message".</li>
+<li><strong>length:</strong>  Bitstring length in bits. MUST be a multiple of 8 and at least
+DEFAULT_BITSTRING_LENGTH (131,072) per the specification.</li>
+</ul>
+
+<h6 id="example">Example:</h6>
+
+<blockquote>
+  <div class="pdoc-code codehilite">
+<pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">vouch</span><span class="w"> </span><span class="kn">import</span> <span class="n">StatusList</span>
+
+<span class="n">status</span> <span class="o">=</span> <span class="n">StatusList</span><span class="p">(</span><span class="s2">"https://status.example.com/lists/1"</span><span class="p">)</span>
+<span class="n">index</span> <span class="o">=</span> <span class="n">status</span><span class="o">.</span><span class="n">allocate_index</span><span class="p">()</span>
+<span class="n">status</span><span class="o">.</span><span class="n">revoke</span><span class="p">(</span><span class="n">index</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">status</span><span class="o">.</span><span class="n">is_set</span><span class="p">(</span><span class="n">index</span><span class="p">))</span>  <span class="c1"># True</span>
+</code></pre>
+  </div>
+</blockquote>
+</div>
+
+
+                            <div id="StatusList.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">StatusList</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">status_list_id</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">status_purpose</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'revocation'</span>,</span><span class="param">	<span class="n">length</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">131072</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#StatusList.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="StatusList.status_list_id" class="classattr">
+                                <div class="attr variable">
+            <span class="name">status_list_id</span><span class="annotation">: str</span>
+
+        
+    </div>
+    <a class="headerlink" href="#StatusList.status_list_id"></a>
+    
+    
+
+                            </div>
+                            <div id="StatusList.status_purpose" class="classattr">
+                                <div class="attr variable">
+            <span class="name">status_purpose</span><span class="annotation">: str</span>        =
+<span class="default_value">&#39;revocation&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#StatusList.status_purpose"></a>
+    
+    
+
+                            </div>
+                            <div id="StatusList.length" class="classattr">
+                                <div class="attr variable">
+            <span class="name">length</span><span class="annotation">: int</span>        =
+<span class="default_value">131072</span>
+
+        
+    </div>
+    <a class="headerlink" href="#StatusList.length"></a>
+    
+    
+
+                            </div>
+                            <div id="StatusList.allocate_index" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">allocate_index</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="nb">int</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#StatusList.allocate_index"></a>
+    
+            <div class="docstring"><p>Return the next unused index and advance the cursor.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>StatusListError:</strong>  if all indices in the list have been allocated.</li>
+</ul>
+</div>
+
+
+                            </div>
+                            <div id="StatusList.set_status" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">set_status</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">index</span><span class="p">:</span> <span class="nb">int</span>, </span><span class="param"><span class="n">value</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#StatusList.set_status"></a>
+    
+            <div class="docstring"><p>Set the bit at <code>index</code> to 1 (default) or 0 if value is False.</p>
+</div>
+
+
+                            </div>
+                            <div id="StatusList.get_status" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">get_status</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">index</span><span class="p">:</span> <span class="nb">int</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#StatusList.get_status"></a>
+    
+            <div class="docstring"><p>Return True if the bit at <code>index</code> is set.</p>
+</div>
+
+
+                            </div>
+                            <div id="StatusList.revoke" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">revoke</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">index</span><span class="p">:</span> <span class="nb">int</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#StatusList.revoke"></a>
+    
+            <div class="docstring"><p>Convenience wrapper for set_status(index, True).</p>
+</div>
+
+
+                            </div>
+                            <div id="StatusList.reinstate" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">reinstate</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">index</span><span class="p">:</span> <span class="nb">int</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#StatusList.reinstate"></a>
+    
+            <div class="docstring"><p>Convenience wrapper for set_status(index, False) (suspension only).</p>
+</div>
+
+
+                            </div>
+                            <div id="StatusList.is_set" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">is_set</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">index</span><span class="p">:</span> <span class="nb">int</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#StatusList.is_set"></a>
+    
+            <div class="docstring"><p>Convenience wrapper for get_status(index).</p>
+</div>
+
+
+                            </div>
+                            <div id="StatusList.encode" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">encode</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#StatusList.encode"></a>
+    
+            <div class="docstring"><p>Return the multibase (base64url, no pad) string of the gzip-compressed
+bitstring, per BitstringStatusList §4.2.</p>
+
+<p>The gzip header is written here byte for byte (no file name, mtime 0,
+XFL 2 for maximum compression, OS 255 "unknown") so the encoded output
+is the same across runs, Python versions and language implementations.</p>
+</div>
+
+
+                            </div>
+                            <div id="StatusList.decode" class="classattr">
+                                <div class="attr function">
+                    <div class="decorator decorator-classmethod">@classmethod</div>
+
+        <span class="def">def</span>
+        <span class="name">decode</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">cls</span>,</span><span class="param">	<span class="n">encoded</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">status_list_id</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">status_purpose</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'revocation'</span></span><span class="return-annotation">) -> <span class="n"><a href="#StatusList">StatusList</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#StatusList.decode"></a>
+    
+            <div class="docstring"><p>Reconstruct a StatusList from its multibase encoding.</p>
+
+<p>Caller is responsible for verifying the Data Integrity proof on the
+enclosing BitstringStatusListCredential BEFORE calling this method.</p>
+</div>
+
+
+                            </div>
+                            <div id="StatusList.to_state_dict" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">to_state_dict</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#StatusList.to_state_dict"></a>
+    
+            <div class="docstring"><p>Serialize the StatusList to a state dict suitable for persistence.</p>
+
+<p>The state dict carries everything needed to reconstruct the list,
+including <code>next_index</code> (which is NOT recoverable from the encoded
+bitstring alone). Issuers SHOULD persist this state after every
+revocation or allocation and reload it on startup to avoid
+re-allocating already-used indices.</p>
+
+<h6 id="returns">Returns:</h6>
+
+<blockquote>
+  <p>A JSON-serializable dict.</p>
+</blockquote>
+</div>
+
+
+                            </div>
+                            <div id="StatusList.from_state_dict" class="classattr">
+                                <div class="attr function">
+                    <div class="decorator decorator-classmethod">@classmethod</div>
+
+        <span class="def">def</span>
+        <span class="name">from_state_dict</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">cls</span>, </span><span class="param"><span class="n">state</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span></span><span class="return-annotation">) -> <span class="n"><a href="#StatusList">StatusList</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#StatusList.from_state_dict"></a>
+    
+            <div class="docstring"><p>Reconstruct a StatusList from a state dict produced by <code><a href="#StatusList.to_state_dict">to_state_dict</a></code>.</p>
+</div>
+
+
+                            </div>
+                </section>
+                <section id="StatusListError">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">StatusListError</span><wbr>(<span class="base">builtins.Exception</span>):
+
+        
+    </div>
+    <a class="headerlink" href="#StatusListError"></a>
+    
+            <div class="docstring"><p>Raised when a status list operation fails.</p>
+</div>
+
+
+                </section>
+                <section id="FilesystemStatusListStore">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">FilesystemStatusListStore</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#FilesystemStatusListStore"></a>
+    
+            <div class="docstring"><p>Reference filesystem-backed store for StatusList persistence.</p>
+
+<p>Reads and writes a state dict as JSON at the given path. Suitable for
+development, single-process issuers, and small deployments. Production
+deployments with multiple issuer instances SHOULD substitute a shared
+store (Redis, Postgres, S3, etc.) and use the same <code>to_state_dict</code> /
+<code>from_state_dict</code> API.</p>
+</div>
+
+
+                            <div id="FilesystemStatusListStore.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">FilesystemStatusListStore</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">path</span><span class="p">:</span> <span class="nb">str</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#FilesystemStatusListStore.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="FilesystemStatusListStore.path" class="classattr">
+                                <div class="attr variable">
+            <span class="name">path</span>
+
+        
+    </div>
+    <a class="headerlink" href="#FilesystemStatusListStore.path"></a>
+    
+    
+
+                            </div>
+                            <div id="FilesystemStatusListStore.save" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">save</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">status_list</span><span class="p">:</span> <span class="n"><a href="#StatusList">StatusList</a></span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#FilesystemStatusListStore.save"></a>
+    
+            <div class="docstring"><p>Persist the current state of <code>status_list</code> to the configured path.</p>
+
+<p>Writes atomically: the state goes to a temp file in the same
+directory, which is flushed to disk before it is renamed over the
+old file, and the directory is flushed after the rename. A crash at
+any point leaves either the old state or the new one, never a
+truncated file (which would let an issuer hand out used indices).</p>
+</div>
+
+
+                            </div>
+                            <div id="FilesystemStatusListStore.load" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">load</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="n"><a href="#StatusList">StatusList</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#FilesystemStatusListStore.load"></a>
+    
+            <div class="docstring"><p>Load a StatusList from the configured path.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>FileNotFoundError:</strong>  if no state file exists at the path.</li>
+<li><strong>StatusListError:</strong>  if the state file is malformed.</li>
+</ul>
+</div>
+
+
+                            </div>
+                </section>
+                <section id="build_status_list_credential">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">build_status_list_credential</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">issuer_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">status_list</span><span class="p">:</span> <span class="n"><a href="#StatusList">StatusList</a></span>,</span><span class="param">	<span class="n">credential_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">2592000</span>,</span><span class="param">	<span class="n">valid_from</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#build_status_list_credential"></a>
+    
+            <div class="docstring"><p>Construct an unsigned BitstringStatusListCredential VC per BitstringStatusList §4.</p>
+
+<p>The caller attaches a Data Integrity proof (via <code>data_integrity.build_proof</code>)
+before publishing the credential at the URL referenced by issued credentials.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>issuer_did:</strong>  Issuer DID (typically the same authority that issues
+credentials referencing this list).</li>
+<li><strong>status_list:</strong>  The StatusList to encode into the credentialSubject.</li>
+<li><strong>credential_id:</strong>  Optional <code>id</code> for the credential. Defaults to
+<code>status_list.status_list_id</code>.</li>
+<li><strong>valid_seconds:</strong>  Validity window for the status list credential itself.
+Defaults to 30 days.</li>
+<li><strong>valid_from:</strong>  Optional override for <code>validFrom</code>. Defaults to current UTC.</li>
+</ul>
+
+<h6 id="returns">Returns:</h6>
+
+<blockquote>
+  <p>A dict suitable for proof attachment.</p>
+</blockquote>
+
+<h6 id="example">Example:</h6>
+
+<blockquote>
+  <div class="pdoc-code codehilite">
+<pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">vouch</span><span class="w"> </span><span class="kn">import</span> <span class="n">StatusList</span><span class="p">,</span> <span class="n">build_status_list_credential</span>
+
+<span class="n">status</span> <span class="o">=</span> <span class="n">StatusList</span><span class="p">(</span><span class="s2">"https://status.example.com/lists/1"</span><span class="p">)</span>
+<span class="n">status</span><span class="o">.</span><span class="n">revoke</span><span class="p">(</span><span class="n">status</span><span class="o">.</span><span class="n">allocate_index</span><span class="p">())</span>
+<span class="n">credential</span> <span class="o">=</span> <span class="n">build_status_list_credential</span><span class="p">(</span><span class="n">issuer_did</span><span class="o">=</span><span class="s2">"did:web:issuer.example.com"</span><span class="p">,</span> <span class="n">status_list</span><span class="o">=</span><span class="n">status</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">credential</span><span class="p">[</span><span class="s2">"type"</span><span class="p">])</span>  <span class="c1"># ['VerifiableCredential', 'BitstringStatusListCredential']</span>
+</code></pre>
+  </div>
+</blockquote>
+</div>
+
+
+                </section>
+                <section id="build_status_list_entry">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">build_status_list_entry</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">status_list_credential</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">status_list_index</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">status_purpose</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'revocation'</span>,</span><span class="param">	<span class="n">entry_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#build_status_list_entry"></a>
+    
+            <div class="docstring"><p>Construct a <code>credentialStatus</code> entry for a Vouch Credential, referencing
+a specific bit index in a published BitstringStatusListCredential.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>status_list_credential:</strong>  URL of the published status list credential.</li>
+<li><strong>status_list_index:</strong>  Bit index for this credential within the list.</li>
+<li><strong>status_purpose:</strong>  One of "revocation", "suspension", "message".</li>
+<li><strong>entry_id:</strong>  Optional id for the entry. Defaults to
+"{status_list_credential}#{status_list_index}".</li>
+</ul>
+
+<h6 id="returns">Returns:</h6>
+
+<blockquote>
+  <p>A dict suitable for inclusion as <code>credentialStatus</code> on a Vouch Credential.</p>
+</blockquote>
+</div>
+
+
+                </section>
+                <section id="verify_status">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">verify_status</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">credential_status</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">status_list_credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#verify_status"></a>
+    
+            <div class="docstring"><p>Verify a credential's status by looking up its bit in a fetched status list credential.</p>
+
+<p>Returns True if the bit is set (e.g., the credential is revoked, suspended,
+or message-bit-on), False if the bit is in its default state.</p>
+
+<p>The caller MUST verify the Data Integrity proof on <code>status_list_credential</code>
+BEFORE calling this function. This function applies the strict profile
+and reads the bit only; it does not check the issuer's signature, the
+list's issuer or its validity window. <code><a href="#check_credential_status">check_credential_status()</a></code>
+does all of that, and is what a verifier should call.</p>
+
+<p>The strict profile: <code>statusListIndex</code> is a string matching
+<code>^(0|[1-9][0-9]*)$</code> inside the bitstring; <code>statusPurpose</code> is one of
+the defined purposes on both sides and the two match; the list's <code>type</code>
+is an array containing <code>BitstringStatusListCredential</code>; its <code>id</code>
+equals <code>statusListCredential</code>; and <code>encodedList</code> follows
+<code><a href="#decode_bitstring">decode_bitstring()</a></code>.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>StatusListError:</strong>  on any deviation from the profile.</li>
+</ul>
+
+<h6 id="example">Example:</h6>
+
+<blockquote>
+  <div class="pdoc-code codehilite">
+<pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">vouch</span><span class="w"> </span><span class="kn">import</span> <span class="n">StatusList</span><span class="p">,</span> <span class="n">build_status_list_credential</span><span class="p">,</span> <span class="n">verify_status</span>
+
+<span class="n">status</span> <span class="o">=</span> <span class="n">StatusList</span><span class="p">(</span><span class="s2">"https://status.example.com/lists/1"</span><span class="p">)</span>
+<span class="n">index</span> <span class="o">=</span> <span class="n">status</span><span class="o">.</span><span class="n">allocate_index</span><span class="p">()</span>
+<span class="n">status</span><span class="o">.</span><span class="n">revoke</span><span class="p">(</span><span class="n">index</span><span class="p">)</span>
+<span class="n">list_credential</span> <span class="o">=</span> <span class="n">build_status_list_credential</span><span class="p">(</span><span class="n">issuer_did</span><span class="o">=</span><span class="s2">"did:web:issuer.example.com"</span><span class="p">,</span> <span class="n">status_list</span><span class="o">=</span><span class="n">status</span><span class="p">)</span>
+<span class="n">entry</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"type"</span><span class="p">:</span> <span class="s2">"BitstringStatusListEntry"</span><span class="p">,</span> <span class="s2">"statusPurpose"</span><span class="p">:</span> <span class="s2">"revocation"</span><span class="p">,</span>
+         <span class="s2">"statusListIndex"</span><span class="p">:</span> <span class="nb">str</span><span class="p">(</span><span class="n">index</span><span class="p">),</span> <span class="s2">"statusListCredential"</span><span class="p">:</span> <span class="s2">"https://status.example.com/lists/1"</span><span class="p">}</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">verify_status</span><span class="p">(</span><span class="n">credential_status</span><span class="o">=</span><span class="n">entry</span><span class="p">,</span> <span class="n">status_list_credential</span><span class="o">=</span><span class="n">list_credential</span><span class="p">))</span>  <span class="c1"># True</span>
+</code></pre>
+  </div>
+</blockquote>
+</div>
+
+
+                </section>
+                <section id="evaluate_freshness">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">evaluate_freshness</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">tier</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">snapshot</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">budgets</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">datetime</span><span class="o">.</span><span class="n">timedelta</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#FreshnessVerdict">FreshnessVerdict</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#evaluate_freshness"></a>
+    
+            <div class="docstring"><p>Decide whether a locally-held revocation <code>snapshot</code> is fresh enough to
+authorize an action of the given consequence <code>tier</code>.</p>
+
+<p>This is the freshness gate of the DTN bounded-staleness procedure. It does
+NOT verify the snapshot's Data Integrity proof or the target revocation bit;
+the caller MUST do both first (<code>data_integrity.verify_proof</code> then
+<code><a href="#verify_status">verify_status</a></code>). This function judges only the snapshot's age against the
+tier budget, and fails closed on every ambiguous state.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>tier:</strong>  One of <code>routine</code>, <code>sensitive</code>, <code>critical</code>. An unknown tier is coerced
+to <code>critical</code> (fail-closed by default).</li>
+<li><strong>snapshot:</strong>  The fetched-at-last-contact <code>BitstringStatusListCredential</code> dict,
+whose <code>validFrom</code> is the freshness anchor. <code>None</code> means the verifier holds
+no revocation view at all. A snapshot past its own <code>validUntil</code>, dated
+after <code>now</code>, or with a malformed/missing <code>validFrom</code>, is treated as absent.</li>
+<li><strong>now:</strong>  Verifier's trusted clock, timezone-aware (a naive value raises
+<a href="../timefmt.html#ProtocolTimeError">vouch.timefmt.ProtocolTimeError</a>). Defaults to current UTC. A verifier
+without a trusted clock cannot compute staleness and SHOULD NOT rely on
+this gate for anything above <code>routine</code>.</li>
+<li><strong>budgets:</strong>  Optional per-tier staleness budgets overriding
+<code><a href="#DEFAULT_STALENESS_BUDGETS">DEFAULT_STALENESS_BUDGETS</a></code>. Missing tiers fall back to the default.</li>
+</ul>
+
+<h6 id="returns">Returns:</h6>
+
+<blockquote>
+  <p>A <code><a href="#FreshnessVerdict">FreshnessVerdict</a></code>. <code>allow</code> is True only when the snapshot is present,
+  usable, and within budget, OR when the tier is <code>routine</code> and no usable
+  snapshot exists.</p>
+</blockquote>
+
+<p>Decision table (snapshot present ≡ present AND usable):</p>
+
+<pre><code>bit set (checked by caller) → always DENY, independent of this gate
+snapshot present, age ≤ budget         → ALLOW
+snapshot present, age &gt; budget         → DENY (fail-closed)
+snapshot absent, tier == routine       → ALLOW
+snapshot absent, tier  &gt; routine       → DENY (fail-closed)
+</code></pre>
+</div>
+
+
+                </section>
+                <section id="evaluate_snapshot_freshness">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">evaluate_snapshot_freshness</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">tier</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">credential_status</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>,</span><span class="param">	<span class="n">snapshot</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>,</span><span class="param">	<span class="n">credential_issuer</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">budgets</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">datetime</span><span class="o">.</span><span class="n">timedelta</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="mi">30</span></span><span class="return-annotation">) -> <span class="n"><a href="#FreshnessVerdict">FreshnessVerdict</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#evaluate_snapshot_freshness"></a>
+    
+            <div class="docstring"><p>The verified bounded-staleness gate: signature, issuer, bit, then age.</p>
+
+<p>Use this instead of calling <code><a href="#evaluate_freshness">evaluate_freshness()</a></code> on a snapshot you
+have not checked. In order:</p>
+
+<ol>
+<li>The snapshot's signature must verify (<code><a href="#verify_status_list_signature">verify_status_list_signature()</a></code>
+with <code>key_resolver</code>) and its issuer must be <code>credential_issuer</code>, the
+issuer of the credential being checked. A snapshot that fails either is
+treated as no snapshot at all (so only <code>routine</code> can still be allowed),
+and the reason says why.</li>
+<li>When the credential carries a status entry (<code>credential_status</code>), its
+bit is read from the verified snapshot. A set bit always denies. An
+entry that does not fit the snapshot denies. Pass the credential's own
+<code>credentialStatus</code> here: with <code>credential_status</code> None no bit is
+read at all, so a revoked credential would be judged on snapshot age
+alone.</li>
+<li>The snapshot's age is judged by <code><a href="#evaluate_freshness">evaluate_freshness()</a></code>.</li>
+</ol>
+
+<p>A re-dated or edited snapshot no longer verifies, so it cannot buy itself
+freshness.</p>
+</div>
+
+
+                </section>
+    </main>
+</body>
+</html>

@@ -1,0 +1,3029 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="generator" content="pdoc 16.0.0"/>
+    <title>vouch.profiles.transport: Vouch Protocol Python API</title>
+            <link rel="icon" href="/favicon.ico"/>
+
+    <style>/*! * Bootstrap Reboot v5.0.0 (https://getbootstrap.com/) * Copyright 2011-2021 The Bootstrap Authors * Copyright 2011-2021 Twitter, Inc. * Licensed under MIT (https://github.com/twbs/bootstrap/blob/main/LICENSE) * Forked from Normalize.css, licensed MIT (https://github.com/necolas/normalize.css/blob/master/LICENSE.md) */*,::after,::before{box-sizing:border-box}@media (prefers-reduced-motion:no-preference){:root{scroll-behavior:smooth}}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,"Noto Sans","Liberation Sans",sans-serif,"Apple Color Emoji","Segoe UI Emoji","Segoe UI Symbol","Noto Color Emoji";font-size:1rem;font-weight:400;line-height:1.5;color:#212529;background-color:#fff;-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}hr{margin:1rem 0;color:inherit;background-color:currentColor;border:0;opacity:.25}hr:not([size]){height:1px}h1,h2,h3,h4,h5,h6{margin-top:0;margin-bottom:.5rem;font-weight:500;line-height:1.2}h1{font-size:calc(1.375rem + 1.5vw)}@media (min-width:1200px){h1{font-size:2.5rem}}h2{font-size:calc(1.325rem + .9vw)}@media (min-width:1200px){h2{font-size:2rem}}h3{font-size:calc(1.3rem + .6vw)}@media (min-width:1200px){h3{font-size:1.75rem}}h4{font-size:calc(1.275rem + .3vw)}@media (min-width:1200px){h4{font-size:1.5rem}}h5{font-size:1.25rem}h6{font-size:1rem}p{margin-top:0;margin-bottom:1rem}abbr[data-bs-original-title],abbr[title]{-webkit-text-decoration:underline dotted;text-decoration:underline dotted;cursor:help;-webkit-text-decoration-skip-ink:none;text-decoration-skip-ink:none}address{margin-bottom:1rem;font-style:normal;line-height:inherit}ol,ul{padding-left:2rem}dl,ol,ul{margin-top:0;margin-bottom:1rem}ol ol,ol ul,ul ol,ul ul{margin-bottom:0}dt{font-weight:700}dd{margin-bottom:.5rem;margin-left:0}blockquote{margin:0 0 1rem}b,strong{font-weight:bolder}small{font-size:.875em}mark{padding:.2em;background-color:#fcf8e3}sub,sup{position:relative;font-size:.75em;line-height:0;vertical-align:baseline}sub{bottom:-.25em}sup{top:-.5em}a{color:#0d6efd;text-decoration:underline}a:hover{color:#0a58ca}a:not([href]):not([class]),a:not([href]):not([class]):hover{color:inherit;text-decoration:none}code,kbd,pre,samp{font-family:SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono","Courier New",monospace;font-size:1em;direction:ltr;unicode-bidi:bidi-override}pre{display:block;margin-top:0;margin-bottom:1rem;overflow:auto;font-size:.875em}pre code{font-size:inherit;color:inherit;word-break:normal}code{font-size:.875em;color:#d63384;word-wrap:break-word}a>code{color:inherit}kbd{padding:.2rem .4rem;font-size:.875em;color:#fff;background-color:#212529;border-radius:.2rem}kbd kbd{padding:0;font-size:1em;font-weight:700}figure{margin:0 0 1rem}img,svg{vertical-align:middle}table{caption-side:bottom;border-collapse:collapse}caption{padding-top:.5rem;padding-bottom:.5rem;color:#6c757d;text-align:left}th{text-align:inherit;text-align:-webkit-match-parent}tbody,td,tfoot,th,thead,tr{border-color:inherit;border-style:solid;border-width:0}label{display:inline-block}button{border-radius:0}button:focus:not(:focus-visible){outline:0}button,input,optgroup,select,textarea{margin:0;font-family:inherit;font-size:inherit;line-height:inherit}button,select{text-transform:none}[role=button]{cursor:pointer}select{word-wrap:normal}select:disabled{opacity:1}[list]::-webkit-calendar-picker-indicator{display:none}[type=button],[type=reset],[type=submit],button{-webkit-appearance:button}[type=button]:not(:disabled),[type=reset]:not(:disabled),[type=submit]:not(:disabled),button:not(:disabled){cursor:pointer}::-moz-focus-inner{padding:0;border-style:none}textarea{resize:vertical}fieldset{min-width:0;padding:0;margin:0;border:0}legend{float:left;width:100%;padding:0;margin-bottom:.5rem;font-size:calc(1.275rem + .3vw);line-height:inherit}@media (min-width:1200px){legend{font-size:1.5rem}}legend+*{clear:left}::-webkit-datetime-edit-day-field,::-webkit-datetime-edit-fields-wrapper,::-webkit-datetime-edit-hour-field,::-webkit-datetime-edit-minute,::-webkit-datetime-edit-month-field,::-webkit-datetime-edit-text,::-webkit-datetime-edit-year-field{padding:0}::-webkit-inner-spin-button{height:auto}[type=search]{outline-offset:-2px;-webkit-appearance:textfield}::-webkit-search-decoration{-webkit-appearance:none}::-webkit-color-swatch-wrapper{padding:0}::file-selector-button{font:inherit}::-webkit-file-upload-button{font:inherit;-webkit-appearance:button}output{display:inline-block}iframe{border:0}summary{display:list-item;cursor:pointer}progress{vertical-align:baseline}[hidden]{display:none!important}</style>
+    <style>/*! syntax-highlighting.css */pre{line-height:125%;}span.linenos{color:inherit; background-color:transparent; padding-left:5px; padding-right:20px;}.pdoc-code .hll{background-color:#ffffcc}.pdoc-code{background:#f8f8f8;}.pdoc-code .c{color:#3D7B7B; font-style:italic}.pdoc-code .err{border:1px solid #FF0000}.pdoc-code .k{color:#008000; font-weight:bold}.pdoc-code .o{color:#666666}.pdoc-code .ch{color:#3D7B7B; font-style:italic}.pdoc-code .cm{color:#3D7B7B; font-style:italic}.pdoc-code .cp{color:#9C6500}.pdoc-code .cpf{color:#3D7B7B; font-style:italic}.pdoc-code .c1{color:#3D7B7B; font-style:italic}.pdoc-code .cs{color:#3D7B7B; font-style:italic}.pdoc-code .gd{color:#A00000}.pdoc-code .ge{font-style:italic}.pdoc-code .gr{color:#E40000}.pdoc-code .gh{color:#000080; font-weight:bold}.pdoc-code .gi{color:#008400}.pdoc-code .go{color:#717171}.pdoc-code .gp{color:#000080; font-weight:bold}.pdoc-code .gs{font-weight:bold}.pdoc-code .gu{color:#800080; font-weight:bold}.pdoc-code .gt{color:#0044DD}.pdoc-code .kc{color:#008000; font-weight:bold}.pdoc-code .kd{color:#008000; font-weight:bold}.pdoc-code .kn{color:#008000; font-weight:bold}.pdoc-code .kp{color:#008000}.pdoc-code .kr{color:#008000; font-weight:bold}.pdoc-code .kt{color:#B00040}.pdoc-code .m{color:#666666}.pdoc-code .s{color:#BA2121}.pdoc-code .na{color:#687822}.pdoc-code .nb{color:#008000}.pdoc-code .nc{color:#0000FF; font-weight:bold}.pdoc-code .no{color:#880000}.pdoc-code .nd{color:#AA22FF}.pdoc-code .ni{color:#717171; font-weight:bold}.pdoc-code .ne{color:#CB3F38; font-weight:bold}.pdoc-code .nf{color:#0000FF}.pdoc-code .nl{color:#767600}.pdoc-code .nn{color:#0000FF; font-weight:bold}.pdoc-code .nt{color:#008000; font-weight:bold}.pdoc-code .nv{color:#19177C}.pdoc-code .ow{color:#AA22FF; font-weight:bold}.pdoc-code .w{color:#bbbbbb}.pdoc-code .mb{color:#666666}.pdoc-code .mf{color:#666666}.pdoc-code .mh{color:#666666}.pdoc-code .mi{color:#666666}.pdoc-code .mo{color:#666666}.pdoc-code .sa{color:#BA2121}.pdoc-code .sb{color:#BA2121}.pdoc-code .sc{color:#BA2121}.pdoc-code .dl{color:#BA2121}.pdoc-code .sd{color:#BA2121; font-style:italic}.pdoc-code .s2{color:#BA2121}.pdoc-code .se{color:#AA5D1F; font-weight:bold}.pdoc-code .sh{color:#BA2121}.pdoc-code .si{color:#A45A77; font-weight:bold}.pdoc-code .sx{color:#008000}.pdoc-code .sr{color:#A45A77}.pdoc-code .s1{color:#BA2121}.pdoc-code .ss{color:#19177C}.pdoc-code .bp{color:#008000}.pdoc-code .fm{color:#0000FF}.pdoc-code .vc{color:#19177C}.pdoc-code .vg{color:#19177C}.pdoc-code .vi{color:#19177C}.pdoc-code .vm{color:#19177C}.pdoc-code .il{color:#666666}</style>
+    <style>/*! theme.css */:root{--pdoc-background:#fff;}.pdoc{--text:#212529;--muted:#6c757d;--link:#3660a5;--link-hover:#1659c5;--code:#f8f8f8;--active:#fff598;--accent:#eee;--accent2:#c1c1c1;--nav-hover:rgba(255, 255, 255, 0.5);--name:#0066BB;--def:#008800;--annotation:#007020;}</style>
+    <style>/*! layout.css */html, body{width:100%;height:100%;}html, main{scroll-behavior:smooth;}body{background-color:var(--pdoc-background);}@media (max-width:769px){#navtoggle{cursor:pointer;position:absolute;width:50px;height:40px;top:1rem;right:1rem;border-color:var(--text);color:var(--text);display:flex;opacity:0.8;z-index:999;}#navtoggle:hover{opacity:1;}#togglestate + div{display:none;}#togglestate:checked + div{display:inherit;}main, header{padding:2rem 3vw;}header + main{margin-top:-3rem;}.git-button{display:none !important;}nav input[type="search"]{max-width:77%;}nav input[type="search"]:first-child{margin-top:-6px;}nav input[type="search"]:valid ~ *{display:none !important;}}@media (min-width:770px){:root{--sidebar-width:clamp(12.5rem, 28vw, 22rem);}nav{position:fixed;overflow:auto;height:100vh;width:var(--sidebar-width);}main, header{padding:3rem 2rem 3rem calc(var(--sidebar-width) + 3rem);width:calc(54rem + var(--sidebar-width));max-width:100%;}header + main{margin-top:-4rem;}#navtoggle{display:none;}}#togglestate{position:absolute;height:0;opacity:0;}nav.pdoc{--pad:clamp(0.5rem, 2vw, 1.75rem);--indent:1.5rem;background-color:var(--accent);border-right:1px solid var(--accent2);box-shadow:0 0 20px rgba(50, 50, 50, .2) inset;padding:0 0 0 var(--pad);overflow-wrap:anywhere;scrollbar-width:thin; scrollbar-color:var(--accent2) transparent; z-index:1}nav.pdoc::-webkit-scrollbar{width:.4rem; }nav.pdoc::-webkit-scrollbar-thumb{background-color:var(--accent2); }nav.pdoc > div{padding:var(--pad) 0;}nav.pdoc .module-list-button{display:inline-flex;align-items:center;color:var(--text);border-color:var(--muted);margin-bottom:1rem;}nav.pdoc .module-list-button:hover{border-color:var(--text);}nav.pdoc input[type=search]{display:block;outline-offset:0;width:calc(100% - var(--pad));}nav.pdoc .logo{max-width:calc(100% - var(--pad));max-height:35vh;display:block;margin:0 auto 1rem;transform:translate(calc(-.5 * var(--pad)), 0);}nav.pdoc ul{list-style:none;padding-left:0;}nav.pdoc > div > ul{margin-left:calc(0px - var(--pad));}nav.pdoc li a{padding:.2rem 0 .2rem calc(var(--pad) + var(--indent));}nav.pdoc > div > ul > li > a{padding-left:var(--pad);}nav.pdoc li{transition:all 100ms;}nav.pdoc li:hover{background-color:var(--nav-hover);}nav.pdoc a, nav.pdoc a:hover{color:var(--text);}nav.pdoc a{display:block;}nav.pdoc > h2:first-of-type{margin-top:1.5rem;}nav.pdoc .class:before{content:"class ";color:var(--muted);}nav.pdoc .function:after{content:"()";color:var(--muted);}nav.pdoc footer:before{content:"";display:block;width:calc(100% - var(--pad));border-top:solid var(--accent2) 1px;margin-top:1.5rem;padding-top:.5rem;}nav.pdoc footer{font-size:small;}</style>
+    <style>/*! content.css */.pdoc{color:var(--text);box-sizing:border-box;line-height:1.5;background:none;}.pdoc .pdoc-button{cursor:pointer;display:inline-block;border:solid black 1px;border-radius:2px;font-size:.75rem;padding:calc(0.5em - 1px) 1em;transition:100ms all;}.pdoc .alert{padding:1rem 1rem 1rem calc(1.5rem + 24px);border:1px solid transparent;border-radius:.25rem;background-repeat:no-repeat;background-position:.75rem center;margin-bottom:1rem;}.pdoc .alert > em{display:none;}.pdoc .alert > *:last-child{margin-bottom:0;}.pdoc .alert.note{color:#084298;background-color:#cfe2ff;border-color:#b6d4fe;background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%23084298%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cpath%20d%3D%22M8%2016A8%208%200%201%200%208%200a8%208%200%200%200%200%2016zm.93-9.412-1%204.705c-.07.34.029.533.304.533.194%200%20.487-.07.686-.246l-.088.416c-.287.346-.92.598-1.465.598-.703%200-1.002-.422-.808-1.319l.738-3.468c.064-.293.006-.399-.287-.47l-.451-.081.082-.381%202.29-.287zM8%205.5a1%201%200%201%201%200-2%201%201%200%200%201%200%202z%22/%3E%3C/svg%3E");}.pdoc .alert.tip{color:#0a3622;background-color:#d1e7dd;border-color:#a3cfbb;background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%230a3622%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cpath%20d%3D%22M2%206a6%206%200%201%201%2010.174%204.31c-.203.196-.359.4-.453.619l-.762%201.769A.5.5%200%200%201%2010.5%2013a.5.5%200%200%201%200%201%20.5.5%200%200%201%200%201l-.224.447a1%201%200%200%201-.894.553H6.618a1%201%200%200%201-.894-.553L5.5%2015a.5.5%200%200%201%200-1%20.5.5%200%200%201%200-1%20.5.5%200%200%201-.46-.302l-.761-1.77a2%202%200%200%200-.453-.618A5.98%205.98%200%200%201%202%206m6-5a5%205%200%200%200-3.479%208.592c.263.254.514.564.676.941L5.83%2012h4.342l.632-1.467c.162-.377.413-.687.676-.941A5%205%200%200%200%208%201%22/%3E%3C/svg%3E");}.pdoc .alert.important{color:#055160;background-color:#cff4fc;border-color:#9eeaf9;background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%23055160%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cpath%20d%3D%22M2%200a2%202%200%200%200-2%202v12a2%202%200%200%200%202%202h12a2%202%200%200%200%202-2V2a2%202%200%200%200-2-2zm6%204c.535%200%20.954.462.9.995l-.35%203.507a.552.552%200%200%201-1.1%200L7.1%204.995A.905.905%200%200%201%208%204m.002%206a1%201%200%201%201%200%202%201%201%200%200%201%200-2%22/%3E%3C/svg%3E");}.pdoc .alert.warning{color:#664d03;background-color:#fff3cd;border-color:#ffecb5;background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%23664d03%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cpath%20d%3D%22M8.982%201.566a1.13%201.13%200%200%200-1.96%200L.165%2013.233c-.457.778.091%201.767.98%201.767h13.713c.889%200%201.438-.99.98-1.767L8.982%201.566zM8%205c.535%200%20.954.462.9.995l-.35%203.507a.552.552%200%200%201-1.1%200L7.1%205.995A.905.905%200%200%201%208%205zm.002%206a1%201%200%201%201%200%202%201%201%200%200%201%200-2z%22/%3E%3C/svg%3E");}.pdoc .alert.caution{color:#842029;background-color:#f8d7da;border-color:#f5c2c7;background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%23842029%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cpath%20d%3D%22M11.46.146A.5.5%200%200%200%2011.107%200H4.893a.5.5%200%200%200-.353.146L.146%204.54A.5.5%200%200%200%200%204.893v6.214a.5.5%200%200%200%20.146.353l4.394%204.394a.5.5%200%200%200%20.353.146h6.214a.5.5%200%200%200%20.353-.146l4.394-4.394a.5.5%200%200%200%20.146-.353V4.893a.5.5%200%200%200-.146-.353zM8%204c.535%200%20.954.462.9.995l-.35%203.507a.552.552%200%200%201-1.1%200L7.1%204.995A.905.905%200%200%201%208%204m.002%206a1%201%200%201%201%200%202%201%201%200%200%201%200-2%22/%3E%3C/svg%3E");}.pdoc .alert.danger{color:#842029;background-color:#f8d7da;border-color:#f5c2c7;background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%23842029%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cpath%20d%3D%22M5.52.359A.5.5%200%200%201%206%200h4a.5.5%200%200%201%20.474.658L8.694%206H12.5a.5.5%200%200%201%20.395.807l-7%209a.5.5%200%200%201-.873-.454L6.823%209.5H3.5a.5.5%200%200%201-.48-.641l2.5-8.5z%22/%3E%3C/svg%3E");}.pdoc .visually-hidden{position:absolute !important;width:1px !important;height:1px !important;padding:0 !important;margin:-1px !important;overflow:hidden !important;clip:rect(0, 0, 0, 0) !important;white-space:nowrap !important;border:0 !important;}.pdoc h1, .pdoc h2, .pdoc h3{font-weight:300;margin:.3em 0;padding:.2em 0;}.pdoc > section:not(.module-info) h1{font-size:1.5rem;font-weight:500;}.pdoc > section:not(.module-info) h2{font-size:1.4rem;font-weight:500;}.pdoc > section:not(.module-info) h3{font-size:1.3rem;font-weight:500;}.pdoc > section:not(.module-info) h4{font-size:1.2rem;}.pdoc > section:not(.module-info) h5{font-size:1.1rem;}.pdoc a{text-decoration:none;color:var(--link);}.pdoc a:hover{color:var(--link-hover);}.pdoc blockquote{margin-left:2rem;}.pdoc pre{border-top:1px solid var(--accent2);border-bottom:1px solid var(--accent2);margin-top:0;margin-bottom:1em;padding:.5rem 0 .5rem .5rem;overflow-x:auto;background-color:var(--code);}.pdoc code{color:var(--text);padding:.2em .4em;margin:0;font-size:85%;background-color:var(--accent);border-radius:6px;}.pdoc a > code{color:inherit;}.pdoc pre > code{display:inline-block;font-size:inherit;background:none;border:none;padding:0;}.pdoc > section:not(.module-info){margin-bottom:1.5rem;}.pdoc .modulename{margin-top:0;font-weight:bold;}.pdoc .modulename a{color:var(--link);transition:100ms all;}.pdoc .git-button{float:right;border:solid var(--link) 1px;}.pdoc .git-button:hover{background-color:var(--link);color:var(--pdoc-background);}.view-source-toggle-state,.view-source-toggle-state ~ .pdoc-code{display:none;}.view-source-toggle-state:checked ~ .pdoc-code{display:block;}.view-source-button{display:inline-block;float:right;font-size:.75rem;line-height:1.5rem;color:var(--muted);padding:0 .4rem 0 1.3rem;cursor:pointer;text-indent:-2px;}.view-source-button > span{visibility:hidden;}.module-info .view-source-button{float:none;display:flex;justify-content:flex-end;margin:-1.2rem .4rem -.2rem 0;}.view-source-button::before{position:absolute;content:"View Source";display:list-item;list-style-type:disclosure-closed;}.view-source-toggle-state:checked ~ .attr .view-source-button::before,.view-source-toggle-state:checked ~ .view-source-button::before{list-style-type:disclosure-open;}.pdoc .docstring{margin-bottom:1.5rem;}.pdoc section:not(.module-info) .docstring{margin-left:clamp(0rem, 5vw - 2rem, 1rem);}.pdoc .docstring .pdoc-code{margin-left:1em;margin-right:1em;}.pdoc h1:target,.pdoc h2:target,.pdoc h3:target,.pdoc h4:target,.pdoc h5:target,.pdoc h6:target,.pdoc .pdoc-code > pre > span:target{background-color:var(--active);box-shadow:-1rem 0 0 0 var(--active);}.pdoc .pdoc-code > pre > span:target{display:block;}.pdoc div:target > .attr,.pdoc section:target > .attr,.pdoc dd:target > a{background-color:var(--active);}.pdoc *{scroll-margin:2rem;}.pdoc .pdoc-code .linenos{user-select:none;}.pdoc .attr:hover{filter:contrast(0.95);}.pdoc section, .pdoc .classattr{position:relative;}.pdoc .headerlink{--width:clamp(1rem, 3vw, 2rem);position:absolute;top:0;left:calc(0rem - var(--width));transition:all 100ms ease-in-out;opacity:0;}.pdoc .headerlink::before{content:"#";display:block;text-align:center;width:var(--width);height:2.3rem;line-height:2.3rem;font-size:1.5rem;}.pdoc .attr:hover ~ .headerlink,.pdoc *:target > .headerlink,.pdoc .headerlink:hover{opacity:1;}.pdoc .attr{display:block;margin:.5rem 0 .5rem;padding:.4rem .4rem .4rem 1rem;background-color:var(--accent);overflow-x:auto;}.pdoc .classattr{margin-left:2rem;}.pdoc .decorator-deprecated{color:#842029;}.pdoc .decorator-deprecated ~ span{filter:grayscale(1) opacity(0.8);}.pdoc .name{color:var(--name);font-weight:bold;}.pdoc .def{color:var(--def);font-weight:bold;}.pdoc .signature{background-color:transparent;}.pdoc .param, .pdoc .return-annotation{white-space:pre;}.pdoc .signature.multiline .param{display:block;}.pdoc .signature.condensed .param{display:inline-block;}.pdoc .annotation{color:var(--annotation);}.pdoc .view-value-toggle-state,.pdoc .view-value-toggle-state ~ .default_value{display:none;}.pdoc .view-value-toggle-state:checked ~ .default_value{display:inherit;}.pdoc .view-value-button{font-size:.5rem;vertical-align:middle;border-style:dashed;margin-top:-0.1rem;}.pdoc .view-value-button:hover{background:white;}.pdoc .view-value-button::before{content:"show";text-align:center;width:2.2em;display:inline-block;}.pdoc .view-value-toggle-state:checked ~ .view-value-button::before{content:"hide";}.pdoc .inherited{margin-left:2rem;}.pdoc .inherited dt{font-weight:700;}.pdoc .inherited dt, .pdoc .inherited dd{display:inline;margin-left:0;margin-bottom:.5rem;}.pdoc .inherited dd:not(:last-child):after{content:", ";}.pdoc .inherited .class:before{content:"class ";}.pdoc .inherited .function a:after{content:"()";}.pdoc .search-result .docstring{overflow:auto;max-height:25vh;}.pdoc .search-result.focused > .attr{background-color:var(--active);}.pdoc .attribution{margin-top:2rem;display:block;opacity:0.5;transition:all 200ms;filter:grayscale(100%);}.pdoc .attribution:hover{opacity:1;filter:grayscale(0%);}.pdoc .attribution img{margin-left:5px;height:27px;vertical-align:bottom;width:50px;transition:all 200ms;}.pdoc table{display:block;width:max-content;max-width:100%;overflow:auto;margin-bottom:1rem;}.pdoc table th{font-weight:600;}.pdoc table th, .pdoc table td{padding:6px 13px;border:1px solid var(--accent2);}</style>
+    <style>/*! custom.css */</style></head>
+<body>
+    <nav class="pdoc">
+        <label id="navtoggle" for="togglestate" class="pdoc-button"><svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30'><path stroke-linecap='round' stroke="currentColor" stroke-miterlimit='10' stroke-width='2' d='M4 7h22M4 15h22M4 23h22'/></svg></label>
+        <input id="togglestate" type="checkbox" aria-hidden="true" tabindex="-1">
+        <div>            <a class="pdoc-button module-list-button" href="../profiles.html">
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-box-arrow-in-left" viewBox="0 0 16 16">
+  <path fill-rule="evenodd" d="M10 3.5a.5.5 0 0 0-.5-.5h-8a.5.5 0 0 0-.5.5v9a.5.5 0 0 0 .5.5h8a.5.5 0 0 0 .5-.5v-2a.5.5 0 0 1 1 0v2A1.5 1.5 0 0 1 9.5 14h-8A1.5 1.5 0 0 1 0 12.5v-9A1.5 1.5 0 0 1 1.5 2h8A1.5 1.5 0 0 1 11 3.5v2a.5.5 0 0 1-1 0v-2z"/>
+  <path fill-rule="evenodd" d="M4.146 8.354a.5.5 0 0 1 0-.708l3-3a.5.5 0 1 1 .708.708L5.707 7.5H14.5a.5.5 0 0 1 0 1H5.707l2.147 2.146a.5.5 0 0 1-.708.708l-3-3z"/>
+</svg>                &nbsp;vouch.profiles</a>
+
+    <a class="pdoc-button" href="/reference/">Vouch Protocol developer reference</a>
+    
+
+
+
+
+            <h2>API Documentation</h2>
+                <ul class="memberlist">
+            <li>
+                    <a class="class" href="#Transport">Transport</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="variable" href="#Transport.name">name</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#Transport.can_route">can_route</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#Transport.resolve">resolve</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#Transport.send">send</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#Transport.close">close</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#TransportManager">TransportManager</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#TransportManager.__init__">TransportManager</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#TransportManager.default">default</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#TransportManager.transports">transports</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#TransportManager.dispatch">dispatch</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#TransportManager.close">close</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#PeerAddress">PeerAddress</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#PeerAddress.__init__">PeerAddress</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#PeerAddress.did">did</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#PeerAddress.transport">transport</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#PeerAddress.locator">locator</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#PeerAddress.verified">verified</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#PeerAddress.metadata">metadata</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#DeliveryResult">DeliveryResult</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#DeliveryResult.__init__">DeliveryResult</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#DeliveryResult.ok">ok</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#DeliveryResult.transport">transport</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#DeliveryResult.peer">peer</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#DeliveryResult.envelope_id">envelope_id</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#DeliveryResult.response">response</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#DeliveryResult.attempts">attempts</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#TransportError">TransportError</a>
+                            <ul class="memberlist">
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#TransportUnavailable">TransportUnavailable</a>
+                            <ul class="memberlist">
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#PayloadIntegrityError">PayloadIntegrityError</a>
+                            <ul class="memberlist">
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#VouchEnvelope">VouchEnvelope</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#VouchEnvelope.__init__">VouchEnvelope</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#VouchEnvelope.to_did">to_did</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#VouchEnvelope.from_did">from_did</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#VouchEnvelope.payload">payload</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#VouchEnvelope.attestations">attestations</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#VouchEnvelope.provenance">provenance</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#VouchEnvelope.created">created</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#VouchEnvelope.envelope_id">envelope_id</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#VouchEnvelope.content_type">content_type</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#VouchEnvelope.sealed_digest">sealed_digest</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#VouchEnvelope.content_digest">content_digest</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#VouchEnvelope.verify_integrity">verify_integrity</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#VouchEnvelope.to_wire">to_wire</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#VouchEnvelope.from_wire">from_wire</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="function" href="#build_envelope">build_envelope</a>
+            </li>
+            <li>
+                    <a class="variable" href="#ENVELOPE_VERSION">ENVELOPE_VERSION</a>
+            </li>
+            <li>
+                    <a class="variable" href="#ENVELOPE_CONTENT_TYPE">ENVELOPE_CONTENT_TYPE</a>
+            </li>
+            <li>
+                    <a class="class" href="#UdnaTransport">UdnaTransport</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#UdnaTransport.__init__">UdnaTransport</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#UdnaTransport.name">name</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#UdnaTransport.facet">facet</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#UdnaTransport.from_sdk">from_sdk</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#UdnaTransport.is_active">is_active</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#UdnaTransport.generate_did">generate_did</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#UdnaTransport.generate_did_from_raw">generate_did_from_raw</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#UdnaTransport.generate_did_via_sdk">generate_did_via_sdk</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#UdnaTransport.verify_udna_address">verify_udna_address</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#UdnaTransport.address_for">address_for</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#UdnaTransport.can_route">can_route</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#UdnaTransport.resolve">resolve</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#UdnaTransport.send">send</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#UdnaTransport.close">close</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#UdnaNode">UdnaNode</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#UdnaNode.__init__">UdnaNode</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#UdnaNode.resolve">resolve</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#UdnaNode.send_secure">send_secure</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#UdnaNode.close">close</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#UdnaChannel">UdnaChannel</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#UdnaChannel.__init__">UdnaChannel</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#UdnaChannel.reachable">reachable</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#UdnaChannel.exchange">exchange</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#UdnaChannel.close">close</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#SirrayaUdnaNode">SirrayaUdnaNode</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#SirrayaUdnaNode.__init__">SirrayaUdnaNode</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#SirrayaUdnaNode.handshake_verified">handshake_verified</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#SirrayaUdnaNode.resolve">resolve</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#SirrayaUdnaNode.send_secure">send_secure</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#SirrayaUdnaNode.close">close</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="function" href="#udna_address">udna_address</a>
+            </li>
+            <li>
+                    <a class="variable" href="#DEFAULT_FACET">DEFAULT_FACET</a>
+            </li>
+            <li>
+                    <a class="variable" href="#FACET_CONTROL">FACET_CONTROL</a>
+            </li>
+            <li>
+                    <a class="variable" href="#FACET_MESSAGING">FACET_MESSAGING</a>
+            </li>
+            <li>
+                    <a class="variable" href="#FACET_TELEMETRY">FACET_TELEMETRY</a>
+            </li>
+            <li>
+                    <a class="class" href="#HttpTransport">HttpTransport</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#HttpTransport.__init__">HttpTransport</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#HttpTransport.name">name</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#HttpTransport.timeout">timeout</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#HttpTransport.verify_ssl">verify_ssl</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#HttpTransport.can_route">can_route</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#HttpTransport.resolve">resolve</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#HttpTransport.send">send</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#HttpTransport.close">close</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#RouteRecord">RouteRecord</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#RouteRecord.__init__">RouteRecord</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#RouteRecord.did">did</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#RouteRecord.endpoint">endpoint</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#RouteRecord.facet">facet</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#RouteRecord.expires">expires</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#RouteRecord.nonce">nonce</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#RouteRecord.signature">signature</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#RouteRecord.seq">seq</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#RouteRecord.to_wire">to_wire</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#RouteRecord.from_wire">from_wire</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#RouteRecord.is_expired">is_expired</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#RouteRecord.verify">verify</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="function" href="#build_route_record">build_route_record</a>
+            </li>
+            <li>
+                    <a class="function" href="#route_fingerprint">route_fingerprint</a>
+            </li>
+            <li>
+                    <a class="class" href="#RendezvousRegistry">RendezvousRegistry</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#RendezvousRegistry.__init__">RendezvousRegistry</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#RendezvousRegistry.held_bytes">held_bytes</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#RendezvousRegistry.purge_expired">purge_expired</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#RendezvousRegistry.announce">announce</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#RendezvousRegistry.resolve">resolve</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#RendezvousRegistry.get">get</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#RendezvousFullError">RendezvousFullError</a>
+                            <ul class="memberlist">
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#RendezvousRateLimitError">RendezvousRateLimitError</a>
+                            <ul class="memberlist">
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#RendezvousChannel">RendezvousChannel</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#RendezvousChannel.__init__">RendezvousChannel</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#RendezvousChannel.register_inbox">register_inbox</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#RendezvousChannel.reachable">reachable</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#RendezvousChannel.exchange">exchange</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#RendezvousChannel.close">close</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="variable" href="#ROUTE_RECORD_TYPE">ROUTE_RECORD_TYPE</a>
+            </li>
+            <li>
+                    <a class="class" href="#RendezvousService">RendezvousService</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#RendezvousService.__init__">RendezvousService</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#RendezvousService.registry">registry</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#RendezvousService.put">put</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#RendezvousService.get">get</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="function" href="#build_rendezvous_app">build_rendezvous_app</a>
+            </li>
+            <li>
+                    <a class="class" href="#HttpRendezvousResolver">HttpRendezvousResolver</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#HttpRendezvousResolver.__init__">HttpRendezvousResolver</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#HttpRendezvousResolver.announce">announce</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#HttpRendezvousResolver.resolve">resolve</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#HttpRendezvousResolver.resolve_record">resolve_record</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#HttpRendezvousResolver.close">close</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#HttpRendezvousChannel">HttpRendezvousChannel</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#HttpRendezvousChannel.__init__">HttpRendezvousChannel</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#HttpRendezvousChannel.reachable">reachable</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#HttpRendezvousChannel.exchange">exchange</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#HttpRendezvousChannel.close">close</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="function" href="#is_did_key">is_did_key</a>
+            </li>
+            <li>
+                    <a class="function" href="#did_key_from_ed25519_public">did_key_from_ed25519_public</a>
+            </li>
+            <li>
+                    <a class="function" href="#did_key_from_public_jwk">did_key_from_public_jwk</a>
+            </li>
+            <li>
+                    <a class="function" href="#ed25519_public_from_did_key">ed25519_public_from_did_key</a>
+            </li>
+    </ul>
+
+
+            <footer>Vouch Protocol Python API</footer>
+
+        <a class="attribution" title="pdoc: Python API documentation generator" href="https://pdoc.dev" target="_blank">
+            built with <span class="visually-hidden">pdoc</span><img
+                alt="pdoc logo"
+                src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20role%3D%22img%22%20aria-label%3D%22pdoc%20logo%22%20width%3D%22300%22%20height%3D%22160%22%20viewBox%3D%220%200%20150%2080%22%3E%3Ctitle%3Epdoc%3C/title%3E%3Cpath%20d%3D%22M132.316%2048.886c.276-4.679%202.342-6.698%204.409-7.982s4.27-1.165%206.751-1.055c1.586.07%203.044.156%204.222-.482%201.142-.619%202.026-1.932%202.162-3.739.268-3.576-1.929-5.368-5.006-5.551s-7.599.524-10.517%201.606c-4.455%201.652-8.588%206.606-9.552%208.992s-2.342%206.193-1.745%2010.873%202.664%209.221%205.878%2011.79%205.878%203.808%2010.103%204.312%203.444.229%206.062.229%205.006-2.202%204.914-4.909-2.296-5.001-4.501-4.863-3.077.505-5.281.229-7.715-2.064-7.899-9.451z%22%20fill%3D%22%23198754%22/%3E%3Ccircle%20cx%3D%22101.504%22%20cy%3D%2248.943%22%20r%3D%2214.208%22%20fill%3D%22none%22%20stroke%3D%22%23198754%22%20stroke-width%3D%229.354%22/%3E%3Cpath%20d%3D%22M87.81.002c-3.637.065-5.001.454-7.014%201.232s-3.443%201.363-6.3%204.282c-1.723%201.76-3.148%205.019-3.776%207.329-.413%201.521-.316%202.63-.316%202.63l-.195%2034.612c.065%205.774-6.755%208.305-9.612%208.37s-9.678-1.038-9.743-9.408%207.128-9.521%208.362-9.521c1.413-.13%202.526-.021%203.718-.016%202.071.009%204.157-.778%204.092-4.671s-4.157-4.736-4.157-4.736c-6.3-.843-11.43%202.206-11.43%202.206S40.917%2038.15%2041.372%2049.634%2051.568%2068.19%2061.311%2068.125s18.316-7.007%2018.445-17.193l.13-22.772c.046-2.291%202.683-3.644%204.476-4.203.745-.232%201.694-.274%201.694-.274l10.457-.13s4.871-.324%207.729-3.114%204.352-6.294%204.352-6.294.974-3.049.13-4.606-.195-1.233-2.792-3.309-8.573-4.477-8.573-4.477S91.447-.063%2087.81.002zM0%2047.169l.065%2028.417S0%2080.127%204.481%2079.997s5.072-3.866%205.049-4.152l-.113-28.482s1.624-7.656%209.937-7.721%2010.002%206.942%2010.002%208.499-.909%2010.51-9.093%2010.51c-.948%200-2.99-.567-4.145-.272-3.919%201-3.194%204.554-3.194%204.554s.065%205.061%207.404%204.996%2018.575-6.034%2018.575-19.074S26.953%2030.04%2019.549%2029.91%201.234%2035.296%200%2047.169z%22%20fill%3D%22%23198754%22/%3E%3Cg%20transform%3D%22matrix%28.325601%200%200%20.325256%20-10.32669%20-45.802786%29%22%3E%3Ccircle%20cx%3D%22297.554%22%20cy%3D%22172.286%22%20r%3D%2216.5%22%20fill%3D%22%23fff%22/%3E%3Cellipse%20cx%3D%22297.709%22%20cy%3D%22172.642%22%20rx%3D%2211.071%22%20ry%3D%2210.871%22%20fill%3D%22%23105a48%22/%3E%3Ccircle%20cx%3D%22304.104%22%20cy%3D%22167.667%22%20r%3D%224.5%22%20fill%3D%22%23fff%22/%3E%3C/g%3E%3Cpath%20d%3D%22M94.661%2017.032l.893-1.476s.99.714%201.916.925%201.575.114%202.955.114l14.565-.162c1.283-.032%203.085-.762%203.02-3.293s-.373-3.503-.373-3.503l1.283-.487s.52.503.877%201.573.309%201.995.292%202.66-.227%201.541-.227%201.541%201.564-.308%202.359-1.038.823-.779%201.489-1.508.812-.86.812-.86.552-.13.877.26.341.957.065%201.46-1.672%202.206-3.247%203.066-2.76%201.427-3.929%201.768-3.848.73-7.063.714l-10.944-.114s-2.143-.081-3.02-.373-2.241-.973-2.598-1.265z%22%20fill%3D%22%23d36d49%22/%3E%3Cg%20fill%3D%22%23105a48%22%3E%3Cellipse%20cx%3D%2293.052%22%20cy%3D%2243.567%22%20rx%3D%22.869%22%20ry%3D%221.014%22%20transform%3D%22rotate%28341.022%29%22/%3E%3Cellipse%20cx%3D%22104.3%22%20cy%3D%22-16.184%22%20rx%3D%22.865%22%20ry%3D%221.009%22%20transform%3D%22rotate%2814.786%29%22/%3E%3C/g%3E%3C/svg%3E"/>
+        </a>
+</div>
+    </nav>
+    <main class="pdoc">
+            <section class="module-info">
+                    <h1 class="modulename">
+<a href="./../../vouch.html">vouch</a><wbr>.<a href="./../profiles.html">profiles</a><wbr>.transport    </h1>
+
+                        <div class="docstring"><p>Vouch hybrid transport layer.</p>
+
+<p>A modular, DID-addressed networking layer that lets a Vouch agent dispatch a
+message to a peer's <em>identity</em> and stay agnostic about how it is routed. Two
+transports ship in the box:</p>
+
+<ul>
+<li><code><a href="#UdnaTransport">UdnaTransport</a></code>, identity-first routing via the Sirraya UDNA SDK.
+The DID is the route; delivery rides a Noise-encrypted channel straight to
+the key that owns it. Optional; dormant (and harmless) when the SDK is
+absent.</li>
+<li><code><a href="#HttpTransport">HttpTransport</a></code>, the location-first fallback. Resolve <code>did:web</code>
+to a domain over DNS/IP and POST over TLS. Universally reachable.</li>
+</ul>
+
+<p><code><a href="#TransportManager">TransportManager</a></code> ties them together with graceful fallback: prefer
+UDNA, fall back to HTTP when a peer is not on the overlay. The
+<code><a href="#VouchEnvelope">VouchEnvelope</a></code> carries the signed credential, liability attestations,
+and provenance metadata across the transport boundary without altering a byte.</p>
+
+<p>Quick start::</p>
+
+<pre><code>from vouch import Signer, generate_identity
+from <a href="">vouch.profiles.transport</a> import TransportManager, build_envelope
+
+kp = generate_identity(domain="agent.example.com")
+signer = Signer(private_key=kp.private_key_jwk, did=kp.did)
+credential = signer.sign(intent={
+    "action": "settle_invoice",
+    "target": "invoice-42",
+    "resource": "https://api.example.com/invoices/42",
+})
+
+envelope = build_envelope(
+    from_did=kp.did,
+    to_did="did:web:peer.example.com",
+    payload=credential,
+)
+
+manager = <a href="#TransportManager.default">TransportManager.default</a>(private_key_jwk=kp.private_key_jwk)
+result = await manager.dispatch(envelope)
+print(result.transport, result.attempts)   # e.g. "http" ["udna", "http"]
+</code></pre>
+</div>
+
+                
+                
+                
+            </section>
+                <section id="Transport">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">Transport</span><wbr>(<span class="base">abc.ABC</span>):
+
+        
+    </div>
+    <a class="headerlink" href="#Transport"></a>
+    
+            <div class="docstring"><p>Abstract base class for a Vouch message transport.</p>
+
+<p>Implementations are addressed by DID, never by location. The manager calls
+<code><a href="#Transport.can_route">can_route</a></code> as a cheap pre-filter, then <code><a href="#Transport.resolve">resolve</a></code> to obtain a
+<code><a href="#PeerAddress">PeerAddress</a></code>, then <code><a href="#Transport.send">send</a></code>. Implementations must not mutate the
+envelope they are handed, the payload's cryptographic proofs depend on it
+being byte-for-byte preserved across the transport boundary.</p>
+</div>
+
+
+                            <div id="Transport.name" class="classattr">
+                                <div class="attr variable">
+            <span class="name">name</span><span class="annotation">: str</span>        =
+<span class="default_value">&#39;transport&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Transport.name"></a>
+    
+    
+
+                            </div>
+                            <div id="Transport.can_route" class="classattr">
+                                <div class="attr function">
+                    <div class="decorator decorator-abstractmethod">@abstractmethod</div>
+
+        <span class="def">async def</span>
+        <span class="name">can_route</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">did</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Transport.can_route"></a>
+    
+            <div class="docstring"><p>Cheap, best-effort check of whether this transport could reach <code>did</code>.
+Should not perform network I/O when a syntactic check suffices (e.g.
+HTTP can route any <code>did:web</code>; UDNA can route any DID once a node is
+attached). Returning <code>True</code> is not a promise of delivery.</p>
+</div>
+
+
+                            </div>
+                            <div id="Transport.resolve" class="classattr">
+                                <div class="attr function">
+                    <div class="decorator decorator-abstractmethod">@abstractmethod</div>
+
+        <span class="def">async def</span>
+        <span class="name">resolve</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">did</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#PeerAddress">PeerAddress</a></span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Transport.resolve"></a>
+    
+            <div class="docstring"><p>Resolve <code>did</code> to a concrete <code><a href="#PeerAddress">PeerAddress</a></code>, or return <code>None</code>
+if this transport cannot reach the peer (which triggers fallback). May
+raise <code><a href="#TransportUnavailable">TransportUnavailable</a></code> for the same effect when it wants
+to attach a diagnostic message.</p>
+</div>
+
+
+                            </div>
+                            <div id="Transport.send" class="classattr">
+                                <div class="attr function">
+                    <div class="decorator decorator-abstractmethod">@abstractmethod</div>
+
+        <span class="def">async def</span>
+        <span class="name">send</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">envelope</span><span class="p">:</span> <span class="n"><a href="#VouchEnvelope">VouchEnvelope</a></span>,</span><span class="param">	<span class="n">peer</span><span class="p">:</span> <span class="n"><a href="#PeerAddress">PeerAddress</a></span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Transport.send"></a>
+    
+            <div class="docstring"><p>Deliver <code>envelope</code> to <code>peer</code> and return the peer's reply as a dict
+(empty dict if the peer acknowledges without a body).</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>TransportUnavailable:</strong>  the channel could not be established or the
+peer rejected the connection, the manager will fall back.</li>
+<li><strong>PayloadIntegrityError:</strong>  the envelope failed its own integrity check.</li>
+</ul>
+</div>
+
+
+                            </div>
+                            <div id="Transport.close" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">async def</span>
+        <span class="name">close</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Transport.close"></a>
+    
+            <div class="docstring"><p>Release any held resources (sockets, SDK nodes). Idempotent.</p>
+</div>
+
+
+                            </div>
+                </section>
+                <section id="TransportManager">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">TransportManager</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#TransportManager"></a>
+    
+            <div class="docstring"><p>Dispatches Vouch envelopes across an ordered set of transports with
+automatic fallback.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>transports:</strong>  transports in preference order (first = most preferred).
+The conventional order is <code>[UdnaTransport(...), HttpTransport(...)]</code>:
+try identity-first routing, fall back to DNS/IP + HTTP.</li>
+</ul>
+</div>
+
+
+                            <div id="TransportManager.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">TransportManager</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">transports</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n"><a href="#Transport">Transport</a></span><span class="p">]</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#TransportManager.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="TransportManager.default" class="classattr">
+                                <div class="attr function">
+                    <div class="decorator decorator-classmethod">@classmethod</div>
+
+        <span class="def">def</span>
+        <span class="name">default</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">cls</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">udna_node</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#UdnaNode">UdnaNode</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">udna_channel</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#UdnaChannel">UdnaChannel</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">private_key_jwk</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">verify_ssl</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n"><a href="#TransportManager">TransportManager</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#TransportManager.default"></a>
+    
+            <div class="docstring"><p>Build the canonical hybrid stack: UDNA preferred, HTTP fallback.</p>
+
+<p>UDNA is wired optimistically. Pass an explicit <code>udna_node</code> to use a
+ready-made node, or <code>private_key_jwk</code> + <code>udna_channel</code> to have a
+<code><a href="#SirrayaUdnaNode">SirrayaUdnaNode</a></code> auto-built on the real <code>udna_sdk</code>. If neither
+the SDK nor the prerequisites are available, the UDNA transport stays
+dormant and every dispatch falls straight through to HTTP, nothing to
+configure, nothing to fail.</p>
+</div>
+
+
+                            </div>
+                            <div id="TransportManager.transports" class="classattr">
+                                <div class="attr variable">
+            <span class="name">transports</span><span class="annotation">: List[<a href="#Transport">Transport</a>]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#TransportManager.transports"></a>
+    
+            <div class="docstring"><p>The transports in current preference order (read-only copy).</p>
+</div>
+
+
+                            </div>
+                            <div id="TransportManager.dispatch" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">async def</span>
+        <span class="name">dispatch</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">envelope</span><span class="p">:</span> <span class="n"><a href="#VouchEnvelope">VouchEnvelope</a></span></span><span class="return-annotation">) -> <span class="n"><a href="#DeliveryResult">DeliveryResult</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#TransportManager.dispatch"></a>
+    
+            <div class="docstring"><p>Deliver <code>envelope</code> to <code>envelope.to_did</code> using the first transport
+that can reach the peer.</p>
+
+<h6 id="returns">Returns:</h6>
+
+<blockquote>
+  <p>A <code><a href="#DeliveryResult">DeliveryResult</a></code> recording which transport delivered and the
+  full ordered list of transports attempted.</p>
+</blockquote>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>PayloadIntegrityError:</strong>  the envelope's cargo does not match its seal -
+fatal, never retried.</li>
+<li><strong>TransportError:</strong>  no transport could reach the peer; carries the last
+underlying failure.</li>
+</ul>
+</div>
+
+
+                            </div>
+                            <div id="TransportManager.close" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">async def</span>
+        <span class="name">close</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#TransportManager.close"></a>
+    
+            <div class="docstring"><p>Close all underlying transports.</p>
+</div>
+
+
+                            </div>
+                </section>
+                <section id="PeerAddress">
+                    <div class="attr class">
+                    <div class="decorator decorator-dataclass">@dataclass</div>
+
+    <span class="def">class</span>
+    <span class="name">PeerAddress</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#PeerAddress"></a>
+    
+            <div class="docstring"><p>A resolved, transport-specific way to reach a peer DID.</p>
+
+<p>The <code><a href="#PeerAddress.did">did</a></code> is the stable, location-independent identity. <code><a href="#PeerAddress.locator">locator</a></code> is
+the concrete handle the owning transport understands, a UDNA address
+(<code>udna://…</code>) or an HTTPS inbox URL, and is meaningful only to the
+transport that produced it. <code><a href="#PeerAddress.verified">verified</a></code> records whether the locator was
+cryptographically bound to the DID during resolution (UDNA verifies the
+DID owns the route; plain DNS does not).</p>
+</div>
+
+
+                            <div id="PeerAddress.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">PeerAddress</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">transport</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">locator</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">verified</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">metadata</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#PeerAddress.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="PeerAddress.did" class="classattr">
+                                <div class="attr variable">
+            <span class="name">did</span><span class="annotation">: str</span>
+
+        
+    </div>
+    <a class="headerlink" href="#PeerAddress.did"></a>
+    
+    
+
+                            </div>
+                            <div id="PeerAddress.transport" class="classattr">
+                                <div class="attr variable">
+            <span class="name">transport</span><span class="annotation">: str</span>
+
+        
+    </div>
+    <a class="headerlink" href="#PeerAddress.transport"></a>
+    
+    
+
+                            </div>
+                            <div id="PeerAddress.locator" class="classattr">
+                                <div class="attr variable">
+            <span class="name">locator</span><span class="annotation">: Optional[str]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#PeerAddress.locator"></a>
+    
+    
+
+                            </div>
+                            <div id="PeerAddress.verified" class="classattr">
+                                <div class="attr variable">
+            <span class="name">verified</span><span class="annotation">: bool</span>        =
+<span class="default_value">False</span>
+
+        
+    </div>
+    <a class="headerlink" href="#PeerAddress.verified"></a>
+    
+    
+
+                            </div>
+                            <div id="PeerAddress.metadata" class="classattr">
+                                <div class="attr variable">
+            <span class="name">metadata</span><span class="annotation">: Dict[str, Any]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#PeerAddress.metadata"></a>
+    
+    
+
+                            </div>
+                </section>
+                <section id="DeliveryResult">
+                    <div class="attr class">
+                    <div class="decorator decorator-dataclass">@dataclass</div>
+
+    <span class="def">class</span>
+    <span class="name">DeliveryResult</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#DeliveryResult"></a>
+    
+            <div class="docstring"><p>Outcome of a dispatch. <code><a href="#DeliveryResult.attempts">attempts</a></code> lists, in order, every transport the
+manager tried, so callers can observe the fallback path (e.g.
+<code>["udna", "http"]</code> means UDNA was attempted first and HTTP delivered).</p>
+</div>
+
+
+                            <div id="DeliveryResult.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">DeliveryResult</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">ok</span><span class="p">:</span> <span class="nb">bool</span>,</span><span class="param">	<span class="n">transport</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">peer</span><span class="p">:</span> <span class="n"><a href="#PeerAddress">PeerAddress</a></span>,</span><span class="param">	<span class="n">envelope_id</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">response</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">attempts</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#DeliveryResult.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="DeliveryResult.ok" class="classattr">
+                                <div class="attr variable">
+            <span class="name">ok</span><span class="annotation">: bool</span>
+
+        
+    </div>
+    <a class="headerlink" href="#DeliveryResult.ok"></a>
+    
+    
+
+                            </div>
+                            <div id="DeliveryResult.transport" class="classattr">
+                                <div class="attr variable">
+            <span class="name">transport</span><span class="annotation">: str</span>
+
+        
+    </div>
+    <a class="headerlink" href="#DeliveryResult.transport"></a>
+    
+    
+
+                            </div>
+                            <div id="DeliveryResult.peer" class="classattr">
+                                <div class="attr variable">
+            <span class="name">peer</span><span class="annotation">: <a href="#PeerAddress">PeerAddress</a></span>
+
+        
+    </div>
+    <a class="headerlink" href="#DeliveryResult.peer"></a>
+    
+    
+
+                            </div>
+                            <div id="DeliveryResult.envelope_id" class="classattr">
+                                <div class="attr variable">
+            <span class="name">envelope_id</span><span class="annotation">: str</span>
+
+        
+    </div>
+    <a class="headerlink" href="#DeliveryResult.envelope_id"></a>
+    
+    
+
+                            </div>
+                            <div id="DeliveryResult.response" class="classattr">
+                                <div class="attr variable">
+            <span class="name">response</span><span class="annotation">: Optional[Dict[str, Any]]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#DeliveryResult.response"></a>
+    
+    
+
+                            </div>
+                            <div id="DeliveryResult.attempts" class="classattr">
+                                <div class="attr variable">
+            <span class="name">attempts</span><span class="annotation">: List[str]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#DeliveryResult.attempts"></a>
+    
+    
+
+                            </div>
+                </section>
+                <section id="TransportError">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">TransportError</span><wbr>(<span class="base">builtins.Exception</span>):
+
+        
+    </div>
+    <a class="headerlink" href="#TransportError"></a>
+    
+            <div class="docstring"><p>Base class for all transport-layer failures.</p>
+</div>
+
+
+                </section>
+                <section id="TransportUnavailable">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">TransportUnavailable</span><wbr>(<span class="base"><a href="#TransportError">vouch.profiles.transport.TransportError</a></span>):
+
+        
+    </div>
+    <a class="headerlink" href="#TransportUnavailable"></a>
+    
+            <div class="docstring"><p>Raised when a transport cannot reach a peer, the peer does not advertise
+this transport, resolution failed, or the underlying channel could not be
+established. This is the signal the routing manager treats as "fall back to
+the next transport"; it is never fatal on its own.</p>
+</div>
+
+
+                </section>
+                <section id="PayloadIntegrityError">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">PayloadIntegrityError</span><wbr>(<span class="base"><a href="#TransportError">vouch.profiles.transport.TransportError</a></span>):
+
+        
+    </div>
+    <a class="headerlink" href="#PayloadIntegrityError"></a>
+    
+            <div class="docstring"><p>Raised when an envelope's content digest does not match its payload. This
+means the Vouch credential, liability attestations, or provenance metadata
+were altered after sealing. It is fatal: the manager must NOT fall back and
+re-send a payload it can no longer vouch for.</p>
+</div>
+
+
+                </section>
+                <section id="VouchEnvelope">
+                    <div class="attr class">
+                    <div class="decorator decorator-dataclass">@dataclass</div>
+
+    <span class="def">class</span>
+    <span class="name">VouchEnvelope</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#VouchEnvelope"></a>
+    
+            <div class="docstring"><p>A payload-preserving message addressed by DID.</p>
+
+<p>The three payload compartments (<code><a href="#VouchEnvelope.payload">payload</a></code>, <code><a href="#VouchEnvelope.attestations">attestations</a></code>,
+<code><a href="#VouchEnvelope.provenance">provenance</a></code>) are treated as immutable cargo: transports route the
+envelope but must not alter them, and the content digest is the proof they
+didn't. Routing metadata (<code><a href="#VouchEnvelope.to_did">to_did</a></code>, <code><a href="#VouchEnvelope.from_did">from_did</a></code>, <code><a href="#VouchEnvelope.created">created</a></code>,
+<code><a href="#VouchEnvelope.envelope_id">envelope_id</a></code>) lives alongside the cargo but outside the digest, so the
+manager may stamp delivery details without invalidating the seal.</p>
+</div>
+
+
+                            <div id="VouchEnvelope.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">VouchEnvelope</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">to_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">from_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">payload</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">attestations</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">provenance</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">created</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">envelope_id</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">content_type</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'application/vouch-envelope+json'</span>,</span><span class="param">	<span class="n">sealed_digest</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VouchEnvelope.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="VouchEnvelope.to_did" class="classattr">
+                                <div class="attr variable">
+            <span class="name">to_did</span><span class="annotation">: str</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VouchEnvelope.to_did"></a>
+    
+    
+
+                            </div>
+                            <div id="VouchEnvelope.from_did" class="classattr">
+                                <div class="attr variable">
+            <span class="name">from_did</span><span class="annotation">: str</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VouchEnvelope.from_did"></a>
+    
+    
+
+                            </div>
+                            <div id="VouchEnvelope.payload" class="classattr">
+                                <div class="attr variable">
+            <span class="name">payload</span><span class="annotation">: Dict[str, Any]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VouchEnvelope.payload"></a>
+    
+    
+
+                            </div>
+                            <div id="VouchEnvelope.attestations" class="classattr">
+                                <div class="attr variable">
+            <span class="name">attestations</span><span class="annotation">: List[Dict[str, Any]]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VouchEnvelope.attestations"></a>
+    
+    
+
+                            </div>
+                            <div id="VouchEnvelope.provenance" class="classattr">
+                                <div class="attr variable">
+            <span class="name">provenance</span><span class="annotation">: Dict[str, Any]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VouchEnvelope.provenance"></a>
+    
+    
+
+                            </div>
+                            <div id="VouchEnvelope.created" class="classattr">
+                                <div class="attr variable">
+            <span class="name">created</span><span class="annotation">: str</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VouchEnvelope.created"></a>
+    
+    
+
+                            </div>
+                            <div id="VouchEnvelope.envelope_id" class="classattr">
+                                <div class="attr variable">
+            <span class="name">envelope_id</span><span class="annotation">: str</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VouchEnvelope.envelope_id"></a>
+    
+    
+
+                            </div>
+                            <div id="VouchEnvelope.content_type" class="classattr">
+                                <div class="attr variable">
+            <span class="name">content_type</span><span class="annotation">: str</span>        =
+<span class="default_value">&#39;application/vouch-envelope+json&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VouchEnvelope.content_type"></a>
+    
+    
+
+                            </div>
+                            <div id="VouchEnvelope.sealed_digest" class="classattr">
+                                <div class="attr variable">
+            <span class="name">sealed_digest</span><span class="annotation">: Optional[str]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VouchEnvelope.sealed_digest"></a>
+    
+    
+
+                            </div>
+                            <div id="VouchEnvelope.content_digest" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">content_digest</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#VouchEnvelope.content_digest"></a>
+    
+            <div class="docstring"><p>SHA-256 of the JCS-canonical cargo, as a <code>sha256:</code> hex string.</p>
+
+<p>Canonicalization (RFC 8785) makes the digest independent of key order
+and whitespace, so it is stable across serialization round-trips and
+across transports.</p>
+</div>
+
+
+                            </div>
+                            <div id="VouchEnvelope.verify_integrity" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">verify_integrity</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">expected_digest</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#VouchEnvelope.verify_integrity"></a>
+    
+            <div class="docstring"><p>Recompute the content digest and compare. With no argument, compares
+against the digest recorded when the envelope was sealed
+(<code><a href="#VouchEnvelope.sealed_digest">sealed_digest</a></code>); an envelope that was never sealed has nothing to
+compare with and returns False. Pass a digest to compare with that one.</p>
+
+<p>This catches accidental corruption (and cargo edited after sealing in
+this process). It is not authentication: see the module docstring.</p>
+</div>
+
+
+                            </div>
+                            <div id="VouchEnvelope.to_wire" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">to_wire</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#VouchEnvelope.to_wire"></a>
+    
+            <div class="docstring"><p>Full wire representation, including the stamped <code><a href="#VouchEnvelope.content_digest">content_digest</a></code> so a
+receiver can verify integrity without re-deriving the seal context.</p>
+</div>
+
+
+                            </div>
+                            <div id="VouchEnvelope.from_wire" class="classattr">
+                                <div class="attr function">
+                    <div class="decorator decorator-classmethod">@classmethod</div>
+
+        <span class="def">def</span>
+        <span class="name">from_wire</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">cls</span>,</span><span class="param">	<span class="n">data</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span></span><span class="return-annotation">) -> <span class="n"><a href="#VouchEnvelope">VouchEnvelope</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#VouchEnvelope.from_wire"></a>
+    
+            <div class="docstring"><p>Reconstruct an envelope from its wire form and verify its seal.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>PayloadIntegrityError:</strong>  if the recomputed digest does not match the
+<code><a href="#VouchEnvelope.content_digest">content_digest</a></code> carried on the wire, the cargo was altered.</li>
+<li><strong>ValueError:</strong>  if the envelope is structurally malformed.</li>
+</ul>
+</div>
+
+
+                            </div>
+                </section>
+                <section id="build_envelope">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">build_envelope</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">from_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">to_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">payload</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">attestations</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">provenance</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#VouchEnvelope">VouchEnvelope</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#build_envelope"></a>
+    
+            <div class="docstring"><p>Convenience constructor for a Vouch envelope.</p>
+
+<p><code>payload</code> should be an already-signed Vouch credential, typically the
+dict returned by <code>Signer.sign(...)</code>. It is stored by reference
+and never mutated, so its Data Integrity proof remains valid.</p>
+</div>
+
+
+                </section>
+                <section id="ENVELOPE_VERSION">
+                    <div class="attr variable">
+            <span class="name">ENVELOPE_VERSION</span>        =
+<span class="default_value">&#39;1.0&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ENVELOPE_VERSION"></a>
+    
+    
+
+                </section>
+                <section id="ENVELOPE_CONTENT_TYPE">
+                    <div class="attr variable">
+            <span class="name">ENVELOPE_CONTENT_TYPE</span>        =
+<span class="default_value">&#39;application/vouch-envelope+json&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ENVELOPE_CONTENT_TYPE"></a>
+    
+    
+
+                </section>
+                <section id="UdnaTransport">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">UdnaTransport</span><wbr>(<span class="base"><a href="#Transport">vouch.profiles.transport.Transport</a></span>):
+
+        
+    </div>
+    <a class="headerlink" href="#UdnaTransport"></a>
+    
+            <div class="docstring"><p>Identity-first transport. Routes any DID for which a UDNA node is attached
+and the peer advertises the configured facet.</p>
+
+<p>Construct directly with a node (or a test double), or via
+<code><a href="#UdnaTransport.from_sdk">from_sdk()</a></code> to auto-wire the real <code>sirraya-udna-sdk</code>.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>node:</strong>  an object satisfying <code><a href="#UdnaNode">UdnaNode</a></code>, or <code>None</code> to leave the
+transport dormant (it will route nothing, forcing fallback).</li>
+<li><strong>facet:</strong>  the capability lane Vouch messages use.</li>
+</ul>
+</div>
+
+
+                            <div id="UdnaTransport.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">UdnaTransport</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">node</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#UdnaNode">UdnaNode</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">facet</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'vouch.message'</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#UdnaTransport.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="UdnaTransport.name" class="classattr">
+                                <div class="attr variable">
+            <span class="name">name</span>        =
+<span class="default_value">&#39;udna&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#UdnaTransport.name"></a>
+    
+    
+
+                            </div>
+                            <div id="UdnaTransport.facet" class="classattr">
+                                <div class="attr variable">
+            <span class="name">facet</span>
+
+        
+    </div>
+    <a class="headerlink" href="#UdnaTransport.facet"></a>
+    
+    
+
+                            </div>
+                            <div id="UdnaTransport.from_sdk" class="classattr">
+                                <div class="attr function">
+                    <div class="decorator decorator-classmethod">@classmethod</div>
+
+        <span class="def">def</span>
+        <span class="name">from_sdk</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">cls</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">private_key_jwk</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">channel</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#UdnaChannel">UdnaChannel</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">facet</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'vouch.message'</span></span><span class="return-annotation">) -> <span class="n"><a href="#UdnaTransport">UdnaTransport</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#UdnaTransport.from_sdk"></a>
+    
+            <div class="docstring"><p>Build a UDNA transport backed by <code>sirraya-udna-sdk</code>.</p>
+
+<p>Returns a <em>dormant</em> transport (no node), never raises, when any
+prerequisite is missing, so a caller can always wire UDNA in
+optimistically and rely on graceful fallback. The prerequisites are:</p>
+
+<ul>
+<li>the <code>udna_sdk</code> package is importable;</li>
+<li><code>private_key_jwk</code> is supplied (the node's own <code>did:key</code> and the
+Noise handshake are bound to this Ed25519 key, the same key Vouch
+signs with);</li>
+<li>a <code>channel</code> is supplied (the SDK provides no wire transport, so
+byte delivery must come from the deployment).</li>
+</ul>
+</div>
+
+
+                            </div>
+                            <div id="UdnaTransport.is_active" class="classattr">
+                                <div class="attr variable">
+            <span class="name">is_active</span><span class="annotation">: bool</span>
+
+        
+    </div>
+    <a class="headerlink" href="#UdnaTransport.is_active"></a>
+    
+            <div class="docstring"><p>True when a UDNA node is attached and able to route.</p>
+</div>
+
+
+                            </div>
+                            <div id="UdnaTransport.generate_did" class="classattr">
+                                <div class="attr function">
+                    <div class="decorator decorator-staticmethod">@staticmethod</div>
+
+        <span class="def">def</span>
+        <span class="name">generate_did</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">public_key_jwk</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#UdnaTransport.generate_did"></a>
+    
+            <div class="docstring"><p>Derive this transport's native <code>did:key</code> from an Ed25519 public JWK.</p>
+</div>
+
+
+                            </div>
+                            <div id="UdnaTransport.generate_did_from_raw" class="classattr">
+                                <div class="attr function">
+                    <div class="decorator decorator-staticmethod">@staticmethod</div>
+
+        <span class="def">def</span>
+        <span class="name">generate_did_from_raw</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">raw_public_key</span><span class="p">:</span> <span class="nb">bytes</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#UdnaTransport.generate_did_from_raw"></a>
+    
+            <div class="docstring"><p>Derive a <code>did:key</code> from a raw 32-byte Ed25519 public key.</p>
+</div>
+
+
+                            </div>
+                            <div id="UdnaTransport.generate_did_via_sdk" class="classattr">
+                                <div class="attr function">
+                    <div class="decorator decorator-staticmethod">@staticmethod</div>
+
+        <span class="def">def</span>
+        <span class="name">generate_did_via_sdk</span><span class="signature pdoc-code condensed">(<span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#UdnaTransport.generate_did_via_sdk"></a>
+    
+            <div class="docstring"><p>Mint a fresh <code>did:key</code> using the real <code>udna_sdk.UdnaSDK.create_did</code>.</p>
+
+<p>Unlike <code><a href="#UdnaTransport.generate_did">generate_did()</a></code>, this generates <em>new</em> key material inside the
+SDK (use it when you want a UDNA-managed identity rather than reusing the
+Vouch signing key). Raises if the SDK is not installed.</p>
+</div>
+
+
+                            </div>
+                            <div id="UdnaTransport.verify_udna_address" class="classattr">
+                                <div class="attr function">
+                    <div class="decorator decorator-staticmethod">@staticmethod</div>
+
+        <span class="def">def</span>
+        <span class="name">verify_udna_address</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">address</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#UdnaTransport.verify_udna_address"></a>
+    
+            <div class="docstring"><p>Verify a base58 UDNA address with <code>udna_sdk.UdnaSDK.verify_address</code>
+(checks the address signature against the DID's key). Raises if the SDK
+is not installed.</p>
+</div>
+
+
+                            </div>
+                            <div id="UdnaTransport.address_for" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">address_for</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">did</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#UdnaTransport.address_for"></a>
+    
+            <div class="docstring"><p>The UDNA address this transport would route <code>did</code> to.</p>
+</div>
+
+
+                            </div>
+                            <div id="UdnaTransport.can_route" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">async def</span>
+        <span class="name">can_route</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">did</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#UdnaTransport.can_route"></a>
+    
+            <div class="docstring"><p>UDNA can route any DID, <em>if</em> a node is attached. With no node the
+transport is dormant and routes nothing, so the manager falls back.</p>
+</div>
+
+
+                            </div>
+                            <div id="UdnaTransport.resolve" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">async def</span>
+        <span class="name">resolve</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">did</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#PeerAddress">PeerAddress</a></span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#UdnaTransport.resolve"></a>
+    
+            <div class="docstring"><p>Resolve <code>did</code> over the UDNA overlay.</p>
+
+<p>Returns <code>None</code> (→ fallback) when the transport is dormant or the peer
+does not advertise the facet. A resolution is marked <code>verified=False</code>:
+finding a route proves nothing about who answers it. The peer is marked
+verified only after <code><a href="#UdnaTransport.send">send()</a></code> completes a handshake that proves the
+DID's key (the node reports it through <code>handshake_verified</code>).</p>
+</div>
+
+
+                            </div>
+                            <div id="UdnaTransport.send" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">async def</span>
+        <span class="name">send</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">envelope</span><span class="p">:</span> <span class="n"><a href="#VouchEnvelope">VouchEnvelope</a></span>,</span><span class="param">	<span class="n">peer</span><span class="p">:</span> <span class="n"><a href="#PeerAddress">PeerAddress</a></span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#UdnaTransport.send"></a>
+    
+            <div class="docstring"><p>Deliver the sealed envelope over a Noise channel to the peer's DID.</p>
+
+<p>The envelope is serialized to its canonical wire form (preserving the
+Vouch credential, liability attestations, and provenance verbatim),
+encrypted by the SDK's Noise channel, and sent. The peer's reply is
+returned as a dict.</p>
+</div>
+
+
+                            </div>
+                            <div id="UdnaTransport.close" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">async def</span>
+        <span class="name">close</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#UdnaTransport.close"></a>
+    
+            <div class="docstring"><p>Release any held resources (sockets, SDK nodes). Idempotent.</p>
+</div>
+
+
+                            </div>
+                </section>
+                <section id="UdnaNode">
+                    <div class="attr class">
+                    <div class="decorator decorator-runtime_checkable">@runtime_checkable</div>
+
+    <span class="def">class</span>
+    <span class="name">UdnaNode</span><wbr>(<span class="base">typing.Protocol</span>):
+
+        
+    </div>
+    <a class="headerlink" href="#UdnaNode"></a>
+    
+            <div class="docstring"><p>The session + delivery seam the transport talks to.</p>
+
+<p>Implemented for real by <code><a href="#SirrayaUdnaNode">SirrayaUdnaNode</a></code> (which composes the SDK's
+Noise/SecureMessaging crypto with a <code><a href="#UdnaChannel">UdnaChannel</a></code>) and by test
+doubles. Keeping the surface this small is what lets the UDNA transport be
+exercised end-to-end without the SDK installed.</p>
+</div>
+
+
+                            <div id="UdnaNode.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">UdnaNode</span><span class="signature pdoc-code condensed">(<span class="param"><span class="o">*</span><span class="n">args</span>, </span><span class="param"><span class="o">**</span><span class="n">kwargs</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#UdnaNode.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="UdnaNode.resolve" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">async def</span>
+        <span class="name">resolve</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">address</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#UdnaNode.resolve"></a>
+    
+            <div class="docstring"><p>Resolve a <code>udna://</code> address over the overlay. Return a route
+descriptor (implementation-defined) if the peer advertises the facet,
+or <code>None</code> if it does not (which triggers fallback).</p>
+</div>
+
+
+                            </div>
+                            <div id="UdnaNode.send_secure" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">async def</span>
+        <span class="name">send_secure</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">address</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">data</span><span class="p">:</span> <span class="nb">bytes</span></span><span class="return-annotation">) -> <span class="nb">bytes</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#UdnaNode.send_secure"></a>
+    
+            <div class="docstring"><p>Open (or reuse) a Noise channel to <code>address</code>, verify the peer's DID,
+send <code>data</code>, and return the peer's reply bytes. Raise on failure to
+establish the channel.</p>
+</div>
+
+
+                            </div>
+                            <div id="UdnaNode.close" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">async def</span>
+        <span class="name">close</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#UdnaNode.close"></a>
+    
+            <div class="docstring"><p>Tear down channels and overlay sockets.</p>
+</div>
+
+
+                            </div>
+                </section>
+                <section id="UdnaChannel">
+                    <div class="attr class">
+                    <div class="decorator decorator-runtime_checkable">@runtime_checkable</div>
+
+    <span class="def">class</span>
+    <span class="name">UdnaChannel</span><wbr>(<span class="base">typing.Protocol</span>):
+
+        
+    </div>
+    <a class="headerlink" href="#UdnaChannel"></a>
+    
+            <div class="docstring"><p>Moves opaque bytes to/from a peer keyed by its UDNA address.</p>
+
+<p>This is the piece <code>sirraya-udna-sdk</code> does <em>not</em> provide: the SDK supplies
+DID/address/Noise crypto but no production wire transport (only an in-memory
+demo DHT). A deployment plugs in its own delivery here, a relay, a
+libp2p/QUIC overlay, a websocket bridge, and <code><a href="#SirrayaUdnaNode">SirrayaUdnaNode</a></code>
+layers the SDK's Noise handshake and ChaCha20-Poly1305 encryption on top.</p>
+</div>
+
+
+                            <div id="UdnaChannel.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">UdnaChannel</span><span class="signature pdoc-code condensed">(<span class="param"><span class="o">*</span><span class="n">args</span>, </span><span class="param"><span class="o">**</span><span class="n">kwargs</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#UdnaChannel.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="UdnaChannel.reachable" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">async def</span>
+        <span class="name">reachable</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">udna_address</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#UdnaChannel.reachable"></a>
+    
+            <div class="docstring"><p>Whether the peer at <code><a href="#udna_address">udna_address</a></code> is currently on the overlay.</p>
+</div>
+
+
+                            </div>
+                            <div id="UdnaChannel.exchange" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">async def</span>
+        <span class="name">exchange</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">udna_address</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">frame</span><span class="p">:</span> <span class="nb">bytes</span></span><span class="return-annotation">) -> <span class="nb">bytes</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#UdnaChannel.exchange"></a>
+    
+            <div class="docstring"><p>Send one frame to <code><a href="#udna_address">udna_address</a></code> and return the peer's response frame
+(empty bytes if the peer acknowledges without a body). Used twice per
+secure send: once for the Noise handshake, once for the ciphertext.</p>
+</div>
+
+
+                            </div>
+                            <div id="UdnaChannel.close" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">async def</span>
+        <span class="name">close</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#UdnaChannel.close"></a>
+    
+            <div class="docstring"><p>Release the channel's resources.</p>
+</div>
+
+
+                            </div>
+                </section>
+                <section id="SirrayaUdnaNode">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">SirrayaUdnaNode</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#SirrayaUdnaNode"></a>
+    
+            <div class="docstring"><p>Real <code><a href="#UdnaNode">UdnaNode</a></code> backed by <code>udna_sdk</code> + a pluggable
+<code><a href="#UdnaChannel">UdnaChannel</a></code>.</p>
+
+<p>Responsibilities are split exactly along what the SDK does and doesn't
+provide:</p>
+
+<ul>
+<li><strong>crypto (SDK):</strong> <code>udna_sdk.udna.NoiseHandshake</code> exchanges
+DID-signed ephemeral keys bound to <code>local_private_key</code>;
+<code>SecureMessaging</code> then frames the envelope with ChaCha20-Poly1305 over
+the derived session key.</li>
+<li><strong>delivery (channel):</strong> the resulting handshake and ciphertext frames
+are moved to the peer by the injected <code><a href="#UdnaChannel">UdnaChannel</a></code>.</li>
+</ul>
+
+<p>A secure send is therefore two channel exchanges: the handshake, then the
+encrypted payload. The peer endpoint is expected to speak the same
+<code>udna_sdk</code> handshake (<code>respond_to_handshake</code>) on the other side.</p>
+
+<div class="alert warning">
+
+<p><strong>The bundled <code>udna_sdk</code> v1.0.x handshake does NOT provide transport
+confidentiality.</strong> Its <code>finalize_handshake</code> derives the session key as
+<code>sha256(local_did ‖ remote_did ‖ both ephemeral *public* keys)</code>, every
+input is sent in the clear, with no Diffie-Hellman, so a passive observer
+can recompute the key and decrypt the ChaCha20-Poly1305 frames (the SDK's
+own code comments it as a demo placeholder for "a full Noise
+implementation"). The handshake messages <em>are</em> signed, so peer
+authenticity holds, but channel secrecy does not.</p>
+
+<p>Vouch does not depend on this for security: the envelope payload is a
+signed Vouch credential, so its integrity and authenticity hold
+end-to-end regardless of transport. But do <strong>not</strong> treat a UDNA channel
+as private for sensitive payloads until upstream ships a real DH
+handshake (see <code>docs/udna-upstream-proposal.md</code>). For confidential
+payloads today, encrypt at the application layer before sealing, or
+prefer a transport with real channel encryption.</p>
+
+</div>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>channel:</strong>  the byte-delivery overlay.</li>
+<li><strong>local_did:</strong>  this node's <code>did:key</code> (derived from <code>local_private_key</code>).</li>
+<li><strong>local_private_key:</strong>  the Ed25519 key the handshake authenticates with.</li>
+</ul>
+</div>
+
+
+                            <div id="SirrayaUdnaNode.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">SirrayaUdnaNode</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">channel</span><span class="p">:</span> <span class="n"><a href="#UdnaChannel">UdnaChannel</a></span>,</span><span class="param">	<span class="n">local_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">local_private_key</span><span class="p">:</span> <span class="n">Any</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#SirrayaUdnaNode.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="SirrayaUdnaNode.handshake_verified" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">handshake_verified</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">address</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#SirrayaUdnaNode.handshake_verified"></a>
+    
+            <div class="docstring"><p>True once a handshake with the DID at <code>address</code> has finished (the
+SDK checks the peer's signed ephemeral key against its DID).</p>
+</div>
+
+
+                            </div>
+                            <div id="SirrayaUdnaNode.resolve" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">async def</span>
+        <span class="name">resolve</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">address</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#SirrayaUdnaNode.resolve"></a>
+    
+    
+
+                            </div>
+                            <div id="SirrayaUdnaNode.send_secure" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">async def</span>
+        <span class="name">send_secure</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">address</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">data</span><span class="p">:</span> <span class="nb">bytes</span></span><span class="return-annotation">) -> <span class="nb">bytes</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#SirrayaUdnaNode.send_secure"></a>
+    
+    
+
+                            </div>
+                            <div id="SirrayaUdnaNode.close" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">async def</span>
+        <span class="name">close</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#SirrayaUdnaNode.close"></a>
+    
+    
+
+                            </div>
+                </section>
+                <section id="udna_address">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">udna_address</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">did</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">facet</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'vouch.message'</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#udna_address"></a>
+    
+            <div class="docstring"><p>Project a DID into a UDNA address.</p>
+
+<p>The address binds an identity to a capability lane (<em>facet</em>) without
+binding it to a location:</p>
+
+<p><code>did:key:z6Mk…</code>  →  <code>udna://did:key:z6Mk…/vouch.message</code></p>
+
+<p>Routing is over the DID; the facet selects which of the peer's advertised
+capabilities the message is for.</p>
+</div>
+
+
+                </section>
+                <section id="DEFAULT_FACET">
+                    <div class="attr variable">
+            <span class="name">DEFAULT_FACET</span>        =
+<span class="default_value">&#39;vouch.message&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#DEFAULT_FACET"></a>
+    
+    
+
+                </section>
+                <section id="FACET_CONTROL">
+                    <div class="attr variable">
+            <span class="name">FACET_CONTROL</span>        =
+<span class="default_value">1</span>
+
+        
+    </div>
+    <a class="headerlink" href="#FACET_CONTROL"></a>
+    
+    
+
+                </section>
+                <section id="FACET_MESSAGING">
+                    <div class="attr variable">
+            <span class="name">FACET_MESSAGING</span>        =
+<span class="default_value">2</span>
+
+        
+    </div>
+    <a class="headerlink" href="#FACET_MESSAGING"></a>
+    
+    
+
+                </section>
+                <section id="FACET_TELEMETRY">
+                    <div class="attr variable">
+            <span class="name">FACET_TELEMETRY</span>        =
+<span class="default_value">3</span>
+
+        
+    </div>
+    <a class="headerlink" href="#FACET_TELEMETRY"></a>
+    
+    
+
+                </section>
+                <section id="HttpTransport">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">HttpTransport</span><wbr>(<span class="base"><a href="#Transport">vouch.profiles.transport.Transport</a></span>):
+
+        
+    </div>
+    <a class="headerlink" href="#HttpTransport"></a>
+    
+            <div class="docstring"><p>DNS/IP + HTTPS transport keyed on <code>did:web</code>.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>timeout:</strong>  per-request timeout in seconds.</li>
+<li><strong>verify_ssl:</strong>  whether to verify TLS certificates (leave on in production).</li>
+<li><strong>client:</strong>  an optional pre-built <code>httpx.AsyncClient</code> (mainly for tests).</li>
+</ul>
+</div>
+
+
+                            <div id="HttpTransport.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">HttpTransport</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">timeout</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">10.0</span>,</span><span class="param">	<span class="n">verify_ssl</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">client</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">httpx</span><span class="o">.</span><span class="n">AsyncClient</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#HttpTransport.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="HttpTransport.name" class="classattr">
+                                <div class="attr variable">
+            <span class="name">name</span>        =
+<span class="default_value">&#39;http&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#HttpTransport.name"></a>
+    
+    
+
+                            </div>
+                            <div id="HttpTransport.timeout" class="classattr">
+                                <div class="attr variable">
+            <span class="name">timeout</span>
+
+        
+    </div>
+    <a class="headerlink" href="#HttpTransport.timeout"></a>
+    
+    
+
+                            </div>
+                            <div id="HttpTransport.verify_ssl" class="classattr">
+                                <div class="attr variable">
+            <span class="name">verify_ssl</span>
+
+        
+    </div>
+    <a class="headerlink" href="#HttpTransport.verify_ssl"></a>
+    
+    
+
+                            </div>
+                            <div id="HttpTransport.can_route" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">async def</span>
+        <span class="name">can_route</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">did</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#HttpTransport.can_route"></a>
+    
+            <div class="docstring"><p>HTTP can route any <code>did:web</code>, that's the only location-bound DID.</p>
+</div>
+
+
+                            </div>
+                            <div id="HttpTransport.resolve" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">async def</span>
+        <span class="name">resolve</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">did</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#PeerAddress">PeerAddress</a></span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#HttpTransport.resolve"></a>
+    
+            <div class="docstring"><p>Resolve <code>did:web</code> to a Vouch inbox URL.</p>
+
+<p>Returns <code>None</code> (→ fallback) for any non-<code>did:web</code> identifier, since
+HTTP has no way to locate a location-independent DID. Raises
+<code><a href="#TransportUnavailable">TransportUnavailable</a></code> if the DID Document cannot be fetched.</p>
+</div>
+
+
+                            </div>
+                            <div id="HttpTransport.send" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">async def</span>
+        <span class="name">send</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">envelope</span><span class="p">:</span> <span class="n"><a href="#VouchEnvelope">VouchEnvelope</a></span>,</span><span class="param">	<span class="n">peer</span><span class="p">:</span> <span class="n"><a href="#PeerAddress">PeerAddress</a></span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#HttpTransport.send"></a>
+    
+            <div class="docstring"><p>POST the sealed envelope to the peer's inbox over TLS.</p>
+</div>
+
+
+                            </div>
+                            <div id="HttpTransport.close" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">async def</span>
+        <span class="name">close</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#HttpTransport.close"></a>
+    
+            <div class="docstring"><p>Release any held resources (sockets, SDK nodes). Idempotent.</p>
+</div>
+
+
+                            </div>
+                </section>
+                <section id="RouteRecord">
+                    <div class="attr class">
+                    <div class="decorator decorator-dataclass">@dataclass</div>
+
+    <span class="def">class</span>
+    <span class="name">RouteRecord</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#RouteRecord"></a>
+    
+            <div class="docstring"><p>A signed mapping from a DID to its current endpoint.</p>
+
+<p>The signature covers everything except itself, so the record is
+tamper-evident and self-authenticating: the verifier recovers the public key
+from the DID and checks that the holder of that key produced this route.</p>
+</div>
+
+
+                            <div id="RouteRecord.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">RouteRecord</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">endpoint</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">facet</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'vouch.message'</span>,</span><span class="param">	<span class="n">expires</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">''</span>,</span><span class="param">	<span class="n">nonce</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">''</span>,</span><span class="param">	<span class="n">signature</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">seq</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#RouteRecord.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="RouteRecord.did" class="classattr">
+                                <div class="attr variable">
+            <span class="name">did</span><span class="annotation">: str</span>
+
+        
+    </div>
+    <a class="headerlink" href="#RouteRecord.did"></a>
+    
+    
+
+                            </div>
+                            <div id="RouteRecord.endpoint" class="classattr">
+                                <div class="attr variable">
+            <span class="name">endpoint</span><span class="annotation">: str</span>
+
+        
+    </div>
+    <a class="headerlink" href="#RouteRecord.endpoint"></a>
+    
+    
+
+                            </div>
+                            <div id="RouteRecord.facet" class="classattr">
+                                <div class="attr variable">
+            <span class="name">facet</span><span class="annotation">: str</span>        =
+<span class="default_value">&#39;vouch.message&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#RouteRecord.facet"></a>
+    
+    
+
+                            </div>
+                            <div id="RouteRecord.expires" class="classattr">
+                                <div class="attr variable">
+            <span class="name">expires</span><span class="annotation">: str</span>        =
+<span class="default_value">&#39;&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#RouteRecord.expires"></a>
+    
+    
+
+                            </div>
+                            <div id="RouteRecord.nonce" class="classattr">
+                                <div class="attr variable">
+            <span class="name">nonce</span><span class="annotation">: str</span>        =
+<span class="default_value">&#39;&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#RouteRecord.nonce"></a>
+    
+    
+
+                            </div>
+                            <div id="RouteRecord.signature" class="classattr">
+                                <div class="attr variable">
+            <span class="name">signature</span><span class="annotation">: Optional[str]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#RouteRecord.signature"></a>
+    
+    
+
+                            </div>
+                            <div id="RouteRecord.seq" class="classattr">
+                                <div class="attr variable">
+            <span class="name">seq</span><span class="annotation">: int</span>        =
+<span class="default_value">0</span>
+
+        
+    </div>
+    <a class="headerlink" href="#RouteRecord.seq"></a>
+    
+    
+
+                            </div>
+                            <div id="RouteRecord.to_wire" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">to_wire</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#RouteRecord.to_wire"></a>
+    
+    
+
+                            </div>
+                            <div id="RouteRecord.from_wire" class="classattr">
+                                <div class="attr function">
+                    <div class="decorator decorator-classmethod">@classmethod</div>
+
+        <span class="def">def</span>
+        <span class="name">from_wire</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">cls</span>,</span><span class="param">	<span class="n">data</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span></span><span class="return-annotation">) -> <span class="n"><a href="#RouteRecord">RouteRecord</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#RouteRecord.from_wire"></a>
+    
+            <div class="docstring"><p>Read a record from its wire form.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>TypeError:</strong>  <code>data</code> is not an object, or a field has the wrong type.</li>
+<li><strong>KeyError:</strong>  <code><a href="#RouteRecord.did">did</a></code> or <code><a href="#RouteRecord.endpoint">endpoint</a></code> is missing.</li>
+</ul>
+</div>
+
+
+                            </div>
+                            <div id="RouteRecord.is_expired" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">is_expired</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">at</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#RouteRecord.is_expired"></a>
+    
+            <div class="docstring"><p>True once <code><a href="#RouteRecord.expires">expires</a></code> has passed. A malformed <code><a href="#RouteRecord.expires">expires</a></code> counts as
+expired; a naive <code>at</code> is refused (<a href="../timefmt.html#ProtocolTimeError">vouch.timefmt.ProtocolTimeError</a>).</p>
+</div>
+
+
+                            </div>
+                            <div id="RouteRecord.verify" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">verify</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#RouteRecord.verify"></a>
+    
+            <div class="docstring"><p>True when the signature is valid, the DID owns the signing key, and the
+record has not expired. Only <code>did:key</code> is supported here, since the key
+is in the identifier and needs no network lookup.</p>
+</div>
+
+
+                            </div>
+                </section>
+                <section id="build_route_record">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">build_route_record</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">endpoint</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">private_key</span><span class="p">:</span> <span class="n">cryptography</span><span class="o">.</span><span class="n">hazmat</span><span class="o">.</span><span class="n">primitives</span><span class="o">.</span><span class="n">asymmetric</span><span class="o">.</span><span class="n">ed25519</span><span class="o">.</span><span class="n">Ed25519PrivateKey</span>,</span><span class="param">	<span class="n">facet</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'vouch.message'</span>,</span><span class="param">	<span class="n">ttl_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">3600</span></span><span class="return-annotation">) -> <span class="n"><a href="#RouteRecord">RouteRecord</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#build_route_record"></a>
+    
+            <div class="docstring"><p>Build and sign a <code><a href="#RouteRecord">RouteRecord</a></code>. The agent calls this to announce
+where it can currently be reached. <code>private_key</code> must be the Ed25519 key
+behind <code>did</code> (a <code>did:key</code>).</p>
+</div>
+
+
+                </section>
+                <section id="route_fingerprint">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">route_fingerprint</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">did</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#route_fingerprint"></a>
+    
+            <div class="docstring"><p>The routing key for a DID: <code>sha256(did)</code> as hex.</p>
+
+<p>This is the handle an overlay would index on, matching the fingerprint the
+UDNA SDK uses for DHT routing. The identity is the key; no location leaks
+into it.</p>
+</div>
+
+
+                </section>
+                <section id="RendezvousRegistry">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">RendezvousRegistry</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#RendezvousRegistry"></a>
+    
+            <div class="docstring"><p>A single in-memory rendezvous point: agents announce signed route records,
+senders resolve them by DID. This is the simplest thing that proves the
+contract; a production deployment replaces it with a real overlay while
+keeping the same record format and verification.</p>
+
+<p>Memory is bounded three ways:</p>
+
+<ul>
+<li>at most <code>max_records</code> records are held (one per DID and facet), and
+at most <code>max_bytes</code> bytes of them (each record's fields plus a fixed
+allowance per record). A record whose endpoint, facet or nonce is longer
+than <code>MAX_ENDPOINT_LENGTH</code>, <code>MAX_FACET_LENGTH</code> or
+<code>MAX_NONCE_LENGTH</code> is refused.</li>
+<li>when a record expires it is dropped, and only its sequence number is
+kept as a floor, until no record signed before it can still be live.
+At most <code>max_floors</code> floors are kept, in a store of their own. A floor
+is never dropped early: while the floor store is full, an expired record
+stays held (it is never served) and acts as its own floor.
+A floor lives until no record signed before its record can still be
+live: the time the registry first stored that record (the record was
+signed no later) plus <code>MAX_TTL_SECONDS</code> and a minute of skew.
+This relies on the DID holder signing records that expire within
+<code>MAX_TTL_SECONDS</code> of signing, as <code><a href="#build_route_record">build_route_record()</a></code> does.</li>
+<li>when either store is full, a record for a DID and facet the registry
+holds nothing for is refused with <code><a href="#RendezvousFullError">RendezvousFullError</a></code>. Records
+already held can still be replaced by newer ones, and a DID and facet
+that holds a floor can always replace its own floor with a newer record.</li>
+<li>when <code><a href="#RendezvousRegistry.announce">announce</a></code> is told the announcing source (the HTTP app passes the
+client address), one source may add at most <code>max_new_per_source</code> new
+DIDs and facets per <code>source_window_seconds</code>; more are refused with
+<code><a href="#RendezvousRateLimitError">RendezvousRateLimitError</a></code>. Updates to records already held are
+not counted.</li>
+</ul>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>max_records:</strong>  the most route records held at once.</li>
+<li><strong>max_bytes:</strong>  the most bytes of route records held at once.</li>
+<li><strong>max_floors:</strong>  the most floors (sequence numbers of dropped records) kept
+at once; defaults to <code>max_records</code>.</li>
+<li><strong>max_new_per_source:</strong>  the most new DIDs and facets one source may add
+per window.</li>
+<li><strong>source_window_seconds:</strong>  the length of that window, in seconds.</li>
+</ul>
+</div>
+
+
+                            <div id="RendezvousRegistry.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">RendezvousRegistry</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">max_records</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">100000</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">max_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">134217728</span>,</span><span class="param">	<span class="n">max_floors</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">max_new_per_source</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">source_window_seconds</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">60.0</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#RendezvousRegistry.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="RendezvousRegistry.held_bytes" class="classattr">
+                                <div class="attr variable">
+            <span class="name">held_bytes</span><span class="annotation">: int</span>
+
+        
+    </div>
+    <a class="headerlink" href="#RendezvousRegistry.held_bytes"></a>
+    
+            <div class="docstring"><p>The bytes the held records count toward <code>max_bytes</code>.</p>
+</div>
+
+
+                            </div>
+                            <div id="RendezvousRegistry.purge_expired" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">purge_expired</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="nb">int</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#RendezvousRegistry.purge_expired"></a>
+    
+            <div class="docstring"><p>Drop expired records now. Returns how many records were dropped.</p>
+</div>
+
+
+                            </div>
+                            <div id="RendezvousRegistry.announce" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">announce</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">record</span><span class="p">:</span> <span class="n"><a href="#RouteRecord">RouteRecord</a></span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">source</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#RendezvousRegistry.announce"></a>
+    
+            <div class="docstring"><p>Store a route record after verifying it. A record that fails
+verification (bad signature, wrong DID, expired, or a lifetime above
+the cap) or whose endpoint, facet or nonce is too long is rejected, so
+the registry never serves a route the DID holder did not sign. A
+record is also rejected unless its sequence number is above the one
+already held for that DID and facet (or the one an expired record left
+behind), so re-posting an older record cannot roll the route back.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>record:</strong>  the signed route record.</li>
+<li><strong>source:</strong>  who is announcing (for example the client address). When
+given, new DIDs and facets from one source are rate limited.</li>
+</ul>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>RendezvousRateLimitError:</strong>  <code>source</code> added too many new DIDs and
+facets in the current window.</li>
+<li><strong>RendezvousFullError:</strong>  the registry (or its floor store) is full and
+the record is for a DID and facet it does not hold, or the record
+does not fit in the byte budget.</li>
+<li><strong>ValueError:</strong>  the record is too long, fails verification or is not
+newer.</li>
+</ul>
+</div>
+
+
+                            </div>
+                            <div id="RendezvousRegistry.resolve" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">resolve</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">did</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">facet</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'vouch.message'</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#RendezvousRegistry.resolve"></a>
+    
+            <div class="docstring"><p>Return the current endpoint for <code>did</code> on <code>facet</code>, or <code>None</code> if the
+DID is unknown or its record has expired. The record is re-verified on
+read, so an entry that aged out is not served (and is dropped).</p>
+</div>
+
+
+                            </div>
+                            <div id="RendezvousRegistry.get" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">get</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">fingerprint</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">facet</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'vouch.message'</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#RouteRecord">RouteRecord</a></span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#RendezvousRegistry.get"></a>
+    
+            <div class="docstring"><p>Return the full signed <code><a href="#RouteRecord">RouteRecord</a></code> indexed under <code>fingerprint</code>
+on <code>facet</code>, re-verified on read, or <code>None</code>. An HTTP rendezvous serves
+by fingerprint (the DID never appears in the request path) and returns
+the whole signed record so the client can verify it for itself.</p>
+</div>
+
+
+                            </div>
+                </section>
+                <section id="RendezvousFullError">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">RendezvousFullError</span><wbr>(<span class="base">builtins.ValueError</span>):
+
+        
+    </div>
+    <a class="headerlink" href="#RendezvousFullError"></a>
+    
+            <div class="docstring"><p>The registry holds as many route records as it may; a record for a
+new DID and facet cannot be added until older records expire.</p>
+</div>
+
+
+                </section>
+                <section id="RendezvousRateLimitError">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">RendezvousRateLimitError</span><wbr>(<span class="base"><a href="#RendezvousFullError">vouch.profiles.transport.RendezvousFullError</a></span>):
+
+        
+    </div>
+    <a class="headerlink" href="#RendezvousRateLimitError"></a>
+    
+            <div class="docstring"><p>One announcing source added more new route records in the window
+than the registry allows; it can try again when the window ends.</p>
+</div>
+
+
+                </section>
+                <section id="RendezvousChannel">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">RendezvousChannel</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#RendezvousChannel"></a>
+    
+            <div class="docstring"><p>A <code><a href="#UdnaChannel">UdnaChannel</a></code> backed by a <code><a href="#RendezvousRegistry">RendezvousRegistry</a></code>.</p>
+
+<p>It proves the full identity-first path with no DNS: resolve a <code>udna://</code>
+address to the DID's current endpoint, then deliver the frame to the inbox
+registered for that endpoint. Delivery here is in-process (a registered
+coroutine), which keeps the proof self-contained; a real channel would carry
+the same frame to that endpoint over the network.</p>
+</div>
+
+
+                            <div id="RendezvousChannel.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">RendezvousChannel</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">registry</span><span class="p">:</span> <span class="n"><a href="#RendezvousRegistry">RendezvousRegistry</a></span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#RendezvousChannel.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="RendezvousChannel.register_inbox" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">register_inbox</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">endpoint</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">handler</span><span class="p">:</span> <span class="n">Callable</span><span class="p">[[</span><span class="nb">bytes</span><span class="p">],</span> <span class="n">Awaitable</span><span class="p">[</span><span class="nb">bytes</span><span class="p">]]</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#RendezvousChannel.register_inbox"></a>
+    
+            <div class="docstring"><p>Bind an endpoint string to an in-process handler (the loopback).</p>
+</div>
+
+
+                            </div>
+                            <div id="RendezvousChannel.reachable" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">async def</span>
+        <span class="name">reachable</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">udna_address</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#RendezvousChannel.reachable"></a>
+    
+    
+
+                            </div>
+                            <div id="RendezvousChannel.exchange" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">async def</span>
+        <span class="name">exchange</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">udna_address</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">frame</span><span class="p">:</span> <span class="nb">bytes</span></span><span class="return-annotation">) -> <span class="nb">bytes</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#RendezvousChannel.exchange"></a>
+    
+    
+
+                            </div>
+                            <div id="RendezvousChannel.close" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">async def</span>
+        <span class="name">close</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#RendezvousChannel.close"></a>
+    
+    
+
+                            </div>
+                </section>
+                <section id="ROUTE_RECORD_TYPE">
+                    <div class="attr variable">
+            <span class="name">ROUTE_RECORD_TYPE</span>        =
+<span class="default_value">&#39;UdnaRouteRecord&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ROUTE_RECORD_TYPE"></a>
+    
+    
+
+                </section>
+                <section id="RendezvousService">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">RendezvousService</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#RendezvousService"></a>
+    
+            <div class="docstring"><p>The rendezvous server logic, with no web framework attached.</p>
+
+<p>It owns a <code><a href="#RendezvousRegistry">RendezvousRegistry</a></code> and exposes the two operations a
+deployment needs as plain methods that return <code>(status_code, body)</code>. Both
+verify the record: <code><a href="#RendezvousService.put">put</a></code> rejects anything the DID holder did not sign, and
+<code><a href="#RendezvousService.get">get</a></code> re-verifies before serving, so an expired or tampered entry is never
+returned.</p>
+</div>
+
+
+                            <div id="RendezvousService.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">RendezvousService</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">registry</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#RendezvousRegistry">RendezvousRegistry</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#RendezvousService.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="RendezvousService.registry" class="classattr">
+                                <div class="attr variable">
+            <span class="name">registry</span><span class="annotation">: <a href="#RendezvousRegistry">RendezvousRegistry</a></span>
+
+        
+    </div>
+    <a class="headerlink" href="#RendezvousService.registry"></a>
+    
+    
+
+                            </div>
+                            <div id="RendezvousService.put" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">put</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">wire</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">source</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#RendezvousService.put"></a>
+    
+            <div class="docstring"><p>Announce a route record. Returns <code>(204, {})</code> when stored,
+<code>(400, {"error": ...})</code> when the record is malformed, its endpoint
+is not an <code>https://</code> URL, a field is too long, or it fails
+verification, or <code>(503, {"error": ...})</code> when the registry is full
+and holds nothing for this DID and facet, or <code>(429, {"error": ...})</code>
+when <code>source</code> (who is announcing) has added too many new DIDs and
+facets in the registry's rate window. The registry verifies, so a
+forged or expired record is never accepted.</p>
+</div>
+
+
+                            </div>
+                            <div id="RendezvousService.get" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">get</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">fingerprint</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">facet</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'vouch.message'</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#RendezvousService.get"></a>
+    
+            <div class="docstring"><p>Resolve a fingerprint to its current signed record. Returns
+<code>(200, record_wire)</code> or <code>(404, {"error": ...})</code>. The record is
+re-verified on read, so a stale entry returns <code>404</code> rather than a dead
+route.</p>
+</div>
+
+
+                            </div>
+                </section>
+                <section id="build_rendezvous_app">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">build_rendezvous_app</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">service</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#RendezvousService">RendezvousService</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">max_body_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">16384</span></span><span class="return-annotation">) -> <span class="n">Any</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#build_rendezvous_app"></a>
+    
+            <div class="docstring"><p>Build a FastAPI app exposing a <code><a href="#RendezvousService">RendezvousService</a></code>.</p>
+
+<p>FastAPI is imported when this module loads if it is installed; the client
+does not need it. Run the returned app
+under any ASGI server::</p>
+
+<pre><code>uvicorn.run(build_rendezvous_app(), host="0.0.0.0", port=8080)
+</code></pre>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>service:</strong>  the service to expose (a new one with a default registry if
+omitted).</li>
+<li><strong>max_body_bytes:</strong>  the largest announce body read; a larger one gets
+<code>413</code> before it is parsed.</li>
+</ul>
+</div>
+
+
+                </section>
+                <section id="HttpRendezvousResolver">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">HttpRendezvousResolver</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#HttpRendezvousResolver"></a>
+    
+            <div class="docstring"><p>Client for an HTTPS rendezvous.</p>
+
+<p>The resolver never trusts the rendezvous. It announces signed records and,
+on resolve, re-verifies the returned record's signature and confirms the
+record's DID and facet are the ones requested before handing back an
+endpoint. It also remembers the highest sequence number it has accepted
+for each DID and facet, and refuses a record with a lower one, so a
+rendezvous cannot roll a route back to an older record that has not
+expired yet. The fingerprint sent on the wire is <code>sha256(did)</code>, so the
+DID itself never appears in the request path.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>base_url:</strong>  the rendezvous root, for example <code>https://rv.example.com</code>.
+Validated against SSRF rules (https-only, public IPs) before each call.</li>
+<li><strong>client:</strong>  an optional pre-built <code>httpx.AsyncClient</code> (mainly for tests).</li>
+<li><strong>timeout:</strong>  per-request timeout in seconds.</li>
+<li><strong>verify_ssl:</strong>  whether to verify TLS certificates (leave on in production).</li>
+<li><strong>validate_target:</strong>  SSRF-validate <code>base_url</code> before each request. Leave on
+in production; tests against an in-process app turn it off.</li>
+<li><strong>max_remembered:</strong>  how many DID and facet pairs to remember the highest
+sequence number for.</li>
+</ul>
+</div>
+
+
+                            <div id="HttpRendezvousResolver.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">HttpRendezvousResolver</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">base_url</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">client</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">httpx</span><span class="o">.</span><span class="n">AsyncClient</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">timeout</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">10.0</span>,</span><span class="param">	<span class="n">verify_ssl</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">validate_target</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">max_remembered</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">10000</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#HttpRendezvousResolver.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="HttpRendezvousResolver.announce" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">async def</span>
+        <span class="name">announce</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">record</span><span class="p">:</span> <span class="n"><a href="#RouteRecord">RouteRecord</a></span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#HttpRendezvousResolver.announce"></a>
+    
+            <div class="docstring"><p>Publish a signed route record. Verifies the record locally first, so a
+caller never ships an unsigned or expired record, then POSTs it. Raises
+<code>ValueError</code> if the record does not verify, or
+<code>httpx.HTTPStatusError</code> if the rendezvous rejects it.</p>
+</div>
+
+
+                            </div>
+                            <div id="HttpRendezvousResolver.resolve" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">async def</span>
+        <span class="name">resolve</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">did</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">facet</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'vouch.message'</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#HttpRendezvousResolver.resolve"></a>
+    
+            <div class="docstring"><p>Resolve <code>did</code> to its current endpoint, or <code>None</code> if the rendezvous
+has no live record. The returned record is re-verified locally and its
+DID and facet are checked against the request, so a rendezvous cannot
+substitute another agent's route, a route for another facet, an older
+route than one already seen, or a forged one.</p>
+</div>
+
+
+                            </div>
+                            <div id="HttpRendezvousResolver.resolve_record" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">async def</span>
+        <span class="name">resolve_record</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">facet</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'vouch.message'</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#RouteRecord">RouteRecord</a></span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#HttpRendezvousResolver.resolve_record"></a>
+    
+            <div class="docstring"><p>Resolve to the full verified <code><a href="#RouteRecord">RouteRecord</a></code>, or <code>None</code>.</p>
+
+<p><code>None</code> also covers a record that is not for <code>did</code> and <code>facet</code>,
+has no sequence number, or has a lower sequence number than one this
+resolver already accepted for that DID and facet, a response body
+larger than <code>MAX_RESPONSE_BYTES</code> or nested too deeply to read,
+and a record whose endpoint, facet or nonce is longer than a
+rendezvous stores.</p>
+</div>
+
+
+                            </div>
+                            <div id="HttpRendezvousResolver.close" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">async def</span>
+        <span class="name">close</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#HttpRendezvousResolver.close"></a>
+    
+    
+
+                            </div>
+                </section>
+                <section id="HttpRendezvousChannel">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">HttpRendezvousChannel</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#HttpRendezvousChannel"></a>
+    
+            <div class="docstring"><p>A <code><a href="#UdnaChannel">UdnaChannel</a></code> that runs entirely on commodity HTTPS.</p>
+
+<p>It resolves a <code>udna://</code> address through an <code><a href="#HttpRendezvousResolver">HttpRendezvousResolver</a></code>
+to the agent's announced <code>https://</code> inbox, then POSTs the frame there over
+TLS. No DNS binds the agent's identity to a location; the only fixed host is
+the rendezvous, and even that is not trusted, since the resolved record is
+verified before any byte is sent. This is the shippable identity-first path,
+and it sits behind the same seam UDNA will plug into.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>resolver:</strong>  the rendezvous client used to turn a DID into an endpoint.</li>
+<li><strong>client:</strong>  an optional <code>httpx.AsyncClient</code> for delivery (mainly for tests).</li>
+<li><strong>timeout:</strong>  per-request timeout in seconds.</li>
+<li><strong>verify_ssl:</strong>  whether to verify TLS certificates for delivery.</li>
+<li><strong>validate_endpoint:</strong>  SSRF-validate the resolved endpoint before POSTing.
+Leave on in production; tests against an in-process app turn it off.</li>
+</ul>
+</div>
+
+
+                            <div id="HttpRendezvousChannel.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">HttpRendezvousChannel</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">resolver</span><span class="p">:</span> <span class="n"><a href="#HttpRendezvousResolver">HttpRendezvousResolver</a></span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">client</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">httpx</span><span class="o">.</span><span class="n">AsyncClient</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">timeout</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">10.0</span>,</span><span class="param">	<span class="n">verify_ssl</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">validate_endpoint</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#HttpRendezvousChannel.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="HttpRendezvousChannel.reachable" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">async def</span>
+        <span class="name">reachable</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">udna_address</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#HttpRendezvousChannel.reachable"></a>
+    
+    
+
+                            </div>
+                            <div id="HttpRendezvousChannel.exchange" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">async def</span>
+        <span class="name">exchange</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">udna_address</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">frame</span><span class="p">:</span> <span class="nb">bytes</span></span><span class="return-annotation">) -> <span class="nb">bytes</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#HttpRendezvousChannel.exchange"></a>
+    
+    
+
+                            </div>
+                            <div id="HttpRendezvousChannel.close" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">async def</span>
+        <span class="name">close</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#HttpRendezvousChannel.close"></a>
+    
+    
+
+                            </div>
+                </section>
+                <section id="is_did_key">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">is_did_key</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">did</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#is_did_key"></a>
+    
+            <div class="docstring"><p>True if <code>did</code> is a <code>did:key</code> identifier.</p>
+</div>
+
+
+                </section>
+                <section id="did_key_from_ed25519_public">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">did_key_from_ed25519_public</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">raw_public_key</span><span class="p">:</span> <span class="nb">bytes</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#did_key_from_ed25519_public"></a>
+    
+            <div class="docstring"><p>Build a <code>did:key</code> from a 32-byte raw Ed25519 public key.</p>
+
+<div class="pdoc-code codehilite">
+<pre><span></span><code><span class="gp">&gt;&gt;&gt; </span><span class="n">did_key_from_ed25519_public</span><span class="p">(</span><span class="n">public_key_bytes</span><span class="p">)</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"did:key:z6Mk"</span><span class="p">)</span>
+<span class="go">True</span>
+</code></pre>
+</div>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  if the key is not 32 bytes, or is a key the strict Ed25519
+rules refuse (see <code><a href="../crypto/ed25519_check.html">vouch.crypto.ed25519_check</a></code>), since no signature made
+under such a DID could be checked.</li>
+</ul>
+</div>
+
+
+                </section>
+                <section id="did_key_from_public_jwk">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">did_key_from_public_jwk</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">public_jwk</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#did_key_from_public_jwk"></a>
+    
+            <div class="docstring"><p>Build a <code>did:key</code> from an Ed25519 public JWK (the JSON string form
+produced by <code><a href="../../vouch.html#generate_identity">vouch.generate_identity()</a></code>).</p>
+
+<p><code>x</code> is read as the core reads it: base64url only ("+" and "/" are
+refused), unpadded or with exactly the padding its length needs.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  if the JWK is not an Ed25519 OKP key, or <code>x</code> is not
+base64url read that way.</li>
+</ul>
+</div>
+
+
+                </section>
+                <section id="ed25519_public_from_did_key">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">ed25519_public_from_did_key</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">did</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="nb">bytes</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#ed25519_public_from_did_key"></a>
+    
+            <div class="docstring"><p>Recover the raw 32-byte Ed25519 public key from a <code>did:key</code>.</p>
+
+<p>This is what lets a UDNA peer verify, with no registry lookup, that the
+party it established a Noise channel with actually owns the DID it claims -
+the key is right there in the identifier.</p>
+
+<p>The key is decoded strictly (<code><a href="../crypto/multikey.html#decode">vouch.crypto.multikey.decode()</a></code>): a private-key
+codec, a wrong length, an over-long value or a weak Ed25519 key is refused.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  if <code>did</code> is not an Ed25519 <code>did:key</code>.</li>
+</ul>
+</div>
+
+
+                </section>
+    </main>
+</body>
+</html>

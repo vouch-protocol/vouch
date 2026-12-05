@@ -1,0 +1,2134 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="generator" content="pdoc 16.0.0"/>
+    <title>vouch.profiles.media.audio: Vouch Protocol Python API</title>
+            <link rel="icon" href="/favicon.ico"/>
+
+    <style>/*! * Bootstrap Reboot v5.0.0 (https://getbootstrap.com/) * Copyright 2011-2021 The Bootstrap Authors * Copyright 2011-2021 Twitter, Inc. * Licensed under MIT (https://github.com/twbs/bootstrap/blob/main/LICENSE) * Forked from Normalize.css, licensed MIT (https://github.com/necolas/normalize.css/blob/master/LICENSE.md) */*,::after,::before{box-sizing:border-box}@media (prefers-reduced-motion:no-preference){:root{scroll-behavior:smooth}}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,"Noto Sans","Liberation Sans",sans-serif,"Apple Color Emoji","Segoe UI Emoji","Segoe UI Symbol","Noto Color Emoji";font-size:1rem;font-weight:400;line-height:1.5;color:#212529;background-color:#fff;-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}hr{margin:1rem 0;color:inherit;background-color:currentColor;border:0;opacity:.25}hr:not([size]){height:1px}h1,h2,h3,h4,h5,h6{margin-top:0;margin-bottom:.5rem;font-weight:500;line-height:1.2}h1{font-size:calc(1.375rem + 1.5vw)}@media (min-width:1200px){h1{font-size:2.5rem}}h2{font-size:calc(1.325rem + .9vw)}@media (min-width:1200px){h2{font-size:2rem}}h3{font-size:calc(1.3rem + .6vw)}@media (min-width:1200px){h3{font-size:1.75rem}}h4{font-size:calc(1.275rem + .3vw)}@media (min-width:1200px){h4{font-size:1.5rem}}h5{font-size:1.25rem}h6{font-size:1rem}p{margin-top:0;margin-bottom:1rem}abbr[data-bs-original-title],abbr[title]{-webkit-text-decoration:underline dotted;text-decoration:underline dotted;cursor:help;-webkit-text-decoration-skip-ink:none;text-decoration-skip-ink:none}address{margin-bottom:1rem;font-style:normal;line-height:inherit}ol,ul{padding-left:2rem}dl,ol,ul{margin-top:0;margin-bottom:1rem}ol ol,ol ul,ul ol,ul ul{margin-bottom:0}dt{font-weight:700}dd{margin-bottom:.5rem;margin-left:0}blockquote{margin:0 0 1rem}b,strong{font-weight:bolder}small{font-size:.875em}mark{padding:.2em;background-color:#fcf8e3}sub,sup{position:relative;font-size:.75em;line-height:0;vertical-align:baseline}sub{bottom:-.25em}sup{top:-.5em}a{color:#0d6efd;text-decoration:underline}a:hover{color:#0a58ca}a:not([href]):not([class]),a:not([href]):not([class]):hover{color:inherit;text-decoration:none}code,kbd,pre,samp{font-family:SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono","Courier New",monospace;font-size:1em;direction:ltr;unicode-bidi:bidi-override}pre{display:block;margin-top:0;margin-bottom:1rem;overflow:auto;font-size:.875em}pre code{font-size:inherit;color:inherit;word-break:normal}code{font-size:.875em;color:#d63384;word-wrap:break-word}a>code{color:inherit}kbd{padding:.2rem .4rem;font-size:.875em;color:#fff;background-color:#212529;border-radius:.2rem}kbd kbd{padding:0;font-size:1em;font-weight:700}figure{margin:0 0 1rem}img,svg{vertical-align:middle}table{caption-side:bottom;border-collapse:collapse}caption{padding-top:.5rem;padding-bottom:.5rem;color:#6c757d;text-align:left}th{text-align:inherit;text-align:-webkit-match-parent}tbody,td,tfoot,th,thead,tr{border-color:inherit;border-style:solid;border-width:0}label{display:inline-block}button{border-radius:0}button:focus:not(:focus-visible){outline:0}button,input,optgroup,select,textarea{margin:0;font-family:inherit;font-size:inherit;line-height:inherit}button,select{text-transform:none}[role=button]{cursor:pointer}select{word-wrap:normal}select:disabled{opacity:1}[list]::-webkit-calendar-picker-indicator{display:none}[type=button],[type=reset],[type=submit],button{-webkit-appearance:button}[type=button]:not(:disabled),[type=reset]:not(:disabled),[type=submit]:not(:disabled),button:not(:disabled){cursor:pointer}::-moz-focus-inner{padding:0;border-style:none}textarea{resize:vertical}fieldset{min-width:0;padding:0;margin:0;border:0}legend{float:left;width:100%;padding:0;margin-bottom:.5rem;font-size:calc(1.275rem + .3vw);line-height:inherit}@media (min-width:1200px){legend{font-size:1.5rem}}legend+*{clear:left}::-webkit-datetime-edit-day-field,::-webkit-datetime-edit-fields-wrapper,::-webkit-datetime-edit-hour-field,::-webkit-datetime-edit-minute,::-webkit-datetime-edit-month-field,::-webkit-datetime-edit-text,::-webkit-datetime-edit-year-field{padding:0}::-webkit-inner-spin-button{height:auto}[type=search]{outline-offset:-2px;-webkit-appearance:textfield}::-webkit-search-decoration{-webkit-appearance:none}::-webkit-color-swatch-wrapper{padding:0}::file-selector-button{font:inherit}::-webkit-file-upload-button{font:inherit;-webkit-appearance:button}output{display:inline-block}iframe{border:0}summary{display:list-item;cursor:pointer}progress{vertical-align:baseline}[hidden]{display:none!important}</style>
+    <style>/*! syntax-highlighting.css */pre{line-height:125%;}span.linenos{color:inherit; background-color:transparent; padding-left:5px; padding-right:20px;}.pdoc-code .hll{background-color:#ffffcc}.pdoc-code{background:#f8f8f8;}.pdoc-code .c{color:#3D7B7B; font-style:italic}.pdoc-code .err{border:1px solid #FF0000}.pdoc-code .k{color:#008000; font-weight:bold}.pdoc-code .o{color:#666666}.pdoc-code .ch{color:#3D7B7B; font-style:italic}.pdoc-code .cm{color:#3D7B7B; font-style:italic}.pdoc-code .cp{color:#9C6500}.pdoc-code .cpf{color:#3D7B7B; font-style:italic}.pdoc-code .c1{color:#3D7B7B; font-style:italic}.pdoc-code .cs{color:#3D7B7B; font-style:italic}.pdoc-code .gd{color:#A00000}.pdoc-code .ge{font-style:italic}.pdoc-code .gr{color:#E40000}.pdoc-code .gh{color:#000080; font-weight:bold}.pdoc-code .gi{color:#008400}.pdoc-code .go{color:#717171}.pdoc-code .gp{color:#000080; font-weight:bold}.pdoc-code .gs{font-weight:bold}.pdoc-code .gu{color:#800080; font-weight:bold}.pdoc-code .gt{color:#0044DD}.pdoc-code .kc{color:#008000; font-weight:bold}.pdoc-code .kd{color:#008000; font-weight:bold}.pdoc-code .kn{color:#008000; font-weight:bold}.pdoc-code .kp{color:#008000}.pdoc-code .kr{color:#008000; font-weight:bold}.pdoc-code .kt{color:#B00040}.pdoc-code .m{color:#666666}.pdoc-code .s{color:#BA2121}.pdoc-code .na{color:#687822}.pdoc-code .nb{color:#008000}.pdoc-code .nc{color:#0000FF; font-weight:bold}.pdoc-code .no{color:#880000}.pdoc-code .nd{color:#AA22FF}.pdoc-code .ni{color:#717171; font-weight:bold}.pdoc-code .ne{color:#CB3F38; font-weight:bold}.pdoc-code .nf{color:#0000FF}.pdoc-code .nl{color:#767600}.pdoc-code .nn{color:#0000FF; font-weight:bold}.pdoc-code .nt{color:#008000; font-weight:bold}.pdoc-code .nv{color:#19177C}.pdoc-code .ow{color:#AA22FF; font-weight:bold}.pdoc-code .w{color:#bbbbbb}.pdoc-code .mb{color:#666666}.pdoc-code .mf{color:#666666}.pdoc-code .mh{color:#666666}.pdoc-code .mi{color:#666666}.pdoc-code .mo{color:#666666}.pdoc-code .sa{color:#BA2121}.pdoc-code .sb{color:#BA2121}.pdoc-code .sc{color:#BA2121}.pdoc-code .dl{color:#BA2121}.pdoc-code .sd{color:#BA2121; font-style:italic}.pdoc-code .s2{color:#BA2121}.pdoc-code .se{color:#AA5D1F; font-weight:bold}.pdoc-code .sh{color:#BA2121}.pdoc-code .si{color:#A45A77; font-weight:bold}.pdoc-code .sx{color:#008000}.pdoc-code .sr{color:#A45A77}.pdoc-code .s1{color:#BA2121}.pdoc-code .ss{color:#19177C}.pdoc-code .bp{color:#008000}.pdoc-code .fm{color:#0000FF}.pdoc-code .vc{color:#19177C}.pdoc-code .vg{color:#19177C}.pdoc-code .vi{color:#19177C}.pdoc-code .vm{color:#19177C}.pdoc-code .il{color:#666666}</style>
+    <style>/*! theme.css */:root{--pdoc-background:#fff;}.pdoc{--text:#212529;--muted:#6c757d;--link:#3660a5;--link-hover:#1659c5;--code:#f8f8f8;--active:#fff598;--accent:#eee;--accent2:#c1c1c1;--nav-hover:rgba(255, 255, 255, 0.5);--name:#0066BB;--def:#008800;--annotation:#007020;}</style>
+    <style>/*! layout.css */html, body{width:100%;height:100%;}html, main{scroll-behavior:smooth;}body{background-color:var(--pdoc-background);}@media (max-width:769px){#navtoggle{cursor:pointer;position:absolute;width:50px;height:40px;top:1rem;right:1rem;border-color:var(--text);color:var(--text);display:flex;opacity:0.8;z-index:999;}#navtoggle:hover{opacity:1;}#togglestate + div{display:none;}#togglestate:checked + div{display:inherit;}main, header{padding:2rem 3vw;}header + main{margin-top:-3rem;}.git-button{display:none !important;}nav input[type="search"]{max-width:77%;}nav input[type="search"]:first-child{margin-top:-6px;}nav input[type="search"]:valid ~ *{display:none !important;}}@media (min-width:770px){:root{--sidebar-width:clamp(12.5rem, 28vw, 22rem);}nav{position:fixed;overflow:auto;height:100vh;width:var(--sidebar-width);}main, header{padding:3rem 2rem 3rem calc(var(--sidebar-width) + 3rem);width:calc(54rem + var(--sidebar-width));max-width:100%;}header + main{margin-top:-4rem;}#navtoggle{display:none;}}#togglestate{position:absolute;height:0;opacity:0;}nav.pdoc{--pad:clamp(0.5rem, 2vw, 1.75rem);--indent:1.5rem;background-color:var(--accent);border-right:1px solid var(--accent2);box-shadow:0 0 20px rgba(50, 50, 50, .2) inset;padding:0 0 0 var(--pad);overflow-wrap:anywhere;scrollbar-width:thin; scrollbar-color:var(--accent2) transparent; z-index:1}nav.pdoc::-webkit-scrollbar{width:.4rem; }nav.pdoc::-webkit-scrollbar-thumb{background-color:var(--accent2); }nav.pdoc > div{padding:var(--pad) 0;}nav.pdoc .module-list-button{display:inline-flex;align-items:center;color:var(--text);border-color:var(--muted);margin-bottom:1rem;}nav.pdoc .module-list-button:hover{border-color:var(--text);}nav.pdoc input[type=search]{display:block;outline-offset:0;width:calc(100% - var(--pad));}nav.pdoc .logo{max-width:calc(100% - var(--pad));max-height:35vh;display:block;margin:0 auto 1rem;transform:translate(calc(-.5 * var(--pad)), 0);}nav.pdoc ul{list-style:none;padding-left:0;}nav.pdoc > div > ul{margin-left:calc(0px - var(--pad));}nav.pdoc li a{padding:.2rem 0 .2rem calc(var(--pad) + var(--indent));}nav.pdoc > div > ul > li > a{padding-left:var(--pad);}nav.pdoc li{transition:all 100ms;}nav.pdoc li:hover{background-color:var(--nav-hover);}nav.pdoc a, nav.pdoc a:hover{color:var(--text);}nav.pdoc a{display:block;}nav.pdoc > h2:first-of-type{margin-top:1.5rem;}nav.pdoc .class:before{content:"class ";color:var(--muted);}nav.pdoc .function:after{content:"()";color:var(--muted);}nav.pdoc footer:before{content:"";display:block;width:calc(100% - var(--pad));border-top:solid var(--accent2) 1px;margin-top:1.5rem;padding-top:.5rem;}nav.pdoc footer{font-size:small;}</style>
+    <style>/*! content.css */.pdoc{color:var(--text);box-sizing:border-box;line-height:1.5;background:none;}.pdoc .pdoc-button{cursor:pointer;display:inline-block;border:solid black 1px;border-radius:2px;font-size:.75rem;padding:calc(0.5em - 1px) 1em;transition:100ms all;}.pdoc .alert{padding:1rem 1rem 1rem calc(1.5rem + 24px);border:1px solid transparent;border-radius:.25rem;background-repeat:no-repeat;background-position:.75rem center;margin-bottom:1rem;}.pdoc .alert > em{display:none;}.pdoc .alert > *:last-child{margin-bottom:0;}.pdoc .alert.note{color:#084298;background-color:#cfe2ff;border-color:#b6d4fe;background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%23084298%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cpath%20d%3D%22M8%2016A8%208%200%201%200%208%200a8%208%200%200%200%200%2016zm.93-9.412-1%204.705c-.07.34.029.533.304.533.194%200%20.487-.07.686-.246l-.088.416c-.287.346-.92.598-1.465.598-.703%200-1.002-.422-.808-1.319l.738-3.468c.064-.293.006-.399-.287-.47l-.451-.081.082-.381%202.29-.287zM8%205.5a1%201%200%201%201%200-2%201%201%200%200%201%200%202z%22/%3E%3C/svg%3E");}.pdoc .alert.tip{color:#0a3622;background-color:#d1e7dd;border-color:#a3cfbb;background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%230a3622%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cpath%20d%3D%22M2%206a6%206%200%201%201%2010.174%204.31c-.203.196-.359.4-.453.619l-.762%201.769A.5.5%200%200%201%2010.5%2013a.5.5%200%200%201%200%201%20.5.5%200%200%201%200%201l-.224.447a1%201%200%200%201-.894.553H6.618a1%201%200%200%201-.894-.553L5.5%2015a.5.5%200%200%201%200-1%20.5.5%200%200%201%200-1%20.5.5%200%200%201-.46-.302l-.761-1.77a2%202%200%200%200-.453-.618A5.98%205.98%200%200%201%202%206m6-5a5%205%200%200%200-3.479%208.592c.263.254.514.564.676.941L5.83%2012h4.342l.632-1.467c.162-.377.413-.687.676-.941A5%205%200%200%200%208%201%22/%3E%3C/svg%3E");}.pdoc .alert.important{color:#055160;background-color:#cff4fc;border-color:#9eeaf9;background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%23055160%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cpath%20d%3D%22M2%200a2%202%200%200%200-2%202v12a2%202%200%200%200%202%202h12a2%202%200%200%200%202-2V2a2%202%200%200%200-2-2zm6%204c.535%200%20.954.462.9.995l-.35%203.507a.552.552%200%200%201-1.1%200L7.1%204.995A.905.905%200%200%201%208%204m.002%206a1%201%200%201%201%200%202%201%201%200%200%201%200-2%22/%3E%3C/svg%3E");}.pdoc .alert.warning{color:#664d03;background-color:#fff3cd;border-color:#ffecb5;background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%23664d03%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cpath%20d%3D%22M8.982%201.566a1.13%201.13%200%200%200-1.96%200L.165%2013.233c-.457.778.091%201.767.98%201.767h13.713c.889%200%201.438-.99.98-1.767L8.982%201.566zM8%205c.535%200%20.954.462.9.995l-.35%203.507a.552.552%200%200%201-1.1%200L7.1%205.995A.905.905%200%200%201%208%205zm.002%206a1%201%200%201%201%200%202%201%201%200%200%201%200-2z%22/%3E%3C/svg%3E");}.pdoc .alert.caution{color:#842029;background-color:#f8d7da;border-color:#f5c2c7;background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%23842029%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cpath%20d%3D%22M11.46.146A.5.5%200%200%200%2011.107%200H4.893a.5.5%200%200%200-.353.146L.146%204.54A.5.5%200%200%200%200%204.893v6.214a.5.5%200%200%200%20.146.353l4.394%204.394a.5.5%200%200%200%20.353.146h6.214a.5.5%200%200%200%20.353-.146l4.394-4.394a.5.5%200%200%200%20.146-.353V4.893a.5.5%200%200%200-.146-.353zM8%204c.535%200%20.954.462.9.995l-.35%203.507a.552.552%200%200%201-1.1%200L7.1%204.995A.905.905%200%200%201%208%204m.002%206a1%201%200%201%201%200%202%201%201%200%200%201%200-2%22/%3E%3C/svg%3E");}.pdoc .alert.danger{color:#842029;background-color:#f8d7da;border-color:#f5c2c7;background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%23842029%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cpath%20d%3D%22M5.52.359A.5.5%200%200%201%206%200h4a.5.5%200%200%201%20.474.658L8.694%206H12.5a.5.5%200%200%201%20.395.807l-7%209a.5.5%200%200%201-.873-.454L6.823%209.5H3.5a.5.5%200%200%201-.48-.641l2.5-8.5z%22/%3E%3C/svg%3E");}.pdoc .visually-hidden{position:absolute !important;width:1px !important;height:1px !important;padding:0 !important;margin:-1px !important;overflow:hidden !important;clip:rect(0, 0, 0, 0) !important;white-space:nowrap !important;border:0 !important;}.pdoc h1, .pdoc h2, .pdoc h3{font-weight:300;margin:.3em 0;padding:.2em 0;}.pdoc > section:not(.module-info) h1{font-size:1.5rem;font-weight:500;}.pdoc > section:not(.module-info) h2{font-size:1.4rem;font-weight:500;}.pdoc > section:not(.module-info) h3{font-size:1.3rem;font-weight:500;}.pdoc > section:not(.module-info) h4{font-size:1.2rem;}.pdoc > section:not(.module-info) h5{font-size:1.1rem;}.pdoc a{text-decoration:none;color:var(--link);}.pdoc a:hover{color:var(--link-hover);}.pdoc blockquote{margin-left:2rem;}.pdoc pre{border-top:1px solid var(--accent2);border-bottom:1px solid var(--accent2);margin-top:0;margin-bottom:1em;padding:.5rem 0 .5rem .5rem;overflow-x:auto;background-color:var(--code);}.pdoc code{color:var(--text);padding:.2em .4em;margin:0;font-size:85%;background-color:var(--accent);border-radius:6px;}.pdoc a > code{color:inherit;}.pdoc pre > code{display:inline-block;font-size:inherit;background:none;border:none;padding:0;}.pdoc > section:not(.module-info){margin-bottom:1.5rem;}.pdoc .modulename{margin-top:0;font-weight:bold;}.pdoc .modulename a{color:var(--link);transition:100ms all;}.pdoc .git-button{float:right;border:solid var(--link) 1px;}.pdoc .git-button:hover{background-color:var(--link);color:var(--pdoc-background);}.view-source-toggle-state,.view-source-toggle-state ~ .pdoc-code{display:none;}.view-source-toggle-state:checked ~ .pdoc-code{display:block;}.view-source-button{display:inline-block;float:right;font-size:.75rem;line-height:1.5rem;color:var(--muted);padding:0 .4rem 0 1.3rem;cursor:pointer;text-indent:-2px;}.view-source-button > span{visibility:hidden;}.module-info .view-source-button{float:none;display:flex;justify-content:flex-end;margin:-1.2rem .4rem -.2rem 0;}.view-source-button::before{position:absolute;content:"View Source";display:list-item;list-style-type:disclosure-closed;}.view-source-toggle-state:checked ~ .attr .view-source-button::before,.view-source-toggle-state:checked ~ .view-source-button::before{list-style-type:disclosure-open;}.pdoc .docstring{margin-bottom:1.5rem;}.pdoc section:not(.module-info) .docstring{margin-left:clamp(0rem, 5vw - 2rem, 1rem);}.pdoc .docstring .pdoc-code{margin-left:1em;margin-right:1em;}.pdoc h1:target,.pdoc h2:target,.pdoc h3:target,.pdoc h4:target,.pdoc h5:target,.pdoc h6:target,.pdoc .pdoc-code > pre > span:target{background-color:var(--active);box-shadow:-1rem 0 0 0 var(--active);}.pdoc .pdoc-code > pre > span:target{display:block;}.pdoc div:target > .attr,.pdoc section:target > .attr,.pdoc dd:target > a{background-color:var(--active);}.pdoc *{scroll-margin:2rem;}.pdoc .pdoc-code .linenos{user-select:none;}.pdoc .attr:hover{filter:contrast(0.95);}.pdoc section, .pdoc .classattr{position:relative;}.pdoc .headerlink{--width:clamp(1rem, 3vw, 2rem);position:absolute;top:0;left:calc(0rem - var(--width));transition:all 100ms ease-in-out;opacity:0;}.pdoc .headerlink::before{content:"#";display:block;text-align:center;width:var(--width);height:2.3rem;line-height:2.3rem;font-size:1.5rem;}.pdoc .attr:hover ~ .headerlink,.pdoc *:target > .headerlink,.pdoc .headerlink:hover{opacity:1;}.pdoc .attr{display:block;margin:.5rem 0 .5rem;padding:.4rem .4rem .4rem 1rem;background-color:var(--accent);overflow-x:auto;}.pdoc .classattr{margin-left:2rem;}.pdoc .decorator-deprecated{color:#842029;}.pdoc .decorator-deprecated ~ span{filter:grayscale(1) opacity(0.8);}.pdoc .name{color:var(--name);font-weight:bold;}.pdoc .def{color:var(--def);font-weight:bold;}.pdoc .signature{background-color:transparent;}.pdoc .param, .pdoc .return-annotation{white-space:pre;}.pdoc .signature.multiline .param{display:block;}.pdoc .signature.condensed .param{display:inline-block;}.pdoc .annotation{color:var(--annotation);}.pdoc .view-value-toggle-state,.pdoc .view-value-toggle-state ~ .default_value{display:none;}.pdoc .view-value-toggle-state:checked ~ .default_value{display:inherit;}.pdoc .view-value-button{font-size:.5rem;vertical-align:middle;border-style:dashed;margin-top:-0.1rem;}.pdoc .view-value-button:hover{background:white;}.pdoc .view-value-button::before{content:"show";text-align:center;width:2.2em;display:inline-block;}.pdoc .view-value-toggle-state:checked ~ .view-value-button::before{content:"hide";}.pdoc .inherited{margin-left:2rem;}.pdoc .inherited dt{font-weight:700;}.pdoc .inherited dt, .pdoc .inherited dd{display:inline;margin-left:0;margin-bottom:.5rem;}.pdoc .inherited dd:not(:last-child):after{content:", ";}.pdoc .inherited .class:before{content:"class ";}.pdoc .inherited .function a:after{content:"()";}.pdoc .search-result .docstring{overflow:auto;max-height:25vh;}.pdoc .search-result.focused > .attr{background-color:var(--active);}.pdoc .attribution{margin-top:2rem;display:block;opacity:0.5;transition:all 200ms;filter:grayscale(100%);}.pdoc .attribution:hover{opacity:1;filter:grayscale(0%);}.pdoc .attribution img{margin-left:5px;height:27px;vertical-align:bottom;width:50px;transition:all 200ms;}.pdoc table{display:block;width:max-content;max-width:100%;overflow:auto;margin-bottom:1rem;}.pdoc table th{font-weight:600;}.pdoc table th, .pdoc table td{padding:6px 13px;border:1px solid var(--accent2);}</style>
+    <style>/*! custom.css */</style></head>
+<body>
+    <nav class="pdoc">
+        <label id="navtoggle" for="togglestate" class="pdoc-button"><svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30'><path stroke-linecap='round' stroke="currentColor" stroke-miterlimit='10' stroke-width='2' d='M4 7h22M4 15h22M4 23h22'/></svg></label>
+        <input id="togglestate" type="checkbox" aria-hidden="true" tabindex="-1">
+        <div>            <a class="pdoc-button module-list-button" href="../media.html">
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-box-arrow-in-left" viewBox="0 0 16 16">
+  <path fill-rule="evenodd" d="M10 3.5a.5.5 0 0 0-.5-.5h-8a.5.5 0 0 0-.5.5v9a.5.5 0 0 0 .5.5h8a.5.5 0 0 0 .5-.5v-2a.5.5 0 0 1 1 0v2A1.5 1.5 0 0 1 9.5 14h-8A1.5 1.5 0 0 1 0 12.5v-9A1.5 1.5 0 0 1 1.5 2h8A1.5 1.5 0 0 1 11 3.5v2a.5.5 0 0 1-1 0v-2z"/>
+  <path fill-rule="evenodd" d="M4.146 8.354a.5.5 0 0 1 0-.708l3-3a.5.5 0 1 1 .708.708L5.707 7.5H14.5a.5.5 0 0 1 0 1H5.707l2.147 2.146a.5.5 0 0 1-.708.708l-3-3z"/>
+</svg>                &nbsp;vouch.profiles.media</a>
+
+    <a class="pdoc-button" href="/reference/">Vouch Protocol developer reference</a>
+    
+
+
+
+
+            <h2>API Documentation</h2>
+                <ul class="memberlist">
+            <li>
+                    <a class="class" href="#VouchCovenant">VouchCovenant</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#VouchCovenant.__init__">VouchCovenant</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#VouchCovenant.version">version</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#VouchCovenant.ai_training">ai_training</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#VouchCovenant.ai_inference">ai_inference</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#VouchCovenant.voice_cloning">voice_cloning</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#VouchCovenant.derivative_works">derivative_works</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#VouchCovenant.attribution_required">attribution_required</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#VouchCovenant.commercial_use">commercial_use</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#VouchCovenant.context_restrictions">context_restrictions</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#VouchCovenant.expiration_date">expiration_date</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#VouchCovenant.custom_policies">custom_policies</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#VouchCovenant.to_assertion">to_assertion</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#VouchCovenant.from_assertion">from_assertion</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#VouchCovenant.from_dict">from_dict</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#VouchCovenant.no_ai_training">no_ai_training</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#VouchCovenant.no_derivatives">no_derivatives</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#VouchCovenant.permissive">permissive</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#SignedAudioResult">SignedAudioResult</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#SignedAudioResult.__init__">SignedAudioResult</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#SignedAudioResult.success">success</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#SignedAudioResult.source_path">source_path</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#SignedAudioResult.output_path">output_path</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#SignedAudioResult.manifest_hash">manifest_hash</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#SignedAudioResult.signer_did">signer_did</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#SignedAudioResult.timestamp">timestamp</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#SignedAudioResult.covenant">covenant</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#SignedAudioResult.watermark_embedded">watermark_embedded</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#SignedAudioResult.error">error</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#WatermarkVerificationResult">WatermarkVerificationResult</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#WatermarkVerificationResult.__init__">WatermarkVerificationResult</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#WatermarkVerificationResult.detected">detected</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#WatermarkVerificationResult.confidence">confidence</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#WatermarkVerificationResult.signer_did">signer_did</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#WatermarkVerificationResult.timestamp">timestamp</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#WatermarkVerificationResult.payload_hash">payload_hash</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#WatermarkVerificationResult.degradation_estimate">degradation_estimate</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#WatermarkVerificationResult.error">error</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#AudioProvenanceInfo">AudioProvenanceInfo</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#AudioProvenanceInfo.__init__">AudioProvenanceInfo</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#AudioProvenanceInfo.has_c2pa">has_c2pa</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#AudioProvenanceInfo.has_watermark">has_watermark</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#AudioProvenanceInfo.signer_did">signer_did</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#AudioProvenanceInfo.claim_generator">claim_generator</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#AudioProvenanceInfo.timestamp">timestamp</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#AudioProvenanceInfo.covenant">covenant</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#AudioProvenanceInfo.manifest_chain">manifest_chain</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#AudioProvenanceInfo.watermark_confidence">watermark_confidence</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#AudioProvenanceInfo.validation_status">validation_status</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#AudioProvenanceInfo.identity_verified">identity_verified</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#AudioProvenanceInfo.claimed_did">claimed_did</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#AudioProvenanceInfo.identity_error">identity_error</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#AudioProvenanceInfo.c2pa_error">c2pa_error</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#AudioProvenanceInfo.watermark_error">watermark_error</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#AudioProvenanceInfo.watermark_did">watermark_did</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#CovenantPolicy">CovenantPolicy</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="variable" href="#CovenantPolicy.ALLOW_ALL">ALLOW_ALL</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#CovenantPolicy.DENY_ALL">DENY_ALL</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#CovenantPolicy.ALLOW_IF">ALLOW_IF</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#CovenantPolicy.DENY_IF">DENY_IF</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#CovenantPolicy.ALLOW_ONLY">ALLOW_ONLY</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#WatermarkMode">WatermarkMode</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="variable" href="#WatermarkMode.SPREAD_SPECTRUM">SPREAD_SPECTRUM</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#WatermarkMode.ULTRASONIC">ULTRASONIC</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#WatermarkMode.HYBRID">HYBRID</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#WatermarkMode.OFF">OFF</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#AudioWatermarker">AudioWatermarker</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#AudioWatermarker.embed">embed</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#AudioWatermarker.detect">detect</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#AudioWatermarker.name">name</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#AudioWatermarker.robustness_level">robustness_level</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#AudioSealWatermarker">AudioSealWatermarker</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#AudioSealWatermarker.__init__">AudioSealWatermarker</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#AudioSealWatermarker.embed">embed</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#AudioSealWatermarker.detect">detect</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#AudioSealWatermarker.name">name</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#AudioSealWatermarker.robustness_level">robustness_level</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#SpreadSpectrumWatermarker">SpreadSpectrumWatermarker</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#SpreadSpectrumWatermarker.__init__">SpreadSpectrumWatermarker</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#SpreadSpectrumWatermarker.embed">embed</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#SpreadSpectrumWatermarker.detect">detect</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#SpreadSpectrumWatermarker.name">name</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#SpreadSpectrumWatermarker.robustness_level">robustness_level</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#MockWatermarker">MockWatermarker</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#MockWatermarker.embed">embed</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#MockWatermarker.detect">detect</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#MockWatermarker.name">name</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#MockWatermarker.robustness_level">robustness_level</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#AudioSigner">AudioSigner</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#AudioSigner.__init__">AudioSigner</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#AudioSigner.CLAIM_GENERATOR">CLAIM_GENERATOR</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#AudioSigner.CLAIM_GENERATOR_INFO">CLAIM_GENERATOR_INFO</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#AudioSigner.did">did</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#AudioSigner.watermarker">watermarker</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#AudioSigner.sign_c2pa">sign_c2pa</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#AudioSigner.sign_with_watermark">sign_with_watermark</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#AudioVerifier">AudioVerifier</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#AudioVerifier.__init__">AudioVerifier</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#AudioVerifier.verify">verify</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#AudioVerifier.check_covenant_compliance">check_covenant_compliance</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="function" href="#detect_watermark">detect_watermark</a>
+            </li>
+            <li>
+                    <a class="function" href="#get_audio_provenance">get_audio_provenance</a>
+            </li>
+            <li>
+                    <a class="function" href="#create_watermarker">create_watermarker</a>
+            </li>
+            <li>
+                    <a class="variable" href="#SUPPORTED_AUDIO_FORMATS">SUPPORTED_AUDIO_FORMATS</a>
+            </li>
+            <li>
+                    <a class="variable" href="#C2PA_AVAILABLE">C2PA_AVAILABLE</a>
+            </li>
+            <li>
+                    <a class="variable" href="#AUDIOSEAL_AVAILABLE">AUDIOSEAL_AVAILABLE</a>
+            </li>
+            <li>
+                    <a class="variable" href="#NUMPY_AVAILABLE">NUMPY_AVAILABLE</a>
+            </li>
+    </ul>
+
+
+            <footer>Vouch Protocol Python API</footer>
+
+        <a class="attribution" title="pdoc: Python API documentation generator" href="https://pdoc.dev" target="_blank">
+            built with <span class="visually-hidden">pdoc</span><img
+                alt="pdoc logo"
+                src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20role%3D%22img%22%20aria-label%3D%22pdoc%20logo%22%20width%3D%22300%22%20height%3D%22160%22%20viewBox%3D%220%200%20150%2080%22%3E%3Ctitle%3Epdoc%3C/title%3E%3Cpath%20d%3D%22M132.316%2048.886c.276-4.679%202.342-6.698%204.409-7.982s4.27-1.165%206.751-1.055c1.586.07%203.044.156%204.222-.482%201.142-.619%202.026-1.932%202.162-3.739.268-3.576-1.929-5.368-5.006-5.551s-7.599.524-10.517%201.606c-4.455%201.652-8.588%206.606-9.552%208.992s-2.342%206.193-1.745%2010.873%202.664%209.221%205.878%2011.79%205.878%203.808%2010.103%204.312%203.444.229%206.062.229%205.006-2.202%204.914-4.909-2.296-5.001-4.501-4.863-3.077.505-5.281.229-7.715-2.064-7.899-9.451z%22%20fill%3D%22%23198754%22/%3E%3Ccircle%20cx%3D%22101.504%22%20cy%3D%2248.943%22%20r%3D%2214.208%22%20fill%3D%22none%22%20stroke%3D%22%23198754%22%20stroke-width%3D%229.354%22/%3E%3Cpath%20d%3D%22M87.81.002c-3.637.065-5.001.454-7.014%201.232s-3.443%201.363-6.3%204.282c-1.723%201.76-3.148%205.019-3.776%207.329-.413%201.521-.316%202.63-.316%202.63l-.195%2034.612c.065%205.774-6.755%208.305-9.612%208.37s-9.678-1.038-9.743-9.408%207.128-9.521%208.362-9.521c1.413-.13%202.526-.021%203.718-.016%202.071.009%204.157-.778%204.092-4.671s-4.157-4.736-4.157-4.736c-6.3-.843-11.43%202.206-11.43%202.206S40.917%2038.15%2041.372%2049.634%2051.568%2068.19%2061.311%2068.125s18.316-7.007%2018.445-17.193l.13-22.772c.046-2.291%202.683-3.644%204.476-4.203.745-.232%201.694-.274%201.694-.274l10.457-.13s4.871-.324%207.729-3.114%204.352-6.294%204.352-6.294.974-3.049.13-4.606-.195-1.233-2.792-3.309-8.573-4.477-8.573-4.477S91.447-.063%2087.81.002zM0%2047.169l.065%2028.417S0%2080.127%204.481%2079.997s5.072-3.866%205.049-4.152l-.113-28.482s1.624-7.656%209.937-7.721%2010.002%206.942%2010.002%208.499-.909%2010.51-9.093%2010.51c-.948%200-2.99-.567-4.145-.272-3.919%201-3.194%204.554-3.194%204.554s.065%205.061%207.404%204.996%2018.575-6.034%2018.575-19.074S26.953%2030.04%2019.549%2029.91%201.234%2035.296%200%2047.169z%22%20fill%3D%22%23198754%22/%3E%3Cg%20transform%3D%22matrix%28.325601%200%200%20.325256%20-10.32669%20-45.802786%29%22%3E%3Ccircle%20cx%3D%22297.554%22%20cy%3D%22172.286%22%20r%3D%2216.5%22%20fill%3D%22%23fff%22/%3E%3Cellipse%20cx%3D%22297.709%22%20cy%3D%22172.642%22%20rx%3D%2211.071%22%20ry%3D%2210.871%22%20fill%3D%22%23105a48%22/%3E%3Ccircle%20cx%3D%22304.104%22%20cy%3D%22167.667%22%20r%3D%224.5%22%20fill%3D%22%23fff%22/%3E%3C/g%3E%3Cpath%20d%3D%22M94.661%2017.032l.893-1.476s.99.714%201.916.925%201.575.114%202.955.114l14.565-.162c1.283-.032%203.085-.762%203.02-3.293s-.373-3.503-.373-3.503l1.283-.487s.52.503.877%201.573.309%201.995.292%202.66-.227%201.541-.227%201.541%201.564-.308%202.359-1.038.823-.779%201.489-1.508.812-.86.812-.86.552-.13.877.26.341.957.065%201.46-1.672%202.206-3.247%203.066-2.76%201.427-3.929%201.768-3.848.73-7.063.714l-10.944-.114s-2.143-.081-3.02-.373-2.241-.973-2.598-1.265z%22%20fill%3D%22%23d36d49%22/%3E%3Cg%20fill%3D%22%23105a48%22%3E%3Cellipse%20cx%3D%2293.052%22%20cy%3D%2243.567%22%20rx%3D%22.869%22%20ry%3D%221.014%22%20transform%3D%22rotate%28341.022%29%22/%3E%3Cellipse%20cx%3D%22104.3%22%20cy%3D%22-16.184%22%20rx%3D%22.865%22%20ry%3D%221.009%22%20transform%3D%22rotate%2814.786%29%22/%3E%3C/g%3E%3C/svg%3E"/>
+        </a>
+</div>
+    </nav>
+    <main class="pdoc">
+            <section class="module-info">
+                    <h1 class="modulename">
+<a href="./../../../vouch.html">vouch</a><wbr>.<a href="./../../profiles.html">profiles</a><wbr>.<a href="./../media.html">media</a><wbr>.audio    </h1>
+
+                        <div class="docstring"><p>Vouch Protocol Audio Provenance - Professional Audio Signing and Watermarking</p>
+
+<p>Provides cryptographic signing for audio streams to establish provenance
+and non-repudiation for voice AI applications. Supports two modes:</p>
+
+<ol>
+<li>Container Signing (C2PA): Embeds C2PA manifests in supported audio formats</li>
+<li>Robust Watermarking (Steganography): Psychoacoustic steganography that
+survives compression, transcoding, and analog re-recording</li>
+</ol>
+
+<p>This module implements the "Vouch Sonic" and "Vouch Covenant" protocols
+for audio content authentication and usage policy enforcement.</p>
+</div>
+
+                
+                
+                
+            </section>
+                <section id="VouchCovenant">
+                    <div class="attr class">
+                    <div class="decorator decorator-dataclass">@dataclass</div>
+
+    <span class="def">class</span>
+    <span class="name">VouchCovenant</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#VouchCovenant"></a>
+    
+            <div class="docstring"><p>Represents a Vouch Covenant - machine-executable usage policy.</p>
+
+<p>The Covenant is embedded in the C2PA manifest and defines how the
+audio content may be used by downstream AI systems and platforms.</p>
+</div>
+
+
+                            <div id="VouchCovenant.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">VouchCovenant</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">version</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'1.0'</span>,</span><span class="param">	<span class="n">ai_training</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">ai_inference</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">voice_cloning</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">derivative_works</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">attribution_required</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">commercial_use</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">context_restrictions</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">expiration_date</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">custom_policies</span><span class="p">:</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">typing</span><span class="o">.</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VouchCovenant.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="VouchCovenant.version" class="classattr">
+                                <div class="attr variable">
+            <span class="name">version</span><span class="annotation">: str</span>        =
+<span class="default_value">&#39;1.0&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VouchCovenant.version"></a>
+    
+    
+
+                            </div>
+                            <div id="VouchCovenant.ai_training" class="classattr">
+                                <div class="attr variable">
+            <span class="name">ai_training</span><span class="annotation">: bool</span>        =
+<span class="default_value">True</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VouchCovenant.ai_training"></a>
+    
+    
+
+                            </div>
+                            <div id="VouchCovenant.ai_inference" class="classattr">
+                                <div class="attr variable">
+            <span class="name">ai_inference</span><span class="annotation">: bool</span>        =
+<span class="default_value">True</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VouchCovenant.ai_inference"></a>
+    
+    
+
+                            </div>
+                            <div id="VouchCovenant.voice_cloning" class="classattr">
+                                <div class="attr variable">
+            <span class="name">voice_cloning</span><span class="annotation">: bool</span>        =
+<span class="default_value">False</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VouchCovenant.voice_cloning"></a>
+    
+    
+
+                            </div>
+                            <div id="VouchCovenant.derivative_works" class="classattr">
+                                <div class="attr variable">
+            <span class="name">derivative_works</span><span class="annotation">: bool</span>        =
+<span class="default_value">True</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VouchCovenant.derivative_works"></a>
+    
+    
+
+                            </div>
+                            <div id="VouchCovenant.attribution_required" class="classattr">
+                                <div class="attr variable">
+            <span class="name">attribution_required</span><span class="annotation">: bool</span>        =
+<span class="default_value">True</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VouchCovenant.attribution_required"></a>
+    
+    
+
+                            </div>
+                            <div id="VouchCovenant.commercial_use" class="classattr">
+                                <div class="attr variable">
+            <span class="name">commercial_use</span><span class="annotation">: bool</span>        =
+<span class="default_value">True</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VouchCovenant.commercial_use"></a>
+    
+    
+
+                            </div>
+                            <div id="VouchCovenant.context_restrictions" class="classattr">
+                                <div class="attr variable">
+            <span class="name">context_restrictions</span><span class="annotation">: list[str]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VouchCovenant.context_restrictions"></a>
+    
+    
+
+                            </div>
+                            <div id="VouchCovenant.expiration_date" class="classattr">
+                                <div class="attr variable">
+            <span class="name">expiration_date</span><span class="annotation">: str | None</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VouchCovenant.expiration_date"></a>
+    
+    
+
+                            </div>
+                            <div id="VouchCovenant.custom_policies" class="classattr">
+                                <div class="attr variable">
+            <span class="name">custom_policies</span><span class="annotation">: dict[str, typing.Any]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VouchCovenant.custom_policies"></a>
+    
+    
+
+                            </div>
+                            <div id="VouchCovenant.to_assertion" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">to_assertion</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="nb">dict</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#VouchCovenant.to_assertion"></a>
+    
+            <div class="docstring"><p>Convert to C2PA assertion format.</p>
+</div>
+
+
+                            </div>
+                            <div id="VouchCovenant.from_assertion" class="classattr">
+                                <div class="attr function">
+                    <div class="decorator decorator-classmethod">@classmethod</div>
+
+        <span class="def">def</span>
+        <span class="name">from_assertion</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">cls</span>, </span><span class="param"><span class="n">data</span><span class="p">:</span> <span class="nb">dict</span></span><span class="return-annotation">) -> <span class="n"><a href="#VouchCovenant">VouchCovenant</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#VouchCovenant.from_assertion"></a>
+    
+            <div class="docstring"><p>Read a covenant from the data of a <code>vouch.covenant</code> assertion
+(the shape <code><a href="#VouchCovenant.to_assertion">to_assertion()</a></code> writes).</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  the data is not in that shape.</li>
+</ul>
+</div>
+
+
+                            </div>
+                            <div id="VouchCovenant.from_dict" class="classattr">
+                                <div class="attr function">
+                    <div class="decorator decorator-classmethod">@classmethod</div>
+
+        <span class="def">def</span>
+        <span class="name">from_dict</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">cls</span>, </span><span class="param"><span class="n">data</span><span class="p">:</span> <span class="nb">dict</span></span><span class="return-annotation">) -> <span class="n"><a href="#VouchCovenant">VouchCovenant</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#VouchCovenant.from_dict"></a>
+    
+            <div class="docstring"><p>Create Covenant from dictionary.</p>
+</div>
+
+
+                            </div>
+                            <div id="VouchCovenant.no_ai_training" class="classattr">
+                                <div class="attr function">
+                    <div class="decorator decorator-classmethod">@classmethod</div>
+
+        <span class="def">def</span>
+        <span class="name">no_ai_training</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">cls</span></span><span class="return-annotation">) -> <span class="n"><a href="#VouchCovenant">VouchCovenant</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#VouchCovenant.no_ai_training"></a>
+    
+            <div class="docstring"><p>Preset: Deny AI training but allow other uses.</p>
+</div>
+
+
+                            </div>
+                            <div id="VouchCovenant.no_derivatives" class="classattr">
+                                <div class="attr function">
+                    <div class="decorator decorator-classmethod">@classmethod</div>
+
+        <span class="def">def</span>
+        <span class="name">no_derivatives</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">cls</span></span><span class="return-annotation">) -> <span class="n"><a href="#VouchCovenant">VouchCovenant</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#VouchCovenant.no_derivatives"></a>
+    
+            <div class="docstring"><p>Preset: No derivative works, no AI use.</p>
+</div>
+
+
+                            </div>
+                            <div id="VouchCovenant.permissive" class="classattr">
+                                <div class="attr function">
+                    <div class="decorator decorator-classmethod">@classmethod</div>
+
+        <span class="def">def</span>
+        <span class="name">permissive</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">cls</span></span><span class="return-annotation">) -> <span class="n"><a href="#VouchCovenant">VouchCovenant</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#VouchCovenant.permissive"></a>
+    
+            <div class="docstring"><p>Preset: Allow all uses with attribution.</p>
+</div>
+
+
+                            </div>
+                </section>
+                <section id="SignedAudioResult">
+                    <div class="attr class">
+                    <div class="decorator decorator-dataclass">@dataclass</div>
+
+    <span class="def">class</span>
+    <span class="name">SignedAudioResult</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#SignedAudioResult"></a>
+    
+            <div class="docstring"><p>Result of audio signing operation.</p>
+</div>
+
+
+                            <div id="SignedAudioResult.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">SignedAudioResult</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">success</span><span class="p">:</span> <span class="nb">bool</span>,</span><span class="param">	<span class="n">source_path</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">output_path</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">manifest_hash</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">signer_did</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">timestamp</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">covenant</span><span class="p">:</span> <span class="n"><a href="#VouchCovenant">VouchCovenant</a></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">watermark_embedded</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">error</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#SignedAudioResult.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="SignedAudioResult.success" class="classattr">
+                                <div class="attr variable">
+            <span class="name">success</span><span class="annotation">: bool</span>
+
+        
+    </div>
+    <a class="headerlink" href="#SignedAudioResult.success"></a>
+    
+    
+
+                            </div>
+                            <div id="SignedAudioResult.source_path" class="classattr">
+                                <div class="attr variable">
+            <span class="name">source_path</span><span class="annotation">: str</span>
+
+        
+    </div>
+    <a class="headerlink" href="#SignedAudioResult.source_path"></a>
+    
+    
+
+                            </div>
+                            <div id="SignedAudioResult.output_path" class="classattr">
+                                <div class="attr variable">
+            <span class="name">output_path</span><span class="annotation">: str | None</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#SignedAudioResult.output_path"></a>
+    
+    
+
+                            </div>
+                            <div id="SignedAudioResult.manifest_hash" class="classattr">
+                                <div class="attr variable">
+            <span class="name">manifest_hash</span><span class="annotation">: str | None</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#SignedAudioResult.manifest_hash"></a>
+    
+    
+
+                            </div>
+                            <div id="SignedAudioResult.signer_did" class="classattr">
+                                <div class="attr variable">
+            <span class="name">signer_did</span><span class="annotation">: str | None</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#SignedAudioResult.signer_did"></a>
+    
+    
+
+                            </div>
+                            <div id="SignedAudioResult.timestamp" class="classattr">
+                                <div class="attr variable">
+            <span class="name">timestamp</span><span class="annotation">: str | None</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#SignedAudioResult.timestamp"></a>
+    
+    
+
+                            </div>
+                            <div id="SignedAudioResult.covenant" class="classattr">
+                                <div class="attr variable">
+            <span class="name">covenant</span><span class="annotation">: <a href="#VouchCovenant">VouchCovenant</a> | None</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#SignedAudioResult.covenant"></a>
+    
+    
+
+                            </div>
+                            <div id="SignedAudioResult.watermark_embedded" class="classattr">
+                                <div class="attr variable">
+            <span class="name">watermark_embedded</span><span class="annotation">: bool</span>        =
+<span class="default_value">False</span>
+
+        
+    </div>
+    <a class="headerlink" href="#SignedAudioResult.watermark_embedded"></a>
+    
+    
+
+                            </div>
+                            <div id="SignedAudioResult.error" class="classattr">
+                                <div class="attr variable">
+            <span class="name">error</span><span class="annotation">: str | None</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#SignedAudioResult.error"></a>
+    
+    
+
+                            </div>
+                </section>
+                <section id="WatermarkVerificationResult">
+                    <div class="attr class">
+                    <div class="decorator decorator-dataclass">@dataclass</div>
+
+    <span class="def">class</span>
+    <span class="name">WatermarkVerificationResult</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#WatermarkVerificationResult"></a>
+    
+            <div class="docstring"><p>Result of watermark detection and verification.</p>
+</div>
+
+
+                            <div id="WatermarkVerificationResult.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">WatermarkVerificationResult</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">detected</span><span class="p">:</span> <span class="nb">bool</span>,</span><span class="param">	<span class="n">confidence</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.0</span>,</span><span class="param">	<span class="n">signer_did</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">timestamp</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">payload_hash</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">degradation_estimate</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.0</span>,</span><span class="param">	<span class="n">error</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#WatermarkVerificationResult.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="WatermarkVerificationResult.detected" class="classattr">
+                                <div class="attr variable">
+            <span class="name">detected</span><span class="annotation">: bool</span>
+
+        
+    </div>
+    <a class="headerlink" href="#WatermarkVerificationResult.detected"></a>
+    
+    
+
+                            </div>
+                            <div id="WatermarkVerificationResult.confidence" class="classattr">
+                                <div class="attr variable">
+            <span class="name">confidence</span><span class="annotation">: float</span>        =
+<span class="default_value">0.0</span>
+
+        
+    </div>
+    <a class="headerlink" href="#WatermarkVerificationResult.confidence"></a>
+    
+    
+
+                            </div>
+                            <div id="WatermarkVerificationResult.signer_did" class="classattr">
+                                <div class="attr variable">
+            <span class="name">signer_did</span><span class="annotation">: str | None</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#WatermarkVerificationResult.signer_did"></a>
+    
+    
+
+                            </div>
+                            <div id="WatermarkVerificationResult.timestamp" class="classattr">
+                                <div class="attr variable">
+            <span class="name">timestamp</span><span class="annotation">: float | None</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#WatermarkVerificationResult.timestamp"></a>
+    
+    
+
+                            </div>
+                            <div id="WatermarkVerificationResult.payload_hash" class="classattr">
+                                <div class="attr variable">
+            <span class="name">payload_hash</span><span class="annotation">: str | None</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#WatermarkVerificationResult.payload_hash"></a>
+    
+    
+
+                            </div>
+                            <div id="WatermarkVerificationResult.degradation_estimate" class="classattr">
+                                <div class="attr variable">
+            <span class="name">degradation_estimate</span><span class="annotation">: float</span>        =
+<span class="default_value">0.0</span>
+
+        
+    </div>
+    <a class="headerlink" href="#WatermarkVerificationResult.degradation_estimate"></a>
+    
+    
+
+                            </div>
+                            <div id="WatermarkVerificationResult.error" class="classattr">
+                                <div class="attr variable">
+            <span class="name">error</span><span class="annotation">: str | None</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#WatermarkVerificationResult.error"></a>
+    
+    
+
+                            </div>
+                </section>
+                <section id="AudioProvenanceInfo">
+                    <div class="attr class">
+                    <div class="decorator decorator-dataclass">@dataclass</div>
+
+    <span class="def">class</span>
+    <span class="name">AudioProvenanceInfo</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#AudioProvenanceInfo"></a>
+    
+            <div class="docstring"><p>Complete provenance information extracted from audio.</p>
+
+<p><code><a href="#AudioProvenanceInfo.has_c2pa">has_c2pa</a></code> says a C2PA manifest is embedded in the file;
+<code><a href="#AudioProvenanceInfo.validation_status">validation_status</a></code> is "valid" when the C2PA reader validated it,
+"invalid" when it did not, and "unknown" when there is none.
+<code><a href="#AudioProvenanceInfo.signer_did">signer_did</a></code> is set only when a Vouch Protocol credential from that DID
+ties the identity to this manifest (<code><a href="#AudioProvenanceInfo.identity_verified">identity_verified</a></code>). A DID that is
+only written in the manifest is in <code><a href="#AudioProvenanceInfo.claimed_did">claimed_did</a></code> with <code><a href="#AudioProvenanceInfo.identity_error">identity_error</a></code>
+saying why it is not verified. <code><a href="#AudioProvenanceInfo.c2pa_error">c2pa_error</a></code> and <code><a href="#AudioProvenanceInfo.watermark_error">watermark_error</a></code> say
+why a check could not be completed.</p>
+</div>
+
+
+                            <div id="AudioProvenanceInfo.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">AudioProvenanceInfo</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">has_c2pa</span><span class="p">:</span> <span class="nb">bool</span>,</span><span class="param">	<span class="n">has_watermark</span><span class="p">:</span> <span class="nb">bool</span>,</span><span class="param">	<span class="n">signer_did</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">claim_generator</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">timestamp</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">covenant</span><span class="p">:</span> <span class="n"><a href="#VouchCovenant">VouchCovenant</a></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">manifest_chain</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">dict</span><span class="p">]</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">watermark_confidence</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.0</span>,</span><span class="param">	<span class="n">validation_status</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'unknown'</span>,</span><span class="param">	<span class="n">identity_verified</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">claimed_did</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">identity_error</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">c2pa_error</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">watermark_error</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">watermark_did</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#AudioProvenanceInfo.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="AudioProvenanceInfo.has_c2pa" class="classattr">
+                                <div class="attr variable">
+            <span class="name">has_c2pa</span><span class="annotation">: bool</span>
+
+        
+    </div>
+    <a class="headerlink" href="#AudioProvenanceInfo.has_c2pa"></a>
+    
+    
+
+                            </div>
+                            <div id="AudioProvenanceInfo.has_watermark" class="classattr">
+                                <div class="attr variable">
+            <span class="name">has_watermark</span><span class="annotation">: bool</span>
+
+        
+    </div>
+    <a class="headerlink" href="#AudioProvenanceInfo.has_watermark"></a>
+    
+    
+
+                            </div>
+                            <div id="AudioProvenanceInfo.signer_did" class="classattr">
+                                <div class="attr variable">
+            <span class="name">signer_did</span><span class="annotation">: str | None</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#AudioProvenanceInfo.signer_did"></a>
+    
+    
+
+                            </div>
+                            <div id="AudioProvenanceInfo.claim_generator" class="classattr">
+                                <div class="attr variable">
+            <span class="name">claim_generator</span><span class="annotation">: str | None</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#AudioProvenanceInfo.claim_generator"></a>
+    
+    
+
+                            </div>
+                            <div id="AudioProvenanceInfo.timestamp" class="classattr">
+                                <div class="attr variable">
+            <span class="name">timestamp</span><span class="annotation">: str | None</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#AudioProvenanceInfo.timestamp"></a>
+    
+    
+
+                            </div>
+                            <div id="AudioProvenanceInfo.covenant" class="classattr">
+                                <div class="attr variable">
+            <span class="name">covenant</span><span class="annotation">: <a href="#VouchCovenant">VouchCovenant</a> | None</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#AudioProvenanceInfo.covenant"></a>
+    
+    
+
+                            </div>
+                            <div id="AudioProvenanceInfo.manifest_chain" class="classattr">
+                                <div class="attr variable">
+            <span class="name">manifest_chain</span><span class="annotation">: list[dict]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#AudioProvenanceInfo.manifest_chain"></a>
+    
+    
+
+                            </div>
+                            <div id="AudioProvenanceInfo.watermark_confidence" class="classattr">
+                                <div class="attr variable">
+            <span class="name">watermark_confidence</span><span class="annotation">: float</span>        =
+<span class="default_value">0.0</span>
+
+        
+    </div>
+    <a class="headerlink" href="#AudioProvenanceInfo.watermark_confidence"></a>
+    
+    
+
+                            </div>
+                            <div id="AudioProvenanceInfo.validation_status" class="classattr">
+                                <div class="attr variable">
+            <span class="name">validation_status</span><span class="annotation">: str</span>        =
+<span class="default_value">&#39;unknown&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#AudioProvenanceInfo.validation_status"></a>
+    
+    
+
+                            </div>
+                            <div id="AudioProvenanceInfo.identity_verified" class="classattr">
+                                <div class="attr variable">
+            <span class="name">identity_verified</span><span class="annotation">: bool</span>        =
+<span class="default_value">False</span>
+
+        
+    </div>
+    <a class="headerlink" href="#AudioProvenanceInfo.identity_verified"></a>
+    
+    
+
+                            </div>
+                            <div id="AudioProvenanceInfo.claimed_did" class="classattr">
+                                <div class="attr variable">
+            <span class="name">claimed_did</span><span class="annotation">: str | None</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#AudioProvenanceInfo.claimed_did"></a>
+    
+    
+
+                            </div>
+                            <div id="AudioProvenanceInfo.identity_error" class="classattr">
+                                <div class="attr variable">
+            <span class="name">identity_error</span><span class="annotation">: str | None</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#AudioProvenanceInfo.identity_error"></a>
+    
+    
+
+                            </div>
+                            <div id="AudioProvenanceInfo.c2pa_error" class="classattr">
+                                <div class="attr variable">
+            <span class="name">c2pa_error</span><span class="annotation">: str | None</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#AudioProvenanceInfo.c2pa_error"></a>
+    
+    
+
+                            </div>
+                            <div id="AudioProvenanceInfo.watermark_error" class="classattr">
+                                <div class="attr variable">
+            <span class="name">watermark_error</span><span class="annotation">: str | None</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#AudioProvenanceInfo.watermark_error"></a>
+    
+    
+
+                            </div>
+                            <div id="AudioProvenanceInfo.watermark_did" class="classattr">
+                                <div class="attr variable">
+            <span class="name">watermark_did</span><span class="annotation">: str | None</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#AudioProvenanceInfo.watermark_did"></a>
+    
+    
+
+                            </div>
+                </section>
+                <section id="CovenantPolicy">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">CovenantPolicy</span><wbr>(<span class="base">builtins.str</span>, <span class="base">enum.Enum</span>):
+
+        
+    </div>
+    <a class="headerlink" href="#CovenantPolicy"></a>
+    
+            <div class="docstring"><p>Predefined usage policy rules for Vouch Covenant.</p>
+</div>
+
+
+                            <div id="CovenantPolicy.ALLOW_ALL" class="classattr">
+                                <div class="attr variable">
+            <span class="name">ALLOW_ALL</span>        =
+<span class="default_value">&lt;<a href="#CovenantPolicy.ALLOW_ALL">CovenantPolicy.ALLOW_ALL</a>: &#39;ALLOW_ALL&#39;&gt;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#CovenantPolicy.ALLOW_ALL"></a>
+    
+    
+
+                            </div>
+                            <div id="CovenantPolicy.DENY_ALL" class="classattr">
+                                <div class="attr variable">
+            <span class="name">DENY_ALL</span>        =
+<span class="default_value">&lt;<a href="#CovenantPolicy.DENY_ALL">CovenantPolicy.DENY_ALL</a>: &#39;DENY_ALL&#39;&gt;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#CovenantPolicy.DENY_ALL"></a>
+    
+    
+
+                            </div>
+                            <div id="CovenantPolicy.ALLOW_IF" class="classattr">
+                                <div class="attr variable">
+            <span class="name">ALLOW_IF</span>        =
+<span class="default_value">&lt;<a href="#CovenantPolicy.ALLOW_IF">CovenantPolicy.ALLOW_IF</a>: &#39;ALLOW_IF&#39;&gt;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#CovenantPolicy.ALLOW_IF"></a>
+    
+    
+
+                            </div>
+                            <div id="CovenantPolicy.DENY_IF" class="classattr">
+                                <div class="attr variable">
+            <span class="name">DENY_IF</span>        =
+<span class="default_value">&lt;<a href="#CovenantPolicy.DENY_IF">CovenantPolicy.DENY_IF</a>: &#39;DENY_IF&#39;&gt;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#CovenantPolicy.DENY_IF"></a>
+    
+    
+
+                            </div>
+                            <div id="CovenantPolicy.ALLOW_ONLY" class="classattr">
+                                <div class="attr variable">
+            <span class="name">ALLOW_ONLY</span>        =
+<span class="default_value">&lt;<a href="#CovenantPolicy.ALLOW_ONLY">CovenantPolicy.ALLOW_ONLY</a>: &#39;ALLOW_ONLY&#39;&gt;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#CovenantPolicy.ALLOW_ONLY"></a>
+    
+    
+
+                            </div>
+                </section>
+                <section id="WatermarkMode">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">WatermarkMode</span><wbr>(<span class="base">enum.Enum</span>):
+
+        
+    </div>
+    <a class="headerlink" href="#WatermarkMode"></a>
+    
+            <div class="docstring"><p>Watermarking mode selection.</p>
+</div>
+
+
+                            <div id="WatermarkMode.SPREAD_SPECTRUM" class="classattr">
+                                <div class="attr variable">
+            <span class="name">SPREAD_SPECTRUM</span>        =
+<span class="default_value">&lt;<a href="#WatermarkMode.SPREAD_SPECTRUM">WatermarkMode.SPREAD_SPECTRUM</a>: 1&gt;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#WatermarkMode.SPREAD_SPECTRUM"></a>
+    
+    
+
+                            </div>
+                            <div id="WatermarkMode.ULTRASONIC" class="classattr">
+                                <div class="attr variable">
+            <span class="name">ULTRASONIC</span>        =
+<span class="default_value">&lt;<a href="#WatermarkMode.ULTRASONIC">WatermarkMode.ULTRASONIC</a>: 2&gt;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#WatermarkMode.ULTRASONIC"></a>
+    
+    
+
+                            </div>
+                            <div id="WatermarkMode.HYBRID" class="classattr">
+                                <div class="attr variable">
+            <span class="name">HYBRID</span>        =
+<span class="default_value">&lt;<a href="#WatermarkMode.HYBRID">WatermarkMode.HYBRID</a>: 3&gt;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#WatermarkMode.HYBRID"></a>
+    
+    
+
+                            </div>
+                            <div id="WatermarkMode.OFF" class="classattr">
+                                <div class="attr variable">
+            <span class="name">OFF</span>        =
+<span class="default_value">&lt;<a href="#WatermarkMode.OFF">WatermarkMode.OFF</a>: 4&gt;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#WatermarkMode.OFF"></a>
+    
+    
+
+                            </div>
+                </section>
+                <section id="AudioWatermarker">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">AudioWatermarker</span><wbr>(<span class="base">abc.ABC</span>):
+
+        
+    </div>
+    <a class="headerlink" href="#AudioWatermarker"></a>
+    
+            <div class="docstring"><p>Abstract base class for audio watermarking implementations.</p>
+
+<p>Subclasses implement specific watermarking algorithms:</p>
+
+<ul>
+<li>AudioSealWatermarker: Meta's AudioSeal (neural watermarking)</li>
+<li>SpreadSpectrumWatermarker: Classical spread-spectrum (Vouch Sonic)</li>
+<li>UltrasonicWatermarker: High-frequency beacon embedding</li>
+</ul>
+</div>
+
+
+                            <div id="AudioWatermarker.embed" class="classattr">
+                                <div class="attr function">
+                    <div class="decorator decorator-abstractmethod">@abstractmethod</div>
+
+        <span class="def">def</span>
+        <span class="name">embed</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">audio_data</span><span class="p">:</span> <span class="s2">"'np.ndarray'"</span>,</span><span class="param">	<span class="n">sample_rate</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">payload</span><span class="p">:</span> <span class="nb">bytes</span></span><span class="return-annotation">) -> <span class="s2">"'np.ndarray'"</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#AudioWatermarker.embed"></a>
+    
+            <div class="docstring"><p>Embed watermark into audio data.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>audio_data:</strong>  Audio samples as numpy array (float32, -1 to 1)</li>
+<li><strong>sample_rate:</strong>  Sample rate in Hz</li>
+<li><strong>payload:</strong>  Cryptographic payload to embed</li>
+</ul>
+
+<h6 id="returns">Returns:</h6>
+
+<blockquote>
+  <p>Watermarked audio data as numpy array</p>
+</blockquote>
+</div>
+
+
+                            </div>
+                            <div id="AudioWatermarker.detect" class="classattr">
+                                <div class="attr function">
+                    <div class="decorator decorator-abstractmethod">@abstractmethod</div>
+
+        <span class="def">def</span>
+        <span class="name">detect</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">audio_data</span><span class="p">:</span> <span class="s2">"'np.ndarray'"</span>,</span><span class="param">	<span class="n">sample_rate</span><span class="p">:</span> <span class="nb">int</span></span><span class="return-annotation">) -> <span class="n"><a href="#WatermarkVerificationResult">WatermarkVerificationResult</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#AudioWatermarker.detect"></a>
+    
+            <div class="docstring"><p>Detect and extract watermark from audio.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>audio_data:</strong>  Audio samples as numpy array</li>
+<li><strong>sample_rate:</strong>  Sample rate in Hz</li>
+</ul>
+
+<h6 id="returns">Returns:</h6>
+
+<blockquote>
+  <p>WatermarkVerificationResult with detection status and payload</p>
+</blockquote>
+</div>
+
+
+                            </div>
+                            <div id="AudioWatermarker.name" class="classattr">
+                                <div class="attr variable">
+            <span class="name">name</span><span class="annotation">: str</span>
+
+        
+    </div>
+    <a class="headerlink" href="#AudioWatermarker.name"></a>
+    
+            <div class="docstring"><p>Name of the watermarking algorithm.</p>
+</div>
+
+
+                            </div>
+                            <div id="AudioWatermarker.robustness_level" class="classattr">
+                                <div class="attr variable">
+            <span class="name">robustness_level</span><span class="annotation">: str</span>
+
+        
+    </div>
+    <a class="headerlink" href="#AudioWatermarker.robustness_level"></a>
+    
+            <div class="docstring"><p>Robustness level: 'low', 'medium', 'high'.</p>
+</div>
+
+
+                            </div>
+                </section>
+                <section id="AudioSealWatermarker">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">AudioSealWatermarker</span><wbr>(<span class="base"><a href="#AudioWatermarker">AudioWatermarker</a></span>):
+
+        
+    </div>
+    <a class="headerlink" href="#AudioSealWatermarker"></a>
+    
+            <div class="docstring"><p>Wrapper for Meta's AudioSeal neural watermarking library.</p>
+
+<p>AudioSeal provides state-of-the-art robustness against:</p>
+
+<ul>
+<li>MP3/AAC compression at various bitrates</li>
+<li>Time stretching and pitch shifting</li>
+<li>Background noise and mixing</li>
+<li>Re-encoding through different codecs</li>
+</ul>
+
+<p>Requires: pip install audioseal torch</p>
+</div>
+
+
+                            <div id="AudioSealWatermarker.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">AudioSealWatermarker</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">model_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'audioseal_wm_16bits'</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#AudioSealWatermarker.__init__"></a>
+    
+            <div class="docstring"><p>Initialize AudioSeal watermarker.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>model_name:</strong>  AudioSeal model to use</li>
+</ul>
+</div>
+
+
+                            </div>
+                            <div id="AudioSealWatermarker.embed" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">embed</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">audio_data</span><span class="p">:</span> <span class="s2">"'np.ndarray'"</span>,</span><span class="param">	<span class="n">sample_rate</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">payload</span><span class="p">:</span> <span class="nb">bytes</span></span><span class="return-annotation">) -> <span class="s2">"'np.ndarray'"</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#AudioSealWatermarker.embed"></a>
+    
+            <div class="docstring"><p>Embed watermark using AudioSeal.</p>
+</div>
+
+
+                            </div>
+                            <div id="AudioSealWatermarker.detect" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">detect</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">audio_data</span><span class="p">:</span> <span class="s2">"'np.ndarray'"</span>,</span><span class="param">	<span class="n">sample_rate</span><span class="p">:</span> <span class="nb">int</span></span><span class="return-annotation">) -> <span class="n"><a href="#WatermarkVerificationResult">WatermarkVerificationResult</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#AudioSealWatermarker.detect"></a>
+    
+            <div class="docstring"><p>Detect watermark using AudioSeal.</p>
+</div>
+
+
+                            </div>
+                            <div id="AudioSealWatermarker.name" class="classattr">
+                                <div class="attr variable">
+            <span class="name">name</span><span class="annotation">: str</span>
+
+        
+    </div>
+    <a class="headerlink" href="#AudioSealWatermarker.name"></a>
+    
+            <div class="docstring"><p>Name of the watermarking algorithm.</p>
+</div>
+
+
+                            </div>
+                            <div id="AudioSealWatermarker.robustness_level" class="classattr">
+                                <div class="attr variable">
+            <span class="name">robustness_level</span><span class="annotation">: str</span>
+
+        
+    </div>
+    <a class="headerlink" href="#AudioSealWatermarker.robustness_level"></a>
+    
+            <div class="docstring"><p>Robustness level: 'low', 'medium', 'high'.</p>
+</div>
+
+
+                            </div>
+                </section>
+                <section id="SpreadSpectrumWatermarker">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">SpreadSpectrumWatermarker</span><wbr>(<span class="base"><a href="#AudioWatermarker">AudioWatermarker</a></span>):
+
+        
+    </div>
+    <a class="headerlink" href="#SpreadSpectrumWatermarker"></a>
+    
+            <div class="docstring"><p>Classical spread-spectrum audio watermarking (Vouch Sonic).</p>
+
+<p>This implementation uses Direct Sequence Spread Spectrum (DSSS)
+with psychoacoustic masking for imperceptibility.</p>
+
+<p>Provides medium robustness - survives:</p>
+
+<ul>
+<li>Moderate compression (128kbps+)</li>
+<li>Basic editing (trimming, normalization)</li>
+<li>Format conversion</li>
+</ul>
+
+<p>Does NOT require neural network dependencies.</p>
+</div>
+
+
+                            <div id="SpreadSpectrumWatermarker.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">SpreadSpectrumWatermarker</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">spreading_factor</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">100</span>, </span><span class="param"><span class="n">embedding_strength</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.02</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#SpreadSpectrumWatermarker.__init__"></a>
+    
+            <div class="docstring"><p>Initialize spread-spectrum watermarker.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>spreading_factor:</strong>  PN sequence length per bit (higher = more robust)</li>
+<li><strong>embedding_strength:</strong>  Watermark amplitude (lower = less audible)</li>
+</ul>
+</div>
+
+
+                            </div>
+                            <div id="SpreadSpectrumWatermarker.embed" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">embed</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">audio_data</span><span class="p">:</span> <span class="s2">"'np.ndarray'"</span>,</span><span class="param">	<span class="n">sample_rate</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">payload</span><span class="p">:</span> <span class="nb">bytes</span></span><span class="return-annotation">) -> <span class="s2">"'np.ndarray'"</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#SpreadSpectrumWatermarker.embed"></a>
+    
+            <div class="docstring"><p>Embed watermark using spread-spectrum technique.</p>
+</div>
+
+
+                            </div>
+                            <div id="SpreadSpectrumWatermarker.detect" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">detect</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">audio_data</span><span class="p">:</span> <span class="s2">"'np.ndarray'"</span>,</span><span class="param">	<span class="n">sample_rate</span><span class="p">:</span> <span class="nb">int</span></span><span class="return-annotation">) -> <span class="n"><a href="#WatermarkVerificationResult">WatermarkVerificationResult</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#SpreadSpectrumWatermarker.detect"></a>
+    
+            <div class="docstring"><p>Detect spread-spectrum watermark via correlation.</p>
+</div>
+
+
+                            </div>
+                            <div id="SpreadSpectrumWatermarker.name" class="classattr">
+                                <div class="attr variable">
+            <span class="name">name</span><span class="annotation">: str</span>
+
+        
+    </div>
+    <a class="headerlink" href="#SpreadSpectrumWatermarker.name"></a>
+    
+            <div class="docstring"><p>Name of the watermarking algorithm.</p>
+</div>
+
+
+                            </div>
+                            <div id="SpreadSpectrumWatermarker.robustness_level" class="classattr">
+                                <div class="attr variable">
+            <span class="name">robustness_level</span><span class="annotation">: str</span>
+
+        
+    </div>
+    <a class="headerlink" href="#SpreadSpectrumWatermarker.robustness_level"></a>
+    
+            <div class="docstring"><p>Robustness level: 'low', 'medium', 'high'.</p>
+</div>
+
+
+                            </div>
+                </section>
+                <section id="MockWatermarker">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">MockWatermarker</span><wbr>(<span class="base"><a href="#AudioWatermarker">AudioWatermarker</a></span>):
+
+        
+    </div>
+    <a class="headerlink" href="#MockWatermarker"></a>
+    
+            <div class="docstring"><p>Mock watermarker for testing when no real implementation is available.</p>
+</div>
+
+
+                            <div id="MockWatermarker.embed" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">embed</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">audio_data</span><span class="p">:</span> <span class="s2">"'np.ndarray'"</span>,</span><span class="param">	<span class="n">sample_rate</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">payload</span><span class="p">:</span> <span class="nb">bytes</span></span><span class="return-annotation">) -> <span class="s2">"'np.ndarray'"</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#MockWatermarker.embed"></a>
+    
+            <div class="docstring"><p>Mock embed - returns audio unchanged.</p>
+</div>
+
+
+                            </div>
+                            <div id="MockWatermarker.detect" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">detect</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">audio_data</span><span class="p">:</span> <span class="s2">"'np.ndarray'"</span>,</span><span class="param">	<span class="n">sample_rate</span><span class="p">:</span> <span class="nb">int</span></span><span class="return-annotation">) -> <span class="n"><a href="#WatermarkVerificationResult">WatermarkVerificationResult</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#MockWatermarker.detect"></a>
+    
+            <div class="docstring"><p>Mock detect - always returns not detected.</p>
+</div>
+
+
+                            </div>
+                            <div id="MockWatermarker.name" class="classattr">
+                                <div class="attr variable">
+            <span class="name">name</span><span class="annotation">: str</span>
+
+        
+    </div>
+    <a class="headerlink" href="#MockWatermarker.name"></a>
+    
+            <div class="docstring"><p>Name of the watermarking algorithm.</p>
+</div>
+
+
+                            </div>
+                            <div id="MockWatermarker.robustness_level" class="classattr">
+                                <div class="attr variable">
+            <span class="name">robustness_level</span><span class="annotation">: str</span>
+
+        
+    </div>
+    <a class="headerlink" href="#MockWatermarker.robustness_level"></a>
+    
+            <div class="docstring"><p>Robustness level: 'low', 'medium', 'high'.</p>
+</div>
+
+
+                            </div>
+                </section>
+                <section id="AudioSigner">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">AudioSigner</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#AudioSigner"></a>
+    
+            <div class="docstring"><p>Professional audio signing using C2PA manifests and Vouch Covenant.</p>
+
+<p>Provides two modes of provenance:</p>
+
+<ol>
+<li>Container Signing: C2PA manifest embedded in audio file</li>
+<li>Robust Watermarking: Steganographic watermark in audio waveform</li>
+</ol>
+
+<h6 id="example">Example:</h6>
+
+<blockquote>
+  <div class="pdoc-code codehilite">
+<pre><span></span><code><span class="gp">&gt;&gt;&gt; </span><span class="n">signer</span> <span class="o">=</span> <span class="n">AudioSigner</span><span class="p">(</span>
+<span class="gp">... </span>    <span class="n">did</span><span class="o">=</span><span class="s2">"did:key:z6Mk..."</span><span class="p">,</span>
+<span class="gp">... </span>    <span class="n">private_key</span><span class="o">=</span><span class="n">c2pa_key</span><span class="p">,</span>              <span class="c1"># Ed25519 key for the C2PA claim</span>
+<span class="gp">... </span>    <span class="n">certificate_chain</span><span class="o">=</span><span class="n">chain_pem</span><span class="p">,</span>       <span class="c1"># its certificate chain, leaf first</span>
+<span class="gp">... </span>    <span class="n">vouch_signer</span><span class="o">=</span><span class="n">Signer</span><span class="p">(</span><span class="n">private_key</span><span class="o">=</span><span class="n">jwk</span><span class="p">,</span> <span class="n">did</span><span class="o">=</span><span class="s2">"did:key:z6Mk..."</span><span class="p">),</span>
+<span class="gp">... </span><span class="p">)</span>
+<span class="gp">&gt;&gt;&gt;</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="c1"># Create a covenant (usage policy)</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">covenant</span> <span class="o">=</span> <span class="n"><a href="#VouchCovenant.no_ai_training">VouchCovenant.no_ai_training</a></span><span class="p">()</span>
+<span class="gp">&gt;&gt;&gt;</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="c1"># Sign with C2PA manifest</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">result</span> <span class="o">=</span> <span class="n">signer</span><span class="o">.</span><span class="n">sign_c2pa</span><span class="p">(</span><span class="s2">"voice.wav"</span><span class="p">,</span> <span class="s2">"voice_signed.wav"</span><span class="p">,</span> <span class="n">covenant</span><span class="p">)</span>
+<span class="gp">&gt;&gt;&gt;</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="c1"># Or with watermarking (requires AudioSeal)</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">result</span> <span class="o">=</span> <span class="n">signer</span><span class="o">.</span><span class="n">sign_with_watermark</span><span class="p">(</span><span class="s2">"voice.wav"</span><span class="p">,</span> <span class="s2">"voice_wm.wav"</span><span class="p">,</span> <span class="n">covenant</span><span class="p">)</span>
+</code></pre>
+  </div>
+</blockquote>
+</div>
+
+
+                            <div id="AudioSigner.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">AudioSigner</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">private_key</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">certificate_chain</span><span class="p">:</span> <span class="nb">bytes</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">display_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">watermarker</span><span class="p">:</span> <span class="n"><a href="#AudioWatermarker">AudioWatermarker</a></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">vouch_signer</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">tsa_url</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#AudioSigner.__init__"></a>
+    
+            <div class="docstring"><p>Initialize AudioSigner.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>did:</strong>  Decentralized Identifier of the signer</li>
+<li><strong>private_key:</strong>  The Ed25519 key that signs the C2PA claim: an
+<code>Ed25519PrivateKey</code>, PEM bytes, or the 32 raw private bytes.
+Needed only for <code><a href="#AudioSigner.sign_c2pa">sign_c2pa()</a></code>.</li>
+<li><strong>certificate_chain:</strong>  The PEM certificate chain for that key, signing
+certificate first. Needed only for <code><a href="#AudioSigner.sign_c2pa">sign_c2pa()</a></code>. For
+local tests, <code><a href="c2pa.html#generate_self_signed_certificate">vouch.profiles.media.c2pa.generate_self_signed_certificate()</a></code>
+makes one.</li>
+<li><strong>display_name:</strong>  Human-readable signer name</li>
+<li><strong>watermarker:</strong>  Optional watermarker implementation</li>
+<li><strong>vouch_signer:</strong>  A <code><a href="../../../vouch.html#Signer">vouch.Signer</a></code> for <code><a href="#AudioSigner.did">did</a></code>. With it, the
+manifest carries a Vouch Protocol credential that ties the
+identity to the manifest (its signing certificate, title and
+claim generator), so verifiers report the identity as
+verified. Without it the identity is an unverified claim.</li>
+<li><strong>tsa_url:</strong>  RFC 3161 time-stamp authority for the C2PA claim, or None
+for none (the default).</li>
+</ul>
+</div>
+
+
+                            </div>
+                            <div id="AudioSigner.CLAIM_GENERATOR" class="classattr">
+                                <div class="attr variable">
+            <span class="name">CLAIM_GENERATOR</span>        =
+<span class="default_value">&#39;Vouch Protocol/1.0.0 (Audio)&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#AudioSigner.CLAIM_GENERATOR"></a>
+    
+    
+
+                            </div>
+                            <div id="AudioSigner.CLAIM_GENERATOR_INFO" class="classattr">
+                                <div class="attr variable">
+            <span class="name">CLAIM_GENERATOR_INFO</span>        =
+<span class="default_value">{&#39;name&#39;: &#39;Vouch Protocol&#39;, &#39;version&#39;: &#39;1.0.0&#39;}</span>
+
+        
+    </div>
+    <a class="headerlink" href="#AudioSigner.CLAIM_GENERATOR_INFO"></a>
+    
+    
+
+                            </div>
+                            <div id="AudioSigner.did" class="classattr">
+                                <div class="attr variable">
+            <span class="name">did</span><span class="annotation">: str</span>
+
+        
+    </div>
+    <a class="headerlink" href="#AudioSigner.did"></a>
+    
+            <div class="docstring"><p>Get signer DID.</p>
+</div>
+
+
+                            </div>
+                            <div id="AudioSigner.watermarker" class="classattr">
+                                <div class="attr variable">
+            <span class="name">watermarker</span><span class="annotation">: <a href="#AudioWatermarker">AudioWatermarker</a></span>
+
+        
+    </div>
+    <a class="headerlink" href="#AudioSigner.watermarker"></a>
+    
+            <div class="docstring"><p>Get the active watermarker.</p>
+</div>
+
+
+                            </div>
+                            <div id="AudioSigner.sign_c2pa" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">sign_c2pa</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">source_path</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span>,</span><span class="param">	<span class="n">output_path</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">covenant</span><span class="p">:</span> <span class="n"><a href="#VouchCovenant">VouchCovenant</a></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">title</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#SignedAudioResult">SignedAudioResult</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#AudioSigner.sign_c2pa"></a>
+    
+            <div class="docstring"><p>Sign audio file with C2PA manifest.</p>
+
+<p>The claim is signed with the Ed25519 key and certificate chain given
+to the signer. The result reports success only when the output file
+carries an embedded manifest that the C2PA reader validates.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>source_path:</strong>  Path to source audio file</li>
+<li><strong>output_path:</strong>  Path for signed output (default: source_signed.ext)</li>
+<li><strong>covenant:</strong>  Optional Vouch Covenant (usage policy)</li>
+<li><strong>title:</strong>  Optional title for the manifest (default: the file name
+without its extension)</li>
+</ul>
+
+<h6 id="returns">Returns:</h6>
+
+<blockquote>
+  <p>SignedAudioResult with signing status</p>
+</blockquote>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  the signer has no certificate chain or no usable
+Ed25519 private key. Nothing is written.</li>
+</ul>
+</div>
+
+
+                            </div>
+                            <div id="AudioSigner.sign_with_watermark" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">sign_with_watermark</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">source_path</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span>,</span><span class="param">	<span class="n">output_path</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">covenant</span><span class="p">:</span> <span class="n"><a href="#VouchCovenant">VouchCovenant</a></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#SignedAudioResult">SignedAudioResult</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#AudioSigner.sign_with_watermark"></a>
+    
+            <div class="docstring"><p>Sign audio with embedded watermark (Vouch Sonic).</p>
+
+<p>The watermark survives compression, transcoding, and re-recording.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>source_path:</strong>  Path to source audio file</li>
+<li><strong>output_path:</strong>  Path for watermarked output</li>
+<li><strong>covenant:</strong>  Optional Vouch Covenant (encoded in watermark)</li>
+</ul>
+
+<h6 id="returns">Returns:</h6>
+
+<blockquote>
+  <p>SignedAudioResult with watermarking status</p>
+</blockquote>
+</div>
+
+
+                            </div>
+                </section>
+                <section id="AudioVerifier">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">AudioVerifier</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#AudioVerifier"></a>
+    
+            <div class="docstring"><p>Verify audio provenance from C2PA manifests and/or watermarks.</p>
+
+<h6 id="example">Example:</h6>
+
+<blockquote>
+  <div class="pdoc-code codehilite">
+<pre><span></span><code><span class="gp">&gt;&gt;&gt; </span><span class="n">verifier</span> <span class="o">=</span> <span class="n">AudioVerifier</span><span class="p">()</span>
+<span class="gp">&gt;&gt;&gt;</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="c1"># Verify any audio file</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">info</span> <span class="o">=</span> <span class="n">verifier</span><span class="o">.</span><span class="n">verify</span><span class="p">(</span><span class="s2">"suspicious_audio.mp3"</span><span class="p">)</span>
+<span class="gp">&gt;&gt;&gt;</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="k">if</span> <span class="n">info</span><span class="o">.</span><span class="n">has_c2pa</span><span class="p">:</span>
+<span class="gp">&gt;&gt;&gt; </span>    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Signed by: </span><span class="si">{</span><span class="n">info</span><span class="o">.</span><span class="n">signer_did</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="gp">&gt;&gt;&gt; </span>    <span class="k">if</span> <span class="n">info</span><span class="o">.</span><span class="n">covenant</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">info</span><span class="o">.</span><span class="n">covenant</span><span class="o">.</span><span class="n">ai_training</span><span class="p">:</span>
+<span class="gp">&gt;&gt;&gt; </span>        <span class="nb">print</span><span class="p">(</span><span class="s2">"⚠️ AI training not permitted"</span><span class="p">)</span>
+<span class="gp">&gt;&gt;&gt;</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="k">if</span> <span class="n">info</span><span class="o">.</span><span class="n">has_watermark</span><span class="p">:</span>
+<span class="gp">&gt;&gt;&gt; </span>    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Watermark confidence: </span><span class="si">{</span><span class="n">info</span><span class="o">.</span><span class="n">watermark_confidence</span><span class="si">:</span><span class="s2">.1%</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+</code></pre>
+  </div>
+</blockquote>
+</div>
+
+
+                            <div id="AudioVerifier.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">AudioVerifier</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">watermarker</span><span class="p">:</span> <span class="n"><a href="#AudioWatermarker">AudioWatermarker</a></span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">allow_did_resolution</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">check_status</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">trust_anchors</span><span class="p">:</span> <span class="nb">bytes</span> <span class="o">|</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#AudioVerifier.__init__"></a>
+    
+            <div class="docstring"><p>Initialize verifier.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>watermarker:</strong>  Optional watermarker implementation.</li>
+<li><strong>allow_did_resolution:</strong>  Fetch did:web documents to check the
+identity in a C2PA manifest (default True).</li>
+<li><strong>check_status:</strong>  Check the identity credential's revocation status.</li>
+<li><strong>trust_anchors:</strong>  PEM text of CA certificates whose C2PA manifests
+this verifier trusts, for example the test CA that
+<code><a href="c2pa.html#generate_self_signed_certificate">vouch.profiles.media.c2pa.generate_self_signed_certificate()</a></code>
+makes, for local testing. Nothing extra is trusted by default.</li>
+</ul>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  the trust anchors are not PEM certificates.</li>
+</ul>
+</div>
+
+
+                            </div>
+                            <div id="AudioVerifier.verify" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">verify</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">audio_path</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span></span><span class="return-annotation">) -> <span class="n"><a href="#AudioProvenanceInfo">AudioProvenanceInfo</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#AudioVerifier.verify"></a>
+    
+            <div class="docstring"><p>Verify audio file provenance.</p>
+
+<p>Checks the embedded C2PA manifest (by the same rules as image
+verification: only an embedded manifest is read, it must validate,
+and the identity counts only when a Vouch Protocol credential from
+its DID ties it to this manifest) and looks for a watermark.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>audio_path:</strong>  Path to audio file</li>
+</ul>
+
+<h6 id="returns">Returns:</h6>
+
+<blockquote>
+  <p>AudioProvenanceInfo with all detected provenance data</p>
+</blockquote>
+</div>
+
+
+                            </div>
+                            <div id="AudioVerifier.check_covenant_compliance" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">check_covenant_compliance</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">audio_path</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span>,</span><span class="param">	<span class="n">operation</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">default_allowed</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="nb">tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="nb">str</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#AudioVerifier.check_covenant_compliance"></a>
+    
+            <div class="docstring"><p>Check if an operation is permitted by the audio's covenant.</p>
+
+<p>The covenant answers only when the C2PA manifest is valid and a
+Vouch Protocol credential ties the signer's identity to it
+(<code>identity_verified</code>). Anyone can sign a manifest with their own
+certificate and write a covenant into it, so an unverified covenant
+says nothing about what the named owner permits. Otherwise the answer
+is <code>default_allowed</code>, with a reason saying why.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>audio_path:</strong>  Path to audio file</li>
+<li><strong>operation:</strong>  Operation to check (e.g., 'ai_training', 'voice_cloning')</li>
+<li><strong>default_allowed:</strong>  The answer when there is no verified covenant
+(default True, as when the file carries no covenant).</li>
+</ul>
+
+<h6 id="returns">Returns:</h6>
+
+<blockquote>
+  <p>Tuple of (allowed: bool, reason: str)</p>
+</blockquote>
+</div>
+
+
+                            </div>
+                </section>
+                <section id="detect_watermark">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">detect_watermark</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">audio_path</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span></span><span class="return-annotation">) -> <span class="n"><a href="#WatermarkVerificationResult">WatermarkVerificationResult</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#detect_watermark"></a>
+    
+            <div class="docstring"><p>Convenience function to detect watermark in audio file.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>audio_path:</strong>  Path to audio file</li>
+</ul>
+
+<h6 id="returns">Returns:</h6>
+
+<blockquote>
+  <p>WatermarkVerificationResult with detection status</p>
+</blockquote>
+</div>
+
+
+                </section>
+                <section id="get_audio_provenance">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">get_audio_provenance</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">audio_path</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">pathlib</span><span class="o">.</span><span class="n">Path</span></span><span class="return-annotation">) -> <span class="n"><a href="#AudioProvenanceInfo">AudioProvenanceInfo</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#get_audio_provenance"></a>
+    
+            <div class="docstring"><p>Convenience function to get all provenance info from audio.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>audio_path:</strong>  Path to audio file</li>
+</ul>
+
+<h6 id="returns">Returns:</h6>
+
+<blockquote>
+  <p>Complete AudioProvenanceInfo</p>
+</blockquote>
+</div>
+
+
+                </section>
+                <section id="create_watermarker">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">create_watermarker</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">mode</span><span class="p">:</span> <span class="n"><a href="#WatermarkMode">WatermarkMode</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n"><a href="#WatermarkMode.HYBRID">WatermarkMode.HYBRID</a></span><span class="p">:</span> <span class="mi">3</span><span class="o">&gt;</span></span><span class="return-annotation">) -> <span class="n"><a href="#AudioWatermarker">AudioWatermarker</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#create_watermarker"></a>
+    
+            <div class="docstring"><p>Factory function to create appropriate watermarker.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>mode:</strong>  Watermarking mode preference</li>
+</ul>
+
+<h6 id="returns">Returns:</h6>
+
+<blockquote>
+  <p>Configured AudioWatermarker instance</p>
+</blockquote>
+</div>
+
+
+                </section>
+                <section id="SUPPORTED_AUDIO_FORMATS">
+                    <div class="attr variable">
+            <span class="name">SUPPORTED_AUDIO_FORMATS</span>        =
+<input id="SUPPORTED_AUDIO_FORMATS-view-value" class="view-value-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
+            <label class="view-value-button pdoc-button" for="SUPPORTED_AUDIO_FORMATS-view-value"></label><span class="default_value">{&#39;.wav&#39;: &#39;audio/wav&#39;, &#39;.mp3&#39;: &#39;audio/mpeg&#39;, &#39;.flac&#39;: &#39;audio/flac&#39;, &#39;.ogg&#39;: &#39;audio/ogg&#39;, &#39;.m4a&#39;: &#39;audio/mp4&#39;, &#39;.aac&#39;: &#39;audio/aac&#39;, &#39;.opus&#39;: &#39;audio/opus&#39;, &#39;.webm&#39;: &#39;audio/webm&#39;}</span>
+
+        
+    </div>
+    <a class="headerlink" href="#SUPPORTED_AUDIO_FORMATS"></a>
+    
+    
+
+                </section>
+                <section id="C2PA_AVAILABLE">
+                    <div class="attr variable">
+            <span class="name">C2PA_AVAILABLE</span>        =
+<span class="default_value">False</span>
+
+        
+    </div>
+    <a class="headerlink" href="#C2PA_AVAILABLE"></a>
+    
+    
+
+                </section>
+                <section id="AUDIOSEAL_AVAILABLE">
+                    <div class="attr variable">
+            <span class="name">AUDIOSEAL_AVAILABLE</span>        =
+<span class="default_value">False</span>
+
+        
+    </div>
+    <a class="headerlink" href="#AUDIOSEAL_AVAILABLE"></a>
+    
+    
+
+                </section>
+                <section id="NUMPY_AVAILABLE">
+                    <div class="attr variable">
+            <span class="name">NUMPY_AVAILABLE</span>        =
+<span class="default_value">False</span>
+
+        
+    </div>
+    <a class="headerlink" href="#NUMPY_AVAILABLE"></a>
+    
+    
+
+                </section>
+    </main>
+</body>
+</html>

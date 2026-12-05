@@ -1,0 +1,2237 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="generator" content="pdoc 16.0.0"/>
+    <title>vouch.policy: Vouch Protocol Python API</title>
+            <link rel="icon" href="/favicon.ico"/>
+
+    <style>/*! * Bootstrap Reboot v5.0.0 (https://getbootstrap.com/) * Copyright 2011-2021 The Bootstrap Authors * Copyright 2011-2021 Twitter, Inc. * Licensed under MIT (https://github.com/twbs/bootstrap/blob/main/LICENSE) * Forked from Normalize.css, licensed MIT (https://github.com/necolas/normalize.css/blob/master/LICENSE.md) */*,::after,::before{box-sizing:border-box}@media (prefers-reduced-motion:no-preference){:root{scroll-behavior:smooth}}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,"Noto Sans","Liberation Sans",sans-serif,"Apple Color Emoji","Segoe UI Emoji","Segoe UI Symbol","Noto Color Emoji";font-size:1rem;font-weight:400;line-height:1.5;color:#212529;background-color:#fff;-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}hr{margin:1rem 0;color:inherit;background-color:currentColor;border:0;opacity:.25}hr:not([size]){height:1px}h1,h2,h3,h4,h5,h6{margin-top:0;margin-bottom:.5rem;font-weight:500;line-height:1.2}h1{font-size:calc(1.375rem + 1.5vw)}@media (min-width:1200px){h1{font-size:2.5rem}}h2{font-size:calc(1.325rem + .9vw)}@media (min-width:1200px){h2{font-size:2rem}}h3{font-size:calc(1.3rem + .6vw)}@media (min-width:1200px){h3{font-size:1.75rem}}h4{font-size:calc(1.275rem + .3vw)}@media (min-width:1200px){h4{font-size:1.5rem}}h5{font-size:1.25rem}h6{font-size:1rem}p{margin-top:0;margin-bottom:1rem}abbr[data-bs-original-title],abbr[title]{-webkit-text-decoration:underline dotted;text-decoration:underline dotted;cursor:help;-webkit-text-decoration-skip-ink:none;text-decoration-skip-ink:none}address{margin-bottom:1rem;font-style:normal;line-height:inherit}ol,ul{padding-left:2rem}dl,ol,ul{margin-top:0;margin-bottom:1rem}ol ol,ol ul,ul ol,ul ul{margin-bottom:0}dt{font-weight:700}dd{margin-bottom:.5rem;margin-left:0}blockquote{margin:0 0 1rem}b,strong{font-weight:bolder}small{font-size:.875em}mark{padding:.2em;background-color:#fcf8e3}sub,sup{position:relative;font-size:.75em;line-height:0;vertical-align:baseline}sub{bottom:-.25em}sup{top:-.5em}a{color:#0d6efd;text-decoration:underline}a:hover{color:#0a58ca}a:not([href]):not([class]),a:not([href]):not([class]):hover{color:inherit;text-decoration:none}code,kbd,pre,samp{font-family:SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono","Courier New",monospace;font-size:1em;direction:ltr;unicode-bidi:bidi-override}pre{display:block;margin-top:0;margin-bottom:1rem;overflow:auto;font-size:.875em}pre code{font-size:inherit;color:inherit;word-break:normal}code{font-size:.875em;color:#d63384;word-wrap:break-word}a>code{color:inherit}kbd{padding:.2rem .4rem;font-size:.875em;color:#fff;background-color:#212529;border-radius:.2rem}kbd kbd{padding:0;font-size:1em;font-weight:700}figure{margin:0 0 1rem}img,svg{vertical-align:middle}table{caption-side:bottom;border-collapse:collapse}caption{padding-top:.5rem;padding-bottom:.5rem;color:#6c757d;text-align:left}th{text-align:inherit;text-align:-webkit-match-parent}tbody,td,tfoot,th,thead,tr{border-color:inherit;border-style:solid;border-width:0}label{display:inline-block}button{border-radius:0}button:focus:not(:focus-visible){outline:0}button,input,optgroup,select,textarea{margin:0;font-family:inherit;font-size:inherit;line-height:inherit}button,select{text-transform:none}[role=button]{cursor:pointer}select{word-wrap:normal}select:disabled{opacity:1}[list]::-webkit-calendar-picker-indicator{display:none}[type=button],[type=reset],[type=submit],button{-webkit-appearance:button}[type=button]:not(:disabled),[type=reset]:not(:disabled),[type=submit]:not(:disabled),button:not(:disabled){cursor:pointer}::-moz-focus-inner{padding:0;border-style:none}textarea{resize:vertical}fieldset{min-width:0;padding:0;margin:0;border:0}legend{float:left;width:100%;padding:0;margin-bottom:.5rem;font-size:calc(1.275rem + .3vw);line-height:inherit}@media (min-width:1200px){legend{font-size:1.5rem}}legend+*{clear:left}::-webkit-datetime-edit-day-field,::-webkit-datetime-edit-fields-wrapper,::-webkit-datetime-edit-hour-field,::-webkit-datetime-edit-minute,::-webkit-datetime-edit-month-field,::-webkit-datetime-edit-text,::-webkit-datetime-edit-year-field{padding:0}::-webkit-inner-spin-button{height:auto}[type=search]{outline-offset:-2px;-webkit-appearance:textfield}::-webkit-search-decoration{-webkit-appearance:none}::-webkit-color-swatch-wrapper{padding:0}::file-selector-button{font:inherit}::-webkit-file-upload-button{font:inherit;-webkit-appearance:button}output{display:inline-block}iframe{border:0}summary{display:list-item;cursor:pointer}progress{vertical-align:baseline}[hidden]{display:none!important}</style>
+    <style>/*! syntax-highlighting.css */pre{line-height:125%;}span.linenos{color:inherit; background-color:transparent; padding-left:5px; padding-right:20px;}.pdoc-code .hll{background-color:#ffffcc}.pdoc-code{background:#f8f8f8;}.pdoc-code .c{color:#3D7B7B; font-style:italic}.pdoc-code .err{border:1px solid #FF0000}.pdoc-code .k{color:#008000; font-weight:bold}.pdoc-code .o{color:#666666}.pdoc-code .ch{color:#3D7B7B; font-style:italic}.pdoc-code .cm{color:#3D7B7B; font-style:italic}.pdoc-code .cp{color:#9C6500}.pdoc-code .cpf{color:#3D7B7B; font-style:italic}.pdoc-code .c1{color:#3D7B7B; font-style:italic}.pdoc-code .cs{color:#3D7B7B; font-style:italic}.pdoc-code .gd{color:#A00000}.pdoc-code .ge{font-style:italic}.pdoc-code .gr{color:#E40000}.pdoc-code .gh{color:#000080; font-weight:bold}.pdoc-code .gi{color:#008400}.pdoc-code .go{color:#717171}.pdoc-code .gp{color:#000080; font-weight:bold}.pdoc-code .gs{font-weight:bold}.pdoc-code .gu{color:#800080; font-weight:bold}.pdoc-code .gt{color:#0044DD}.pdoc-code .kc{color:#008000; font-weight:bold}.pdoc-code .kd{color:#008000; font-weight:bold}.pdoc-code .kn{color:#008000; font-weight:bold}.pdoc-code .kp{color:#008000}.pdoc-code .kr{color:#008000; font-weight:bold}.pdoc-code .kt{color:#B00040}.pdoc-code .m{color:#666666}.pdoc-code .s{color:#BA2121}.pdoc-code .na{color:#687822}.pdoc-code .nb{color:#008000}.pdoc-code .nc{color:#0000FF; font-weight:bold}.pdoc-code .no{color:#880000}.pdoc-code .nd{color:#AA22FF}.pdoc-code .ni{color:#717171; font-weight:bold}.pdoc-code .ne{color:#CB3F38; font-weight:bold}.pdoc-code .nf{color:#0000FF}.pdoc-code .nl{color:#767600}.pdoc-code .nn{color:#0000FF; font-weight:bold}.pdoc-code .nt{color:#008000; font-weight:bold}.pdoc-code .nv{color:#19177C}.pdoc-code .ow{color:#AA22FF; font-weight:bold}.pdoc-code .w{color:#bbbbbb}.pdoc-code .mb{color:#666666}.pdoc-code .mf{color:#666666}.pdoc-code .mh{color:#666666}.pdoc-code .mi{color:#666666}.pdoc-code .mo{color:#666666}.pdoc-code .sa{color:#BA2121}.pdoc-code .sb{color:#BA2121}.pdoc-code .sc{color:#BA2121}.pdoc-code .dl{color:#BA2121}.pdoc-code .sd{color:#BA2121; font-style:italic}.pdoc-code .s2{color:#BA2121}.pdoc-code .se{color:#AA5D1F; font-weight:bold}.pdoc-code .sh{color:#BA2121}.pdoc-code .si{color:#A45A77; font-weight:bold}.pdoc-code .sx{color:#008000}.pdoc-code .sr{color:#A45A77}.pdoc-code .s1{color:#BA2121}.pdoc-code .ss{color:#19177C}.pdoc-code .bp{color:#008000}.pdoc-code .fm{color:#0000FF}.pdoc-code .vc{color:#19177C}.pdoc-code .vg{color:#19177C}.pdoc-code .vi{color:#19177C}.pdoc-code .vm{color:#19177C}.pdoc-code .il{color:#666666}</style>
+    <style>/*! theme.css */:root{--pdoc-background:#fff;}.pdoc{--text:#212529;--muted:#6c757d;--link:#3660a5;--link-hover:#1659c5;--code:#f8f8f8;--active:#fff598;--accent:#eee;--accent2:#c1c1c1;--nav-hover:rgba(255, 255, 255, 0.5);--name:#0066BB;--def:#008800;--annotation:#007020;}</style>
+    <style>/*! layout.css */html, body{width:100%;height:100%;}html, main{scroll-behavior:smooth;}body{background-color:var(--pdoc-background);}@media (max-width:769px){#navtoggle{cursor:pointer;position:absolute;width:50px;height:40px;top:1rem;right:1rem;border-color:var(--text);color:var(--text);display:flex;opacity:0.8;z-index:999;}#navtoggle:hover{opacity:1;}#togglestate + div{display:none;}#togglestate:checked + div{display:inherit;}main, header{padding:2rem 3vw;}header + main{margin-top:-3rem;}.git-button{display:none !important;}nav input[type="search"]{max-width:77%;}nav input[type="search"]:first-child{margin-top:-6px;}nav input[type="search"]:valid ~ *{display:none !important;}}@media (min-width:770px){:root{--sidebar-width:clamp(12.5rem, 28vw, 22rem);}nav{position:fixed;overflow:auto;height:100vh;width:var(--sidebar-width);}main, header{padding:3rem 2rem 3rem calc(var(--sidebar-width) + 3rem);width:calc(54rem + var(--sidebar-width));max-width:100%;}header + main{margin-top:-4rem;}#navtoggle{display:none;}}#togglestate{position:absolute;height:0;opacity:0;}nav.pdoc{--pad:clamp(0.5rem, 2vw, 1.75rem);--indent:1.5rem;background-color:var(--accent);border-right:1px solid var(--accent2);box-shadow:0 0 20px rgba(50, 50, 50, .2) inset;padding:0 0 0 var(--pad);overflow-wrap:anywhere;scrollbar-width:thin; scrollbar-color:var(--accent2) transparent; z-index:1}nav.pdoc::-webkit-scrollbar{width:.4rem; }nav.pdoc::-webkit-scrollbar-thumb{background-color:var(--accent2); }nav.pdoc > div{padding:var(--pad) 0;}nav.pdoc .module-list-button{display:inline-flex;align-items:center;color:var(--text);border-color:var(--muted);margin-bottom:1rem;}nav.pdoc .module-list-button:hover{border-color:var(--text);}nav.pdoc input[type=search]{display:block;outline-offset:0;width:calc(100% - var(--pad));}nav.pdoc .logo{max-width:calc(100% - var(--pad));max-height:35vh;display:block;margin:0 auto 1rem;transform:translate(calc(-.5 * var(--pad)), 0);}nav.pdoc ul{list-style:none;padding-left:0;}nav.pdoc > div > ul{margin-left:calc(0px - var(--pad));}nav.pdoc li a{padding:.2rem 0 .2rem calc(var(--pad) + var(--indent));}nav.pdoc > div > ul > li > a{padding-left:var(--pad);}nav.pdoc li{transition:all 100ms;}nav.pdoc li:hover{background-color:var(--nav-hover);}nav.pdoc a, nav.pdoc a:hover{color:var(--text);}nav.pdoc a{display:block;}nav.pdoc > h2:first-of-type{margin-top:1.5rem;}nav.pdoc .class:before{content:"class ";color:var(--muted);}nav.pdoc .function:after{content:"()";color:var(--muted);}nav.pdoc footer:before{content:"";display:block;width:calc(100% - var(--pad));border-top:solid var(--accent2) 1px;margin-top:1.5rem;padding-top:.5rem;}nav.pdoc footer{font-size:small;}</style>
+    <style>/*! content.css */.pdoc{color:var(--text);box-sizing:border-box;line-height:1.5;background:none;}.pdoc .pdoc-button{cursor:pointer;display:inline-block;border:solid black 1px;border-radius:2px;font-size:.75rem;padding:calc(0.5em - 1px) 1em;transition:100ms all;}.pdoc .alert{padding:1rem 1rem 1rem calc(1.5rem + 24px);border:1px solid transparent;border-radius:.25rem;background-repeat:no-repeat;background-position:.75rem center;margin-bottom:1rem;}.pdoc .alert > em{display:none;}.pdoc .alert > *:last-child{margin-bottom:0;}.pdoc .alert.note{color:#084298;background-color:#cfe2ff;border-color:#b6d4fe;background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%23084298%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cpath%20d%3D%22M8%2016A8%208%200%201%200%208%200a8%208%200%200%200%200%2016zm.93-9.412-1%204.705c-.07.34.029.533.304.533.194%200%20.487-.07.686-.246l-.088.416c-.287.346-.92.598-1.465.598-.703%200-1.002-.422-.808-1.319l.738-3.468c.064-.293.006-.399-.287-.47l-.451-.081.082-.381%202.29-.287zM8%205.5a1%201%200%201%201%200-2%201%201%200%200%201%200%202z%22/%3E%3C/svg%3E");}.pdoc .alert.tip{color:#0a3622;background-color:#d1e7dd;border-color:#a3cfbb;background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%230a3622%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cpath%20d%3D%22M2%206a6%206%200%201%201%2010.174%204.31c-.203.196-.359.4-.453.619l-.762%201.769A.5.5%200%200%201%2010.5%2013a.5.5%200%200%201%200%201%20.5.5%200%200%201%200%201l-.224.447a1%201%200%200%201-.894.553H6.618a1%201%200%200%201-.894-.553L5.5%2015a.5.5%200%200%201%200-1%20.5.5%200%200%201%200-1%20.5.5%200%200%201-.46-.302l-.761-1.77a2%202%200%200%200-.453-.618A5.98%205.98%200%200%201%202%206m6-5a5%205%200%200%200-3.479%208.592c.263.254.514.564.676.941L5.83%2012h4.342l.632-1.467c.162-.377.413-.687.676-.941A5%205%200%200%200%208%201%22/%3E%3C/svg%3E");}.pdoc .alert.important{color:#055160;background-color:#cff4fc;border-color:#9eeaf9;background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%23055160%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cpath%20d%3D%22M2%200a2%202%200%200%200-2%202v12a2%202%200%200%200%202%202h12a2%202%200%200%200%202-2V2a2%202%200%200%200-2-2zm6%204c.535%200%20.954.462.9.995l-.35%203.507a.552.552%200%200%201-1.1%200L7.1%204.995A.905.905%200%200%201%208%204m.002%206a1%201%200%201%201%200%202%201%201%200%200%201%200-2%22/%3E%3C/svg%3E");}.pdoc .alert.warning{color:#664d03;background-color:#fff3cd;border-color:#ffecb5;background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%23664d03%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cpath%20d%3D%22M8.982%201.566a1.13%201.13%200%200%200-1.96%200L.165%2013.233c-.457.778.091%201.767.98%201.767h13.713c.889%200%201.438-.99.98-1.767L8.982%201.566zM8%205c.535%200%20.954.462.9.995l-.35%203.507a.552.552%200%200%201-1.1%200L7.1%205.995A.905.905%200%200%201%208%205zm.002%206a1%201%200%201%201%200%202%201%201%200%200%201%200-2z%22/%3E%3C/svg%3E");}.pdoc .alert.caution{color:#842029;background-color:#f8d7da;border-color:#f5c2c7;background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%23842029%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cpath%20d%3D%22M11.46.146A.5.5%200%200%200%2011.107%200H4.893a.5.5%200%200%200-.353.146L.146%204.54A.5.5%200%200%200%200%204.893v6.214a.5.5%200%200%200%20.146.353l4.394%204.394a.5.5%200%200%200%20.353.146h6.214a.5.5%200%200%200%20.353-.146l4.394-4.394a.5.5%200%200%200%20.146-.353V4.893a.5.5%200%200%200-.146-.353zM8%204c.535%200%20.954.462.9.995l-.35%203.507a.552.552%200%200%201-1.1%200L7.1%204.995A.905.905%200%200%201%208%204m.002%206a1%201%200%201%201%200%202%201%201%200%200%201%200-2%22/%3E%3C/svg%3E");}.pdoc .alert.danger{color:#842029;background-color:#f8d7da;border-color:#f5c2c7;background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%23842029%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cpath%20d%3D%22M5.52.359A.5.5%200%200%201%206%200h4a.5.5%200%200%201%20.474.658L8.694%206H12.5a.5.5%200%200%201%20.395.807l-7%209a.5.5%200%200%201-.873-.454L6.823%209.5H3.5a.5.5%200%200%201-.48-.641l2.5-8.5z%22/%3E%3C/svg%3E");}.pdoc .visually-hidden{position:absolute !important;width:1px !important;height:1px !important;padding:0 !important;margin:-1px !important;overflow:hidden !important;clip:rect(0, 0, 0, 0) !important;white-space:nowrap !important;border:0 !important;}.pdoc h1, .pdoc h2, .pdoc h3{font-weight:300;margin:.3em 0;padding:.2em 0;}.pdoc > section:not(.module-info) h1{font-size:1.5rem;font-weight:500;}.pdoc > section:not(.module-info) h2{font-size:1.4rem;font-weight:500;}.pdoc > section:not(.module-info) h3{font-size:1.3rem;font-weight:500;}.pdoc > section:not(.module-info) h4{font-size:1.2rem;}.pdoc > section:not(.module-info) h5{font-size:1.1rem;}.pdoc a{text-decoration:none;color:var(--link);}.pdoc a:hover{color:var(--link-hover);}.pdoc blockquote{margin-left:2rem;}.pdoc pre{border-top:1px solid var(--accent2);border-bottom:1px solid var(--accent2);margin-top:0;margin-bottom:1em;padding:.5rem 0 .5rem .5rem;overflow-x:auto;background-color:var(--code);}.pdoc code{color:var(--text);padding:.2em .4em;margin:0;font-size:85%;background-color:var(--accent);border-radius:6px;}.pdoc a > code{color:inherit;}.pdoc pre > code{display:inline-block;font-size:inherit;background:none;border:none;padding:0;}.pdoc > section:not(.module-info){margin-bottom:1.5rem;}.pdoc .modulename{margin-top:0;font-weight:bold;}.pdoc .modulename a{color:var(--link);transition:100ms all;}.pdoc .git-button{float:right;border:solid var(--link) 1px;}.pdoc .git-button:hover{background-color:var(--link);color:var(--pdoc-background);}.view-source-toggle-state,.view-source-toggle-state ~ .pdoc-code{display:none;}.view-source-toggle-state:checked ~ .pdoc-code{display:block;}.view-source-button{display:inline-block;float:right;font-size:.75rem;line-height:1.5rem;color:var(--muted);padding:0 .4rem 0 1.3rem;cursor:pointer;text-indent:-2px;}.view-source-button > span{visibility:hidden;}.module-info .view-source-button{float:none;display:flex;justify-content:flex-end;margin:-1.2rem .4rem -.2rem 0;}.view-source-button::before{position:absolute;content:"View Source";display:list-item;list-style-type:disclosure-closed;}.view-source-toggle-state:checked ~ .attr .view-source-button::before,.view-source-toggle-state:checked ~ .view-source-button::before{list-style-type:disclosure-open;}.pdoc .docstring{margin-bottom:1.5rem;}.pdoc section:not(.module-info) .docstring{margin-left:clamp(0rem, 5vw - 2rem, 1rem);}.pdoc .docstring .pdoc-code{margin-left:1em;margin-right:1em;}.pdoc h1:target,.pdoc h2:target,.pdoc h3:target,.pdoc h4:target,.pdoc h5:target,.pdoc h6:target,.pdoc .pdoc-code > pre > span:target{background-color:var(--active);box-shadow:-1rem 0 0 0 var(--active);}.pdoc .pdoc-code > pre > span:target{display:block;}.pdoc div:target > .attr,.pdoc section:target > .attr,.pdoc dd:target > a{background-color:var(--active);}.pdoc *{scroll-margin:2rem;}.pdoc .pdoc-code .linenos{user-select:none;}.pdoc .attr:hover{filter:contrast(0.95);}.pdoc section, .pdoc .classattr{position:relative;}.pdoc .headerlink{--width:clamp(1rem, 3vw, 2rem);position:absolute;top:0;left:calc(0rem - var(--width));transition:all 100ms ease-in-out;opacity:0;}.pdoc .headerlink::before{content:"#";display:block;text-align:center;width:var(--width);height:2.3rem;line-height:2.3rem;font-size:1.5rem;}.pdoc .attr:hover ~ .headerlink,.pdoc *:target > .headerlink,.pdoc .headerlink:hover{opacity:1;}.pdoc .attr{display:block;margin:.5rem 0 .5rem;padding:.4rem .4rem .4rem 1rem;background-color:var(--accent);overflow-x:auto;}.pdoc .classattr{margin-left:2rem;}.pdoc .decorator-deprecated{color:#842029;}.pdoc .decorator-deprecated ~ span{filter:grayscale(1) opacity(0.8);}.pdoc .name{color:var(--name);font-weight:bold;}.pdoc .def{color:var(--def);font-weight:bold;}.pdoc .signature{background-color:transparent;}.pdoc .param, .pdoc .return-annotation{white-space:pre;}.pdoc .signature.multiline .param{display:block;}.pdoc .signature.condensed .param{display:inline-block;}.pdoc .annotation{color:var(--annotation);}.pdoc .view-value-toggle-state,.pdoc .view-value-toggle-state ~ .default_value{display:none;}.pdoc .view-value-toggle-state:checked ~ .default_value{display:inherit;}.pdoc .view-value-button{font-size:.5rem;vertical-align:middle;border-style:dashed;margin-top:-0.1rem;}.pdoc .view-value-button:hover{background:white;}.pdoc .view-value-button::before{content:"show";text-align:center;width:2.2em;display:inline-block;}.pdoc .view-value-toggle-state:checked ~ .view-value-button::before{content:"hide";}.pdoc .inherited{margin-left:2rem;}.pdoc .inherited dt{font-weight:700;}.pdoc .inherited dt, .pdoc .inherited dd{display:inline;margin-left:0;margin-bottom:.5rem;}.pdoc .inherited dd:not(:last-child):after{content:", ";}.pdoc .inherited .class:before{content:"class ";}.pdoc .inherited .function a:after{content:"()";}.pdoc .search-result .docstring{overflow:auto;max-height:25vh;}.pdoc .search-result.focused > .attr{background-color:var(--active);}.pdoc .attribution{margin-top:2rem;display:block;opacity:0.5;transition:all 200ms;filter:grayscale(100%);}.pdoc .attribution:hover{opacity:1;filter:grayscale(0%);}.pdoc .attribution img{margin-left:5px;height:27px;vertical-align:bottom;width:50px;transition:all 200ms;}.pdoc table{display:block;width:max-content;max-width:100%;overflow:auto;margin-bottom:1rem;}.pdoc table th{font-weight:600;}.pdoc table th, .pdoc table td{padding:6px 13px;border:1px solid var(--accent2);}</style>
+    <style>/*! custom.css */</style></head>
+<body>
+    <nav class="pdoc">
+        <label id="navtoggle" for="togglestate" class="pdoc-button"><svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30'><path stroke-linecap='round' stroke="currentColor" stroke-miterlimit='10' stroke-width='2' d='M4 7h22M4 15h22M4 23h22'/></svg></label>
+        <input id="togglestate" type="checkbox" aria-hidden="true" tabindex="-1">
+        <div>            <a class="pdoc-button module-list-button" href="../vouch.html">
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-box-arrow-in-left" viewBox="0 0 16 16">
+  <path fill-rule="evenodd" d="M10 3.5a.5.5 0 0 0-.5-.5h-8a.5.5 0 0 0-.5.5v9a.5.5 0 0 0 .5.5h8a.5.5 0 0 0 .5-.5v-2a.5.5 0 0 1 1 0v2A1.5 1.5 0 0 1 9.5 14h-8A1.5 1.5 0 0 1 0 12.5v-9A1.5 1.5 0 0 1 1.5 2h8A1.5 1.5 0 0 1 11 3.5v2a.5.5 0 0 1-1 0v-2z"/>
+  <path fill-rule="evenodd" d="M4.146 8.354a.5.5 0 0 1 0-.708l3-3a.5.5 0 1 1 .708.708L5.707 7.5H14.5a.5.5 0 0 1 0 1H5.707l2.147 2.146a.5.5 0 0 1-.708.708l-3-3z"/>
+</svg>                &nbsp;vouch</a>
+
+    <a class="pdoc-button" href="/reference/">Vouch Protocol developer reference</a>
+    
+
+
+
+
+            <h2>API Documentation</h2>
+                <ul class="memberlist">
+            <li>
+                    <a class="class" href="#Policy">Policy</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#Policy.__init__">Policy</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Policy.version">version</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Policy.target">target</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Policy.trust">trust</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Policy.credential">credential</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Policy.checks">checks</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Policy.rules">rules</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Policy.freshness">freshness</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Policy.network">network</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Policy.heartbeat">heartbeat</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Policy.signing">signing</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Policy.robotics">robotics</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Policy.source">source</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#Policy.chain_required">chain_required</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#Policy.from_dict">from_dict</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#Policy.to_dict">to_dict</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#Policy.signer_may_sign">signer_may_sign</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#PolicyError">PolicyError</a>
+                            <ul class="memberlist">
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#TrustPolicy">TrustPolicy</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#TrustPolicy.__init__">TrustPolicy</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#TrustPolicy.issuers">issuers</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#TrustPolicy.keys">keys</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#TrustPolicy.roots">roots</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#TrustPolicy.accept_delegates">accept_delegates</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#TrustPolicy.allow_any_issuer">allow_any_issuer</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#TrustPolicy.delegates_accepted">delegates_accepted</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#TrustPolicy.chain_roots">chain_roots</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#PinnedKey">PinnedKey</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#PinnedKey.__init__">PinnedKey</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#PinnedKey.ed25519">ed25519</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#PinnedKey.mldsa44">mldsa44</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#PinnedKey.slhdsa128">slhdsa128</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#CredentialPolicy">CredentialPolicy</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#CredentialPolicy.__init__">CredentialPolicy</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#CredentialPolicy.max_lifetime">max_lifetime</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#CredentialPolicy.max_presentation_lifetime">max_presentation_lifetime</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#CredentialPolicy.clock_skew">clock_skew</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#CredentialPolicy.require_post_quantum">require_post_quantum</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#CredentialPolicy.require_suites">require_suites</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#CredentialPolicy.max_bytes">max_bytes</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#ChecksPolicy">ChecksPolicy</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#ChecksPolicy.__init__">ChecksPolicy</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#ChecksPolicy.revocation">revocation</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#ChecksPolicy.chain">chain</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#ChecksPolicy.require_resource">require_resource</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#TierPolicy">TierPolicy</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#TierPolicy.__init__">TierPolicy</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#TierPolicy.status_max_age">status_max_age</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#TierPolicy.require_session">require_session</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#TierPolicy.trust_threshold">trust_threshold</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#TierPolicy.authority">authority</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#TierPolicy.intent_seal_max_age">intent_seal_max_age</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#TierPolicy.name">name</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#TierPolicy.default">default</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#TierPolicy.authority_rule">authority_rule</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#AuthorityRule">AuthorityRule</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#AuthorityRule.__init__">AuthorityRule</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#AuthorityRule.enforce_epoch">enforce_epoch</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#AuthorityRule.require_live_cosign">require_live_cosign</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#FreshnessPolicy">FreshnessPolicy</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#FreshnessPolicy.__init__">FreshnessPolicy</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#FreshnessPolicy.default_tier">default_tier</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#FreshnessPolicy.authority_epoch_max_step">authority_epoch_max_step</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#FreshnessPolicy.tiers">tiers</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#FreshnessPolicy.tier">tier</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#FreshnessPolicy.needs_authority">needs_authority</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#FreshnessPolicy.needs_session">needs_session</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#NetworkPolicy">NetworkPolicy</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#NetworkPolicy.__init__">NetworkPolicy</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#NetworkPolicy.replay_store">replay_store</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#NetworkPolicy.did_resolution">did_resolution</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#NetworkPolicy.fetch_hosts">fetch_hosts</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#NetworkPolicy.fetch_budget">fetch_budget</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#NetworkPolicy.allowed_hosts">allowed_hosts</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#NetworkPolicy.allowed_origins">allowed_origins</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#NetworkPolicy.workers">workers</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#NetworkPolicy.max_pending">max_pending</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#NetworkPolicy.max_pending_per_host">max_pending_per_host</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#NetworkPolicy.per_host_limit">per_host_limit</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#HeartbeatPolicy">HeartbeatPolicy</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#HeartbeatPolicy.__init__">HeartbeatPolicy</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#HeartbeatPolicy.trusted_validators">trusted_validators</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#HeartbeatPolicy.quorum">quorum</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#HeartbeatPolicy.client">client</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#HeartbeatPolicy.validator">validator</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#HeartbeatClientPolicy">HeartbeatClientPolicy</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#HeartbeatClientPolicy.__init__">HeartbeatClientPolicy</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#HeartbeatClientPolicy.validator">validator</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#HeartbeatClientPolicy.interval">interval</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#ValidatorPolicy">ValidatorPolicy</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#ValidatorPolicy.__init__">ValidatorPolicy</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#ValidatorPolicy.agents">agents</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#ValidatorPolicy.accept_any_did_key">accept_any_did_key</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#ValidatorPolicy.interval">interval</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#ValidatorPolicy.max_missed">max_missed</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#ValidatorPolicy.voucher_validity">voucher_validity</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#ValidatorPolicy.require_audience">require_audience</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#ValidatorPolicy.quorum_members">quorum_members</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#ValidatorPolicy.initial_trust">initial_trust</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#ValidatorPolicy.decay_lambda">decay_lambda</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#ValidatorPolicy.max_ttl">max_ttl</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#ValidatorPolicy.scope">scope</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#ValidatorPolicy.max_request_age">max_request_age</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#ValidatorPolicy.require_action_leaf_hashes">require_action_leaf_hashes</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#SigningPolicy">SigningPolicy</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#SigningPolicy.__init__">SigningPolicy</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#SigningPolicy.default_validity">default_validity</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#SigningPolicy.max_validity">max_validity</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#SigningPolicy.hybrid">hybrid</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#SigningPolicy.consent">consent</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#SigningPolicy.allow_any_action">allow_any_action</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#SigningPolicy.allow_grants">allow_grants</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#RoboticsPolicy">RoboticsPolicy</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#RoboticsPolicy.__init__">RoboticsPolicy</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#RoboticsPolicy.max_input_bytes">max_input_bytes</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#RoboticsPolicy.max_items">max_items</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="function" href="#load_policy">load_policy</a>
+            </li>
+            <li>
+                    <a class="function" href="#check_signer">check_signer</a>
+            </li>
+            <li>
+                    <a class="function" href="#check_validator">check_validator</a>
+            </li>
+            <li>
+                    <a class="function" href="#resolve_policy">resolve_policy</a>
+            </li>
+            <li>
+                    <a class="function" href="#cli_policy_path">cli_policy_path</a>
+            </li>
+            <li>
+                    <a class="function" href="#vouch_dir">vouch_dir</a>
+            </li>
+            <li>
+                    <a class="function" href="#policy_schema">policy_schema</a>
+            </li>
+            <li>
+                    <a class="variable" href="#DEFAULT_MAX_LIFETIME">DEFAULT_MAX_LIFETIME</a>
+            </li>
+            <li>
+                    <a class="variable" href="#DEFAULT_POLICY_FILES">DEFAULT_POLICY_FILES</a>
+            </li>
+    </ul>
+
+
+            <footer>Vouch Protocol Python API</footer>
+
+        <a class="attribution" title="pdoc: Python API documentation generator" href="https://pdoc.dev" target="_blank">
+            built with <span class="visually-hidden">pdoc</span><img
+                alt="pdoc logo"
+                src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20role%3D%22img%22%20aria-label%3D%22pdoc%20logo%22%20width%3D%22300%22%20height%3D%22160%22%20viewBox%3D%220%200%20150%2080%22%3E%3Ctitle%3Epdoc%3C/title%3E%3Cpath%20d%3D%22M132.316%2048.886c.276-4.679%202.342-6.698%204.409-7.982s4.27-1.165%206.751-1.055c1.586.07%203.044.156%204.222-.482%201.142-.619%202.026-1.932%202.162-3.739.268-3.576-1.929-5.368-5.006-5.551s-7.599.524-10.517%201.606c-4.455%201.652-8.588%206.606-9.552%208.992s-2.342%206.193-1.745%2010.873%202.664%209.221%205.878%2011.79%205.878%203.808%2010.103%204.312%203.444.229%206.062.229%205.006-2.202%204.914-4.909-2.296-5.001-4.501-4.863-3.077.505-5.281.229-7.715-2.064-7.899-9.451z%22%20fill%3D%22%23198754%22/%3E%3Ccircle%20cx%3D%22101.504%22%20cy%3D%2248.943%22%20r%3D%2214.208%22%20fill%3D%22none%22%20stroke%3D%22%23198754%22%20stroke-width%3D%229.354%22/%3E%3Cpath%20d%3D%22M87.81.002c-3.637.065-5.001.454-7.014%201.232s-3.443%201.363-6.3%204.282c-1.723%201.76-3.148%205.019-3.776%207.329-.413%201.521-.316%202.63-.316%202.63l-.195%2034.612c.065%205.774-6.755%208.305-9.612%208.37s-9.678-1.038-9.743-9.408%207.128-9.521%208.362-9.521c1.413-.13%202.526-.021%203.718-.016%202.071.009%204.157-.778%204.092-4.671s-4.157-4.736-4.157-4.736c-6.3-.843-11.43%202.206-11.43%202.206S40.917%2038.15%2041.372%2049.634%2051.568%2068.19%2061.311%2068.125s18.316-7.007%2018.445-17.193l.13-22.772c.046-2.291%202.683-3.644%204.476-4.203.745-.232%201.694-.274%201.694-.274l10.457-.13s4.871-.324%207.729-3.114%204.352-6.294%204.352-6.294.974-3.049.13-4.606-.195-1.233-2.792-3.309-8.573-4.477-8.573-4.477S91.447-.063%2087.81.002zM0%2047.169l.065%2028.417S0%2080.127%204.481%2079.997s5.072-3.866%205.049-4.152l-.113-28.482s1.624-7.656%209.937-7.721%2010.002%206.942%2010.002%208.499-.909%2010.51-9.093%2010.51c-.948%200-2.99-.567-4.145-.272-3.919%201-3.194%204.554-3.194%204.554s.065%205.061%207.404%204.996%2018.575-6.034%2018.575-19.074S26.953%2030.04%2019.549%2029.91%201.234%2035.296%200%2047.169z%22%20fill%3D%22%23198754%22/%3E%3Cg%20transform%3D%22matrix%28.325601%200%200%20.325256%20-10.32669%20-45.802786%29%22%3E%3Ccircle%20cx%3D%22297.554%22%20cy%3D%22172.286%22%20r%3D%2216.5%22%20fill%3D%22%23fff%22/%3E%3Cellipse%20cx%3D%22297.709%22%20cy%3D%22172.642%22%20rx%3D%2211.071%22%20ry%3D%2210.871%22%20fill%3D%22%23105a48%22/%3E%3Ccircle%20cx%3D%22304.104%22%20cy%3D%22167.667%22%20r%3D%224.5%22%20fill%3D%22%23fff%22/%3E%3C/g%3E%3Cpath%20d%3D%22M94.661%2017.032l.893-1.476s.99.714%201.916.925%201.575.114%202.955.114l14.565-.162c1.283-.032%203.085-.762%203.02-3.293s-.373-3.503-.373-3.503l1.283-.487s.52.503.877%201.573.309%201.995.292%202.66-.227%201.541-.227%201.541%201.564-.308%202.359-1.038.823-.779%201.489-1.508.812-.86.812-.86.552-.13.877.26.341.957.065%201.46-1.672%202.206-3.247%203.066-2.76%201.427-3.929%201.768-3.848.73-7.063.714l-10.944-.114s-2.143-.081-3.02-.373-2.241-.973-2.598-1.265z%22%20fill%3D%22%23d36d49%22/%3E%3Cg%20fill%3D%22%23105a48%22%3E%3Cellipse%20cx%3D%2293.052%22%20cy%3D%2243.567%22%20rx%3D%22.869%22%20ry%3D%221.014%22%20transform%3D%22rotate%28341.022%29%22/%3E%3Cellipse%20cx%3D%22104.3%22%20cy%3D%22-16.184%22%20rx%3D%22.865%22%20ry%3D%221.009%22%20transform%3D%22rotate%2814.786%29%22/%3E%3C/g%3E%3C/svg%3E"/>
+        </a>
+</div>
+    </nav>
+    <main class="pdoc">
+            <section class="module-info">
+                    <h1 class="modulename">
+<a href="./../vouch.html">vouch</a><wbr>.policy    </h1>
+
+                        <div class="docstring"><p>The policy a guard reads: who may call, what a credential may look like,
+which checks run, and what each caller may do.</p>
+
+<p>A <code><a href="#Policy">Policy</a></code> is the in-code form of <code>vouch-policy.json</code>. Build one from
+the JSON document with <code><a href="#Policy.from_dict">Policy.from_dict()</a></code>, or from the file with
+<code><a href="#load_policy">load_policy()</a></code>::</p>
+
+<pre><code>from <a href="">vouch.policy</a> import Policy
+
+policy = <a href="#Policy.from_dict">Policy.from_dict</a>({
+    "version": 1,
+    "target": "billing-api",
+    "trust": {"issuers": ["did:web:agents.acme.com"]},
+    "rules": [{"did": "*", "allow": [{"action": "*", "resource": "**"}]}],
+})
+</code></pre>
+
+<p>Every section is optional at load time; a guard then checks it has what it
+needs (a trust anchor and at least one rule). Unknown keys are errors, so a
+typo never widens what is allowed. A Policy is immutable.</p>
+
+<p>Durations are strings: digits and one unit, <code>s</code>, <code>m</code>, <code>h</code> or <code>d</code>
+(<code>"90s"</code>, <code>"1h"</code>, <code>"30d"</code>). Bare numbers are refused.</p>
+</div>
+
+                
+                
+                
+            </section>
+                <section id="Policy">
+                    <div class="attr class">
+                    <div class="decorator decorator-dataclass">@dataclass(frozen=True)</div>
+
+    <span class="def">class</span>
+    <span class="name">Policy</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#Policy"></a>
+    
+            <div class="docstring"><p>The loaded policy. See the module documentation for the shape.</p>
+
+<h6 id="example">Example:</h6>
+
+<blockquote>
+  <div class="pdoc-code codehilite">
+<pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">vouch</span><span class="w"> </span><span class="kn">import</span> <span class="n">Policy</span>
+
+<span class="n">policy</span> <span class="o">=</span> <span class="n"><a href="#Policy.from_dict">Policy.from_dict</a></span><span class="p">({</span>
+    <span class="s2">"version"</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span>
+    <span class="s2">"target"</span><span class="p">:</span> <span class="s2">"billing-api"</span><span class="p">,</span>
+    <span class="s2">"trust"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"issuers"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"did:web:agents.acme.com"</span><span class="p">]},</span>
+    <span class="s2">"rules"</span><span class="p">:</span> <span class="p">[{</span><span class="s2">"did"</span><span class="p">:</span> <span class="s2">"*"</span><span class="p">,</span> <span class="s2">"allow"</span><span class="p">:</span> <span class="p">[{</span><span class="s2">"action"</span><span class="p">:</span> <span class="s2">"charge"</span><span class="p">,</span> <span class="s2">"resource"</span><span class="p">:</span> <span class="s2">"invoices/**"</span><span class="p">}]}],</span>
+    <span class="s2">"credential"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"maxLifetime"</span><span class="p">:</span> <span class="s2">"10m"</span><span class="p">},</span>
+<span class="p">})</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">policy</span><span class="o">.</span><span class="n">to_dict</span><span class="p">()[</span><span class="s2">"credential"</span><span class="p">][</span><span class="s2">"maxLifetime"</span><span class="p">])</span>  <span class="c1"># 10m</span>
+</code></pre>
+  </div>
+</blockquote>
+</div>
+
+
+                            <div id="Policy.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">Policy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">version</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">trust</span><span class="p">:</span> <span class="n"><a href="#TrustPolicy">TrustPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n"><a href="#CredentialPolicy">CredentialPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">checks</span><span class="p">:</span> <span class="n"><a href="#ChecksPolicy">ChecksPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">rules</span><span class="p">:</span> <span class="n"><a href="policy/rules.html#RuleSet">vouch.policy.rules.RuleSet</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">freshness</span><span class="p">:</span> <span class="n"><a href="#FreshnessPolicy">FreshnessPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">network</span><span class="p">:</span> <span class="n"><a href="#NetworkPolicy">NetworkPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">heartbeat</span><span class="p">:</span> <span class="n"><a href="#HeartbeatPolicy">HeartbeatPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">signing</span><span class="p">:</span> <span class="n"><a href="#SigningPolicy">SigningPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">robotics</span><span class="p">:</span> <span class="n"><a href="#RoboticsPolicy">RoboticsPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">source</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'&lt;memory&gt;'</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Policy.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="Policy.version" class="classattr">
+                                <div class="attr variable">
+            <span class="name">version</span><span class="annotation">: int</span>        =
+<span class="default_value">1</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Policy.version"></a>
+    
+    
+
+                            </div>
+                            <div id="Policy.target" class="classattr">
+                                <div class="attr variable">
+            <span class="name">target</span><span class="annotation">: Optional[str]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Policy.target"></a>
+    
+    
+
+                            </div>
+                            <div id="Policy.trust" class="classattr">
+                                <div class="attr variable">
+            <span class="name">trust</span><span class="annotation">: <a href="#TrustPolicy">TrustPolicy</a></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Policy.trust"></a>
+    
+    
+
+                            </div>
+                            <div id="Policy.credential" class="classattr">
+                                <div class="attr variable">
+            <span class="name">credential</span><span class="annotation">: <a href="#CredentialPolicy">CredentialPolicy</a></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Policy.credential"></a>
+    
+    
+
+                            </div>
+                            <div id="Policy.checks" class="classattr">
+                                <div class="attr variable">
+            <span class="name">checks</span><span class="annotation">: <a href="#ChecksPolicy">ChecksPolicy</a></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Policy.checks"></a>
+    
+    
+
+                            </div>
+                            <div id="Policy.rules" class="classattr">
+                                <div class="attr variable">
+            <span class="name">rules</span><span class="annotation">: <a href="policy/rules.html#RuleSet">vouch.policy.rules.RuleSet</a></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Policy.rules"></a>
+    
+    
+
+                            </div>
+                            <div id="Policy.freshness" class="classattr">
+                                <div class="attr variable">
+            <span class="name">freshness</span><span class="annotation">: <a href="#FreshnessPolicy">FreshnessPolicy</a></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Policy.freshness"></a>
+    
+    
+
+                            </div>
+                            <div id="Policy.network" class="classattr">
+                                <div class="attr variable">
+            <span class="name">network</span><span class="annotation">: <a href="#NetworkPolicy">NetworkPolicy</a></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Policy.network"></a>
+    
+    
+
+                            </div>
+                            <div id="Policy.heartbeat" class="classattr">
+                                <div class="attr variable">
+            <span class="name">heartbeat</span><span class="annotation">: <a href="#HeartbeatPolicy">HeartbeatPolicy</a></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Policy.heartbeat"></a>
+    
+    
+
+                            </div>
+                            <div id="Policy.signing" class="classattr">
+                                <div class="attr variable">
+            <span class="name">signing</span><span class="annotation">: <a href="#SigningPolicy">SigningPolicy</a></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Policy.signing"></a>
+    
+    
+
+                            </div>
+                            <div id="Policy.robotics" class="classattr">
+                                <div class="attr variable">
+            <span class="name">robotics</span><span class="annotation">: <a href="#RoboticsPolicy">RoboticsPolicy</a></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Policy.robotics"></a>
+    
+    
+
+                            </div>
+                            <div id="Policy.source" class="classattr">
+                                <div class="attr variable">
+            <span class="name">source</span><span class="annotation">: str</span>        =
+<span class="default_value">&#39;&lt;memory&gt;&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Policy.source"></a>
+    
+    
+
+                            </div>
+                            <div id="Policy.chain_required" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">chain_required</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Policy.chain_required"></a>
+    
+            <div class="docstring"><p>True when every credential, a root's own included, must carry a
+delegation chain (<code>checks.chain</code> is <code>"required"</code>). With
+<code>"auto"</code> or <code>"optional"</code> and roots set, a credential without a
+chain is accepted only from a root itself.</p>
+</div>
+
+
+                            </div>
+                            <div id="Policy.from_dict" class="classattr">
+                                <div class="attr function">
+                    <div class="decorator decorator-classmethod">@classmethod</div>
+
+        <span class="def">def</span>
+        <span class="name">from_dict</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">cls</span>,</span><span class="param">	<span class="n">document</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">source</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'&lt;memory&gt;'</span>,</span><span class="param">	<span class="n">env</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">_problems</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#Policy">Policy</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Policy.from_dict"></a>
+    
+            <div class="docstring"><p>Build a Policy from the JSON document (<code>vouch-policy.json</code>).</p>
+
+<p>Every error found is collected and raised together.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>document:</strong>  the parsed JSON object.</li>
+<li><strong>source:</strong>  where it came from, for error messages.</li>
+<li><strong>env:</strong>  the environment for <code>VOUCH_REPLAY_STORE</code> (default
+<code>os.environ</code>; pass <code>{}</code> to ignore it).</li>
+</ul>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>PolicyError:</strong>  the document is not a usable policy.</li>
+</ul>
+</div>
+
+
+                            </div>
+                            <div id="Policy.to_dict" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">to_dict</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Policy.to_dict"></a>
+    
+            <div class="docstring"><p>The effective policy, defaults filled in.</p>
+
+<p>Durations are written back as strings (<code>"1h"</code>), so the result is
+itself a valid policy document. The replay store URL is never
+echoed: a Redis URL shows as <code>"&lt;url&gt;"</code>.</p>
+</div>
+
+
+                            </div>
+                            <div id="Policy.signer_may_sign" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">signer_may_sign</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">did</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Policy.signer_may_sign"></a>
+    
+            <div class="docstring"><p>True when the rules name <code>did</code> (or have a <code>"*"</code> block), or
+<code>signing.allowAnyAction</code> is set.</p>
+</div>
+
+
+                            </div>
+                </section>
+                <section id="PolicyError">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">PolicyError</span><wbr>(<span class="base"><a href="exceptions.html#VouchError">vouch.exceptions.VouchError</a></span>, <span class="base">builtins.ValueError</span>):
+
+        
+    </div>
+    <a class="headerlink" href="#PolicyError"></a>
+    
+            <div class="docstring"><p>A policy cannot be used: a component refuses to start on it.</p>
+
+<p>It is a <code>ValueError</code> too, so code that caught the configuration errors
+of the older guards keeps working.</p>
+
+<h6 id="example">Example:</h6>
+
+<blockquote>
+  <div class="pdoc-code codehilite">
+<pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">vouch</span><span class="w"> </span><span class="kn">import</span> <span class="n">Policy</span><span class="p">,</span> <span class="n">PolicyError</span>
+
+<span class="k">try</span><span class="p">:</span>
+    <span class="n"><a href="#Policy.from_dict">Policy.from_dict</a></span><span class="p">({</span><span class="s2">"version"</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span> <span class="s2">"credential"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"maxLifetime"</span><span class="p">:</span> <span class="mi">3600</span><span class="p">}})</span>
+<span class="k">except</span> <span class="n">PolicyError</span> <span class="k">as</span> <span class="n">err</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">err</span><span class="p">)</span>  <span class="c1"># &lt;memory&gt;: /credential/maxLifetime: must be a duration like "90s", "5m", "1h" or "30d"</span>
+</code></pre>
+  </div>
+</blockquote>
+</div>
+
+
+                </section>
+                <section id="TrustPolicy">
+                    <div class="attr class">
+                    <div class="decorator decorator-dataclass">@dataclass(frozen=True)</div>
+
+    <span class="def">class</span>
+    <span class="name">TrustPolicy</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#TrustPolicy"></a>
+    
+            <div class="docstring"><p>Who may call.</p>
+
+<h6 id="attributes">Attributes:</h6>
+
+<ul>
+<li><strong>issuers:</strong>  DIDs whose credentials are accepted.</li>
+<li><strong>keys:</strong>  pinned keys by DID. A DID here is trusted and its DID document is
+never fetched.</li>
+<li><strong>roots:</strong>  the trusted starting points of delegation chains. A root may also
+sign a call itself.</li>
+<li><strong>accept_delegates:</strong>  accept an issuer that is not listed when its
+credential carries a delegation chain from a root (which verification
+proves). None (the default) means on whenever <code><a href="#TrustPolicy.roots">roots</a></code> is set: an
+agent with a valid grant chain from a root is accepted within its
+grant, and the rules still apply.</li>
+<li><strong>allow_any_issuer:</strong>  accept any issuer whose key resolves. For deliberately
+open endpoints only.</li>
+</ul>
+</div>
+
+
+                            <div id="TrustPolicy.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">TrustPolicy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">issuers</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">keys</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n"><a href="#PinnedKey">PinnedKey</a></span><span class="p">]</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">roots</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">accept_delegates</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">allow_any_issuer</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#TrustPolicy.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="TrustPolicy.issuers" class="classattr">
+                                <div class="attr variable">
+            <span class="name">issuers</span><span class="annotation">: Tuple[str, ...]</span>        =
+<span class="default_value">()</span>
+
+        
+    </div>
+    <a class="headerlink" href="#TrustPolicy.issuers"></a>
+    
+    
+
+                            </div>
+                            <div id="TrustPolicy.keys" class="classattr">
+                                <div class="attr variable">
+            <span class="name">keys</span><span class="annotation">: Mapping[str, <a href="#PinnedKey">PinnedKey</a>]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#TrustPolicy.keys"></a>
+    
+    
+
+                            </div>
+                            <div id="TrustPolicy.roots" class="classattr">
+                                <div class="attr variable">
+            <span class="name">roots</span><span class="annotation">: Tuple[str, ...]</span>        =
+<span class="default_value">()</span>
+
+        
+    </div>
+    <a class="headerlink" href="#TrustPolicy.roots"></a>
+    
+    
+
+                            </div>
+                            <div id="TrustPolicy.accept_delegates" class="classattr">
+                                <div class="attr variable">
+            <span class="name">accept_delegates</span><span class="annotation">: Optional[bool]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#TrustPolicy.accept_delegates"></a>
+    
+    
+
+                            </div>
+                            <div id="TrustPolicy.allow_any_issuer" class="classattr">
+                                <div class="attr variable">
+            <span class="name">allow_any_issuer</span><span class="annotation">: bool</span>        =
+<span class="default_value">False</span>
+
+        
+    </div>
+    <a class="headerlink" href="#TrustPolicy.allow_any_issuer"></a>
+    
+    
+
+                            </div>
+                            <div id="TrustPolicy.delegates_accepted" class="classattr">
+                                <div class="attr variable">
+            <span class="name">delegates_accepted</span><span class="annotation">: bool</span>
+
+        
+    </div>
+    <a class="headerlink" href="#TrustPolicy.delegates_accepted"></a>
+    
+    
+
+                            </div>
+                            <div id="TrustPolicy.chain_roots" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">chain_roots</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#TrustPolicy.chain_roots"></a>
+    
+            <div class="docstring"><p>The trusted starting points of a delegation chain: <code><a href="#TrustPolicy.roots">roots</a></code>, or
+when that is empty, the issuers plus the DIDs of the pinned keys.</p>
+</div>
+
+
+                            </div>
+                </section>
+                <section id="PinnedKey">
+                    <div class="attr class">
+                    <div class="decorator decorator-dataclass">@dataclass(frozen=True)</div>
+
+    <span class="def">class</span>
+    <span class="name">PinnedKey</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#PinnedKey"></a>
+    
+            <div class="docstring"><p>A pinned key: an Ed25519 Multikey and, optionally, an ML-DSA-44 one
+and an SLH-DSA-SHA2-128s one. With <code><a href="#PinnedKey.mldsa44">mldsa44</a></code> or <code><a href="#PinnedKey.slhdsa128">slhdsa128</a></code> the
+issuer's credentials must carry that suite's post-quantum proof too.</p>
+</div>
+
+
+                            <div id="PinnedKey.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">PinnedKey</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">ed25519</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">mldsa44</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">slhdsa128</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#PinnedKey.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="PinnedKey.ed25519" class="classattr">
+                                <div class="attr variable">
+            <span class="name">ed25519</span><span class="annotation">: str</span>
+
+        
+    </div>
+    <a class="headerlink" href="#PinnedKey.ed25519"></a>
+    
+    
+
+                            </div>
+                            <div id="PinnedKey.mldsa44" class="classattr">
+                                <div class="attr variable">
+            <span class="name">mldsa44</span><span class="annotation">: Optional[str]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#PinnedKey.mldsa44"></a>
+    
+    
+
+                            </div>
+                            <div id="PinnedKey.slhdsa128" class="classattr">
+                                <div class="attr variable">
+            <span class="name">slhdsa128</span><span class="annotation">: Optional[str]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#PinnedKey.slhdsa128"></a>
+    
+    
+
+                            </div>
+                </section>
+                <section id="CredentialPolicy">
+                    <div class="attr class">
+                    <div class="decorator decorator-dataclass">@dataclass(frozen=True)</div>
+
+    <span class="def">class</span>
+    <span class="name">CredentialPolicy</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#CredentialPolicy"></a>
+    
+            <div class="docstring"><p>What a credential may look like. Durations are in seconds.</p>
+</div>
+
+
+                            <div id="CredentialPolicy.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">CredentialPolicy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">max_lifetime</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mi">3600</span>,</span><span class="param">	<span class="n">max_presentation_lifetime</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mi">2592000</span>,</span><span class="param">	<span class="n">clock_skew</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">require_suites</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">max_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">262144</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#CredentialPolicy.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="CredentialPolicy.max_lifetime" class="classattr">
+                                <div class="attr variable">
+            <span class="name">max_lifetime</span><span class="annotation">: float</span>        =
+<span class="default_value">3600</span>
+
+        
+    </div>
+    <a class="headerlink" href="#CredentialPolicy.max_lifetime"></a>
+    
+    
+
+                            </div>
+                            <div id="CredentialPolicy.max_presentation_lifetime" class="classattr">
+                                <div class="attr variable">
+            <span class="name">max_presentation_lifetime</span><span class="annotation">: float</span>        =
+<span class="default_value">2592000</span>
+
+        
+    </div>
+    <a class="headerlink" href="#CredentialPolicy.max_presentation_lifetime"></a>
+    
+    
+
+                            </div>
+                            <div id="CredentialPolicy.clock_skew" class="classattr">
+                                <div class="attr variable">
+            <span class="name">clock_skew</span><span class="annotation">: int</span>        =
+<span class="default_value">30</span>
+
+        
+    </div>
+    <a class="headerlink" href="#CredentialPolicy.clock_skew"></a>
+    
+    
+
+                            </div>
+                            <div id="CredentialPolicy.require_post_quantum" class="classattr">
+                                <div class="attr variable">
+            <span class="name">require_post_quantum</span><span class="annotation">: bool</span>        =
+<span class="default_value">False</span>
+
+        
+    </div>
+    <a class="headerlink" href="#CredentialPolicy.require_post_quantum"></a>
+    
+    
+
+                            </div>
+                            <div id="CredentialPolicy.require_suites" class="classattr">
+                                <div class="attr variable">
+            <span class="name">require_suites</span><span class="annotation">: Tuple[str, ...]</span>        =
+<span class="default_value">()</span>
+
+        
+    </div>
+    <a class="headerlink" href="#CredentialPolicy.require_suites"></a>
+    
+    
+
+                            </div>
+                            <div id="CredentialPolicy.max_bytes" class="classattr">
+                                <div class="attr variable">
+            <span class="name">max_bytes</span><span class="annotation">: int</span>        =
+<span class="default_value">262144</span>
+
+        
+    </div>
+    <a class="headerlink" href="#CredentialPolicy.max_bytes"></a>
+    
+    
+
+                            </div>
+                </section>
+                <section id="ChecksPolicy">
+                    <div class="attr class">
+                    <div class="decorator decorator-dataclass">@dataclass(frozen=True)</div>
+
+    <span class="def">class</span>
+    <span class="name">ChecksPolicy</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#ChecksPolicy"></a>
+    
+            <div class="docstring"><p>Which checks run. <code><a href="#ChecksPolicy.chain">chain</a></code> is <code>"auto"</code>, <code>"required"</code> or <code>"optional"</code>.</p>
+</div>
+
+
+                            <div id="ChecksPolicy.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">ChecksPolicy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">revocation</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">chain</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'auto'</span>,</span><span class="param">	<span class="n">require_resource</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ChecksPolicy.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="ChecksPolicy.revocation" class="classattr">
+                                <div class="attr variable">
+            <span class="name">revocation</span><span class="annotation">: bool</span>        =
+<span class="default_value">True</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ChecksPolicy.revocation"></a>
+    
+    
+
+                            </div>
+                            <div id="ChecksPolicy.chain" class="classattr">
+                                <div class="attr variable">
+            <span class="name">chain</span><span class="annotation">: str</span>        =
+<span class="default_value">&#39;auto&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ChecksPolicy.chain"></a>
+    
+    
+
+                            </div>
+                            <div id="ChecksPolicy.require_resource" class="classattr">
+                                <div class="attr variable">
+            <span class="name">require_resource</span><span class="annotation">: bool</span>        =
+<span class="default_value">True</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ChecksPolicy.require_resource"></a>
+    
+    
+
+                            </div>
+                </section>
+                <section id="TierPolicy">
+                    <div class="attr class">
+                    <div class="decorator decorator-dataclass">@dataclass(frozen=True)</div>
+
+    <span class="def">class</span>
+    <span class="name">TierPolicy</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#TierPolicy"></a>
+    
+            <div class="docstring"><p>The freshness settings of one consequence tier.</p>
+</div>
+
+
+                            <div id="TierPolicy.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">TierPolicy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">status_max_age</span><span class="p">:</span> <span class="nb">float</span>,</span><span class="param">	<span class="n">require_session</span><span class="p">:</span> <span class="nb">bool</span>,</span><span class="param">	<span class="n">trust_threshold</span><span class="p">:</span> <span class="nb">float</span>,</span><span class="param">	<span class="n">authority</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#AuthorityRule">AuthorityRule</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">intent_seal_max_age</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'routine'</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#TierPolicy.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="TierPolicy.status_max_age" class="classattr">
+                                <div class="attr variable">
+            <span class="name">status_max_age</span><span class="annotation">: float</span>
+
+        
+    </div>
+    <a class="headerlink" href="#TierPolicy.status_max_age"></a>
+    
+    
+
+                            </div>
+                            <div id="TierPolicy.require_session" class="classattr">
+                                <div class="attr variable">
+            <span class="name">require_session</span><span class="annotation">: bool</span>
+
+        
+    </div>
+    <a class="headerlink" href="#TierPolicy.require_session"></a>
+    
+    
+
+                            </div>
+                            <div id="TierPolicy.trust_threshold" class="classattr">
+                                <div class="attr variable">
+            <span class="name">trust_threshold</span><span class="annotation">: float</span>
+
+        
+    </div>
+    <a class="headerlink" href="#TierPolicy.trust_threshold"></a>
+    
+    
+
+                            </div>
+                            <div id="TierPolicy.authority" class="classattr">
+                                <div class="attr variable">
+            <span class="name">authority</span><span class="annotation">: Optional[<a href="#AuthorityRule">AuthorityRule</a>]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#TierPolicy.authority"></a>
+    
+    
+
+                            </div>
+                            <div id="TierPolicy.intent_seal_max_age" class="classattr">
+                                <div class="attr variable">
+            <span class="name">intent_seal_max_age</span><span class="annotation">: Optional[float]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#TierPolicy.intent_seal_max_age"></a>
+    
+    
+
+                            </div>
+                            <div id="TierPolicy.name" class="classattr">
+                                <div class="attr variable">
+            <span class="name">name</span><span class="annotation">: str</span>        =
+<span class="default_value">&#39;routine&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#TierPolicy.name"></a>
+    
+    
+
+                            </div>
+                            <div id="TierPolicy.default" class="classattr">
+                                <div class="attr function">
+                    <div class="decorator decorator-classmethod">@classmethod</div>
+
+        <span class="def">def</span>
+        <span class="name">default</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">cls</span>, </span><span class="param"><span class="n">tier</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="n"><a href="#TierPolicy">TierPolicy</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#TierPolicy.default"></a>
+    
+    
+
+                            </div>
+                            <div id="TierPolicy.authority_rule" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">authority_rule</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="n"><a href="#AuthorityRule">AuthorityRule</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#TierPolicy.authority_rule"></a>
+    
+    
+
+                            </div>
+                </section>
+                <section id="AuthorityRule">
+                    <div class="attr class">
+                    <div class="decorator decorator-dataclass">@dataclass(frozen=True)</div>
+
+    <span class="def">class</span>
+    <span class="name">AuthorityRule</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#AuthorityRule"></a>
+    
+    
+
+                            <div id="AuthorityRule.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">AuthorityRule</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">enforce_epoch</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>, </span><span class="param"><span class="n">require_live_cosign</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#AuthorityRule.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="AuthorityRule.enforce_epoch" class="classattr">
+                                <div class="attr variable">
+            <span class="name">enforce_epoch</span><span class="annotation">: bool</span>        =
+<span class="default_value">False</span>
+
+        
+    </div>
+    <a class="headerlink" href="#AuthorityRule.enforce_epoch"></a>
+    
+    
+
+                            </div>
+                            <div id="AuthorityRule.require_live_cosign" class="classattr">
+                                <div class="attr variable">
+            <span class="name">require_live_cosign</span><span class="annotation">: bool</span>        =
+<span class="default_value">False</span>
+
+        
+    </div>
+    <a class="headerlink" href="#AuthorityRule.require_live_cosign"></a>
+    
+    
+
+                            </div>
+                </section>
+                <section id="FreshnessPolicy">
+                    <div class="attr class">
+                    <div class="decorator decorator-dataclass">@dataclass(frozen=True)</div>
+
+    <span class="def">class</span>
+    <span class="name">FreshnessPolicy</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#FreshnessPolicy"></a>
+    
+    
+
+                            <div id="FreshnessPolicy.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">FreshnessPolicy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">default_tier</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'routine'</span>,</span><span class="param">	<span class="n">authority_epoch_max_step</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span>,</span><span class="param">	<span class="n">tiers</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n"><a href="#TierPolicy">TierPolicy</a></span><span class="p">]</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#FreshnessPolicy.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="FreshnessPolicy.default_tier" class="classattr">
+                                <div class="attr variable">
+            <span class="name">default_tier</span><span class="annotation">: str</span>        =
+<span class="default_value">&#39;routine&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#FreshnessPolicy.default_tier"></a>
+    
+    
+
+                            </div>
+                            <div id="FreshnessPolicy.authority_epoch_max_step" class="classattr">
+                                <div class="attr variable">
+            <span class="name">authority_epoch_max_step</span><span class="annotation">: int</span>        =
+<span class="default_value">1</span>
+
+        
+    </div>
+    <a class="headerlink" href="#FreshnessPolicy.authority_epoch_max_step"></a>
+    
+    
+
+                            </div>
+                            <div id="FreshnessPolicy.tiers" class="classattr">
+                                <div class="attr variable">
+            <span class="name">tiers</span><span class="annotation">: Mapping[str, <a href="#TierPolicy">TierPolicy</a>]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#FreshnessPolicy.tiers"></a>
+    
+    
+
+                            </div>
+                            <div id="FreshnessPolicy.tier" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">tier</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">name</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span></span><span class="return-annotation">) -> <span class="n"><a href="#TierPolicy">TierPolicy</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#FreshnessPolicy.tier"></a>
+    
+            <div class="docstring"><p>The settings of tier <code>name</code> (an unknown name is the strictest).</p>
+</div>
+
+
+                            </div>
+                            <div id="FreshnessPolicy.needs_authority" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">needs_authority</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#FreshnessPolicy.needs_authority"></a>
+    
+            <div class="docstring"><p>Tiers whose written authority settings turn a check on.</p>
+</div>
+
+
+                            </div>
+                            <div id="FreshnessPolicy.needs_session" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">needs_session</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#FreshnessPolicy.needs_session"></a>
+    
+    
+
+                            </div>
+                </section>
+                <section id="NetworkPolicy">
+                    <div class="attr class">
+                    <div class="decorator decorator-dataclass">@dataclass(frozen=True)</div>
+
+    <span class="def">class</span>
+    <span class="name">NetworkPolicy</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#NetworkPolicy"></a>
+    
+    
+
+                            <div id="NetworkPolicy.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">NetworkPolicy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">replay_store</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'memory'</span>,</span><span class="param">	<span class="n">did_resolution</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">fetch_hosts</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">fetch_budget</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">20.0</span>,</span><span class="param">	<span class="n">allowed_hosts</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">allowed_origins</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">workers</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">8</span>,</span><span class="param">	<span class="n">max_pending</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">64</span>,</span><span class="param">	<span class="n">max_pending_per_host</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#NetworkPolicy.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="NetworkPolicy.replay_store" class="classattr">
+                                <div class="attr variable">
+            <span class="name">replay_store</span><span class="annotation">: str</span>        =
+<span class="default_value">&#39;memory&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#NetworkPolicy.replay_store"></a>
+    
+    
+
+                            </div>
+                            <div id="NetworkPolicy.did_resolution" class="classattr">
+                                <div class="attr variable">
+            <span class="name">did_resolution</span><span class="annotation">: bool</span>        =
+<span class="default_value">True</span>
+
+        
+    </div>
+    <a class="headerlink" href="#NetworkPolicy.did_resolution"></a>
+    
+    
+
+                            </div>
+                            <div id="NetworkPolicy.fetch_hosts" class="classattr">
+                                <div class="attr variable">
+            <span class="name">fetch_hosts</span><span class="annotation">: Tuple[str, ...]</span>        =
+<span class="default_value">()</span>
+
+        
+    </div>
+    <a class="headerlink" href="#NetworkPolicy.fetch_hosts"></a>
+    
+    
+
+                            </div>
+                            <div id="NetworkPolicy.fetch_budget" class="classattr">
+                                <div class="attr variable">
+            <span class="name">fetch_budget</span><span class="annotation">: float</span>        =
+<span class="default_value">20.0</span>
+
+        
+    </div>
+    <a class="headerlink" href="#NetworkPolicy.fetch_budget"></a>
+    
+    
+
+                            </div>
+                            <div id="NetworkPolicy.allowed_hosts" class="classattr">
+                                <div class="attr variable">
+            <span class="name">allowed_hosts</span><span class="annotation">: Tuple[str, ...]</span>        =
+<span class="default_value">()</span>
+
+        
+    </div>
+    <a class="headerlink" href="#NetworkPolicy.allowed_hosts"></a>
+    
+    
+
+                            </div>
+                            <div id="NetworkPolicy.allowed_origins" class="classattr">
+                                <div class="attr variable">
+            <span class="name">allowed_origins</span><span class="annotation">: Tuple[str, ...]</span>        =
+<span class="default_value">()</span>
+
+        
+    </div>
+    <a class="headerlink" href="#NetworkPolicy.allowed_origins"></a>
+    
+    
+
+                            </div>
+                            <div id="NetworkPolicy.workers" class="classattr">
+                                <div class="attr variable">
+            <span class="name">workers</span><span class="annotation">: int</span>        =
+<span class="default_value">8</span>
+
+        
+    </div>
+    <a class="headerlink" href="#NetworkPolicy.workers"></a>
+    
+    
+
+                            </div>
+                            <div id="NetworkPolicy.max_pending" class="classattr">
+                                <div class="attr variable">
+            <span class="name">max_pending</span><span class="annotation">: int</span>        =
+<span class="default_value">64</span>
+
+        
+    </div>
+    <a class="headerlink" href="#NetworkPolicy.max_pending"></a>
+    
+    
+
+                            </div>
+                            <div id="NetworkPolicy.max_pending_per_host" class="classattr">
+                                <div class="attr variable">
+            <span class="name">max_pending_per_host</span><span class="annotation">: Optional[int]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#NetworkPolicy.max_pending_per_host"></a>
+    
+    
+
+                            </div>
+                            <div id="NetworkPolicy.per_host_limit" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">per_host_limit</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="nb">int</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#NetworkPolicy.per_host_limit"></a>
+    
+    
+
+                            </div>
+                </section>
+                <section id="HeartbeatPolicy">
+                    <div class="attr class">
+                    <div class="decorator decorator-dataclass">@dataclass(frozen=True)</div>
+
+    <span class="def">class</span>
+    <span class="name">HeartbeatPolicy</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#HeartbeatPolicy"></a>
+    
+    
+
+                            <div id="HeartbeatPolicy.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">HeartbeatPolicy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">trusted_validators</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">quorum</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span>,</span><span class="param">	<span class="n">client</span><span class="p">:</span> <span class="n"><a href="#HeartbeatClientPolicy">HeartbeatClientPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">validator</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#ValidatorPolicy">ValidatorPolicy</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#HeartbeatPolicy.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="HeartbeatPolicy.trusted_validators" class="classattr">
+                                <div class="attr variable">
+            <span class="name">trusted_validators</span><span class="annotation">: Tuple[str, ...]</span>        =
+<span class="default_value">()</span>
+
+        
+    </div>
+    <a class="headerlink" href="#HeartbeatPolicy.trusted_validators"></a>
+    
+    
+
+                            </div>
+                            <div id="HeartbeatPolicy.quorum" class="classattr">
+                                <div class="attr variable">
+            <span class="name">quorum</span><span class="annotation">: int</span>        =
+<span class="default_value">1</span>
+
+        
+    </div>
+    <a class="headerlink" href="#HeartbeatPolicy.quorum"></a>
+    
+    
+
+                            </div>
+                            <div id="HeartbeatPolicy.client" class="classattr">
+                                <div class="attr variable">
+            <span class="name">client</span><span class="annotation">: <a href="#HeartbeatClientPolicy">HeartbeatClientPolicy</a></span>
+
+        
+    </div>
+    <a class="headerlink" href="#HeartbeatPolicy.client"></a>
+    
+    
+
+                            </div>
+                            <div id="HeartbeatPolicy.validator" class="classattr">
+                                <div class="attr variable">
+            <span class="name">validator</span><span class="annotation">: Optional[<a href="#ValidatorPolicy">ValidatorPolicy</a>]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#HeartbeatPolicy.validator"></a>
+    
+    
+
+                            </div>
+                </section>
+                <section id="HeartbeatClientPolicy">
+                    <div class="attr class">
+                    <div class="decorator decorator-dataclass">@dataclass(frozen=True)</div>
+
+    <span class="def">class</span>
+    <span class="name">HeartbeatClientPolicy</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#HeartbeatClientPolicy"></a>
+    
+            <div class="docstring"><p>The agent side of the heartbeat: where to send and how often.</p>
+</div>
+
+
+                            <div id="HeartbeatClientPolicy.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">HeartbeatClientPolicy</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">validator</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>, </span><span class="param"><span class="n">interval</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">60.0</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#HeartbeatClientPolicy.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="HeartbeatClientPolicy.validator" class="classattr">
+                                <div class="attr variable">
+            <span class="name">validator</span><span class="annotation">: Optional[str]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#HeartbeatClientPolicy.validator"></a>
+    
+    
+
+                            </div>
+                            <div id="HeartbeatClientPolicy.interval" class="classattr">
+                                <div class="attr variable">
+            <span class="name">interval</span><span class="annotation">: float</span>        =
+<span class="default_value">60.0</span>
+
+        
+    </div>
+    <a class="headerlink" href="#HeartbeatClientPolicy.interval"></a>
+    
+    
+
+                            </div>
+                </section>
+                <section id="ValidatorPolicy">
+                    <div class="attr class">
+                    <div class="decorator decorator-dataclass">@dataclass(frozen=True)</div>
+
+    <span class="def">class</span>
+    <span class="name">ValidatorPolicy</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#ValidatorPolicy"></a>
+    
+            <div class="docstring"><p>What <code>vouch validator</code> accepts and issues. Durations in seconds.</p>
+</div>
+
+
+                            <div id="ValidatorPolicy.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">ValidatorPolicy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">agents</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">accept_any_did_key</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">interval</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">60.0</span>,</span><span class="param">	<span class="n">max_missed</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">2</span>,</span><span class="param">	<span class="n">voucher_validity</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">120.0</span>,</span><span class="param">	<span class="n">require_audience</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">quorum_members</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">initial_trust</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">1.0</span>,</span><span class="param">	<span class="n">decay_lambda</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.01</span>,</span><span class="param">	<span class="n">max_ttl</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">3600.0</span>,</span><span class="param">	<span class="n">scope</span><span class="p">:</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="s1">'agent_actions'</span><span class="p">,)</span>,</span><span class="param">	<span class="n">max_request_age</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">120.0</span>,</span><span class="param">	<span class="n">require_action_leaf_hashes</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ValidatorPolicy.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="ValidatorPolicy.agents" class="classattr">
+                                <div class="attr variable">
+            <span class="name">agents</span><span class="annotation">: Tuple[str, ...]</span>        =
+<span class="default_value">()</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ValidatorPolicy.agents"></a>
+    
+    
+
+                            </div>
+                            <div id="ValidatorPolicy.accept_any_did_key" class="classattr">
+                                <div class="attr variable">
+            <span class="name">accept_any_did_key</span><span class="annotation">: bool</span>        =
+<span class="default_value">False</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ValidatorPolicy.accept_any_did_key"></a>
+    
+    
+
+                            </div>
+                            <div id="ValidatorPolicy.interval" class="classattr">
+                                <div class="attr variable">
+            <span class="name">interval</span><span class="annotation">: float</span>        =
+<span class="default_value">60.0</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ValidatorPolicy.interval"></a>
+    
+    
+
+                            </div>
+                            <div id="ValidatorPolicy.max_missed" class="classattr">
+                                <div class="attr variable">
+            <span class="name">max_missed</span><span class="annotation">: int</span>        =
+<span class="default_value">2</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ValidatorPolicy.max_missed"></a>
+    
+    
+
+                            </div>
+                            <div id="ValidatorPolicy.voucher_validity" class="classattr">
+                                <div class="attr variable">
+            <span class="name">voucher_validity</span><span class="annotation">: float</span>        =
+<span class="default_value">120.0</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ValidatorPolicy.voucher_validity"></a>
+    
+    
+
+                            </div>
+                            <div id="ValidatorPolicy.require_audience" class="classattr">
+                                <div class="attr variable">
+            <span class="name">require_audience</span><span class="annotation">: bool</span>        =
+<span class="default_value">True</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ValidatorPolicy.require_audience"></a>
+    
+    
+
+                            </div>
+                            <div id="ValidatorPolicy.quorum_members" class="classattr">
+                                <div class="attr variable">
+            <span class="name">quorum_members</span><span class="annotation">: Tuple[str, ...]</span>        =
+<span class="default_value">()</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ValidatorPolicy.quorum_members"></a>
+    
+    
+
+                            </div>
+                            <div id="ValidatorPolicy.initial_trust" class="classattr">
+                                <div class="attr variable">
+            <span class="name">initial_trust</span><span class="annotation">: float</span>        =
+<span class="default_value">1.0</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ValidatorPolicy.initial_trust"></a>
+    
+    
+
+                            </div>
+                            <div id="ValidatorPolicy.decay_lambda" class="classattr">
+                                <div class="attr variable">
+            <span class="name">decay_lambda</span><span class="annotation">: float</span>        =
+<span class="default_value">0.01</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ValidatorPolicy.decay_lambda"></a>
+    
+    
+
+                            </div>
+                            <div id="ValidatorPolicy.max_ttl" class="classattr">
+                                <div class="attr variable">
+            <span class="name">max_ttl</span><span class="annotation">: float</span>        =
+<span class="default_value">3600.0</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ValidatorPolicy.max_ttl"></a>
+    
+    
+
+                            </div>
+                            <div id="ValidatorPolicy.scope" class="classattr">
+                                <div class="attr variable">
+            <span class="name">scope</span><span class="annotation">: Tuple[str, ...]</span>        =
+<span class="default_value">(&#39;agent_actions&#39;,)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ValidatorPolicy.scope"></a>
+    
+    
+
+                            </div>
+                            <div id="ValidatorPolicy.max_request_age" class="classattr">
+                                <div class="attr variable">
+            <span class="name">max_request_age</span><span class="annotation">: float</span>        =
+<span class="default_value">120.0</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ValidatorPolicy.max_request_age"></a>
+    
+    
+
+                            </div>
+                            <div id="ValidatorPolicy.require_action_leaf_hashes" class="classattr">
+                                <div class="attr variable">
+            <span class="name">require_action_leaf_hashes</span><span class="annotation">: bool</span>        =
+<span class="default_value">True</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ValidatorPolicy.require_action_leaf_hashes"></a>
+    
+    
+
+                            </div>
+                </section>
+                <section id="SigningPolicy">
+                    <div class="attr class">
+                    <div class="decorator decorator-dataclass">@dataclass(frozen=True)</div>
+
+    <span class="def">class</span>
+    <span class="name">SigningPolicy</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#SigningPolicy"></a>
+    
+            <div class="docstring"><p>What the signers (the sidecar, the MCP signer server) will sign.</p>
+</div>
+
+
+                            <div id="SigningPolicy.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">SigningPolicy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">default_validity</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">300.0</span>,</span><span class="param">	<span class="n">max_validity</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">3600.0</span>,</span><span class="param">	<span class="n">hybrid</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">consent</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'never'</span>,</span><span class="param">	<span class="n">allow_any_action</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">allow_grants</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#SigningPolicy.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="SigningPolicy.default_validity" class="classattr">
+                                <div class="attr variable">
+            <span class="name">default_validity</span><span class="annotation">: float</span>        =
+<span class="default_value">300.0</span>
+
+        
+    </div>
+    <a class="headerlink" href="#SigningPolicy.default_validity"></a>
+    
+    
+
+                            </div>
+                            <div id="SigningPolicy.max_validity" class="classattr">
+                                <div class="attr variable">
+            <span class="name">max_validity</span><span class="annotation">: float</span>        =
+<span class="default_value">3600.0</span>
+
+        
+    </div>
+    <a class="headerlink" href="#SigningPolicy.max_validity"></a>
+    
+    
+
+                            </div>
+                            <div id="SigningPolicy.hybrid" class="classattr">
+                                <div class="attr variable">
+            <span class="name">hybrid</span><span class="annotation">: bool</span>        =
+<span class="default_value">False</span>
+
+        
+    </div>
+    <a class="headerlink" href="#SigningPolicy.hybrid"></a>
+    
+    
+
+                            </div>
+                            <div id="SigningPolicy.consent" class="classattr">
+                                <div class="attr variable">
+            <span class="name">consent</span><span class="annotation">: str</span>        =
+<span class="default_value">&#39;never&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#SigningPolicy.consent"></a>
+    
+    
+
+                            </div>
+                            <div id="SigningPolicy.allow_any_action" class="classattr">
+                                <div class="attr variable">
+            <span class="name">allow_any_action</span><span class="annotation">: bool</span>        =
+<span class="default_value">False</span>
+
+        
+    </div>
+    <a class="headerlink" href="#SigningPolicy.allow_any_action"></a>
+    
+    
+
+                            </div>
+                            <div id="SigningPolicy.allow_grants" class="classattr">
+                                <div class="attr variable">
+            <span class="name">allow_grants</span><span class="annotation">: bool</span>        =
+<span class="default_value">False</span>
+
+        
+    </div>
+    <a class="headerlink" href="#SigningPolicy.allow_grants"></a>
+    
+    
+
+                            </div>
+                </section>
+                <section id="RoboticsPolicy">
+                    <div class="attr class">
+                    <div class="decorator decorator-dataclass">@dataclass(frozen=True)</div>
+
+    <span class="def">class</span>
+    <span class="name">RoboticsPolicy</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#RoboticsPolicy"></a>
+    
+            <div class="docstring"><p>Limits for the robotics log checks and fork check: the largest input
+in bytes and the most items in one list. Raise them for long logs, up to
+1 GiB and 50,000,000 items; past that, check the log in segments.</p>
+</div>
+
+
+                            <div id="RoboticsPolicy.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">RoboticsPolicy</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">max_input_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">67108864</span>, </span><span class="param"><span class="n">max_items</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1000000</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#RoboticsPolicy.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="RoboticsPolicy.max_input_bytes" class="classattr">
+                                <div class="attr variable">
+            <span class="name">max_input_bytes</span><span class="annotation">: int</span>        =
+<span class="default_value">67108864</span>
+
+        
+    </div>
+    <a class="headerlink" href="#RoboticsPolicy.max_input_bytes"></a>
+    
+    
+
+                            </div>
+                            <div id="RoboticsPolicy.max_items" class="classattr">
+                                <div class="attr variable">
+            <span class="name">max_items</span><span class="annotation">: int</span>        =
+<span class="default_value">1000000</span>
+
+        
+    </div>
+    <a class="headerlink" href="#RoboticsPolicy.max_items"></a>
+    
+    
+
+                            </div>
+                </section>
+                <section id="load_policy">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">load_policy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">path</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">env</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">cli</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span></span><span class="return-annotation">) -> <span class="n"><a href="#Policy">Policy</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#load_policy"></a>
+    
+            <div class="docstring"><p>Load the policy file.</p>
+
+<p>Looks in this order and takes the first that names a file: <code>path</code>,
+<code>VOUCH_POLICY</code>, <code>./vouch-policy.json</code> (then <code>.yaml</code>, <code>.yml</code>). The
+command-line tools pass <code>cli=True</code> to also read
+<code>$VOUCH_DIR/policy.json</code>. Guards and servers never read the home
+folder, so a personal trust list cannot leak into a service.</p>
+
+<p>The file must be a regular file of at most 1 MiB that only its owner can
+change. JSON is strict (no byte-order mark, duplicate keys, NaN or
+Infinity, nesting deeper than 64); a <code>.yaml</code> or <code>.yml</code> file is read
+with the strict YAML loader. Every problem is collected and reported in
+one <code><a href="#PolicyError">PolicyError</a></code>, one line each.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>path:</strong>  an explicit file.</li>
+<li><strong>env:</strong>  the environment (default <code>os.environ</code>).</li>
+<li><strong>cli:</strong>  also look in <code>$VOUCH_DIR/policy.json</code>.</li>
+</ul>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>PolicyError:</strong>  no policy file is found, or it does not load.</li>
+</ul>
+
+<h6 id="example">Example:</h6>
+
+<blockquote>
+  <div class="pdoc-code codehilite">
+<pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">vouch</span><span class="w"> </span><span class="kn">import</span> <span class="n">load_policy</span>
+
+<span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="s2">"vouch-policy.json"</span><span class="p">,</span> <span class="s2">"w"</span><span class="p">)</span> <span class="k">as</span> <span class="n">handle</span><span class="p">:</span>
+    <span class="n">json</span><span class="o">.</span><span class="n">dump</span><span class="p">({</span><span class="s2">"version"</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span> <span class="s2">"target"</span><span class="p">:</span> <span class="s2">"billing-api"</span><span class="p">},</span> <span class="n">handle</span><span class="p">)</span>
+<span class="n">policy</span> <span class="o">=</span> <span class="n">load_policy</span><span class="p">(</span><span class="s2">"vouch-policy.json"</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">policy</span><span class="o">.</span><span class="n">target</span><span class="p">)</span>  <span class="c1"># billing-api</span>
+</code></pre>
+  </div>
+</blockquote>
+</div>
+
+
+                </section>
+                <section id="check_signer">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">check_signer</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">policy</span><span class="p">:</span> <span class="n"><a href="#Policy">Policy</a></span>, </span><span class="param"><span class="n">did</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#check_signer"></a>
+    
+            <div class="docstring"><p>The start-up check of a signer (the sidecar, the MCP signer server).</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>PolicyError:</strong>  the rules say nothing about the signer's own DID and
+<code>signing.allowAnyAction</code> is off, so it would refuse everything.</li>
+</ul>
+</div>
+
+
+                </section>
+                <section id="check_validator">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">check_validator</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">policy</span><span class="p">:</span> <span class="n"><a href="#Policy">Policy</a></span></span><span class="return-annotation">) -> <span class="n"><a href="#ValidatorPolicy">ValidatorPolicy</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#check_validator"></a>
+    
+            <div class="docstring"><p>The start-up check of <code>vouch validator</code>.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>PolicyError:</strong>  the policy has no <code>heartbeat.validator</code> section.</li>
+</ul>
+</div>
+
+
+                </section>
+                <section id="resolve_policy">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">resolve_policy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">policy</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">env</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">cli</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span></span><span class="return-annotation">) -> <span class="n"><a href="#Policy">Policy</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#resolve_policy"></a>
+    
+            <div class="docstring"><p>A <code><a href="#Policy">Policy</a></code> from what a component was given: a Policy as it is,
+a path (or None) through <code><a href="#load_policy">load_policy()</a></code>, a dict through
+<code><a href="#Policy.from_dict">Policy.from_dict()</a></code>.</p>
+</div>
+
+
+                </section>
+                <section id="cli_policy_path">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">cli_policy_path</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">env</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#cli_policy_path"></a>
+    
+            <div class="docstring"><p>The command-line tools' personal policy: <code>$VOUCH_DIR/policy.json</code>.</p>
+</div>
+
+
+                </section>
+                <section id="vouch_dir">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">vouch_dir</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">env</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#vouch_dir"></a>
+    
+            <div class="docstring"><p>Vouch Protocol's own folder: <code>$VOUCH_DIR</code>, default <code>~/.vouch</code>.</p>
+</div>
+
+
+                </section>
+                <section id="policy_schema">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">policy_schema</span><span class="signature pdoc-code condensed">(<span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#policy_schema"></a>
+    
+            <div class="docstring"><p>The JSON Schema of a version 1 policy, as shipped in the package.</p>
+</div>
+
+
+                </section>
+                <section id="DEFAULT_MAX_LIFETIME">
+                    <div class="attr variable">
+            <span class="name">DEFAULT_MAX_LIFETIME</span>        =
+<span class="default_value">3600</span>
+
+        
+    </div>
+    <a class="headerlink" href="#DEFAULT_MAX_LIFETIME"></a>
+    
+    
+
+                </section>
+                <section id="DEFAULT_POLICY_FILES">
+                    <div class="attr variable">
+            <span class="name">DEFAULT_POLICY_FILES</span>        =
+<span class="default_value">(&#39;vouch-policy.json&#39;, &#39;vouch-policy.yaml&#39;, &#39;vouch-policy.yml&#39;)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#DEFAULT_POLICY_FILES"></a>
+    
+    
+
+                </section>
+    </main>
+</body>
+</html>

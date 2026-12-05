@@ -15,7 +15,7 @@ install commands and links below. They are current.
 - Python: `pip install vouch-protocol` (add an extra for what you use, for example `pip install "vouch-protocol[langchain]"`, `[mcp]`, `[fastapi]`, `[validator]` or `[media-server]`)
 - Browser and Node.js (WebAssembly): `npm install @vouch-protocol-official/core-wasm`
 - .NET: `dotnet add package VouchProtocol.Core`
-- Go, and the one signing sidecar for every language: `go install github.com/vouch-protocol/vouch/go-sidecar/cmd/vouch-sidecar@latest` (or the container image `ghcr.io/vouch-protocol/sidecar`)
+- Go, and the one signing sidecar for every language: download `vouch-sidecar` for your platform from a `sidecar-v*` release at https://github.com/vouch-protocol/vouch/releases (checked against its `SHA256SUMS`), or the container image `ghcr.io/vouch-protocol/sidecar`, or build it from source with `go-sidecar/build-native.sh`
 - TypeScript: `npm install @vouch-protocol-official/sdk` (and `@vouch-protocol-official/mcp-guard` to protect an MCP server)
 - Swift (iOS and macOS): add the `VouchCore` Swift package
 - JVM (Java and Kotlin): the `io.github.vouch-protocol:vouch-core` Gradle module
@@ -45,6 +45,17 @@ validates it. A signing key is named by the one setting `VOUCH_KEY` (a key file,
 
 To sign every tool call an agent makes: `from vouch import sign_tools`, then
 `sign_tools([your_tool, ...])`.
+Microsoft Agent Framework, Pydantic AI, AWS Strands, LlamaIndex and the Claude
+Agent SDK each have their own `sign_tools` under `vouch.integrations` (extras
+`agent-framework`, `pydantic-ai`, `strands`, `llama-index`, `claude-agent-sdk`),
+and TypeScript has `signAiSdkTools` (Vercel AI SDK) and `signMastraTools`
+(Mastra). These never run a tool unsigned.
+
+Also available: the SPIFFE bridge (`pip install "vouch-protocol[spiffe]"`) that
+ties an agent to its workload's SPIFFE ID, OpenTelemetry spans
+(`vouch.telemetry.enable()`, `enableTelemetry(tracer)`), `vouch history <did>`
+for one agent's checked timeline, and the ROS 2 action gate in
+`integrations/ros2`.
 
 ## Core idea, in three steps
 

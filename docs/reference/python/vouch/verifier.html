@@ -1,0 +1,2059 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="generator" content="pdoc 16.0.0"/>
+    <title>vouch.verifier: Vouch Protocol Python API</title>
+            <link rel="icon" href="/favicon.ico"/>
+
+    <style>/*! * Bootstrap Reboot v5.0.0 (https://getbootstrap.com/) * Copyright 2011-2021 The Bootstrap Authors * Copyright 2011-2021 Twitter, Inc. * Licensed under MIT (https://github.com/twbs/bootstrap/blob/main/LICENSE) * Forked from Normalize.css, licensed MIT (https://github.com/necolas/normalize.css/blob/master/LICENSE.md) */*,::after,::before{box-sizing:border-box}@media (prefers-reduced-motion:no-preference){:root{scroll-behavior:smooth}}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,"Noto Sans","Liberation Sans",sans-serif,"Apple Color Emoji","Segoe UI Emoji","Segoe UI Symbol","Noto Color Emoji";font-size:1rem;font-weight:400;line-height:1.5;color:#212529;background-color:#fff;-webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent}hr{margin:1rem 0;color:inherit;background-color:currentColor;border:0;opacity:.25}hr:not([size]){height:1px}h1,h2,h3,h4,h5,h6{margin-top:0;margin-bottom:.5rem;font-weight:500;line-height:1.2}h1{font-size:calc(1.375rem + 1.5vw)}@media (min-width:1200px){h1{font-size:2.5rem}}h2{font-size:calc(1.325rem + .9vw)}@media (min-width:1200px){h2{font-size:2rem}}h3{font-size:calc(1.3rem + .6vw)}@media (min-width:1200px){h3{font-size:1.75rem}}h4{font-size:calc(1.275rem + .3vw)}@media (min-width:1200px){h4{font-size:1.5rem}}h5{font-size:1.25rem}h6{font-size:1rem}p{margin-top:0;margin-bottom:1rem}abbr[data-bs-original-title],abbr[title]{-webkit-text-decoration:underline dotted;text-decoration:underline dotted;cursor:help;-webkit-text-decoration-skip-ink:none;text-decoration-skip-ink:none}address{margin-bottom:1rem;font-style:normal;line-height:inherit}ol,ul{padding-left:2rem}dl,ol,ul{margin-top:0;margin-bottom:1rem}ol ol,ol ul,ul ol,ul ul{margin-bottom:0}dt{font-weight:700}dd{margin-bottom:.5rem;margin-left:0}blockquote{margin:0 0 1rem}b,strong{font-weight:bolder}small{font-size:.875em}mark{padding:.2em;background-color:#fcf8e3}sub,sup{position:relative;font-size:.75em;line-height:0;vertical-align:baseline}sub{bottom:-.25em}sup{top:-.5em}a{color:#0d6efd;text-decoration:underline}a:hover{color:#0a58ca}a:not([href]):not([class]),a:not([href]):not([class]):hover{color:inherit;text-decoration:none}code,kbd,pre,samp{font-family:SFMono-Regular,Menlo,Monaco,Consolas,"Liberation Mono","Courier New",monospace;font-size:1em;direction:ltr;unicode-bidi:bidi-override}pre{display:block;margin-top:0;margin-bottom:1rem;overflow:auto;font-size:.875em}pre code{font-size:inherit;color:inherit;word-break:normal}code{font-size:.875em;color:#d63384;word-wrap:break-word}a>code{color:inherit}kbd{padding:.2rem .4rem;font-size:.875em;color:#fff;background-color:#212529;border-radius:.2rem}kbd kbd{padding:0;font-size:1em;font-weight:700}figure{margin:0 0 1rem}img,svg{vertical-align:middle}table{caption-side:bottom;border-collapse:collapse}caption{padding-top:.5rem;padding-bottom:.5rem;color:#6c757d;text-align:left}th{text-align:inherit;text-align:-webkit-match-parent}tbody,td,tfoot,th,thead,tr{border-color:inherit;border-style:solid;border-width:0}label{display:inline-block}button{border-radius:0}button:focus:not(:focus-visible){outline:0}button,input,optgroup,select,textarea{margin:0;font-family:inherit;font-size:inherit;line-height:inherit}button,select{text-transform:none}[role=button]{cursor:pointer}select{word-wrap:normal}select:disabled{opacity:1}[list]::-webkit-calendar-picker-indicator{display:none}[type=button],[type=reset],[type=submit],button{-webkit-appearance:button}[type=button]:not(:disabled),[type=reset]:not(:disabled),[type=submit]:not(:disabled),button:not(:disabled){cursor:pointer}::-moz-focus-inner{padding:0;border-style:none}textarea{resize:vertical}fieldset{min-width:0;padding:0;margin:0;border:0}legend{float:left;width:100%;padding:0;margin-bottom:.5rem;font-size:calc(1.275rem + .3vw);line-height:inherit}@media (min-width:1200px){legend{font-size:1.5rem}}legend+*{clear:left}::-webkit-datetime-edit-day-field,::-webkit-datetime-edit-fields-wrapper,::-webkit-datetime-edit-hour-field,::-webkit-datetime-edit-minute,::-webkit-datetime-edit-month-field,::-webkit-datetime-edit-text,::-webkit-datetime-edit-year-field{padding:0}::-webkit-inner-spin-button{height:auto}[type=search]{outline-offset:-2px;-webkit-appearance:textfield}::-webkit-search-decoration{-webkit-appearance:none}::-webkit-color-swatch-wrapper{padding:0}::file-selector-button{font:inherit}::-webkit-file-upload-button{font:inherit;-webkit-appearance:button}output{display:inline-block}iframe{border:0}summary{display:list-item;cursor:pointer}progress{vertical-align:baseline}[hidden]{display:none!important}</style>
+    <style>/*! syntax-highlighting.css */pre{line-height:125%;}span.linenos{color:inherit; background-color:transparent; padding-left:5px; padding-right:20px;}.pdoc-code .hll{background-color:#ffffcc}.pdoc-code{background:#f8f8f8;}.pdoc-code .c{color:#3D7B7B; font-style:italic}.pdoc-code .err{border:1px solid #FF0000}.pdoc-code .k{color:#008000; font-weight:bold}.pdoc-code .o{color:#666666}.pdoc-code .ch{color:#3D7B7B; font-style:italic}.pdoc-code .cm{color:#3D7B7B; font-style:italic}.pdoc-code .cp{color:#9C6500}.pdoc-code .cpf{color:#3D7B7B; font-style:italic}.pdoc-code .c1{color:#3D7B7B; font-style:italic}.pdoc-code .cs{color:#3D7B7B; font-style:italic}.pdoc-code .gd{color:#A00000}.pdoc-code .ge{font-style:italic}.pdoc-code .gr{color:#E40000}.pdoc-code .gh{color:#000080; font-weight:bold}.pdoc-code .gi{color:#008400}.pdoc-code .go{color:#717171}.pdoc-code .gp{color:#000080; font-weight:bold}.pdoc-code .gs{font-weight:bold}.pdoc-code .gu{color:#800080; font-weight:bold}.pdoc-code .gt{color:#0044DD}.pdoc-code .kc{color:#008000; font-weight:bold}.pdoc-code .kd{color:#008000; font-weight:bold}.pdoc-code .kn{color:#008000; font-weight:bold}.pdoc-code .kp{color:#008000}.pdoc-code .kr{color:#008000; font-weight:bold}.pdoc-code .kt{color:#B00040}.pdoc-code .m{color:#666666}.pdoc-code .s{color:#BA2121}.pdoc-code .na{color:#687822}.pdoc-code .nb{color:#008000}.pdoc-code .nc{color:#0000FF; font-weight:bold}.pdoc-code .no{color:#880000}.pdoc-code .nd{color:#AA22FF}.pdoc-code .ni{color:#717171; font-weight:bold}.pdoc-code .ne{color:#CB3F38; font-weight:bold}.pdoc-code .nf{color:#0000FF}.pdoc-code .nl{color:#767600}.pdoc-code .nn{color:#0000FF; font-weight:bold}.pdoc-code .nt{color:#008000; font-weight:bold}.pdoc-code .nv{color:#19177C}.pdoc-code .ow{color:#AA22FF; font-weight:bold}.pdoc-code .w{color:#bbbbbb}.pdoc-code .mb{color:#666666}.pdoc-code .mf{color:#666666}.pdoc-code .mh{color:#666666}.pdoc-code .mi{color:#666666}.pdoc-code .mo{color:#666666}.pdoc-code .sa{color:#BA2121}.pdoc-code .sb{color:#BA2121}.pdoc-code .sc{color:#BA2121}.pdoc-code .dl{color:#BA2121}.pdoc-code .sd{color:#BA2121; font-style:italic}.pdoc-code .s2{color:#BA2121}.pdoc-code .se{color:#AA5D1F; font-weight:bold}.pdoc-code .sh{color:#BA2121}.pdoc-code .si{color:#A45A77; font-weight:bold}.pdoc-code .sx{color:#008000}.pdoc-code .sr{color:#A45A77}.pdoc-code .s1{color:#BA2121}.pdoc-code .ss{color:#19177C}.pdoc-code .bp{color:#008000}.pdoc-code .fm{color:#0000FF}.pdoc-code .vc{color:#19177C}.pdoc-code .vg{color:#19177C}.pdoc-code .vi{color:#19177C}.pdoc-code .vm{color:#19177C}.pdoc-code .il{color:#666666}</style>
+    <style>/*! theme.css */:root{--pdoc-background:#fff;}.pdoc{--text:#212529;--muted:#6c757d;--link:#3660a5;--link-hover:#1659c5;--code:#f8f8f8;--active:#fff598;--accent:#eee;--accent2:#c1c1c1;--nav-hover:rgba(255, 255, 255, 0.5);--name:#0066BB;--def:#008800;--annotation:#007020;}</style>
+    <style>/*! layout.css */html, body{width:100%;height:100%;}html, main{scroll-behavior:smooth;}body{background-color:var(--pdoc-background);}@media (max-width:769px){#navtoggle{cursor:pointer;position:absolute;width:50px;height:40px;top:1rem;right:1rem;border-color:var(--text);color:var(--text);display:flex;opacity:0.8;z-index:999;}#navtoggle:hover{opacity:1;}#togglestate + div{display:none;}#togglestate:checked + div{display:inherit;}main, header{padding:2rem 3vw;}header + main{margin-top:-3rem;}.git-button{display:none !important;}nav input[type="search"]{max-width:77%;}nav input[type="search"]:first-child{margin-top:-6px;}nav input[type="search"]:valid ~ *{display:none !important;}}@media (min-width:770px){:root{--sidebar-width:clamp(12.5rem, 28vw, 22rem);}nav{position:fixed;overflow:auto;height:100vh;width:var(--sidebar-width);}main, header{padding:3rem 2rem 3rem calc(var(--sidebar-width) + 3rem);width:calc(54rem + var(--sidebar-width));max-width:100%;}header + main{margin-top:-4rem;}#navtoggle{display:none;}}#togglestate{position:absolute;height:0;opacity:0;}nav.pdoc{--pad:clamp(0.5rem, 2vw, 1.75rem);--indent:1.5rem;background-color:var(--accent);border-right:1px solid var(--accent2);box-shadow:0 0 20px rgba(50, 50, 50, .2) inset;padding:0 0 0 var(--pad);overflow-wrap:anywhere;scrollbar-width:thin; scrollbar-color:var(--accent2) transparent; z-index:1}nav.pdoc::-webkit-scrollbar{width:.4rem; }nav.pdoc::-webkit-scrollbar-thumb{background-color:var(--accent2); }nav.pdoc > div{padding:var(--pad) 0;}nav.pdoc .module-list-button{display:inline-flex;align-items:center;color:var(--text);border-color:var(--muted);margin-bottom:1rem;}nav.pdoc .module-list-button:hover{border-color:var(--text);}nav.pdoc input[type=search]{display:block;outline-offset:0;width:calc(100% - var(--pad));}nav.pdoc .logo{max-width:calc(100% - var(--pad));max-height:35vh;display:block;margin:0 auto 1rem;transform:translate(calc(-.5 * var(--pad)), 0);}nav.pdoc ul{list-style:none;padding-left:0;}nav.pdoc > div > ul{margin-left:calc(0px - var(--pad));}nav.pdoc li a{padding:.2rem 0 .2rem calc(var(--pad) + var(--indent));}nav.pdoc > div > ul > li > a{padding-left:var(--pad);}nav.pdoc li{transition:all 100ms;}nav.pdoc li:hover{background-color:var(--nav-hover);}nav.pdoc a, nav.pdoc a:hover{color:var(--text);}nav.pdoc a{display:block;}nav.pdoc > h2:first-of-type{margin-top:1.5rem;}nav.pdoc .class:before{content:"class ";color:var(--muted);}nav.pdoc .function:after{content:"()";color:var(--muted);}nav.pdoc footer:before{content:"";display:block;width:calc(100% - var(--pad));border-top:solid var(--accent2) 1px;margin-top:1.5rem;padding-top:.5rem;}nav.pdoc footer{font-size:small;}</style>
+    <style>/*! content.css */.pdoc{color:var(--text);box-sizing:border-box;line-height:1.5;background:none;}.pdoc .pdoc-button{cursor:pointer;display:inline-block;border:solid black 1px;border-radius:2px;font-size:.75rem;padding:calc(0.5em - 1px) 1em;transition:100ms all;}.pdoc .alert{padding:1rem 1rem 1rem calc(1.5rem + 24px);border:1px solid transparent;border-radius:.25rem;background-repeat:no-repeat;background-position:.75rem center;margin-bottom:1rem;}.pdoc .alert > em{display:none;}.pdoc .alert > *:last-child{margin-bottom:0;}.pdoc .alert.note{color:#084298;background-color:#cfe2ff;border-color:#b6d4fe;background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%23084298%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cpath%20d%3D%22M8%2016A8%208%200%201%200%208%200a8%208%200%200%200%200%2016zm.93-9.412-1%204.705c-.07.34.029.533.304.533.194%200%20.487-.07.686-.246l-.088.416c-.287.346-.92.598-1.465.598-.703%200-1.002-.422-.808-1.319l.738-3.468c.064-.293.006-.399-.287-.47l-.451-.081.082-.381%202.29-.287zM8%205.5a1%201%200%201%201%200-2%201%201%200%200%201%200%202z%22/%3E%3C/svg%3E");}.pdoc .alert.tip{color:#0a3622;background-color:#d1e7dd;border-color:#a3cfbb;background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%230a3622%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cpath%20d%3D%22M2%206a6%206%200%201%201%2010.174%204.31c-.203.196-.359.4-.453.619l-.762%201.769A.5.5%200%200%201%2010.5%2013a.5.5%200%200%201%200%201%20.5.5%200%200%201%200%201l-.224.447a1%201%200%200%201-.894.553H6.618a1%201%200%200%201-.894-.553L5.5%2015a.5.5%200%200%201%200-1%20.5.5%200%200%201%200-1%20.5.5%200%200%201-.46-.302l-.761-1.77a2%202%200%200%200-.453-.618A5.98%205.98%200%200%201%202%206m6-5a5%205%200%200%200-3.479%208.592c.263.254.514.564.676.941L5.83%2012h4.342l.632-1.467c.162-.377.413-.687.676-.941A5%205%200%200%200%208%201%22/%3E%3C/svg%3E");}.pdoc .alert.important{color:#055160;background-color:#cff4fc;border-color:#9eeaf9;background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%23055160%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cpath%20d%3D%22M2%200a2%202%200%200%200-2%202v12a2%202%200%200%200%202%202h12a2%202%200%200%200%202-2V2a2%202%200%200%200-2-2zm6%204c.535%200%20.954.462.9.995l-.35%203.507a.552.552%200%200%201-1.1%200L7.1%204.995A.905.905%200%200%201%208%204m.002%206a1%201%200%201%201%200%202%201%201%200%200%201%200-2%22/%3E%3C/svg%3E");}.pdoc .alert.warning{color:#664d03;background-color:#fff3cd;border-color:#ffecb5;background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%23664d03%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cpath%20d%3D%22M8.982%201.566a1.13%201.13%200%200%200-1.96%200L.165%2013.233c-.457.778.091%201.767.98%201.767h13.713c.889%200%201.438-.99.98-1.767L8.982%201.566zM8%205c.535%200%20.954.462.9.995l-.35%203.507a.552.552%200%200%201-1.1%200L7.1%205.995A.905.905%200%200%201%208%205zm.002%206a1%201%200%201%201%200%202%201%201%200%200%201%200-2z%22/%3E%3C/svg%3E");}.pdoc .alert.caution{color:#842029;background-color:#f8d7da;border-color:#f5c2c7;background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%23842029%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cpath%20d%3D%22M11.46.146A.5.5%200%200%200%2011.107%200H4.893a.5.5%200%200%200-.353.146L.146%204.54A.5.5%200%200%200%200%204.893v6.214a.5.5%200%200%200%20.146.353l4.394%204.394a.5.5%200%200%200%20.353.146h6.214a.5.5%200%200%200%20.353-.146l4.394-4.394a.5.5%200%200%200%20.146-.353V4.893a.5.5%200%200%200-.146-.353zM8%204c.535%200%20.954.462.9.995l-.35%203.507a.552.552%200%200%201-1.1%200L7.1%204.995A.905.905%200%200%201%208%204m.002%206a1%201%200%201%201%200%202%201%201%200%200%201%200-2%22/%3E%3C/svg%3E");}.pdoc .alert.danger{color:#842029;background-color:#f8d7da;border-color:#f5c2c7;background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20width%3D%2224%22%20height%3D%2224%22%20fill%3D%22%23842029%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cpath%20d%3D%22M5.52.359A.5.5%200%200%201%206%200h4a.5.5%200%200%201%20.474.658L8.694%206H12.5a.5.5%200%200%201%20.395.807l-7%209a.5.5%200%200%201-.873-.454L6.823%209.5H3.5a.5.5%200%200%201-.48-.641l2.5-8.5z%22/%3E%3C/svg%3E");}.pdoc .visually-hidden{position:absolute !important;width:1px !important;height:1px !important;padding:0 !important;margin:-1px !important;overflow:hidden !important;clip:rect(0, 0, 0, 0) !important;white-space:nowrap !important;border:0 !important;}.pdoc h1, .pdoc h2, .pdoc h3{font-weight:300;margin:.3em 0;padding:.2em 0;}.pdoc > section:not(.module-info) h1{font-size:1.5rem;font-weight:500;}.pdoc > section:not(.module-info) h2{font-size:1.4rem;font-weight:500;}.pdoc > section:not(.module-info) h3{font-size:1.3rem;font-weight:500;}.pdoc > section:not(.module-info) h4{font-size:1.2rem;}.pdoc > section:not(.module-info) h5{font-size:1.1rem;}.pdoc a{text-decoration:none;color:var(--link);}.pdoc a:hover{color:var(--link-hover);}.pdoc blockquote{margin-left:2rem;}.pdoc pre{border-top:1px solid var(--accent2);border-bottom:1px solid var(--accent2);margin-top:0;margin-bottom:1em;padding:.5rem 0 .5rem .5rem;overflow-x:auto;background-color:var(--code);}.pdoc code{color:var(--text);padding:.2em .4em;margin:0;font-size:85%;background-color:var(--accent);border-radius:6px;}.pdoc a > code{color:inherit;}.pdoc pre > code{display:inline-block;font-size:inherit;background:none;border:none;padding:0;}.pdoc > section:not(.module-info){margin-bottom:1.5rem;}.pdoc .modulename{margin-top:0;font-weight:bold;}.pdoc .modulename a{color:var(--link);transition:100ms all;}.pdoc .git-button{float:right;border:solid var(--link) 1px;}.pdoc .git-button:hover{background-color:var(--link);color:var(--pdoc-background);}.view-source-toggle-state,.view-source-toggle-state ~ .pdoc-code{display:none;}.view-source-toggle-state:checked ~ .pdoc-code{display:block;}.view-source-button{display:inline-block;float:right;font-size:.75rem;line-height:1.5rem;color:var(--muted);padding:0 .4rem 0 1.3rem;cursor:pointer;text-indent:-2px;}.view-source-button > span{visibility:hidden;}.module-info .view-source-button{float:none;display:flex;justify-content:flex-end;margin:-1.2rem .4rem -.2rem 0;}.view-source-button::before{position:absolute;content:"View Source";display:list-item;list-style-type:disclosure-closed;}.view-source-toggle-state:checked ~ .attr .view-source-button::before,.view-source-toggle-state:checked ~ .view-source-button::before{list-style-type:disclosure-open;}.pdoc .docstring{margin-bottom:1.5rem;}.pdoc section:not(.module-info) .docstring{margin-left:clamp(0rem, 5vw - 2rem, 1rem);}.pdoc .docstring .pdoc-code{margin-left:1em;margin-right:1em;}.pdoc h1:target,.pdoc h2:target,.pdoc h3:target,.pdoc h4:target,.pdoc h5:target,.pdoc h6:target,.pdoc .pdoc-code > pre > span:target{background-color:var(--active);box-shadow:-1rem 0 0 0 var(--active);}.pdoc .pdoc-code > pre > span:target{display:block;}.pdoc div:target > .attr,.pdoc section:target > .attr,.pdoc dd:target > a{background-color:var(--active);}.pdoc *{scroll-margin:2rem;}.pdoc .pdoc-code .linenos{user-select:none;}.pdoc .attr:hover{filter:contrast(0.95);}.pdoc section, .pdoc .classattr{position:relative;}.pdoc .headerlink{--width:clamp(1rem, 3vw, 2rem);position:absolute;top:0;left:calc(0rem - var(--width));transition:all 100ms ease-in-out;opacity:0;}.pdoc .headerlink::before{content:"#";display:block;text-align:center;width:var(--width);height:2.3rem;line-height:2.3rem;font-size:1.5rem;}.pdoc .attr:hover ~ .headerlink,.pdoc *:target > .headerlink,.pdoc .headerlink:hover{opacity:1;}.pdoc .attr{display:block;margin:.5rem 0 .5rem;padding:.4rem .4rem .4rem 1rem;background-color:var(--accent);overflow-x:auto;}.pdoc .classattr{margin-left:2rem;}.pdoc .decorator-deprecated{color:#842029;}.pdoc .decorator-deprecated ~ span{filter:grayscale(1) opacity(0.8);}.pdoc .name{color:var(--name);font-weight:bold;}.pdoc .def{color:var(--def);font-weight:bold;}.pdoc .signature{background-color:transparent;}.pdoc .param, .pdoc .return-annotation{white-space:pre;}.pdoc .signature.multiline .param{display:block;}.pdoc .signature.condensed .param{display:inline-block;}.pdoc .annotation{color:var(--annotation);}.pdoc .view-value-toggle-state,.pdoc .view-value-toggle-state ~ .default_value{display:none;}.pdoc .view-value-toggle-state:checked ~ .default_value{display:inherit;}.pdoc .view-value-button{font-size:.5rem;vertical-align:middle;border-style:dashed;margin-top:-0.1rem;}.pdoc .view-value-button:hover{background:white;}.pdoc .view-value-button::before{content:"show";text-align:center;width:2.2em;display:inline-block;}.pdoc .view-value-toggle-state:checked ~ .view-value-button::before{content:"hide";}.pdoc .inherited{margin-left:2rem;}.pdoc .inherited dt{font-weight:700;}.pdoc .inherited dt, .pdoc .inherited dd{display:inline;margin-left:0;margin-bottom:.5rem;}.pdoc .inherited dd:not(:last-child):after{content:", ";}.pdoc .inherited .class:before{content:"class ";}.pdoc .inherited .function a:after{content:"()";}.pdoc .search-result .docstring{overflow:auto;max-height:25vh;}.pdoc .search-result.focused > .attr{background-color:var(--active);}.pdoc .attribution{margin-top:2rem;display:block;opacity:0.5;transition:all 200ms;filter:grayscale(100%);}.pdoc .attribution:hover{opacity:1;filter:grayscale(0%);}.pdoc .attribution img{margin-left:5px;height:27px;vertical-align:bottom;width:50px;transition:all 200ms;}.pdoc table{display:block;width:max-content;max-width:100%;overflow:auto;margin-bottom:1rem;}.pdoc table th{font-weight:600;}.pdoc table th, .pdoc table td{padding:6px 13px;border:1px solid var(--accent2);}</style>
+    <style>/*! custom.css */</style></head>
+<body>
+    <nav class="pdoc">
+        <label id="navtoggle" for="togglestate" class="pdoc-button"><svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30'><path stroke-linecap='round' stroke="currentColor" stroke-miterlimit='10' stroke-width='2' d='M4 7h22M4 15h22M4 23h22'/></svg></label>
+        <input id="togglestate" type="checkbox" aria-hidden="true" tabindex="-1">
+        <div>            <a class="pdoc-button module-list-button" href="../vouch.html">
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-box-arrow-in-left" viewBox="0 0 16 16">
+  <path fill-rule="evenodd" d="M10 3.5a.5.5 0 0 0-.5-.5h-8a.5.5 0 0 0-.5.5v9a.5.5 0 0 0 .5.5h8a.5.5 0 0 0 .5-.5v-2a.5.5 0 0 1 1 0v2A1.5 1.5 0 0 1 9.5 14h-8A1.5 1.5 0 0 1 0 12.5v-9A1.5 1.5 0 0 1 1.5 2h8A1.5 1.5 0 0 1 11 3.5v2a.5.5 0 0 1-1 0v-2z"/>
+  <path fill-rule="evenodd" d="M4.146 8.354a.5.5 0 0 1 0-.708l3-3a.5.5 0 1 1 .708.708L5.707 7.5H14.5a.5.5 0 0 1 0 1H5.707l2.147 2.146a.5.5 0 0 1-.708.708l-3-3z"/>
+</svg>                &nbsp;vouch</a>
+
+    <a class="pdoc-button" href="/reference/">Vouch Protocol developer reference</a>
+    
+
+
+
+
+            <h2>API Documentation</h2>
+                <ul class="memberlist">
+            <li>
+                    <a class="variable" href="#logger">logger</a>
+            </li>
+            <li>
+                    <a class="variable" href="#SUPPORTED_VOUCH_VERSIONS">SUPPORTED_VOUCH_VERSIONS</a>
+            </li>
+            <li>
+                    <a class="variable" href="#VC_CONTEXT_V2">VC_CONTEXT_V2</a>
+            </li>
+            <li>
+                    <a class="variable" href="#REQUIRED_TYPES">REQUIRED_TYPES</a>
+            </li>
+            <li>
+                    <a class="variable" href="#MAX_CHAIN_BYTES">MAX_CHAIN_BYTES</a>
+            </li>
+            <li>
+                    <a class="variable" href="#DEFAULT_FETCH_BUDGET_SECONDS">DEFAULT_FETCH_BUDGET_SECONDS</a>
+            </li>
+            <li>
+                    <a class="variable" href="#DEFAULT_FETCH_TIMEOUT_SECONDS">DEFAULT_FETCH_TIMEOUT_SECONDS</a>
+            </li>
+            <li>
+                    <a class="variable" href="#DEFAULT_MAX_REPLAY_WINDOW_SECONDS">DEFAULT_MAX_REPLAY_WINDOW_SECONDS</a>
+            </li>
+            <li>
+                    <a class="variable" href="#REASON_NO_KEY">REASON_NO_KEY</a>
+            </li>
+            <li>
+                    <a class="variable" href="#REASON_UNTRUSTED_START">REASON_UNTRUSTED_START</a>
+            </li>
+            <li>
+                    <a class="variable" href="#REASON_START_NOT_LISTED">REASON_START_NOT_LISTED</a>
+            </li>
+            <li>
+                    <a class="variable" href="#REASON_BUDGET">REASON_BUDGET</a>
+            </li>
+            <li>
+                    <a class="variable" href="#REASON_CHAIN_REQUIRED">REASON_CHAIN_REQUIRED</a>
+            </li>
+            <li>
+                    <a class="function" href="#untrusted_root_reason">untrusted_root_reason</a>
+            </li>
+            <li>
+                    <a class="class" href="#MissingMLDSA44KeyError">MissingMLDSA44KeyError</a>
+                            <ul class="memberlist">
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#VerifyOutcome">VerifyOutcome</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="variable" href="#VerifyOutcome.reason">reason</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#VerifyOutcome.issuer_key">issuer_key</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#VerifyOutcome.valid">valid</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#VerifyOutcome.passport">passport</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#DelegationLink">DelegationLink</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#DelegationLink.__init__">DelegationLink</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#DelegationLink.iss">iss</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#DelegationLink.sub">sub</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#DelegationLink.intent">intent</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#DelegationLink.iat">iat</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#DelegationLink.signature">signature</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#Passport">Passport</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#Passport.__init__">Passport</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Passport.sub">sub</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Passport.iss">iss</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Passport.iat">iat</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Passport.exp">exp</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Passport.jti">jti</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Passport.payload">payload</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Passport.raw_claims">raw_claims</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Passport.reputation_score">reputation_score</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Passport.delegation_chain">delegation_chain</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#VerificationError">VerificationError</a>
+                            <ul class="memberlist">
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#CredentialDelegationLink">CredentialDelegationLink</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#CredentialDelegationLink.__init__">CredentialDelegationLink</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#CredentialDelegationLink.issuer">issuer</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#CredentialDelegationLink.subject">subject</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#CredentialDelegationLink.intent">intent</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#CredentialDelegationLink.valid_from">valid_from</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#CredentialDelegationLink.valid_until">valid_until</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#CredentialDelegationLink.parent_proof_value">parent_proof_value</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="class" href="#CredentialPassport">CredentialPassport</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#CredentialPassport.__init__">CredentialPassport</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#CredentialPassport.sub">sub</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#CredentialPassport.iss">iss</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#CredentialPassport.valid_from">valid_from</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#CredentialPassport.valid_until">valid_until</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#CredentialPassport.credential_id">credential_id</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#CredentialPassport.intent">intent</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#CredentialPassport.raw_credential">raw_credential</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#CredentialPassport.reputation_score">reputation_score</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#CredentialPassport.delegation_chain">delegation_chain</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#CredentialPassport.parent_grant_digest">parent_grant_digest</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#CredentialPassport.action">action</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#CredentialPassport.target">target</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#CredentialPassport.resource">resource</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#CredentialPassport.issuer">issuer</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#CredentialPassport.is_expired">is_expired</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="function" href="#replay_identity">replay_identity</a>
+            </li>
+            <li>
+                    <a class="function" href="#remember_once">remember_once</a>
+            </li>
+            <li>
+                    <a class="function" href="#replay_window_too_long">replay_window_too_long</a>
+            </li>
+            <li>
+                    <a class="variable" href="#REASON_REPLAYED">REASON_REPLAYED</a>
+            </li>
+            <li>
+                    <a class="function" href="#default_replay_store">default_replay_store</a>
+            </li>
+            <li>
+                    <a class="variable" href="#ASYNC_WORKERS">ASYNC_WORKERS</a>
+            </li>
+            <li>
+                    <a class="class" href="#Verifier">Verifier</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#Verifier.__init__">Verifier</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#Verifier.add_trusted_root">add_trusted_root</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#Verifier.clear_cache">clear_cache</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#Verifier.check_structure_only">check_structure_only</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#Verifier.verify">verify</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#Verifier.averify">averify</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#Verifier.acheck_vouch_credential">acheck_vouch_credential</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#Verifier.check_vouch_credential">check_vouch_credential</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
+                    <a class="variable" href="#REASON_UNPINNED_DID_KEY">REASON_UNPINNED_DID_KEY</a>
+            </li>
+            <li>
+                    <a class="function" href="#verify">verify</a>
+            </li>
+            <li>
+                    <a class="variable" href="#REASON_POLICY_UNTRUSTED_ISSUER">REASON_POLICY_UNTRUSTED_ISSUER</a>
+            </li>
+            <li>
+                    <a class="variable" href="#REASON_POLICY_TOO_LARGE">REASON_POLICY_TOO_LARGE</a>
+            </li>
+            <li>
+                    <a class="variable" href="#REASON_POLICY_KEY_NOT_PINNED">REASON_POLICY_KEY_NOT_PINNED</a>
+            </li>
+            <li>
+                    <a class="variable" href="#REASON_POLICY_LIFETIME">REASON_POLICY_LIFETIME</a>
+            </li>
+            <li>
+                    <a class="variable" href="#REASON_POLICY_NO_RESOURCE">REASON_POLICY_NO_RESOURCE</a>
+            </li>
+            <li>
+                    <a class="variable" href="#REASON_POLICY_CHAIN_REQUIRED">REASON_POLICY_CHAIN_REQUIRED</a>
+            </li>
+            <li>
+                    <a class="function" href="#verify_delegation_chain">verify_delegation_chain</a>
+            </li>
+    </ul>
+
+
+            <footer>Vouch Protocol Python API</footer>
+
+        <a class="attribution" title="pdoc: Python API documentation generator" href="https://pdoc.dev" target="_blank">
+            built with <span class="visually-hidden">pdoc</span><img
+                alt="pdoc logo"
+                src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20role%3D%22img%22%20aria-label%3D%22pdoc%20logo%22%20width%3D%22300%22%20height%3D%22160%22%20viewBox%3D%220%200%20150%2080%22%3E%3Ctitle%3Epdoc%3C/title%3E%3Cpath%20d%3D%22M132.316%2048.886c.276-4.679%202.342-6.698%204.409-7.982s4.27-1.165%206.751-1.055c1.586.07%203.044.156%204.222-.482%201.142-.619%202.026-1.932%202.162-3.739.268-3.576-1.929-5.368-5.006-5.551s-7.599.524-10.517%201.606c-4.455%201.652-8.588%206.606-9.552%208.992s-2.342%206.193-1.745%2010.873%202.664%209.221%205.878%2011.79%205.878%203.808%2010.103%204.312%203.444.229%206.062.229%205.006-2.202%204.914-4.909-2.296-5.001-4.501-4.863-3.077.505-5.281.229-7.715-2.064-7.899-9.451z%22%20fill%3D%22%23198754%22/%3E%3Ccircle%20cx%3D%22101.504%22%20cy%3D%2248.943%22%20r%3D%2214.208%22%20fill%3D%22none%22%20stroke%3D%22%23198754%22%20stroke-width%3D%229.354%22/%3E%3Cpath%20d%3D%22M87.81.002c-3.637.065-5.001.454-7.014%201.232s-3.443%201.363-6.3%204.282c-1.723%201.76-3.148%205.019-3.776%207.329-.413%201.521-.316%202.63-.316%202.63l-.195%2034.612c.065%205.774-6.755%208.305-9.612%208.37s-9.678-1.038-9.743-9.408%207.128-9.521%208.362-9.521c1.413-.13%202.526-.021%203.718-.016%202.071.009%204.157-.778%204.092-4.671s-4.157-4.736-4.157-4.736c-6.3-.843-11.43%202.206-11.43%202.206S40.917%2038.15%2041.372%2049.634%2051.568%2068.19%2061.311%2068.125s18.316-7.007%2018.445-17.193l.13-22.772c.046-2.291%202.683-3.644%204.476-4.203.745-.232%201.694-.274%201.694-.274l10.457-.13s4.871-.324%207.729-3.114%204.352-6.294%204.352-6.294.974-3.049.13-4.606-.195-1.233-2.792-3.309-8.573-4.477-8.573-4.477S91.447-.063%2087.81.002zM0%2047.169l.065%2028.417S0%2080.127%204.481%2079.997s5.072-3.866%205.049-4.152l-.113-28.482s1.624-7.656%209.937-7.721%2010.002%206.942%2010.002%208.499-.909%2010.51-9.093%2010.51c-.948%200-2.99-.567-4.145-.272-3.919%201-3.194%204.554-3.194%204.554s.065%205.061%207.404%204.996%2018.575-6.034%2018.575-19.074S26.953%2030.04%2019.549%2029.91%201.234%2035.296%200%2047.169z%22%20fill%3D%22%23198754%22/%3E%3Cg%20transform%3D%22matrix%28.325601%200%200%20.325256%20-10.32669%20-45.802786%29%22%3E%3Ccircle%20cx%3D%22297.554%22%20cy%3D%22172.286%22%20r%3D%2216.5%22%20fill%3D%22%23fff%22/%3E%3Cellipse%20cx%3D%22297.709%22%20cy%3D%22172.642%22%20rx%3D%2211.071%22%20ry%3D%2210.871%22%20fill%3D%22%23105a48%22/%3E%3Ccircle%20cx%3D%22304.104%22%20cy%3D%22167.667%22%20r%3D%224.5%22%20fill%3D%22%23fff%22/%3E%3C/g%3E%3Cpath%20d%3D%22M94.661%2017.032l.893-1.476s.99.714%201.916.925%201.575.114%202.955.114l14.565-.162c1.283-.032%203.085-.762%203.02-3.293s-.373-3.503-.373-3.503l1.283-.487s.52.503.877%201.573.309%201.995.292%202.66-.227%201.541-.227%201.541%201.564-.308%202.359-1.038.823-.779%201.489-1.508.812-.86.812-.86.552-.13.877.26.341.957.065%201.46-1.672%202.206-3.247%203.066-2.76%201.427-3.929%201.768-3.848.73-7.063.714l-10.944-.114s-2.143-.081-3.02-.373-2.241-.973-2.598-1.265z%22%20fill%3D%22%23d36d49%22/%3E%3Cg%20fill%3D%22%23105a48%22%3E%3Cellipse%20cx%3D%2293.052%22%20cy%3D%2243.567%22%20rx%3D%22.869%22%20ry%3D%221.014%22%20transform%3D%22rotate%28341.022%29%22/%3E%3Cellipse%20cx%3D%22104.3%22%20cy%3D%22-16.184%22%20rx%3D%22.865%22%20ry%3D%221.009%22%20transform%3D%22rotate%2814.786%29%22/%3E%3C/g%3E%3C/svg%3E"/>
+        </a>
+</div>
+    </nav>
+    <main class="pdoc">
+            <section class="module-info">
+                    <h1 class="modulename">
+<a href="./../vouch.html">vouch</a><wbr>.verifier    </h1>
+
+                        <div class="docstring"><p>Vouch Protocol Verifier.</p>
+
+<p>Verifies W3C Verifiable Credentials with Data Integrity proofs
+(eddsa-jcs-2022, and the post-quantum proof set) via
+<code><a href="#Verifier.verify">Verifier.verify</a>(credential, ...)</code> and <code><a href="#Verifier.check_vouch_credential">Verifier.check_vouch_credential</a></code>
+(see Specification §8).</p>
+
+<p>A verdict of "valid" always means a signature was checked. When no key is
+handed over, the verifier finds the issuer's key itself: a <code>did:key</code> carries
+it in the identifier, and a <code>did:web</code> or <code>did:webvh</code> issuer's key is read
+from its DID document (for did:webvh, the latest state of its verified log),
+where it must be listed for assertions. When the key cannot be
+found, the answer is "not valid" ("no key to check the signature with").
+Checking only the structure and dates of a credential is a separate, plainly
+named call: <code><a href="#Verifier.check_structure_only">Verifier.check_structure_only()</a></code>.</p>
+
+<p>The order of the checks, the same on every path:</p>
+
+<ol>
+<li>the credential's shape: contexts, types, issuer, vouchVersion, intent
+and its resource (a non-empty string), the validity window, and every proof's type,
+cryptosuite, purpose and verificationMethod;</li>
+<li>for a delegation chain, the encoded-size guard (1 MiB), the trusted
+starting points (trusted roots), and that every grant is bound to the
+grant before it, before any signature is checked;</li>
+<li>the delegation chain's grants, from the trusted root down: each DID in
+the chain is resolved only after the grant that names it has verified;</li>
+<li>the issuer's keys, then the proof (or both proofs of a proof set);</li>
+<li>the credential's status (credentialStatus), on by default;</li>
+<li>replay, when a replay store is given.</li>
+</ol>
+</div>
+
+                
+                
+                
+            </section>
+                <section id="logger">
+                    <div class="attr variable">
+            <span class="name">logger</span>        =
+<span class="default_value">&lt;Logger <a href="">vouch.verifier</a> (WARNING)&gt;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#logger"></a>
+    
+    
+
+                </section>
+                <section id="SUPPORTED_VOUCH_VERSIONS">
+                    <div class="attr variable">
+            <span class="name">SUPPORTED_VOUCH_VERSIONS</span>        =
+<span class="default_value">(&#39;1.0&#39;,)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#SUPPORTED_VOUCH_VERSIONS"></a>
+    
+    
+
+                </section>
+                <section id="VC_CONTEXT_V2">
+                    <div class="attr variable">
+            <span class="name">VC_CONTEXT_V2</span>        =
+<span class="default_value">&#39;https://www.w3.org/ns/credentials/v2&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VC_CONTEXT_V2"></a>
+    
+    
+
+                </section>
+                <section id="REQUIRED_TYPES">
+                    <div class="attr variable">
+            <span class="name">REQUIRED_TYPES</span>        =
+<span class="default_value">(&#39;VerifiableCredential&#39;, &#39;VouchCredential&#39;)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#REQUIRED_TYPES"></a>
+    
+    
+
+                </section>
+                <section id="MAX_CHAIN_BYTES">
+                    <div class="attr variable">
+            <span class="name">MAX_CHAIN_BYTES</span>        =
+<span class="default_value">1048576</span>
+
+        
+    </div>
+    <a class="headerlink" href="#MAX_CHAIN_BYTES"></a>
+    
+    
+
+                </section>
+                <section id="DEFAULT_FETCH_BUDGET_SECONDS">
+                    <div class="attr variable">
+            <span class="name">DEFAULT_FETCH_BUDGET_SECONDS</span>        =
+<span class="default_value">20.0</span>
+
+        
+    </div>
+    <a class="headerlink" href="#DEFAULT_FETCH_BUDGET_SECONDS"></a>
+    
+    
+
+                </section>
+                <section id="DEFAULT_FETCH_TIMEOUT_SECONDS">
+                    <div class="attr variable">
+            <span class="name">DEFAULT_FETCH_TIMEOUT_SECONDS</span>        =
+<span class="default_value">10.0</span>
+
+        
+    </div>
+    <a class="headerlink" href="#DEFAULT_FETCH_TIMEOUT_SECONDS"></a>
+    
+    
+
+                </section>
+                <section id="DEFAULT_MAX_REPLAY_WINDOW_SECONDS">
+                    <div class="attr variable">
+            <span class="name">DEFAULT_MAX_REPLAY_WINDOW_SECONDS</span>        =
+<span class="default_value">43200</span>
+
+        
+    </div>
+    <a class="headerlink" href="#DEFAULT_MAX_REPLAY_WINDOW_SECONDS"></a>
+    
+    
+
+                </section>
+                <section id="REASON_NO_KEY">
+                    <div class="attr variable">
+            <span class="name">REASON_NO_KEY</span>        =
+<span class="default_value">&#39;no key to check the signature with&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#REASON_NO_KEY"></a>
+    
+    
+
+                </section>
+                <section id="REASON_UNTRUSTED_START">
+                    <div class="attr variable">
+            <span class="name">REASON_UNTRUSTED_START</span>        =
+<span class="default_value">&#34;the chain&#39;s starting point is not trusted: run `vouch trust &lt;root DID&gt;`&#34;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#REASON_UNTRUSTED_START"></a>
+    
+    
+
+                </section>
+                <section id="REASON_START_NOT_LISTED">
+                    <div class="attr variable">
+            <span class="name">REASON_START_NOT_LISTED</span>        =
+<input id="REASON_START_NOT_LISTED-view-value" class="view-value-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
+            <label class="view-value-button pdoc-button" for="REASON_START_NOT_LISTED-view-value"></label><span class="default_value">&#34;the chain&#39;s starting point is not trusted: run `vouch trust &lt;root DID&gt;` (it is not one of the trusted roots)&#34;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#REASON_START_NOT_LISTED"></a>
+    
+    
+
+                </section>
+                <section id="REASON_BUDGET">
+                    <div class="attr variable">
+            <span class="name">REASON_BUDGET</span>        =
+<span class="default_value">&#39;verifier_budget_exceeded&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#REASON_BUDGET"></a>
+    
+    
+
+                </section>
+                <section id="REASON_CHAIN_REQUIRED">
+                    <div class="attr variable">
+            <span class="name">REASON_CHAIN_REQUIRED</span>        =
+<span class="default_value">&#39;delegation_chain_required&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#REASON_CHAIN_REQUIRED"></a>
+    
+    
+
+                </section>
+                <section id="untrusted_root_reason">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">untrusted_root_reason</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">root</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>, </span><span class="param"><span class="o">*</span>, </span><span class="param"><span class="n">roots_given</span><span class="p">:</span> <span class="nb">bool</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#untrusted_root_reason"></a>
+    
+            <div class="docstring"><p>The refusal for a delegation chain whose starting point is not trusted.</p>
+
+<p>It names the chain's starting point (the first grant's issuer) in the
+<code>vouch trust</code> command that trusts it, when that is a DID made of plain
+characters; otherwise it says <code>&lt;root DID&gt;</code>.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>root:</strong>  The issuer of the chain's first link, as the credential states it.</li>
+<li><strong>roots_given:</strong>  True when trusted roots were known but did not name it.</li>
+</ul>
+</div>
+
+
+                </section>
+                <section id="MissingMLDSA44KeyError">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">MissingMLDSA44KeyError</span><wbr>(<span class="base">builtins.ValueError</span>):
+
+        
+    </div>
+    <a class="headerlink" href="#MissingMLDSA44KeyError"></a>
+    
+            <div class="docstring"><p>A credential carries a post-quantum proof (a proof set of eddsa-jcs-2022
+plus mldsa44-jcs-2024) but no ML-DSA-44
+public key was available to check the post-quantum half. Pass
+<code>mldsa44_public_key=</code>, or publish the key in the issuer's DID document. A
+did:key identifier encodes only the Ed25519 key.</p>
+</div>
+
+
+                </section>
+                <section id="VerifyOutcome">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">VerifyOutcome</span><wbr>(<span class="base">builtins.tuple</span>):
+
+        
+    </div>
+    <a class="headerlink" href="#VerifyOutcome"></a>
+    
+            <div class="docstring"><p>The answer of a verification: unpacks as <code>(is_valid, passport)</code>.</p>
+
+<p>It also carries <code><a href="#VerifyOutcome.reason">reason</a></code>: None when valid, otherwise a short, fixed
+explanation of the first check that failed (it never holds fetched data).</p>
+
+<p>It also carries <code><a href="#VerifyOutcome.issuer_key">issuer_key</a></code>: the issuer's Ed25519 key the signature
+was checked with (an <code>Ed25519PublicKey</code>), when valid.</p>
+
+<h6 id="example">Example:</h6>
+
+<blockquote>
+  <div class="pdoc-code codehilite">
+<pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">vouch</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">vouch</span><span class="w"> </span><span class="kn">import</span> <span class="n">Agent</span>
+
+<span class="n">agent</span> <span class="o">=</span> <span class="n">Agent</span><span class="p">(</span><span class="n">persist</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<span class="n">credential</span> <span class="o">=</span> <span class="n">agent</span><span class="o">.</span><span class="n">sign</span><span class="p">(</span><span class="n">action</span><span class="o">=</span><span class="s2">"read"</span><span class="p">,</span> <span class="n">target</span><span class="o">=</span><span class="s2">"reports-api"</span><span class="p">,</span> <span class="n">resource</span><span class="o">=</span><span class="s2">"reports/q3"</span><span class="p">)</span>
+<span class="n">outcome</span> <span class="o">=</span> <span class="n"><a href="#verify">vouch.verify</a></span><span class="p">(</span><span class="n">credential</span><span class="p">,</span> <span class="n">agent</span><span class="o">.</span><span class="n">public_key_jwk</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">outcome</span><span class="o">.</span><span class="n">valid</span><span class="p">,</span> <span class="n">outcome</span><span class="o">.</span><span class="n">reason</span><span class="p">)</span>  <span class="c1"># True None</span>
+<span class="n">ok</span><span class="p">,</span> <span class="n">passport</span> <span class="o">=</span> <span class="n">outcome</span>  <span class="c1"># it also unpacks as a pair</span>
+</code></pre>
+  </div>
+</blockquote>
+</div>
+
+
+                            <div id="VerifyOutcome.reason" class="classattr">
+                                <div class="attr variable">
+            <span class="name">reason</span><span class="annotation">: Optional[str]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VerifyOutcome.reason"></a>
+    
+    
+
+                            </div>
+                            <div id="VerifyOutcome.issuer_key" class="classattr">
+                                <div class="attr variable">
+            <span class="name">issuer_key</span><span class="annotation">: Optional[cryptography.hazmat.primitives.asymmetric.ed25519.Ed25519PublicKey]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VerifyOutcome.issuer_key"></a>
+    
+    
+
+                            </div>
+                            <div id="VerifyOutcome.valid" class="classattr">
+                                <div class="attr variable">
+            <span class="name">valid</span><span class="annotation">: bool</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VerifyOutcome.valid"></a>
+    
+            <div class="docstring"><p>True when the credential was accepted.</p>
+</div>
+
+
+                            </div>
+                            <div id="VerifyOutcome.passport" class="classattr">
+                                <div class="attr variable">
+            <span class="name">passport</span><span class="annotation">: Optional[<a href="#CredentialPassport">CredentialPassport</a>]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#VerifyOutcome.passport"></a>
+    
+            <div class="docstring"><p>What the accepted credential says (None when it was refused).</p>
+</div>
+
+
+                            </div>
+                </section>
+                <section id="DelegationLink">
+                    <div class="attr class">
+                    <div class="decorator decorator-dataclass">@dataclass</div>
+
+    <span class="def">class</span>
+    <span class="name">DelegationLink</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#DelegationLink"></a>
+    
+            <div class="docstring"><p>Represents a single link in a delegation chain.</p>
+
+<h6 id="attributes">Attributes:</h6>
+
+<ul>
+<li><strong>iss:</strong>  Issuer - who delegated authority</li>
+<li><strong>sub:</strong>  Subject - who received the delegation</li>
+<li><strong>intent:</strong>  The intent/action that was authorized</li>
+<li><strong>iat:</strong>  When the delegation was made</li>
+<li><strong>signature:</strong>  Cryptographic signature of this delegation</li>
+</ul>
+</div>
+
+
+                            <div id="DelegationLink.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">DelegationLink</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">iss</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">sub</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">intent</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">iat</span><span class="p">:</span> <span class="nb">int</span>, </span><span class="param"><span class="n">signature</span><span class="p">:</span> <span class="nb">str</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#DelegationLink.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="DelegationLink.iss" class="classattr">
+                                <div class="attr variable">
+            <span class="name">iss</span><span class="annotation">: str</span>
+
+        
+    </div>
+    <a class="headerlink" href="#DelegationLink.iss"></a>
+    
+    
+
+                            </div>
+                            <div id="DelegationLink.sub" class="classattr">
+                                <div class="attr variable">
+            <span class="name">sub</span><span class="annotation">: str</span>
+
+        
+    </div>
+    <a class="headerlink" href="#DelegationLink.sub"></a>
+    
+    
+
+                            </div>
+                            <div id="DelegationLink.intent" class="classattr">
+                                <div class="attr variable">
+            <span class="name">intent</span><span class="annotation">: str</span>
+
+        
+    </div>
+    <a class="headerlink" href="#DelegationLink.intent"></a>
+    
+    
+
+                            </div>
+                            <div id="DelegationLink.iat" class="classattr">
+                                <div class="attr variable">
+            <span class="name">iat</span><span class="annotation">: int</span>
+
+        
+    </div>
+    <a class="headerlink" href="#DelegationLink.iat"></a>
+    
+    
+
+                            </div>
+                            <div id="DelegationLink.signature" class="classattr">
+                                <div class="attr variable">
+            <span class="name">signature</span><span class="annotation">: str</span>
+
+        
+    </div>
+    <a class="headerlink" href="#DelegationLink.signature"></a>
+    
+    
+
+                            </div>
+                </section>
+                <section id="Passport">
+                    <div class="attr class">
+                    <div class="decorator decorator-dataclass">@dataclass</div>
+
+    <span class="def">class</span>
+    <span class="name">Passport</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#Passport"></a>
+    
+            <div class="docstring"><p>Represents a verified Vouch identity claim.</p>
+
+<h6 id="attributes">Attributes:</h6>
+
+<ul>
+<li><strong>sub:</strong>  Subject (the agent's DID)</li>
+<li><strong>iss:</strong>  Issuer (who signed the token)</li>
+<li><strong>iat:</strong>  Issued-at timestamp</li>
+<li><strong>exp:</strong>  Expiration timestamp</li>
+<li><strong>jti:</strong>  JWT ID (unique nonce)</li>
+<li><strong>payload:</strong>  The signed intent/action data</li>
+<li><strong>raw_claims:</strong>  Full decoded JWT claims</li>
+<li><strong>reputation_score:</strong>  Agent's reputation score (0-100) if included in token</li>
+<li><strong>delegation_chain:</strong>  List of delegation links from root to current agent</li>
+</ul>
+
+<h6 id="example">Example:</h6>
+
+<blockquote>
+  <div class="pdoc-code codehilite">
+<pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">vouch</span><span class="w"> </span><span class="kn">import</span> <span class="n">Agent</span>
+
+<span class="n">agent</span> <span class="o">=</span> <span class="n">Agent</span><span class="p">(</span><span class="n">persist</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<span class="n">credential</span> <span class="o">=</span> <span class="n">agent</span><span class="o">.</span><span class="n">sign</span><span class="p">(</span><span class="n">action</span><span class="o">=</span><span class="s2">"read"</span><span class="p">,</span> <span class="n">target</span><span class="o">=</span><span class="s2">"reports-api"</span><span class="p">,</span> <span class="n">resource</span><span class="o">=</span><span class="s2">"reports/q3"</span><span class="p">)</span>
+<span class="n">ok</span><span class="p">,</span> <span class="n">passport</span> <span class="o">=</span> <span class="n">agent</span><span class="o">.</span><span class="n">verify</span><span class="p">(</span><span class="n">credential</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">passport</span><span class="o">.</span><span class="n">iss</span> <span class="o">==</span> <span class="n">agent</span><span class="o">.</span><span class="n">did</span><span class="p">,</span> <span class="n">passport</span><span class="o">.</span><span class="n">intent</span><span class="p">[</span><span class="s2">"action"</span><span class="p">])</span>  <span class="c1"># True read</span>
+</code></pre>
+  </div>
+</blockquote>
+</div>
+
+
+                            <div id="Passport.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">Passport</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">sub</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">iss</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">iat</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">exp</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">jti</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">payload</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">raw_claims</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">reputation_score</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">delegation_chain</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n"><a href="#DelegationLink">DelegationLink</a></span><span class="p">]</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Passport.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="Passport.sub" class="classattr">
+                                <div class="attr variable">
+            <span class="name">sub</span><span class="annotation">: str</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Passport.sub"></a>
+    
+    
+
+                            </div>
+                            <div id="Passport.iss" class="classattr">
+                                <div class="attr variable">
+            <span class="name">iss</span><span class="annotation">: str</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Passport.iss"></a>
+    
+    
+
+                            </div>
+                            <div id="Passport.iat" class="classattr">
+                                <div class="attr variable">
+            <span class="name">iat</span><span class="annotation">: int</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Passport.iat"></a>
+    
+    
+
+                            </div>
+                            <div id="Passport.exp" class="classattr">
+                                <div class="attr variable">
+            <span class="name">exp</span><span class="annotation">: int</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Passport.exp"></a>
+    
+    
+
+                            </div>
+                            <div id="Passport.jti" class="classattr">
+                                <div class="attr variable">
+            <span class="name">jti</span><span class="annotation">: str</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Passport.jti"></a>
+    
+    
+
+                            </div>
+                            <div id="Passport.payload" class="classattr">
+                                <div class="attr variable">
+            <span class="name">payload</span><span class="annotation">: Dict[str, Any]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Passport.payload"></a>
+    
+    
+
+                            </div>
+                            <div id="Passport.raw_claims" class="classattr">
+                                <div class="attr variable">
+            <span class="name">raw_claims</span><span class="annotation">: Dict[str, Any]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Passport.raw_claims"></a>
+    
+    
+
+                            </div>
+                            <div id="Passport.reputation_score" class="classattr">
+                                <div class="attr variable">
+            <span class="name">reputation_score</span><span class="annotation">: Optional[int]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Passport.reputation_score"></a>
+    
+    
+
+                            </div>
+                            <div id="Passport.delegation_chain" class="classattr">
+                                <div class="attr variable">
+            <span class="name">delegation_chain</span><span class="annotation">: List[<a href="#DelegationLink">DelegationLink</a>]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Passport.delegation_chain"></a>
+    
+    
+
+                            </div>
+                </section>
+                <section id="VerificationError">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">VerificationError</span><wbr>(<span class="base">builtins.Exception</span>):
+
+        
+    </div>
+    <a class="headerlink" href="#VerificationError"></a>
+    
+            <div class="docstring"><p>Raised when token verification fails.</p>
+
+<h6 id="example">Example:</h6>
+
+<blockquote>
+  <div class="pdoc-code codehilite">
+<pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">vouch</span><span class="w"> </span><span class="kn">import</span> <span class="n">VerificationError</span>
+
+<span class="c1"># Verification reports a refusal in <a href="#VerifyOutcome.reason">VerifyOutcome.reason</a>. Code written for</span>
+<span class="c1"># older releases catches VerificationError, which stays importable.</span>
+<span class="k">try</span><span class="p">:</span>
+    <span class="k">raise</span> <span class="n">VerificationError</span><span class="p">(</span><span class="s2">"the credential expired"</span><span class="p">)</span>
+<span class="k">except</span> <span class="n">VerificationError</span> <span class="k">as</span> <span class="n">err</span><span class="p">:</span>
+    <span class="nb">print</span><span class="p">(</span><span class="n">err</span><span class="p">)</span>  <span class="c1"># the credential expired</span>
+</code></pre>
+  </div>
+</blockquote>
+</div>
+
+
+                </section>
+                <section id="CredentialDelegationLink">
+                    <div class="attr class">
+                    <div class="decorator decorator-dataclass">@dataclass</div>
+
+    <span class="def">class</span>
+    <span class="name">CredentialDelegationLink</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#CredentialDelegationLink"></a>
+    
+            <div class="docstring"><p>A single link in a VC delegation chain (Specification §9.2).</p>
+
+<p>In a verified passport, and in <code>vouch.Credential.delegation_chain</code>, every
+field comes from the signed grant the link embeds: who granted (its
+issuer), to whom (its delegatee), what it allows (its intent) and for how
+long (its window). Nothing is taken from the link's own fields, which only
+the outer credential's signature covers.</p>
+</div>
+
+
+                            <div id="CredentialDelegationLink.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">CredentialDelegationLink</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">issuer</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">subject</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">intent</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">valid_from</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">valid_until</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">parent_proof_value</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#CredentialDelegationLink.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="CredentialDelegationLink.issuer" class="classattr">
+                                <div class="attr variable">
+            <span class="name">issuer</span><span class="annotation">: str</span>
+
+        
+    </div>
+    <a class="headerlink" href="#CredentialDelegationLink.issuer"></a>
+    
+    
+
+                            </div>
+                            <div id="CredentialDelegationLink.subject" class="classattr">
+                                <div class="attr variable">
+            <span class="name">subject</span><span class="annotation">: str</span>
+
+        
+    </div>
+    <a class="headerlink" href="#CredentialDelegationLink.subject"></a>
+    
+    
+
+                            </div>
+                            <div id="CredentialDelegationLink.intent" class="classattr">
+                                <div class="attr variable">
+            <span class="name">intent</span><span class="annotation">: Dict[str, Any]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#CredentialDelegationLink.intent"></a>
+    
+    
+
+                            </div>
+                            <div id="CredentialDelegationLink.valid_from" class="classattr">
+                                <div class="attr variable">
+            <span class="name">valid_from</span><span class="annotation">: Optional[str]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#CredentialDelegationLink.valid_from"></a>
+    
+    
+
+                            </div>
+                            <div id="CredentialDelegationLink.valid_until" class="classattr">
+                                <div class="attr variable">
+            <span class="name">valid_until</span><span class="annotation">: Optional[str]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#CredentialDelegationLink.valid_until"></a>
+    
+    
+
+                            </div>
+                            <div id="CredentialDelegationLink.parent_proof_value" class="classattr">
+                                <div class="attr variable">
+            <span class="name">parent_proof_value</span><span class="annotation">: Optional[str]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#CredentialDelegationLink.parent_proof_value"></a>
+    
+    
+
+                            </div>
+                </section>
+                <section id="CredentialPassport">
+                    <div class="attr class">
+                    <div class="decorator decorator-dataclass">@dataclass</div>
+
+    <span class="def">class</span>
+    <span class="name">CredentialPassport</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#CredentialPassport"></a>
+    
+            <div class="docstring"><p>Verified Verifiable Credential issued under Vouch Protocol v1.0.</p>
+
+<p>Returned by <code><a href="#Verifier.verify">Verifier.verify()</a></code> and
+<code><a href="#Verifier.check_vouch_credential">Verifier.check_vouch_credential()</a></code>. Parallel to the legacy <code><a href="#Passport">Passport</a></code>
+dataclass; new code should prefer this type.</p>
+
+<h6 id="attributes">Attributes:</h6>
+
+<ul>
+<li><strong>sub:</strong>  credentialSubject.id (the agent's DID)</li>
+<li><strong>iss:</strong>  issuer (DID that signed the credential)</li>
+<li><strong>valid_from:</strong>  ISO 8601 timestamp string</li>
+<li><strong>valid_until:</strong>  ISO 8601 timestamp string</li>
+<li><strong>credential_id:</strong>  The credential's <code>id</code> field (e.g. urn:uuid:...)</li>
+<li><strong>intent:</strong>  Intent payload (action, target, resource)</li>
+<li><strong>reputation_score:</strong>  Optional self-reported reputation in [0, 100]. The
+issuer says this about itself; treat it as a claim, not a fact.</li>
+<li><strong>delegation_chain:</strong>  Ordered list of delegation links from root to current,
+each built from the grant it embeds</li>
+<li><strong>raw_credential:</strong>  Full verified credential dict</li>
+<li><strong>parent_grant_digest:</strong>  The credential's <code>parentGrantDigest</code> when it has
+one, else None. A credential that carries one is a sub-grant: it
+verifies on its own (its signature and window), but whether it was
+made under a trusted chain is checked with its grant chain, by
+verifying a credential signed under it or the chain presented as a
+fleet chain (<code><a href="identity/fleet.html#verify_delegated_chain">vouch.identity.fleet.verify_delegated_chain</a></code>).</li>
+</ul>
+</div>
+
+
+                            <div id="CredentialPassport.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">CredentialPassport</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">sub</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">iss</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">valid_from</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">valid_until</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">credential_id</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">intent</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">raw_credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">reputation_score</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">delegation_chain</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n"><a href="#CredentialDelegationLink">CredentialDelegationLink</a></span><span class="p">]</span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">parent_grant_digest</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#CredentialPassport.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="CredentialPassport.sub" class="classattr">
+                                <div class="attr variable">
+            <span class="name">sub</span><span class="annotation">: str</span>
+
+        
+    </div>
+    <a class="headerlink" href="#CredentialPassport.sub"></a>
+    
+    
+
+                            </div>
+                            <div id="CredentialPassport.iss" class="classattr">
+                                <div class="attr variable">
+            <span class="name">iss</span><span class="annotation">: str</span>
+
+        
+    </div>
+    <a class="headerlink" href="#CredentialPassport.iss"></a>
+    
+    
+
+                            </div>
+                            <div id="CredentialPassport.valid_from" class="classattr">
+                                <div class="attr variable">
+            <span class="name">valid_from</span><span class="annotation">: str</span>
+
+        
+    </div>
+    <a class="headerlink" href="#CredentialPassport.valid_from"></a>
+    
+    
+
+                            </div>
+                            <div id="CredentialPassport.valid_until" class="classattr">
+                                <div class="attr variable">
+            <span class="name">valid_until</span><span class="annotation">: str</span>
+
+        
+    </div>
+    <a class="headerlink" href="#CredentialPassport.valid_until"></a>
+    
+    
+
+                            </div>
+                            <div id="CredentialPassport.credential_id" class="classattr">
+                                <div class="attr variable">
+            <span class="name">credential_id</span><span class="annotation">: str</span>
+
+        
+    </div>
+    <a class="headerlink" href="#CredentialPassport.credential_id"></a>
+    
+    
+
+                            </div>
+                            <div id="CredentialPassport.intent" class="classattr">
+                                <div class="attr variable">
+            <span class="name">intent</span><span class="annotation">: Dict[str, Any]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#CredentialPassport.intent"></a>
+    
+    
+
+                            </div>
+                            <div id="CredentialPassport.raw_credential" class="classattr">
+                                <div class="attr variable">
+            <span class="name">raw_credential</span><span class="annotation">: Dict[str, Any]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#CredentialPassport.raw_credential"></a>
+    
+    
+
+                            </div>
+                            <div id="CredentialPassport.reputation_score" class="classattr">
+                                <div class="attr variable">
+            <span class="name">reputation_score</span><span class="annotation">: Optional[int]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#CredentialPassport.reputation_score"></a>
+    
+    
+
+                            </div>
+                            <div id="CredentialPassport.delegation_chain" class="classattr">
+                                <div class="attr variable">
+            <span class="name">delegation_chain</span><span class="annotation">: List[<a href="#CredentialDelegationLink">CredentialDelegationLink</a>]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#CredentialPassport.delegation_chain"></a>
+    
+    
+
+                            </div>
+                            <div id="CredentialPassport.parent_grant_digest" class="classattr">
+                                <div class="attr variable">
+            <span class="name">parent_grant_digest</span><span class="annotation">: Optional[str]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#CredentialPassport.parent_grant_digest"></a>
+    
+    
+
+                            </div>
+                            <div id="CredentialPassport.action" class="classattr">
+                                <div class="attr variable">
+            <span class="name">action</span><span class="annotation">: Optional[str]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#CredentialPassport.action"></a>
+    
+            <div class="docstring"><p>The intent action that was signed, if present.</p>
+</div>
+
+
+                            </div>
+                            <div id="CredentialPassport.target" class="classattr">
+                                <div class="attr variable">
+            <span class="name">target</span><span class="annotation">: Optional[str]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#CredentialPassport.target"></a>
+    
+            <div class="docstring"><p>The intent target that was signed, if present.</p>
+</div>
+
+
+                            </div>
+                            <div id="CredentialPassport.resource" class="classattr">
+                                <div class="attr variable">
+            <span class="name">resource</span><span class="annotation">: Optional[str]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#CredentialPassport.resource"></a>
+    
+            <div class="docstring"><p>The intent resource that was signed, if present.</p>
+</div>
+
+
+                            </div>
+                            <div id="CredentialPassport.issuer" class="classattr">
+                                <div class="attr variable">
+            <span class="name">issuer</span><span class="annotation">: str</span>
+
+        
+    </div>
+    <a class="headerlink" href="#CredentialPassport.issuer"></a>
+    
+            <div class="docstring"><p>The issuer DID. Alias for <code><a href="#CredentialPassport.iss">iss</a></code>.</p>
+</div>
+
+
+                            </div>
+                            <div id="CredentialPassport.is_expired" class="classattr">
+                                <div class="attr variable">
+            <span class="name">is_expired</span><span class="annotation">: bool</span>
+
+        
+    </div>
+    <a class="headerlink" href="#CredentialPassport.is_expired"></a>
+    
+            <div class="docstring"><p>True if the credential's validity window has passed.</p>
+
+<p>Independent of the clock skew applied during verification: this is a
+plain "is it past validUntil now" check for display and policy logic.</p>
+</div>
+
+
+                            </div>
+                </section>
+                <section id="replay_identity">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">replay_identity</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">):</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#replay_identity"></a>
+    
+            <div class="docstring"><p><code>(replay key, keep-until epoch seconds)</code> for a credential that has
+already verified: the key is the issuer plus the SHA-256 of the
+eddsa-jcs-2022 proofValue (<a href="replay.html#replay_key">vouch.replay.replay_key</a>), kept
+until validUntil plus the skew. The rule runs in the Rust core.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  the credential's proofs are not a shape the verifier accepts.</li>
+</ul>
+</div>
+
+
+                </section>
+                <section id="remember_once">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">remember_once</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">replay_store</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">max_replay_window</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="mi">43200</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#remember_once"></a>
+    
+            <div class="docstring"><p>Mark a credential that has passed every other check as used, for flows
+that verify it in several steps (a fleet chain, an identity chain).</p>
+
+<p><code>replay_store</code> None means the process-wide default store, False means
+no replay tracking. A credential valid longer than <code>max_replay_window</code>
+is not remembered (it is meant to be shown many times).</p>
+
+<h6 id="returns">Returns:</h6>
+
+<blockquote>
+  <p>None when it may be accepted, otherwise the refusal ("this credential
+  was already used", or why the store could not answer).</p>
+</blockquote>
+</div>
+
+
+                </section>
+                <section id="replay_window_too_long">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">replay_window_too_long</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">max_replay_window</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="mi">43200</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#replay_window_too_long"></a>
+    
+            <div class="docstring"><p>True when a verified credential's validity window is longer than the
+replay window: it is meant to be shown many times, so it is not tracked.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  <code>max_replay_window</code> is not a positive number of seconds.</li>
+</ul>
+</div>
+
+
+                </section>
+                <section id="REASON_REPLAYED">
+                    <div class="attr variable">
+            <span class="name">REASON_REPLAYED</span>        =
+<span class="default_value">&#39;this credential was already used&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#REASON_REPLAYED"></a>
+    
+    
+
+                </section>
+                <section id="default_replay_store">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">default_replay_store</span><span class="signature pdoc-code condensed">(<span class="return-annotation">) -> <span class="n">Any</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#default_replay_store"></a>
+    
+            <div class="docstring"><p>The in-memory replay store the one-call verifiers share in this
+process (<code><a href="#Verifier.verify">Verifier.verify</a></code>, <code><a href="#Verifier.averify">Verifier.averify</a></code> and <code><a href="#verify">vouch.verify</a></code>).
+A <code><a href="#Verifier">Verifier</a></code> object keeps its own.</p>
+</div>
+
+
+                </section>
+                <section id="ASYNC_WORKERS">
+                    <div class="attr variable">
+            <span class="name">ASYNC_WORKERS</span>        =
+<span class="default_value">8</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ASYNC_WORKERS"></a>
+    
+    
+
+                </section>
+                <section id="Verifier">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">Verifier</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#Verifier"></a>
+    
+            <div class="docstring"><p>Verifies Vouch Credentials using Ed25519 (and ML-DSA-44) public keys.</p>
+
+<p>Validates the Data Integrity proof, the validity window, the intent, any
+delegation chain, and the credential's status, and finds the issuer's key
+from trusted roots, <code>did:key</code> or the issuer's did:web or did:webvh document.</p>
+
+<h6 id="example">Example:</h6>
+
+<blockquote>
+  <div class="pdoc-code codehilite">
+<pre><span></span><code><span class="gp">&gt;&gt;&gt; </span><span class="n">valid</span><span class="p">,</span> <span class="n">passport</span> <span class="o">=</span> <span class="n"><a href="#Verifier.verify">Verifier.verify</a></span><span class="p">(</span><span class="n">credential</span><span class="p">,</span> <span class="n">public_key</span><span class="o">=</span><span class="n">issuer_key</span><span class="p">)</span>
+<span class="gp">&gt;&gt;&gt; </span><span class="n">valid</span><span class="p">,</span> <span class="n">passport</span> <span class="o">=</span> <span class="n"><a href="#Verifier.verify">Verifier.verify</a></span><span class="p">(</span><span class="n">credential</span><span class="p">)</span>  <span class="c1"># finds the key itself</span>
+</code></pre>
+  </div>
+</blockquote>
+
+<h6 id="example-2">Example:</h6>
+
+<blockquote>
+  <div class="pdoc-code codehilite">
+<pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">vouch</span><span class="w"> </span><span class="kn">import</span> <span class="n">Agent</span><span class="p">,</span> <span class="n">Verifier</span>
+
+<span class="n">agent</span> <span class="o">=</span> <span class="n">Agent</span><span class="p">(</span><span class="n">persist</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<span class="n">credential</span> <span class="o">=</span> <span class="n">agent</span><span class="o">.</span><span class="n">sign</span><span class="p">(</span><span class="n">action</span><span class="o">=</span><span class="s2">"read"</span><span class="p">,</span> <span class="n">target</span><span class="o">=</span><span class="s2">"reports-api"</span><span class="p">,</span> <span class="n">resource</span><span class="o">=</span><span class="s2">"reports/q3"</span><span class="p">)</span>
+<span class="n">verifier</span> <span class="o">=</span> <span class="n">Verifier</span><span class="p">()</span>  <span class="c1"># keep one verifier: it remembers used credentials</span>
+<span class="n">ok</span><span class="p">,</span> <span class="n">passport</span> <span class="o">=</span> <span class="n">verifier</span><span class="o">.</span><span class="n">verify</span><span class="p">(</span><span class="n">credential</span><span class="p">,</span> <span class="n">agent</span><span class="o">.</span><span class="n">public_key_jwk</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">ok</span><span class="p">,</span> <span class="n">passport</span><span class="o">.</span><span class="n">iss</span> <span class="o">==</span> <span class="n">agent</span><span class="o">.</span><span class="n">did</span><span class="p">)</span>  <span class="c1"># True True</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">verifier</span><span class="o">.</span><span class="n">verify</span><span class="p">(</span><span class="n">credential</span><span class="p">,</span> <span class="n">agent</span><span class="o">.</span><span class="n">public_key_jwk</span><span class="p">)</span><span class="o">.</span><span class="n">reason</span><span class="p">)</span>  <span class="c1"># this credential was already used</span>
+</code></pre>
+  </div>
+</blockquote>
+</div>
+
+
+                            <div id="Verifier.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">Verifier</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">trusted_roots</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">allow_did_resolution</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">replay_store</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">check_status</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">status_fetch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">max_replay_window</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="mi">43200</span>,</span><span class="param">	<span class="n">fetch_budget_seconds</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">20.0</span>,</span><span class="param">	<span class="n">require_trusted_issuer</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">did_webvh_record</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">did_log_fetcher</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_suites</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Verifier.__init__"></a>
+    
+            <div class="docstring"><p>Initialize the Verifier.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>trusted_roots:</strong>  Dict mapping DIDs (or bare domains, short for their
+did:web) to their public JWK strings. These keys are used for those
+issuers, and these DIDs are the trusted starting points of
+delegation chains.</li>
+<li><strong>allow_did_resolution:</strong>  If True, fetch did:web documents and did:webvh
+logs for keys.</li>
+<li><strong>clock_skew_seconds:</strong>  Allowed clock drift for timestamp validation,
+0 to 120 seconds.</li>
+<li><strong>replay_store:</strong>  Vouch Protocol remembers every short-lived credential
+(valid 12 hours or less) it accepts until it expires, so the same
+credential can never be used twice.
+By default this verifier keeps its own in-memory store. Pass a
+shared store (for example <a href="replay.html#RedisNonceTracker">vouch.replay.RedisNonceTracker</a>) when
+several servers verify, or False to turn replay protection off.</li>
+<li><strong>check_status:</strong>  Check a credential's credentialStatus (default on).</li>
+<li><strong>status_fetch:</strong>  Optional <code>url -&gt; status list credential</code> fetcher.</li>
+<li><strong>require_post_quantum:</strong>  Require the post-quantum proof on every
+credential and grant.</li>
+<li><strong>require_suites:</strong>  Cryptosuite names every credential's proofs must
+include (from <code>eddsa-jcs-2022</code>, <code>mldsa44-jcs-2024</code> and
+<code>slhdsa128-jcs-2024</code>); a credential without one is refused.</li>
+<li><strong>max_replay_window:</strong>  With replay protection on, credentials valid this
+long or less (default 12 hours) are single use; a longer-lived
+credential is accepted without being remembered.</li>
+<li><strong>fetch_budget_seconds:</strong>  The most time one verification spends
+fetching DID documents and status lists.</li>
+<li><strong>require_trusted_issuer:</strong>  Accept only issuers in <code>trusted_roots</code>
+(an offline allowlist); any other issuer is refused, even a
+did:key whose signature verifies.</li>
+<li><strong>did_webvh_record:</strong>  The record of the highest version seen of each
+did:webvh issuer, so a log served later rolled back or forked is
+refused. By default the process-wide
+<code><a href="did/webvh.html#DEFAULT_RECORD">vouch.did.webvh.DEFAULT_RECORD</a></code>; pass your own (anything with
+<code>get</code> and <code>put</code>, a shared store for several servers) or
+False to keep none.</li>
+<li><strong>did_log_fetcher:</strong>  Optional <code>url -&gt; bytes</code> that gets did:webvh logs
+instead of the built-in HTTPS fetch (a local copy, your own
+cache). The log is checked in full either way.</li>
+</ul>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  the clock skew is outside 0 to 120 seconds.</li>
+<li><strong>TypeError:</strong>  <code>did_webvh_record</code> or <code>did_log_fetcher</code> is not usable.</li>
+</ul>
+</div>
+
+
+                            </div>
+                            <div id="Verifier.add_trusted_root" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">add_trusted_root</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">did</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">public_key_jwk</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Verifier.add_trusted_root"></a>
+    
+            <div class="docstring"><p>Add a trusted DID (or bare domain) and its public key.</p>
+</div>
+
+
+                            </div>
+                            <div id="Verifier.clear_cache" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">clear_cache</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Verifier.clear_cache"></a>
+    
+            <div class="docstring"><p>Clear the resolved key cache.</p>
+</div>
+
+
+                            </div>
+                            <div id="Verifier.check_structure_only" class="classattr">
+                                <div class="attr function">
+                    <div class="decorator decorator-staticmethod">@staticmethod</div>
+
+        <span class="def">def</span>
+        <span class="name">check_structure_only</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">expected_resource</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#VerifyOutcome">VerifyOutcome</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Verifier.check_structure_only"></a>
+    
+            <div class="docstring"><p>Check a credential's shape and dates WITHOUT checking any signature.</p>
+
+<p>This never says who made the credential: anyone can write one that
+passes. Use it to reject junk early or to show a credential, never to
+trust one. It returns no passport.</p>
+
+<h6 id="returns">Returns:</h6>
+
+<blockquote>
+  <p><code>(shape_ok, None)</code>, with <code>reason</code> set when it is not.</p>
+</blockquote>
+</div>
+
+
+                            </div>
+                            <div id="Verifier.verify" class="classattr">
+                                <div class="attr function">
+                    <div class="decorator decorator-staticmethod">@staticmethod</div>
+
+        <span class="def">def</span>
+        <span class="name">verify</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">cryptography</span><span class="o">.</span><span class="n">hazmat</span><span class="o">.</span><span class="n">primitives</span><span class="o">.</span><span class="n">asymmetric</span><span class="o">.</span><span class="n">ed25519</span><span class="o">.</span><span class="n">Ed25519PublicKey</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">trusted_roots</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa44_public_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">allow_did_resolution</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">expected_resource</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">check_status</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">status_fetch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">replay_store</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">max_depth</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa44_key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">max_replay_window</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="mi">43200</span>,</span><span class="param">	<span class="n">fetch_budget_seconds</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">20.0</span>,</span><span class="param">	<span class="n">did_webvh_record</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">did_log_fetcher</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_pinned_did_key</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">slhdsa128_public_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_suites</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">slhdsa128_key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#VerifyOutcome">VerifyOutcome</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Verifier.verify"></a>
+    
+            <div class="docstring"><p>Verify a Verifiable Credential issued under Vouch Protocol v1.0.</p>
+
+<p>A "valid" answer always means the credential's proof was checked:</p>
+
+<ol>
+<li>Parse the credential and check its shape (contexts, types,
+issuer, vouchVersion, intent.resource, validity window, and every
+proof's type, cryptosuite, purpose and verificationMethod).</li>
+<li>For a delegation chain: refuse one larger than 1 MiB, and require
+trusted starting points, before any signature is checked.</li>
+<li>Verify the delegation chain (Specification §9.3), from the
+trusted root down. Each grant issuer's key is looked up only
+after the grant before it, which names that issuer, has
+verified.</li>
+<li>Find the issuer's key: <code>public_key</code> when given; otherwise the
+issuer's did:key (accepted only when the caller pinned or listed
+it: <code>public_key</code>, <code>key_resolver</code> or <code>trusted_roots</code> names it;
+anyone can make a did:key), or the key its did:web document (or the latest
+state of its did:webvh log) lists under assertionMethod for the
+verificationMethod the proof names. No key means "not valid".
+For a chained credential this happens only after the whole
+chain has verified.</li>
+<li>Verify the proof. A proof set (one eddsa-jcs-2022 proof plus an
+mldsa44-jcs-2024 proof, an slhdsa128-jcs-2024 proof, or both)
+needs every proof in it to verify. The earlier composite
+<code>hybrid-eddsa-mldsa44-jcs-2026</code> proof is refused like any
+unsupported cryptosuite. When the caller
+supplies a post-quantum key or sets <code>require_post_quantum</code>, or
+the issuer's DID document publishes a post-quantum key, a
+classical proof alone is refused, and a proof set must carry
+the proof of each suite whose key was supplied or published.</li>
+<li>Check credentialStatus, when present (unless <code>check_status=False</code>).</li>
+<li>Accept the credential only once: Vouch Protocol remembers every
+short-lived credential (valid 12 hours or less) it accepts until it
+expires, so the same credential can
+never be used twice.</li>
+</ol>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>credential:</strong>  A Vouch Credential dict OR a JSON-encoded string.</li>
+<li><strong>public_key:</strong>  The issuer's key (<code>Ed25519PublicKey</code>, Multikey or JWK),
+for offline verification. If None, the key is found as in step 4.
+A given key is used as it is and is not checked against a did:web
+issuer's DID document; the caller is responsible for trusting it.
+For a did:key issuer it must be the key the DID encodes.</li>
+<li><strong>clock_skew_seconds:</strong>  Allowed clock drift, 0 to 120 seconds.</li>
+<li><strong>key_resolver:</strong>  Optional <code>did -&gt; key</code> callable, asked for the issuer's
+key when <code>public_key</code> is not given, and for the keys of the
+delegation chain's grant issuers. Returning None passes the
+question on to did:key, did:web and did:webvh resolution.</li>
+<li><strong>trusted_roots:</strong>  The trusted starting points for a delegation chain:
+a list of DIDs (a bare domain means its did:web), or a
+<code>{did: key}</code> map (its keys are also used for those issuers). When
+None, there are none, and a chained credential is refused.</li>
+<li><strong>now:</strong>  Evaluation time, timezone-aware (default: now, UTC). A naive
+datetime is refused.</li>
+<li><strong>mldsa44_public_key:</strong>  The issuer's ML-DSA-44 public key (1312 raw bytes
+or a Multikey string). Supplying it requires the ML-DSA-44 proof.</li>
+<li><strong>slhdsa128_public_key:</strong>  The issuer's SLH-DSA-SHA2-128s public key (32
+raw bytes or a Multikey string). Supplying it requires the SLH-DSA
+proof.</li>
+<li><strong>require_suites:</strong>  Cryptosuite names the credential's proofs must
+include (from <code>eddsa-jcs-2022</code>, <code>mldsa44-jcs-2024</code> and
+<code>slhdsa128-jcs-2024</code>). A credential without one of them is
+refused. The Ed25519 proof is always required.</li>
+<li><strong>allow_did_resolution:</strong>  Fetch did:web documents and did:webvh logs for
+keys (default True). With False only <code>public_key</code>, <code>trusted_roots</code> keys,
+<code>key_resolver</code> and did:key are used.</li>
+<li><strong>require_post_quantum:</strong>  Require the post-quantum proof on the
+credential and on every delegation grant.</li>
+<li><strong>expected_resource:</strong>  When given, intent.resource must equal it.</li>
+<li><strong>check_status:</strong>  Check credentialStatus (default True). Turning it off
+means a revoked credential still verifies.</li>
+<li><strong>status_fetch:</strong>  Optional <code>url -&gt; status list credential</code> fetcher.</li>
+<li><strong>replay_store:</strong>  Where accepted credentials are remembered. By default
+one in-memory store shared by <code><a href="#Verifier.verify">Verifier.verify</a></code> and <code><a href="#verify">vouch.verify</a></code>
+in this process; pass a shared store (Redis) when several servers
+verify, or False to turn replay protection off.</li>
+<li><strong>max_depth:</strong>  Optional most links a delegation chain may have. There is
+no fixed depth limit.</li>
+<li><strong>mldsa44_key_resolver:</strong>  Optional <code>did -&gt; ML-DSA-44 key</code> callable for
+delegation grant issuers.</li>
+<li><strong>slhdsa128_key_resolver:</strong>  Optional <code>did -&gt; SLH-DSA-SHA2-128s key</code>
+callable (32 raw bytes or a Multikey), for the issuer and for
+delegation grant issuers, as <code>mldsa44_key_resolver</code> is for
+ML-DSA-44. Its key checks an <code>slhdsa128-jcs-2024</code> proof the
+credential carries. To require that proof of the issuer, pass
+<code>slhdsa128_public_key</code> or name the suite in <code>require_suites</code>.</li>
+<li><strong>max_replay_window:</strong>  With replay protection on, credentials valid this
+long or less (default 12 hours) are single use; a longer-lived
+credential is accepted without being remembered.</li>
+<li><strong>fetch_budget_seconds:</strong>  The most time this verification spends
+fetching DID documents and status lists.</li>
+<li><strong>did_webvh_record:</strong>  The record of the highest version seen of each
+did:webvh issuer: by default <code><a href="did/webvh.html#DEFAULT_RECORD">vouch.did.webvh.DEFAULT_RECORD</a></code>,
+or your own, or False for none (see <code><a href="#Verifier">Verifier</a></code>).</li>
+<li><strong>did_log_fetcher:</strong>  Optional <code>url -&gt; bytes</code> that gets did:webvh logs
+instead of the built-in HTTPS fetch.</li>
+<li><strong>require_pinned_did_key:</strong>  A did:key issuer is accepted only when
+pinned or listed (step 4); default True. Pass False only when
+your own code decides which issuers to trust after this call.</li>
+</ul>
+
+<h6 id="returns">Returns:</h6>
+
+<blockquote>
+  <p>A <code><a href="#VerifyOutcome">VerifyOutcome</a></code>: unpacks as `(is_valid, CredentialPassport
+  or None)<code>and carries</code>.reason` when not valid.</p>
+</blockquote>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>MissingMLDSA44KeyError:</strong>  <code>public_key</code> was given, the credential
+carries a post-quantum proof, and no ML-DSA-44 key was given.</li>
+<li><strong><a href="timefmt.html#ProtocolTimeError">vouch.timefmt.ProtocolTimeError</a>:</strong>  <code>now</code> is naive or the skew is out
+of range.</li>
+<li><strong>TypeError:</strong>  <code>trusted_roots</code> is not a list of DIDs or a map, or
+<code>did_webvh_record</code> or <code>did_log_fetcher</code> is not usable.</li>
+</ul>
+</div>
+
+
+                            </div>
+                            <div id="Verifier.averify" class="classattr">
+                                <div class="attr function">
+                    <div class="decorator decorator-staticmethod">@staticmethod</div>
+
+        <span class="def">async def</span>
+        <span class="name">averify</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">cryptography</span><span class="o">.</span><span class="n">hazmat</span><span class="o">.</span><span class="n">primitives</span><span class="o">.</span><span class="n">asymmetric</span><span class="o">.</span><span class="n">ed25519</span><span class="o">.</span><span class="n">Ed25519PublicKey</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="o">**</span><span class="n">options</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n"><a href="#VerifyOutcome">VerifyOutcome</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Verifier.averify"></a>
+    
+            <div class="docstring"><p><code><a href="#Verifier.verify">Verifier.verify()</a></code> for async code: the same checks, with the
+same arguments, run on a worker thread so DID document and status
+list fetches never hold up the event loop.</p>
+
+<p>A <code>did_log_fetcher</code> may be a plain or an <code>async</code> function; an
+async one runs on the caller's event loop.</p>
+
+<h6 id="example">Example:</h6>
+
+<blockquote>
+  <div class="pdoc-code codehilite">
+<pre><span></span><code><span class="gp">&gt;&gt;&gt; </span><span class="n">valid</span><span class="p">,</span> <span class="n">passport</span> <span class="o">=</span> <span class="k">await</span> <span class="n"><a href="#Verifier.averify">Verifier.averify</a></span><span class="p">(</span><span class="n">credential</span><span class="p">)</span>
+</code></pre>
+  </div>
+</blockquote>
+</div>
+
+
+                            </div>
+                            <div id="Verifier.acheck_vouch_credential" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">async def</span>
+        <span class="name">acheck_vouch_credential</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="o">**</span><span class="n">options</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n"><a href="#VerifyOutcome">VerifyOutcome</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Verifier.acheck_vouch_credential"></a>
+    
+            <div class="docstring"><p><code><a href="#Verifier.check_vouch_credential">check_vouch_credential()</a></code> for async code: the same checks
+with this verifier's settings, run on a worker thread. An <code>async</code>
+<code>did_log_fetcher</code> given to this verifier runs on the caller's event
+loop.</p>
+</div>
+
+
+                            </div>
+                            <div id="Verifier.check_vouch_credential" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">check_vouch_credential</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">trusted_roots</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa44_public_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">expected_resource</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">check_status</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">replay_store</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">bool</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">max_depth</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">did_webvh_record</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_pinned_did_key</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">slhdsa128_public_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#VerifyOutcome">VerifyOutcome</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Verifier.check_vouch_credential"></a>
+    
+            <div class="docstring"><p>Verify a W3C Vouch Credential, finding the issuer's key from this
+verifier's trusted roots, did:key, or (when allowed) the issuer's
+did:web document or the latest state of its did:webvh log, using the
+verificationMethod each proof names.</p>
+
+<p>For a post-quantum proof the ML-DSA-44 key comes from
+<code>mldsa44_public_key</code> or the issuer's DID document; a did:key issuer
+has none, so its post-quantum credential is refused. When the issuer's
+DID document publishes an ML-DSA-44 key, its credentials must carry
+the post-quantum proof.</p>
+
+<p>Delegation-chain grant issuers resolve through <code>key_resolver</code> when
+given, otherwise through this verifier's trusted roots and DID
+resolution. The chain's trusted starting points are <code>trusted_roots</code>,
+else this verifier's trusted roots.</p>
+
+<p>Other options default to this verifier's settings; see
+<code><a href="#Verifier.verify">Verifier.verify()</a></code>. <code>did_webvh_record</code> replaces this verifier's
+record of the highest did:webvh versions seen for this one call (False
+keeps none).</p>
+</div>
+
+
+                            </div>
+                </section>
+                <section id="REASON_UNPINNED_DID_KEY">
+                    <div class="attr variable">
+            <span class="name">REASON_UNPINNED_DID_KEY</span>        =
+<input id="REASON_UNPINNED_DID_KEY-view-value" class="view-value-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
+            <label class="view-value-button pdoc-button" for="REASON_UNPINNED_DID_KEY-view-value"></label><span class="default_value">&#39;the issuer is a did:key that was not pinned or listed: pass its key, or list its DID in the trusted roots&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#REASON_UNPINNED_DID_KEY"></a>
+    
+    
+
+                </section>
+                <section id="verify">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">verify</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">cryptography</span><span class="o">.</span><span class="n">hazmat</span><span class="o">.</span><span class="n">primitives</span><span class="o">.</span><span class="n">asymmetric</span><span class="o">.</span><span class="n">ed25519</span><span class="o">.</span><span class="n">Ed25519PublicKey</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">allow_did_resolution</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">trusted_roots</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa44_public_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">expected_resource</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">check_status</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">replay_store</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">status_fetch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">max_depth</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">mldsa44_key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">max_replay_window</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="mi">43200</span>,</span><span class="param">	<span class="n">fetch_budget_seconds</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">20.0</span>,</span><span class="param">	<span class="n">did_webvh_record</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">did_log_fetcher</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">policy</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_pinned_did_key</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">slhdsa128_public_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_suites</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">slhdsa128_key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#VerifyOutcome">VerifyOutcome</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#verify"></a>
+    
+            <div class="docstring"><p>Verify a Vouch Credential in one line.</p>
+
+<p>The receiving-side counterpart to <code><a href="../vouch.html#sign_tools">vouch.sign_tools</a></code> / <code><a href="../vouch.html#sign_intent">vouch.sign_intent</a></code>::</p>
+
+<pre><code>ok, passport = <a href="#verify">vouch.verify</a>(credential)
+ok, passport = <a href="#verify">vouch.verify</a>(credential, trusted_roots=["yourcompany.com"])
+</code></pre>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>credential:</strong>  a Vouch Credential dict or JSON string. If <code>None</code>, verifies
+the credential most recently signed in this execution context
+(<code><a href="../vouch.html#current_credential">vouch.current_credential()</a></code>) - handy right after a protected call.</li>
+<li><strong>public_key:</strong>  an optional Multikey/JWK/<code>Ed25519PublicKey</code> for OFFLINE
+verification. If omitted, the issuer's key is found from its DID
+(did:key offline, when pinned or listed; did:web through its DID
+document; did:webvh through its verified log). A key given here
+is used as it is: for a did:web or other non-did:key issuer it is not
+checked against the issuer's DID document, so a credential that names
+any issuer verifies under it. The caller is responsible for trusting
+the key, so pass it only when you know it is that issuer's key (and
+never pass on a key that came with the credential or from the party
+presenting it). For a did:key issuer it must be the key the DID
+encodes.</li>
+<li><strong>allow_did_resolution:</strong>  set <code>False</code> to forbid network DID resolution
+(offline-only).</li>
+<li><strong>key_resolver:</strong>  see <code><a href="#Verifier.verify">Verifier.verify()</a></code>; used for the delegation chain.</li>
+<li><strong>trusted_roots:</strong>  the trusted starting points of a delegation chain (a bare
+domain means its did:web). When omitted there are none, and a chained
+credential is refused.</li>
+<li><strong>mldsa44_public_key:</strong>  the issuer's ML-DSA-44 key for a post-quantum proof
+(raw bytes or Multikey). Without it, a did:web issuer's DID document
+(or a did:webvh issuer's latest state) is consulted.</li>
+<li><strong>did_webvh_record:</strong>  the record of the highest version seen of each
+did:webvh issuer, so a log served later rolled back or forked is
+refused: by default <code><a href="did/webvh.html#DEFAULT_RECORD">vouch.did.webvh.DEFAULT_RECORD</a></code>, or your own,
+or False for none.</li>
+<li><strong>did_log_fetcher:</strong>  optional <code>url -&gt; bytes</code> that gets did:webvh logs
+instead of the built-in HTTPS fetch (for example a local copy). The
+log is checked in full either way.</li>
+<li><strong>replay_store:</strong>  Vouch Protocol remembers every short-lived credential
+(valid 12 hours or less) it accepts until it expires, so the same
+credential can never be used twice. By default
+the store is in memory, shared with <code><a href="#Verifier.verify">Verifier.verify</a></code> in this process;
+if you run more than one server, give them one shared store (for
+example <code><a href="replay.html#RedisNonceTracker">vouch.replay.RedisNonceTracker</a></code>). False turns it off.</li>
+<li>now, expected_resource, check_status, require_post_quantum,</li>
+<li>status_fetch, max_depth, clock_skew_seconds, mldsa44_key_resolver,</li>
+<li><strong>max_replay_window, fetch_budget_seconds:</strong>  see <code><a href="#Verifier.verify">Verifier.verify()</a></code>;</li>
+<li>every one is passed through.</li>
+<li><strong>policy:</strong>  a <code><a href="../vouch.html#Policy">vouch.policy.Policy</a></code>, a policy file path or a policy
+dict. Its <code>trust</code>, <code>credential</code>, <code>checks</code> and <code>network</code>
+sections then apply too (see <code>_policy_options()</code>): the issuer
+must be one the policy trusts, the credential must fit its size,
+lifetime, resource and chain rules, and its clock skew, post-quantum,
+status, DID resolution, fetch budget and replay store settings are
+used. Arguments given here still apply where they are stricter.
+Without a policy, <code><a href="#verify">verify</a></code> uses only its arguments. A policy that
+names the issuer (or sets <code>allowAnyIssuer</code>) pins a did:key issuer.</li>
+<li><strong>require_pinned_did_key:</strong>  a did:key issuer is accepted only when its key
+is passed, or <code>key_resolver</code> or <code>trusted_roots</code> names it (default
+True). Anyone can make a did:key, so pass False only when your own
+code decides which issuers to trust after this call.</li>
+</ul>
+
+<h6 id="returns">Returns:</h6>
+
+<blockquote>
+  <p><code>(is_valid, CredentialPassport | None)</code>, with <code>.reason</code> when not
+  valid.</p>
+</blockquote>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong><a href="../vouch.html#PolicyError">vouch.exceptions.PolicyError</a>:</strong>  <code>policy</code> is a path or dict that does
+not load.</li>
+</ul>
+
+<h6 id="example">Example:</h6>
+
+<blockquote>
+  <div class="pdoc-code codehilite">
+<pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">vouch</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">vouch</span><span class="w"> </span><span class="kn">import</span> <span class="n">Agent</span>
+
+<span class="n">agent</span> <span class="o">=</span> <span class="n">Agent</span><span class="p">(</span><span class="n">persist</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+<span class="n">credential</span> <span class="o">=</span> <span class="n">agent</span><span class="o">.</span><span class="n">sign</span><span class="p">(</span><span class="n">action</span><span class="o">=</span><span class="s2">"read"</span><span class="p">,</span> <span class="n">target</span><span class="o">=</span><span class="s2">"reports-api"</span><span class="p">,</span> <span class="n">resource</span><span class="o">=</span><span class="s2">"reports/q3"</span><span class="p">)</span>
+<span class="n">ok</span><span class="p">,</span> <span class="n">passport</span> <span class="o">=</span> <span class="n"><a href="#verify">vouch.verify</a></span><span class="p">(</span><span class="n">credential</span><span class="p">,</span> <span class="n">agent</span><span class="o">.</span><span class="n">public_key_jwk</span><span class="p">)</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">ok</span><span class="p">,</span> <span class="n">passport</span><span class="o">.</span><span class="n">iss</span> <span class="o">==</span> <span class="n">agent</span><span class="o">.</span><span class="n">did</span><span class="p">)</span>  <span class="c1"># True True</span>
+</code></pre>
+  </div>
+</blockquote>
+</div>
+
+
+                </section>
+                <section id="REASON_POLICY_UNTRUSTED_ISSUER">
+                    <div class="attr variable">
+            <span class="name">REASON_POLICY_UNTRUSTED_ISSUER</span>        =
+<span class="default_value">&#39;the policy does not trust this issuer&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#REASON_POLICY_UNTRUSTED_ISSUER"></a>
+    
+    
+
+                </section>
+                <section id="REASON_POLICY_TOO_LARGE">
+                    <div class="attr variable">
+            <span class="name">REASON_POLICY_TOO_LARGE</span>        =
+<span class="default_value">&#39;credential too large&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#REASON_POLICY_TOO_LARGE"></a>
+    
+    
+
+                </section>
+                <section id="REASON_POLICY_KEY_NOT_PINNED">
+                    <div class="attr variable">
+            <span class="name">REASON_POLICY_KEY_NOT_PINNED</span>        =
+<span class="default_value">&#39;the public key given is not the key the policy pins for this issuer&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#REASON_POLICY_KEY_NOT_PINNED"></a>
+    
+    
+
+                </section>
+                <section id="REASON_POLICY_LIFETIME">
+                    <div class="attr variable">
+            <span class="name">REASON_POLICY_LIFETIME</span>        =
+<span class="default_value">&#34;credential lifetime is longer than the policy&#39;s credential.maxLifetime&#34;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#REASON_POLICY_LIFETIME"></a>
+    
+    
+
+                </section>
+                <section id="REASON_POLICY_NO_RESOURCE">
+                    <div class="attr variable">
+            <span class="name">REASON_POLICY_NO_RESOURCE</span>        =
+<span class="default_value">&#39;intent.resource is empty or unspecified (checks.requireResource)&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#REASON_POLICY_NO_RESOURCE"></a>
+    
+    
+
+                </section>
+                <section id="REASON_POLICY_CHAIN_REQUIRED">
+                    <div class="attr variable">
+            <span class="name">REASON_POLICY_CHAIN_REQUIRED</span>        =
+<span class="default_value">&#39;delegation chain required&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#REASON_POLICY_CHAIN_REQUIRED"></a>
+    
+    
+
+                </section>
+                <section id="verify_delegation_chain">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">verify_delegation_chain</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">trusted_roots</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">mldsa44_key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">allow_did_resolution</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">max_depth</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">did_webvh_record</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">did_log_fetcher</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">slhdsa128_key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#verify_delegation_chain"></a>
+    
+            <div class="docstring"><p>Verify a credential's embedded <code>delegationChain</code>. Returns None when the
+chain is valid (or absent), otherwise a stable reason code.</p>
+
+<p>First, before any signature is checked:</p>
+
+<ul>
+<li>the credential's own binding fields: a present
+delegationChain is a list (null, {}, "", 0 or
+false is malformed), a present parentGrantDigest
+is a string, and the credential does not carry a
+digest together with a non-empty delegationChain
+(<code>binding_fields_problem</code> in the <code><a href="delegation/grants.html">vouch.delegation.grants</a></code> module)    -> malformed_delegation</li>
+<li>the chain is encoded no larger than 1 MiB (and no
+longer than <code>max_depth</code> links, when given; there
+is no fixed depth limit)                        -> verifier_budget_exceeded</li>
+<li>trusted starting points are known: <code>trusted_roots</code>
+-> untrusted_principal</li>
+<li>from the link fields alone: each link's issuer is
+the previous link's subject, the last subject is
+the credential's issuer                         -> delegation_subject_issuer_mismatch
+and the first issuer is a trusted root          -> untrusted_principal</li>
+<li>when every link carries its grant as an object,
+each grant is bound to the grant before it
+(<code>chain_binding_problem</code> in the <code><a href="delegation/grants.html">vouch.delegation.grants</a></code> module): the
+first grant is a root grant, and every later
+grant carries the digest of the grant before it
+(<code>parentGrantDigest</code>) or embeds a chain equal to
+the links before it                             -> delegation_parent_mismatch
+(a binding field of the wrong type, both
+bindings on one grant, or no JCS form           -> malformed_delegation)</li>
+</ul>
+
+<p>Each link embeds the signed grant it was derived from (<code>parentCredential</code>).
+For every link, in order (first failure wins):</p>
+
+<ul>
+<li>the link carries a signed grant              -> delegation_link_unsigned</li>
+<li>the grant's issuer is the link's issuer      -> delegation_link_issuer_mismatch</li>
+<li>the issuer's key resolves                    -> delegation_issuer_key_unresolved</li>
+<li>every proof on the grant is the issuer's, for
+assertionMethod, and its eddsa-jcs-2022 proof
+verifies; with <code>require_post_quantum</code> (or
+when the grant issuer's DID document publishes
+an ML-DSA-44 key) its post-quantum proof too  -> delegation_signature_invalid</li>
+<li><code>parentProofValue</code>, if present, binds to it  -> delegation_link_tampered</li>
+<li>the grant names a delegatee ...              -> delegation_no_delegatee
+... who is the link's subject                -> delegation_subject_mismatch</li>
+<li>the grant is inside its validity window      -> delegation_expired /
+delegation_not_yet_valid</li>
+</ul>
+
+<h6 id="then-across-the-chain">Then across the chain:</h6>
+
+<blockquote>
+  <ul>
+  <li>each link's subject is the next link's issuer, and the last link's
+  subject is the credential's issuer          -> delegation_subject_issuer_mismatch</li>
+  <li>the root issuer is one of the trusted roots -> untrusted_principal</li>
+  <li>no step is broader than its parent on action, target, resource, time,
+  rate, or policy (<code><a href="delegation/attenuation.html#non_expansion">vouch.delegation.attenuation.non_expansion</a></code>; the leaf credential
+  is the last step)                           -> scope_exceeds_parent:<dimension></li>
+  </ul>
+</blockquote>
+
+<p>Keys resolve from <code>trusted_roots</code> (when it is a <code>{did: key}</code> map), then
+<code>key_resolver</code>, then <code>did:key</code> (offline), then (with
+<code>allow_did_resolution</code>) the did:web or did:webvh document's assertionMethod
+key that the grant's proof names. A did:webvh log is checked against
+<code>did_webvh_record</code> (by default <code><a href="did/webvh.html#DEFAULT_RECORD">vouch.did.webvh.DEFAULT_RECORD</a></code>; False for
+none) and fetched with <code>did_log_fetcher</code> when one is given. Revocation is
+not checked here; the full verifier checks a grant's credentialStatus with
+the credential's.</p>
+</div>
+
+
+                </section>
+    </main>
+</body>
+</html>
