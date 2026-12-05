@@ -507,6 +507,26 @@ def _quiet_plaintext_log() -> Iterator[None]:
         target.removeFilter(notice)
 
 
+def _unattended_passphrase(args: argparse.Namespace) -> Optional[str]:
+    """The passphrase for a new identity saved without questions (--yes, or no
+    terminal): VOUCH_KEY_PASSPHRASE when it is set, so an unattended run can
+    still save the key encrypted; None (plain text, owner-only file) with
+    --no-passphrase or when it is not set."""
+    if getattr(args, "no_passphrase", False):
+        return None
+    return passphrase_from_env()
+
+
+def _asks_for_passphrase(args: argparse.Namespace) -> bool:
+    """Whether to ask for a passphrase at the terminal: not with --yes or
+    --no-passphrase, and never without a terminal, so nothing hangs."""
+    return not (
+        getattr(args, "yes", False)
+        or getattr(args, "no_passphrase", False)
+        or not sys.stdin.isatty()
+    )
+
+
 def _save_new_identity(
     km: KeyManager, keys: KeyPair, args: argparse.Namespace, out
 ) -> Tuple[bool, bool]:
@@ -517,10 +537,10 @@ def _save_new_identity(
     Raises:
       IdentityExistsError: another program saved this identity a moment ago.
     """
-    # Non-interactive when --yes is passed or stdin is not a TTY (CI, pipes),
-    # so `vouch init` never hangs waiting for a passphrase.
-    passphrase = None
-    if not (getattr(args, "yes", False) or not sys.stdin.isatty()):
+    # No questions with --yes, --no-passphrase or no terminal (CI, pipes), so
+    # `vouch init` never hangs; VOUCH_KEY_PASSPHRASE still encrypts the key.
+    passphrase = _unattended_passphrase(args)
+    if _asks_for_passphrase(args):
         print("\n🔐 Secure Storage", file=out)
         try:
             passphrase = getpass.getpass(
@@ -744,9 +764,8 @@ def _init_webvh(args: argparse.Namespace) -> int:
     did, log = did_webvh.create_log(keys, domain, path)
     keys.did = did
 
-    non_interactive = args.yes or not sys.stdin.isatty()
-    if non_interactive:
-        passphrase = None
+    if not _asks_for_passphrase(args):
+        passphrase = _unattended_passphrase(args)
     else:
         print("\n🔐 Secure Storage")
         passphrase = getpass.getpass(
@@ -2276,9 +2295,8 @@ def cmd_root_init(args: argparse.Namespace) -> int:
 
     # Non-interactive when --yes is passed or stdin is not a TTY (CI, pipes), so
     # the command never hangs waiting for a passphrase.
-    non_interactive = getattr(args, "yes", False) or not sys.stdin.isatty()
-    if non_interactive:
-        passphrase = None
+    if not _asks_for_passphrase(args):
+        passphrase = _unattended_passphrase(args)
     else:
         print("\nSecure storage")
         try:
@@ -2496,9 +2514,8 @@ def cmd_agent_enroll(args: argparse.Namespace) -> int:
             return 1
 
         km = KeyManager()
-        non_interactive = getattr(args, "yes", False) or not sys.stdin.isatty()
-        if non_interactive:
-            passphrase = None
+        if not _asks_for_passphrase(args):
+            passphrase = _unattended_passphrase(args)
         else:
             try:
                 passphrase = getpass.getpass(
@@ -4011,7 +4028,16 @@ def main(argv: "list[str] | None" = None) -> int:
         "--yes",
         "-y",
         action="store_true",
-        help="Non-interactive: save the identity without prompting for a passphrase",
+        help="Non-interactive: ask no questions. The key is encrypted with VOUCH_KEY_PASSPHRASE when it is set, else saved without a passphrase",
+    )
+    p_init.add_argument(
+        "--no-passphrase",
+        action="store_true",
+        help=(
+            "Save the key without a passphrase and without asking (plain text, readable only "
+            "by you). Without this flag, --yes saves the key encrypted when VOUCH_KEY_PASSPHRASE "
+            "is set"
+        ),
     )
 
     # whoami: the DID the CLI signs as
@@ -4388,7 +4414,16 @@ def main(argv: "list[str] | None" = None) -> int:
         "--yes",
         "-y",
         action="store_true",
-        help="Non-interactive: save the root without prompting for a passphrase",
+        help="Non-interactive: ask no questions. The key is encrypted with VOUCH_KEY_PASSPHRASE when it is set, else saved without a passphrase",
+    )
+    p_root_init.add_argument(
+        "--no-passphrase",
+        action="store_true",
+        help=(
+            "Save the key without a passphrase and without asking (plain text, readable only "
+            "by you). Without this flag, --yes saves the key encrypted when VOUCH_KEY_PASSPHRASE "
+            "is set"
+        ),
     )
 
     # root recognize

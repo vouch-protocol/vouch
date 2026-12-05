@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Proofs carry the document's `@context` as eddsa-jcs-2022 describes. Every Data Integrity proof Vouch Protocol signs (eddsa-jcs-2022, mldsa44-jcs-2024 and slhdsa128-jcs-2024, each member of a proof set included) holds a copy of the credential's `@context`. The signature is the same with or without it, and proofs signed before this release keep verifying.
 - An escrow receipt and a pacing record may carry a proof `@context` that is an exact copy of their own.
 - New helpers name a signer's key and check a proof's key name in one place: `signerMethod` and `proofNamesIssuer` in the core's proof rules, `data_integrity.signer_verification_method` and `data_integrity.proof_names_issuer` in Python, `signerVerificationMethod` and `proofNamesIssuer` in TypeScript, `signer.SignerVerificationMethod` and `signer.ProofNamesIssuer` in Go.
+- `vouch init --yes` (and any run without a terminal) encrypts the new key with `VOUCH_KEY_PASSPHRASE` when it is set, so an unattended setup can save the key locked. `--no-passphrase` saves it without a passphrase and without asking, at a terminal too. The same holds for `vouch root init` and `vouch agent enroll`.
 
 ### Security-relevant behaviour
 
