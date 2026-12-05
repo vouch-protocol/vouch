@@ -12,6 +12,20 @@ name: Developer reference
 on:
   push:
     branches: [main]
+    paths:
+      - 'vouch/**'
+      - 'schemas/**'
+      - 'scripts/reference/**'
+      - 'go-sidecar/**'
+      - 'packages/sdk-ts/**'
+      - 'sdks/**'
+      - 'core/vouch-core/src/**'
+      - 'test-vectors/**'
+      - 'tests/policy_files/**'
+      - 'tests/test_reference.py'
+      - 'tests/test_first_run_doc_snippets.py'
+      - 'website/src/app/reference/**'
+      - '.github/workflows/reference.yml'
   pull_request:
     branches: [main]
     paths:
@@ -31,6 +45,13 @@ on:
 
 permissions:
   contents: read
+
+# A newer push to the same pull request cancels the older run, so stale
+# checks do not hold runners. Other runs each get their own group, so runs
+# on main and on tags are never cancelled or dropped.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   reference:

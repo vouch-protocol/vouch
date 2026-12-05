@@ -4,6 +4,13 @@ on:
   pull_request:
     branches: [main]
 
+# A newer push to the same pull request cancels the older run, so stale
+# checks do not hold runners. Other runs each get their own group, so runs
+# on main and on tags are never cancelled or dropped.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   dco:
     name: DCO Sign-off Check
