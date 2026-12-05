@@ -44,6 +44,7 @@ such credentials again as a proof set.
 {
     "proof": [
         {
+            "@context": ["https://www.w3.org/ns/credentials/v2", "https://vouch-protocol.com/contexts/v1"],
             "type": "DataIntegrityProof",
             "cryptosuite": "eddsa-jcs-2022",
             "verificationMethod": "did:web:agent.example.com#key-1",
@@ -52,6 +53,7 @@ such credentials again as a proof set.
             "proofValue": "z..."
         },
         {
+            "@context": ["https://www.w3.org/ns/credentials/v2", "https://vouch-protocol.com/contexts/v1"],
             "type": "DataIntegrityProof",
             "cryptosuite": "mldsa44-jcs-2024",
             "verificationMethod": "did:web:agent.example.com#key-2",
@@ -107,8 +109,9 @@ Publish both keys side-by-side:
 The Ed25519 key is written as a JsonWebKey2020 method with its JWK, and the
 ML-DSA-44 key as a Multikey (base58btc, `z`). The ML-DSA-44 key
 carries the registered multicodec `mldsa-44-pub` (`0x1210`), so its Multikey
-starts with `z4sd`. The SDKs sign the Ed25519 proof as `#key-1` and the
-ML-DSA-44 proof as `#key-2`. The Vouch Protocol `multikey` modules handle
+starts with `z4sd`. The SDKs sign the Ed25519 proof as `#key-1` (a did:key
+names it by its key value, `did:key:z6Mk...#z6Mk...`) and the ML-DSA-44 proof
+as `#key-2`. The Vouch Protocol `multikey` modules handle
 encoding and decoding. Note that the multibase used for a Multikey and the
 multibase used for a `proofValue` are set by different specifications, so the
 ML-DSA-44 key is `z`-prefixed while the ML-DSA-44 proof value is `u`-prefixed.

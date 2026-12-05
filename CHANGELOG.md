@@ -5,6 +5,20 @@ All notable changes to Vouch Protocol will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.3.0] - 2026-12-06
+
+### Changed
+
+- did:key credentials name their key the way the did:key method does. A proof signed by a did:key identity names its key as `did:key:<key>#<key>`, with the key value as the fragment, in every SDK (Python, TypeScript, Go, .NET, JVM, Swift and the Rust core). did:web and did:webvh signers keep `#key-1`, and post-quantum proofs keep `#key-2` (ML-DSA-44) and `#key-3` (SLH-DSA). Key files keep their format.
+- Proofs carry the document's `@context` as eddsa-jcs-2022 describes. Every Data Integrity proof Vouch Protocol signs (eddsa-jcs-2022, mldsa44-jcs-2024 and slhdsa128-jcs-2024, each member of a proof set included) holds a copy of the credential's `@context`. The signature is the same with or without it, and proofs signed before this release keep verifying.
+- An escrow receipt and a pacing record may carry a proof `@context` that is an exact copy of their own.
+- New helpers name a signer's key and check a proof's key name in one place: `signerMethod` and `proofNamesIssuer` in the core's proof rules, `data_integrity.signer_verification_method` and `data_integrity.proof_names_issuer` in Python, `signerVerificationMethod` and `proofNamesIssuer` in TypeScript, `signer.SignerVerificationMethod` and `signer.ProofNamesIssuer` in Go.
+
+### Security-relevant behaviour
+
+- An Ed25519 proof by a did:key issuer is accepted only when it names `did:key:<key>#<key>` or the earlier `did:key:<key>#key-1`. A proof that names another key's value, any other label, or no fragment is refused.
+- A proof that carries an `@context` is accepted only when the document's `@context` starts with every value of the proof's, in the same order; any other proof `@context` is refused. The proof configuration is then hashed with the proof's `@context`.
+
 ## [4.2.3] - 2026-12-05
 
 ### Changed

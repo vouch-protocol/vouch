@@ -4,7 +4,7 @@
       "id": "dotnet",
       "name": ".NET",
       "package": "VouchProtocol.Core",
-      "version": "4.2.0",
+      "version": "4.3.0",
       "install": "dotnet add package VouchProtocol.Core",
       "registry": "https://www.nuget.org/packages/VouchProtocol.Core",
       "source": "sdks/dotnet/VouchCore",
@@ -297,6 +297,10 @@
             {
               "signature": "public static string? PublicKeyForIssuer(string? issuer)",
               "summary": "Resolve the Ed25519 public key (base64) for a did:key issuer. Returns null for non-did:key issuers, which need an explicit key or a DID-document lookup."
+            },
+            {
+              "signature": "public static string SignerMethod(string did)",
+              "summary": "The verificationMethod an Ed25519 proof by did names: a did:key names its key the way the did:key method does, with the key value as the fragment; any other DID names its #key-1."
             }
           ],
           "file": "sdks/dotnet/VouchCore/VouchAgent.cs"
@@ -1178,14 +1182,14 @@
           "file": "sdks/dotnet/VouchCore/VouchRobotics.cs"
         }
       ],
-      "memberCount": 280,
+      "memberCount": 281,
       "undocumented": 15
     },
     {
       "id": "jvm",
       "name": "JVM (Java and Kotlin)",
       "package": "io.github.vouch-protocol:vouch-core",
-      "version": "4.2.0",
+      "version": "4.3.0",
       "install": "implementation(\"io.github.vouch-protocol:vouch-core\")",
       "registry": "https://central.sonatype.com/artifact/io.github.vouch-protocol/vouch-core",
       "source": "sdks/jvm",
@@ -1482,6 +1486,10 @@
             {
               "signature": "public static String publicKeyForIssuer(String issuer)",
               "summary": "Resolve the Ed25519 public key (base64) for a did:key issuer. Returns null for non-did:key issuers, which need an explicit key or DID-document lookup."
+            },
+            {
+              "signature": "public static String signerMethod(String did)",
+              "summary": "The verificationMethod an Ed25519 proof by `did` names: a did:key names its key the way the did:key method does, with the key value as the fragment (`did:key:<mb>#<mb>`); any other DID names `<did>#key-1`."
             },
             {
               "signature": "public static final class VouchAgentException extends RuntimeException",
@@ -2407,7 +2415,7 @@
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/VouchRobotics.java"
         }
       ],
-      "memberCount": 294,
+      "memberCount": 295,
       "undocumented": 16
     },
     {
@@ -2659,6 +2667,10 @@
             {
               "signature": "public static func publicKeyForIssuer(_ issuer: String?) -> Data?",
               "summary": "Resolve the Ed25519 public key for a did:key issuer. Returns nil for non-did:key issuers, which need an explicit key or a DID-document lookup."
+            },
+            {
+              "signature": "public static func signerMethod(_ did: String) -> String",
+              "summary": "The verificationMethod an Ed25519 proof by `did` names: a did:key names its key the way the did:key method does, with the key value as the fragment (`did:key:<mb>#<mb>`); any other DID names `<did>#key-1`."
             }
           ],
           "file": "sdks/swift/Sources/VouchCore/VouchAgent.swift"
@@ -3535,7 +3547,7 @@
           "file": "sdks/swift/Sources/VouchCore/VouchRobotics.swift"
         }
       ],
-      "memberCount": 267,
+      "memberCount": 268,
       "undocumented": 20
     }
   ]

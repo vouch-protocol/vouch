@@ -135,6 +135,23 @@ The proof is the signature, kept next to the JSON as a separate object. You can 
 Before signing, the JSON is written in one fixed form (JCS, RFC 8785): keys sorted, numbers formatted one way, no stray spaces. So the same data always gives the same bytes, and a credential signed in Python checks in TypeScript or Go with no conversion.`,
       },
       {
+        q: 'How does a did:key credential name its key?',
+        a: `The same way the did:key method does. A did:key holds one key, and the key value is also the key's name. So a proof signed by \`did:key:z6Mk...\` names its key as \`did:key:z6Mk...#z6Mk...\`, the key value after the \`#\`.
+
+did:web and did:webvh identities name the \`#key-1\` entry of their own DID document, as before. Post-quantum keys keep \`#key-2\` (ML-DSA-44) and \`#key-3\` (SLH-DSA).
+
+Credentials signed before 4.3.0 named a did:key as \`#key-1\`. They still verify. Any other name for a did:key, like another key's value or a made-up label, is refused.`,
+        helpLinks: [{ label: 'DIDs and keys', href: '/help/#did-management' }],
+        meta: 'Specification 5.5 and 6.1.2. Shipped in 4.3.0.',
+      },
+      {
+        q: 'Why does the proof carry its own @context?',
+        a: `Proofs carry the document's \`@context\` as eddsa-jcs-2022 describes. When Vouch Protocol signs a credential, it copies the credential's \`@context\` into the proof, so the proof is complete on its own. Every proof gets it, including each proof in a post-quantum proof set.
+
+The signature is the same with or without the copy, so proofs signed before 4.3.0, which have none, keep verifying. A proof whose \`@context\` the credential's own does not start with is refused.`,
+        meta: 'Specification 5.5 and 7.1. Shipped in 4.3.0.',
+      },
+      {
         q: 'What is the sidecar, and why keep the key away from the agent?',
         a: `An agent driven by a language model can be tricked by a prompt. If the private key sits anywhere the model can reach, a clever prompt can leak it.
 

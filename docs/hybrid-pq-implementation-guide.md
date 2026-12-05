@@ -159,6 +159,7 @@ cred, _ := s.SignHybrid(signer.SignOptions{
 {
  "proof": [
   {
+   "@context": ["https://www.w3.org/ns/credentials/v2", "https://vouch-protocol.com/contexts/v1"],
    "type": "DataIntegrityProof",
    "cryptosuite": "eddsa-jcs-2022",
    "verificationMethod": "did:web:agent.example.com#key-1",
@@ -167,6 +168,7 @@ cred, _ := s.SignHybrid(signer.SignOptions{
    "proofValue": "z..."
   },
   {
+   "@context": ["https://www.w3.org/ns/credentials/v2", "https://vouch-protocol.com/contexts/v1"],
    "type": "DataIntegrityProof",
    "cryptosuite": "mldsa44-jcs-2024",
    "verificationMethod": "did:web:agent.example.com#key-2",

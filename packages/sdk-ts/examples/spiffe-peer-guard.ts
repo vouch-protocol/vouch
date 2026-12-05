@@ -32,6 +32,7 @@ import {
   checkRequest,
   issueBinding,
   policyFromObject,
+  signerVerificationMethod,
 } from '../src';
 
 const DOMAIN = 'example.org';
@@ -71,7 +72,7 @@ async function main(): Promise<void> {
   // The agent, and the binding that ties it to its workload.
   const agent = await Agent.create(undefined, { persist: false, allowKeyExport: true });
   const privateKey = crypto.createPrivateKey({ key: JSON.parse(agent.privateKeyJwk()), format: 'jwk' });
-  const binding = issueBinding({ did: agent.did, verificationMethod: `${agent.did}#key-1`, privateKey }, AGENT_WORKLOAD);
+  const binding = issueBinding({ did: agent.did, verificationMethod: signerVerificationMethod(agent.did), privateKey }, AGENT_WORKLOAD);
 
   // The server's guard: only this agent, and only from its bound workload.
   const policy = policyFromObject(

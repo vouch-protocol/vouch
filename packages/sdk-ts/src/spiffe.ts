@@ -21,7 +21,7 @@
  * ```ts
  * import { SpiffeBindings, issueBinding, peerSpiffeIdFromSocket } from '@vouch-protocol-official/sdk';
  *
- * const binding = issueBinding({ did, verificationMethod: `${did}#key-1`, privateKey }, 'spiffe://example.org/ns/prod/sa/agent');
+ * const binding = issueBinding({ did, verificationMethod: signerVerificationMethod(did), privateKey }, 'spiffe://example.org/ns/prod/sa/agent');
  * const bindings = new SpiffeBindings([binding], { trustDomains: ['example.org'] });
  * // per request, on a tls server with requestCert: true and the bundle as `ca`
  * const peer = peerSpiffeIdFromSocket(req.socket, { bundles: { 'example.org': [bundlePem] } });
@@ -864,7 +864,7 @@ export interface VerifyBindingOptions {
  * const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
  * const did = 'did:web:agent.example.org';
  * const binding = issueBinding(
- *   { did, verificationMethod: `${did}#key-1`, privateKey },
+ *   { did, verificationMethod: signerVerificationMethod(did), privateKey },
  *   'spiffe://example.org/agents/billing',
  * );
  * const check = verifyBinding(binding, { publicKey, trustDomains: ['example.org'] });
@@ -946,7 +946,7 @@ interface Kept {
  * const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
  * const did = 'did:web:agent.example.org';
  * const binding = issueBinding(
- *   { did, verificationMethod: `${did}#key-1`, privateKey },
+ *   { did, verificationMethod: signerVerificationMethod(did), privateKey },
  *   'spiffe://example.org/agents/billing',
  * );
  * const bindings = new SpiffeBindings([binding], {

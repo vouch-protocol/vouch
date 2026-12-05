@@ -168,6 +168,7 @@ Response (`200 OK`):
         "intent": {...}
     },
     "proof": {
+        "@context": ["https://www.w3.org/ns/credentials/v2", "https://vouch-protocol.com/contexts/v1"],
         "type": "DataIntegrityProof",
         "cryptosuite": "eddsa-jcs-2022",
         "verificationMethod": "did:web:agent.example.com#key-1",
@@ -384,7 +385,7 @@ runs as, with the same binding credential and reason codes as Python:
 
 ```go
 facts, err := spiffe.FetchX509(ctx, "", time.Now())
-binding, err := spiffe.IssueBinding(did, did+"#key-1", key, facts, spiffe.IssueOptions{})
+binding, err := spiffe.IssueBinding(did, signer.SignerVerificationMethod(did), key, facts, spiffe.IssueOptions{})
 
 check, err := spiffe.NewBindings(bindings, spiffe.BindingsOptions{TrustDomains: []string{"example.org"}})
 guard, err := policy.Guard(signer.WithGuardPeerCheck(check))

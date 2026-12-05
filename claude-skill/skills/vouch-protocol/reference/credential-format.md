@@ -35,6 +35,10 @@ Data Integrity proof sibling. Human-readable; no opaque envelopes.
         "statusListCredential": "https://issuer.example/status/1"
     },
     "proof": {
+        "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+        ],
         "type": "DataIntegrityProof",
         "cryptosuite": "eddsa-jcs-2022",
         "verificationMethod": "did:web:agent.example.com#key-1",
@@ -107,6 +111,10 @@ You can add additional intent fields beyond these three (e.g.,
 
 ```json
 {
+    "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+    ],
     "type": "DataIntegrityProof",
     "cryptosuite": "eddsa-jcs-2022",
     "verificationMethod": "did:web:agent.example.com#key-1",
@@ -116,6 +124,11 @@ You can add additional intent fields beyond these three (e.g.,
 }
 ```
 
+- `@context`: a copy of the credential's `@context`. Proofs carry the
+  document's `@context` as eddsa-jcs-2022 describes, every proof of a proof set
+  included. A proof without it (signed before 4.3.0) keeps verifying. A proof
+  `@context` the credential's `@context` does not start with, value by value in
+  the same order, is refused.
 - `type`: always `DataIntegrityProof`
 - `cryptosuite`: `eddsa-jcs-2022` (default) or `mldsa44-jcs-2024` (post-quantum)
 - `verificationMethod`: the DID Document `verificationMethod` ID (DID + `#fragment`).
@@ -123,6 +136,11 @@ You can add additional intent fields beyond these three (e.g.,
   document's `id` must be that DID, the method's `controller` must be that DID,
   and the method must be listed under `assertionMethod`. The verifier uses the
   key this method names, never another key in the document.
+  did:key credentials name their key the way the did:key method does: the key
+  value is the fragment, `did:key:z6Mk...#z6Mk...`. A verifier also accepts the
+  earlier `did:key:z6Mk...#key-1` and refuses any other fragment (another key's
+  value, any other label) or none. Post-quantum proofs keep `#key-2`
+  (ML-DSA-44) and `#key-3` (SLH-DSA) for every DID method.
 - `proofPurpose`: `assertionMethod`. A verifier refuses any other purpose.
 - `created`: when the signature was made
 - `proofValue`: multibase-encoded signature
@@ -140,8 +158,9 @@ and both must verify for the credential to be accepted. See
 This is the `eddsa-jcs-2022` algorithm:
 
 1. Take the credential without its `proof`.
-2. Build the proof configuration: the proof options (type, cryptosuite,
-   verificationMethod, proofPurpose, created) plus the credential's `@context`.
+2. Build the proof options (type, cryptosuite, verificationMethod,
+   proofPurpose, created) and copy the credential's `@context` into them. The
+   proof configuration is those options; the attached proof carries them too.
 3. JCS-canonicalize both (RFC 8785).
 4. SHA-256 each one and join the two hashes, the proof configuration's first:
    64 bytes in all.

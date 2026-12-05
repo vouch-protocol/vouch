@@ -637,6 +637,18 @@ Randomness, the system clock, reading gzip status lists and transcendental math 
 
 All three are well-established DID methods. Vouch Protocol supports them natively.
 
+## How a proof names its key
+
+Every proof names the key that signed it in \`verificationMethod\`.
+
+- **did:key** credentials name their key the way the did:key method does: the key value is the fragment, so \`did:key:z6Mk...\` signs as \`did:key:z6Mk...#z6Mk...\`. Verifiers also accept \`#key-1\`, the name credentials signed before 4.3.0 used. Any other name for a did:key is refused.
+- **did:web** and **did:webvh** name the \`#key-1\` entry of their DID document.
+- Post-quantum proofs name \`#key-2\` (ML-DSA-44) and \`#key-3\` (SLH-DSA), for every DID method.
+
+Key files keep their format; only the name in the proof follows these rules.
+
+Proofs also carry the document's \`@context\`, as eddsa-jcs-2022 describes. The signer copies the credential's \`@context\` into each proof. Proofs signed before 4.3.0 have no copy and keep verifying.
+
 ## Key storage
 
 \`vouch init\` saves the identity as a file in \`~/.vouch/keys\`, locked with a passphrase when you give one. The \`vouch\` commands, \`vouch.sign_tools\`, and the sidecar all read that folder. In Python, \`Agent()\` keeps a new identity in memory unless a store is set; \`agent.save()\` writes it to the same \`~/.vouch/keys\` folder, so the CLI and the sidecars find it, and \`agent.save(password=...)\` locks it. For server deployments, use the cloud key helpers at \`vouch/keys/kms.py\`:
@@ -1056,6 +1068,7 @@ The credential's \`proof\` field is an array of two Data Integrity proofs:
 {
   "proof": [
     {
+      "@context": ["https://www.w3.org/ns/credentials/v2", "https://vouch-protocol.com/contexts/v1"],
       "type": "DataIntegrityProof",
       "cryptosuite": "eddsa-jcs-2022",
       "verificationMethod": "did:web:agent.example.com#key-1",
@@ -1063,6 +1076,7 @@ The credential's \`proof\` field is an array of two Data Integrity proofs:
       "proofValue": "z<base58btc(ed25519_sig)>"
     },
     {
+      "@context": ["https://www.w3.org/ns/credentials/v2", "https://vouch-protocol.com/contexts/v1"],
       "type": "DataIntegrityProof",
       "cryptosuite": "mldsa44-jcs-2024",
       "verificationMethod": "did:web:agent.example.com#key-2",
