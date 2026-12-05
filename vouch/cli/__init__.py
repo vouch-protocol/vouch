@@ -33,7 +33,12 @@ from vouch.delegation.grants import (
     SUB_GRANT_NOTE,
     is_grant_intent,
 )
-from vouch.verifier import REASON_NO_KEY, REASON_UNPINNED_DID_KEY, verify as resolve_and_verify
+from vouch.verifier import (
+    REASON_CHAIN_REQUIRED,
+    REASON_NO_KEY,
+    REASON_UNPINNED_DID_KEY,
+    verify as resolve_and_verify,
+)
 from vouch.keys import (
     MLDSA44,
     SLHDSA128,
@@ -243,6 +248,23 @@ def _refresh_key_file(
     return path, True
 
 
+#: Shown for delegation_chain_required: the verifier trusts other names, and
+#: this signer is not one of them and carries no grant from one.
+_NOT_TRUSTED_NO_GRANT = (
+    "the signer is not one of the names you trust, and it carries no grant from one"
+)
+
+
+def _home_short(path: str) -> str:
+    """Show a path under the home folder as ~/..., so a screen recording or a
+    pasted log does not reveal the home folder's name. The shell expands ~
+    back, so the export line still works as printed."""
+    home = os.path.expanduser("~")
+    if home and home != "~" and (path == home or path.startswith(home + os.sep)):
+        return "~" + path[len(home) :]
+    return path
+
+
 def _print_key_file_note(path: Optional[str], locked: bool, file=None) -> None:
     """How to point VOUCH_KEY (or the sidecar's --key) at this identity."""
     file = file or sys.stdout
@@ -253,8 +275,9 @@ def _print_key_file_note(path: Optional[str], locked: bool, file=None) -> None:
             file=file,
         )
     elif path:
-        print(f"🗝️  Key file: {path}", file=file)
-        print(f"   To sign as this identity anywhere: export VOUCH_KEY={path}", file=file)
+        shown = _home_short(path)
+        print(f"🗝️  Key file: {shown}", file=file)
+        print(f"   To sign as this identity anywhere: export VOUCH_KEY={shown}", file=file)
 
 
 def _keep_existing_identity(did: str, args: argparse.Namespace) -> int:
@@ -1436,15 +1459,26 @@ def cmd_delegate(args: argparse.Namespace) -> int:
     return 0
 
 
+class _CredentialFileError(ValueError):
+    """The argument named a credential file that is missing or empty."""
+
+
 def _read_credential_argument(token: str) -> str:
     """The credential text: the argument itself, or the contents of the file
-    it names (``vouch verify credential.json``)."""
-    if token.lstrip().startswith(("{", "[")) or not os.path.isfile(token):
+    it names (``vouch verify credential.json``).
+
+    An argument that is not JSON text is a file name, so a missing or empty
+    file is reported as that rather than as JSON that does not parse."""
+    if token.lstrip().startswith(("{", "[")):
         return token
+    if not os.path.isfile(token):
+        raise _CredentialFileError(f"file not found: {token}")
     with open(token, "r", encoding="utf-8") as f:
         text = f.read(_MAX_CREDENTIAL_FILE_BYTES + 1)
     if len(text) > _MAX_CREDENTIAL_FILE_BYTES:
         raise ValueError(f"{token} is too large to be a credential")
+    if not text.strip():
+        raise _CredentialFileError(f"the file is empty: {token}")
     return text
 
 
@@ -1592,6 +1626,9 @@ def cmd_verify(args: argparse.Namespace) -> int:
     try:
         try:
             credential = json.loads(_read_credential_argument(args.token))
+        except _CredentialFileError as e:
+            print(f"Error: {e}", file=sys.stderr)
+            return 1
         except (OSError, UnicodeDecodeError, ValueError) as e:
             print(f"Error: credential is not valid JSON: {e}", file=sys.stderr)
             return 1
@@ -1798,12 +1835,26 @@ def cmd_verify(args: argparse.Namespace) -> int:
 
         reason = getattr(outcome, "reason", None)
         if args.json:
-            print(json.dumps({"valid": False}))
+            # Same reason the plain output gives, so a script can tell a
+            # tampered credential from an expired one or an unnamed signer.
+            shown = reason or "verification_failed"
+            if reason == REASON_CHAIN_REQUIRED:
+                shown = _NOT_TRUSTED_NO_GRANT
+            refusal = {"valid": False, "reason": shown}
+            if issuer:
+                refusal["iss"] = issuer
+            print(json.dumps(refusal, indent=2))
             return 1
         print("❌ INVALID")
         chain_issuers = _chain_issuers(credential)
         if reason == REASON_NO_KEY:
             lines = _no_key_lines(issuer, "this credential", can_pass_key=True)
+        elif reason == REASON_CHAIN_REQUIRED:
+            lines = [
+                f"   Reason: {_NOT_TRUSTED_NO_GRANT}",
+                f"   To accept it, run `vouch trust {issuer}`",
+                f"   (or pass --trust {issuer} to trust it for this check only)",
+            ]
         elif reason == REASON_UNPINNED_DID_KEY:
             lines = [
                 f"   Reason: {reason}",

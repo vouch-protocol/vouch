@@ -4138,6 +4138,35 @@
       "languages": [
         "go"
       ]
+    },
+    {
+      "id": "cl-cli-verify-json-reason",
+      "source": "CHANGELOG.md",
+      "line": 12,
+      "text": "`vouch verify --json` says why a credential was refused: `{\"valid\": false, \"reason\": \"...\", \"iss\": \"...\"}`, with the same reason the plain output prints (for example \"the signature does not verify\" or \"the credential expired\").",
+      "tests": [
+        "tests/test_cli_verify_json_reason.py::test_an_unnamed_did_key_signer_is_refused_with_its_reason",
+        "tests/test_cli_verify_json_reason.py::test_a_tampered_credential_gives_a_different_reason",
+        "tests/test_cli_verify_json_reason.py::test_an_expired_credential_gives_its_own_reason",
+        "tests/test_cli_verify_json_reason.py::test_success_json_is_unchanged"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-cli-first-run-demo-script",
+      "source": "CHANGELOG.md",
+      "line": 16,
+      "text": "`demo/vouch_demo.sh` walks the first five minutes: an identity, a signed payment, a verifier on another machine that refuses until it trusts the agent, an edited amount, and another agent signing in the trusted agent's name.",
+      "tests": [
+        "tests/test_cli_verify.py::test_json_output",
+        "tests/test_verify_without_key.py::test_cli_verify_accepts_a_genuine_did_key_credential_once_its_did_is_trusted",
+        "tests/test_cli_verify_json_reason.py::test_a_second_unnamed_signer_gets_a_sentence_and_a_next_step"
+      ],
+      "languages": [
+        "python"
+      ]
     }
   ]
 }

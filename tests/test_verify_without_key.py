@@ -148,7 +148,8 @@ def test_cli_verify_without_key_rejects_a_credential_nobody_signed(capsys):
 def test_cli_verify_json_output_without_key_rejects_a_tampered_credential(capsys):
     code = cli.main(["verify", "--json", json.dumps(_tampered())])
     assert code == 1
-    assert json.loads(capsys.readouterr().out) == {"valid": False}
+    out = json.loads(capsys.readouterr().out)
+    assert out["valid"] is False and out["reason"]
 
 
 # ---------------------------------------------------------------------------

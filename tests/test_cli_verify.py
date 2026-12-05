@@ -215,7 +215,10 @@ def test_json_output(temp_keystore, no_network, capsys):
     assert result["key_source"] == "your local keystore"
 
     assert run_verify(tampered(credential), as_json=True) == 1
-    assert json.loads(capsys.readouterr().out) == {"valid": False}
+    refused = json.loads(capsys.readouterr().out)
+    assert refused["valid"] is False
+    assert refused["reason"] == "the signature does not verify"
+    assert refused["iss"] == keys.did
 
 
 @pytest.mark.parametrize("token", ["not json", "[]", '"a string"', "{}", '{"issuer": 7}'])

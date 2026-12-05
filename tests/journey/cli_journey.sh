@@ -6,7 +6,8 @@
 #   VOUCH_CLI="python -m vouch.cli" bash cli_journey.sh
 #   JOURNEY_SIDECAR=0 bash cli_journey.sh    # skip the sidecar download
 #
-# init, whoami, sign, verify, tamper refused, delegate, sign under the grant,
+# init, whoami, sign, verify, tamper refused, another machine refusing an
+# unnamed did:key until `vouch trust`, a forged signer, expiry, delegate, sign under the grant,
 # verify with the root trusted, out-of-grant refused, then `vouch sidecar`
 # downloads the release binary (checked against its SHA-256), runs it, signs
 # through it, and the CLI verifies what it signed. Exits 1 on the first
@@ -44,6 +45,29 @@ c["credentialSubject"]["intent"]["resource"] = "vendors/evil-corp"
 json.dump(c, open("tampered.json", "w"))
 PY
 if lead verify tampered.json; then fail "a tampered credential verified"; fi
+
+# The outreach walkthrough: a verifier on another machine, a forged signer,
+# and a credential that runs out.
+verifier() { VOUCH_DIR="$WORK/verifier" $VOUCH "$@"; }
+step "another machine refuses an unnamed did:key until it is trusted"
+if verifier verify cred.json > unnamed.log 2>&1; then fail "an unnamed did:key verified"; fi
+verifier trust "$LEAD_DID" > trust.log 2>&1 || { cat trust.log; fail "vouch trust"; }
+verifier verify cred.json || fail "the credential did not verify once its signer was trusted"
+if verifier verify tampered.json; then fail "a tampered credential verified on the other machine"; fi
+
+step "another agent signing in the trusted agent's name is refused"
+VOUCH_DIR="$WORK/impostor" $VOUCH init --yes > impostor-init.log 2>&1 || { cat impostor-init.log; fail "impostor vouch init"; }
+IMPOSTOR_DID=$(VOUCH_DIR="$WORK/impostor" $VOUCH whoami 2>/dev/null | grep -o 'did:[a-z]*:[A-Za-z0-9._:%-]*' | head -1)
+[ -n "$IMPOSTOR_DID" ] || fail "the impostor's whoami printed no DID"
+VOUCH_DIR="$WORK/impostor" $VOUCH sign --json "$INTENT" | sed "s/$IMPOSTOR_DID/$LEAD_DID/g" > forged.json || fail "impostor vouch sign"
+if verifier verify forged.json; then fail "a credential forged in the trusted agent's name verified"; fi
+
+step "a credential that has run out is refused"
+lead sign --json --valid-for 1s "$INTENT" > short.json || fail "vouch sign --valid-for 1s"
+verifier verify short.json || fail "a fresh short-lived credential did not verify"
+# Verifiers allow 30 seconds of clock difference, so wait past that.
+sleep 35
+if verifier verify short.json; then fail "an expired credential verified"; fi
 
 step "delegate to a second identity"
 helper init --yes > helper-init.log 2>&1 || { cat helper-init.log; fail "second vouch init"; }
