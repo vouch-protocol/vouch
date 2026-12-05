@@ -1,3 +1,5 @@
+#![cfg(feature = "std")]
+
 //! A raw ML-DSA-44 public key is read as the key whatever its first byte is.
 //! About one key in 256 begins with the byte `{`, which a key map also begins
 //! with; such a key must still verify its robot credentials.
