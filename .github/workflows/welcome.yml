@@ -2,13 +2,20 @@ name: Welcome
 
 # Greets first-time issue and pull request authors with a warm, practical
 # pointer to CONTRIBUTING, the dev setup, the DCO sign-off, and Discord.
-# Uses pull_request_target so the greeting can be posted on PRs from forks.
+#
+# Issues are greeted when they are opened. Pull requests are greeted by a
+# scheduled sweep of the open pull requests, because GitHub blocks
+# pull_request_target on public repositories by default and a pull_request
+# run from a fork cannot comment. The sweep reads pull request metadata only
+# and never checks out or runs pull request code. A hidden marker in the
+# greeting keeps each pull request from being greeted twice.
 
 on:
   issues:
     types: [opened]
-  pull_request_target:
-    types: [opened]
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
 
 permissions:
   issues: write
@@ -18,7 +25,7 @@ jobs:
   welcome:
     # Only greet outside contributors. Skip owners, members, and collaborators,
     # for whom there is no first interaction to greet.
-    if: ${{ !contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.pull_request.author_association || github.event.issue.author_association) }}
+    if: ${{ github.event_name == 'issues' && !contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.issue.author_association) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/first-interaction@v1
@@ -35,14 +42,46 @@ jobs:
             - Questions are always welcome in our [Discord](https://discord.gg/mMqx5cG9Y).
 
             Glad to have you here.
-          pr-message: |
-            Thanks for your first pull request, and welcome to Vouch Protocol. :tada:
 
-            Here is what happens next and how to keep things smooth:
+  welcome-pull-requests:
+    if: ${{ github.event_name != 'issues' && github.repository == 'vouch-protocol/vouch' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Greet first-time pull request authors
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cat > greeting.md <<'MSG'
+          <!-- vouch-welcome -->
+          Thanks for your first pull request, and welcome to Vouch Protocol. :tada:
 
-            - A maintainer will review shortly. CI runs automatically once a maintainer approves it for first-time contributors.
-            - Please make sure every commit carries a DCO sign-off (`git commit -s`). If CI flags it, run `git commit --amend -s` then `git push --force-with-lease`. Details are in [CONTRIBUTING](https://github.com/vouch-protocol/vouch/blob/main/CONTRIBUTING.md#dco-sign-off).
-            - New features should include tests. You can run the suite locally with `pytest tests/ -v`, or use the "Open in GitHub Codespaces" badge for a zero-setup environment.
-            - For future work, our [Claude skill](https://github.com/vouch-protocol/vouch/tree/main/claude-skill), [Custom GPT](https://github.com/vouch-protocol/vouch/tree/main/openai-gpt), and [Gemini Gem](https://github.com/vouch-protocol/vouch/tree/main/gemini-gem) can act as a Vouch-aware co-pilot.
+          Here is what happens next and how to keep things smooth:
 
-            Thank you for helping build the open standard for AI agent identity.
+          - A maintainer will review shortly. CI runs automatically once a maintainer approves it for first-time contributors.
+          - Please make sure every commit carries a DCO sign-off (`git commit -s`). If CI flags it, run `git commit --amend -s` then `git push --force-with-lease`. Details are in [CONTRIBUTING](https://github.com/vouch-protocol/vouch/blob/main/CONTRIBUTING.md#dco-sign-off).
+          - New features should include tests. You can run the suite locally with `pytest tests/ -v`, or use the "Open in GitHub Codespaces" badge for a zero-setup environment.
+          - For future work, our [Claude skill](https://github.com/vouch-protocol/vouch/tree/main/claude-skill), [Custom GPT](https://github.com/vouch-protocol/vouch/tree/main/openai-gpt), and [Gemini Gem](https://github.com/vouch-protocol/vouch/tree/main/gemini-gem) can act as a Vouch-aware co-pilot.
+
+          Thank you for helping build the open standard for AI agent identity.
+          MSG
+
+          # Open pull requests opened in the last 7 days by someone whose
+          # first contribution to this repository it is.
+          since=$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%SZ)
+          prs=$(gh api "repos/${REPO}/pulls?state=open&per_page=100" \
+            --jq ".[] | select(.created_at >= \"${since}\")
+                       | select(.author_association == \"FIRST_TIME_CONTRIBUTOR\" or .author_association == \"FIRST_TIMER\")
+                       | select(.user.type != \"Bot\")
+                       | .number")
+          for pr in $prs; do
+            greeted=$(gh api --paginate "repos/${REPO}/issues/${pr}/comments?per_page=100" \
+              --jq '[.[] | select(.body | contains("<!-- vouch-welcome -->"))] | length' \
+              | awk '{ n += $1 } END { print n + 0 }')
+            if [ "$greeted" -gt 0 ]; then
+              continue
+            fi
+            echo "Greeting pull request #${pr}"
+            gh pr comment "$pr" --repo "$REPO" --body-file greeting.md
+          done
