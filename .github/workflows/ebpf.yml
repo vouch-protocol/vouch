@@ -115,6 +115,9 @@ jobs:
     name: Kernel tests on the runner (sudo)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    # The runner's own kernel moves as GitHub updates its images, so this job
+    # reports without blocking; the virtual machine job above is the gate.
+    continue-on-error: true
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
