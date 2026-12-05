@@ -108,7 +108,7 @@ jobs:
 
       - name: Check every published page is on the current build
         run: |
-          rm -rf docs/_next
+          rm -rf docs/_next docs/reference/python docs/reference/typescript
           cp -r website/out/. docs/
           node website/scripts/check-pages.mjs docs
 
@@ -151,6 +151,9 @@ jobs:
           # The hashed build assets are replaced as a set, so bundles from
           # earlier builds do not pile up next to the current one.
           rm -rf docs/_next
+          # The API reference pages are replaced as a set too, so a page for
+          # a name the API no longer has is taken down.
+          rm -rf docs/reference/python docs/reference/typescript
           # Preserve the other files kept in docs/ (disclosures, specs, images).
           # Next.js output is merged on top (overwrites overlapping files).
           cp -r "$SITE/." docs/
