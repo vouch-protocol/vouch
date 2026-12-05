@@ -93,3 +93,44 @@ def test_paths_under_home_print_with_a_tilde(monkeypatch, tmp_path):
     assert cli._home_short(inside) == os.path.join("~", ".vouch", "keyfiles", "agent.json")
     assert cli._home_short("/elsewhere/agent.json") == "/elsewhere/agent.json"
     assert cli._home_short(str(tmp_path) + "x/agent.json") == str(tmp_path) + "x/agent.json"
+
+
+def test_a_second_unnamed_signer_gets_a_sentence_and_a_next_step(capsys, tmp_path, monkeypatch):
+    monkeypatch.setenv("VOUCH_DIR", str(tmp_path / "verifier"))
+    trusted = _signed()
+    assert cli.main(["trust", trusted["issuer"]]) == 0
+    capsys.readouterr()
+    impostor = _signed()
+
+    code = cli.main(["verify", json.dumps(impostor)])
+    out = capsys.readouterr().out
+    assert code == 1
+    assert "delegation_chain_required" not in out
+    assert "not one of the names you trust" in out
+    assert f"vouch trust {impostor['issuer']}" in out
+
+    code, refused = _verify_json([json.dumps(impostor)], capsys)
+    assert code == 1
+    assert refused["reason"] == cli._NOT_TRUSTED_NO_GRANT
+
+
+def test_a_missing_file_is_named(capsys, tmp_path):
+    missing = str(tmp_path / "forged.json")
+    assert cli.main(["verify", missing]) == 1
+    err = capsys.readouterr().err
+    assert f"file not found: {missing}" in err
+    assert "not valid JSON" not in err
+
+
+def test_an_empty_file_is_reported_as_empty(capsys, tmp_path):
+    empty = tmp_path / "empty.json"
+    empty.write_text("")
+    assert cli.main(["verify", str(empty)]) == 1
+    assert f"the file is empty: {empty}" in capsys.readouterr().err
+
+
+def test_a_file_with_bad_json_still_says_so(capsys, tmp_path):
+    bad = tmp_path / "bad.json"
+    bad.write_text("not json")
+    assert cli.main(["verify", str(bad)]) == 1
+    assert "not valid JSON" in capsys.readouterr().err
