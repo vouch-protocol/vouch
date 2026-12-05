@@ -1,6 +1,6 @@
 [package]
 name = "vouch-core-python"
-version = "4.1.0"
+version = "4.2.0"
 edition = "2021"
 authors = ["Ramprasad Anandam Gaddam"]
 description = "Vouch Protocol core for Python: the vouch._core extension module (PyO3) over the canonical vouch-core crate, so the Python SDK runs the same protocol rules as every other language."
@@ -13,7 +13,7 @@ name = "_core"
 crate-type = ["cdylib"]
 
 [dependencies]
-vouch-core = { path = "../vouch-core", version = "4.1.0" }
+vouch-core = { path = "../vouch-core", version = "4.2.0" }
 # abi3-py39: one wheel per platform covers CPython 3.9 and every later version.
 pyo3 = { version = "0.30", features = ["abi3-py39", "extension-module"] }
 # unbounded_depth: JCS of a value nested deeper than serde_json's default
