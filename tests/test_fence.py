@@ -2218,13 +2218,17 @@ def test_colour_output_of_common_tools_passes_unchanged(tmp_path, tool):
         (tmp_path / "run.sh").write_text("#!/bin/sh\n")
         (tmp_path / "run.sh").chmod(0o755)
         (tmp_path / "link").symlink_to("run.sh")
-        output = _tool_output(["ls", "-la", "--color=always"], tmp_path, {"LS_COLORS": "di=01;34:ln=01;36"})
+        output = _tool_output(
+            ["ls", "-la", "--color=always"], tmp_path, {"LS_COLORS": "di=01;34:ln=01;36"}
+        )
         assert b"\x1b[" in output
         # With --hyperlink, ls links each name to a file address: those
         # links are removed (the empty link that ends each one stays), and
         # the names and colours pass unchanged.
         linked = _tool_output(
-            ["ls", "-la", "--color=always", "--hyperlink=always"], tmp_path, {"LS_COLORS": "di=01;34:ln=01;36"}
+            ["ls", "-la", "--color=always", "--hyperlink=always"],
+            tmp_path,
+            {"LS_COLORS": "di=01;34:ln=01;36"},
         )
         assert b"\x1b]8;;file://" in linked
         import re
