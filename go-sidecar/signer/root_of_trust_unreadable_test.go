@@ -47,6 +47,13 @@ func TestAnUnreadableCredentialHasAMalformedProof(t *testing.T) {
 	for name, extra := range map[string]any{
 		"nested 501": nest(500), "nested 5000": nest(5000), "not UTF-8": "\xff\xfe",
 		"NaN": math.NaN(), "infinity": math.Inf(1), "channel": make(chan int),
+		// Typed containers built in Go code: encoding/json would write U+FFFD.
+		"not UTF-8 in a []string":          []string{"VerifiableCredential", "x\xff"},
+		"not UTF-8 in a map[string]string": map[string]string{"k": "\xff"},
+		"not UTF-8 in a typed map key":     map[string]string{"\xff": "v"},
+		"not UTF-8 nested in typed values": map[string][]map[string]string{"a": {{"b": "\xfe"}}},
+		"not UTF-8 in a struct field":      struct{ Name string }{"\xff"},
+		"not UTF-8 behind a pointer":       &[]string{"\xff"},
 	} {
 		if got := chain(with(ident, extra), rec, nil); got != "identity_proof_malformed" {
 			t.Errorf("identity %s: %s", name, got)
