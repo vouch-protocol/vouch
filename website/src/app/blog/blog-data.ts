@@ -29,7 +29,7 @@ export const BLOG_POSTS: BlogPost[] = [
   },
   {
     "slug": "ai-coding-assistant-signatures",
-    "title": "Proving",
+    "title": "Proving \"Tab Coder\" Effort: Signatures for Coding Assistants",
     "description": "Proving you wrote code with AI assistance. Cryptographic signatures for IDE-generated code to demonstrate human involvement.",
     "date": "2026-01-10",
     "readingTime": "4 min read",
@@ -70,15 +70,15 @@ export const BLOG_POSTS: BlogPost[] = [
   {
     "slug": "ai-agent-delegation-chains",
     "title": "When AI Agents Hire AI Agents",
-    "description": "When AI agents delegate to other AI agents, who",
+    "description": "When AI agents delegate to other AI agents, who's accountable? Vouch Protocol creates an auditable chain of custody for multi-agent systems.",
     "date": "2026-01-10",
     "readingTime": "3 min read",
     "body": "<h3>The Pain Point</h3>\n<p>You hire a \"Personal Assistant Agent.\" It hires a \"Research Agent,\" which hires a \"Web Scraper.\" If the Scraper crashes a website, who is responsible? You? The Assistant? The Scraper? Without a trail, it's a blame game.</p>\n\n<h3>The Solution: The Digital Paper Trail</h3>\n<p>Vouch creates a <strong>Delegation Chain</strong>.</p>\n<p>1. You sign a note: <em>\"I authorize Assistant to manage my schedule.\"</em></p>\n<p>2. Assistant signs: <em>\"Using my authority from User, I authorize Researcher to find data.\"</em></p>\n<p>3. Researcher signs: <em>\"Using authority from Assistant, I authorize Scraper to visit Wikipedia.\"</em></p>\n\n<p>Every action carries this full chain. You can trace the lineage of authority all the way back to the source.</p>\n\n<h3>Why It Matters</h3>\n<ul><li><strong>Accountability:</strong> You can visualize exactly how an unauthorized action happened.</li>\n<li><strong>Safety:</strong> You can set limits. \"Assistant can spend $50, but cannot let sub-agents spend more than $5.\"</li>\n</ul>\n<strong>Key Takeaway:</strong> Trust but verify, all the way down the supply chain.\n\n<p>---</p>"
   },
   {
     "slug": "who-authorized-this-problem",
-    "title": "The",
-    "description": "How Vouch Protocol binds AI agent identity to specific actions with cryptographic proof. Stop asking",
+    "title": "The \"Who Authorized This?\" Problem",
+    "description": "How Vouch Protocol binds AI agent identity to specific actions with cryptographic proof. Stop asking 'who are you?' and start asking 'who authorized this?'",
     "date": "2026-01-10",
     "readingTime": "3 min read",
     "body": "<h3>The Pain Point</h3>\n<p>Imagine an AI agent buying cloud resources. It uses an API key. If that key is stolen, <em>anyone</em> can buy resources. The logs just show \"API Key 123 used.\" They don't prove <strong>who</strong> used it or <strong>what specific action</strong> they intended. Did the agent mean to buy 1 server or 100? You can't prove it.</p>\n\n<h3>The Solution: \"I meant to do exactly this.\"</h3>\n<p>Vouch introduces a \"cryptographic sticky note\" for every request. Instead of just showing an ID badge (API Key), the agent signs a specific note: <em>\"I, Agent Alice, authorize buying 1 server at 2 PM.\"</em></p>\n<p>This note is cryptographically locked. If a hacker intercepts it and tries to change \"1 server\" to \"100 servers,\" the signature breaks.</p>\n\n<h3>Why It Matters</h3>\n<ul><li><strong>Non-Repudiation:</strong> If an agent messes up, it can't say \"It wasn't me.\" The math proves it was.</li>\n<li><strong>Granular Control:</strong> Auth isn't just \"access to the building,\" it's \"authorized to open door 4.\"</li>\n</ul>\n<strong>Key Takeaway:</strong> Move from \"who are you?\" (Identity) to \"who authorized this specific action?\" (Intent).\n\n<p>---</p>"
