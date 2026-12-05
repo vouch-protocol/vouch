@@ -243,6 +243,16 @@ def _refresh_key_file(
     return path, True
 
 
+def _home_short(path: str) -> str:
+    """Show a path under the home folder as ~/..., so a screen recording or a
+    pasted log does not reveal the home folder's name. The shell expands ~
+    back, so the export line still works as printed."""
+    home = os.path.expanduser("~")
+    if home and home != "~" and (path == home or path.startswith(home + os.sep)):
+        return "~" + path[len(home) :]
+    return path
+
+
 def _print_key_file_note(path: Optional[str], locked: bool, file=None) -> None:
     """How to point VOUCH_KEY (or the sidecar's --key) at this identity."""
     file = file or sys.stdout
@@ -253,8 +263,9 @@ def _print_key_file_note(path: Optional[str], locked: bool, file=None) -> None:
             file=file,
         )
     elif path:
-        print(f"🗝️  Key file: {path}", file=file)
-        print(f"   To sign as this identity anywhere: export VOUCH_KEY={path}", file=file)
+        shown = _home_short(path)
+        print(f"🗝️  Key file: {shown}", file=file)
+        print(f"   To sign as this identity anywhere: export VOUCH_KEY={shown}", file=file)
 
 
 def _keep_existing_identity(did: str, args: argparse.Namespace) -> int:
@@ -1798,7 +1809,12 @@ def cmd_verify(args: argparse.Namespace) -> int:
 
         reason = getattr(outcome, "reason", None)
         if args.json:
-            print(json.dumps({"valid": False}))
+            # Same reason the plain output gives, so a script can tell a
+            # tampered credential from an expired one or an unnamed signer.
+            refusal = {"valid": False, "reason": reason or "verification_failed"}
+            if issuer:
+                refusal["iss"] = issuer
+            print(json.dumps(refusal, indent=2))
             return 1
         print("❌ INVALID")
         chain_issuers = _chain_issuers(credential)

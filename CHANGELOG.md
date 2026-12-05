@@ -5,6 +5,14 @@ All notable changes to Vouch Protocol will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- `vouch verify --json` says why a credential was refused: `{"valid": false, "reason": "...", "iss": "..."}`, with the same reason the plain output prints (for example "the signature does not verify" or "the credential expired"). The exit code stays 1, and the output for a valid credential is unchanged.
+- `vouch init` shows a key file under your home folder as `~/...`, so a screen recording or a pasted log does not show the home folder's name. The `export VOUCH_KEY=` line it prints still works as shown.
+- `demo/vouch_demo.sh` walks the first five minutes: an identity, a signed payment, a verifier on another machine that refuses until it trusts the agent, an edited amount, and another agent signing in the trusted agent's name.
+
 ## [4.2.2] - 2026-12-05
 
 ### Changed

@@ -1,78 +1,62 @@
-#!/bin/bash
-# Vouch Protocol Demo Script
-# Run this with: bash demo/vouch_demo.sh
-# Record with: asciinema rec demo.cast && asciinema upload demo.cast
-# Or convert to GIF: agg demo.cast demo.gif
+#!/usr/bin/env bash
+# Vouch Protocol: the first five minutes, on the published package.
+#
+# An agent signs what it is about to do. A verifier on another machine checks it.
+# Two folders stand in for the two machines: ./agent and ./verifier.
+#
+# Run it in an empty folder, inside a virtualenv that has vouch-protocol installed:
+#     bash demo/vouch_demo.sh         (waits for Enter before each step, good for recording)
+#     bash demo/vouch_demo.sh --fast  (no waiting)
 
-set -e
-DEMO_DIR=$(mktemp -d)
-cd "$DEMO_DIR"
-# Keep the demo identity in the temporary folder, away from your own keys
-export VOUCH_DIR="$DEMO_DIR/.vouch"
+FAST=0
+[ "${1:-}" = "--fast" ] && FAST=1
 
-# Colors
-GREEN='\033[0;32m'
-CYAN='\033[0;36m'
-YELLOW='\033[1;33m'
-NC='\033[0m' # No Color
+if [ -t 1 ]; then
+  bold=$(tput bold 2>/dev/null || true)
+  dim=$(tput dim 2>/dev/null || true)
+  off=$(tput sgr0 2>/dev/null || true)
+else
+  bold=""; dim=""; off=""
+fi
 
-echo ""
-echo -e "${CYAN}╔══════════════════════════════════════════════════════════════╗${NC}"
-echo -e "${CYAN}║          ${GREEN}VOUCH PROTOCOL${CYAN} - AI Agent Identity Demo            ║${NC}"
-echo -e "${CYAN}╚══════════════════════════════════════════════════════════════╝${NC}"
-echo ""
-sleep 2
+say() { printf '\n%s%s%s\n' "$bold" "$1" "$off"; }
 
-# Step 1: Create Identity
-echo -e "${YELLOW}━━━ Step 1: Create Agent Identity ━━━${NC}"
-echo ""
-echo "$ vouch init -y"
-sleep 1
+# Show a command, wait for Enter, run it, show its exit code.
+run() {
+  printf '%s$ %s%s\n' "$dim" "$1" "$off"
+  if [ "$FAST" = 0 ]; then read -r _; fi
+  eval "$1"
+  printf '%s(exit code %s)%s\n' "$dim" "$?" "$off"
+}
 
-vouch init -y > /dev/null 2>&1
-AGENT_DID=$(vouch whoami)
+command -v vouch >/dev/null || { echo "vouch is not installed here. Run: pip install vouch-protocol"; exit 1; }
+rm -rf ./agent ./verifier ./impostor credential.json tampered.json forged.json
 
-echo -e "${GREEN}✓ Generated DID: $AGENT_DID${NC}"
-echo -e "${GREEN}✓ Ed25519 and ML-DSA-44 keys created${NC}"
-echo ""
-sleep 2
+PAYMENT='{"action": "pay", "target": "billing-api", "resource": "invoices/42", "amount": 50, "currency": "USD"}'
 
-# Step 2: Sign an Action
-echo -e "${YELLOW}━━━ Step 2: Sign an Agent Action ━━━${NC}"
-echo ""
-ACTION='{"action": "read_database", "target": "users", "resource": "users"}'
-echo "Agent wants to execute:"
-echo -e "${CYAN}$ACTION${NC}"
-echo ""
-sleep 1
-echo "$ vouch sign '\$ACTION' --json > credential.json"
-sleep 1
+say "1. The agent gets an identity. Nothing is hosted, nothing is registered."
+run 'VOUCH_DIR=./agent vouch init --yes | head -4'
+AGENT=$(VOUCH_DIR=./agent vouch whoami)
 
-vouch sign "$ACTION" --json > credential.json
-CREDENTIAL=$(cat credential.json)
-echo ""
-echo -e "${GREEN}✓ Signed Vouch Credential (eddsa-jcs-2022):${NC}"
-echo "${CREDENTIAL:0:80}..."
-echo ""
-sleep 2
+say "2. The agent signs what it is about to do: pay 50 dollars against invoice 42."
+run 'VOUCH_DIR=./agent vouch sign "$PAYMENT" --json --valid-for 30m > credential.json'
+run 'python3 -m json.tool credential.json'
 
-# Step 3: Verify
-echo -e "${YELLOW}━━━ Step 3: Verify the Signed Action ━━━${NC}"
-echo ""
-echo "$ vouch verify credential.json"
-sleep 1
-echo ""
-vouch verify credential.json
-echo ""
-sleep 1
+say "3. A verifier on another machine checks it. It has never heard of this agent, so it says no."
+run 'VOUCH_DIR=./verifier vouch verify credential.json'
 
-echo -e "${GREEN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-echo -e "${GREEN}✓ Cryptographic proof that THIS agent authorized THIS action${NC}"
-echo -e "${GREEN}✓ No central authority needed - the identity checks itself${NC}"
-echo -e "${GREEN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
-echo ""
-echo "🔗 GitHub: https://github.com/vouch-protocol/vouch"
-echo ""
+say "4. The verifier decides to trust this agent, by name. Now the same credential passes."
+run 'VOUCH_DIR=./verifier vouch trust $AGENT'
+run 'VOUCH_DIR=./verifier vouch verify credential.json'
 
-# Cleanup
-rm -rf "$DEMO_DIR"
+say "5. Someone edits the amount on the way: 50 becomes 5000. Refused."
+run "sed 's/\"amount\":50/\"amount\":5000/' credential.json > tampered.json"
+run 'VOUCH_DIR=./verifier vouch verify tampered.json'
+
+say "6. Another agent signs the same payment and writes the trusted agent's name on it. Refused."
+VOUCH_DIR=./impostor vouch init --yes >/dev/null 2>&1
+IMPOSTOR=$(VOUCH_DIR=./impostor vouch whoami)
+run 'VOUCH_DIR=./impostor vouch sign "$PAYMENT" --json | sed "s/$IMPOSTOR/$AGENT/g" > forged.json'
+run 'VOUCH_DIR=./verifier vouch verify forged.json'
+
+say "Done. One genuine credential accepted, three bad ones refused."
