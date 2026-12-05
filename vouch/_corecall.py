@@ -61,6 +61,29 @@ _RULE_DEPTH = 100
 _VIEW_DEPTH = 64
 
 
+def _scalar(value: Any) -> Any:
+    """``value`` as a plain JSON scalar, or ``_NOT_SCALAR`` for a container."""
+    if value is None or value is True or value is False or isinstance(value, str):
+        return value
+    if isinstance(value, int):
+        return int(value)
+    if isinstance(value, float):
+        if math.isnan(value) or math.isinf(value):
+            raise ValueError("JCS: NaN and Infinity are not permitted")
+        return float(value)
+    return _NOT_SCALAR
+
+
+_NOT_SCALAR = object()
+_NO_KEY = object()
+
+
+def _is_array(value: Any) -> bool:
+    return isinstance(value, (list, tuple)) or (
+        isinstance(value, Sequence) and not isinstance(value, (bytes, bytearray, str))
+    )
+
+
 def _plain(value: Any, depth: int = 0) -> Any:
     """``value`` as plain JSON types (dict, list, str, int, float, bool,
     None), or TypeError / ValueError when it has none.
@@ -70,50 +93,83 @@ def _plain(value: Any, depth: int = 0) -> Any:
     key would otherwise be quietly written as text, and two languages would
     sign different bytes. NaN and Infinity have no JSON form (RFC 8785
     section 3.2.2.3).
+
+    The walk keeps its own stack, so how deep a value nests never depends on
+    Python's recursion limit. It visits values in document order, so the
+    first problem found is the same one a recursive walk would find.
     """
-    if depth > _MAX_DEPTH:
-        raise ValueError("the value is nested too deeply")
-    if value is None or value is True or value is False or isinstance(value, str):
-        return value
-    if isinstance(value, int):
-        return int(value)
-    if isinstance(value, float):
-        if math.isnan(value) or math.isinf(value):
-            raise ValueError("JCS: NaN and Infinity are not permitted")
-        return float(value)
-    if isinstance(value, Mapping):
-        out = {}
-        for key in value:
-            if not isinstance(key, str):
-                raise TypeError(f"JCS: object keys must be strings, got {type(key).__name__}")
-            out[str(key)] = _plain(value[key], depth + 1)
-        return out
-    if isinstance(value, (list, tuple)) or (
-        isinstance(value, Sequence) and not isinstance(value, (bytes, bytearray))
-    ):
-        return [_plain(item, depth + 1) for item in value]
-    raise TypeError(f"JCS: unsupported type {type(value).__name__}: {value!r}")
+    holder: list = [None]
+    # Each task: (value, depth, container to fill, slot, object key to check).
+    stack: list = [(value, depth, holder, 0, _NO_KEY)]
+    while stack:
+        item, level, parent, slot, key = stack.pop()
+        if key is not _NO_KEY and not isinstance(key, str):
+            raise TypeError(f"JCS: object keys must be strings, got {type(key).__name__}")
+        if level > _MAX_DEPTH:
+            raise ValueError("the value is nested too deeply")
+        plain = _scalar(item)
+        if plain is not _NOT_SCALAR:
+            parent[slot] = plain
+            continue
+        if isinstance(item, Mapping):
+            out: dict = {}
+            parent[slot] = out
+            keys = list(item)
+            tasks = []
+            for k in keys:
+                if isinstance(k, str):
+                    out[str(k)] = None
+                tasks.append((item[k] if isinstance(k, str) else None, level + 1, out, str(k), k))
+            stack.extend(reversed(tasks))
+            continue
+        if _is_array(item):
+            elements = list(item)
+            arr: list = [None] * len(elements)
+            parent[slot] = arr
+            stack.extend(
+                (element, level + 1, arr, index, _NO_KEY)
+                for index, element in reversed(list(enumerate(elements)))
+            )
+            continue
+        raise TypeError(f"JCS: unsupported type {type(item).__name__}: {item!r}")
+    return holder[0]
 
 
-def _nesting(value: Any, depth: int = 1) -> int:
-    if isinstance(value, Mapping):
-        return max([_nesting(v, depth + 1) for v in value.values()] or [depth])
-    if isinstance(value, (list, tuple)):
-        return max([_nesting(v, depth + 1) for v in value] or [depth])
-    return depth - 1
+def _nesting(value: Any) -> int:
+    """How many levels of objects and arrays ``value`` nests (a scalar is 0,
+    ``[]`` is 1, ``[[1]]`` is 2), with a stack of its own."""
+    deepest = 0
+    stack = [(value, 1)]
+    while stack:
+        item, level = stack.pop()
+        if isinstance(item, Mapping):
+            children = list(item.values())
+        elif isinstance(item, (list, tuple)):
+            children = list(item)
+        else:
+            deepest = max(deepest, level - 1)
+            continue
+        if not children:
+            deepest = max(deepest, level)
+        stack.extend((child, level + 1) for child in children)
+    return deepest
 
 
 def _wide_int(value: Any) -> bool:
     """True when an integer the core reads only as a float, or not at all,
     sits anywhere in ``value``."""
-    if isinstance(value, bool):
-        return False
-    if isinstance(value, int):
-        return not -(2**63) <= value < 2**64
-    if isinstance(value, Mapping):
-        return any(_wide_int(v) for v in value.values())
-    if isinstance(value, (list, tuple)):
-        return any(_wide_int(v) for v in value)
+    stack = [value]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, bool):
+            continue
+        if isinstance(item, int):
+            if not -(2**63) <= item < 2**64:
+                return True
+        elif isinstance(item, Mapping):
+            stack.extend(item.values())
+        elif isinstance(item, (list, tuple)):
+            stack.extend(item)
     return False
 
 
