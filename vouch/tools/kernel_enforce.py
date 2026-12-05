@@ -50,6 +50,7 @@ import signal
 import subprocess
 import tempfile
 import threading
+import time
 from dataclasses import dataclass, field
 from typing import IO, Any, Dict, List, Optional, Sequence
 
@@ -77,6 +78,12 @@ HELPER_ENV = "VOUCH_EBPF_HELPER"
 _START_TIMEOUT = 60.0
 _PLACE_TIMEOUT = 15.0
 _END_TIMEOUT = 30.0
+
+
+# How long to wait for the agent's tree to empty after ``cgroup.kill``, and
+# how often to look.
+_KILL_WAIT = 2.0
+_KILL_POLL = 0.015
 
 
 class KernelRefusedError(ValueError):
@@ -534,6 +541,28 @@ class KernelSession:
             os.close(fd)
         return True
 
+    def _tree_emptied(self) -> bool:
+        """Wait, briefly, until the root group's ``cgroup.events`` says no
+        process is left, so nothing runs after the tree is reported ended
+        (a killed process can still be finishing a write). False when the
+        file cannot be read or the tree is still busy after the wait."""
+        path = self._kill_file()
+        if path is None:
+            return False
+        events = os.path.join(os.path.dirname(path), "cgroup.events")
+        deadline = time.monotonic() + _KILL_WAIT
+        while True:
+            try:
+                with open(events, "r", encoding="ascii") as handle:
+                    lines = handle.read().splitlines()
+            except (OSError, ValueError):
+                return False
+            if "populated 0" in lines:
+                return True
+            if time.monotonic() >= deadline:
+                return False
+            time.sleep(_KILL_POLL)
+
     def _stop_agent(self, pid: int) -> None:
         """End every process of the agent's tree, as the launcher can.
 
@@ -555,7 +584,7 @@ class KernelSession:
         """End every process still in the agent's tree: all at once through
         ``cgroup.kill`` where the launcher holds it, otherwise one by one,
         each checked to be in the cgroup through a process handle first."""
-        if self._kill_tree():
+        if self._kill_tree() and self._tree_emptied():
             return
         leaf = self._leaf_cgroup()
         if leaf is None or not hasattr(os, "pidfd_open"):

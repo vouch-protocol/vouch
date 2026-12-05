@@ -452,6 +452,71 @@ def test_helper_death_ends_the_whole_tree_at_once(tmp_path, keys, fake_helper, m
     assert stray.read_text() == ""
 
 
+def _killable_session(tmp_path, events):
+    from vouch.tools import kernel_enforce
+
+    root = tmp_path / "cgroup-root"
+    root.mkdir()
+    (root / "cgroup.kill").write_text("")
+    (root / "cgroup.procs").write_text("")
+    if events is not None:
+        (root / "cgroup.events").write_text(events)
+    ready = {"groups": [{"cgroup": str(root)}], "killFile": str(root / "cgroup.kill")}
+    return kernel_enforce.KernelSession(status="ready", ready=ready), root
+
+
+def test_cgroup_kill_waits_for_the_tree_to_empty(tmp_path, monkeypatch):
+    """After cgroup.kill the launcher waits until cgroup.events says the
+    tree is empty, so nothing runs while a killed process still writes."""
+    import threading
+
+    from vouch.tools import kernel_enforce
+
+    session, root = _killable_session(tmp_path, "populated 1\nfrozen 0\n")
+    calls = []
+    monkeypatch.setattr(kernel_enforce, "_kill_in_cgroup", lambda *a: calls.append(a))
+    emptied = []
+
+    def empty_later():
+        time.sleep(0.3)
+        emptied.append(time.monotonic())
+        (root / "cgroup.events").write_text("populated 0\nfrozen 0\n")
+
+    flipper = threading.Thread(target=empty_later)
+    flipper.start()
+    session._end_cgroup_members()
+    returned = time.monotonic()
+    flipper.join()
+    assert (root / "cgroup.kill").read_text() == "1"
+    assert emptied and returned >= emptied[0]
+    assert calls == []
+
+
+def test_cgroup_kill_falls_back_when_the_tree_stays_busy(tmp_path, monkeypatch):
+    """If the tree is still busy after the wait, or cgroup.events cannot be
+    read, the launcher goes on to end the members one by one."""
+    from vouch.tools import kernel_enforce
+
+    if not hasattr(os, "pidfd_open"):
+        pytest.skip("needs pidfd_open")
+    monkeypatch.setattr(kernel_enforce, "_KILL_WAIT", 0.2)
+    for events in ("populated 1\n", None):
+        case = tmp_path / ("busy" if events else "unreadable")
+        case.mkdir()
+        session, root = _killable_session(case, events)
+        (root / "cgroup.procs").write_text("4242\n")
+        calls = []
+        monkeypatch.setattr(
+            kernel_enforce, "_kill_in_cgroup", lambda *a, _calls=calls: _calls.append(a)
+        )
+        started = time.monotonic()
+        session._end_cgroup_members()
+        assert (root / "cgroup.kill").read_text() == "1"
+        assert calls and calls[0][0] == 4242 and calls[0][1] == str(root)
+        if events:
+            assert time.monotonic() - started >= 0.2
+
+
 def test_cgroup_member_check_compares_whole_paths(tmp_path):
     """Without cgroup.kill, a process is ended only when its cgroup is the
     agent's cgroup itself, compared as a whole path, never by a suffix."""
