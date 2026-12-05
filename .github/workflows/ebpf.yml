@@ -135,6 +135,9 @@ jobs:
           cat /sys/kernel/security/lsm || true
           sudo VOUCH_EBPF_REQUIRE=network "$RUNNER_TEMP/enforcer.test" -test.v -test.count=1
           sudo VOUCH_EBPF_REQUIRE=network "$RUNNER_TEMP/serve.test" -test.v -test.count=1
+      # The Python package carries the Rust protocol core as the vouch._core
+      # extension, which pip builds from core/python with maturin.
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
       - name: Install Vouch Protocol for Python
         run: |
           python -m pip install --upgrade pip

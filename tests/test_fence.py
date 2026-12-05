@@ -24,6 +24,7 @@ requires_fence = pytest.mark.skipif(
     fence.landlock_abi() == 0, reason="needs Linux with Landlock enabled"
 )
 
+
 def _plain_filter(local_services=False):
     return fence._syscall_filter(False, grant=False, local_services=local_services)
 

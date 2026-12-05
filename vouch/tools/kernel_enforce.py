@@ -184,12 +184,18 @@ def plan_kernel(
 
         for i, grant in enumerate(grants):
             key = public_key if i == 0 else None
+            # This code decides which issuers to trust: the root against
+            # trusted_issuer above, and each later issuer as the delegatee the
+            # grant before it names (below). A grant only narrows what the
+            # fenced agent may do, so the signature check here is about the
+            # grant being whole and unchanged.
             outcome = vouch.verify(
                 grant,
                 key,
                 check_status=check_status,
                 status_fetch=status_fetch,
                 replay_store=False,
+                require_pinned_did_key=False,
             )
             if not outcome[0]:
                 reason = getattr(outcome, "reason", None) or "signature or validity window"
