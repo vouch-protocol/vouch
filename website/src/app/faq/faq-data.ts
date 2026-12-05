@@ -682,9 +682,9 @@ Install it into a virtual environment and upgrade pip first, so pip knows the ne
 
 It verifies Ed25519 credentials, canonicalizes JSON, reads did:key, checks that a grant only narrows the one above it, and checks a robot command against its signed limits. You pass in the time. The answers are the same bytes and verdicts as on a laptop.
 
-Verifying one credential takes about 278 KiB of flash on the Pico and 347 KiB on the ESP32-C3. Give the main stack about 48 KiB.
+Verifying one credential takes about 287 KiB of flash on the Pico and 357 KiB on the ESP32-C3. Give the main stack about 48 KiB.
 
-On a board, anything that needs a random source, the system clock, gzip or transcendental math returns an error, and so does JSON nested more than 32 levels deep. Pass in a seed or a nonce where you need one.`,
+On a board, anything that needs a random source, the system clock, reading gzip or transcendental math returns an error, and so does JSON nested more than 32 levels deep. Pass in a seed or a nonce where you need one.`,
         helpLinks: [{ label: 'Microcontrollers', href: '/help/#microcontrollers' }],
       },
       {

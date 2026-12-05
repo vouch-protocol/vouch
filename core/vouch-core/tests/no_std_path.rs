@@ -6,7 +6,7 @@
 //! here takes its key seed and its time from the caller, as firmware would.
 //! The last tests check what only the `no_std` build does: it refuses, with a
 //! clear message, anything that would need an OS random source, the system
-//! clock or gzip.
+//! clock or a gzip reader.
 
 use serde_json::{json, Value};
 
@@ -141,6 +141,10 @@ fn no_std_build_refuses_what_needs_std() {
         .err()
         .expect("no gzip");
     assert!(e.to_string().contains("std feature"), "{e}");
+    // Writing a status list is plain Rust and works in both builds.
+    let bits = vec![0u8; vouch_core::status_list::DEFAULT_BITSTRING_LENGTH / 8];
+    let encoded = vouch_core::status_list::encode_bitstring(&bits).unwrap();
+    assert!(encoded.starts_with("uH4sI"), "{encoded}");
 
     let e = vouch_core::did_webvh::LogClock::System
         .now_ns()

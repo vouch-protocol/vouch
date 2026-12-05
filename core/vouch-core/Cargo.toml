@@ -11,7 +11,7 @@ repository = "https://github.com/vouch-protocol/vouch"
 crate-type = ["lib"]
 
 [features]
-# `std` (the default) is everything: randomness from the OS, gzip status
+# `std` (the default) is everything: randomness from the OS, reading gzip status
 # lists, FROST threshold signing, social recovery, and the system clock.
 # `alloc` alone is the microcontroller build (no_std + a heap): JCS, did:key,
 # Ed25519 / ML-DSA / SLH-DSA verification, credentials, grant chains and the

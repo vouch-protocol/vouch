@@ -78,7 +78,7 @@ Some things need an operating system, so they are only in the default `std` buil
 
 - **Fresh randomness.** Making a new key, a random credential id or a hedged post-quantum signature needs an OS random source. In the no_std build these return an error. Pass in what you have instead: a seed for `Ed25519KeyPair::from_seed`, a host nonce, a `stateKey` for log segments.
 - **The system clock.** `LogClock::System` returns an error. Pass the time in.
-- **gzip.** Bitstring status lists are gzip-compressed, so reading one returns an error, and a check that needs one fails closed.
+- **Reading gzip.** Bitstring status lists are gzip-compressed, so reading one returns an error, and a check that needs one fails closed. Writing one works in both builds: the compressor is plain Rust, and it gives the same bytes as the std build.
 - **Transcendental math.** Exponential trust decay, two-body orbit propagation and the narrow-beam check use `powf`, `sin` and `acos`. There is no exact version of those without the standard library, so they return an error instead of a value that might differ.
 - **Threshold signing and identity recovery** (FROST and Shamir shares) are left out of the no_std build.
 
@@ -93,7 +93,7 @@ The `core/embedded-verify` example verifies one signed credential and links for 
 | What it checks | Raspberry Pi Pico (`thumbv6m-none-eabi`) | ESP32-C3 (`riscv32imc-unknown-none-elf`) |
 | --- | --- | --- |
 | The proof only (`data_integrity::verify_proof`) | 148 KiB | 189 KiB |
-| The full credential (`credentials::verify`: proof, issuer, time window, chain) | 278 KiB | 347 KiB |
+| The full credential (`credentials::verify`: proof, issuer, time window, chain) | 287 KiB | 357 KiB |
 
 The Pico has 2 MiB of flash and ESP32-C3 boards usually have 4 MiB, so both fit with room to spare. The heap holds the parsed credential while it is checked; the example sets aside 96 KiB for it.
 

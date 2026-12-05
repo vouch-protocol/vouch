@@ -79,8 +79,7 @@ fn reencode_matches_shared_vector_byte_for_byte() {
     #[cfg(feature = "std")]
     {
         let from_rust = decode_bitstring(&rust_encoded).unwrap();
-        let from_vector =
-            decode_bitstring(v["expected_encoded_list"].as_str().unwrap()).unwrap();
+        let from_vector = decode_bitstring(v["expected_encoded_list"].as_str().unwrap()).unwrap();
         assert_eq!(
             from_rust, from_vector,
             "Rust-encoded list must decode to the same bits as the shared vector"

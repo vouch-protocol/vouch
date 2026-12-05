@@ -471,3 +471,200 @@ fn a_deep_element_is_skipped_alone_in_a_batch() {
         "the shallow element still counts"
     );
 }
+
+// ---------------------------------------------------------------------------
+// The shared-rule entries: proofs, reasoning, time, roots of trust.
+// ---------------------------------------------------------------------------
+
+/// A host that knows no keys and revokes nothing.
+struct NoKeys;
+
+impl vouch_core::root_of_trust::ChainHost for NoKeys {
+    fn key(&mut self, _did: &str, _vm: &str) -> Option<Option<Vec<u8>>> {
+        Some(None)
+    }
+    fn revoked(&mut self, _which: &'static str) -> Option<bool> {
+        Some(false)
+    }
+    fn action(&mut self) -> Option<(bool, Option<String>)> {
+        Some((false, None))
+    }
+}
+
+#[test]
+fn proof_rules_refuse_deep_documents() {
+    use vouch_core::proof_json as p;
+    let cred = deep_credential();
+    let proof = wrap("x", deep_intent());
+    let proof = proof.as_object().unwrap().clone();
+    let deep = deep_intent();
+    let request = wrap("document", deep_intent());
+    let answer = call_on_small_stack(|| {
+        let out = format!(
+            "{:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?}",
+            p::unsecured_document(&cred).map(|_| ()),
+            p::hash_data(&cred, &proof).map(|_| ()),
+            p::legacy_digest(&cred, &proof).map(|_| ()),
+            p::attach(&proof, &[0u8; 64]).map(|_| ()),
+            p::verify_eddsa(&cred, &[0u8; 32]),
+            p::verify_proof_set(&cred, &[0u8; 32], None, None),
+            p::verify_dual(&cred, &[0u8; 32], &[0u8; 1312]),
+            p::rules_json(&request).map(|_| ()),
+            p::decode_eddsa_proof_value(Some(&deep)),
+            p::decode_mldsa44_proof_value(Some(&deep)),
+            p::decode_slhdsa128_proof_value(Some(&deep)),
+            p::secret_multikey_decode(Some(&deep)).map(|_| ()),
+        );
+        assert_eq!(out.matches(TOO_DEEP).count(), 12, "{out}");
+        assert!(p::proof_suites(&cred).is_empty());
+        let key = vouch_core::did_document::method_key(&proof, "Ed25519");
+        format!("{out} {key:?}")
+    });
+    std::mem::forget((cred, proof, deep, request));
+    assert_eq!(answer.matches(TOO_DEEP).count(), 13, "{answer}");
+}
+
+#[test]
+fn reasoning_rules_refuse_deep_values() {
+    use vouch_core::reasoning as r;
+    let intent = deep_intent();
+    let cred = deep_credential();
+    let shallow = json!({"action": "read", "target": "did:web:x"});
+    let request = wrap("intent", deep_intent());
+    let anchors = vec![deep_intent()];
+    let answer = call_on_small_stack(|| {
+        let opts = r::SignReasonedActionOptions::default();
+        format!(
+            "{:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?} {:?}",
+            r::sign_reasoned_action(
+                &[1u8; 32], "did:x", "did:x#k", &intent, &shallow, NOW, "urn:x", &opts
+            )
+            .map(|_| ()),
+            r::sign_reasoned_action_with(
+                None, "did:x", "did:x#k", &shallow, &intent, NOW, "urn:x", &opts
+            )
+            .map(|_| ()),
+            r::recheck_intent_freshness(&cred, 3, NOW, r::default_requirement(3), NOW, 30, None),
+            r::recheck_intent_freshness_with(
+                &cred,
+                3,
+                NOW,
+                r::default_requirement(3),
+                NOW,
+                30,
+                None,
+                false
+            ),
+            r::reseal_intent(
+                &[1u8; 32],
+                "did:x",
+                "did:x#k",
+                &intent,
+                &[],
+                None,
+                NOW,
+                "urn:x",
+                true
+            )
+            .map(|_| ()),
+            r::reseal_intent_with(
+                None, "did:x", "did:x#k", &shallow, &anchors, None, NOW, "urn:x", true, None
+            )
+            .map(|_| ()),
+            r::check_unreadable_reasoned_action(&cred),
+            vouch_core::reasoning_json::rules_at(&request, NOW).map(|_| ()),
+            vouch_core::authority_state::cosign_signing_input(&intent, 1, "active", "n", 0),
+        )
+    });
+    std::mem::forget((intent, cred, request, anchors));
+    assert_eq!(answer.matches(TOO_DEEP).count(), 8, "{answer}");
+    assert!(
+        answer.ends_with(" []"),
+        "no signing input for a deep authority: {answer}"
+    );
+}
+
+#[test]
+fn time_and_root_of_trust_rules_refuse_deep_values() {
+    use vouch_core::root_of_trust as rot;
+    let cred = deep_credential();
+    let shallow = json!({"type": ["VerifiableCredential"]});
+    let action = json!("issueAgentIdentity");
+    let time_request = wrap("value", deep_intent());
+    let chain_request = wrap("identity", deep_intent());
+    let answer = call_on_small_stack(|| {
+        let walked = rot::walk_identity_chain(
+            &cred,
+            &shallow,
+            "did:x",
+            None,
+            false,
+            &action,
+            NOW,
+            30,
+            &mut NoKeys,
+        );
+        let chain = rot::verify_identity_chain(&shallow, &cred, "did:x", None, None, "a", NOW, 30);
+        let tail = robotics::robot_identity_chain_tail(
+            rot::IdentityChainResult {
+                ok: true,
+                reason: None,
+                agent_did: None,
+                issuer_did: None,
+                root_did: None,
+                attributes: Some(deep_intent()),
+            },
+            &shallow,
+            "did:x",
+            &[0u8; 32],
+            NOW,
+        );
+        format!(
+            "{:?} {:?} {:?} {:?} {:?} {:?}",
+            vouch_core::time_json::rules_json(&time_request).map(|_| ()),
+            rot::rules_json(&chain_request).map(|_| ()),
+            walked,
+            chain.reason,
+            tail.reason,
+            robotics::robot_identity_chain_tail(
+                rot::IdentityChainResult {
+                    ok: true,
+                    reason: None,
+                    agent_did: None,
+                    issuer_did: None,
+                    root_did: None,
+                    attributes: None,
+                },
+                &cred,
+                "did:x",
+                &[0u8; 32],
+                NOW,
+            )
+            .reason,
+        )
+    });
+    std::mem::forget((cred, time_request, chain_request));
+    assert_eq!(answer.matches(TOO_DEEP).count(), 6, "{answer}");
+}
+
+/// The text entries refuse JSON nested past 32 levels with a scan of the
+/// bytes, before serde_json reads them: past its own limit of 128 and past the
+/// std build's allowance of 512 too, on a small stack.
+#[test]
+fn text_entries_refuse_deep_text_before_parsing() {
+    for n in [33, 129, 600] {
+        let deep = format!("{}1{}", "[".repeat(n), "]".repeat(n));
+        let request = format!("{{\"op\":\"verifyChain\",\"fn\":\"x\",\"x\":{deep}}}");
+        let answer = call_on_small_stack(|| {
+            format!(
+                "{:?} {:?} {:?} {:?} {:?}",
+                vouch_core::jcs::parse_deep(&deep).map(|_| ()),
+                vouch_core::jcs::parse_deep(&request).map(|_| ()),
+                vouch_core::proof_json::rules_json_text(request.clone()).map(|_| ()),
+                vouch_core::reasoning_json::rules_json_text_at(request.clone(), NOW).map(|_| ()),
+                vouch_core::root_of_trust::rules_json_text(&request).map(|_| ()),
+            )
+        });
+        assert_eq!(answer.matches(TOO_DEEP).count(), 5, "{n} levels: {answer}");
+    }
+}

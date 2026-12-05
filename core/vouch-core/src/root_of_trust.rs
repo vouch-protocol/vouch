@@ -301,6 +301,7 @@ pub fn walk_identity_chain(
     clock_skew_seconds: i64,
     host: &mut dyn ChainHost,
 ) -> ChainWalk {
+    crate::nesting::deep_guard!(ChainWalk::Done(IdentityChainResult::fail(crate::nesting::TOO_DEEP)); identity_credential, recognized_issuer_credential, root_credential, required_action);
     let fail = |r: &str| ChainWalk::Done(IdentityChainResult::fail(r));
     // A skew outside 0..120 is a caller error: the chain is refused.
     if crate::time::check_clock_skew(clock_skew_seconds).is_err() {
@@ -907,6 +908,7 @@ fn walk_json(
 ///   `attributes`; `robotIdentity`: `robotDid`, `hardwareKeyMultibase`,
 ///   `attributes`, `hardwareRootKeyMultibase?`.
 pub fn rules_json(request: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let op = required_text(request, "op")?;
     let field = |name: &str| request.get(name).unwrap_or(&Value::Null);
     match op {
@@ -1499,6 +1501,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "the std build's 512-level allowance")]
     fn a_deep_credential_is_read_and_judged_by_its_proof() {
         let (_, recognition, mut identity) = build_all();
         let deep =
@@ -1513,6 +1516,22 @@ mod tests {
         );
         let out = rules_json_text(&text).unwrap();
         assert!(out.get("ask").is_some() || out.get("result").is_some());
+    }
+
+    #[test]
+    #[cfg_attr(feature = "std", ignore = "checks the no_std build")]
+    fn no_std_text_entry_refuses_past_the_cap_before_parsing() {
+        let (_, recognition, _) = build_all();
+        let req = walk_request(json!({"recognized": recognition})).to_string();
+        for n in [32, 129, 600] {
+            let deep = format!("{}{}", "[".repeat(n), "]".repeat(n));
+            let text = format!("{{\"x\":{deep},{}", &req[1..]);
+            assert_eq!(
+                rules_json_text(&text).unwrap_err(),
+                crate::nesting::too_deep(),
+                "{n} levels"
+            );
+        }
     }
 
     #[test]

@@ -1232,6 +1232,7 @@ pub fn cosign_signing_input(
     nonce: &str,
     created_ns: i128,
 ) -> Vec<u8> {
+    crate::nesting::deep_guard!(Vec::new(); authority);
     signing_input_any_nonce(
         authority,
         authority_epoch,

@@ -416,6 +416,16 @@ pub fn robot_identity_chain_tail(
     robot_public_key: &[u8],
     now_iso: &str,
 ) -> RobotIdentityChainResult {
+    // `chain` is the caller's and is dropped here: a deep `attributes` is
+    // taken apart without recursion before the refusal.
+    if crate::nesting::too_deep_here(robot_hardware_credential)
+        || crate::nesting::too_deep_here(&chain.attributes)
+    {
+        if let Some(attributes) = chain.attributes {
+            crate::nesting::drop_flat(attributes);
+        }
+        return RobotIdentityChainResult::fail(crate::nesting::TOO_DEEP, trusted_root);
+    }
     if !chain.ok {
         return RobotIdentityChainResult {
             ok: false,
@@ -8568,7 +8578,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "std"), ignore = "needs gzip (std)")]
+    #[cfg_attr(not(feature = "std"), ignore = "needs gunzip (std)")]
     fn attach_and_check_credential_status() {
         let seed = [23u8; 32];
         let kp = Ed25519KeyPair::from_seed(&seed);

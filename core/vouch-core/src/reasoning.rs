@@ -418,6 +418,7 @@ pub fn sign_reasoned_action(
     credential_id: &str,
     opts: &SignReasonedActionOptions,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); intent, justification, opts);
     sign_reasoned_action_with(
         Some(seed),
         issuer_did,
@@ -525,6 +526,7 @@ fn time_of(v: Option<&Value>) -> core::result::Result<i128, ()> {
 /// when its type says so, else `invalid_proof`, the reference's answer when it
 /// cannot compute the signing input. No signature is checked over the copy.
 pub fn check_unreadable_reasoned_action(credential: &Value) -> String {
+    crate::nesting::deep_guard!(crate::nesting::TOO_DEEP.into(); credential);
     if !type_list(credential)
         .iter()
         .any(|t| t == REASONED_ACTION_TYPE)
@@ -1003,6 +1005,7 @@ pub fn recheck_intent_freshness(
     clock_skew_seconds: i64,
     escrow_public_key: Option<&[u8]>,
 ) -> Result<Option<String>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     recheck_intent_freshness_with(
         credential,
         tier,
@@ -1123,6 +1126,7 @@ pub fn reseal_intent(
     credential_id: &str,
     include_reasoning: bool,
 ) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); intent, anchors);
     reseal_intent_with(
         Some(seed),
         issuer_did,

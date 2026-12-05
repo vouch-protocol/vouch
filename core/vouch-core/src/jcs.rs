@@ -142,7 +142,21 @@ pub const MAX_DEEP_NESTING: usize = 512;
 /// the parser's stack stays bounded). For entries whose values the reference
 /// canonicalizes whatever their depth: proofs, signing inputs, chains of
 /// trust credentials.
+///
+/// The `no_std` build has no such allowance: it refuses text nested past
+/// [`crate::nesting::NO_STD_MAX_NESTING`] with the same scan, before parsing,
+/// and reads the rest with the reader's default limit.
 pub fn parse_deep(text: &str) -> crate::error::Result<serde_json::Value> {
+    #[cfg(not(feature = "std"))]
+    {
+        crate::nesting::parse(text)
+    }
+    #[cfg(feature = "std")]
+    parse_deep_std(text)
+}
+
+#[cfg(feature = "std")]
+fn parse_deep_std(text: &str) -> crate::error::Result<serde_json::Value> {
     use crate::error::CoreError;
     if crate::did_webvh::json_too_deep(text.as_bytes(), MAX_DEEP_NESTING) {
         return Err(CoreError::Json("the request is nested too deeply".into()));
@@ -175,7 +189,9 @@ pub fn needs_deep_stack(text: &str) -> bool {
 /// [`needs_deep_stack`]), else on a thread of its own with
 /// [`DEEP_STACK_BYTES`] of stack, joined before this returns. A panic in `f`
 /// carries on in the caller. In WebAssembly there are no threads: `f` runs
-/// in place (the module's own stack is 1 MiB).
+/// in place (the module's own stack is 1 MiB). Part of the `std` build: the
+/// `no_std` build never reads a request that deep.
+#[cfg(feature = "std")]
 pub fn on_deep_stack<T: Send>(deep: bool, f: impl FnOnce() -> T + Send) -> T {
     #[cfg(not(target_arch = "wasm32"))]
     if deep {
@@ -201,19 +217,19 @@ pub fn on_deep_stack<T: Send>(deep: bool, f: impl FnOnce() -> T + Send) -> T {
 }
 
 /// Wipe every string of a parsed request (its secrets travel as base64 or
-/// Multikey text) before the value is dropped. Recursion is bounded by the
-/// depth the reader accepted.
+/// Multikey text) before the value is dropped. The walk keeps its own stack
+/// on the heap, so a deep value costs no call stack (the `no_std` build's
+/// callers may hand it any value).
 pub fn wipe_strings(value: &mut serde_json::Value) {
     use zeroize::Zeroize;
-    match value {
-        serde_json::Value::String(s) => s.zeroize(),
-        serde_json::Value::Array(items) => items.iter_mut().for_each(wipe_strings),
-        serde_json::Value::Object(map) => {
-            for (_, v) in map.iter_mut() {
-                wipe_strings(v);
-            }
+    let mut pending: alloc::vec::Vec<&mut serde_json::Value> = alloc::vec![value];
+    while let Some(v) = pending.pop() {
+        match v {
+            serde_json::Value::String(s) => s.zeroize(),
+            serde_json::Value::Array(items) => pending.extend(items.iter_mut()),
+            serde_json::Value::Object(map) => pending.extend(map.values_mut()),
+            _ => {}
         }
-        _ => {}
     }
 }
 
@@ -221,7 +237,9 @@ pub fn wipe_strings(value: &mut serde_json::Value) {
 /// recovery shares) as JSON text. The text is written into a buffer of
 /// exactly its size, so no growing buffer leaves a copy behind, and every
 /// string in the answer is wiped once it is written. The caller keeps the
-/// text in a `Zeroizing` wrapper while it holds it.
+/// text in a `Zeroizing` wrapper while it holds it. Part of the `std` build,
+/// where the secrets it writes (recovery shares) are made.
+#[cfg(feature = "std")]
 pub fn secret_json_text(mut value: serde_json::Value) -> String {
     struct Count(usize);
     impl std::io::Write for Count {
@@ -274,6 +292,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    #[cfg(feature = "std")]
     fn a_deep_request_is_read_on_a_stack_of_its_own() {
         // 500 levels inside a request, on a thread far smaller than the
         // walkers need: parsed, canonicalized and dropped on the deep stack.
@@ -293,11 +312,23 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "std")]
     fn a_secret_answer_is_written_at_its_exact_size() {
         let value = json!({"seed": "c2VjcmV0", "keys": [{"private_key": "a2V5"}], "n": 1});
         let text = secret_json_text(value.clone());
         assert_eq!(text, value.to_string());
         assert_eq!(text.capacity(), text.len());
+    }
+
+    #[test]
+    #[cfg_attr(feature = "std", ignore = "checks the no_std build")]
+    fn no_std_parse_deep_refuses_past_the_cap() {
+        let nested = |n: usize| format!("{}1{}", "[".repeat(n), "]".repeat(n));
+        assert!(parse_deep(&nested(crate::nesting::NO_STD_MAX_NESTING)).is_ok());
+        for n in [crate::nesting::NO_STD_MAX_NESTING + 1, 129, 500] {
+            let e = parse_deep(&nested(n)).unwrap_err();
+            assert_eq!(e.to_string(), crate::nesting::too_deep().to_string());
+        }
     }
 
     #[test]

@@ -269,6 +269,7 @@ pub fn publishes_slhdsa128_assertion_key(document: &Value, did: &str) -> bool {
 /// no rule about the document it sits in: for display and tooling that lists
 /// a document's keys. A proof's key comes from [`assertion_key`].
 pub fn method_key(vm: &Map<String, Value>, algorithm: &str) -> Result<Vec<u8>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); vm);
     key_material(vm, algorithm)
 }
 

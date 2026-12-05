@@ -18,6 +18,9 @@
 //! signature the strict Ed25519 rules refuse (the reference's
 //! `WeakKeyError`), [`CoreError::Json`] for anything else (`ValueError`).
 
+#[allow(unused_imports)]
+use crate::prelude::*;
+
 use base64::{
     engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
     Engine,
@@ -177,6 +180,7 @@ const fn b64u_len(n: usize) -> usize {
 /// The 64-byte Ed25519 signature in an eddsa-jcs-2022 proofValue: base58btc
 /// ("z"), exactly 64 bytes, and a signature the strict rules accept.
 pub fn decode_eddsa_proof_value(proof_value: Option<&Value>) -> Result<Vec<u8>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); proof_value);
     let Some(text) = proof_value
         .and_then(Value::as_str)
         .filter(|t| t.starts_with('z'))
@@ -221,10 +225,12 @@ fn decode_pq_proof_value(
 }
 
 pub fn decode_mldsa44_proof_value(proof_value: Option<&Value>) -> Result<Vec<u8>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); proof_value);
     decode_pq_proof_value(proof_value, MLDSA44_SIGNATURE_SIZE, "ML-DSA", "ML-DSA-44")
 }
 
 pub fn decode_slhdsa128_proof_value(proof_value: Option<&Value>) -> Result<Vec<u8>> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); proof_value);
     decode_pq_proof_value(proof_value, SLHDSA128_SIGNATURE_SIZE, "SLH-DSA", "SLH-DSA")
 }
 
@@ -239,6 +245,7 @@ fn object<'a>(v: &'a Value, what: &str) -> Result<&'a Map<String, Value>> {
 
 /// The document with no `proof` member.
 pub fn unsecured_document(document: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); document);
     let mut doc = object(document, "credential")?.clone();
     doc.remove("proof");
     Ok(Value::Object(doc))
@@ -259,6 +266,7 @@ fn check_proof_context(document: &Value, proof: &Map<String, Value>) -> Result<(
 /// The 64-byte Data Integrity signing input of `document` under the unsigned
 /// `proof` (its proofValue, if any, left out).
 pub fn hash_data(document: &Value, proof: &Map<String, Value>) -> Result<[u8; 64]> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); document, proof);
     let base = unsecured_document(document)?;
     check_proof_context(&base, proof)?;
     data_integrity::hash_data(&base, proof)
@@ -267,6 +275,7 @@ pub fn hash_data(document: &Value, proof: &Map<String, Value>) -> Result<[u8; 64
 /// The pre-alignment signing input (one SHA-256 over the document with the
 /// unsigned proof attached).
 pub fn legacy_digest(document: &Value, proof: &Map<String, Value>) -> Result<[u8; 32]> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); document, proof);
     object(document, "credential")?;
     let mut unsigned = proof.clone();
     unsigned.remove("proofValue");
@@ -291,6 +300,7 @@ fn unsigned_proof(
 /// Attach a signature to an unsigned proof of its cryptosuite: base58btc
 /// for Ed25519, base64url for ML-DSA-44 and SLH-DSA-SHA2-128s.
 pub fn attach(proof: &Map<String, Value>, signature: &[u8]) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); proof);
     let suite = proof
         .get("cryptosuite")
         .and_then(Value::as_str)
@@ -339,6 +349,7 @@ pub fn attach(proof: &Map<String, Value>, signature: &[u8]) -> Result<Value> {
 /// or a key or signature the strict rules refuse. The pre-alignment signing
 /// input is accepted too.
 pub fn verify_eddsa(document: &Value, public_key: &[u8]) -> Result<bool> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); document);
     let proof = document
         .get("proof")
         .and_then(Value::as_object)
@@ -372,6 +383,7 @@ pub fn verify_eddsa(document: &Value, public_key: &[u8]) -> Result<bool> {
 /// eddsa-jcs-2022 proof, at least one post-quantum proof, at most one of
 /// each) is its members' suites in [`PROOF_SET_SUITES`] order; else none.
 pub fn proof_suites(document: &Value) -> Vec<&'static str> {
+    crate::nesting::deep_guard!(Vec::new(); document);
     match document.get("proof") {
         Some(Value::Object(p)) => {
             if p.get("cryptosuite").and_then(Value::as_str) == Some(EDDSA) {
@@ -518,12 +530,14 @@ pub fn verify_proof_set(
     mldsa44: Option<&[u8]>,
     slhdsa128: Option<&[u8]>,
 ) -> Result<bool> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); document);
     Ok(verify_members(document, ed25519, mldsa44, slhdsa128)?
         .is_some_and(|s| s.eddsa && (s.mldsa44 || s.slhdsa128)))
 }
 
 /// Verify a proof set of exactly the Ed25519 and the ML-DSA-44 proof.
 pub fn verify_dual(document: &Value, ed25519: &[u8], mldsa44: &[u8]) -> Result<bool> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); document);
     Ok(verify_members(document, ed25519, Some(mldsa44), None)?
         .is_some_and(|s| s.eddsa && s.mldsa44))
 }
@@ -699,6 +713,7 @@ pub fn secret_multikey_encode(algorithm: &str, raw: &[u8]) -> Result<zeroize::Ze
 pub fn secret_multikey_decode(
     value: Option<&Value>,
 ) -> Result<(&'static str, zeroize::Zeroizing<Vec<u8>>)> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); value);
     use base64::engine::{
         general_purpose::GeneralPurpose, DecodePaddingMode, GeneralPurposeConfig,
     };
@@ -878,6 +893,7 @@ fn proof_field(request: &Value) -> Result<&Map<String, Value>> {
 ///   rules: for display and tooling).
 /// * `documentPublishes` `{document, did}` -> `{mldsa44, slhdsa128}`.
 pub fn rules_json(request: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let op = request
         .get("op")
         .and_then(Value::as_str)
@@ -1337,12 +1353,29 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "the std build's 512-level allowance")]
     fn a_deep_document_signs_through_the_text_entry() {
         let deep = format!("{}{}", "[".repeat(300), "]".repeat(300));
         let text = format!(
             r#"{{"op":"prepare","document":{{"a":{deep}}},"verificationMethod":"did:example:1#key-1","created":"2026-01-01T00:00:00Z"}}"#
         );
         assert!(rules_json_text(text).is_ok());
+    }
+
+    #[test]
+    #[cfg_attr(feature = "std", ignore = "checks the no_std build")]
+    fn no_std_text_entry_refuses_past_the_cap_before_parsing() {
+        for n in [32, 129, 600] {
+            let deep = format!("{}{}", "[".repeat(n), "]".repeat(n));
+            let text = format!(
+                r#"{{"op":"prepare","document":{{"a":{deep}}},"verificationMethod":"did:example:1#key-1","created":"2026-01-01T00:00:00Z"}}"#
+            );
+            assert_eq!(
+                rules_json_text(text).unwrap_err(),
+                crate::nesting::too_deep(),
+                "{n} levels"
+            );
+        }
     }
 
     #[test]

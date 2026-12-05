@@ -174,6 +174,21 @@ pub(crate) fn too_deep_here<T: Nested + ?Sized>(value: &T) -> bool {
     }
 }
 
+/// Drop a JSON value without recursion: each array or object hands its
+/// members to a heap stack before it goes, so only flat containers are ever
+/// dropped. For a deep value the core owns and refuses (serde_json's own drop
+/// recurses once per level).
+pub(crate) fn drop_flat(value: Value) {
+    let mut pending = vec![value];
+    while let Some(v) = pending.pop() {
+        match v {
+            Value::Array(items) => pending.extend(items),
+            Value::Object(map) => pending.extend(map.into_iter().map(|(_, v)| v)),
+            _ => {}
+        }
+    }
+}
+
 /// Refuse JSON text that nests past [`NO_STD_MAX_NESTING`] in a `no_std`
 /// build. The `std` build accepts it here and applies its own limits.
 #[inline]
@@ -244,6 +259,14 @@ mod tests {
         "parse",
         "check_value",
         "nests_past",
+        // A walk with its own stack (on the heap).
+        "wipe_strings",
+        // Part of the std build only.
+        "secret_json_text",
+        // Read only the type, or one scalar, of the value given.
+        "py_type_name",
+        "parse_value_ns",
+        "check_skew",
     ];
 
     /// Methods that store JSON or hand back what is already there (a
@@ -301,6 +324,7 @@ mod tests {
     /// by its own reader, which refuses deep lines).
     const SEALED_TYPES: &[&str] = &[
         "BlackBoxLog",
+        "ChainWalk",
         "Decision",
         "DidWebvhVerifyOutcome",
         "IdentityChainResult",

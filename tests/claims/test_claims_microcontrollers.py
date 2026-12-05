@@ -43,8 +43,8 @@ def _run_no_std_test(name: str) -> None:
 
 
 def test_a_no_std_build_refuses_what_needs_std():
-    # An OS random source, the system clock, gzip and transcendental math
-    # each give an error in the no_std build.
+    # An OS random source, the system clock, reading gzip and transcendental
+    # math each give an error in the no_std build; writing a status list works.
     _run_no_std_test("no_std_build_refuses_what_needs_std")
 
 

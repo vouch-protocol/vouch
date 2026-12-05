@@ -8852,8 +8852,8 @@ used: 48 KiB covers everything a verifier does.
 
 ### Size
 
-The example that verifies one credential takes about 278 KiB of flash on the Pico
-and 347 KiB on the ESP32-C3. Checking only the proof takes about 148 KiB and
+The example that verifies one credential takes about 287 KiB of flash on the Pico
+and 357 KiB on the ESP32-C3. Checking only the proof takes about 148 KiB and
 189 KiB. The Pico has 2 MiB of flash and ESP32-C3 boards usually have 4 MiB.
 
 ### What stays in the default build
@@ -8865,8 +8865,9 @@ silently:
   signature. Pass in a seed (`Ed25519KeyPair::from_seed`), a host nonce, or a
   `stateKey` instead.
 - The system clock (`LogClock::System`). Pass the time in.
-- gzip, so bitstring status lists cannot be read, and a check that needs one fails
-  closed.
+- Reading gzip, so bitstring status lists cannot be read, and a check that needs
+  one fails closed. Writing a status list works, with the same bytes as the
+  default build.
 - Transcendental math: exponential trust decay, two-body orbit propagation and
   the narrow-beam check.
 - Threshold signing (FROST) and identity recovery (Shamir shares).

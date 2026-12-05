@@ -6,6 +6,9 @@
 //! language refuses a time with the same words. The SDKs keep only the
 //! conversions between their own clock types and protocol times.
 
+#[allow(unused_imports)]
+use crate::prelude::*;
+
 use serde_json::{json, Value};
 
 use crate::error::{CoreError, Result};
@@ -182,7 +185,7 @@ pub fn check_skew(v: &Value) -> Result<i64> {
     if !f.is_finite() {
         return Err(refuse("clock skew must be finite".into()));
     }
-    if f.fract() != 0.0 {
+    if crate::float::fract(f) != 0.0 {
         return Err(refuse(
             "clock skew must be a whole number of seconds".into(),
         ));
@@ -223,6 +226,7 @@ fn optional_bound(request: &Value, name: &str) -> Result<Option<i128>> {
 /// * `compare` `{a, b}` -> `{sign}`: -1, 0 or 1 at full precision.
 /// * `format` `{epochSeconds}` -> `{text}`: `YYYY-MM-DDTHH:MM:SSZ`.
 pub fn rules_json(request: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let op = request
         .get("op")
         .and_then(Value::as_str)

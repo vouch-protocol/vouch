@@ -598,7 +598,7 @@ cargo build --release --manifest-path core/vouch-core/Cargo.toml --no-default-fe
 
 It verifies credentials, checks grants and checks robot commands. You pass in the time as an ISO 8601 string. Read JSON with \`vouch_core::nesting::parse\`, which refuses anything nested more than 32 levels deep. Give the main stack about 48 KiB.
 
-Randomness, the system clock, gzip status lists and transcendental math stay in the default build and return an error on a board. The [microcontroller guide](https://github.com/vouch-protocol/vouch/blob/main/docs/microcontrollers.md) has the full list, the measured stack and flash sizes, and a small example that links for both chips.
+Randomness, the system clock, reading gzip status lists and transcendental math stay in the default build and return an error on a board. Writing a status list works on a board too. The [microcontroller guide](https://github.com/vouch-protocol/vouch/blob/main/docs/microcontrollers.md) has the full list, the measured stack and flash sizes, and a small example that links for both chips.
 `,
       },
     ],

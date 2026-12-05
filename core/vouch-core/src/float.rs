@@ -1,7 +1,7 @@
 //! The few `f64` operations the core needs that live in `std`, not `core`.
 //!
 //! With `std` each one calls the standard method, so nothing changes there.
-//! Without `std` they are written out here. All four are exact operations
+//! Without `std` they are written out here. All five are exact operations
 //! (IEEE 754 requires a correctly rounded square root), so the software
 //! versions give the same bits as the standard ones; the tests below check
 //! that against `std` on a large spread of inputs.
@@ -53,6 +53,20 @@ pub(crate) fn fract(x: f64) -> f64 {
 #[inline]
 pub(crate) fn fract(x: f64) -> f64 {
     x - soft_trunc(x)
+}
+
+/// Round toward negative infinity.
+#[cfg(feature = "std")]
+#[inline]
+pub(crate) fn floor(x: f64) -> f64 {
+    x.floor()
+}
+
+/// Round toward negative infinity.
+#[cfg(not(feature = "std"))]
+#[inline]
+pub(crate) fn floor(x: f64) -> f64 {
+    soft_floor(x)
 }
 
 /// `x` to a small integer power.
@@ -149,6 +163,18 @@ pub(crate) fn soft_trunc(x: f64) -> f64 {
     }
     let mask = (1u64 << (52 - e)) - 1;
     f64::from_bits(bits & !mask)
+}
+
+/// Round toward negative infinity from [`soft_trunc`]: a negative number
+/// with a fractional part goes one lower (exact, since it is below 2^52).
+#[cfg_attr(feature = "std", allow(dead_code))]
+pub(crate) fn soft_floor(x: f64) -> f64 {
+    let t = soft_trunc(x);
+    if x < t {
+        t - 1.0
+    } else {
+        t
+    }
 }
 
 /// Integer power by repeated squaring, the same sequence of multiplications
@@ -256,6 +282,14 @@ mod tests {
             }
         }
         assert!(soft_trunc(f64::NAN).is_nan());
+    }
+
+    #[test]
+    fn soft_floor_matches_std_bit_for_bit() {
+        for x in samples() {
+            assert_eq!(soft_floor(x).to_bits(), x.floor().to_bits(), "floor({x:e})");
+        }
+        assert!(soft_floor(f64::NAN).is_nan());
     }
 
     #[test]

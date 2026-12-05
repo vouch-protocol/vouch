@@ -1,6 +1,9 @@
 //! The reasoned-action and intent-recheck rules as one JSON entry, for every
 //! binding (the C ABI's `vouch_reasoning_rules`, WASM, PyO3): `{"fn", ...}`
-//! in, JSON out. See [`rules`] for the functions.
+//! in, JSON out. See [`rules_at`] for the functions.
+
+#[allow(unused_imports)]
+use crate::prelude::*;
 
 fn unb64(s: &str) -> Result<Vec<u8>, String> {
     use base64::{engine::general_purpose::STANDARD, Engine};
@@ -130,12 +133,16 @@ fn skew_in(request: &serde_json::Value) -> Result<i64, String> {
 /// - "resealIntent" {seed, issuerDid, verificationMethod, intent, anchors,
 ///   commitmentLevel?, now, credentialId, includeReasoning?} to the
 ///   credential.
+#[cfg(feature = "std")]
 pub fn rules(request: &serde_json::Value) -> Result<serde_json::Value, String> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep().to_string()); request);
     rules_at(request, &system_now())
 }
 
 /// The host clock as a protocol time (whole seconds, UTC). Native builds only:
-/// a WebAssembly host passes its own clock to [`rules_at`].
+/// a WebAssembly host passes its own clock to [`rules_at`], and so does
+/// firmware on the `no_std` build, which has no system clock.
+#[cfg(feature = "std")]
 fn system_now() -> String {
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -153,6 +160,7 @@ fn created_of(request: &serde_json::Value, host_now: &str) -> Result<String, Str
 /// [`rules`] with the host's clock (`host_now`, a protocol time): a signing
 /// builder stamps its proof `created` with it unless the request names one.
 pub fn rules_at(request: &serde_json::Value, host_now: &str) -> Result<serde_json::Value, String> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep().to_string()); request);
     use crate::reasoning as r;
     use serde_json::json;
     let e = |err: crate::error::CoreError| err.to_string();
@@ -393,7 +401,7 @@ fn requirement(
             let f = n.as_f64().unwrap_or(f64::NAN);
             // The reference multiplies in floating point; for a whole number
             // of nanoseconds, "more than f" is "more than floor(f)".
-            let limit = (f * 1e9).floor();
+            let limit = crate::float::floor(f * 1e9);
             crate::reasoning::MaxAge {
                 limit_ns: if limit >= 1.7e38 {
                     i128::MAX
@@ -416,6 +424,7 @@ fn requirement(
 
 /// [`rules`] on a request text that may hold a seed: the text is wiped once
 /// it is parsed.
+#[cfg(feature = "std")]
 pub fn rules_json_text(request: String) -> crate::error::Result<serde_json::Value> {
     rules_json_text_at(request, &system_now())
 }
