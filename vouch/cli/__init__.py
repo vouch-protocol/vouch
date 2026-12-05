@@ -3568,7 +3568,20 @@ def cmd_run(args) -> int:
     )
     kernel = None
     try:
+        if args.grant and not args.grant_issuer and not args.grant_any_issuer:
+            print(
+                "vouch run: --grant needs --grant-issuer DID, the DID that must have issued "
+                "the root grant; for a grant you signed yourself, pass --grant-any-issuer",
+                file=sys.stderr,
+            )
+            return fence.EXIT_LAUNCHER_ERROR
         if args.grant:
+            if not args.grant_issuer:
+                print(
+                    "vouch run: the grant's issuer is not pinned (--grant-any-issuer): "
+                    "a grant from anyone is accepted",
+                    file=sys.stderr,
+                )
             kernel = kernel_enforce.plan_kernel(
                 kernel_enforce.load_grant_file(args.grant),
                 trusted_issuer=args.grant_issuer,
@@ -3580,10 +3593,13 @@ def cmd_run(args) -> int:
             or args.grant_offline
             or args.allow_privileged_agent
             or args.grant_without_landlock
+            or args.grant_issuer
+            or args.grant_any_issuer
         ):
             print(
-                "vouch run: --audit, --kernel-optional, --grant-offline, "
-                "--allow-privileged-agent and --grant-without-landlock need --grant",
+                "vouch run: --audit, --kernel-optional, --grant-offline, --grant-issuer, "
+                "--grant-any-issuer, --allow-privileged-agent and --grant-without-landlock "
+                "need --grant",
                 file=sys.stderr,
             )
             return fence.EXIT_LAUNCHER_ERROR
@@ -3606,6 +3622,8 @@ def cmd_run(args) -> int:
             require_kernel=not args.kernel_optional,
             allow_privileged_agent=args.allow_privileged_agent,
             allow_grant_without_landlock=args.grant_without_landlock,
+            grant_file=args.grant,
+            allow_any_grant_issuer=args.grant_any_issuer,
             notice=lambda message: print(f"vouch run: {message}", file=sys.stderr),
         )
     except kernel_enforce.KernelRefusedError as e:
@@ -4522,7 +4540,20 @@ def main(argv: "list[str] | None" = None) -> int:
         "--grant-issuer",
         dest="grant_issuer",
         metavar="DID",
-        help="Refuse a grant that this DID did not issue",
+        help=(
+            "The DID that must have issued the root grant; needed with --grant unless "
+            "--grant-any-issuer is given"
+        ),
+    )
+    p_run.add_argument(
+        "--grant-any-issuer",
+        dest="grant_any_issuer",
+        action="store_true",
+        help=(
+            "With --grant, accept a root grant from any issuer and a grant file the agent "
+            "could change (for a grant you signed for this run alone); the report says "
+            "issuerPinned: false"
+        ),
     )
     p_run.add_argument(
         "--audit",

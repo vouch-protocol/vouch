@@ -28,8 +28,9 @@ its standard input and output:
    tree. The helper runs in a session of its own and ignores interrupt,
    hang-up and terminate signals, so only the launcher ends it. If it is
    killed outright, the kernel drops its programs; the launcher sees its
-   output end, stops the agent at once and records that enforcement ended
-   early. The same happens if the launcher cannot go on reading the helper.
+   output end, stops the agent's whole tree at once (through the root
+   group's ``cgroup.kill``, which the helper hands to the launcher's user)
+   and records that enforcement ended early. The same happens if the launcher cannot go on reading the helper.
    A helper that ends without confirming that it ended the tree leaves the
    run recorded as not enforced, and the launcher ends what is left.
 
@@ -93,6 +94,9 @@ class KernelPlan:
         issuers: The issuer of each grant.
         status_checked: Whether each grant's credentialStatus (where it has
             one) was checked against its issuer's status list.
+        issuer_pinned: Whether the root grant had to come from an issuer
+            the caller named. Without that, a grant from anyone verifies, and
+            whoever can write the grant file chooses the rules.
     """
 
     grants: List[Dict[str, Any]]
@@ -100,11 +104,13 @@ class KernelPlan:
     digests: List[str]
     issuers: List[str]
     status_checked: bool = True
+    issuer_pinned: bool = False
 
     def to_dict(self) -> Dict[str, Any]:
         """The plan as a JSON-ready report."""
         return {
             "statusChecked": self.status_checked,
+            "issuerPinned": self.issuer_pinned,
             "profile": self.rule_sets[0]["profile"] if self.rule_sets else None,
             "grants": [
                 {"issuer": issuer, "ruleSetDigest": digest, "ruleSet": rule_set}
@@ -154,7 +160,10 @@ def plan_kernel(
 
     Args:
         grants: The grant chain, root first. A single grant is a chain of one.
-        trusted_issuer: When given, the root grant must be issued by this DID.
+        trusted_issuer: When given, the root grant must be issued by this DID,
+            and the plan records the issuer as pinned. Without it any issuer
+            is accepted, so callers that read the grant from a file should
+            name one (``vouch run`` does unless told otherwise).
         verify_signatures: Check every grant's signature. Tests turn it off.
         public_key: The root issuer's public key, for an issuer whose DID
             cannot be resolved here.
@@ -232,6 +241,7 @@ def plan_kernel(
         digests=[rule_set_digest(r) for r in rule_sets],
         issuers=issuers,
         status_checked=check_status and verify_signatures,
+        issuer_pinned=trusted_issuer is not None and verify_signatures,
     )
 
 
@@ -245,9 +255,26 @@ def find_helper(explicit: Optional[str] = None) -> Optional[List[str]]:
     return [found] if found else None
 
 
-def _kill_in_cgroup(pid: int, cgroup: str) -> None:
+def _cgroup2_mounts() -> List[str]:
+    """Where the cgroup v2 file system is mounted, as this process sees it."""
+    mounts: List[str] = []
+    try:
+        with open("/proc/self/mountinfo", "r", encoding="utf-8") as handle:
+            for line in handle:
+                fields = line.split()
+                if "-" not in fields:
+                    continue
+                dash = fields.index("-")
+                if len(fields) > dash + 1 and fields[dash + 1] == "cgroup2" and len(fields) > 4:
+                    mounts.append(fields[4].replace("\\040", " "))
+    except OSError:
+        pass
+    return mounts or ["/sys/fs/cgroup"]
+
+
+def _kill_in_cgroup(pid: int, cgroup: str, mounts: Optional[Sequence[str]] = None) -> None:
     """End process ``pid`` if, through a handle that pins it, it is still in
-    ``cgroup``."""
+    ``cgroup`` (that exact cgroup, compared as a whole path)."""
     try:
         pidfd = os.pidfd_open(pid)  # type: ignore[attr-defined]
     except OSError:
@@ -255,8 +282,14 @@ def _kill_in_cgroup(pid: int, cgroup: str) -> None:
     try:
         with open("/proc/%d/cgroup" % pid, "r", encoding="utf-8") as handle:
             lines = handle.read().splitlines()
+        want = os.path.normpath(cgroup)
         inside = any(
-            line.startswith("0::") and line[3:] not in ("", "/") and cgroup.endswith(line[3:])
+            line.startswith("0::")
+            and line[3:] not in ("", "/")
+            and any(
+                os.path.normpath(mount + "/" + line[3:].lstrip("/")) == want
+                for mount in (mounts if mounts is not None else _cgroup2_mounts())
+            )
             for line in lines
         )
         if inside:
@@ -465,13 +498,51 @@ class KernelSession:
                 return path
         return None
 
+    def _kill_file(self) -> Optional[str]:
+        """The root group's ``cgroup.kill``, when the helper handed it over
+        (Linux 5.14 and newer). It must sit in the root group the helper
+        reported."""
+        path = self.ready.get("killFile")
+        groups = self.ready.get("groups") or []
+        if not isinstance(path, str) or not groups or not isinstance(groups[0], dict):
+            return None
+        root = groups[0].get("cgroup")
+        if not isinstance(root, str) or not root:
+            return None
+        if os.path.normpath(path) != os.path.join(os.path.normpath(root), "cgroup.kill"):
+            return None
+        return path
+
+    def _kill_tree(self) -> bool:
+        """End the agent's whole tree at once through the root group's
+        ``cgroup.kill``. The kernel ends every process in the group and the
+        groups beneath it, and any process being forked meanwhile, so no
+        process can slip away by forking. False when there is no such file
+        or it cannot be written."""
+        path = self._kill_file()
+        if path is None:
+            return False
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CLOEXEC | getattr(os, "O_NOFOLLOW", 0))
+        except OSError:
+            return False
+        try:
+            os.write(fd, b"1")
+        except OSError:
+            return False
+        finally:
+            os.close(fd)
+        return True
+
     def _stop_agent(self, pid: int) -> None:
         """End every process of the agent's tree, as the launcher can.
 
         The agent is not yet reaped, so its process id is still its own. Its
-        process group goes with it. The agent cannot leave its cgroup, so the
-        cgroup's process list names the rest; each of those is checked to
-        still be in the cgroup through a process handle before it is ended.
+        process group goes with it. Then the whole tree is ended at once
+        through the root group's ``cgroup.kill``, which the helper handed
+        to the launcher. On a kernel without it, the cgroup's process list
+        names the rest; each of those is checked to still be in the cgroup
+        through a process handle before it is ended.
         """
         for target in (-pid, pid):
             try:
@@ -481,11 +552,15 @@ class KernelSession:
         self._end_cgroup_members()
 
     def _end_cgroup_members(self) -> None:
-        """End every process still in the agent's cgroup, each checked to
-        be there through a process handle first."""
+        """End every process still in the agent's tree: all at once through
+        ``cgroup.kill`` where the launcher holds it, otherwise one by one,
+        each checked to be in the cgroup through a process handle first."""
+        if self._kill_tree():
+            return
         leaf = self._leaf_cgroup()
         if leaf is None or not hasattr(os, "pidfd_open"):
             return
+        mounts = _cgroup2_mounts()
         for _ in range(100):
             try:
                 with open(os.path.join(leaf, "cgroup.procs"), "r", encoding="ascii") as handle:
@@ -495,7 +570,7 @@ class KernelSession:
             if not members:
                 return
             for member in members:
-                _kill_in_cgroup(member, leaf)
+                _kill_in_cgroup(member, leaf, mounts)
 
     def _next(self, timeout: float) -> Optional[Dict[str, Any]]:
         try:
@@ -572,8 +647,7 @@ class KernelSession:
             # may be running without rules. End it here, and do not count
             # the run as enforced.
             self._unconfirmed = True
-            if self._leaf_cgroup() is not None and hasattr(os, "pidfd_open"):
-                self._end_cgroup_members()
+            self._end_cgroup_members()
         self.done = reply or {}
         return self.done
 

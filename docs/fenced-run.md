@@ -438,13 +438,15 @@ kernel itself enforces what a signed grant allows, on the agent and on every
 process it starts, from outside the agent's process tree.
 
 ```bash
-vouch run --grant grant.json --audit ~/agent-logs/run-1.jsonl -- python agent.py
+vouch run --grant ~/grants/agent.json --grant-issuer did:key:z6Mk... \
+  --audit ~/agent-logs/run-1.jsonl -- python agent.py
 ```
 
 | Option | Meaning |
 |---|---|
 | `--grant FILE` | The signed grant, or a grant chain (a JSON list, root first) |
-| `--grant-issuer DID` | Refuse a grant that this DID did not issue |
+| `--grant-issuer DID` | The DID that must have issued the root grant (needed with `--grant`) |
+| `--grant-any-issuer` | Accept a root grant from anyone, and a grant file the agent could change |
 | `--audit FILE` | Write every kernel decision as a JSON line |
 | `--kernel-optional` | Run even when the kernel cannot enforce all of the grant |
 | `--grant-offline` | Skip the grant's revocation status check |
@@ -635,8 +637,10 @@ On every kernel, with `--grant`, `vouch run` also:
   message queues (`mq_open`, `mq_unlink`, `mq_timedsend`,
   `mq_timedreceive`, `mq_notify`, `mq_getsetattr`) and the kernel keyring
   (`add_key`, `request_key`, `keyctl`) on every kernel, as it does without a
-  grant. On a kernel without BPF security programs, it also refuses changing
-  a file's owner and extended attributes as in section 3, and, stricter than
+  grant, and changing a file's owner or group (`chown`, `fchown`, `lchown`,
+  `fchownat`) on every kernel too, whatever the grant's write rules say. On
+  a kernel without BPF security programs, it also refuses changing a file's
+  extended attributes as in section 3, and, stricter than
   without a grant, changing a file's mode and times by path (`chmod`,
   `utime`, `utimensat` with a path; `fchmod` and `futimens` on a file the
   agent opened pass), and stands in for the socket checks
@@ -650,7 +654,9 @@ On every kernel, with `--grant`, `vouch run` also:
   `fanotify_init` is refused. `inotify` is not: there, the agent can watch
   any folder your user can read, inside the fence or not, and learn the
   names of files made, opened, changed and removed in it, though not their
-  contents. The filter is written for x86-64 and 64-bit Arm;
+  contents. The filter is written for x86-64 and 64-bit Arm. On other
+  machines, `vouch run` refuses to run a grant unless `--kernel-optional` is
+  given, even where the kernel runs BPF security programs;
 - needs the Landlock fence. Besides files, Landlock keeps the agent from
   tracing processes outside its own fence, reading their memory and taking
   their open files. On a machine without Landlock, `--allow-unfenced` alone
@@ -669,8 +675,9 @@ everything is sorted. The rule set is written in the JSON Canonicalization
 Scheme and hashed with SHA-256. So anyone who holds the grant can work out the
 same rule set and the same digest, and compare it with the one in the report.
 
-`vouch run --grant grant.json --plan -- python agent.py` prints the rule set and
-its digest without running anything. The helper prints the same with
+`vouch run --grant grant.json --grant-issuer DID --plan -- python agent.py`
+prints the rule set and its digest without running anything. The helper
+prints the same with
 `vouch-ebpf compile grant.json`. The helper compiles the grant again before it
 loads anything, and refuses to load a rule set whose digest does not match.
 
@@ -704,6 +711,23 @@ If writing the audit file fails, for example because the disk is full,
 written, the report says `"auditComplete": true`.
 
 ### Checking the grant
+
+A signature only shows that a grant is whole. It does not show who should be
+allowed to set the agent's rules: anyone can make a key and sign a grant. So
+`--grant` needs `--grant-issuer DID`, and `vouch run` refuses a root grant
+that this DID did not issue. Later grants in a chain are tied to the root by
+the delegatee each grant names.
+
+`vouch run` also refuses a grant file that sits where the agent can write:
+in the workspace, in a `--rw` path, or behind a symbolic link in one of
+those (every link on the way is followed). The agent could otherwise swap
+the grant for the next run. Keep grants in a folder the agent cannot reach,
+such as `~/grants`.
+
+For a grant you signed yourself for this one run, `--grant-any-issuer`
+accepts a root grant from any issuer and a grant file anywhere, and says so
+on the terminal. The report says whether the issuer was pinned:
+`"issuerPinned": true` or `false`, under `kernel`.
 
 `vouch run` checks every grant's signature and validity window. A grant that
 carries a `credentialStatus` is also checked against its issuer's status list,
@@ -773,15 +797,28 @@ ignores interrupt, hang-up and terminate signals, so Ctrl-C reaches
 `vouch run`, which stops the agent first, and only then does the helper end
 the agent's tree and stop. If the helper is killed outright, the kernel drops
 its rules at once; `vouch run` sees the helper's output end, stops the agent
-and its tree straight away, and the report says
+and its whole tree straight away, and the report says
 `"enforced": false, "endedEarly": true`. The same happens if `vouch run`
 cannot go on reading the helper. If the helper ends without confirming that
 it ended the agent's tree, `vouch run` ends what is left of the tree itself,
 and the report says `"enforced": false`.
 
+To end the tree in one step, the helper gives your user write access to one
+file, the `cgroup.kill` of the tree's top cgroup, and nothing else. Writing
+it makes the kernel end every process in the tree at once, including any
+process being started at that moment, so no process can slip away by
+starting a new one. The agent runs as your user too, but its fence keeps it
+away from the cgroup files, and writing that one would only end its own tree. On kernels
+before 5.14, which have no `cgroup.kill`, `vouch run` ends the tree's
+processes one by one, and the agent's own PID namespace (where it has one)
+ends the rest.
+
 The kernel's out-of-memory killer never picks the helper. The agent's tree
 has limits of its own: at most three quarters of the machine's memory, and at
-most 8,192 processes and threads. When the tree runs out of room under its
+most 8,192 processes and threads. Neither is ever higher than the limits on
+the cgroup `vouch run` itself runs in, or on any cgroup above it, so a user
+slice with `MemoryMax=2G` gives the tree at most 2 GB too, although the tree
+sits outside that slice. When the tree runs out of room under its
 memory limit, the kernel ends one of the tree's own processes. The report
 lists the limits under `limits`. Where the kernel's memory and pids
 controllers cannot be turned on for the tree, `limits` says why, and the

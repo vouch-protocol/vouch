@@ -115,6 +115,17 @@ def test_plan_refuses_tampered_grant(keys):
         plan_kernel([tampered])
 
 
+def test_plan_records_whether_the_issuer_was_pinned(keys):
+    grant = _grant(keys.root, ROOT_SCOPE)
+    assert plan_kernel([grant]).issuer_pinned is False
+    assert plan_kernel([grant]).to_dict()["issuerPinned"] is False
+    pinned = plan_kernel([grant], trusted_issuer=keys.root.did)
+    assert pinned.issuer_pinned is True and pinned.to_dict()["issuerPinned"] is True
+    # A plan whose signatures were not checked has not pinned anything.
+    unchecked = plan_kernel([grant], trusted_issuer=keys.root.did, verify_signatures=False)
+    assert unchecked.issuer_pinned is False
+
+
 def test_plan_refuses_other_issuer(keys):
     grant = _grant(keys.root, ROOT_SCOPE)
     with pytest.raises(KernelRefusedError, match="issued by"):
@@ -170,9 +181,13 @@ FAKE_HELPER = textwrap.dedent(
     if mode == "crash":
         sys.exit(3)
     files = "off" if mode == "ready-net" else "on"
-    say({"status": "ready", "files": files, "filesReason": "no BPF LSM here", "network": "on",
-         "profile": "vouch-kernel-rules/1",
-         "groups": [{"cgroupId": 7, "digest": request["digests"][0]}]})
+    group = {"cgroupId": 7, "digest": request["digests"][0]}
+    ready = {"status": "ready", "files": files, "filesReason": "no BPF LSM here", "network": "on",
+             "profile": "vouch-kernel-rules/1", "groups": [group]}
+    if os.environ.get("FAKE_CGROUP"):
+        group["cgroup"] = os.environ["FAKE_CGROUP"]
+        ready["killFile"] = os.environ["FAKE_KILL_FILE"]
+    say(ready)
     for line in sys.stdin:
         msg = json.loads(line)
         pid = msg["place"]
@@ -409,6 +424,61 @@ def test_helper_death_stops_the_agent(tmp_path, keys, fake_helper):
     assert kernel["enforced"] is False and kernel["endedEarly"] is True
 
 
+def test_helper_death_ends_the_whole_tree_at_once(tmp_path, keys, fake_helper, monkeypatch):
+    """When the helper is lost, the launcher ends the agent's whole tree at
+    once through the root group's cgroup.kill, which the helper handed
+    over; a kill file outside the root group is never written."""
+    root = tmp_path / "cgroup-root"
+    root.mkdir()
+    kill = root / "cgroup.kill"
+    kill.write_text("")
+    monkeypatch.setenv("FAKE_CGROUP", str(root))
+    monkeypatch.setenv("FAKE_KILL_FILE", str(kill))
+    marker = tmp_path / "ws" / "marker"
+    script = "import time; time.sleep(30); open('%s', 'w').write('ran')" % marker
+    code, notices = _run(tmp_path, keys, fake_helper("dies"), marker, script=script)
+    assert code == 128 + signal.SIGKILL
+    assert kill.read_text() == "1"
+
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    stray = elsewhere / "cgroup.kill"
+    stray.write_text("")
+    monkeypatch.setenv("FAKE_KILL_FILE", str(stray))
+    other = tmp_path / "second"
+    other.mkdir()
+    code, _ = _run(other, keys, fake_helper("dies"), other / "ws" / "marker", script=script)
+    assert code == 128 + signal.SIGKILL
+    assert stray.read_text() == ""
+
+
+def test_cgroup_member_check_compares_whole_paths(tmp_path):
+    """Without cgroup.kill, a process is ended only when its cgroup is the
+    agent's cgroup itself, compared as a whole path, never by a suffix."""
+    import subprocess
+
+    from vouch.tools import kernel_enforce
+
+    if not hasattr(os, "pidfd_open"):
+        pytest.skip("needs pidfd_open")
+    child = subprocess.Popen(["sleep", "30"])
+    try:
+        with open("/proc/%d/cgroup" % child.pid) as handle:
+            rel = [line[3:].strip() for line in handle if line.startswith("0::")]
+        if not rel or rel[0] in ("", "/"):
+            pytest.skip("this process has no cgroup v2 path of its own")
+        mount = "/fake/cgroup"
+        kernel_enforce._kill_in_cgroup(child.pid, "/fake/cgroup/extra" + rel[0], [mount])
+        time.sleep(0.2)
+        assert child.poll() is None
+        kernel_enforce._kill_in_cgroup(child.pid, mount + rel[0], [mount])
+        assert child.wait(timeout=5) == -signal.SIGKILL
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait()
+
+
 class _FillsUp:
     """An audit file on a disk the agent fills: the first line (the status
     line) is written, every later flush fails with ENOSPC."""
@@ -560,9 +630,30 @@ def test_no_new_privileges_always_set_with_a_grant(tmp_path, keys, fake_helper, 
         marker,
         script=script,
         allow_grant_without_landlock=True,
+        require_kernel=False,
     )
     assert code == 0
     assert marker.read_text().split() == ["NoNewPrivs:", "1"]
+
+
+def test_grant_needs_the_filter_unless_kernel_optional(tmp_path, keys, fake_helper, monkeypatch):
+    """On a machine the system call filter is not written for, a grant does
+    not run, even with the BPF security programs loaded, unless
+    --kernel-optional is given: the filter keeps the agent away from the
+    run's supervisor and refuses changing a file's owner."""
+    monkeypatch.setattr(fence, "_syscall_filter", lambda fallback, **_kw: None)
+    sub = tmp_path / "required"
+    sub.mkdir()
+    marker = sub / "ws" / "marker"
+    with pytest.raises(fence.FenceUnavailableError, match="partly off"):
+        _run(sub, keys, fake_helper("ready"), marker)
+    assert not marker.exists()
+    sub = tmp_path / "optional"
+    sub.mkdir()
+    marker = sub / "ws" / "marker"
+    code, notices = _run(sub, keys, fake_helper("ready"), marker, require_kernel=False)
+    assert code == 0 and marker.read_text() == "ran"
+    assert any("x86-64 and 64-bit Arm only" in n for n in notices), notices
 
 
 def test_socket_on_standard_streams_refused(tmp_path):
@@ -1165,6 +1256,20 @@ def test_fallback_filter_keeps_metadata_and_queues(tmp_path, keys, fake_helper):
     assert after["queue"], after
 
 
+@needs_filter
+def test_grant_filter_refuses_owner_changes(tmp_path, keys, fake_helper):
+    """In every mode, grant mode with the BPF security programs included,
+    changing a file's owner or group is refused, whatever the grant's write
+    rules say."""
+    for mode in ("ready", "ready-net"):
+        sub = tmp_path / mode
+        sub.mkdir()
+        got, _, _ = _metadata_results(sub, keys, fake_helper(mode))
+        assert got["chown"] == errno.EPERM and got["lchown"] == errno.EPERM, (mode, got)
+    program = fence._syscall_filter(False)
+    assert program != fence._syscall_filter(False, grant=False)
+
+
 def test_grant_without_landlock_needs_its_own_flag(tmp_path, keys, fake_helper, monkeypatch):
     """Where Landlock is unavailable, --allow-unfenced alone does not run a
     grant: the operator must also pass --grant-without-landlock, because
@@ -1260,10 +1365,126 @@ def test_cli_plan_shows_rule_set_digest(tmp_path, keys, capsys):
     path = tmp_path / "grant.json"
     path.write_text(json.dumps(grant))
     ws = _workspace(tmp_path)
-    code = cli.main(["run", "--workspace", str(ws), "--grant", str(path), "--plan", "--", "true"])
+    code = cli.main(
+        [
+            "run",
+            "--workspace",
+            str(ws),
+            "--grant",
+            str(path),
+            "--grant-issuer",
+            keys.root.did,
+            "--plan",
+            "--",
+            "true",
+        ]
+    )
     assert code == 0
     out = json.loads(capsys.readouterr().out)
     assert out["kernel"]["grants"][0]["ruleSetDigest"] == rule_set_digest(compile_grant(grant))
+    assert out["kernel"]["issuerPinned"] is True
+
+
+def test_cli_grant_needs_an_issuer(tmp_path, keys, capsys):
+    """--grant without --grant-issuer is refused; --grant-any-issuer accepts a
+    grant from anyone, says so, and the plan records the issuer as not
+    pinned. A root grant from another issuer is refused."""
+    grant = _grant(keys.root, ROOT_SCOPE)
+    path = tmp_path / "grant.json"
+    path.write_text(json.dumps(grant))
+    ws = _workspace(tmp_path)
+    base = ["run", "--workspace", str(ws), "--grant", str(path), "--plan"]
+    assert cli.main(base + ["--", "true"]) == fence.EXIT_LAUNCHER_ERROR
+    assert "--grant needs --grant-issuer" in capsys.readouterr().err
+    assert cli.main(base + ["--grant-issuer", keys.agent.did, "--", "true"]) == (
+        fence.EXIT_LAUNCHER_ERROR
+    )
+    assert "the grant was refused" in capsys.readouterr().err
+    assert cli.main(base + ["--grant-any-issuer", "--", "true"]) == 0
+    captured = capsys.readouterr()
+    assert json.loads(captured.out)["kernel"]["issuerPinned"] is False
+    assert "not pinned" in captured.err
+
+
+def _grant_file_run(tmp_path, keys, helper, grant_dir, **kwargs):
+    ws = tmp_path / "ws"
+    ws.mkdir(exist_ok=True)
+    rw = tmp_path / "rw"
+    rw.mkdir(exist_ok=True)
+    grant_dir.mkdir(parents=True, exist_ok=True)
+    grant_file = grant_dir / "grant.json"
+    grant_file.write_text(json.dumps(_grant(keys.root, ROOT_SCOPE)))
+    marker = ws / "marker"
+    code = fence.run_fenced(
+        [sys.executable, "-c", "open(%r, 'w').write('ran')" % str(marker)],
+        fence.FencePolicy(
+            workspace=str(ws), read_write=(str(rw),), read_execute=(sys.prefix, sys.base_prefix)
+        ),
+        allow_unfenced=True,
+        kernel=plan_kernel([_grant(keys.root, ROOT_SCOPE)], trusted_issuer=keys.root.did),
+        kernel_helper=helper,
+        notice=lambda _m: None,
+        grant_file=str(grant_file),
+        **kwargs,
+    )
+    return code, marker
+
+
+def test_grant_file_the_agent_can_write_refused(tmp_path, keys, fake_helper):
+    """A grant file in the workspace, in a read-write path, or reached
+    through a symbolic link the agent can rewrite is refused before
+    anything runs, since the agent could swap it for the next run."""
+    for place in ("ws", "rw/deep"):
+        with pytest.raises(fence.FenceError, match="grant file"):
+            _grant_file_run(tmp_path, keys, fake_helper("ready"), tmp_path / place)
+        assert not (tmp_path / "ws" / "marker").exists()
+    # A link inside the workspace that points at a safe place: the agent
+    # could point it elsewhere.
+    safe = tmp_path / "safe"
+    safe.mkdir()
+    (tmp_path / "ws" / "link").symlink_to(safe)
+    with pytest.raises(fence.FenceError, match="grant file"):
+        fence.run_fenced(
+            ["true"],
+            fence.FencePolicy(workspace=str(tmp_path / "ws")),
+            allow_unfenced=True,
+            kernel=plan_kernel([_grant(keys.root, ROOT_SCOPE)], trusted_issuer=keys.root.did),
+            kernel_helper=fake_helper("ready"),
+            grant_file=str(tmp_path / "ws" / "link" / "grant.json"),
+        )
+    # A link outside the fence that points into the workspace.
+    (tmp_path / "outlink").symlink_to(tmp_path / "ws")
+    with pytest.raises(fence.FenceError, match="grant file"):
+        fence.run_fenced(
+            ["true"],
+            fence.FencePolicy(workspace=str(tmp_path / "ws")),
+            allow_unfenced=True,
+            kernel=plan_kernel([_grant(keys.root, ROOT_SCOPE)], trusted_issuer=keys.root.did),
+            kernel_helper=fake_helper("ready"),
+            grant_file=str(tmp_path / "outlink" / "grant.json"),
+        )
+
+
+def test_grant_file_outside_or_waived_runs(tmp_path, keys, fake_helper):
+    report = tmp_path / "report.json"
+    code, marker = _grant_file_run(
+        tmp_path, keys, fake_helper("ready"), tmp_path / "grants", report_path=str(report)
+    )
+    assert code == 0 and marker.read_text() == "ran"
+    assert json.loads(report.read_text())["kernel"]["issuerPinned"] is True
+    marker.unlink()
+    code, marker = _grant_file_run(
+        tmp_path, keys, fake_helper("ready"), tmp_path / "ws", allow_any_grant_issuer=True
+    )
+    assert code == 0 and marker.read_text() == "ran"
+
+
+def test_report_says_issuer_not_pinned(tmp_path, keys, fake_helper):
+    marker = tmp_path / "ws" / "marker"
+    report = tmp_path / "report.json"
+    code, _ = _run(tmp_path, keys, fake_helper("ready"), marker, report_path=str(report))
+    assert code == 0
+    assert json.loads(report.read_text())["kernel"]["issuerPinned"] is False
 
 
 def test_cli_refuses_bad_grant(tmp_path, keys, capsys):
@@ -1272,7 +1493,20 @@ def test_cli_refuses_bad_grant(tmp_path, keys, capsys):
     path = tmp_path / "grant.json"
     path.write_text(json.dumps(grant))
     ws = _workspace(tmp_path)
-    code = cli.main(["run", "--workspace", str(ws), "--grant", str(path), "--plan", "--", "true"])
+    code = cli.main(
+        [
+            "run",
+            "--workspace",
+            str(ws),
+            "--grant",
+            str(path),
+            "--grant-issuer",
+            keys.root.did,
+            "--plan",
+            "--",
+            "true",
+        ]
+    )
     assert code == fence.EXIT_LAUNCHER_ERROR
     assert "the grant was refused" in capsys.readouterr().err
 
@@ -1289,9 +1523,12 @@ def test_cli_audit_needs_grant(tmp_path, capsys):
         "--grant-offline",
         "--allow-privileged-agent",
         "--grant-without-landlock",
+        "--grant-any-issuer",
     ):
         code = cli.main(["run", "--workspace", str(ws), flag, "--", "true"])
         assert code == fence.EXIT_LAUNCHER_ERROR
+    code = cli.main(["run", "--workspace", str(ws), "--grant-issuer", "did:key:z6Mk", "--", "true"])
+    assert code == fence.EXIT_LAUNCHER_ERROR
 
 
 # ---------------------------------------------------------------------------

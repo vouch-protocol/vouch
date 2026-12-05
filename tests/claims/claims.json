@@ -3902,6 +3902,23 @@
       ]
     },
     {
+      "id": "cl-ebpf1-grant-issuer-pinned",
+      "source": "CHANGELOG.md",
+      "line": 12,
+      "text": "`--grant` needs `--grant-issuer DID`, and `vouch run` refuses a root grant from any other issuer and a grant file that sits where the agent can write (the workspace, a `--rw` path, or behind a symbolic link in one of them); `--grant-any-issuer` accepts both, for a grant the user signed for that run, and the report records `issuerPinned`.",
+      "tests": [
+        "tests/test_fence_kernel.py::test_cli_grant_needs_an_issuer",
+        "tests/test_fence_kernel.py::test_plan_refuses_other_issuer",
+        "tests/test_fence_kernel.py::test_plan_records_whether_the_issuer_was_pinned",
+        "tests/test_fence_kernel.py::test_grant_file_the_agent_can_write_refused",
+        "tests/test_fence_kernel.py::test_grant_file_outside_or_waived_runs",
+        "tests/test_fence_kernel.py::test_report_says_issuer_not_pinned"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-ebpf1-agent-kept-in-its-tree",
       "source": "CHANGELOG.md",
       "line": 12,
@@ -3935,12 +3952,14 @@
       "id": "cl-ebpf1-filter-stands-in-without-bpf-lsm",
       "source": "CHANGELOG.md",
       "line": 12,
-      "text": "A system call filter (x86-64 and 64-bit Arm) refuses signal-driven I/O and stands in for the socket and process rules on kernels without BPF LSM, and the agent always runs with no_new_privs.",
+      "text": "A system call filter (x86-64 and 64-bit Arm) refuses signal-driven I/O and changing a file's owner on every kernel and stands in for the socket and process rules on kernels without BPF LSM; on other machines a grant runs only with `--kernel-optional`, and the agent always runs with no_new_privs.",
       "tests": [
         "tests/test_fence_kernel.py::test_fallback_filter_refuses_local_sockets_and_listening",
         "tests/test_fence_kernel.py::test_filter_with_bpf_lsm_leaves_sockets_to_the_kernel",
         "tests/test_fence_kernel.py::test_fallback_filter_keeps_other_processes_settings",
-        "tests/test_fence_kernel.py::test_no_new_privileges_always_set_with_a_grant"
+        "tests/test_fence_kernel.py::test_no_new_privileges_always_set_with_a_grant",
+        "tests/test_fence_kernel.py::test_grant_filter_refuses_owner_changes",
+        "tests/test_fence_kernel.py::test_grant_needs_the_filter_unless_kernel_optional"
       ],
       "languages": [
         "python"
@@ -3950,13 +3969,17 @@
       "id": "cl-ebpf1-helper-loss-stops-the-agent",
       "source": "CHANGELOG.md",
       "line": 12,
-      "text": "The helper runs in its own session, ignores signals and is never picked by the out-of-memory killer, the agent's tree has memory and process limits, and if the helper is killed or stops being readable `vouch run` stops the agent at once and records that enforcement ended early.",
+      "text": "The helper runs in its own session, ignores signals and is never picked by the out-of-memory killer, the agent's tree has memory and process limits no higher than those of the cgroup `vouch run` runs in, and if the helper is killed or stops being readable `vouch run` ends the agent's whole tree at once (through the tree's `cgroup.kill`, which the helper hands to the user on Linux 5.14 and newer) and records that enforcement ended early.",
       "tests": [
         "ebpf/cmd/vouch-ebpf::TestHelperOutlivesSignalsAndEndsTheTree",
         "ebpf/cmd/vouch-ebpf::TestHelperSparedByOutOfMemoryAndTreeLimited",
         "ebpf/enforcer::TestTreeHasMemoryAndProcessLimits",
         "tests/test_fence_kernel.py::test_helper_death_stops_the_agent",
-        "tests/test_fence_kernel.py::test_reader_failure_stops_the_agent"
+        "tests/test_fence_kernel.py::test_reader_failure_stops_the_agent",
+        "ebpf/enforcer::TestTreeLimitsCappedAtLaunchersCgroup",
+        "ebpf/enforcer::TestKillFileHandedOverAlone",
+        "tests/test_fence_kernel.py::test_helper_death_ends_the_whole_tree_at_once",
+        "tests/test_fence_kernel.py::test_cgroup_member_check_compares_whole_paths"
       ],
       "languages": [
         "go",

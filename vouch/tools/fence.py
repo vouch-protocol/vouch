@@ -576,9 +576,11 @@ _FILTER_ARCH: Dict[str, Tuple[int, Dict[str, Any]]] = {
             "shared": (29, 30, 31, 64, 65, 66, 67, 68, 69, 70, 71, 220, 248, 249, 250)
             # POSIX message queues.
             + (240, 241, 242, 243, 244, 245),
-            # Changing a file's owner and extended attributes, which
-            # Landlock does not check.
-            "owner_xattr": (92, 93, 94, 260) + (188, 189, 190, 197, 198, 199, 463, 466),
+            # Changing a file's owner, which Landlock does not check.
+            "owner": (92, 93, 94, 260),
+            # Setting and removing extended attributes, which Landlock does
+            # not check either.
+            "xattr": (188, 189, 190, 197, 198, 199, 463, 466),
             # Changing a file's mode and times by path.
             "mode_times": (90, 268, 452, 132, 235, 261),
             "utimensat": 280,
@@ -615,9 +617,11 @@ _FILTER_ARCH: Dict[str, Tuple[int, Dict[str, Any]]] = {
             + (217, 218, 219)
             # POSIX message queues.
             + tuple(range(180, 186)),
-            # Changing a file's owner and extended attributes, which
-            # Landlock does not check.
-            "owner_xattr": (54, 55, 5, 6, 7, 14, 15, 16, 463, 466),
+            # Changing a file's owner, which Landlock does not check.
+            "owner": (54, 55),
+            # Setting and removing extended attributes, which Landlock does
+            # not check either.
+            "xattr": (5, 6, 7, 14, 15, 16, 463, 466),
             # Changing a file's mode and times by path.
             "mode_times": (53, 452),
             "utimensat": 88,
@@ -698,11 +702,14 @@ def _syscall_filter(
     ``request_key``, ``keyctl``): they are not files, Landlock does not see
     them, and other processes of the user keep data and secrets there.
 
+    In every mode, grant mode included, changing a file's owner or group
+    (``chown``, ``fchown``, ``lchown`` and ``fchownat``) is refused. No
+    agent needs it, and Landlock does not check it.
+
     Where Landlock alone governs files (without ``grant``, or with
-    ``fallback``): changing a file's owner (``chown`` in every form) and
-    setting or removing extended attributes (and so ACLs) in every form are
-    refused, and so is io_uring, which can set extended attributes past
-    this filter.
+    ``fallback``): setting or removing extended attributes (and so ACLs) in
+    every form is refused, and so is io_uring, which can set extended
+    attributes past this filter.
 
     Without ``grant``: Unix sockets other than connected pairs are refused
     (``socket`` with ``AF_UNIX``, and ``socketpair`` other than an
@@ -779,8 +786,12 @@ def _syscall_filter(
         # tkill names a thread, which could be one of the launcher's.
         f.jeq(nr["tkill"], "deny")
         f.jeq(nr["pidfd_send_signal"], "deny")
+    # Changing a file's owner: in every mode. No agent needs it, and the
+    # kernel programs would judge it only against the grant's write rules.
+    for number in nr["owner"]:
+        f.jeq(number, "deny")
     if landlock_only:
-        for number in nr["owner_xattr"]:
+        for number in nr["xattr"]:
             f.jeq(number, "deny")
         f.jeq(nr["io_uring_setup"], "deny")
     if fallback:
@@ -1149,6 +1160,37 @@ def _checked_report_path(
                 "choose a path outside the fence" % report_path
             )
     return real
+
+
+def _check_grant_file(grant_file: str, prepared: Sequence[_Prepared]) -> None:
+    """Refuse a grant file the agent could change or replace.
+
+    The file itself, and every folder or symbolic link on its path, is
+    checked: a link the agent can rewrite would let it point the next run
+    at a grant of its own, wherever that grant sits.
+    """
+    target = os.path.abspath(os.path.expanduser(grant_file))
+    places = {os.path.realpath(target)}
+    step = target
+    while True:
+        # This step as the kernel finds it: the folders above it resolved,
+        # the step itself (a link, maybe) as it is.
+        places.add(os.path.join(os.path.realpath(os.path.dirname(step)), os.path.basename(step)))
+        parent = os.path.dirname(step)
+        if parent == step:
+            break
+        step = parent
+    for item in prepared:
+        grant = item.grant
+        if grant.kind not in _WRITABLE_KINDS:
+            continue
+        for place in places:
+            if _is_within(place, grant.path) if grant.is_dir else place == grant.path:
+                raise FenceError(
+                    "the grant file %r sits where the fenced process can write, so it could "
+                    "swap the grant for the next run; keep it outside the fence (or pass "
+                    "--grant-any-issuer for a grant you signed for this run alone)" % grant_file
+                )
 
 
 def _write_report(path: str, report: Mapping[str, Any]) -> None:
@@ -2519,6 +2561,8 @@ def run_fenced(
     require_kernel: bool = True,
     allow_privileged_agent: bool = False,
     allow_grant_without_landlock: bool = False,
+    grant_file: Optional[str] = None,
+    allow_any_grant_issuer: bool = False,
     notice: Optional[Callable[[str], None]] = None,
 ) -> int:
     """Run a command inside the fence and return its exit code.
@@ -2555,6 +2599,13 @@ def run_fenced(
             processes (tracing them, reading their memory, taking their open
             files) where the kernel does not run BPF security programs, so
             this is refused unless asked for.
+        grant_file: With ``kernel``, the file the grants were read from. It
+            is refused when it sits where the agent can write (the workspace,
+            the temporary folder or a read-write path, with every symbolic
+            link on the way followed), because the agent could then swap the
+            grant used by the next run.
+        allow_any_grant_issuer: Accept ``grant_file`` wherever it sits. For
+            a grant the user signed for this run alone.
         notice: Called with a plain sentence when the agent changed the
             workspace's git files that make git run commands, and when kernel
             enforcement is off, partly off, or ended early. Defaults to a
@@ -2574,7 +2625,8 @@ def run_fenced(
         KernelRefusedError: The helper refused the grants or their digests.
         FenceError: The policy was refused or a path cannot be used, or, with
             ``kernel``, standard input, output or error is a socket other
-            than a connected local (Unix) one.
+            than a connected local (Unix) one, or ``grant_file`` sits where
+            the agent can write.
         FenceCommandNotFoundError: The command does not exist.
         FenceStartError: The fenced process could not start the command.
     """
@@ -2636,6 +2688,8 @@ def run_fenced(
             )
             report_file = _checked_report_path(report_path, prepared)
             audit_file = _checked_report_path(audit_path, prepared)
+            if kernel is not None and grant_file is not None and not allow_any_grant_issuer:
+                _check_grant_file(grant_file, prepared)
             scoped = 0
             if abi_kernel >= _LANDLOCK_SCOPE_ABI:
                 scoped = _LANDLOCK_SCOPE_SIGNAL
@@ -2653,15 +2707,25 @@ def run_fenced(
             files_on = session.enforced and session.ready.get("files") == "on"
             _filter_settings = dict(fallback=not files_on, launcher=launcher)
             syscall_filter = _syscall_filter(**_filter_settings)
-            if syscall_filter is None and not files_on:
+            if syscall_filter is None:
+                # The filter keeps the agent away from the launcher and the
+                # supervisor, refuses changing a file's owner, and stands in
+                # for the kernel's socket checks where those are off.
                 message = (
-                    "the system call filter that stands in for the kernel's socket checks "
-                    "is written for x86-64 and 64-bit Arm only"
+                    "the system call filter that goes with kernel enforcement is written "
+                    "for x86-64 and 64-bit Arm only"
                 )
                 if require_kernel:
                     session.finish()
                     raise FenceUnavailableError("kernel enforcement is partly off: " + message)
-                (notice or logger.warning)(message + "; local sockets are not refused")
+                if files_on:
+                    message += (
+                        "; the agent can signal the run's supervisor, and change the owner "
+                        "of files the grant lets it write"
+                    )
+                else:
+                    message += "; local sockets are not refused"
+                (notice or logger.warning)(message)
         elif ruleset_fd is not None:
             # Without a grant: what Landlock does not check (see _syscall_filter).
             _filter_settings = dict(
@@ -2686,6 +2750,7 @@ def run_fenced(
                 report["landlockScopes"] = _scope_names(scoped)
         if session is not None:
             report["kernel"] = session.report()
+            report["kernel"]["issuerPinned"] = bool(getattr(kernel, "issuer_pinned", False))
             report["kernel"]["syscallFilter"] = (
                 "off" if syscall_filter is None else ("fallback" if not files_on else "on")
             )
@@ -2741,7 +2806,10 @@ def run_fenced(
 
         if session is not None:
             session.finish()
-            kept = {k: report["kernel"].get(k) for k in ("syscallFilter", "landlockScopes")}
+            kept = {
+                k: report["kernel"].get(k)
+                for k in ("issuerPinned", "syscallFilter", "landlockScopes")
+            }
             report["kernel"] = session.report()
             report["kernel"].update({k: v for k, v in kept.items() if v is not None})
             if session.lost:
