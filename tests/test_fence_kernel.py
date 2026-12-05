@@ -1626,6 +1626,36 @@ def test_grant_file_check_usual_places_pass(tmp_path, monkeypatch):
         fence._check_grant_file(str(home / "missing.json"), prepared)
 
 
+def test_grant_file_check_counts_the_grants_own_write_rules(tmp_path):
+    """A grant that lets the agent write the folder its own file sits in is
+    refused even when Landlock lists nothing there: the kernel enforces the
+    grant's write rules, so the agent could replace the grant for the next run."""
+    home, ws, safe = _home_with_workspace(tmp_path)
+    (safe / "g.json").write_text("{}")
+    prepared = [_writable(ws)]
+    fence._check_grant_file(str(safe / "g.json"), prepared)
+    with pytest.raises(fence.FenceError, match="can write"):
+        fence._check_grant_file(str(safe / "g.json"), prepared, [str(safe)])
+    with pytest.raises(fence.FenceError, match="can write"):
+        fence._check_grant_file(str(safe / "g.json"), prepared, [str(safe / "g.json")])
+    # A read-only rule, or a write rule elsewhere, leaves it alone.
+    fence._check_grant_file(str(safe / "g.json"), prepared, [str(ws)])
+
+    class _Plan:
+        rule_sets = [
+            {"rules": [{"kind": "file", "path": str(safe), "ops": ["read", "write"]}]},
+            {
+                "rules": [
+                    {"kind": "file", "path": str(safe), "ops": ["read"]},
+                    {"kind": "file", "path": str(ws), "ops": ["write"]},
+                ]
+            },
+        ]
+
+    assert fence._kernel_writable_paths(_Plan()) == [str(ws)]
+    assert fence._kernel_writable_paths(None) == []
+
+
 def _can_bind_mount():
     import shutil
     import subprocess

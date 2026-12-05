@@ -1206,7 +1206,24 @@ def _walk_grant_path(path: str) -> Tuple[List[str], str]:
     return visited, current
 
 
-def _check_grant_file(grant_file: str, prepared: Sequence[_Prepared]) -> None:
+def _kernel_writable_paths(kernel: Any) -> List[str]:
+    """The file paths the grant chain lets the agent write: the write rules of
+    the last (narrowest) rule set, which every level above it allows too."""
+    rule_sets = getattr(kernel, "rule_sets", None) or []
+    if not rule_sets:
+        return []
+    return [
+        rule["path"]
+        for rule in rule_sets[-1].get("rules", [])
+        if rule.get("kind") == "file" and "write" in rule.get("ops", [])
+    ]
+
+
+def _check_grant_file(
+    grant_file: str,
+    prepared: Sequence[_Prepared],
+    kernel_writable: Sequence[str] = (),
+) -> None:
     """Refuse a grant file the agent could change or replace.
 
     The path is resolved one step at a time. Every folder and every
@@ -1215,7 +1232,9 @@ def _check_grant_file(grant_file: str, prepared: Sequence[_Prepared]) -> None:
     rewrite would let it point the next run at a grant of its own. Each
     place is also compared by device and inode with the writable places,
     so the same folder seen through a bind mount counts, and a grant file
-    with a second hard link is refused.
+    with a second hard link is refused. ``kernel_writable`` lists the paths
+    the grant itself lets the agent write (the kernel enforces them with or
+    without Landlock); the grant file must sit outside those too.
     """
     given = os.path.expanduser(grant_file)
     if not given.startswith("/"):
@@ -1236,6 +1255,15 @@ def _check_grant_file(grant_file: str, prepared: Sequence[_Prepared]) -> None:
             "reach; keep a single copy outside the fence" % grant_file
         )
     writable: Set[Tuple[int, int]] = set()
+    for root in kernel_writable:
+        for place in visited:
+            if _is_within(place, root):
+                raise refusal
+        try:
+            info = os.stat(root)
+        except OSError:
+            continue
+        writable.add((info.st_dev, info.st_ino))
     for item in prepared:
         grant = item.grant
         if grant.kind not in _WRITABLE_KINDS:
@@ -2758,7 +2786,7 @@ def run_fenced(
             report_file = _checked_report_path(report_path, prepared)
             audit_file = _checked_report_path(audit_path, prepared)
             if kernel is not None and grant_file is not None and not allow_any_grant_issuer:
-                _check_grant_file(grant_file, prepared)
+                _check_grant_file(grant_file, prepared, _kernel_writable_paths(kernel))
             scoped = 0
             if abi_kernel >= _LANDLOCK_SCOPE_ABI:
                 scoped = _LANDLOCK_SCOPE_SIGNAL
