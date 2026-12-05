@@ -166,3 +166,21 @@ func TestFileAnswer(t *testing.T) {
 		}
 	}
 }
+
+// An icmp rule names a host and no port, and merges by host alone.
+func TestICMPRuleShape(t *testing.T) {
+	set, err := Compile([]any{
+		map[string]any{"kind": "icmp", "host": "GW.example.com"},
+		map[string]any{"kind": "icmp", "host": "gw.example.com", "ops": []any{"ping"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(set.Rules) != 1 || set.Rules[0].Kind != KindICMP || set.Rules[0].Host != "gw.example.com" || set.Rules[0].SingleUse {
+		t.Fatalf("rules %+v", set.Rules)
+	}
+	want := `{"profile":"vouch-kernel-rules/1","rules":[{"host":"gw.example.com","kind":"icmp","ops":["ping"],"singleUse":false}]}`
+	if got := string(set.Canonical()); got != want {
+		t.Fatalf("canonical %s, want %s", got, want)
+	}
+}

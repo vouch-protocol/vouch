@@ -53,7 +53,9 @@ func (s RuleSet) FileAnswer(path string) Answer {
 
 // CheckNarrower returns nil when child allows nothing that parent does not:
 // for every path and operation the child allows, the parent allows it too,
-// and wherever the parent is single use the child is single use as well. It
+// and wherever the parent is single use the child is single use as well.
+// The same holds for every host and port it may connect to and every host
+// it may ping. It
 // is the non-expansion rule of delegation, checked against the rules the
 // kernel will enforce.
 //
@@ -103,6 +105,21 @@ func CheckNarrower(child, parent RuleSet) error {
 		}
 		if match.SingleUse && !r.SingleUse {
 			return refuse("the parent allows connecting to %s once only, and the child asks for it without that limit", hostPort(r.Host, r.Port))
+		}
+	}
+	for _, r := range child.Rules {
+		if r.Kind != KindICMP {
+			continue
+		}
+		found := false
+		for _, pr := range parent.Rules {
+			if pr.Kind == KindICMP && pr.Host == r.Host {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return refuse("the child asks to ping %s, which the parent does not allow", r.Host)
 		}
 	}
 	return nil

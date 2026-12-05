@@ -20,9 +20,12 @@ func (s RuleSet) Value() map[string]any {
 			ops[i] = op
 		}
 		m := map[string]any{"kind": r.Kind, "ops": ops, "singleUse": r.SingleUse}
-		if r.Kind == KindFile {
+		switch r.Kind {
+		case KindFile:
 			m["path"] = r.Path
-		} else {
+		case KindICMP:
+			m["host"] = r.Host
+		default:
 			m["host"] = r.Host
 			m["port"] = r.Port
 		}

@@ -63,6 +63,17 @@ COMPILE = [
             {"kind": "file", "path": "/data/ line", "ops": ["read"]},
         ],
     ),
+    (
+        "ping hosts",
+        [
+            {"kind": "icmp", "host": "10.0.0.5"},
+            {"kind": "icmp", "host": "2001:DB8::1", "ops": ["ping"]},
+            {"kind": "icmp", "host": "Gateway.Example.COM"},
+            {"kind": "icmp", "host": "gateway.example.com"},
+            {"kind": "connect", "host": "10.0.0.5", "port": 443},
+            {"kind": "file", "path": "/srv", "ops": ["read"]},
+        ],
+    ),
     ("empty scope", []),
 ]
 
@@ -89,6 +100,13 @@ REFUSE = [
     ("hyphen edge", [{"kind": "connect", "host": "-bad.example", "port": 80}]),
     ("connect ops", [{"kind": "connect", "host": "10.0.0.1", "port": 80, "ops": ["read"]}]),
     ("path too long", [{"kind": "file", "path": "/" + "a" * 200, "ops": ["read"]}]),
+    ("icmp with a port", [{"kind": "icmp", "host": "10.0.0.1", "port": 7}]),
+    ("icmp single use", [{"kind": "icmp", "host": "10.0.0.1", "singleUse": True}]),
+    ("icmp single use false", [{"kind": "icmp", "host": "10.0.0.1", "singleUse": False}]),
+    ("icmp connect op", [{"kind": "icmp", "host": "10.0.0.1", "ops": ["connect"]}]),
+    ("icmp no host", [{"kind": "icmp"}]),
+    ("icmp bad host", [{"kind": "icmp", "host": "exa mple.com"}]),
+    ("icmp mapped address", [{"kind": "icmp", "host": "::ffff:10.0.0.1"}]),
     ("not an object", ["/srv"]),
     (
         "too many entries",
@@ -102,6 +120,7 @@ PARENT = [
     {"kind": "file", "path": "/usr", "ops": ["read"]},
     {"kind": "connect", "host": "api.example.com", "port": 443},
     {"kind": "connect", "host": "10.0.0.5", "port": 8080, "singleUse": True},
+    {"kind": "icmp", "host": "10.0.0.5"},
 ]
 
 NARROWER = [
@@ -149,6 +168,13 @@ NARROWER = [
         "the same connect once",
         [{"kind": "connect", "host": "10.0.0.5", "port": 8080, "singleUse": True}],
         True,
+    ),
+    ("a ping the parent allows", [{"kind": "icmp", "host": "10.0.0.5"}], True),
+    ("a ping to another host", [{"kind": "icmp", "host": "10.0.0.6"}], False),
+    (
+        "a ping where the parent only connects",
+        [{"kind": "icmp", "host": "api.example.com"}],
+        False,
     ),
     (
         "adding a single-use limit",
