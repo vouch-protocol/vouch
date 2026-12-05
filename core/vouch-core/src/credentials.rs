@@ -195,8 +195,9 @@ pub fn issuer_did(credential: &Value) -> Option<&str> {
 
 /// True when one proof is bound to `issuer`: its proofPurpose is
 /// "assertionMethod" and its verificationMethod names a key of the issuer's
-/// DID (the part before '#' equals the issuer DID). Applies to every member of
-/// a proof set.
+/// DID (see [`crate::verification_method::proof_method_names`]: a did:key
+/// issuer's Ed25519 proof names `#<mb>` or `#key-1`, otherwise the part
+/// before '#' equals the issuer DID). Applies to every member of a proof set.
 pub fn proof_bound_to_issuer(proof: &Value, issuer: &str) -> bool {
     crate::nesting::deep_guard!(false; proof);
     let Some(p) = proof.as_object() else {
@@ -206,7 +207,7 @@ pub fn proof_bound_to_issuer(proof: &Value, issuer: &str) -> bool {
         return false;
     }
     match p.get("verificationMethod").and_then(|v| v.as_str()) {
-        Some(vm) if !vm.is_empty() => vm.split('#').next() == Some(issuer),
+        Some(vm) if !vm.is_empty() => crate::verification_method::proof_method_names(p, issuer),
         _ => false,
     }
 }

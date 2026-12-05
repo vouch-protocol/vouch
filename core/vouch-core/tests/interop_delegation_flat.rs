@@ -319,7 +319,10 @@ fn options(
 }
 
 fn proof_options(who: &Identity) -> BuildProofOptions {
-    BuildProofOptions::new(format!("{}#key-1", who.did), T0)
+    BuildProofOptions::new(
+        vouch_core::verification_method::ed25519_method(&who.did),
+        T0,
+    )
 }
 
 /// Sign `intent` under the grant chain `grants` as a signer does: check the

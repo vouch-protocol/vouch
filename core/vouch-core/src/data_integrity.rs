@@ -76,18 +76,41 @@ fn unsecured_document(credential: &Value) -> Result<Value> {
     Ok(doc)
 }
 
-/// Build the proof configuration: the unsigned proof carrying the document's
-/// `@context`, per the Data Integrity proof configuration algorithm.
+/// Build the proof configuration, per the Data Integrity proof configuration
+/// algorithm: the unsigned proof with its own `@context` when it carries one
+/// (checked by [`proof_context_matches`]), otherwise the document's.
 fn proof_configuration(
     document: &Value,
     unsigned: &Map<String, Value>,
 ) -> Result<Map<String, Value>> {
     let mut config = unsigned.clone();
     config.remove("proofValue");
-    if let Some(ctx) = document.get("@context") {
-        config.insert("@context".into(), ctx.clone());
+    if !config.contains_key("@context") {
+        if let Some(ctx) = document.get("@context") {
+            config.insert("@context".into(), ctx.clone());
+        }
     }
     Ok(config)
+}
+
+/// Give the proof options a copy of the document's `@context`, as
+/// eddsa-jcs-2022 (and every JCS cryptosuite) describes, so the attached proof
+/// carries it. The context goes first; the rest keep their order. A document
+/// with no `@context` leaves the proof as it is. The signing input is the same
+/// either way: the proof configuration always holds the document's context.
+pub fn add_document_context(document: &Value, proof: &mut Map<String, Value>) {
+    crate::nesting::deep_guard!((); document, proof);
+    let Some(ctx) = document.get("@context") else {
+        return;
+    };
+    let mut out = Map::new();
+    out.insert("@context".into(), ctx.clone());
+    for (k, v) in core::mem::take(proof) {
+        if k != "@context" {
+            out.insert(k, v);
+        }
+    }
+    *proof = out;
 }
 
 /// Compute the 64-byte W3C Data Integrity signing input for a JCS cryptosuite:
@@ -133,6 +156,7 @@ pub fn build_proof(
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let kp = Ed25519KeyPair::from_seed_slice(raw_private_seed)?;
     let mut proof = unsigned_proof(opts);
+    add_document_context(&unsecured_document(credential)?, &mut proof);
     let signing_input = hash_data(credential, &proof)?;
     let signature = kp.sign(&signing_input);
     let proof_value = format!("z{}", bs58::encode(signature).into_string());
@@ -226,16 +250,34 @@ pub fn decode_ed25519_proof_value(proof_value: &str) -> Result<Vec<u8>> {
     Ok(signature)
 }
 
-/// A proof may carry its own `@context`, but the signing input always uses the
-/// document's, so a proof `@context` that differs from the document's would be
-/// an unsigned field. Such a proof is refused.
+/// The values of an `@context`: an array is its members, any other value is
+/// one value. None for a context that names nothing (null or an empty array).
+fn context_values(ctx: &Value) -> Option<&[Value]> {
+    match ctx {
+        Value::Null => None,
+        Value::Array(items) if items.is_empty() => None,
+        Value::Array(items) => Some(items.as_slice()),
+        one => Some(core::slice::from_ref(one)),
+    }
+}
+
+/// A proof may carry its own `@context` (eddsa-jcs-2022 and the other JCS
+/// cryptosuites copy the document's into it). It is accepted only when the
+/// document's `@context` starts with every value of the proof's, in the same
+/// order; the signing input then uses the proof's context. A proof with no
+/// `@context` is checked as before, under the document's.
 pub fn proof_context_matches(document: &Value, proof: &Map<String, Value>) -> bool {
     crate::nesting::deep_guard!(false; document, proof);
-    // A document with no @context reads as null, as in the reference.
-    match proof.get("@context") {
-        None => true,
-        Some(ctx) => document.get("@context").unwrap_or(&Value::Null) == ctx,
-    }
+    let Some(ctx) = proof.get("@context") else {
+        return true;
+    };
+    let (Some(want), Some(have)) = (
+        context_values(ctx),
+        document.get("@context").and_then(context_values),
+    ) else {
+        return false;
+    };
+    have.len() >= want.len() && have[..want.len()] == *want
 }
 
 /// Convenience: derive the public key from a seed and verify (for self-checks).
@@ -367,5 +409,134 @@ mod tests {
         let a = build_proof(&cred, &seed, &opts).unwrap();
         let b = build_proof(&cred, &seed, &opts).unwrap();
         assert_eq!(a["proofValue"], b["proofValue"]);
+    }
+
+    fn did_key_signed(seed: &[u8; 32]) -> Value {
+        let kp = Ed25519KeyPair::from_seed(seed);
+        let did = kp.did_key();
+        let mut cred = sample_credential();
+        cred["issuer"] = json!(did);
+        cred["@context"] = json!([
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+        ]);
+        let opts = BuildProofOptions::new(
+            crate::verification_method::ed25519_method(&did),
+            "2026-04-26T10:00:00Z",
+        );
+        sign(&cred, seed, &opts).unwrap()
+    }
+
+    #[test]
+    fn a_proof_carries_a_copy_of_the_document_context_first() {
+        let signed = did_key_signed(&[9u8; 32]);
+        let proof = signed["proof"].as_object().unwrap();
+        assert_eq!(proof.keys().next().map(String::as_str), Some("@context"));
+        assert_eq!(proof["@context"], signed["@context"]);
+        assert!(verify_with_seed(&signed, &[9u8; 32]).unwrap());
+    }
+
+    #[test]
+    fn a_document_without_context_gives_a_proof_without_one() {
+        let mut cred = sample_credential();
+        cred.as_object_mut().unwrap().remove("@context");
+        let opts =
+            BuildProofOptions::new("did:web:agent.example.com#key-1", "2026-04-26T10:00:00Z");
+        let proof = build_proof(&cred, &[9u8; 32], &opts).unwrap();
+        assert!(proof.get("@context").is_none());
+    }
+
+    /// The proof @context is covered by the signing input: the signature is
+    /// the same with or without the copy, and a proof signed before proofs
+    /// carried it still verifies.
+    #[test]
+    fn a_proof_without_context_still_verifies() {
+        let seed = [9u8; 32];
+        let signed = did_key_signed(&seed);
+        let mut older = signed.clone();
+        older["proof"].as_object_mut().unwrap().remove("@context");
+        assert!(verify_with_seed(&older, &seed).unwrap());
+        assert_eq!(older["proof"]["proofValue"], signed["proof"]["proofValue"]);
+    }
+
+    #[test]
+    fn a_tampered_proof_context_fails() {
+        let seed = [9u8; 32];
+        let signed = did_key_signed(&seed);
+        for ctx in [
+            json!(["https://other.example"]),
+            json!([
+                "https://vouch-protocol.com/contexts/v1",
+                "https://www.w3.org/ns/credentials/v2"
+            ]),
+            json!([
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1",
+                "https://x"
+            ]),
+            json!([]),
+            Value::Null,
+            json!({}),
+        ] {
+            let mut bad = signed.clone();
+            bad["proof"]["@context"] = ctx.clone();
+            assert!(!verify_with_seed(&bad, &seed).unwrap(), "{ctx}");
+        }
+        // The document's first value alone is a prefix, so it is not refused
+        // as unbound, but the signature covers the full context.
+        let mut prefix = signed.clone();
+        prefix["proof"]["@context"] = json!(["https://www.w3.org/ns/credentials/v2"]);
+        assert!(!verify_with_seed(&prefix, &seed).unwrap());
+    }
+
+    #[test]
+    fn a_prefix_proof_context_signed_over_it_verifies() {
+        let seed = [9u8; 32];
+        let cred = sample_credential();
+        let mut unsigned = unsigned_proof(&BuildProofOptions::new(
+            "did:web:agent.example.com#key-1",
+            "2026-04-26T10:00:00Z",
+        ));
+        unsigned.insert(
+            "@context".into(),
+            json!(["https://www.w3.org/ns/credentials/v2"]),
+        );
+        let mut doc = cred.clone();
+        doc["@context"] = json!(["https://www.w3.org/ns/credentials/v2", "https://x.example"]);
+        let input = hash_data(&doc, &unsigned).unwrap();
+        let sig = Ed25519KeyPair::from_seed(&seed).sign(&input);
+        unsigned.insert(
+            "proofValue".into(),
+            json!(format!("z{}", bs58::encode(sig).into_string())),
+        );
+        doc["proof"] = Value::Object(unsigned);
+        assert!(verify_with_seed(&doc, &seed).unwrap());
+        // The document must start with the proof's context.
+        doc["@context"] = json!(["https://x.example", "https://www.w3.org/ns/credentials/v2"]);
+        assert!(!verify_with_seed(&doc, &seed).unwrap());
+    }
+
+    #[test]
+    fn context_prefix_rule() {
+        let doc = json!({"@context": ["a", "b"]});
+        let ok = |ctx: Value| {
+            let mut p = Map::new();
+            p.insert("@context".into(), ctx);
+            proof_context_matches(&doc, &p)
+        };
+        assert!(proof_context_matches(&doc, &Map::new()));
+        assert!(ok(json!(["a", "b"])));
+        assert!(ok(json!(["a"])));
+        assert!(ok(json!("a")));
+        assert!(!ok(json!("b")));
+        assert!(!ok(json!(["b", "a"])));
+        assert!(!ok(json!(["a", "b", "c"])));
+        assert!(!ok(json!([])));
+        assert!(!ok(Value::Null));
+        assert!(!proof_context_matches(&json!({}), &{
+            let mut p = Map::new();
+            p.insert("@context".into(), json!(["a"]));
+            p
+        }));
     }
 }

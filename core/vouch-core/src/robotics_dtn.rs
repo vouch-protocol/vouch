@@ -42,7 +42,7 @@ pub const CONSEQUENCE_CRITICAL: &str = "critical";
 pub const SPEED_OF_LIGHT_MPS: f64 = 299_792_458.0;
 
 fn vm(did: &str) -> String {
-    format!("{did}#key-1")
+    crate::verification_method::ed25519_method(did)
 }
 
 fn tier_or_critical(tier: &str) -> &str {

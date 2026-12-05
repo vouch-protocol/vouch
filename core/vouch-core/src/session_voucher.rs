@@ -525,8 +525,12 @@ fn proof_verifies(
         let Some(vm) = p.get("verificationMethod").and_then(Value::as_str) else {
             continue;
         };
-        let vm_did = vm.split('#').next().unwrap_or(vm);
+        let vm_did = crate::verification_method::method_did(vm);
         if !issuers.iter().any(|i| i.as_str() == Some(vm_did)) {
+            continue;
+        }
+        // An Ed25519 proof by a did:key issuer names `#<mb>` or `#key-1`.
+        if !crate::verification_method::ed25519_method_names(vm, vm_did) {
             continue;
         }
         if only_did.is_some_and(|d| d != vm_did) {

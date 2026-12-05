@@ -55,9 +55,10 @@ pub const ROOT_VALID_SECONDS: i64 = 10 * 365 * 24 * 3600;
 pub const ISSUER_VALID_SECONDS: i64 = 365 * 24 * 3600;
 pub const IDENTITY_VALID_SECONDS: i64 = 365 * 24 * 3600;
 
-/// The proof verification method is always `{did}#key-1` for a did:key signer.
+/// The Ed25519 proof verification method of a signer: `did:key:<mb>#<mb>` for a
+/// did:key, `{did}#key-1` for any other DID.
 fn verification_method_of(did: &str) -> String {
-    format!("{did}#key-1")
+    crate::verification_method::ed25519_method(did)
 }
 
 /// Outcome of [`verify_identity_chain`].
@@ -588,7 +589,7 @@ fn verify_trust_credential(
         return reason("bad_proof_purpose");
     }
     let vm = match proof.get("verificationMethod").and_then(|v| v.as_str()) {
-        Some(vm) if !vm.is_empty() && vm.split('#').next() == Some(issuer.as_str()) => vm,
+        Some(vm) if crate::verification_method::proof_method_names(proof, &issuer) => vm,
         _ => return reason("vm_mismatch"),
     };
     let public_key = match host.key(&issuer, vm) {

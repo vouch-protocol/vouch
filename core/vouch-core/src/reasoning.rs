@@ -317,17 +317,23 @@ pub fn build_escrow_receipt_with(
 /// Ed25519 public key. The proof must be bound to the receipt's issuer
 /// (proofPurpose "assertionMethod", a verificationMethod of the escrow's DID),
 /// the subject must name the `agent` and carry the `committedDigest`, and
-/// `depositedAt` must be a protocol time. A proof that carries an `@context` is
-/// refused: an escrow never writes one, and with one the same signed receipt
-/// would have a second form with different bytes. Returns `(ok, subject)`.
+/// `depositedAt` must be a protocol time. A proof `@context` must be an exact
+/// copy of the receipt's `@context` (the form an escrow writes); any other
+/// proof `@context` is refused. A receipt whose proof has none (signed before
+/// proofs carried it) is checked as before. Returns `(ok, subject)`.
 pub fn verify_escrow_receipt(receipt: &Value, escrow_public_key: &[u8]) -> (bool, Option<Value>) {
     crate::nesting::deep_guard!((false, None); receipt);
     if !type_list(receipt).iter().any(|t| t == ESCROW_RECEIPT_TYPE) {
         return (false, None);
     }
+    // The only proof @context accepted is an exact copy of the receipt's own,
+    // the form a signer writes; a receipt signed before proofs carried it has
+    // none.
+    let document_context = receipt.get("@context");
     let has_context = |item: &Value| {
         item.as_object()
-            .is_some_and(|proof| proof.contains_key("@context"))
+            .and_then(|proof| proof.get("@context"))
+            .is_some_and(|ctx| Some(ctx) != document_context)
     };
     let proof_carries_context = match receipt.get("proof") {
         Some(Value::Array(items)) => items.iter().any(has_context),
@@ -1445,17 +1451,32 @@ mod tests {
         let (ok, _) = verify_escrow_receipt(&receipt, &escrow_pub);
         assert!(ok);
 
-        // The same signed receipt with the document's @context copied into its
-        // proof still passes general Data Integrity verification, but an escrow
-        // never writes one, so the escrow receipt check refuses it.
+        // The escrow writes the receipt's @context into its proof. The same
+        // signed receipt without it (the form written before proofs carried
+        // it) still verifies.
+        let context = receipt["@context"].clone();
+        assert_eq!(receipt["proof"]["@context"], context);
+        let mut older = receipt.clone();
+        older["proof"].as_object_mut().unwrap().remove("@context");
+        assert!(verify_escrow_receipt(&older, &escrow_pub).0);
+        // A proof @context that is only the start of the receipt's passes
+        // general Data Integrity verification, but the escrow receipt check
+        // takes only an exact copy.
         let mut second = receipt.clone();
-        let context = second["@context"].clone();
-        second["proof"]["@context"] = context.clone();
+        {
+            let proof = second["proof"].as_object_mut().unwrap();
+            proof.remove("proofValue");
+            proof.insert("@context".into(), json!([context[0].clone()]));
+        }
+        let unsigned = second["proof"].as_object().unwrap().clone();
+        let input = data_integrity::hash_data(&second, &unsigned).unwrap();
+        let sig = Ed25519KeyPair::from_seed(&escrow_seed).sign(&input);
+        second["proof"]["proofValue"] = json!(format!("z{}", bs58::encode(sig).into_string()));
         assert!(data_integrity::verify_proof(&second, &escrow_pub).unwrap());
         assert_eq!(verify_escrow_receipt(&second, &escrow_pub), (false, None));
         let mut in_a_list = receipt.clone();
         let mut listed = in_a_list["proof"].clone();
-        listed["@context"] = context;
+        listed["@context"] = json!(["https://example.com/other"]);
         in_a_list["proof"] = Value::Array(vec![listed]);
         assert_eq!(
             verify_escrow_receipt(&in_a_list, &escrow_pub),

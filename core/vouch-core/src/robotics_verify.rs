@@ -252,9 +252,10 @@ pub fn proof_unbound_reason(proof: &Value, issuer: &str) -> Option<&'static str>
     if p.get("proofPurpose").and_then(|v| v.as_str()) != Some(ASSERTION_METHOD) {
         return Some("proofPurpose is not assertionMethod");
     }
-    match p.get("verificationMethod").and_then(|v| v.as_str()) {
-        Some(vm) if vm.split('#').next() == Some(issuer) => None,
-        _ => Some("proof verificationMethod is not a key of the issuer"),
+    if crate::verification_method::proof_method_names(p, issuer) {
+        None
+    } else {
+        Some("proof verificationMethod is not a key of the issuer")
     }
 }
 
@@ -629,7 +630,11 @@ mod tests {
         let seed = [4u8; 32];
         let pk = Ed25519KeyPair::from_seed(&seed).public_key().to_vec();
         let did = crate::keys::ed25519_to_did_key(&pk).unwrap();
-        let c = signed(&seed, &did, &format!("{did}#k"));
+        let c = signed(
+            &seed,
+            &did,
+            &crate::verification_method::ed25519_method(&did),
+        );
         let opts = VerifyOptions::window(Window::FromRequired);
         // No key source: refused unless the caller names the issuer.
         assert!(verify_robotics_credential(&c, Keys::Embedded, Some("X"), now(), opts).is_err());
@@ -666,11 +671,45 @@ mod tests {
     }
 
     #[test]
+    fn did_key_proof_names_its_key_by_value_or_key_1_only() {
+        let seed = [4u8; 32];
+        let pk = Ed25519KeyPair::from_seed(&seed).public_key().to_vec();
+        let did = crate::keys::ed25519_to_did_key(&pk).unwrap();
+        let mb = did.strip_prefix("did:key:").unwrap().to_string();
+        let other_mb =
+            crate::keys::ed25519_to_did_key(&Ed25519KeyPair::from_seed(&[5u8; 32]).public_key())
+                .unwrap()
+                .strip_prefix("did:key:")
+                .unwrap()
+                .to_string();
+        let opts = VerifyOptions::window(Window::FromRequired);
+        let check = |vm: String| {
+            verify_robotics_credential(
+                &signed(&seed, &did, &vm),
+                Keys::Pinned(&did),
+                Some("X"),
+                now(),
+                opts,
+            )
+            .is_ok()
+        };
+        assert!(check(format!("{did}#{mb}")));
+        assert!(check(format!("{did}#key-1")));
+        assert!(!check(format!("{did}#{other_mb}")));
+        assert!(!check(format!("{did}#k")));
+        assert!(!check(did.clone()));
+    }
+
+    #[test]
     fn collect_needs_a_key_map_or_a_member_set() {
         let seed = [6u8; 32];
         let pk = Ed25519KeyPair::from_seed(&seed).public_key().to_vec();
         let did = crate::keys::ed25519_to_did_key(&pk).unwrap();
-        let c = signed(&seed, &did, &format!("{did}#k"));
+        let c = signed(
+            &seed,
+            &did,
+            &crate::verification_method::ed25519_method(&did),
+        );
         let creds = vec![c];
         let none = collect_verified(
             &creds,

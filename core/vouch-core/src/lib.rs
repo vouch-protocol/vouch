@@ -94,6 +94,7 @@ pub mod threshold;
 pub mod threshold_json;
 pub mod time;
 pub mod time_json;
+pub mod verification_method;
 pub mod zdeflate;
 
 pub use error::{CoreError, Result};

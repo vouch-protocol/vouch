@@ -127,7 +127,7 @@ pub fn mint_robot_identity(robot_seed: &[u8], params: &MintRobotIdentity) -> Res
     }
 
     let opts = BuildProofOptions::new(
-        format!("{}#key-1", params.robot_did),
+        crate::verification_method::ed25519_method(&params.robot_did),
         params.valid_from.clone(),
     );
     data_integrity::sign(&Value::Object(cred), robot_seed, &opts)
@@ -563,7 +563,7 @@ pub fn build_provenance_attestation(signer_seed: &[u8], params: &BuildProvenance
     cred.insert("credentialSubject".into(), Value::Object(subject));
 
     let opts = BuildProofOptions::new(
-        format!("{}#key-1", params.issuer_did),
+        crate::verification_method::ed25519_method(&params.issuer_did),
         params.valid_from.clone(),
     );
     data_integrity::sign(&Value::Object(cred), signer_seed, &opts)
@@ -747,7 +747,7 @@ pub fn build_physical_scope_credential(
     cred.insert("credentialSubject".into(), Value::Object(subject));
 
     let opts = BuildProofOptions::new(
-        format!("{}#key-1", params.issuer_did),
+        crate::verification_method::ed25519_method(&params.issuer_did),
         params.valid_from.clone(),
     );
     data_integrity::sign(&Value::Object(cred), signer_seed, &opts)
@@ -1086,7 +1086,10 @@ pub fn build_hello(signer_seed: &[u8], params: &BuildHello) -> Result<Value> {
     hello.insert("nonce".into(), json!(params.nonce));
     hello.insert("proposedScope".into(), json!(params.proposed_scope));
     hello.insert("issuedAt".into(), json!(params.issued_at));
-    let opts = BuildProofOptions::new(format!("{}#key-1", params.from_did), &params.issued_at);
+    let opts = BuildProofOptions::new(
+        crate::verification_method::ed25519_method(&params.from_did),
+        &params.issued_at,
+    );
     data_integrity::sign(&Value::Object(hello), signer_seed, &opts)
 }
 
@@ -1299,7 +1302,10 @@ pub fn build_accept_with(
     accept.insert("boundedScope".into(), json!(bounded));
     accept.insert("issuedAt".into(), json!(params.created));
     accept.insert("validUntil".into(), json!(params.valid_until));
-    let opts = BuildProofOptions::new(format!("{}#key-1", params.from_did), &params.created);
+    let opts = BuildProofOptions::new(
+        crate::verification_method::ed25519_method(&params.from_did),
+        &params.created,
+    );
     data_integrity::sign(&Value::Object(accept), signer_seed, &opts)
 }
 
@@ -1441,7 +1447,10 @@ pub fn build_confirm(
     confirm.insert("sessionId".into(), json!(session.session_id));
     confirm.insert("nonce".into(), json!(session.nonce));
     confirm.insert("acceptedScope".into(), json!(session.scope));
-    let opts = BuildProofOptions::new(format!("{from_did}#key-1"), created);
+    let opts = BuildProofOptions::new(
+        crate::verification_method::ed25519_method(from_did),
+        created,
+    );
     data_integrity::sign(&Value::Object(confirm), signer_seed, &opts)
 }
 
@@ -1938,7 +1947,10 @@ pub fn build_killswitch_credential(
     }
     cred.insert("credentialSubject".into(), Value::Object(subject));
 
-    let opts = BuildProofOptions::new(format!("{}#key-1", params.issuer_did), &params.valid_from);
+    let opts = BuildProofOptions::new(
+        crate::verification_method::ed25519_method(&params.issuer_did),
+        &params.valid_from,
+    );
     data_integrity::sign(&Value::Object(cred), authority_seed, &opts)
 }
 
@@ -2029,7 +2041,10 @@ pub fn build_blackbox_head(
         "credentialSubject".into(),
         json!({"id": robot_did, "logHead": head, "entryCount": entry_count}),
     );
-    let opts = BuildProofOptions::new(format!("{robot_did}#key-1"), valid_from);
+    let opts = BuildProofOptions::new(
+        crate::verification_method::ed25519_method(robot_did),
+        valid_from,
+    );
     data_integrity::sign(&Value::Object(cred), robot_seed, &opts)
 }
 
@@ -2204,7 +2219,10 @@ pub fn build_safety_evidence(signer_seed: &[u8], params: &BuildSafetyEvidence) -
     }
     cred.insert("credentialSubject".into(), Value::Object(subject));
 
-    let opts = BuildProofOptions::new(format!("{robot_did}#key-1"), &params.created);
+    let opts = BuildProofOptions::new(
+        crate::verification_method::ed25519_method(&robot_did),
+        &params.created,
+    );
     data_integrity::sign(&Value::Object(cred), signer_seed, &opts)
 }
 
@@ -2315,7 +2333,10 @@ pub fn build_passport(signer_seed: &[u8], params: &BuildPassport) -> Result<Valu
     }
     cred.insert("credentialSubject".into(), Value::Object(subject));
 
-    let opts = BuildProofOptions::new(format!("{}#key-1", params.issuer_did), &params.valid_from);
+    let opts = BuildProofOptions::new(
+        crate::verification_method::ed25519_method(&params.issuer_did),
+        &params.valid_from,
+    );
     data_integrity::sign(&Value::Object(cred), signer_seed, &opts)
 }
 
@@ -2669,7 +2690,10 @@ pub fn build_robot_heartbeat(robot_seed: &[u8], params: &BuildRobotHeartbeat) ->
     cred.insert("validFrom".into(), json!(params.valid_from));
     cred.insert("credentialSubject".into(), Value::Object(subject));
 
-    let opts = BuildProofOptions::new(format!("{}#key-1", params.robot_did), &params.valid_from);
+    let opts = BuildProofOptions::new(
+        crate::verification_method::ed25519_method(&params.robot_did),
+        &params.valid_from,
+    );
     data_integrity::sign(&Value::Object(cred), robot_seed, &opts)
 }
 
@@ -2881,7 +2905,10 @@ pub fn attach_credential_status(
     // Re-sign: the proof must cover the credentialStatus we just added.
     obj.remove("proof");
     let issuer = obj.get("issuer").and_then(|v| v.as_str()).unwrap_or("");
-    let opts = BuildProofOptions::new(format!("{issuer}#key-1"), &params.created);
+    let opts = BuildProofOptions::new(
+        crate::verification_method::ed25519_method(issuer),
+        &params.created,
+    );
     data_integrity::sign(&Value::Object(obj), signer_seed, &opts)
 }
 
@@ -3235,7 +3262,10 @@ pub fn build_safety_record(signer_seed: &[u8], params: &BuildSafetyRecord) -> Re
     }
     cred.insert("credentialSubject".into(), Value::Object(subject));
 
-    let opts = BuildProofOptions::new(format!("{}#key-1", params.issuer_did), &params.valid_from);
+    let opts = BuildProofOptions::new(
+        crate::verification_method::ed25519_method(&params.issuer_did),
+        &params.valid_from,
+    );
     data_integrity::sign(&Value::Object(cred), signer_seed, &opts)
 }
 
@@ -3495,7 +3525,10 @@ pub fn build_perception_attestation(robot_seed: &[u8], params: &BuildPerception)
     }
     cred.insert("credentialSubject".into(), Value::Object(subject));
 
-    let opts = BuildProofOptions::new(format!("{}#key-1", params.robot_did), &params.valid_from);
+    let opts = BuildProofOptions::new(
+        crate::verification_method::ed25519_method(&params.robot_did),
+        &params.valid_from,
+    );
     data_integrity::sign(&Value::Object(cred), robot_seed, &opts)
 }
 
@@ -3622,7 +3655,10 @@ pub fn build_delegation_lease(signer_seed: &[u8], params: &BuildDelegationLease)
     cred.insert("validUntil".into(), json!(params.valid_until));
     cred.insert("credentialSubject".into(), Value::Object(subject));
 
-    let opts = BuildProofOptions::new(format!("{}#key-1", params.issuer_did), &params.valid_from);
+    let opts = BuildProofOptions::new(
+        crate::verification_method::ed25519_method(&params.issuer_did),
+        &params.valid_from,
+    );
     data_integrity::sign(&Value::Object(cred), signer_seed, &opts)
 }
 
@@ -3861,7 +3897,10 @@ pub fn build_action_approval(approver_seed: &[u8], params: &BuildActionApproval)
     cred.insert("validUntil".into(), json!(valid_until));
     cred.insert("credentialSubject".into(), Value::Object(subject));
 
-    let opts = BuildProofOptions::new(format!("{}#key-1", params.approver_did), &params.valid_from);
+    let opts = BuildProofOptions::new(
+        crate::verification_method::ed25519_method(&params.approver_did),
+        &params.valid_from,
+    );
     data_integrity::sign(&Value::Object(cred), approver_seed, &opts)
 }
 
@@ -4096,7 +4135,10 @@ pub fn build_ownership_transfer(
     cred.insert("validFrom".into(), json!(params.valid_from));
     cred.insert("credentialSubject".into(), Value::Object(subject));
 
-    let opts = BuildProofOptions::new(format!("{}#key-1", params.issuer_did), &params.valid_from);
+    let opts = BuildProofOptions::new(
+        crate::verification_method::ed25519_method(&params.issuer_did),
+        &params.valid_from,
+    );
     data_integrity::sign(&Value::Object(cred), current_owner_seed, &opts)
 }
 
@@ -4241,7 +4283,10 @@ pub fn build_key_rotation(old_key_seed: &[u8], params: &BuildKeyRotation) -> Res
     cred.insert("validFrom".into(), json!(params.valid_from));
     cred.insert("credentialSubject".into(), Value::Object(subject));
 
-    let opts = BuildProofOptions::new(format!("{}#key-1", params.robot_did), &params.valid_from);
+    let opts = BuildProofOptions::new(
+        crate::verification_method::ed25519_method(&params.robot_did),
+        &params.valid_from,
+    );
     data_integrity::sign(&Value::Object(cred), old_key_seed, &opts)
 }
 
@@ -4406,7 +4451,10 @@ pub fn build_decommission(signer_seed: &[u8], params: &BuildDecommission) -> Res
     }
     cred.insert("credentialSubject".into(), Value::Object(subject));
 
-    let opts = BuildProofOptions::new(format!("{}#key-1", params.issuer_did), &params.valid_from);
+    let opts = BuildProofOptions::new(
+        crate::verification_method::ed25519_method(&params.issuer_did),
+        &params.valid_from,
+    );
     data_integrity::sign(&Value::Object(cred), signer_seed, &opts)
 }
 
@@ -5089,7 +5137,10 @@ pub fn build_conformance_attestation(
     }
     cred.insert("credentialSubject".into(), Value::Object(subject));
 
-    let opts = BuildProofOptions::new(format!("{}#key-1", params.issuer_did), &params.valid_from);
+    let opts = BuildProofOptions::new(
+        crate::verification_method::ed25519_method(&params.issuer_did),
+        &params.valid_from,
+    );
     data_integrity::sign(&Value::Object(cred), signer_seed, &opts)
 }
 
@@ -5218,7 +5269,7 @@ fn pq_verification_method(credential: &Value) -> String {
         .and_then(|o| o.get("issuer"))
         .and_then(|v| v.as_str())
         .unwrap_or("");
-    format!("{issuer}#key-1")
+    crate::verification_method::ed25519_method(issuer)
 }
 
 /// The ML-DSA-44 verification method slot, matching the `#key-2` convention the
@@ -5506,7 +5557,10 @@ pub fn build_embodiment(agent_seed: &[u8], params: &BuildEmbodiment) -> Result<V
     }
     cred.insert("credentialSubject".into(), Value::Object(subject));
 
-    let opts = BuildProofOptions::new(format!("{}#key-1", params.agent_did), &params.embodied_at);
+    let opts = BuildProofOptions::new(
+        crate::verification_method::ed25519_method(&params.agent_did),
+        &params.embodied_at,
+    );
     data_integrity::sign(&Value::Object(cred), agent_seed, &opts)
 }
 
@@ -6033,7 +6087,10 @@ pub fn build_release(
         "validFrom": released_at,
         "credentialSubject": {"id": task_id, "fromActor": releaser_did, "toActor": to_actor},
     });
-    let opts = BuildProofOptions::new(format!("{releaser_did}#key-1"), released_at);
+    let opts = BuildProofOptions::new(
+        crate::verification_method::ed25519_method(releaser_did),
+        released_at,
+    );
     data_integrity::sign(&cred, releaser_seed, &opts)
 }
 
@@ -6099,7 +6156,10 @@ pub fn build_handoff(receiver_seed: &[u8], params: &BuildHandoff) -> Result<Valu
     }
     cred.insert("credentialSubject".into(), Value::Object(subject));
 
-    let opts = BuildProofOptions::new(format!("{}#key-1", params.to_actor), &params.handoff_at);
+    let opts = BuildProofOptions::new(
+        crate::verification_method::ed25519_method(&params.to_actor),
+        &params.handoff_at,
+    );
     data_integrity::sign(&Value::Object(cred), receiver_seed, &opts)
 }
 
@@ -6447,7 +6507,10 @@ pub fn build_access_grant(operator_seed: &[u8], params: &BuildAccessGrant) -> Re
     }
     cred.insert("credentialSubject".into(), Value::Object(subject));
 
-    let opts = BuildProofOptions::new(format!("{}#key-1", params.operator_did), &params.granted_at);
+    let opts = BuildProofOptions::new(
+        crate::verification_method::ed25519_method(&params.operator_did),
+        &params.granted_at,
+    );
     data_integrity::sign(&Value::Object(cred), operator_seed, &opts)
 }
 
@@ -6529,7 +6592,10 @@ pub fn build_access_request(robot_seed: &[u8], params: &BuildAccessRequest) -> R
     cred.insert("validFrom".into(), json!(params.requested_at));
     cred.insert("credentialSubject".into(), Value::Object(subject));
 
-    let opts = BuildProofOptions::new(format!("{}#key-1", params.robot_did), &params.requested_at);
+    let opts = BuildProofOptions::new(
+        crate::verification_method::ed25519_method(&params.robot_did),
+        &params.requested_at,
+    );
     data_integrity::sign(&Value::Object(cred), robot_seed, &opts)
 }
 
@@ -6862,7 +6928,10 @@ pub fn build_fused_attestation(robot_seed: &[u8], params: &BuildFusedAttestation
     }
     cred.insert("credentialSubject".into(), Value::Object(subject));
 
-    let opts = BuildProofOptions::new(format!("{}#key-1", params.robot_did), &params.valid_from);
+    let opts = BuildProofOptions::new(
+        crate::verification_method::ed25519_method(&params.robot_did),
+        &params.valid_from,
+    );
     data_integrity::sign(&Value::Object(cred), robot_seed, &opts)
 }
 
@@ -7061,7 +7130,10 @@ pub fn build_wear_attestation(robot_seed: &[u8], params: &BuildWearAttestation) 
     }
     cred.insert("credentialSubject".into(), Value::Object(subject));
 
-    let opts = BuildProofOptions::new(format!("{}#key-1", params.robot_did), &params.valid_from);
+    let opts = BuildProofOptions::new(
+        crate::verification_method::ed25519_method(&params.robot_did),
+        &params.valid_from,
+    );
     data_integrity::sign(&Value::Object(cred), robot_seed, &opts)
 }
 
@@ -7275,7 +7347,7 @@ pub fn build_consent_token(bystander_seed: &[u8], params: &BuildConsentToken) ->
     cred.insert("credentialSubject".into(), Value::Object(subject));
 
     let opts = BuildProofOptions::new(
-        format!("{}#key-1", params.bystander_did),
+        crate::verification_method::ed25519_method(&params.bystander_did),
         &params.granted_at,
     );
     data_integrity::sign(&Value::Object(cred), bystander_seed, &opts)
@@ -7394,7 +7466,10 @@ pub fn build_consent_evidence(robot_seed: &[u8], params: &BuildConsentEvidence) 
     }
     cred.insert("credentialSubject".into(), Value::Object(subject));
 
-    let opts = BuildProofOptions::new(format!("{}#key-1", params.robot_did), &params.valid_from);
+    let opts = BuildProofOptions::new(
+        crate::verification_method::ed25519_method(&params.robot_did),
+        &params.valid_from,
+    );
     data_integrity::sign(&Value::Object(cred), robot_seed, &opts)
 }
 
