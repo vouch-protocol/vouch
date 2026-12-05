@@ -110,12 +110,25 @@ function proofMembers(grant: Json): Json[] {
   return (Array.isArray(raw) ? raw : [raw]).filter((p) => p && typeof p === 'object');
 }
 
+/**
+ * True when an Ed25519 proof's verificationMethod names a key of `issuer`: a
+ * did:key names its key by its value (did:key:<mb>#<mb>) or by the earlier
+ * #key-1, the rule the core applies; any other DID by its DID part.
+ */
+function namesIssuerKey(vm: string, issuer: string): boolean {
+  if (issuer.startsWith('did:key:')) {
+    const mb = issuer.slice('did:key:'.length);
+    return vm === `${issuer}#${mb}` || vm === `${issuer}#key-1`;
+  }
+  return vm.split('#')[0] === issuer;
+}
+
 function grantProofValid(core: Core, grant: Json, issuer: string, publicB64: string): boolean {
   for (const proof of proofMembers(grant)) {
     if (proof.cryptosuite != null && proof.cryptosuite !== 'eddsa-jcs-2022') continue;
     if (proof.proofPurpose !== 'assertionMethod') continue;
     const vm = proof.verificationMethod;
-    if (typeof vm !== 'string' || vm.split('#')[0] !== issuer) continue;
+    if (typeof vm !== 'string' || !namesIssuerKey(vm, issuer)) continue;
     const rest = { ...grant };
     delete rest.proof;
     try {
