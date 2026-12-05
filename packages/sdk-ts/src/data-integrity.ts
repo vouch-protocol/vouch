@@ -48,6 +48,13 @@ export interface DataIntegrityProof {
  * The verificationMethod an Ed25519 proof by `did` names. A did:key names its
  * key the way the did:key method does, with the key value as the fragment
  * (`did:key:<mb>#<mb>`); any other DID names `<did>#key-1`.
+ *
+ * @example
+ * ```ts
+ * signerVerificationMethod('did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK');
+ * // 'did:key:z6MkhaXg...doK#z6MkhaXg...doK'
+ * signerVerificationMethod('did:web:agent.example.com'); // 'did:web:agent.example.com#key-1'
+ * ```
  */
 export function signerVerificationMethod(did: string): string {
   return proofCall<{ verificationMethod: string }>({ op: 'signerMethod', did }).verificationMethod;
@@ -58,6 +65,13 @@ export function signerVerificationMethod(did: string): string {
  * proof by a did:key issuer names exactly `<did>#<mb>` (the key value) or
  * `<did>#key-1`. Any other DID, and every post-quantum proof, needs the part
  * before `#` to be the issuer.
+ *
+ * @example
+ * ```ts
+ * const did = 'did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK';
+ * proofNamesIssuer({ cryptosuite: 'eddsa-jcs-2022', verificationMethod: `${did}#key-1` }, did); // true
+ * proofNamesIssuer({ cryptosuite: 'eddsa-jcs-2022', verificationMethod: `${did}#primary` }, did); // false
+ * ```
  */
 export function proofNamesIssuer(proof: unknown, issuer: unknown): boolean {
   if (proof === null || typeof proof !== 'object' || Array.isArray(proof) || typeof issuer !== 'string') {
