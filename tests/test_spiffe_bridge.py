@@ -382,6 +382,18 @@ def test_the_svid_chain_vectors(case):
         assert info.value.reason == case["reason"], case["note"]
 
 
+def test_without_a_bundle_only_the_leaf_window_counts():
+    """With no bundle the intermediates are not looked at, so an expired one
+    after a leaf inside its window does not stop the leaf being read."""
+    from datetime import datetime
+
+    vector = _svid_chain_vectors()
+    case = next(c for c in vector["cases"] if c["name"] == "expired_intermediate_on_the_path")
+    at = datetime.fromisoformat(vector["now"].replace("Z", "+00:00"))
+    facts = sp.x509_svid_facts("".join(case["chain"]).encode("ascii"), now=at)
+    assert facts.spiffe_id == "spiffe://example.org/ns/prod/sa/agent"
+
+
 # ---------------------------------------------------------------------------
 # The binding credential
 # ---------------------------------------------------------------------------

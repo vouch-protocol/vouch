@@ -29,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A did:webvh log is checked in one call, so a resolution deadline is checked just before and just after the log check rather than between its entries.
 - Rust core: the revocation tree builds its root and its non-revocation proofs with a heap stack of its own instead of recursion, so a microcontroller with a small stack can build them. The roots and proofs are byte for byte the same. In the build without the standard library, the root of trust and robot identity builders also take an over-deep `credential_status` apart without recursion before they answer.
 - Rust core: secret key text from `secretMultikeyEncode`, and the recovery shares and identity read by the recovery entry, are written into one buffer of exactly their size, so no temporary copy of a key is left behind, and that buffer is wiped when it is released.
+- SPIFFE: Python `x509_svid_facts` and Go `X509SVIDFacts`, both in 4.1.0, now check the time window of the leaf certificate only, so an expired intermediate on the path to the bundle gives `svid_untrusted` (it was `svid_expired`) and an expired intermediate is accepted when no bundle is given; Go `PeerID` with no peer certificate gives `svid_unavailable` (it was `svid_malformed`).
 
 ### Fixed
 
