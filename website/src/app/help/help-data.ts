@@ -462,9 +462,21 @@ let result = try Vouch.verify(signedCredentialJson, publicKey: publicKey, now: "
 
 ### Install
 
+You build the JVM package from source. Clone the repository and build it once (this needs Rust and a JDK):
+
+\`\`\`bash
+git clone https://github.com/vouch-protocol/vouch
+cd vouch/sdks/jvm
+./build-native.sh              # builds the native core and refreshes the Kotlin binding
+./gradlew publishToMavenLocal  # puts the jar in your local Maven repository
+\`\`\`
+
+Then add it to your project from the local repository:
+
 \`\`\`kotlin
 // build.gradle.kts
-dependencies { implementation("io.github.vouch-protocol:vouch-core:0.1.0") }
+repositories { mavenLocal(); mavenCentral() }
+dependencies { implementation("io.github.vouch-protocol:vouch-core:4.2.0") }
 \`\`\`
 
 The host native library is bundled inside the jar, so it loads with no extra setup.
@@ -2736,7 +2748,7 @@ The sidecar is published as a ready-made image for Intel and Arm machines:
 docker pull ghcr.io/vouch-protocol/sidecar:latest
 \`\`\`
 
-Each release also has its own version tag, such as \`ghcr.io/vouch-protocol/sidecar:0.4.0\`. Pin a version in production. The image holds one binary and runs as a non-root user. This is the one sidecar: the Python \`vouch sidecar\` and the TypeScript \`vouch-sidecar-ts\` commands find this binary and start it (you can also point \`VOUCH_SIDECAR_BIN\` at one you already have, or download the binary for your platform from a \`sidecar-v*\` release on GitHub).
+Each release also has its own version tag, such as \`ghcr.io/vouch-protocol/sidecar:0.6.0\`. Pin a version in production. The image holds one binary and runs as a non-root user. This is the one sidecar: the Python \`vouch sidecar\` and the TypeScript \`vouch-sidecar-ts\` commands find this binary and start it (you can also point \`VOUCH_SIDECAR_BIN\` at one you already have, or download the binary for your platform from a \`sidecar-v*\` release on GitHub).
 
 The sidecar needs a policy file, \`vouch-policy.json\`, and does not start without one. Its \`rules\` say what the sidecar may sign, and its \`signing\` section sets how long a credential lasts, whether it signs with the post-quantum profile, and browser consent. \`vouch policy init\` writes a starter and \`vouch policy check\` tells you if it is right.
 
@@ -2748,7 +2760,7 @@ docker run --rm -p 127.0.0.1:8877:8877 \\
   -e VOUCH_SIDECAR_TOKEN -e VOUCH_POLICY=/home/vouch/vouch-policy.json \\
   -v "$HOME/.vouch/keys:/home/vouch/.vouch/keys:ro" \\
   -v "$PWD/vouch-policy.json:/home/vouch/vouch-policy.json:ro" \\
-  ghcr.io/vouch-protocol/sidecar:0.4.0 --host 0.0.0.0
+  ghcr.io/vouch-protocol/sidecar:0.6.0 --host 0.0.0.0
 \`\`\`
 
 \`vouch init\` saves identity files so only you can read them, so the container runs as your own user. It finds the identity in the mounted folder the same way the sidecar does on your machine.
@@ -2760,7 +2772,7 @@ Inside a container the sidecar listens on all addresses so the port mapping can 
 Every published image is signed with cosign and carries a build provenance record. To check an image came from this repository's release workflow:
 
 \`\`\`bash
-gh attestation verify oci://ghcr.io/vouch-protocol/sidecar:0.4.0 --repo vouch-protocol/vouch
+gh attestation verify oci://ghcr.io/vouch-protocol/sidecar:0.6.0 --repo vouch-protocol/vouch
 \`\`\`
 
 To build the image yourself, run \`docker build -t vouch-sidecar .\` inside the \`go-sidecar\` folder.
@@ -5582,8 +5594,17 @@ Function names are camelCase. Everything else matches Python and Go byte for byt
 
 ## Go {#robotics-quickstart-go}
 
+To run the sidecar, use the ready-made binary. \`vouch sidecar\` (Python) and \`vouch-sidecar-ts\` (TypeScript) download the \`vouch-sidecar\` binary for your platform, check its SHA-256 against the hash pinned in the package, and start it. You can also download the binary from a \`sidecar-v*\` release on GitHub and check it against that release's \`SHA256SUMS\`.
+
+To call the robotics package from your own Go program, build the Go module from a clone. It runs the Rust core through cgo, so the build needs Rust and a C compiler:
+
 \`\`\`bash
-go get github.com/vouch-protocol/vouch/go-sidecar
+git clone https://github.com/vouch-protocol/vouch
+cd vouch/go-sidecar
+bash build-native.sh   # builds the Rust core into lib/
+# in your own module, next to the clone:
+go mod edit -require github.com/vouch-protocol/vouch/go-sidecar@v0.0.0 \\
+  -replace github.com/vouch-protocol/vouch/go-sidecar=../vouch/go-sidecar
 \`\`\`
 
 \`\`\`go
