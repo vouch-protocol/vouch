@@ -1,10 +1,33 @@
 name: Tests
 
+# Changes only to the website or to the built site in docs/ skip this
+# workflow (the website deploy checks those); see the paths lists below.
 on:
   push:
     branches: [main]
+    paths:
+      - '**'
+      - '!website/**'
+      - 'website/src/app/help/**'
+      - 'website/src/app/onboard/**'
+      - 'website/src/app/reference/_data/**'
+      - '!docs/**'
   pull_request:
     branches: [main]
+    paths:
+      - '**'
+      - '!website/**'
+      - 'website/src/app/help/**'
+      - 'website/src/app/onboard/**'
+      - 'website/src/app/reference/_data/**'
+      - '!docs/**'
+
+# A newer push to the same pull request cancels the older run, so stale
+# checks do not hold runners. Other runs each get their own group, so runs
+# on main and on tags are never cancelled or dropped.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   test:
