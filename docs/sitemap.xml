@@ -31,6 +31,7 @@
   <url><loc>https://vouch-protocol.org/demos/transparency/</loc></url>
   <url><loc>https://vouch-protocol.org/demos/validity/</loc></url>
   <url><loc>https://vouch-protocol.org/disclosures/</loc></url>
+  <url><loc>https://vouch-protocol.org/docs/</loc></url>
   <url><loc>https://vouch-protocol.org/faq/</loc></url>
   <url><loc>https://vouch-protocol.org/help/</loc></url>
   <url><loc>https://vouch-protocol.org/key-ceremony/</loc></url>
@@ -45,6 +46,11 @@
   <url><loc>https://vouch-protocol.org/reference/sidecar/</loc></url>
   <url><loc>https://vouch-protocol.org/reference/typescript/</loc></url>
   <url><loc>https://vouch-protocol.org/robotics/</loc></url>
+  <url><loc>https://vouch-protocol.org/start/</loc></url>
+  <url><loc>https://vouch-protocol.org/start/agents/</loc></url>
+  <url><loc>https://vouch-protocol.org/start/curious/</loc></url>
+  <url><loc>https://vouch-protocol.org/start/devices/</loc></url>
+  <url><loc>https://vouch-protocol.org/start/security/</loc></url>
   <url><loc>https://vouch-protocol.org/support/</loc></url>
   <url><loc>https://vouch-protocol.org/terms/</loc></url>
   <url><loc>https://vouch-protocol.org/the-trust-gap/</loc></url>
