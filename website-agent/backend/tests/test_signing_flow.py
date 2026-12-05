@@ -279,6 +279,16 @@ def test_chat_still_answers_when_signing_is_down(
     names = [name for name, _ in _events(wired.post("/chat", json={"message": "hi"}).text)]
     assert "token" in names and "done" in names
     assert "credential" not in names
+    assert "unsigned" in names
+
+
+def test_a_signed_reply_carries_no_unsigned_notice(
+    wired: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fake_llm(monkeypatch, "Plain answer.")
+    names = [name for name, _ in _events(wired.post("/chat", json={"message": "hi"}).text)]
+    assert "credential" in names
+    assert "unsigned" not in names
 
 
 # ---------------------------------------------------------------- proposals

@@ -146,7 +146,12 @@ async def chat(payload: ChatMessage, request: Request) -> StreamingResponse:
                 {"credential": credential, "signed_text": cleaned_body}
             ) + "\n\n"
         except signer.SignerError as exc:
+            # The answer still goes out, but the visitor is told it carries
+            # no signature, so an unsigned reply never passes for a signed one.
             logger.warning("answer not signed: %s", exc)
+            yield "event: unsigned\ndata: " + json.dumps(
+                {"reason": "signing is unavailable right now"}
+            ) + "\n\n"
 
         # Persist the cleaned reply (without the marker block).
         interactions.log().complete_interaction(
