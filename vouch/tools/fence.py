@@ -35,6 +35,13 @@ descriptors the launcher inherited are closed before the agent starts.
 Scope: file access, and local services (Unix sockets) unless the caller
 allows them. The network stays open. The launcher refuses to start the agent when the kernel
 cannot enforce the fence, unless the caller passes ``allow_unfenced=True``.
+
+Kernel enforcement from a grant: pass ``kernel=plan_kernel(grants)`` (see
+:mod:`vouch.tools.kernel_enforce`) and the run adds a second layer. Kernel
+programs then enforce the grant's file and connection rules on the agent's
+whole process tree, from outside it. Where this machine cannot enforce all of
+the grant, the run stops, unless ``require_kernel=False``: then it keeps the
+Landlock fence, says plainly what is not enforced, and goes on.
 """
 
 from __future__ import annotations
@@ -260,7 +267,7 @@ class FencePolicy:
             and keep ``SSH_AUTH_SOCK``, ``DBUS_SESSION_BUS_ADDRESS`` and
             ``GPG_AGENT_INFO`` in its environment. Off by default: a local
             service such as ``systemd --user`` can run commands outside the
-            fence on the agent's behalf.
+            fence on the agent's behalf. Not available with a grant.
     """
 
     workspace: str = "."
@@ -471,7 +478,7 @@ def _restrict_self(ruleset_fd: int) -> None:
 
 
 # --------------------------------------------------------------------------
-# System call filter
+# System call filter (runs with a grant)
 # --------------------------------------------------------------------------
 
 # Classic BPF, as seccomp runs it.
@@ -483,9 +490,17 @@ _BPF_RET_K = 0x06
 _SECCOMP_RET_ALLOW = 0x7FFF0000
 _SECCOMP_RET_ERRNO = 0x00050000
 _X32_SYSCALL_BIT = 0x40000000
+
 _AF_UNIX = 1
+_AF_INET = 2
+_AF_INET6 = 10
+_AF_NETLINK = 16
 _SOCK_STREAM = 1
+_SOCK_DGRAM = 2
 _SOCK_SEQPACKET = 5
+_IPPROTO_TCP = 6
+_IPPROTO_UDP = 17
+_IPPROTO_MPTCP = 262
 _F_SETFL = 4
 _F_SETOWN = 8
 _F_SETSIG = 10
@@ -499,7 +514,8 @@ _IOPRIO_WHO_PROCESS = 1
 
 # File controls that change a file through any descriptor, even one opened
 # only for reading, or that make or remove a btrfs or bcachefs subvolume
-# without the folder checks Landlock makes (x86-64 and 64-bit Arm).
+# without the folder checks Landlock and the kernel rules make. The same
+# list as ioctl_refused in ebpf/bpf/enforcer.bpf.c (x86-64 and 64-bit Arm).
 _FILE_IOCTLS = (
     0x40086602,  # FS_IOC_SETFLAGS
     0x40046602,  # FS_IOC32_SETFLAGS
@@ -533,11 +549,12 @@ _FILTER_ARCH: Dict[str, Tuple[int, Dict[str, Any]]] = {
     "x86_64": (
         0xC000003E,
         {
-            "ioctl": 16,
-            "fcntl": 72,
             "socket": 41,
             "socketpair": 53,
-            # Another process's limits, priority and scheduling.
+            "listen": 50,
+            "fcntl": 72,
+            "ioctl": 16,
+            "io_uring_setup": 425,
             "prlimit64": 302,
             "setpriority": 141,
             "ioprio_set": 251,
@@ -545,7 +562,8 @@ _FILTER_ARCH: Dict[str, Tuple[int, Dict[str, Any]]] = {
             "sched_setscheduler": 144,
             "sched_setaffinity": 203,
             "sched_setattr": 314,
-            "io_uring_setup": 425,
+            "file_setattr": 469,
+            "fanotify_init": 300,
             # Signals and process handles, kept away from the launcher.
             "kill": 62,
             "tkill": 200,
@@ -554,23 +572,27 @@ _FILTER_ARCH: Dict[str, Tuple[int, Dict[str, Any]]] = {
             "rt_tgsigqueueinfo": 297,
             "pidfd_open": 434,
             "pidfd_send_signal": 424,
-            "file_setattr": 469,
-            # System V IPC, the kernel keyring and POSIX message queues.
+            # System V IPC and the kernel keyring.
             "shared": (29, 30, 31, 64, 65, 66, 67, 68, 69, 70, 71, 220, 248, 249, 250)
+            # POSIX message queues.
             + (240, 241, 242, 243, 244, 245),
             # Changing a file's owner and extended attributes, which
             # Landlock does not check.
             "owner_xattr": (92, 93, 94, 260) + (188, 189, 190, 197, 198, 199, 463, 466),
+            # Changing a file's mode and times by path.
+            "mode_times": (90, 268, 452, 132, 235, 261),
+            "utimensat": 280,
         },
     ),
     "aarch64": (
         0xC00000B7,
         {
-            "ioctl": 29,
-            "fcntl": 25,
             "socket": 198,
             "socketpair": 199,
-            # Another process's limits, priority and scheduling.
+            "listen": 201,
+            "fcntl": 25,
+            "ioctl": 29,
+            "io_uring_setup": 425,
             "prlimit64": 261,
             "setpriority": 140,
             "ioprio_set": 30,
@@ -578,7 +600,8 @@ _FILTER_ARCH: Dict[str, Tuple[int, Dict[str, Any]]] = {
             "sched_setscheduler": 119,
             "sched_setaffinity": 122,
             "sched_setattr": 274,
-            "io_uring_setup": 425,
+            "file_setattr": 469,
+            "fanotify_init": 262,
             # Signals and process handles, kept away from the launcher.
             "kill": 129,
             "tkill": 130,
@@ -587,12 +610,17 @@ _FILTER_ARCH: Dict[str, Tuple[int, Dict[str, Any]]] = {
             "rt_tgsigqueueinfo": 240,
             "pidfd_open": 434,
             "pidfd_send_signal": 424,
-            "file_setattr": 469,
-            # System V IPC, the kernel keyring and POSIX message queues.
-            "shared": tuple(range(186, 198)) + (217, 218, 219) + tuple(range(180, 186)),
+            # System V IPC and the kernel keyring.
+            "shared": tuple(range(186, 198))
+            + (217, 218, 219)
+            # POSIX message queues.
+            + tuple(range(180, 186)),
             # Changing a file's owner and extended attributes, which
             # Landlock does not check.
             "owner_xattr": (54, 55, 5, 6, 7, 14, 15, 16, 463, 466),
+            # Changing a file's mode and times by path.
+            "mode_times": (53, 452),
+            "utimensat": 88,
         },
     ),
 }
@@ -646,6 +674,8 @@ class _Filter:
 
 
 def _syscall_filter(
+    fallback: bool,
+    grant: bool = True,
     local_services: bool = False,
     launcher: Optional[Tuple[int, int]] = None,
     supervisor: Optional[int] = None,
@@ -654,41 +684,45 @@ def _syscall_filter(
     not one the filter is written for.
 
     Landlock checks opening, creating, writing, renaming and removing files.
-    This filter refuses more of what it does not check:
+    This filter refuses more of what it does not check.
 
-    - system calls made for another architecture (so 32-bit programs do not
-      run);
-    - the file controls in ``_FILE_IOCTLS``: changing a file's flags,
-      version number, project id or encryption, or turning on fs-verity,
-      through any descriptor; adding or removing a file system encryption key
-      (fscrypt); making, snapshotting, removing or changing a btrfs or
-      bcachefs subvolume. ``file_setattr`` (Linux 6.17), which changes a
-      file's extended flags and project id by path, too;
-    - changing a file's owner (``chown`` in every form) and setting or
-      removing extended attributes (and so ACLs) in every form, and io_uring,
-      which can set extended attributes past this filter;
-    - System V shared memory, semaphores and message queues, POSIX message
-      queues (``mq_*``) and the kernel keyring (``add_key``,
-      ``request_key``, ``keyctl``): they are not files, Landlock does not see
-      them, and other processes of the user keep data and secrets there;
-    - unless ``local_services``: Unix sockets other than connected pairs
-      (``socket`` with ``AF_UNIX``, and ``socketpair`` other than an
-      ``AF_UNIX`` stream or sequenced pair), so the agent cannot ask a local
-      service such as ``systemd --user`` to act outside the fence.
+    Always: system calls from another architecture are refused (so 32-bit
+    programs do not run), and so are the file controls in ``_FILE_IOCTLS``:
+    changing a file's flags, version number, project id or encryption, or
+    turning on fs-verity, through any descriptor, adding or removing a file
+    system encryption key (fscrypt), and making, snapshotting, removing or
+    changing a btrfs or bcachefs subvolume. ``file_setattr`` (Linux 6.17),
+    which changes a file's extended flags and project id by path, is refused
+    too. So are System V shared memory, semaphores and message queues, POSIX
+    message queues (``mq_*``), and the kernel keyring (``add_key``,
+    ``request_key``, ``keyctl``): they are not files, Landlock does not see
+    them, and other processes of the user keep data and secrets there.
 
-    - changing another process's resource limits (``prlimit64`` with a new
-      limit for a process other than 0), nice value and disk priority
-      (``setpriority``, ``ioprio_set`` for anything but process 0) and
-      scheduling (``sched_setparam``, ``sched_setscheduler``,
-      ``sched_setattr``, ``sched_setaffinity`` for anything but process 0).
-      Reading another process's limits passes. A limit of 0 open files on
-      the supervisor would blind its sweep; a CPU limit on the launcher would
-      end it before its checks;
-    - signal-driven I/O: turning it on (``F_SETFL`` with ``O_ASYNC``,
-      ``FIOASYNC``), choosing its signal (``F_SETSIG``) and choosing who gets
-      the signals (``F_SETOWN``, ``F_SETOWN_EX``, ``FIOSETOWN``,
-      ``SIOCSPGRP``). The kernel would send any signal the agent picks,
-      SIGKILL included, to any process it names.
+    Where Landlock alone governs files (without ``grant``, or with
+    ``fallback``): changing a file's owner (``chown`` in every form) and
+    setting or removing extended attributes (and so ACLs) in every form are
+    refused, and so is io_uring, which can set extended attributes past
+    this filter.
+
+    Without ``grant``: Unix sockets other than connected pairs are refused
+    (``socket`` with ``AF_UNIX``, and ``socketpair`` other than an
+    ``AF_UNIX`` stream or sequenced pair), so the agent cannot ask a local
+    service such as ``systemd --user`` to act outside the fence, unless
+    ``local_services``. Changing a file's mode and times stays allowed, by
+    path too: build tools, git and archivers need it.
+
+    With ``fallback``: changing a file's mode and times by path is refused
+    as well: ``chmod``, ``fchmodat`` and ``fchmodat2``, ``utime``,
+    ``utimes``, ``futimesat``, and ``utimensat`` with a path (with no path,
+    which is ``futimens`` on a file the agent opened, it passes). ``fchmod``
+    on a file the agent opened passes.
+
+    In every mode, signal-driven I/O is refused: turning it on (``F_SETFL``
+    with ``O_ASYNC``, ``FIOASYNC``), choosing its signal (``F_SETSIG``) and
+    choosing who gets the signals (``F_SETOWN``, ``F_SETOWN_EX``,
+    ``FIOSETOWN``, ``SIOCSPGRP``). The kernel would send any signal the
+    agent picks, SIGKILL included, to any process it names, or on a
+    terminal to the terminal's foreground job.
 
     With ``launcher`` (its process id and process group id) and
     ``supervisor`` (the run's supervisor, in a process group of its own),
@@ -701,12 +735,30 @@ def _syscall_filter(
     refused outright. The supervisor stops whatever the agent leaves running
     when it ends, so the agent must not stop it, or the launcher, first.
 
-    Changing a file's mode and times stays allowed, by path too: build tools,
-    git and archivers need it.
+    In every mode, the agent changes resource limits, nice value, disk
+    priority and scheduling only for itself, named as process 0:
+    ``prlimit64`` that sets a limit of another process, ``setpriority`` and
+    ``ioprio_set`` for anything but process 0, and ``sched_setparam``,
+    ``sched_setscheduler``, ``sched_setattr`` and ``sched_setaffinity`` for
+    anything but process 0 are refused. Reading another process's limits
+    passes. A limit of 0 open files on the supervisor would blind its sweep;
+    a CPU limit on the launcher would end it before its checks.
+
+    With ``fallback`` as well (the kernel does not run BPF security
+    programs, so the kernel's own socket and process checks are not loaded):
+    only TCP, UDP and routing netlink sockets may be made; Unix sockets only
+    in connected pairs (``socketpair``, stream or sequenced), so the agent
+    cannot reach a local service such as the session bus; ``listen`` and
+    io_uring, which could make sockets past this filter, are refused.
+    ``fanotify_init``
+    is refused, so the agent cannot watch for the names of files in folders
+    the fence does not let it read (``inotify`` still can).
     """
     arch = _FILTER_ARCH.get(platform.machine())
     if not sys.platform.startswith("linux") or arch is None:
         return None
+    fallback = fallback and grant
+    landlock_only = fallback or not grant
     audit_arch, nr = arch
     deny = _SECCOMP_RET_ERRNO | errno.EPERM
     f = _Filter()
@@ -717,15 +769,8 @@ def _syscall_filter(
     if audit_arch == 0xC000003E:
         f.jge(_X32_SYSCALL_BIT, "deny")
     f.jeq(nr["ioctl"], "ioctl")
-    f.jeq(nr["fcntl"], "fcntl")
     f.jeq(nr["file_setattr"], "deny")
-    f.jeq(nr["prlimit64"], "prlimit")
-    f.jeq(nr["setpriority"], "setpriority")
-    f.jeq(nr["ioprio_set"], "ioprio")
-    for name in ("sched_setparam", "sched_setscheduler", "sched_setattr", "sched_setaffinity"):
-        f.jeq(nr[name], "self")
-    f.jeq(nr["io_uring_setup"], "deny")
-    for number in nr["shared"] + nr["owner_xattr"]:
+    for number in nr["shared"]:
         f.jeq(number, "deny")
     if launcher is not None:
         f.jeq(nr["kill"], "kill")
@@ -734,9 +779,29 @@ def _syscall_filter(
         # tkill names a thread, which could be one of the launcher's.
         f.jeq(nr["tkill"], "deny")
         f.jeq(nr["pidfd_send_signal"], "deny")
-    if not local_services:
+    if landlock_only:
+        for number in nr["owner_xattr"]:
+            f.jeq(number, "deny")
+        f.jeq(nr["io_uring_setup"], "deny")
+    if fallback:
+        for number in nr["mode_times"]:
+            f.jeq(number, "deny")
+        f.jeq(nr["utimensat"], "utimensat")
+    if not grant and not local_services:
+        f.jeq(nr["socket"], "plain_socket")
+        f.jeq(nr["socketpair"], "socketpair")
+    f.jeq(nr["fcntl"], "fcntl")
+    # Another process's limits, priority and scheduling: in every mode.
+    f.jeq(nr["prlimit64"], "prlimit")
+    f.jeq(nr["setpriority"], "setpriority")
+    f.jeq(nr["ioprio_set"], "ioprio")
+    for name in ("sched_setparam", "sched_setscheduler", "sched_setattr", "sched_setaffinity"):
+        f.jeq(nr[name], "self")
+    if fallback:
+        f.jeq(nr["fanotify_init"], "deny")
         f.jeq(nr["socket"], "socket")
         f.jeq(nr["socketpair"], "socketpair")
+        f.jeq(nr["listen"], "deny")
     f.ret(_SECCOMP_RET_ALLOW)
 
     f.label("ioctl")
@@ -746,21 +811,6 @@ def _syscall_filter(
     f.jeq(_FIOASYNC, "deny")
     f.jeq(_FIOSETOWN, "deny")
     f.jeq(_SIOCSPGRP, "deny")
-    f.ret(_SECCOMP_RET_ALLOW)
-
-    # Signal-driven I/O: the kernel would signal whoever F_SETOWN names,
-    # with the signal F_SETSIG picks, the launcher included.
-    f.label("fcntl")
-    f.load_arg(1)
-    f.jeq(_F_SETOWN, "deny")
-    f.jeq(_F_SETOWN_EX, "deny")
-    f.jeq(_F_SETSIG, "deny")
-    f.jeq(_F_SETFL, "setfl")
-    f.ret(_SECCOMP_RET_ALLOW)
-    f.label("setfl")
-    f.load_arg(2)
-    f.mask(_O_ASYNC)
-    f.jeq(_O_ASYNC, "deny")
     f.ret(_SECCOMP_RET_ALLOW)
 
     if launcher is not None:
@@ -782,12 +832,13 @@ def _syscall_filter(
             f.jeq(supervisor, "deny")
         f.jeq(launcher_pid, "deny", "allow")
 
-    if not local_services:
+    if not grant and not local_services:
         # socket(family, ...): anything but a Unix socket.
-        f.label("socket")
+        f.label("plain_socket")
         f.load_arg(0)
         f.jeq(_AF_UNIX, "deny", "allow")
-        # socketpair(family, type, ...): a Unix stream or sequenced pair.
+
+    if fallback or (not grant and not local_services):
         f.label("socketpair")
         f.load_arg(0)
         f.jeq(_AF_UNIX, "pair", "deny")
@@ -796,6 +847,55 @@ def _syscall_filter(
         f.mask(0xF)
         f.jeq(_SOCK_STREAM, "allow")
         f.jeq(_SOCK_SEQPACKET, "allow", "deny")
+
+    if fallback:
+        # utimensat(dirfd, path, times, flags): with no path (all 64 bits
+        # zero) it is futimens() on a file the agent opened.
+        f.label("utimensat")
+        f.load_arg(1)
+        f.jeq(0, "utimensat_high", "deny")
+        f.label("utimensat_high")
+        f.load_arg_high(1)
+        f.jeq(0, "allow", "deny")
+
+    # Signal-driven I/O: the kernel would signal whoever F_SETOWN names,
+    # with the signal F_SETSIG picks, the launcher included.
+    f.label("fcntl")
+    f.load_arg(1)
+    f.jeq(_F_SETOWN, "deny")
+    f.jeq(_F_SETOWN_EX, "deny")
+    f.jeq(_F_SETSIG, "deny")
+    f.jeq(_F_SETFL, "setfl")
+    f.ret(_SECCOMP_RET_ALLOW)
+    f.label("setfl")
+    f.load_arg(2)
+    f.mask(_O_ASYNC)
+    f.jeq(_O_ASYNC, "deny")
+    f.ret(_SECCOMP_RET_ALLOW)
+
+    if fallback:
+        f.label("socket")
+        f.load_arg(0)
+        f.jeq(_AF_INET, "inet")
+        f.jeq(_AF_INET6, "inet")
+        f.jeq(_AF_NETLINK, "netlink", "deny")
+        f.label("inet")
+        f.load_arg(1)
+        f.mask(0xF)
+        f.jeq(_SOCK_STREAM, "stream")
+        f.jeq(_SOCK_DGRAM, "dgram", "deny")
+        f.label("stream")
+        f.load_arg(2)
+        f.jeq(0, "allow")
+        f.jeq(_IPPROTO_TCP, "allow")
+        f.jeq(_IPPROTO_MPTCP, "allow", "deny")
+        f.label("dgram")
+        f.load_arg(2)
+        f.jeq(0, "allow")
+        f.jeq(_IPPROTO_UDP, "allow", "deny")
+        f.label("netlink")
+        f.load_arg(2)
+        f.jeq(0, "allow", "deny")  # NETLINK_ROUTE
 
     # prlimit64(pid, resource, new_limit, old_limit): another process's
     # limits may be read (new_limit NULL, all 64 bits), not set.
@@ -1136,6 +1236,7 @@ def _child(
     close_fds: Sequence[int],
     ruleset_fd: Optional[int],
     syscall_filter: Optional[bytes],
+    no_new_privs: bool,
     parent_pid: int,
     workspace: str,
     executable: str,
@@ -1172,6 +1273,10 @@ def _child(
         if sys.platform.startswith("linux"):
             _end_with_parent(parent_pid)
         os.chdir(workspace)
+        if no_new_privs:
+            # Neither the agent nor anything it starts gains privileges
+            # through a setuid program or file capabilities.
+            _set_no_new_privs()
         if ruleset_fd is not None:
             _restrict_self(ruleset_fd)
             os.close(ruleset_fd)
@@ -1185,6 +1290,22 @@ def _child(
         # Reached only when the command did not start. Leave at once, without
         # running the launcher's own cleanup a second time.
         os._exit(EXIT_CANNOT_START)
+
+
+def _set_no_new_privs() -> None:
+    """Set no_new_privs on this process; it is inherited and cannot be undone."""
+    libc = _libc()
+    ctypes.set_errno(0)
+    result = libc.prctl(
+        ctypes.c_int(_PR_SET_NO_NEW_PRIVS),
+        ctypes.c_ulong(1),
+        ctypes.c_ulong(0),
+        ctypes.c_ulong(0),
+        ctypes.c_ulong(0),
+    )
+    if result != 0:
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code))
 
 
 def _end_with_parent(parent_pid: int) -> None:
@@ -1245,7 +1366,10 @@ def _spawn_and_wait(
     executable: str,
     argv: Sequence[str],
     env: Mapping[str, str],
+    place: Optional[Callable[[int], None]] = None,
     syscall_filter: Any = None,
+    on_exit: Optional[Callable[[], None]] = None,
+    no_new_privs: bool = False,
     outcome: Optional[Dict[str, Any]] = None,
 ) -> int:
     """Start the agent and return its exit code.
@@ -1261,13 +1385,23 @@ def _spawn_and_wait(
     left alone, and the launcher reaps only the supervisor.
     ``outcome["leftovers"]`` says how many processes were stopped, and
     ``outcome["supervisorLost"]`` is set when the supervisor ended before
-    reporting. ``syscall_filter`` is a seccomp program, or a function from
-    the supervisor's process id to one, that the agent installs last. When
-    standard input is the user's terminal and the launcher runs in its
-    foreground, the agent gets a pseudo-terminal the launcher owns instead
-    (see ``_Terminal``).
+    reporting.
+
+    With ``place``, the supervisor waits until ``place(pid)`` has put it
+    under kernel enforcement, and starts the agent only then, so the agent
+    is under it from its first instruction; the supervisor then leaves the
+    sweep to the kernel enforcement. A ``place`` that raises stops the run
+    before the command starts. ``syscall_filter`` is a seccomp program, or a
+    function from the supervisor's process id to one, that the agent
+    installs last. ``on_exit`` is called once the supervisor has ended and
+    before it is reaped. With ``no_new_privs``, the agent sets no_new_privs
+    before the command starts. When standard input is the user's terminal
+    and the launcher runs in its foreground, the agent gets a
+    pseudo-terminal the launcher owns instead (see ``_Terminal``).
     """
     if not hasattr(os, "fork"):
+        if place is not None or syscall_filter is not None or no_new_privs:
+            raise FenceStartError("kernel enforcement needs a system with fork")
         return subprocess.call(list(argv), executable=executable, cwd=workspace, env=dict(env))
 
     for stream in (sys.stdout, sys.stderr):
@@ -1285,6 +1419,10 @@ def _spawn_and_wait(
     parent_pid = os.getpid()
     error_read, error_write = os.pipe()
     status_read, status_write = os.pipe()
+    gate_read: Optional[int] = None
+    gate_write: Optional[int] = None
+    if place is not None:
+        gate_read, gate_write = os.pipe()
     terminal: Optional[_Terminal] = None
     wanted = _Terminal.wanted()
     if wanted:
@@ -1294,24 +1432,30 @@ def _spawn_and_wait(
             terminal = None
     quiet = _ignore_io_signals()
     restore: Callable[[], None] = lambda: None  # noqa: E731
+    pid = 0
     try:
         try:
             pid = os.fork()
         except OSError as exc:
-            for fd in (error_read, error_write, status_read, status_write):
-                os.close(fd)
+            for fd in (error_read, error_write, status_read, status_write, gate_read, gate_write):
+                if fd is not None:
+                    os.close(fd)
             if terminal is not None:
                 terminal.close()
             quiet()
             raise FenceStartError("could not start a process: %s" % exc.strerror)
         if pid == 0:
+            if gate_write is not None:
+                os.close(gate_write)
             os.close(status_read)
             _supervisor(
                 error_read,
                 error_write,
                 status_write,
+                gate_read,
                 ruleset_fd,
                 syscall_filter,
+                no_new_privs,
                 signal_mask,
                 parent_pid,
                 workspace,
@@ -1321,6 +1465,7 @@ def _spawn_and_wait(
                 (terminal.slave, terminal.streams, terminal.null_stdin)
                 if terminal is not None
                 else None,
+                place is None,
             )
         os.close(error_write)
         os.close(status_write)
@@ -1328,6 +1473,24 @@ def _spawn_and_wait(
             terminal.start()
         if supervising:
             restore = _supervise_signals(pid, terminal)
+        if place is not None and gate_read is not None and gate_write is not None:
+            os.close(gate_read)
+            try:
+                place(pid)
+            except BaseException:
+                # The supervisor sees the gate close without the go-ahead and
+                # stops before the command starts.
+                os.close(gate_write)
+                _reap(pid, on_exit)
+                os.close(error_read)
+                os.close(status_read)
+                restore()
+                quiet()
+                if terminal is not None:
+                    terminal.close()
+                raise
+            os.write(gate_write, b"1")
+            os.close(gate_write)
     finally:
         if signal_mask is not None:
             signal.pthread_sigmask(signal.SIG_SETMASK, signal_mask)
@@ -1342,7 +1505,7 @@ def _spawn_and_wait(
                     lines[key] = int(value)
                 except ValueError:
                     continue
-        _, supervisor_status = os.waitpid(pid, 0)
+        supervisor_status = _reap(pid, on_exit)
     finally:
         restore()
         quiet()
@@ -1624,8 +1787,10 @@ def _supervisor(
     error_read: int,
     error_write: int,
     status_write: int,
+    gate_read: Optional[int],
     ruleset_fd: Optional[int],
     syscall_filter: Any,
+    no_new_privs: bool,
     signal_mask: Optional[Set[Any]],
     launcher_pid: int,
     workspace: str,
@@ -1633,6 +1798,7 @@ def _supervisor(
     argv: Sequence[str],
     env: Mapping[str, str],
     terminal: Optional[Tuple[int, Sequence[int], bool]],
+    sweep: bool,
 ) -> NoReturn:
     """The launcher's child for one run.
 
@@ -1653,8 +1819,9 @@ def _supervisor(
         # A process group of its own, apart from the launcher's.
         os.setpgid(0, 0)
         keep = {0, 1, 2, error_write, status_write}
-        if ruleset_fd is not None:
-            keep.add(ruleset_fd)
+        for fd in (gate_read, ruleset_fd):
+            if fd is not None:
+                keep.add(fd)
         if terminal is not None:
             keep.add(terminal[0])
         _close_other_fds(keep)
@@ -1670,11 +1837,19 @@ def _supervisor(
             )
             if os.getppid() != launcher_pid:
                 raise ProcessLookupError("the launcher exited before the command started")
+        # Before any placement under kernel enforcement, whose rules refuse
+        # making namespaces.
         namespace = _pid_namespace_works()
         if namespace:
             _enter_namespaces()
+        if gate_read is not None:
+            # Wait until the launcher has placed this process under kernel
+            # enforcement. Anything but the go-ahead means stop here.
+            if os.read(gate_read, 1) != b"1":
+                raise FenceStartError("kernel enforcement could not be set up")
+            os.close(gate_read)
         proc: Optional[int] = None
-        if not namespace:
+        if sweep and not namespace:
             proc = os.open("/proc", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
         if sys.platform.startswith("linux") and not namespace:
             ctypes.set_errno(0)
@@ -1732,6 +1907,7 @@ def _supervisor(
                     close,
                     ruleset_fd,
                     syscall_filter,
+                    no_new_privs,
                     os.getppid(),
                     workspace,
                     executable,
@@ -1783,10 +1959,11 @@ def _supervisor(
             os.write(error_write, message.encode("utf-8", "replace")[:4096])
         except OSError:
             pass
-        try:
-            _sweep(os.open("/proc", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC))
-        except BaseException:
-            pass
+        if sweep:
+            try:
+                _sweep(os.open("/proc", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC))
+            except BaseException:
+                pass
     finally:
         os._exit(code)
 
@@ -2281,6 +2458,16 @@ def _write_all(fd: int, data: bytes) -> None:
         view = view[written:]
 
 
+def _reap(pid: int, on_exit: Optional[Callable[[], None]]) -> int:
+    """Wait for the child to end, call ``on_exit`` while it is not yet
+    reaped, then reap it and return its wait status."""
+    if on_exit is not None:
+        os.waitid(os.P_PID, pid, os.WEXITED | os.WNOWAIT)
+        on_exit()
+    _, status = os.waitpid(pid, 0)
+    return status
+
+
 def plan_fence(
     command: Sequence[str],
     policy: Optional[FencePolicy] = None,
@@ -2326,6 +2513,12 @@ def run_fenced(
     allow_unfenced: bool = False,
     report_path: Optional[str] = None,
     env: Optional[Mapping[str, str]] = None,
+    kernel: Optional[Any] = None,
+    kernel_helper: Optional[Sequence[str]] = None,
+    audit_path: Optional[str] = None,
+    require_kernel: bool = True,
+    allow_privileged_agent: bool = False,
+    allow_grant_without_landlock: bool = False,
     notice: Optional[Callable[[str], None]] = None,
 ) -> int:
     """Run a command inside the fence and return its exit code.
@@ -2343,18 +2536,45 @@ def run_fenced(
         report_path: Where to write a JSON record of the fence that was
             applied. Must be outside every path the agent can write.
         env: Environment for the agent. Defaults to this process's.
+        kernel: A :class:`vouch.tools.kernel_enforce.KernelPlan`: the checked
+            grants whose rules the kernel enforces on the agent's tree.
+        kernel_helper: The ``vouch-ebpf`` helper command. Defaults to
+            :func:`vouch.tools.kernel_enforce.find_helper`.
+        audit_path: Where to write every kernel decision as one JSON line.
+            Must be outside every path the agent can write. Needs ``kernel``.
+        require_kernel: With ``kernel``, refuse to run unless the kernel
+            enforces both the file and the connection rules (the default).
+            False runs on with what this machine can do, and says so.
+        allow_privileged_agent: With ``kernel``, run even when the launcher,
+            and so the agent, runs as administrator or holds capabilities.
+            Kernel rules cannot hold back such an agent, so this is refused
+            unless asked for.
+        allow_grant_without_landlock: With ``kernel`` and ``allow_unfenced``,
+            run even when this machine cannot apply the Landlock fence. The
+            fence also keeps the agent from reaching into the user's other
+            processes (tracing them, reading their memory, taking their open
+            files) where the kernel does not run BPF security programs, so
+            this is refused unless asked for.
         notice: Called with a plain sentence when the agent changed the
-            workspace's git files that make git run commands. Defaults to a
+            workspace's git files that make git run commands, and when kernel
+            enforcement is off, partly off, or ended early. Defaults to a
             logged warning.
 
     Returns:
         The command's exit code, or 128 plus the signal number when a signal
-        ended it.
+        ended it. If the kernel helper stops while the agent runs, the agent
+        is stopped at once (usually 137) and the report says the kernel
+        enforcement ended early.
 
     Raises:
         FenceUnavailableError: The fence cannot be enforced here and
-            ``allow_unfenced`` is False.
-        FenceError: The policy was refused or a path cannot be used.
+            ``allow_unfenced`` is False (or, with ``kernel``,
+            ``allow_grant_without_landlock`` is False), or kernel enforcement
+            is off or partly off and ``require_kernel`` is True.
+        KernelRefusedError: The helper refused the grants or their digests.
+        FenceError: The policy was refused or a path cannot be used, or, with
+            ``kernel``, standard input, output or error is a socket other
+            than a connected local (Unix) one.
         FenceCommandNotFoundError: The command does not exist.
         FenceStartError: The fenced process could not start the command.
     """
@@ -2362,10 +2582,24 @@ def run_fenced(
     argv = [str(part) for part in command]
     if not argv:
         raise FenceCommandNotFoundError("no command given")
-    if not policy.allow_local_services:
+    if audit_path is not None and kernel is None:
+        raise FenceError("an audit file records kernel decisions, so it needs a grant")
+    if kernel is not None and not allow_privileged_agent:
+        privilege = _privilege()
+        if privilege:
+            raise FenceError(
+                "the agent would run %s, and kernel rules cannot hold back such an agent; "
+                "run vouch run as an ordinary user (only the vouch-ebpf helper needs "
+                "administrator rights)" % privilege
+            )
+    if kernel is not None and policy.allow_local_services:
+        raise FenceError(
+            "local services stay closed with a grant: its kernel rules refuse local (Unix) sockets"
+        )
+    if kernel is not None or not policy.allow_local_services:
         # A socket handed in on standard input, output or error is one the
         # agent did not make, so the filter never sees it being made.
-        _refuse_socket_stdio()
+        _refuse_socket_stdio(grant=kernel is not None)
     environ = dict(os.environ if env is None else env)
 
     abi_kernel = landlock_abi()
@@ -2376,11 +2610,23 @@ def run_fenced(
                 "this machine cannot enforce the fence (it needs Linux 5.13 or newer "
                 "with Landlock enabled)"
             )
+        if kernel is not None and not allow_grant_without_landlock:
+            raise FenceUnavailableError(
+                "kernel rules from a grant also rely on the Landlock fence, which this "
+                "machine cannot apply: without it, where the kernel does not run BPF "
+                "security programs, nothing keeps the agent from tracing the user's other "
+                "processes, reading their memory or taking their open files. Pass "
+                "--grant-without-landlock to run anyway"
+            )
         logger.warning("running without a fence: this machine cannot enforce one")
 
     launch_cwd = os.getcwd()
     temp_dir = tempfile.mkdtemp(prefix="vouch-run-")
     ruleset_fd: Optional[int] = None
+    session: Any = None
+    audit: Optional[Any] = None
+    syscall_filter: Any = None
+    _filter_settings: Dict[str, Any] = {}
     launcher = (os.getpid(), os.getpgrp())
     try:
         prepared = _prepare(policy, abi_used, temp_dir)
@@ -2389,6 +2635,7 @@ def run_fenced(
                 prepared, policy, argv, environ, abi_kernel, abi_used, launch_cwd, temp_dir
             )
             report_file = _checked_report_path(report_path, prepared)
+            audit_file = _checked_report_path(audit_path, prepared)
             scoped = 0
             if abi_kernel >= _LANDLOCK_SCOPE_ABI:
                 scoped = _LANDLOCK_SCOPE_SIGNAL
@@ -2398,11 +2645,32 @@ def run_fenced(
                 ruleset_fd = _build_ruleset(prepared, abi_used, scoped)
         finally:
             _close_prepared(prepared)
-        syscall_filter: Any = None
-        if ruleset_fd is not None:
-            syscall_filter = _syscall_filter(
-                local_services=policy.allow_local_services, launcher=launcher
+
+        if audit_file is not None:
+            audit = _open_audit(audit_file)
+        if kernel is not None:
+            session = _start_kernel(kernel, kernel_helper, audit, require_kernel, notice)
+            files_on = session.enforced and session.ready.get("files") == "on"
+            _filter_settings = dict(fallback=not files_on, launcher=launcher)
+            syscall_filter = _syscall_filter(**_filter_settings)
+            if syscall_filter is None and not files_on:
+                message = (
+                    "the system call filter that stands in for the kernel's socket checks "
+                    "is written for x86-64 and 64-bit Arm only"
+                )
+                if require_kernel:
+                    session.finish()
+                    raise FenceUnavailableError("kernel enforcement is partly off: " + message)
+                (notice or logger.warning)(message + "; local sockets are not refused")
+        elif ruleset_fd is not None:
+            # Without a grant: what Landlock does not check (see _syscall_filter).
+            _filter_settings = dict(
+                fallback=False,
+                grant=False,
+                local_services=policy.allow_local_services,
+                launcher=launcher,
             )
+            syscall_filter = _syscall_filter(**_filter_settings)
             if syscall_filter is None and not policy.allow_local_services:
                 raise FenceUnavailableError(
                     "the system call filter that closes local services (Unix sockets) "
@@ -2411,38 +2679,51 @@ def run_fenced(
                 )
 
         report = plan.to_dict()
-        if ruleset_fd is not None:
+        if session is None and ruleset_fd is not None:
             report["syscallFilter"] = "off" if syscall_filter is None else "fence"
             report["localServices"] = policy.allow_local_services or syscall_filter is None
             if scoped:
                 report["landlockScopes"] = _scope_names(scoped)
+        if session is not None:
+            report["kernel"] = session.report()
+            report["kernel"]["syscallFilter"] = (
+                "off" if syscall_filter is None else ("fallback" if not files_on else "on")
+            )
+            if scoped:
+                report["kernel"]["landlockScopes"] = _scope_names(scoped)
         report["startedAt"] = _now()
         if report_file is not None:
             _write_report(report_file, report)
 
         git_before = _git_fingerprint(plan.workspace)
         if syscall_filter is not None:
-            local = policy.allow_local_services
+            filter_settings = dict(_filter_settings)
 
             def syscall_filter(supervisor: Optional[int]) -> Optional[bytes]:
-                # None: the agent runs in a PID namespace of its own, where
-                # it cannot name the launcher or the supervisor.
-                return _syscall_filter(
-                    local_services=local,
-                    launcher=launcher if supervisor is not None else None,
-                    supervisor=supervisor,
-                )
+                # None: the agent runs in a PID namespace of its own.
+                settings = dict(filter_settings, supervisor=supervisor)
+                if supervisor is None:
+                    settings["launcher"] = None
+                return _syscall_filter(**settings)
 
+        place = session.place if session is not None and session.enforced else None
+        on_exit = session.agent_ended if session is not None and session.enforced else None
         outcome: Dict[str, Any] = {}
-        exit_code = _spawn_and_wait(
-            ruleset_fd,
-            plan.workspace,
-            plan.executable,
-            argv,
-            child_env,
-            syscall_filter,
-            outcome,
-        )
+        try:
+            exit_code = _spawn_and_wait(
+                ruleset_fd,
+                plan.workspace,
+                plan.executable,
+                argv,
+                child_env,
+                place,
+                syscall_filter,
+                on_exit,
+                no_new_privs=kernel is not None and sys.platform.startswith("linux"),
+                outcome=outcome,
+            )
+        except OSError as exc:
+            raise FenceStartError(str(exc))
         if outcome.get("isolation"):
             report["processIsolation"] = outcome["isolation"]
         if outcome.get("supervisorLost"):
@@ -2458,6 +2739,34 @@ def run_fenced(
                 % outcome["leftovers"]
             )
 
+        if session is not None:
+            session.finish()
+            kept = {k: report["kernel"].get(k) for k in ("syscallFilter", "landlockScopes")}
+            report["kernel"] = session.report()
+            report["kernel"].update({k: v for k, v in kept.items() if v is not None})
+            if session.lost:
+                (notice or logger.warning)(
+                    "kernel enforcement ended early: %s, so the agent was stopped"
+                    % session.lost_reason
+                )
+            elif session.unconfirmed:
+                (notice or logger.warning)(
+                    "the vouch-ebpf helper did not confirm that it ended the agent's tree; "
+                    "what was left of it has been ended, and the report does not count "
+                    "the run as enforced"
+                )
+            if session.audit_error is not None:
+                (notice or logger.warning)(
+                    "the audit file is incomplete: writing it failed (%s), so later kernel "
+                    "decisions are missing from it; the report counts the decisions"
+                    % session.audit_error
+                )
+            unreported = (report["kernel"].get("stats") or {}).get("unreportedDenials") or 0
+            if unreported:
+                (notice or logger.warning)(
+                    "%d kernel refusals were made but not written out (the queue was full); "
+                    "the report counts them" % unreported
+                )
         try:
             _report_git(git_before, plan.workspace, report, notice)
         finally:
@@ -2467,6 +2776,10 @@ def run_fenced(
                 _write_report(report_file, report)
         return exit_code
     finally:
+        if session is not None:
+            session.finish()
+        if audit is not None:
+            audit.close()
         if ruleset_fd is not None:
             os.close(ruleset_fd)
         shutil.rmtree(temp_dir, ignore_errors=True)
@@ -2906,13 +3219,15 @@ def _report_git(
 _STREAM_NAMES = {0: "standard input", 1: "standard output", 2: "standard error"}
 
 
-def _refuse_socket_stdio(fds: Sequence[int] = (0, 1, 2)) -> None:
+def _refuse_socket_stdio(fds: Sequence[int] = (0, 1, 2), grant: bool = True) -> None:
     """Refuse a socket on the agent's standard streams, other than a
     connected local (Unix) socket such as a link to the system journal.
 
     The agent inherits these descriptors, and the system call filter never
     sees such a socket being made: an unconnected local socket could reach a
-    local service.
+    local service. With a grant, a socket made outside the agent's tree is
+    not one the kernel rules saw being made either: connections already open
+    on it, and an unconnected local socket's inbox, are outside the rules.
 
     Raises:
         FenceError: One of ``fds`` is such a socket.
@@ -2943,8 +3258,91 @@ def _refuse_socket_stdio(fds: Sequence[int] = (0, 1, 2)) -> None:
         if family == socket.AF_UNIX and connected and not listening:
             continue
         name = _STREAM_NAMES.get(fd, "descriptor %d" % fd)
+        if not grant:
+            raise FenceError(
+                "%s is a socket made outside the fence, through which the agent could "
+                "reach a local service; give the agent a terminal, a pipe or a file "
+                "instead, or pass --allow-local-services" % name
+            )
         raise FenceError(
-            "%s is a socket made outside the fence, through which the agent could "
-            "reach a local service; give the agent a terminal, a pipe or a file "
-            "instead, or pass --allow-local-services" % name
+            "%s is a socket made outside the agent's tree, which the grant's "
+            "connection rules cannot judge; give the agent a terminal, a pipe or a "
+            "file instead" % name
         )
+
+
+def _privilege() -> str:
+    """Say how this process is privileged, or return "" when it is not."""
+    if os.geteuid() == 0:
+        return "as administrator (root)"
+    try:
+        with open("/proc/self/status", "r", encoding="ascii") as handle:
+            for line in handle:
+                if line.startswith("CapEff:") and int(line.split()[1], 16) != 0:
+                    return "with capabilities (%s)" % line.split()[1]
+    except (OSError, ValueError, IndexError):
+        pass
+    return ""
+
+
+def _open_audit(path: str) -> Any:
+    """Open the audit file for JSON lines, refusing to follow a link."""
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(path, flags, 0o600)
+    return os.fdopen(fd, "w", encoding="utf-8")
+
+
+def _start_kernel(
+    kernel: Any,
+    helper: Optional[Sequence[str]],
+    audit: Optional[Any],
+    require: bool,
+    notice: Optional[Callable[[str], None]],
+) -> Any:
+    """Start kernel enforcement, or say plainly why it is off."""
+    from vouch.tools.kernel_enforce import KernelSession, find_helper
+
+    command = list(helper) if helper else find_helper()
+    session = KernelSession.start(kernel, command, audit=audit)
+    status = {
+        "type": "status",
+        "time": _now(),
+        "kernelEnforcement": "on" if session.enforced else "off",
+        "ruleSetDigests": list(kernel.digests),
+    }
+    if session.enforced:
+        status["files"] = session.ready.get("files")
+        status["network"] = session.ready.get("network")
+        if session.ready.get("files") != "on":
+            status["filesReason"] = session.ready.get("filesReason")
+    else:
+        status["reason"] = session.reason
+    if audit is not None:
+        audit.write(json.dumps(status, sort_keys=True) + "\n")
+        audit.flush()
+    if not session.enforced:
+        if require:
+            raise FenceUnavailableError(
+                "kernel enforcement is off: %s. Pass --kernel-optional to run with the "
+                "Landlock fence alone" % session.reason
+            )
+        (notice or logger.warning)(
+            "kernel enforcement is off: %s. The grant's rules are not enforced by the "
+            "kernel. The Landlock fence governs files, and a system call filter refuses "
+            "local (Unix) sockets, listening and socket kinds other than TCP and UDP."
+            % session.reason
+        )
+    elif session.ready.get("files") != "on":
+        if require:
+            session.finish()
+            raise FenceUnavailableError(
+                "kernel file rules are off: %s. Pass --kernel-optional to run with "
+                "connection rules only" % session.ready.get("filesReason")
+            )
+        (notice or logger.warning)(
+            "kernel file rules are off: %s. The grant's connection rules are enforced. "
+            "The Landlock fence governs files, not the grant's file rules, and a system "
+            "call filter refuses local (Unix) sockets, listening and socket kinds other "
+            "than TCP and UDP." % session.ready.get("filesReason")
+        )
+    return session
