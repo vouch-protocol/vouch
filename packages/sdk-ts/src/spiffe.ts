@@ -59,7 +59,18 @@ export const DETAIL_MISMATCH = 'the mTLS peer SPIFFE ID does not match the bindi
 const VC_CONTEXT_V2 = 'https://www.w3.org/ns/credentials/v2';
 const VOUCH_CONTEXT_V1 = 'https://vouch-protocol.com/contexts/v1';
 
-/** A SPIFFE ID, SVID or binding was refused. `reason` is a fixed code. */
+/**
+ * A SPIFFE ID, SVID or binding was refused. `reason` is a fixed code.
+ *
+ * @example
+ * ```ts
+ * try {
+ *   parseSpiffeId('https://example.org/agent');
+ * } catch (e) {
+ *   if (e instanceof SpiffeError) console.log(e.reason);
+ * }
+ * ```
+ */
 export class SpiffeError extends Error {
   readonly reason: string;
   constructor(reason: string) {
@@ -89,6 +100,12 @@ export interface SpiffeId {
  * port, user, query or fragment. At most 2048 bytes.
  *
  * @throws SpiffeError `spiffe_id_malformed`
+ *
+ * @example
+ * ```ts
+ * const id = parseSpiffeId('spiffe://example.org/agents/billing');
+ * // { trustDomain: 'example.org', path: '/agents/billing' }
+ * ```
  */
 export function parseSpiffeId(value: unknown): SpiffeId {
   if (typeof value !== 'string' || Buffer.byteLength(value, 'utf8') > MAX_ID_BYTES) {
@@ -437,6 +454,18 @@ function validAt(cert: crypto.X509Certificate, now: Date): boolean {
  * sent) to an authority of the trust domain its own ID names. Node.js has already
  * checked the chain against the server's `ca` list when `socket.authorized` is
  * true; this adds the rule that the authority belongs to that trust domain.
+ *
+ * @example
+ * ```ts
+ * import * as fs from 'fs';
+ * import { PeerSpiffe } from '@vouch-protocol-official/sdk';
+ *
+ * const peer = new PeerSpiffe({
+ *   bundles: { 'example.org': [fs.readFileSync('example.org-bundle.pem')] },
+ * });
+ * // In a TLS server with requestCert: true and the bundle as `ca`:
+ * const spiffeId = peer.fromSocket(socket); // e.g. spiffe://example.org/agent
+ * ```
  */
 export class PeerSpiffe {
   private readonly anchors = new Map<string, Entry[]>();
@@ -586,12 +615,30 @@ export interface TlsSocketLike {
   getPeerCertificate?: (detailed?: boolean) => { raw?: Uint8Array } | null | undefined;
 }
 
-/** The SPIFFE ID of a certificate chain (DER, leaf first, or one leaf), checked as {@link PeerSpiffe.fromChain}. */
+/**
+ * The SPIFFE ID of a certificate chain (DER, leaf first, or one leaf), checked as {@link PeerSpiffe.fromChain}.
+ *
+ * @example
+ * ```ts
+ * const spiffeId = peerSpiffeIdFromCertificate([leafDer, intermediateDer], {
+ *   bundles: { 'example.org': [fs.readFileSync('example.org-bundle.pem')] },
+ * });
+ * ```
+ */
 export function peerSpiffeIdFromCertificate(chain: Uint8Array | readonly Uint8Array[], options: PeerSpiffeOptions): string {
   return new PeerSpiffe(options).fromChain(chain instanceof Uint8Array ? [chain] : chain);
 }
 
-/** The SPIFFE ID of the client on a Node.js TLS socket, checked as {@link PeerSpiffe.fromSocket}. */
+/**
+ * The SPIFFE ID of the client on a Node.js TLS socket, checked as {@link PeerSpiffe.fromSocket}.
+ *
+ * @example
+ * ```ts
+ * const server = tls.createServer({ requestCert: true, ca: bundlePem, key, cert }, (socket) => {
+ *   const spiffeId = peerSpiffeIdFromSocket(socket, { bundles: { 'example.org': [bundlePem] } });
+ * });
+ * ```
+ */
 export function peerSpiffeIdFromSocket(socket: TlsSocketLike | null | undefined, options: PeerSpiffeOptions): string {
   return new PeerSpiffe(options).fromSocket(socket);
 }
@@ -622,6 +669,15 @@ export interface IssueBindingOptions {
  *
  * @throws SpiffeError the SPIFFE ID is malformed
  * @throws RangeError `validSeconds` is outside 1 second to 30 days
+ *
+ * @example
+ * ```ts
+ * const binding = issueBinding(
+ *   { did: 'did:web:agent.example.org', verificationMethod: 'did:web:agent.example.org#key-1', privateKey },
+ *   'spiffe://example.org/agents/billing',
+ *   { validSeconds: 3600 },
+ * );
+ * ```
  */
 export function issueBinding(
   signer: BindingSigner,
@@ -751,6 +807,12 @@ export interface VerifyBindingOptions {
  * Verify a `VouchSpiffeBinding`. Checks, in order (the first failure wins):
  * its shape, the issuer's key, the signature, the lifetime cap, the window,
  * the accepted trust domains. `reason` is a fixed code when not valid.
+ *
+ * @example
+ * ```ts
+ * const check = verifyBinding(binding, { publicKey, trustDomains: ['example.org'] });
+ * if (check.valid) console.log(check.did, 'runs as', check.spiffeId);
+ * ```
  */
 export function verifyBinding(binding: unknown, options: VerifyBindingOptions = {}): BindingCheck {
   let fields: ReturnType<typeof bindingFields>;
@@ -818,6 +880,12 @@ interface Kept {
  * requires a valid binding, signed by the credential's verified issuer, that
  * names exactly that SPIFFE ID. Otherwise it refuses with `untrusted issuer`
  * and one of the fixed `DETAIL_` texts.
+ *
+ * @example
+ * ```ts
+ * const bindings = new SpiffeBindings([binding], { trustDomains: ['example.org'], keyResolver });
+ * bindings.spiffeIds('did:web:agent.example.org'); // ['spiffe://example.org/agents/billing']
+ * ```
  */
 export class SpiffeBindings {
   private readonly trust: Set<string> | null;
@@ -905,7 +973,14 @@ export class SpiffeBindings {
   }
 }
 
-/** SHA-256 (hex) of a binding's canonical form, for logs and history. */
+/**
+ * SHA-256 (hex) of a binding's canonical form, for logs and history.
+ *
+ * @example
+ * ```ts
+ * const digest = bindingDigest(binding); // hex SHA-256 of the canonical binding
+ * ```
+ */
 export function bindingDigest(binding: Record<string, unknown>): string {
   return crypto.createHash('sha256').update(canonicalize(binding)).digest('hex');
 }
