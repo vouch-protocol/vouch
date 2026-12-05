@@ -1,0 +1,108 @@
+# List vouch-mcp-signer in the official MCP registry
+# (registry.modelcontextprotocol.io) once it is on PyPI.
+#
+# It runs after every successful PyPI publish, and on request. It reads the
+# version from packages/vouch-mcp-signer/server.json and does nothing when
+# the registry already lists that version. It waits for the same version to
+# be on PyPI, because the registry checks the package there before listing
+# it (the package README carries the mcp-name line it looks for).
+#
+# The registry knows this repository through GitHub OIDC: the
+# io.github.vouch-protocol/* namespace belongs to the vouch-protocol
+# organisation, so no token is stored anywhere.
+#
+# mcp-publisher is pinned to one release and checked against the SHA-256 that
+# release publishes before it runs. To move to a newer release, change both
+# MCP_PUBLISHER_VERSION and MCP_PUBLISHER_SHA256, taking the hash from that
+# release's registry_<version>_checksums.txt.
+name: Publish MCP registry
+
+on:
+  workflow_run:
+    workflows: ["Publish PyPI"]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-mcp-registry
+  cancel-in-progress: false
+
+env:
+  MCP_PUBLISHER_VERSION: "1.8.21"
+  MCP_PUBLISHER_SHA256: "ca2e5b24e8fc2718be4bb58ab086b39b7d60c79840c24b2057bc3f36d6ab2a59"
+  SERVER_JSON: packages/vouch-mcp-signer/server.json
+
+jobs:
+  publish:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # GitHub OIDC login to the MCP registry
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+
+      - name: Read the server name and version
+        id: server
+        run: |
+          name=$(jq -r .name "$SERVER_JSON")
+          version=$(jq -r .version "$SERVER_JSON")
+          pkg_version=$(jq -r '.packages[0].version' "$SERVER_JSON")
+          if [ "$version" != "$pkg_version" ]; then
+            echo "::error::server.json version $version and package version $pkg_version differ"
+            exit 1
+          fi
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Check whether the registry already lists it
+        id: listed
+        env:
+          NAME: ${{ steps.server.outputs.name }}
+          VERSION: ${{ steps.server.outputs.version }}
+        run: |
+          found=$(curl -sf --get "https://registry.modelcontextprotocol.io/v0/servers" \
+            --data-urlencode "search=$NAME" --data-urlencode "version=$VERSION" \
+            | jq -r --arg n "$NAME" --arg v "$VERSION" \
+              '[.servers[]? | select(.server.name == $n and .server.version == $v)] | length')
+          echo "listed=${found:-0}" >> "$GITHUB_OUTPUT"
+          if [ "${found:-0}" != "0" ]; then
+            echo "$NAME $VERSION is already listed; nothing to publish."
+          fi
+
+      - name: Wait for the package on PyPI
+        if: steps.listed.outputs.listed == '0'
+        env:
+          VERSION: ${{ steps.server.outputs.version }}
+        run: |
+          for _ in $(seq 1 30); do
+            if curl -sf "https://pypi.org/pypi/vouch-mcp-signer/$VERSION/json" > /dev/null; then
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "::error::vouch-mcp-signer $VERSION is not on PyPI"
+          exit 1
+
+      - name: Install mcp-publisher (pinned, hash checked)
+        if: steps.listed.outputs.listed == '0'
+        run: |
+          dir="$RUNNER_TEMP/mcp-publisher"
+          mkdir -p "$dir"
+          curl -sfL -o "$dir/mcp-publisher.tar.gz" \
+            "https://github.com/modelcontextprotocol/registry/releases/download/v${MCP_PUBLISHER_VERSION}/mcp-publisher_linux_amd64.tar.gz"
+          echo "$MCP_PUBLISHER_SHA256  $dir/mcp-publisher.tar.gz" | sha256sum -c -
+          tar -xzf "$dir/mcp-publisher.tar.gz" -C "$dir" mcp-publisher
+          echo "$dir" >> "$GITHUB_PATH"
+
+      - name: Publish to the MCP registry
+        if: steps.listed.outputs.listed == '0'
+        run: |
+          mcp-publisher login github-oidc
+          mcp-publisher publish "$SERVER_JSON"

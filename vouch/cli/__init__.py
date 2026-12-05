@@ -8,6 +8,7 @@ and configuring git for cryptographic commit signing.
 from __future__ import annotations
 
 import argparse
+import codecs
 import contextlib
 import sys
 import json
@@ -3801,13 +3802,68 @@ def _package_version() -> str:
     return str(getattr(vouch, "__version__", "unknown"))
 
 
+_CONSOLE_ERRORS = "vouch-console"
+
+# Emoji and the symbol blocks they live in, plus the joiners and variation
+# selectors that build them. On a console that cannot show these, the CLI
+# leaves them out: a missing decoration is better than a stray "?".
+_EMOJI_RANGES = (
+    (0x1F000, 0x1FAFF),  # emoji, pictographs, flags, playing cards
+    (0x2600, 0x27BF),  # miscellaneous symbols and dingbats
+    (0x2300, 0x23FF),  # technical symbols (hourglass, stopwatch)
+    (0x2B00, 0x2BFF),  # stars, arrows and squares used as emoji
+    (0xFE00, 0xFE0F),  # variation selectors
+    (0xE0020, 0xE007F),  # tag characters (subdivision flags)
+)
+_EMOJI_SINGLES = frozenset((0x200D, 0x20E3, 0x2122, 0x2139, 0x3030, 0x303D))
+_ARROWS = {0x2192: "->", 0x2190: "<-", 0x2194: "<->", 0x21D2: "=>", 0x2191: "^", 0x2193: "v"}
+
+
+def _is_emoji(char: str) -> bool:
+    code = ord(char)
+    if code in _EMOJI_SINGLES:
+        return True
+    return any(low <= code <= high for low, high in _EMOJI_RANGES)
+
+
+def _console_errors(error: UnicodeError) -> Tuple[str, int]:
+    """Encoding error handler for a console that cannot show every character.
+
+    Emoji are left out, along with one space after them so "<emoji> Done"
+    prints as "Done". A few arrows become their ASCII spelling. Any other
+    character the console cannot show (a name in another script, say) is
+    printed as "?", so the reader can see something was there.
+    """
+    if not isinstance(error, UnicodeEncodeError):
+        raise error
+    text = error.object
+    out = []
+    dropped_last = False
+    for char in text[error.start : error.end]:
+        if _is_emoji(char):
+            dropped_last = True
+            continue
+        dropped_last = False
+        out.append(_ARROWS.get(ord(char), "?"))
+    end = error.end
+    if dropped_last and end < len(text) and text[end] == " ":
+        before = error.start - 1
+        if not out and (before < 0 or text[before].isspace()):
+            end += 1
+    return "".join(out), end
+
+
+codecs.register_error(_CONSOLE_ERRORS, _console_errors)
+
+
 def _console_safe_output() -> None:
     """Let the CLI print on a console that cannot show every character.
 
     A Windows console often uses a legacy code page (cp1252 and the like)
     that has no emoji or many other symbols; printing one would stop the
-    command with UnicodeEncodeError. On such a stream, a character the console
-    cannot show is replaced by "?" instead. A UTF-8 stream is left as it is.
+    command with UnicodeEncodeError. On such a stream the CLI leaves emoji
+    out instead (see ``_console_errors``). A UTF-8 stream is left as it is,
+    so a console that can show emoji, like Windows Terminal, still does.
     """
     for stream in (sys.stdout, sys.stderr):
         encoding = (
@@ -3817,7 +3873,7 @@ def _console_safe_output() -> None:
         if encoding == "utf8" or reconfigure is None:
             continue
         try:
-            reconfigure(errors="replace")
+            reconfigure(errors=_CONSOLE_ERRORS)
         except (ValueError, OSError):
             continue
 
