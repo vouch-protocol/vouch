@@ -1,1 +1,9 @@
-{}
+{
+  "0.5.0": {
+    "vouch-sidecar-darwin-amd64": "f0377ec85240f87ad05e3f946ac25c4dec3b04862545c37656aac81fbe890ff8",
+    "vouch-sidecar-darwin-arm64": "6eb4ea185e61e108c2c0bfd36f1600337e477533277149b6d17049695db37e46",
+    "vouch-sidecar-linux-amd64": "6330c00d4a5f9b652c452bdef7d6778ae6aff3eb3b131dc17a13a94f777501b3",
+    "vouch-sidecar-linux-arm64": "721afd71549505faac861f97c5f3ad2f3eb82b0c1951e2bb6abccea23f0f9626",
+    "vouch-sidecar-windows-amd64.exe": "90ea744ef31fdc28f0f7ae4b5d6f46c5760aff9705bb901d27b16d1f3dc0af8c"
+  }
+}
