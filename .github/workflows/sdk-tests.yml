@@ -1,6 +1,7 @@
 name: SDK Tests
 
-# Compiles and tests the Go, Rust, TypeScript, and WebAssembly SDKs on every PR.
+# Compiles and tests the Go, Rust, TypeScript, WebAssembly, C, .NET, Swift and
+# JVM SDKs on every PR.
 # The existing Tests workflow covers Python only; this closes the gap so a change
 # that breaks one of the other language implementations is caught in CI rather
 # than after a merge. Byte-identical interop is exercised by each SDK's robotics
@@ -246,24 +247,80 @@ jobs:
 
   swift:
     name: Swift SDK
-    # Swift previously had no PR-triggered job, so Swift changes could merge
-    # having been compiled nowhere: `swift test` ran only from
-    # swift-xcframework.yml on workflow_dispatch or a swift-v* tag. This builds
-    # on Linux in the official Swift container. The package resolves VouchCore
-    # from a prebuilt XCFramework binaryTarget, which is Apple-platform only, so
-    # this job builds the sources it can and is allowed to fail while that is
-    # the case -- it exists to surface syntax and API breakage early rather than
-    # to gate the merge.
-    runs-on: ubuntu-latest
-    continue-on-error: true
-    container: swift:6.0
+    # Builds the Rust core from this commit into a macOS XCFramework, points
+    # the Swift package at that local build for this run only (the change to
+    # Package.swift is never committed), then runs `swift build` and
+    # `swift test`. The steps mirror swift-xcframework.yml, limited to the
+    # macOS slice.
+    runs-on: macos-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
-      - name: Resolve and build
+      - name: Select Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - name: Install Rust and the macOS targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+      - name: Cache cargo and target
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: core/uniffi -> target
+      - name: Build the XCFramework from this commit
+        env:
+          VOUCH_XCFRAMEWORK_MACOS_ONLY: "1"
+        run: bash sdks/swift/build-xcframework.sh
+      - name: Check the committed C header matches the core
+        run: |
+          # build-xcframework.sh regenerates the UniFFI header from the core.
+          # A difference means the committed binding is out of date.
+          git diff --exit-code -- sdks/swift/ffi/vouch_coreFFI.h
+      - name: Point Package.swift at the local framework
         working-directory: sdks/swift
         run: |
+          python3 - <<'PY'
+          import pathlib, re
+          p = pathlib.Path("Package.swift")
+          s = p.read_text()
+          out, n = re.subn(
+              r'\.binaryTarget\(\s*name: "vouch_coreFFI",\s*url: "[^"]*",\s*checksum: "[^"]*"\s*\)',
+              '.binaryTarget(name: "vouch_coreFFI", path: "Frameworks/vouch_coreFFI.xcframework")',
+              s,
+          )
+          assert n == 1, "binaryTarget url block not found in Package.swift"
+          p.write_text(out)
+          PY
+          grep -n 'binaryTarget' -A1 Package.swift
+      - name: Build
+        working-directory: sdks/swift
+        shell: bash
+        run: |
+          set -o pipefail
           swift --version
-          swift build 2>&1 | tail -40
+          swift build 2>&1 | tee "$RUNNER_TEMP/swift-build.log"
+      - name: Test
+        working-directory: sdks/swift
+        shell: bash
+        run: |
+          set -o pipefail
+          swift test 2>&1 | tee "$RUNNER_TEMP/swift-test.log"
+      - name: Show the failure in the job summary
+        if: failure()
+        shell: bash
+        run: |
+          {
+            echo "## Swift SDK failed"
+            for f in "$RUNNER_TEMP/swift-build.log" "$RUNNER_TEMP/swift-test.log"; do
+              [ -f "$f" ] || continue
+              echo ""
+              echo "### $(basename "$f")"
+              echo '```'
+              grep -E "error:|failed|FAIL" "$f" | head -60 || true
+              echo '```'
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
 
   jvm:
     name: JVM SDK
