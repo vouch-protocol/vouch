@@ -1558,7 +1558,12 @@ pub fn verify_robot_credential(
 ) -> Result<bool> {
     let cred = parse(credential_json)?;
     // An ML-DSA-44 source given as a JSON object is a {did: multikey} map.
-    if let Some(raw) = mldsa44_public.filter(|b| b.first() == Some(&b'{')) {
+    // Input of exactly the raw key length is always the raw key: a raw key
+    // may begin with the byte `{`, and a map that names any key is longer
+    // (one ML-DSA-44 Multikey alone is 1,796 characters).
+    if let Some(raw) = mldsa44_public
+        .filter(|b| b.len() != crate::pq::MLDSA44_PUBLIC_LEN && b.first() == Some(&b'{'))
+    {
         let m: Value = serde_json::from_slice(raw)
             .map_err(|e| CoreError::Json(format!("mldsa44 key map: {e}")))?;
         let mut map = std::collections::BTreeMap::new();

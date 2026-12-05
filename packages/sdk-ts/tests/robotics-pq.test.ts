@@ -22,6 +22,7 @@ import {
   migrateToPq,
   PQ_CRYPTOSUITE,
   DATA_INTEGRITY_CRYPTOSUITE,
+  decodeMultikey,
 } from '../src';
 import { kd } from './robotics-test-keys';
 
@@ -125,6 +126,30 @@ describe('post-quantum signing round-trip', () => {
     });
     expect(ok).toBe(true);
   });
+});
+
+describe('raw ML-DSA-44 keys of every first byte', () => {
+  // About one ML-DSA-44 key in 256 begins with the byte '{', which a key map
+  // also begins with. The key must still verify its credentials.
+  it('verifies a credential signed under a key whose first byte is a brace', async () => {
+    let found: Awaited<ReturnType<typeof newRobotSigner>> | undefined;
+    for (let i = 0; i < 5000 && !found; i++) {
+      const candidate = await newRobotSigner();
+      if (decodeMultikey(candidate.mldsa44Multikey).rawKey[0] === 0x7b) found = candidate;
+    }
+    expect(found).toBeDefined();
+    const { signer, edJwk, mldsa44Multikey } = found!;
+    const signed = await signPq(robotCredentialBody(), signer);
+    expect(
+      verifyRobotCredential(signed, kd(signed, edJwk), { mldsa44PublicKey: mldsa44Multikey })
+    ).toBe(true);
+    const raw = decodeMultikey(mldsa44Multikey).rawKey;
+    expect(verifyRobotCredential(signed, kd(signed, edJwk), { mldsa44PublicKey: raw })).toBe(true);
+    (signed.credentialSubject as Record<string, unknown>).serial = 'SN-999999';
+    expect(
+      verifyRobotCredential(signed, kd(signed, edJwk), { mldsa44PublicKey: mldsa44Multikey })
+    ).toBe(false);
+  }, 120000);
 });
 
 describe('hybrid verification rejects invalid inputs', () => {

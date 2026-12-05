@@ -5,6 +5,41 @@ All notable changes to Vouch Protocol will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Guard adapters can read the mTLS peer's SPIFFE ID from the TLS connection themselves, on request, given the trust bundle of each trust domain you accept. Python: `RouteGuard(guard, peer_certificate=PeerCertificate({"example.org": [ca]}))` reads the client certificate from the ASGI `tls` extension, and `tls_extension_from_ssl_object` builds that extension for a server hook (uvicorn, Hypercorn, Daphne and Granian do not fill in the client certificate today). TypeScript: `checkRequest(guard, request, { peerCertificate: { socket: req.socket, peer: new PeerSpiffe({ bundles }) } })`. Go: `spiffe.NewPeerReader` with `PeerFromRequest` and `CallFromRequest`, which verify the presented certificates against the bundle, so go-spiffe's `tlsconfig.MTLSServerConfig` works. Each feeds the SPIFFE bridge, and each is off unless you turn it on. Guide: `docs/spiffe-bridge.md`.
+- TypeScript: the SPIFFE bridge (`SpiffeBindings`, `issueBinding`, `verifyBinding`, `peerSpiffeIdFromSocket`, `peerSpiffeIdFromCertificate`) and the Guard option `spiffe`, with the same reason codes and details as Python and Go. It reads the SPIFFE ID from the URI SAN of the certificate Node.js reports as verified, with no new dependency. The binding is byte for byte the one in the shared vector `test-vectors/spiffe/binding.json`. An SVID is not fetched from the Workload API in TypeScript, because no maintained Node.js library exists. A runnable example is in `packages/sdk-ts/examples/spiffe-peer-guard.ts`.
+- Rust core: one JSON entry each for Data Integrity proofs and key formats (`vouch_proof_rules`, WASM `proofRules`), protocol times (`vouch_time_rules`, `timeRules`), the root of trust (`vouch_root_of_trust_rules`, `rootOfTrustRules`) and identity recovery (`vouch_recovery_rules`, `recoveryRules`), with the same functions in UniFFI (Swift, Kotlin) and the Python extension. WASM also gains `reasoningRules` and `authorityStateRules`.
+- Root of trust: credentials can be built for any issuer DID and signed by any signer, a cloud KMS key included, and a robot's identity chain can be checked against pinned trusted roots in every SDK.
+- Live authority co-sign: building the signed bytes and checking a co-sign run on the core (`cosignSigningInput`, `verifyLiveCosign`).
+- Key files: reading and writing a `secretKeyMultibase` runs on the core (`secretMultikeyEncode`, `secretMultikeyDecode`).
+
+### Changed
+
+- Every SDK now writes a status list's `encodedList` with the same bytes. The core compresses the list exactly as zlib does at its highest level, so Python, TypeScript and Go all produce the text the shared vector pins.
+- Data Integrity proofs, proof sets, Multikey and base58, the strict Ed25519 checks, ML-DSA-44 key checks, protocol times, the root of trust, identity backups and recovery, reasoned actions and the intent recheck, did:webvh log checks and DID document keys run on the core in Python, TypeScript and Go. Each SDK keeps its own fetching, caching, stores and key handling, and gives the same reason in the same words.
+- A reasoned action, an escrow receipt and a resealed intent signed by the core carry the time of signing as their proof's `created`, as the Python SDK always wrote it.
+- A did:webvh log is checked in one call, so a resolution deadline is checked just before and just after the log check rather than between its entries.
+
+### Fixed
+
+- A raw ML-DSA-44 public key is always read as the key, whatever byte it begins with. About one key in 256 begins with the byte that also opens a key map, and the robot credential check in TypeScript, Go and the native SDKs refused every post-quantum credential signed under such a key.
+
+### Security-relevant behaviour
+
+- A guard adapter reads the mTLS peer only from the TLS connection (the ASGI `tls` extension with no `client_cert_error`, a Node.js socket whose `authorized` is true, the certificates a Go request presented), and only when the leaf chains to the trust bundle of the domain its own ID names. A certificate that does not chain to the bundle, a forwarded header such as `X-Forwarded-Client-Cert`, and a request with no TLS give no peer, so a guard given `spiffe=` refuses the call.
+- A guard adapter that reads the mTLS peer refuses a certificate with two SPIFFE URI SANs, with none, that is a CA, whose key usage does not allow `digitalSignature` or allows signing certificates, that a CA of another trust domain issued, that chains through a CA outside its path length or name constraints or one with a critical extension the check does not read, or whose trust domain has no bundle, and an adapter given no bundle refuses to build.
+- The TypeScript peer chain search is bounded and strict: a chain of more than nine certificates is refused, a certificate sent twice (or re-issued with the same subject, key and issuer) counts once, the search stops after 64 signature checks, and name constraints with an empty list, an unknown kind of name, a minimum above zero or a maximum are refused.
+- A live authority co-sign must carry a strict Ed25519 signature (the same rule as every other signature in the protocol).
+- A signature is always checked over the credential exactly as given. A credential that holds a value with no JSON form (a NaN, an infinity, text with a lone surrogate) never verifies, in Python, TypeScript and Go alike.
+- A root credential with no JSON form is checked and refused (`root_not_a_credential`) rather than skipped, and a required action with no JSON form matches no action.
+- A live authority co-sign's age limit may be a whole or a fractional number of seconds. Anything else (true or false, text, an infinite value) is refused as a caller error.
+- A request nested more than 128 levels deep is read on a thread with its own 8 MiB stack, so a deep credential is checked the same way on a thread with a small stack. In TypeScript, a core call that runs out of stack stops the core for the rest of the process.
+- Base58 encoding takes at most 8,192 bytes.
+- A DID document with a value that has no JSON form (a lone surrogate, a NaN) requires the post-quantum proofs, so a damaged key listing cannot drop them.
+
 ## [4.1.0] - 2026-12-05
 
 The protocol's rules now run on the Rust core in every SDK: the TypeScript SDK through WebAssembly, the Python SDK through a built-in extension and the Go sidecar through cgo. Verifying, signing, delegation and grant chains, attenuation, authority state, session vouchers, the robotics profile and status lists are written once, in Rust, and every SDK gets the same answer in the same words. A proof set can carry a third proof, SLH-DSA, and a verifier can name the proofs it requires.
@@ -54,15 +89,9 @@ The protocol's rules now run on the Rust core in every SDK: the TypeScript SDK t
 - ROS 2 action gate (`integrations/ros2`, `vouch_ros2` 2.3.0): proposed actions are signed action requests from planners listed in `request.trusted_planners_json`, or from planners holding a grant from an operator listed in `request.trusted_operators_json`. New helpers `sign_action_request` and `sign_operator_grant`, the `vouch_gate_selftest` command (thirteen cases), `verify_blackbox_file` for a black-box log of any size, and a CI job that builds and tests the package in the `ros:jazzy` and `ros:humble` containers.
 - Ready-made wheels for 32-bit Arm (armv7, glibc and musl), so `pip install vouch-protocol` works on 32-bit Raspberry Pi OS with no compiler. Each wheel is imported on an emulated armv7 CPU before it is published.
 - SPIFFE bridge (`vouch.identity.spiffe`, extra `spiffe`; Go `go-sidecar/spiffe`): an agent signs a `VouchSpiffeBinding` credential that ties its DID to the SPIFFE ID of the workload it runs as, after its current SVID is checked. `Guard(policy, spiffe=SpiffeBindings(...))` with `Call(peer_spiffe_id=...)`, and in Go `signer.WithGuardPeerCheck`, refuse a call whose mTLS peer is not the bound workload. Shared vectors: `test-vectors/spiffe/binding.json` and `svid-chains.json`. Guide: `docs/spiffe-bridge.md`.
-- Guard adapters can read the mTLS peer's SPIFFE ID from the TLS connection themselves, on request, given the trust bundle of each trust domain you accept. Python: `RouteGuard(guard, peer_certificate=PeerCertificate({"example.org": [ca]}))` reads the client certificate from the ASGI `tls` extension, and `tls_extension_from_ssl_object` builds that extension for a server hook (uvicorn, Hypercorn, Daphne and Granian do not fill in the client certificate today). TypeScript: `checkRequest(guard, request, { peerCertificate: { socket: req.socket, peer: new PeerSpiffe({ bundles }) } })`. Go: `spiffe.NewPeerReader` with `PeerFromRequest` and `CallFromRequest`, which verify the presented certificates against the bundle, so go-spiffe's `tlsconfig.MTLSServerConfig` works. Each feeds the SPIFFE bridge, and each is off unless you turn it on. Guide: `docs/spiffe-bridge.md`.
-- TypeScript: the SPIFFE bridge (`SpiffeBindings`, `issueBinding`, `verifyBinding`, `peerSpiffeIdFromSocket`, `peerSpiffeIdFromCertificate`) and the Guard option `spiffe`, with the same reason codes and details as Python and Go. It reads the SPIFFE ID from the URI SAN of the certificate Node.js reports as verified, with no new dependency. The binding is byte for byte the one in the shared vector `test-vectors/spiffe/binding.json`. An SVID is not fetched from the Workload API in TypeScript, because no maintained Node.js library exists. A runnable example is in `packages/sdk-ts/examples/spiffe-peer-guard.ts`.
 - OpenTelemetry spans for sign, delegate, verify, guard, heartbeat and session voucher checks: `vouch.telemetry.enable()` in Python (the `tracing` extra), `enableTelemetry(tracer)` in TypeScript. The Go sidecar's span carries `vouch.operation` and `vouch.decision`. Off by default. Names: `docs/observability/opentelemetry.md`.
 - `vouch history <did>` (and `vouch.accountability.history`) merges the audit trail, flight recorder, transparency log receipts, grants, a validator's revocations and session lineage, and session vouchers for one agent into one timeline, and checks every record. It exits with 1 when a record failed its check. Guide: `docs/agent-history.md`.
 - Robustness checks: `tests/claims` lists every security claim of this changelog and of the specification with the tests that check it, and `tests/claims/check_claims.py` fails when one has no test. `tests/xlang` runs the same cases through Python, TypeScript, Go and the Rust core, `tests/differential` compares them on seeded random cases, and the core has cargo-fuzz targets (`core/vouch-core/fuzz`). The workflows `robustness.yml`, `fuzz.yml`, `mutation.yml`, `fresh-install-journey.yml` and `sidecar-release-recheck.yml` run them.
-- Rust core: one JSON entry each for Data Integrity proofs and key formats (`vouch_proof_rules`, WASM `proofRules`), protocol times (`vouch_time_rules`, `timeRules`), the root of trust (`vouch_root_of_trust_rules`, `rootOfTrustRules`) and identity recovery (`vouch_recovery_rules`, `recoveryRules`), with the same functions in UniFFI (Swift, Kotlin) and the Python extension. WASM also gains `reasoningRules` and `authorityStateRules`.
-- Root of trust: credentials can be built for any issuer DID and signed by any signer, a cloud KMS key included, and a robot's identity chain can be checked against pinned trusted roots in every SDK.
-- Live authority co-sign: building the signed bytes and checking a co-sign run on the core (`cosignSigningInput`, `verifyLiveCosign`).
-- Key files: reading and writing a `secretKeyMultibase` runs on the core (`secretMultikeyEncode`, `secretMultikeyDecode`).
 
 ### Changed
 
@@ -119,10 +148,6 @@ The protocol's rules now run on the Rust core in every SDK: the TypeScript SDK t
 - The autosign warning for a missing identity says that calls under a grant and calls through a framework integration are refused, and that only a call wrapped with `@signed` and no grant runs unsigned.
 - The short-link service shows "Verified Paper" only for a record the project wrote with `"source": "project"`. Every other paper record shows as registered, with details that have not been checked.
 - `sign_intent` and the tool wrappers take `post_quantum=True` to sign each call with the post-quantum proof set.
-- Every SDK now writes a status list's `encodedList` with the same bytes. The core compresses the list exactly as zlib does at its highest level, so Python, TypeScript and Go all produce the text the shared vector pins.
-- Data Integrity proofs, proof sets, Multikey and base58, the strict Ed25519 checks, ML-DSA-44 key checks, protocol times, the root of trust, identity backups and recovery, reasoned actions and the intent recheck, did:webvh log checks and DID document keys run on the core in Python, TypeScript and Go. Each SDK keeps its own fetching, caching, stores and key handling, and gives the same reason in the same words.
-- A reasoned action, an escrow receipt and a resealed intent signed by the core carry the time of signing as their proof's `created`, as the Python SDK always wrote it.
-- A did:webvh log is checked in one call, so a resolution deadline is checked just before and just after the log check rather than between its entries.
 
 ### Security-relevant behaviour
 
@@ -135,9 +160,6 @@ The protocol's rules now run on the Rust core in every SDK: the TypeScript SDK t
 - The ROS 2 gate sends actuators only the fields it checked, in one spelling, and puts every other key the planner sent under `extra`. An action that sends both spellings of one field, or leaves out a field a limit applies to, is refused.
 - The SPIFFE bridge refuses an expired SVID, one not yet valid, one its trust bundle did not sign, and one from a trust domain that is not accepted, so an agent cannot bind itself to an identity it does not hold.
 - A guard given `spiffe=` refuses a credential whose mTLS peer is missing, malformed, outside the accepted trust domains, or not the workload the verified issuer bound itself to.
-- A guard adapter reads the mTLS peer only from the TLS connection (the ASGI `tls` extension with no `client_cert_error`, a Node.js socket whose `authorized` is true, the certificates a Go request presented), and only when the leaf chains to the trust bundle of the domain its own ID names. A certificate that does not chain to the bundle, a forwarded header such as `X-Forwarded-Client-Cert`, and a request with no TLS give no peer, so a guard given `spiffe=` refuses the call.
-- A guard adapter that reads the mTLS peer refuses a certificate with two SPIFFE URI SANs, with none, that is a CA, whose key usage does not allow `digitalSignature` or allows signing certificates, that a CA of another trust domain issued, that chains through a CA outside its path length or name constraints or one with a critical extension the check does not read, or whose trust domain has no bundle, and an adapter given no bundle refuses to build.
-- The TypeScript peer chain search is bounded and strict: a chain of more than nine certificates is refused, a certificate sent twice (or re-issued with the same subject, key and issuer) counts once, the search stops after 64 signature checks, and name constraints with an empty list, an unknown kind of name, a minimum above zero or a maximum are refused.
 - A span never carries the call's arguments, the intent's resource, keys or proof values, and the issuer of a refused credential is left off unless it is exactly one of the DIDs named with `record_refused_issuers` (`recordRefusedIssuers` in TypeScript).
 - `vouch history` marks a record ok only against a key you gave or the agent's own did:key, and an audit head the agent signed itself never counts.
 - A post-quantum key that your own lookup answers for a DID (an ML-DSA-44 or SLH-DSA key resolver) counts the same as a pinned key: that DID's credentials, and every grant it issues, must carry the matching proof. A lookup that answers nothing for a DID requires nothing of it.
@@ -172,13 +194,6 @@ The protocol's rules now run on the Rust core in every SDK: the TypeScript SDK t
 - `did_key_from_public_jwk` reads a JWK's `x` with no padding or exactly the padding its length needs, as the verifier and the Rust core do, and refuses any other padding.
 - A span carries a credential id or a session id only as plain printable text of at most 160 characters, as it does an action or a delegatee. Anything else goes on the span as `<credential>` or `<session>`.
 - Given a signer's ML-DSA-44 key (`vouch history --key DID=mldsa44:MULTIKEY`, `mldsa44_keys` in Python), `vouch history` checks that signer's Ed25519 and ML-DSA-44 proofs together (an SLH-DSA proof in the same set stays unchecked, and the record then reads as unchecked), and fails a grant, log entry or session opening from it that carries no ML-DSA-44 proof. Without that key it cannot know a post-quantum proof was expected, so a proof set cut down to its Ed25519 proof reads as a plain signed record.
-- A live authority co-sign must carry a strict Ed25519 signature (the same rule as every other signature in the protocol).
-- A signature is always checked over the credential exactly as given. A credential that holds a value with no JSON form (a NaN, an infinity, text with a lone surrogate) never verifies, in Python, TypeScript and Go alike.
-- A root credential with no JSON form is checked and refused (`root_not_a_credential`) rather than skipped, and a required action with no JSON form matches no action.
-- A live authority co-sign's age limit may be a whole or a fractional number of seconds. Anything else (true or false, text, an infinite value) is refused as a caller error.
-- A request nested more than 128 levels deep is read on a thread with its own 8 MiB stack, so a deep credential is checked the same way on a thread with a small stack. In TypeScript, a core call that runs out of stack stops the core for the rest of the process.
-- Base58 encoding takes at most 8,192 bytes.
-- A DID document with a value that has no JSON form (a lone surrogate, a NaN) requires the post-quantum proofs, so a damaged key listing cannot drop them.
 
 ### Removed
 
