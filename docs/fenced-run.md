@@ -489,6 +489,9 @@ grant.
 - A `connect` entry allows outbound connections to one host and port. A host
   name is looked up once, when the rules load. If the agent looks names up
   itself, list your name server too, for example `127.0.0.53` on port 53.
+  A name server answers questions about any domain, so an agent that can
+  reach one can also send small amounts of data out inside the names it
+  looks up.
   The rules are for connections the agent makes and datagrams it sends. The
   agent cannot accept connections: `listen()` is refused. Incoming UDP is
   not covered: a UDP socket the agent binds to a port receives datagrams from
@@ -591,8 +594,9 @@ So a socket that never passes the connection checks still reaches only what
 the grant lists. A ping socket can send to an address it never connected
 to, and on some kernels a raw socket might be made. Their packets are held
 to the same rules: TCP and UDP to an address and port a `connect` entry
-allows, and ping to a host an `icmp` entry allows. Anything else is dropped
-and the agent gets "operation not permitted".
+allows, and ping to a host an `icmp` entry allows. Anything else is dropped.
+For UDP and ping the agent gets "operation not permitted"; a TCP connection
+whose packets are dropped times out instead.
 
 The check also drops a packet that could travel somewhere other than its
 destination address: one with IPv4 options (which can carry a source route)
