@@ -73,7 +73,9 @@ def _save(domain=None, password=None):
 
 
 def _verifies(credential, did):
-    ok, passport = vouch.verify(credential, replay_store=False, allow_did_resolution=False)
+    ok, passport = vouch.verify(
+        credential, trusted_roots=[did], replay_store=False, allow_did_resolution=False
+    )
     return ok and passport.iss == did
 
 

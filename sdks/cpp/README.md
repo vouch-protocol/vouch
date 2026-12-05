@@ -6,6 +6,8 @@ cbindgen-generated header, and this directory packages that header plus a
 prebuilt shared library and a working example. C and C++ programs (and anything
 that can call C, including .NET P/Invoke) link against it. Apache-2.0.
 
+**Reference:** the Rust core behind this header is on [docs.rs](https://docs.rs/vouch-core), and the wrapper packages, the policy file and the refusal reasons are in the [developer reference](https://vouch-protocol.org/reference/).
+
 ```
 sdks/cpp/
   include/vouch_core.h     the C header (cbindgen-generated)
@@ -20,7 +22,12 @@ sdks/cpp/
 JCS canonicalization, Ed25519, did:key/multikey, Data Integrity proofs
 (eddsa-jcs-2022), credential verify, delegation (build a link, validate a chain's
 time-bound rule), dual-proof ML-DSA-44 verify (the earlier composite proof is refused), and
-BitstringStatusList revocation. A curated robotics surface in the
+BitstringStatusList revocation. `vouch.hpp` wraps the whole C ABI for C++:
+`Agent::verify` decides on the Rust core and accepts the agent's own
+credentials and those of issuers named with `Agent::trust(did, public_key)` (a
+did:key only once named, and a short-lived credential once), and
+`vouch_robotics_call` / `vouch_robotics_call_limited` reach every robotics check
+and builder, with the host's limits for long logs. A curated robotics surface in the
 `vouch::robotics` namespace verifies a robot credential (classical or hybrid
 post-quantum), mints and verifies identity, checks regulatory conformance, verifies
 a passport, and checks a physical action. The black-box head, perception segment and

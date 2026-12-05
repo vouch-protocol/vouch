@@ -82,7 +82,7 @@ func TestVerifyResolvesDidKeyOffline(t *testing.T) {
 		t.Fatalf("Sign: %v", err)
 	}
 
-	ok, passport, err := Verify(cred, nil, 30)
+	ok, passport, err := verifyAnyDidKey(cred, nil, 30)
 	if err != nil {
 		t.Fatalf("Verify: %v", err)
 	}

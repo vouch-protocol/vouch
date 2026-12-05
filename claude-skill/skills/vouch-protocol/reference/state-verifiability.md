@@ -1007,9 +1007,8 @@ The Python implementation is the reference. TypeScript and Go ports
 of the runtime modules are still work in progress (the data formats
 are cross-language; only the orchestration is Python-only today).
 
-Concrete persistence backends (Redis, Postgres, Kafka, S3 stores for
-`HeartbeatStoreInterface`) are not in OSS; they ship in the commercial
-Pro tier.
+There are no ready-made persistence backends (Redis, Postgres, Kafka, S3)
+for `HeartbeatStoreInterface`: implement the interface over the store you use.
 
 SessionVouchers, heartbeats and AuthorityState credentials carry an
 Ed25519 proof.

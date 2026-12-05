@@ -6,8 +6,9 @@ Ed25519 is expected to stay safe, so a robot identity signed now could be forged
 once a quantum computer arrives. This module makes the post-quantum proof set
 (an `eddsa-jcs-2022` proof alongside an `mldsa44-jcs-2024` proof, carried as a
 `proof` array) the recommended default for robot credentials, so they stay
-unforgeable across the robot's whole service life. The pre-alignment composite
-cryptosuite (`hybrid-eddsa-mldsa44-jcs-2026`) is still accepted on verification.
+unforgeable across the robot's whole service life. The earlier composite
+proof (`hybrid-eddsa-mldsa44-jcs-2026`) is refused by every verifier as of
+4.0; issue such credentials again as a proof set (`migrate_to_pq`).
 
   - sign_pq: attach a post-quantum proof set to a robot credential.
   - verify_robot_credential: verify a robot credential whether it carries a
@@ -44,9 +45,6 @@ from vouch.profiles.robotics.identity import RoboticsError
 CLASSICAL_CRYPTOSUITE = "eddsa-jcs-2022"
 # The ML-DSA-44 proof emitted as the post-quantum half of a proof set.
 POST_QUANTUM_CRYPTOSUITE = data_integrity_hybrid.CRYPTOSUITE_MLDSA44
-# The pre-alignment composite proof. Accepted on verification only; never
-# emitted.
-HYBRID_CRYPTOSUITE = data_integrity_hybrid.CRYPTOSUITE_HYBRID_EDDSA_MLDSA44
 
 
 def _mldsa44_secret(signer: Any) -> bytes:
@@ -100,14 +98,12 @@ def _is_mldsa44_proof(proof: Any) -> bool:
 
 
 def is_pq(credential: Dict[str, Any]) -> bool:
-    """Return True if `credential` carries a post-quantum proof, either the
-    current proof set (an array holding an ML-DSA-44 proof) or the pre-alignment
-    composite proof object."""
+    """Return True if `credential` carries a post-quantum proof: a proof set
+    (an array) holding an ML-DSA-44 proof. One proof object is never
+    post-quantum: the earlier composite proof is refused by every verifier."""
     proof = credential.get("proof")
     if isinstance(proof, list):
         return any(_is_mldsa44_proof(p) for p in proof)
-    if isinstance(proof, dict):
-        return proof.get("cryptosuite") == HYBRID_CRYPTOSUITE
     return False
 
 
@@ -117,9 +113,9 @@ def verify_pq(
     mldsa44_public_key: Any,
 ) -> bool:
     """
-    Verify a post-quantum robot credential. Both the Ed25519 and the ML-DSA-44
-    signature must validate. The current proof set and the pre-alignment
-    composite proof are both accepted. `mldsa44_public_key` is raw bytes or a
+    Verify a post-quantum robot credential: a proof set whose Ed25519 and
+    ML-DSA-44 signatures both validate. One proof object is refused, the
+    earlier composite proof included. `mldsa44_public_key` is raw bytes or a
     Multikey string.
     """
     if not isinstance(credential, dict):
@@ -134,13 +130,9 @@ def verify_pq(
         resolved_ml = _coerce_mldsa44_public(mldsa44_public_key)
     except RoboticsError:
         return False
+    if not isinstance(credential.get("proof"), list):
+        return False
     try:
-        if isinstance(credential.get("proof"), dict):
-            return data_integrity_hybrid.verify_hybrid_proof(
-                credential,
-                ed25519_public_key=resolved_ed,
-                mldsa44_public_key=resolved_ml,
-            )
         return data_integrity_hybrid.verify_dual(
             credential,
             ed25519_public_key=resolved_ed,
@@ -250,7 +242,6 @@ def migrate_to_pq(credential: Dict[str, Any], signer: Any) -> Dict[str, Any]:
 __all__ = [
     "CLASSICAL_CRYPTOSUITE",
     "POST_QUANTUM_CRYPTOSUITE",
-    "HYBRID_CRYPTOSUITE",
     "sign_pq",
     "is_pq",
     "verify_pq",

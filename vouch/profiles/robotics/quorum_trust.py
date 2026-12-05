@@ -25,16 +25,15 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Set, Tuple, Union
 
+from vouch.profiles.robotics import _core
 from vouch.profiles.robotics.identity import RoboticsError
 from vouch.profiles.robotics._signing import attach_proof
 from vouch.profiles.robotics._verify import (
     WINDOW_IF_PRESENT,
     KeySource,
-    VerifiedPair,
     is_strict_int,
     issuer_id,
     issuer_set,
-    iter_pairs,
     raw_key_bytes,
     time_ns,
     verify_robotics_credential,
@@ -120,26 +119,32 @@ def _distinct_by_key(dids: Set[str], keys: Optional[KeySource]) -> int:
 
 
 def is_quarantined(
-    verified: List[VerifiedPair],
+    credentials: List[Dict[str, Any]],
     *,
     target_did: str,
     threshold: int,
     member_dids: Set[str],
     window: "Tuple[int, int]",
-    keys: Optional[KeySource] = None,
+    public_keys: Optional[KeySource] = None,
+    trusted_issuers: Optional[Set[str]] = None,
+    dedupe_by_key: bool = False,
+    now: Optional[datetime] = None,
 ) -> bool:
     """
     True if at least `threshold` distinct attested members signed distress against
     `target_did` within the inclusive epoch `window` (required, so a quarantine
     lapses once its distress ages out of the window).
 
-    `verified` is a list of ``(issuer, subject)`` pairs from
-    :func:`vouch.profiles.robotics._verify.collect_verified` (type
-    ``DistressAttestation``). The count is over verified issuers in
-    `member_dids` whose subject names them as ``observer``; a name in the body
-    that is not the signer is ignored. When `keys` (a ``{did: key}`` map) is
-    given, members that share one key count once. Honest-majority assumption:
-    sound while fewer than `threshold` present members are malicious.
+    `credentials` are signed ``DistressAttestation`` credentials, verified
+    here. The count is over verified issuers in `member_dids` whose subject
+    names them as ``observer``; a name in the body that is not the signer is
+    ignored. `public_keys` (a ``{did: key}`` map or resolver) supplies the
+    members' keys; with `dedupe_by_key`, members that share one key count
+    once. With no keys, did:key members of `trusted_issuers` verify under
+    the keys inside their DIDs; with neither keys nor a trusted set, nothing
+    counts. Honest-majority
+    assumption: sound while fewer than `threshold` present members are
+    malicious.
     """
     if not is_strict_int(threshold) or threshold <= 0:
         raise RoboticsError("threshold must be a positive integer")
@@ -151,19 +156,30 @@ def is_quarantined(
     ):
         raise RoboticsError("window must be (first_epoch, last_epoch) integers")
     members = issuer_set(member_dids)
-    if not members:
+    if not members or not isinstance(credentials, (list, tuple)):
         return False
-    signers: Set[str] = set()
-    for issuer, s in iter_pairs(verified):
-        if s.get("id") != target_did or s.get("observer") != issuer:
-            continue
-        if issuer not in members:
-            continue
-        e = s.get("epoch")
-        if not is_strict_int(e) or not (window[0] <= e <= window[1]):
-            continue
-        signers.add(issuer)
-    return _distinct_by_key(signers, keys) >= threshold
+    keys = _core.pair_params(credentials, public_keys, trusted_issuers)
+    if keys is None or (keys["publicKeys"] is None and keys["trustedIssuers"] is None):
+        # With no keys and no trusted set nobody is known, so nothing counts.
+        return False
+    return (
+        _core.check(
+            "is_quarantined",
+            {
+                "params": {
+                    "credentials": list(credentials),
+                    "targetDid": target_did,
+                    "threshold": threshold,
+                    "members": sorted(members),
+                    "window": list(window),
+                    **keys,
+                    "dedupeByKey": bool(dedupe_by_key),
+                }
+            },
+            now,
+        )
+        is True
+    )
 
 
 # --------------------------------------------------------------------------- #

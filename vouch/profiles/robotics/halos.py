@@ -28,16 +28,11 @@ black-box and robot-identity primitives and adds no new cryptography.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-from vouch.profiles.robotics.blackbox import GENESIS_PREV_HASH, BlackBoxLog, verify_blackbox_chain
-from vouch.profiles.robotics._signing import attach_proof
-from vouch.profiles.robotics._verify import (
-    WINDOW_FROM_REQUIRED,
-    is_strict_int,
-    verify_robotics_credential,
-)
+from vouch.profiles.robotics.blackbox import BlackBoxLog
+from vouch.profiles.robotics import _core
 from vouch._lifetime import check_valid_seconds
 
 VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
@@ -148,28 +143,25 @@ def build_safety_evidence(
     if count < 0:
         raise HalosError("entry_count cannot be negative")
 
-    robot_did = robot_signer.get_did()
     issued = (valid_from or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    subject: Dict[str, Any] = {
-        "id": robot_did,
-        "blackboxHead": head,
-        "entryCount": count,
-        "halosStack": halos_stack,
-        "window": {"from": window["from"], "to": window["to"]},
-    }
-    if robot_identity is not None:
-        subject["robotIdentity"] = robot_identity
-
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "type": ["VerifiableCredential", HALOS_SAFETY_EVIDENCE_TYPE],
-        "issuer": robot_did,
-        "validFrom": _iso(issued),
-        "credentialSubject": subject,
-    }
-    if valid_seconds is not None:
-        credential["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
-    return attach_proof(credential, robot_signer, created=created)
+    signed_at = (created or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    return _core.call(
+        "build_safety_evidence",
+        {
+            "signerSeed": _core.seed_of(robot_signer),
+            "params": {
+                "robotDid": robot_signer.get_did(),
+                "halosStack": halos_stack,
+                "window": {"from": window["from"], "to": window["to"]},
+                "blackboxHead": head,
+                "entryCount": count,
+                "robotIdentity": robot_identity,
+                "validSeconds": valid_seconds,
+                "validFrom": _iso(issued),
+                "created": _iso(signed_at),
+            },
+        },
+    )
 
 
 def verify_safety_evidence(
@@ -191,35 +183,19 @@ def verify_safety_evidence(
     truncated, extended, reordered, or tampered record is rejected. Returns
     (ok, credentialSubject).
     """
-    res = verify_robotics_credential(
-        credential,
-        robot_public_key,
-        HALOS_SAFETY_EVIDENCE_TYPE,
-        now=now,
-        window=WINDOW_FROM_REQUIRED,
-        issuer_did=robot_did,
+    if entries is not None and not isinstance(entries, list):
+        return False, None
+    key = _core.issuer_key(credential, robot_public_key, issuer_did=robot_did)
+    if key is None:
+        return False, None
+    res = _core.check(
+        "verify_safety_evidence",
+        {"credential": credential, "robotPub": key[0], "issuerDid": key[1], "entries": entries},
+        now,
     )
-    if not res.ok:
+    if not isinstance(res, dict) or not res.get("ok"):
         return False, None
-    subject = res.subject
-    if subject.get("id") != res.issuer:
-        return False, None
-    if not is_strict_int(subject.get("entryCount")) or subject.get("entryCount") < 0:
-        return False, None
-
-    if entries is not None:
-        if not isinstance(entries, list):
-            return False, None
-        ok, _ = verify_blackbox_chain(entries)
-        if not ok:
-            return False, None
-        if len(entries) != subject.get("entryCount"):
-            return False, None
-        head = entries[-1].get("entryHash") if entries else GENESIS_PREV_HASH
-        if head != subject.get("blackboxHead"):
-            return False, None
-
-    return True, subject
+    return True, res["subject"]
 
 
 def _iso(dt: datetime) -> str:

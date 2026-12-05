@@ -50,7 +50,6 @@ use crate::attenuation;
 use crate::credentials;
 use crate::delegation::{self, ChainOptions};
 use crate::grant_chain::{self, py_repr, py_repr_str, truthy};
-use crate::hybrid;
 use crate::status_list;
 use crate::time::parse_protocol_time_ns;
 
@@ -138,17 +137,11 @@ fn intent_of(cred: &Value) -> Option<&Map<String, Value>> {
         .and_then(Value::as_object)
 }
 
-/// The proof is a proof set or the earlier composite proof: both need an
-/// ML-DSA-44 key.
+/// The proof is a proof set, which needs a post-quantum key. (One proof
+/// object is an eddsa-jcs-2022 proof or it is refused: the earlier composite
+/// proof is no longer read.)
 fn post_quantum_proof(cred: &Value) -> bool {
-    match cred.get("proof") {
-        Some(Value::Array(_)) => true,
-        Some(p) => {
-            p.get("cryptosuite").and_then(Value::as_str)
-                == Some(hybrid::HYBRID_COMPOSITE_CRYPTOSUITE_ID)
-        }
-        None => false,
-    }
+    matches!(cred.get("proof"), Some(Value::Array(_)))
 }
 
 /// The grants of a credential's embedded delegation chain.
@@ -302,8 +295,14 @@ pub fn verify_delegated_chain(credentials: &[Value], opts: &FleetOptions) -> Fle
             Ok((r, _)) if r.is_valid() => {}
             Ok((r, _)) => {
                 // A post-quantum proof with only an Ed25519 key given for its
-                // issuer: the reference raises MissingMLDSA44KeyError.
-                if given.is_some() && r.time_valid && !r.proof_valid && post_quantum_proof(cred) {
+                // issuer: the reference raises MissingMLDSA44KeyError, once
+                // the key is a usable Ed25519 key (an unusable one fails first).
+                if given.is_some()
+                    && crate::keys::strict_verifying_key(&key).is_ok()
+                    && r.time_valid
+                    && !r.proof_valid
+                    && post_quantum_proof(cred)
+                {
                     return FleetResult::fail(format!("credential {index} needs an ML-DSA-44 key"));
                 }
                 return failed();
@@ -417,6 +416,7 @@ mod tests {
     use super::*;
     use crate::credentials::{sign_sub_grant, sign_vouch_credential, BuildCredentialOptions};
     use crate::data_integrity::BuildProofOptions;
+    use crate::hybrid;
     use crate::keys::Ed25519KeyPair;
 
     const NOW: &str = "2026-11-10T12:00:00Z";
@@ -1083,8 +1083,22 @@ mod tests {
             json!({}),
         );
         assert_eq!(
-            reason(check(&[dual, good], &roots(&[&f.root]), &[])),
+            reason(check(
+                &[dual.clone(), good.clone()],
+                &roots(&[&f.root]),
+                &[]
+            )),
             "credential 0 needs an ML-DSA-44 key"
+        );
+        // A trusted key that is not a usable Ed25519 key fails first, as in
+        // the reference.
+        let mut short = roots(&[&f.root]);
+        for key in short.values_mut() {
+            key.truncate(31);
+        }
+        assert_eq!(
+            reason(check(&[dual, good], &short, &[])),
+            "credential 0 failed verification"
         );
     }
 

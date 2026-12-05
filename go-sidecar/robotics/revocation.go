@@ -20,6 +20,7 @@ package robotics
 
 import (
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
+	"time"
 )
 
 // StatusError is returned for malformed credentialStatus structures.
@@ -45,29 +46,25 @@ type AttachStatusOptions struct {
 //
 // Returns the signed credential.
 func AttachCredentialStatus(cred map[string]any, s *signer.Signer, opts AttachStatusOptions) (map[string]any, error) {
-	entry, err := signer.BuildStatusListEntry(signer.BuildStatusListEntryOptions{
-		StatusListCredential: opts.StatusListCredential,
-		StatusListIndex:      opts.StatusListIndex,
-		StatusPurpose:        opts.StatusPurpose,
-		EntryID:              opts.EntryID,
-	})
+	purpose := opts.StatusPurpose
+	if purpose == "" {
+		purpose = signer.StatusPurposeRevocation
+	}
+	signed, err := build(s, "attach_credential_status", map[string]any{"credential": jsonOrEmpty(cred), "params": map[string]any{
+		"statusListCredential": opts.StatusListCredential, "statusListIndex": opts.StatusListIndex,
+		"statusPurpose": purpose, "entryId": optStr(opts.EntryID), "created": iso(time.Now().UTC()),
+	}})
 	if err != nil {
 		return nil, err
 	}
-
-	existing, ok := cred["credentialStatus"]
-	switch {
-	case !ok || existing == nil:
-		cred["credentialStatus"] = entry
-	case isList(existing):
-		cred["credentialStatus"] = append(toAnyList(existing), entry)
-	default:
-		cred["credentialStatus"] = []any{existing, entry}
+	// The caller's map becomes the signed credential, as before.
+	for k := range cred {
+		delete(cred, k)
 	}
-
-	// Re-sign: the proof must cover the credentialStatus we just added.
-	delete(cred, "proof")
-	return s.AttachProof(cred)
+	for k, v := range signed {
+		cred[k] = v
+	}
+	return cred, nil
 }
 
 // CheckCredentialStatus returns true if the robot credential's status bit for
@@ -84,74 +81,14 @@ func CheckCredentialStatus(cred, statusListCredential map[string]any, statusPurp
 	if statusPurpose == "" {
 		statusPurpose = signer.StatusPurposeRevocation
 	}
-	entries, err := statusEntries(cred)
+	set, err := rcallBool("check_credential_status", map[string]any{
+		"credential": jsonOrEmpty(cred), "statusListCredential": jsonOrEmpty(statusListCredential),
+		"statusPurpose": statusPurpose,
+	})
 	if err != nil {
-		return false, err
+		return false, &StatusError{err.Error()}
 	}
-	var forPurpose []map[string]any
-	for _, entry := range entries {
-		if p, _ := entry["statusPurpose"].(string); p == statusPurpose {
-			forPurpose = append(forPurpose, entry)
-		}
-	}
-	if len(forPurpose) == 0 {
-		return false, nil
-	}
-	referencedID, hasID := statusListCredential["id"].(string)
-	var matching []map[string]any
-	for _, entry := range forPurpose {
-		if c, ok := entry["statusListCredential"].(string); ok && hasID && c == referencedID {
-			matching = append(matching, entry)
-		}
-	}
-	if len(matching) == 0 {
-		return false, &StatusError{"the credential has a status entry for this purpose, but none references this list"}
-	}
-	if IssuerID(statusListCredential["issuer"]) != IssuerID(cred["issuer"]) {
-		return false, &StatusError{"the status list is not from the credential's issuer"}
-	}
-	for _, entry := range matching {
-		set, err := signer.VerifyStatus(entry, statusListCredential)
-		if err != nil {
-			return false, err
-		}
-		if set {
-			return true, nil
-		}
-	}
-	return false, nil
-}
-
-// statusEntries normalizes credentialStatus into a list of entry objects,
-// accepting a single object, a list of objects, or nothing.
-func statusEntries(cred map[string]any) ([]map[string]any, error) {
-	raw, ok := cred["credentialStatus"]
-	if !ok || raw == nil {
-		return nil, nil
-	}
-	if m, ok := raw.(map[string]any); ok {
-		return []map[string]any{m}, nil
-	}
-	if list, ok := asAnyList(raw); ok {
-		out := make([]map[string]any, 0, len(list))
-		for _, e := range list {
-			if m, ok := e.(map[string]any); ok {
-				out = append(out, m)
-			}
-		}
-		return out, nil
-	}
-	return nil, &StatusError{"credentialStatus must be an object or a list of objects"}
-}
-
-func isList(v any) bool {
-	_, ok := asAnyList(v)
-	return ok
-}
-
-func toAnyList(v any) []any {
-	list, _ := asAnyList(v)
-	return list
+	return set, nil
 }
 
 // asAnyList coerces the list shapes credentialStatus may take: a []any (as a

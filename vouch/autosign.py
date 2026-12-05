@@ -33,6 +33,7 @@ from __future__ import annotations
 import functools
 import glob
 import inspect
+import math
 import json
 import logging
 import os
@@ -82,6 +83,11 @@ OnSigned = Callable[[Dict[str, Any]], Any]
 #: string, a template such as ``"invoices/{invoice_id}"`` filled from the
 #: call's arguments, or a function of the call's arguments.
 IntentField = Union[str, Callable[[Dict[str, Any]], str]]
+
+#: How a wrapper finds a call's amount (``intent.amount``, checked against a
+#: grant's ``maxSpend``): the name of the argument that holds it, or a
+#: function of the call's arguments (a dict) that returns it.
+AmountField = Union[str, Callable[[Dict[str, Any]], Any]]
 
 
 class SigningRefusedError(PermissionError):
@@ -272,6 +278,7 @@ def _signer_from_keystore(
             private_key=kp.private_key_jwk,
             did=kp.did,
             mldsa44_keypair=kp.mldsa44_keypair(),
+            slhdsa128_keypair=kp.slhdsa128_keypair(),
             mldsa44_provider=_saved_post_quantum_provider(km, kp.did, passphrase),
         )
     except ValueError as e:
@@ -365,8 +372,10 @@ def _build_default_signer() -> Optional[Signer]:
 
     _IDENTITY_PROBLEM = NO_IDENTITY_PROBLEM
     logger.warning(
-        "Vouch autosign found no identity (no VOUCH_KEY, no keystore identity). "
-        "Tool calls will run UNSIGNED. Run `vouch init` to fix, or set VOUCH_KEY."
+        "Vouch Protocol autosign found no identity (no VOUCH_KEY, no keystore identity). "
+        "Calls under a grant and calls through a framework integration are refused; "
+        "a call wrapped with @signed and no grant runs unsigned. "
+        "Run `vouch init` to fix, or set VOUCH_KEY."
     )
     return None
 
@@ -377,7 +386,17 @@ def _truthy(value: Optional[str]) -> bool:
 
 def current_credential() -> Optional[Dict[str, Any]]:
     """The credential signed for the most recent protected call, or None when
-    that call could not be signed (no identity to sign as)."""
+    that call could not be signed (no identity to sign as).
+
+    Example:
+      ```python
+      from vouch import Agent, current_credential, sign_intent
+
+      agent = Agent(persist=False)
+      sign_intent("read", target="reports-api", resource="reports/q3", signer=agent.signer)
+      print(current_credential()["issuer"] == agent.did)  # True
+      ```
+    """
     return _current_credential.get()
 
 
@@ -406,6 +425,7 @@ def sign_intent(
     parent: Optional[ParentCredential] = None,
     publish: bool = True,
     valid_seconds: Optional[int] = None,
+    post_quantum: bool = False,
 ) -> Optional[Dict[str, Any]]:
     """Sign a single intent and (by default) publish it as the current credential.
 
@@ -419,6 +439,10 @@ def sign_intent(
     the protocol's resource-narrowing rule (§9.3) is enforced - a child can
     only narrow the granted authority.
 
+    With ``post_quantum`` the credential carries the post-quantum proof set
+    (:meth:`Signer.sign_hybrid`), for a verifier that pins the agent's
+    post-quantum key or requires one.
+
     With ``publish`` on, the current credential is cleared first, so when
     signing fails (no identity, or a call outside the grant) no earlier
     credential is left looking like this call's.
@@ -428,6 +452,15 @@ def sign_intent(
 
     Raises:
       ValueError: the intent reaches outside ``parent`` (the narrowing rule).
+
+    Example:
+      ```python
+      from vouch import Agent, sign_intent
+
+      agent = Agent(persist=False)
+      credential = sign_intent("read", target="reports-api", resource="reports/q3", signer=agent.signer)
+      print(credential["credentialSubject"]["intent"]["action"])  # read
+      ```
     """
     if publish:
         _current_credential.set(None)
@@ -445,7 +478,12 @@ def sign_intent(
         for k, v in extra.items():
             intent.setdefault(k, v)
 
-    credential = resolved.sign(intent, parent_credential=parent, valid_seconds=valid_seconds)
+    if post_quantum:
+        credential = resolved.sign_hybrid(
+            intent, parent_credential=parent, valid_seconds=valid_seconds
+        )
+    else:
+        credential = resolved.sign(intent, parent_credential=parent, valid_seconds=valid_seconds)
     if publish:
         _current_credential.set(credential)
     return credential
@@ -471,6 +509,8 @@ def delegate(
     valid_seconds: Optional[int] = None,
     reputation_score: Optional[int] = None,
     parent: Optional[ParentCredential] = None,
+    max_spend: Optional[Union[int, float]] = None,
+    policy: Optional[Dict[str, Any]] = None,
 ) -> Optional[Dict[str, Any]]:
     """Issue a delegation grant in one call (the principal/supervisor side).
 
@@ -502,8 +542,38 @@ def delegate(
     sub-grant that names its parent grant by digest; hand the delegatee
     ``vouch.grant_chain(parent, sub_grant)``.
 
+    ``max_spend`` caps what each action under the grant may spend: it becomes
+    ``policy.maxSpend``, and an action signed under the grant then states its
+    ``amount``, which must be at most the cap (pass ``amount=`` to
+    :func:`signed` or :func:`sign_tools`). ``policy`` sets the grant's other
+    policy keys; a sub-grant may only make them stricter.
+
     Returns the signed grant credential, or ``None`` if no identity resolved.
+
+    Raises:
+      ValueError: ``max_spend`` is not a finite number of zero or more, or
+        ``policy`` is not a dict.
+
+    Example:
+      ```python
+      from vouch import Agent, delegate
+
+      boss = Agent(persist=False)
+      helper = Agent(persist=False)
+      grant = delegate(action="read", target="reports-api", resource="reports",
+                       to=helper.did, signer=boss.signer, valid_seconds=3600)
+      print(grant["credentialSubject"]["intent"]["delegatee"] == helper.did)  # True
+      ```
     """
+    grant_policy: Optional[Dict[str, Any]] = None
+    if policy is not None:
+        if not isinstance(policy, dict):
+            raise ValueError("policy must be a dict, for example {'maxSpend': 100}")
+        grant_policy = dict(policy)
+    if max_spend is not None:
+        grant_policy = dict(grant_policy or {})
+        grant_policy["maxSpend"] = check_amount(max_spend, "max_spend")
+
     resolved = resolve_signer(signer)
     if resolved is None:
         return None
@@ -511,12 +581,71 @@ def delegate(
     intent: Dict[str, Any] = {"action": action, "target": target, "resource": resource}
     if to:
         intent["delegatee"] = to
+    if grant_policy is not None:
+        intent["policy"] = grant_policy
     return resolved.sign(
         intent,
         valid_seconds=valid_seconds,
         reputation_score=reputation_score,
         parent_credential=parent,
     )
+
+
+def check_amount(value: Any, what: str = "amount") -> Union[int, float]:
+    """``value`` as an amount: a finite number of zero or more (not a bool).
+
+    Raises:
+      ValueError: it is not one.
+    """
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or (isinstance(value, float) and not math.isfinite(value))
+        or value < 0
+    ):
+        raise ValueError(f"{what} must be a finite number of zero or more, not {value!r}")
+    return value
+
+
+def granted_max_spend(parent: Optional[ParentCredential]) -> Optional[Any]:
+    """The ``maxSpend`` a grant (or the last grant of a grant chain) caps each
+    action at, or None."""
+    policy = _parent_intent(parent).get("policy")
+    if isinstance(policy, dict):
+        return policy.get("maxSpend")
+    return None
+
+
+def call_amount(
+    spec: Optional[AmountField],
+    arguments: Dict[str, Any],
+    parent: Optional[ParentCredential] = None,
+) -> Optional[Union[int, float]]:
+    """The ``intent.amount`` of one call, or None when there is none.
+
+    ``spec`` names the argument that holds the amount, or is a function of the
+    arguments that returns it. Under a grant that caps spend (``maxSpend``) an
+    amount is required, so a call can never get past the cap by not stating
+    one.
+
+    Raises:
+      ValueError: the amount is missing (when ``spec`` names it, or the grant
+        caps spend) or is not a finite number of zero or more.
+    """
+    if spec is None:
+        if granted_max_spend(parent) is not None:
+            raise ValueError(
+                "the grant caps spend (maxSpend), so each call must state its amount: pass "
+                "amount= (the argument that holds it, or a function of the arguments)"
+            )
+        return None
+    if callable(spec):
+        value = spec(dict(arguments))
+    else:
+        if spec not in arguments:
+            raise ValueError(f"amount={spec!r} names an argument this call does not pass")
+        value = arguments[spec]
+    return check_amount(value)
 
 
 def call_arguments(
@@ -660,6 +789,7 @@ def signed(
     on_signed: Optional[OnSigned] = None,
     valid_seconds: Optional[int] = None,
     skip_arguments: Iterable[str] = (),
+    amount: Optional[AmountField] = None,
 ):
     """Wrap a callable so every invocation is signed before it runs.
 
@@ -686,6 +816,11 @@ def signed(
     ``"invoices/{invoice_id}"`` filled from the call's arguments, or a
     function of the call's arguments (a dict) that returns the string.
 
+    ``amount`` names the argument that holds what the call spends (or is a
+    function of the arguments that returns it). It is signed as
+    ``intent.amount``, which a grant's ``maxSpend`` caps. Under a grant with
+    ``maxSpend`` it is required, and a call over the cap is not run.
+
     The credential is published via :func:`current_credential`, passed to
     ``on_signed`` (a function of one argument, the credential), and given to
     the body as ``vouch_credential`` when the function declares that
@@ -695,6 +830,20 @@ def signed(
     Without ``parent``, a signing failure is logged and the call runs
     unsigned. With ``parent`` (a delegation grant), a call that cannot be
     signed under the grant is not run: :class:`SigningRefusedError` is raised.
+
+    Example:
+      ```python
+      from vouch import Agent, current_credential, signed
+
+      agent = Agent(persist=False)
+
+      @signed(action="charge", target="billing-api", signer=agent.signer)
+      def charge(invoice_id: str, amount: int) -> str:
+          return f"charged {amount} on {invoice_id}"
+
+      print(charge("inv-42", 10))  # charged 10 on inv-42
+      print(current_credential()["issuer"] == agent.did)  # True
+      ```
     """
 
     def decorate(func: Callable) -> Callable:
@@ -718,6 +867,7 @@ def signed(
                 eff_resource = _intent_field(resource, arguments) or _derive_resource(
                     arguments, resolved_action
                 )
+                spend = call_amount(amount, arguments, parent)
                 cred = sign_intent(
                     resolved_action,
                     target=eff_target,
@@ -725,6 +875,7 @@ def signed(
                     signer=signer,
                     parent=parent,
                     valid_seconds=valid_seconds,
+                    extra=None if spend is None else {"amount": spend},
                 )
             except Exception as e:
                 if parent is not None:
@@ -1036,6 +1187,20 @@ def sign_tools(
     credential, for example ``on_signed=seen.append``. It reaches you even
     where :func:`current_credential` cannot, such as after a LangChain or
     LangGraph tool call, which runs in a copied context.
+
+    Example:
+      ```python
+      from vouch import Agent, current_credential, sign_tools
+
+      agent = Agent(persist=False)
+
+      def read_report(name: str) -> str:
+          return f"contents of {name}"
+
+      (read_report,) = sign_tools([read_report], signer=agent.signer, target="reports-api")
+      print(read_report("q3"))  # contents of q3
+      print(current_credential()["credentialSubject"]["intent"]["action"])  # read_report
+      ```
     """
     options = has_options(signer, parent, **signed_kwargs)
     out: List[Any] = []
@@ -1063,6 +1228,9 @@ __all__ = [
     "SigningRefusedError",
     "call_arguments",
     "fill_template",
+    "check_amount",
+    "call_amount",
+    "AmountField",
     "is_async_callable",
     "delegate",
     "install_decorator_autosign",

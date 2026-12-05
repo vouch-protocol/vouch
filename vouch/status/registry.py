@@ -510,18 +510,17 @@ class RevocationRegistry:
     comprehensive revocation checking.
 
     Example:
-        >>> registry = RevocationRegistry()
-        >>>
-        >>> # Revoke a key
-        >>> await registry.revoke(
-        ...     did="did:web:compromised.com",
-        ...     reason="Private key leaked",
-        ...     revoked_by="did:web:authority.com"
-        ... )
-        >>>
-        >>> # Check before verification
-        >>> if await registry.is_revoked(agent_did):
-        ...     raise ValueError("Agent key has been revoked")
+      ```python
+      import asyncio
+      from vouch import RevocationRegistry
+
+      async def main():
+          registry = RevocationRegistry(check_remote=False)
+          await registry.revoke(did="did:web:lost-laptop.example.com", reason="device lost")
+          print(await registry.is_revoked("did:web:lost-laptop.example.com"))  # True
+
+      asyncio.run(main())
+      ```
     """
 
     def __init__(

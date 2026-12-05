@@ -1,4 +1,4 @@
-# Sidecar tiers: one sidecar, three ways to reach it
+# Sidecar: one program for every language
 
 The Vouch Protocol sidecar is the separate process that holds an agent's signing
 key. The LLM-running process calls it over HTTP for signatures. Because the key
@@ -18,9 +18,10 @@ small client that asks it to sign.
 | TypeScript | `npx vouch-sidecar-ts` (finds and starts the binary) | `SidecarClient` from `@vouch-protocol-official/sdk` |
 
 The launchers look at `VOUCH_SIDECAR_BIN` first, then `vouch-sidecar` on the
-PATH, then where `go install` puts it. Get the binary with
-`go install github.com/vouch-protocol/vouch/go-sidecar/cmd/vouch-sidecar@latest`
-or the container image.
+PATH. Get the binary from a `sidecar-v*` release on GitHub (one per platform,
+with a `SHA256SUMS` file to check it against), the container image, or build it
+from source with `go-sidecar/build-native.sh`. `vouch sidecar` downloads the
+release binary for you when it finds none, and checks it before running it.
 
 ## Why one sidecar
 
@@ -29,8 +30,7 @@ surface, the better it does its job. The Go binary is a few thousand lines of
 audited code with no runtime dependencies, so every language gets the same small
 program. That also means every language gets the same answer to the same
 signing request, with nothing to drift between runtimes. If your auditor will ask
-about the sidecar, this is the one to point at. HSM keys and the FIPS 140-3 path
-are in the Pro tier.
+about the sidecar, this is the one to point at.
 
 ## What it reads
 
@@ -47,11 +47,12 @@ The sidecar needs one policy file, `vouch-policy.json` (`--policy`, else
 
 The key comes from `VOUCH_KEY` or `--key` (a key file, `keyring:<did>`,
 `kms:aws:<key>`, `kms:gcp:<key version>`, or `ephemeral` for a throwaway key), or
-from the identity `vouch init` saved. `-s/--sensitive` wraps responses in JWE
-(ML-KEM 768) so credentials are encrypted in flight.
+from the identity `vouch init` saved. `-s` / `--sensitive` stops the start in
+this release.
 
-Two things live outside the sidecar. HSM keys are in the Pro tier, and heartbeat
-session validation runs in its own service, `vouch validator`.
+Heartbeat session validation lives outside the sidecar, in its own service,
+`vouch validator`. Cloud keys come through `VOUCH_KEY=kms:aws:<key>` or
+`kms:gcp:<key version>`.
 
 ## The HTTP API
 

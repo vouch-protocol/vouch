@@ -1,6 +1,6 @@
 [package]
 name = "vouch-core-uniffi"
-version = "4.0.0"
+version = "4.1.0"
 edition = "2021"
 authors = ["Ramprasad Anandam Gaddam"]
 description = "Vouch Protocol core: UniFFI bindings (Swift, Kotlin) and C-FFI over the canonical vouch-core crate. One byte-exact implementation for native and mobile SDKs."
@@ -16,7 +16,9 @@ name = "uniffi-bindgen"
 path = "uniffi-bindgen.rs"
 
 [dependencies]
-vouch-core = { path = "../vouch-core", version = "4.0.0" }
+vouch-core = { path = "../vouch-core", version = "4.1.0" }
+# Wipes the secret arguments of the signing functions when they return.
+zeroize = "1"
 uniffi = { version = "0.28", features = ["cli"] }
 serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 base64 = "0.22"
@@ -30,3 +32,11 @@ lto = true
 codegen-units = 1
 opt-level = "z"
 strip = true
+
+# SLH-DSA signing is a few million SHA-256 calls: build the hash-based
+# signature and its hash optimized in test and debug builds too.
+[profile.dev.package.slh-dsa]
+opt-level = 3
+
+[profile.dev.package.sha2]
+opt-level = 3

@@ -14,7 +14,18 @@ __all__ = ["VouchError", "PolicyError", "Refused"]
 
 
 class VouchError(Exception):
-    """The base of the errors Vouch Protocol raises on purpose."""
+    """The base of the errors Vouch Protocol raises on purpose.
+
+    Example:
+      ```python
+      from vouch import Policy, VouchError
+
+      try:
+          Policy.from_dict({"version": 2})
+      except VouchError as err:  # every error Vouch Protocol raises on purpose
+          print(type(err).__name__)  # PolicyError
+      ```
+    """
 
 
 class PolicyError(VouchError, ValueError):
@@ -22,6 +33,16 @@ class PolicyError(VouchError, ValueError):
 
     It is a ``ValueError`` too, so code that caught the configuration errors
     of the older guards keeps working.
+
+    Example:
+      ```python
+      from vouch import Policy, PolicyError
+
+      try:
+          Policy.from_dict({"version": 1, "credential": {"maxLifetime": 3600}})
+      except PolicyError as err:
+          print(err)  # <memory>: /credential/maxLifetime: must be a duration like "90s", "5m", "1h" or "30d"
+      ```
     """
 
 

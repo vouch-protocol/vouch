@@ -27,7 +27,7 @@ import time
 import zlib
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Any, Callable, Dict, List, Optional, Tuple, Union
+from typing import Any, Callable, Dict, List, Optional, Union
 
 from vouch import timefmt
 from vouch._lifetime import check_valid_seconds
@@ -62,8 +62,6 @@ MULTIBASE_BASE64URL_PREFIX = "u"
 # while decompressing, never after.
 MAX_DECODED_BITSTRING_BYTES = 16 * 1024 * 1024
 
-# statusListIndex is a decimal string with no sign, spaces or leading zeros.
-_INDEX_RE = re.compile(r"(0|[1-9][0-9]*)", re.ASCII)
 # base64url alphabet, no padding.
 _B64URL_RE = re.compile(r"[A-Za-z0-9_-]*", re.ASCII)
 
@@ -91,6 +89,16 @@ class StatusList:
       status_purpose: One of "revocation", "suspension", "message".
       length: Bitstring length in bits. MUST be a multiple of 8 and at least
         DEFAULT_BITSTRING_LENGTH (131,072) per the specification.
+
+    Example:
+      ```python
+      from vouch import StatusList
+
+      status = StatusList("https://status.example.com/lists/1")
+      index = status.allocate_index()
+      status.revoke(index)
+      print(status.is_set(index))  # True
+      ```
     """
 
     status_list_id: str
@@ -355,6 +363,16 @@ def build_status_list_credential(
 
     Returns:
       A dict suitable for proof attachment.
+
+    Example:
+      ```python
+      from vouch import StatusList, build_status_list_credential
+
+      status = StatusList("https://status.example.com/lists/1")
+      status.revoke(status.allocate_index())
+      credential = build_status_list_credential(issuer_did="did:web:issuer.example.com", status_list=status)
+      print(credential["type"])  # ['VerifiableCredential', 'BitstringStatusListCredential']
+      ```
     """
     check_valid_seconds(valid_seconds)
     issued_at = timefmt.resolve_now(valid_from, "valid_from")
@@ -444,77 +462,38 @@ def verify_status(
 
     Raises:
       StatusListError: on any deviation from the profile.
+
+    Example:
+      ```python
+      from vouch import StatusList, build_status_list_credential, verify_status
+
+      status = StatusList("https://status.example.com/lists/1")
+      index = status.allocate_index()
+      status.revoke(index)
+      list_credential = build_status_list_credential(issuer_did="did:web:issuer.example.com", status_list=status)
+      entry = {"type": "BitstringStatusListEntry", "statusPurpose": "revocation",
+               "statusListIndex": str(index), "statusListCredential": "https://status.example.com/lists/1"}
+      print(verify_status(credential_status=entry, status_list_credential=list_credential))  # True
+      ```
     """
-    bits, index = _locate_bit(credential_status, status_list_credential)
-    return bool(bits[index // 8] & (1 << (7 - index % 8)))
-
-
-def _locate_bit(credential_status: Any, status_list_credential: Any) -> Tuple[bytes, int]:
-    """Apply the strict profile and return (bitstring, index)."""
     if not isinstance(credential_status, dict):
         raise StatusListError("credential_status must be a dict")
     if not isinstance(status_list_credential, dict):
         raise StatusListError("status_list_credential must be a dict")
+    res = _rules(
+        {"op": "bit", "credentialStatus": credential_status, "list": status_list_credential}
+    )
+    return bool(res["set"])
 
-    if credential_status.get("type") != BITSTRING_STATUS_LIST_ENTRY_TYPE:
-        raise StatusListError(f"credentialStatus.type must be {BITSTRING_STATUS_LIST_ENTRY_TYPE}")
 
-    referenced = credential_status.get("statusListCredential")
-    if not isinstance(referenced, str) or not referenced:
-        raise StatusListError("credentialStatus.statusListCredential must be a non-empty string")
+def _rules(request: Dict[str, Any]) -> Dict[str, Any]:
+    """Run the core's status list rules; a refusal is a StatusListError."""
+    from vouch import _corecall
 
-    actual_id = status_list_credential.get("id")
-    if not isinstance(actual_id, str) or actual_id != referenced:
-        raise StatusListError(
-            "status list credential id does not match the credential's statusListCredential"
-        )
-
-    type_field = status_list_credential.get("type")
-    if not isinstance(type_field, list) or BITSTRING_STATUS_LIST_CREDENTIAL_TYPE not in type_field:
-        raise StatusListError(
-            f"status list type must be an array containing {BITSTRING_STATUS_LIST_CREDENTIAL_TYPE}"
-        )
-
-    subject = status_list_credential.get("credentialSubject")
-    if not isinstance(subject, dict):
-        raise StatusListError("status list credentialSubject must be an object")
-    if subject.get("type") != BITSTRING_STATUS_LIST_SUBJECT_TYPE:
-        raise StatusListError(
-            f"credentialSubject.type must be {BITSTRING_STATUS_LIST_SUBJECT_TYPE}"
-        )
-
-    declared_purpose = credential_status.get("statusPurpose")
-    actual_purpose = subject.get("statusPurpose")
-    if not isinstance(declared_purpose, str) or declared_purpose not in VALID_STATUS_PURPOSES:
-        raise StatusListError(
-            f"credentialStatus.statusPurpose must be one of {VALID_STATUS_PURPOSES}"
-        )
-    if declared_purpose != actual_purpose:
-        raise StatusListError(
-            "statusPurpose of the credential entry and of the status list do not match"
-        )
-
-    for owner, holder in (("credentialStatus", credential_status), ("status list", subject)):
-        if "statusSize" in holder:
-            size = holder["statusSize"]
-            # Any JSON number equal to 1 (1 or 1.0): other languages cannot
-            # tell them apart.
-            if isinstance(size, bool) or not isinstance(size, (int, float)) or size != 1:
-                raise StatusListError(f"{owner} statusSize must be 1 (one bit per credential)")
-
-    raw_index = credential_status.get("statusListIndex")
-    if not isinstance(raw_index, str) or _INDEX_RE.fullmatch(raw_index) is None:
-        raise StatusListError(
-            "statusListIndex must be a decimal string with no sign, spaces or leading zeros"
-        )
-    if len(raw_index) > 10:  # far past any bitstring this module will decode
-        raise StatusListError("statusListIndex is out of range")
-    index = int(raw_index)
-
-    bits = decode_bitstring(subject.get("encodedList"))
-    if index >= len(bits) * 8:
-        raise StatusListError(f"statusListIndex {index} is out of range [0, {len(bits) * 8})")
-    return bits, index
+    try:
+        return _corecall.call("status_list_rules", request)
+    except (_corecall.CoreError, TypeError, ValueError, RecursionError) as exc:
+        raise StatusListError(_corecall.message(exc)) from None
 
 
 # The fixed gzip header (RFC 1952): magic, CM=8, FLG=0, MTIME=0, XFL=2, OS=255.
@@ -550,40 +529,7 @@ def decode_bitstring(encoded: Any) -> bytes:
     """
     if not isinstance(encoded, str) or not encoded:
         raise StatusListError("encodedList must be a non-empty string")
-    if not encoded.startswith(MULTIBASE_BASE64URL_PREFIX):
-        raise StatusListError(
-            f"encodedList must use multibase prefix {MULTIBASE_BASE64URL_PREFIX!r} (base64url)"
-        )
-    payload = encoded[1:]
-    if _B64URL_RE.fullmatch(payload) is None or len(payload) % 4 == 1:
-        raise StatusListError("encodedList is not base64url without padding")
-    try:
-        compressed = base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4))
-    except (binascii.Error, ValueError) as exc:
-        raise StatusListError("encodedList is not base64url without padding") from exc
-    if base64.urlsafe_b64encode(compressed).rstrip(b"=").decode("ascii") != payload:
-        raise StatusListError("encodedList has non-canonical base64url trailing bits")
-
-    inflater = zlib.decompressobj(16 + zlib.MAX_WBITS)  # gzip wrapper only
-    try:
-        bits = inflater.decompress(compressed, MAX_DECODED_BITSTRING_BYTES + 1)
-    except zlib.error as exc:
-        raise StatusListError("encodedList is not a valid gzip member") from exc
-    if len(bits) > MAX_DECODED_BITSTRING_BYTES or inflater.unconsumed_tail:
-        raise StatusListError(
-            f"decoded bitstring is larger than {MAX_DECODED_BITSTRING_BYTES} bytes"
-        )
-    if not inflater.eof:
-        raise StatusListError("encodedList gzip member is truncated")
-    if inflater.unused_data:
-        raise StatusListError("encodedList has data after its gzip member")
-
-    if len(bits) * 8 < DEFAULT_BITSTRING_LENGTH:
-        raise StatusListError(
-            f"decoded bitstring length {len(bits) * 8} is below the protocol minimum "
-            f"({DEFAULT_BITSTRING_LENGTH})"
-        )
-    return bits
+    return base64.b64decode(_rules({"op": "decode", "encodedList": encoded})["bits"])
 
 
 # --------------------------------------------------------------------------- #
@@ -830,26 +776,71 @@ def _check_list(
     now: datetime,
     clock_skew_seconds: Union[int, float],
 ) -> None:
-    from vouch._limits import too_deep
+    """The core's checks of one fetched list (issuer, window, every proof,
+    type, subject, purpose, size and encodedList), with the keys the resolver
+    gives for the proofs' verification methods. Raises _Unavailable."""
+    from vouch import _corecall
 
     if not isinstance(lst, dict):
         raise _Unavailable("status list is not a JSON object")
-    if too_deep(lst):
-        raise _Unavailable("status list is nested too deeply")
-    if _issuer_id(lst.get("issuer")) != issuer:
-        raise _Unavailable("status list issuer is not the credential issuer")
-    for bound in ("validFrom", "validUntil"):
-        if bound in lst and lst[bound] is None:
-            raise _Unavailable("status list validity window is malformed")
     try:
-        state = timefmt.window_state(
-            now, lst.get("validFrom"), lst.get("validUntil"), clock_skew_seconds
-        )
-    except timefmt.ProtocolTimeError as exc:
-        raise _Unavailable("status list validity window is malformed") from exc
-    if state != "ok":
-        raise _Unavailable(f"status list is {state.replace('_', ' ')}")
-    _check_list_proof(lst, issuer, key_resolver, now, clock_skew_seconds)
+        needed = _corecall.call("status_list_rules", {"op": "keysNeeded", "list": lst})
+    except (_corecall.CoreError, TypeError, ValueError, RecursionError) as exc:
+        raise _Unavailable("status list is not a JSON object") from exc
+    ed: Optional[bytes] = None
+    ml: Optional[bytes] = None
+    missing = False
+    for proof in needed["proofs"]:
+        vm = proof["verificationMethod"]
+        if vm.split("#", 1)[0] != issuer:
+            continue  # the core refuses it as not the issuer's
+        suite = proof["cryptosuite"]
+        try:
+            key = key_resolver(issuer, vm)
+        except Exception:  # noqa: BLE001 - a failed lookup is "no key"
+            key = None
+        from vouch.crypto import data_integrity_hybrid as hybrid
+
+        if suite == hybrid.CRYPTOSUITE_MLDSA44:
+            raw = _coerce_mldsa44(key)
+            if raw is None:
+                missing = True
+            elif ml is None:
+                ml = raw
+        else:
+            pk = _coerce_ed25519(key)
+            if pk is None:
+                missing = True
+            elif ed is None:
+                from vouch.crypto.ed25519_check import raw_public_key
+
+                ed = raw_public_key(pk)
+    request = {
+        "op": "validate",
+        "list": lst,
+        "issuer": issuer,
+        "now": _time_text(now),
+        "clockSkewSeconds": clock_skew_seconds,
+        "ed25519Key": None if ed is None else base64.b64encode(ed).decode("ascii"),
+        "mldsa44Key": None if ml is None else base64.b64encode(ml).decode("ascii"),
+    }
+    try:
+        res = _corecall.call("status_list_rules", request)
+    except (_corecall.CoreError, TypeError, ValueError, RecursionError) as exc:
+        raise _Unavailable(_corecall.message(exc)) from None
+    if res["ok"]:
+        return
+    reason = res["reason"]
+    if missing and reason == "status list signature does not verify":
+        reason = "no key to check the status list signature with"
+    raise _Unavailable(reason)
+
+
+def _time_text(moment: datetime) -> str:
+    """A protocol time for the core, to the microsecond."""
+    whole = timefmt.format_protocol_time(moment)
+    micro = timefmt.require_aware(moment).microsecond
+    return f"{whole[:-1]}.{micro:06d}Z" if micro else whole
 
 
 def verify_status_list_signature(

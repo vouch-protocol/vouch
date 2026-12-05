@@ -188,8 +188,8 @@ def test_cloud_key_without_a_did_signs_as_its_did_key():
     did = provider.get_did()
     assert did.startswith("did:key:z6Mk")
     credential = provider.signer().sign(action="read", target="t", resource="https://x/y")
-    # The module-level verify resolves the did:key and checks the proof.
-    ok, _ = verify(credential)
+    # The module-level verify resolves the named did:key and checks the proof.
+    ok, _ = verify(credential, trusted_roots=[did])
     assert ok
     credential["proof"]["proofValue"] = "z" + "1" * 80
     assert not verify(credential)[0]
@@ -300,7 +300,7 @@ def test_local_file_backend_reads_a_bare_jwk(tmp_path):
     path.write_text(keys.private_key_jwk)
     provider = RotatingKeyProvider(backend="local-file", key_id=str(path))
     credential = provider.get_signer().sign(action="read", target="t", resource="https://x/y")
-    ok, passport = verify(credential)
+    ok, passport = verify(credential, trusted_roots=[credential["issuer"]])
     assert ok and passport.issuer.startswith("did:key:")
 
 
@@ -381,7 +381,8 @@ def test_private_jwk_without_x_is_read(tmp_path):
     path = tmp_path / "agent.jwk"
     path.write_text(json.dumps(data))
     provider = RotatingKeyProvider(backend="local-file", key_id=str(path))
-    assert verify(provider.get_signer().sign(action="r", target="t", resource="https://x/y"))[0]
+    credential = provider.get_signer().sign(action="r", target="t", resource="https://x/y")
+    assert verify(credential, trusted_roots=[credential["issuer"]])[0]
     path.write_text(json.dumps({**data, "d": "AAAA"}))
     with pytest.raises(ValueError, match="32-byte"):
         RotatingKeyProvider(backend="local-file", key_id=str(path))

@@ -42,7 +42,7 @@ from vouch.profiles.reasoning.caveats import (
     value_ceiling,
     verify_capability,
 )
-from vouch.signer import Signer, _is_sub_resource
+from vouch.signer import Signer
 from vouch.verifier import verify_delegation_chain
 
 T = datetime(2026, 11, 10, 0, 0, tzinfo=timezone.utc)
@@ -97,11 +97,6 @@ RESOURCE_TABLE = [
 @pytest.mark.parametrize("child,parent,expected", RESOURCE_TABLE)
 def test_resource_rule(child, parent, expected):
     assert resource_within(child, parent) is expected
-
-
-@pytest.mark.parametrize("child,parent,expected", RESOURCE_TABLE)
-def test_signer_uses_the_verifier_resource_rule(child, parent, expected):
-    assert _is_sub_resource(child, parent) is expected
 
 
 def test_resource_is_unsafe_reads_only_the_path_for_dot_segments():
@@ -281,9 +276,11 @@ def _link(i, s, **extra):
 
 
 def test_validate_chain_python_api_refuses_bad_options():
-    chain = [_link("r", "a")]
+    chain = [_link("did:example:r", "a")]
     assert validate_chain(chain, now_iso=NOW_ISO)["valid"] is True
-    assert validate_chain(chain, now_iso=NOW_ISO, trusted_roots=("r",))["valid"] is True
+    assert validate_chain(chain, now_iso=NOW_ISO, trusted_roots=("did:example:r",))["valid"] is True
+    # A root is a DID or a domain name: a bare label names no one.
+    assert validate_chain(chain, now_iso=NOW_ISO, trusted_roots=("r",))["valid"] is False
     for kwargs in (
         {"clock_skew_seconds": True},
         {"clock_skew_seconds": 121},

@@ -8,6 +8,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 )
 
 func TestVerifyCredentialAcceptsProofSet(t *testing.T) {
@@ -125,8 +127,9 @@ func TestVerifyCredentialClassicalUnaffected(t *testing.T) {
 	}
 }
 
-// The pre-alignment composite proof also verifies through the generic path.
-func TestVerifyProofAcceptsCompositeProof(t *testing.T) {
+// A valid composite proof is refused through the generic path and by the
+// full verifier, with the ML-DSA-44 key or without it.
+func TestVerifyProofRefusesCompositeProof(t *testing.T) {
 	s := newTestSigner(t, "")
 	cred, err := BuildVouchCredential(BuildVouchCredentialOptions{
 		IssuerDID:    s.DID(),
@@ -136,25 +139,23 @@ func TestVerifyProofAcceptsCompositeProof(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	proof, err := BuildHybridDataIntegrityProof(cred, BuildHybridProofOptions{
-		Ed25519PrivateKey:  s.ed25519Private,
-		MLDSA44PrivateKey:  s.mldsa44Private,
-		VerificationMethod: s.VerificationMethodID(),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	cred["proof"] = proofToMap(proof)
+	cred["proof"] = buildCompositeProofForTest(t, cred, s.ed25519Private, s.mldsa44Private, s.VerificationMethodID())
 
-	ok, err := VerifyProof(cred, s.PublicKeyEd25519(), s.PublicKeyMLDSA44())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !ok {
-		t.Fatal("expected the composite proof to verify through the generic path")
-	}
-
-	if _, err := VerifyProof(cred, s.PublicKeyEd25519(), nil); !errors.Is(err, ErrMissingMLDSA44Key) {
-		t.Fatalf("expected ErrMissingMLDSA44Key, got %v", err)
+	for _, ml := range []*mldsa44.PublicKey{s.PublicKeyMLDSA44(), nil} {
+		ok, err := VerifyProof(cred, s.PublicKeyEd25519(), ml)
+		if ok || !errors.Is(err, ErrUnsupportedCryptosuite) {
+			t.Fatalf("VerifyProof: ok=%v err=%v", ok, err)
+		}
+		opts := []VerifyOption{WithPublicKey(s.PublicKeyEd25519()), WithoutReplayStore()}
+		if ml != nil {
+			opts = append(opts, WithMLDSA44PublicKey(ml))
+		}
+		valid, _, reason, err := VerifyWithReason(cred, opts...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if valid || reason != ReasonUnsupportedCryptosuite {
+			t.Fatalf("VerifyWithReason: valid=%v reason=%q", valid, reason)
+		}
 	}
 }

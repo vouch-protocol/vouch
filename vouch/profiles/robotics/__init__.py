@@ -265,7 +265,6 @@ from vouch.profiles.robotics.conformance import (
 )
 from vouch.profiles.robotics.pq import (
     CLASSICAL_CRYPTOSUITE,
-    HYBRID_CRYPTOSUITE,
     POST_QUANTUM_CRYPTOSUITE,
     is_pq,
     migrate_to_pq,
@@ -278,6 +277,12 @@ from vouch.profiles.robotics.embodiment import (
     check_no_fork,
     verify_continuity_chain,
     verify_embodiment,
+)
+from vouch.profiles.robotics.segments import (
+    ForkSegmentChecker,
+    LogSegmentVerifier,
+    check_no_fork_stream,
+    verify_log_stream,
 )
 from vouch.profiles.robotics.custody import (
     build_release,
@@ -575,7 +580,6 @@ __all__ = [
     # post-quantum (proof-set signing + backward-compatible verification)
     "CLASSICAL_CRYPTOSUITE",
     "POST_QUANTUM_CRYPTOSUITE",
-    "HYBRID_CRYPTOSUITE",
     "sign_pq",
     "is_pq",
     "verify_pq",
@@ -586,6 +590,11 @@ __all__ = [
     "verify_embodiment",
     "verify_continuity_chain",
     "check_no_fork",
+    # long logs and histories, one segment at a time
+    "LogSegmentVerifier",
+    "ForkSegmentChecker",
+    "verify_log_stream",
+    "check_no_fork_stream",
     # custody handoff (physical task/object across human and robot actors)
     "build_release",
     "build_handoff",

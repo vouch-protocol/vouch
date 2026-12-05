@@ -54,6 +54,16 @@ class Agent:
     ``keypair`` raise unless the Agent was created with ``allow_key_export=True``,
     so an end user does not accidentally pass the raw key around. Signing always
     works regardless, through :meth:`sign`.
+
+    Example:
+      ```python
+      from vouch import Agent
+
+      agent = Agent(persist=False)  # a did:key identity, kept in memory only
+      credential = agent.sign(action="read", target="reports-api", resource="reports/q3")
+      ok, passport = agent.verify(credential)
+      print(ok, passport.iss == agent.did)  # True True
+      ```
     """
 
     def __init__(
@@ -215,10 +225,12 @@ class Agent:
 
     @property
     def did(self) -> str:
+        """This agent's DID."""
         return self._keypair.did or ""
 
     @property
     def public_key_jwk(self) -> str:
+        """This agent's Ed25519 public key, as a JWK in JSON text."""
         return self._keypair.public_key_jwk
 
     @property
@@ -249,6 +261,7 @@ class Agent:
 
     @property
     def signer(self) -> Signer:
+        """The Signer behind this agent, for the functions that take one."""
         return self._signer
 
     # -- signing --------------------------------------------------------------

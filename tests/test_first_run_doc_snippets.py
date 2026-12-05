@@ -13,7 +13,9 @@ and has to print what the page says it prints:
 
 from __future__ import annotations
 
+import json
 import os
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -118,3 +120,144 @@ def test_a_revoked_device_is_refused_offline(tmp_path):
 
 def test_a_revoked_credential_is_refused_offline(tmp_path):
     assert _run(_python_block(_help_text(), STATUS_LIST), tmp_path) == ["True", "False revoked"]
+
+
+# ---------------------------------------------------------------------------
+# The developer reference (website/src/app/reference): its examples run too
+# ---------------------------------------------------------------------------
+
+REFERENCE_DATA = REPO / "website" / "src" / "app" / "reference" / "_data"
+
+
+def _python_api_examples():
+    """(name, code) for the Example: block of every name in vouch.__all__."""
+    import inspect
+    import re
+
+    import vouch
+
+    fence = re.compile(r"^\s*Examples?:\s*\n\s*```python\n(.*?)\n\s*```", re.S | re.M)
+    out = []
+    for name in vouch.__all__:
+        obj = getattr(vouch, name, None)
+        if not (inspect.isclass(obj) or inspect.isfunction(obj)):
+            continue
+        for i, m in enumerate(fence.finditer(inspect.getdoc(obj) or "")):
+            lines = m.group(1).split("\n")
+            indent = min((len(ln) - len(ln.lstrip()) for ln in lines if ln.strip()), default=0)
+            out.append((f"{name}-{i}", "\n".join(ln[indent:] for ln in lines) + "\n"))
+    return out
+
+
+@pytest.mark.parametrize("name, code", _python_api_examples())
+def test_every_python_api_example_runs(name, code, tmp_path):
+    _run(code, tmp_path)
+
+
+def test_every_policy_example_loads_and_every_wrong_value_gives_its_refusal():
+    import json
+
+    from vouch.exceptions import PolicyError
+    from vouch.policy import Policy
+
+    if not REFERENCE_DATA.exists():
+        pytest.skip("website sources are not part of this checkout")
+    data = json.loads((REFERENCE_DATA / "policy.json").read_text())
+    for key in data["keys"]:
+        if "snippet" in key:
+            Policy.from_dict(key["snippet"], env={})  # raises if the example is wrong
+    # The refusals were read from the loader; one per kind still comes back.
+    with pytest.raises(PolicyError, match="must be a duration"):
+        Policy.from_dict({"version": 1, "credential": {"maxLifetime": "10"}}, env={})
+
+
+def test_every_runnable_cli_example_runs_in_order(tmp_path):
+    from vouch.cli._examples import EXAMPLES
+
+    home = tmp_path / "home"
+    work = tmp_path / "work"
+    shims = tmp_path / "bin"
+    for folder in (home, work, shims):
+        folder.mkdir()
+    shim = shims / "vouch"
+    shim.write_text(f'#!/bin/sh\nexec "{sys.executable}" -m vouch.cli "$@"\n')
+    shim.chmod(0o755)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("VOUCH_")}
+    env.update(
+        HOME=str(home),
+        USERPROFILE=str(home),
+        PYTHONPATH=str(REPO),
+        PATH=f"{shims}{os.pathsep}{env.get('PATH', '')}",
+    )
+    if sys.platform == "win32":
+        pytest.skip("the examples are POSIX shell lines")
+    ran = 0
+    for examples in EXAMPLES.values():
+        for example in examples:
+            if not example.runs:
+                continue
+            result = subprocess.run(
+                ["/bin/sh", "-c", example.command],
+                cwd=work,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=120,
+                stdin=subprocess.DEVNULL,
+            )
+            assert result.returncode == 0, f"{example.command}\n{result.stdout}{result.stderr}"
+            ran += 1
+    assert ran >= 20
+
+
+def test_the_documented_delegate_example_works_end_to_end(tmp_path):
+    """The grant from the `vouch delegate` example lets the delegatee act on
+    reports/q3, and only on what sits under reports."""
+    from vouch.cli._examples import EXAMPLES
+
+    if sys.platform == "win32":
+        pytest.skip("the examples are POSIX shell lines")
+    (example,) = EXAMPLES["delegate"]
+    env = {k: v for k, v in os.environ.items() if not k.startswith("VOUCH_")}
+    env["PYTHONPATH"] = str(REPO)
+
+    def vouch(home, *args):
+        run_env = dict(env, HOME=str(home), USERPROFILE=str(home))
+        return subprocess.run(
+            [sys.executable, "-m", "vouch.cli", *args],
+            cwd=tmp_path,
+            env=run_env,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            stdin=subprocess.DEVNULL,
+        )
+
+    issuer, delegatee = tmp_path / "issuer", tmp_path / "delegatee"
+    for home in (issuer, delegatee):
+        home.mkdir()
+        assert vouch(home, "init", "--yes").returncode == 0
+    issuer_did = vouch(issuer, "whoami").stdout.strip()
+    delegatee_did = vouch(delegatee, "whoami").stdout.strip()
+
+    # The documented command line, with the delegatee's DID in place of the sample one.
+    argv = shlex.split(example.command)
+    assert argv[0] == "vouch"
+    argv[argv.index("--to") + 1] = delegatee_did
+    granted = vouch(issuer, *argv[1:])
+    assert granted.returncode == 0, granted.stderr
+    assert "reports/q3" in example.says
+
+    intent = {"action": "read", "target": "svc", "resource": "reports/q3"}
+    signed = vouch(delegatee, "sign", json.dumps(intent), "--json", "--parent", "grant.json")
+    assert signed.returncode == 0, signed.stderr
+    (tmp_path / "cred.json").write_text(signed.stdout)
+    checked = vouch(delegatee, "verify", "cred.json", "--trust", issuer_did)
+    assert checked.returncode == 0, checked.stdout + checked.stderr
+    assert "VALID" in checked.stdout
+
+    # Outside the grant, and a name that only shares the prefix, are refused.
+    for resource in ("secrets/keys", "reportsX/q3", "reports/../secrets"):
+        outside = dict(intent, resource=resource)
+        refused = vouch(delegatee, "sign", json.dumps(outside), "--json", "--parent", "grant.json")
+        assert refused.returncode != 0, resource

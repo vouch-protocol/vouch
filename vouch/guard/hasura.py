@@ -50,10 +50,9 @@ class RoleMapping:
         role. Exact DIDs only, never a subdomain or path.
       org_prefix_roles: a DID prefix the operator writes (whole labels: a
         missing trailing ":" is added) to a role.
-      admin_threshold, writer_threshold, reader_threshold: reputation bands.
-        A reputation score is the issuer's own claim, so it only gives a role
-        to an issuer listed in ``trust.issuers`` or ``trust.keys``.
-      default_role: the role otherwise.
+      default_role: the role otherwise (least privilege). A credential's
+        ``reputationScore`` is the issuer's own claim, so it never picks a
+        role: every role comes from this mapping, which the operator writes.
       delegated_role: the role of any issuer acting through a delegation
         chain (checked before the organisation roles, so an organisation role
         never widens it).
@@ -62,9 +61,6 @@ class RoleMapping:
     did_roles: Dict[str, str] = field(default_factory=dict)
     org_roles: Dict[str, str] = field(default_factory=dict)
     org_prefix_roles: Dict[str, str] = field(default_factory=dict)
-    admin_threshold: int = 80
-    writer_threshold: int = 50
-    reader_threshold: int = 30
     default_role: str = "agent_minimal"
     delegated_role: str = "agent_delegated"
 
@@ -137,9 +133,9 @@ class HasuraWebhook:
         )
 
     def _session_vars(self, passport: Any) -> Dict[str, str]:
+        # The issuer's own reputationScore is not passed on: it is a claim
+        # nothing checks, so no permission rule should read it.
         session = {"X-Hasura-Role": self._role(passport), "X-Hasura-User-Id": passport.iss}
-        if passport.reputation_score is not None:
-            session["X-Hasura-Vouch-Reputation"] = str(passport.reputation_score)
         if passport.delegation_chain:
             session["X-Hasura-Vouch-Delegation-Depth"] = str(len(passport.delegation_chain))
             session["X-Hasura-Vouch-Root-Issuer"] = passport.delegation_chain[0].issuer
@@ -164,18 +160,6 @@ class HasuraWebhook:
             prefix = prefix if prefix.endswith(":") else prefix + ":"
             if prefix.startswith("did:") and issuer.startswith(prefix):
                 return role
-        trust = self.guard.policy.trust
-        if issuer not in trust.issuers and issuer not in trust.keys:
-            return config.default_role
-        reputation = passport.reputation_score
-        if reputation is None:
-            reputation = 50
-        if reputation >= config.admin_threshold:
-            return "agent_admin"
-        if reputation >= config.writer_threshold:
-            return "agent_writer"
-        if reputation >= config.reader_threshold:
-            return "agent_reader"
         return config.default_role
 
 

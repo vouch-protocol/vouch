@@ -241,11 +241,13 @@ proof points at `#key-2`.
 | Verify latency (Python, M2 Mac) | ~250 microseconds | ~5 milliseconds |
 | Total credential size (typical) | ~700 bytes | ~3,200 bytes |
 
-A credential carrying the proof set exceeds typical HTTP header size budgets.
-**Always transmit it in the HTTP request body** with
-`Content-Type: application/vc+vouch` (the prior
-`application/vouch+credential+json` form is retained as a transitional alias for
-backward compatibility).
+A credential carrying the proof set is about 3 KB, and a delegation chain adds
+the grants it carries. **Send it in the `Vouch-Credential` header**, as for any
+credential. A guard accepts a header up to the policy's `credential.maxBytes`
+(256 KiB by default). Many HTTP servers and proxies limit one header to 8 KiB or
+16 KiB, so raise that limit on every server and proxy on the path to fit the
+largest credential you accept. The guards read the credential from the header
+only, not from a request body.
 
 ## Migration path
 
@@ -258,17 +260,115 @@ backward compatibility).
 A credential issued today under the profile remains verifiable through every
 phase of this migration without re-issuance.
 
+## SLH-DSA as a second post-quantum proof
+
+ML-DSA-44 rests on a lattice problem. SLH-DSA rests on SHA-256 alone. If you
+want a proof that does not depend on lattices, add the `slhdsa128-jcs-2024`
+proof. It is the SLH-DSA-SHA2-128s parameter set of FIPS 205, the one the W3C
+Quantum-Resistant Cryptosuites draft names for this cryptosuite.
+
+A proof set is exactly one `eddsa-jcs-2022` proof and one proof of each
+post-quantum suite it carries: the ML-DSA-44 proof, the SLH-DSA proof, or
+both. Every proof in the set must verify, and the Ed25519 proof is always
+there.
+
+| | SLH-DSA-SHA2-128s |
+|---|---|
+| Cryptosuite | `slhdsa128-jcs-2024` |
+| Public key | 32 bytes, in the `#key-3` slot |
+| Multikey | base64url with a leading `u`, multicodec `0x1220` |
+| Signature | 7,856 bytes, proofValue in base64url-nopad multibase (`u`) |
+
+Add the key to a saved identity and publish it:
+
+```bash
+vouch init --domain agent.example.com --add-post-quantum-key --slh-dsa
+vouch did-document --did did:web:agent.example.com --post-quantum
+```
+
+A signer that holds the key adds the third proof on its own. To choose the
+post-quantum proofs by name, pass `suites=` to `sign_hybrid` in Python,
+`postQuantumSuites` to `signHybrid` in TypeScript, or `PostQuantumSuites` in
+Go's `SignOptions`.
+
+A verifier finds the key in the issuer's DID document, or takes it from the
+caller (`slhdsa128_public_key=`, `slhdsa128PublicKey`,
+`WithSLHDSA128PublicKey`). When the DID document publishes an SLH-DSA key for
+assertions, or the caller hands one over, the SLH-DSA proof is required, so it
+cannot be stripped from a credential.
+
+A verifier can also name the suites every credential must carry, with
+`credential.requireSuites` in `vouch-policy.json`:
+
+```json
+{
+  "version": 1,
+  "credential": { "requireSuites": ["eddsa-jcs-2022", "mldsa44-jcs-2024"] }
+}
+```
+
+A credential whose proofs lack one of the named suites is refused with "the
+credential's proofs do not include a required cryptosuite". Leave the setting
+out and nothing changes.
+
+A policy can pin an issuer's post-quantum keys next to its Ed25519 key, in
+`trust.keys`:
+
+```json
+{
+  "version": 1,
+  "trust": {
+    "keys": {
+      "did:web:agent.example.com": {
+        "ed25519": "z6Mk...",
+        "mldsa44": "z...",
+        "slhdsa128": "u..."
+      }
+    }
+  }
+}
+```
+
+A pinned post-quantum key checks that suite's proof, and the issuer's
+credentials, and every grant it issues, must then carry it. An SLH-DSA
+Multikey starts with `u`; the other two start with `z`. Without a policy,
+hand the verifier the key (`slhdsa128_public_key=` in Python,
+`slhdsa128PublicKey` in TypeScript, `WithSLHDSA128PublicKey` in Go) or answer
+it from your own lookup (`slhdsa128_key_resolver=`, `slhdsa128KeyResolver`,
+`WithSLHDSA128KeyResolver`). A key your lookup answers for a DID counts the
+same as a pinned key: that DID's credentials and grants must carry its proof,
+so it cannot be stripped off. A lookup that answers nothing for a DID
+requires nothing of it.
+
+`requireSuites` holds for every grant in a delegation chain as well as for
+the credential. A status list decides revocation for a verifier that
+requires post-quantum proofs only when it carries the ML-DSA-44 proof too.
+
+SLH-DSA runs on the Rust core in every SDK. Robot credentials, fleet chains
+and status lists carry the Ed25519 and ML-DSA-44 pair.
+
 ## Cross-implementation interop
 
-The cross-implementation interop test vector lives at
-[`test-vectors/hybrid-eddsa-mldsa44/vector.json`](../test-vectors/hybrid-eddsa-mldsa44/vector.json).
-A conforming Python, TypeScript, or Go implementation MUST verify the
-included signed credential against the published Ed25519 and ML-DSA-44
-public keys.
+The cross-implementation vectors:
 
-The vector exercises each proof on its own and both together, and includes a
-tamper test confirming both proofs fail when any byte of the canonical form is
-mutated.
+- [`test-vectors/proof-set/vector.json`](../test-vectors/proof-set/vector.json):
+  proof sets of `eddsa-jcs-2022` and `mldsa44-jcs-2024`, with the expected
+  answer for each case.
+- [`test-vectors/proof-set/all-suites.json`](../test-vectors/proof-set/all-suites.json):
+  a credential that carries all three proofs, and what a verifier answers
+  when a key or a proof is missing.
+- [`test-vectors/slhdsa128-jcs-2024/vector.json`](../test-vectors/slhdsa128-jcs-2024/vector.json):
+  SLH-DSA keys, signatures (valid, tampered, wrong key, truncated), Multikeys
+  and credentials, plus the W3C draft's own test vector.
+- [`test-vectors/require-suites/vector.json`](../test-vectors/require-suites/vector.json):
+  the `requireSuites` setting.
+- [`test-vectors/hybrid-eddsa-mldsa44/vector.json`](../test-vectors/hybrid-eddsa-mldsa44/vector.json):
+  a refusal vector. It holds a credential with the earlier composite proof,
+  both signatures valid, and a conforming implementation MUST refuse it.
+
+A conforming Python, TypeScript, Go or Rust implementation gives the expected
+answer for every case. ML-DSA-44 and SLH-DSA signing use fresh randomness, so
+the vectors are checked by verifying, never by comparing signature bytes.
 
 ## References
 
@@ -278,5 +378,7 @@ mutated.
 - [PAD-035: Async Chunked Edge PQ Signatures](./disclosures/PAD-035-async-chunked-edge-pq-signatures.md)
 - [Specification §13: Crypto-Agility and Quantum-Safe Profile](./specs/w3c-cg-report.md#13-crypto-agility-and-quantum-safe-profile)
 - [FIPS 204: Module-Lattice-Based Digital Signature Standard](https://csrc.nist.gov/pubs/fips/204/final)
+- [FIPS 205: Stateless Hash-Based Digital Signature Standard](https://csrc.nist.gov/pubs/fips/205/final)
+- [W3C Quantum-Resistant Cryptosuites (editor's draft)](https://w3c.github.io/vc-di-quantum-resistant/)
 - [NIST CNSA 2.0 announcement](https://www.nsa.gov/Press-Room/News-Highlights/Article/Article/3608111/)
 - [U.S. National Security Memorandum 10 (NSM-10)](https://www.whitehouse.gov/briefing-room/statements-releases/2022/05/04/national-security-memorandum-on-promoting-united-states-leadership-in-quantum-computing-while-mitigating-risks-to-vulnerable-cryptographic-systems/)

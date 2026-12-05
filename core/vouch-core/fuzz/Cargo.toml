@@ -1,0 +1,107 @@
+[package]
+name = "vouch-core-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+description = "cargo-fuzz targets for the Vouch Protocol core's JSON entry points and its C ABI string boundary."
+license = "Apache-2.0"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip", "raw_value"] }
+vouch-core = { path = ".." }
+vouch-core-uniffi = { path = "../../uniffi" }
+
+# Its own workspace, so the core crates' builds never pick it up.
+[workspace]
+members = ["."]
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "verify_decision"
+path = "fuzz_targets/verify_decision.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "inputs_needed"
+path = "fuzz_targets/inputs_needed.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "issuance"
+path = "fuzz_targets/issuance.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "grant_chain"
+path = "fuzz_targets/grant_chain.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "attenuation"
+path = "fuzz_targets/attenuation.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "authority_state"
+path = "fuzz_targets/authority_state.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "session_voucher"
+path = "fuzz_targets/session_voucher.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "lineage"
+path = "fuzz_targets/lineage.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "trusted_roots"
+path = "fuzz_targets/trusted_roots.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "jcs"
+path = "fuzz_targets/jcs.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "robotics_verify"
+path = "fuzz_targets/robotics_verify.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "c_abi"
+path = "fuzz_targets/c_abi.rs"
+test = false
+doc = false
+bench = false

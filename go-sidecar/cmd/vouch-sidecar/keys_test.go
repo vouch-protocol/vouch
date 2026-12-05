@@ -305,7 +305,7 @@ func TestBadInlineKeysAreRefusedWithoutEchoingThem(t *testing.T) {
 		"broken json": `{"id": "did:web:x", "verificationMethod": [`,
 	}
 	for name, value := range cases {
-		_, err := resolveIdentity(keyOptions{did: testDID, inlineKey: value, dev: true, random: rand.Reader, keystoreDir: t.TempDir()})
+		_, err := resolveIdentity(keyOptions{did: testDID, inlineKey: value, random: rand.Reader, keystoreDir: t.TempDir()})
 		if err == nil {
 			t.Fatalf("%s: accepted", name)
 		}
@@ -326,23 +326,23 @@ func TestTwoExplicitKeySourcesAreRefused(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// --dev
+// ephemeral keys (--key ephemeral, VOUCH_KEY=ephemeral)
 // ---------------------------------------------------------------------------
 
-func TestDevModeUsesAFreshRandomKey(t *testing.T) {
+func TestEphemeralKeyIsFreshAndRandom(t *testing.T) {
 	dir := t.TempDir()
 	saveIdentity(t, dir, testDID, seedOf(1))
 
-	first, err := resolveIdentity(keyOptions{did: testDID, dev: true, random: rand.Reader, keystoreDir: dir})
+	first, err := resolveIdentity(keyOptions{did: testDID, ephemeral: true, random: rand.Reader, keystoreDir: dir})
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := resolveIdentity(keyOptions{did: testDID, dev: true, random: rand.Reader, keystoreDir: dir})
+	second, err := resolveIdentity(keyOptions{did: testDID, ephemeral: true, random: rand.Reader, keystoreDir: dir})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if first.source != keyEphemeral || bytes.Equal(first.seed, second.seed) {
-		t.Fatal("--dev should give a different key on every run")
+		t.Fatal("an ephemeral key should be different on every run")
 	}
 
 	counting := make([]byte, ed25519.SeedSize)
@@ -352,25 +352,14 @@ func TestDevModeUsesAFreshRandomKey(t *testing.T) {
 	for _, seed := range [][]byte{first.seed, second.seed} {
 		if len(seed) != ed25519.SeedSize || bytes.Equal(seed, counting) ||
 			bytes.Equal(seed, make([]byte, ed25519.SeedSize)) || bytes.Equal(seed, seedOf(1)) {
-			t.Fatal("--dev key is fixed, guessable, or the saved identity's key")
+			t.Fatal("the ephemeral key is fixed, guessable, or the saved identity's key")
 		}
 	}
 }
 
-func TestDevModeNeedsADIDAndRealRandomness(t *testing.T) {
-	if _, err := resolveIdentity(keyOptions{dev: true, random: rand.Reader}); err == nil {
-		t.Fatal("--dev without --did should be refused")
-	}
-	if _, err := resolveIdentity(keyOptions{did: testDID, dev: true, random: strings.NewReader("too short")}); err == nil {
+func TestEphemeralKeyNeedsRealRandomness(t *testing.T) {
+	if _, err := resolveIdentity(keyOptions{did: testDID, ephemeral: true, random: strings.NewReader("too short")}); err == nil {
 		t.Fatal("a short random source must not yield a key")
-	}
-}
-
-func TestAConfiguredKeyWinsOverDevMode(t *testing.T) {
-	want := seedOf(0x5A)
-	id, err := resolveIdentity(keyOptions{did: testDID, inlineKey: secretMultikey(t, want), dev: true, random: rand.Reader})
-	if err != nil || id.source != keyFromEnv || !bytes.Equal(id.seed, want) {
-		t.Fatalf("got %x from %q, err %v", id.seed, id.source, err)
 	}
 }
 
@@ -514,10 +503,13 @@ func TestStartupWithoutAKeyExitsNonZero(t *testing.T) {
 func TestStartupRefusesBadSettings(t *testing.T) {
 	home := t.TempDir()
 	cases := map[string][]string{
-		"exposed without a token": {"--did", testDID, "--dev", "--host", "0.0.0.0", "--port", "0"},
-		"bad tracing address":     {"--did", testDID, "--dev", "--otel-endpoint", "collector:4318", "--port", "0"},
-		"policy does not exist":   {"--did", testDID, "--dev", "--policy", filepath.Join(home, "missing.json"), "--port", "0"},
-		"removed flag":            {"--did", testDID, "--dev", "--allowlist", filepath.Join(home, "x.json"), "--port", "0"},
+		"exposed without a token": {"--did", testDID, "--key", "ephemeral", "--host", "0.0.0.0", "--port", "0"},
+		"bad tracing address":     {"--did", testDID, "--key", "ephemeral", "--otel-endpoint", "collector:4318", "--port", "0"},
+		"policy does not exist":   {"--did", testDID, "--key", "ephemeral", "--policy", filepath.Join(home, "missing.json"), "--port", "0"},
+		"removed flag":            {"--did", testDID, "--key", "ephemeral", "--allowlist", filepath.Join(home, "x.json"), "--port", "0"},
+		"removed --dev":           {"--did", testDID, "--dev", "--port", "0"},
+		"removed --kms":           {"--kms", "aws:alias/agent", "--port", "0"},
+		"--kms beside a key":      {"--key", "ephemeral", "--did", testDID, "--kms", "aws:alias/agent", "--port", "0"},
 		"bad --key form":          {"--key", "kms:azure:k", "--port", "0"},
 	}
 	for name, args := range cases {
@@ -566,7 +558,7 @@ func TestStartupRefusesAPassphraseForAnUnlockedIdentity(t *testing.T) {
 func TestStartupRefusesRemovedSettingsByName(t *testing.T) {
 	home := t.TempDir()
 	for _, old := range removedEnv {
-		out, err := runMainWithEnv(t, home, []string{old.name + "=something secret"}, "--did", testDID, "--dev", "--port", "0")
+		out, err := runMainWithEnv(t, home, []string{old.name + "=something secret"}, "--did", testDID, "--key", "ephemeral", "--port", "0")
 		var exit *exec.ExitError
 		if !errors.As(err, &exit) || exit.ExitCode() <= 0 || strings.Contains(out, "listening") {
 			t.Fatalf("%s: should stop the start: %v %s", old.name, err, out)
@@ -581,7 +573,7 @@ func TestStartupRefusesRemovedSettingsByName(t *testing.T) {
 // Without a policy file the sidecar does not start, and says so in one line.
 func TestStartupWithoutAPolicyFileExitsNonZero(t *testing.T) {
 	home := t.TempDir()
-	out, err := runMainWithEnv(t, home, []string{policyEnv + "="}, "--did", testDID, "--dev", "--port", "0")
+	out, err := runMainWithEnv(t, home, []string{policyEnv + "="}, "--did", testDID, "--key", "ephemeral", "--port", "0")
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) || exit.ExitCode() <= 0 || strings.Contains(out, "listening") {
 		t.Fatalf("startup without a policy should exit non-zero; err=%v output=%s", err, out)
@@ -598,7 +590,7 @@ func TestStartupWithoutAPolicyFileExitsNonZero(t *testing.T) {
 func TestStartupRefusesAPolicyWithoutRulesForItsDID(t *testing.T) {
 	home := t.TempDir()
 	path := writePolicy(t, `{"version": 1, "rules": [{"did": "did:web:someone-else.example", "allow": [{"action": "a", "target": "t", "resource": "**"}]}]}`)
-	out, err := runMainWithEnv(t, home, []string{policyEnv + "=" + path}, "--did", testDID, "--dev", "--port", "0")
+	out, err := runMainWithEnv(t, home, []string{policyEnv + "=" + path}, "--did", testDID, "--key", "ephemeral", "--port", "0")
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) || exit.ExitCode() <= 0 || !strings.Contains(out, "the signer has no rules for its own DID "+testDID) {
 		t.Fatalf("a policy without rules for the sidecar should stop it: %v %s", err, out)
@@ -661,44 +653,45 @@ func TestKeySpecForms(t *testing.T) {
 
 func TestEphemeralKeysTakeTheirDID(t *testing.T) {
 	random := func() io.Reader { return strings.NewReader(strings.Repeat("k", 64)) }
-	id, err := resolveIdentity(keyOptions{dev: true, ephemeral: true, random: random()})
+	id, err := resolveIdentity(keyOptions{ephemeral: true, random: random()})
 	if err != nil || !strings.HasPrefix(id.did, "did:key:z6Mk") || id.source != keyEphemeral {
 		t.Fatalf("plain ephemeral: %s %v", id.did, err)
 	}
-	id, err = resolveIdentity(keyOptions{dev: true, ephemeral: true, ephemeralDomain: "localhost:8877", random: random()})
+	id, err = resolveIdentity(keyOptions{ephemeral: true, ephemeralDomain: "localhost:8877", random: random()})
 	if err != nil || id.did != "did:web:localhost%3A8877" {
 		t.Fatalf("ephemeral with a domain: %s %v", id.did, err)
 	}
-	id, err = resolveIdentity(keyOptions{dev: true, ephemeral: true, envDID: testDID, random: random()})
+	id, err = resolveIdentity(keyOptions{ephemeral: true, envDID: testDID, random: random()})
 	if err != nil || id.did != testDID {
 		t.Fatalf("ephemeral with VOUCH_DID: %s %v", id.did, err)
 	}
-	if _, err := resolveIdentity(keyOptions{dev: true, ephemeral: true, ephemeralDomain: "a.example", did: testDID, random: random()}); err == nil {
+	if _, err := resolveIdentity(keyOptions{ephemeral: true, ephemeralDomain: "a.example", did: testDID, random: random()}); err == nil {
 		t.Fatal("ephemeral:<domain> with another --did must be refused")
 	}
 }
 
 func TestKeySettingsFoldKMSAndEphemeral(t *testing.T) {
-	kms, dev := "", false
-	if _, err := keySettings("", "kms:aws:alias/a", &kms, &dev); err != nil || kms != "aws:alias/a" {
-		t.Fatalf("kms: %q %v", kms, err)
+	if got, err := keySettings("", "kms:aws:alias/a"); err != nil || got.kms != "aws:alias/a" || got.ephemeral {
+		t.Fatalf("kms: %+v %v", got, err)
 	}
-	kms, dev = "aws:other", false
-	if _, err := keySettings("", "kms:aws:alias/a", &kms, &dev); err == nil {
-		t.Fatal("--kms and VOUCH_KEY=kms: together must be refused")
+	if got, err := keySettings("kms:gcp:projects/p/x", ""); err != nil || got.kms != "gcp:projects/p/x" {
+		t.Fatalf("--key kms: %+v %v", got, err)
 	}
-	kms, dev = "", false
-	got, err := keySettings("", "ephemeral:a.example", &kms, &dev)
-	if err != nil || !dev || !got.ephemeral || got.ephemeralDomain != "a.example" {
+	got, err := keySettings("", "ephemeral:a.example")
+	if err != nil || got.kms != "" || !got.ephemeral || got.ephemeralDomain != "a.example" {
 		t.Fatalf("ephemeral: %+v %v", got, err)
 	}
-	kms, dev = "", true
-	if _, err := keySettings("ephemeral", "", &kms, &dev); err == nil {
-		t.Fatal("--dev with --key ephemeral must be refused as a repeat")
+	if got, err := keySettings("ephemeral", ""); err != nil || !got.ephemeral || got.ephemeralDomain != "" {
+		t.Fatalf("--key ephemeral: %+v %v", got, err)
 	}
-	kms, dev = "", false
-	if got, err := keySettings("keyring:did:web:a.example", "/somewhere/else.json", &kms, &dev); err != nil || got.path != "keyring:did:web:a.example" {
+	if got, err := keySettings("keyring:did:web:a.example", "/somewhere/else.json"); err != nil || got.path != "keyring:did:web:a.example" {
 		t.Fatalf("--key wins: %+v %v", got, err)
+	}
+	if got, err := keySettings("ephemeral", "kms:aws:alias/a"); err != nil || got.kms != "" || !got.ephemeral {
+		t.Fatalf("--key wins over a kms: VOUCH_KEY: %+v %v", got, err)
+	}
+	if got, err := keySettings("", ""); err != nil || got != (keyChoice{}) {
+		t.Fatalf("nothing set: %+v %v", got, err)
 	}
 }
 
@@ -709,4 +702,62 @@ func multikeyFile(t *testing.T, did string, seed []byte) []byte {
 		t.Fatal(err)
 	}
 	return raw
+}
+
+// --dev and --kms are gone: VOUCH_KEY (or --key) says ephemeral or kms:...
+// The help lists one way to name each key source, and says -s is not
+// available.
+func TestRemovedKeyFlagsAreUnknownAndLeftOutOfTheHelp(t *testing.T) {
+	home := t.TempDir()
+	for _, flagName := range []string{"dev", "kms"} {
+		args := []string{"--did", testDID, "--" + flagName, "--port", "0"}
+		if flagName == "kms" {
+			args = []string{"--kms", "aws:alias/agent", "--port", "0"}
+		}
+		out, err := runMain(t, home, args...)
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() <= 0 || strings.Contains(out, "listening") {
+			t.Fatalf("--%s: should stop the start: %v %s", flagName, err, out)
+		}
+		if !strings.Contains(out, "flag provided but not defined: -"+flagName) {
+			t.Fatalf("--%s: the refusal should name the flag: %s", flagName, out)
+		}
+	}
+	out, _ := runMain(t, home, "-h")
+	for _, gone := range []string{"  -dev", "  -kms"} {
+		if strings.Contains(out, gone) {
+			t.Fatalf("the help still lists %q: %s", strings.TrimSpace(gone), out)
+		}
+	}
+	for _, kept := range []string{"  -key file", "kms:aws:<key>", "ephemeral[:<domain>]", "  -s\tSensitive mode. Not available in this release", "  -sensitive\n"} {
+		if !strings.Contains(out, kept) {
+			t.Fatalf("the help should list %q: %s", strings.TrimSpace(kept), out)
+		}
+	}
+}
+
+// -s and --sensitive stop the start with one clear line, whatever else is
+// set, and nothing is served.
+func TestSensitiveModeIsAStartupError(t *testing.T) {
+	home := t.TempDir()
+	for _, args := range [][]string{
+		{"-s", "--did", testDID, "--key", "ephemeral", "--port", "0"},
+		{"--sensitive", "--did", testDID, "--key", "ephemeral", "--port", "0"},
+		{"-s=true", "--port", "0"},
+		{"--sensitive", "--key", "kms:aws:alias/agent", "--port", "0"},
+	} {
+		out, err := runMain(t, home, args...)
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() <= 0 || strings.Contains(out, "listening") {
+			t.Fatalf("%v: should stop the start: %v %s", args, err, out)
+		}
+		if !strings.Contains(out, "vouch-sidecar: sensitive mode is not available in this release") {
+			t.Fatalf("%v: the refusal should say sensitive mode is not available: %s", args, out)
+		}
+	}
+	// -s=false is the default and starts as usual (checked up to the key).
+	out, _ := runMain(t, home, "-s=false", "--did", testDID, "--port", "0")
+	if strings.Contains(out, "sensitive mode is not available") {
+		t.Fatalf("-s=false should not be refused: %s", out)
+	}
 }

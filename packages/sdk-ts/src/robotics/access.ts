@@ -22,18 +22,24 @@
 import * as crypto from 'crypto';
 
 import type { Signer } from '../signer';
-import { VC_CONTEXT_V2, VOUCH_CONTEXT_V1 } from '../vc';
 
 import { RoboticsError } from './identity';
-import { type Keys, noKeySource, nowNs, selfAttested, timeNs, verifyBound, verifyRoboticsCredential } from './verify';
-import { lifetimeMs } from '../lifetime';
+import { coreMessage } from '../core';
+import {
+  defined,
+  isoSeconds,
+  keyArgs,
+  nowArg,
+  rcall,
+  rverify,
+  signedBuild,
+  untilOf,
+  wrapAs,
+} from './core-bridge';
+import { type Keys, PinnedIssuer, issuerSet, noKeySource } from './verify';
 
 export const ACCESS_GRANT_TYPE = 'InfrastructureAccessGrant';
 export const ACCESS_REQUEST_TYPE = 'InfrastructureAccessRequest';
-
-function iso(d: Date): string {
-  return d.toISOString().replace(/\.\d{3}Z$/, 'Z');
-}
 
 // ---------------------------------------------------------------------------
 // Access grant (operator -> robot)
@@ -48,65 +54,55 @@ export interface BuildAccessGrantOptions {
   grantedAt?: Date;
 }
 
-/**
- * Build a signed access grant: the infrastructure operator grants `robotDid`
- * permission to perform `operations` on `resource` (optionally within `zone`)
- * for `validSeconds`. Signed by the operator.
- */
+/** Build a signed AccessGrant from an operator for a robot (laid out by the core). */
 export async function buildAccessGrant(
   operatorSigner: Signer,
   opts: BuildAccessGrantOptions
 ): Promise<Record<string, unknown>> {
-  if (!opts.robotDid || !opts.resource) {
-    throw new RoboticsError('robotDid and resource are required');
-  }
-  if (!opts.operations || opts.operations.length === 0) {
-    throw new RoboticsError('operations must be a non-empty list');
-  }
   const issued = opts.grantedAt ?? new Date();
-  const subject: Record<string, unknown> = {
-    id: opts.robotDid,
-    resource: opts.resource,
-    operations: [...opts.operations],
-  };
-  if (opts.zone !== undefined) {
-    subject.zone = opts.zone;
-  }
-
-  const credential: Record<string, unknown> = {
-    '@context': [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-    type: ['VerifiableCredential', ACCESS_GRANT_TYPE],
-    issuer: operatorSigner.getDid(),
-    validFrom: iso(issued),
-    validUntil: iso(new Date(issued.getTime() + lifetimeMs(opts.validSeconds))),
-    credentialSubject: subject,
-  };
-  return operatorSigner.attachProof(credential);
+  return signedBuild(
+    'build_access_grant',
+    operatorSigner,
+    {
+      params: defined({
+        operatorDid: operatorSigner.getDid(),
+        robotDid: opts.robotDid,
+        resource: opts.resource,
+        operations: opts.operations,
+        zone: opts.zone,
+        grantedAt: isoSeconds(issued),
+        validUntil: untilOf(issued, opts.validSeconds),
+      }),
+    },
+    wrapAs(RoboticsError)
+  );
 }
 
 /**
- * Verify an access grant: the proof bound to the operator as issuer, both
- * window bounds present and current at `now`, a non-empty resource and a
- * non-empty list of string operations. Returns { ok, subject }.
+ * Verify an AccessGrant: the proof bound to the operator, both bounds present
+ * and `now` inside them, a resource and a non-empty list of operations, and
+ * the operator in `trustedOperators` when given. The rules run in the core.
  */
 export function verifyAccessGrant(
   grant: Record<string, unknown>,
   operatorKeys: Keys,
   opts: { now?: Date | string; trustedOperators?: Set<string> } = {}
 ): { ok: boolean; subject?: Record<string, unknown> } {
-  const r = verifyRoboticsCredential(grant, operatorKeys, ACCESS_GRANT_TYPE, {
-    window: 'required',
-    now: opts.now,
-    trustedIssuers: opts.trustedOperators,
+  const k = keyArgs(grant, operatorKeys);
+  if (!k) return { ok: false };
+  const trusted = trustedList(opts.trustedOperators);
+  if (trusted === null) return { ok: false };
+  const subject = rverify('verify_access_grant', {
+    credential: defined({ grant, operatorDid: k.issuerDid, trustedOperators: trusted, now: nowArg(opts.now) }),
+    operatorPublicKey: k.publicKey,
   });
-  if (!r.ok) return { ok: false };
-  const subject = r.subject;
-  if (typeof subject.resource !== 'string' || !subject.resource) return { ok: false };
-  const ops = subject.operations;
-  if (!Array.isArray(ops) || ops.length === 0 || !ops.every((o) => typeof o === 'string')) {
-    return { ok: false };
-  }
-  return { ok: true, subject };
+  return subject ? { ok: true, subject } : { ok: false };
+}
+
+function trustedList(t: Set<string> | undefined): string[] | undefined | null {
+  if (t === undefined || t === null) return undefined;
+  const set = issuerSet(t);
+  return set === null ? null : [...set];
 }
 
 // ---------------------------------------------------------------------------
@@ -122,32 +118,25 @@ export interface BuildAccessRequestOptions {
   requestedAt?: Date;
 }
 
-/**
- * Build a signed access request: the robot requests to perform `operation` on
- * `resource`. Signed by the robot. The request carries a one-time nonce.
- */
+/** Build a robot's signed AccessRequest with a fresh nonce (laid out by the core). */
 export async function buildAccessRequest(
   robotSigner: Signer,
   opts: BuildAccessRequestOptions
 ): Promise<Record<string, unknown>> {
-  if (!opts.robotDid || !opts.resource || !opts.operation) {
-    throw new RoboticsError('robotDid, resource, and operation are required');
-  }
-  const issued = opts.requestedAt ?? new Date();
-  const subject: Record<string, unknown> = {
-    id: opts.robotDid,
-    resource: opts.resource,
-    operation: opts.operation,
-    nonce: opts.nonce ?? crypto.randomUUID(),
-  };
-  const credential: Record<string, unknown> = {
-    '@context': [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-    type: ['VerifiableCredential', ACCESS_REQUEST_TYPE],
-    issuer: opts.robotDid,
-    validFrom: iso(issued),
-    credentialSubject: subject,
-  };
-  return robotSigner.attachProof(credential);
+  return signedBuild(
+    'build_access_request',
+    robotSigner,
+    {
+      params: {
+        robotDid: opts.robotDid,
+        resource: opts.resource,
+        operation: opts.operation,
+        requestedAt: isoSeconds(opts.requestedAt ?? new Date()),
+        nonce: opts.nonce ?? crypto.randomUUID(),
+      },
+    },
+    wrapAs(RoboticsError)
+  );
 }
 
 /**
@@ -173,13 +162,10 @@ export interface AuthorizeAccessOptions {
 }
 
 /**
- * Decide, offline, whether to allow the requested access. The grant must
- * verify bound to the operator and be in window; the request must verify bound
- * to the robot as issuer (and name it as subject), be no older than the age
- * limit and not from the future, and carry an unseen nonce; the grant and
- * request must name the same robot and resource; and the requested operation
- * must be permitted by the grant. Returns an AuthorizeResult with the reasons
- * for any refusal.
+ * Decide, offline, whether a resource lets a robot in: the grant verifies, the
+ * request is self-signed by the granted robot, fresh, carries an unused nonce,
+ * and matches the grant's robot, resource and operations. On success the
+ * nonce is added to `seenNonces`. The rules run in the core.
  */
 export function authorizeAccess(
   grant: Record<string, unknown>,
@@ -188,53 +174,42 @@ export function authorizeAccess(
   robotKeys: Keys,
   opts: AuthorizeAccessOptions
 ): AuthorizeResult {
-  const reasons: string[] = [];
   if (!opts || !(opts.seenNonces instanceof Set)) {
     throw new RoboticsError('seenNonces is required (replay protection)');
   }
-  const now = nowNs(opts.now);
-  const grantRes = verifyAccessGrant(grant, operatorKeys, {
-    now: opts.now ?? new Date(Number(now / 1_000_000n)),
-    trustedOperators: opts.trustedOperators,
-  });
-  if (!grantRes.ok || grantRes.subject === undefined) {
-    reasons.push('grant invalid or out of window');
-    return { ok: false, reasons };
+  const op = keyArgs(grant, operatorKeys);
+  if (!op) return { ok: false, reasons: ['grant invalid or out of window'] };
+  const granted = (grant?.credentialSubject as Record<string, unknown> | undefined)?.id;
+  const robot =
+    noKeySource(robotKeys) && !(robotKeys instanceof PinnedIssuer)
+      ? { issuerDid: typeof granted === 'string' ? granted : undefined, publicKey: undefined }
+      : keyArgs(request, robotKeys);
+  if (!robot) return { ok: false, reasons: ['request invalid'] };
+  const trusted = trustedList(opts.trustedOperators);
+  if (trusted === null) return { ok: false, reasons: ['grant invalid or out of window'] };
+  const now = nowArg(opts.now);
+  let r: { ok: boolean; reasons: string[]; nonce: string | null };
+  try {
+    r = rcall('authorize_access', {
+      params: defined({
+        grant,
+        request,
+        operatorDid: op.issuerDid,
+        robotDid: robot.issuerDid,
+        seenNonces: [...opts.seenNonces].filter((n) => typeof n === 'string'),
+        trustedOperators: trusted,
+        maxRequestAgeSeconds: opts.maxRequestAgeSeconds,
+        clockSkewSeconds: opts.clockSkewSeconds,
+        now,
+      }),
+      operatorPublicKey: op.publicKey,
+      robotPublicKey: robot.publicKey,
+    });
+  } catch (e) {
+    return { ok: false, reasons: [coreMessage(e)] };
   }
-  const grantSubject = grantRes.subject;
-  // With no robot key, only the robot the verified grant names may sign the request.
-  const granted = grantSubject.id;
-  const req = verifyBound(request, robotKeys, ACCESS_REQUEST_TYPE, 'from_required', opts.now, {
-    issuerDid: typeof granted === 'string' && noKeySource(robotKeys) ? granted : null,
-  });
-  if (!selfAttested(req)) {
-    reasons.push('request invalid');
-    return { ok: false, reasons };
-  }
-  const reqSubject = req.subject;
-  const second = 1_000_000_000n;
-  const skew = BigInt(opts.clockSkewSeconds ?? 30) * second;
-  const maxAge = BigInt(opts.maxRequestAgeSeconds ?? DEFAULT_MAX_REQUEST_AGE_SECONDS) * second;
-  const issued = timeNs(request.validFrom);
-  if (issued === null || issued > now + skew) reasons.push('request is dated in the future');
-  else if (now - issued > maxAge + skew) reasons.push('request is too old');
-  const nonce = reqSubject.nonce;
-  if (typeof nonce !== 'string' || !nonce) reasons.push('request carries no nonce');
-  else if (opts.seenNonces.has(nonce)) reasons.push('request was already used (replay)');
-  if (reasons.length > 0) return { ok: false, reasons };
-
-  if (grantSubject.id !== reqSubject.id) {
-    reasons.push('grant and request name different robots');
-  }
-  if (grantSubject.resource !== reqSubject.resource) {
-    reasons.push('grant and request name different resources');
-  }
-  const operations = (grantSubject.operations as string[] | undefined) ?? [];
-  if (typeof reqSubject.operation !== 'string' || !operations.includes(reqSubject.operation)) {
-    reasons.push('operation not permitted by the grant');
-  }
-  if (reasons.length === 0) opts.seenNonces.add(nonce as string);
-  return { ok: reasons.length === 0, reasons };
+  if (r.ok && typeof r.nonce === 'string') opts.seenNonces.add(r.nonce);
+  return { ok: r.ok, reasons: r.reasons };
 }
 
 // ---------------------------------------------------------------------------
@@ -242,20 +217,16 @@ export function authorizeAccess(
 // ---------------------------------------------------------------------------
 
 /**
- * Return true if `child` is a valid attenuation of `parent`: the same resource,
- * a subset of the operations, and the same zone (or the parent had no zone). A
- * sub-grant may only narrow, never widen, the access it inherits.
+ * True when `child` is a valid attenuation of `parent`: the same resource, a
+ * subset of its operations, and the parent's zone kept. Decided by the core.
  */
 export function attenuatesGrant(
   parent: Record<string, unknown>,
   child: Record<string, unknown>
 ): boolean {
-  const p = (parent.credentialSubject ?? {}) as Record<string, unknown>;
-  const c = (child.credentialSubject ?? {}) as Record<string, unknown>;
-  if (p.resource !== c.resource) return false;
-  const parentOps = new Set((p.operations as string[] | undefined) ?? []);
-  const childOps = (c.operations as string[] | undefined) ?? [];
-  if (!childOps.every((op) => parentOps.has(op))) return false;
-  if (p.zone !== undefined && p.zone !== null && c.zone !== p.zone) return false;
-  return true;
+  try {
+    return rcall<{ ok: boolean }>('attenuates_grant', { params: { parent, child } }).ok === true;
+  } catch {
+    return false;
+  }
 }

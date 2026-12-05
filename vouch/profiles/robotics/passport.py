@@ -13,17 +13,12 @@ image or writing an NFC tag is the caller's concern (any QR/NFC library).
 
 from __future__ import annotations
 
-import base64
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Set
 
-from vouch.crypto.jcs import canonicalize
-from vouch.profiles.robotics._signing import attach_proof
-from vouch.profiles.robotics._verify import (
-    MAX_CREDENTIAL_BYTES,
-    WINDOW_FROM_REQUIRED,
-    verify_robotics_credential,
-)
+from vouch._corecall import message
+from vouch.profiles.robotics import _core
+from vouch.profiles.robotics._verify import issuer_set
 from vouch._lifetime import check_valid_seconds
 
 VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
@@ -56,54 +51,35 @@ def build_passport(
     """Build a signed RobotPassport credential (issued by the robot or an authority)."""
     check_valid_seconds(valid_seconds)
     issued = (valid_from or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    subject: Dict[str, Any] = {
-        "id": robot_did,
+    params: Dict[str, Any] = {
+        "issuerDid": signer.get_did(),
+        "robotDid": robot_did,
         "make": make,
         "model": model,
         "owner": owner,
         "authorizedActions": list(authorized_actions),
+        "certification": certification,
         "status": status,
-    }
-    if certification is not None:
-        subject["certification"] = certification
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "type": ["VerifiableCredential", ROBOT_PASSPORT_TYPE],
-        "issuer": signer.get_did(),
         "validFrom": _iso(issued),
-        "credentialSubject": subject,
     }
     if valid_seconds is not None:
-        credential["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
-    return attach_proof(credential, signer)
+        params["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
+    return _core.call("build_passport", {"signerSeed": _core.seed_of(signer), "params": params})
 
 
 def encode_passport(passport: Dict[str, Any]) -> str:
     """Encode a passport into a compact vouch-passport: URI for a QR or NFC tag."""
-    blob = base64.urlsafe_b64encode(canonicalize(passport)).rstrip(b"=").decode("ascii")
-    return PASSPORT_URI_SCHEME + "u" + blob
+    return _core.call("encode_passport", {"passport": passport})
 
 
 def decode_passport(uri: str) -> Dict[str, Any]:
     """Decode a vouch-passport: URI back into the passport credential."""
-    import json
-
-    if not uri.startswith(PASSPORT_URI_SCHEME):
+    if not isinstance(uri, str):
         raise PassportError(f"not a {PASSPORT_URI_SCHEME} URI")
-    body = uri[len(PASSPORT_URI_SCHEME) :]
-    if not body.startswith("u"):
-        raise PassportError("expected multibase 'u' payload")
-    payload = body[1:]
-    if len(payload) > 2 * MAX_CREDENTIAL_BYTES:
-        raise PassportError("passport URI too large")
     try:
-        raw = base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4))
-        decoded = json.loads(raw.decode("utf-8"))
-    except (ValueError, UnicodeDecodeError, RecursionError) as exc:
-        raise PassportError("passport payload does not decode") from exc
-    if not isinstance(decoded, dict):
-        raise PassportError("passport payload is not an object")
-    return decoded
+        return _core.call("decode_passport", {"uri": uri})
+    except _core.CoreError as exc:
+        raise PassportError(message(exc)) from None
 
 
 def verify_passport(
@@ -131,33 +107,21 @@ def verify_passport(
             passport = decode_passport(passport)
         except PassportError:
             return False, None
-
-    res = verify_robotics_credential(
-        passport,
-        public_key,
-        ROBOT_PASSPORT_TYPE,
-        now=now,
-        window=WINDOW_FROM_REQUIRED,
-        trusted_issuers=trusted_issuers,
+    trusted = None
+    if trusted_issuers is not None:
+        members = issuer_set(trusted_issuers)
+        if members is None:
+            return False, None
+        trusted = sorted(members)
+    keys = _core.key_map(public_key, _core.issuers_of([passport]))
+    res = _core.check(
+        "verify_passport_summary",
+        {"params": {"passport": passport, "publicKeys": keys, "trustedIssuers": trusted}},
+        now,
     )
-    if not res.ok:
+    if not isinstance(res, dict) or not res.get("ok"):
         return False, None
-    actions = res.subject.get("authorizedActions", [])
-    if not isinstance(actions, list) or not all(isinstance(a, str) for a in actions):
-        return False, None
-
-    subject = res.subject
-    summary = {
-        "robot": subject.get("id"),
-        "make": subject.get("make"),
-        "model": subject.get("model"),
-        "owner": subject.get("owner"),
-        "authorizedActions": actions,
-        "certification": subject.get("certification"),
-        "status": subject.get("status"),
-        "issuer": res.issuer,
-    }
-    return True, summary
+    return True, res["summary"]
 
 
 def _iso(dt: datetime) -> str:

@@ -2,8 +2,8 @@
 
 The sidecar is the Go ``vouch-sidecar`` binary; ``vouch sidecar`` only finds
 and runs it. Tests that need a running sidecar use :func:`running`, which
-skips the test when no binary can be found (set ``VOUCH_SIDECAR_BIN``, put
-``vouch-sidecar`` on the PATH, or ``go install`` it).
+skips the test when no binary can be found (set ``VOUCH_SIDECAR_BIN``, or put
+``vouch-sidecar`` on the PATH). Tests never download one.
 
 The sidecar needs a policy file. Unless a test passes ``--policy`` or sets
 ``VOUCH_POLICY``, :func:`running` and :func:`start_failure` write one into the
@@ -39,7 +39,7 @@ def binary() -> Optional[str]:
 def require_binary() -> str:
     found = binary()
     if found is None:
-        pytest.skip("no Go sidecar binary (set VOUCH_SIDECAR_BIN or go install vouch-sidecar)")
+        pytest.skip("no Go sidecar binary (set VOUCH_SIDECAR_BIN or put vouch-sidecar on the PATH)")
     return found
 
 

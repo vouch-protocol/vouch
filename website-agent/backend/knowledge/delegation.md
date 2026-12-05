@@ -24,6 +24,10 @@ The company (the principal) grants the agent a narrow part of what it may do:
 vouch delegate --to <agent DID> --action submit_claim --target claim:HC-001 --resource orders --valid-for 8h --out grant.json
 ```
 
+The resource is a plain prefix, not a pattern. `--resource orders` covers
+`orders` and anything under it at a `/`, such as `orders/HC-001`, but not
+`ordersX`. Write `orders`, not `orders/**`.
+
 The agent passes a narrower part on to a worker. `--parent` is the grant the
 agent holds, and the file written is the grant chain for the worker:
 

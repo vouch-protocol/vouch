@@ -3,23 +3,16 @@ SessionVoucher verification (Specification section 11.5): one validator's
 voucher, or a quorum of them, checked for a subject at a moment.
 
 Trust decay (`evaluate_trust`, thresholds) is in :mod:`vouch.heartbeat.trust`.
+Both checks run in the Rust core (``vouch._core``), the same code every Vouch
+Protocol SDK uses.
 """
 
 from __future__ import annotations
 
-import math
-from dataclasses import dataclass
-from datetime import datetime, timedelta
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from datetime import datetime
+from typing import Any, Dict, Mapping, Optional, Tuple
 
 from vouch import timefmt
-from vouch.heartbeat.trust import (
-    TrustEntropyError,
-    _parse_iso_utc,
-    compute_trust_at,
-)
-
-_MAX_SAFE_INTEGER = 2**53 - 1
 
 # A voucher carries at most this many proofs, and a quorum check takes at most
 # this many copies: enough for any real quorum, and a bound on the work.
@@ -41,51 +34,6 @@ def _validator_key(public_key: Any) -> Tuple[Any, Optional[str]]:
     return _coerce_any_public_key(public_key), None
 
 
-def _issuer_list(voucher: Dict[str, Any]) -> List[Any]:
-    issuers = voucher.get("issuer")
-    return issuers if isinstance(issuers, list) else [issuers]
-
-
-def _proofs_of(voucher: Dict[str, Any]) -> List[Any]:
-    raw = voucher.get("proof")
-    return raw if isinstance(raw, list) else [raw]
-
-
-def _voucher_basics(
-    voucher: Any, at_time: Optional[datetime]
-) -> Tuple[Optional[str], Optional[datetime], Optional[datetime]]:
-    """Shape checks shared by both voucher verifiers: (reason, from, until)."""
-    if not isinstance(voucher, dict):
-        return "voucher_malformed:not an object", None, None
-    try:
-        compute_trust_at(voucher, at_time)
-    except TrustEntropyError as exc:
-        return f"voucher_malformed:{str(exc)[:200]}", None, None
-    valid_until_str = voucher.get("validUntil")
-    if not isinstance(valid_until_str, str) or not valid_until_str:
-        return "voucher_malformed:validUntil is required", None, None
-    try:
-        valid_from = _parse_iso_utc(voucher["validFrom"])
-        valid_until = _parse_iso_utc(valid_until_str)
-    except (TypeError, ValueError) as exc:
-        return f"voucher_malformed:{str(exc)[:200]}", None, None
-    if len(_proofs_of(voucher)) > MAX_VOUCHER_PROOFS:
-        return "voucher_malformed:too many proofs", None, None
-    subject = voucher.get("credentialSubject")
-    if isinstance(subject, dict) and "authorityEpoch" in subject:
-        epoch = subject["authorityEpoch"]
-        if (
-            not isinstance(epoch, int)
-            or isinstance(epoch, bool)
-            or not 0 <= epoch <= _MAX_SAFE_INTEGER
-        ):
-            return "voucher_malformed:authorityEpoch must be 0 to 2^53 - 1", None, None
-    authority_problem = voucher_authority_problem(subject)
-    if authority_problem is not None:
-        return f"voucher_malformed:{authority_problem}", None, None
-    return None, valid_from, valid_until
-
-
 # The fields a voucher records from a verified AuthorityState: all four or
 # none. A lone authorityEpoch (written by validators before authority state
 # by reference) is an agent's own claim: it is ignored, never trusted.
@@ -97,19 +45,22 @@ VOUCHER_AUTHORITY_FIELDS = (
 )
 
 
+def _authority(voucher: Any) -> Dict[str, Any]:
+    from vouch._corecall import call
+
+    return call("voucher_authority", {"voucher": voucher})
+
+
 def voucher_authority_problem(subject: Any) -> Optional[str]:
-    """Why a voucher's authority fields are not well formed, or None."""
+    """Why a voucher's authority fields are not well formed, or None: the
+    four fields are all present or all absent (a lone authorityEpoch counts
+    as absent), and the digest, status and issuer are non-empty strings."""
     if not isinstance(subject, dict):
         return None
-    present = [name for name in VOUCHER_AUTHORITY_FIELDS if name in subject]
-    if not present or present == ["authorityEpoch"]:
-        return None
-    if len(present) != len(VOUCHER_AUTHORITY_FIELDS):
-        return "the authority fields must be all present or all absent"
-    for name in ("authorityStateDigest", "authorityStatus", "authorityIssuer"):
-        if not isinstance(subject[name], str) or not subject[name]:
-            return f"{name} must be a non-empty string"
-    return None
+    try:
+        return _authority({"credentialSubject": subject})["problem"]
+    except (TypeError, ValueError, RecursionError):
+        return "the authority fields are not plain JSON"
 
 
 def voucher_authority(voucher: Any) -> Optional[Dict[str, Any]]:
@@ -117,111 +68,52 @@ def voucher_authority(voucher: Any) -> Optional[Dict[str, Any]]:
     "issuer"}), or None when it carries none (a lone authorityEpoch counts as
     none, and so does an epoch that is not a whole number from 0 to
     2^53 - 1). Read only after the voucher verified."""
-    subject = voucher.get("credentialSubject") if isinstance(voucher, dict) else None
-    from vouch.status.authority import _is_epoch
-
-    if not isinstance(subject, dict) or voucher_authority_problem(subject) is not None:
+    if not isinstance(voucher, dict):
         return None
-    if "authorityStateDigest" not in subject:
-        return None
-    if not _is_epoch(subject["authorityEpoch"]):
-        # An epoch that is not a whole number from 0 to 2^53 - 1 is no
-        # record: never handed on to be compared.
-        return None
-    return {
-        "digest": subject["authorityStateDigest"],
-        "epoch": subject["authorityEpoch"],
-        "status": subject["authorityStatus"],
-        "issuer": subject["authorityIssuer"],
-    }
-
-
-def _self_issued(voucher: Dict[str, Any]) -> bool:
-    """True when the voucher's subject is one of its own issuers."""
-    subject = voucher.get("credentialSubject")
-    subject_id = subject.get("id") if isinstance(subject, dict) else None
-    return isinstance(subject_id, str) and subject_id in _issuer_list(voucher)
-
-
-def _raw_key(key: Any) -> Optional[bytes]:
-    from vouch.crypto.ed25519_check import raw_public_key
-
     try:
-        return raw_public_key(key)
-    except Exception:  # noqa: BLE001 - not an Ed25519 key object
+        return _authority(voucher)["authority"]
+    except (TypeError, ValueError, RecursionError):
         return None
 
 
-def _subject_keys(voucher: Any, subject_public_key: Any) -> List[bytes]:
-    """The raw keys the voucher's subject (the agent) signs with: the one the
-    caller passed, and the key a did:key subject carries. A voucher whose
-    proof verifies under one of them was signed by the agent itself, under
-    whatever DID it named.
+def _key_text(key: Any) -> Optional[str]:
+    """A key as the core reads it: a did:key DID (with or without a
+    fragment) as it is, else Multikey text; None when it is not an Ed25519
+    key (an Ed25519PublicKey, a Multikey string or a JWK)."""
+    if isinstance(key, str) and key.startswith("did:key:"):
+        return key
+    from vouch.crypto.ed25519_check import raw_public_key
+    from vouch.crypto.multikey import encode_ed25519_public
+    from vouch.verifier import _coerce_any_public_key
+
+    coerced = _coerce_any_public_key(key)
+    return None if coerced is None else encode_ed25519_public(raw_public_key(coerced))
+
+
+def _ask(request: Dict[str, Any]) -> Tuple[bool, str]:
+    """Run the core's voucher check.
 
     Raises:
-      ValueError: `subject_public_key` is given but is not an Ed25519 key.
+      ValueError: the caller's arguments are wrong (the core's text).
     """
-    from vouch.verifier import _resolve_did_key
+    from vouch._corecall import CoreError, call, message
 
-    keys: List[bytes] = []
-    if subject_public_key is not None:
-        key, _ = _validator_key(subject_public_key)
-        raw = _raw_key(key) if key is not None else None
-        if raw is None:
-            raise ValueError("subject_public_key is not an Ed25519 key")
-        keys.append(raw)
-    subject = voucher.get("credentialSubject") if isinstance(voucher, dict) else None
-    subject_id = subject.get("id") if isinstance(subject, dict) else None
-    if isinstance(subject_id, str) and subject_id.startswith("did:key:"):
-        own = _resolve_did_key(subject_id.split("#", 1)[0])
-        raw = _raw_key(own) if own is not None else None
-        if raw is not None:
-            keys.append(raw)
-    return keys
+    try:
+        answer = call("verify_session_voucher", request)
+    except CoreError as e:
+        raise ValueError(message(e)) from None
+    except (TypeError, ValueError, RecursionError):
+        return False, "voucher_malformed:not plain JSON"
+    return bool(answer["ok"]), answer["reason"]
 
 
-def _proof_verifies(
-    unsigned: Dict[str, Any],
-    proofs: List[Any],
-    issuer_list: List[Any],
-    key: Any,
-    only_did: Optional[str] = None,
-) -> bool:
-    """True when one of `proofs` is an assertionMethod proof by one of the
-    issuers (by `only_did` when given) that verifies under `key`."""
-    from vouch.crypto import data_integrity
-
-    for proof in proofs:
-        if not isinstance(proof, dict) or proof.get("proofPurpose") != "assertionMethod":
-            continue
-        vm = proof.get("verificationMethod")
-        if not isinstance(vm, str):
-            continue
-        vm_did = vm.split("#", 1)[0]
-        if vm_did not in issuer_list or (only_did is not None and vm_did != only_did):
-            continue
-        candidate = dict(unsigned)
-        candidate["proof"] = proof
-        try:
-            if data_integrity.verify_proof(candidate, key):
-                return True
-        except Exception:  # noqa: BLE001 - any proof error is a failed proof
-            continue
-    return False
-
-
-def _window_reason(
-    valid_from: datetime,
-    valid_until: datetime,
-    at_time: Optional[datetime],
-    clock_skew_seconds: int,
-) -> Optional[str]:
-    now = timefmt.resolve_now(at_time, "at_time")
-    if (now - valid_until).total_seconds() > clock_skew_seconds:
-        return "voucher_expired"
-    if (valid_from - now).total_seconds() > clock_skew_seconds:
-        return "voucher_not_yet_valid"
-    return None
+def _subject_key_text(subject_public_key: Any) -> Optional[str]:
+    if subject_public_key is None:
+        return None
+    text = _key_text(subject_public_key)
+    if text is None:
+        raise ValueError("subject_public_key is not an Ed25519 key")
+    return text
 
 
 def verify_session_voucher(
@@ -272,32 +164,80 @@ def verify_session_voucher(
     Raises:
       ProtocolTimeError: `clock_skew_seconds` is out of range.
       ValueError: `subject_public_key` is given but is not an Ed25519 key.
+
+    Example:
+      ```python
+      from vouch import Agent, verify_session_voucher, HeartbeatSession, HeartbeatValidator
+      from vouch.credential import sign_session_voucher
+
+      agent = Agent(persist=False)
+      validator_identity = Agent(persist=False)
+      session = HeartbeatSession(subject_did=agent.did, signer=agent.signer)
+      validator = HeartbeatValidator(validator_did=validator_identity.did, interval_seconds=60)
+      result = validator.validate(session.build_request().to_dict())
+      voucher = sign_session_voucher(result.session_voucher, validator_identity.signer)
+      ok, reason = verify_session_voucher(voucher, validator_identity.did)
+      print(ok, reason)  # True voucher_ok
+      ```
     """
+    from vouch import telemetry
+
+    options = dict(
+        at_time=at_time,
+        clock_skew_seconds=clock_skew_seconds,
+        allow_self_issued=allow_self_issued,
+        subject_public_key=subject_public_key,
+    )
+    if not telemetry.enabled():
+        return _verify_voucher(session_voucher, public_key, **options)
+    with telemetry.operation("vouch.voucher.verify", "voucher.verify") as op:
+        ok, reason = _verify_voucher(session_voucher, public_key, **options)
+        op.decision(ok, reason)
+        subject = (
+            session_voucher.get("credentialSubject")
+            if ok and isinstance(session_voucher, dict)
+            else None
+        )
+        if isinstance(subject, dict):
+            for attr, name, stand_in in (
+                (telemetry.ATTR_DID, "id", "<did>"),
+                (telemetry.ATTR_SESSION_ID, "sessionId", "<session>"),
+            ):
+                value = subject.get(name)
+                if isinstance(value, str):
+                    op.set(attr, telemetry.showable_text(value, stand_in))
+        return ok, reason
+
+
+def _verify_voucher(
+    session_voucher: Any,
+    public_key: Any,
+    *,
+    at_time: Optional[datetime],
+    clock_skew_seconds: int,
+    allow_self_issued: bool,
+    subject_public_key: Any,
+) -> Tuple[bool, str]:
+    from vouch.verifier import _micro
+
     clock_skew_seconds = timefmt.check_clock_skew(clock_skew_seconds)
-    subject_keys = _subject_keys(session_voucher, subject_public_key)
-    reason, valid_from, valid_until = _voucher_basics(session_voucher, at_time)
-    if reason is not None:
-        return False, reason
-    assert valid_from is not None and valid_until is not None
-
-    if public_key is None:
+    subject_key = _subject_key_text(subject_public_key)
+    key = "" if public_key is None else (_key_text(public_key) or "")
+    ok, reason = _ask(
+        {
+            "voucher": session_voucher,
+            # A text that is no key: the core reports the voucher's shape
+            # first, then the missing or unusable key.
+            "validators": key,
+            "subjectKey": subject_key,
+            "now": _micro(timefmt.resolve_now(at_time, "at_time")),
+            "clockSkewSeconds": clock_skew_seconds,
+            "allowSelfIssued": bool(allow_self_issued),
+        }
+    )
+    if public_key is None and reason.startswith("voucher_unverified:"):
         return False, "voucher_unverified:no validator key supplied"
-    key, key_did = _validator_key(public_key)
-    if key is None:
-        return False, "voucher_unverified:validator key is not an Ed25519 key"
-
-    unsigned = {k: v for k, v in session_voucher.items() if k != "proof"}
-    if not _proof_verifies(
-        unsigned, _proofs_of(session_voucher), _issuer_list(session_voucher), key, key_did
-    ):
-        return False, "voucher_signature_invalid"
-
-    window = _window_reason(valid_from, valid_until, at_time, clock_skew_seconds)
-    if window is not None:
-        return False, window
-    if not allow_self_issued and (_self_issued(session_voucher) or _raw_key(key) in subject_keys):
-        return False, "voucher_self_issued"
-    return True, "voucher_ok"
+    return ok, reason
 
 
 def validator_key_map(expected_validators: Any) -> Dict[str, Any]:
@@ -388,10 +328,10 @@ def verify_session_voucher_quorum(
         `subject_public_key` that is not an Ed25519 key).
       ProtocolTimeError: `clock_skew_seconds` is not 0 to 120.
     """
-    from vouch.crypto import jcs
+    from vouch.verifier import _micro
 
     clock_skew_seconds = timefmt.check_clock_skew(clock_skew_seconds)
-    given_subject_keys = _subject_keys(None, subject_public_key)
+    subject_key = _subject_key_text(subject_public_key)
     keys = validator_key_map(validator_keys)
     if (
         not isinstance(threshold, int)
@@ -399,52 +339,18 @@ def verify_session_voucher_quorum(
         or not 1 <= threshold <= len(keys)
     ):
         raise ValueError(f"threshold must be a whole number from 1 to {len(keys)}")
-
-    if isinstance(session_voucher, dict):
-        copies = [session_voucher]
-    elif isinstance(session_voucher, (list, tuple)) and session_voucher:
-        copies = list(session_voucher)
-    else:
-        return False, "voucher_malformed:not an object or a list of copies"
-    if len(copies) > MAX_VOUCHER_PROOFS or not all(isinstance(c, dict) for c in copies):
-        return False, "voucher_malformed:copies must be 1 to 64 objects"
-
-    base = copies[0]
-    reason, valid_from, valid_until = _voucher_basics(base, at_time)
-    if reason is not None:
-        return False, reason
-    assert valid_from is not None and valid_until is not None
-    unsigned = {k: v for k, v in base.items() if k != "proof"}
-    try:
-        canonical = jcs.canonicalize(unsigned)
-        for other in copies[1:]:
-            if jcs.canonicalize({k: v for k, v in other.items() if k != "proof"}) != canonical:
-                return False, "voucher_copies_differ"
-    except (TypeError, ValueError, RecursionError):
-        return False, "voucher_malformed:cannot be canonicalized"
-    if _self_issued(base):
-        return False, "voucher_self_issued"
-    subject_keys = given_subject_keys + _subject_keys(base, None)
-
-    proofs: List[Any] = []
-    for copy in copies:
-        proofs.extend(_proofs_of(copy))
-    if len(proofs) > MAX_VOUCHER_PROOFS:
-        return False, "voucher_malformed:too many proofs"
-    issuer_list = _issuer_list(base)
-    count = 0
-    for did, key in keys.items():
-        if did in issuer_list and _proof_verifies(unsigned, proofs, issuer_list, key, did):
-            if _raw_key(key) in subject_keys:
-                return False, "voucher_self_issued"
-            count += 1
-    if count < threshold:
-        return False, f"voucher_quorum_not_met:{count}<{threshold}"
-
-    window = _window_reason(valid_from, valid_until, at_time, clock_skew_seconds)
-    if window is not None:
-        return False, window
-    return True, "voucher_ok"
+    if isinstance(session_voucher, tuple):
+        session_voucher = list(session_voucher)
+    return _ask(
+        {
+            "voucher": session_voucher,
+            "validators": {did: _key_text(key) for did, key in keys.items()},
+            "threshold": threshold,
+            "subjectKey": subject_key,
+            "now": _micro(timefmt.resolve_now(at_time, "at_time")),
+            "clockSkewSeconds": clock_skew_seconds,
+        }
+    )
 
 
 __all__ = [

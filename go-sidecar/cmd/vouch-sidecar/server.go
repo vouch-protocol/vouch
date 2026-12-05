@@ -18,8 +18,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/vouch-protocol/vouch/go-sidecar/internal/policy"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/pyjson"
+	"github.com/vouch-protocol/vouch/go-sidecar/policy"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
 
@@ -139,7 +139,7 @@ type serverConfig struct {
 	hybrid bool
 
 	// postQuantum says where the ML-DSA-44 key comes from: pqSaved with the
-	// identity, pqPerRun (made for this process, as --dev does), or pqNone.
+	// identity, pqPerRun (made for this process, as an ephemeral key does), or pqNone.
 	postQuantum string
 
 	// token, when set, must be presented as a bearer token on the signing
@@ -307,15 +307,7 @@ func newHandler(s *signer.Signer, cfg serverConfig) http.Handler {
 
 	// Paths are matched exactly as sent, up to any query: no redirects, no
 	// percent-decoding, no tidying of "//" or "/./".
-	routes := map[string]http.HandlerFunc{
-		"/sign":                 func(w http.ResponseWriter, r *http.Request) { h.sign(w, r, cfg.hybrid) },
-		"/sign/hybrid":          func(w http.ResponseWriter, r *http.Request) { h.sign(w, r, true) },
-		"/sign/content":         h.signContent,
-		"/health":               h.health,
-		"/did":                  h.did,
-		"/pubkey":               h.pubkey,
-		"/.well-known/did.json": h.didDocument,
-	}
+	routes := h.routeTable()
 	route := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if serve, ok := routes[requestPath(r)]; ok {
 			serve(w, r)
@@ -324,6 +316,22 @@ func newHandler(s *signer.Signer, cfg serverConfig) http.Handler {
 		h.refuse(w, r, http.StatusNotFound, "not found")
 	})
 	return h.observe(h.checkTransport(h.guardHost(h.guardOrigin(route))))
+}
+
+// routeTable maps each path the sidecar serves to its handler. The OpenAPI
+// document (go-sidecar/openapi.json, written by
+// scripts/reference/gen_sidecar.py from this table) lists the same paths, and
+// TestOpenAPIMatchesRouteTable fails when the two disagree.
+func (h *handler) routeTable() map[string]http.HandlerFunc {
+	return map[string]http.HandlerFunc{
+		"/sign":                 func(w http.ResponseWriter, r *http.Request) { h.sign(w, r, h.cfg.hybrid) },
+		"/sign/hybrid":          func(w http.ResponseWriter, r *http.Request) { h.sign(w, r, true) },
+		"/sign/content":         h.signContent,
+		"/health":               h.health,
+		"/did":                  h.did,
+		"/pubkey":               h.pubkey,
+		"/.well-known/did.json": h.didDocument,
+	}
 }
 
 // requestPath is the request target as sent, cut at "?".
@@ -955,10 +963,18 @@ func (h *handler) trace(r *http.Request, status int, start, end time.Time, info 
 	if traceID == "" || spanID == "" {
 		return
 	}
+	// The vouch.* names are the ones the Python and TypeScript SDKs use
+	// (docs/observability/opentelemetry.md).
+	decision := "refuse"
+	if status == http.StatusOK {
+		decision = "allow"
+	}
 	attrs := []spanAttr{
 		strAttr("http.request.method", r.Method),
 		strAttr("url.path", requestPath(r)),
 		intAttr("http.response.status_code", int64(status)),
+		strAttr("vouch.operation", "sign"),
+		strAttr("vouch.decision", decision),
 		strAttr("vouch.did", h.cfg.did),
 	}
 	if info.action != "" {

@@ -39,18 +39,16 @@ The rules, the same in every language:
   broader than the one before it (time included), and every link copied from
   an older nested grant naming that grant's issuer and delegatee.
 
-Every rule lives here, and the signer, the verifiers and the fleet check call
-into this module, so they agree by construction.
+Every rule runs in the Rust core (``core/vouch-core/src/grant_chain.rs``), the
+same code every Vouch Protocol SDK uses. The signer, the verifiers and the
+fleet check call into this module, so they agree by construction.
 """
 
 from __future__ import annotations
 
-import base64
-import copy
-import hashlib
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple, Union
 
-from vouch.crypto.jcs import canonicalize
+from vouch._corecall import call, json_text
 
 #: The reason a grant in a chain is not bound to the grant before it.
 REASON_PARENT_MISMATCH = "delegation_parent_mismatch"
@@ -89,9 +87,6 @@ PARENT_NOT_PLAIN_JSON = (
     "Delegation refused: the parent grant is not plain JSON, so it has no digest"
 )
 
-# The multihash prefix of a SHA-256 digest: code 0x12, length 0x20 (32 bytes).
-_MULTIHASH_SHA2_256 = b"\x12\x20"
-
 #: A parent for signing: one grant, or a grant chain (a list of grants, root first).
 ParentCredential = Union[Dict[str, Any], Sequence[Dict[str, Any]]]
 
@@ -105,13 +100,33 @@ class GrantDigestError(ValueError):
     ``"not plain JSON (ValueError)"``), never any part of the value."""
 
 
-def _jcs(value: Any) -> bytes:
-    """The JCS bytes of ``value``, or GrantDigestError when it has none."""
+def _rule(rule: str, **arguments: Any) -> Any:
+    """One grant chain rule, run in the Rust core.
+
+    Raises:
+      GrantDigestError: an argument is not plain JSON, so it has no JCS form,
+        or the core found a grant with no digest.
+      TypeError: the core refused an argument of the wrong type.
+      ValueError: the core refused the chain (the reference's text).
+    """
+    request = dict(arguments, fn=rule)
     try:
-        return canonicalize(value)
+        text = json_text(request)
+        text.encode("utf-8")
     except (TypeError, ValueError, RecursionError) as e:
-        # Not chained: the JCS error's message can carry part of the value.
+        # Not chained: the error's message can carry part of the value.
         raise GrantDigestError(f"not plain JSON ({type(e).__name__})") from None
+    from vouch._corecall import call_text
+
+    answer = call_text("grant_chain_rules", text)
+    if "error" in answer:
+        kind = answer.get("kind")
+        if kind == "digest":
+            raise GrantDigestError(answer["error"])
+        if kind == "type":
+            raise TypeError(answer["error"])
+        raise ValueError(answer["error"])
+    return answer["ok"]
 
 
 def grant_digest(grant: Dict[str, Any]) -> str:
@@ -131,18 +146,20 @@ def grant_digest(grant: Dict[str, Any]) -> str:
     Raises:
       GrantDigestError: the grant is not a JSON object, or it is not plain
         JSON, so it has no JCS form.
+
+    Example:
+      ```python
+      from vouch import Agent, grant_digest
+
+      root = Agent(persist=False)
+      grant = root.delegate(action="read", target="reports-api", resource="reports",
+                            to=Agent(persist=False).did)
+      print(grant_digest(grant)[:1])  # u
+      ```
     """
     if not isinstance(grant, dict):
         raise GrantDigestError("a grant must be a JSON object")
-    digest = _MULTIHASH_SHA2_256 + hashlib.sha256(_jcs(grant)).digest()
-    return "u" + base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
-
-
-def _subject_of(grant: Any) -> Dict[str, Any]:
-    """The grant's ``credentialSubject``; ``{}`` when the grant is not an
-    object or its subject is not one."""
-    subject = grant.get("credentialSubject") if isinstance(grant, dict) else None
-    return subject if isinstance(subject, dict) else {}
+    return _rule("grantDigest", grant=grant)
 
 
 def binding_fields_problem(subject: Any) -> Optional[str]:
@@ -166,52 +183,10 @@ def binding_fields_problem(subject: Any) -> Optional[str]:
     """
     if not isinstance(subject, dict):
         return None
-    has_digest = PARENT_GRANT_DIGEST in subject
-    if has_digest and not isinstance(subject[PARENT_GRANT_DIGEST], str):
+    try:
+        return _rule("bindingFieldsProblem", subject=subject)
+    except GrantDigestError:
         return REASON_MALFORMED
-    if "delegationChain" in subject and not isinstance(subject["delegationChain"], list):
-        return REASON_MALFORMED
-    if has_digest and subject.get("delegationChain"):
-        return REASON_MALFORMED
-    return None
-
-
-def _binding_failure(chain: Sequence[Any]) -> Optional[Tuple[int, str]]:
-    """(index of the link, reason) for the first link whose grant is not bound
-    to the grant before it, or None. Links are checked in order; for each one:
-    the binding fields' shape (:func:`binding_fields_problem`), then the
-    binding."""
-    for i, link in enumerate(chain):
-        grant = link.get("parentCredential") if isinstance(link, dict) else None
-        if not isinstance(grant, dict):
-            return i, REASON_MALFORMED
-        subject = _subject_of(grant)
-        malformed = binding_fields_problem(subject)
-        if malformed is not None:
-            return i, malformed
-        has_digest = PARENT_GRANT_DIGEST in subject
-        embedded = subject.get("delegationChain") or []
-        if i == 0:
-            # The first grant is a root grant: it names no grant above it.
-            if has_digest or embedded:
-                return i, REASON_PARENT_MISMATCH
-            continue
-        try:
-            if has_digest:
-                bound = subject[PARENT_GRANT_DIGEST] == grant_digest(
-                    chain[i - 1]["parentCredential"]
-                )
-            elif embedded:
-                # The older nested form: the grant's own copy of the chain
-                # above it must be exactly the links before it.
-                bound = _jcs(embedded) == _jcs(list(chain[:i]))
-            else:
-                bound = False
-        except GrantDigestError:
-            return i, REASON_MALFORMED
-        if not bound:
-            return i, REASON_PARENT_MISMATCH
-    return None
 
 
 def chain_binding_problem(chain: Sequence[Any]) -> Optional[str]:
@@ -243,25 +218,17 @@ def chain_binding_problem(chain: Sequence[Any]) -> Optional[str]:
     Args:
       chain: the delegation links, root first.
     """
-    failure = _binding_failure(chain) or _replica_failure(chain)
-    return None if failure is None else failure[1]
+    try:
+        return _rule("chainBindingProblem", chain=list(chain))
+    except GrantDigestError:
+        return REASON_MALFORMED
 
 
 def is_replica_grant(grant: Any) -> bool:
     """True when a grant's intent marks it as a replica grant (``replicaOf``)."""
-    intent = _subject_of(grant).get("intent") if isinstance(grant, dict) else None
+    subject = grant.get("credentialSubject") if isinstance(grant, dict) else None
+    intent = subject.get("intent") if isinstance(subject, dict) else None
     return isinstance(intent, dict) and REPLICA_OF in intent
-
-
-def _replica_failure(chain: Sequence[Any]) -> Optional[Tuple[int, str]]:
-    """(index, replica_chain_too_long) for the first link before the last
-    whose grant is a replica grant, or None."""
-    links = list(chain)
-    for i, link in enumerate(links[:-1]):
-        grant = link.get("parentCredential") if isinstance(link, dict) else None
-        if is_replica_grant(grant):
-            return i, REASON_REPLICA_CHAIN_TOO_LONG
-    return None
 
 
 def presented_chain_problem(credentials: Iterable[Any]) -> Optional[Tuple[int, str]]:
@@ -297,49 +264,40 @@ def presented_chain_problem(credentials: Iterable[Any]) -> Optional[Tuple[int, s
     Args:
       credentials: the presented credentials, root grant first.
     """
-    # Read once: credential i is compared with credential i-1.
     credentials = list(credentials)
+    # The core reads JSON. A credential that is not a JSON object, or has no
+    # JSON form, stops the walk where it stands, unless a credential before
+    # it already breaks the rule.
+    usable = len(credentials)
     for i, cred in enumerate(credentials):
-        if not isinstance(cred, dict):
-            return i, REASON_MALFORMED
-        subject = _subject_of(cred)
-        malformed = binding_fields_problem(subject)
-        if malformed is not None:
-            return i, malformed
-        has_digest = PARENT_GRANT_DIGEST in subject
-        embedded = subject.get("delegationChain") or []
-        if i == 0:
-            # The first credential is a root grant: it names nothing above it.
-            if has_digest or embedded:
-                return i, REASON_PARENT_MISMATCH
-            continue
-        if not has_digest and not embedded:
-            continue
-        previous = credentials[i - 1]
         try:
-            if has_digest:
-                bound = subject[PARENT_GRANT_DIGEST] == grant_digest(previous)
-            else:
-                # The older nested form, or a credential that embeds its
-                # chain: the chain it carries ends at the credential before it.
-                last = embedded[-1]
-                last_grant = last.get("parentCredential") if isinstance(last, dict) else None
-                bound = isinstance(last_grant, dict) and _jcs(last_grant) == _jcs(previous)
-        except GrantDigestError:
-            return i, REASON_MALFORMED
-        if not bound:
-            return i, REASON_PARENT_MISMATCH
-    return None
+            if not isinstance(cred, dict):
+                raise TypeError("not a JSON object")
+            json_text(cred).encode("utf-8")
+        except (TypeError, ValueError, RecursionError):
+            usable = i
+            break
+    found = _rule("presentedChainProblem", credentials=credentials[:usable])
+    if found is not None:
+        return found[0], found[1]
+    if usable == len(credentials):
+        return None
+    bad = credentials[usable]
+    if isinstance(bad, dict) and usable + 1 < len(credentials):
+        # A plain credential with no JCS form is malformed for the one after
+        # it that names it (by digest, or as the end of its chain).
+        following = credentials[usable + 1]
+        subject = following.get("credentialSubject") if isinstance(following, dict) else None
+        if isinstance(subject, dict) and (
+            PARENT_GRANT_DIGEST in subject or subject.get("delegationChain")
+        ):
+            return usable + 1, REASON_MALFORMED
+    return usable, REASON_MALFORMED
 
 
 # ---------------------------------------------------------------------------
 # Grant chains (the signing side)
 # ---------------------------------------------------------------------------
-
-
-def _embedded_chain(grant: Dict[str, Any]) -> List[Any]:
-    chain = _subject_of(grant).get("delegationChain")
-    return chain if isinstance(chain, list) else []
 
 
 def is_grant_intent(intent: Any) -> bool:
@@ -363,69 +321,20 @@ def parent_grants(parent: ParentCredential) -> List[Dict[str, Any]]:
         that is not a list of links carrying grants.
       TypeError: the parent is neither a dict nor a list.
     """
-    if isinstance(parent, dict):
-        subject = _subject_of(parent)
-        if PARENT_GRANT_DIGEST in subject:
-            raise ValueError(NAMES_PARENT_GRANT)
-        if "delegationChain" in subject and not isinstance(subject["delegationChain"], list):
-            raise ValueError("Delegation refused: the parent grant's delegationChain is not a list")
-        grants: List[Dict[str, Any]] = []
-        for link in _embedded_chain(parent):
-            grant = link.get("parentCredential") if isinstance(link, dict) else None
-            if not isinstance(grant, dict):
-                raise ValueError(
-                    "Delegation refused: a link in the parent grant's delegationChain "
-                    "carries no signed grant"
-                )
-            grants.append(grant)
-        return grants + [parent]
-    if isinstance(parent, (list, tuple)):
-        if not parent:
-            raise ValueError("Delegation refused: the grant chain is empty")
-        if not all(isinstance(g, dict) for g in parent):
-            raise ValueError("Delegation refused: every grant in the grant chain must be an object")
-        return list(parent)
-    raise TypeError(
-        "parent_credential must be a grant (a dict) or a grant chain (a list of grants, root first)"
-    )
+    if isinstance(parent, tuple):
+        parent = list(parent)
+    if not isinstance(parent, (dict, list)):
+        raise TypeError(
+            "parent_credential must be a grant (a dict) or a grant chain "
+            "(a list of grants, root first)"
+        )
+    return _rule("parentGrants", parent=parent)
 
 
-def _intent_of(grant: Any) -> Dict[str, Any]:
-    """The grant's intent object. A grant that is not an object, or whose
-    subject carries no intent object, is refused with the same text."""
-    intent = _subject_of(grant).get("intent")
-    if not isinstance(intent, dict):
-        raise ValueError("Delegation refused: the parent grant carries no intent object")
-    return intent
-
-
-def _issuer(grant: Any) -> Any:
-    """The grant's issuer: the string, or the ``id`` of an issuer object."""
-    issuer = grant.get("issuer") if isinstance(grant, dict) else None
-    if isinstance(issuer, dict):
-        issuer = issuer.get("id")
-    return issuer
-
-
-def _link(grant: Dict[str, Any], intent: Dict[str, Any]) -> Dict[str, Any]:
-    """The delegation link for one grant (Specification 9.2), in the shape
-    every verifier reads: the intent is the one signed at the next step.
-
-    The link's issuer is the grant's issuer as a string (the ``id`` of an
-    issuer object). The intent and the grant are deep copies, so the link
-    shares nothing with the caller's objects."""
-    from vouch.signer import _parent_proof_binding_value
-
-    issuer = _issuer(grant)
-    return {
-        "issuer": issuer if isinstance(issuer, str) else "",
-        "subject": _intent_of(grant).get("delegatee"),
-        "intent": copy.deepcopy(intent),
-        "validFrom": grant.get("validFrom"),
-        "validUntil": grant.get("validUntil"),
-        "parentProofValue": _parent_proof_binding_value(grant)[:64],
-        "parentCredential": copy.deepcopy(grant),
-    }
+def _objects(grants: Sequence[Any]) -> List[Any]:
+    """The grants as the core reads them: anything that is not an object
+    (bytes included) is refused like any other non-object grant."""
+    return [g if isinstance(g, dict) else None for g in grants]
 
 
 def chain_links(grants: Sequence[Dict[str, Any]], intent: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -433,13 +342,18 @@ def chain_links(grants: Sequence[Dict[str, Any]], intent: Dict[str, Any]) -> Lis
     first) with ``intent``: one link per grant. Link j's intent is the intent
     of grant j+1, and the last link's is ``intent``.
 
+    Each link (Specification 9.2) names the grant's issuer (the ``id`` of an
+    issuer object), its delegatee as the subject, the intent signed at the
+    next step, the grant's validity window, the first 64 characters of its
+    proof value, and the grant itself.
+
     When a grant embeds the chain above it (the older nested form), the links
     before it are copied from it verbatim, so they stay JCS-equal to what that
     grant signed. Each copied link must carry grant i of the chain, name grant
     i's issuer as its issuer, and name grant i's delegatee as its subject.
 
-    Every link is a deep copy: the result shares no object with ``grants``,
-    ``intent`` or the links a nested grant embeds.
+    The result is new JSON: it shares no object with ``grants``, ``intent``
+    or the links a nested grant embeds.
 
     Raises:
       ValueError: a grant is not an object or carries no intent object
@@ -448,44 +362,7 @@ def chain_links(grants: Sequence[Dict[str, Any]], intent: Dict[str, Any]) -> Lis
         grant are not the ones it embeds, or a link it embeds names another
         issuer or subject than its grant.
     """
-    grants = list(grants)
-    for grant in grants:
-        _intent_of(grant)
-    links: List[Dict[str, Any]] = []
-    start = 0
-    for j in range(len(grants) - 1, -1, -1):
-        embedded = _embedded_chain(grants[j])
-        if not embedded:
-            continue
-        same = len(embedded) == j and all(
-            isinstance(link, dict)
-            and isinstance(link.get("parentCredential"), dict)
-            and _jcs(link["parentCredential"]) == _jcs(grants[i])
-            for i, link in enumerate(embedded)
-        )
-        if not same:
-            raise ValueError(
-                f"Delegation refused: grant {j + 1} of the grant chain embeds a chain "
-                "that is not the grants before it"
-            )
-        for i, link in enumerate(embedded):
-            if link.get("issuer") != _issuer(grants[i]):
-                raise ValueError(
-                    f"Delegation refused: grant {j + 1} of the grant chain embeds a link "
-                    f"whose issuer is not the issuer of grant {i + 1}"
-                )
-            if link.get("subject") != _intent_of(grants[i]).get("delegatee"):
-                raise ValueError(
-                    f"Delegation refused: grant {j + 1} of the grant chain embeds a link "
-                    f"whose subject is not the delegatee of grant {i + 1}"
-                )
-        links = copy.deepcopy(embedded)
-        start = j
-        break
-    for j in range(start, len(grants)):
-        step_intent = _intent_of(grants[j + 1]) if j + 1 < len(grants) else intent
-        links.append(_link(grants[j], step_intent))
-    return links
+    return _rule("chainLinks", grants=_objects(grants), intent=intent)
 
 
 def check_grant_chain(
@@ -523,67 +400,7 @@ def check_grant_chain(
     Raises:
       ValueError: the first rule the chain breaks.
     """
-    from vouch.delegation.attenuation import (
-        capability_view,
-        first_broader_step,
-        malformed_dimension,
-    )
-
-    grants = list(grants)
-    for j, grant in enumerate(grants):
-        _intent_of(grant)
-        if not grant.get("issuer") or not isinstance(grant.get("proof"), (dict, list)):
-            raise ValueError("Delegation refused: the parent grant is not a signed credential")
-        if not isinstance(_issuer(grant), str):
-            raise ValueError(
-                f"Delegation refused: grant {j + 1} of the grant chain has an issuer that "
-                "is not a string or an object with a string id"
-            )
-    for j in range(len(grants) - 1):
-        delegatee = _intent_of(grants[j]).get("delegatee")
-        if not isinstance(delegatee, str) or not delegatee:
-            raise ValueError(
-                f"Delegation refused: grant {j + 1} of the grant chain names no delegatee"
-            )
-        if delegatee != _issuer(grants[j + 1]):
-            raise ValueError(
-                f"Delegation refused: grant {j + 1} of the grant chain names delegatee "
-                f"{delegatee!r}, but grant {j + 2} is issued by {_issuer(grants[j + 1])!r}"
-            )
-    links = chain_links(grants, intent)
-    failure = _binding_failure(links)
-    if failure is not None:
-        index, reason = failure
-        raise ValueError(
-            f"Delegation refused: grant {index + 1} of the grant chain is not bound to the "
-            f"grant before it ({reason})"
-        )
-    replica = _replica_failure(links)
-    if replica is None and grants and is_replica_grant(grants[-1]) and is_grant_intent(intent):
-        replica = (len(grants) - 1, REASON_REPLICA_CHAIN_TOO_LONG)
-    if replica is not None:
-        raise ValueError(
-            f"Delegation refused: grant {replica[0] + 1} of the grant chain is a replica "
-            "grant, and a replica cannot hand its authority on (replica_chain_too_long)"
-        )
-    # A single grant has no grant before it; the signer checks the new
-    # intent against it.
-    if len(grants) > 1:
-        views = [capability_view(g) for g in grants]
-        # A malformed bound on the first grant is named as such: nothing in
-        # the chain can be shown to sit inside it.
-        dimension = malformed_dimension(views[0])
-        if dimension is not None:
-            raise ValueError(
-                f"Delegation refused: grant 1 of the grant chain has a malformed {dimension!r}"
-            )
-        dimension = first_broader_step(views)
-        if dimension is not None:
-            raise ValueError(
-                "Delegation refused: a grant in the grant chain is broader than the grant "
-                f"before it on {dimension!r}"
-            )
-    return links
+    return _rule("checkGrantChain", grants=_objects(grants), intent=intent)
 
 
 def chain_capability(
@@ -593,15 +410,7 @@ def chain_capability(
     view, with every dimension it omits inherited from the grants above it
     (the same fold :func:`vouch.delegation.attenuation.effective_capability` does over an
     embedded chain)."""
-    from vouch.delegation.attenuation import capability_view, inherit
-
-    effective: Optional[Dict[str, Any]] = None
-    for grant in grants:
-        view = capability_view(grant, include_time=include_time)
-        effective = view if effective is None else inherit(effective, view)
-    if effective is None:
-        raise ValueError("Delegation refused: the grant chain is empty")
-    return effective
+    return _rule("chainCapability", grants=_objects(grants), includeTime=include_time)
 
 
 def grant_chain(parent: ParentCredential, grant: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -616,21 +425,39 @@ def grant_chain(parent: ParentCredential, grant: Dict[str, Any]) -> List[Dict[st
                              to=helper_did, parent_credential=my_grants)
         handoff = vouch.grant_chain(my_grants, sub)
 
-    The result is a deep copy: it shares no object with ``parent`` or
-    ``grant``, so changing one never changes the other.
+    The result is new JSON: it shares no object with ``parent`` or ``grant``,
+    so changing one never changes the other.
 
     Raises:
       ValueError: ``grant`` names no delegatee, is not issued by the
         delegatee of the last parent grant, or is not bound to it, or the
         chain itself breaks a rule of :func:`check_grant_chain`.
+
+    Example:
+      ```python
+      from vouch import Agent, grant_chain
+
+      root = Agent(persist=False)
+      manager = Agent(persist=False)
+      worker = Agent(persist=False)
+      reports = "https://files.example.com/reports"
+      grant = root.delegate(action="read", target="files", resource=reports, to=manager.did)
+      sub = manager.delegate(action="read", target="files", resource=reports + "/2026",
+                             to=worker.did, parent_credential=grant)
+      handoff = grant_chain(grant, sub)  # give this to the worker
+      print(len(handoff))  # 2
+      ```
     """
-    grants = parent_grants(parent)
+    if isinstance(parent, tuple):
+        parent = list(parent)
+    if not isinstance(parent, (dict, list)):
+        raise TypeError(
+            "parent_credential must be a grant (a dict) or a grant chain "
+            "(a list of grants, root first)"
+        )
     if not isinstance(grant, dict):
         raise TypeError("grant must be a signed grant (a dict)")
-    if not is_grant_intent(_intent_of(grant)):
-        raise ValueError("this credential names no delegatee, so nobody can sign under it")
-    check_grant_chain(grants + [grant], _intent_of(grant))
-    return copy.deepcopy(grants + [grant])
+    return _rule("grantChain", parent=parent, grant=grant)
 
 
 __all__ = [

@@ -230,3 +230,28 @@ class TestSessionVoucherBuilderIntegration:
         # Immediately after issuance trust should be ~initial.
         trust = compute_trust_at(vc, datetime.now(timezone.utc))
         assert 0.0 < trust <= 1.0
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [("initialTrust", "inf"), ("initialTrust", "nan"), ("decayLambda", "inf")],
+)
+def test_non_finite_trust_parameters_raise_trust_entropy_error(field, value):
+    vc, t0 = _voucher()
+    vc["credentialSubject"][field] = value
+    with pytest.raises(TrustEntropyError, match="finite"):
+        compute_trust_at(vc, t0)
+    with pytest.raises(TrustEntropyError, match="finite"):
+        evaluate_trust(vc, 0.5, t0)
+    with pytest.raises(TrustEntropyError):
+        check_trust_threshold(vc, 0.5, t0)
+
+
+@pytest.mark.parametrize("threshold", [float("nan"), float("inf"), float("-inf")])
+def test_non_finite_threshold_raises_trust_entropy_error(threshold):
+    vc, t0 = _voucher()
+    # The refusal names the threshold: the voucher is fine.
+    with pytest.raises(TrustEntropyError, match="^the threshold is not a finite number$"):
+        evaluate_trust(vc, threshold, t0)
+    with pytest.raises(TrustEntropyError, match="threshold"):
+        check_trust_threshold(vc, threshold, t0)

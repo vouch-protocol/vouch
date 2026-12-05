@@ -7,32 +7,32 @@ the live FAQ's existing categories.
 
 ---
 
-## Integrating Vouch into an agent (one line)
+## Integrating Vouch Protocol into an agent (one line)
 
-**Q: What is the fastest way to add Vouch to my agent?**
+**Q: What is the fastest way to add Vouch Protocol to my agent?**
 A: One line. Run `vouch init --yes` once to provision an identity, then wrap
-your tools: `from vouch import protect` and `agent.tools = protect([tool_a,
+your tools: `from vouch import sign_tools` and `agent.tools = sign_tools([tool_a,
 tool_b])`. Every tool call is then signed in Python before it runs. There is no
 prompt to write and nothing for the model to remember, and identity is resolved
 automatically so agent code needs no key plumbing.
 
 **Q: Do I have to sign each action manually or tell the model to sign?**
 A: No. That was the old pattern and it was fragile, because it depended on the
-model choosing to call a signing tool. `protect([...])` (and `@signed`, and
-`<framework>.autosign()` for CrewAI, LangChain, AutoGPT, and AutoGen) signs
+model choosing to call a signing tool. `sign_tools([...])` (and `@signed`, and
+the `sign_tools` of each framework integration) signs
 deterministically in code.
 
 **Q: How do I verify on the receiving side?**
 A: `vouch.verify(credential)` in one line (it auto-resolves the issuer key), or
-for a web service add the FastAPI `VouchGate` dependency, built with who may call
-it (`trusted_keys=`, `public_key=`, `expected_issuer=`, `trusted_roots=` or
-`allow_any_issuer=True`), which rejects unsigned or wrong-intent callers before
-your handler runs.
+for a FastAPI service put `RouteGuard(Guard(load_policy()))` in front of each
+route. The policy file names who may call (`trust.issuers`, `trust.keys` or
+`trust.roots`) and what each caller may do, and the guard rejects unsigned or
+wrong-intent callers before your handler runs.
 
 **Q: How do I let a human or supervisor delegate to an agent?**
 A: `grant = vouch.delegate(action=..., target=..., resource=..., to=agent_did,
-signer=principal_signer)`, then `agent.tools = vouch.protect([tool],
-parent=grant, action=..., target=..., resource="orders/{order_id}")`, where the
+signer=principal_signer)`, then `agent.tools = vouch.sign_tools([tool],
+parent=grant, resource="orders/{order_id}")`, where the
 resource template sits under the grant's resource. A call outside the grant is
 not run. The protocol enforces that the agent can only narrow the granted authority,
 never widen it.
@@ -50,56 +50,42 @@ travels between devices.
 
 ---
 
-## Sidecars (which language to run)
+## Sidecar
 
 **Q: What is the Vouch sidecar?**
-A: A separate process that holds the agent's signing key and exposes a
-small HTTP API (`/sign`, `/did`, `/health`). The LLM-running process
-calls it for signatures. Because the key lives in a different process
-from the LLM, prompt injection cannot exfiltrate what is not there.
+A: A separate process that holds the agent's signing key and answers on
+localhost over HTTP (`POST /sign`, `GET /did`, `GET /health` and a few more).
+The LLM-running process calls it for signatures. Because the key lives in a
+different process from the LLM, prompt injection cannot exfiltrate what is
+not there.
 
-**Q: Vouch ships sidecars in Go, Python, and TypeScript. Which one
-should I run?**
-A: They are tiered:
+**Q: Which sidecar should I run, and in which language?**
+A: There is one sidecar, the Go binary `vouch-sidecar`. Python and TypeScript
+do not carry sidecars of their own. `vouch sidecar` (Python) and
+`npx vouch-sidecar-ts` (TypeScript) find that binary and start it, and each
+language has a small client that asks it to sign. Get the binary from a
+`sidecar-v*` release on GitHub, run the container image
+`ghcr.io/vouch-protocol/sidecar`, or build it from `go-sidecar/`.
 
-| Tier | Language | Use case |
-|---|---|---|
-| Production | **Go** | Real deployments. Small static binary, KMS / HSM keys, FIPS path in Pro tier. |
-| Lightweight | **Python** | Self-hosted, non-regulated stacks already in Python. File or env keys. |
-| Lightweight | **TypeScript** | Self-hosted Node stacks. File or env keys. |
-| Dev | **Python `dev_sidecar`** | Local iteration with an ephemeral in-memory key. Never for production. |
+**Q: What does the sidecar need to start?**
+A: A policy file and a key. `vouch policy init` writes a starter policy, and
+the sidecar signs only what the policy's rules allow for its own DID. The key
+comes from `VOUCH_KEY` (or `--key`): a key file, `keyring:<did>`, a cloud key
+(`kms:aws:<key>` or `kms:gcp:<key version>`), the key itself, or
+`ephemeral[:<domain>]` for development. With no key it does not start.
 
-If your auditor will ask about the sidecar, you should be running the
-Go one. For everything else, pick the language you already deploy.
+**Q: Can the sidecar sign the post-quantum profile?**
+A: Yes. `POST /sign/hybrid` returns the proof set (an `eddsa-jcs-2022` proof
+and an `mldsa44-jcs-2024` proof), and `signing.hybrid` in the policy makes it
+the default for the signing routes that support it.
 
-**Q: Why are the Python and TypeScript sidecars minimal?**
-A: The sidecar is security-critical; smaller code surface is safer.
-Python and TS sidecars implement the bare minimum to be useful (sign
-intents with Ed25519, return the credential) and intentionally leave
-out features like the post-quantum profile, KMS integration, sensitive-mode
-JWE wrapping, and Heartbeat validation. When you need those, switch
-to the Go sidecar.
+**Q: Can I run more than one sidecar?**
+A: Each sidecar signs as one DID, so run one per identity.
 
-**Q: How do I pick between Python and TypeScript for the lightweight
-tier?**
-A: Pick whichever runtime your existing application uses. There is no
-protocol-level difference - both pass the same contract test suite.
-
-**Q: Can I run all three side by side?**
-A: Yes, but you should not. They serve the same role. Run one, decide
-the tier, and stick with it. Each agent gets exactly one sidecar.
-
-**Q: Do all three sidecars produce byte-identical credentials?**
-A: Credentials are semantically equivalent across all three (same VC
-shape, same `eddsa-jcs-2022` cryptosuite, same JCS canonicalization).
-A cross-language contract test suite enforces this on every release.
-
-**Q: Can the sidecar run as a serverless function (Lambda, Cloud Run)?**
-A: Yes for the Go sidecar - it's a static binary and starts in
-milliseconds. The Python and TS sidecars work as serverless too but
-their cold-start latency makes them less suited to high-frequency
-signing. For agent workloads (one credential per minute), any of them
-is fine.
+**Q: Can the sidecar run in a container or a Kubernetes pod?**
+A: Yes. The container image holds the one binary and runs as a non-root user.
+In a pod where the agent shares localhost with the sidecar, leave `--host` and
+the token out. On any other address the sidecar needs `VOUCH_SIDECAR_TOKEN`.
 
 ---
 
@@ -454,8 +440,6 @@ before sealing. See `docs/udna-upstream-proposal.md`.
   hosted agent; substitute the actual host once you provision it.
 - The "30-day retention for abuse monitoring" claim is a placeholder;
   set this to whatever policy you intend to publish.
-- The "Pro tier adds FIPS 140-3" line is a future commitment;
-  reword if you don't want a public timeline pinned here.
 - The Workspace org-share answer assumes Vouch is not the Workspace
   admin; if you publish under a Vouch-owned Workspace, you may also
   want to add a "How do I get added?" entry.

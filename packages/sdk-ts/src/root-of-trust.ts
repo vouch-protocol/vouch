@@ -527,7 +527,13 @@ async function verifyActionCredential(
   try {
     const res =
       issuer && issuer.startsWith('did:key:')
-        ? await verifyCredential(actionCredential, undefined, { clockSkewSeconds: clockSkew, replayStore: false })
+        ? await verifyCredential(actionCredential, undefined, {
+            clockSkewSeconds: clockSkew,
+            replayStore: false,
+            // The root-of-trust credential names this agent's DID; the caller
+            // binds the two, so the did:key is pinned by the root.
+            requirePinnedDidKey: false,
+          })
         : await new Verifier({ trustedRoots, clockSkewSeconds: clockSkew }).checkVouchCredential(actionCredential, {
             replayStore: false,
           });

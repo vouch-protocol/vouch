@@ -72,7 +72,9 @@ def _rules(monkeypatch, tmp_path, blocks):
     """Write ``{did: allow}`` as the server's rules file."""
     path = tmp_path / "rules.json"
     rules = [{"did": did, "allow": allow} for did, allow in blocks.items()]
-    path.write_text(json.dumps({"version": 1, "rules": rules}))
+    # The delegate tool issues grants only with signing.allowGrants on.
+    policy = {"version": 1, "signing": {"allowGrants": True}, "rules": rules}
+    path.write_text(json.dumps(policy))
     notary._use_policy(str(path))
 
 
@@ -471,13 +473,15 @@ def test_intent_freshness_does_not_use_a_caller_key_for_a_did_web_issuer(own, mo
     notary._amend_policy(trust={"issuers": "did:web:bank.example"})
     other, _ = _identity()
     escrow_id, escrow = _identity()
+    # The escrow must be a party the policy pins.
+    notary._amend_policy(trust={"keys": {escrow.did: _multikey(escrow_id)}})
     claimed = Signer(private_key=other.private_key_jwk, did="did:web:bank.example")
     cred = _sealed(claimed, escrow)
     out = notary.check_intent_freshness(
         cred, public_key=_multikey(other), escrow_public_key=_multikey(escrow_id), **_PULSE
     )
     assert out == f"REJECTED: {notary.NO_ISSUER_KEY}\n  note: {notary.KEY_NOT_USED_NOTE}"
-    # An issuer this server does not trust: the same, and nothing is fetched.
+    # An issuer this server does not trust: refused, and nothing is fetched.
     stranger = Signer(private_key=other.private_key_jwk, did="did:web:stranger.example")
     out = notary.check_intent_freshness(
         _sealed(stranger, escrow),
@@ -485,13 +489,21 @@ def test_intent_freshness_does_not_use_a_caller_key_for_a_did_web_issuer(own, mo
         escrow_public_key=_multikey(escrow_id),
         **_PULSE,
     )
-    assert out.startswith(f"REJECTED: {notary.NO_ISSUER_KEY}")
+    assert out.startswith("UNTRUSTED ISSUER")
 
 
 def test_intent_freshness_takes_a_caller_key_only_when_the_did_key_encodes_it(own):
     agent_id, agent = _identity()
     other, other_signer = _identity()
+    # A did:key counts only when the policy lists it.
+    out = notary.check_intent_freshness(
+        _sealed(agent, _identity()[1]), public_key=_multikey(agent_id), **_PULSE
+    )
+    assert out.startswith("UNTRUSTED ISSUER")
+    notary._amend_policy(trust={"issuers": agent.did})
     escrow_id, escrow = _identity()
+    # The escrow must be a party the policy pins.
+    notary._amend_policy(trust={"keys": {escrow.did: _multikey(escrow_id)}})
     escrow_key = _multikey(escrow_id)
     out = notary.check_intent_freshness(
         _sealed(agent, escrow),
@@ -511,6 +523,8 @@ def test_intent_freshness_checks_its_own_did_web_actions_with_its_own_key(own, m
     me, mine = _identity("notary.example")
     _use_identity(monkeypatch, me)
     escrow_id, escrow = _identity()
+    # The escrow must be a party the policy pins.
+    notary._amend_policy(trust={"keys": {escrow.did: _multikey(escrow_id)}})
     out = notary.check_intent_freshness(
         _sealed(mine, escrow), escrow_public_key=_multikey(escrow_id), **_PULSE
     )
@@ -786,3 +800,17 @@ def test_create_authority_state_refuses_a_subject_it_cannot_write_one_way(
     _rules(monkeypatch, tmp_path, {did: [_STATE_RULE]})
     out = notary.create_authority_state(1, subject_did=subject)
     assert out.startswith("Error: subject_did"), out
+
+
+def test_sign_tool_describes_the_post_quantum_proof_set():
+    """The model reads the sign tool's description: post_quantum is a proof
+    set of two suites, never the composite profile."""
+    text = notary.sign.__doc__ or ""
+    if not text:
+        import inspect
+
+        text = inspect.getdoc(notary.sign) or ""
+    text = " ".join(text.split())
+    assert "proof set" in text
+    assert "eddsa-jcs-2022" in text and "mldsa44-jcs-2024" in text
+    assert "hybrid-eddsa-mldsa44-jcs-2026" not in text and "composite" not in text.lower()

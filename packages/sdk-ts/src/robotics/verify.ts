@@ -1,8 +1,9 @@
 /**
- * Shared verification for robotics credentials, the port of the Python
- * reference `vouch/robotics/_verify.py`.
+ * Shared verification for robotics credentials. The kernel runs in the Rust
+ * core (`verify_robotics_credential`, `collect_verified`); this module keeps
+ * the TypeScript API and the key sources a caller may pass.
  *
- * Every robotics verifier goes through {@link verifyRoboticsCredential}. It
+ * {@link verifyRoboticsCredential}
  * answers one question: did the party named as issuer really sign this
  * credential, and is it usable now? In order: the input is an object no deeper
  * than {@link MAX_NESTING} and no larger than {@link MAX_CREDENTIAL_BYTES};
@@ -27,9 +28,11 @@
 
 import * as crypto from 'crypto';
 
-import { ed25519PublicKeyFromRaw, ed25519RawPublicKey, verifyProof } from '../data-integrity';
+import { roboticsCall } from '../core';
+import { ed25519RawPublicKey } from '../data-integrity';
+import { defined, nowArg, paramKeys } from './core-bridge';
 import { decode as decodeMultikey } from '../multikey';
-import { checkClockSkew, resolveNowNs, tryParseProtocolTimeNs } from '../timefmt';
+import { resolveNowNs, tryParseProtocolTimeNs } from '../timefmt';
 
 export const MAX_NESTING = 128;
 export const MAX_CREDENTIAL_BYTES = 1024 * 1024;
@@ -87,16 +90,12 @@ export function anyDid(key: RawKey): Keys {
 }
 
 /**
- * A verified (issuer, subject) pair: what the threshold predicates count.
- * Only {@link collectVerified} makes pairs the predicates accept; an object a
- * caller builds by hand proves nothing about who signed and is ignored.
+ * A verified (issuer, subject) pair, as {@link collectVerified} returns it.
  */
 export interface VerifiedPair {
   readonly issuer: string;
   readonly subject: Record<string, unknown>;
 }
-
-const VERIFIED_PAIRS = new WeakSet<object>();
 
 export interface VerifyOptions {
   window?: Window;
@@ -159,64 +158,6 @@ export function nowNs(now?: Date | string | null): bigint {
   return resolveNowNs(now ?? null);
 }
 
-function approxSize(value: unknown, limit: number): number {
-  let total = 0;
-  const stack: unknown[] = [value];
-  while (stack.length > 0) {
-    const node = stack.pop();
-    if (Array.isArray(node)) {
-      total += 2 + node.length;
-      for (const c of node) stack.push(c);
-    } else if (isObject(node)) {
-      const keys = Object.keys(node);
-      total += 2 + keys.length;
-      for (const k of keys) {
-        total += [...k].length + 3;
-        stack.push(node[k]);
-      }
-    } else if (typeof node === 'string') {
-      total += [...node].length + 2;
-    } else {
-      total += 24;
-    }
-    if (total > limit) return total;
-  }
-  return total;
-}
-
-function tooDeep(value: unknown, limit: number): boolean {
-  const stack: Array<[unknown, number]> = [[value, 0]];
-  while (stack.length > 0) {
-    const [node, depth] = stack.pop() as [unknown, number];
-    const children = Array.isArray(node) ? node : isObject(node) ? Object.values(node) : null;
-    if (children === null) continue;
-    const d = depth + 1;
-    if (d > limit) return true;
-    for (const c of children) {
-      if (Array.isArray(c) || isObject(c)) stack.push([c, d]);
-    }
-  }
-  return false;
-}
-
-/** A reason when `value` nests too deeply or is too large, else null. */
-export function inputTooLarge(value: unknown, maxBytes = MAX_CREDENTIAL_BYTES): string | null {
-  if (tooDeep(value, MAX_NESTING)) return 'input nests more than 128 levels';
-  if (approxSize(value, maxBytes) > maxBytes) return 'input too large';
-  return null;
-}
-
-/** Why `proof` is not an assertion by `issuer`, or null. */
-export function proofUnboundReason(proof: unknown, issuer: string): string | null {
-  if (!isObject(proof)) return 'proof is not an object';
-  if (proof.proofPurpose !== ASSERTION_METHOD) return 'proofPurpose is not assertionMethod';
-  const vm = proof.verificationMethod;
-  if (typeof vm !== 'string' || vm.split('#')[0] !== issuer) {
-    return 'proof verificationMethod is not a key of the issuer';
-  }
-  return null;
-}
-
 /** The raw 32-byte Ed25519 key of any accepted key form, or null. */
 export function rawOf(key: unknown): Uint8Array | null {
   if (key instanceof Uint8Array) return key.length === 32 ? key : null;
@@ -242,111 +183,10 @@ export function rawOf(key: unknown): Uint8Array | null {
   return null;
 }
 
-function didKeyEd25519(did: string): Uint8Array | null {
-  try {
-    const d = decodeMultikey(did.slice('did:key:'.length));
-    return d.algorithm === 'Ed25519' && d.rawKey.length === 32 ? d.rawKey : null;
-  } catch {
-    return null;
-  }
-}
-
-function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
-  return a.length === b.length && Buffer.from(a).equals(Buffer.from(b));
-}
-
-/** The raw Ed25519 key that belongs to `issuer`, or a reason. */
-export function resolveIssuerKey(
-  issuer: string,
-  keys: Keys,
-  opts: { issuerDid?: string | null; trustedIssuers?: Set<string> | null } = {}
-): { key: Uint8Array } | { reason: string } {
-  let embedded: Uint8Array | null = null;
-  if (issuer.startsWith('did:key:')) {
-    embedded = didKeyEd25519(issuer);
-    if (!embedded) return { reason: 'did:key issuer does not carry a usable Ed25519 key' };
-  }
-  let candidate: Uint8Array | null;
-  if (noKeySource(keys)) {
-    if (!embedded) return { reason: 'no key supplied for issuer' };
-    const pin = keys instanceof PinnedIssuer ? keys.did : (opts.issuerDid ?? null);
-    if (pin !== null && pin === issuer) return { key: embedded };
-    const trusted = opts.trustedIssuers;
-    if (trusted && trusted.size > 0 && trusted.has(issuer)) return { key: embedded };
-    return {
-      reason:
-        'no key source: pass keys, a non-empty trusted issuer set, or pin the expected issuer',
-    };
-  } else if (keys instanceof Uint8Array || keys instanceof crypto.KeyObject || typeof keys === 'string' || isBareJwk(keys)) {
-    if (!embedded) return { reason: 'a bare key is accepted only for a did:key issuer' };
-    candidate = rawOf(keys);
-  } else if (typeof keys === 'function') {
-    let k: unknown;
-    try {
-      k = keys(issuer);
-    } catch {
-      return { reason: 'resolver failed' };
-    }
-    if (k === null || k === undefined) return { reason: 'resolver has no key for issuer' };
-    candidate = rawOf(k);
-  } else if (isObject(keys)) {
-    for (const d of Object.keys(keys)) {
-      if (!d.startsWith('did:')) return { reason: 'key map must be keyed by DID' };
-    }
-    if (!Object.prototype.hasOwnProperty.call(keys, issuer)) {
-      return { reason: 'issuer is not in the key map' };
-    }
-    candidate = rawOf((keys as Record<string, unknown>)[issuer]);
-  } else {
-    return { reason: 'unusable key source' };
-  }
-  if (!candidate) return { reason: 'unusable public key' };
-  if (embedded && !sameBytes(embedded, candidate)) {
-    return { reason: 'key does not match the key inside the did:key issuer' };
-  }
-  return { key: candidate };
-}
-
-function isBareJwk(v: unknown): boolean {
-  return isObject(v) && typeof v.x === 'string' && (typeof v.kty === 'string' || typeof v.crv === 'string');
-}
-
-/** Why `cred` is outside its window at `now` (ns), or null. */
-export function windowReason(
-  cred: Record<string, unknown>,
-  window: Window,
-  now: bigint,
-  skewSeconds = 0
-): string | null {
-  const vfPresent = Object.prototype.hasOwnProperty.call(cred, 'validFrom');
-  const vuPresent = Object.prototype.hasOwnProperty.call(cred, 'validUntil');
-  if (window === 'required' && !(vfPresent && vuPresent)) return 'validFrom and validUntil are required';
-  if (window === 'from_required' && !vfPresent) return 'validFrom is required';
-  let vf: bigint | null = null;
-  let vu: bigint | null = null;
-  if (vfPresent) {
-    vf = timeNs(cred.validFrom);
-    if (vf === null) return 'validFrom is not a strict protocol time';
-  }
-  if (vuPresent) {
-    vu = timeNs(cred.validUntil);
-    if (vu === null) return 'validUntil is not a strict protocol time';
-  }
-  let skew: bigint;
-  try {
-    skew = BigInt(checkClockSkew(skewSeconds)) * 1_000_000_000n;
-  } catch {
-    return 'clock skew is not acceptable';
-  }
-  if (vf !== null && vu !== null && vf > vu) return 'credential window: inverted';
-  if (vf !== null && vf - now > skew) return 'credential window: not_yet_valid';
-  if (vu !== null && now - vu > skew) return 'credential window: expired';
-  return null;
-}
-
 /**
  * Verify a robotics credential and bind its proof to its issuer.
- * `expectedType` null accepts any well-formed type list.
+ * `expectedType` null accepts any well-formed type list. The kernel runs in
+ * the core; this function finds the caller's key source.
  */
 export function verifyRoboticsCredential(
   credential: unknown,
@@ -360,63 +200,45 @@ export function verifyRoboticsCredential(
     trusted = issuerSet(options.trustedIssuers);
     if (trusted === null) return fail('trustedIssuers must be a set of DIDs');
   }
-  if (!isObject(credential)) return fail('credential is not an object');
-  const big = inputTooLarge(credential, options.maxBytes ?? MAX_CREDENTIAL_BYTES);
-  if (big) return fail(big);
-  const t = credential.type;
-  let types: string[];
-  if (typeof t === 'string') types = [t];
-  else if (Array.isArray(t) && t.every((x) => typeof x === 'string')) types = t as string[];
-  else return fail('type is not a string or list of strings');
-  if (expectedType !== null && !types.includes(expectedType)) return fail(`not a ${expectedType}`);
-  const subject = credential.credentialSubject;
-  if (!isObject(subject)) return fail('credentialSubject is not an object');
-  const issuer = issuerId(credential.issuer);
-  if (issuer === null || !issuer.startsWith('did:')) return fail('issuer is not a DID');
-  if (!isObject(credential.proof)) return fail('no proof');
-  const unbound = proofUnboundReason(credential.proof, issuer);
-  if (unbound) return fail(unbound);
   const pin = keys instanceof PinnedIssuer ? keys.did : (options.issuerDid ?? null);
-  if (pin !== null && pin !== issuer) return fail('issuer is not the expected issuer');
-  const resolved = resolveIssuerKey(issuer, keys, { issuerDid: pin, trustedIssuers: trusted });
-  if ('reason' in resolved) return fail(resolved.reason);
-  let good = false;
+  const k = paramKeys(keys, [credential], [], pin);
+  if (!k) return fail('unusable public key');
+  let now: string | undefined;
   try {
-    good = verifyProof(credential, ed25519PublicKeyFromRaw(resolved.key));
-  } catch {
-    good = false;
-  }
-  if (!good) return fail('proof does not verify');
-  let now: bigint;
-  try {
-    now = nowNs(options.now);
+    now = nowArg(options.now);
+    nowNs(options.now);
   } catch {
     return fail('now is not acceptable');
   }
-  const w = windowReason(credential, options.window ?? 'required', now, options.clockSkewSeconds ?? 0);
-  if (w) return fail(w);
-  if (trusted !== null && !trusted.has(issuer)) return fail('issuer is not trusted');
-  return { ok: true, issuer, subject };
+  try {
+    const r = roboticsCall<{ ok: boolean; issuer: string | null; subject: Record<string, unknown> | null; reason: string | null }>(
+      'verify_robotics_credential',
+      defined({
+        publicKey: k.publicKey,
+        params: defined({
+          credential,
+          expectedType: expectedType ?? undefined,
+          window: WINDOW_NAMES[options.window ?? 'required'],
+          ...k.keyParams,
+          trustedIssuers: trusted !== null ? [...trusted] : undefined,
+          clockSkewSeconds: options.clockSkewSeconds,
+          maxBytes: options.maxBytes,
+          now,
+        }),
+      })
+    );
+    if (!r.ok || typeof r.issuer !== 'string' || !isObject(r.subject)) return fail(r.reason ?? 'does not verify');
+    return { ok: true, issuer: r.issuer, subject: r.subject };
+  } catch (e) {
+    return fail(e instanceof Error ? e.message : String(e));
+  }
 }
 
-/** {@link verifyRoboticsCredential} with a window mode at `now`. */
-export function verifyBound(
-  credential: unknown,
-  keys: Keys,
-  expectedType: string,
-  window: Window,
-  now?: Date | string | null,
-  extra: { trustedIssuers?: Set<string> | string[] | null; issuerDid?: string | null } = {}
-): VerifyResult {
-  return verifyRoboticsCredential(credential, keys, expectedType, { window, now, ...extra });
-}
-
-/** True when a verified result's subject names its issuer as `id`. */
-export function selfAttested(
-  r: VerifyResult
-): r is { ok: true; issuer: string; subject: Record<string, unknown> } {
-  return r.ok && r.subject.id === r.issuer;
-}
+const WINDOW_NAMES: Record<Window, string> = {
+  required: 'required',
+  from_required: 'fromRequired',
+  if_present: 'ifPresent',
+};
 
 /**
  * Verify many credentials and keep the good ones as pairs. With `roleField`, a
@@ -425,7 +247,8 @@ export function selfAttested(
  * A threshold counts distinct parties, so the caller must say which parties
  * exist: a key map (or resolver) in `keys`, or a non-empty member set in
  * `trustedIssuers`. With neither nothing is collected, because any number of
- * freshly minted did:key identities would otherwise count.
+ * freshly minted did:key identities would otherwise count. The core verifies;
+ * the pairs it answers are sealed here.
  */
 export function collectVerified(
   credentials: unknown[],
@@ -438,50 +261,37 @@ export function collectVerified(
 ): VerifiedPair[] {
   const out: VerifiedPair[] = [];
   if (!Array.isArray(credentials)) return out;
+  let trusted: Set<string> | null = null;
   if (trustedIssuers !== null && trustedIssuers !== undefined) {
-    const t = issuerSet(trustedIssuers);
-    if (!t || t.size === 0) return out;
+    trusted = issuerSet(trustedIssuers);
+    if (!trusted || trusted.size === 0) return out;
   } else if (noKeySource(keys)) {
     return out;
   }
-  for (const c of credentials) {
-    const r = verifyBound(c, keys, expectedType, window, now, { trustedIssuers });
-    if (!r.ok) continue;
-    if (roleField !== null && r.subject[roleField] !== r.issuer) continue;
-    const pair: VerifiedPair = Object.freeze({ issuer: r.issuer, subject: r.subject });
-    VERIFIED_PAIRS.add(pair);
+  const k = paramKeys(keys, credentials);
+  if (!k) return out;
+  let pairs: Array<{ issuer: string; subject: Record<string, unknown> }>;
+  try {
+    pairs = roboticsCall('collect_verified', defined({
+      publicKey: k.publicKey,
+      params: defined({
+        credentials,
+        expectedType,
+        window: WINDOW_NAMES[window],
+        roleField: roleField ?? undefined,
+        ...k.keyParams,
+        trustedIssuers: trusted !== null ? [...trusted] : undefined,
+        now: nowArg(now),
+      }),
+    }));
+  } catch {
+    return out;
+  }
+  for (const p of pairs) {
+    const pair: VerifiedPair = Object.freeze({ issuer: p.issuer, subject: p.subject });
     out.push(pair);
   }
   return out;
-}
-
-/** The pairs of a list that {@link collectVerified} made; anything else is dropped. */
-export function iterPairs(pairs: unknown): VerifiedPair[] {
-  if (!Array.isArray(pairs)) return [];
-  return pairs.filter(
-    (p): p is VerifiedPair =>
-      isObject(p) &&
-      VERIFIED_PAIRS.has(p) &&
-      typeof p.issuer === 'string' &&
-      p.issuer.startsWith('did:') &&
-      isObject(p.subject)
-  );
-}
-
-/** Canonical-JSON equality of two decoded values (absent = absent). */
-export function sameJson(a: unknown, b: unknown): boolean {
-  if (a === undefined || b === undefined) return a === b;
-  return JSON.stringify(sortKeys(a)) === JSON.stringify(sortKeys(b));
-}
-
-function sortKeys(v: unknown): unknown {
-  if (Array.isArray(v)) return v.map(sortKeys);
-  if (isObject(v)) {
-    const out: Record<string, unknown> = {};
-    for (const k of Object.keys(v).sort()) out[k] = sortKeys(v[k]);
-    return out;
-  }
-  return v;
 }
 
 export { isObject as isPlainObject };

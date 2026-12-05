@@ -25,13 +25,12 @@ using a consistent frame across the grant and the navigation solution.
 
 from __future__ import annotations
 
-import math
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from vouch.profiles.robotics.identity import RoboticsError
-from vouch.profiles.robotics._signing import attach_proof
-from vouch.profiles.robotics._verify import WINDOW_IF_PRESENT, verify_robotics_credential
+from vouch._corecall import message
+from vouch.profiles.robotics import _core
 
 VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
 VOUCH_CONTEXT_V1 = "https://vouch-protocol.com/contexts/v1"
@@ -40,38 +39,25 @@ GEOSCOPED_GRANT_TYPE = "EphemerisScopedGrantCredential"
 Vec3 = Sequence[float]
 
 
-def _v3(x: Any, name: str) -> "List[float]":
+def _region(name: str, params: Dict[str, Any]) -> bool:
+    """A region predicate on the core; malformed input raises RoboticsError."""
+    try:
+        return _core.call(name, {"params": params}) is True
+    except (_core.CoreError, TypeError, ValueError) as exc:
+        raise RoboticsError(message(exc)) from None
+
+
+def _vec(x: Any, name: str) -> "List[float]":
     if not isinstance(x, (list, tuple)) or len(x) != 3:
         raise RoboticsError(f"{name} must be a 3-vector [x, y, z] in meters")
-    return [float(v) for v in x]
+    return list(x)
 
 
 def region_contains(region: Dict[str, Any], position: Vec3) -> bool:
     """True if `position` lies inside the region predicate."""
     if not isinstance(region, dict):
         raise RoboticsError("region must be an object")
-    kind = region.get("type")
-    p = _v3(position, "position")
-
-    if kind == "sphere":
-        center = _v3(region.get("centerM"), "region.centerM")
-        radius = float(region.get("radiusM"))
-        if radius < 0:
-            raise RoboticsError("region.radiusM must be non-negative")
-        d = math.sqrt(sum((p[i] - center[i]) ** 2 for i in range(3)))
-        return d <= radius
-
-    if kind == "box":
-        lo = _v3(region.get("minM"), "region.minM")
-        hi = _v3(region.get("maxM"), "region.maxM")
-        return all(lo[i] <= p[i] <= hi[i] for i in range(3))
-
-    if kind == "altitudeBand":
-        lo = float(region.get("minM"))
-        hi = float(region.get("maxM"))
-        return lo <= p[2] <= hi
-
-    raise RoboticsError(f"unknown region type: {kind!r}")
+    return _region("region_contains", {"region": region, "position": _vec(position, "position")})
 
 
 def region_attenuates(parent: Dict[str, Any], child: Dict[str, Any]) -> bool:
@@ -82,34 +68,7 @@ def region_attenuates(parent: Dict[str, Any], child: Dict[str, Any]) -> bool:
     """
     if not isinstance(parent, dict) or not isinstance(child, dict):
         raise RoboticsError("regions must be objects")
-    if parent.get("type") != child.get("type"):
-        return False
-    kind = parent.get("type")
-
-    if kind == "sphere":
-        pc = _v3(parent.get("centerM"), "parent.centerM")
-        pr = float(parent.get("radiusM"))
-        cc = _v3(child.get("centerM"), "child.centerM")
-        cr = float(child.get("radiusM"))
-        if cr < 0 or pr < 0:
-            raise RoboticsError("radii must be non-negative")
-        center_dist = math.sqrt(sum((cc[i] - pc[i]) ** 2 for i in range(3)))
-        # child sphere fits inside parent sphere
-        return center_dist + cr <= pr
-
-    if kind == "box":
-        plo = _v3(parent.get("minM"), "parent.minM")
-        phi = _v3(parent.get("maxM"), "parent.maxM")
-        clo = _v3(child.get("minM"), "child.minM")
-        chi = _v3(child.get("maxM"), "child.maxM")
-        return all(plo[i] <= clo[i] and chi[i] <= phi[i] for i in range(3))
-
-    if kind == "altitudeBand":
-        return float(parent.get("minM")) <= float(child.get("minM")) and float(
-            child.get("maxM")
-        ) <= float(parent.get("maxM"))
-
-    raise RoboticsError(f"unknown region type: {kind!r}")
+    return _region("region_attenuates", {"parent": parent, "child": child})
 
 
 def build_geoscoped_grant(
@@ -131,26 +90,22 @@ def build_geoscoped_grant(
         raise RoboticsError("grant_id is required")
     # Validate the region shape up front (raises on malformed input).
     region_contains(region, [0.0, 0.0, 0.0])
-
-    subject: Dict[str, Any] = {
-        "id": holder_did,
-        "grantId": grant_id,
-        "region": region,
-    }
-    if physical_scope is not None:
-        if not isinstance(physical_scope, dict):
-            raise RoboticsError("physical_scope must be a physicalScope object")
-        subject["physicalScope"] = physical_scope
-    if parent_grant_id is not None:
-        subject["parentGrantId"] = parent_grant_id
-
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "type": ["VerifiableCredential", GEOSCOPED_GRANT_TYPE],
-        "issuer": signer.get_did(),
-        "credentialSubject": subject,
-    }
-    return attach_proof(credential, signer)
+    if physical_scope is not None and not isinstance(physical_scope, dict):
+        raise RoboticsError("physical_scope must be a physicalScope object")
+    return _core.call(
+        "build_geoscoped_grant",
+        {
+            "seed": _core.seed_of(signer),
+            "params": {
+                "issuerDid": signer.get_did(),
+                "holderDid": holder_did,
+                "grantId": grant_id,
+                "region": region,
+                "physicalScope": physical_scope,
+                "parentGrantId": parent_grant_id,
+            },
+        },
+    )
 
 
 def verify_geoscoped_grant(
@@ -168,21 +123,19 @@ def verify_geoscoped_grant(
     parent. Does NOT evaluate holder position; call `geoscope_permits` at each
     action. Returns (ok, credentialSubject). No network call.
     """
-    res = verify_robotics_credential(
-        credential, public_key, GEOSCOPED_GRANT_TYPE, now=now, window=WINDOW_IF_PRESENT
+    subject = _core.check(
+        "verify_geoscoped_grant",
+        {
+            "params": {
+                "credential": credential,
+                "publicKeys": _core.key_map(public_key, _core.issuers_of([credential])),
+                "parentRegion": parent_region,
+            }
+        },
+        now,
     )
-    if not res.ok:
+    if not isinstance(subject, dict):
         return False, None
-    subject = res.subject
-    region = subject.get("region")
-    if not isinstance(region, dict):
-        return False, None
-    if parent_region is not None:
-        try:
-            if not region_attenuates(parent_region, region):
-                return False, None
-        except (RoboticsError, TypeError, ValueError, KeyError, AttributeError):
-            return False, None
     return True, subject
 
 
@@ -191,13 +144,14 @@ def geoscope_permits(subject: Dict[str, Any], position: Vec3) -> bool:
     Decide whether a verified geoscoped grant permits action at `position`: the
     holder's navigation state must satisfy the grant's region.
     """
-    region = subject.get("region")
-    if not isinstance(region, dict):
+    if not isinstance(subject, dict) or not isinstance(position, (list, tuple)):
         return False
-    try:
-        return region_contains(region, position)
-    except RoboticsError:
-        return False
+    return (
+        _core.check(
+            "geoscope_permits", {"params": {"subject": subject, "position": list(position)}}
+        )
+        is True
+    )
 
 
 __all__ = [

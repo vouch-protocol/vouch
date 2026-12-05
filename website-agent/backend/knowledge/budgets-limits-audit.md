@@ -212,6 +212,17 @@ What to know:
   that its signer named a reviewer and a decision. It does not by itself show
   that the named person reviewed the action.
 
+### Reading one agent's history
+
+`vouch history <did>` puts the audit trail next to the agent's other local
+records (flight recorder, transparency receipts, grants, validator journals,
+session vouchers) in one timeline, and checks each record. Pass the trail's
+signed head with `--audit-head` and the keeper's key with `--audit-head-key`.
+Without a head, an intact entry shows as unchecked (`no_signed_head`), because
+anyone can write a fresh hash chain. An edited entry fails with
+`hash_mismatch` and every entry after it is `after_broken_link`. See the Python
+SDK reference for the flags.
+
 ## Reputation checks
 
 `evaluate_reputation(value, policy, subject=<DID>, public_key=<issuer key>)`

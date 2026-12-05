@@ -457,9 +457,100 @@ pub fn proof_applies_to<'a>(
         .find(|proof| verify_equivocation_proof(proof, public_key).valid)
 }
 
+/// The lineage rules a binding calls, as one JSON request: `{"fn", ...arguments}`
+/// to `{"ok": result}`.
+///
+/// - `predecessorProblem` (`value`): why a `predecessor` is malformed, or null;
+/// - `predecessorKey` (`value`): `"genesis"` or `"session:<id>"`;
+/// - `heartbeatRequestProblem` (`value`): why a heartbeat request is
+///   malformed, or null;
+/// - `isDidSyntax` (`value`), `isCanaryValue` (`value`): true or false;
+/// - `stripSidecars` (`heartbeat`): the heartbeat without the fields that
+///   ride beside its signed body;
+/// - `verifyEquivocationProof` (`proof`, `publicKey`: a did:key DID or the raw
+///   key in base64): `{valid, reason}`;
+/// - `proofAppliesTo` (`proofs`, `did`, `publicKey`): the index of the first
+///   proof that holds for `did`, or -1.
+pub fn rules_json(request: &Value) -> crate::error::Result<Value> {
+    use serde_json::json;
+    let arg = |name: &str| request.get(name).unwrap_or(&Value::Null);
+    let text = |name: &str| arg(name).as_str().unwrap_or("").to_string();
+    let name = request.get("fn").and_then(Value::as_str).unwrap_or("");
+    let ok = match name {
+        "predecessorProblem" => json!(predecessor_problem(arg("value"))),
+        "predecessorKey" => json!(predecessor_key(arg("value"))),
+        "heartbeatRequestProblem" => json!(heartbeat_request_problem(arg("value"))),
+        "isDidSyntax" => json!(arg("value").as_str().is_some_and(is_did_syntax)),
+        "isCanaryValue" => json!(is_canary_value(arg("value"))),
+        "stripSidecars" => match arg("heartbeat").as_object() {
+            Some(m) => Value::Object(strip_sidecars(m)),
+            None => arg("heartbeat").clone(),
+        },
+        "verifyEquivocationProof" => {
+            verify_equivocation_proof_text_key(arg("proof"), &text("publicKey")).to_json()
+        }
+        "proofAppliesTo" => {
+            let items: Vec<Value> = match arg("proofs") {
+                Value::Array(a) => a.clone(),
+                Value::Null => Vec::new(),
+                other => vec![other.clone()],
+            };
+            let key = public_key_from_text(&text("publicKey")).unwrap_or_default();
+            let found = proof_applies_to(&items, &text("did"), &key);
+            json!(found
+                .and_then(|p| items.iter().position(|q| std::ptr::eq(q, p)))
+                .map_or(-1, |i| i as i64))
+        }
+        other => {
+            return Err(crate::error::CoreError::Json(format!(
+                "unknown lineage rule {:?}",
+                other.chars().take(40).collect::<String>()
+            )))
+        }
+    };
+    Ok(json!({ "ok": ok }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rules_json_answers_every_rule_a_binding_calls() {
+        use serde_json::json;
+        let ok = |req: Value| rules_json(&req).unwrap()["ok"].clone();
+        assert_eq!(
+            ok(json!({"fn": "predecessorProblem", "value": "genesis"})),
+            Value::Null
+        );
+        assert!(ok(json!({"fn": "predecessorProblem", "value": {"session": ""}})).is_string());
+        assert_eq!(
+            ok(json!({"fn": "predecessorKey", "value": {"session": "s1"}})),
+            json!("session:s1")
+        );
+        assert_eq!(
+            ok(json!({"fn": "isDidSyntax", "value": "did:web:example.com"})),
+            json!(true)
+        );
+        assert_eq!(ok(json!({"fn": "isDidSyntax", "value": 7})), json!(false));
+        assert_eq!(
+            ok(json!({"fn": "isCanaryValue", "value": "nope"})),
+            json!(false)
+        );
+        assert!(ok(json!({"fn": "heartbeatRequestProblem", "value": {}})).is_string());
+        let stripped = ok(
+            json!({"fn": "stripSidecars", "heartbeat": {"a": 1, "lineage": {}, "authorityState": "x"}}),
+        );
+        assert_eq!(stripped, json!({"a": 1}));
+        let verdict =
+            ok(json!({"fn": "verifyEquivocationProof", "proof": {"type": "x"}, "publicKey": ""}));
+        assert_eq!(verdict["reason"], json!("proof_malformed:type"));
+        assert_eq!(
+            ok(json!({"fn": "proofAppliesTo", "proofs": [], "did": "did:key:z", "publicKey": ""})),
+            json!(-1)
+        );
+        assert!(rules_json(&json!({"fn": "nope"})).is_err());
+    }
 
     #[test]
     fn did_syntax_follows_the_reference() {

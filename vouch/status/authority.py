@@ -169,33 +169,34 @@ def build_authority_state(
     check_valid_seconds(valid_seconds)
     if not isinstance(authority_epoch, int) or isinstance(authority_epoch, bool):
         raise AuthorityStateError("authorityEpoch must be an integer")
-    if authority_epoch < 0:
-        raise AuthorityStateError(f"authorityEpoch must be non-negative, got {authority_epoch}")
-    if authority_epoch > MAX_AUTHORITY_EPOCH:
-        raise AuthorityStateError("authorityEpoch must be at most 2^53 - 1")
-    if status not in VALID_AUTHORITY_STATUSES:
-        raise AuthorityStateError(
-            f"status must be one of {VALID_AUTHORITY_STATUSES}, got {status!r}"
-        )
-    if not issuer_did:
-        raise AuthorityStateError("issuer_did is required")
-
     issued_at = timefmt.resolve_now(valid_from, "valid_from")
     expires_at = issued_at + timedelta(seconds=valid_seconds)
+    # The core checks the epoch (0 to 2^53 - 1), the status and the issuer,
+    # and writes the credential every binding writes.
+    return _rule(
+        "build",
+        issuerDid=issuer_did or "",
+        credentialId=credential_id or f"urn:uuid:{uuid.uuid4()}",
+        authorityEpoch=authority_epoch,
+        status=status,
+        validFrom=_iso(issued_at),
+        validUntil=_iso(expires_at),
+        subjectDid=subject_did,
+    )
 
-    return {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "id": credential_id or f"urn:uuid:{uuid.uuid4()}",
-        "type": [VC_TYPE, AUTHORITY_STATE_TYPE],
-        "issuer": issuer_did,
-        "validFrom": _iso(issued_at),
-        "validUntil": _iso(expires_at),
-        "credentialSubject": {
-            "id": subject_did or issuer_did,
-            "authorityEpoch": authority_epoch,
-            "status": status,
-        },
-    }
+
+def _rule(rule: str, **arguments: Any) -> Any:
+    """One AuthorityState rule, run in the Rust core.
+
+    Raises:
+      AuthorityStateError: the core refused it (its text).
+    """
+    from vouch._corecall import CoreError, call, message
+
+    try:
+        return call("authority_state_rules", dict(arguments, fn=rule))
+    except CoreError as e:
+        raise AuthorityStateError(message(e)) from None
 
 
 def sign_authority_state(
@@ -267,26 +268,13 @@ def read_authority_epoch(credential: Dict[str, Any]) -> int:
     without verifying its proof. For deciding which of two credentials is newer;
     never a substitute for `verify_authority_state`.
     """
-    subject = credential.get("credentialSubject")
-    if not isinstance(subject, dict) or "authorityEpoch" not in subject:
-        raise AuthorityStateError("credentialSubject.authorityEpoch is required")
-    epoch = subject["authorityEpoch"]
-    if not _is_epoch(epoch):
-        raise AuthorityStateError("authorityEpoch must be a whole number from 0 to 2^53 - 1")
-    return epoch
+    from vouch._corecall import json_text
 
-
-def _refuse_duplicates(pairs: List[Tuple[str, Any]]) -> Dict[str, Any]:
-    out: Dict[str, Any] = {}
-    for key, value in pairs:
-        if key in out:
-            raise ValueError(f"duplicate key {key!r}")
-        out[key] = value
-    return out
-
-
-def _refuse_constant(name: str) -> Any:
-    raise ValueError(f"{name} is not JSON")
+    try:
+        text = json_text(credential)
+    except (TypeError, ValueError, RecursionError) as e:
+        raise AuthorityStateError(f"the AuthorityState is not JSON: {type(e).__name__}") from None
+    return int(_rule("readEpoch", credential=text))
 
 
 def parse_authority_state_text(text: Union[str, bytes]) -> Any:
@@ -299,12 +287,18 @@ def parse_authority_state_text(text: Union[str, bytes]) -> Any:
     """
     import json
 
+    from vouch import _core
+
+    if isinstance(text, (bytes, bytearray)):
+        try:
+            text = bytes(text).decode("utf-8")
+        except UnicodeDecodeError:
+            raise ValueError("the text is not UTF-8") from None
     try:
-        return json.loads(
-            text, object_pairs_hook=_refuse_duplicates, parse_constant=_refuse_constant
-        )
-    except RecursionError:
-        raise ValueError("the text is nested too deeply") from None
+        _core.check_json_no_duplicates(text)
+    except (_core.CoreError, UnicodeError) as e:
+        raise ValueError(str(e)) from None
+    return json.loads(text)
 
 
 def authority_state_digest(credential: Union[Dict[str, Any], str]) -> str:
@@ -319,23 +313,22 @@ def authority_state_digest(credential: Union[Dict[str, Any], str]) -> str:
     Raises:
       AuthorityStateError: the credential is not a JSON object with a JCS form.
     """
-    import base64
-    import hashlib
+    from vouch._corecall import CoreError, call, json_text, message
 
-    if isinstance(credential, (str, bytes)):
+    if isinstance(credential, bytes):
         try:
-            credential = parse_authority_state_text(credential)
-        except ValueError as e:
-            raise AuthorityStateError(f"the AuthorityState is not JSON: {e}") from None
-    if not isinstance(credential, dict):
+            credential = credential.decode("utf-8")
+        except UnicodeDecodeError:
+            raise AuthorityStateError("the AuthorityState is not JSON: not UTF-8") from None
+    if not isinstance(credential, (str, dict)):
         raise AuthorityStateError("an AuthorityState must be a JSON object")
-    body = {k: v for k, v in credential.items() if k != "proof"}
     try:
-        raw = jcs.canonicalize(body)
-    except (ValueError, TypeError, RecursionError) as e:
+        text = credential if isinstance(credential, str) else json_text(credential)
+        return call("authority_state_digest", {"credential": text})["digest"]
+    except CoreError as e:
+        raise AuthorityStateError(f"the AuthorityState has no digest: {message(e)}") from None
+    except (TypeError, ValueError, RecursionError) as e:
         raise AuthorityStateError(f"the AuthorityState has no JCS form: {e}") from None
-    digest = b"\x12\x20" + hashlib.sha256(raw).digest()
-    return "u" + base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
 
 
 EMPTY_TRUSTED_AUTHORITIES = (
@@ -434,104 +427,51 @@ def verify_authority_state(
       ValueError: `trusted_authorities` is not well formed, or is an empty
         map or list (a configuration error: it would trust no one).
     """
+    import base64
+
+    from vouch._corecall import CoreError, call, json_text
+
     timefmt.check_clock_skew(clock_skew_seconds)
     trusted = (
         trusted_authority_keys(trusted_authorities) if trusted_authorities is not None else None
     )
     if not credential:
         return False, None
-    try:
-        cred = parse_authority_state_text(credential) if isinstance(credential, str) else credential
-    except ValueError:
-        return False, None
-    if not isinstance(cred, dict):
-        return False, None
-    claimed = cred.get("issuer")
-    claimed = claimed[0] if isinstance(claimed, list) and claimed else claimed
-    if not isinstance(claimed, str) or not claimed:
-        return False, None
-    if issuer_did is not None and claimed != issuer_did:
-        return False, None
+    request: Dict[str, Any] = {
+        "nowIso": _micro(timefmt.resolve_now(at_time, "at_time")),
+        "clockSkewSeconds": clock_skew_seconds,
+    }
     if trusted is not None:
-        public_key = trusted.get(claimed)
-        if public_key is None:
-            return False, None
-    if public_key is None:
-        if not claimed.startswith("did:key:"):
-            return False, None
-        public_key = claimed
+        request["trustedAuthorities"] = {
+            did: base64.b64encode(_raw(key)).decode("ascii") for did, key in trusted.items()
+        }
+    if issuer_did is not None:
+        request["issuerDid"] = issuer_did
+    if trusted is None and public_key is not None:
+        from vouch.verifier import _coerce_ed25519_public_key, _resolve_did_key
 
-    type_field = cred.get("type")
-    if isinstance(type_field, str):
-        type_field = [type_field]
-    if not isinstance(type_field, list) or not all(isinstance(t, str) for t in type_field):
-        return False, None
-    if AUTHORITY_STATE_TYPE not in type_field:
-        return False, None
-
-    from vouch.verifier import _coerce_ed25519_public_key, _resolve_did_key
-
-    if isinstance(public_key, str) and public_key.startswith("did:key:"):
-        resolved = _resolve_did_key(public_key)
-    else:
-        resolved = _coerce_ed25519_public_key(public_key)
-    if resolved is None:
-        return False, None
-    if claimed.startswith("did:key:"):
-        # A did:key names its own key: nothing else can sign for it.
-        own = _resolve_did_key(claimed)
-        if own is None or _raw(own) != _raw(resolved):
+        if isinstance(public_key, str) and public_key.startswith("did:key:"):
+            resolved = _resolve_did_key(public_key)
+        else:
+            resolved = _coerce_ed25519_public_key(public_key)
+        if resolved is None:
             return False, None
+        request["publicKeyB64"] = base64.b64encode(_raw(resolved)).decode("ascii")
     try:
-        if not data_integrity.verify_proof(cred, resolved):
-            return False, None
-    except (ValueError, TypeError, InvalidSignature, RecursionError):
+        request["credential"] = credential if isinstance(credential, str) else json_text(credential)
+        answer = call("verify_authority_state_bound", request)
+    except (CoreError, TypeError, ValueError, RecursionError):
         return False, None
-
-    # Bind the proof to the issuer and enforce its purpose, mirroring
-    # Verifier.verify: a signature is only meaningful if the key that made it is
-    # the issuer's, used for the assertion purpose.
-    proof = cred.get("proof")
-    if not isinstance(proof, dict):
+    found = answer.get("passport")
+    if not answer.get("valid") or not isinstance(found, dict):
         return False, None
-    if proof.get("proofPurpose") != "assertionMethod":
-        return False, None
-    issuer = cred.get("issuer")
-    issuer_did = issuer[0] if isinstance(issuer, list) and issuer else issuer
-    vm = proof.get("verificationMethod")
-    if not isinstance(issuer_did, str) or not issuer_did:
-        return False, None
-    if not isinstance(vm, str) or vm.split("#", 1)[0] != issuer_did:
-        return False, None
-
-    now = timefmt.resolve_now(at_time, "at_time")
-    valid_from = _parse_iso_opt(cred.get("validFrom"))
-    valid_until = _parse_iso_opt(cred.get("validUntil"))
-    if valid_from is None or valid_until is None:
-        return False, None
-    if (now - valid_until).total_seconds() > clock_skew_seconds:
-        return False, None
-    if (valid_from - now).total_seconds() > clock_skew_seconds:
-        return False, None
-
-    subject = cred.get("credentialSubject")
-    if not isinstance(subject, dict):
-        return False, None
-    try:
-        epoch = read_authority_epoch(cred)
-    except AuthorityStateError:
-        return False, None
-    status = subject.get("status")
-    if status not in VALID_AUTHORITY_STATUSES:
-        return False, None
-
     return True, AuthorityStatePassport(
-        issuer_did=issuer_did,
-        subject_did=subject.get("id") or issuer_did,
-        authority_epoch=epoch,
-        status=status,
-        valid_from=valid_from,
-        valid_until=valid_until,
+        issuer_did=found["issuerDid"],
+        subject_did=found["subjectDid"],
+        authority_epoch=found["authorityEpoch"],
+        status=found["status"],
+        valid_from=timefmt.parse_protocol_time(found["validFrom"]),
+        valid_until=timefmt.parse_protocol_time(found["validUntil"]),
     )
 
 
@@ -632,53 +572,31 @@ def evaluate_authority_freshness(
         enforce_epoch, epoch unavailable              -> DENY  authority_epoch_unknown
         otherwise                                     -> ALLOW
     """
+    from vouch._corecall import CoreError, call, message
+
     for name, value in (("voucher_epoch", voucher_epoch), ("last_seen_epoch", last_seen_epoch)):
         if value is not None and not _is_epoch(value):
             raise ValueError(f"{name} must be a whole number from 0 to 2^53 - 1")
-    rules = policy or AUTHORITY_FRESHNESS_POLICY
-    if tier not in VALID_CONSEQUENCE_TIERS:
-        tier = CONSEQUENCE_CRITICAL
-    rule = rules.get(tier, FreshnessRule(enforce_epoch=True, require_live_cosign=True))
-
-    if not rule.enforce_epoch and not rule.require_live_cosign:
-        return AuthorityFreshnessVerdict(True, tier, "routine tier: time-decay only")
-
-    if current_status is not None and current_status != STATUS_ACTIVE:
-        return AuthorityFreshnessVerdict(
-            False, tier, f"authority_status_not_active:status={current_status}"
-        )
-
-    if rule.require_live_cosign and not live_cosign_ok:
-        return AuthorityFreshnessVerdict(False, tier, f"live_cosign_required:tier={tier}")
-
-    if rule.enforce_epoch:
-        # Why an epoch and not a fresher timestamp: a timestamp says when the
-        # voucher was minted, never whether authority has changed since, so time
-        # alone forces the verifier to guess a safe staleness window. A new epoch
-        # is proof that a real transition happened, published and signed by the
-        # authority. A voucher minted under epoch 7 is refused once this verifier
-        # has seen epoch 8, even six seconds later with time-decay trust still
-        # passing. The limit: this only bites once the verifier has learned of the
-        # newer epoch, which is why the critical tier falls back to a live co-sign.
-        if voucher_epoch is None or last_seen_epoch is None:
-            # An absent epoch renders as "?" so the reason code is identical in
-            # every language binding (Python None, Rust None, Go nil, and TS
-            # null would otherwise each print differently). Pinned by the
-            # interop vector.
-            return AuthorityFreshnessVerdict(
-                False,
-                tier,
-                f"authority_epoch_unknown:voucher={_epoch_str(voucher_epoch)},"
-                f"seen={_epoch_str(last_seen_epoch)}",
-            )
-        if voucher_epoch < last_seen_epoch:
-            return AuthorityFreshnessVerdict(
-                False,
-                tier,
-                f"authority_epoch_stale:seen={last_seen_epoch},voucher={voucher_epoch}",
-            )
-
-    return AuthorityFreshnessVerdict(True, tier, f"{tier} tier: authority state fresh")
+    request: Dict[str, Any] = {
+        "tier": tier,
+        "voucherEpoch": voucher_epoch,
+        "lastSeenEpoch": last_seen_epoch,
+        "currentStatus": current_status,
+        "liveCosignOk": live_cosign_ok,
+    }
+    if policy:
+        request["policy"] = {
+            name: {
+                "enforceEpoch": rule.enforce_epoch,
+                "requireLiveCosign": rule.require_live_cosign,
+            }
+            for name, rule in policy.items()
+        }
+    try:
+        verdict = call("evaluate_authority_freshness", request)
+    except CoreError as e:
+        raise ValueError(message(e)) from None
+    return AuthorityFreshnessVerdict(verdict["allow"], verdict["tier"], verdict["reason"])
 
 
 # --------------------------------------------------------------------------- #
@@ -858,6 +776,12 @@ def _epoch_str(epoch: Optional[int]) -> str:
     """Render an epoch for a reason code; "?" when absent, so the string is
     identical across every language binding."""
     return "?" if epoch is None else str(epoch)
+
+
+def _micro(moment: datetime) -> str:
+    from vouch.verifier import _micro as micro
+
+    return micro(moment)
 
 
 def _iso(dt: datetime) -> str:

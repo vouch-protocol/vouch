@@ -22,16 +22,12 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Set
 
-from vouch.verifier import _resolve_did_key
 from vouch.profiles.robotics.identity import RoboticsError
-from vouch.profiles.robotics._signing import attach_proof
+from vouch.profiles.robotics import _core
 from vouch.profiles.robotics._verify import (
-    WINDOW_REQUIRED,
     is_strict_int,
     issuer_set,
     raw_key_bytes,
-    time_ns,
-    verify_robotics_credential,
 )
 from vouch._lifetime import check_valid_seconds
 
@@ -68,22 +64,18 @@ def build_action_approval(
         valid_seconds = DEFAULT_APPROVAL_SECONDS
 
     issued = (valid_from or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    subject: Dict[str, Any] = {
-        "id": approver_signer.get_did(),
+    params = {
+        "approverDid": approver_signer.get_did(),
         "actionId": action_id,
         "robotDid": robot_did,
         "decision": decision,
-    }
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "type": ["VerifiableCredential", ACTION_APPROVAL_TYPE],
-        "issuer": approver_signer.get_did(),
         "validFrom": _iso(issued),
-        "credentialSubject": subject,
+        "validUntil": _iso(issued + timedelta(seconds=valid_seconds)),
     }
-    if valid_seconds is not None:
-        credential["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
-    return attach_proof(credential, approver_signer)
+    return _core.call(
+        "build_action_approval",
+        {"approverSeed": _core.seed_of(approver_signer), "params": params},
+    )
 
 
 def verify_action_authorization(
@@ -132,67 +124,29 @@ def verify_action_authorization(
         members = issuer_set(approver_set)
         if members is None:
             raise RoboticsError("approver_set must be a set of DIDs")
-
-    latest: Dict[str, "tuple[int, str]"] = {}
-    for approval in approvals:
-        res = verify_robotics_credential(
-            approval,
-            approver_keys,
-            ACTION_APPROVAL_TYPE,
-            now=now,
-            window=WINDOW_REQUIRED,
-            trusted_issuers=members,
-        )
-        early_reject = False
-        if not res.ok and res.reason == "credential window: not_yet_valid":
-            # Re-check everything else at the approval's own start. Only a
-            # rejection is kept: an early approval never counts.
-            res = verify_robotics_credential(
-                approval,
-                approver_keys,
-                ACTION_APPROVAL_TYPE,
-                now=approval.get("validFrom"),
-                window=WINDOW_REQUIRED,
-                trusted_issuers=members,
-            )
-            early_reject = True
-        if not res.ok:
-            continue
-        subject = res.subject
-        issuer = res.issuer
-        if subject.get("id") != issuer:
-            continue
-        if subject.get("actionId") != action_id or subject.get("robotDid") != robot_did:
-            continue
-        decision = subject.get("decision")
-        if decision not in (APPROVE, REJECT):
-            continue
-        if early_reject and decision != REJECT:
-            continue
-        start = time_ns(approval.get("validFrom"))
-        end = time_ns(approval.get("validUntil"))
-        if start is None or end is None or end - start > max_approval_seconds * 1_000_000_000:
-            continue
-        prior = latest.get(issuer)
-        # Later decisions win; at the same instant a rejection wins.
-        if prior is None or start > prior[0] or (start == prior[0] and decision == REJECT):
-            latest[issuer] = (start, decision)
-
-    if any(decision == REJECT for _, decision in latest.values()):
+    keys = {}
+    for did, value in approver_keys.items():
+        raw = raw_key_bytes(value)
+        if isinstance(did, str) and raw is not None:
+            keys[did] = _core.b64u(raw)
+    res = _core.check(
+        "verify_action_authorization",
+        {
+            "params": {
+                "approvals": approvals,
+                "actionId": action_id,
+                "robotDid": robot_did,
+                "approverKeys": keys,
+                "threshold": threshold,
+                "approverSet": None if members is None else sorted(members),
+                "maxApprovalSeconds": max_approval_seconds,
+            }
+        },
+        now,
+    )
+    if not isinstance(res, dict):
         return False, []
-
-    approvers: List[str] = []
-    seen_keys: Set[bytes] = set()
-    for issuer in sorted(latest):
-        raw = raw_key_bytes(approver_keys.get(issuer))
-        if raw is None and issuer.startswith("did:key:"):
-            raw = raw_key_bytes(_resolve_did_key(issuer))
-        if raw is None or raw in seen_keys:
-            continue
-        seen_keys.add(raw)
-        approvers.append(issuer)
-
-    return len(approvers) >= threshold, sorted(approvers)
+    return bool(res["authorized"]), sorted(res["approvers"])
 
 
 def _iso(dt: datetime) -> str:

@@ -7,7 +7,8 @@ What it shows, in one process tree:
 
   1. An identity is minted for the agent.
   2. The private key is handed to a *separate* signing sidecar (the published
-     vouch-mcp server) and stays there. The agent process never holds it.
+     vouch-mcp-signer server, given a key file and a policy file) and stays
+     there. The agent process never holds it.
   3. The agent decides on an action and signs that intent through the sidecar
      over MCP. One line of Vouch code in the agent.
   4. A bank verifies the credential and enforces the exact intent binding.
@@ -40,6 +41,15 @@ os.environ["PYTHONPATH"] = os.pathsep.join(
 )
 
 from agent import BANK_API, make_payment  # noqa: E402
+
+# What the sidecar may sign for this agent: its policy file's rules. Anything
+# else is refused by the sidecar before it signs.
+SIDECAR_RULES = {
+    "allow": [
+        {"action": "transfer", "target": BANK_API, "resource": "account:*"},
+        {"action": "create_session", "target": "session", "resource": "payments_session"},
+    ]
+}
 from bank import Bank  # noqa: E402
 from vouch.keys import generate_identity  # noqa: E402
 from vouch_sidecar import VouchSidecar  # noqa: E402
@@ -102,10 +112,10 @@ async def main() -> int:
     bank = Bank(trusted_did=kp.did, trusted_public_key_jwk=kp.public_key_jwk)
 
     # -- Start the sidecar. The key lives in its environment, nowhere else. ----
-    async with VouchSidecar(kp.private_key_jwk, kp.did) as sidecar:
+    async with VouchSidecar(kp, SIDECAR_RULES) as sidecar:
         scene("2. The signing sidecar is running (separate process)")
         print("  " + await sidecar.get_identity())
-        print(dim("  Key holder: the vouch-mcp child process. Not the agent."))
+        print(dim("  Key holder: the vouch-mcp-signer child process. Not the agent."))
 
         # -- Scene 3: an authorized payment. -----------------------------------
         scene("3. Agent signs an intent and the bank verifies it")
@@ -121,7 +131,8 @@ async def main() -> int:
         stolen["requested_resource"] = "account:999"
         print(dim("  same valid credential, but the request now targets account:999"))
         verdict(*bank.handle(stolen))
-        print(dim("  The signature is genuine. The intent binding still blocks it."))
+        print(dim("  The signature is genuine, but a credential is accepted once, and it"))
+        print(dim("  names account:123 only, so it cannot be redirected."))
 
         # -- Scene 5: post-quantum profile. ------------------------------------
         scene("5. The same flow under the post-quantum profile")
@@ -129,22 +140,18 @@ async def main() -> int:
         cred = pq["vouch_credential"]
         if cred.lstrip().startswith("{"):
             doc = json.loads(cred)
-            proof = doc.get("proof", {})
+            proofs = doc.get("proof", [])
+            proofs = proofs if isinstance(proofs, list) else [proofs]
             intent = doc.get("credentialSubject", {}).get("intent", {})
             binding_ok = intent.get("resource") == pq["requested_resource"]
-            print("  cryptosuite:  " + yellow(proof.get("cryptosuite", "unknown")))
-            print(
-                "  signature:    "
-                + str(len(proof.get("proofValue", "")))
-                + " base58 chars (Ed25519 and ML-DSA-44 composite)"
-            )
+            suites = ", ".join(p.get("cryptosuite", "unknown") for p in proofs)
+            print("  proof set:    " + yellow(suites))
             print("  binding:      " + (green("intact") if binding_ok else red("mismatch")))
-            print(dim("  One flag switched the whole flow to quantum-safe signing."))
-            print(dim("  A verifier completes hybrid checks with the issuer's ML-DSA"))
-            print(dim("  key, published in its DID document alongside the Ed25519 key."))
+            print(dim("  One flag added a post-quantum proof beside the Ed25519 proof."))
+            print(dim("  A verifier checks the ML-DSA-44 proof with the issuer's"))
+            print(dim("  ML-DSA-44 key, published in its DID document beside the Ed25519 key."))
         else:
-            print(yellow("  skipped: ") + "install 'vouch-protocol[pq]' to sign hybrid PQ.")
-            print(dim("  detail: " + cred.strip().splitlines()[0]))
+            print(red("  refused: ") + cred.strip().splitlines()[0])
 
         # -- Scene 6: a trust-decaying session voucher (Heartbeat). ------------
         scene("6. A trust-decaying session voucher (Heartbeat Protocol)")

@@ -4,7 +4,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Builds the unsigned Vouch Credential body in-language and reads it back.
+ * Builds the unsigned Vouch Protocol credential body in-language and reads it back.
  *
  * The JSON shape and field order match the canonical {@code build_vouch_credential}
  * in the Rust core and the Python/TypeScript/Go SDKs, so the credential signs and

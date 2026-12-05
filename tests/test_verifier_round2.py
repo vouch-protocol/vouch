@@ -234,15 +234,25 @@ def test_offline_verification_never_fetches_a_status_list(monkeypatch):
     called = []
     monkeypatch.setattr(status_list, "_default_fetch", lambda u: called.append(u) or published)
 
-    outcome = Verifier.verify(cred, allow_did_resolution=False, replay_store=False)
+    outcome = Verifier.verify(
+        cred, trusted_roots=[signer.did], allow_did_resolution=False, replay_store=False
+    )
     assert outcome[0] is False and outcome.reason == "status_unavailable"
     assert not called
     assert Verifier.verify(
-        cred, allow_did_resolution=False, check_status=False, replay_store=False
+        cred,
+        trusted_roots=[signer.did],
+        allow_did_resolution=False,
+        check_status=False,
+        replay_store=False,
     )[0]
     # A fetcher the caller hands over is the caller's choice and is used.
     assert Verifier.verify(
-        cred, allow_did_resolution=False, status_fetch=lambda u: published, replay_store=False
+        cred,
+        trusted_roots=[signer.did],
+        allow_did_resolution=False,
+        status_fetch=lambda u: published,
+        replay_store=False,
     )[0]
     pinned = {"keys": {signer.did: signer.get_public_key_multikey()}}
     offline = {"didResolution": False}
@@ -345,7 +355,9 @@ def test_async_replay_marks_at_the_verifiers_now():
     cred = signer.sign(intent=INTENT, valid_from=then, valid_seconds=300)
 
     async def run():
-        v = Verifier(allow_did_resolution=False)
+        v = Verifier(
+            allow_did_resolution=False, trusted_roots={signer.did: signer.get_public_key_jwk()}
+        )
         at = then + timedelta(minutes=1)
         return (
             (await v.acheck_vouch_credential(cred, now=at))[0],
@@ -514,7 +526,7 @@ def test_a_delegatee_that_is_not_a_string_has_no_delegatee():
     assert verify_delegation_chain(leaf, trusted_roots=[root.did]) == "delegation_no_delegatee"
 
 
-def test_a_composite_grant_is_refused_even_when_its_mldsa_key_is_known():
+def test_a_valid_composite_grant_is_refused_even_when_its_mldsa_key_is_known():
     pytest.importorskip("pqcrypto.sign.ml_dsa_44")
     from vouch.crypto import data_integrity_hybrid as H
 
@@ -522,7 +534,9 @@ def test_a_composite_grant_is_refused_even_when_its_mldsa_key_is_known():
     ml_pub, ml_sec = H.generate_mldsa44_keypair()
     grant = root.sign(intent=dict(INTENT, delegatee=agent.did), valid_seconds=3600)
     body = {k: v for k, v in grant.items() if k != "proof"}
-    body["proof"] = H.build_hybrid_proof(
+    from _composite import build_composite_proof
+
+    body["proof"] = build_composite_proof(
         body,
         ed25519_private_key=root._raw_priv,
         mldsa44_secret_key=ml_sec,
@@ -545,32 +559,41 @@ def test_a_composite_grant_is_refused_even_when_its_mldsa_key_is_known():
 def test_replay_protection_is_on_by_default_for_every_verifier():
     signer = _did_key_signer()
     cred = signer.sign(intent=INTENT)
-    assert vouch.verify(cred)[0] is True
-    assert vouch.verify(cred).reason == "this credential was already used"
-    assert Verifier.verify(cred).reason == "this credential was already used"  # one process store
-    verifier = Verifier()
+    pinned = {signer.did: signer.get_public_key_jwk()}
+    assert vouch.verify(cred, trusted_roots=[signer.did])[0] is True
+    assert (
+        vouch.verify(cred, trusted_roots=[signer.did]).reason == "this credential was already used"
+    )
+    assert (
+        Verifier.verify(cred, trusted_roots=[signer.did]).reason
+        == "this credential was already used"
+    )  # one process store
+    verifier = Verifier(trusted_roots=pinned)
     other = signer.sign(intent=INTENT)
     assert verifier.check_vouch_credential(other)[0] is True
     assert verifier.check_vouch_credential(other).reason == "this credential was already used"
     # Each Verifier object keeps its own store.
-    assert Verifier().check_vouch_credential(other)[0] is True
+    assert Verifier(trusted_roots=pinned).check_vouch_credential(other)[0] is True
     # Turned off explicitly, nothing is remembered.
     third = signer.sign(intent=INTENT)
-    assert Verifier.verify(third, replay_store=False)[0] is True
-    assert Verifier.verify(third, replay_store=False)[0] is True
+    assert Verifier.verify(third, trusted_roots=[signer.did], replay_store=False)[0] is True
+    assert Verifier.verify(third, trusted_roots=[signer.did], replay_store=False)[0] is True
 
 
 def test_long_lived_credentials_are_shown_many_times():
     signer = _did_key_signer()
     badge = signer.sign(intent=INTENT, valid_seconds=24 * 3600)
     for _ in range(3):
-        assert vouch.verify(badge)[0] is True
+        assert vouch.verify(badge, trusted_roots=[signer.did])[0] is True
     short = signer.sign(intent=INTENT, valid_seconds=600)
-    assert Verifier.verify(short, max_replay_window=300)[0] is True
-    assert Verifier.verify(short, max_replay_window=300)[0] is True
+    assert Verifier.verify(short, trusted_roots=[signer.did], max_replay_window=300)[0] is True
+    assert Verifier.verify(short, trusted_roots=[signer.did], max_replay_window=300)[0] is True
     # By default (12 hours) a 10-minute credential is single use.
-    assert Verifier.verify(short)[0] is True
-    assert Verifier.verify(short).reason == "this credential was already used"
+    assert Verifier.verify(short, trusted_roots=[signer.did])[0] is True
+    assert (
+        Verifier.verify(short, trusted_roots=[signer.did]).reason
+        == "this credential was already used"
+    )
 
 
 def test_a_replay_store_without_a_synchronous_check_refuses():
@@ -578,8 +601,9 @@ def test_a_replay_store_without_a_synchronous_check_refuses():
         async def check_and_mark(self, key, expires_at, now=None):
             return True
 
-    cred = _did_key_signer().sign(intent=INTENT)
-    outcome = Verifier.verify(cred, replay_store=AsyncOnly())
+    signer = _did_key_signer()
+    cred = signer.sign(intent=INTENT)
+    outcome = Verifier.verify(cred, trusted_roots=[signer.did], replay_store=AsyncOnly())
     assert outcome[0] is False and "synchronous" in outcome.reason
 
 
@@ -595,8 +619,8 @@ def test_the_one_line_verify_passes_skew_through():
         valid_from=datetime.now(timezone.utc) - timedelta(seconds=400),
         valid_seconds=300,
     )
-    assert vouch.verify(cred)[0] is False
-    assert vouch.verify(cred, clock_skew_seconds=120)[0] is True
+    assert vouch.verify(cred, trusted_roots=[signer.did])[0] is False
+    assert vouch.verify(cred, trusted_roots=[signer.did], clock_skew_seconds=120)[0] is True
 
 
 # ---------------------------------------------------------------------------
@@ -680,7 +704,12 @@ def test_the_signer_signs_a_status_list_that_verifiers_accept():
         credential_status=build_status_list_entry(status_list_credential=url, status_list_index=7),
     )
     assert check_credential_status(revoked, fetch=lambda u: published).reason == "revoked"
-    assert Verifier.verify(revoked, status_fetch=lambda u: published).reason == "revoked"
+    assert (
+        Verifier.verify(
+            revoked, trusted_roots=[signer.did], status_fetch=lambda u: published
+        ).reason
+        == "revoked"
+    )
 
 
 def test_a_did_key_must_start_exactly_with_did_key():

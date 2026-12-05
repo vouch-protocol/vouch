@@ -1,0 +1,139 @@
+# Weekly mutation testing of the Rust core's security modules with
+# cargo-mutants: each mutant is a small change to the code (a condition
+# flipped, a return value replaced), and a mutant the tests do not catch
+# shows a rule no test pins down. The run is split into shards.
+#
+# This repository's logs and artifacts are public, so the run reports only
+# counts per module (caught, survived, unviable, timed out). Which mutants
+# survived is never printed or uploaded: run cargo-mutants locally to see
+# them. It reports; it never fails.
+name: Mutation testing
+
+on:
+  schedule:
+    - cron: "0 4 * * 6"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # The core modules that decide whether something is trusted.
+  MUTATE: >-
+    --file src/decision.rs --file src/data_integrity.rs --file src/hybrid.rs
+    --file src/keys.rs --file src/multikey.rs --file src/delegation.rs
+    --file src/grant_chain.rs --file src/attenuation.rs --file src/authority_state.rs
+    --file src/session_voucher.rs --file src/lineage.rs --file src/status_list.rs
+    --file src/did_document.rs --file src/did_web.rs --file src/credentials.rs
+    --file src/issuance.rs --file src/jcs.rs --file src/mldsa_check.rs
+    --file src/slh.rs --file src/time.rs
+  SHARDS: "16"
+
+jobs:
+  mutants:
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    name: shard ${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master, 2026-11-15
+        with:
+          toolchain: stable
+
+      - name: Install cargo-mutants
+        run: cargo install cargo-mutants --locked --version 27.1.0
+
+      - name: Run this shard (counts only)
+        working-directory: core/vouch-core
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          # The core's tests read ../../test-vectors, which a copied tree would
+          # not have, so the mutants are applied in this throwaway checkout.
+          # cargo-mutants names each surviving mutant as it runs, so its output
+          # goes to a file that is deleted after the counting.
+          log="$(mktemp)"
+          cargo mutants $MUTATE --in-place --shard "$SHARD/$SHARDS" --baseline skip \
+            --timeout-multiplier 3 --output "$RUNNER_TEMP/shard" --no-shuffle > "$log" 2>&1 || true
+          rm -f "$log"
+          python3 - "$RUNNER_TEMP/shard/mutants.out" "$RUNNER_TEMP/counts-$SHARD.json" <<'PY'
+          import json, os, sys
+          folder, out = sys.argv[1], sys.argv[2]
+          counts = {}
+          for kind in ("caught", "missed", "unviable", "timeout"):
+              path = os.path.join(folder, f"{kind}.txt")
+              if not os.path.exists(path):
+                  continue
+              for line in open(path, encoding="utf-8"):
+                  module = line.split(":", 1)[0].strip()
+                  if module:
+                      counts.setdefault(module, dict.fromkeys(("caught", "missed", "unviable", "timeout"), 0))
+                      counts[module][kind] += 1
+          json.dump(counts, open(out, "w"), indent=1, sort_keys=True)
+          for module, c in sorted(counts.items()):
+              print(f"{module}: caught {c['caught']}, survived {c['missed']}, unviable {c['unviable']}, timeout {c['timeout']}")
+          PY
+          rm -rf "$RUNNER_TEMP/shard"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: mutation-counts-${{ matrix.shard }}
+          path: ${{ runner.temp }}/counts-${{ matrix.shard }}.json
+          retention-days: 30
+          if-no-files-found: warn
+
+  baseline:
+    # The shards skip the unmutated test run; it runs once here, so a broken
+    # baseline shows up next to the counts.
+    name: unmutated tests pass
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master, 2026-11-15
+        with:
+          toolchain: stable
+      - run: cargo test --manifest-path core/vouch-core/Cargo.toml
+
+  report:
+    needs: [mutants, baseline]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: mutation-counts-*
+          path: counts
+          merge-multiple: true
+
+      - name: Counts per module
+        run: |
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import glob, json
+          total = {}
+          for path in glob.glob("counts/*.json"):
+              for module, c in json.load(open(path)).items():
+                  t = total.setdefault(module, dict.fromkeys(c, 0))
+                  for k, v in c.items():
+                      t[k] += v
+          print("## Mutation testing (counts only)\n")
+          print("| module | caught | survived | unviable | timeout |")
+          print("|---|---|---|---|---|")
+          sums = dict.fromkeys(("caught", "missed", "unviable", "timeout"), 0)
+          for module, c in sorted(total.items()):
+              print(f"| {module} | {c['caught']} | {c['missed']} | {c['unviable']} | {c['timeout']} |")
+              for k in sums:
+                  sums[k] += c.get(k, 0)
+          print(f"| all | {sums['caught']} | {sums['missed']} | {sums['unviable']} | {sums['timeout']} |")
+          PY
+          cat "$GITHUB_STEP_SUMMARY"

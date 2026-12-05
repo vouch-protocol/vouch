@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -22,6 +23,12 @@ public sealed class VouchAgent
     private readonly string _seedB64;
     private readonly string _publicB64;
     private readonly int _defaultExpiry;
+    // Issuers this agent trusts (DID to base64 Ed25519 key), and the
+    // short-lived credentials it has accepted (replay key to keep-until).
+    // Shared by everything that verifies through this agent.
+    private readonly Dictionary<string, string> _trusted = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, double> _seen = new(StringComparer.Ordinal);
+    private readonly object _lock = new();
 
     private VouchAgent(string did, string seedB64, string publicB64, int defaultExpiry)
     {
@@ -55,7 +62,7 @@ public sealed class VouchAgent
     /// <summary>The raw seed, for same-assembly ergonomic layers (e.g. VouchFleet).</summary>
     internal string SeedB64 => _seedB64;
 
-    /// <summary>Sign an intent as a Vouch Credential, returning the signed credential JSON.</summary>
+    /// <summary>Sign an intent as a Vouch Protocol credential, returning the signed credential JSON.</summary>
     public string Sign(string action, string target, string resource, int? validSeconds = null)
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
@@ -68,22 +75,90 @@ public sealed class VouchAgent
     }
 
     /// <summary>
-    /// Verify a credential. If it was issued by this agent, it is checked against
-    /// this agent's own key; otherwise the issuer key is resolved from a did:key
-    /// issuer. Returns true only when the proof and the validity window are valid.
+    /// Trust another issuer: its DID and its Ed25519 public key (base64). Only
+    /// this agent's own DID and the issuers named here are accepted; a did:key is
+    /// accepted only once it is named here with its key.
+    /// </summary>
+    public void Trust(string did, string publicB64)
+    {
+        if (string.IsNullOrEmpty(did) || string.IsNullOrEmpty(publicB64))
+            throw new ArgumentException("Trust needs a DID and its public key");
+        lock (_lock) { _trusted[did] = publicB64; }
+    }
+
+    /// <summary>
+    /// Verify a credential with the core's decision, the same rules as every other
+    /// SDK: the issuer must be this agent or one it trusts (<see cref="Trust"/>),
+    /// under the pinned key; the proof, the issuer binding and the validity window
+    /// must hold; and a short-lived credential is accepted once.
     /// </summary>
     public bool Verify(string credentialJson)
     {
-        string? issuer = IssuerOf(credentialJson);
-        string? pub = _did == issuer ? _publicB64 : PublicKeyForIssuer(issuer);
-        return pub is not null && VerifyWith(credentialJson, pub);
+        var keys = new JsonObject();
+        lock (_lock)
+        {
+            keys[_did] = JwkText(_publicB64);
+            foreach (var entry in _trusted)
+                if (entry.Key != _did) keys[entry.Key] = JwkText(entry.Value);
+        }
+        var request = new JsonObject
+        {
+            ["credential"] = credentialJson,
+            ["now"] = Iso(DateTimeOffset.UtcNow),
+            ["clockSkewSeconds"] = 30,
+            ["trustedKeys"] = keys,
+            ["requireTrustedIssuer"] = true,
+            ["checkStatus"] = false,
+        };
+        JsonDocument decision;
+        try
+        {
+            decision = JsonDocument.Parse(Vouch.VerifyDecision(request.ToJsonString()));
+        }
+        catch (VouchException)
+        {
+            return false;
+        }
+        using (decision)
+        {
+            JsonElement root = decision.RootElement;
+            if (!root.TryGetProperty("valid", out JsonElement valid) || valid.ValueKind != JsonValueKind.True)
+                return false;
+            if (!root.TryGetProperty("replay", out JsonElement replay) || replay.ValueKind != JsonValueKind.Object)
+                return true;
+            if (!replay.TryGetProperty("singleUse", out JsonElement single) || single.ValueKind != JsonValueKind.True)
+                return true;
+            string key = replay.GetProperty("key").GetString() ?? "";
+            double expires = replay.GetProperty("expiresAt").GetDouble();
+            double now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            lock (_lock)
+            {
+                foreach (string old in new List<string>(_seen.Keys))
+                    if (_seen[old] < now) _seen.Remove(old);
+                if (_seen.ContainsKey(key)) return false;
+                _seen[key] = expires;
+            }
+            return true;
+        }
     }
 
-    /// <summary>Verify a credential against an explicit public key (base64).</summary>
+    /// <summary>
+    /// Check a credential's signature and validity window under one key (base64),
+    /// with no issuer check and no replay memory. Prefer <see cref="Verify"/>, which
+    /// pins the issuer.
+    /// </summary>
     public static bool VerifyWith(string credentialJson, string publicB64)
     {
         string result = Vouch.Verify(credentialJson, publicB64, Iso(DateTimeOffset.UtcNow), 30);
-        return result.Contains("\"valid\":true");
+        using JsonDocument doc = JsonDocument.Parse(result);
+        return doc.RootElement.TryGetProperty("valid", out JsonElement valid) && valid.ValueKind == JsonValueKind.True;
+    }
+
+    // An Ed25519 key (base64) as JWK text, the form trustedKeys takes.
+    private static string JwkText(string publicB64)
+    {
+        string x = publicB64.Replace('+', '-').Replace('/', '_').TrimEnd('=');
+        return "{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"x\":\"" + x + "\"}";
     }
 
     /// <summary>
@@ -130,7 +205,7 @@ public sealed class VouchAgent
 }
 
 /// <summary>
-/// Builds the unsigned Vouch Credential body in-language and reads it back. The
+/// Builds the unsigned Vouch Protocol credential body in-language and reads it back. The
 /// shape matches the Rust core and the Python/TypeScript/Go SDKs; only the crypto
 /// goes through the core, so credentials verify identically across SDKs.
 /// </summary>

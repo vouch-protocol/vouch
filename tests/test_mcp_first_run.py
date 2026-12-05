@@ -25,8 +25,8 @@ from vouch.keys import KeyManager, generate_identity  # noqa: E402
 
 ACTION = {"action": "read", "target": "calendar", "resource": "calendar/alice"}
 FIX_START = (
-    "no policy file is loaded, so this server signs nothing: start it with --policy or set "
-    "VOUCH_POLICY to a vouch-policy.json; minimal JSON example: "
+    "no policy file is loaded, so this server signs nothing: start it with --policy, set "
+    "VOUCH_POLICY, or save one at $VOUCH_DIR/policy.json; minimal JSON example: "
 )
 
 
@@ -91,7 +91,9 @@ def test_check_action_without_rules_gives_the_fix(server):
     assert answer.startswith(
         "DENY: unknown did. No policy file is loaded, so this server signs nothing"
     )
-    assert "set VOUCH_POLICY to a vouch-policy.json; minimal JSON example: " in answer
+    assert (
+        "set VOUCH_POLICY, or save one at $VOUCH_DIR/policy.json; minimal JSON example: " in answer
+    )
 
 
 def test_a_yaml_policy_without_pyyaml_is_refused_naming_the_cause(server, monkeypatch):

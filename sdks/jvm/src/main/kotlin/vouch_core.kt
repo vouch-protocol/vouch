@@ -1213,6 +1213,36 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -1229,6 +1259,8 @@ internal interface UniffiLib : Library {
     }
 
     fun uniffi_vouch_core_uniffi_fn_func_authority_state_digest(`credentialJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_vouch_core_uniffi_fn_func_authority_state_rules(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_build_delegation_link(`issuer`: RustBuffer.ByValue,`subject`: RustBuffer.ByValue,`intentJson`: RustBuffer.ByValue,`validFrom`: RustBuffer.ByValue,`validUntil`: RustBuffer.ByValue,`parentProofValue`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1252,13 +1284,21 @@ internal interface UniffiLib : Library {
     ): Byte
     fun uniffi_vouch_core_uniffi_fn_func_encode_ed25519_multikey(`publicKey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_vouch_core_uniffi_fn_func_encode_slhdsa128_multikey(`publicKey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_vouch_core_uniffi_fn_func_evaluate_authority_freshness_json(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_fleet_revocation_candidates(`credentials`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_generate_ed25519(uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_generate_mldsa44(uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_vouch_core_uniffi_fn_func_generate_slhdsa128(uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_grant_digest(`grantJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_vouch_core_uniffi_fn_func_issue_credential(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_mldsa44_sign(`secret`: RustBuffer.ByValue,`publicKey`: RustBuffer.ByValue,`message`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1267,6 +1307,8 @@ internal interface UniffiLib : Library {
     fun uniffi_vouch_core_uniffi_fn_func_parse_did_webvh(`did`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_presented_chain_problem(`credentials`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_vouch_core_uniffi_fn_func_reasoning_rules(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_recovery_combine_shares(`sharesJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1277,6 +1319,8 @@ internal interface UniffiLib : Library {
     fun uniffi_vouch_core_uniffi_fn_func_recovery_split_identity_keys(`identityJson`: RustBuffer.ByValue,`threshold`: Short,`shares`: Short,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_recovery_split_secret(`secretB64`: RustBuffer.ByValue,`threshold`: Short,`shares`: Short,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_vouch_core_uniffi_fn_func_replay_identity(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_replay_key(`issuer`: RustBuffer.ByValue,`proofValue`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1415,6 +1459,10 @@ internal interface UniffiLib : Library {
     fun uniffi_vouch_core_uniffi_fn_func_robotics_build_validity_witness(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_robotics_build_wear_attestation(`robotSeed`: RustBuffer.ByValue,`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_call(`name`: RustBuffer.ByValue,`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_vouch_core_uniffi_fn_func_robotics_call_limited(`name`: RustBuffer.ByValue,`requestJson`: RustBuffer.ByValue,`maxInputBytes`: Long,`maxItems`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_robotics_check_action(`scopeCredentialJson`: RustBuffer.ByValue,`actionJson`: RustBuffer.ByValue,`publicKey`: RustBuffer.ByValue,`issuerDid`: RustBuffer.ByValue,`robotDid`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1684,8 +1732,14 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_sign(`credentialJson`: RustBuffer.ByValue,`seed`: RustBuffer.ByValue,`verificationMethod`: RustBuffer.ByValue,`created`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_vouch_core_uniffi_fn_func_sign_authority_state(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_sign_dual(`credentialJson`: RustBuffer.ByValue,`ed25519Seed`: RustBuffer.ByValue,`mldsaSecret`: RustBuffer.ByValue,`mldsaPublic`: RustBuffer.ByValue,`ed25519Vm`: RustBuffer.ByValue,`mldsaVm`: RustBuffer.ByValue,`created`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_vouch_core_uniffi_fn_func_slhdsa128_sign(`secret`: RustBuffer.ByValue,`message`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_vouch_core_uniffi_fn_func_slhdsa128_verify(`publicKey`: RustBuffer.ByValue,`message`: RustBuffer.ByValue,`signature`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
     fun uniffi_vouch_core_uniffi_fn_func_threshold_aggregate(`message`: RustBuffer.ByValue,`commitmentsJson`: RustBuffer.ByValue,`sharesJson`: RustBuffer.ByValue,`groupPublicKeyJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_threshold_commit(`keyShareJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1702,9 +1756,9 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_verify_chain_time_bound(`chainJson`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,`clockSkewSeconds`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
-    fun uniffi_vouch_core_uniffi_fn_func_verify_composite(`credentialJson`: RustBuffer.ByValue,`ed25519Public`: RustBuffer.ByValue,`mldsaPublic`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): Byte
     fun uniffi_vouch_core_uniffi_fn_func_verify_credential_request(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_vouch_core_uniffi_fn_func_verify_decision(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_verify_delegated_chain(`credentials`: RustBuffer.ByValue,`trustedRoots`: RustBuffer.ByValue,`options`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1714,13 +1768,17 @@ internal interface UniffiLib : Library {
     ): Byte
     fun uniffi_vouch_core_uniffi_fn_func_verify_equivocation_proof(`proofJson`: RustBuffer.ByValue,`publicKey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_vouch_core_uniffi_fn_func_verify_inputs_needed(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_verify_proof(`credentialJson`: RustBuffer.ByValue,`publicKey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): Byte
+    fun uniffi_vouch_core_uniffi_fn_func_verify_proof_set(`credentialJson`: RustBuffer.ByValue,`ed25519Public`: RustBuffer.ByValue,`mldsaPublic`: RustBuffer.ByValue,`slhdsaPublic`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     fun uniffi_vouch_core_uniffi_fn_func_verify_status(`credentialStatusJson`: RustBuffer.ByValue,`statusListCredentialJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
     fun uniffi_vouch_core_uniffi_fn_func_verify_with_did_webvh_log(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_verify_with_keys(`credentialJson`: RustBuffer.ByValue,`ed25519PublicKey`: RustBuffer.ByValue,`mldsa44PublicKey`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,`clockSkewSeconds`: Long,`trustedRoots`: RustBuffer.ByValue,`requirePostQuantum`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_verify_with_keys(`credentialJson`: RustBuffer.ByValue,`ed25519PublicKey`: RustBuffer.ByValue,`mldsa44PublicKey`: RustBuffer.ByValue,`slhdsa128PublicKey`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,`clockSkewSeconds`: Long,`trustedRoots`: RustBuffer.ByValue,`requirePostQuantum`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_verify_with_root_keys(`credentialJson`: RustBuffer.ByValue,`publicKey`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,`clockSkewSeconds`: Long,`rootKeys`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1729,6 +1787,8 @@ internal interface UniffiLib : Library {
     fun uniffi_vouch_core_uniffi_fn_func_version(uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_voucher_authority(`voucherJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_vouch_core_uniffi_fn_func_voucher_authority_problem(`subjectJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun ffi_vouch_core_uniffi_rustbuffer_alloc(`size`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1844,6 +1904,8 @@ internal interface UniffiLib : Library {
     ): Unit
     fun uniffi_vouch_core_uniffi_checksum_func_authority_state_digest(
     ): Short
+    fun uniffi_vouch_core_uniffi_checksum_func_authority_state_rules(
+    ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_build_delegation_link(
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_build_proof(
@@ -1866,13 +1928,21 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_encode_ed25519_multikey(
     ): Short
+    fun uniffi_vouch_core_uniffi_checksum_func_encode_slhdsa128_multikey(
+    ): Short
+    fun uniffi_vouch_core_uniffi_checksum_func_evaluate_authority_freshness_json(
+    ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_fleet_revocation_candidates(
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_generate_ed25519(
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_generate_mldsa44(
     ): Short
+    fun uniffi_vouch_core_uniffi_checksum_func_generate_slhdsa128(
+    ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_grant_digest(
+    ): Short
+    fun uniffi_vouch_core_uniffi_checksum_func_issue_credential(
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_mldsa44_sign(
     ): Short
@@ -1881,6 +1951,8 @@ internal interface UniffiLib : Library {
     fun uniffi_vouch_core_uniffi_checksum_func_parse_did_webvh(
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_presented_chain_problem(
+    ): Short
+    fun uniffi_vouch_core_uniffi_checksum_func_reasoning_rules(
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_recovery_combine_shares(
     ): Short
@@ -1891,6 +1963,8 @@ internal interface UniffiLib : Library {
     fun uniffi_vouch_core_uniffi_checksum_func_recovery_split_identity_keys(
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_recovery_split_secret(
+    ): Short
+    fun uniffi_vouch_core_uniffi_checksum_func_replay_identity(
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_replay_key(
     ): Short
@@ -2029,6 +2103,10 @@ internal interface UniffiLib : Library {
     fun uniffi_vouch_core_uniffi_checksum_func_robotics_build_validity_witness(
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_robotics_build_wear_attestation(
+    ): Short
+    fun uniffi_vouch_core_uniffi_checksum_func_robotics_call(
+    ): Short
+    fun uniffi_vouch_core_uniffi_checksum_func_robotics_call_limited(
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_robotics_check_action(
     ): Short
@@ -2298,7 +2376,13 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_sign(
     ): Short
+    fun uniffi_vouch_core_uniffi_checksum_func_sign_authority_state(
+    ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_sign_dual(
+    ): Short
+    fun uniffi_vouch_core_uniffi_checksum_func_slhdsa128_sign(
+    ): Short
+    fun uniffi_vouch_core_uniffi_checksum_func_slhdsa128_verify(
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_threshold_aggregate(
     ): Short
@@ -2316,9 +2400,9 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_verify_chain_time_bound(
     ): Short
-    fun uniffi_vouch_core_uniffi_checksum_func_verify_composite(
-    ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_verify_credential_request(
+    ): Short
+    fun uniffi_vouch_core_uniffi_checksum_func_verify_decision(
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_verify_delegated_chain(
     ): Short
@@ -2328,7 +2412,11 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_verify_equivocation_proof(
     ): Short
+    fun uniffi_vouch_core_uniffi_checksum_func_verify_inputs_needed(
+    ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_verify_proof(
+    ): Short
+    fun uniffi_vouch_core_uniffi_checksum_func_verify_proof_set(
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_verify_status(
     ): Short
@@ -2343,6 +2431,8 @@ internal interface UniffiLib : Library {
     fun uniffi_vouch_core_uniffi_checksum_func_version(
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_voucher_authority(
+    ): Short
+    fun uniffi_vouch_core_uniffi_checksum_func_voucher_authority_problem(
     ): Short
     fun ffi_vouch_core_uniffi_uniffi_contract_version(
     ): Int
@@ -2362,6 +2452,9 @@ private fun uniffiCheckContractApiVersion(lib: UniffiLib) {
 @Suppress("UNUSED_PARAMETER")
 private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_vouch_core_uniffi_checksum_func_authority_state_digest() != 22837.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_authority_state_rules() != 41316.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_build_delegation_link() != 50660.toShort()) {
@@ -2397,6 +2490,12 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_vouch_core_uniffi_checksum_func_encode_ed25519_multikey() != 17041.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_encode_slhdsa128_multikey() != 27020.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_evaluate_authority_freshness_json() != 17903.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_fleet_revocation_candidates() != 23281.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2406,7 +2505,13 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_vouch_core_uniffi_checksum_func_generate_mldsa44() != 55783.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_generate_slhdsa128() != 58709.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_grant_digest() != 2497.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_issue_credential() != 18025.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_mldsa44_sign() != 64988.toShort()) {
@@ -2419,6 +2524,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_presented_chain_problem() != 49456.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_reasoning_rules() != 48718.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_recovery_combine_shares() != 51111.toShort()) {
@@ -2434,6 +2542,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_recovery_split_secret() != 28685.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_replay_identity() != 46910.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_replay_key() != 60544.toShort()) {
@@ -2641,6 +2752,12 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_build_wear_attestation() != 34144.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_call() != 64476.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_call_limited() != 65526.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_check_action() != 43334.toShort()) {
@@ -3045,7 +3162,16 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_vouch_core_uniffi_checksum_func_sign() != 119.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_sign_authority_state() != 7529.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_sign_dual() != 32161.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_slhdsa128_sign() != 56387.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_slhdsa128_verify() != 38454.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_threshold_aggregate() != 60222.toShort()) {
@@ -3072,10 +3198,10 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_vouch_core_uniffi_checksum_func_verify_chain_time_bound() != 45726.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_verify_composite() != 16114.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_verify_credential_request() != 32334.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_verify_credential_request() != 32334.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_verify_decision() != 63610.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_verify_delegated_chain() != 52418.toShort()) {
@@ -3090,7 +3216,13 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_vouch_core_uniffi_checksum_func_verify_equivocation_proof() != 2877.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_verify_inputs_needed() != 37495.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_verify_proof() != 22681.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_verify_proof_set() != 29067.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_verify_status() != 26347.toShort()) {
@@ -3099,7 +3231,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_vouch_core_uniffi_checksum_func_verify_with_did_webvh_log() != 6766.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_verify_with_keys() != 26138.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_verify_with_keys() != 40210.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_verify_with_root_keys() != 59102.toShort()) {
@@ -3112,6 +3244,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_voucher_authority() != 29037.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_voucher_authority_problem() != 64446.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
 }
@@ -3531,6 +3666,42 @@ public object FfiConverterTypeMlDsaKeyPair: FfiConverterRustBuffer<MlDsaKeyPair>
 
 
 
+data class SlhDsaKeyPair (
+    var `secretKey`: kotlin.ByteArray, 
+    var `publicKey`: kotlin.ByteArray, 
+    var `multikey`: kotlin.String
+) {
+    
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeSlhDsaKeyPair: FfiConverterRustBuffer<SlhDsaKeyPair> {
+    override fun read(buf: ByteBuffer): SlhDsaKeyPair {
+        return SlhDsaKeyPair(
+            FfiConverterByteArray.read(buf),
+            FfiConverterByteArray.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: SlhDsaKeyPair) = (
+            FfiConverterByteArray.allocationSize(value.`secretKey`) +
+            FfiConverterByteArray.allocationSize(value.`publicKey`) +
+            FfiConverterString.allocationSize(value.`multikey`)
+    )
+
+    override fun write(value: SlhDsaKeyPair, buf: ByteBuffer) {
+            FfiConverterByteArray.write(value.`secretKey`, buf)
+            FfiConverterByteArray.write(value.`publicKey`, buf)
+            FfiConverterString.write(value.`multikey`, buf)
+    }
+}
+
+
+
 data class VerifyResult (
     var `proofValid`: kotlin.Boolean, 
     var `timeValid`: kotlin.Boolean, 
@@ -3787,6 +3958,16 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     }
     
 
+    @Throws(CoreException::class) fun `authorityStateRules`(`requestJson`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_authority_state_rules(
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+    
+
     @Throws(CoreException::class) fun `buildDelegationLink`(`issuer`: kotlin.String, `subject`: kotlin.String, `intentJson`: kotlin.String, `validFrom`: kotlin.String?, `validUntil`: kotlin.String?, `parentProofValue`: kotlin.String?): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(CoreException) { _status ->
@@ -3896,6 +4077,26 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     )
     }
     
+
+    @Throws(CoreException::class) fun `encodeSlhdsa128Multikey`(`publicKey`: kotlin.ByteArray): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_encode_slhdsa128_multikey(
+        FfiConverterByteArray.lower(`publicKey`),_status)
+}
+    )
+    }
+    
+
+    @Throws(CoreException::class) fun `evaluateAuthorityFreshnessJson`(`requestJson`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_evaluate_authority_freshness_json(
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+    
  fun `fleetRevocationCandidates`(`credentials`: List<kotlin.String>): List<kotlin.String> {
             return FfiConverterSequenceString.lift(
     uniffiRustCall() { _status ->
@@ -3926,11 +4127,31 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     }
     
 
+    @Throws(CoreException::class) fun `generateSlhdsa128`(): SlhDsaKeyPair {
+            return FfiConverterTypeSlhDsaKeyPair.lift(
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_generate_slhdsa128(
+        _status)
+}
+    )
+    }
+    
+
     @Throws(CoreException::class) fun `grantDigest`(`grantJson`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(CoreException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_grant_digest(
         FfiConverterString.lower(`grantJson`),_status)
+}
+    )
+    }
+    
+
+    @Throws(CoreException::class) fun `issueCredential`(`requestJson`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_issue_credential(
+        FfiConverterString.lower(`requestJson`),_status)
 }
     )
     }
@@ -3969,6 +4190,16 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_presented_chain_problem(
         FfiConverterSequenceString.lower(`credentials`),_status)
+}
+    )
+    }
+    
+
+    @Throws(CoreException::class) fun `reasoningRules`(`requestJson`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_reasoning_rules(
+        FfiConverterString.lower(`requestJson`),_status)
 }
     )
     }
@@ -4019,6 +4250,16 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     uniffiRustCallWithError(CoreException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_recovery_split_secret(
         FfiConverterString.lower(`secretB64`),FfiConverterUShort.lower(`threshold`),FfiConverterUShort.lower(`shares`),_status)
+}
+    )
+    }
+    
+
+    @Throws(CoreException::class) fun `replayIdentity`(`requestJson`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_replay_identity(
+        FfiConverterString.lower(`requestJson`),_status)
 }
     )
     }
@@ -4709,6 +4950,26 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     uniffiRustCallWithError(CoreException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_build_wear_attestation(
         FfiConverterByteArray.lower(`robotSeed`),FfiConverterString.lower(`paramsJson`),_status)
+}
+    )
+    }
+    
+
+    @Throws(CoreException::class) fun `roboticsCall`(`name`: kotlin.String, `requestJson`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_call(
+        FfiConverterString.lower(`name`),FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+    
+
+    @Throws(CoreException::class) fun `roboticsCallLimited`(`name`: kotlin.String, `requestJson`: kotlin.String, `maxInputBytes`: kotlin.ULong, `maxItems`: kotlin.ULong): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robotics_call_limited(
+        FfiConverterString.lower(`name`),FfiConverterString.lower(`requestJson`),FfiConverterULong.lower(`maxInputBytes`),FfiConverterULong.lower(`maxItems`),_status)
 }
     )
     }
@@ -6050,11 +6311,41 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     }
     
 
+    @Throws(CoreException::class) fun `signAuthorityState`(`requestJson`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_sign_authority_state(
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+    
+
     @Throws(CoreException::class) fun `signDual`(`credentialJson`: kotlin.String, `ed25519Seed`: kotlin.ByteArray, `mldsaSecret`: kotlin.ByteArray, `mldsaPublic`: kotlin.ByteArray, `ed25519Vm`: kotlin.String, `mldsaVm`: kotlin.String, `created`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(CoreException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_sign_dual(
         FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`ed25519Seed`),FfiConverterByteArray.lower(`mldsaSecret`),FfiConverterByteArray.lower(`mldsaPublic`),FfiConverterString.lower(`ed25519Vm`),FfiConverterString.lower(`mldsaVm`),FfiConverterString.lower(`created`),_status)
+}
+    )
+    }
+    
+
+    @Throws(CoreException::class) fun `slhdsa128Sign`(`secret`: kotlin.ByteArray, `message`: kotlin.ByteArray): kotlin.ByteArray {
+            return FfiConverterByteArray.lift(
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_slhdsa128_sign(
+        FfiConverterByteArray.lower(`secret`),FfiConverterByteArray.lower(`message`),_status)
+}
+    )
+    }
+    
+
+    @Throws(CoreException::class) fun `slhdsa128Verify`(`publicKey`: kotlin.ByteArray, `message`: kotlin.ByteArray, `signature`: kotlin.ByteArray): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_slhdsa128_verify(
+        FfiConverterByteArray.lower(`publicKey`),FfiConverterByteArray.lower(`message`),FfiConverterByteArray.lower(`signature`),_status)
 }
     )
     }
@@ -6139,20 +6430,20 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     }
     
 
-    @Throws(CoreException::class) fun `verifyComposite`(`credentialJson`: kotlin.String, `ed25519Public`: kotlin.ByteArray, `mldsaPublic`: kotlin.ByteArray): kotlin.Boolean {
-            return FfiConverterBoolean.lift(
+    @Throws(CoreException::class) fun `verifyCredentialRequest`(`requestJson`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
     uniffiRustCallWithError(CoreException) { _status ->
-    UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_verify_composite(
-        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`ed25519Public`),FfiConverterByteArray.lower(`mldsaPublic`),_status)
+    UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_verify_credential_request(
+        FfiConverterString.lower(`requestJson`),_status)
 }
     )
     }
     
 
-    @Throws(CoreException::class) fun `verifyCredentialRequest`(`requestJson`: kotlin.String): kotlin.String {
+    @Throws(CoreException::class) fun `verifyDecision`(`requestJson`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCallWithError(CoreException) { _status ->
-    UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_verify_credential_request(
+    UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_verify_decision(
         FfiConverterString.lower(`requestJson`),_status)
 }
     )
@@ -6199,11 +6490,31 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     }
     
 
+    @Throws(CoreException::class) fun `verifyInputsNeeded`(`requestJson`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_verify_inputs_needed(
+        FfiConverterString.lower(`requestJson`),_status)
+}
+    )
+    }
+    
+
     @Throws(CoreException::class) fun `verifyProof`(`credentialJson`: kotlin.String, `publicKey`: kotlin.ByteArray): kotlin.Boolean {
             return FfiConverterBoolean.lift(
     uniffiRustCallWithError(CoreException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_verify_proof(
         FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`publicKey`),_status)
+}
+    )
+    }
+    
+
+    @Throws(CoreException::class) fun `verifyProofSet`(`credentialJson`: kotlin.String, `ed25519Public`: kotlin.ByteArray, `mldsaPublic`: kotlin.ByteArray?, `slhdsaPublic`: kotlin.ByteArray?): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_verify_proof_set(
+        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`ed25519Public`),FfiConverterOptionalByteArray.lower(`mldsaPublic`),FfiConverterOptionalByteArray.lower(`slhdsaPublic`),_status)
 }
     )
     }
@@ -6229,11 +6540,11 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     }
     
 
-    @Throws(CoreException::class) fun `verifyWithKeys`(`credentialJson`: kotlin.String, `ed25519PublicKey`: kotlin.ByteArray, `mldsa44PublicKey`: kotlin.ByteArray?, `nowIso`: kotlin.String, `clockSkewSeconds`: kotlin.Long, `trustedRoots`: List<kotlin.String>, `requirePostQuantum`: kotlin.Boolean): VerifyResult {
+    @Throws(CoreException::class) fun `verifyWithKeys`(`credentialJson`: kotlin.String, `ed25519PublicKey`: kotlin.ByteArray, `mldsa44PublicKey`: kotlin.ByteArray?, `slhdsa128PublicKey`: kotlin.ByteArray?, `nowIso`: kotlin.String, `clockSkewSeconds`: kotlin.Long, `trustedRoots`: List<kotlin.String>, `requirePostQuantum`: kotlin.Boolean): VerifyResult {
             return FfiConverterTypeVerifyResult.lift(
     uniffiRustCallWithError(CoreException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_verify_with_keys(
-        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`ed25519PublicKey`),FfiConverterOptionalByteArray.lower(`mldsa44PublicKey`),FfiConverterString.lower(`nowIso`),FfiConverterLong.lower(`clockSkewSeconds`),FfiConverterSequenceString.lower(`trustedRoots`),FfiConverterBoolean.lower(`requirePostQuantum`),_status)
+        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`ed25519PublicKey`),FfiConverterOptionalByteArray.lower(`mldsa44PublicKey`),FfiConverterOptionalByteArray.lower(`slhdsa128PublicKey`),FfiConverterString.lower(`nowIso`),FfiConverterLong.lower(`clockSkewSeconds`),FfiConverterSequenceString.lower(`trustedRoots`),FfiConverterBoolean.lower(`requirePostQuantum`),_status)
 }
     )
     }
@@ -6273,6 +6584,16 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     uniffiRustCallWithError(CoreException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_voucher_authority(
         FfiConverterString.lower(`voucherJson`),_status)
+}
+    )
+    }
+    
+
+    @Throws(CoreException::class) fun `voucherAuthorityProblem`(`subjectJson`: kotlin.String): kotlin.String? {
+            return FfiConverterOptionalString.lift(
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_voucher_authority_problem(
+        FfiConverterString.lower(`subjectJson`),_status)
 }
     )
     }

@@ -78,7 +78,6 @@ from vouch.profiles.robotics.localization import (
 )
 from vouch.profiles.robotics.odd import build_odd_credential, check_in_domain, verify_odd_credential
 from vouch.profiles.robotics.perception_consensus import (
-    build_interaction_attestation,
     build_perception_claim,
     cross_check_perception,
     node_standing,
@@ -269,7 +268,7 @@ class TestH1ThresholdsNeedAKeyMapOrMemberSet:
         honest = build_perception_claim(dk()[1], scene_nonce="s", feature="f", value=7.0, epoch=1)
         pairs = collect_verified(claims + [honest], None, "SharedPerceptionClaim")
         assert pairs == []
-        res = cross_check_perception(pairs, tolerance=0.1, threshold=2)
+        res = cross_check_perception(claims + [honest], tolerance=0.1, threshold=2)
         assert res == {"corroborated": [], "flagged": []}
 
     def test_location_sybil(self):
@@ -284,13 +283,14 @@ class TestH1ThresholdsNeedAKeyMapOrMemberSet:
             )
             for i in range(4)
         ]
-        pairs = collect_verified(obs, None, "RangeObservationCredential", role_field="observer")
-        assert location_confirmed(pairs, [100, 0, 0], tolerance_m=1, threshold=4) is False
+        assert location_confirmed(obs, [100, 0, 0], tolerance_m=1, threshold=4) is False
         members = {o["issuer"] for o in obs}
-        pairs = collect_verified(
-            obs, None, "RangeObservationCredential", role_field="observer", trusted_issuers=members
+        assert (
+            location_confirmed(
+                obs, [100, 0, 0], tolerance_m=1, threshold=4, trusted_issuers=members
+            )
+            is True
         )
-        assert location_confirmed(pairs, [100, 0, 0], tolerance_m=1, threshold=4) is True
 
     def test_bundle_custody_sybil(self):
         from vouch.profiles.robotics.bundle import build_custody_transfer
@@ -298,11 +298,7 @@ class TestH1ThresholdsNeedAKeyMapOrMemberSet:
         _, origin = dk()
         _, relay = dk()
         t = build_custody_transfer(relay, bundle_id="b", previous_custodian=origin.did, epoch=1)
-        assert not custody_chain_ok(
-            collect_verified([t], None, "BundleCustodyTransfer"),
-            bundle_id="b",
-            originator=origin.did,
-        )
+        assert not custody_chain_ok([t], bundle_id="b", originator=origin.did)
 
     def test_single_verifier_pins(self):
         _, obs = dk()
@@ -342,9 +338,13 @@ def test_l2_real_pairs_still_count():
         for _, s in parties
     ]
     keys = {s.did: kp.public_key_jwk for kp, s in parties}
-    pairs = collect_verified(creds, keys, "DistressAttestation", role_field="observer")
     assert is_quarantined(
-        pairs, target_did="did:web:bad", threshold=3, member_dids=set(keys), window=(0, 10)
+        creds,
+        target_did="did:web:bad",
+        threshold=3,
+        member_dids=set(keys),
+        window=(0, 10),
+        public_keys=keys,
     )
 
 
@@ -501,12 +501,14 @@ def test_l5_claims_without_scene_or_feature_do_not_take_part():
     members = {s.did for _, s in parties}
     pairs = collect_verified(creds, None, "SharedPerceptionClaim", trusted_issuers=members)
     assert len(pairs) == 3
-    assert cross_check_perception(pairs, tolerance=1.0, threshold=1) == {
+    assert cross_check_perception(creds, tolerance=1.0, threshold=1, trusted_issuers=members) == {
         "corroborated": [],
         "flagged": [],
     }
     with pytest.raises(RoboticsError):
-        cross_check_perception(pairs, tolerance=1.0, threshold=1, scene_nonce="")
+        cross_check_perception(
+            creds, tolerance=1.0, threshold=1, scene_nonce="", trusted_issuers=members
+        )
 
 
 # --------------------------------------------------------------------------- #

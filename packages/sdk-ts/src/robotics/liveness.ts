@@ -20,20 +20,18 @@
  */
 
 import type { Signer } from '../signer';
-import { VC_CONTEXT_V2, VOUCH_CONTEXT_V1 } from '../vc';
 
 import { checkPhysicalAction, type PhysicalAction } from './capability';
 import { RoboticsError } from './identity';
-import { type Keys, nowNs as nowNsOf, selfAttested, strictInt, timeNs, verifyBound } from './verify';
+import { coreMessage } from '../core';
+
+import { isoSeconds, keyArgs, nowArg, rbool, rcall, rverify, signedBuild, wrapAs } from './core-bridge';
+import type { Keys } from './verify';
 
 export const ROBOT_HEARTBEAT_TYPE = 'RobotHeartbeatCredential';
 
 // Default number of missed intervals tolerated before trust is considered stale.
 export const DEFAULT_GRACE_INTERVALS = 2;
-
-function iso(d: Date): string {
-  return d.toISOString().replace(/\.\d{3}Z$/, 'Z');
-}
 
 /** Parse a "YYYY-MM-DDTHH:MM:SSZ" timestamp. */
 /** One observed motion sample, used for testing and audit. */
@@ -160,50 +158,21 @@ export class MotionCollector {
 }
 
 /**
- * Structural validation of a motionDigest object. Throws RoboticsError on
- * malformed input. Does not judge whether the values are acceptable; that is
- * policy, expressed through `isLive` and the verifier's thresholds.
+ * Throw RoboticsError unless `digest` is a well-formed motionDigest (counts,
+ * finite non-negative maxima, withinEnvelope agreeing with breachCount). The
+ * core checks it and names the problem.
  */
 export function validateMotionDigest(digest: Record<string, unknown>): void {
   if (digest === null || typeof digest !== 'object' || Array.isArray(digest)) {
     throw new RoboticsError('motionDigest must be an object');
   }
-
-  for (const name of ['samples', 'zoneBreaches', 'breachCount'] as const) {
-    if (!(name in digest)) {
-      throw new RoboticsError(`motionDigest.${name} is required`);
-    }
-    const v = digest[name];
-    if (typeof v !== 'number' || !Number.isInteger(v) || v < 0) {
-      throw new RoboticsError(`motionDigest.${name} must be a non-negative integer`);
-    }
+  let r: { ok: boolean; reason: string | null };
+  try {
+    r = rcall('motion_digest_problem', { params: { digest } });
+  } catch (e) {
+    throw new RoboticsError(coreMessage(e));
   }
-
-  for (const name of ['maxForceN', 'maxSpeedMps', 'maxSpeedNearHumansMps'] as const) {
-    if (!(name in digest)) {
-      throw new RoboticsError(`motionDigest.${name} is required`);
-    }
-    const v = digest[name];
-    if (typeof v !== 'number' || !Number.isFinite(v)) {
-      throw new RoboticsError(`motionDigest.${name} must be a finite number`);
-    }
-    if (v < 0) {
-      throw new RoboticsError(`motionDigest.${name} must be non-negative`);
-    }
-  }
-
-  if (!('withinEnvelope' in digest)) {
-    throw new RoboticsError('motionDigest.withinEnvelope is required');
-  }
-  if (typeof digest.withinEnvelope !== 'boolean') {
-    throw new RoboticsError('motionDigest.withinEnvelope must be a boolean');
-  }
-  if (digest.withinEnvelope !== (digest.breachCount === 0)) {
-    throw new RoboticsError('motionDigest.withinEnvelope disagrees with breachCount');
-  }
-  if ((digest.zoneBreaches as number) > (digest.breachCount as number)) {
-    throw new RoboticsError('motionDigest.zoneBreaches exceeds breachCount');
-  }
+  if (!r.ok) throw new RoboticsError(r.reason ?? 'motionDigest is malformed');
 }
 
 export interface BuildHeartbeatOptions {
@@ -218,60 +187,55 @@ export interface BuildHeartbeatOptions {
  * Build a signed RobotHeartbeatCredential. The robot self-issues with its own
  * Vouch key. `motionDigest` is produced by a MotionCollector over the interval;
  * `intervalSeconds` is the declared heartbeat cadence, which a verifier uses to
- * judge freshness.
+ * judge freshness. The core checks the inputs and lays out the credential.
  */
 export async function buildRobotHeartbeat(
   signer: Signer,
   opts: BuildHeartbeatOptions
 ): Promise<Record<string, unknown>> {
-  if (opts.intervalIndex < 0) {
+  if (!Number.isSafeInteger(opts.intervalIndex) || opts.intervalIndex < 0) {
     throw new RoboticsError('intervalIndex must be non-negative');
   }
-  if (opts.intervalSeconds <= 0) {
+  if (!Number.isSafeInteger(opts.intervalSeconds) || opts.intervalSeconds <= 0) {
     throw new RoboticsError('intervalSeconds must be positive');
   }
   validateMotionDigest(opts.motionDigest);
-
-  const issued = opts.issuedAt ?? new Date();
-  const robotDid = signer.getDid();
-  const subject: Record<string, unknown> = {
-    id: robotDid,
-    sessionId: opts.sessionId,
-    intervalIndex: opts.intervalIndex,
-    intervalSeconds: opts.intervalSeconds,
-    motionDigest: opts.motionDigest,
-  };
-  const credential: Record<string, unknown> = {
-    '@context': [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-    type: ['VerifiableCredential', ROBOT_HEARTBEAT_TYPE],
-    issuer: robotDid,
-    validFrom: iso(issued),
-    credentialSubject: subject,
-  };
-  return signer.attachProof(credential);
+  return signedBuild(
+    'build_robot_heartbeat',
+    signer,
+    {
+      params: {
+        robotDid: signer.getDid(),
+        sessionId: opts.sessionId,
+        intervalIndex: opts.intervalIndex,
+        intervalSeconds: opts.intervalSeconds,
+        motionDigest: opts.motionDigest,
+        validFrom: isoSeconds(opts.issuedAt ?? new Date()),
+      },
+    },
+    wrapAs(RoboticsError)
+  );
 }
 
 /**
- * Verify a RobotHeartbeatCredential: the proof bound to the robot as issuer
- * (who must also be credentialSubject.id), validFrom present and the window
- * current at `now`, and the structural validity of the embedded motion digest.
- * Whether the robot is currently trusted is answered by `isLive`. Returns
- * { ok, subject }.
+ * Verify a RobotHeartbeatCredential: self-attested by the robot, validFrom
+ * present and current at `now`, and a well-formed motionDigest. The rules run
+ * in the core.
  */
 export function verifyRobotHeartbeat(
   credential: Record<string, unknown>,
   robotKeys: Keys,
   opts: { now?: Date | string } = {}
 ): { ok: boolean; subject?: Record<string, unknown> } {
-  const r = verifyBound(credential, robotKeys, ROBOT_HEARTBEAT_TYPE, 'from_required', opts.now);
-  if (!selfAttested(r)) return { ok: false };
-  try {
-    validateMotionDigest(r.subject.motionDigest as Record<string, unknown>);
-  } catch (e) {
-    if (e instanceof RoboticsError) return { ok: false };
-    throw e;
-  }
-  return { ok: true, subject: r.subject };
+  const k = keyArgs(credential, robotKeys);
+  if (!k) return { ok: false };
+  const subject = rverify('verify_robot_heartbeat', {
+    credential,
+    robotPublicKey: k.publicKey,
+    issuerDid: k.issuerDid,
+    now: nowArg(opts.now),
+  });
+  return subject ? { ok: true, subject } : { ok: false };
 }
 
 /** The longest cadence a heartbeat may declare for itself (seconds). */
@@ -284,15 +248,10 @@ export interface IsLiveOptions {
 }
 
 /**
- * Decide whether a robot is currently trusted, given its most recent (already
- * verified) heartbeat. A robot is live only if BOTH hold:
- *   1. Freshness: the heartbeat was issued within `graceIntervals` cadence
- *      periods of `now`. A robot that stopped sending heartbeats loses trust.
- *   2. Conformance: the motion digest is well-formed, has at least one sample,
- *      and reports withinEnvelope true.
- *
- * The cadence is the verifier's `intervalSeconds`, else the heartbeat's own
- * declared value capped at MAX_INTERVAL_SECONDS. Malformed input returns false.
+ * True when a heartbeat shows the robot live at `now`: a well-formed digest with
+ * samples and within its envelope, issued no more than `graceIntervals`
+ * cadences ago (and not from beyond one cadence in the future). The rule runs
+ * in the core.
  */
 export function isLive(
   credential: Record<string, unknown>,
@@ -302,35 +261,13 @@ export function isLive(
   if (!Number.isInteger(graceIntervals) || graceIntervals < 1) {
     throw new RoboticsError('graceIntervals must be at least 1');
   }
-  const subject = (credential?.credentialSubject ?? {}) as Record<string, unknown>;
-  const digest = subject.motionDigest as Record<string, unknown>;
-  try {
-    validateMotionDigest(digest);
-  } catch {
-    return false;
-  }
-  if (digest.samples === 0 || digest.withinEnvelope !== true) return false;
-  let cadence: number;
-  if (opts.intervalSeconds !== undefined) {
-    cadence = opts.intervalSeconds;
-  } else {
-    const declared = strictInt(subject.intervalSeconds);
-    if (declared === null || declared <= 0) return false;
-    cadence = Math.min(declared, MAX_INTERVAL_SECONDS);
-  }
-  if (!Number.isInteger(cadence) || cadence <= 0) return false;
-  const issued = timeNs(credential.validFrom);
-  if (issued === null) return false;
-  let moment: bigint;
-  try {
-    moment = nowNsOf(opts.now);
-  } catch {
-    return false;
-  }
-  const cadenceNs = BigInt(cadence) * 1_000_000_000n;
-  // A heartbeat from the future (clock skew beyond one cadence) is not trusted.
-  if (moment + cadenceNs < issued) return false;
-  return moment <= issued + cadenceNs * BigInt(graceIntervals);
+  if (opts.intervalSeconds !== undefined && !Number.isSafeInteger(opts.intervalSeconds)) return false;
+  return rbool('is_live', {
+    credential: credential ?? null,
+    intervalSeconds: opts.intervalSeconds,
+    graceIntervals,
+    now: nowArg(opts.now),
+  });
 }
 
 function nowNs(): number {

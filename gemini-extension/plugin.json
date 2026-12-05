@@ -1,0 +1,20 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "vouch",
+  "displayName": "Vouch Protocol",
+  "version": "4.1.0",
+  "description": "Sign each action your agent takes as a Verifiable Credential, check credentials other agents present, and hand out narrowed grants, with the key kept out of the model.",
+  "author": {
+    "name": "Ramprasad Anandam Gaddam",
+    "url": "https://vouch-protocol.org"
+  },
+  "homepage": "https://vouch-protocol.org",
+  "repository": "https://github.com/vouch-protocol/vouch",
+  "license": "Apache-2.0",
+  "keywords": ["vouch-protocol", "verifiable-credentials", "mcp", "agent-identity", "did"],
+  "suggestedPrompts": [
+    "What DID does my agent sign as?",
+    "Sign my request to read the calendar before we call the API",
+    "Check this credential another agent sent me"
+  ]
+}

@@ -27,12 +27,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Union
 
-from vouch.profiles.robotics._signing import attach_proof
-from vouch.profiles.robotics._verify import (
-    WINDOW_FROM_REQUIRED,
-    time_ns,
-    verify_robotics_credential,
-)
+from vouch.profiles.robotics import _core
 from vouch.profiles.robotics.identity import RoboticsError
 from vouch._lifetime import check_valid_seconds
 
@@ -61,19 +56,18 @@ def build_swarm_membership(
     if not swarm_id or not robot_did:
         raise RoboticsError("swarm_id and robot_did are required")
     issued = (valid_from or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    subject: Dict[str, Any] = {"id": robot_did, "swarmId": swarm_id}
-    if role is not None:
-        subject["role"] = role
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "type": ["VerifiableCredential", SWARM_MEMBERSHIP_TYPE],
-        "issuer": coordinator_signer.get_did(),
+    params: Dict[str, Any] = {
+        "coordinatorDid": coordinator_signer.get_did(),
+        "swarmId": swarm_id,
+        "robotDid": robot_did,
+        "role": role,
         "validFrom": _iso(issued),
-        "credentialSubject": subject,
     }
     if valid_seconds is not None:
-        credential["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
-    return attach_proof(credential, coordinator_signer)
+        params["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
+    return _core.call(
+        "build_swarm_membership", {"seed": _core.seed_of(coordinator_signer), "params": params}
+    )
 
 
 def verify_swarm_membership(
@@ -98,26 +92,24 @@ def verify_swarm_membership(
     Returns:
         (ok, subject).
     """
-    res = verify_robotics_credential(
-        credential,
-        coordinator_public_key,
-        SWARM_MEMBERSHIP_TYPE,
-        now=now,
-        window=WINDOW_FROM_REQUIRED,
-        trusted_issuers={coordinator_did} if isinstance(coordinator_did, str) else None,
+    keys = _core.key_map(
+        coordinator_public_key, _core.issuers_of([credential]), issuer_did=coordinator_did
     )
-    if not res.ok:
+    res = _core.check(
+        "verify_swarm_membership",
+        {
+            "params": {
+                "credential": credential,
+                "publicKeys": keys,
+                "swarmId": swarm_id,
+                "coordinatorDid": coordinator_did,
+            }
+        },
+        now,
+    )
+    if not isinstance(res, dict) or not res.get("ok"):
         return False, None
-    subject = res.subject
-    if not isinstance(subject.get("swarmId"), str) or not subject.get("swarmId"):
-        return False, None
-    if not isinstance(subject.get("id"), str) or not subject.get("id"):
-        return False, None
-    if swarm_id is not None and subject.get("swarmId") != swarm_id:
-        return False, None
-    if coordinator_did is not None and res.issuer != coordinator_did:
-        return False, None
-    return True, subject
+    return True, res["subject"]
 
 
 def build_collective_action(
@@ -140,20 +132,18 @@ def build_collective_action(
     if not participants:
         raise RoboticsError("participants must be a non-empty list")
     issued = (action_at or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "type": ["VerifiableCredential", COLLECTIVE_ACTION_TYPE],
-        "issuer": coordinator_signer.get_did(),
+    params: Dict[str, Any] = {
+        "coordinatorDid": coordinator_signer.get_did(),
+        "swarmId": swarm_id,
+        "action": action,
+        "participants": list(participants),
         "validFrom": _iso(issued),
-        "credentialSubject": {
-            "swarmId": swarm_id,
-            "action": action,
-            "participants": list(participants),
-        },
     }
     if valid_seconds is not None:
-        credential["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
-    return attach_proof(credential, coordinator_signer)
+        params["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
+    return _core.call(
+        "build_collective_action", {"seed": _core.seed_of(coordinator_signer), "params": params}
+    )
 
 
 def verify_collective_action(
@@ -178,49 +168,29 @@ def verify_collective_action(
         (ok, unverified), where `unverified` lists any participant without a
         valid membership.
     """
-    res = verify_robotics_credential(
-        credential,
-        coordinator_public_key,
-        COLLECTIVE_ACTION_TYPE,
-        now=now,
-        window=WINDOW_FROM_REQUIRED,
-        trusted_issuers={coordinator_did} if isinstance(coordinator_did, str) else None,
+    keys = _core.key_map(
+        coordinator_public_key, _core.issuers_of([credential]), issuer_did=coordinator_did
     )
-    if not res.ok:
+    bad_list = memberships is not None and not isinstance(memberships, list)
+    res = _core.check(
+        "verify_collective_action",
+        {
+            "params": {
+                "credential": credential,
+                "publicKeys": keys,
+                "memberships": None if bad_list else memberships,
+                "coordinatorDid": coordinator_did,
+            }
+        },
+        now,
+    )
+    if not isinstance(res, dict):
         return False, []
-    subject = res.subject
-    swarm_id = subject.get("swarmId")
-    participants = subject.get("participants")
-    if not isinstance(swarm_id, str) or not swarm_id:
-        return False, []
-    if not isinstance(participants, list) or not participants:
-        return False, []
-    if not all(isinstance(p, str) and p for p in participants):
-        return False, []
-
-    if memberships is None:
-        return True, []
-    if not isinstance(memberships, list):
-        return False, list(participants)
-
-    action_at = credential.get("validFrom")
-    if time_ns(action_at) is None:
-        return False, []
-
-    covered = set()
-    for m in memberships:
-        mok, msub = verify_swarm_membership(
-            m,
-            coordinator_public_key,
-            swarm_id=swarm_id,
-            coordinator_did=res.issuer,
-            now=action_at,
-        )
-        if mok and msub is not None:
-            covered.add(msub.get("id"))
-
-    unverified: List[str] = [p for p in participants if p not in covered]
-    return (not unverified), unverified
+    if bad_list:
+        if not res.get("ok"):
+            return False, []
+        return False, list(credential["credentialSubject"]["participants"])
+    return bool(res["ok"]), list(res.get("unverified") or [])
 
 
 def _iso(dt: datetime) -> str:

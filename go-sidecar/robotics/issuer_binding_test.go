@@ -319,7 +319,7 @@ func TestEdgeChainsAndRenewals(t *testing.T) {
 	dm, _ := BuildConditionalRevocation(node, "urn:cred:1", "did:web:r.example.com", 10)
 	dmSub := VerifyConditionalRevocation(dm, keys, bindNow)
 	renewal, _ := BuildRevocationRenewal(node, "urn:cred:1", "did:web:r.example.com", 12)
-	pairs := CollectVerified([]map[string]any{renewal}, keys, RevocationRenewalType, bindNow, WindowIfPresent, "", nil)
+	pairs := Evidence{Credentials: []map[string]any{renewal}, Keys: keys, Now: bindNow}
 	if active, _ := ConditionalRevocationActive(dmSub, 15, node.DID(), pairs); active {
 		t.Fatal("a signed renewal past the deadline did not cancel the revocation")
 	}

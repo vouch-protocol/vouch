@@ -26,16 +26,12 @@
  */
 
 import type { Signer } from '../signer';
-import {
-  STATUS_PURPOSE_REVOCATION,
-  buildStatusListEntry,
-  verifyStatus,
-  type StatusPurpose,
-} from '../status-list';
+import { coreMessage } from '../core';
+import { STATUS_PURPOSE_REVOCATION, StatusListError, type StatusPurpose } from '../status-list';
 
 import { RoboticsError } from './identity';
-import { verifyStatusListSignature } from './dtn';
-import { type Keys, issuerId } from './verify';
+import { defined, isoSeconds, keyMap, nowArg, rcall, signedBuild, wrapAs } from './core-bridge';
+import type { Keys } from './verify';
 
 // Re-export the status-list primitives a robot fleet uses for surgical
 // per-credential revocation, matching the Python module's surface.
@@ -53,99 +49,62 @@ export interface AttachCredentialStatusOptions {
 }
 
 /**
- * Add a BitstringStatusList `credentialStatus` entry to a robot credential and
- * (re)sign it, so the credential can later be revoked or suspended surgically.
- *
- * The entry references a bit index in a published status list credential. The
- * credential is signed after the entry is added, so the proof covers the status
- * binding. Any pre-existing proof is replaced. If the credential already carries
- * a credentialStatus, the new entry is appended (the field becomes a list),
- * matching the Verifiable Credentials data model. Returns the signed credential.
+ * Add a BitstringStatusListEntry to `credential` and re-sign it, so the proof
+ * covers the new status (laid out by the core, signed by `signer`).
  */
 export async function attachCredentialStatus(
   credential: Record<string, unknown>,
   signer: Signer,
   opts: AttachCredentialStatusOptions
 ): Promise<Record<string, unknown>> {
-  const entry = buildStatusListEntry({
-    statusListCredential: opts.statusListCredential,
-    statusListIndex: opts.statusListIndex,
-    statusPurpose: opts.statusPurpose ?? STATUS_PURPOSE_REVOCATION,
-    entryId: opts.entryId,
-  });
-
-  const existing = credential.credentialStatus;
-  if (existing === undefined || existing === null) {
-    credential.credentialStatus = entry;
-  } else if (Array.isArray(existing)) {
-    existing.push(entry);
-  } else {
-    credential.credentialStatus = [existing, entry];
-  }
-
-  // Re-sign: the proof must cover the credentialStatus we just added.
-  delete credential.proof;
-  return signer.attachProof(credential);
-}
-
-function statusEntries(credential: Record<string, unknown>): Array<Record<string, unknown>> {
-  const raw = credential.credentialStatus;
-  if (raw === undefined || raw === null) {
-    return [];
-  }
-  if (Array.isArray(raw)) {
-    return raw.filter((e) => e !== null && typeof e === 'object') as Array<Record<string, unknown>>;
-  }
-  if (typeof raw === 'object') {
-    return [raw as Record<string, unknown>];
-  }
-  throw new RoboticsError('credentialStatus must be an object or a list of objects');
+  return signedBuild(
+    'attach_credential_status',
+    signer,
+    {
+      credential,
+      params: defined({
+        statusListCredential: opts.statusListCredential,
+        statusListIndex: opts.statusListIndex,
+        statusPurpose: opts.statusPurpose ?? STATUS_PURPOSE_REVOCATION,
+        entryId: opts.entryId,
+        created: isoSeconds(new Date()),
+      }),
+    },
+    wrapAs(StatusListError)
+  );
 }
 
 export interface CheckCredentialStatusOptions {
   statusPurpose?: StatusPurpose;
-  /**
-   * When given, the list's own signature must verify under the issuer's key
-   * from this source (see verifyStatusListSignature); a failing signature throws.
-   */
   keys?: Keys;
   now?: Date | string;
 }
 
 /**
- * Return true if the robot credential's status bit for `statusPurpose` is set
- * (for example, the credential has been revoked) in the supplied status list.
- *
- * The caller MUST verify the Data Integrity proof on `statusListCredential`
- * before calling this. Returns false only when the credential carries no entry
- * for the purpose. When it carries one but none references this list, or the
- * list is not from the credential's issuer, it throws: the caller asked the
- * wrong list, which is never the same as "not revoked". Every matching entry
- * is checked; any set bit returns true.
+ * True when the status list marks `credential` for the purpose. The list must
+ * be the one an entry references and come from the credential's issuer; with
+ * `keys`, its own signature must verify. A mismatch throws RoboticsError. The
+ * rules run in the core.
  */
 export function checkCredentialStatus(
   credential: Record<string, unknown>,
   statusListCredential: Record<string, unknown>,
   opts: CheckCredentialStatusOptions = {}
 ): boolean {
-  const statusPurpose = opts.statusPurpose ?? STATUS_PURPOSE_REVOCATION;
-  const forPurpose = statusEntries(credential).filter((e) => e.statusPurpose === statusPurpose);
-  if (forPurpose.length === 0) return false;
-  const referencedId = statusListCredential.id;
-  const matching = forPurpose.filter(
-    (e) => typeof e.statusListCredential === 'string' && e.statusListCredential === referencedId
-  );
-  if (matching.length === 0) {
-    throw new RoboticsError('the credential has a status entry for this purpose, but none references this list');
+  let r: { result: boolean };
+  try {
+    r = rcall('check_credential_status_signed', {
+      params: defined({
+        credential,
+        statusList: statusListCredential,
+        statusPurpose: opts.statusPurpose ?? STATUS_PURPOSE_REVOCATION,
+        publicKeys:
+          opts.keys !== undefined ? (keyMap(opts.keys, [statusListCredential]) ?? {}) : undefined,
+        now: opts.keys !== undefined ? nowArg(opts.now) : undefined,
+      }),
+    });
+  } catch (e) {
+    throw new RoboticsError(coreMessage(e));
   }
-  if (issuerId(statusListCredential.issuer) !== issuerId(credential.issuer)) {
-    throw new RoboticsError("the status list is not from the credential's issuer");
-  }
-  if (opts.keys !== undefined && !verifyStatusListSignature(statusListCredential, opts.keys, { now: opts.now })) {
-    throw new RoboticsError('the status list signature does not verify');
-  }
-  for (const entry of matching) {
-    if (verifyStatus({ credentialStatus: entry, statusListCredential })) return true;
-  }
-  return false;
+  return r.result === true;
 }

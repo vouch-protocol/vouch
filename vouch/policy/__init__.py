@@ -60,6 +60,7 @@ __all__ = [
     "HeartbeatClientPolicy",
     "ValidatorPolicy",
     "SigningPolicy",
+    "RoboticsPolicy",
     "load_policy",
     "check_signer",
     "check_validator",
@@ -81,6 +82,15 @@ DEFAULT_MAX_PRESENTATION_LIFETIME = 30 * 86400
 MAX_PRESENTATION_LIFETIME_LIMIT = 366 * 86400
 #: The default ``credential.maxBytes`` (256 KiB).
 DEFAULT_MAX_BYTES = 262144
+#: The default ``robotics.maxInputBytes``: the largest log or history the
+#: robotics log checks and fork check read in one call (64 MiB).
+DEFAULT_ROBOTICS_MAX_INPUT_BYTES = 64 * 1024 * 1024
+#: The default ``robotics.maxItems``: the most items one list may hold there.
+DEFAULT_ROBOTICS_MAX_ITEMS = 1_000_000
+#: The hard ceilings an operator may raise them to. A longer log is checked
+#: in segments, whose memory does not grow with the log.
+ROBOTICS_CEILING_BYTES = 1024 * 1024 * 1024
+ROBOTICS_CEILING_ITEMS = 50_000_000
 
 _DURATION = re.compile(r"^(0|[1-9][0-9]{0,8})([smhd])$")
 _UNIT_SECONDS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
@@ -96,12 +106,13 @@ _TIER_DEFAULTS = {
 
 @dataclass(frozen=True)
 class PinnedKey:
-    """A pinned key: an Ed25519 Multikey and, optionally, an ML-DSA-44 one.
-    With ``mldsa44`` the issuer's credentials must carry the post-quantum
-    proof too."""
+    """A pinned key: an Ed25519 Multikey and, optionally, an ML-DSA-44 one
+    and an SLH-DSA-SHA2-128s one. With ``mldsa44`` or ``slhdsa128`` the
+    issuer's credentials must carry that suite's post-quantum proof too."""
 
     ed25519: str
     mldsa44: Optional[str] = None
+    slhdsa128: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -151,6 +162,9 @@ class CredentialPolicy:
     max_presentation_lifetime: float = DEFAULT_MAX_PRESENTATION_LIFETIME
     clock_skew: int = 30
     require_post_quantum: bool = False
+    # The cryptosuites a credential's proofs must include (requireSuites), in
+    # the order written. Empty: no such rule.
+    require_suites: Tuple[str, ...] = ()
     max_bytes: int = DEFAULT_MAX_BYTES
 
 
@@ -292,8 +306,33 @@ class SigningPolicy:
 
 
 @dataclass(frozen=True)
+class RoboticsPolicy:
+    """Limits for the robotics log checks and fork check: the largest input
+    in bytes and the most items in one list. Raise them for long logs, up to
+    1 GiB and 50,000,000 items; past that, check the log in segments."""
+
+    max_input_bytes: int = DEFAULT_ROBOTICS_MAX_INPUT_BYTES
+    max_items: int = DEFAULT_ROBOTICS_MAX_ITEMS
+
+
+@dataclass(frozen=True)
 class Policy:
-    """The loaded policy. See the module documentation for the shape."""
+    """The loaded policy. See the module documentation for the shape.
+
+    Example:
+      ```python
+      from vouch import Policy
+
+      policy = Policy.from_dict({
+          "version": 1,
+          "target": "billing-api",
+          "trust": {"issuers": ["did:web:agents.acme.com"]},
+          "rules": [{"did": "*", "allow": [{"action": "charge", "resource": "invoices/**"}]}],
+          "credential": {"maxLifetime": "10m"},
+      })
+      print(policy.to_dict()["credential"]["maxLifetime"])  # 10m
+      ```
+    """
 
     version: int = 1
     target: Optional[str] = None
@@ -305,6 +344,7 @@ class Policy:
     network: NetworkPolicy = field(default_factory=NetworkPolicy)
     heartbeat: HeartbeatPolicy = field(default_factory=HeartbeatPolicy)
     signing: SigningPolicy = field(default_factory=SigningPolicy)
+    robotics: RoboticsPolicy = field(default_factory=RoboticsPolicy)
     source: str = "<memory>"
 
     def chain_required(self) -> bool:
@@ -352,11 +392,15 @@ class Policy:
         def keys() -> Dict[str, Any]:
             out: Dict[str, Any] = {}
             for did, key in self.trust.keys.items():
-                out[did] = (
-                    key.ed25519
-                    if key.mldsa44 is None
-                    else {"ed25519": key.ed25519, "mldsa44": key.mldsa44}
-                )
+                if key.mldsa44 is None and key.slhdsa128 is None:
+                    out[did] = key.ed25519
+                    continue
+                entry = {"ed25519": key.ed25519}
+                if key.mldsa44 is not None:
+                    entry["mldsa44"] = key.mldsa44
+                if key.slhdsa128 is not None:
+                    entry["slhdsa128"] = key.slhdsa128
+                out[did] = entry
             return out
 
         def tier(t: TierPolicy) -> Dict[str, Any]:
@@ -434,6 +478,11 @@ class Policy:
                     "maxPresentationLifetime": _human(self.credential.max_presentation_lifetime),
                     "clockSkew": _human(self.credential.clock_skew),
                     "requirePostQuantum": self.credential.require_post_quantum,
+                    **(
+                        {"requireSuites": list(self.credential.require_suites)}
+                        if self.credential.require_suites
+                        else {}
+                    ),
                     "maxBytes": self.credential.max_bytes,
                 },
                 "checks": {
@@ -467,6 +516,10 @@ class Policy:
                     "allowAnyAction": self.signing.allow_any_action,
                     "allowGrants": self.signing.allow_grants,
                 },
+                "robotics": {
+                    "maxInputBytes": self.robotics.max_input_bytes,
+                    "maxItems": self.robotics.max_items,
+                },
             }
         )
         return out
@@ -492,10 +545,14 @@ _ORIGIN_RE = re.compile(
     r"|moz-extension://[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\Z"
 )
 _MULTIKEY_RE = re.compile(r"^z[1-9A-HJ-NP-Za-km-z]+$")
+_SLHDSA128_MULTIKEY_RE = re.compile(r"^u[A-Za-z0-9_-]{46}$")
 _REPLAY_RE = re.compile(r"^(memory|(redis|rediss|unix)://.+)$", re.DOTALL)
 _URL_RE = re.compile(r"^https?://")
 _NAME_MAX = 256
 _LIST_MAX = 10000
+# The cryptosuites credential.requireSuites can name.
+REQUIRE_SUITES = ("eddsa-jcs-2022", "mldsa44-jcs-2024", "slhdsa128-jcs-2024")
+_NOT_A_SUITE = 'must be "eddsa-jcs-2022", "mldsa44-jcs-2024" or "slhdsa128-jcs-2024"'
 _HOSTS_MAX = 1000
 
 #: Duration limits, in seconds, that JSON Schema cannot say on strings.
@@ -709,6 +766,18 @@ class _Reader:
                 out.append(did)
         return tuple(out)
 
+    def suites(self, section: Dict[str, Any], key: str, pointer: str) -> Tuple[str, ...]:
+        items = self.list_of(section, key, pointer, len(REQUIRE_SUITES))
+        self.unique(items, f"{pointer}/{key}")
+        out: List[str] = []
+        for i, item in enumerate(items):
+            if not isinstance(item, str) or item not in REQUIRE_SUITES:
+                self.err(f"{pointer}/{key}/{i}", _NOT_A_SUITE)
+                continue
+            if item not in out:
+                out.append(item)
+        return tuple(out)
+
     def hosts(self, section: Dict[str, Any], key: str, pointer: str) -> Tuple[str, ...]:
         items = self.list_of(section, key, pointer, _HOSTS_MAX)
         self.unique(items, f"{pointer}/{key}")
@@ -735,8 +804,12 @@ class _Reader:
         from vouch.crypto.ed25519_check import WeakKeyError
         from vouch.crypto.multikey import decode
 
-        want = "Ed25519" if kind == "ed25519" else "ML-DSA-44"
-        if not isinstance(value, str) or len(value) > 4096 or not _MULTIKEY_RE.fullmatch(value):
+        want = {"ed25519": "Ed25519", "mldsa44": "ML-DSA-44", "slhdsa128": "SLH-DSA-SHA2-128s"}[
+            kind
+        ]
+        # An SLH-DSA Multikey is base64url ("u"); the other two are base58btc.
+        shape = _SLHDSA128_MULTIKEY_RE if kind == "slhdsa128" else _MULTIKEY_RE
+        if not isinstance(value, str) or len(value) > 4096 or not shape.fullmatch(value):
             self.err(pointer, f"is not an {want} Multikey")
             return None
         try:
@@ -770,6 +843,7 @@ class _Reader:
             "network",
             "heartbeat",
             "signing",
+            "robotics",
         )
         self.obj(document, "", top)
         version = document.get("version")
@@ -793,6 +867,7 @@ class _Reader:
         network = self.network(document.get("network"), env)
         heartbeat = self.heartbeat(document.get("heartbeat"))
         signing = self.signing(document.get("signing"))
+        robotics = self.robotics(document.get("robotics"))
 
         if checks.chain == "required" and not trust.roots:
             self.err(
@@ -816,6 +891,7 @@ class _Reader:
             network=network,
             heartbeat=heartbeat,
             signing=signing,
+            robotics=robotics,
             source=self.source,
         )
 
@@ -836,7 +912,7 @@ class _Reader:
             kp = f"{p}/keys/{pointer_token(_cut(raw_did))}"
             did = self.did(raw_did, kp, root=True)
             if isinstance(raw_key, dict):
-                self.obj(raw_key, kp, ("ed25519", "mldsa44"))
+                self.obj(raw_key, kp, ("ed25519", "mldsa44", "slhdsa128"))
                 if "ed25519" not in raw_key:
                     self.err(kp, "ed25519 is required")
                     ed = None
@@ -847,12 +923,17 @@ class _Reader:
                     if "mldsa44" in raw_key
                     else None
                 )
+                slh = (
+                    self.multikey(raw_key["slhdsa128"], f"{kp}/slhdsa128", "slhdsa128")
+                    if "slhdsa128" in raw_key
+                    else None
+                )
             else:
-                ed, ml = self.multikey(raw_key, kp, "ed25519"), None
+                ed, ml, slh = self.multikey(raw_key, kp, "ed25519"), None, None
             if did is not None and did in keys:
                 self.err(kp, f'"{_cut(did)}" is listed twice')
             elif did is not None and ed is not None:
-                keys[did] = PinnedKey(ed, ml)
+                keys[did] = PinnedKey(ed, ml, slh)
         accept = section.get("acceptDelegates")
         if accept is not None and not isinstance(accept, bool):
             self.err(f"{p}/acceptDelegates", "must be a boolean")
@@ -875,6 +956,7 @@ class _Reader:
                 "maxPresentationLifetime",
                 "clockSkew",
                 "requirePostQuantum",
+                "requireSuites",
                 "maxBytes",
             ),
         )
@@ -889,6 +971,7 @@ class _Reader:
             ),
             clock_skew=int(self.seconds(s, "clockSkew", p, 30, "clockSkew")),
             require_post_quantum=self.boolean(s, "requirePostQuantum", p, False),
+            require_suites=self.suites(s, "requireSuites", p),
             max_bytes=self.integer(s, "maxBytes", p, DEFAULT_MAX_BYTES, 1024, 4194304),
         )
 
@@ -1193,6 +1276,59 @@ class _Reader:
             allow_grants=self.boolean(s, "allowGrants", p, d.allow_grants),
         )
 
+    def robotics(self, value: Any) -> RoboticsPolicy:
+        p = "/robotics"
+        s = self.obj(value, p, ("maxInputBytes", "maxItems"))
+        return RoboticsPolicy(
+            max_input_bytes=self.ceiling(
+                s,
+                "maxInputBytes",
+                p,
+                DEFAULT_ROBOTICS_MAX_INPUT_BYTES,
+                1024 * 1024,
+                ROBOTICS_CEILING_BYTES,
+                "bytes",
+            ),
+            max_items=self.ceiling(
+                s,
+                "maxItems",
+                p,
+                DEFAULT_ROBOTICS_MAX_ITEMS,
+                10_000,
+                ROBOTICS_CEILING_ITEMS,
+                "items",
+            ),
+        )
+
+    def ceiling(
+        self,
+        section: Dict[str, Any],
+        key: str,
+        pointer: str,
+        default: int,
+        lo: int,
+        ceiling: int,
+        unit: str,
+    ) -> int:
+        """An integer from ``lo`` up to a hard ceiling, refused above it with
+        a fixed reason."""
+        if key not in section:
+            return default
+        value = section[key]
+        if isinstance(value, bool) or not isinstance(value, int):
+            self.err(f"{pointer}/{key}", "must be an integer")
+            return default
+        if value < lo:
+            self.err(f"{pointer}/{key}", f"must be at least {lo}")
+            return default
+        if value > ceiling:
+            self.err(
+                f"{pointer}/{key}",
+                f"is above the hard ceiling of {ceiling} {unit}; check a longer log in segments",
+            )
+            return default
+        return value
+
 
 def _cut(value: Any) -> str:
     text = str(value)
@@ -1240,6 +1376,17 @@ def load_policy(
 
     Raises:
       PolicyError: no policy file is found, or it does not load.
+
+    Example:
+      ```python
+      import json
+      from vouch import load_policy
+
+      with open("vouch-policy.json", "w") as handle:
+          json.dump({"version": 1, "target": "billing-api"}, handle)
+      policy = load_policy("vouch-policy.json")
+      print(policy.target)  # billing-api
+      ```
     """
     source_env = os.environ if env is None else env
     file = find_policy_file(path, source_env, cli=cli)

@@ -34,19 +34,14 @@ digest, signed by the robot's own key. Trust freshness is evaluated by
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from threading import Lock
 from typing import Any, Dict, List, Optional
 
 from vouch.profiles.robotics.capability import PhysicalAction, check_physical_action, finite_number
 from vouch.profiles.robotics.identity import RoboticsError
-from vouch.profiles.robotics._signing import attach_proof
-from vouch.profiles.robotics._verify import (
-    WINDOW_FROM_REQUIRED,
-    now_ns,
-    time_ns,
-    verify_robotics_credential,
-)
+from vouch._corecall import message
+from vouch.profiles.robotics import _core
 
 VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
 VOUCH_CONTEXT_V1 = "https://vouch-protocol.com/contexts/v1"
@@ -201,29 +196,12 @@ def validate_motion_digest(digest: Dict[str, Any]) -> None:
     """
     if not isinstance(digest, dict):
         raise RoboticsError("motionDigest must be a dict")
-
-    for name in ("samples", "zoneBreaches", "breachCount"):
-        if name not in digest:
-            raise RoboticsError(f"motionDigest.{name} is required")
-        if not isinstance(digest[name], int) or isinstance(digest[name], bool) or digest[name] < 0:
-            raise RoboticsError(f"motionDigest.{name} must be a non-negative integer")
-
-    for name in ("maxForceN", "maxSpeedMps", "maxSpeedNearHumansMps"):
-        if name not in digest:
-            raise RoboticsError(f"motionDigest.{name} is required")
-        if not finite_number(digest[name]):
-            raise RoboticsError(f"motionDigest.{name} must be a finite number")
-        if digest[name] < 0:
-            raise RoboticsError(f"motionDigest.{name} must be non-negative")
-
-    if "withinEnvelope" not in digest:
-        raise RoboticsError("motionDigest.withinEnvelope is required")
-    if not isinstance(digest["withinEnvelope"], bool):
-        raise RoboticsError("motionDigest.withinEnvelope must be a boolean")
-    if digest["withinEnvelope"] != (digest["breachCount"] == 0):
-        raise RoboticsError("motionDigest.withinEnvelope disagrees with breachCount")
-    if digest["zoneBreaches"] > digest["breachCount"]:
-        raise RoboticsError("motionDigest.zoneBreaches exceeds breachCount")
+    try:
+        res = _core.call("motion_digest_problem", {"params": {"digest": digest}})
+    except (_core.CoreError, TypeError, ValueError) as exc:
+        raise RoboticsError(message(exc)) from None
+    if not res["ok"]:
+        raise RoboticsError(message(ValueError(res["reason"])))
 
 
 def build_robot_heartbeat(
@@ -247,24 +225,18 @@ def build_robot_heartbeat(
     if interval_seconds <= 0:
         raise RoboticsError("interval_seconds must be positive")
     validate_motion_digest(motion_digest)
-
     issued = (issued_at or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    robot_did = signer.get_did()
-    subject: Dict[str, Any] = {
-        "id": robot_did,
+    params = {
+        "robotDid": signer.get_did(),
         "sessionId": session_id,
         "intervalIndex": interval_index,
         "intervalSeconds": interval_seconds,
         "motionDigest": motion_digest,
-    }
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "type": ["VerifiableCredential", ROBOT_HEARTBEAT_TYPE],
-        "issuer": robot_did,
         "validFrom": _iso(issued),
-        "credentialSubject": subject,
     }
-    return attach_proof(credential, signer)
+    return _core.call(
+        "build_robot_heartbeat", {"robotSeed": _core.seed_of(signer), "params": params}
+    )
 
 
 def verify_robot_heartbeat(
@@ -287,22 +259,15 @@ def verify_robot_heartbeat(
     Returns:
         (ok, subject).
     """
-    res = verify_robotics_credential(
-        credential,
-        robot_public_key,
-        ROBOT_HEARTBEAT_TYPE,
-        now=now,
-        window=WINDOW_FROM_REQUIRED,
-        issuer_did=robot_did,
+    key = _core.issuer_key(credential, robot_public_key, issuer_did=robot_did)
+    if key is None:
+        return False, None
+    subject = _core.check(
+        "verify_robot_heartbeat",
+        {"credential": credential, "robotPublicKey": key[0], "issuerDid": key[1]},
+        now,
     )
-    if not res.ok:
-        return False, None
-    subject = res.subject
-    if subject.get("id") != res.issuer:
-        return False, None
-    try:
-        validate_motion_digest(subject.get("motionDigest"))
-    except (RoboticsError, TypeError, AttributeError, ValueError):
+    if not isinstance(subject, dict):
         return False, None
     return True, subject
 
@@ -330,45 +295,27 @@ def is_live(
       3. Conformance: the digest is well-formed, reports withinEnvelope true,
          and that flag agrees with a breach count of zero.
     """
-    if not isinstance(credential, dict):
-        return False
-    subject = credential.get("credentialSubject")
-    if not isinstance(subject, dict):
-        return False
-    digest = subject.get("motionDigest")
-    try:
-        validate_motion_digest(digest)
-    except (RoboticsError, TypeError, AttributeError):
-        return False
-    if digest["samples"] <= 0 or digest["withinEnvelope"] is not True:
-        return False
-
     if type(grace_intervals) is not int or grace_intervals < 1:
         raise RoboticsError("grace_intervals must be an integer of at least 1")
     if type(max_interval_seconds) is not int or max_interval_seconds <= 0:
         raise RoboticsError("max_interval_seconds must be a positive integer")
-    if interval_seconds is not None:
-        cadence = interval_seconds
-    else:
-        declared = subject.get("intervalSeconds")
-        if type(declared) is not int or declared <= 0:
-            return False
-        cadence = min(declared, max_interval_seconds)
-    if type(cadence) is not int or cadence <= 0:
+    if not isinstance(credential, dict):
         return False
-
-    issued_ns = time_ns(credential.get("validFrom"))
-    if issued_ns is None:
-        return False
-    try:
-        moment_ns = now_ns(now)
-    except Exception:  # noqa: BLE001 - a naive or malformed now is not acceptable
-        return False
-    cadence_ns = cadence * 1_000_000_000
-    # A heartbeat from the future (clock skew beyond one cadence) is not trusted.
-    if moment_ns + cadence_ns < issued_ns:
-        return False
-    return moment_ns <= issued_ns + cadence_ns * grace_intervals
+    return (
+        _core.check(
+            "is_live_params",
+            {
+                "params": {
+                    "credential": credential,
+                    "intervalSeconds": interval_seconds,
+                    "graceIntervals": grace_intervals,
+                    "maxIntervalSeconds": max_interval_seconds,
+                }
+            },
+            now,
+        )
+        is True
+    )
 
 
 def _iso(dt: datetime) -> str:

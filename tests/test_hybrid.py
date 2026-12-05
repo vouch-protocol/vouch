@@ -86,7 +86,17 @@ def test_generate_mldsa44_keypair_sizes():
     assert len(sec) == 2560
 
 
-def test_build_and_verify_hybrid_direct():
+def test_a_valid_composite_credential_is_refused_by_every_verifier():
+    """Adversarial: a composite credential whose Ed25519 and ML-DSA-44
+    signatures are both valid is refused, with the ML-DSA-44 key or without
+    it. One proof object is an eddsa-jcs-2022 proof or it is refused."""
+    from datetime import datetime, timezone
+
+    from _composite import COMPOSITE_CRYPTOSUITE, REFUSAL_REASON, build_composite_proof
+
+    from vouch.profiles.robotics import pq as robot_pq
+    from vouch.verifier import Verifier
+
     ed_priv = Ed25519PrivateKey.generate()
     ed_pub = ed_priv.public_key()
     ml_pub, ml_sec = data_integrity_hybrid.generate_mldsa44_keypair()
@@ -95,23 +105,57 @@ def test_build_and_verify_hybrid_direct():
         issuer_did="did:web:test.example.com",
         intent=_intent(),
     )
-
-    proof = data_integrity_hybrid.build_hybrid_proof(
+    proof = build_composite_proof(
         cred,
         ed25519_private_key=ed_priv,
         mldsa44_secret_key=ml_sec,
         verification_method="did:web:test.example.com#key-1",
     )
     cred["proof"] = proof
+    assert proof["cryptosuite"] == COMPOSITE_CRYPTOSUITE
 
-    assert (
-        data_integrity_hybrid.verify_hybrid_proof(
+    # The two signatures really are valid: the refusal is for the cryptosuite.
+    unsigned = {k: v for k, v in proof.items() if k != "proofValue"}
+    combined = multikey._b58decode(proof["proofValue"][1:])
+    digest = data_integrity.legacy_proof_digest(cred, unsigned)
+    ed_pub.verify(combined[:64], digest)
+    assert data_integrity_hybrid._mldsa44_verify(pqcrypto, ml_pub, digest, combined[64:])
+
+    now = datetime.now(timezone.utc)
+    for keys in ({"mldsa44_public_key": ml_pub}, {}):
+        outcome = Verifier.verify(
             cred,
-            ed25519_public_key=ed_pub,
-            mldsa44_public_key=ml_pub,
+            public_key=ed_pub,
+            now=now,
+            allow_did_resolution=False,
+            check_status=False,
+            replay_store=False,
+            **keys,
         )
-        is True
-    )
+        assert outcome.valid is False
+        assert outcome.reason == REFUSAL_REASON
+    assert outcome.reason == data_integrity_hybrid.REASON_UNSUPPORTED_CRYPTOSUITE
+
+    # The proof set helpers read arrays only, and the robot verify refuses it.
+    with pytest.raises(ValueError):
+        data_integrity_hybrid.verify_dual(
+            cred, ed25519_public_key=ed_pub, mldsa44_public_key=ml_pub
+        )
+    assert data_integrity_hybrid.proof_suites(cred) == []
+    assert robot_pq.is_pq(cred) is False
+    assert robot_pq.verify_pq(cred, ed_pub, ml_pub) is False
+    assert robot_pq.verify_robot_credential(cred, ed_pub, mldsa44_public_key=ml_pub) is False
+    assert robot_pq.verify_robot_credential(cred, ed_pub) is False
+
+
+def test_the_sdk_has_no_composite_emitter_or_reader():
+    for name in (
+        "build_hybrid_proof",
+        "verify_hybrid_proof",
+        "CRYPTOSUITE_HYBRID_EDDSA_MLDSA44",
+        "HYBRID_SIGNATURE_SIZE",
+    ):
+        assert not hasattr(data_integrity_hybrid, name)
 
 
 # ---------------------------------------------------------------------------
@@ -141,7 +185,7 @@ def test_sign_hybrid_shape():
     assert ml_proof["proofValue"].startswith("u")
 
     suites = [p["cryptosuite"] for p in proofs]
-    assert data_integrity_hybrid.CRYPTOSUITE_HYBRID_EDDSA_MLDSA44 not in suites
+    assert suites == ["eddsa-jcs-2022", "mldsa44-jcs-2024"]
 
 
 def test_sign_hybrid_proof_value_sizes():
@@ -267,7 +311,9 @@ def test_eddsa_jcs_verifier_rejects_the_composite_cryptosuite():
     ed_priv = Ed25519PrivateKey.generate()
     _ml_pub, ml_sec = data_integrity_hybrid.generate_mldsa44_keypair()
     cred = vc.build_vouch_credential(issuer_did="did:web:test.example.com", intent=_intent())
-    cred["proof"] = data_integrity_hybrid.build_hybrid_proof(
+    from _composite import build_composite_proof
+
+    cred["proof"] = build_composite_proof(
         cred,
         ed25519_private_key=ed_priv,
         mldsa44_secret_key=ml_sec,
@@ -276,6 +322,55 @@ def test_eddsa_jcs_verifier_rejects_the_composite_cryptosuite():
 
     with pytest.raises(ValueError, match="cryptosuite"):
         data_integrity.verify_proof(cred, ed_priv.public_key())
+
+
+def test_a_valid_composite_proof_inside_a_proof_set_is_refused():
+    """A composite proof with two valid signatures, placed next to a valid
+    dual pair, makes the array something other than a proof set. The set
+    primitives refuse it; they do not leave the member out."""
+    from _composite import build_composite_proof
+
+    ed_priv = Ed25519PrivateKey.generate()
+    ml_pub, ml_sec = data_integrity_hybrid.generate_mldsa44_keypair()
+    vm = "did:web:test.example.com#key-1"
+    cred = vc.build_vouch_credential(issuer_did="did:web:test.example.com", intent=_intent())
+    pair = data_integrity_hybrid.build_dual_proof(
+        cred,
+        ed25519_private_key=ed_priv,
+        mldsa44_secret_key=ml_sec,
+        ed25519_verification_method=vm,
+    )
+    composite = build_composite_proof(
+        cred, ed25519_private_key=ed_priv, mldsa44_secret_key=ml_sec, verification_method=vm
+    )
+    unknown = dict(pair[0], cryptosuite="some-unregistered-suite-2030")
+
+    def answers(proof):
+        signed = dict(cred, proof=proof)
+        return (
+            data_integrity_hybrid.verify_dual(
+                signed, ed25519_public_key=ed_priv.public_key(), mldsa44_public_key=ml_pub
+            ),
+            data_integrity_hybrid.verify_proof_set(
+                signed, ed25519_public_key=ed_priv.public_key(), mldsa44_public_key=ml_pub
+            ),
+        )
+
+    assert answers(pair) == (True, True)
+    for proof in (
+        pair + [composite],
+        [composite] + pair,
+        [pair[0], composite],
+        [composite],
+        pair + [unknown],
+        [pair[0], unknown],
+        [pair[0], pair[0], pair[1]],
+        [pair[0], pair[1], pair[1]],
+        [pair[1]],
+        [pair[0]],
+        [],
+    ):
+        assert answers(proof) == (False, False)
 
 
 def test_eddsa_jcs_verifier_refuses_a_proof_set():
@@ -496,33 +591,12 @@ def test_verify_dual_accepts_the_pre_alignment_suite_id_and_signing_input():
 
 
 def test_verify_dual_refuses_a_base58_mldsa_proof_value():
-    """An ML-DSA-44 member's proofValue is base64url ('u') only; base58btc
-    appears only inside the earlier composite proof."""
+    """An ML-DSA-44 member's proofValue is base64url ('u') only."""
     signed, ed_pub, ml_pub = _pre_alignment_set(lambda sig: "z" + multikey._b58encode(sig))
     with pytest.raises(ValueError):
         data_integrity_hybrid.verify_dual(
             signed, ed25519_public_key=ed_pub, mldsa44_public_key=ml_pub
         )
-
-
-def test_composite_proof_value_is_over_the_legacy_digest():
-    """The v1.6.x composite is verify-only and keeps its pre-alignment input."""
-    ed_priv, ed_pub, ml_pub, ml_sec = _dual_keys()
-    cred = _dual_credential()
-    proof = data_integrity_hybrid.build_hybrid_proof(
-        cred,
-        ed25519_private_key=ed_priv,
-        mldsa44_secret_key=ml_sec,
-        verification_method="did:web:test.example.com#key-1",
-    )
-    unsigned = {k: v for k, v in proof.items() if k != "proofValue"}
-    combined = multikey._b58decode(proof["proofValue"][1:])
-    digest = data_integrity.legacy_proof_digest(cred, unsigned)
-    assert len(digest) == 32
-    ed_pub.verify(combined[: data_integrity_hybrid.ED25519_SIGNATURE_SIZE], digest)
-    assert data_integrity_hybrid._mldsa44_verify(
-        pqcrypto, ml_pub, digest, combined[data_integrity_hybrid.ED25519_SIGNATURE_SIZE :]
-    )
 
 
 # ---------------------------------------------------------------------------

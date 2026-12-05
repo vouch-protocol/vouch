@@ -114,7 +114,9 @@ describe('Agent', () => {
     const agent = await Agent.create(undefined, { persist: false });
     expect(agent.did.startsWith('did:key:')).toBe(true);
     const signed = await agent.sign(INTENT);
-    const { isValid, passport } = await verify(signed);
+    // Anyone can make a did:key, so verify() wants it pinned or listed.
+    expect((await verify(signed)).isValid).toBe(false);
+    const { isValid, passport } = await verify(signed, undefined, { trustedRoots: [agent.did] });
     expect(isValid).toBe(true);
     expect(passport?.issuer).toBe(agent.did);
   });

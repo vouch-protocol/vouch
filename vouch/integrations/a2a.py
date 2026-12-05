@@ -24,6 +24,8 @@ from vouch.guard._cards import (  # noqa: F401  (one copy, shared with vouch.gua
     VOUCH_CARD_FIELD,
     _issuer_owns_url,
     card_digest,
+    card_identity,
+    card_url,
 )
 
 
@@ -37,7 +39,8 @@ def sign_agent_card(
 ) -> Dict[str, Any]:
     """Return a copy of an A2A Agent Card with a Vouch Credential attached.
 
-    The credential binds to the card's ``url`` (the stable agent identity), and
+    The credential binds to the card's ``url`` (the stable agent identity; on
+    an a2a-sdk 1.x card, the url of its first ``supportedInterfaces`` entry), and
     when ``parent_credential`` is supplied, extends a delegation chain so the
     agent's authority traces back to an accountable principal.
 
@@ -72,5 +75,6 @@ def sign_agent_card(
 
 
 def _card_identity(card: Dict[str, Any]) -> str:
-    """What a card's credential binds to: its url, else its name."""
-    return card.get("url") or card.get("name") or "a2a:agent"
+    """What a card's credential binds to: its url (a 1.x card's first
+    ``supportedInterfaces`` url), else its name."""
+    return card_identity(card)

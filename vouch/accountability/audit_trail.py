@@ -261,6 +261,17 @@ class AuditTrail:
     A crash in the middle of a write can leave a torn last line, and the file
     then no longer opens. :func:`truncate_torn_tail` removes it; it is never run
     automatically.
+
+    Example:
+      ```python
+      from vouch import AuditTrail
+
+      trail = AuditTrail()  # in memory; pass a path to keep it in a JSONL file
+      trail.append("charge", actor="did:web:agent.example.com", resource="invoices/42", decision="allowed")
+      trail.append("refund", actor="did:web:agent.example.com", resource="invoices/42", decision="denied")
+      ok, broken_at = trail.verify()
+      print(ok, len(trail.entries))  # True 2
+      ```
     """
 
     def __init__(
@@ -321,6 +332,7 @@ class AuditTrail:
 
     @property
     def head(self) -> str:
+        """The hash of the newest entry: what a signed export commits to."""
         return self._entries[-1].entry_hash if self._entries else GENESIS_HASH
 
     def __len__(self) -> int:
@@ -328,6 +340,7 @@ class AuditTrail:
 
     @property
     def entries(self) -> List[AuditEntry]:
+        """A copy of the entries, oldest first."""
         return list(self._entries)
 
     @property
@@ -445,6 +458,10 @@ class AuditTrail:
         metadata: Optional[Dict[str, Any]] = None,
         timestamp: Optional[str] = None,
     ) -> AuditEntry:
+        """Add one entry, chained to the one before it, and return it.
+
+        With a file, the entry is also written to it before this returns.
+        """
         with self._lock:
             if not self._path:
                 return self._append_locked(action, actor, resource, decision, metadata, timestamp)

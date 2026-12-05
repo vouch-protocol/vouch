@@ -1,11 +1,8 @@
 """
 Tests for FROST(Ed25519, SHA-512) threshold signing (vouch.identity.threshold).
 
-Requires the native vouch_core_uniffi library (built from core/uniffi via
-`cargo build --release`, or pointed to with VOUCH_CORE_LIB). Skips cleanly when
-it is not available, mirroring how test_fastapi_credential_gate.py skips when
-fastapi is not installed: this is an optional, audited-crate-backed feature,
-not a hand-written cryptographic fallback.
+The threshold operations run on the core built into the installed package
+(vouch._core), so these always run.
 """
 
 import pytest
@@ -18,17 +15,6 @@ from vouch.identity.threshold import (
     commit,
     generate_key,
     sign_share,
-)
-
-try:
-    generate_key(2, 3)
-    _NATIVE_LIB_AVAILABLE = True
-except ThresholdError:
-    _NATIVE_LIB_AVAILABLE = False
-
-pytestmark = pytest.mark.skipif(
-    not _NATIVE_LIB_AVAILABLE,
-    reason="native vouch_core_uniffi library not available (build core/uniffi or set VOUCH_CORE_LIB)",
 )
 
 

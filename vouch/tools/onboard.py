@@ -438,13 +438,17 @@ def _ed25519_did_document(did: str, public_key_jwk: str) -> Dict[str, Any]:
 
 
 def build_did_document(
-    did: str, public_key_jwk: str, post_quantum_key: Optional[str] = None
+    did: str,
+    public_key_jwk: str,
+    post_quantum_key: Optional[str] = None,
+    slhdsa128_key: Optional[str] = None,
 ) -> Dict[str, Any]:
     """The DID document to host for a did:web identity.
 
     It lists the Ed25519 key as ``#key-1`` and, when given, the ML-DSA-44 key
-    (a Multikey) as ``#key-2``, the slots the identity file keeps them in. The
-    wizard writes this as did.json, and ``vouch did-document`` prints it.
+    (a Multikey) as ``#key-2`` and the SLH-DSA-SHA2-128s key (a Multikey) as
+    ``#key-3``, the slots the identity file keeps them in. The wizard writes
+    this as did.json, and ``vouch did-document`` prints it.
     """
     did_doc = _ed25519_did_document(did, public_key_jwk)
     if post_quantum_key:
@@ -460,6 +464,20 @@ def build_did_document(
         )
         did_doc["assertionMethod"].append(method)
         did_doc["@context"].append("https://w3id.org/security/multikey/v1")
+    if slhdsa128_key:
+        # The SLH-DSA key sits in the "#key-3" slot.
+        method = f"{did}#key-3"
+        did_doc["verificationMethod"].append(
+            {
+                "id": method,
+                "type": "Multikey",
+                "controller": did,
+                "publicKeyMultibase": slhdsa128_key,
+            }
+        )
+        did_doc["assertionMethod"].append(method)
+        if "https://w3id.org/security/multikey/v1" not in did_doc["@context"]:
+            did_doc["@context"].append("https://w3id.org/security/multikey/v1")
     return did_doc
 
 

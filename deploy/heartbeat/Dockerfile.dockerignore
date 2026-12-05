@@ -5,6 +5,9 @@
 !LICENSE
 !MANIFEST.in
 !vouch/
+!core/vouch-core
+!core/python
 vouch/pro/
 **/__pycache__
 **/*.pyc
+core/**/target

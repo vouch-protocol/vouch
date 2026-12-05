@@ -37,6 +37,7 @@ export {
   SUPPORTED_VOUCH_VERSIONS,
   MAX_CHAIN_BYTES,
   REASON_NO_KEY,
+  REASON_UNPINNED_DID_KEY,
   REASON_UNTRUSTED_START,
   REASON_START_NOT_LISTED,
   untrustedRootReason,
@@ -178,6 +179,7 @@ export type {
   AuthoritySource,
   Call,
   Decision,
+  GuardLogSink,
   GuardOptions,
   RequireOptions,
   CheckRequestOptions,
@@ -207,7 +209,7 @@ export type {
 export {
   MemoryKeyStore,
   EncryptedFileKeyStore,
-  resolveDefaultStore,
+  openKeystore,
   IdentityError,
   IdentityLockedError,
   WrongPasswordError,
@@ -275,6 +277,7 @@ export {
 export {
   encodeEd25519Public,
   encodeMLDSA44Public,
+  encodeSLHDSA128Public,
   decode as decodeMultikey,
   algorithmOf as multikeyAlgorithm,
   multicodecVarint,
@@ -294,18 +297,29 @@ export {
   signDual,
   verifyDualProof,
   isMlDsaCryptosuite,
-  buildHybridProof,
-  verifyHybridProof,
+  buildProofSet,
+  signProofSet,
+  verifyProofSet,
+  proofSuites,
   generateMLDSA44KeyPair,
+  generateSLHDSA128KeyPair,
+  slhdsa128PublicKey,
+  slhdsa128Sign,
+  slhdsa128Verify,
   hybridVerificationMethodPair,
-  HYBRID_CRYPTOSUITE_ID,
+  slhdsa128VerificationMethodFor,
   MLDSA44_CRYPTOSUITE_ID,
   MLDSA44_LEGACY_CRYPTOSUITE_ID,
+  SLHDSA128_CRYPTOSUITE_ID,
+  PROOF_SET_SUITES,
+  REASON_UNSUPPORTED_CRYPTOSUITE,
+  REASON_REQUIRED_SUITE_MISSING,
 } from './data-integrity-hybrid';
 export type {
   HybridKeyPair,
-  BuildHybridProofOptions,
   BuildDualProofOptions,
+  BuildProofSetOptions,
+  ProofSetKeys,
 } from './data-integrity-hybrid';
 
 // Robotics (Phase 5): hardware-rooted robot identity and embodied-agent
@@ -622,7 +636,6 @@ export type {
 export {
   CLASSICAL_CRYPTOSUITE,
   PQ_CRYPTOSUITE,
-  HYBRID_CRYPTOSUITE,
   signPq,
   isPq,
   verifyPq,
@@ -697,6 +710,45 @@ export {
   proofAppliesTo,
 } from './lineage';
 export type { EquivocationVerdict, EquivocationKey } from './lineage';
+
+// SessionVoucher checks for a verifier: one validator or M of N, the window,
+// no self-issued voucher, and the decayed trust (run in the Rust core).
+export { verifySessionVoucher, evaluateTrust } from './session-voucher';
+export {
+  enableTelemetry,
+  disableTelemetry,
+  telemetryEnabled,
+  fixedReason,
+  showableAction,
+  ACTION_STAND_IN,
+  ATTR_OPERATION,
+  ATTR_DID,
+  ATTR_ACTION,
+  ATTR_CREDENTIAL_ID,
+  ATTR_PROOF,
+  ATTR_DECISION,
+  ATTR_REASON,
+  ATTR_DETAIL,
+  ATTR_REFUSED_ISSUER,
+  ATTR_DELEGATEE,
+  ATTR_TRANSPORT,
+  ATTR_RULE_ID,
+  ATTR_TIER,
+  ATTR_SESSION_ID,
+  EVENT_DECISION,
+} from './telemetry';
+export type { TelemetryTracer, TelemetrySpan, TelemetryOptions } from './telemetry';
+export type {
+  TrustedValidators,
+  VerifySessionVoucherOptions,
+  SessionVoucherVerdict,
+  TrustEvaluation as SessionTrustEvaluation,
+} from './session-voucher';
+
+// The Rust core every rule runs in. In Node it loads itself; elsewhere call
+// initCore once with the .wasm bytes before using the SDK.
+export { initCore } from './core';
+export type { RoboticsLimits, RoboticsLimitsSource } from './core';
 
 // BitstringStatusList (VC-BITSTRING-STATUS-LIST, Specification §11.2)
 export {
@@ -781,6 +833,9 @@ export type {
 // Disconnected-edge / DTN trust primitives (PAD-106 to PAD-124), byte-identical
 // with the Python vouch.robotics disconnected-edge modules and the Rust core.
 export * from './robotics/dtn';
+
+// Long robotics logs and embodiment histories, checked one segment at a time.
+export * from './robotics/segments';
 
 // ---------------------------------------------------------------------------
 // Sidecar client
@@ -920,3 +975,44 @@ export {
   checkControlContinuity,
 } from './robotics/domain';
 export type { OddResult } from './robotics/domain';
+
+// Vercel AI SDK tools, signed before they run (the `ai` package is an
+// optional peer dependency; this module never imports it).
+export {
+  signAiSdkTools,
+  AiSdkSigningRefused,
+  aiSdkRefusalText,
+} from './integrations/ai-sdk';
+export type { AiSdkSignOptions, AiSdkIntentField, IntentSigner } from './integrations/ai-sdk';
+
+// Mastra tools, signed before they run (`@mastra/core` is an optional peer
+// dependency; this module never imports it).
+export { signMastraTools } from './integrations/mastra';
+export type { MastraSignOptions } from './integrations/mastra';
+
+// VOUCH_KEY and the key file, as the Python SDK and the sidecar read them.
+export {
+  KEY_ENV,
+  DID_ENV,
+  PASSPHRASE_ENV,
+  REMOVED_KEY_ENVS,
+  KeySourceError,
+  KeyFileError,
+  parseKeySpec,
+  keySpec,
+  loadPrivateKey,
+  readKeyFile,
+  keyFileText,
+  privateMultikeyToJwk,
+  didKeyFor,
+  signerFromVouchKey,
+} from './keysource';
+export type { KeySpec, KeyFile, LoadedKey } from './keysource';
+
+// The event-triggered intent recheck (secondary seal).
+export { checkIntentFreshness, INTENT_TIERS } from './intent-freshness';
+export type { IntentFreshnessOptions, IntentTier } from './intent-freshness';
+
+// Replica identities: one DID per running copy of an agent.
+export { issueReplicaIdentity } from './replica';
+export type { ReplicaOptions, ReplicaParent } from './replica';

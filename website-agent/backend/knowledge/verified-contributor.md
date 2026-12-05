@@ -20,7 +20,7 @@ you want to.
 
 - A Verifiable Credential signed with the `eddsa-jcs-2022` cryptosuite
   (Ed25519 over JCS-canonicalized bytes), the same default format every
-  Vouch SDK produces.
+  Vouch Protocol SDK produces.
 - Issued by `did:web:vouch-protocol.com:contributors`.
 - Chained back to the project root authority `did:web:vouch-protocol.com`
   through a delegation, so a verifier can walk from the badge to the root
@@ -31,7 +31,7 @@ you want to.
 
 ## Verifying the badge
 
-Because it is a normal Vouch credential, anyone can verify it with the
+Because it is a normal Vouch Protocol credential, anyone can verify it with the
 SDK or the hosted verifier. The issuer public key is published in the DID
 document at `https://vouch-protocol.com/contributors/did.json`. In Python:
 

@@ -1,6 +1,6 @@
 """Shield rules-file load vectors shared with the TypeScript loader.
 
-`test-vectors/shield/rules-load.json` pins which rules files load and which are
+`test-vectors/policy-rules/rules-load.json` pins which rules files load and which are
 refused (deny-all). Python and TypeScript read the same cases. The dialect is
 YAML 1.2 core, duplicate keys refused, no anchors, aliases or merge keys,
 dates are strings, `id` is a string, and a .json file must be JSON.
@@ -22,7 +22,7 @@ from vouch.policy.rules import load_rules_file
 
 pytest.importorskip("yaml", reason="the load vectors include YAML files")
 
-VECTORS = Path(__file__).resolve().parents[1] / "test-vectors" / "shield" / "rules-load.json"
+VECTORS = Path(__file__).resolve().parents[1] / "test-vectors" / "policy-rules" / "rules-load.json"
 CASES = json.loads(VECTORS.read_text(encoding="utf-8"))["cases"]
 
 _PENDING_LOADER: set = set()

@@ -24,12 +24,10 @@ open layer.
 
 from __future__ import annotations
 
-import hashlib
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
-from vouch.profiles.robotics._signing import attach_proof
-from vouch.profiles.robotics._verify import WINDOW_FROM_REQUIRED, verify_robotics_credential
+from vouch.profiles.robotics import _core
 from vouch.profiles.robotics.blackbox import _mb64
 from vouch.profiles.robotics.identity import RoboticsError
 from vouch._lifetime import check_valid_seconds
@@ -55,7 +53,7 @@ def hash_capture(capture: bytes) -> str:
     """Return the multibase (base64url) SHA-256 of a raw capture."""
     if not isinstance(capture, (bytes, bytearray)):
         raise RoboticsError("capture must be bytes")
-    return _mb64(hashlib.sha256(bytes(capture)).digest())
+    return _core.call("hash_capture", {"capture": _core.b64(bytes(capture))})
 
 
 # ---------------------------------------------------------------------------
@@ -83,24 +81,18 @@ def build_consent_token(
     if not bystander_did or not capture_hash or not robot_did:
         raise RoboticsError("bystander_did, capture_hash, and robot_did are required")
     issued = (granted_at or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    subject: Dict[str, Any] = {
-        "id": bystander_did,
+    params: Dict[str, Any] = {
+        "bystanderDid": bystander_did,
         "captureHash": capture_hash,
         "robotDid": robot_did,
-    }
-    if scope is not None:
-        subject["scope"] = scope
-
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "type": ["VerifiableCredential", CONSENT_TOKEN_TYPE],
-        "issuer": bystander_did,
-        "validFrom": _iso(issued),
-        "credentialSubject": subject,
+        "scope": scope,
+        "grantedAt": _iso(issued),
     }
     if valid_seconds is not None:
-        credential["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
-    return attach_proof(credential, bystander_signer)
+        params["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
+    return _core.call(
+        "build_consent_token", {"bystanderSeed": _core.seed_of(bystander_signer), "params": params}
+    )
 
 
 def verify_consent_token(
@@ -127,20 +119,25 @@ def verify_consent_token(
     Returns:
         (ok, subject).
     """
-    res = verify_robotics_credential(
-        token,
-        bystander_public_key,
-        CONSENT_TOKEN_TYPE,
-        now=now,
-        window=WINDOW_FROM_REQUIRED,
-        issuer_did=bystander_did,
+    if not isinstance(capture_hash, str) or not isinstance(robot_did, str):
+        return False, None
+    key = _core.issuer_key(token, bystander_public_key, issuer_did=bystander_did)
+    if key is None:
+        return False, None
+    subject = _core.check(
+        "verify_consent_token",
+        {
+            "params": {
+                "token": token,
+                "bystanderDid": key[1],
+                "captureHash": capture_hash,
+                "robotDid": robot_did,
+            },
+            "bystanderPublicKey": key[0],
+        },
+        now,
     )
-    if not res.ok:
-        return False, None
-    subject = res.subject
-    if subject.get("id") != res.issuer:
-        return False, None
-    if subject.get("captureHash") != capture_hash or subject.get("robotDid") != robot_did:
+    if not isinstance(subject, dict):
         return False, None
     return True, subject
 
@@ -176,30 +173,24 @@ def build_consent_evidence(
     if basis not in CONSENT_BASES:
         raise RoboticsError(f"basis must be one of {sorted(CONSENT_BASES)}, got {basis!r}")
     start = (valid_from or attested_at or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    tokens = consent_tokens or []
+    tokens = list(consent_tokens or [])
     if basis == "explicit-consent" and not tokens:
         raise RoboticsError("explicit-consent basis requires at least one consent token")
-
-    subject: Dict[str, Any] = {
-        "id": robot_did,
+    for t in tokens:
+        _token_ref(t)
+    params: Dict[str, Any] = {
+        "robotDid": robot_did,
         "captureHash": capture_hash,
         "basis": basis,
-    }
-    if tokens:
-        subject["consentTokenRefs"] = [_token_ref(t) for t in tokens]
-    if redaction_hash is not None:
-        subject["redactionHash"] = redaction_hash
-
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "type": ["VerifiableCredential", CONSENT_EVIDENCE_TYPE],
-        "issuer": robot_did,
+        "consentTokens": tokens,
+        "redactionHash": redaction_hash,
         "validFrom": _iso(start),
-        "credentialSubject": subject,
     }
     if valid_seconds is not None:
-        credential["validUntil"] = _iso(start + timedelta(seconds=valid_seconds))
-    return attach_proof(credential, robot_signer)
+        params["validUntil"] = _iso(start + timedelta(seconds=valid_seconds))
+    return _core.call(
+        "build_consent_evidence", {"robotSeed": _core.seed_of(robot_signer), "params": params}
+    )
 
 
 def verify_consent_evidence(
@@ -233,58 +224,39 @@ def verify_consent_evidence(
     Returns:
         (ok, subject).
     """
-    res = verify_robotics_credential(
-        evidence,
-        robot_public_key,
-        CONSENT_EVIDENCE_TYPE,
-        now=now,
-        window=WINDOW_FROM_REQUIRED,
-        issuer_did=robot_did,
+    if capture is not None and not isinstance(capture, (bytes, bytearray)):
+        return False, None
+    keys = None
+    if bystander_keys is not None:
+        if not isinstance(bystander_keys, dict):
+            return False, None
+        keys = {}
+        for did, value in bystander_keys.items():
+            raw = _core.raw_key(value)
+            if not isinstance(did, str) or raw is None:
+                continue
+            keys[did] = "u" + _core.b64u(raw)
+    if consent_tokens is not None and not isinstance(consent_tokens, list):
+        return False, None
+    key = _core.issuer_key(evidence, robot_public_key, issuer_did=robot_did)
+    if key is None:
+        return False, None
+    subject = _core.check(
+        "verify_consent_evidence",
+        {
+            "params": {
+                "evidence": evidence,
+                "captureMb": None if capture is None else _mb64(bytes(capture)),
+                "consentTokens": consent_tokens,
+                "bystanderKeys": keys,
+                "robotDid": key[1],
+            },
+            "robotPublicKey": key[0],
+        },
+        now,
     )
-    if not res.ok:
+    if not isinstance(subject, dict):
         return False, None
-    subject = res.subject
-    if subject.get("id") != res.issuer:
-        return False, None
-    if subject.get("basis") not in CONSENT_BASES:
-        return False, None
-    capture_hash = subject.get("captureHash")
-    if not isinstance(capture_hash, str) or not capture_hash:
-        return False, None
-
-    if capture is not None:
-        try:
-            if hash_capture(capture) != capture_hash:
-                return False, None
-        except RoboticsError:
-            return False, None
-
-    refs = subject.get("consentTokenRefs", [])
-    if not isinstance(refs, list) or not all(isinstance(r, str) for r in refs):
-        return False, None
-    explicit = subject.get("basis") == "explicit-consent"
-    if explicit and not refs:
-        return False, None
-    if explicit and (consent_tokens is None or bystander_keys is None):
-        return False, None
-
-    if consent_tokens is not None and bystander_keys is not None:
-        if not isinstance(consent_tokens, list) or not isinstance(bystander_keys, dict):
-            return False, None
-        matched = set()
-        for token in consent_tokens:
-            tok_ok, _ = verify_consent_token(
-                token, bystander_keys, capture_hash=capture_hash, robot_did=res.issuer, now=now
-            )
-            if not tok_ok:
-                return False, None
-            ref = (token.get("proof") or {}).get("proofValue")
-            if ref not in refs:
-                return False, None
-            matched.add(ref)
-        if explicit and matched != set(refs):
-            return False, None
-
     return True, subject
 
 

@@ -1,7 +1,7 @@
 package main
 
-// Signing with an Ed25519 key held by a cloud key service (--kms, or
-// VOUCH_KEY=kms:aws:... / kms:gcp:...).
+// Signing with an Ed25519 key held by a cloud key service (--key or
+// VOUCH_KEY set to kms:aws:... / kms:gcp:...).
 //
 // The key never leaves the service: the sidecar sends the 64-byte Data
 // Integrity signing input, the service signs it with pure Ed25519, and the
@@ -155,13 +155,13 @@ func ed25519FromDER(der []byte) (ed25519.PublicKey, error) {
 	return public, nil
 }
 
-// cloudKeyFor makes the cloud key a --kms value names, with the service's
+// cloudKeyFor makes the cloud key a kms: key setting names, with the service's
 // usual credentials (the AWS credential chain, or Google application default
 // credentials).
 func cloudKeyFor(ctx context.Context, spec string) (cloudKey, error) {
 	service, key, _ := strings.Cut(spec, ":")
 	if key == "" {
-		return nil, errors.New("--kms needs aws:<key id> or gcp:<key version name>")
+		return nil, errors.New("kms: needs aws:<key id> or gcp:<key version name>")
 	}
 	switch service {
 	case "aws":
@@ -181,7 +181,7 @@ func cloudKeyFor(ctx context.Context, spec string) (cloudKey, error) {
 		return &awsKey{client: awskms.NewFromConfig(cfg), keyID: key}, nil
 	case "gcp":
 		if !strings.Contains(key, "/cryptoKeyVersions/") {
-			return nil, errors.New("--kms gcp: needs the full name of a key version, ending in /cryptoKeyVersions/<n>")
+			return nil, errors.New("kms:gcp: needs the full name of a key version, ending in /cryptoKeyVersions/<n>")
 		}
 		client, err := gcpkms.NewKeyManagementClient(ctx)
 		if err != nil {
@@ -191,30 +191,19 @@ func cloudKeyFor(ctx context.Context, spec string) (cloudKey, error) {
 	case "azure":
 		return nil, errors.New(azureHasNoEd25519)
 	default:
-		return nil, fmt.Errorf("--kms names an unknown service %q: use aws: or gcp:", service)
+		return nil, fmt.Errorf("kms: names an unknown service %q: use aws: or gcp:", service)
 	}
 }
 
-// cloudKeyConflicts refuses settings that cannot go with a cloud key. otherKey
-// names another key setting given beside it ("--key", "VOUCH_KEY"), or "".
-func cloudKeyConflicts(otherKey string, dev, hybrid, sensitive bool) error {
-	var clashes []string
-	if otherKey != "" {
-		clashes = append(clashes, otherKey)
-	}
-	if dev {
-		clashes = append(clashes, "--dev")
-	}
-	if len(clashes) > 0 {
-		return fmt.Errorf("--kms signs with a cloud key, so leave out %s", strings.Join(clashes, " and "))
-	}
+// cloudKeyConflicts refuses settings that cannot go with a cloud key.
+func cloudKeyConflicts(hybrid, sensitive bool) error {
 	if hybrid {
 		return errors.New("signing.hybrid needs the post-quantum key saved with an identity; a cloud key " +
 			"signs Ed25519 proofs only. Sign with the saved identity, or set signing.hybrid to false")
 	}
 	if sensitive {
 		return errors.New("-s/--sensitive signs the payload form, which needs the private key in " +
-			"this process; a cloud key signs intents only. Leave out --kms or -s")
+			"this process; a cloud key signs intents only. Leave out the kms: key or -s")
 	}
 	return nil
 }

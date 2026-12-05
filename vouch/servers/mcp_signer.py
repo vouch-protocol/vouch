@@ -42,8 +42,9 @@ Tools:
     reputation         Compute an agent's reputation score from its outcomes.
     attribute          Attribute authorship from a signed attribution manifest.
 
-The server reads one policy file, ``vouch-policy.json`` (``--policy``, else
-VOUCH_POLICY, else ``./vouch-policy.json``). Every tool that signs (sign,
+The server reads one policy file: ``--policy``, else VOUCH_POLICY, else your
+own policy, ``$VOUCH_DIR/policy.json``. A ``vouch-policy.json`` in the working
+folder is never read unless named. Every tool that signs (sign,
 delegate, create_session, disclose_ai_origin, create_authority_state) signs
 only what the policy's ``rules`` allow this server's DID, and never for longer
 than ``signing.maxValidity`` (default 1h). With no rules for its DID (and
@@ -129,7 +130,7 @@ _AAT_HOLDER_KEY: Optional[str] = None
 _AAT_ROOT_KEY: Optional[str] = None
 _aat_gate_cache: dict = {}
 
-# The policy file (--policy; else VOUCH_POLICY, else ./vouch-policy.json).
+# The policy file (--policy; else VOUCH_POLICY, else $VOUCH_DIR/policy.json).
 # Without one the server holds no authority and signs nothing.
 _POLICY_PATH: Optional[str] = None
 _policy_cache: dict = {}
@@ -202,8 +203,8 @@ def _rules_fix(
         return problem
     if not _policy_cache.get("loaded"):
         return (
-            "no policy file is loaded, so this server signs nothing: start it with --policy "
-            "or set VOUCH_POLICY to a vouch-policy.json; minimal JSON example: "
+            "no policy file is loaded, so this server signs nothing: start it with --policy, "
+            "set VOUCH_POLICY, or save one at $VOUCH_DIR/policy.json; minimal JSON example: "
             + _rules_example(did, action, target, resource)
         )
     if decision.reason == REASON_MALFORMED_RULES:
@@ -219,9 +220,28 @@ def _rules_fix(
     return None
 
 
+def _startup_policy_path(given: Optional[str], env: Any) -> Optional[str]:
+    """The policy file the command reads.
+
+    ``--policy <path>`` names it. Otherwise (no ``--policy``, or an empty
+    value, which is what an extension passes when its policy setting is left
+    empty) ``VOUCH_POLICY`` names it, else the user's own policy,
+    ``$VOUCH_DIR/policy.json``: never ``./vouch-policy.json`` in the working
+    directory, which an opened workspace or a cloned repository controls.
+    """
+    if given is not None and given.strip():
+        return given
+    named = (env.get("VOUCH_POLICY") or "").strip()
+    if named:
+        return named
+    from vouch.policy import cli_policy_path
+
+    return cli_policy_path(env)
+
+
 def _policy():
     """The server's policy, loaded once (--policy, VOUCH_POLICY or
-    ./vouch-policy.json). When the tools are used as a library and no policy
+    $VOUCH_DIR/policy.json). When the tools are used as a library and no policy
     file exists, an empty policy: no rules (sign nothing) and no trusted
     issuers."""
     from vouch.exceptions import PolicyError
@@ -585,9 +605,10 @@ def sign(
         resource: The specific object, e.g. 'customer:123'. Defaults to target.
             Signed exactly as given, so it can be the JCS text of a tool
             call's arguments.
-        post_quantum: If true, sign under the hybrid post-quantum profile
-            (hybrid-eddsa-mldsa44-jcs-2026) for regulated deployments.
-            The post-quantum proof is part of every install (pqcrypto is required).
+        post_quantum: If true, the credential carries a post-quantum proof
+            set: an eddsa-jcs-2022 proof and an mldsa44-jcs-2024 proof, each
+            checkable on its own. The post-quantum key is part of every
+            install.
         valid_seconds: How long the credential stays valid, in seconds.
             Leave it out for the default of five minutes. At most
             signing.maxValidity (default 3600).
@@ -738,14 +759,22 @@ def verify(
     if mismatch is not None:
         return mismatch
 
-    pinned, key_note = _verify_key(issuer, public_key)
+    _caller_key, key_note = _verify_key(issuer, public_key)
     note = f"\n  note: {key_note}" if key_note else ""
     try:
+        # The policy decides the rest: its pinned keys (never the DID
+        # document for a pinned DID), network.didResolution, the credential
+        # limits (maxLifetime, requirePostQuantum, requireSuites) and checks.
+        # The caller's key is never handed to the verifier: the issuer's key
+        # comes from the policy's pins, the DID itself or its document, so a
+        # caller cannot turn off what the policy requires of the issuer.
         outcome = verify_credential(
-            credential,
-            public_key=pinned,
+            # The text as received: the core reads it with its one strict
+            # reader (a member named twice is refused).
+            credential_json if isinstance(credential_json, str) else credential,
             key_resolver=_own_key_resolver(),
-            trusted_roots=_tool_trusted_roots(),
+            policy=_verify_policy(),
+            status_fetch=_status_fetch,
         )
     except Exception as e:
         # The error type only: an error message may carry fetched data.
@@ -846,6 +875,31 @@ def _own_key_resolver():
         return own_key if did == own_did else None
 
     return resolve
+
+
+def _status_fetch(url: str) -> Any:
+    """Fetch a status list through the guarded fetcher (the status list
+    module's, looked up on each call)."""
+    from vouch.status import list as status_list_module
+
+    return status_list_module._default_fetch(url)
+
+
+def _verify_policy():
+    """The policy the checking tools verify under: the server's policy,
+    with this server's own DID trusted as an issuer (the tools accept it,
+    see ``_tool_trusted_issuers``)."""
+    import dataclasses
+
+    policy = _policy()
+    own = resolve_signer()
+    own_did = getattr(own, "did", None) if own is not None else None
+    trust = policy.trust
+    if not own_did or own_did in trust.issuers or own_did in trust.keys:
+        return policy
+    return dataclasses.replace(
+        policy, trust=dataclasses.replace(trust, issuers=tuple(trust.issuers) + (own_did,))
+    )
 
 
 def _named_issuers(explicit: object) -> Optional[set]:
@@ -1043,10 +1097,25 @@ def check_revocation(credential_json: str) -> str:
         )
 
     try:
-        from vouch.verifier import Verifier
+        import dataclasses
 
-        outcome = Verifier(allow_did_resolution=True).check_vouch_credential(
-            credential, trusted_roots=_tool_trusted_roots(), check_status=True
+        from vouch import verify as verify_credential
+
+        policy = _verify_policy()
+        # This tool exists to read the status, so the status check is on
+        # here whatever checks.revocation says; every other policy setting
+        # (pinned keys, DID resolution, credential limits) applies.
+        policy = dataclasses.replace(
+            policy, checks=dataclasses.replace(policy.checks, revocation=True)
+        )
+        outcome = verify_credential(
+            credential_json if isinstance(credential_json, str) else credential,
+            key_resolver=_own_key_resolver(),
+            policy=policy,
+            check_status=True,
+            status_fetch=_status_fetch,
+            # Reading the status does not use the credential up.
+            replay_store=False,
         )
     except Exception:  # noqa: BLE001 - fixed answer; never echo what was fetched
         return "UNAVAILABLE: revocation status could not be checked."
@@ -1226,7 +1295,8 @@ def check_intent_freshness(
         "high": TIER_HIGH,
         "critical": TIER_CRITICAL,
     }
-    tier_value = tiers.get(tier.lower(), TIER_HIGH)
+    # A tier name this tool does not know is the strictest one.
+    tier_value = tiers.get(tier.lower(), TIER_CRITICAL)
 
     try:
         credential = _load_json(credential_json)
@@ -1241,9 +1311,22 @@ def check_intent_freshness(
 
     issuer = _claimed_issuer(credential)
     proof = credential.get("proof")
-    vm = proof.get("verificationMethod") if isinstance(proof, dict) else None
+    # A proof set: its eddsa-jcs-2022 member names the key; the post-quantum
+    # members are checked below with the policy's pinned keys.
+    ed_member = proof
+    if isinstance(proof, list):
+        ed_member = next(
+            (p for p in proof if isinstance(p, dict) and p.get("cryptosuite") == "eddsa-jcs-2022"),
+            None,
+        )
+    vm = ed_member.get("verificationMethod") if isinstance(ed_member, dict) else None
     if issuer is None or not isinstance(vm, str):
         return "REJECTED: invalid_proof"
+    # Trust first, for every issuer, a did:key included: a did:key carries
+    # its own key, so anyone can make one. Nothing is checked or fetched for
+    # an issuer this server does not trust.
+    if issuer not in _tool_trusted_issuers():
+        return _untrusted_issuer(issuer)
     # The agent's key comes from the issuer, never from the caller: the
     # caller's key counts only for a did:key that encodes exactly that key.
     agent_key, key_note = _verify_key(issuer, public_key)
@@ -1251,17 +1334,32 @@ def check_intent_freshness(
     if clock_note:
         note += f"\n  note: {clock_note}"
     if agent_key is None:
+        # A key the policy pins is the issuer's only key.
+        pinned_key = _policy().trust.keys.get(issuer)
+        if pinned_key is not None:
+            agent_key = pinned_key.ed25519
+    if agent_key is None:
         own_resolver = _own_key_resolver()
         agent_key = own_resolver(issuer) if own_resolver is not None else None
     if agent_key is None:
-        # Nothing is fetched for a did:web issuer this server does not trust.
-        if not issuer.startswith("did:key:") and issuer not in _tool_trusted_issuers():
+        if not issuer.startswith("did:key:") and not _policy().network.did_resolution:
+            # network.didResolution is off: no DID document is fetched.
             return f"REJECTED: {NO_ISSUER_KEY}{note}"
         from vouch.status.list import default_key_resolver
 
         agent_key = default_key_resolver(issuer, vm)
         if agent_key is None:
             return f"REJECTED: {NO_ISSUER_KEY}{note}"
+
+    pq_refusal = _post_quantum_refusal(credential, issuer)
+    if pq_refusal is not None:
+        return f"REJECTED (tier={tier}): {pq_refusal}{note}"
+    escrow_refusal = _escrow_refusal(escrow_public_key, issuer)
+    if escrow_refusal is not None:
+        return f"REJECTED (tier={tier}): {escrow_refusal}{note}"
+    # The reasoned-action checks read the Ed25519 proof; a proof set's
+    # post-quantum members were checked above.
+    credential = dict(credential, proof=ed_member)
 
     try:
         reason = check_reasoned_action(
@@ -1281,6 +1379,73 @@ def check_intent_freshness(
     if reason is None:
         return f"FRESH (tier={tier}): intent seal is current for this action{note}"
     return f"STALE (tier={tier}): {reason}{note}"
+
+
+def _post_quantum_refusal(credential: dict, issuer: str) -> Optional[str]:
+    """The policy's post-quantum rules for a reasoned action: requirePostQuantum,
+    requireSuites, and the issuer's pinned post-quantum keys, whose proofs are
+    then required and checked. None when they are met."""
+    from vouch.crypto import data_integrity_hybrid as hybrid
+    from vouch.verifier import (
+        _coerce_ed25519_public_key,
+        _coerce_mldsa44_public_key,
+        _coerce_slhdsa128_public_key,
+    )
+
+    policy = _policy()
+    pinned = policy.trust.keys.get(issuer)
+    required = set(policy.credential.require_suites or ())
+    if pinned is not None and pinned.mldsa44:
+        required.add(hybrid.CRYPTOSUITE_MLDSA44)
+    if pinned is not None and pinned.slhdsa128:
+        required.add(hybrid.CRYPTOSUITE_SLHDSA128)
+    proof = credential.get("proof")
+    if not isinstance(proof, list):
+        if policy.credential.require_post_quantum or required - {"eddsa-jcs-2022"}:
+            return "a post-quantum proof is required"
+        return None
+    suites = hybrid.proof_suites(credential)
+    if not suites:
+        return "the proof is not a proof set"
+    if any(s not in suites for s in required):
+        return "the credential's proofs do not include a required cryptosuite"
+    if pinned is None:
+        return "a proof set needs the issuer's post-quantum keys pinned in trust.keys"
+    try:
+        ok = hybrid.verify_proof_set(
+            credential,
+            ed25519_public_key=_coerce_ed25519_public_key(pinned.ed25519),
+            mldsa44_public_key=_coerce_mldsa44_public_key(pinned.mldsa44)
+            if pinned.mldsa44
+            else None,
+            slhdsa128_public_key=(
+                _coerce_slhdsa128_public_key(pinned.slhdsa128) if pinned.slhdsa128 else None
+            ),
+        )
+    except (ValueError, TypeError):
+        ok = False
+    return None if ok else "the signature does not verify"
+
+
+def _escrow_refusal(escrow_public_key: Optional[str], issuer: str) -> Optional[str]:
+    """An escrow key must be one the policy pins for a party other than the
+    agent: an agent never witnesses its own intent seal."""
+    if escrow_public_key is None or (
+        isinstance(escrow_public_key, str) and not escrow_public_key.strip()
+    ):
+        return None
+    from vouch.verifier import _same_ed25519
+
+    trust = _policy().trust
+    agent = trust.keys.get(issuer)
+    if (agent is not None and _same_ed25519(escrow_public_key, agent.ed25519)) or (
+        issuer.startswith("did:key:") and _did_key_encodes(issuer, escrow_public_key)
+    ):
+        return "the escrow key is the agent's own key: an agent cannot witness its own seal"
+    for did, key in trust.keys.items():
+        if did != issuer and _same_ed25519(escrow_public_key, key.ed25519):
+            return None
+    return "the escrow key is not one the policy trusts: pin the escrow's key in trust.keys"
 
 
 #: Why check_intent_freshness has no key for the credential's issuer.
@@ -1447,6 +1612,13 @@ def decode_did(key: str) -> str:
 
 # Authority tools: narrowed sub-delegation and the capability/permission gate.
 
+#: Why delegate refuses when the policy does not turn grants on (the signing
+#: sidecar's words).
+GRANTS_NOT_ALLOWED = (
+    "a delegation is a grant of authority; the policy does not let this server issue "
+    "grants (set signing.allowGrants to allow it)"
+)
+
 
 @mcp.tool()
 def delegate(
@@ -1483,7 +1655,8 @@ def delegate(
             and ``to`` is required. An empty string is refused; leave it out
             for a root grant.
 
-    This server only hands on authority its policy rules give
+    Grants are off unless the policy sets ``signing.allowGrants``, as for
+    the signing sidecar. This server only hands on authority its policy rules give
     its own DID: the rules must allow ``action`` on ``target`` for
     ``resource`` and for everything under it, because a grant for a resource
     also covers what is under it. That takes a rule whose resource ends in
@@ -1496,6 +1669,18 @@ def delegate(
         parent. With ``parent``, a compact JSON grant chain (a list of
         grants, root first) to hand on instead.
     """
+    # The same rule as the signing sidecar: a grant hands on authority, so
+    # it is issued only when the policy turns grants on.
+    if not _policy().signing.allow_grants:
+        refusal = {
+            "error": "refused",
+            "reason": GRANTS_NOT_ALLOWED,
+            "action": action,
+            "target": target,
+            "resource": resource,
+            "fix": f'set "signing": {{"allowGrants": true}} in the policy ({_policy().source})',
+        }
+        return json.dumps(refusal, separators=(",", ":"))
     signer = resolve_signer()
     if signer is None:
         return _no_identity_message()
@@ -2781,7 +2966,8 @@ def _main(argv: Optional[List[str]] = None) -> None:
       Streamable HTTP for anything new. It carries the same warning.
 
     ``--policy`` names the policy file (else VOUCH_POLICY, else
-    ``./vouch-policy.json``). The server will not start without one.
+    ``$VOUCH_DIR/policy.json``; never one in the working folder). The server
+    will not start without one.
 
     create_authority_state keeps the last epoch it published in
     ``$VOUCH_DIR/mcp``, so it survives a restart. The server creates the
@@ -2807,7 +2993,10 @@ def _main(argv: Optional[List[str]] = None) -> None:
         "--policy",
         metavar="PATH",
         default=None,
-        help="The policy file (default: VOUCH_POLICY, else ./vouch-policy.json).",
+        help=(
+            "The policy file (default: VOUCH_POLICY, else your own policy, "
+            "$VOUCH_DIR/policy.json; a vouch-policy.json in the working folder is never read)."
+        ),
     )
     parser.add_argument(
         "--allow-caller-time",
@@ -2844,7 +3033,7 @@ def _main(argv: Optional[List[str]] = None) -> None:
     )
     args, _ = parser.parse_known_args(argv)
 
-    _POLICY_PATH = args.policy
+    _POLICY_PATH = _startup_policy_path(args.policy, os.environ)
     _ALLOW_CALLER_TIME = bool(args.allow_caller_time)
     _AAT_CHAIN = args.aat_chain
     _AAT_HOLDER_KEY = args.aat_holder_key

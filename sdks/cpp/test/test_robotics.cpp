@@ -477,6 +477,208 @@ static void edge_and_binding_checks() {
   check(ran == 2 && agreed == ran, "black-box heads verify at the given moment");
 }
 
+// ---- segment vector --------------------------------------------------------
+//
+// The segmented-verification vector (test-vectors/robotics/segment_vector.json)
+// is walked with a few small helpers over its raw JSON text: split an object
+// into members and an array into items, compare values with the whitespace
+// outside strings removed.
+
+static size_t skip_ws(const std::string& s, size_t i) {
+  while (i < s.size() && (s[i] == ' ' || s[i] == '\n' || s[i] == '\r' || s[i] == '\t')) i++;
+  return i;
+}
+
+static size_t value_end(const std::string& s, size_t i) {
+  i = skip_ws(s, i);
+  if (s[i] == '"') {
+    for (i++; i < s.size() && s[i] != '"'; i++) {
+      if (s[i] == '\\') i++;
+    }
+    return i + 1;
+  }
+  if (s[i] == '{' || s[i] == '[') {
+    int depth = 0;
+    bool in_str = false;
+    for (; i < s.size(); i++) {
+      char c = s[i];
+      if (in_str) {
+        if (c == '\\') i++;
+        else if (c == '"') in_str = false;
+        continue;
+      }
+      if (c == '"') in_str = true;
+      else if (c == '{' || c == '[') depth++;
+      else if ((c == '}' || c == ']') && --depth == 0) return i + 1;
+    }
+    return i;
+  }
+  while (i < s.size() && s[i] != ',' && s[i] != '}' && s[i] != ']' && s[i] != ' ' && s[i] != '\n') i++;
+  return i;
+}
+
+static std::vector<std::string> items_of(const std::string& a) {
+  std::vector<std::string> out;
+  size_t i = skip_ws(a, 0) + 1;
+  while (true) {
+    i = skip_ws(a, i);
+    if (i >= a.size() || a[i] == ']') break;
+    size_t e = value_end(a, i);
+    out.push_back(a.substr(i, e - i));
+    i = skip_ws(a, e);
+    if (a[i] == ',') i++;
+  }
+  return out;
+}
+
+static std::vector<std::pair<std::string, std::string>> members_of(const std::string& o) {
+  std::vector<std::pair<std::string, std::string>> out;
+  size_t i = skip_ws(o, 0) + 1;
+  while (true) {
+    i = skip_ws(o, i);
+    if (i >= o.size() || o[i] == '}') break;
+    size_t ke = value_end(o, i);
+    std::string key = o.substr(i + 1, ke - i - 2);
+    i = skip_ws(o, ke) + 1;  // past ':'
+    i = skip_ws(o, i);
+    size_t ve = value_end(o, i);
+    out.emplace_back(key, o.substr(i, ve - i));
+    i = skip_ws(o, ve);
+    if (o[i] == ',') i++;
+  }
+  return out;
+}
+
+// The member `key` of an object, or "" when absent.
+static std::string member(const std::string& o, const std::string& key) {
+  for (auto& kv : members_of(o)) {
+    if (kv.first == key) return kv.second;
+  }
+  return "";
+}
+
+static std::string minify(const std::string& s) {
+  std::string out;
+  bool in_str = false;
+  for (size_t i = 0; i < s.size(); i++) {
+    char c = s[i];
+    if (in_str) {
+      out += c;
+      if (c == '\\' && i + 1 < s.size()) out += s[++i];
+      else if (c == '"') in_str = false;
+    } else if (c == '"') {
+      in_str = true;
+      out += c;
+    } else if (c != ' ' && c != '\n' && c != '\r' && c != '\t') {
+      out += c;
+    }
+  }
+  return out;
+}
+
+// An object with some members replaced (members not present are added).
+static std::string with_members(const std::string& o, const std::vector<std::pair<std::string, std::string>>& set) {
+  auto ms = members_of(o);
+  for (auto& s : set) {
+    bool found = false;
+    for (auto& m : ms) {
+      if (m.first == s.first) { m.second = s.second; found = true; }
+    }
+    if (!found) ms.push_back(s);
+  }
+  std::string out = "{";
+  for (size_t i = 0; i < ms.size(); i++) {
+    if (i) out += ",";
+    out += "\"" + ms[i].first + "\":" + ms[i].second;
+  }
+  return out + "}";
+}
+
+static void segment_vector_checks() {
+  std::ifstream in("../../../test-vectors/robotics/segment_vector.json", std::ios::binary);
+  if (!in) {
+    check(false, "segment vector present");
+    return;
+  }
+  std::ostringstream ss;
+  ss << in.rdbuf();
+  auto cases = items_of(member(ss.str(), "cases"));
+  int failures_before = failures;
+  for (auto& c : cases) {
+    bool log = minify(member(c, "kind")) == "\"log\"";
+    std::string tamper = member(c, "tamper");
+    std::string key = member(c, "stateKey");
+    std::string drop = member(c, "dropKeyBefore");
+    auto segments = items_of(member(c, "segments"));
+    auto expected = items_of(member(c, "expected"));
+    std::string state;
+    for (size_t k = 0; k < segments.size(); k++) {
+      if (!tamper.empty() && !state.empty() && std::stoul(member(tamper, "before")) == k) {
+        state = with_members(state, members_of(member(tamper, "set")));
+      }
+      std::vector<std::pair<std::string, std::string>> req = {{log ? "entries" : "embodiments", segments[k]}};
+      if (!state.empty()) req.emplace_back("state", state);
+      if (!key.empty() && (drop.empty() || k < std::stoul(drop))) req.emplace_back("stateKey", key);
+      std::string out = vouch::robotics::call(log ? "verify_log_segment" : "check_no_fork_segment",
+                                              with_members("{}", req));
+      const std::string& exp = expected[k];
+      std::vector<std::string> fields = {"ok", "reason"};
+      if (!log) fields.push_back("conflict");
+      for (auto& f : fields) {
+        if (minify(member(out, f)) != minify(member(exp, f))) {
+          std::printf("  segment %zu %s: %s\n", k, f.c_str(), member(out, f).c_str());
+          failures++;
+        }
+      }
+      if (!member(exp, "state").empty()) {
+        if (minify(member(out, "state")) != "null") failures++;
+        state.clear();
+        continue;
+      }
+      state = member(out, "state");
+      std::vector<std::string> sf = log ? std::vector<std::string>{"nextSeq", "lastHash", "check"}
+                                        : std::vector<std::string>{"count", "digest", "check"};
+      for (auto& f : sf) {
+        if (minify(member(state, f)) != minify(member(exp, f))) failures++;
+      }
+    }
+    std::string fin = member(c, "finish");
+    if (!fin.empty()) {
+      std::vector<std::pair<std::string, std::string>> req = {
+          {"state", state}, {"head", member(fin, "head")}, {"count", member(fin, "count")}};
+      if (!key.empty()) req.emplace_back("stateKey", key);
+      std::string out = vouch::robotics::call("finish_log_segments", with_members("{}", req));
+      std::string want = member(fin, "expected");
+      if (minify(member(out, "ok")) != minify(member(want, "ok")) ||
+          minify(member(out, "reason")) != minify(member(want, "reason"))) {
+        failures++;
+      }
+    }
+  }
+  check(cases.size() >= 15 && failures == failures_before, "segment vector: every case, every segment");
+
+  // The host's limits: refused above the hard ceiling, raised below it.
+  std::string many = "{\"entries\":[0";
+  for (int i = 0; i < 1000000; i++) many += ",0";
+  many += "]}";
+  bool refused = false;
+  try {
+    vouch::robotics::call("verify_safety_log", many);
+  } catch (const std::exception& e) {
+    refused = std::string(e.what()).find("more than 1000000 items") != std::string::npos;
+  }
+  check(refused, "default limit refuses 1,000,001 items");
+  std::string raised = vouch::robotics::call_limited("verify_safety_log", many, 0, 2000000);
+  check(raised.find("entry 0 is not an object") != std::string::npos, "raised limit reads 1,000,001 items");
+  bool ceiling = false;
+  try {
+    vouch::robotics::call_limited("verify_safety_log", "{\"entries\":[]}", (1ULL << 30) + 1, 0);
+  } catch (const std::exception& e) {
+    ceiling = std::string(e.what()).find("hard ceiling") != std::string::npos;
+  }
+  check(ceiling, "limits above the hard ceiling are refused");
+}
+
 int main() {
   // Edge facades (values from test-vectors/robotics/edge_vector.json, computed
   // by the Python reference).
@@ -724,6 +926,7 @@ int main() {
 
   parity_checks();
   edge_and_binding_checks();
+  segment_vector_checks();
 
   if (failures == 0) {
     std::printf("ALL C++ ROBOTICS TESTS PASSED\n");

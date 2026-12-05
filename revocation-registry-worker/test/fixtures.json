@@ -164,7 +164,7 @@
       ],
       "bodyLimitBytes": 4096,
       "tryIt": {
-        "python": "import asyncio, json, urllib.request\nimport vouch\nfrom vouch.revocation import HTTPRevocationStore\n\ndef get(url):\n    return json.load(urllib.request.urlopen(url))\n\nbase = \"https://revocation.example\"\ngood = vouch.verify(get(base + \"/samples/credential-good.json\"))\nrevoked = vouch.verify(get(base + \"/samples/credential-revoked.json\"))\nprint(good.valid, revoked.valid, revoked.reason)  # True False revoked\n\nagent = \"did:web:revocation.example:agents:revoked\"\nprint(asyncio.run(HTTPRevocationStore().is_revoked(agent)))  # True",
+        "python": "import asyncio, json, urllib.request\nimport vouch\nfrom vouch.status.registry import HTTPRevocationStore\n\ndef get(url):\n    return json.load(urllib.request.urlopen(url))\n\nbase = \"https://revocation.example\"\ngood = vouch.verify(get(base + \"/samples/credential-good.json\"))\nrevoked = vouch.verify(get(base + \"/samples/credential-revoked.json\"))\nprint(good.valid, revoked.valid, revoked.reason)  # True False revoked\n\nagent = \"did:web:revocation.example:agents:revoked\"\nprint(asyncio.run(HTTPRevocationStore().is_revoked(agent)))  # True",
         "pythonExample": "python examples/04_enterprise/04_revocation_registry.py",
         "cli": [
           "pip install vouch-protocol",

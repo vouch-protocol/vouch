@@ -128,10 +128,9 @@ describe('H1: authority credentials need a key source', () => {
     );
     const none = collectVerified(obs, null, dtn.RANGE_OBSERVATION_TYPE, undefined, 'if_present', 'observer');
     expect(none).toEqual([]);
-    expect(dtn.locationConfirmed(none, [100, 0, 0], 1, 3)).toBe(false);
+    expect(dtn.locationConfirmed(obs, null, [100, 0, 0], 1, 3)).toBe(false);
     const members = parties.map((p) => p.did);
-    const named = collectVerified(obs, null, dtn.RANGE_OBSERVATION_TYPE, undefined, 'if_present', 'observer', members);
-    expect(dtn.locationConfirmed(named, [100, 0, 0], 1, 3)).toBe(true);
+    expect(dtn.locationConfirmed(obs, null, [100, 0, 0], 1, 3, { trustedIssuers: members })).toBe(true);
   });
 
   it('lets an approver set stand in for keys in a physical quorum', async () => {
@@ -160,13 +159,21 @@ describe('H1: authority credentials need a key source', () => {
   });
 });
 
-describe('L2: caller-built pairs prove nothing', () => {
-  it('ignores hand-built pairs in every predicate', () => {
+describe('L2: caller-built credentials prove nothing', () => {
+  it('ignores unsigned, hand-built credentials in every predicate', () => {
     const members = ['did:web:m0', 'did:web:m1', 'did:web:m2'];
-    const forged = members.map((m) => ({ issuer: m, subject: { id: 'did:web:bad', observer: m, epoch: 5 } }));
-    expect(dtn.isQuarantined(forged, 'did:web:bad', 3, new Set(members), [0, 10])).toBe(false);
-    const claims = members.map((m) => ({ issuer: m, subject: { id: m, sceneNonce: 's', feature: 'f', value: 1 } }));
-    expect(dtn.crossCheckPerception(claims, 1, 1)).toEqual({ corroborated: [], flagged: [] });
+    const forged = members.map((m) => ({
+      type: ['VerifiableCredential', dtn.DISTRESS_TYPE],
+      issuer: m,
+      credentialSubject: { id: 'did:web:bad', observer: m, epoch: 5 },
+    }));
+    expect(dtn.isQuarantined(forged, null, 'did:web:bad', 3, new Set(members), [0, 10], { trustedIssuers: members })).toBe(false);
+    const claims = members.map((m) => ({
+      type: ['VerifiableCredential', dtn.PERCEPTION_CLAIM_TYPE],
+      issuer: m,
+      credentialSubject: { id: m, sceneNonce: 's', feature: 'f', value: 1 },
+    }));
+    expect(dtn.crossCheckPerception(claims, null, 1, 1, { trustedIssuers: members })).toEqual({ corroborated: [], flagged: [] });
   });
 });
 
@@ -267,10 +274,11 @@ describe('L5: perception claims need a scene and a feature', () => {
       (c.credentialSubject as Obj).sceneNonce = null;
       creds.push(await resign(c, p.signer));
     }
-    const pairs = collectVerified(creds, null, dtn.PERCEPTION_CLAIM_TYPE, undefined, 'if_present', null, ps.map((p) => p.did));
+    const members = ps.map((p) => p.did);
+    const pairs = collectVerified(creds, null, dtn.PERCEPTION_CLAIM_TYPE, undefined, 'if_present', null, members);
     expect(pairs.length).toBe(3);
-    expect(dtn.crossCheckPerception(pairs, 1, 1)).toEqual({ corroborated: [], flagged: [] });
-    expect(() => dtn.crossCheckPerception(pairs, 1, 1, { sceneNonce: '' })).toThrow();
+    expect(dtn.crossCheckPerception(creds, null, 1, 1, { trustedIssuers: members })).toEqual({ corroborated: [], flagged: [] });
+    expect(() => dtn.crossCheckPerception(creds, null, 1, 1, { sceneNonce: '', trustedIssuers: members })).toThrow();
   });
 });
 

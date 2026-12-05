@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/vouch-protocol/vouch/go-sidecar/internal/policy"
+	"github.com/vouch-protocol/vouch/go-sidecar/policy"
 )
 
 const grantIntent = `{"intent":{"action":"read.file","target":"report","resource":"https://api.example.com/reports/1","delegatee":"did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"}}`

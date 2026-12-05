@@ -16,18 +16,10 @@ JCS-canonical config so any verifier reproduces it.
 
 from __future__ import annotations
 
-import base64
-import hashlib
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
-from vouch.crypto.jcs import canonicalize
-from vouch.profiles.robotics._signing import attach_proof
-from vouch.profiles.robotics._verify import (
-    WINDOW_FROM_REQUIRED,
-    time_ns,
-    verify_robotics_credential,
-)
+from vouch.profiles.robotics import _core
 from vouch._lifetime import check_valid_seconds
 
 VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
@@ -37,15 +29,13 @@ MODEL_PROVENANCE_TYPE = "ModelProvenanceAttestation"
 
 def config_hash(config: Dict[str, Any]) -> str:
     """Multibase SHA-256 of the JCS-canonical config object."""
-    digest = hashlib.sha256(canonicalize(config)).digest()
-    return "u" + base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+    return _core.call("config_hash", {"config": config})
 
 
 def provenance_attestation_id(attestation: Dict[str, Any]) -> str:
     """The reference a superseding attestation uses: multibase SHA-256 of the JCS form
     of the whole signed attestation (proof included)."""
-    digest = hashlib.sha256(canonicalize(attestation)).digest()
-    return "u" + base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+    return _core.call("provenance_attestation_id", {"params": {"attestation": attestation}})
 
 
 def build_provenance_attestation(
@@ -73,30 +63,22 @@ def build_provenance_attestation(
     """
     check_valid_seconds(valid_seconds)
     issued = (valid_from or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    vla: Dict[str, Any] = {
+    params: Dict[str, Any] = {
+        "issuerDid": signer.get_did(),
+        "robotDid": robot_did,
         "modelName": model_name,
         "weightsHash": weights_hash,
         "safetyPolicy": safety_policy,
-    }
-    if version is not None:
-        vla["version"] = version
-    if config is not None:
-        vla["configHash"] = config_hash(config)
-
-    subject: Dict[str, Any] = {"id": robot_did, "vla": vla}
-    if supersedes is not None:
-        subject["supersedes"] = supersedes
-
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "type": ["VerifiableCredential", MODEL_PROVENANCE_TYPE],
-        "issuer": signer.get_did(),
+        "config": config,
+        "version": version,
+        "supersedes": supersedes,
         "validFrom": _iso(issued),
-        "credentialSubject": subject,
     }
     if valid_seconds is not None:
-        credential["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
-    return attach_proof(credential, signer)
+        params["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
+    return _core.call(
+        "build_provenance_attestation", {"signerSeed": _core.seed_of(signer), "params": params}
+    )
 
 
 def verify_provenance_attestation(
@@ -118,26 +100,16 @@ def verify_provenance_attestation(
     Returns:
         (ok, subject).
     """
-    res = verify_robotics_credential(
-        attestation,
-        public_key,
-        MODEL_PROVENANCE_TYPE,
-        now=now,
-        window=WINDOW_FROM_REQUIRED,
-        issuer_did=issuer_did,
-    )
-    if not res.ok:
+    key = _core.issuer_key(attestation, public_key, issuer_did=issuer_did)
+    if key is None:
         return False, None
-    subject = res.subject
-    if config is not None:
-        vla = subject.get("vla")
-        recorded = vla.get("configHash") if isinstance(vla, dict) else None
-        try:
-            expected = config_hash(config)
-        except Exception:  # noqa: BLE001 - an unhashable config simply does not match
-            return False, None
-        if recorded != expected:
-            return False, None
+    subject = _core.check(
+        "verify_provenance_attestation",
+        {"attestation": attestation, "publicKey": key[0], "issuerDid": key[1], "config": config},
+        now,
+    )
+    if not isinstance(subject, dict):
+        return False, None
     return True, subject
 
 
@@ -164,29 +136,14 @@ def verify_provenance_chain(
     """
     if not isinstance(attestations, list) or not attestations or not robot_did:
         return False, None
-    prev: Optional[Dict[str, Any]] = None
-    latest: Optional[Dict[str, Any]] = None
-    for i, att in enumerate(attestations):
-        if not isinstance(att, dict):
-            return False, None
-        at: Any = now
-        if i + 1 < len(attestations):
-            nxt = attestations[i + 1]
-            at = nxt.get("validFrom") if isinstance(nxt, dict) else None
-            if time_ns(at) is None:
-                return False, None
-        ok, subject = verify_provenance_attestation(att, public_key, now=at, issuer_did=issuer_did)
-        if not ok or subject is None or subject.get("id") != robot_did:
-            return False, None
-        if prev is not None:
-            try:
-                if subject.get("supersedes") != provenance_attestation_id(prev):
-                    return False, None
-            except Exception:  # noqa: BLE001
-                return False, None
-            if time_ns(att.get("validFrom")) < time_ns(prev.get("validFrom")):
-                return False, None
-        prev, latest = att, subject
+    keys = _core.key_map(public_key, _core.issuers_of(attestations), issuer_did=issuer_did)
+    latest = _core.check(
+        "verify_provenance_chain",
+        {"params": {"attestations": attestations, "publicKeys": keys, "robotDid": robot_did}},
+        now,
+    )
+    if not isinstance(latest, dict):
+        return False, None
     return True, latest
 
 

@@ -1,7 +1,7 @@
 [tool.poetry]
 name = "vouch-api-client"
 version = "0.1.0"
-description = "Typed HTTP client for the Vouch Protocol Bridge API (sign, verify, audio), generated from its OpenAPI spec."
+description = "Typed HTTP client for the Vouch Protocol media server API (sign, verify, audio; vouch media serve), generated from its OpenAPI spec."
 authors = ["Ramprasad Anandam Gaddam <hello@vouch-protocol.com>"]
 license = "Apache-2.0"
 readme = "README.md"

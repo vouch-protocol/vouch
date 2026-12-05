@@ -191,8 +191,16 @@ def test_a_bare_grant_with_a_bad_binding_field_is_malformed_everywhere(p, fields
 def test_a_sub_grant_alone_verifies_and_its_passport_names_the_parent(p, chain):
     a, root = p["a"], p["root"]
     g1, g2 = chain["g1"], chain["g2"]
+    # With roots named, a digest is not a chain: from a non-root the full
+    # verifiers refuse it like any credential without one (the grant chain is
+    # checked apart). The chain check and the shape check pass it.
     reasons = _every_path(g2, a, [root.did])
-    assert set(reasons.values()) == {None}, reasons
+    assert reasons["check_structure_only"] is None, reasons
+    assert {r for k, r in reasons.items() if k != "check_structure_only"} <= {
+        None,
+        "delegation_chain_required",
+    }, reasons
+    assert reasons["Verifier.verify"] == "delegation_chain_required", reasons
     outcome = Verifier.verify(g2, public_key=a.get_public_key_multikey(), replay_store=False)
     assert outcome.passport.parent_grant_digest == grant_digest(g1)
     # Not a sub-grant: a root grant, and a credential with a chain.
@@ -518,7 +526,13 @@ def _home(tmp_path, monkeypatch):
 
 
 def _who(signer: Signer):
-    return ["--key", signer._key.export_private(), "--did", signer.did]
+    # --key names where the key is (a key file), never the key itself.
+    import tempfile
+
+    fd, path = tempfile.mkstemp(suffix=".jwk")
+    with os.fdopen(fd, "w") as handle:
+        handle.write(signer._key.export_private())
+    return ["--key", path, "--did", signer.did]
 
 
 def test_cli_sign_with_a_delegatee_under_a_parent_prints_the_grant_chain(p, chain, _home, capsys):
@@ -547,16 +561,16 @@ def test_cli_verify_notes_a_sub_grant(p, chain, _home, capsys):
     sub = _home / "sub.json"
     sub.write_text(json.dumps(chain["g2"]))
     capsys.readouterr()
-    assert cli.main(["verify", str(sub)]) == 0
+    assert cli.main(["verify", "--trust", chain["g2"]["issuer"], str(sub)]) == 0
     out = capsys.readouterr().out
     assert "VALID" in out
     assert f"   {SUB_GRANT_NOTE}\n" in out
     assert SUB_GRANT_NOTE == "This is a sub-grant: verify it with its grant chain."
-    assert cli.main(["verify", str(sub), "--json"]) == 0
+    assert cli.main(["verify", "--trust", chain["g2"]["issuer"], str(sub), "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["parent_grant_digest"] == grant_digest(chain["g1"])
     root_grant = _home / "root.json"
     root_grant.write_text(json.dumps(chain["g1"]))
-    assert cli.main(["verify", str(root_grant)]) == 0
+    assert cli.main(["verify", "--trust", chain["g1"]["issuer"], str(root_grant)]) == 0
     assert SUB_GRANT_NOTE not in capsys.readouterr().out
 
 
@@ -944,11 +958,12 @@ def _empty_digest_grant(p) -> dict:
 
 def test_cli_verify_notes_a_sub_grant_with_an_empty_digest(p, _home, capsys):
     path = _home / "empty.json"
-    path.write_text(json.dumps(_empty_digest_grant(p)))
+    grant = _empty_digest_grant(p)
+    path.write_text(json.dumps(grant))
     capsys.readouterr()
-    assert cli.main(["verify", str(path)]) == 0
+    assert cli.main(["verify", "--trust", grant["issuer"], str(path)]) == 0
     assert f"   {SUB_GRANT_NOTE}\n" in capsys.readouterr().out
-    assert cli.main(["verify", str(path), "--json"]) == 0
+    assert cli.main(["verify", "--trust", grant["issuer"], str(path), "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["parent_grant_digest"] == ""
 
 
@@ -1056,7 +1071,8 @@ def _mcp_rules(tmp_path, did, delegatee):
     allow = [{"action": "read", "target": "calendar", "resource": "**"}]
     blocks = [{"did": d, "allow": allow} for d in (did, delegatee)]
     path = tmp_path / "rules.json"
-    path.write_text(json.dumps({"version": 1, "rules": blocks}))
+    # The delegate tool issues grants only with signing.allowGrants on.
+    path.write_text(json.dumps({"version": 1, "signing": {"allowGrants": True}, "rules": blocks}))
     return str(path)
 
 

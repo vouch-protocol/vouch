@@ -53,7 +53,7 @@
 use std::fmt;
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::attenuation;
@@ -860,6 +860,81 @@ pub fn grant_chain(parent: &Value, grant: &Value) -> Result<Vec<Value>, GrantCha
     grants.push(grant.clone());
     check_grant_chain(&grants, intent)?;
     Ok(grants)
+}
+
+/// The grant chain rules as one JSON entry point, for the bindings:
+/// `{"fn": name, ...arguments}` to `{"ok": value}` or `{"error": text,
+/// "kind": "digest" | "type" | "refused"}`. The names and arguments:
+///
+/// - `grantDigest` (`grant`) -> the digest;
+/// - `bindingFieldsProblem` (`subject`), `chainBindingProblem` (`chain`) ->
+///   the reason or null;
+/// - `isReplicaGrant` (`grant`), `isGrantIntent` (`intent`) -> true or false;
+/// - `presentedChainProblem` (`credentials`) -> `[index, reason]` or null;
+/// - `parentGrants` (`parent`), `chainLinks` and `checkGrantChain`
+///   (`grants`, `intent`), `chainCapability` (`grants`, `includeTime`),
+///   `grantChain` (`parent`, `grant`) -> the result.
+///
+/// "type" marks the refusals the reference raises as a TypeError (a value of
+/// the wrong kind).
+pub fn rules_json(request: &Value) -> crate::error::Result<Value> {
+    let arg = |name: &str| request.get(name).unwrap_or(&Value::Null);
+    let list = |name: &str| -> Vec<Value> { arg(name).as_array().cloned().unwrap_or_default() };
+    let chain_error = |e: GrantChainError| {
+        let kind = if e.0.starts_with("parent_credential must be")
+            || e.0.starts_with("grant must be a signed grant")
+        {
+            "type"
+        } else {
+            "refused"
+        };
+        json!({ "error": e.0, "kind": kind })
+    };
+    let ok = |v: Value| json!({ "ok": v });
+    let name = request.get("fn").and_then(Value::as_str).unwrap_or("");
+    Ok(match name {
+        "grantDigest" => match grant_digest(arg("grant")) {
+            Ok(d) => ok(json!(d)),
+            Err(e) => json!({ "error": e.0, "kind": "digest" }),
+        },
+        "bindingFieldsProblem" => ok(json!(binding_fields_problem(arg("subject")))),
+        "chainBindingProblem" => ok(json!(chain_binding_problem(&list("chain")))),
+        "isReplicaGrant" => ok(json!(is_replica_grant(arg("grant")))),
+        "isGrantIntent" => ok(json!(is_grant_intent(arg("intent")))),
+        "presentedChainProblem" => ok(match presented_chain_problem(&list("credentials")) {
+            Some((i, reason)) => json!([i, reason]),
+            None => Value::Null,
+        }),
+        "parentGrants" => match parent_grants(arg("parent")) {
+            Ok(g) => ok(Value::Array(g)),
+            Err(e) => chain_error(e),
+        },
+        "chainLinks" => match chain_links(&list("grants"), arg("intent")) {
+            Ok(l) => ok(Value::Array(l)),
+            Err(e) => chain_error(e),
+        },
+        "checkGrantChain" => match check_grant_chain(&list("grants"), arg("intent")) {
+            Ok(l) => ok(Value::Array(l)),
+            Err(e) => chain_error(e),
+        },
+        "chainCapability" => {
+            let include_time = arg("includeTime").as_bool().unwrap_or(true);
+            match chain_capability(&list("grants"), include_time) {
+                Ok(c) => ok(c),
+                Err(e) => chain_error(e),
+            }
+        }
+        "grantChain" => match grant_chain(arg("parent"), arg("grant")) {
+            Ok(g) => ok(Value::Array(g)),
+            Err(e) => chain_error(e),
+        },
+        other => {
+            return Err(CoreError::Json(format!(
+                "unknown grant chain rule {:?}",
+                other.chars().take(40).collect::<String>()
+            )))
+        }
+    })
 }
 
 #[cfg(test)]

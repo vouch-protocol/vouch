@@ -1,9 +1,9 @@
 /**
- * Vouch Protocol TypeScript SDK — Portable (React-Native-safe) surface.
+ * Vouch Protocol TypeScript SDK: the portable (React-Native-safe) surface.
  *
  * This entry point exposes ONLY the modules that are pure and free of the
  * Node `crypto` module and `jose`, so it can be imported in environments
- * that cannot bundle Node built-ins — most notably React Native (Hermes).
+ * that cannot bundle Node built-ins, most notably React Native (Hermes).
  *
  * Import via the subpath:
  *

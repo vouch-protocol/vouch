@@ -37,8 +37,27 @@ class VouchAgentTest {
         VouchAgent a = VouchAgent.create(null); // did:key
         VouchAgent b = VouchAgent.create(null); // did:key
         String signedByB = b.sign("read", "t", "https://x/y");
-        // a does not know b; it resolves b's key from b's did:key issuer.
-        assertTrue(a.verify(signedByB), "did:key issuer should resolve offline");
+        // A did:key carries its key, but carrying a key is not being trusted.
+        assertFalse(a.verify(signedByB), "an unpinned did:key is refused");
+        a.trust(b.did(), b.publicKeyB64());
+        assertTrue(a.verify(signedByB), "a pinned did:key is accepted");
+        assertFalse(a.verify(signedByB), "a short-lived credential is accepted once");
+    }
+
+    @Test
+    void verifyRefusesForgedTamperedAndExpired() {
+        VouchAgent a = VouchAgent.create(null);
+        VouchAgent b = VouchAgent.create("b.example");
+        VouchAgent mallory = VouchAgent.create("b.example");
+        a.trust(b.did(), b.publicKeyB64());
+        assertFalse(a.verify(mallory.sign("read", "t", "https://x/y")), "same DID, another key");
+        String good = b.sign("read", "t", "https://x/y");
+        assertFalse(a.verify(good.replace("https://x/y", "https://x/z")), "tampered");
+        assertFalse(a.verify(b.sign("read", "t", "https://x/old", -120)), "expired");
+        assertFalse(a.verify("not json"));
+        assertFalse(a.verify("{}"));
+        assertTrue(a.verify(b.sign("read", "t", "{\"valid\":true}")), "a value is only a value");
+        assertThrows(IllegalArgumentException.class, () -> a.trust("", b.publicKeyB64()));
     }
 
     @Test

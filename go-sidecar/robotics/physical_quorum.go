@@ -16,8 +16,6 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"errors"
-	"sort"
-	"strings"
 	"time"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
@@ -49,35 +47,6 @@ type BuildApprovalOptions struct {
 // BuildActionApproval builds a signed approval (or rejection) by one approver for a
 // specific physical action, identified by ActionID, that RobotDID would perform.
 func BuildActionApproval(approver *signer.Signer, opts BuildApprovalOptions) (map[string]any, error) {
-	decision := opts.Decision
-	if decision == "" {
-		decision = Approve
-	}
-	if decision != Approve && decision != Reject {
-		return nil, errors.New("robotics: decision must be 'approve' or 'reject', got " + decision)
-	}
-	if opts.ActionID == "" {
-		return nil, errors.New("robotics: action_id is required")
-	}
-
-	issued := opts.ValidFrom
-	if issued.IsZero() {
-		issued = time.Now().UTC()
-	}
-
-	subject := map[string]any{
-		"id":       approver.DID(),
-		"actionId": opts.ActionID,
-		"robotDid": opts.RobotDID,
-		"decision": decision,
-	}
-	cred := map[string]any{
-		"@context":          []any{vcContextV2, vouchContextV1},
-		"type":              []any{"VerifiableCredential", ActionApprovalType},
-		"issuer":            approver.DID(),
-		"validFrom":         iso(issued),
-		"credentialSubject": subject,
-	}
 	if err := signer.CheckLifetime(opts.ValidSeconds); err != nil {
 		return nil, err
 	}
@@ -85,8 +54,14 @@ func BuildActionApproval(approver *signer.Signer, opts BuildApprovalOptions) (ma
 	if life <= 0 {
 		life = DefaultApprovalSeconds
 	}
-	cred["validUntil"] = iso(issued.Add(time.Duration(life) * time.Second))
-	return approver.AttachProof(cred)
+	p := map[string]any{
+		"approverDid": approver.DID(), "actionId": opts.ActionID, "robotDid": opts.RobotDID,
+		"decision": optStr(opts.Decision),
+	}
+	if _, err := windowArgs(p, opts.ValidFrom, life, "validFrom"); err != nil {
+		return nil, err
+	}
+	return build(approver, "build_action_approval", withParams(p))
 }
 
 // VerifyAuthorizationOptions configures VerifyActionAuthorization. ApproverKeys maps
@@ -115,100 +90,24 @@ type VerifyAuthorizationOptions struct {
 // Threshold distinct approvers approve. Returns (authorized, sorted list of the
 // counted approving DIDs).
 func VerifyActionAuthorization(approvals []map[string]any, opts VerifyAuthorizationOptions) (bool, []string, error) {
-	if opts.Threshold < 1 {
-		return false, nil, errors.New("robotics: threshold must be at least 1")
-	}
-	moment := opts.Now
-	if moment.IsZero() {
-		moment = time.Now().UTC()
-	}
-	keyMap := map[string]ed25519.PublicKey{}
+	keys := map[string]any{}
 	for did, entry := range opts.ApproverKeys {
 		if pub, ok := coerceEd25519(entry); ok {
-			keyMap[did] = pub
+			keys[did] = b64url(pub)
 		}
 	}
-	keys := KeyMap(keyMap)
-	type decision struct {
-		start  time.Time
-		reject bool
+	res, err := rcallObject("verify_action_authorization", map[string]any{"now": nowArg(opts.Now), "params": map[string]any{
+		"approvals": anyMaps(approvals), "actionId": opts.ActionID, "robotDid": opts.RobotDID,
+		"approverKeys": keys, "threshold": opts.Threshold, "approverSet": setList(opts.ApproverSet),
+	}})
+	if err != nil {
+		return false, nil, errors.New("robotics: " + err.Error())
 	}
-	latest := map[string]decision{}
-	// The approvers must be known: a key map, or a non-empty ApproverSet whose
-	// did:key members verify under the keys inside their DIDs.
-	vopts := VerifyOptions{Window: WindowRequired, Now: moment, TrustedIssuers: opts.ApproverSet}
-	for _, approval := range approvals {
-		r := VerifyRoboticsCredential(approval, keys, ActionApprovalType, vopts)
-		early := false
-		if !r.OK && r.Reason == "credential window: not_yet_valid" {
-			// Re-check everything else at the approval's own start. Only a
-			// rejection is kept: clocks drift, and a lost veto is worse than a
-			// delayed action. An early approval never counts.
-			if at, ok := TimeOf(approval["validFrom"]); ok {
-				o := vopts
-				o.Now = at
-				r = VerifyRoboticsCredential(approval, keys, ActionApprovalType, o)
-				early = true
-			}
-		}
-		if !selfAttested(r) {
-			continue
-		}
-		if r.Subject["actionId"] != opts.ActionID || r.Subject["robotDid"] != opts.RobotDID {
-			continue
-		}
-		var reject bool
-		switch r.Subject["decision"] {
-		case Approve:
-			reject = false
-		case Reject:
-			reject = true
-		default:
-			continue
-		}
-		if early && !reject {
-			continue
-		}
-		if opts.ApproverSet != nil && !opts.ApproverSet[r.Issuer] {
-			continue
-		}
-		start, ok1 := TimeOf(approval["validFrom"])
-		end, ok2 := TimeOf(approval["validUntil"])
-		if !ok1 || !ok2 || end.Sub(start) > MaxApprovalSeconds*time.Second {
-			continue
-		}
-		prev, seen := latest[r.Issuer]
-		if !seen || start.After(prev.start) || (start.Equal(prev.start) && reject) {
-			latest[r.Issuer] = decision{start, reject}
-		}
+	approvers := toStrSlice(res["approvers"])
+	if approvers == nil {
+		approvers = []string{}
 	}
-	for _, d := range latest {
-		if d.reject {
-			return false, []string{}, nil
-		}
-	}
-	issuers := make([]string, 0, len(latest))
-	for did := range latest {
-		issuers = append(issuers, did)
-	}
-	sort.Strings(issuers)
-	out := []string{}
-	seenKeys := map[string]bool{}
-	for _, did := range issuers {
-		raw := keyMap[did]
-		if len(raw) == 0 && strings.HasPrefix(did, "did:key:") {
-			raw, _ = didKeyEd25519(did)
-		}
-		if len(raw) == 0 {
-			continue
-		}
-		k := string(raw)
-		if !seenKeys[k] {
-			seenKeys[k] = true
-			out = append(out, did)
-		}
-	}
-	return len(out) >= opts.Threshold, out, nil
+	return res["authorized"] == true, approvers, nil
 }
 
 // coerceEd25519 resolves an approver key entry, which may be an Ed25519 public-key

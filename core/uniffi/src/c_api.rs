@@ -46,7 +46,16 @@ fn cstr_in_opt(p: *const c_char) -> Result<Option<String>, String> {
 }
 
 fn cstr_out(s: String) -> *mut c_char {
-    CString::new(s)
+    let mut bytes = s.into_bytes();
+    if bytes.capacity() == bytes.len() {
+        // Room for the NUL is made by a copy; wipe the original buffer.
+        let mut roomy = Vec::with_capacity(bytes.len() + 1);
+        roomy.extend_from_slice(&bytes);
+        drop(zeroize::Zeroizing::new(std::mem::replace(
+            &mut bytes, roomy,
+        )));
+    }
+    CString::new(bytes)
         .map(|c| c.into_raw())
         .unwrap_or(ptr::null_mut())
 }
@@ -72,6 +81,23 @@ fn unb64(s: &str) -> Result<Vec<u8>, String> {
     use base64::{engine::general_purpose::STANDARD, Engine};
     STANDARD.decode(s).map_err(|e| format!("base64: {e}"))
 }
+
+/// [`cstr_in`] for a secret argument (a seed or a secret key in base64): the
+/// copy is wiped when it is dropped.
+fn cstr_in_secret(p: *const c_char) -> Result<zeroize::Zeroizing<String>, String> {
+    cstr_in(p).map(zeroize::Zeroizing::new)
+}
+
+/// [`unb64`] for a secret: decoded into a buffer sized up front (so it never
+/// moves and leaves a copy behind) that is wiped when it is dropped.
+fn unb64_secret(s: &str) -> Result<zeroize::Zeroizing<Vec<u8>>, String> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let mut out = zeroize::Zeroizing::new(Vec::with_capacity(s.len() / 4 * 3 + 3));
+    STANDARD
+        .decode_vec(s, &mut out)
+        .map_err(|e| format!("base64: {e}"))?;
+    Ok(out)
+}
 fn bool_str(b: bool) -> String {
     if b {
         "true".into()
@@ -82,6 +108,21 @@ fn bool_str(b: bool) -> String {
 
 /// Run `body`, catching any panic, and marshal the result to a C string. Always
 /// initializes `*err_out` to NULL first so a caller never reads stale memory.
+/// [`guard`] for a function whose result holds a secret: the result is
+/// copied into a buffer sized for the C string up front, and the Rust copy is
+/// wiped.
+fn guard_secret<F>(err_out: *mut *mut c_char, body: F) -> *mut c_char
+where
+    F: FnOnce() -> Result<String, String> + UnwindSafe,
+{
+    guard(err_out, move || {
+        let result = zeroize::Zeroizing::new(body()?);
+        let mut exact = String::with_capacity(result.len() + 1);
+        exact.push_str(&result);
+        Ok(exact)
+    })
+}
+
 fn guard<F>(err_out: *mut *mut c_char, body: F) -> *mut c_char
 where
     F: FnOnce() -> Result<String, String> + UnwindSafe,
@@ -109,11 +150,13 @@ where
     }
 }
 
-/// Free a string returned by this library.
+/// Free a string returned by this library. Its bytes are wiped first, since
+/// some results hold secrets (key shares, recovered seeds, nonces).
 #[no_mangle]
 pub extern "C" fn vouch_string_free(s: *mut c_char) {
     if !s.is_null() {
-        unsafe { drop(CString::from_raw(s)) };
+        let bytes = unsafe { CString::from_raw(s) }.into_bytes_with_nul();
+        drop(zeroize::Zeroizing::new(bytes));
     }
 }
 
@@ -159,10 +202,10 @@ pub extern "C" fn vouch_sign(
 ) -> *mut c_char {
     guard(err_out, move || {
         let cred = cstr_in(credential_json)?;
-        let seed = unb64(&cstr_in(seed_b64)?)?;
+        let mut seed = unb64_secret(&cstr_in_secret(seed_b64)?)?;
         let vm = cstr_in(verification_method)?;
         let created = cstr_in(created)?;
-        core::sign(cred, seed, vm, created).map_err(|e| e.to_string())
+        core::sign(cred, std::mem::take(&mut *seed), vm, created).map_err(|e| e.to_string())
     })
 }
 
@@ -177,10 +220,10 @@ pub extern "C" fn vouch_build_proof(
 ) -> *mut c_char {
     guard(err_out, move || {
         let cred = cstr_in(credential_json)?;
-        let seed = unb64(&cstr_in(seed_b64)?)?;
+        let mut seed = unb64_secret(&cstr_in_secret(seed_b64)?)?;
         let vm = cstr_in(verification_method)?;
         let created = cstr_in(created)?;
-        core::build_proof(cred, seed, vm, created).map_err(|e| e.to_string())
+        core::build_proof(cred, std::mem::take(&mut *seed), vm, created).map_err(|e| e.to_string())
     })
 }
 
@@ -209,7 +252,17 @@ fn verify_json(
     clock_skew_seconds: i64,
     roots: Option<&[String]>,
 ) -> Result<String, String> {
-    verify_keys_json(cred, pk, None, now, clock_skew_seconds, roots, None, false)
+    verify_keys_json(
+        cred,
+        pk,
+        None,
+        None,
+        now,
+        clock_skew_seconds,
+        roots,
+        None,
+        false,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -217,6 +270,7 @@ fn verify_keys_json(
     cred: &str,
     pk: &[u8],
     mldsa: Option<&[u8]>,
+    slhdsa: Option<&[u8]>,
     now: &str,
     clock_skew_seconds: i64,
     roots: Option<&[String]>,
@@ -228,6 +282,7 @@ fn verify_keys_json(
         trusted_roots: roots,
         grant_keys,
         require_pq,
+        slhdsa128_key: slhdsa,
         ..Default::default()
     };
     let (r, reason) =
@@ -291,10 +346,14 @@ pub extern "C" fn vouch_verify_with_roots(
 }
 
 /// The top-level verifier for every proof shape: one eddsa-jcs-2022 proof or a
-/// proof set (Ed25519 and ML-DSA-44). The earlier composite proof is refused.
-/// Pass the ML-DSA-44 key (base64, 1312 bytes) for a proof set, or NULL; a supplied
-/// ML-DSA-44 key means post-quantum is required for this credential, and
-/// require_post_quantum non-zero also requires it of every grant.
+/// proof set (the Ed25519 proof with an ML-DSA-44 proof, an SLH-DSA proof, or
+/// both). The earlier composite proof is refused.
+/// Pass the ML-DSA-44 key (base64, 1312 bytes) and the SLH-DSA-SHA2-128s key
+/// (base64, 32 bytes) for the proofs the set carries, or NULL for a key that
+/// is not known. A supplied post-quantum key means that suite's proof is
+/// required for this credential, a set member with no key is refused, and
+/// require_post_quantum non-zero also requires a post-quantum proof of every
+/// grant.
 /// trusted_roots_json is a JSON array of root DIDs ("[]" trusts nobody).
 /// Returns JSON {proofValid, timeValid, chainValid, valid, chainReason}. Status
 /// and replay are the caller's, as for vouch_verify.
@@ -303,6 +362,7 @@ pub extern "C" fn vouch_verify_with_keys(
     credential_json: *const c_char,
     ed25519_public_b64: *const c_char,
     mldsa44_public_b64: *const c_char,
+    slhdsa128_public_b64: *const c_char,
     now_iso: *const c_char,
     clock_skew_seconds: i64,
     trusted_roots_json: *const c_char,
@@ -316,6 +376,10 @@ pub extern "C" fn vouch_verify_with_keys(
             Some(s) => Some(unb64(&s)?),
             None => None,
         };
+        let slh = match cstr_in_opt(slhdsa128_public_b64)? {
+            Some(s) => Some(unb64(&s)?),
+            None => None,
+        };
         let now = cstr_in(now_iso)?;
         let roots: Vec<String> = serde_json::from_str(&cstr_in(trusted_roots_json)?)
             .map_err(|_| "trusted_roots_json must be a JSON array of strings".to_string())?;
@@ -323,6 +387,7 @@ pub extern "C" fn vouch_verify_with_keys(
             &cred,
             &ed,
             ml.as_deref(),
+            slh.as_deref(),
             &now,
             clock_skew_seconds,
             Some(&roots),
@@ -476,6 +541,7 @@ pub extern "C" fn vouch_verify_with_root_keys(
             &cred,
             &pk,
             None,
+            None,
             &now,
             clock_skew_seconds,
             Some(&roots),
@@ -579,8 +645,8 @@ pub extern "C" fn vouch_verify_with_did_webvh_log(
 /// Verify a credential with the issuer's keys the caller holds, as one JSON
 /// request that keeps a delegation chain's grant keys apart from its trusted
 /// roots. request_json is {"credential", "publicKey" (base64 Ed25519),
-/// "mldsa44PublicKey" (optional, base64; giving it requires the
-/// post-quantum proof), "now", "clockSkewSeconds" (0 to 120, default 0),
+/// "mldsa44PublicKey" and "slhdsa128PublicKey" (optional, base64; giving
+/// one requires that suite's proof), "now", "clockSkewSeconds" (0 to 120, default 0),
 /// "trustedRoots" (the DIDs a chain must start from; without it a chain is
 /// refused), "requirePostQuantum", "grantKeys" (DID to base64 Ed25519 key:
 /// resolves a grant signature, never makes its DID a trusted root),
@@ -644,22 +710,84 @@ pub extern "C" fn vouch_verify_dual(
     })
 }
 
-/// Verify a v1.6.x composite hybrid proof. Returns "true"/"false".
+/// Verify a proof set with the issuer's keys (base64): the Ed25519 proof and
+/// every post-quantum proof in it must verify. Pass NULL for a post-quantum
+/// key that is not known: a proof of that suite then fails the set. Returns
+/// "true"/"false".
 #[no_mangle]
-pub extern "C" fn vouch_verify_composite(
+pub extern "C" fn vouch_verify_proof_set(
     credential_json: *const c_char,
     ed25519_public_b64: *const c_char,
     mldsa_public_b64: *const c_char,
+    slhdsa_public_b64: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let cred = cstr_in(credential_json)?;
         let ed = unb64(&cstr_in(ed25519_public_b64)?)?;
-        let ml = unb64(&cstr_in(mldsa_public_b64)?)?;
+        let optional = |p: *const c_char| -> Result<Option<Vec<u8>>, String> {
+            if p.is_null() {
+                Ok(None)
+            } else {
+                unb64(&cstr_in(p)?).map(Some)
+            }
+        };
+        let ml = optional(mldsa_public_b64)?;
+        let slh = optional(slhdsa_public_b64)?;
         Ok(bool_str(
-            core::verify_composite(cred, ed, ml).map_err(|e| e.to_string())?,
+            core::verify_proof_set(cred, ed, ml, slh).map_err(|e| e.to_string())?,
         ))
     })
+}
+
+/// Generate an SLH-DSA-SHA2-128s (FIPS 205) key pair, the signature of the
+/// slhdsa128-jcs-2024 cryptosuite. request_json is {}. Returns JSON
+/// {"publicKey", "secretKey"} (standard base64: 32 and 64 bytes) and
+/// "publicKeyMultibase" (the Multikey: "u" plus base64url).
+#[no_mangle]
+pub extern "C" fn vouch_slhdsa128_generate(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    json_entry(request_json, err_out, vouch_core::slh::generate_json)
+}
+
+/// The public key of a saved SLH-DSA-SHA2-128s secret key: {"secretKey"}
+/// (base64, 64 bytes) to {"publicKey", "publicKeyMultibase"}. A secret key
+/// that does not hold its own public key is refused.
+#[no_mangle]
+pub extern "C" fn vouch_slhdsa128_public_key(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    json_entry(request_json, err_out, vouch_core::slh::public_key_json)
+}
+
+/// Sign a message with SLH-DSA-SHA2-128s: {"secretKey" (base64, 64 bytes),
+/// "message" (base64)} to {"signature"} (base64, 7856 bytes). Signing is
+/// hedged, so two signatures over one message differ.
+#[no_mangle]
+pub extern "C" fn vouch_slhdsa128_sign(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    guard(err_out, move || {
+        // The request carries the secret key: the core wipes its copies.
+        vouch_core::slh::sign_json_text(cstr_in(request_json)?)
+            .map(|v| v.to_string())
+            .map_err(|e| e.to_string())
+    })
+}
+
+/// Verify an SLH-DSA-SHA2-128s signature: {"publicKey" (base64, 32 bytes) or
+/// "publicKeyMultibase", "message", "signature" (base64)} to {"valid"}. A
+/// key or a signature of the wrong length is not valid.
+#[no_mangle]
+pub extern "C" fn vouch_slhdsa128_verify(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    json_entry(request_json, err_out, vouch_core::slh::verify_json)
 }
 
 /// Apply the strict BitstringStatusList profile and read the credential's bit.
@@ -775,7 +903,7 @@ pub extern "C" fn vouch_threshold_generate_key(
     max_signers: u16,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
-    guard(err_out, move || {
+    guard_secret(err_out, move || {
         core::threshold_generate_key(min_signers, max_signers).map_err(|e| e.to_string())
     })
 }
@@ -789,9 +917,9 @@ pub extern "C" fn vouch_threshold_commit(
     key_share_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
-    guard(err_out, move || {
-        let key_share = cstr_in(key_share_json)?;
-        core::threshold_commit(key_share).map_err(|e| e.to_string())
+    guard_secret(err_out, move || {
+        let mut key_share = cstr_in_secret(key_share_json)?;
+        core::threshold_commit(std::mem::take(&mut *key_share)).map_err(|e| e.to_string())
     })
 }
 
@@ -809,11 +937,16 @@ pub extern "C" fn vouch_threshold_sign_share(
 ) -> *mut c_char {
     guard(err_out, move || {
         let message = unb64(&cstr_in(message_b64)?)?;
-        let key_share = cstr_in(key_share_json)?;
-        let nonces = cstr_in(nonces_b64)?;
+        let mut key_share = cstr_in_secret(key_share_json)?;
+        let mut nonces = cstr_in_secret(nonces_b64)?;
         let commitments = cstr_in(commitments_json)?;
-        core::threshold_sign_share(message, key_share, nonces, commitments)
-            .map_err(|e| e.to_string())
+        core::threshold_sign_share(
+            message,
+            std::mem::take(&mut *key_share),
+            std::mem::take(&mut *nonces),
+            commitments,
+        )
+        .map_err(|e| e.to_string())
     })
 }
 
@@ -856,9 +989,10 @@ pub extern "C" fn vouch_recovery_split_secret(
     shares: u16,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
-    guard(err_out, move || {
-        let secret = cstr_in(secret_b64)?;
-        core::recovery_split_secret(secret, threshold, shares).map_err(|e| e.to_string())
+    guard_secret(err_out, move || {
+        let mut secret = cstr_in_secret(secret_b64)?;
+        core::recovery_split_secret(std::mem::take(&mut *secret), threshold, shares)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -870,9 +1004,9 @@ pub extern "C" fn vouch_recovery_combine_shares(
     shares_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
-    guard(err_out, move || {
-        let shares = cstr_in(shares_json)?;
-        core::recovery_combine_shares(shares).map_err(|e| e.to_string())
+    guard_secret(err_out, move || {
+        let mut shares = cstr_in_secret(shares_json)?;
+        core::recovery_combine_shares(std::mem::take(&mut *shares)).map_err(|e| e.to_string())
     })
 }
 
@@ -886,9 +1020,10 @@ pub extern "C" fn vouch_recovery_split_identity(
     shares: u16,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
-    guard(err_out, move || {
-        let seed = cstr_in(seed_b64)?;
-        core::recovery_split_identity(seed, threshold, shares).map_err(|e| e.to_string())
+    guard_secret(err_out, move || {
+        let mut seed = cstr_in_secret(seed_b64)?;
+        core::recovery_split_identity(std::mem::take(&mut *seed), threshold, shares)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -904,9 +1039,10 @@ pub extern "C" fn vouch_recovery_split_identity_keys(
     shares: u16,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
-    guard(err_out, move || {
-        let identity = cstr_in(identity_json)?;
-        core::recovery_split_identity_keys(identity, threshold, shares).map_err(|e| e.to_string())
+    guard_secret(err_out, move || {
+        let mut identity = cstr_in_secret(identity_json)?;
+        core::recovery_split_identity_keys(std::mem::take(&mut *identity), threshold, shares)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -924,10 +1060,11 @@ pub extern "C" fn vouch_recovery_recover_identity(
     did: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
-    guard(err_out, move || {
-        let shares = cstr_in(shares_json)?;
+    guard_secret(err_out, move || {
+        let mut shares = cstr_in_secret(shares_json)?;
         let did = cstr_in(did)?;
-        core::recovery_recover_identity(shares, did).map_err(|e| e.to_string())
+        core::recovery_recover_identity(std::mem::take(&mut *shares), did)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -946,7 +1083,7 @@ pub extern "C" fn vouch_robotics_mint_identity(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let seed = unb64(&cstr_in(robot_seed_b64)?)?;
+        let seed = unb64_secret(&cstr_in_secret(robot_seed_b64)?)?;
         let params = cstr_in(params_json)?;
         vouch_core::robotics_json::mint_robot_identity(&seed, &params).map_err(|e| e.to_string())
     })
@@ -988,7 +1125,7 @@ pub extern "C" fn vouch_robotics_build_scope(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let seed = unb64(&cstr_in(signer_seed_b64)?)?;
+        let seed = unb64_secret(&cstr_in_secret(signer_seed_b64)?)?;
         let params = cstr_in(params_json)?;
         vouch_core::robotics_json::build_physical_scope_credential(&seed, &params)
             .map_err(|e| e.to_string())
@@ -1073,7 +1210,7 @@ pub extern "C" fn vouch_robotics_build_conformance_attestation(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let seed = unb64(&cstr_in(signer_seed_b64)?)?;
+        let seed = unb64_secret(&cstr_in_secret(signer_seed_b64)?)?;
         let params = cstr_in(params_json)?;
         vouch_core::robotics_json::build_conformance_attestation(&seed, &params)
             .map_err(|e| e.to_string())
@@ -1117,8 +1254,8 @@ pub extern "C" fn vouch_robotics_sign_pq(
 ) -> *mut c_char {
     guard(err_out, move || {
         let cred = cstr_in(credential_json)?;
-        let ed_seed = unb64(&cstr_in(ed25519_seed_b64)?)?;
-        let ml_sec = unb64(&cstr_in(mldsa_secret_b64)?)?;
+        let ed_seed = unb64_secret(&cstr_in_secret(ed25519_seed_b64)?)?;
+        let ml_sec = unb64_secret(&cstr_in_secret(mldsa_secret_b64)?)?;
         let ml_pub = unb64(&cstr_in(mldsa_public_b64)?)?;
         let created = cstr_in(created_iso)?;
         vouch_core::robotics_json::sign_pq(&cred, &ed_seed, &ml_sec, &ml_pub, &created)
@@ -1306,7 +1443,7 @@ pub extern "C" fn vouch_robotics_build_safety_evidence(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let seed = unb64(&cstr_in(signer_seed_b64)?)?;
+        let seed = unb64_secret(&cstr_in_secret(signer_seed_b64)?)?;
         let params = cstr_in(params_json)?;
         vouch_core::robotics_json::build_safety_evidence(&seed, &params).map_err(|e| e.to_string())
     })
@@ -1355,7 +1492,7 @@ pub extern "C" fn vouch_robotics_build_blackbox_head(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let seed = unb64(&cstr_in(seed_b64)?)?;
+        let seed = unb64_secret(&cstr_in_secret(seed_b64)?)?;
         let params = cstr_in(params_json)?;
         vouch_core::robotics_json::build_blackbox_head(&seed, &params).map_err(|e| e.to_string())
     })
@@ -1369,7 +1506,7 @@ pub extern "C" fn vouch_robotics_build_release(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let seed = unb64(&cstr_in(seed_b64)?)?;
+        let seed = unb64_secret(&cstr_in_secret(seed_b64)?)?;
         let params = cstr_in(params_json)?;
         vouch_core::robotics_json::build_release(&seed, &params).map_err(|e| e.to_string())
     })
@@ -1383,7 +1520,7 @@ pub extern "C" fn vouch_robotics_build_odd_credential(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let seed = unb64(&cstr_in(seed_b64)?)?;
+        let seed = unb64_secret(&cstr_in_secret(seed_b64)?)?;
         let params = cstr_in(params_json)?;
         vouch_core::robotics_json::build_odd_credential(&seed, &params).map_err(|e| e.to_string())
     })
@@ -1397,7 +1534,7 @@ pub extern "C" fn vouch_robotics_build_odd_conformance(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let seed = unb64(&cstr_in(seed_b64)?)?;
+        let seed = unb64_secret(&cstr_in_secret(seed_b64)?)?;
         let params = cstr_in(params_json)?;
         vouch_core::robotics_json::build_odd_conformance(&seed, &params).map_err(|e| e.to_string())
     })
@@ -1411,7 +1548,7 @@ pub extern "C" fn vouch_robotics_build_human_handover(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let seed = unb64(&cstr_in(seed_b64)?)?;
+        let seed = unb64_secret(&cstr_in_secret(seed_b64)?)?;
         let params = cstr_in(params_json)?;
         vouch_core::robotics_json::build_human_handover(&seed, &params).map_err(|e| e.to_string())
     })
@@ -1425,7 +1562,7 @@ pub extern "C" fn vouch_robotics_build_handover_ack(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let seed = unb64(&cstr_in(seed_b64)?)?;
+        let seed = unb64_secret(&cstr_in_secret(seed_b64)?)?;
         let params = cstr_in(params_json)?;
         vouch_core::robotics_json::build_handover_ack(&seed, &params).map_err(|e| e.to_string())
     })
@@ -1439,7 +1576,7 @@ pub extern "C" fn vouch_robotics_build_validity_root(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let seed = unb64(&cstr_in(seed_b64)?)?;
+        let seed = unb64_secret(&cstr_in_secret(seed_b64)?)?;
         let params = cstr_in(params_json)?;
         vouch_core::robotics_json::build_validity_root(&seed, &params).map_err(|e| e.to_string())
     })
@@ -1691,13 +1828,8 @@ pub extern "C" fn vouch_robotics_verify_blackbox_head(
         let pk = unb64(&cstr_in(robot_public_b64)?)?;
         let did = cstr_in_opt(issuer_did)?;
         let now = cstr_in_opt(now_iso)?.unwrap_or_else(crate::host_now_iso);
-        vouch_core::robotics_json::verify_blackbox_head(
-            &params,
-            &pk,
-            did.as_deref(),
-            &now,
-        )
-        .map_err(|e| e.to_string())
+        vouch_core::robotics_json::verify_blackbox_head(&params, &pk, did.as_deref(), &now)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -1718,13 +1850,8 @@ pub extern "C" fn vouch_robotics_verify_perception_segment(
         let pk = unb64(&cstr_in(public_b64)?)?;
         let did = cstr_in_opt(issuer_did)?;
         let now = cstr_in_opt(now_iso)?.unwrap_or_else(crate::host_now_iso);
-        vouch_core::robotics_json::verify_perception_segment(
-            &params,
-            &pk,
-            did.as_deref(),
-            &now,
-        )
-        .map_err(|e| e.to_string())
+        vouch_core::robotics_json::verify_perception_segment(&params, &pk, did.as_deref(), &now)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -1736,7 +1863,7 @@ pub extern "C" fn vouch_robotics_build_swarm_membership(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let seed = unb64(&cstr_in(seed_b64)?)?;
+        let seed = unb64_secret(&cstr_in_secret(seed_b64)?)?;
         let params = cstr_in(params_json)?;
         vouch_core::robotics_json::build_swarm_membership(&seed, &params).map_err(|e| e.to_string())
     })
@@ -1763,7 +1890,7 @@ pub extern "C" fn vouch_robotics_build_collective_action(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let seed = unb64(&cstr_in(seed_b64)?)?;
+        let seed = unb64_secret(&cstr_in_secret(seed_b64)?)?;
         let params = cstr_in(params_json)?;
         vouch_core::robotics_json::build_collective_action(&seed, &params)
             .map_err(|e| e.to_string())
@@ -1791,7 +1918,7 @@ pub extern "C" fn vouch_robotics_build_control_handoff(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let seed = unb64(&cstr_in(seed_b64)?)?;
+        let seed = unb64_secret(&cstr_in_secret(seed_b64)?)?;
         let params = cstr_in(params_json)?;
         vouch_core::robotics_json::build_control_handoff(&seed, &params).map_err(|e| e.to_string())
     })
@@ -1867,9 +1994,10 @@ pub extern "C" fn vouch_robotics_build_provenance(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let signer_seed = unb64(&cstr_in(signer_seed_b64)?)?;
+        let mut signer_seed = unb64_secret(&cstr_in_secret(signer_seed_b64)?)?;
         let params_json = cstr_in(params_json)?;
-        crate::robotics_build_provenance(signer_seed, params_json).map_err(|e| e.to_string())
+        crate::robotics_build_provenance(std::mem::take(&mut *signer_seed), params_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -1924,9 +2052,10 @@ pub extern "C" fn vouch_robotics_build_hello(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let signer_seed = unb64(&cstr_in(signer_seed_b64)?)?;
+        let mut signer_seed = unb64_secret(&cstr_in_secret(signer_seed_b64)?)?;
         let params_json = cstr_in(params_json)?;
-        crate::robotics_build_hello(signer_seed, params_json).map_err(|e| e.to_string())
+        crate::robotics_build_hello(std::mem::take(&mut *signer_seed), params_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -1941,13 +2070,13 @@ pub extern "C" fn vouch_robotics_build_accept(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let signer_seed = unb64(&cstr_in(signer_seed_b64)?)?;
+        let mut signer_seed = unb64_secret(&cstr_in_secret(signer_seed_b64)?)?;
         let hello_json = cstr_in(hello_json)?;
         let hello_public_key = unb64(&cstr_in(hello_public_key_b64)?)?;
         let policy_json = cstr_in(policy_json)?;
         let params_json = cstr_in(params_json)?;
         crate::robotics_build_accept(
-            signer_seed,
+            std::mem::take(&mut *signer_seed),
             hello_json,
             hello_public_key,
             policy_json,
@@ -2000,12 +2129,17 @@ pub extern "C" fn vouch_robotics_build_confirm(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let signer_seed = unb64(&cstr_in(signer_seed_b64)?)?;
+        let mut signer_seed = unb64_secret(&cstr_in_secret(signer_seed_b64)?)?;
         let from_did = cstr_in(from_did)?;
         let session_json = cstr_in(session_json)?;
         let created = cstr_in(created)?;
-        crate::robotics_build_confirm(signer_seed, from_did, session_json, created)
-            .map_err(|e| e.to_string())
+        crate::robotics_build_confirm(
+            std::mem::take(&mut *signer_seed),
+            from_did,
+            session_json,
+            created,
+        )
+        .map_err(|e| e.to_string())
     })
 }
 
@@ -2101,9 +2235,10 @@ pub extern "C" fn vouch_robotics_build_killswitch(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let authority_seed = unb64(&cstr_in(authority_seed_b64)?)?;
+        let mut authority_seed = unb64_secret(&cstr_in_secret(authority_seed_b64)?)?;
         let params_json = cstr_in(params_json)?;
-        crate::robotics_build_killswitch(authority_seed, params_json).map_err(|e| e.to_string())
+        crate::robotics_build_killswitch(std::mem::take(&mut *authority_seed), params_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -2142,9 +2277,10 @@ pub extern "C" fn vouch_robotics_build_passport(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let signer_seed = unb64(&cstr_in(signer_seed_b64)?)?;
+        let mut signer_seed = unb64_secret(&cstr_in_secret(signer_seed_b64)?)?;
         let params_json = cstr_in(params_json)?;
-        crate::robotics_build_passport(signer_seed, params_json).map_err(|e| e.to_string())
+        crate::robotics_build_passport(std::mem::take(&mut *signer_seed), params_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -2225,9 +2361,10 @@ pub extern "C" fn vouch_robotics_build_heartbeat(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let robot_seed = unb64(&cstr_in(robot_seed_b64)?)?;
+        let mut robot_seed = unb64_secret(&cstr_in_secret(robot_seed_b64)?)?;
         let params_json = cstr_in(params_json)?;
-        crate::robotics_build_heartbeat(robot_seed, params_json).map_err(|e| e.to_string())
+        crate::robotics_build_heartbeat(std::mem::take(&mut *robot_seed), params_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -2304,10 +2441,14 @@ pub extern "C" fn vouch_robotics_attach_status(
 ) -> *mut c_char {
     guard(err_out, move || {
         let credential_json = cstr_in(credential_json)?;
-        let signer_seed = unb64(&cstr_in(signer_seed_b64)?)?;
+        let mut signer_seed = unb64_secret(&cstr_in_secret(signer_seed_b64)?)?;
         let params_json = cstr_in(params_json)?;
-        crate::robotics_attach_status(credential_json, signer_seed, params_json)
-            .map_err(|e| e.to_string())
+        crate::robotics_attach_status(
+            credential_json,
+            std::mem::take(&mut *signer_seed),
+            params_json,
+        )
+        .map_err(|e| e.to_string())
     })
 }
 
@@ -2378,9 +2519,10 @@ pub extern "C" fn vouch_robotics_build_safety_record(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let signer_seed = unb64(&cstr_in(signer_seed_b64)?)?;
+        let mut signer_seed = unb64_secret(&cstr_in_secret(signer_seed_b64)?)?;
         let params_json = cstr_in(params_json)?;
-        crate::robotics_build_safety_record(signer_seed, params_json).map_err(|e| e.to_string())
+        crate::robotics_build_safety_record(std::mem::take(&mut *signer_seed), params_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -2458,9 +2600,10 @@ pub extern "C" fn vouch_robotics_build_perception(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let robot_seed = unb64(&cstr_in(robot_seed_b64)?)?;
+        let mut robot_seed = unb64_secret(&cstr_in_secret(robot_seed_b64)?)?;
         let params_json = cstr_in(params_json)?;
-        crate::robotics_build_perception(robot_seed, params_json).map_err(|e| e.to_string())
+        crate::robotics_build_perception(std::mem::take(&mut *robot_seed), params_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -2499,9 +2642,10 @@ pub extern "C" fn vouch_robotics_build_lease(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let signer_seed = unb64(&cstr_in(signer_seed_b64)?)?;
+        let mut signer_seed = unb64_secret(&cstr_in_secret(signer_seed_b64)?)?;
         let params_json = cstr_in(params_json)?;
-        crate::robotics_build_lease(signer_seed, params_json).map_err(|e| e.to_string())
+        crate::robotics_build_lease(std::mem::take(&mut *signer_seed), params_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -2557,9 +2701,10 @@ pub extern "C" fn vouch_robotics_build_action_approval(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let approver_seed = unb64(&cstr_in(approver_seed_b64)?)?;
+        let mut approver_seed = unb64_secret(&cstr_in_secret(approver_seed_b64)?)?;
         let params_json = cstr_in(params_json)?;
-        crate::robotics_build_action_approval(approver_seed, params_json).map_err(|e| e.to_string())
+        crate::robotics_build_action_approval(std::mem::take(&mut *approver_seed), params_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -2583,10 +2728,13 @@ pub extern "C" fn vouch_robotics_build_ownership_transfer(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let current_owner_seed = unb64(&cstr_in(current_owner_seed_b64)?)?;
+        let mut current_owner_seed = unb64_secret(&cstr_in_secret(current_owner_seed_b64)?)?;
         let params_json = cstr_in(params_json)?;
-        crate::robotics_build_ownership_transfer(current_owner_seed, params_json)
-            .map_err(|e| e.to_string())
+        crate::robotics_build_ownership_transfer(
+            std::mem::take(&mut *current_owner_seed),
+            params_json,
+        )
+        .map_err(|e| e.to_string())
     })
 }
 
@@ -2637,9 +2785,10 @@ pub extern "C" fn vouch_robotics_build_key_rotation(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let old_key_seed = unb64(&cstr_in(old_key_seed_b64)?)?;
+        let mut old_key_seed = unb64_secret(&cstr_in_secret(old_key_seed_b64)?)?;
         let params_json = cstr_in(params_json)?;
-        crate::robotics_build_key_rotation(old_key_seed, params_json).map_err(|e| e.to_string())
+        crate::robotics_build_key_rotation(std::mem::take(&mut *old_key_seed), params_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -2682,9 +2831,10 @@ pub extern "C" fn vouch_robotics_build_decommission(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let signer_seed = unb64(&cstr_in(signer_seed_b64)?)?;
+        let mut signer_seed = unb64_secret(&cstr_in_secret(signer_seed_b64)?)?;
         let params_json = cstr_in(params_json)?;
-        crate::robotics_build_decommission(signer_seed, params_json).map_err(|e| e.to_string())
+        crate::robotics_build_decommission(std::mem::take(&mut *signer_seed), params_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -2771,14 +2921,14 @@ pub extern "C" fn vouch_robotics_migrate_to_pq(
 ) -> *mut c_char {
     guard(err_out, move || {
         let credential_json = cstr_in(credential_json)?;
-        let ed25519_seed = unb64(&cstr_in(ed25519_seed_b64)?)?;
-        let mldsa_secret = unb64(&cstr_in(mldsa_secret_b64)?)?;
+        let mut ed25519_seed = unb64_secret(&cstr_in_secret(ed25519_seed_b64)?)?;
+        let mut mldsa_secret = unb64_secret(&cstr_in_secret(mldsa_secret_b64)?)?;
         let mldsa_public = unb64(&cstr_in(mldsa_public_b64)?)?;
         let created = cstr_in(created)?;
         crate::robotics_migrate_to_pq(
             credential_json,
-            ed25519_seed,
-            mldsa_secret,
+            std::mem::take(&mut *ed25519_seed),
+            std::mem::take(&mut *mldsa_secret),
             mldsa_public,
             created,
         )
@@ -2794,9 +2944,10 @@ pub extern "C" fn vouch_robotics_build_embodiment(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let agent_seed = unb64(&cstr_in(agent_seed_b64)?)?;
+        let mut agent_seed = unb64_secret(&cstr_in_secret(agent_seed_b64)?)?;
         let params_json = cstr_in(params_json)?;
-        crate::robotics_build_embodiment(agent_seed, params_json).map_err(|e| e.to_string())
+        crate::robotics_build_embodiment(std::mem::take(&mut *agent_seed), params_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -2839,9 +2990,10 @@ pub extern "C" fn vouch_robotics_build_handoff(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let receiver_seed = unb64(&cstr_in(receiver_seed_b64)?)?;
+        let mut receiver_seed = unb64_secret(&cstr_in_secret(receiver_seed_b64)?)?;
         let params_json = cstr_in(params_json)?;
-        crate::robotics_build_handoff(receiver_seed, params_json).map_err(|e| e.to_string())
+        crate::robotics_build_handoff(std::mem::take(&mut *receiver_seed), params_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -2896,9 +3048,10 @@ pub extern "C" fn vouch_robotics_build_access_grant(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let operator_seed = unb64(&cstr_in(operator_seed_b64)?)?;
+        let mut operator_seed = unb64_secret(&cstr_in_secret(operator_seed_b64)?)?;
         let params_json = cstr_in(params_json)?;
-        crate::robotics_build_access_grant(operator_seed, params_json).map_err(|e| e.to_string())
+        crate::robotics_build_access_grant(std::mem::take(&mut *operator_seed), params_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -2925,9 +3078,10 @@ pub extern "C" fn vouch_robotics_build_access_request(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let robot_seed = unb64(&cstr_in(robot_seed_b64)?)?;
+        let mut robot_seed = unb64_secret(&cstr_in_secret(robot_seed_b64)?)?;
         let params_json = cstr_in(params_json)?;
-        crate::robotics_build_access_request(robot_seed, params_json).map_err(|e| e.to_string())
+        crate::robotics_build_access_request(std::mem::take(&mut *robot_seed), params_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -2975,9 +3129,10 @@ pub extern "C" fn vouch_robotics_build_fused_attestation(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let robot_seed = unb64(&cstr_in(robot_seed_b64)?)?;
+        let mut robot_seed = unb64_secret(&cstr_in_secret(robot_seed_b64)?)?;
         let params_json = cstr_in(params_json)?;
-        crate::robotics_build_fused_attestation(robot_seed, params_json).map_err(|e| e.to_string())
+        crate::robotics_build_fused_attestation(std::mem::take(&mut *robot_seed), params_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -3001,9 +3156,10 @@ pub extern "C" fn vouch_robotics_build_wear_attestation(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let robot_seed = unb64(&cstr_in(robot_seed_b64)?)?;
+        let mut robot_seed = unb64_secret(&cstr_in_secret(robot_seed_b64)?)?;
         let params_json = cstr_in(params_json)?;
-        crate::robotics_build_wear_attestation(robot_seed, params_json).map_err(|e| e.to_string())
+        crate::robotics_build_wear_attestation(std::mem::take(&mut *robot_seed), params_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -3041,9 +3197,10 @@ pub extern "C" fn vouch_robotics_build_consent_token(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let bystander_seed = unb64(&cstr_in(bystander_seed_b64)?)?;
+        let mut bystander_seed = unb64_secret(&cstr_in_secret(bystander_seed_b64)?)?;
         let params_json = cstr_in(params_json)?;
-        crate::robotics_build_consent_token(bystander_seed, params_json).map_err(|e| e.to_string())
+        crate::robotics_build_consent_token(std::mem::take(&mut *bystander_seed), params_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -3070,9 +3227,10 @@ pub extern "C" fn vouch_robotics_build_consent_evidence(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let robot_seed = unb64(&cstr_in(robot_seed_b64)?)?;
+        let mut robot_seed = unb64_secret(&cstr_in_secret(robot_seed_b64)?)?;
         let params_json = cstr_in(params_json)?;
-        crate::robotics_build_consent_evidence(robot_seed, params_json).map_err(|e| e.to_string())
+        crate::robotics_build_consent_evidence(std::mem::take(&mut *robot_seed), params_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -3105,9 +3263,9 @@ pub extern "C" fn vouch_robotics_build_revocation_accumulator_root(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let seed = unb64(&cstr_in(seed_b64)?)?;
+        let mut seed = unb64_secret(&cstr_in_secret(seed_b64)?)?;
         let params_json = cstr_in(params_json)?;
-        crate::robotics_build_revocation_accumulator_root(seed, params_json)
+        crate::robotics_build_revocation_accumulator_root(std::mem::take(&mut *seed), params_json)
             .map_err(|e| e.to_string())
     })
 }
@@ -3120,9 +3278,10 @@ pub extern "C" fn vouch_robotics_build_conditional_revocation(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let seed = unb64(&cstr_in(seed_b64)?)?;
+        let mut seed = unb64_secret(&cstr_in_secret(seed_b64)?)?;
         let params_json = cstr_in(params_json)?;
-        crate::robotics_build_conditional_revocation(seed, params_json).map_err(|e| e.to_string())
+        crate::robotics_build_conditional_revocation(std::mem::take(&mut *seed), params_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -3134,9 +3293,10 @@ pub extern "C" fn vouch_robotics_build_revocation_renewal(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let seed = unb64(&cstr_in(seed_b64)?)?;
+        let mut seed = unb64_secret(&cstr_in_secret(seed_b64)?)?;
         let params_json = cstr_in(params_json)?;
-        crate::robotics_build_revocation_renewal(seed, params_json).map_err(|e| e.to_string())
+        crate::robotics_build_revocation_renewal(std::mem::take(&mut *seed), params_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -3148,9 +3308,10 @@ pub extern "C" fn vouch_robotics_bind_credential_to_bundle(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let seed = unb64(&cstr_in(seed_b64)?)?;
+        let mut seed = unb64_secret(&cstr_in_secret(seed_b64)?)?;
         let params_json = cstr_in(params_json)?;
-        crate::robotics_bind_credential_to_bundle(seed, params_json).map_err(|e| e.to_string())
+        crate::robotics_bind_credential_to_bundle(std::mem::take(&mut *seed), params_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -3162,9 +3323,10 @@ pub extern "C" fn vouch_robotics_build_custody_transfer(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let seed = unb64(&cstr_in(seed_b64)?)?;
+        let mut seed = unb64_secret(&cstr_in_secret(seed_b64)?)?;
         let params_json = cstr_in(params_json)?;
-        crate::robotics_build_custody_transfer(seed, params_json).map_err(|e| e.to_string())
+        crate::robotics_build_custody_transfer(std::mem::take(&mut *seed), params_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -3176,9 +3338,10 @@ pub extern "C" fn vouch_robotics_build_time_quality_attestation(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let seed = unb64(&cstr_in(seed_b64)?)?;
+        let mut seed = unb64_secret(&cstr_in_secret(seed_b64)?)?;
         let params_json = cstr_in(params_json)?;
-        crate::robotics_build_time_quality_attestation(seed, params_json).map_err(|e| e.to_string())
+        crate::robotics_build_time_quality_attestation(std::mem::take(&mut *seed), params_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -3190,9 +3353,10 @@ pub extern "C" fn vouch_robotics_build_autonomy_schedule(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let seed = unb64(&cstr_in(seed_b64)?)?;
+        let mut seed = unb64_secret(&cstr_in_secret(seed_b64)?)?;
         let params_json = cstr_in(params_json)?;
-        crate::robotics_build_autonomy_schedule(seed, params_json).map_err(|e| e.to_string())
+        crate::robotics_build_autonomy_schedule(std::mem::take(&mut *seed), params_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -3204,9 +3368,9 @@ pub extern "C" fn vouch_robotics_build_integrity_risk_attestation(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let seed = unb64(&cstr_in(seed_b64)?)?;
+        let mut seed = unb64_secret(&cstr_in_secret(seed_b64)?)?;
         let params_json = cstr_in(params_json)?;
-        crate::robotics_build_integrity_risk_attestation(seed, params_json)
+        crate::robotics_build_integrity_risk_attestation(std::mem::take(&mut *seed), params_json)
             .map_err(|e| e.to_string())
     })
 }
@@ -3219,9 +3383,10 @@ pub extern "C" fn vouch_robotics_build_freshness_token(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let seed = unb64(&cstr_in(seed_b64)?)?;
+        let mut seed = unb64_secret(&cstr_in_secret(seed_b64)?)?;
         let params_json = cstr_in(params_json)?;
-        crate::robotics_build_freshness_token(seed, params_json).map_err(|e| e.to_string())
+        crate::robotics_build_freshness_token(std::mem::take(&mut *seed), params_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -3233,9 +3398,10 @@ pub extern "C" fn vouch_robotics_build_geoscoped_grant(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let seed = unb64(&cstr_in(seed_b64)?)?;
+        let mut seed = unb64_secret(&cstr_in_secret(seed_b64)?)?;
         let params_json = cstr_in(params_json)?;
-        crate::robotics_build_geoscoped_grant(seed, params_json).map_err(|e| e.to_string())
+        crate::robotics_build_geoscoped_grant(std::mem::take(&mut *seed), params_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -3247,9 +3413,10 @@ pub extern "C" fn vouch_robotics_build_range_observation(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let seed = unb64(&cstr_in(seed_b64)?)?;
+        let mut seed = unb64_secret(&cstr_in_secret(seed_b64)?)?;
         let params_json = cstr_in(params_json)?;
-        crate::robotics_build_range_observation(seed, params_json).map_err(|e| e.to_string())
+        crate::robotics_build_range_observation(std::mem::take(&mut *seed), params_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -3261,9 +3428,10 @@ pub extern "C" fn vouch_robotics_build_proof_of_location(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let seed = unb64(&cstr_in(seed_b64)?)?;
+        let mut seed = unb64_secret(&cstr_in_secret(seed_b64)?)?;
         let params_json = cstr_in(params_json)?;
-        crate::robotics_build_proof_of_location(seed, params_json).map_err(|e| e.to_string())
+        crate::robotics_build_proof_of_location(std::mem::take(&mut *seed), params_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -3275,9 +3443,10 @@ pub extern "C" fn vouch_robotics_build_beam_presence(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let seed = unb64(&cstr_in(seed_b64)?)?;
+        let mut seed = unb64_secret(&cstr_in_secret(seed_b64)?)?;
         let params_json = cstr_in(params_json)?;
-        crate::robotics_build_beam_presence(seed, params_json).map_err(|e| e.to_string())
+        crate::robotics_build_beam_presence(std::mem::take(&mut *seed), params_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -3289,9 +3458,10 @@ pub extern "C" fn vouch_robotics_build_perception_claim(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let seed = unb64(&cstr_in(seed_b64)?)?;
+        let mut seed = unb64_secret(&cstr_in_secret(seed_b64)?)?;
         let params_json = cstr_in(params_json)?;
-        crate::robotics_build_perception_claim(seed, params_json).map_err(|e| e.to_string())
+        crate::robotics_build_perception_claim(std::mem::take(&mut *seed), params_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -3303,9 +3473,10 @@ pub extern "C" fn vouch_robotics_build_interaction_attestation(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let seed = unb64(&cstr_in(seed_b64)?)?;
+        let mut seed = unb64_secret(&cstr_in_secret(seed_b64)?)?;
         let params_json = cstr_in(params_json)?;
-        crate::robotics_build_interaction_attestation(seed, params_json).map_err(|e| e.to_string())
+        crate::robotics_build_interaction_attestation(std::mem::take(&mut *seed), params_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -3317,9 +3488,10 @@ pub extern "C" fn vouch_robotics_build_presence_attestation(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let seed = unb64(&cstr_in(seed_b64)?)?;
+        let mut seed = unb64_secret(&cstr_in_secret(seed_b64)?)?;
         let params_json = cstr_in(params_json)?;
-        crate::robotics_build_presence_attestation(seed, params_json).map_err(|e| e.to_string())
+        crate::robotics_build_presence_attestation(std::mem::take(&mut *seed), params_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -3331,9 +3503,10 @@ pub extern "C" fn vouch_robotics_build_distress_attestation(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let seed = unb64(&cstr_in(seed_b64)?)?;
+        let mut seed = unb64_secret(&cstr_in_secret(seed_b64)?)?;
         let params_json = cstr_in(params_json)?;
-        crate::robotics_build_distress_attestation(seed, params_json).map_err(|e| e.to_string())
+        crate::robotics_build_distress_attestation(std::mem::take(&mut *seed), params_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -3345,9 +3518,10 @@ pub extern "C" fn vouch_robotics_build_trust_state_update(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let seed = unb64(&cstr_in(seed_b64)?)?;
+        let mut seed = unb64_secret(&cstr_in_secret(seed_b64)?)?;
         let params_json = cstr_in(params_json)?;
-        crate::robotics_build_trust_state_update(seed, params_json).map_err(|e| e.to_string())
+        crate::robotics_build_trust_state_update(std::mem::take(&mut *seed), params_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -3359,9 +3533,9 @@ pub extern "C" fn vouch_robotics_build_key_continuity_predelegation(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let seed = unb64(&cstr_in(seed_b64)?)?;
+        let mut seed = unb64_secret(&cstr_in_secret(seed_b64)?)?;
         let params_json = cstr_in(params_json)?;
-        crate::robotics_build_key_continuity_predelegation(seed, params_json)
+        crate::robotics_build_key_continuity_predelegation(std::mem::take(&mut *seed), params_json)
             .map_err(|e| e.to_string())
     })
 }
@@ -3374,9 +3548,10 @@ pub extern "C" fn vouch_robotics_build_continuity_approval(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let seed = unb64(&cstr_in(seed_b64)?)?;
+        let mut seed = unb64_secret(&cstr_in_secret(seed_b64)?)?;
         let params_json = cstr_in(params_json)?;
-        crate::robotics_build_continuity_approval(seed, params_json).map_err(|e| e.to_string())
+        crate::robotics_build_continuity_approval(std::mem::take(&mut *seed), params_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -3388,9 +3563,10 @@ pub extern "C" fn vouch_robotics_build_robot_identity(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let seed = unb64(&cstr_in(seed_b64)?)?;
+        let mut seed = unb64_secret(&cstr_in_secret(seed_b64)?)?;
         let params_json = cstr_in(params_json)?;
-        crate::robotics_build_robot_identity(seed, params_json).map_err(|e| e.to_string())
+        crate::robotics_build_robot_identity(std::mem::take(&mut *seed), params_json)
+            .map_err(|e| e.to_string())
     })
 }
 
@@ -5069,7 +5245,9 @@ pub extern "C" fn vouch_replay_identity(
 /// "intent", "now", "validFrom", "validSeconds", "reputationScore",
 /// "delegationChain", "parentCredential", "credentialId",
 /// "credentialStatus", "verificationMethod", "ed25519Seed" (base64),
-/// "postQuantum", "mldsa44SecretKey", "mldsa44PublicKey" (base64)}. Returns
+/// "postQuantum", "mldsa44SecretKey", "mldsa44PublicKey",
+/// "slhdsa128SecretKey" (base64)}. With postQuantum the credential carries a
+/// proof set: the Ed25519 proof and one proof per post-quantum key. Returns
 /// the signed credential (JSON). With "prepare": true and no key, returns
 /// {"credential", "proof", "signingInput"} for a signer whose key lives
 /// elsewhere. NULL (with *err_out set) with the reference's refusal.
@@ -5086,20 +5264,727 @@ pub extern "C" fn vouch_issue_credential(
     })
 }
 
-/// The trusted roots a verifier uses when the caller names none: request
-/// {"env": VOUCH_TRUSTED_ROOTS or null, "saved": the saved list's text or
-/// null} to JSON {"roots": [...] or null}.
+// --------------------------------------------------------------------------
+// Rule entry points the Go sidecar calls through cgo (and the WASM build
+// exports to the TypeScript SDK): JSON request in, JSON answer out. A host
+// keeps only fetching, stores and keys; every rule is in the core.
+// --------------------------------------------------------------------------
+
+/// Read a JSON request and run one JSON entry point of the core.
+fn json_entry(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+    f: fn(&serde_json::Value) -> vouch_core::error::Result<serde_json::Value>,
+) -> *mut c_char {
+    guard(err_out, move || {
+        let request: serde_json::Value =
+            serde_json::from_str(&cstr_in(request_json)?).map_err(|e| format!("json: {e}"))?;
+        f(&request)
+            .map(|v| v.to_string())
+            .map_err(|e| e.to_string())
+    })
+}
+
+/// A credential's shape, dates and proof fields, no signature checked:
+/// {"credential", "now", "clockSkewSeconds", "expectedResource"} to
+/// {"problem"} (null when nothing is wrong).
 #[no_mangle]
-pub extern "C" fn vouch_default_trusted_roots(
+pub extern "C" fn vouch_check_structure_only(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    json_entry(
+        request_json,
+        err_out,
+        vouch_core::decision::structure_only_json,
+    )
+}
+
+/// Only the embedded delegation chain of a decision request (see
+/// vouch_verify_decision) to {"reason"} (null when the chain verifies).
+/// did:webvh logs are checked against the system clock unless the request
+/// gives logNow.
+#[no_mangle]
+pub extern "C" fn vouch_verify_delegation_chain_request(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    json_entry(request_json, err_out, |request| {
+        vouch_core::decision::delegation_chain_json_with_clock(
+            request,
+            vouch_core::did_webvh::LogClock::System,
+        )
+    })
+}
+
+/// A trusted root as a DID: {"root"} to {"did"}. NULL (with *err_out set)
+/// when it is neither a DID nor a domain name.
+#[no_mangle]
+pub extern "C" fn vouch_normalize_trusted_root(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    json_entry(
+        request_json,
+        err_out,
+        vouch_core::decision::normalize_root_json,
+    )
+}
+
+/// The guard's session check (see vouch_core::session_voucher).
+#[no_mangle]
+pub extern "C" fn vouch_guard_session_refusal(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    json_entry(
+        request_json,
+        err_out,
+        vouch_core::session_voucher::session_refusal_json,
+    )
+}
+
+/// The guard's authority check, after the host asked its authority source.
+#[no_mangle]
+pub extern "C" fn vouch_guard_authority_refusal(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    json_entry(
+        request_json,
+        err_out,
+        vouch_core::session_voucher::authority_refusal_json,
+    )
+}
+
+/// Verify a SessionVoucher (one validator, or M of N): {"ok", "reason"}.
+#[no_mangle]
+pub extern "C" fn vouch_verify_session_voucher(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    json_entry(
+        request_json,
+        err_out,
+        vouch_core::session_voucher::verify_session_voucher_json,
+    )
+}
+
+/// A SessionVoucher's decayed trust at a moment, against a threshold.
+#[no_mangle]
+pub extern "C" fn vouch_evaluate_trust(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    json_entry(
+        request_json,
+        err_out,
+        vouch_core::session_voucher::evaluate_trust_json,
+    )
+}
+
+/// Authority Freshness: {"tier", "voucherEpoch", "lastSeenEpoch",
+/// "currentStatus", "liveCosignOk", "policy"} to {allow, tier, reason}.
+/// "policy" ({tier: {enforceEpoch, requireLiveCosign}}) replaces the default
+/// rules; without it the default rules apply. Null members are unknown.
+#[no_mangle]
+pub extern "C" fn vouch_evaluate_authority_freshness(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    json_entry(
+        request_json,
+        err_out,
+        vouch_core::authority_state::freshness_json,
+    )
+}
+
+/// AuthorityState rules as one JSON request {"fn", ...}:
+///
+/// - "build" {issuerDid, credentialId, authorityEpoch, status, validFrom,
+///   validUntil, subjectDid?} to the unsigned credential;
+/// - "verify" {credential (JSON text), publicKey (base64), now,
+///   clockSkewSeconds} to {proofValid, timeValid, valid};
+/// - "readEpoch" / "readStatus" {credential (JSON text)} to the value;
+/// - "freshnessRule" {tier} to {enforceEpoch, requireLiveCosign}.
+///
+/// NULL (with *err_out set) with the reference's error.
+#[no_mangle]
+pub extern "C" fn vouch_authority_state_rules(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    json_entry(
+        request_json,
+        err_out,
+        vouch_core::authority_state::rules_json,
+    )
+}
+
+/// Throws (NULL with *err_out set) when the text is not JSON or names a key
+/// twice in one object; otherwise returns "true". Keys are compared after
+/// unescaping, as the reference compares them.
+#[no_mangle]
+pub extern "C" fn vouch_check_json_no_duplicates(
+    text: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    guard(err_out, move || {
+        vouch_core::authority_state::parse_json_no_duplicates(&cstr_in(text)?)
+            .map(|_| "true".to_string())
+            .map_err(|e| e.to_string())
+    })
+}
+
+/// Heartbeat lineage rules (see vouch_core::lineage::rules_json):
+/// {"fn", ...arguments} to {"ok"}.
+#[no_mangle]
+pub extern "C" fn vouch_lineage_rules(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    json_entry(request_json, err_out, vouch_core::lineage::rules_json)
+}
+
+/// The delegation links for signing an intent under a parent grant or grant
+/// chain: {"parentCredential", "intent", "signerDid"} to the links. NULL
+/// (with *err_out set) with the reference's refusal.
+#[no_mangle]
+pub extern "C" fn vouch_delegation_links(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    json_entry(
+        request_json,
+        err_out,
+        vouch_core::issuance::delegation_links_json,
+    )
+}
+
+/// The grant chain rules (see vouch_core::grant_chain::rules_json):
+/// {"fn", ...arguments} to {"ok"} or {"error", "kind"}.
+#[no_mangle]
+pub extern "C" fn vouch_grant_chain_rules(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    json_entry(request_json, err_out, vouch_core::grant_chain::rules_json)
+}
+
+/// The capability rules (see vouch_core::attenuation::rules_json):
+/// {"fn", ...arguments} to {"ok"}.
+#[no_mangle]
+pub extern "C" fn vouch_attenuation_rules(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    json_entry(request_json, err_out, vouch_core::attenuation::rules_json)
+}
+
+/// The v1.7 attenuation chain validation (see
+/// vouch_core::attenuation::validate_chain_json): {"chain", "trustedRoots",
+/// "revoked", "budget", "now", "skew"} to {"valid", "reason", ...}.
+#[no_mangle]
+pub extern "C" fn vouch_validate_delegation_chain(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    guard(err_out, move || {
+        Ok(vouch_core::attenuation::validate_chain_json(&cstr_in(
+            request_json,
+        )?))
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Post-quantum keys and the proof set (the functions WASM and UniFFI export)
+// ---------------------------------------------------------------------------
+
+/// Generate an ML-DSA-44 key pair. Returns JSON {secret_b64, public_b64,
+/// multikey}.
+#[no_mangle]
+pub extern "C" fn vouch_generate_mldsa44(err_out: *mut *mut c_char) -> *mut c_char {
+    guard(err_out, move || {
+        let kp = core::generate_mldsa44().map_err(|e| e.to_string())?;
+        let multikey = vouch_core::multikey::encode_mldsa44_public(&kp.public_key)
+            .map_err(|e| e.to_string())?;
+        Ok(serde_json::json!({
+            "secret_b64": b64(&kp.secret_key),
+            "public_b64": b64(&kp.public_key),
+            "multikey": multikey,
+        })
+        .to_string())
+    })
+}
+
+/// Sign raw bytes with an ML-DSA-44 key (FIPS 204). Every argument is base64;
+/// returns the signature, base64.
+#[no_mangle]
+pub extern "C" fn vouch_mldsa44_sign(
+    secret_b64: *const c_char,
+    public_b64: *const c_char,
+    message_b64: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    guard(err_out, move || {
+        let mut secret = unb64_secret(&cstr_in_secret(secret_b64)?)?;
+        let public = unb64(&cstr_in(public_b64)?)?;
+        let message = unb64(&cstr_in(message_b64)?)?;
+        Ok(b64(&core::mldsa44_sign(
+            std::mem::take(&mut *secret),
+            public,
+            message,
+        )
+        .map_err(|e| e.to_string())?))
+    })
+}
+
+/// Verify an ML-DSA-44 signature. Every argument is base64; returns
+/// "true"/"false".
+#[no_mangle]
+pub extern "C" fn vouch_mldsa44_verify(
+    public_b64: *const c_char,
+    message_b64: *const c_char,
+    signature_b64: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    guard(err_out, move || {
+        let public = unb64(&cstr_in(public_b64)?)?;
+        let message = unb64(&cstr_in(message_b64)?)?;
+        let signature = unb64(&cstr_in(signature_b64)?)?;
+        Ok(bool_str(
+            core::mldsa44_verify(public, message, signature).map_err(|e| e.to_string())?,
+        ))
+    })
+}
+
+/// Attach the post-quantum proof set to a credential: an eddsa-jcs-2022 proof
+/// and an mldsa44-jcs-2024 proof, each standing on its own. Keys are base64
+/// (the 32-byte Ed25519 seed, the ML-DSA-44 secret and public keys). Returns
+/// the signed credential.
+#[no_mangle]
+#[allow(clippy::too_many_arguments)]
+pub extern "C" fn vouch_sign_dual(
+    credential_json: *const c_char,
+    ed25519_seed_b64: *const c_char,
+    mldsa_secret_b64: *const c_char,
+    mldsa_public_b64: *const c_char,
+    ed25519_vm: *const c_char,
+    mldsa_vm: *const c_char,
+    created: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    guard(err_out, move || {
+        core::sign_dual(
+            cstr_in(credential_json)?,
+            std::mem::take(&mut *(unb64_secret(&cstr_in_secret(ed25519_seed_b64)?)?)),
+            std::mem::take(&mut *(unb64_secret(&cstr_in_secret(mldsa_secret_b64)?)?)),
+            unb64(&cstr_in(mldsa_public_b64)?)?,
+            cstr_in(ed25519_vm)?,
+            cstr_in(mldsa_vm)?,
+            cstr_in(created)?,
+        )
+        .map_err(|e| e.to_string())
+    })
+}
+
+// ---------------------------------------------------------------------------
+// AuthorityState: the two functions vouch_authority_state_rules leaves out
+// ---------------------------------------------------------------------------
+
+/// Build and sign an AuthorityState credential (eddsa-jcs-2022):
+/// {"issuerDid", "credentialId", "authorityEpoch", "status", "validFrom",
+/// "validUntil", "subjectDid"?, "seed" (base64), "verificationMethod",
+/// "created"} to the signed credential.
+#[no_mangle]
+pub extern "C" fn vouch_sign_authority_state(
     request_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let request: serde_json::Value =
             serde_json::from_str(&cstr_in(request_json)?).map_err(|e| format!("json: {e}"))?;
-        vouch_core::trusted_roots::default_roots_json(&request)
-            .map(|v| v.to_string())
-            .map_err(|e| e.to_string())
+        sign_authority_state_json(&request)
+    })
+}
+
+/// The body of vouch_sign_authority_state (UniFFI's sign_authority_state too).
+pub(crate) fn sign_authority_state_json(request: &serde_json::Value) -> Result<String, String> {
+    let opts = vouch_core::authority_state::BuildAuthorityStateOptions {
+        issuer_did: req_str(request, "issuerDid")?,
+        credential_id: req_str(request, "credentialId")?,
+        authority_epoch: req_epoch(request, "authorityEpoch")?,
+        status: req_str(request, "status")?,
+        valid_from: req_str(request, "validFrom")?,
+        valid_until: req_str(request, "validUntil")?,
+        subject_did: opt_str(request, "subjectDid")?,
+    };
+    let seed = unb64_secret(&req_str(request, "seed")?)?;
+    let proof_opts = vouch_core::data_integrity::BuildProofOptions::new(
+        &req_str(request, "verificationMethod")?,
+        &req_str(request, "created")?,
+    );
+    vouch_core::authority_state::sign_authority_state(&opts, &seed, &proof_opts)
+        .map(|v| v.to_string())
+        .map_err(|e| e.to_string())
+}
+
+/// Why a voucher's authority fields (all four or none) are not well formed,
+/// given its credentialSubject: {"problem"} (null when they are).
+#[no_mangle]
+pub extern "C" fn vouch_voucher_authority_problem(
+    subject_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    guard(err_out, move || {
+        let subject: serde_json::Value =
+            serde_json::from_str(&cstr_in(subject_json)?).map_err(|e| format!("json: {e}"))?;
+        Ok(serde_json::json!({
+            "problem": vouch_core::authority_state::voucher_authority_problem(&subject)
+        })
+        .to_string())
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Reasoned actions and the event-triggered intent recheck
+// ---------------------------------------------------------------------------
+
+/// The reasoned-action rules as one JSON request {"fn", ...}, the same
+/// functions WASM exports as reasoning*:
+///
+/// - "artifactDigest" {artifact} to {digest};
+/// - "evidenceAnchor" {claim, reference, evidence?, evidenceHash?,
+///   anchorType} to the anchor;
+/// - "buildJustification" {intent, anchors, commitmentLevel?} to the
+///   justification;
+/// - "justificationDigest" {justification} to {digest};
+/// - "buildEscrowReceipt" {escrowSeed (base64), escrowDid,
+///   escrowVerificationMethod, agentDid, committedDigest, depositedAt,
+///   credentialId} to the signed receipt;
+/// - "verifyEscrowReceipt" {receipt, escrowPublicKey (base64)} to {valid,
+///   subject};
+/// - "signReasonedAction" {seed (base64), issuerDid, verificationMethod,
+///   intent, justification, validFrom, credentialId, includeReasoning?,
+///   sealedAt?, escrowReceipt?} to the credential;
+/// - "checkReasonedAction" {credential, publicKey (base64), escrowPublicKey?,
+///   requireEscrow, now?, clockSkewSeconds?} to {reason} (null when it
+///   verifies; with "now" the seal times are also checked against it);
+/// - "pulseWindow" {lastPulse, intervalSeconds, execTime} to {inWindow,
+///   inGap, secondsIntoWindow};
+/// - "defaultRequirement" {tier} to {requireFreshSeal, maxAgeSeconds};
+/// - "verifyIntentFreshness" {credential, tier, lastPulse} to {reason};
+/// - "recheckIntentFreshness" {credential, tier, lastPulse, now,
+///   clockSkewSeconds, escrowPublicKey?} to {reason};
+/// - "resealIntent" {seed, issuerDid, verificationMethod, intent, anchors,
+///   commitmentLevel?, now, credentialId, includeReasoning?} to the
+///   credential.
+///
+/// NULL (with *err_out set) on a malformed request.
+#[no_mangle]
+pub extern "C" fn vouch_reasoning_rules(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    guard(err_out, move || {
+        let request: serde_json::Value =
+            serde_json::from_str(&cstr_in(request_json)?).map_err(|e| format!("json: {e}"))?;
+        reasoning_rules(&request).map(|v| v.to_string())
+    })
+}
+
+fn req_str(request: &serde_json::Value, name: &str) -> Result<String, String> {
+    request
+        .get(name)
+        .and_then(serde_json::Value::as_str)
+        .map(String::from)
+        .ok_or_else(|| format!("{name} must be a string"))
+}
+
+fn opt_str(request: &serde_json::Value, name: &str) -> Result<Option<String>, String> {
+    match request.get(name) {
+        None | Some(serde_json::Value::Null) => Ok(None),
+        Some(serde_json::Value::String(s)) => Ok(Some(s.clone())),
+        Some(_) => Err(format!("{name} must be a string")),
+    }
+}
+
+fn req_value<'a>(
+    request: &'a serde_json::Value,
+    name: &str,
+) -> Result<&'a serde_json::Value, String> {
+    request
+        .get(name)
+        .filter(|v| !v.is_null())
+        .ok_or_else(|| format!("{name} is required"))
+}
+
+/// A whole number, given as a JSON integer (never a float, string or bool).
+fn req_int(request: &serde_json::Value, name: &str) -> Result<i64, String> {
+    request
+        .get(name)
+        .and_then(serde_json::Value::as_i64)
+        .ok_or_else(|| format!("{name} must be a whole number"))
+}
+
+fn opt_int(request: &serde_json::Value, name: &str) -> Result<Option<i64>, String> {
+    match request.get(name) {
+        None | Some(serde_json::Value::Null) => Ok(None),
+        Some(v) => v
+            .as_i64()
+            .map(Some)
+            .ok_or_else(|| format!("{name} must be a whole number")),
+    }
+}
+
+fn req_epoch(request: &serde_json::Value, name: &str) -> Result<i64, String> {
+    let epoch = req_int(request, name)?;
+    if !(0..=vouch_core::authority_state::MAX_AUTHORITY_EPOCH).contains(&epoch) {
+        return Err(format!("{name} must be a whole number from 0 to 2^53-1"));
+    }
+    Ok(epoch)
+}
+
+/// A flag: a real boolean, never a truthy value; `default` when absent.
+fn opt_bool(request: &serde_json::Value, name: &str, default: bool) -> Result<bool, String> {
+    match request.get(name) {
+        None | Some(serde_json::Value::Null) => Ok(default),
+        Some(serde_json::Value::Bool(b)) => Ok(*b),
+        Some(_) => Err(format!("{name} must be true or false")),
+    }
+}
+
+fn opt_b64(request: &serde_json::Value, name: &str) -> Result<Option<Vec<u8>>, String> {
+    opt_str(request, name)?.map(|s| unb64(&s)).transpose()
+}
+
+fn req_array(request: &serde_json::Value, name: &str) -> Result<Vec<serde_json::Value>, String> {
+    match request.get(name) {
+        Some(serde_json::Value::Array(a)) => Ok(a.clone()),
+        _ => Err(format!("{name} must be a JSON array")),
+    }
+}
+
+fn skew_in(request: &serde_json::Value) -> Result<i64, String> {
+    let skew = opt_int(request, "clockSkewSeconds")?.unwrap_or(30);
+    if !(0..=120).contains(&skew) {
+        return Err("clockSkewSeconds must be a whole number of seconds from 0 to 120".into());
+    }
+    Ok(skew)
+}
+
+pub(crate) fn reasoning_rules(request: &serde_json::Value) -> Result<serde_json::Value, String> {
+    use serde_json::json;
+    use vouch_core::reasoning as r;
+    let e = |err: vouch_core::error::CoreError| err.to_string();
+    let function = req_str(request, "fn")?;
+    match function.as_str() {
+        "artifactDigest" => {
+            Ok(json!({"digest": r::artifact_digest(req_value(request, "artifact")?).map_err(e)?}))
+        }
+        "evidenceAnchor" => r::evidence_anchor(
+            &req_str(request, "claim")?,
+            &req_str(request, "reference")?,
+            request.get("evidence").filter(|v| !v.is_null()),
+            opt_str(request, "evidenceHash")?.as_deref(),
+            &req_str(request, "anchorType")?,
+        )
+        .map_err(e),
+        "buildJustification" => r::build_justification(
+            req_value(request, "intent")?,
+            &req_array(request, "anchors")?,
+            opt_int(request, "commitmentLevel")?,
+        )
+        .map_err(e),
+        "justificationDigest" => Ok(json!({
+            "digest": r::justification_digest(req_value(request, "justification")?).map_err(e)?
+        })),
+        "buildEscrowReceipt" => r::build_escrow_receipt(
+            &unb64(&req_str(request, "escrowSeed")?)?,
+            &req_str(request, "escrowDid")?,
+            &req_str(request, "escrowVerificationMethod")?,
+            &req_str(request, "agentDid")?,
+            &req_str(request, "committedDigest")?,
+            &req_str(request, "depositedAt")?,
+            &req_str(request, "credentialId")?,
+        )
+        .map_err(e),
+        "verifyEscrowReceipt" => {
+            let (valid, subject) = r::verify_escrow_receipt(
+                req_value(request, "receipt")?,
+                &unb64(&req_str(request, "escrowPublicKey")?)?,
+            );
+            Ok(json!({"valid": valid, "subject": subject}))
+        }
+        "signReasonedAction" => {
+            let opts = r::SignReasonedActionOptions {
+                include_reasoning: opt_bool(request, "includeReasoning", true)?,
+                escrow_receipt: request
+                    .get("escrowReceipt")
+                    .filter(|v| !v.is_null())
+                    .cloned(),
+                sealed_at: opt_str(request, "sealedAt")?,
+            };
+            r::sign_reasoned_action(
+                &unb64_secret(&req_str(request, "seed")?)?,
+                &req_str(request, "issuerDid")?,
+                &req_str(request, "verificationMethod")?,
+                req_value(request, "intent")?,
+                req_value(request, "justification")?,
+                &req_str(request, "validFrom")?,
+                &req_str(request, "credentialId")?,
+                &opts,
+            )
+            .map_err(e)
+        }
+        "checkReasonedAction" => {
+            let credential = req_value(request, "credential")?;
+            let key = unb64(&req_str(request, "publicKey")?)?;
+            let escrow = opt_b64(request, "escrowPublicKey")?;
+            let require = match request.get("requireEscrow") {
+                Some(serde_json::Value::Bool(b)) => *b,
+                _ => return Err("requireEscrow must be true or false".into()),
+            };
+            let reason = match opt_str(request, "now")? {
+                Some(now) => r::check_reasoned_action_at(
+                    credential,
+                    &key,
+                    escrow.as_deref(),
+                    require,
+                    &now,
+                    skew_in(request)?,
+                )
+                .map_err(e)?,
+                None => r::check_reasoned_action(credential, &key, escrow.as_deref(), require),
+            };
+            Ok(json!({"reason": reason}))
+        }
+        "pulseWindow" => {
+            let w = r::pulse_window(
+                &req_str(request, "lastPulse")?,
+                req_int(request, "intervalSeconds")?,
+                &req_str(request, "execTime")?,
+            )
+            .map_err(e)?;
+            Ok(
+                json!({"inWindow": w.in_window, "inGap": w.in_gap, "secondsIntoWindow": w.seconds_into_window}),
+            )
+        }
+        "defaultRequirement" => {
+            let req = r::default_requirement(req_int(request, "tier")?);
+            Ok(
+                json!({"requireFreshSeal": req.require_fresh_seal, "maxAgeSeconds": req.max_age_seconds}),
+            )
+        }
+        "verifyIntentFreshness" => {
+            let tier = req_int(request, "tier")?;
+            Ok(json!({"reason": r::verify_intent_freshness(
+                req_value(request, "credential")?,
+                tier,
+                &req_str(request, "lastPulse")?,
+                r::default_requirement(tier),
+            )
+            .map_err(e)?}))
+        }
+        "recheckIntentFreshness" => {
+            let tier = req_int(request, "tier")?;
+            let escrow = opt_b64(request, "escrowPublicKey")?;
+            Ok(json!({"reason": r::recheck_intent_freshness(
+                req_value(request, "credential")?,
+                tier,
+                &req_str(request, "lastPulse")?,
+                r::default_requirement(tier),
+                &req_str(request, "now")?,
+                skew_in(request)?,
+                escrow.as_deref(),
+            )
+            .map_err(e)?}))
+        }
+        "resealIntent" => r::reseal_intent(
+            &unb64_secret(&req_str(request, "seed")?)?,
+            &req_str(request, "issuerDid")?,
+            &req_str(request, "verificationMethod")?,
+            req_value(request, "intent")?,
+            &req_array(request, "anchors")?,
+            opt_int(request, "commitmentLevel")?,
+            &req_str(request, "now")?,
+            &req_str(request, "credentialId")?,
+            opt_bool(request, "includeReasoning", true)?,
+        )
+        .map_err(e),
+        other => Err(format!("unknown reasoning function {other:?}")),
+    }
+}
+
+/// The status list rules for a host that fetches and caches lists itself
+/// (vouch_core::status_list::rules_json): {"op": "keysNeeded" | "validate" |
+/// "bit" | "decode", ...} to that rule's JSON answer.
+#[no_mangle]
+pub extern "C" fn vouch_status_list_rules(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    json_entry(request_json, err_out, vouch_core::status_list::rules_json)
+}
+
+/// Every robotics facade through one entry point
+/// (vouch_core::robotics_call): `name` is the facade (for example
+/// "verify_robot_identity"), `request_json` holds its arguments in camelCase
+/// (bytes as standard base64, JSON arguments as JSON values, an optional
+/// `now`; the host clock otherwise). Answers in JSON text.
+#[no_mangle]
+pub extern "C" fn vouch_robotics_call(
+    name: *const c_char,
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    guard(err_out, move || {
+        let name = cstr_in(name)?;
+        let mut request = cstr_in(request_json)?;
+        let out = vouch_core::robotics_call::call(&name, &request, &crate::host_now_iso());
+        // The request may carry a seed: wipe this copy (zero bytes keep it UTF-8).
+        unsafe { request.as_bytes_mut() }.fill(0);
+        out.map_err(|e| e.to_string())
+    })
+}
+
+/// [`vouch_robotics_call`] with the host's limits for the log and history
+/// facades (the black-box, safety and perception log checks, the fork check
+/// and their segment entry points): `max_input_bytes` and `max_items`, from
+/// the operator's policy (vouch-policy.json `robotics`). 0 keeps the default
+/// (64 MiB and 1,000,000 items). Above the hard ceiling (1 GiB and
+/// 50,000,000 items) the call is refused; a longer log is checked in
+/// segments (`verify_log_segment`, `check_no_fork_segment`).
+#[no_mangle]
+pub extern "C" fn vouch_robotics_call_limited(
+    name: *const c_char,
+    request_json: *const c_char,
+    max_input_bytes: u64,
+    max_items: u64,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    guard(err_out, move || {
+        let name = cstr_in(name)?;
+        let mut request = cstr_in(request_json)?;
+        let defaults = vouch_core::robotics_json::LogLimits::DEFAULT;
+        let out = vouch_core::robotics_json::LogLimits::new(
+            if max_input_bytes == 0 {
+                defaults.max_bytes as u64
+            } else {
+                max_input_bytes
+            },
+            if max_items == 0 {
+                defaults.max_items as u64
+            } else {
+                max_items
+            },
+        )
+        .and_then(|limits| {
+            vouch_core::robotics_call::call_limited(&name, &request, &crate::host_now_iso(), limits)
+        });
+        // The request may carry a seed: wipe this copy (zero bytes keep it UTF-8).
+        unsafe { request.as_bytes_mut() }.fill(0);
+        out.map_err(|e| e.to_string())
     })
 }
 
@@ -5172,16 +6057,356 @@ mod decision_abi_tests {
             "a\u{fffd}b"
         );
         vouch_string_free(err);
-        let roots: serde_json::Value = serde_json::from_str(
+        // SLH-DSA-SHA2-128s: generate, sign, verify, and a changed message.
+        let made: serde_json::Value =
+            serde_json::from_str(&call(vouch_slhdsa128_generate, "{}").unwrap()).unwrap();
+        let again: serde_json::Value = serde_json::from_str(
             &call(
-                vouch_default_trusted_roots,
-                r#"{"env": "example.com", "saved": null}"#,
+                vouch_slhdsa128_public_key,
+                &serde_json::json!({"secretKey": made["secretKey"]}).to_string(),
             )
             .unwrap(),
         )
         .unwrap();
-        assert_eq!(roots["roots"], serde_json::json!(["did:web:example.com"]));
+        assert_eq!(again["publicKeyMultibase"], made["publicKeyMultibase"]);
+        let signed: serde_json::Value = serde_json::from_str(
+            &call(
+                vouch_slhdsa128_sign,
+                &serde_json::json!({"secretKey": made["secretKey"], "message": "aGVsbG8="})
+                    .to_string(),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let check = |message: &str| -> serde_json::Value {
+            serde_json::from_str(
+                &call(
+                    vouch_slhdsa128_verify,
+                    &serde_json::json!({"publicKey": made["publicKey"], "message": message,
+                        "signature": signed["signature"]})
+                    .to_string(),
+                )
+                .unwrap(),
+            )
+            .unwrap()
+        };
+        assert_eq!(check("aGVsbG8=")["valid"], true);
+        assert_eq!(check("aGVsbHA=")["valid"], false);
         assert!(call(vouch_verify_decision, "{\"now\": 1}").is_err());
         assert!(call(vouch_issue_credential, "not json").is_err());
+    }
+}
+
+#[cfg(test)]
+mod wave4_abi_tests {
+    use super::*;
+    use base64::{engine::general_purpose::STANDARD, Engine};
+
+    fn take(out: *mut c_char, err: *mut c_char) -> Result<String, String> {
+        if out.is_null() {
+            let msg = unsafe { CStr::from_ptr(err) }.to_str().unwrap().to_string();
+            vouch_string_free(err);
+            return Err(msg);
+        }
+        let s = unsafe { CStr::from_ptr(out) }.to_str().unwrap().to_string();
+        vouch_string_free(out);
+        Ok(s)
+    }
+
+    fn c(s: &str) -> CString {
+        CString::new(s).unwrap()
+    }
+
+    fn one(
+        f: extern "C" fn(*const c_char, *mut *mut c_char) -> *mut c_char,
+        arg: &str,
+    ) -> Result<String, String> {
+        let arg = c(arg);
+        let mut err: *mut c_char = ptr::null_mut();
+        let out = f(arg.as_ptr(), &mut err);
+        take(out, err)
+    }
+
+    fn three(
+        f: extern "C" fn(
+            *const c_char,
+            *const c_char,
+            *const c_char,
+            *mut *mut c_char,
+        ) -> *mut c_char,
+        a: &str,
+        b: &str,
+        d: &str,
+    ) -> Result<String, String> {
+        let (a, b, d) = (c(a), c(b), c(d));
+        let mut err: *mut c_char = ptr::null_mut();
+        let out = f(a.as_ptr(), b.as_ptr(), d.as_ptr(), &mut err);
+        take(out, err)
+    }
+
+    fn json(s: &str) -> serde_json::Value {
+        serde_json::from_str(s).unwrap()
+    }
+
+    fn keys() -> (serde_json::Value, serde_json::Value) {
+        let mut err: *mut c_char = ptr::null_mut();
+        let ed = json(&take(vouch_generate_ed25519(&mut err), err).unwrap());
+        let mut err: *mut c_char = ptr::null_mut();
+        let ml = json(&take(vouch_generate_mldsa44(&mut err), err).unwrap());
+        (ed, ml)
+    }
+
+    #[test]
+    fn mldsa44_keys_sign_and_verify() {
+        let (_, ml) = keys();
+        let secret = ml["secret_b64"].as_str().unwrap();
+        let public = ml["public_b64"].as_str().unwrap();
+        assert!(ml["multikey"].as_str().unwrap().starts_with('z'));
+        let message = STANDARD.encode(b"hello");
+        let sig = three(vouch_mldsa44_sign, secret, public, &message).unwrap();
+        assert_eq!(
+            three(vouch_mldsa44_verify, public, &message, &sig).unwrap(),
+            "true"
+        );
+        let other = STANDARD.encode(b"hellp");
+        assert_eq!(
+            three(vouch_mldsa44_verify, public, &other, &sig).unwrap(),
+            "false"
+        );
+        let mut bad = STANDARD.decode(&sig).unwrap();
+        bad[0] ^= 1;
+        assert_eq!(
+            three(
+                vouch_mldsa44_verify,
+                public,
+                &message,
+                &STANDARD.encode(bad)
+            )
+            .unwrap(),
+            "false"
+        );
+        // A secret key that is not this public key's is refused before signing.
+        let (_, other_ml) = keys();
+        assert!(three(
+            vouch_mldsa44_sign,
+            other_ml["secret_b64"].as_str().unwrap(),
+            public,
+            &message
+        )
+        .is_err());
+        assert!(three(vouch_mldsa44_sign, "not base64!", public, &message).is_err());
+    }
+
+    #[test]
+    fn sign_dual_gives_a_proof_set_that_verifies() {
+        let (ed, ml) = keys();
+        let did = ed["did_key"].as_str().unwrap();
+        let credential = serde_json::json!({
+            "@context": ["https://www.w3.org/ns/credentials/v2"],
+            "type": ["VerifiableCredential"],
+            "issuer": did,
+            "credentialSubject": {"id": did},
+        })
+        .to_string();
+        let args: Vec<CString> = [
+            credential.as_str(),
+            ed["seed_b64"].as_str().unwrap(),
+            ml["secret_b64"].as_str().unwrap(),
+            ml["public_b64"].as_str().unwrap(),
+            &format!("{did}#key-1"),
+            &format!("{did}#key-2"),
+            "2026-12-04T00:00:00Z",
+        ]
+        .iter()
+        .map(|s| c(s))
+        .collect();
+        let mut err: *mut c_char = ptr::null_mut();
+        let out = vouch_sign_dual(
+            args[0].as_ptr(),
+            args[1].as_ptr(),
+            args[2].as_ptr(),
+            args[3].as_ptr(),
+            args[4].as_ptr(),
+            args[5].as_ptr(),
+            args[6].as_ptr(),
+            &mut err,
+        );
+        let signed = take(out, err).unwrap();
+        let doc = json(&signed);
+        let suites: Vec<&str> = doc["proof"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["cryptosuite"].as_str().unwrap())
+            .collect();
+        assert_eq!(suites, vec!["eddsa-jcs-2022", "mldsa44-jcs-2024"]);
+        let ed_pub = ed["public_b64"].as_str().unwrap();
+        let ml_pub = ml["public_b64"].as_str().unwrap();
+        assert_eq!(
+            three(vouch_verify_dual, &signed, ed_pub, ml_pub).unwrap(),
+            "true"
+        );
+        let tampered = signed.replace(
+            did,
+            "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+        );
+        assert_ne!(
+            three(vouch_verify_dual, &tampered, ed_pub, ml_pub),
+            Ok("true".to_string())
+        );
+    }
+
+    #[test]
+    fn authority_state_signs_verifies_and_refuses_bad_epochs() {
+        let (ed, _) = keys();
+        let did = ed["did_key"].as_str().unwrap();
+        let request = |epoch: serde_json::Value| {
+            serde_json::json!({
+                "issuerDid": did, "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+                "authorityEpoch": epoch, "status": "active",
+                "validFrom": "2026-12-04T00:00:00Z", "validUntil": "2026-12-04T01:00:00Z",
+                "seed": ed["seed_b64"], "verificationMethod": format!("{did}#key-1"),
+                "created": "2026-12-04T00:00:00Z",
+            })
+            .to_string()
+        };
+        let state = one(vouch_sign_authority_state, &request(serde_json::json!(7))).unwrap();
+        let verdict = one(
+            vouch_authority_state_rules,
+            &serde_json::json!({"fn": "verify", "credential": state, "publicKey": ed["public_b64"],
+                "now": "2026-12-04T00:30:00Z", "clockSkewSeconds": 30})
+            .to_string(),
+        )
+        .unwrap();
+        assert_eq!(json(&verdict)["valid"], true);
+        for bad in [
+            serde_json::json!(-1),
+            serde_json::json!(9007199254740992u64),
+            serde_json::json!(1.5),
+            serde_json::json!("7"),
+        ] {
+            assert!(one(vouch_sign_authority_state, &request(bad)).is_err());
+        }
+        assert!(one(vouch_sign_authority_state, "not json").is_err());
+        let problem = one(
+            vouch_voucher_authority_problem,
+            r#"{"authorityEpoch": 3, "authorityStatus": "active"}"#,
+        )
+        .unwrap();
+        assert!(json(&problem)["problem"].is_string());
+        let none = one(vouch_voucher_authority_problem, r#"{"id": "did:key:x"}"#).unwrap();
+        assert!(json(&none)["problem"].is_null());
+    }
+
+    #[test]
+    fn reasoning_rules_match_the_shared_intent_recheck_vector() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../test-vectors/intent-recheck/vector.json"
+        );
+        let vector = json(&std::fs::read_to_string(path).unwrap());
+        let hex = |s: &str| {
+            (0..s.len())
+                .step_by(2)
+                .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+                .collect::<Vec<u8>>()
+        };
+        let agent = STANDARD.encode(hex(vector["public_key_hex"].as_str().unwrap()));
+        let escrow = STANDARD.encode(hex(vector["escrow_public_key_hex"].as_str().unwrap()));
+        for case in vector["cases"].as_array().unwrap() {
+            let fresh = one(
+                vouch_reasoning_rules,
+                &serde_json::json!({"fn": "recheckIntentFreshness", "credential": case["credential"],
+                    "tier": case["tier"], "lastPulse": case["last_pulse"], "now": case["now"],
+                    "clockSkewSeconds": 30, "escrowPublicKey": escrow})
+                .to_string(),
+            )
+            .unwrap();
+            assert_eq!(
+                json(&fresh)["reason"],
+                case["expected_reason"],
+                "{}",
+                case["name"]
+            );
+            let check = one(
+                vouch_reasoning_rules,
+                &serde_json::json!({"fn": "checkReasonedAction", "credential": case["credential"],
+                    "publicKey": agent, "escrowPublicKey": escrow, "requireEscrow": false,
+                    "now": case["now"], "clockSkewSeconds": 30})
+                .to_string(),
+            )
+            .unwrap();
+            assert_eq!(
+                json(&check)["reason"],
+                case["expected_check_reason"],
+                "{}",
+                case["name"]
+            );
+        }
+        let digest = one(
+            vouch_reasoning_rules,
+            &serde_json::json!({"fn": "justificationDigest", "justification": vector["reference_justification"]}).to_string(),
+        )
+        .unwrap();
+        assert_eq!(
+            json(&digest)["digest"],
+            vector["expected_justification_digest"]
+        );
+    }
+
+    #[test]
+    fn reasoning_rules_sign_reseal_and_refuse_malformed_requests() {
+        let (ed, _) = keys();
+        let did = ed["did_key"].as_str().unwrap();
+        let intent =
+            serde_json::json!({"action": "transfer", "target": "bank", "resource": "acct/1"});
+        let anchor = one(
+            vouch_reasoning_rules,
+            r#"{"fn": "evidenceAnchor", "claim": "invoice is due", "reference": "inv-1", "evidence": {"due": "today"}, "anchorType": "document"}"#,
+        )
+        .unwrap();
+        let resealed = one(
+            vouch_reasoning_rules,
+            &serde_json::json!({"fn": "resealIntent", "seed": ed["seed_b64"], "issuerDid": did,
+                "verificationMethod": format!("{did}#key-1"), "intent": intent, "anchors": [json(&anchor)],
+                "now": "2026-12-04T00:00:00Z", "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000002"})
+            .to_string(),
+        )
+        .unwrap();
+        let check = |cred: &str| {
+            one(
+                vouch_reasoning_rules,
+                &serde_json::json!({"fn": "checkReasonedAction", "credential": json(cred),
+                    "publicKey": ed["public_b64"], "requireEscrow": false})
+                .to_string(),
+            )
+            .unwrap()
+        };
+        assert!(json(&check(&resealed))["reason"].is_null());
+        let tampered = resealed.replace("acct/1", "acct/2");
+        assert!(json(&check(&tampered))["reason"].is_string());
+        let window = one(
+            vouch_reasoning_rules,
+            r#"{"fn": "pulseWindow", "lastPulse": "2026-12-04T00:00:00Z", "intervalSeconds": 60, "execTime": "2026-12-04T00:00:30Z"}"#,
+        )
+        .unwrap();
+        assert_eq!(json(&window)["inWindow"], true);
+        let req = one(
+            vouch_reasoning_rules,
+            r#"{"fn": "defaultRequirement", "tier": 3}"#,
+        )
+        .unwrap();
+        assert_eq!(json(&req)["requireFreshSeal"], true);
+        for bad in [
+            r#"{"fn": "nope"}"#,
+            r#"{"fn": "checkReasonedAction", "credential": {}, "publicKey": "AAAA", "requireEscrow": "yes"}"#,
+            r#"{"fn": "pulseWindow", "lastPulse": "x", "intervalSeconds": 1.5, "execTime": "y"}"#,
+            r#"{"fn": "recheckIntentFreshness", "credential": {}, "tier": 3, "lastPulse": "2026-12-04T00:00:00Z", "now": "2026-12-04T00:00:00Z", "clockSkewSeconds": 500}"#,
+            r#"{"fn": "buildJustification", "intent": {}, "anchors": {}}"#,
+            "[]",
+            "not json",
+        ] {
+            assert!(one(vouch_reasoning_rules, bad).is_err(), "{bad}");
+        }
     }
 }

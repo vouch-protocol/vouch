@@ -16,6 +16,8 @@ use crate::multikey;
 pub const ED25519: &str = "Ed25519";
 /// The ML-DSA-44 algorithm name, as [`multikey::decode`] reports it.
 pub const MLDSA44: &str = "ML-DSA-44";
+/// The SLH-DSA-SHA2-128s algorithm name, as [`multikey::decode`] reports it.
+pub const SLHDSA128: &str = multikey::SLHDSA128;
 
 fn refuse(text: &str) -> CoreError {
     CoreError::InvalidDid(text.to_string())
@@ -82,8 +84,8 @@ fn document_id(document: &Value) -> &str {
 ///   `JsonWebKey2020` / `JsonWebKey` (or the earlier
 ///   `Ed25519VerificationKey2020`) with a public Ed25519 `publicKeyJwk` meant
 ///   for signatures;
-/// - the key is a well-formed `algorithm` key ([`ED25519`] or [`MLDSA44`]),
-///   decoded strictly.
+/// - the key is a well-formed `algorithm` key ([`ED25519`], [`MLDSA44`] or
+///   [`SLHDSA128`]), decoded strictly.
 pub fn assertion_key(
     document: &Value,
     did: &str,
@@ -131,43 +133,95 @@ pub struct ProofKeys {
     /// The ML-DSA-44 key the proof's ML-DSA-44 verificationMethod names, the
     /// same way.
     pub mldsa44: Option<Vec<u8>>,
-    /// The document publishes an ML-DSA-44 assertion key, so the
-    /// post-quantum proof is required.
+    /// The SLH-DSA-SHA2-128s key the proof's SLH-DSA verificationMethod
+    /// names, the same way.
+    pub slhdsa128: Option<Vec<u8>>,
+    /// The document publishes an ML-DSA-44 assertion key, so the ML-DSA-44
+    /// proof is required.
     pub requires_post_quantum: bool,
+    /// The document publishes an SLH-DSA-SHA2-128s assertion key, so the
+    /// SLH-DSA proof is required.
+    pub requires_slhdsa128: bool,
 }
 
-/// The keys `document` gives `did` for a proof whose Ed25519 member names
-/// `ed25519_method` and whose ML-DSA-44 member names `mldsa44_method` (None
-/// for a single classical proof), each chosen with the rules of
-/// [`assertion_key`], and whether the document publishes an ML-DSA-44
-/// assertion key ([`publishes_mldsa44_assertion_key`]). A key the document
-/// does not allow is None.
+impl ProofKeys {
+    /// The proofs the document's published keys require.
+    pub fn required(&self) -> crate::hybrid::Required {
+        crate::hybrid::Required {
+            post_quantum: false,
+            mldsa44: self.requires_post_quantum,
+            slhdsa128: self.requires_slhdsa128,
+        }
+    }
+}
+
+/// The verificationMethods a proof names, by suite.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ProofMethodRefs<'a> {
+    pub ed25519: Option<&'a str>,
+    pub mldsa44: Option<&'a str>,
+    pub slhdsa128: Option<&'a str>,
+}
+
+/// The keys `document` gives `did` for a proof whose members name `methods`
+/// (only the Ed25519 one for a single classical proof), each chosen with the
+/// rules of [`assertion_key`], and whether the document publishes a
+/// post-quantum assertion key ([`publishes_mldsa44_assertion_key`],
+/// [`publishes_slhdsa128_assertion_key`]). A key the document does not allow
+/// is None.
+pub fn proof_keys_for(document: &Value, did: &str, methods: ProofMethodRefs<'_>) -> ProofKeys {
+    let key = |vm: Option<&str>, algorithm: &str| {
+        vm.and_then(|vm| assertion_key(document, did, vm, algorithm).ok())
+    };
+    ProofKeys {
+        ed25519: key(methods.ed25519, ED25519),
+        mldsa44: key(methods.mldsa44, MLDSA44),
+        slhdsa128: key(methods.slhdsa128, SLHDSA128),
+        requires_post_quantum: publishes_mldsa44_assertion_key(document, did),
+        requires_slhdsa128: publishes_slhdsa128_assertion_key(document, did),
+    }
+}
+
+/// [`proof_keys_for`] for a proof with an Ed25519 member and, in a set, an
+/// ML-DSA-44 member.
 pub fn proof_keys(
     document: &Value,
     did: &str,
     ed25519_method: Option<&str>,
     mldsa44_method: Option<&str>,
 ) -> ProofKeys {
-    ProofKeys {
-        ed25519: ed25519_method.and_then(|vm| assertion_key(document, did, vm, ED25519).ok()),
-        mldsa44: mldsa44_method.and_then(|vm| assertion_key(document, did, vm, MLDSA44).ok()),
-        requires_post_quantum: publishes_mldsa44_assertion_key(document, did),
+    proof_keys_for(
+        document,
+        did,
+        ProofMethodRefs {
+            ed25519: ed25519_method,
+            mldsa44: mldsa44_method,
+            slhdsa128: None,
+        },
+    )
+}
+
+/// The methods the document lists for `did`'s assertions and that `did`
+/// controls.
+fn assertion_methods<'a>(document: &'a Value, did: &str) -> Vec<&'a Map<String, Value>> {
+    if document_id(document) != did {
+        return Vec::new();
     }
+    let assertion = assertion_ids(document, did);
+    all_methods(document)
+        .into_iter()
+        .filter(|vm| {
+            absolute(vm.get("id"), did).is_some_and(|id| assertion.contains(&id))
+                && vm.get("controller").and_then(Value::as_str) == Some(did)
+        })
+        .collect()
 }
 
 /// True when the document lists, for `did`'s assertions, a method whose
 /// Multikey names the ML-DSA-44 codec. A verifier then requires the
 /// post-quantum proof, so it cannot be dropped from a credential.
 pub fn publishes_mldsa44_assertion_key(document: &Value, did: &str) -> bool {
-    if document_id(document) != did {
-        return false;
-    }
-    let assertion = assertion_ids(document, did);
-    all_methods(document).into_iter().any(|vm| {
-        let listed = absolute(vm.get("id"), did).is_some_and(|id| assertion.contains(&id));
-        if !listed || vm.get("controller").and_then(Value::as_str) != Some(did) {
-            return false;
-        }
+    assertion_methods(document, did).into_iter().any(|vm| {
         let Some(body) = vm
             .get("publicKeyMultibase")
             .and_then(Value::as_str)
@@ -177,6 +231,28 @@ pub fn publishes_mldsa44_assertion_key(document: &Value, did: &str) -> bool {
         };
         multikey::decode_base58_bounded(body)
             .is_ok_and(|raw| raw.len() >= 2 && raw[..2] == multikey::MLDSA44_PUB_PREFIX)
+    })
+}
+
+/// True when the document lists, for `did`'s assertions, a method whose
+/// Multikey names the SLH-DSA-SHA2-128s codec (base64url, as that key is
+/// written). A verifier then requires the SLH-DSA proof, so it cannot be
+/// dropped from a credential.
+pub fn publishes_slhdsa128_assertion_key(document: &Value, did: &str) -> bool {
+    assertion_methods(document, did).into_iter().any(|vm| {
+        let Some(body) = vm
+            .get("publicKeyMultibase")
+            .and_then(Value::as_str)
+            .and_then(|v| v.strip_prefix('u'))
+        else {
+            return false;
+        };
+        // Only the prefix is read: the first three characters hold the first
+        // two bytes, whatever follows.
+        body.len() <= 64
+            && URL_SAFE_NO_PAD
+                .decode(body)
+                .is_ok_and(|raw| raw.len() >= 2 && raw[..2] == multikey::SLHDSA128_PUB_PREFIX)
     })
 }
 
@@ -190,7 +266,7 @@ fn key_material(vm: &Map<String, Value>, algorithm: &str) -> Result<Vec<u8>> {
     let vm_type = vm.get("type").and_then(Value::as_str);
     if has_multibase {
         let allowed: &[&str] = match vm_type {
-            Some("Multikey") => &[ED25519, MLDSA44],
+            Some("Multikey") => &[ED25519, MLDSA44, SLHDSA128],
             Some("Ed25519VerificationKey2020") => &[ED25519],
             _ => &[],
         };

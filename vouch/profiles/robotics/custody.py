@@ -26,11 +26,9 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Union
 
-from vouch.profiles.robotics._signing import attach_proof
+from vouch.profiles.robotics import _core
 from vouch.profiles.robotics._verify import (
-    WINDOW_FROM_REQUIRED,
     time_ns,
-    verify_robotics_credential,
 )
 from vouch.profiles.robotics.identity import RoboticsError
 from vouch._lifetime import check_valid_seconds
@@ -63,15 +61,15 @@ def build_release(
     if not task_id or not to_actor:
         raise RoboticsError("task_id and to_actor are required")
     issued = (released_at or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    releaser = releaser_signer.get_did()
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "type": ["VerifiableCredential", CUSTODY_RELEASE_TYPE],
-        "issuer": releaser,
-        "validFrom": _iso(issued),
-        "credentialSubject": {"id": task_id, "fromActor": releaser, "toActor": to_actor},
+    params = {
+        "releaserDid": releaser_signer.get_did(),
+        "taskId": task_id,
+        "toActor": to_actor,
+        "releasedAt": _iso(issued),
     }
-    return attach_proof(credential, releaser_signer)
+    return _core.call(
+        "build_release", {"releaserSeed": _core.seed_of(releaser_signer), "params": params}
+    )
 
 
 def build_handoff(
@@ -104,51 +102,20 @@ def build_handoff(
     if not task_id or not from_actor or not to_actor:
         raise RoboticsError("task_id, from_actor, and to_actor are required")
     issued = (handoff_at or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    subject: Dict[str, Any] = {
-        "id": task_id,
+    params: Dict[str, Any] = {
+        "taskId": task_id,
         "fromActor": from_actor,
         "toActor": to_actor,
-    }
-    if condition is not None:
-        subject["condition"] = condition
-    if release is not None:
-        subject["release"] = release
-    if prev_handoff_id is not None:
-        subject["prevHandoffId"] = prev_handoff_id
-
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "id": credential_id or f"urn:uuid:{uuid.uuid4()}",
-        "type": ["VerifiableCredential", CUSTODY_HANDOFF_TYPE],
-        "issuer": to_actor,
-        "validFrom": _iso(issued),
-        "credentialSubject": subject,
+        "condition": condition,
+        "handoffAt": _iso(issued),
+        "release": release,
+        "prevHandoffId": prev_handoff_id,
+        "credentialId": credential_id or f"urn:uuid:{uuid.uuid4()}",
     }
     if valid_seconds is not None:
-        credential["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
-    return attach_proof(credential, receiver_signer)
-
-
-def _release_ok(
-    subject: Dict[str, Any], releaser_keys: Any, at: Now, from_actor: Optional[str] = None
-) -> bool:
-    release = subject.get("release")
-    res = verify_robotics_credential(
-        release,
-        releaser_keys,
-        CUSTODY_RELEASE_TYPE,
-        now=at,
-        window=WINDOW_FROM_REQUIRED,
-        issuer_did=from_actor,
-    )
-    if not res.ok:
-        return False
-    rs = res.subject
-    return (
-        res.issuer == subject.get("fromActor")
-        and rs.get("fromActor") == res.issuer
-        and rs.get("id") == subject.get("id")
-        and rs.get("toActor") == subject.get("toActor")
+        params["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
+    return _core.call(
+        "build_handoff", {"receiverSeed": _core.seed_of(receiver_signer), "params": params}
     )
 
 
@@ -192,44 +159,27 @@ def verify_handoff(
         (ok, subject).
     """
     releaser_keys = releaser_public_key if releaser_public_key is not None else receiver_public_key
-    receiver_pin = to_actor
-    if receiver_pin is None and from_actor is not None and isinstance(credential, dict):
-        raw_subject = credential.get("credentialSubject")
-        if isinstance(raw_subject, dict):
-            rel = verify_robotics_credential(
-                raw_subject.get("release"),
-                releaser_keys,
-                CUSTODY_RELEASE_TYPE,
-                now=now,
-                window=WINDOW_FROM_REQUIRED,
-                issuer_did=from_actor,
-            )
-            if rel.ok and rel.subject.get("fromActor") == rel.issuer:
-                named = rel.subject.get("toActor")
-                receiver_pin = named if isinstance(named, str) else None
-    res = verify_robotics_credential(
+    check_release = bool(
+        require_release or releaser_public_key is not None or from_actor is not None
+    )
+    subject_in = credential.get("credentialSubject") if isinstance(credential, dict) else None
+    release = subject_in.get("release") if isinstance(subject_in, dict) else None
+    releaser_map = _core.key_map(releaser_keys, _core.issuers_of([release]), issuer_did=from_actor)
+    subject = _core.verify_params(
+        "verify_handoff_params",
         credential,
         receiver_public_key,
-        CUSTODY_HANDOFF_TYPE,
-        now=now,
-        window=WINDOW_FROM_REQUIRED,
-        issuer_did=receiver_pin,
+        {
+            "taskId": task_id,
+            "releaserKeys": releaser_map if check_release else None,
+            "requireRelease": check_release,
+            "fromActor": from_actor,
+        },
+        now,
+        issuer_did=to_actor,
     )
-    if not res.ok:
+    if not isinstance(subject, dict):
         return False, None
-    subject = res.subject
-    for field_name in ("id", "fromActor", "toActor"):
-        if not isinstance(subject.get(field_name), str) or not subject.get(field_name):
-            return False, None
-    if res.issuer != subject.get("toActor"):
-        return False, None
-    if task_id is not None and subject.get("id") != task_id:
-        return False, None
-    if from_actor is not None and subject.get("fromActor") != from_actor:
-        return False, None
-    if require_release or releaser_public_key is not None or from_actor is not None:
-        if not _release_ok(subject, releaser_keys, now, from_actor):
-            return False, None
     return True, subject
 
 
@@ -266,43 +216,30 @@ def verify_handoff_chain(
         return False, None
     if not isinstance(origin_actor, str) or not origin_actor:
         return False, None
-    expected_from = origin_actor
-    current_holder: Optional[str] = origin_actor
-    prev_id: Optional[str] = None
-    prev_time: Optional[int] = None
-    for i, handoff in enumerate(handoffs):
-        if not isinstance(handoff, dict):
-            return False, None
-        at: Now = now
-        if i + 1 < len(handoffs):
-            nxt = handoffs[i + 1]
-            at = nxt.get("validFrom") if isinstance(nxt, dict) else None
-            if time_ns(at) is None:
-                return False, None
-        ok, subject = verify_handoff(
-            handoff,
-            public_keys,
-            task_id=task_id,
-            releaser_public_key=public_keys if require_release else None,
-            require_release=require_release,
-            now=at,
-            from_actor=expected_from if require_release else None,
-        )
-        if not ok:
-            return False, None
-        if subject.get("fromActor") != expected_from:
-            return False, None
-        this_time = time_ns(handoff.get("validFrom"))
-        if this_time is None or (prev_time is not None and this_time < prev_time):
-            return False, None
-        if i > 0 and (prev_id is None or subject.get("prevHandoffId") != prev_id):
-            return False, None
-        this_id = handoff.get("id")
-        prev_id = this_id if isinstance(this_id, str) and this_id else None
-        prev_time = this_time
-        current_holder = subject.get("toActor")
-        expected_from = current_holder
-    return True, current_holder
+    if type(require_release) is not bool:
+        return False, None
+    releases = [
+        h["credentialSubject"].get("release")
+        for h in handoffs
+        if isinstance(h, dict) and isinstance(h.get("credentialSubject"), dict)
+    ]
+    dids = _core.issuers_of(handoffs) + _core.issuers_of(releases)
+    res = _core.check(
+        "verify_handoff_chain",
+        {
+            "params": {
+                "handoffs": handoffs,
+                "publicKeys": _core.key_map(public_keys, dids),
+                "taskId": task_id,
+                "originActor": origin_actor,
+                "requireRelease": require_release,
+            }
+        },
+        now,
+    )
+    if not isinstance(res, dict) or not res.get("ok"):
+        return False, None
+    return True, res.get("currentHolder")
 
 
 # ---------------------------------------------------------------------------
@@ -319,16 +256,9 @@ def holder_at(
     the most recent handoff whose handoff time is at or before `at`. Returns None if
     no handoff had occurred yet. `handoffs` is assumed in chain order.
     """
-    when = _parse_iso(at)
-    if when is None:
+    if not isinstance(at, str):
         return None
-    holder: Optional[str] = None
-    for handoff in handoffs:
-        start = _parse_iso(handoff.get("validFrom"))
-        subject = handoff.get("credentialSubject") or {}
-        if start is not None and start <= when:
-            holder = subject.get("toActor")
-    return holder
+    return _core.call("holder_at", {"params": {"handoffs": list(handoffs), "at": at}})["holder"]
 
 
 def locate_condition_change(
@@ -341,31 +271,11 @@ def locate_condition_change(
     responsibleHolder, fromCondition, and toCondition, or None if the condition
     never changed. Handoffs without a condition are skipped for the comparison.
     """
-    prev_condition: Optional[str] = None
-    prev_holder: Optional[str] = None
-    for handoff in handoffs:
-        subject = handoff.get("credentialSubject") or {}
-        condition = subject.get("condition")
-        if condition is None:
-            continue
-        if prev_condition is not None and condition != prev_condition:
-            return {
-                "responsibleHolder": prev_holder,
-                "fromCondition": prev_condition,
-                "toCondition": condition,
-            }
-        prev_condition = condition
-        prev_holder = subject.get("toActor")
-    return None
+    return _core.call("locate_condition_change", {"params": {"handoffs": list(handoffs)}})["change"]
 
 
 def _iso(dt: datetime) -> str:
     return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def _parse_iso(value: Any) -> Optional[int]:
-    """A strict protocol time in ns (comparisons only), or None."""
-    return time_ns(value)
 
 
 __all__ = [

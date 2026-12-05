@@ -14,7 +14,7 @@ func TestReplayStoreUsesTheVerificationTime(t *testing.T) {
 	cred, _ := s.Sign(SignOptions{Intent: validIntent(), ValidFrom: from, ValidSeconds: 300})
 	store := NewMemoryReplayStore(10)
 	at := func(iso string) (bool, error) {
-		ok, _, err := VerifyWith(cred, WithNow(iso), WithReplayStore(store))
+		ok, _, err := VerifyWith(cred, WithoutPinnedDidKey(), WithNow(iso), WithReplayStore(store))
 		return ok, err
 	}
 	if ok, err := at("2026-06-01T00:02:00Z"); !ok || err != nil {
@@ -36,22 +36,22 @@ func TestReplayOptionsEdgeCases(t *testing.T) {
 	s := didKeySigner(t)
 	cred, _ := s.Sign(SignOptions{Intent: validIntent()})
 	for _, d := range []time.Duration{0, -time.Second} {
-		if ok, _, err := VerifyWith(cred, WithMaxReplayWindow(d)); ok || !errors.Is(err, ErrReplayWindow) {
+		if ok, _, err := VerifyWith(cred, WithoutPinnedDidKey(), WithMaxReplayWindow(d)); ok || !errors.Is(err, ErrReplayWindow) {
 			t.Errorf("window %v: ok=%v err=%v", d, ok, err)
 		}
 	}
 	// WithReplayStore(nil) and a typed nil mean the default store, never off.
-	if ok, _, err := VerifyWith(cred, WithReplayStore(nil)); !ok || err != nil {
+	if ok, _, err := VerifyWith(cred, WithoutPinnedDidKey(), WithReplayStore(nil)); !ok || err != nil {
 		t.Fatalf("nil store, first: %v %v", ok, err)
 	}
 	var typedNil *MemoryReplayStore
-	if ok, _, err := VerifyWith(cred, WithReplayStore(typedNil)); ok || !errors.Is(err, ErrCredentialAlreadyUsed) {
+	if ok, _, err := VerifyWith(cred, WithoutPinnedDidKey(), WithReplayStore(typedNil)); ok || !errors.Is(err, ErrCredentialAlreadyUsed) {
 		t.Fatalf("typed nil store, second: ok=%v err=%v", ok, err)
 	}
 	if _, err := typedNil.CheckAndMark("k", time.Now()); err == nil {
 		t.Fatal("a nil store answered")
 	}
-	if ok, _, err := VerifyWith(cred, WithReplayStore(nil), WithoutReplayStore()); !ok || err != nil {
+	if ok, _, err := VerifyWith(cred, WithoutPinnedDidKey(), WithReplayStore(nil), WithoutReplayStore()); !ok || err != nil {
 		t.Fatalf("turned off: %v %v", ok, err)
 	}
 }
@@ -67,21 +67,21 @@ func TestKeyResolverIsUsedForTheLeafIssuer(t *testing.T) {
 		}
 		return nil, errors.New("unknown")
 	}
-	if ok, _, err := VerifyWith(cred, WithKeyResolver(resolver), WithoutReplayStore()); !ok || err != nil {
+	if ok, _, err := VerifyWith(cred, WithoutPinnedDidKey(), WithKeyResolver(resolver), WithoutReplayStore()); !ok || err != nil {
 		t.Fatalf("did:web leaf through the resolver: %v %v", ok, err)
 	}
-	if ok, _, err := VerifyWith(cred, WithoutReplayStore()); ok || !errors.Is(err, ErrNoVerificationKey) {
+	if ok, _, err := VerifyWith(cred, WithoutPinnedDidKey(), WithoutReplayStore()); ok || !errors.Is(err, ErrNoVerificationKey) {
 		t.Fatalf("no key source: ok=%v err=%v", ok, err)
 	}
 	dk := didKeySigner(t)
 	dkCred, _ := dk.Sign(SignOptions{Intent: validIntent()})
 	other := didKeySigner(t)
 	wrong := func(string) (ed25519.PublicKey, error) { return other.PublicKeyEd25519(), nil }
-	if ok, _, _ := VerifyWith(dkCred, WithKeyResolver(wrong), WithoutReplayStore()); ok {
+	if ok, _, _ := VerifyWith(dkCred, WithoutPinnedDidKey(), WithKeyResolver(wrong), WithoutReplayStore()); ok {
 		t.Fatal("a resolver key that is not the did:key's own verified")
 	}
 	right := func(string) (ed25519.PublicKey, error) { return dk.PublicKeyEd25519(), nil }
-	if ok, _, err := VerifyWith(dkCred, WithKeyResolver(right), WithoutReplayStore()); !ok || err != nil {
+	if ok, _, err := VerifyWith(dkCred, WithoutPinnedDidKey(), WithKeyResolver(right), WithoutReplayStore()); !ok || err != nil {
 		t.Fatalf("the did:key's own key from the resolver: %v %v", ok, err)
 	}
 }

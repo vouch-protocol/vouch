@@ -27,26 +27,17 @@ from __future__ import annotations
 
 import base64
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
-from cryptography.exceptions import InvalidSignature
-from cryptography.hazmat.primitives.asymmetric.ed25519 import (
-    Ed25519PrivateKey,
-    Ed25519PublicKey,
-)
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from vouch.crypto import multikey
 from vouch.crypto.jcs import canonicalize
 from vouch.profiles.robotics._signing import attach_proof
-from vouch.profiles.robotics._verify import (
-    WINDOW_FROM_REQUIRED,
-    raw_key_bytes,
-    resolve_issuer_key,
-    verify_robotics_credential,
-)
+from vouch.profiles.robotics import _core
+from vouch.profiles.robotics._verify import raw_key_bytes
 from vouch._lifetime import check_valid_seconds
 
 VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
@@ -126,13 +117,6 @@ def _mb64(b: bytes) -> str:
     return "u" + base64.urlsafe_b64encode(b).rstrip(b"=").decode("ascii")
 
 
-def _unmb64(s: str) -> bytes:
-    if not s.startswith("u"):
-        raise RoboticsError("expected multibase 'u' prefix")
-    payload = s[1:]
-    return base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4))
-
-
 def mint_robot_identity(
     robot_signer: Any,
     root: HardwareRootOfTrust,
@@ -158,34 +142,27 @@ def mint_robot_identity(
     attestation = root.sign(_binding_bytes(robot_did, robot_key_mb))
 
     issued = (valid_from or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    subject: Dict[str, Any] = {
-        "id": robot_did,
+    params: Dict[str, Any] = {
+        "robotDid": robot_did,
         "make": make,
         "model": model,
         "serial": serial,
-        "hardwareRoot": {
-            "kind": root.kind,
-            "publicKeyMultibase": root.public_key_multibase(),
-            "attestation": _mb64(attestation),
-        },
-        "lifecycle": lifecycle
-        or [
-            {"event": "commissioned", "timestamp": _iso(issued)},
-        ],
-    }
-    if owner is not None:
-        subject["owner"] = owner
-
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "type": ["VerifiableCredential", ROBOT_IDENTITY_TYPE],
-        "issuer": robot_did,
+        "owner": owner,
+        "rootKind": root.kind,
+        "rootPublicMultibase": root.public_key_multibase(),
+        "attestation": _mb64(attestation),
+        "lifecycle": lifecycle or None,
         "validFrom": _iso(issued),
-        "credentialSubject": subject,
     }
     if valid_seconds is not None:
-        credential["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
-    return attach_proof(credential, robot_signer, created=created)
+        params["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
+    credential = _core.call(
+        "mint_robot_identity", {"robotSeed": _core.seed_of(robot_signer), "params": params}
+    )
+    if created is not None:
+        credential.pop("proof", None)
+        attach_proof(credential, robot_signer, created=created)
+    return credential
 
 
 def verify_robot_identity(
@@ -216,47 +193,27 @@ def verify_robot_identity(
     Returns:
         (ok, credentialSubject).
     """
-    res = verify_robotics_credential(
-        credential,
-        robot_public_key,
-        ROBOT_IDENTITY_TYPE,
-        now=now,
-        window=WINDOW_FROM_REQUIRED,
-        issuer_did=robot_did,
-    )
-    if not res.ok:
+    key = _core.issuer_key(credential, robot_public_key, issuer_did=robot_did)
+    if key is None:
         return False, None
-    subject = res.subject
-    if subject.get("id") != res.issuer:
-        return False, None
-    resolved, _ = resolve_issuer_key(res.issuer, robot_public_key, issuer_did=res.issuer)
-    if resolved is None:
-        return False, None
-
-    hw = subject.get("hardwareRoot")
-    if not isinstance(hw, dict):
-        return False, None
-    hw_mb = hw.get("publicKeyMultibase")
-    attestation = hw.get("attestation")
-    if not isinstance(hw_mb, str) or not isinstance(attestation, str):
-        return False, None
+    pin = None
     if hardware_root_key is not None:
         pinned = raw_key_bytes(hardware_root_key)
-        if pinned is None or pinned != raw_key_bytes(hw_mb):
+        if pinned is None:
             return False, None
-
-    try:
-        alg, hw_raw = multikey.decode(hw_mb)
-        if alg != "Ed25519":
-            return False, None
-        hw_pub = Ed25519PublicKey.from_public_bytes(hw_raw)
-        robot_raw = resolved.public_bytes(Encoding.Raw, PublicFormat.Raw)
-        robot_key_mb = multikey.encode_ed25519_public(robot_raw)
-        binding = _binding_bytes(res.issuer, robot_key_mb)
-        hw_pub.verify(_unmb64(attestation), binding)
-    except (InvalidSignature, RoboticsError, ValueError, TypeError):
+        pin = multikey.encode_ed25519_public(pinned)
+    subject = _core.check(
+        "verify_robot_identity",
+        {
+            "credential": credential,
+            "robotPub": key[0],
+            "issuerDid": key[1],
+            "hardwareRootMb": pin,
+        },
+        now,
+    )
+    if not isinstance(subject, dict):
         return False, None
-
     return True, subject
 
 

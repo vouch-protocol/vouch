@@ -1,6 +1,6 @@
 # Disconnected-Edge Trust (including space)
 
-Vouch makes trust decisions locally, with no live connection to a home server.
+Vouch Protocol makes trust decisions locally, with no live connection to a home server.
 That is what lets it work at the disconnected edge: in orbit, on the lunar
 surface, deep underground, under water, or anywhere a round trip to an
 Earth-based registry is impossible or too slow to be part of a real-time
@@ -27,18 +27,18 @@ consequence of the action.
 | Maritime | vessels mid-ocean, autonomous shipping, offshore rigs | intermittent, expensive satcom |
 | Grid / industrial | substations, pipeline SCADA, field agriculture robots | air-gapped by design or no cell coverage |
 
-The same Vouch code serves all of these; only the physical link and the contact
+The same Vouch Protocol code serves all of these; only the physical link and the contact
 cadence change.
 
 ## Why offline verification is possible
 
-A Vouch credential is a self-contained `eddsa-jcs-2022` Verifiable Credential.
+A Vouch Protocol credential is a self-contained `eddsa-jcs-2022` Verifiable Credential.
 Verifying it needs the issuer's public key, not a live network call. Two nodes
 that hold each other's trust anchors can therefore authenticate and exchange
 authority with no connection home.
 
 **One honest caveat:** offline trust is *enabled* by distributing trust anchors
-during a contact window, not by removing that step. Vouch makes the offline
+during a contact window, not by removing that step. Vouch Protocol makes the offline
 exchange sound and makes staleness explicit; it does not pretend a node can trust
 a peer it has never had any prior root for. "Spontaneous discovery with no prior
 configuration" is a myth: the trust anchors are the configuration, and they must
@@ -68,7 +68,7 @@ problem. A disconnected verifier holds a status-list snapshot synced at last
 contact, so a credential revoked after that sync still looks valid to it.
 `verify_status` honestly answers only "revoked per the snapshot I hold."
 
-Vouch closes this with **bounded-staleness revocation**: the verifier uses its own clock (`now=`, which every disconnected-edge verifier takes) and weighs the
+Vouch Protocol closes this with **bounded-staleness revocation**: the verifier uses its own clock (`now=`, which every disconnected-edge verifier takes) and weighs the
 age of its last-synced snapshot against the consequence of the action, and fails
 closed when the view is too old.
 

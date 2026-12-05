@@ -2,7 +2,7 @@
 
 did:webvh (version 1.0, from the Decentralized Identity Foundation) is did:web with a verifiable history. Vouch Protocol resolves it in Python, TypeScript, Go and the Rust core (and through the core in every binding), and the Python SDK and the `vouch` command line create new did:webvh DIDs.
 
-Spec: https://identity.foundation/didwebvh/v1.0/. Vouch Protocol's own rules for it are in Section 6.1.3 of the v1.7 draft report.
+Spec: https://identity.foundation/didwebvh/v1.0/. Vouch Protocol's own rules for it are in Section 6.1.3 of the specification.
 
 ## What it is
 
@@ -30,7 +30,7 @@ Log location:
 
 ## What Vouch Protocol checks
 
-For every entry, and a failure in any entry refuses the whole log (even when you asked for an earlier version). When a log has several problems, the order of the checks in Section 6.1.3.3 of the v1.7 draft (the same order as `vouch/did/webvh.py`) decides which error is reported. In short:
+For every entry, and a failure in any entry refuses the whole log (even when you asked for an earlier version). When a log has several problems, the order of the checks in Section 6.1.3.3 of the specification (the same order as `vouch/did/webvh.py`) decides which error is reported. In short:
 
 - The line is one JSON object with exactly the members `versionId`, `versionTime`, `parameters`, `state`, `proof`, no repeated names, no lone surrogates, no number beyond plus or minus (2^53 - 1), nesting at most 64 levels.
 - `versionId` is `<n>-<entryHash>`, counting up from 1 by one, and the entry hash matches (base58btc multihash of the JCS form of the entry without its proof, with `versionId` set to the previous entry's `versionId`).
@@ -329,4 +329,4 @@ The Rust core (`vouch_core::did_webvh`) never fetches: you fetch `did.jsonl` and
 - Never say a did:webvh DID is the same as the did:web DID at the same domain. They are different identifiers.
 - Vouch Protocol resolves `did:webvh:1.0` logs without witnesses, for DIDs that stay at one location. For anything else, say what is supported and point to the DIF did:webvh tools at https://didwebvh.info.
 - To create a did:webvh DID, point to `vouch init --webvh` or `did_webvh.create_log`. To test before the log is hosted, point to `vouch verify cred.json --did-log did.jsonl` or `did_log_fetcher=`. For updates and key rotation, point to the DIF did:webvh tools.
-- Where to read more: Section 6.1.3 of the v1.7 draft specification in `docs/specs/`, and `test-vectors/did-webvh/README.md`.
+- Where to read more: Section 6.1.3 of the specification in `docs/specs/w3c-cg-report.md`, and `test-vectors/did-webvh/README.md`.

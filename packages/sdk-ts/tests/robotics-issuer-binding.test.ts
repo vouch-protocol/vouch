@@ -25,7 +25,7 @@ import { buildDelegationLease, leasePermits, verifyDelegationLease, verifyLeaseC
 import { isLive, MotionCollector, validateMotionDigest } from '../src/robotics/liveness';
 import { PerceptionLog, buildPerceptionAttestation, hashFrame, verifyPerceptionSegment } from '../src/robotics/perception';
 import { buildWearAttestation, verifyWearAttestation, attenuateForWear } from '../src/robotics/wear';
-import { anyDid, collectVerified, inputTooLarge, keyFor, strictInt, verifyRoboticsCredential } from '../src/robotics/verify';
+import { anyDid, collectVerified, keyFor, strictInt, verifyRoboticsCredential } from '../src/robotics/verify';
 
 const NOW = new Date('2026-01-01T00:30:00Z');
 
@@ -62,7 +62,6 @@ describe('issuer binding', () => {
       deep.x = next;
       deep = next;
     }
-    expect(inputTooLarge(root)).toBe('input nests more than 128 levels');
     expect(verifyRoboticsCredential({ type: 'X', issuer: 'did:web:a', credentialSubject: root }, null, null).ok).toBe(false);
     expect(verifyRoboticsCredential('not an object', null, null).ok).toBe(false);
     expect(strictInt(true)).toBeNull();
@@ -205,13 +204,13 @@ describe('edge replay rules', () => {
     const dm = await dtn.buildConditionalRevocation(node.signer, { targetCredentialId: 'urn:cred:1', subjectDid: 'did:web:r.example.com', deadlineEpoch: 10 });
     const dmSub = dtn.verifyConditionalRevocation(dm, node.keys, NOW)!;
     const renewal = await dtn.buildRevocationRenewal(node.signer, { targetCredentialId: 'urn:cred:1', subjectDid: 'did:web:r.example.com', renewalEpoch: 12 });
-    // Only pairs collectVerified made count; a hand-built pair is ignored.
-    const forged = [{ issuer: node.did, subject: renewal.credentialSubject as Record<string, unknown> }];
-    expect(dtn.conditionalRevocationActive(dmSub, { currentEpoch: 15, authorityDid: node.did, verifiedRenewals: forged })).toBe(true);
-    const pairs = collectVerified([renewal], node.keys, dtn.REVOCATION_RENEWAL_TYPE, NOW);
-    expect(dtn.conditionalRevocationActive(dmSub, { currentEpoch: 15, authorityDid: node.did, verifiedRenewals: pairs })).toBe(false);
-    expect(dtn.conditionalRevocationActive(dmSub, { currentEpoch: 15, authorityDid: 'did:web:x', verifiedRenewals: pairs })).toBe(true);
-    expect(() => dtn.conditionalRevocationActive(dmSub, { currentEpoch: 15, verifiedRenewals: pairs })).toThrow();
+    // Only renewals the core verified count; an unsigned copy is ignored.
+    const { proof: _proof, ...unsigned } = renewal;
+    const renewOpts = { currentEpoch: 15, authorityKeys: node.keys, now: NOW };
+    expect(dtn.conditionalRevocationActive(dmSub, { ...renewOpts, authorityDid: node.did, renewals: [unsigned] })).toBe(true);
+    expect(dtn.conditionalRevocationActive(dmSub, { ...renewOpts, authorityDid: node.did, renewals: [renewal] })).toBe(false);
+    expect(dtn.conditionalRevocationActive(dmSub, { ...renewOpts, authorityDid: 'did:web:x', renewals: [renewal] })).toBe(true);
+    expect(() => dtn.conditionalRevocationActive(dmSub, { ...renewOpts, renewals: [renewal] })).toThrow();
   });
 });
 

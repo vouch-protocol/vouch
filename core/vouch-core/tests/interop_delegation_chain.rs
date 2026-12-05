@@ -276,14 +276,6 @@ fn post_quantum_grant_cases_match_reference() {
             30,
             &opts,
         );
-        // The earlier composite proof is no longer accepted anywhere (the
-        // post-quantum profile is the proof set only), so a composite grant
-        // is refused even with its ML-DSA-44 key known. Languages still on
-        // the earlier rule read the vector's own answer.
-        let expected = match name {
-            "composite_grant_ml_key_known" => Some("delegation_signature_invalid"),
-            _ => case["expected"].as_str(),
-        };
-        assert_eq!(got.as_deref(), expected, "case {name}");
+        assert_eq!(got.as_deref(), case["expected"].as_str(), "case {name}");
     }
 }

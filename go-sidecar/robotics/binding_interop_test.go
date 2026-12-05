@@ -86,10 +86,19 @@ func runBindingCase(t *testing.T, c map[string]any) map[string]any {
 	if !ok {
 		t.Fatalf("bad now %q", nowStr)
 	}
-	// trustedIssuers (when present) is the member set handed to CollectVerified.
+	// trustedIssuers (when present) is the member set the core verifies the
+	// predicates' credentials against.
 	trusted := bindingTrusted(c["trustedIssuers"])
-	pairs := func(list any, keys map[string]ed25519.PublicKey, typ, role string) []VerifiedPair {
-		return CollectVerified(bindingList(list), KeyMap(keys), typ, now, WindowIfPresent, role, trusted)
+	// The vector's cases collect with no member set when trustedIssuers is
+	// absent (Python's collect_verified with trusted=None). With no keys
+	// either, that is an empty set here; the core's own fallback to the
+	// predicate's member list would otherwise apply.
+	evidence := func(list any, keys map[string]ed25519.PublicKey) Evidence {
+		set := trusted
+		if set == nil && len(keys) == 0 {
+			set = map[string]bool{}
+		}
+		return Evidence{Credentials: bindingList(list), Keys: KeyMap(keys), TrustedIssuers: set, Now: now}
 	}
 	switch c["kind"] {
 	case "credential":
@@ -110,17 +119,13 @@ func runBindingCase(t *testing.T, c map[string]any) map[string]any {
 		return map[string]any{"ok": false, "issuer": nil}
 	case "quarantine":
 		keys := bindingKeyMap(t, c["keys"])
-		p := pairs(c["credentials"], keys, DistressType, "observer")
+		p := evidence(c["credentials"], keys)
 		members := map[string]bool{}
 		for _, m := range c["members"].([]any) {
 			members[m.(string)] = true
 		}
 		w := c["window"].([]any)
-		var dedupe map[string]ed25519.PublicKey
-		if c["dedupeByKey"].(bool) {
-			dedupe = keys
-		}
-		q, err := IsQuarantined(p, c["targetDid"].(string), int(c["threshold"].(float64)), members, [2]int64{i64(w[0]), i64(w[1])}, dedupe)
+		q, err := IsQuarantined(p, c["targetDid"].(string), int(c["threshold"].(float64)), members, [2]int64{i64(w[0]), i64(w[1])}, c["dedupeByKey"].(bool))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -152,14 +157,14 @@ func runBindingCase(t *testing.T, c map[string]any) map[string]any {
 		})
 		return map[string]any{"confirmed": ok}
 	case "perception_cross_check":
-		p := pairs(c["claims"], bindingKeyMap(t, c["keys"]), PerceptionClaimType, "id")
+		p := evidence(c["claims"], bindingKeyMap(t, c["keys"]))
 		corr, flag, err := CrossCheckPerception(p, c["tolerance"].(float64), int(c["threshold"].(float64)), "", "")
 		if err != nil {
 			t.Fatal(err)
 		}
 		return map[string]any{"corroborated": corr, "flagged": flag}
 	case "location":
-		p := pairs(c["observations"], bindingKeyMap(t, c["keys"]), RangeObservationType, "observer")
+		p := evidence(c["observations"], bindingKeyMap(t, c["keys"]))
 		pos := v3(c["claimedPosition"])
 		target, _ := c["targetDid"].(string)
 		tol := c["toleranceM"].(float64)
@@ -170,7 +175,7 @@ func runBindingCase(t *testing.T, c map[string]any) map[string]any {
 		count, _ := CountConsistent(p, pos, tol, target)
 		return map[string]any{"confirmed": confirmed, "count": count}
 	case "bundle_custody":
-		p := pairs(c["transfers"], bindingKeyMap(t, c["keys"]), CustodyTransferType, "")
+		p := evidence(c["transfers"], bindingKeyMap(t, c["keys"]))
 		return map[string]any{"ok": CustodyChainOk(p, c["bundleId"].(string), c["originator"].(string))}
 	case "physical_quorum":
 		keys := map[string]any{}

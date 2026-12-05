@@ -6,20 +6,36 @@ The Go side of Vouch Protocol. It holds three things:
 - `signer/`: the Go signer and verifier (credentials, Data Integrity proofs, delegation, status lists, did:webvh, authority state, identity chains).
 - `robotics/`: the robotics profile in Go, byte-compatible with the Python, TypeScript and Rust implementations through the shared vectors in `test-vectors/robotics/`.
 
-`attenuation/` holds the narrowing rules for delegation, and `internal/policy` reads the policy file with the same checks and the same messages as the Python and TypeScript readers.
+**Reference:** the sidecar's routes are in the [sidecar HTTP API reference](https://vouch-protocol.org/reference/sidecar/) (and in [openapi.json](openapi.json), an OpenAPI 3.1 document generated from the route table), its flags on the [command-line page](https://vouch-protocol.org/reference/cli/#cmd-sidecar), and the Go packages on [pkg.go.dev](https://pkg.go.dev/github.com/vouch-protocol/vouch/go-sidecar).
+
+`attenuation/` holds the narrowing rules for delegation, and `policy` reads the policy file with the same checks and the same messages as the Python and TypeScript readers.
+
+The protocol rules themselves (the verifier's decision, issuance, delegation and grant chains, the narrowing rules, trusted roots, authority state, heartbeat lineage, the fleet check, JCS and FROST) run in the Rust core (`core/vouch-core`), the same code every other SDK calls. Go reaches it through cgo and the core's C ABI (`internal/core`). Go keeps the host's jobs: the HTTP server, keys, fetching, the replay store and the Go API.
+
+## Build
+
+The module links the Rust core as a static library, so a build needs a C compiler (cgo is on) and Rust:
+
+```bash
+bash build-native.sh        # builds core/uniffi and puts lib/libvouch_core_uniffi.a and lib/vouch_core.h here
+go build ./cmd/vouch-sidecar
+```
+
+Run `build-native.sh` again after the core changes. To build for another platform, set `CARGO_BUILD_TARGET` to the Rust target and build Go with the matching `CC`, `GOOS` and `GOARCH`.
 
 ## The signing sidecar
 
 The sidecar holds the agent's signing key in its own process, so the model that asks for signatures never has the key. The agent asks it over HTTP on localhost, and the sidecar signs only what the policy's rules allow for its own DID.
 
-Get the binary with one of:
+Get the binary one of these ways:
 
-```bash
-go install github.com/vouch-protocol/vouch/go-sidecar/cmd/vouch-sidecar@latest
-docker run ghcr.io/vouch-protocol/sidecar:latest        # the container image
-```
+- Download it from a `sidecar-v*` release at https://github.com/vouch-protocol/vouch/releases. Each release has `vouch-sidecar-linux-amd64`, `vouch-sidecar-linux-arm64`, `vouch-sidecar-darwin-amd64`, `vouch-sidecar-darwin-arm64` and `vouch-sidecar-windows-amd64.exe`, a `SHA256SUMS` file to check them against (`sha256sum --check --ignore-missing SHA256SUMS`), and a build provenance attestation for each.
+- Run the container image: `docker run ghcr.io/vouch-protocol/sidecar:latest`.
+- Build it from this folder (see Build above).
 
-or build it from this folder (`go build ./cmd/vouch-sidecar`). `vouch sidecar` (Python) and `vouch-sidecar-ts` (the TypeScript SDK) are launchers: they find this binary and run it with the flags you give. They look at `VOUCH_SIDECAR_BIN` first, then `vouch-sidecar` on the PATH, then where `go install` puts it.
+`go install ...@latest` cannot build it, because the module download has no Rust core to link. `vouch sidecar` (Python) and `vouch-sidecar-ts` (the TypeScript SDK) are launchers: they find this binary and run it with the flags you give. They look at `VOUCH_SIDECAR_BIN` first, then `vouch-sidecar` on the PATH. When `vouch sidecar` finds none, it downloads the release binary for the platform it runs on, checks it against the SHA-256 hash the package pins for that release and against `SHA256SUMS` before making it executable, and keeps it in `~/.vouch/bin`. A kept binary is hashed again before each run. A binary that does not match is deleted and never run.
+
+The release binaries are built by `.github/workflows/publish-sidecar-binaries.yml` on a `sidecar-v*` tag, each on a runner for its platform: the core is built as a static library for that target, then linked in with cgo. The Linux binaries are built on Ubuntu 22.04 and need glibc 2.35 or later.
 
 ### Run it
 
@@ -63,8 +79,7 @@ The sidecar refuses to start when the rules have nothing for its own DID, unless
 | `--port` | `VOUCH_SIDECAR_PORT` | Port (default 8877) |
 | | `VOUCH_SIDECAR_TOKEN` | The bearer token callers send. Required on any address but loopback |
 | | `VOUCH_KEY_PASSPHRASE` | Opens a passphrase-locked identity |
-| `--kms`, `--dev` | | Shorthands for `--key kms:...` and `--key ephemeral` |
-| `--otel-endpoint` | | An OpenTelemetry collector for traces |
+| `--otel-endpoint` | | An OpenTelemetry collector for traces. Each signing request's span carries `vouch.operation` and `vouch.decision` |
 | `--verbose` | | Log every request |
 
 With no key the sidecar does not start, and it never makes up a lasting one. A removed setting that is still set (`VOUCH_PRIVATE_KEY`, `VOUCH_ED25519_SEED`, `VOUCH_KEYSTORE`, `VOUCH_SIDECAR_KMS` and the others) stops the start, by name, with what replaces it. Flags that moved into the policy (`--allowlist`, `--default-validity`, `--max-validity`, `--hybrid`, `--consent`, `--allow-origin`) are no longer flags.
@@ -98,7 +113,13 @@ With `network.allowedOrigins` set, a request with any other `Origin` header is a
 
 ### Container
 
-The image holds one static binary and runs as a non-root user. Mount the identity folder and the policy read-only:
+The image holds one binary on the distroless C runtime image and runs as a non-root user. Build it from the repository root (the build compiles the Rust core first):
+
+```bash
+docker build -f go-sidecar/Dockerfile -t vouch-sidecar .
+```
+
+Mount the identity folder and the policy read-only:
 
 ```bash
 docker run --rm -p 127.0.0.1:8877:8877 \
@@ -111,9 +132,20 @@ docker run --rm -p 127.0.0.1:8877:8877 \
 
 Inside a container the sidecar listens on all addresses for the port mapping to reach it, so it needs `VOUCH_SIDECAR_TOKEN`. In a Kubernetes pod, where the agent shares localhost with the sidecar, leave `--host` and the token out.
 
+## Use it as a Go module
+
+The module carries more than the sidecar:
+
+- `signer`: sign and verify credentials on the Rust core. A verifier given no key source accepts a did:key issuer only once it is named (`WithPublicKey`, `WithKeyResolver`, `WithTrustedRootKeys` or `WithTrustedRoots`); `WithoutPinnedDidKey()` is for a host that decides issuer trust itself. `WithRequireSuites` names the proofs a credential must carry, and `WithSLHDSA128PublicKey` / `WithSLHDSA128KeyResolver` supply SLH-DSA keys.
+- `policy`: the policy file loader (`policy.Load`), with every section the other SDKs read, including `credential.requireSuites` and the `robotics` limits.
+- `signer.Guard` (`p.Guard()` from a loaded policy, or `signer.NewGuard`): decides one call with the same steps and refusal words as the Python and TypeScript guards.
+- `robotics`: the robotics profile on the core, with `VerifyLogStream` and `CheckNoForkStream` for long logs.
+- `spiffe`: the SPIFFE bridge, built on go-spiffe. `IssueBinding` signs an agent's binding to the SPIFFE ID of its workload, `NewBindings` loads the bindings a server accepts, `PeerID` reads the mTLS peer's SPIFFE ID, and `signer.WithGuardPeerCheck` makes the guard refuse a call from any other workload. A binding made here is byte for byte the one the Python SDK makes. See [docs/spiffe-bridge.md](../docs/spiffe-bridge.md).
+
 ## Test
 
 ```bash
+bash build-native.sh
 go vet ./...
 go test ./...
 ```

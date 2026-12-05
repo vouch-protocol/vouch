@@ -35,11 +35,16 @@ credential = client.sign(
 print("Received credential from:")
 print(f"   {credential['issuer']}")
 
-# A did:key issuer carries its own public key, so nothing else is needed.
+# A did:key issuer carries its own public key, but anyone can make one, so a
+# verifier names the did:key issuers it trusts: here in trusted_roots (or pass
+# the issuer's key, below). An issuer nobody named is refused.
 # verify returns an (is_valid, passport) pair. A credential is accepted once
 # per verifier (replay protection), so each check below uses a fresh credential
 # or a fresh verifier.
-is_valid, passport = vouch.verify(credential)
+unnamed = vouch.verify(credential, replay_store=False)
+print(f"\nWithout naming the issuer: valid {unnamed.valid} ({unnamed.reason})")
+
+is_valid, passport = vouch.verify(credential, trusted_roots=[client.did])
 
 print("\nVerification Result:")
 print(f"   Valid: {is_valid}")
@@ -71,8 +76,8 @@ print("\nAccess Control Pattern:")
 
 
 def verify_and_authorize(credential: dict, allowed_dids: list) -> dict:
-    """Verify a credential and check that the agent is on the allowlist."""
-    is_valid, passport = vouch.verify(credential)
+    """Verify a credential from an agent on the allowlist."""
+    is_valid, passport = vouch.verify(credential, trusted_roots=allowed_dids)
 
     if not is_valid or not passport:
         return {"allowed": False, "error": "Invalid credential"}
@@ -118,11 +123,11 @@ tampered = copy.deepcopy(
     )
 )
 tampered["credentialSubject"]["intent"]["resource"] = "https://attacker.example.com/transfer"
-outcome = vouch.verify(tampered)
+outcome = vouch.verify(tampered, trusted_roots=[client.did])
 print(f"   Tampered credential valid: {outcome[0]} (reason: {outcome.reason})")
 
 # Replay: the same credential a second time.
-outcome = vouch.verify(credential)
+outcome = vouch.verify(credential, trusted_roots=[client.did])
 print(f"   Same credential again valid: {outcome[0]} (reason: {outcome.reason})")
 
 print("""

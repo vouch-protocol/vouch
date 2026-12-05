@@ -1,0 +1,37 @@
+{
+  "description": "A VouchSpiffeBinding issued from these inputs; every SDK must produce it byte for byte.",
+  "ed25519Seed": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+  "did": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+  "verificationMethod": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd#key-1",
+  "now": "2026-12-01T12:00:00Z",
+  "lifetimeSeconds": 86400,
+  "credentialId": "urn:uuid:5f0c6f5e-8d2a-4f7e-9a51-0b6f2c1d7e42",
+  "spiffeId": "spiffe://example.org/ns/prod/sa/agent",
+  "binding": {
+    "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+    ],
+    "type": [
+      "VerifiableCredential",
+      "VouchSpiffeBinding"
+    ],
+    "id": "urn:uuid:5f0c6f5e-8d2a-4f7e-9a51-0b6f2c1d7e42",
+    "issuer": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+    "validFrom": "2026-12-01T12:00:00Z",
+    "validUntil": "2026-12-02T12:00:00Z",
+    "credentialSubject": {
+      "id": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd",
+      "spiffeId": "spiffe://example.org/ns/prod/sa/agent",
+      "trustDomain": "example.org"
+    },
+    "proof": {
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-12-01T12:00:00Z",
+      "verificationMethod": "did:key:z6MkehRgf7yJbgaGfYsdoAsKdBPE3dj2CYhowQdcjqSJgvVd#key-1",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z3YKwsZA4osWbH3XyyQ8Mry8HrNBmsUTKPr9jBTmB8jK98bEJUpyhm7TDdjNXDEAhmYREGzoeNnmubJBY7pwYXh2N"
+    }
+  }
+}

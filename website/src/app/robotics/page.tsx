@@ -195,7 +195,7 @@ export default function RoboticsPage() {
                 <div className="container-wide py-16">
                     <div className="section-heading mb-8">
                         <span className="num">§ II</span>
-                        <h2>Two worked accountability flows</h2>
+                        <h2>Worked accountability flows</h2>
                     </div>
                     <div className="grid md:grid-cols-2 gap-10">
                         <div className="border-t-2 border-ink pt-5">
@@ -234,6 +234,23 @@ export default function RoboticsPage() {
                             </p>
                             <span className="font-mono text-burgundy text-[0.72rem] tracking-wider">
                                 examples/robotics_vla_accountability_loop.py
+                            </span>
+                        </div>
+                        <div className="border-t-2 border-ink pt-5">
+                            <h3 className="font-serif font-semibold text-[1.3rem] tracking-tight mb-3">
+                                ROS 2 action gate
+                            </h3>
+                            <p className="text-ink-soft leading-relaxed mb-4">
+                                The same loop as a ready-made ROS 2 node for Jazzy and Humble. It sits
+                                between the planner and the actuators and lets an action through only
+                                when a planner the robot trusts signed it, or a planner holding an
+                                operator&apos;s grant, and when it fits the robot&apos;s limits. A grant
+                                can only narrow what the robot may do. Every decision goes into the black
+                                box, and actuators get only the fields the gate checked. It also runs on a
+                                Raspberry Pi, 64-bit or 32-bit.
+                            </p>
+                            <span className="font-mono text-burgundy text-[0.72rem] tracking-wider">
+                                integrations/ros2
                             </span>
                         </div>
                     </div>

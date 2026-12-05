@@ -13,21 +13,23 @@
  * trigger it.
  */
 
-import * as crypto from 'crypto';
-
-import { canonicalize } from '../jcs';
 import type { Signer } from '../signer';
-import { VC_CONTEXT_V2, VOUCH_CONTEXT_V1 } from '../vc';
+
+import { coreMessage, type RoboticsLimitsSource } from '../core';
 
 import {
-  type Keys,
-  inputTooLarge,
-  selfAttested,
-  strictInt,
-  verifyBound,
-  verifyRoboticsCredential,
-} from './verify';
-import { lifetimeMs } from '../lifetime';
+  b64,
+  defined,
+  isoSeconds,
+  keyArgs,
+  nowArg,
+  rcall,
+  rverify,
+  signedBuild,
+  untilOf,
+  wrapAs,
+} from './core-bridge';
+import { type Keys, issuerSet } from './verify';
 
 export const KILLSWITCH_TYPE = 'KillSwitchCredential';
 /**
@@ -46,40 +48,24 @@ export const GENESIS_PREV_HASH = 'u' + Buffer.alloc(32).toString('base64url');
 
 export class BlackBoxError extends Error {}
 
-function mb64(b: Uint8Array): string {
-  return 'u' + Buffer.from(b).toString('base64url');
-}
-
-function unmb64(s: string): Buffer {
-  if (!s.startsWith('u')) throw new BlackBoxError("expected multibase 'u' prefix");
-  return Buffer.from(s.slice(1), 'base64url');
-}
-
 function iso(d: Date): string {
   return d.toISOString().replace(/\.\d{3}Z$/, 'Z');
 }
 
-/**
- * Hash of an entry body, excluding any existing `entryHash` field:
- * "u" + base64url-nopad(sha256(JCS(body without entryHash))). Shared by the
- * black-box chain and the safety-record ledger so both verify the same way.
- */
-export function entryHash(body: Record<string, unknown>): string {
-  const clean: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(body)) if (k !== 'entryHash') clean[k] = v;
-  return mb64(crypto.createHash('sha256').update(canonicalize(clean)).digest());
-}
-
-/** The entry header bound into AES-GCM: JCS of every field but the ciphertext and the entry hash. */
-function entryAad(entry: Record<string, unknown>): Buffer {
-  const header: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(entry)) {
-    if (k !== 'ciphertext' && k !== 'entryHash') header[k] = v;
+/** A core call whose refusal is a BlackBoxError. */
+function bb<T>(name: string, request: Record<string, unknown>): T {
+  try {
+    return rcall<T>(name, request);
+  } catch (e) {
+    throw new BlackBoxError(coreMessage(e));
   }
-  return Buffer.from(canonicalize(header));
 }
 
-/** Append-only, encrypted, hash-linked event log. `key` is 32 bytes (AES-256). */
+/**
+ * Append-only, encrypted, hash-chained black-box log. Each entry's payload is
+ * sealed with AES-256-GCM under the log key; the core builds, seals and
+ * chains every entry. This class keeps the log and its head.
+ */
 export class BlackBoxLog {
   readonly genesisPrevHash: string;
   private key: Buffer;
@@ -98,21 +84,14 @@ export class BlackBoxLog {
     payload: Record<string, unknown>,
     opts: { timestamp?: string } = {}
   ): Record<string, unknown> {
-    const nonce = crypto.randomBytes(12);
-    const plaintext = Buffer.from(canonicalize(payload));
-    const body: Record<string, unknown> = {
-      version: BLACKBOX_VERSION,
+    const body = bb<Record<string, unknown>>('blackbox_append_entry', {
+      key: b64(this.key),
       seq: this._entries.length,
-      timestamp: opts.timestamp ?? iso(new Date()),
       event,
+      payload,
+      timestamp: opts.timestamp ?? iso(new Date()),
       prevHash: this._head,
-    };
-    const cipher = crypto.createCipheriv('aes-256-gcm', this.key, nonce);
-    cipher.setAAD(entryAad(body));
-    const ct = Buffer.concat([cipher.update(plaintext), cipher.final()]);
-    const tag = cipher.getAuthTag();
-    body.ciphertext = mb64(Buffer.concat([nonce, ct, tag]));
-    body.entryHash = entryHash(body);
+    });
     this._entries.push(body);
     this._head = body.entryHash as string;
     return body;
@@ -135,122 +114,104 @@ export class BlackBoxLog {
   }
 }
 
-/**
- * Decrypt a black-box entry payload. A version 1.1 entry opens with its header
- * as associated data, so a changed label, time, sequence number or link fails
- * to decrypt; a 1.0 entry was written before the header was bound and opens
- * without it. Returns the original payload object.
- */
+/** Decrypt one entry's payload (the core checks the version, header and tag). */
 export function openEntry(entry: Record<string, any>, key: Uint8Array): Record<string, unknown> {
-  if (!entry || typeof entry !== 'object' || typeof entry.ciphertext !== 'string') {
-    throw new BlackBoxError('entry has no ciphertext');
-  }
-  let aad: Buffer | null;
-  if (entry.version === BLACKBOX_VERSION) aad = entryAad(entry);
-  else if (entry.version === BLACKBOX_LEGACY_VERSION) aad = null;
-  else throw new BlackBoxError(`unsupported black-box entry version ${JSON.stringify(entry.version)}`);
-  const blob = unmb64(entry.ciphertext);
-  if (blob.length < 12 + 16) throw new BlackBoxError('ciphertext too short');
-  const nonce = blob.subarray(0, 12);
-  const ct = blob.subarray(12, blob.length - 16);
-  const tag = blob.subarray(blob.length - 16);
-  try {
-    const decipher = crypto.createDecipheriv('aes-256-gcm', Buffer.from(key), nonce);
-    if (aad !== null) decipher.setAAD(aad);
-    decipher.setAuthTag(tag);
-    const pt = Buffer.concat([decipher.update(ct), decipher.final()]);
-    return JSON.parse(pt.toString('utf8'));
-  } catch (e) {
-    throw new BlackBoxError(`decryption failed: ${(e as Error).message}`);
-  }
+  return bb<Record<string, unknown>>('blackbox_open_entry', { entry, key: b64(key) });
 }
 
-/** Verify the hash chain over (encrypted) entries. Tamper-evident without the key. */
+function chainResult(r: { ok: boolean; reason?: string | null }): { ok: boolean; reason?: string } {
+  return r.ok ? { ok: true } : { ok: false, reason: r.reason ?? undefined };
+}
+
+/** Verify a black-box log's hash chain (the rules run in the core). */
 export function verifyBlackboxChain(
   entries: Array<Record<string, any>>,
-  genesisPrevHash: string = GENESIS_PREV_HASH
+  genesisPrevHash: string = GENESIS_PREV_HASH,
+  opts: { limits?: RoboticsLimitsSource } = {}
 ): { ok: boolean; reason?: string } {
   if (!Array.isArray(entries)) return { ok: false, reason: 'entries is not a list' };
-  const big = inputTooLarge(entries, MAX_LOG_BYTES);
-  if (big) return { ok: false, reason: big };
-  let prev = genesisPrevHash;
-  for (let i = 0; i < entries.length; i++) {
-    const entry = entries[i];
-    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) {
-      return { ok: false, reason: `entry ${i} is not an object` };
-    }
-    if (strictInt(entry.seq) !== i) return { ok: false, reason: `entry ${i} seq mismatch` };
-    if (entry.prevHash !== prev) return { ok: false, reason: `entry ${i} prevHash does not link` };
-    if (entry.entryHash !== entryHash(entry)) {
-      return { ok: false, reason: `entry ${i} entryHash mismatch (tampered)` };
-    }
-    prev = entry.entryHash;
+  try {
+    return chainResult(rcall('verify_blackbox_chain', { entries, genesisPrevHash }, opts.limits));
+  } catch (e) {
+    return { ok: false, reason: coreMessage(e) };
   }
-  return { ok: true };
 }
 
 /**
- * Verify the hash links AND that the log ends at a known head: `head` and
- * `count` come from something signed (a head credential, a safety-record
- * summary, a perception attestation). A log cut short, extended or rebuilt does
- * not end at that head with that many entries.
+ * Verify a log against an anchored head and entry count: the chain verifies,
+ * it has exactly `count` entries, and it ends at `head`.
  */
 export function verifyChainAgainstHead(
   entries: Array<Record<string, any>>,
   head: unknown,
   count: unknown,
-  genesisPrevHash: string = GENESIS_PREV_HASH
+  genesisPrevHash: string = GENESIS_PREV_HASH,
+  opts: { limits?: RoboticsLimitsSource } = {}
 ): { ok: boolean; reason?: string } {
-  const res = verifyBlackboxChain(entries, genesisPrevHash);
-  if (!res.ok) return res;
-  const n = strictInt(count);
-  if (n === null || n < 0) return { ok: false, reason: 'anchored count is not a non-negative integer' };
-  if (entries.length !== n) {
-    return { ok: false, reason: `log has ${entries.length} entries, the signed head says ${n}` };
+  if (!Array.isArray(entries)) return { ok: false, reason: 'entries is not a list' };
+  try {
+    return chainResult(
+      rcall(
+        'verify_chain_against_head',
+        { params: defined({ entries, head, count, genesisPrevHash }) },
+        opts.limits
+      )
+    );
+  } catch (e) {
+    return { ok: false, reason: coreMessage(e) };
   }
-  const last = entries.length > 0 ? entries[entries.length - 1].entryHash : genesisPrevHash;
-  if (typeof head !== 'string' || head !== last) return { ok: false, reason: 'log does not end at the signed head' };
-  return { ok: true };
 }
 
-/**
- * Sign the head of a black-box log (entry count plus last hash). The robot is
- * the issuer and the subject.
- */
+/** Sign a black-box head: the robot anchors its log's head and entry count (laid out by the core). */
 export async function buildBlackboxHead(
   robotSigner: Signer,
   opts: { head: string; entryCount: number; validFrom?: Date; validSeconds?: number }
 ): Promise<Record<string, unknown>> {
   const issued = opts.validFrom ?? new Date();
-  const did = robotSigner.getDid();
-  const credential: Record<string, unknown> = {
-    '@context': [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-    type: ['VerifiableCredential', BLACKBOX_HEAD_TYPE],
-    issuer: did,
-    validFrom: iso(issued),
-    credentialSubject: { id: did, logHead: opts.head, entryCount: opts.entryCount },
-  };
-  if (opts.validSeconds !== undefined) {
-    credential.validUntil = iso(new Date(issued.getTime() + lifetimeMs(opts.validSeconds)));
-  }
-  return robotSigner.attachProof(credential);
+  return signedBuild(
+    'build_blackbox_head',
+    robotSigner,
+    {
+      params: defined({
+        robotDid: robotSigner.getDid(),
+        logHead: opts.head,
+        entryCount: opts.entryCount,
+        validFrom: isoSeconds(issued),
+        validUntil: untilOf(issued, opts.validSeconds),
+      }),
+    },
+    wrapAs(BlackBoxError)
+  );
 }
 
 /**
- * Verify a log against the robot's signed head: the head credential must
- * verify bound to the robot as issuer and subject, and the log must link and
- * end at the signed head with exactly the signed number of entries.
+ * Verify a signed black-box head (self-attested by the robot, validFrom
+ * present, current at `now`) and the log against it. The rules run in the core.
  */
 export function verifyBlackboxHead(
   credential: Record<string, unknown>,
   robotKeys: Keys,
   entries: Array<Record<string, any>>,
-  opts: { genesisPrevHash?: string; now?: Date | string } = {}
+  opts: { genesisPrevHash?: string; now?: Date | string; limits?: RoboticsLimitsSource } = {}
 ): { ok: boolean; reason?: string } {
-  const r = verifyBound(credential, robotKeys, BLACKBOX_HEAD_TYPE, 'from_required', opts.now);
-  if (!r.ok) return { ok: false, reason: r.reason };
-  if (!selfAttested(r)) return { ok: false, reason: 'head is not issued by the robot it describes' };
-  return verifyChainAgainstHead(entries, r.subject.logHead, r.subject.entryCount, opts.genesisPrevHash);
+  const k = keyArgs(credential, robotKeys);
+  if (!k) return { ok: false, reason: 'no key for the head issuer' };
+  try {
+    return chainResult(
+      rcall(
+        'verify_blackbox_head',
+        {
+          params: defined({ head: credential, entries, genesisPrevHash: opts.genesisPrevHash }),
+          robotPub: k.publicKey,
+          issuerDid: k.issuerDid,
+          now: nowArg(opts.now),
+        },
+        opts.limits
+      )
+    );
+  } catch (e) {
+    return { ok: false, reason: coreMessage(e) };
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -266,50 +227,55 @@ export interface BuildKillswitchOptions {
   validFrom?: Date;
 }
 
-/** Build a signed KillSwitchCredential proving who issued an emergency stop. */
+/** Build a signed KillSwitchCredential from an authority (laid out by the core). */
 export async function buildKillswitchCredential(
   authoritySigner: Signer,
   opts: BuildKillswitchOptions
 ): Promise<Record<string, unknown>> {
   const issued = opts.validFrom ?? new Date();
-  const subject: Record<string, unknown> = {
-    id: opts.target,
-    command: opts.command ?? EMERGENCY_STOP,
-    reason: opts.reason,
-    issuedBy: authoritySigner.getDid(),
-  };
-  if (opts.scope !== undefined) subject.scope = [...opts.scope];
-
-  const credential: Record<string, unknown> = {
-    '@context': [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-    type: ['VerifiableCredential', KILLSWITCH_TYPE],
-    issuer: authoritySigner.getDid(),
-    validFrom: iso(issued),
-    credentialSubject: subject,
-  };
-  if (opts.validSeconds !== undefined) {
-    credential.validUntil = iso(new Date(issued.getTime() + lifetimeMs(opts.validSeconds)));
-  }
-  return authoritySigner.attachProof(credential);
+  return signedBuild(
+    'build_killswitch_credential',
+    authoritySigner,
+    {
+      params: defined({
+        issuerDid: authoritySigner.getDid(),
+        target: opts.target,
+        reason: opts.reason,
+        command: opts.command,
+        scope: opts.scope,
+        validFrom: isoSeconds(issued),
+        validUntil: untilOf(issued, opts.validSeconds),
+      }),
+    },
+    wrapAs(BlackBoxError)
+  );
 }
 
 /**
- * Verify a KillSwitchCredential bound to its issuer, with validFrom present and
- * the window current at `now`. When `trustedAuthorities` is supplied, the
- * issuer DID MUST be in it, so only an attested authority can trigger the stop;
- * `issuedBy`, when present, must be the issuer.
+ * Verify a KillSwitchCredential: the proof bound to the issuing authority,
+ * validFrom present and the window current at `now`, `issuedBy` (when present)
+ * equal to the issuer, and the issuer in `trustedAuthorities` when given. The
+ * rules run in the core.
  */
 export function verifyKillswitchCredential(
   credential: Record<string, any>,
   keys: Keys,
   opts: { trustedAuthorities?: Set<string>; now?: Date | string } = {}
 ): { ok: boolean; subject?: Record<string, unknown> } {
-  const r = verifyRoboticsCredential(credential, keys, KILLSWITCH_TYPE, {
-    window: 'from_required',
-    now: opts.now,
-    trustedIssuers: opts.trustedAuthorities,
+  const k = keyArgs(credential, keys);
+  if (!k) return { ok: false };
+  let trusted: string[] | undefined;
+  if (opts.trustedAuthorities !== undefined && opts.trustedAuthorities !== null) {
+    const t = issuerSet(opts.trustedAuthorities);
+    if (t === null) return { ok: false };
+    trusted = [...t];
+  }
+  const subject = rverify('verify_killswitch_credential', {
+    credential,
+    publicKey: k.publicKey,
+    issuerDid: k.issuerDid,
+    trustedAuthorities: trusted,
+    now: nowArg(opts.now),
   });
-  if (!r.ok) return { ok: false };
-  if ('issuedBy' in r.subject && r.subject.issuedBy !== r.issuer) return { ok: false };
-  return { ok: true, subject: r.subject };
+  return subject ? { ok: true, subject } : { ok: false };
 }

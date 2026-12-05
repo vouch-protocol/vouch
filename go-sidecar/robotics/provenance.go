@@ -8,7 +8,6 @@
 package robotics
 
 import (
-	"crypto/sha256"
 	"time"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
@@ -21,12 +20,7 @@ const ModelProvenanceType = "ModelProvenanceAttestation"
 // Python, TypeScript, and Go all canonicalize identically, so the digest is the
 // same byte string in every language.
 func ConfigHash(config map[string]any) (string, error) {
-	canon, err := signer.Canonicalize(config)
-	if err != nil {
-		return "", err
-	}
-	sum := sha256.Sum256(canon)
-	return mb64(sum[:]), nil
+	return rcallString("config_hash", map[string]any{"config": config})
 }
 
 // BuildProvenanceOptions configures BuildProvenanceAttestation. RobotDID names
@@ -47,46 +41,15 @@ type BuildProvenanceOptions struct {
 // BuildProvenanceAttestation builds a signed ModelProvenanceAttestation for the
 // software running on a robot.
 func BuildProvenanceAttestation(s *signer.Signer, opts BuildProvenanceOptions) (map[string]any, error) {
-	issued := opts.ValidFrom
-	if issued.IsZero() {
-		issued = time.Now().UTC()
+	p := map[string]any{
+		"issuerDid": s.DID(), "robotDid": opts.RobotDID, "modelName": opts.ModelName,
+		"weightsHash": opts.WeightsHash, "safetyPolicy": opts.SafetyPolicy, "config": jsonOrEmpty(opts.Config),
+		"version": optStr(opts.Version), "supersedes": optStr(opts.Supersedes),
 	}
-
-	vla := map[string]any{
-		"modelName":    opts.ModelName,
-		"weightsHash":  opts.WeightsHash,
-		"safetyPolicy": opts.SafetyPolicy,
-	}
-	if opts.Version != "" {
-		vla["version"] = opts.Version
-	}
-	if opts.Config != nil {
-		ch, err := ConfigHash(opts.Config)
-		if err != nil {
-			return nil, err
-		}
-		vla["configHash"] = ch
-	}
-
-	subject := map[string]any{"id": opts.RobotDID, "vla": vla}
-	if opts.Supersedes != "" {
-		subject["supersedes"] = opts.Supersedes
-	}
-
-	cred := map[string]any{
-		"@context":          []any{vcContextV2, vouchContextV1},
-		"type":              []any{"VerifiableCredential", ModelProvenanceType},
-		"issuer":            s.DID(),
-		"validFrom":         iso(issued),
-		"credentialSubject": subject,
-	}
-	if err := signer.CheckLifetime(opts.ValidSeconds); err != nil {
+	if _, err := windowArgs(p, opts.ValidFrom, opts.ValidSeconds, "validFrom"); err != nil {
 		return nil, err
 	}
-	if opts.ValidSeconds > 0 {
-		cred["validUntil"] = iso(issued.Add(time.Duration(opts.ValidSeconds) * time.Second))
-	}
-	return s.AttachProof(cred)
+	return build(s, "build_provenance_attestation", withParams(p))
 }
 
 // VerifyProvenanceAttestation verifies a ModelProvenanceAttestation bound to
@@ -94,33 +57,21 @@ func BuildProvenanceAttestation(s *signer.Signer, opts BuildProvenanceOptions) (
 // host clock). When config is non-nil, it also checks that the recorded
 // configHash reproduces from that config. Returns (ok, credentialSubject).
 func VerifyProvenanceAttestation(att map[string]any, keys Keys, config map[string]any, now time.Time) (bool, map[string]any) {
-	r := verifyBound(att, keys, ModelProvenanceType, WindowFromRequired, now)
-	if !r.OK {
+	req, ok := singleKey(att, keys, "publicKey")
+	if !ok {
 		return false, nil
 	}
 	if config != nil {
-		vla, _ := r.Subject["vla"].(map[string]any)
-		want, err := ConfigHash(config)
-		if err != nil {
-			return false, nil
-		}
-		if got, _ := vla["configHash"].(string); got != want {
-			return false, nil
-		}
+		req["config"] = config
 	}
-	return true, r.Subject
+	return verifiedSubject("verify_provenance_attestation", with(req, "attestation", att, "now", nowArg(now)), att)
 }
 
 // ProvenanceAttestationID is the reference a superseding attestation uses:
 // multibase SHA-256 of the JCS form of the whole signed attestation (proof
 // included).
 func ProvenanceAttestationID(att map[string]any) (string, error) {
-	canon, err := signer.Canonicalize(att)
-	if err != nil {
-		return "", err
-	}
-	sum := sha256.Sum256(canon)
-	return mb64(sum[:]), nil
+	return rcallString("provenance_attestation_id", map[string]any{"params": map[string]any{"attestation": att}})
 }
 
 // VerifyProvenanceChain verifies an ordered OTA history of provenance
@@ -133,37 +84,7 @@ func VerifyProvenanceChain(atts []map[string]any, keys Keys, robotDID string, no
 	if len(atts) == 0 || robotDID == "" {
 		return false, nil
 	}
-	if now.IsZero() {
-		now = time.Now().UTC()
-	}
-	var prev map[string]any
-	var latest map[string]any
-	for i, att := range atts {
-		at := now
-		if i+1 < len(atts) {
-			t, ok := TimeOf(atts[i+1]["validFrom"])
-			if !ok {
-				return false, nil
-			}
-			at = t
-		}
-		ok, subject := VerifyProvenanceAttestation(att, keys, nil, at)
-		if !ok || subject["id"] != robotDID {
-			return false, nil
-		}
-		if prev != nil {
-			id, err := ProvenanceAttestationID(prev)
-			if err != nil || subject["supersedes"] != id {
-				return false, nil
-			}
-			t, _ := TimeOf(att["validFrom"])
-			pt, _ := TimeOf(prev["validFrom"])
-			if t.Before(pt) {
-				return false, nil
-			}
-		}
-		prev = att
-		latest = subject
-	}
-	return true, latest
+	return verifiedSubject("verify_provenance_chain", map[string]any{"now": nowArg(now), "params": map[string]any{
+		"attestations": anyMaps(atts), "publicKeys": keyMap(keys, atts...), "robotDid": robotDID,
+	}}, atts[len(atts)-1])
 }

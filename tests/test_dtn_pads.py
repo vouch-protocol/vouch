@@ -21,8 +21,6 @@ from vouch.profiles.robotics import (
     build_validity_witness,
     verify_validity_witness,
     build_revocation_renewal,
-    collect_verified,
-    # localization (113, 114, 121)
     build_range_observation,
     verify_range_observation,
     count_consistent,
@@ -36,7 +34,6 @@ from vouch.profiles.robotics import (
     verify_distress_attestation,
     is_quarantined,
     build_trust_state_update,
-    verify_trust_state_update,
     accept_trust_state_update,
     build_key_continuity_predelegation,
     build_continuity_approval,
@@ -48,32 +45,46 @@ from vouch.profiles.robotics import (
     verify_autonomy_schedule,
     select_envelope,
     autonomy_permits,
-    build_integrity_risk_attestation,
     integrity_authority_level,
     # perception_consensus (122, 123)
-    build_perception_claim,
-    verify_perception_claim,
     cross_check_perception,
-    build_interaction_attestation,
     node_standing,
     # bundle (124)
     bind_credential_to_bundle,
     verify_bundle_trust,
-    build_custody_transfer,
     custody_chain_ok,
 )
 from vouch.profiles.robotics import PhysicalAction
 from vouch.profiles.robotics.identity import RoboticsError
 
 
-def _verified(items):
-    """Predicate-logic tests: mark hand-built (issuer, subject) tuples as verified pairs.
+_KEYRING: dict = {}
 
-    Real callers get these only from collect_verified; a plain tuple is ignored.
-    """
-    from vouch.profiles.robotics._verify import _PAIR_TOKEN, VerifiedPair
 
-    return [VerifiedPair(i, s, _PAIR_TOKEN) for i, s in items]
+def _signed(items, cred_type):
+    """Sign hand-built (issuer, subject) pairs as real credentials of
+    `cred_type`, one Ed25519 key per issuer DID (kept across calls)."""
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    from vouch.crypto import data_integrity
+
+    out = []
+    for issuer, subject in items:
+        sk = _KEYRING.setdefault(issuer, Ed25519PrivateKey.generate())
+        cred = {
+            "@context": ["https://www.w3.org/ns/credentials/v2"],
+            "type": ["VerifiableCredential", cred_type],
+            "issuer": issuer,
+            "credentialSubject": dict(subject),
+        }
+        cred["proof"] = data_integrity.build_proof(cred, sk, f"{issuer}#key-1")
+        out.append(cred)
+    return out
+
+
+def _keys(creds):
+    """The {did: key} map for credentials made by :func:`_signed`."""
+    return {c["issuer"]: _KEYRING[c["issuer"]].public_key() for c in creds}
 
 
 def signer(domain):
@@ -149,20 +160,24 @@ def test_conditional_revocation_fires_without_renewal():
     renewal = build_revocation_renewal(
         auth, target_credential_id="cred-1", subject_did="did:web:node", renewal_epoch=100
     )
-    pairs = collect_verified([renewal], {kp.did: kp.public_key_jwk}, "ConditionalRevocationRenewal")
     assert not conditional_revocation_active(
-        sub, current_epoch=101, authority_did=kp.did, verified_renewals=pairs
+        sub,
+        current_epoch=101,
+        authority_did=kp.did,
+        renewals=[renewal],
+        public_keys={kp.did: kp.public_key_jwk},
     )  # renewed at deadline
     # a renewal from anyone else, or for another credential, does not cancel it
     other, okp = signer("other.example")
     forged = build_revocation_renewal(
         other, target_credential_id="cred-1", subject_did="did:web:node", renewal_epoch=100
     )
-    fpairs = collect_verified(
-        [forged], {okp.did: okp.public_key_jwk}, "ConditionalRevocationRenewal"
-    )
     assert conditional_revocation_active(
-        sub, current_epoch=101, authority_did=kp.did, verified_renewals=fpairs
+        sub,
+        current_epoch=101,
+        authority_did=kp.did,
+        renewals=[forged],
+        public_keys={okp.did: okp.public_key_jwk},
     )
 
 
@@ -217,12 +232,17 @@ def test_location_confirmed_by_threshold():
         _obs("did:web:o3", [0, 200, 0], 100.0),
     ]
     # target at (100,0,0): dist to obs = 100, 100, ~141. Two consistent within tol 2.
-    # caller-built tuples prove nothing about who signed, so they never count
+    obs = _signed(obs, "RangeObservationCredential")
+    keys = _keys(obs)
+    # with no keys and no member set, nobody is known, so nothing counts
     assert count_consistent(obs, [100, 0, 0], tolerance_m=2.0) == 0
-    obs = _verified(obs)
-    assert count_consistent(obs, [100, 0, 0], tolerance_m=2.0) == 2
-    assert location_confirmed(obs, [100, 0, 0], tolerance_m=2.0, threshold=2)
-    assert not location_confirmed(obs, [100, 0, 0], tolerance_m=2.0, threshold=3)
+    assert count_consistent(obs, [100, 0, 0], tolerance_m=2.0, public_keys=keys) == 2
+    assert location_confirmed(obs, [100, 0, 0], tolerance_m=2.0, threshold=2, public_keys=keys)
+    assert not location_confirmed(obs, [100, 0, 0], tolerance_m=2.0, threshold=3, public_keys=keys)
+    # a credential whose signature does not verify never counts
+    tampered = [dict(c) for c in obs]
+    tampered[0]["credentialSubject"] = dict(tampered[0]["credentialSubject"], measuredRangeM=1.0)
+    assert count_consistent(tampered, [100, 0, 0], tolerance_m=2.0, public_keys=keys) == 1
 
 
 def test_range_observation_signs_and_verifies():
@@ -301,20 +321,31 @@ def _distress(observer, epoch=5):
 
 def test_quarantine_needs_threshold_distinct_members():
     members = {f"did:web:m{i}" for i in range(4)}
-    subs = _verified(
+    subs = _signed(
         [
             _distress("did:web:m0"),
             _distress("did:web:m1"),
             _distress("did:web:m1", 6),  # duplicate signer
             _distress("did:web:outsider"),  # not a member
-        ]
+        ],
+        "DistressAttestation",
     )
     assert not is_quarantined(
-        subs, target_did="did:web:bad", threshold=3, member_dids=members, window=(0, 10)
+        subs,
+        target_did="did:web:bad",
+        threshold=3,
+        member_dids=members,
+        window=(0, 10),
+        public_keys=_keys(subs),
     )
-    subs += _verified([_distress("did:web:m2")])
+    subs += _signed([_distress("did:web:m2")], "DistressAttestation")
     assert is_quarantined(
-        subs, target_did="did:web:bad", threshold=3, member_dids=members, window=(0, 10)
+        subs,
+        target_did="did:web:bad",
+        threshold=3,
+        member_dids=members,
+        window=(0, 10),
+        public_keys=_keys(subs),
     )
 
 
@@ -497,15 +528,16 @@ def _claim(did, value):
 
 
 def test_cross_check_flags_outlier():
-    subs = _verified(
+    subs = _signed(
         [
             _claim("did:web:a", 10.0),
             _claim("did:web:b", 10.2),
             _claim("did:web:c", 9.9),
             _claim("did:web:liar", 50.0),
-        ]
+        ],
+        "SharedPerceptionClaim",
     )
-    res = cross_check_perception(subs, tolerance=1.0, threshold=2)
+    res = cross_check_perception(subs, tolerance=1.0, threshold=2, public_keys=_keys(subs))
     assert "did:web:liar" in res["flagged"]
     assert set(res["corroborated"]) == {"did:web:a", "did:web:b", "did:web:c"}
 
@@ -517,11 +549,13 @@ def test_node_standing_recent_and_distinct():
     def att(p, e):
         return (p, {"id": "did:web:n", "attestor": p, "outcome": "ok", "epoch": e})
 
-    subs = _verified(
-        [att("did:web:p1", 100), att("did:web:p2", 90), att("did:web:p1", 80)]  # older dup
+    subs = _signed(
+        [att("did:web:p1", 100), att("did:web:p2", 90), att("did:web:p1", 80)],  # older dup
+        "InteractionAttestation",
     )
     st = node_standing(
         subs,
+        public_keys=_keys(subs),
         node_did="did:web:n",
         current_epoch=100,
         half_life_epochs=10,
@@ -568,9 +602,16 @@ def test_bundle_trust_and_custody_chain():
             {"id": "b-1", "custodian": custodian, "previousCustodian": prev, "epoch": epoch},
         )
 
-    transfers = _verified(
-        [link("did:web:relay1", origin_did, 1), link("did:web:relay2", "did:web:relay1", 2)]
+    transfers = _signed(
+        [link("did:web:relay1", origin_did, 1), link("did:web:relay2", "did:web:relay1", 2)],
+        "BundleCustodyTransfer",
     )
-    assert custody_chain_ok(transfers, bundle_id="b-1", originator=origin_did)
-    broken = [transfers[0]] + _verified([link("did:web:relay2", "did:web:GHOST", 2)])
-    assert not custody_chain_ok(broken, bundle_id="b-1", originator=origin_did)
+    assert custody_chain_ok(
+        transfers, bundle_id="b-1", originator=origin_did, public_keys=_keys(transfers)
+    )
+    broken = [transfers[0]] + _signed(
+        [link("did:web:relay2", "did:web:GHOST", 2)], "BundleCustodyTransfer"
+    )
+    assert not custody_chain_ok(
+        broken, bundle_id="b-1", originator=origin_did, public_keys=_keys(broken)
+    )

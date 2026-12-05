@@ -116,8 +116,10 @@ parallel.
 **Why**: Python is the lingua franca of AI (PyTorch, TensorFlow,
 LangChain). The TypeScript SDK targets the Vercel AI SDK / browser
 runtimes. The Go sidecar serves high-throughput edge deployments. All
-three implementations share byte-identical JCS canonicalization and pass
-a common interop test vector suite.
+three run the protocol's rules on the shared Rust core (Python through a
+built-in extension, TypeScript through WebAssembly, Go through cgo), so
+verifying, signing and delegation are written once. All three share byte-identical JCS
+canonicalization and pass a common interop test vector suite.
 
 ### F. Post-Quantum as an Optional Profile
 **Decision**: We define a post-quantum profile, a Data Integrity proof set

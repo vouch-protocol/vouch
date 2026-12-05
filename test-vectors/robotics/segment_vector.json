@@ -1,0 +1,2484 @@
+{
+  "description": "Segmented verification: each case's segments fed in order through the core's segment entry points, the verdict and state expected after each, and the finish against a signed head. Every language must give the same.",
+  "cases": [
+    {
+      "name": "safety log in three segments",
+      "kind": "log",
+      "whole": {
+        "ok": true,
+        "reason": null,
+        "againstHead": {
+          "ok": true,
+          "reason": null
+        }
+      },
+      "segments": [
+        [
+          {
+            "version": "1.0",
+            "seq": 0,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "incident",
+            "severity": "info",
+            "prevHash": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "details": {
+              "i": 0
+            },
+            "entryHash": "uQo8hFVBD174zkGEgH-Oooqb6eJGG7KjfGzszXBF4Rp8"
+          },
+          {
+            "version": "1.0",
+            "seq": 1,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "near_miss",
+            "severity": "low",
+            "prevHash": "uQo8hFVBD174zkGEgH-Oooqb6eJGG7KjfGzszXBF4Rp8",
+            "details": {
+              "i": 1
+            },
+            "entryHash": "un5ZGgVsmdVaZR96a517Z9IZMpCnIXHF5ufg9pSJAdZs"
+          },
+          {
+            "version": "1.0",
+            "seq": 2,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "manual_override",
+            "severity": "medium",
+            "prevHash": "un5ZGgVsmdVaZR96a517Z9IZMpCnIXHF5ufg9pSJAdZs",
+            "details": {
+              "i": 2
+            },
+            "entryHash": "usE9DeDnDkSTse7InoKP2yUibNGEYzKAYnarkCWSgq3A"
+          },
+          {
+            "version": "1.0",
+            "seq": 3,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "kill_switch",
+            "severity": "high",
+            "prevHash": "usE9DeDnDkSTse7InoKP2yUibNGEYzKAYnarkCWSgq3A",
+            "details": {
+              "i": 3
+            },
+            "entryHash": "uCUKhQiGhoIJ32tphgsVgJpXCzBKIcLHvO61NYOQl7go"
+          },
+          {
+            "version": "1.0",
+            "seq": 4,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "maintenance",
+            "severity": "info",
+            "prevHash": "uCUKhQiGhoIJ32tphgsVgJpXCzBKIcLHvO61NYOQl7go",
+            "details": {
+              "i": 4
+            },
+            "entryHash": "uHdRvVx18xkNp6fliYpyC05-wEQPPb1RkNwxjPgjyMQU"
+          }
+        ],
+        [
+          {
+            "version": "1.0",
+            "seq": 5,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "incident",
+            "severity": "low",
+            "prevHash": "uHdRvVx18xkNp6fliYpyC05-wEQPPb1RkNwxjPgjyMQU",
+            "details": {
+              "i": 5
+            },
+            "entryHash": "uue7Y2BvGvFkfHMWttOEjPMoTwrrnzWM5DGSana6xViE"
+          },
+          {
+            "version": "1.0",
+            "seq": 6,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "near_miss",
+            "severity": "medium",
+            "prevHash": "uue7Y2BvGvFkfHMWttOEjPMoTwrrnzWM5DGSana6xViE",
+            "details": {
+              "i": 6
+            },
+            "entryHash": "uvbeSEzik2Ukj3PmlG_1-KGzcGkMA5dVqjgLJgO7B8Yk"
+          },
+          {
+            "version": "1.0",
+            "seq": 7,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "manual_override",
+            "severity": "high",
+            "prevHash": "uvbeSEzik2Ukj3PmlG_1-KGzcGkMA5dVqjgLJgO7B8Yk",
+            "details": {
+              "i": 7
+            },
+            "entryHash": "uS6BnrZy1HKc9ZXGFMKgVRz2Gm5YIOEE88MQnyo8nuCk"
+          },
+          {
+            "version": "1.0",
+            "seq": 8,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "kill_switch",
+            "severity": "info",
+            "prevHash": "uS6BnrZy1HKc9ZXGFMKgVRz2Gm5YIOEE88MQnyo8nuCk",
+            "details": {
+              "i": 8
+            },
+            "entryHash": "uj5koenzSrlKuVyLkafzcq5D6SE3uKK5_Pjc9a8apwA4"
+          }
+        ],
+        [
+          {
+            "version": "1.0",
+            "seq": 9,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "maintenance",
+            "severity": "low",
+            "prevHash": "uj5koenzSrlKuVyLkafzcq5D6SE3uKK5_Pjc9a8apwA4",
+            "details": {
+              "i": 9
+            },
+            "entryHash": "uSpvUc7SW9WjjwGQtAXZ0usstjRl2G85zHGlGCNdvRbI"
+          },
+          {
+            "version": "1.0",
+            "seq": 10,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "incident",
+            "severity": "medium",
+            "prevHash": "uSpvUc7SW9WjjwGQtAXZ0usstjRl2G85zHGlGCNdvRbI",
+            "details": {
+              "i": 10
+            },
+            "entryHash": "u2AShEwVq60OrornIGNxsp4TvRRGlY-mhIAxMKY9BBag"
+          },
+          {
+            "version": "1.0",
+            "seq": 11,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "near_miss",
+            "severity": "high",
+            "prevHash": "u2AShEwVq60OrornIGNxsp4TvRRGlY-mhIAxMKY9BBag",
+            "details": {
+              "i": 11
+            },
+            "entryHash": "uYUo18zigynZyTVA3aNMdu2E7_LhCs5Rnopvdmx_OG2A"
+          }
+        ]
+      ],
+      "stateKey": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "expected": [
+        {
+          "ok": true,
+          "reason": null,
+          "nextSeq": 5,
+          "lastHash": "uHdRvVx18xkNp6fliYpyC05-wEQPPb1RkNwxjPgjyMQU",
+          "check": "uBNQ9PIiZSd4wZFJb7cresj7_EZkYIfT2yGORZ9rB3Mg"
+        },
+        {
+          "ok": true,
+          "reason": null,
+          "nextSeq": 9,
+          "lastHash": "uj5koenzSrlKuVyLkafzcq5D6SE3uKK5_Pjc9a8apwA4",
+          "check": "uajDU-4WgcAgP-1huruum6a7hOuJMUpqWQdlLSQdL2Fk"
+        },
+        {
+          "ok": true,
+          "reason": null,
+          "nextSeq": 12,
+          "lastHash": "uYUo18zigynZyTVA3aNMdu2E7_LhCs5Rnopvdmx_OG2A",
+          "check": "ur03_Iwe32MQ5iY03vE8dgZ5TCawo7WqlaFlLq6f4zd4"
+        }
+      ],
+      "finish": {
+        "head": "uYUo18zigynZyTVA3aNMdu2E7_LhCs5Rnopvdmx_OG2A",
+        "count": 12,
+        "expected": {
+          "ok": true,
+          "reason": null
+        }
+      }
+    },
+    {
+      "name": "an empty segment changes nothing",
+      "kind": "log",
+      "whole": {
+        "ok": true,
+        "reason": null,
+        "againstHead": {
+          "ok": true,
+          "reason": null
+        }
+      },
+      "segments": [
+        [
+          {
+            "version": "1.0",
+            "seq": 0,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "incident",
+            "severity": "info",
+            "prevHash": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "details": {
+              "i": 0
+            },
+            "entryHash": "uQo8hFVBD174zkGEgH-Oooqb6eJGG7KjfGzszXBF4Rp8"
+          },
+          {
+            "version": "1.0",
+            "seq": 1,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "near_miss",
+            "severity": "low",
+            "prevHash": "uQo8hFVBD174zkGEgH-Oooqb6eJGG7KjfGzszXBF4Rp8",
+            "details": {
+              "i": 1
+            },
+            "entryHash": "un5ZGgVsmdVaZR96a517Z9IZMpCnIXHF5ufg9pSJAdZs"
+          },
+          {
+            "version": "1.0",
+            "seq": 2,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "manual_override",
+            "severity": "medium",
+            "prevHash": "un5ZGgVsmdVaZR96a517Z9IZMpCnIXHF5ufg9pSJAdZs",
+            "details": {
+              "i": 2
+            },
+            "entryHash": "usE9DeDnDkSTse7InoKP2yUibNGEYzKAYnarkCWSgq3A"
+          },
+          {
+            "version": "1.0",
+            "seq": 3,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "kill_switch",
+            "severity": "high",
+            "prevHash": "usE9DeDnDkSTse7InoKP2yUibNGEYzKAYnarkCWSgq3A",
+            "details": {
+              "i": 3
+            },
+            "entryHash": "uCUKhQiGhoIJ32tphgsVgJpXCzBKIcLHvO61NYOQl7go"
+          },
+          {
+            "version": "1.0",
+            "seq": 4,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "maintenance",
+            "severity": "info",
+            "prevHash": "uCUKhQiGhoIJ32tphgsVgJpXCzBKIcLHvO61NYOQl7go",
+            "details": {
+              "i": 4
+            },
+            "entryHash": "uHdRvVx18xkNp6fliYpyC05-wEQPPb1RkNwxjPgjyMQU"
+          },
+          {
+            "version": "1.0",
+            "seq": 5,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "incident",
+            "severity": "low",
+            "prevHash": "uHdRvVx18xkNp6fliYpyC05-wEQPPb1RkNwxjPgjyMQU",
+            "details": {
+              "i": 5
+            },
+            "entryHash": "uue7Y2BvGvFkfHMWttOEjPMoTwrrnzWM5DGSana6xViE"
+          }
+        ],
+        [],
+        [
+          {
+            "version": "1.0",
+            "seq": 6,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "near_miss",
+            "severity": "medium",
+            "prevHash": "uue7Y2BvGvFkfHMWttOEjPMoTwrrnzWM5DGSana6xViE",
+            "details": {
+              "i": 6
+            },
+            "entryHash": "uvbeSEzik2Ukj3PmlG_1-KGzcGkMA5dVqjgLJgO7B8Yk"
+          },
+          {
+            "version": "1.0",
+            "seq": 7,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "manual_override",
+            "severity": "high",
+            "prevHash": "uvbeSEzik2Ukj3PmlG_1-KGzcGkMA5dVqjgLJgO7B8Yk",
+            "details": {
+              "i": 7
+            },
+            "entryHash": "uS6BnrZy1HKc9ZXGFMKgVRz2Gm5YIOEE88MQnyo8nuCk"
+          },
+          {
+            "version": "1.0",
+            "seq": 8,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "kill_switch",
+            "severity": "info",
+            "prevHash": "uS6BnrZy1HKc9ZXGFMKgVRz2Gm5YIOEE88MQnyo8nuCk",
+            "details": {
+              "i": 8
+            },
+            "entryHash": "uj5koenzSrlKuVyLkafzcq5D6SE3uKK5_Pjc9a8apwA4"
+          },
+          {
+            "version": "1.0",
+            "seq": 9,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "maintenance",
+            "severity": "low",
+            "prevHash": "uj5koenzSrlKuVyLkafzcq5D6SE3uKK5_Pjc9a8apwA4",
+            "details": {
+              "i": 9
+            },
+            "entryHash": "uSpvUc7SW9WjjwGQtAXZ0usstjRl2G85zHGlGCNdvRbI"
+          },
+          {
+            "version": "1.0",
+            "seq": 10,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "incident",
+            "severity": "medium",
+            "prevHash": "uSpvUc7SW9WjjwGQtAXZ0usstjRl2G85zHGlGCNdvRbI",
+            "details": {
+              "i": 10
+            },
+            "entryHash": "u2AShEwVq60OrornIGNxsp4TvRRGlY-mhIAxMKY9BBag"
+          },
+          {
+            "version": "1.0",
+            "seq": 11,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "near_miss",
+            "severity": "high",
+            "prevHash": "u2AShEwVq60OrornIGNxsp4TvRRGlY-mhIAxMKY9BBag",
+            "details": {
+              "i": 11
+            },
+            "entryHash": "uYUo18zigynZyTVA3aNMdu2E7_LhCs5Rnopvdmx_OG2A"
+          }
+        ]
+      ],
+      "stateKey": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "expected": [
+        {
+          "ok": true,
+          "reason": null,
+          "nextSeq": 6,
+          "lastHash": "uue7Y2BvGvFkfHMWttOEjPMoTwrrnzWM5DGSana6xViE",
+          "check": "unftGNE7Ng7BG3c7quwdnbepC5c5-0kJ6jhCg2PvAGaA"
+        },
+        {
+          "ok": true,
+          "reason": null,
+          "nextSeq": 6,
+          "lastHash": "uue7Y2BvGvFkfHMWttOEjPMoTwrrnzWM5DGSana6xViE",
+          "check": "unftGNE7Ng7BG3c7quwdnbepC5c5-0kJ6jhCg2PvAGaA"
+        },
+        {
+          "ok": true,
+          "reason": null,
+          "nextSeq": 12,
+          "lastHash": "uYUo18zigynZyTVA3aNMdu2E7_LhCs5Rnopvdmx_OG2A",
+          "check": "ur03_Iwe32MQ5iY03vE8dgZ5TCawo7WqlaFlLq6f4zd4"
+        }
+      ],
+      "finish": {
+        "head": "uYUo18zigynZyTVA3aNMdu2E7_LhCs5Rnopvdmx_OG2A",
+        "count": 12,
+        "expected": {
+          "ok": true,
+          "reason": null
+        }
+      }
+    },
+    {
+      "name": "perception log one entry at a time",
+      "kind": "log",
+      "whole": {
+        "ok": true,
+        "reason": null,
+        "againstHead": {
+          "ok": true,
+          "reason": null
+        }
+      },
+      "segments": [
+        [
+          {
+            "version": "1.0",
+            "seq": 0,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "sensorId": "cam0",
+            "modality": "camera",
+            "frameHash": "uQNt4rgKd-fOVyPzURfFiXi578i4LwNxhgq5i_ugjGfA",
+            "prevHash": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "entryHash": "u4c6KMdf5AIjpBA5gQ3lirayIQ7pf-DXuFnPjoOVcDH0"
+          }
+        ],
+        [
+          {
+            "version": "1.0",
+            "seq": 1,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "sensorId": "cam0",
+            "modality": "camera",
+            "frameHash": "uVvWpcbNZRkKmocB-17ihRnJAtXjs28i_j5GJ56GyGb8",
+            "prevHash": "u4c6KMdf5AIjpBA5gQ3lirayIQ7pf-DXuFnPjoOVcDH0",
+            "entryHash": "u55xyhHf7jB2ElXNhiRj_efTuy77MVt7AY6Tt2XpqgTg"
+          }
+        ],
+        [
+          {
+            "version": "1.0",
+            "seq": 2,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "sensorId": "cam0",
+            "modality": "camera",
+            "frameHash": "uatUBgza4O7JH-Yy7LhPOySmr_L_5LRs4FqMZoi-xErc",
+            "prevHash": "u55xyhHf7jB2ElXNhiRj_efTuy77MVt7AY6Tt2XpqgTg",
+            "entryHash": "unFqpWPoKfOodyjb2cbtt51G6fISJ32AEvARSqQH6jEo"
+          }
+        ],
+        [
+          {
+            "version": "1.0",
+            "seq": 3,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "sensorId": "cam0",
+            "modality": "camera",
+            "frameHash": "uXJXjcDeWx0MD7TElHhFXSCTV6C9mUoqfFUs1HLoPTi0",
+            "prevHash": "unFqpWPoKfOodyjb2cbtt51G6fISJ32AEvARSqQH6jEo",
+            "entryHash": "ui8OrQSs7xcZkGnH3jOve7JBO6KbHU3Z7E_K5GVUaIaU"
+          }
+        ],
+        [
+          {
+            "version": "1.0",
+            "seq": 4,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "sensorId": "cam0",
+            "modality": "camera",
+            "frameHash": "uxufF8n6evH8RGpHn_hzC5hg3_EnnbIht53FZ9iMzmwM",
+            "prevHash": "ui8OrQSs7xcZkGnH3jOve7JBO6KbHU3Z7E_K5GVUaIaU",
+            "entryHash": "uKedh6WcSF0wZtWY1eBieq1ZYsb_efABSll-k3E1wisQ"
+          }
+        ],
+        [
+          {
+            "version": "1.0",
+            "seq": 5,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "sensorId": "cam0",
+            "modality": "camera",
+            "frameHash": "uRpRL0JlwYb6tO-s2aLY9AGaI-iPs0LEzMN4WYdovCfk",
+            "prevHash": "uKedh6WcSF0wZtWY1eBieq1ZYsb_efABSll-k3E1wisQ",
+            "entryHash": "u0rS9MyugI_DZ2eP7IVxgeyT2dAo_YapVoFfGTiIl05g"
+          }
+        ],
+        [
+          {
+            "version": "1.0",
+            "seq": 6,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "sensorId": "cam0",
+            "modality": "camera",
+            "frameHash": "uABeNFgSLDHIvS-mEhk-qSTRUPKy8BAbKNxw9a6-vzSU",
+            "prevHash": "u0rS9MyugI_DZ2eP7IVxgeyT2dAo_YapVoFfGTiIl05g",
+            "entryHash": "u9hw9uEOEYbIzTUk1ys9KFrbHx12I1AkVcorsP0VIeKE"
+          }
+        ],
+        [
+          {
+            "version": "1.0",
+            "seq": 7,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "sensorId": "cam0",
+            "modality": "camera",
+            "frameHash": "ulWqF9cA7oXU0-Ek-UvdtO652yljHpYzEU9VSc8tHbPg",
+            "prevHash": "u9hw9uEOEYbIzTUk1ys9KFrbHx12I1AkVcorsP0VIeKE",
+            "entryHash": "ubdbhfBC6N3nklpXDr7eXUzTeo86HCW3kJFBa55p8-Ic"
+          }
+        ],
+        [
+          {
+            "version": "1.0",
+            "seq": 8,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "sensorId": "cam0",
+            "modality": "camera",
+            "frameHash": "u5fCxodvPTwty7ZGEgiu8auho3dGBEwkeeTcHqTSt8OA",
+            "prevHash": "ubdbhfBC6N3nklpXDr7eXUzTeo86HCW3kJFBa55p8-Ic",
+            "entryHash": "uj5wMgjSxoDQJGZRkZnk5mwHo6Ij5u3uA1q56lRqMjqo"
+          }
+        ]
+      ],
+      "stateKey": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "expected": [
+        {
+          "ok": true,
+          "reason": null,
+          "nextSeq": 1,
+          "lastHash": "u4c6KMdf5AIjpBA5gQ3lirayIQ7pf-DXuFnPjoOVcDH0",
+          "check": "utp8FSMWVdtJmQwx3sk3kfbsEDfkac72_G3EnKQqZZWM"
+        },
+        {
+          "ok": true,
+          "reason": null,
+          "nextSeq": 2,
+          "lastHash": "u55xyhHf7jB2ElXNhiRj_efTuy77MVt7AY6Tt2XpqgTg",
+          "check": "uNbpVmGbe6EfP_rl4L_MbRkXgERJRgja4gvEgi6DZiBs"
+        },
+        {
+          "ok": true,
+          "reason": null,
+          "nextSeq": 3,
+          "lastHash": "unFqpWPoKfOodyjb2cbtt51G6fISJ32AEvARSqQH6jEo",
+          "check": "uD-q5lFNy4atyUziCXe1FDcgjefbOfzbISnOdnA_Eo0I"
+        },
+        {
+          "ok": true,
+          "reason": null,
+          "nextSeq": 4,
+          "lastHash": "ui8OrQSs7xcZkGnH3jOve7JBO6KbHU3Z7E_K5GVUaIaU",
+          "check": "uwkz4SiYWtxx8ZLEEx-cvsxqvxdMTROfaUNhEl3EYCR4"
+        },
+        {
+          "ok": true,
+          "reason": null,
+          "nextSeq": 5,
+          "lastHash": "uKedh6WcSF0wZtWY1eBieq1ZYsb_efABSll-k3E1wisQ",
+          "check": "u_jcVM3KpsqbQQnL9IKfWbff0W8ofh1qUWLw4-5OR0vc"
+        },
+        {
+          "ok": true,
+          "reason": null,
+          "nextSeq": 6,
+          "lastHash": "u0rS9MyugI_DZ2eP7IVxgeyT2dAo_YapVoFfGTiIl05g",
+          "check": "uZ3vYZd9UOffx7CO_RGS7ATynPcAxdpsHePjnzU7r2fI"
+        },
+        {
+          "ok": true,
+          "reason": null,
+          "nextSeq": 7,
+          "lastHash": "u9hw9uEOEYbIzTUk1ys9KFrbHx12I1AkVcorsP0VIeKE",
+          "check": "uRb8ksTAFJn_Aqi01MLX-hAlFdwqvof7-dg3kEI-dWT8"
+        },
+        {
+          "ok": true,
+          "reason": null,
+          "nextSeq": 8,
+          "lastHash": "ubdbhfBC6N3nklpXDr7eXUzTeo86HCW3kJFBa55p8-Ic",
+          "check": "u3dPGy6d7mRw_VFR3KHta2xe42JZTeZ0POcXhNnGgP6I"
+        },
+        {
+          "ok": true,
+          "reason": null,
+          "nextSeq": 9,
+          "lastHash": "uj5wMgjSxoDQJGZRkZnk5mwHo6Ij5u3uA1q56lRqMjqo",
+          "check": "ue02C_34TN8aX8suyL4X91P6XveUEFYihuL8Er9rH2yU"
+        }
+      ],
+      "finish": {
+        "head": "uj5wMgjSxoDQJGZRkZnk5mwHo6Ij5u3uA1q56lRqMjqo",
+        "count": 9,
+        "expected": {
+          "ok": true,
+          "reason": null
+        }
+      }
+    },
+    {
+      "name": "state sealed under a stateKey",
+      "kind": "log",
+      "whole": {
+        "ok": true,
+        "reason": null,
+        "againstHead": {
+          "ok": true,
+          "reason": null
+        }
+      },
+      "segments": [
+        [
+          {
+            "version": "1.0",
+            "seq": 0,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "incident",
+            "severity": "info",
+            "prevHash": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "details": {
+              "i": 0
+            },
+            "entryHash": "uQo8hFVBD174zkGEgH-Oooqb6eJGG7KjfGzszXBF4Rp8"
+          },
+          {
+            "version": "1.0",
+            "seq": 1,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "near_miss",
+            "severity": "low",
+            "prevHash": "uQo8hFVBD174zkGEgH-Oooqb6eJGG7KjfGzszXBF4Rp8",
+            "details": {
+              "i": 1
+            },
+            "entryHash": "un5ZGgVsmdVaZR96a517Z9IZMpCnIXHF5ufg9pSJAdZs"
+          },
+          {
+            "version": "1.0",
+            "seq": 2,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "manual_override",
+            "severity": "medium",
+            "prevHash": "un5ZGgVsmdVaZR96a517Z9IZMpCnIXHF5ufg9pSJAdZs",
+            "details": {
+              "i": 2
+            },
+            "entryHash": "usE9DeDnDkSTse7InoKP2yUibNGEYzKAYnarkCWSgq3A"
+          },
+          {
+            "version": "1.0",
+            "seq": 3,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "kill_switch",
+            "severity": "high",
+            "prevHash": "usE9DeDnDkSTse7InoKP2yUibNGEYzKAYnarkCWSgq3A",
+            "details": {
+              "i": 3
+            },
+            "entryHash": "uCUKhQiGhoIJ32tphgsVgJpXCzBKIcLHvO61NYOQl7go"
+          }
+        ],
+        [
+          {
+            "version": "1.0",
+            "seq": 4,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "maintenance",
+            "severity": "info",
+            "prevHash": "uCUKhQiGhoIJ32tphgsVgJpXCzBKIcLHvO61NYOQl7go",
+            "details": {
+              "i": 4
+            },
+            "entryHash": "uHdRvVx18xkNp6fliYpyC05-wEQPPb1RkNwxjPgjyMQU"
+          },
+          {
+            "version": "1.0",
+            "seq": 5,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "incident",
+            "severity": "low",
+            "prevHash": "uHdRvVx18xkNp6fliYpyC05-wEQPPb1RkNwxjPgjyMQU",
+            "details": {
+              "i": 5
+            },
+            "entryHash": "uue7Y2BvGvFkfHMWttOEjPMoTwrrnzWM5DGSana6xViE"
+          },
+          {
+            "version": "1.0",
+            "seq": 6,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "near_miss",
+            "severity": "medium",
+            "prevHash": "uue7Y2BvGvFkfHMWttOEjPMoTwrrnzWM5DGSana6xViE",
+            "details": {
+              "i": 6
+            },
+            "entryHash": "uvbeSEzik2Ukj3PmlG_1-KGzcGkMA5dVqjgLJgO7B8Yk"
+          },
+          {
+            "version": "1.0",
+            "seq": 7,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "manual_override",
+            "severity": "high",
+            "prevHash": "uvbeSEzik2Ukj3PmlG_1-KGzcGkMA5dVqjgLJgO7B8Yk",
+            "details": {
+              "i": 7
+            },
+            "entryHash": "uS6BnrZy1HKc9ZXGFMKgVRz2Gm5YIOEE88MQnyo8nuCk"
+          },
+          {
+            "version": "1.0",
+            "seq": 8,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "kill_switch",
+            "severity": "info",
+            "prevHash": "uS6BnrZy1HKc9ZXGFMKgVRz2Gm5YIOEE88MQnyo8nuCk",
+            "details": {
+              "i": 8
+            },
+            "entryHash": "uj5koenzSrlKuVyLkafzcq5D6SE3uKK5_Pjc9a8apwA4"
+          },
+          {
+            "version": "1.0",
+            "seq": 9,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "maintenance",
+            "severity": "low",
+            "prevHash": "uj5koenzSrlKuVyLkafzcq5D6SE3uKK5_Pjc9a8apwA4",
+            "details": {
+              "i": 9
+            },
+            "entryHash": "uSpvUc7SW9WjjwGQtAXZ0usstjRl2G85zHGlGCNdvRbI"
+          },
+          {
+            "version": "1.0",
+            "seq": 10,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "incident",
+            "severity": "medium",
+            "prevHash": "uSpvUc7SW9WjjwGQtAXZ0usstjRl2G85zHGlGCNdvRbI",
+            "details": {
+              "i": 10
+            },
+            "entryHash": "u2AShEwVq60OrornIGNxsp4TvRRGlY-mhIAxMKY9BBag"
+          },
+          {
+            "version": "1.0",
+            "seq": 11,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "near_miss",
+            "severity": "high",
+            "prevHash": "u2AShEwVq60OrornIGNxsp4TvRRGlY-mhIAxMKY9BBag",
+            "details": {
+              "i": 11
+            },
+            "entryHash": "uYUo18zigynZyTVA3aNMdu2E7_LhCs5Rnopvdmx_OG2A"
+          }
+        ]
+      ],
+      "stateKey": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "expected": [
+        {
+          "ok": true,
+          "reason": null,
+          "nextSeq": 4,
+          "lastHash": "uCUKhQiGhoIJ32tphgsVgJpXCzBKIcLHvO61NYOQl7go",
+          "check": "uE8Oy72B-OJ6jKXn0IXQLVFxZ9uMWl8aXG2KONC3kQsw"
+        },
+        {
+          "ok": true,
+          "reason": null,
+          "nextSeq": 12,
+          "lastHash": "uYUo18zigynZyTVA3aNMdu2E7_LhCs5Rnopvdmx_OG2A",
+          "check": "ur03_Iwe32MQ5iY03vE8dgZ5TCawo7WqlaFlLq6f4zd4"
+        }
+      ],
+      "finish": {
+        "head": "uYUo18zigynZyTVA3aNMdu2E7_LhCs5Rnopvdmx_OG2A",
+        "count": 12,
+        "expected": {
+          "ok": true,
+          "reason": null
+        }
+      }
+    },
+    {
+      "name": "segments reordered",
+      "kind": "log",
+      "segments": [
+        [
+          {
+            "version": "1.0",
+            "seq": 0,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "incident",
+            "severity": "info",
+            "prevHash": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "details": {
+              "i": 0
+            },
+            "entryHash": "uQo8hFVBD174zkGEgH-Oooqb6eJGG7KjfGzszXBF4Rp8"
+          },
+          {
+            "version": "1.0",
+            "seq": 1,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "near_miss",
+            "severity": "low",
+            "prevHash": "uQo8hFVBD174zkGEgH-Oooqb6eJGG7KjfGzszXBF4Rp8",
+            "details": {
+              "i": 1
+            },
+            "entryHash": "un5ZGgVsmdVaZR96a517Z9IZMpCnIXHF5ufg9pSJAdZs"
+          },
+          {
+            "version": "1.0",
+            "seq": 2,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "manual_override",
+            "severity": "medium",
+            "prevHash": "un5ZGgVsmdVaZR96a517Z9IZMpCnIXHF5ufg9pSJAdZs",
+            "details": {
+              "i": 2
+            },
+            "entryHash": "usE9DeDnDkSTse7InoKP2yUibNGEYzKAYnarkCWSgq3A"
+          },
+          {
+            "version": "1.0",
+            "seq": 3,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "kill_switch",
+            "severity": "high",
+            "prevHash": "usE9DeDnDkSTse7InoKP2yUibNGEYzKAYnarkCWSgq3A",
+            "details": {
+              "i": 3
+            },
+            "entryHash": "uCUKhQiGhoIJ32tphgsVgJpXCzBKIcLHvO61NYOQl7go"
+          }
+        ],
+        [
+          {
+            "version": "1.0",
+            "seq": 8,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "kill_switch",
+            "severity": "info",
+            "prevHash": "uS6BnrZy1HKc9ZXGFMKgVRz2Gm5YIOEE88MQnyo8nuCk",
+            "details": {
+              "i": 8
+            },
+            "entryHash": "uj5koenzSrlKuVyLkafzcq5D6SE3uKK5_Pjc9a8apwA4"
+          },
+          {
+            "version": "1.0",
+            "seq": 9,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "maintenance",
+            "severity": "low",
+            "prevHash": "uj5koenzSrlKuVyLkafzcq5D6SE3uKK5_Pjc9a8apwA4",
+            "details": {
+              "i": 9
+            },
+            "entryHash": "uSpvUc7SW9WjjwGQtAXZ0usstjRl2G85zHGlGCNdvRbI"
+          },
+          {
+            "version": "1.0",
+            "seq": 10,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "incident",
+            "severity": "medium",
+            "prevHash": "uSpvUc7SW9WjjwGQtAXZ0usstjRl2G85zHGlGCNdvRbI",
+            "details": {
+              "i": 10
+            },
+            "entryHash": "u2AShEwVq60OrornIGNxsp4TvRRGlY-mhIAxMKY9BBag"
+          },
+          {
+            "version": "1.0",
+            "seq": 11,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "near_miss",
+            "severity": "high",
+            "prevHash": "u2AShEwVq60OrornIGNxsp4TvRRGlY-mhIAxMKY9BBag",
+            "details": {
+              "i": 11
+            },
+            "entryHash": "uYUo18zigynZyTVA3aNMdu2E7_LhCs5Rnopvdmx_OG2A"
+          }
+        ],
+        [
+          {
+            "version": "1.0",
+            "seq": 4,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "maintenance",
+            "severity": "info",
+            "prevHash": "uCUKhQiGhoIJ32tphgsVgJpXCzBKIcLHvO61NYOQl7go",
+            "details": {
+              "i": 4
+            },
+            "entryHash": "uHdRvVx18xkNp6fliYpyC05-wEQPPb1RkNwxjPgjyMQU"
+          },
+          {
+            "version": "1.0",
+            "seq": 5,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "incident",
+            "severity": "low",
+            "prevHash": "uHdRvVx18xkNp6fliYpyC05-wEQPPb1RkNwxjPgjyMQU",
+            "details": {
+              "i": 5
+            },
+            "entryHash": "uue7Y2BvGvFkfHMWttOEjPMoTwrrnzWM5DGSana6xViE"
+          },
+          {
+            "version": "1.0",
+            "seq": 6,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "near_miss",
+            "severity": "medium",
+            "prevHash": "uue7Y2BvGvFkfHMWttOEjPMoTwrrnzWM5DGSana6xViE",
+            "details": {
+              "i": 6
+            },
+            "entryHash": "uvbeSEzik2Ukj3PmlG_1-KGzcGkMA5dVqjgLJgO7B8Yk"
+          },
+          {
+            "version": "1.0",
+            "seq": 7,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "manual_override",
+            "severity": "high",
+            "prevHash": "uvbeSEzik2Ukj3PmlG_1-KGzcGkMA5dVqjgLJgO7B8Yk",
+            "details": {
+              "i": 7
+            },
+            "entryHash": "uS6BnrZy1HKc9ZXGFMKgVRz2Gm5YIOEE88MQnyo8nuCk"
+          }
+        ]
+      ],
+      "stateKey": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "expected": [
+        {
+          "ok": true,
+          "reason": null,
+          "nextSeq": 4,
+          "lastHash": "uCUKhQiGhoIJ32tphgsVgJpXCzBKIcLHvO61NYOQl7go",
+          "check": "uE8Oy72B-OJ6jKXn0IXQLVFxZ9uMWl8aXG2KONC3kQsw"
+        },
+        {
+          "ok": false,
+          "reason": "entry 4 seq mismatch",
+          "nextSeq": 4,
+          "lastHash": "uCUKhQiGhoIJ32tphgsVgJpXCzBKIcLHvO61NYOQl7go",
+          "check": "uqJUUaNnpqbitCDQfGHTH6XIBWcUhgbtIiyGnZtAa6ME"
+        },
+        {
+          "ok": false,
+          "reason": "entry 4 seq mismatch",
+          "nextSeq": 4,
+          "lastHash": "uCUKhQiGhoIJ32tphgsVgJpXCzBKIcLHvO61NYOQl7go",
+          "check": "uqJUUaNnpqbitCDQfGHTH6XIBWcUhgbtIiyGnZtAa6ME"
+        }
+      ]
+    },
+    {
+      "name": "middle segment dropped",
+      "kind": "log",
+      "segments": [
+        [
+          {
+            "version": "1.0",
+            "seq": 0,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "incident",
+            "severity": "info",
+            "prevHash": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "details": {
+              "i": 0
+            },
+            "entryHash": "uQo8hFVBD174zkGEgH-Oooqb6eJGG7KjfGzszXBF4Rp8"
+          },
+          {
+            "version": "1.0",
+            "seq": 1,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "near_miss",
+            "severity": "low",
+            "prevHash": "uQo8hFVBD174zkGEgH-Oooqb6eJGG7KjfGzszXBF4Rp8",
+            "details": {
+              "i": 1
+            },
+            "entryHash": "un5ZGgVsmdVaZR96a517Z9IZMpCnIXHF5ufg9pSJAdZs"
+          },
+          {
+            "version": "1.0",
+            "seq": 2,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "manual_override",
+            "severity": "medium",
+            "prevHash": "un5ZGgVsmdVaZR96a517Z9IZMpCnIXHF5ufg9pSJAdZs",
+            "details": {
+              "i": 2
+            },
+            "entryHash": "usE9DeDnDkSTse7InoKP2yUibNGEYzKAYnarkCWSgq3A"
+          },
+          {
+            "version": "1.0",
+            "seq": 3,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "kill_switch",
+            "severity": "high",
+            "prevHash": "usE9DeDnDkSTse7InoKP2yUibNGEYzKAYnarkCWSgq3A",
+            "details": {
+              "i": 3
+            },
+            "entryHash": "uCUKhQiGhoIJ32tphgsVgJpXCzBKIcLHvO61NYOQl7go"
+          }
+        ],
+        [
+          {
+            "version": "1.0",
+            "seq": 8,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "kill_switch",
+            "severity": "info",
+            "prevHash": "uS6BnrZy1HKc9ZXGFMKgVRz2Gm5YIOEE88MQnyo8nuCk",
+            "details": {
+              "i": 8
+            },
+            "entryHash": "uj5koenzSrlKuVyLkafzcq5D6SE3uKK5_Pjc9a8apwA4"
+          },
+          {
+            "version": "1.0",
+            "seq": 9,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "maintenance",
+            "severity": "low",
+            "prevHash": "uj5koenzSrlKuVyLkafzcq5D6SE3uKK5_Pjc9a8apwA4",
+            "details": {
+              "i": 9
+            },
+            "entryHash": "uSpvUc7SW9WjjwGQtAXZ0usstjRl2G85zHGlGCNdvRbI"
+          },
+          {
+            "version": "1.0",
+            "seq": 10,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "incident",
+            "severity": "medium",
+            "prevHash": "uSpvUc7SW9WjjwGQtAXZ0usstjRl2G85zHGlGCNdvRbI",
+            "details": {
+              "i": 10
+            },
+            "entryHash": "u2AShEwVq60OrornIGNxsp4TvRRGlY-mhIAxMKY9BBag"
+          },
+          {
+            "version": "1.0",
+            "seq": 11,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "near_miss",
+            "severity": "high",
+            "prevHash": "u2AShEwVq60OrornIGNxsp4TvRRGlY-mhIAxMKY9BBag",
+            "details": {
+              "i": 11
+            },
+            "entryHash": "uYUo18zigynZyTVA3aNMdu2E7_LhCs5Rnopvdmx_OG2A"
+          }
+        ]
+      ],
+      "stateKey": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "expected": [
+        {
+          "ok": true,
+          "reason": null,
+          "nextSeq": 4,
+          "lastHash": "uCUKhQiGhoIJ32tphgsVgJpXCzBKIcLHvO61NYOQl7go",
+          "check": "uE8Oy72B-OJ6jKXn0IXQLVFxZ9uMWl8aXG2KONC3kQsw"
+        },
+        {
+          "ok": false,
+          "reason": "entry 4 seq mismatch",
+          "nextSeq": 4,
+          "lastHash": "uCUKhQiGhoIJ32tphgsVgJpXCzBKIcLHvO61NYOQl7go",
+          "check": "uqJUUaNnpqbitCDQfGHTH6XIBWcUhgbtIiyGnZtAa6ME"
+        }
+      ]
+    },
+    {
+      "name": "last segment dropped, caught at the signed head",
+      "kind": "log",
+      "segments": [
+        [
+          {
+            "version": "1.0",
+            "seq": 0,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "incident",
+            "severity": "info",
+            "prevHash": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "details": {
+              "i": 0
+            },
+            "entryHash": "uQo8hFVBD174zkGEgH-Oooqb6eJGG7KjfGzszXBF4Rp8"
+          },
+          {
+            "version": "1.0",
+            "seq": 1,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "near_miss",
+            "severity": "low",
+            "prevHash": "uQo8hFVBD174zkGEgH-Oooqb6eJGG7KjfGzszXBF4Rp8",
+            "details": {
+              "i": 1
+            },
+            "entryHash": "un5ZGgVsmdVaZR96a517Z9IZMpCnIXHF5ufg9pSJAdZs"
+          },
+          {
+            "version": "1.0",
+            "seq": 2,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "manual_override",
+            "severity": "medium",
+            "prevHash": "un5ZGgVsmdVaZR96a517Z9IZMpCnIXHF5ufg9pSJAdZs",
+            "details": {
+              "i": 2
+            },
+            "entryHash": "usE9DeDnDkSTse7InoKP2yUibNGEYzKAYnarkCWSgq3A"
+          },
+          {
+            "version": "1.0",
+            "seq": 3,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "kill_switch",
+            "severity": "high",
+            "prevHash": "usE9DeDnDkSTse7InoKP2yUibNGEYzKAYnarkCWSgq3A",
+            "details": {
+              "i": 3
+            },
+            "entryHash": "uCUKhQiGhoIJ32tphgsVgJpXCzBKIcLHvO61NYOQl7go"
+          }
+        ],
+        [
+          {
+            "version": "1.0",
+            "seq": 4,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "maintenance",
+            "severity": "info",
+            "prevHash": "uCUKhQiGhoIJ32tphgsVgJpXCzBKIcLHvO61NYOQl7go",
+            "details": {
+              "i": 4
+            },
+            "entryHash": "uHdRvVx18xkNp6fliYpyC05-wEQPPb1RkNwxjPgjyMQU"
+          },
+          {
+            "version": "1.0",
+            "seq": 5,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "incident",
+            "severity": "low",
+            "prevHash": "uHdRvVx18xkNp6fliYpyC05-wEQPPb1RkNwxjPgjyMQU",
+            "details": {
+              "i": 5
+            },
+            "entryHash": "uue7Y2BvGvFkfHMWttOEjPMoTwrrnzWM5DGSana6xViE"
+          },
+          {
+            "version": "1.0",
+            "seq": 6,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "near_miss",
+            "severity": "medium",
+            "prevHash": "uue7Y2BvGvFkfHMWttOEjPMoTwrrnzWM5DGSana6xViE",
+            "details": {
+              "i": 6
+            },
+            "entryHash": "uvbeSEzik2Ukj3PmlG_1-KGzcGkMA5dVqjgLJgO7B8Yk"
+          },
+          {
+            "version": "1.0",
+            "seq": 7,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "manual_override",
+            "severity": "high",
+            "prevHash": "uvbeSEzik2Ukj3PmlG_1-KGzcGkMA5dVqjgLJgO7B8Yk",
+            "details": {
+              "i": 7
+            },
+            "entryHash": "uS6BnrZy1HKc9ZXGFMKgVRz2Gm5YIOEE88MQnyo8nuCk"
+          }
+        ]
+      ],
+      "stateKey": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "expected": [
+        {
+          "ok": true,
+          "reason": null,
+          "nextSeq": 4,
+          "lastHash": "uCUKhQiGhoIJ32tphgsVgJpXCzBKIcLHvO61NYOQl7go",
+          "check": "uE8Oy72B-OJ6jKXn0IXQLVFxZ9uMWl8aXG2KONC3kQsw"
+        },
+        {
+          "ok": true,
+          "reason": null,
+          "nextSeq": 8,
+          "lastHash": "uS6BnrZy1HKc9ZXGFMKgVRz2Gm5YIOEE88MQnyo8nuCk",
+          "check": "utPQ7BrTZ_OByNSR7iD5Ak8uBjWmxjq4ND_2P3rz6vr0"
+        }
+      ],
+      "finish": {
+        "head": "uYUo18zigynZyTVA3aNMdu2E7_LhCs5Rnopvdmx_OG2A",
+        "count": 12,
+        "expected": {
+          "ok": false,
+          "reason": "log has 8 entries, the signed head says 12"
+        }
+      }
+    },
+    {
+      "name": "stale head at the finish",
+      "kind": "log",
+      "segments": [
+        [
+          {
+            "version": "1.0",
+            "seq": 0,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "incident",
+            "severity": "info",
+            "prevHash": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "details": {
+              "i": 0
+            },
+            "entryHash": "uQo8hFVBD174zkGEgH-Oooqb6eJGG7KjfGzszXBF4Rp8"
+          },
+          {
+            "version": "1.0",
+            "seq": 1,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "near_miss",
+            "severity": "low",
+            "prevHash": "uQo8hFVBD174zkGEgH-Oooqb6eJGG7KjfGzszXBF4Rp8",
+            "details": {
+              "i": 1
+            },
+            "entryHash": "un5ZGgVsmdVaZR96a517Z9IZMpCnIXHF5ufg9pSJAdZs"
+          },
+          {
+            "version": "1.0",
+            "seq": 2,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "manual_override",
+            "severity": "medium",
+            "prevHash": "un5ZGgVsmdVaZR96a517Z9IZMpCnIXHF5ufg9pSJAdZs",
+            "details": {
+              "i": 2
+            },
+            "entryHash": "usE9DeDnDkSTse7InoKP2yUibNGEYzKAYnarkCWSgq3A"
+          },
+          {
+            "version": "1.0",
+            "seq": 3,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "kill_switch",
+            "severity": "high",
+            "prevHash": "usE9DeDnDkSTse7InoKP2yUibNGEYzKAYnarkCWSgq3A",
+            "details": {
+              "i": 3
+            },
+            "entryHash": "uCUKhQiGhoIJ32tphgsVgJpXCzBKIcLHvO61NYOQl7go"
+          },
+          {
+            "version": "1.0",
+            "seq": 4,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "maintenance",
+            "severity": "info",
+            "prevHash": "uCUKhQiGhoIJ32tphgsVgJpXCzBKIcLHvO61NYOQl7go",
+            "details": {
+              "i": 4
+            },
+            "entryHash": "uHdRvVx18xkNp6fliYpyC05-wEQPPb1RkNwxjPgjyMQU"
+          },
+          {
+            "version": "1.0",
+            "seq": 5,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "incident",
+            "severity": "low",
+            "prevHash": "uHdRvVx18xkNp6fliYpyC05-wEQPPb1RkNwxjPgjyMQU",
+            "details": {
+              "i": 5
+            },
+            "entryHash": "uue7Y2BvGvFkfHMWttOEjPMoTwrrnzWM5DGSana6xViE"
+          }
+        ],
+        [
+          {
+            "version": "1.0",
+            "seq": 6,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "near_miss",
+            "severity": "medium",
+            "prevHash": "uue7Y2BvGvFkfHMWttOEjPMoTwrrnzWM5DGSana6xViE",
+            "details": {
+              "i": 6
+            },
+            "entryHash": "uvbeSEzik2Ukj3PmlG_1-KGzcGkMA5dVqjgLJgO7B8Yk"
+          },
+          {
+            "version": "1.0",
+            "seq": 7,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "manual_override",
+            "severity": "high",
+            "prevHash": "uvbeSEzik2Ukj3PmlG_1-KGzcGkMA5dVqjgLJgO7B8Yk",
+            "details": {
+              "i": 7
+            },
+            "entryHash": "uS6BnrZy1HKc9ZXGFMKgVRz2Gm5YIOEE88MQnyo8nuCk"
+          },
+          {
+            "version": "1.0",
+            "seq": 8,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "kill_switch",
+            "severity": "info",
+            "prevHash": "uS6BnrZy1HKc9ZXGFMKgVRz2Gm5YIOEE88MQnyo8nuCk",
+            "details": {
+              "i": 8
+            },
+            "entryHash": "uj5koenzSrlKuVyLkafzcq5D6SE3uKK5_Pjc9a8apwA4"
+          },
+          {
+            "version": "1.0",
+            "seq": 9,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "maintenance",
+            "severity": "low",
+            "prevHash": "uj5koenzSrlKuVyLkafzcq5D6SE3uKK5_Pjc9a8apwA4",
+            "details": {
+              "i": 9
+            },
+            "entryHash": "uSpvUc7SW9WjjwGQtAXZ0usstjRl2G85zHGlGCNdvRbI"
+          },
+          {
+            "version": "1.0",
+            "seq": 10,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "incident",
+            "severity": "medium",
+            "prevHash": "uSpvUc7SW9WjjwGQtAXZ0usstjRl2G85zHGlGCNdvRbI",
+            "details": {
+              "i": 10
+            },
+            "entryHash": "u2AShEwVq60OrornIGNxsp4TvRRGlY-mhIAxMKY9BBag"
+          },
+          {
+            "version": "1.0",
+            "seq": 11,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "near_miss",
+            "severity": "high",
+            "prevHash": "u2AShEwVq60OrornIGNxsp4TvRRGlY-mhIAxMKY9BBag",
+            "details": {
+              "i": 11
+            },
+            "entryHash": "uYUo18zigynZyTVA3aNMdu2E7_LhCs5Rnopvdmx_OG2A"
+          }
+        ]
+      ],
+      "stateKey": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "expected": [
+        {
+          "ok": true,
+          "reason": null,
+          "nextSeq": 6,
+          "lastHash": "uue7Y2BvGvFkfHMWttOEjPMoTwrrnzWM5DGSana6xViE",
+          "check": "unftGNE7Ng7BG3c7quwdnbepC5c5-0kJ6jhCg2PvAGaA"
+        },
+        {
+          "ok": true,
+          "reason": null,
+          "nextSeq": 12,
+          "lastHash": "uYUo18zigynZyTVA3aNMdu2E7_LhCs5Rnopvdmx_OG2A",
+          "check": "ur03_Iwe32MQ5iY03vE8dgZ5TCawo7WqlaFlLq6f4zd4"
+        }
+      ],
+      "finish": {
+        "head": "u2AShEwVq60OrornIGNxsp4TvRRGlY-mhIAxMKY9BBag",
+        "count": 12,
+        "expected": {
+          "ok": false,
+          "reason": "log does not end at the signed head"
+        }
+      }
+    },
+    {
+      "name": "hash link broken at a segment boundary",
+      "kind": "log",
+      "whole": {
+        "ok": false,
+        "reason": "entry 6 prevHash does not link"
+      },
+      "segments": [
+        [
+          {
+            "version": "1.0",
+            "seq": 0,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "incident",
+            "severity": "info",
+            "prevHash": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "details": {
+              "i": 0
+            },
+            "entryHash": "uQo8hFVBD174zkGEgH-Oooqb6eJGG7KjfGzszXBF4Rp8"
+          },
+          {
+            "version": "1.0",
+            "seq": 1,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "near_miss",
+            "severity": "low",
+            "prevHash": "uQo8hFVBD174zkGEgH-Oooqb6eJGG7KjfGzszXBF4Rp8",
+            "details": {
+              "i": 1
+            },
+            "entryHash": "un5ZGgVsmdVaZR96a517Z9IZMpCnIXHF5ufg9pSJAdZs"
+          },
+          {
+            "version": "1.0",
+            "seq": 2,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "manual_override",
+            "severity": "medium",
+            "prevHash": "un5ZGgVsmdVaZR96a517Z9IZMpCnIXHF5ufg9pSJAdZs",
+            "details": {
+              "i": 2
+            },
+            "entryHash": "usE9DeDnDkSTse7InoKP2yUibNGEYzKAYnarkCWSgq3A"
+          },
+          {
+            "version": "1.0",
+            "seq": 3,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "kill_switch",
+            "severity": "high",
+            "prevHash": "usE9DeDnDkSTse7InoKP2yUibNGEYzKAYnarkCWSgq3A",
+            "details": {
+              "i": 3
+            },
+            "entryHash": "uCUKhQiGhoIJ32tphgsVgJpXCzBKIcLHvO61NYOQl7go"
+          },
+          {
+            "version": "1.0",
+            "seq": 4,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "maintenance",
+            "severity": "info",
+            "prevHash": "uCUKhQiGhoIJ32tphgsVgJpXCzBKIcLHvO61NYOQl7go",
+            "details": {
+              "i": 4
+            },
+            "entryHash": "uHdRvVx18xkNp6fliYpyC05-wEQPPb1RkNwxjPgjyMQU"
+          },
+          {
+            "version": "1.0",
+            "seq": 5,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "incident",
+            "severity": "low",
+            "prevHash": "uHdRvVx18xkNp6fliYpyC05-wEQPPb1RkNwxjPgjyMQU",
+            "details": {
+              "i": 5
+            },
+            "entryHash": "uue7Y2BvGvFkfHMWttOEjPMoTwrrnzWM5DGSana6xViE"
+          }
+        ],
+        [
+          {
+            "version": "1.0",
+            "seq": 6,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "near_miss",
+            "severity": "medium",
+            "prevHash": "uHdRvVx18xkNp6fliYpyC05-wEQPPb1RkNwxjPgjyMQU",
+            "details": {
+              "i": 6
+            },
+            "entryHash": "uvbeSEzik2Ukj3PmlG_1-KGzcGkMA5dVqjgLJgO7B8Yk"
+          },
+          {
+            "version": "1.0",
+            "seq": 7,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "manual_override",
+            "severity": "high",
+            "prevHash": "uvbeSEzik2Ukj3PmlG_1-KGzcGkMA5dVqjgLJgO7B8Yk",
+            "details": {
+              "i": 7
+            },
+            "entryHash": "uS6BnrZy1HKc9ZXGFMKgVRz2Gm5YIOEE88MQnyo8nuCk"
+          },
+          {
+            "version": "1.0",
+            "seq": 8,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "kill_switch",
+            "severity": "info",
+            "prevHash": "uS6BnrZy1HKc9ZXGFMKgVRz2Gm5YIOEE88MQnyo8nuCk",
+            "details": {
+              "i": 8
+            },
+            "entryHash": "uj5koenzSrlKuVyLkafzcq5D6SE3uKK5_Pjc9a8apwA4"
+          }
+        ],
+        [
+          {
+            "version": "1.0",
+            "seq": 9,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "maintenance",
+            "severity": "low",
+            "prevHash": "uj5koenzSrlKuVyLkafzcq5D6SE3uKK5_Pjc9a8apwA4",
+            "details": {
+              "i": 9
+            },
+            "entryHash": "uSpvUc7SW9WjjwGQtAXZ0usstjRl2G85zHGlGCNdvRbI"
+          },
+          {
+            "version": "1.0",
+            "seq": 10,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "incident",
+            "severity": "medium",
+            "prevHash": "uSpvUc7SW9WjjwGQtAXZ0usstjRl2G85zHGlGCNdvRbI",
+            "details": {
+              "i": 10
+            },
+            "entryHash": "u2AShEwVq60OrornIGNxsp4TvRRGlY-mhIAxMKY9BBag"
+          },
+          {
+            "version": "1.0",
+            "seq": 11,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "near_miss",
+            "severity": "high",
+            "prevHash": "u2AShEwVq60OrornIGNxsp4TvRRGlY-mhIAxMKY9BBag",
+            "details": {
+              "i": 11
+            },
+            "entryHash": "uYUo18zigynZyTVA3aNMdu2E7_LhCs5Rnopvdmx_OG2A"
+          }
+        ]
+      ],
+      "stateKey": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "expected": [
+        {
+          "ok": true,
+          "reason": null,
+          "nextSeq": 6,
+          "lastHash": "uue7Y2BvGvFkfHMWttOEjPMoTwrrnzWM5DGSana6xViE",
+          "check": "unftGNE7Ng7BG3c7quwdnbepC5c5-0kJ6jhCg2PvAGaA"
+        },
+        {
+          "ok": false,
+          "reason": "entry 6 prevHash does not link",
+          "nextSeq": 6,
+          "lastHash": "uue7Y2BvGvFkfHMWttOEjPMoTwrrnzWM5DGSana6xViE",
+          "check": "ua4idJAeXqwABzOoRWt-rdW_lv5GHxrIUOOxtubMlSQA"
+        },
+        {
+          "ok": false,
+          "reason": "entry 6 prevHash does not link",
+          "nextSeq": 6,
+          "lastHash": "uue7Y2BvGvFkfHMWttOEjPMoTwrrnzWM5DGSana6xViE",
+          "check": "ua4idJAeXqwABzOoRWt-rdW_lv5GHxrIUOOxtubMlSQA"
+        }
+      ]
+    },
+    {
+      "name": "an edit in the first segment sticks",
+      "kind": "log",
+      "whole": {
+        "ok": false,
+        "reason": "entry 2 entryHash mismatch (tampered)"
+      },
+      "segments": [
+        [
+          {
+            "version": "1.0",
+            "seq": 0,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "incident",
+            "severity": "info",
+            "prevHash": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "details": {
+              "i": 0
+            },
+            "entryHash": "uQo8hFVBD174zkGEgH-Oooqb6eJGG7KjfGzszXBF4Rp8"
+          },
+          {
+            "version": "1.0",
+            "seq": 1,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "near_miss",
+            "severity": "low",
+            "prevHash": "uQo8hFVBD174zkGEgH-Oooqb6eJGG7KjfGzszXBF4Rp8",
+            "details": {
+              "i": 1
+            },
+            "entryHash": "un5ZGgVsmdVaZR96a517Z9IZMpCnIXHF5ufg9pSJAdZs"
+          },
+          {
+            "version": "1.0",
+            "seq": 2,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "manual_override",
+            "severity": "critical",
+            "prevHash": "un5ZGgVsmdVaZR96a517Z9IZMpCnIXHF5ufg9pSJAdZs",
+            "details": {
+              "i": 2
+            },
+            "entryHash": "usE9DeDnDkSTse7InoKP2yUibNGEYzKAYnarkCWSgq3A"
+          },
+          {
+            "version": "1.0",
+            "seq": 3,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "kill_switch",
+            "severity": "high",
+            "prevHash": "usE9DeDnDkSTse7InoKP2yUibNGEYzKAYnarkCWSgq3A",
+            "details": {
+              "i": 3
+            },
+            "entryHash": "uCUKhQiGhoIJ32tphgsVgJpXCzBKIcLHvO61NYOQl7go"
+          },
+          {
+            "version": "1.0",
+            "seq": 4,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "maintenance",
+            "severity": "info",
+            "prevHash": "uCUKhQiGhoIJ32tphgsVgJpXCzBKIcLHvO61NYOQl7go",
+            "details": {
+              "i": 4
+            },
+            "entryHash": "uHdRvVx18xkNp6fliYpyC05-wEQPPb1RkNwxjPgjyMQU"
+          }
+        ],
+        [
+          {
+            "version": "1.0",
+            "seq": 5,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "incident",
+            "severity": "low",
+            "prevHash": "uHdRvVx18xkNp6fliYpyC05-wEQPPb1RkNwxjPgjyMQU",
+            "details": {
+              "i": 5
+            },
+            "entryHash": "uue7Y2BvGvFkfHMWttOEjPMoTwrrnzWM5DGSana6xViE"
+          },
+          {
+            "version": "1.0",
+            "seq": 6,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "near_miss",
+            "severity": "medium",
+            "prevHash": "uue7Y2BvGvFkfHMWttOEjPMoTwrrnzWM5DGSana6xViE",
+            "details": {
+              "i": 6
+            },
+            "entryHash": "uvbeSEzik2Ukj3PmlG_1-KGzcGkMA5dVqjgLJgO7B8Yk"
+          },
+          {
+            "version": "1.0",
+            "seq": 7,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "manual_override",
+            "severity": "high",
+            "prevHash": "uvbeSEzik2Ukj3PmlG_1-KGzcGkMA5dVqjgLJgO7B8Yk",
+            "details": {
+              "i": 7
+            },
+            "entryHash": "uS6BnrZy1HKc9ZXGFMKgVRz2Gm5YIOEE88MQnyo8nuCk"
+          },
+          {
+            "version": "1.0",
+            "seq": 8,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "kill_switch",
+            "severity": "info",
+            "prevHash": "uS6BnrZy1HKc9ZXGFMKgVRz2Gm5YIOEE88MQnyo8nuCk",
+            "details": {
+              "i": 8
+            },
+            "entryHash": "uj5koenzSrlKuVyLkafzcq5D6SE3uKK5_Pjc9a8apwA4"
+          },
+          {
+            "version": "1.0",
+            "seq": 9,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "maintenance",
+            "severity": "low",
+            "prevHash": "uj5koenzSrlKuVyLkafzcq5D6SE3uKK5_Pjc9a8apwA4",
+            "details": {
+              "i": 9
+            },
+            "entryHash": "uSpvUc7SW9WjjwGQtAXZ0usstjRl2G85zHGlGCNdvRbI"
+          },
+          {
+            "version": "1.0",
+            "seq": 10,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "incident",
+            "severity": "medium",
+            "prevHash": "uSpvUc7SW9WjjwGQtAXZ0usstjRl2G85zHGlGCNdvRbI",
+            "details": {
+              "i": 10
+            },
+            "entryHash": "u2AShEwVq60OrornIGNxsp4TvRRGlY-mhIAxMKY9BBag"
+          },
+          {
+            "version": "1.0",
+            "seq": 11,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "near_miss",
+            "severity": "high",
+            "prevHash": "u2AShEwVq60OrornIGNxsp4TvRRGlY-mhIAxMKY9BBag",
+            "details": {
+              "i": 11
+            },
+            "entryHash": "uYUo18zigynZyTVA3aNMdu2E7_LhCs5Rnopvdmx_OG2A"
+          }
+        ]
+      ],
+      "stateKey": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "expected": [
+        {
+          "ok": false,
+          "reason": "entry 2 entryHash mismatch (tampered)",
+          "nextSeq": 2,
+          "lastHash": "un5ZGgVsmdVaZR96a517Z9IZMpCnIXHF5ufg9pSJAdZs",
+          "check": "uzIZ9HUeUomT319_t0xaMxmFcCaahokM_pe3_ud3Tbfg"
+        },
+        {
+          "ok": false,
+          "reason": "entry 2 entryHash mismatch (tampered)",
+          "nextSeq": 2,
+          "lastHash": "un5ZGgVsmdVaZR96a517Z9IZMpCnIXHF5ufg9pSJAdZs",
+          "check": "uzIZ9HUeUomT319_t0xaMxmFcCaahokM_pe3_ud3Tbfg"
+        }
+      ]
+    },
+    {
+      "name": "state rewritten to skip entries",
+      "kind": "log",
+      "segments": [
+        [
+          {
+            "version": "1.0",
+            "seq": 0,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "incident",
+            "severity": "info",
+            "prevHash": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "details": {
+              "i": 0
+            },
+            "entryHash": "uQo8hFVBD174zkGEgH-Oooqb6eJGG7KjfGzszXBF4Rp8"
+          },
+          {
+            "version": "1.0",
+            "seq": 1,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "near_miss",
+            "severity": "low",
+            "prevHash": "uQo8hFVBD174zkGEgH-Oooqb6eJGG7KjfGzszXBF4Rp8",
+            "details": {
+              "i": 1
+            },
+            "entryHash": "un5ZGgVsmdVaZR96a517Z9IZMpCnIXHF5ufg9pSJAdZs"
+          },
+          {
+            "version": "1.0",
+            "seq": 2,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "manual_override",
+            "severity": "medium",
+            "prevHash": "un5ZGgVsmdVaZR96a517Z9IZMpCnIXHF5ufg9pSJAdZs",
+            "details": {
+              "i": 2
+            },
+            "entryHash": "usE9DeDnDkSTse7InoKP2yUibNGEYzKAYnarkCWSgq3A"
+          },
+          {
+            "version": "1.0",
+            "seq": 3,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "kill_switch",
+            "severity": "high",
+            "prevHash": "usE9DeDnDkSTse7InoKP2yUibNGEYzKAYnarkCWSgq3A",
+            "details": {
+              "i": 3
+            },
+            "entryHash": "uCUKhQiGhoIJ32tphgsVgJpXCzBKIcLHvO61NYOQl7go"
+          }
+        ],
+        [
+          {
+            "version": "1.0",
+            "seq": 8,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "kill_switch",
+            "severity": "info",
+            "prevHash": "uS6BnrZy1HKc9ZXGFMKgVRz2Gm5YIOEE88MQnyo8nuCk",
+            "details": {
+              "i": 8
+            },
+            "entryHash": "uj5koenzSrlKuVyLkafzcq5D6SE3uKK5_Pjc9a8apwA4"
+          },
+          {
+            "version": "1.0",
+            "seq": 9,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "maintenance",
+            "severity": "low",
+            "prevHash": "uj5koenzSrlKuVyLkafzcq5D6SE3uKK5_Pjc9a8apwA4",
+            "details": {
+              "i": 9
+            },
+            "entryHash": "uSpvUc7SW9WjjwGQtAXZ0usstjRl2G85zHGlGCNdvRbI"
+          },
+          {
+            "version": "1.0",
+            "seq": 10,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "incident",
+            "severity": "medium",
+            "prevHash": "uSpvUc7SW9WjjwGQtAXZ0usstjRl2G85zHGlGCNdvRbI",
+            "details": {
+              "i": 10
+            },
+            "entryHash": "u2AShEwVq60OrornIGNxsp4TvRRGlY-mhIAxMKY9BBag"
+          },
+          {
+            "version": "1.0",
+            "seq": 11,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "near_miss",
+            "severity": "high",
+            "prevHash": "u2AShEwVq60OrornIGNxsp4TvRRGlY-mhIAxMKY9BBag",
+            "details": {
+              "i": 11
+            },
+            "entryHash": "uYUo18zigynZyTVA3aNMdu2E7_LhCs5Rnopvdmx_OG2A"
+          }
+        ]
+      ],
+      "tamper": {
+        "before": 1,
+        "set": {
+          "nextSeq": 8,
+          "lastHash": "uS6BnrZy1HKc9ZXGFMKgVRz2Gm5YIOEE88MQnyo8nuCk"
+        }
+      },
+      "stateKey": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "expected": [
+        {
+          "ok": true,
+          "reason": null,
+          "nextSeq": 4,
+          "lastHash": "uCUKhQiGhoIJ32tphgsVgJpXCzBKIcLHvO61NYOQl7go",
+          "check": "uE8Oy72B-OJ6jKXn0IXQLVFxZ9uMWl8aXG2KONC3kQsw"
+        },
+        {
+          "ok": false,
+          "reason": "the segment state was changed, or was made under another stateKey",
+          "state": null
+        }
+      ]
+    },
+    {
+      "name": "state from another stateKey",
+      "kind": "log",
+      "segments": [
+        [
+          {
+            "version": "1.0",
+            "seq": 0,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "incident",
+            "severity": "info",
+            "prevHash": "uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+            "details": {
+              "i": 0
+            },
+            "entryHash": "uQo8hFVBD174zkGEgH-Oooqb6eJGG7KjfGzszXBF4Rp8"
+          },
+          {
+            "version": "1.0",
+            "seq": 1,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "near_miss",
+            "severity": "low",
+            "prevHash": "uQo8hFVBD174zkGEgH-Oooqb6eJGG7KjfGzszXBF4Rp8",
+            "details": {
+              "i": 1
+            },
+            "entryHash": "un5ZGgVsmdVaZR96a517Z9IZMpCnIXHF5ufg9pSJAdZs"
+          },
+          {
+            "version": "1.0",
+            "seq": 2,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "manual_override",
+            "severity": "medium",
+            "prevHash": "un5ZGgVsmdVaZR96a517Z9IZMpCnIXHF5ufg9pSJAdZs",
+            "details": {
+              "i": 2
+            },
+            "entryHash": "usE9DeDnDkSTse7InoKP2yUibNGEYzKAYnarkCWSgq3A"
+          },
+          {
+            "version": "1.0",
+            "seq": 3,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "kill_switch",
+            "severity": "high",
+            "prevHash": "usE9DeDnDkSTse7InoKP2yUibNGEYzKAYnarkCWSgq3A",
+            "details": {
+              "i": 3
+            },
+            "entryHash": "uCUKhQiGhoIJ32tphgsVgJpXCzBKIcLHvO61NYOQl7go"
+          }
+        ],
+        [
+          {
+            "version": "1.0",
+            "seq": 4,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "maintenance",
+            "severity": "info",
+            "prevHash": "uCUKhQiGhoIJ32tphgsVgJpXCzBKIcLHvO61NYOQl7go",
+            "details": {
+              "i": 4
+            },
+            "entryHash": "uHdRvVx18xkNp6fliYpyC05-wEQPPb1RkNwxjPgjyMQU"
+          },
+          {
+            "version": "1.0",
+            "seq": 5,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "incident",
+            "severity": "low",
+            "prevHash": "uHdRvVx18xkNp6fliYpyC05-wEQPPb1RkNwxjPgjyMQU",
+            "details": {
+              "i": 5
+            },
+            "entryHash": "uue7Y2BvGvFkfHMWttOEjPMoTwrrnzWM5DGSana6xViE"
+          },
+          {
+            "version": "1.0",
+            "seq": 6,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "near_miss",
+            "severity": "medium",
+            "prevHash": "uue7Y2BvGvFkfHMWttOEjPMoTwrrnzWM5DGSana6xViE",
+            "details": {
+              "i": 6
+            },
+            "entryHash": "uvbeSEzik2Ukj3PmlG_1-KGzcGkMA5dVqjgLJgO7B8Yk"
+          },
+          {
+            "version": "1.0",
+            "seq": 7,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "manual_override",
+            "severity": "high",
+            "prevHash": "uvbeSEzik2Ukj3PmlG_1-KGzcGkMA5dVqjgLJgO7B8Yk",
+            "details": {
+              "i": 7
+            },
+            "entryHash": "uS6BnrZy1HKc9ZXGFMKgVRz2Gm5YIOEE88MQnyo8nuCk"
+          },
+          {
+            "version": "1.0",
+            "seq": 8,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "kill_switch",
+            "severity": "info",
+            "prevHash": "uS6BnrZy1HKc9ZXGFMKgVRz2Gm5YIOEE88MQnyo8nuCk",
+            "details": {
+              "i": 8
+            },
+            "entryHash": "uj5koenzSrlKuVyLkafzcq5D6SE3uKK5_Pjc9a8apwA4"
+          },
+          {
+            "version": "1.0",
+            "seq": 9,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "maintenance",
+            "severity": "low",
+            "prevHash": "uj5koenzSrlKuVyLkafzcq5D6SE3uKK5_Pjc9a8apwA4",
+            "details": {
+              "i": 9
+            },
+            "entryHash": "uSpvUc7SW9WjjwGQtAXZ0usstjRl2G85zHGlGCNdvRbI"
+          },
+          {
+            "version": "1.0",
+            "seq": 10,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "incident",
+            "severity": "medium",
+            "prevHash": "uSpvUc7SW9WjjwGQtAXZ0usstjRl2G85zHGlGCNdvRbI",
+            "details": {
+              "i": 10
+            },
+            "entryHash": "u2AShEwVq60OrornIGNxsp4TvRRGlY-mhIAxMKY9BBag"
+          },
+          {
+            "version": "1.0",
+            "seq": 11,
+            "timestamp": "2026-01-01T00:00:00Z",
+            "eventType": "near_miss",
+            "severity": "high",
+            "prevHash": "u2AShEwVq60OrornIGNxsp4TvRRGlY-mhIAxMKY9BBag",
+            "details": {
+              "i": 11
+            },
+            "entryHash": "uYUo18zigynZyTVA3aNMdu2E7_LhCs5Rnopvdmx_OG2A"
+          }
+        ]
+      ],
+      "stateKey": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "expected": [
+        {
+          "ok": true,
+          "reason": null,
+          "nextSeq": 4,
+          "lastHash": "uCUKhQiGhoIJ32tphgsVgJpXCzBKIcLHvO61NYOQl7go",
+          "check": "uE8Oy72B-OJ6jKXn0IXQLVFxZ9uMWl8aXG2KONC3kQsw"
+        },
+        {
+          "ok": false,
+          "reason": "the segment state was changed, or was made under another stateKey",
+          "state": null
+        }
+      ],
+      "dropKeyBefore": 1
+    },
+    {
+      "name": "fork across a segment boundary",
+      "kind": "fork",
+      "whole": {
+        "ok": false,
+        "conflict": {
+          "bodyA": "a",
+          "bodyB": "b"
+        }
+      },
+      "segments": [
+        [
+          {
+            "credentialSubject": {
+              "body": "a"
+            },
+            "validFrom": "2026-01-01T00:00:00Z",
+            "validUntil": "2026-01-01T00:01:40Z"
+          },
+          {
+            "credentialSubject": {
+              "body": "a"
+            },
+            "validFrom": "2026-01-01T00:00:10Z",
+            "validUntil": "2026-01-01T00:00:20Z"
+          }
+        ],
+        [
+          {
+            "credentialSubject": {
+              "body": "b"
+            },
+            "validFrom": "2026-01-01T00:00:50Z",
+            "validUntil": "2026-01-01T00:01:00Z"
+          },
+          {
+            "credentialSubject": {
+              "body": "c"
+            },
+            "validFrom": "2026-01-01T00:03:20Z"
+          }
+        ]
+      ],
+      "stateKey": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "expected": [
+        {
+          "ok": true,
+          "conflict": null,
+          "reason": null,
+          "count": 2,
+          "digest": "upkjM8HlPDEileuyki0yJX0Dbbvgj8WSlh0P-XzoYGSU",
+          "check": "ua4Rk8gIhrUTxSZWWyB_njuN1OlvdzqPZQVMfYtGl2SY"
+        },
+        {
+          "ok": false,
+          "conflict": {
+            "bodyA": "a",
+            "bodyB": "b"
+          },
+          "reason": "the agent is in two bodies at once",
+          "count": 4,
+          "digest": "uyVldbxh_LYN3vyD1P9HNojWNMOEVuklbxLxn2jK8X1U",
+          "check": "u0FQGj8jRn0r37r6M2lLqg7ue5hcH28oOAJZTeHoLbtU"
+        }
+      ]
+    },
+    {
+      "name": "clean handovers",
+      "kind": "fork",
+      "whole": {
+        "ok": true,
+        "conflict": null
+      },
+      "segments": [
+        [
+          {
+            "credentialSubject": {
+              "body": "a"
+            },
+            "validFrom": "2026-01-01T00:00:00Z",
+            "validUntil": "2026-01-01T00:00:10Z"
+          }
+        ],
+        [
+          {
+            "credentialSubject": {
+              "body": "b"
+            },
+            "validFrom": "2026-01-01T00:00:10Z",
+            "validUntil": "2026-01-01T00:00:20Z"
+          },
+          {
+            "credentialSubject": {
+              "body": "c"
+            },
+            "validFrom": "2026-01-01T00:00:20Z",
+            "validUntil": "2026-01-01T00:00:30Z"
+          }
+        ],
+        [
+          {
+            "credentialSubject": {
+              "body": "d"
+            },
+            "validFrom": "2026-01-01T00:00:30Z"
+          }
+        ]
+      ],
+      "stateKey": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "expected": [
+        {
+          "ok": true,
+          "conflict": null,
+          "reason": null,
+          "count": 1,
+          "digest": "uVLwo6N7z1tb3FvnvYeesFrrfx26wJpPpcuwL_rzsWHk",
+          "check": "ui7jBli1ZxjvltT93mKZCM5dS3BeXkAPlQhMm1Q9ZWAo"
+        },
+        {
+          "ok": true,
+          "conflict": null,
+          "reason": null,
+          "count": 3,
+          "digest": "uJ4v6SvkuZnKBlgerbi9OG37x045eRX0yRkEbfRIHHFQ",
+          "check": "ug3CV82e0vCC0ly6wCvIMMXwuFTXhkqjNim2HEs3GW1I"
+        },
+        {
+          "ok": true,
+          "conflict": null,
+          "reason": null,
+          "count": 4,
+          "digest": "ugCgX6rTCsenomiQNPHvNlYdqujzwAEGDNqjkdzOYh3Y",
+          "check": "ubuKipdeUWMjouhUMp7YK08mai8Xyi_AkjzXF2ta_bTs"
+        }
+      ]
+    },
+    {
+      "name": "the same history cut elsewhere ends at the same digest",
+      "kind": "fork",
+      "whole": {
+        "ok": true,
+        "conflict": null
+      },
+      "segments": [
+        [
+          {
+            "credentialSubject": {
+              "body": "a"
+            },
+            "validFrom": "2026-01-01T00:00:00Z",
+            "validUntil": "2026-01-01T00:00:10Z"
+          },
+          {
+            "credentialSubject": {
+              "body": "b"
+            },
+            "validFrom": "2026-01-01T00:00:10Z",
+            "validUntil": "2026-01-01T00:00:20Z"
+          },
+          {
+            "credentialSubject": {
+              "body": "c"
+            },
+            "validFrom": "2026-01-01T00:00:20Z",
+            "validUntil": "2026-01-01T00:00:30Z"
+          }
+        ],
+        [
+          {
+            "credentialSubject": {
+              "body": "d"
+            },
+            "validFrom": "2026-01-01T00:00:30Z"
+          }
+        ]
+      ],
+      "stateKey": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "expected": [
+        {
+          "ok": true,
+          "conflict": null,
+          "reason": null,
+          "count": 3,
+          "digest": "uJ4v6SvkuZnKBlgerbi9OG37x045eRX0yRkEbfRIHHFQ",
+          "check": "ug3CV82e0vCC0ly6wCvIMMXwuFTXhkqjNim2HEs3GW1I"
+        },
+        {
+          "ok": true,
+          "conflict": null,
+          "reason": null,
+          "count": 4,
+          "digest": "ugCgX6rTCsenomiQNPHvNlYdqujzwAEGDNqjkdzOYh3Y",
+          "check": "ubuKipdeUWMjouhUMp7YK08mai8Xyi_AkjzXF2ta_bTs"
+        }
+      ]
+    },
+    {
+      "name": "an inverted window inside an open one",
+      "kind": "fork",
+      "whole": {
+        "ok": false,
+        "conflict": {
+          "bodyA": "a",
+          "bodyB": "b"
+        }
+      },
+      "segments": [
+        [
+          {
+            "credentialSubject": {
+              "body": "a"
+            },
+            "validFrom": "2026-01-01T00:00:00Z",
+            "validUntil": "2026-01-01T00:01:40Z"
+          }
+        ],
+        [
+          {
+            "credentialSubject": {
+              "body": "b"
+            },
+            "validFrom": "2026-01-01T00:00:50Z",
+            "validUntil": "2026-01-01T00:00:40Z"
+          }
+        ]
+      ],
+      "stateKey": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "expected": [
+        {
+          "ok": true,
+          "conflict": null,
+          "reason": null,
+          "count": 1,
+          "digest": "uol93SbpLlx0CtwqqDOo149C7VdishdhrkNO-6AebP2Q",
+          "check": "uDwvb7bQSaDKuqbiHzTbZOqWqErn9CwairGKkWcr5cq4"
+        },
+        {
+          "ok": false,
+          "conflict": {
+            "bodyA": "a",
+            "bodyB": "b"
+          },
+          "reason": "the agent is in two bodies at once",
+          "count": 2,
+          "digest": "ulMR3QevMUd6RX0Mfe4VQfZ3f5fGgcorx4O2qvvD2-R0",
+          "check": "uabZW4M7uVg5NCNgkmxSAIsMuwlC1XEpIpw5pvhq-djw"
+        }
+      ]
+    },
+    {
+      "name": "a malformed entry after a fork",
+      "kind": "fork",
+      "whole": {
+        "ok": false,
+        "conflict": null
+      },
+      "segments": [
+        [
+          {
+            "credentialSubject": {
+              "body": "a"
+            },
+            "validFrom": "2026-01-01T00:00:00Z",
+            "validUntil": "2026-01-01T00:01:40Z"
+          },
+          {
+            "credentialSubject": {
+              "body": "a"
+            },
+            "validFrom": "2026-01-01T00:00:10Z",
+            "validUntil": "2026-01-01T00:00:20Z"
+          },
+          {
+            "credentialSubject": {
+              "body": "b"
+            },
+            "validFrom": "2026-01-01T00:00:50Z",
+            "validUntil": "2026-01-01T00:01:00Z"
+          }
+        ],
+        [
+          {
+            "credentialSubject": {
+              "body": "c"
+            },
+            "validFrom": "2026-01-01T00:03:20Z"
+          },
+          {
+            "credentialSubject": {},
+            "validFrom": "2026-01-01T00:05:00Z"
+          }
+        ]
+      ],
+      "stateKey": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "expected": [
+        {
+          "ok": false,
+          "conflict": {
+            "bodyA": "a",
+            "bodyB": "b"
+          },
+          "reason": "the agent is in two bodies at once",
+          "count": 3,
+          "digest": "u4hr-xOvPUDVmXojFUnHlItv-Io4QtnP9XAI6uRzIam4",
+          "check": "ubF_Hdvp5K_wq69SbE1vCk5rEmZwYG73nsnvYA5sUva0"
+        },
+        {
+          "ok": false,
+          "conflict": null,
+          "reason": "embodiment 4 has no body, or a bad validFrom or validUntil",
+          "count": 5,
+          "digest": "uBrE968stJSrqe5PTng71z1RyyOZJf9vVz7Cy9FZAbJw",
+          "check": "uVIP6d0nJc_bdVSvFhTIuG2rXY9oJJp6ZnNdHHXkPeo0"
+        }
+      ]
+    },
+    {
+      "name": "fork segments reordered",
+      "kind": "fork",
+      "segments": [
+        [
+          {
+            "credentialSubject": {
+              "body": "c"
+            },
+            "validFrom": "2026-01-01T00:00:20Z",
+            "validUntil": "2026-01-01T00:00:30Z"
+          },
+          {
+            "credentialSubject": {
+              "body": "d"
+            },
+            "validFrom": "2026-01-01T00:00:30Z"
+          }
+        ],
+        [
+          {
+            "credentialSubject": {
+              "body": "a"
+            },
+            "validFrom": "2026-01-01T00:00:00Z",
+            "validUntil": "2026-01-01T00:00:10Z"
+          },
+          {
+            "credentialSubject": {
+              "body": "b"
+            },
+            "validFrom": "2026-01-01T00:00:10Z",
+            "validUntil": "2026-01-01T00:00:20Z"
+          }
+        ]
+      ],
+      "stateKey": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "expected": [
+        {
+          "ok": true,
+          "conflict": null,
+          "reason": null,
+          "count": 2,
+          "digest": "uKJoRP5-LgtYiFRJ7R3lnuFa8-AoNrk7NKgdGoNMX7Fs",
+          "check": "u8jjKzygZwL1PcfGDC_a69JpV9GG30RwNFZgyqNgi5Ok"
+        },
+        {
+          "ok": false,
+          "conflict": null,
+          "reason": "embodiment 2 starts before the one before it; a segmented check reads the history in validFrom order",
+          "count": 4,
+          "digest": "unKD6sSxuRa8DKa99z3FyvcSVe6f_nUiaeHRTl71hB1Q",
+          "check": "uMTSfwU0VIRGhuuavmwSXCdydeDUCleijjXhZtygCHPU"
+        }
+      ]
+    },
+    {
+      "name": "fork state rewritten to hide a fork",
+      "kind": "fork",
+      "segments": [
+        [
+          {
+            "credentialSubject": {
+              "body": "a"
+            },
+            "validFrom": "2026-01-01T00:00:00Z",
+            "validUntil": "2026-01-01T00:01:40Z"
+          },
+          {
+            "credentialSubject": {
+              "body": "a"
+            },
+            "validFrom": "2026-01-01T00:00:10Z",
+            "validUntil": "2026-01-01T00:00:20Z"
+          },
+          {
+            "credentialSubject": {
+              "body": "b"
+            },
+            "validFrom": "2026-01-01T00:00:50Z",
+            "validUntil": "2026-01-01T00:01:00Z"
+          }
+        ],
+        [
+          {
+            "credentialSubject": {
+              "body": "c"
+            },
+            "validFrom": "2026-01-01T00:03:20Z"
+          }
+        ]
+      ],
+      "tamper": {
+        "before": 1,
+        "set": {
+          "conflict": null
+        }
+      },
+      "stateKey": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "expected": [
+        {
+          "ok": false,
+          "conflict": {
+            "bodyA": "a",
+            "bodyB": "b"
+          },
+          "reason": "the agent is in two bodies at once",
+          "count": 3,
+          "digest": "u4hr-xOvPUDVmXojFUnHlItv-Io4QtnP9XAI6uRzIam4",
+          "check": "ubF_Hdvp5K_wq69SbE1vCk5rEmZwYG73nsnvYA5sUva0"
+        },
+        {
+          "ok": false,
+          "conflict": null,
+          "reason": "the segment state was changed, or was made under another stateKey",
+          "state": null
+        }
+      ]
+    }
+  ]
+}

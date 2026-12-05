@@ -126,7 +126,8 @@ pub fn split_secret(secret: &[u8], threshold: u16, shares: u16) -> Result<Vec<Ve
     let mut out: Vec<Vec<u8>> = (1..=shares).map(|i| vec![i as u8]).collect();
 
     for &b in secret {
-        let mut coeffs = vec![0u8; threshold as usize];
+        // The polynomial's coefficients hold the secret byte: wiped when dropped.
+        let mut coeffs = zeroize::Zeroizing::new(vec![0u8; threshold as usize]);
         coeffs[0] = b;
         if threshold > 1 {
             getrandom::getrandom(&mut coeffs[1..])
@@ -205,6 +206,18 @@ pub struct RecoveredIdentity {
     pub public_key: [u8; 32],
 }
 
+/// A did:key names its own key: refuse one that is not the did:key of the
+/// recovered public key (shares in the earlier format carry no check value of
+/// their own, so this is their only check).
+pub fn check_did_key(did: &str, public_key: &[u8; 32]) -> Result<()> {
+    if did.starts_with("did:key:") && crate::keys::ed25519_to_did_key(public_key)? != did {
+        return Err(recovery_err(format!(
+            "the recovered key is not the key of {did}: wrong, damaged or too few shares"
+        )));
+    }
+    Ok(())
+}
+
 /// Recovers a root identity from threshold shares in the earlier seed-only
 /// format. The recovered seed is deterministic, so the rebuilt key is
 /// identical to the original. These shares do not say which DID they belong
@@ -227,6 +240,7 @@ pub fn recover_identity(shares: &[Vec<u8>], did: Option<&str>) -> Result<Recover
 
     let keypair = Ed25519KeyPair::from_seed(&seed);
     let public_key = keypair.public_key();
+    check_did_key(&did, &public_key)?;
 
     Ok(RecoveredIdentity {
         did,
@@ -690,12 +704,30 @@ mod tests {
         let did = ed25519_to_did_key(&keypair.public_key()).unwrap();
 
         let shares = split_identity(&seed, 3, 5).unwrap();
-        // Two shares when three are required: recover_identity still returns
+        // Two shares when three are required: under a did:web, which has
+        // nothing to compare with, recover_identity still returns
         // structurally, but the seed (and therefore the public key) will not
         // match the original, since interpolation with too few points gives
         // the wrong value.
-        let recovered = recover_identity(&shares[0..2], Some(&did)).unwrap();
+        let recovered = recover_identity(&shares[0..2], Some("did:web:root.example")).unwrap();
         assert_ne!(recovered.public_key, keypair.public_key());
         assert_ne!(recovered.seed, seed);
+        // Under the did:key it was split for, the wrong key is caught.
+        assert!(recover_identity(&shares[0..2], Some(&did)).is_err());
+    }
+
+    #[test]
+    fn a_did_key_must_be_the_recovered_keys() {
+        let seed = [7u8; ED25519_SEED_LEN];
+        let shares = split_secret(&seed, 2, 3).unwrap();
+        let mine = crate::keys::ed25519_to_did_key(&Ed25519KeyPair::from_seed(&seed).public_key())
+            .unwrap();
+        let other =
+            crate::keys::ed25519_to_did_key(&Ed25519KeyPair::from_seed(&[8u8; 32]).public_key())
+                .unwrap();
+        assert!(recover_identity(&shares[..2], Some(&mine)).is_ok());
+        assert!(recover_identity(&shares[..2], Some(&other)).is_err());
+        // A did:web has nothing to compare with.
+        assert!(recover_identity(&shares[..2], Some("did:web:root.example")).is_ok());
     }
 }

@@ -88,6 +88,8 @@ class ResolvedIdentity:
     source: str = ""
     # The identity's saved ML-DSA-44 key as raw (public, secret) bytes, or None.
     mldsa44: Optional[Tuple[bytes, bytes]] = field(default=None, repr=False)
+    # The SLH-DSA-SHA2-128s key as raw (public, secret) bytes, or None.
+    slhdsa128: Optional[Tuple[bytes, bytes]] = field(default=None, repr=False)
     # True when the post-quantum key was created and saved just now.
     added_post_quantum_key: bool = False
     # True when a key file names its identity (an identity file, not a bare JWK).
@@ -174,6 +176,7 @@ def _identity_from_key_file(path: str, did: Optional[str]) -> ResolvedIdentity:
         private_jwk=keys.private_jwk(),
         source=KEY_FROM_FILE,
         mldsa44=keys.mldsa44,
+        slhdsa128=keys.slhdsa128,
         file_names_identity=True,
     )
 
@@ -260,7 +263,8 @@ def _identity_from_keystore(
             ) from None
         except ImportError:
             raise SetupError(
-                "--hybrid needs the post-quantum package: pip install pqcrypto"
+                "signing.hybrid in the policy file needs the post-quantum package, which "
+                "installs with vouch-protocol: pip install --upgrade vouch-protocol"
             ) from None
         added = True
     return ResolvedIdentity(
@@ -268,6 +272,7 @@ def _identity_from_keystore(
         private_jwk=_checked_private_jwk(keys.private_key_jwk),
         source=KEY_FROM_KEYSTORE,
         mldsa44=keys.mldsa44_keypair(),
+        slhdsa128=keys.slhdsa128_keypair(),
         added_post_quantum_key=added,
     )
 

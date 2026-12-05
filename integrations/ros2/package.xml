@@ -2,12 +2,13 @@
 <?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
   <name>vouch_ros2</name>
-  <version>2.1.0</version>
+  <version>2.3.0</version>
   <description>
-    Vouch accountability gate for ROS 2: signs a model-provenance attestation on
-    startup, checks every planner-proposed action against a signed
-    PhysicalCapabilityScope before it can reach the actuators, and records every
-    allow/deny decision in a tamper-evident black box.
+    Vouch Protocol action gate for ROS 2: signs a model-provenance attestation
+    on startup, accepts only signed action requests from trusted planners,
+    checks every proposed action against a PhysicalCapabilityScope before it
+    can reach the actuators, and records every allow/deny decision in a
+    tamper-evident black box.
   </description>
   <maintainer email="hello@vouch-protocol.com">Vouch Protocol Contributors</maintainer>
   <license>Apache-2.0</license>
@@ -22,13 +23,12 @@
   <exec_depend>std_msgs</exec_depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
+  <exec_depend>ament_index_python</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
   <!-- vouch-protocol is a PyPI distribution, not a ROS package: install it with
-       pip (or rosdep via a rosdep rule) into the same interpreter ROS uses. -->
-  <exec_depend>python3-cryptography</exec_depend>
+       pip into the same interpreter ROS uses (see README.md). It brings its
+       own Python dependencies. -->
 
-  <test_depend>ament_copyright</test_depend>
-  <test_depend>ament_flake8</test_depend>
-  <test_depend>ament_pep257</test_depend>
   <test_depend>python3-pytest</test_depend>
 
   <export>

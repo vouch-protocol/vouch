@@ -16,20 +16,20 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional, Set, Tuple
+from typing import Any, Collection, Dict, List, Optional, Set, Tuple
 
 from vouch.status.list import CONSEQUENCE_ROUTINE
 from vouch.timefmt import format_protocol_time
 
-from vouch.profiles.robotics.freshness import epoch_acceptable, nonce_acceptable, require_nonce_rule
+from vouch.profiles.robotics.freshness import (
+    check_replay_args,
+    replay_fields,
+    require_nonce_rule,
+)
 from vouch.profiles.robotics.identity import RoboticsError
-from vouch.profiles.robotics._signing import attach_proof
+from vouch.profiles.robotics import _core
 from vouch.profiles.robotics._verify import (
-    WINDOW_IF_PRESENT,
-    VerifiedPair,
     is_strict_int,
-    iter_pairs,
-    verify_robotics_credential,
 )
 from vouch._lifetime import check_valid_seconds
 
@@ -58,24 +58,28 @@ def bind_credential_to_bundle(
         raise RoboticsError("bundle_id and payload_hash are required")
     if not is_strict_int(epoch) or epoch < 0:
         raise RoboticsError("epoch must be a non-negative integer")
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "type": ["VerifiableCredential", BUNDLE_CREDENTIAL_TYPE],
-        "issuer": originator_signer.get_did(),
-        "credentialSubject": {
-            "id": bundle_id,
-            "originator": originator_signer.get_did(),
-            "payloadHash": payload_hash,
-            "intent": intent,
-            "epoch": epoch,
-            "nonce": nonce or uuid.uuid4().hex,
-        },
-    }
+    window = None
     if valid_seconds is not None:
         issued = (valid_from or datetime.now(timezone.utc)).astimezone(timezone.utc)
-        credential["validFrom"] = format_protocol_time(issued)
-        credential["validUntil"] = format_protocol_time(issued + timedelta(seconds=valid_seconds))
-    return attach_proof(credential, originator_signer)
+        window = [
+            format_protocol_time(issued),
+            format_protocol_time(issued + timedelta(seconds=valid_seconds)),
+        ]
+    return _core.call(
+        "bind_credential_to_bundle",
+        {
+            "seed": _core.seed_of(originator_signer),
+            "params": {
+                "originatorDid": originator_signer.get_did(),
+                "bundleId": bundle_id,
+                "payloadHash": payload_hash,
+                "intent": intent,
+                "epoch": epoch,
+                "nonce": nonce or uuid.uuid4().hex,
+                "validWindow": window,
+            },
+        },
+    )
 
 
 def verify_bundle_trust(
@@ -105,31 +109,26 @@ def verify_bundle_trust(
     a freshly minted did:key proves nothing about who sent it.
     """
     require_nonce_rule(expected_nonce, seen_nonces)
-    res = verify_robotics_credential(
-        bundle_credential,
-        originator_public_key,
-        BUNDLE_CREDENTIAL_TYPE,
-        now=now,
-        window=WINDOW_IF_PRESENT,
+    check_replay_args(verifier_epoch, seen_epoch)
+    if not isinstance(payload_hash, str):
+        return False, None
+    subject = _core.check(
+        "verify_bundle_trust",
+        {
+            "params": {
+                "credential": bundle_credential,
+                "publicKeys": _core.key_map(
+                    originator_public_key, _core.issuers_of([bundle_credential])
+                ),
+                "payloadHash": payload_hash,
+                **replay_fields(
+                    verifier_epoch, tier, max_epoch_gap, seen_epoch, expected_nonce, seen_nonces
+                ),
+            }
+        },
+        now,
     )
-    if not res.ok:
-        return False, None
-    subject = res.subject
-    if subject.get("originator") != res.issuer:
-        return False, None
-    if subject.get("payloadHash") != payload_hash:
-        return False, None
-    if not nonce_acceptable(
-        subject.get("nonce"), expected_nonce=expected_nonce, seen_nonces=seen_nonces
-    ):
-        return False, None
-    if not epoch_acceptable(
-        subject.get("epoch"),
-        verifier_epoch=verifier_epoch,
-        tier=tier,
-        max_epoch_gap=max_epoch_gap,
-        seen_epoch=seen_epoch,
-    ):
+    if not isinstance(subject, dict):
         return False, None
     if seen_nonces is not None:
         seen_nonces.add(subject["nonce"])
@@ -144,18 +143,18 @@ def build_custody_transfer(
     epoch: int,
 ) -> Dict[str, Any]:
     """A relay signs acceptance of custody, linking to the previous custodian, forming a chain."""
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "type": ["VerifiableCredential", CUSTODY_TRANSFER_TYPE],
-        "issuer": relay_signer.get_did(),
-        "credentialSubject": {
-            "id": bundle_id,
-            "custodian": relay_signer.get_did(),
-            "previousCustodian": previous_custodian,
-            "epoch": int(epoch),
+    return _core.call(
+        "build_custody_transfer",
+        {
+            "seed": _core.seed_of(relay_signer),
+            "params": {
+                "relayDid": relay_signer.get_did(),
+                "bundleId": bundle_id,
+                "previousCustodian": previous_custodian,
+                "epoch": int(epoch),
+            },
         },
-    }
-    return attach_proof(credential, relay_signer)
+    )
 
 
 def verify_custody_transfer(
@@ -171,52 +170,63 @@ def verify_custody_transfer(
     its own key only when ``custodian_did`` names it. ``now`` is the
     verifier's clock for any validity window (default: the wall clock).
     """
-    res = verify_robotics_credential(
-        transfer,
-        custodian_public_key,
-        CUSTODY_TRANSFER_TYPE,
-        now=now,
-        window=WINDOW_IF_PRESENT,
-        issuer_did=custodian_did,
+    subject = _core.check(
+        "verify_custody_transfer",
+        {
+            "params": {
+                "credential": transfer,
+                "publicKeys": _core.key_map(
+                    custodian_public_key, _core.issuers_of([transfer]), issuer_did=custodian_did
+                ),
+            }
+        },
+        now,
     )
-    if not res.ok or res.subject.get("custodian") != res.issuer:
+    if not isinstance(subject, dict):
         return False, None
-    return True, res.subject
+    return True, subject
 
 
 def custody_chain_ok(
-    verified: List[VerifiedPair],
+    transfers: List[Dict[str, Any]],
     *,
     bundle_id: str,
     originator: str,
+    public_keys: Any = None,
+    trusted_issuers: Optional[Collection[str]] = None,
+    now: Optional[datetime] = None,
 ) -> bool:
     """
-    Confirm verified custody transfers form an unbroken chain for `bundle_id`.
+    True if the signed ``BundleCustodyTransfer`` credentials, in chain order,
+    form an unbroken custody chain for `bundle_id` from `originator`.
 
-    `verified` is the list :func:`~vouch.profiles.robotics._verify.collect_verified`
-    returns for ``BundleCustodyTransfer`` credentials, in chain order (any
-    other item is ignored). Every link must be signed by
-    the custodian it names; the first previousCustodian is the originator,
-    each later previousCustodian is the prior custodian, and epochs strictly
-    increase. A link whose body names a custodian other than its signer
-    breaks the chain.
+    Every link must be signed by the custodian it names; the first
+    previousCustodian is the originator, each later previousCustodian is the
+    prior custodian, and epochs strictly increase. A link whose body names a
+    custodian other than its signer breaks the chain.
+    Each credential is verified here: `public_keys` is a ``{did: key}`` map
+    or a resolver for the signers, `trusted_issuers` a set of member DIDs
+    (with no keys, its did:key members verify under the keys inside their
+    DIDs). With neither, nothing counts. `now` is the verifier's clock.
     """
-    chain = [(i, s) for i, s in iter_pairs(verified) if s.get("id") == bundle_id]
-    if not chain:
+    keys = _core.pair_params(transfers, public_keys, trusted_issuers)
+    if keys is None or not isinstance(bundle_id, str) or not isinstance(originator, str):
         return False
-    expected_prev = originator
-    last_epoch: Optional[int] = None
-    for issuer, s in chain:
-        if s.get("custodian") != issuer:
-            return False
-        if s.get("previousCustodian") != expected_prev:
-            return False
-        e = s.get("epoch")
-        if not is_strict_int(e) or (last_epoch is not None and e <= last_epoch):
-            return False
-        last_epoch = e
-        expected_prev = issuer
-    return True
+    return (
+        _core.check(
+            "custody_chain_ok",
+            {
+                "params": {
+                    "transfers": list(transfers),
+                    "bundleId": bundle_id,
+                    "originator": originator,
+                    **keys,
+                }
+            },
+            now,
+        )
+        is True
+    )
 
 
 __all__ = [

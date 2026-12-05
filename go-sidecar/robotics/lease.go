@@ -44,36 +44,14 @@ func BuildDelegationLease(s *signer.Signer, opts BuildLeaseOptions) (map[string]
 	if opts.ValidSeconds <= 0 {
 		return nil, errors.New("robotics: valid_seconds must be positive")
 	}
-	if opts.LeaseID == "" {
-		return nil, errors.New("robotics: lease_id is required")
+	p := map[string]any{
+		"issuerDid": s.DID(), "robotDid": opts.RobotDID, "leaseId": opts.LeaseID,
+		"scope": jsonOrEmpty(opts.Scope), "parentLeaseId": optStr(opts.ParentLeaseID),
 	}
-	if opts.Scope == nil {
-		return nil, errors.New("robotics: scope must be a physicalScope object")
+	if _, err := windowArgs(p, opts.ValidFrom, opts.ValidSeconds, "validFrom"); err != nil {
+		return nil, err
 	}
-
-	issued := opts.ValidFrom
-	if issued.IsZero() {
-		issued = time.Now().UTC()
-	}
-
-	subject := map[string]any{
-		"id":            opts.RobotDID,
-		"leaseId":       opts.LeaseID,
-		"physicalScope": opts.Scope,
-	}
-	if opts.ParentLeaseID != "" {
-		subject["parentLeaseId"] = opts.ParentLeaseID
-	}
-
-	cred := map[string]any{
-		"@context":          []any{vcContextV2, vouchContextV1},
-		"type":              []any{"VerifiableCredential", DelegationLeaseType},
-		"issuer":            s.DID(),
-		"validFrom":         iso(issued),
-		"validUntil":        iso(issued.Add(time.Duration(opts.ValidSeconds) * time.Second)),
-		"credentialSubject": subject,
-	}
-	return s.AttachProof(cred)
+	return build(s, "build_delegation_lease", withParams(p))
 }
 
 // VerifyLeaseOptions configures VerifyDelegationLease. ExpectedRobot is
@@ -96,23 +74,10 @@ func VerifyDelegationLease(cred map[string]any, keys Keys, opts VerifyLeaseOptio
 	if opts.ExpectedRobot == "" {
 		return false, nil
 	}
-	r := VerifyRoboticsCredential(cred, keys, DelegationLeaseType, VerifyOptions{
-		Window: WindowRequired, Now: opts.Now, TrustedIssuers: opts.TrustedIssuers,
+	return paramsSubject("verify_delegation_lease_params", cred, keys, opts.Now, map[string]any{
+		"expectedRobot": opts.ExpectedRobot, "parentScope": jsonOrEmpty(opts.ParentScope),
+		"trustedIssuers": setList(opts.TrustedIssuers),
 	})
-	if !r.OK {
-		return false, nil
-	}
-	if r.Subject["id"] != opts.ExpectedRobot || nonEmptyStr(r.Subject, "leaseId") == "" {
-		return false, nil
-	}
-	scope, ok := r.Subject["physicalScope"].(map[string]any)
-	if !ok || len(ScopeProblems(scope)) > 0 {
-		return false, nil
-	}
-	if opts.ParentScope != nil && !Attenuates(opts.ParentScope, scope) {
-		return false, nil
-	}
-	return true, r.Subject
 }
 
 // VerifyLeaseChain verifies a chain of leases from a trusted root down to
@@ -126,56 +91,18 @@ func VerifyLeaseChain(leases []map[string]any, keys Keys, expectedRobot string, 
 	if len(leases) == 0 || len(rootIssuers) == 0 || expectedRobot == "" {
 		return false, nil
 	}
-	if now.IsZero() {
-		now = time.Now().UTC()
+	res, err := rcallObject("verify_lease_chain", map[string]any{"now": nowArg(now), "params": map[string]any{
+		"leases": anyMaps(leases), "publicKeys": keyMap(keys, leases...),
+		"rootIssuers": setList(rootIssuers), "expectedRobot": expectedRobot,
+	}})
+	if err != nil || res["ok"] != true {
+		return false, nil
 	}
-	var prevLease, prevSub map[string]any
-	for i, lease := range leases {
-		sub, _ := lease["credentialSubject"].(map[string]any)
-		target, _ := sub["id"].(string)
-		if i+1 == len(leases) {
-			target = expectedRobot
-		}
-		if target == "" {
-			return false, nil
-		}
-		opts := VerifyLeaseOptions{ExpectedRobot: target, Now: now}
-		if prevSub != nil {
-			opts.ParentScope, _ = prevSub["physicalScope"].(map[string]any)
-			if opts.ParentScope == nil {
-				return false, nil
-			}
-			// The holder the verified parent names is the only issuer for this
-			// link, so a did:key holder verifies even with no key source.
-			holder, _ := prevSub["id"].(string)
-			opts.TrustedIssuers = map[string]bool{holder: holder != ""}
-		} else {
-			opts.TrustedIssuers = rootIssuers
-		}
-		ok, subject := VerifyDelegationLease(lease, keys, opts)
-		if !ok {
-			return false, nil
-		}
-		if prevSub != nil {
-			if pid, ok := subject["parentLeaseId"].(string); !ok || pid != nonEmptyStr(prevSub, "leaseId") {
-				return false, nil
-			}
-			if pid, _ := prevSub["id"].(string); IssuerID(lease["issuer"]) != pid {
-				return false, nil
-			}
-			f, _ := TimeOf(lease["validFrom"])
-			u, _ := TimeOf(lease["validUntil"])
-			pf, _ := TimeOf(prevLease["validFrom"])
-			pu, _ := TimeOf(prevLease["validUntil"])
-			if f.Before(pf) || u.After(pu) {
-				return false, nil
-			}
-		} else if _, present := subject["parentLeaseId"]; present {
-			return false, nil
-		}
-		prevLease, prevSub = lease, subject
+	leaf, _ := res["leaf"].(map[string]any)
+	if own, ok := leases[len(leases)-1]["credentialSubject"].(map[string]any); ok && leaf != nil {
+		return true, own
 	}
-	return true, prevSub
+	return leaf != nil, leaf
 }
 
 // LeasePermitsOptions configures LeasePermits. A zero Now uses the current
@@ -196,24 +123,13 @@ func LeasePermits(subject map[string]any, action PhysicalAction, cred map[string
 	if cred == nil || subject == nil {
 		return false
 	}
-	now := opts.Now
-	if now.IsZero() {
-		now = time.Now().UTC()
-	}
-	robot, _ := subject["id"].(string)
-	if robot == "" {
+	a, bad := actionJSON(action)
+	if len(bad) > 0 {
 		return false
 	}
-	ok, verified := VerifyDelegationLease(cred, opts.Keys, VerifyLeaseOptions{ExpectedRobot: robot, Now: now, TrustedIssuers: opts.TrustedIssuers})
-	if !ok || !sameJSON(map[string]any{"s": verified}, map[string]any{"s": subject}, "s") {
-		return false
-	}
-	if WindowReason(cred, WindowRequired, now, 0) != "" {
-		return false
-	}
-	scope, ok := subject["physicalScope"].(map[string]any)
-	if !ok {
-		return false
-	}
-	return CheckPhysicalAction(scope, action).OK
+	ok, err := rcallBool("lease_permits", map[string]any{"now": nowArg(opts.Now), "params": map[string]any{
+		"subject": subject, "action": a, "credential": cred,
+		"publicKeys": keyMap(opts.Keys, cred), "trustedIssuers": setList(opts.TrustedIssuers),
+	}})
+	return err == nil && ok
 }

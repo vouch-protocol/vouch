@@ -269,13 +269,20 @@ public class VouchTests
         var ed = vec.GetProperty("ed25519").GetProperty("public_key_b64").GetString()!;
         var ml = vec.GetProperty("mldsa44").GetProperty("public_key_b64").GetString()!;
         var composite = vec.GetProperty("signed_credential").GetRawText();
-        const string now = "2026-04-26T10:02:00Z";
-        // The earlier composite post-quantum proof is refused in 4.0, even with
-        // both keys: the profile is a proof set of two separate proofs only.
+        // The refusal vector: a composite credential whose two signatures are
+        // valid is refused in 4.0, with the ML-DSA-44 key or without it. One
+        // proof object is an eddsa-jcs-2022 proof or it is refused.
+        var now = vec.GetProperty("now").GetString()!;
+        Assert.False(vec.GetProperty("expected").GetProperty("valid").GetBoolean());
+        Assert.Equal("a proof uses an unsupported cryptosuite", vec.GetProperty("expected").GetProperty("reason").GetString());
         var withBoth = Parse(Vouch.VerifyWithKeys(composite, ed, ml, now));
         Assert.False(withBoth.GetProperty("proofValid").GetBoolean());
+        Assert.True(withBoth.GetProperty("timeValid").GetBoolean());
         Assert.False(withBoth.GetProperty("valid").GetBoolean());
         Assert.False(Parse(Vouch.VerifyWithKeys(composite, ed, null, now)).GetProperty("proofValid").GetBoolean());
+        // The proof set calls read arrays only.
+        Assert.Throws<VouchException>(() => Vouch.VerifyDual(composite, ed, ml));
+        Assert.Throws<VouchException>(() => Vouch.VerifyProofSet(composite, ed, ml, null));
 
         var (seed, pub) = NewKey();
         var signed = Vouch.Sign(Cred, seed, "did:web:a#key-1", "2026-04-26T10:00:00Z");
@@ -284,6 +291,129 @@ public class VouchTests
         // A supplied ML-DSA-44 key means post-quantum is required; it must be 1312 bytes.
         Assert.False(Parse(Vouch.VerifyWithKeys(signed, pub, ml, now)).GetProperty("proofValid").GetBoolean());
         Assert.Throws<VouchException>(() => Vouch.VerifyWithKeys(signed, pub, pub, now));
+    }
+
+    [Fact]
+    public void Slhdsa128VectorCases()
+    {
+        var vec = Parse(File.ReadAllText("slhdsa128-vector.json"));
+        Assert.Equal("slhdsa128-jcs-2024", vec.GetProperty("cryptosuite").GetString());
+        var cases = vec.GetProperty("signatureCases");
+        Assert.True(cases.GetArrayLength() >= 10);
+        foreach (var c in cases.EnumerateArray())
+        {
+            var valid = Vouch.Slhdsa128Verify(
+                c.GetProperty("publicKey_b64").GetString()!,
+                c.GetProperty("message_b64").GetString()!,
+                c.GetProperty("signature_b64").GetString()!);
+            Assert.True(valid == c.GetProperty("valid").GetBoolean(), c.GetProperty("name").GetString());
+        }
+
+        // The saved key: its secret half makes its public half, and it signs.
+        var keys = vec.GetProperty("keys");
+        var secret = keys.GetProperty("secretKey_b64").GetString()!;
+        var pub = keys.GetProperty("publicKey_b64").GetString()!;
+        var made = Parse(Vouch.Slhdsa128PublicKey(secret));
+        Assert.Equal(pub, made.GetProperty("publicKey").GetString());
+        Assert.Equal(keys.GetProperty("publicKeyMultibase").GetString(), made.GetProperty("publicKeyMultibase").GetString());
+        var message = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("a new message"));
+        var signature = Vouch.Slhdsa128Sign(secret, message);
+        Assert.Equal(7856, Convert.FromBase64String(signature).Length);
+        Assert.True(Vouch.Slhdsa128Verify(pub, message, signature));
+        Assert.False(Vouch.Slhdsa128Verify(pub, Convert.ToBase64String(new byte[] { 1 }), signature));
+        Assert.NotEqual(signature, Vouch.Slhdsa128Sign(secret, message));
+        // A secret key whose public half is another key's is refused.
+        var spliced = Convert.FromBase64String(secret);
+        Convert.FromBase64String(vec.GetProperty("otherKeys").GetProperty("publicKey_b64").GetString()!).CopyTo(spliced, 32);
+        Assert.Throws<VouchException>(() => Vouch.Slhdsa128PublicKey(Convert.ToBase64String(spliced)));
+        Assert.Throws<VouchException>(() => Vouch.Slhdsa128Sign(Convert.ToBase64String(spliced), message));
+
+        // A fresh key pair.
+        var fresh = Parse(Vouch.Slhdsa128Generate());
+        Assert.Equal(32, Convert.FromBase64String(fresh.GetProperty("publicKey").GetString()!).Length);
+        Assert.Equal(64, Convert.FromBase64String(fresh.GetProperty("secretKey").GetString()!).Length);
+        Assert.StartsWith("u", fresh.GetProperty("publicKeyMultibase").GetString());
+        var freshSig = Vouch.Slhdsa128Sign(fresh.GetProperty("secretKey").GetString()!, message);
+        Assert.True(Vouch.Slhdsa128Verify(fresh.GetProperty("publicKey").GetString()!, message, freshSig));
+        Assert.False(Vouch.Slhdsa128Verify(pub, message, freshSig));
+    }
+
+    [Fact]
+    public void ProofSetOfAllThreeSuites()
+    {
+        var slh = Parse(File.ReadAllText("slhdsa128-vector.json"));
+        var hybrid = Parse(File.ReadAllText("hybrid-vector.json"));
+        var vec = Parse(File.ReadAllText("proof-set-all-suites.json"));
+        var credential = vec.GetProperty("credential").GetRawText();
+        // The keys behind the vector's Multikeys: the Ed25519 key of its seed,
+        // the ML-DSA-44 key of the hybrid vector, the SLH-DSA key of its own.
+        var ed = hybrid.GetProperty("ed25519").GetProperty("public_key_b64").GetString()!;
+        var ml = hybrid.GetProperty("mldsa44").GetProperty("public_key_b64").GetString()!;
+        var slhKey = slh.GetProperty("keys").GetProperty("publicKey_b64").GetString()!;
+        var other = slh.GetProperty("otherKeys").GetProperty("publicKey_b64").GetString()!;
+
+        Assert.True(Vouch.VerifyProofSet(credential, ed, ml, slhKey));
+        // A post-quantum proof with no key to check it fails the set.
+        Assert.False(Vouch.VerifyProofSet(credential, ed, ml, null));
+        Assert.False(Vouch.VerifyProofSet(credential, ed, null, slhKey));
+        Assert.False(Vouch.VerifyDual(credential, ed, ml));
+        Assert.False(Vouch.VerifyProofSet(credential, ed, ml, other));
+
+        // The positional verifier takes the SLH-DSA key too. A set member with
+        // no key is refused, and so is another key.
+        var now = vec.GetProperty("now").GetString()!;
+        Assert.Contains("\"valid\":true", Vouch.VerifyWithKeys(credential, ed, ml, now, slhdsaPublicB64: slhKey));
+        Assert.Contains("\"proofValid\":false", Vouch.VerifyWithKeys(credential, ed, ml, now));
+        Assert.Contains("\"proofValid\":false", Vouch.VerifyWithKeys(credential, ed, ml, now, slhdsaPublicB64: other));
+        Assert.Throws<VouchException>(() => Vouch.VerifyWithKeys(credential, ed, ml, now, slhdsaPublicB64: ed + "AA"));
+
+        // Every case's credential, checked as a set with all three keys, agrees
+        // with the vector wherever the verdict depends on the proofs alone.
+        foreach (var c in vec.GetProperty("cases").EnumerateArray())
+        {
+            var name = c.GetProperty("name").GetString()!;
+            var request = c.GetProperty("request");
+            var cred = request.GetProperty("credential");
+            if (cred.GetProperty("proof").ValueKind != JsonValueKind.Array) continue;
+            bool got;
+            try { got = Vouch.VerifyProofSet(cred.GetRawText(), ed, ml, slhKey); }
+            catch (VouchException) { got = false; }
+            var allKeys = request.TryGetProperty("slhdsa128PublicKey", out _) && request.TryGetProperty("mldsa44PublicKey", out _);
+            if (!allKeys) continue;
+            var expect = c.GetProperty("expect");
+            var reason = expect.TryGetProperty("reason", out var r) ? r.GetString() : null;
+            // The set call checks signatures. Which suites a verifier requires,
+            // and how many proofs of a suite a set may carry, are the full
+            // verifier's rules, checked in its decision.
+            if (expect.GetProperty("valid").GetBoolean()) Assert.True(got, name);
+            else if (reason == "the signature does not verify") Assert.False(got, name);
+            else if (reason == "the credential's proofs do not include a required cryptosuite") Assert.True(got, name);
+        }
+
+        // The set cases: an array that is not a proof set is refused, whatever
+        // its good members say (a member of another suite, the composite
+        // proof, no eddsa-jcs-2022 proof or two, two proofs of one suite).
+        var own = vec.GetProperty("credential").GetProperty("proof").EnumerateArray()
+            .ToDictionary(p => p.GetProperty("cryptosuite").GetString()!, p => p.GetRawText());
+        var extra = vec.GetProperty("extraProofs");
+        var setCases = vec.GetProperty("setCases").EnumerateArray().ToList();
+        Assert.True(setCases.Count >= 20);
+        foreach (var c in setCases)
+        {
+            var name = c.GetProperty("name").GetString()!;
+            var members = c.GetProperty("members").EnumerateArray().Select(m => m.GetString()!)
+                .Select(m => own.TryGetValue(m, out var p) ? p : extra.GetProperty(m).GetRawText());
+            var parts = vec.GetProperty("credential").EnumerateObject()
+                .Select(m => JsonSerializer.Serialize(m.Name) + ":" +
+                    (m.Name == "proof" ? "[" + string.Join(",", members) + "]" : m.Value.GetRawText()));
+            var candidate = "{" + string.Join(",", parts) + "}";
+            var keys = c.GetProperty("keys").EnumerateArray().Select(k => k.GetString()).ToList();
+            var got = Vouch.VerifyProofSet(candidate, ed,
+                keys.Contains("mldsa44-jcs-2024") ? ml : null,
+                keys.Contains("slhdsa128-jcs-2024") ? slhKey : null);
+            Assert.True(got == c.GetProperty("valid").GetBoolean(), name);
+            Assert.True(Vouch.VerifyDual(candidate, ed, ml) == c.GetProperty("dual").GetBoolean(), name + " (dual)");
+        }
     }
 
     [Fact]

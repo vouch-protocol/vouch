@@ -1,0 +1,101 @@
+# Read a sidecar release back after it is published: download every binary
+# and SHA256SUMS from the release page, verify each binary's build provenance
+# attestation, and fail unless the bytes served, SHA256SUMS, the attested
+# digests and any hashes the packages pin all agree
+# (scripts/recheck_sidecar_release.py).
+#
+# It runs when "Sidecar binaries" finishes a tag run, when a release is
+# published or edited, every night for the newest sidecar release (an asset
+# swapped on the release page later is caught too), and on request.
+name: Sidecar release recheck
+
+on:
+  workflow_run:
+    workflows: ["Sidecar binaries"]
+    types: [completed]
+  release:
+    types: [published, edited]
+  schedule:
+    - cron: "10 3 * * *"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag, for example sidecar-v0.5.0 (empty: the newest sidecar release)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  attestations: read
+
+jobs:
+  recheck:
+    if: >-
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event != 'pull_request' &&
+       startsWith(github.event.workflow_run.head_branch, 'sidecar-v')) ||
+      (github.event_name == 'release' && startsWith(github.event.release.tag_name, 'sidecar-v')) ||
+      github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Which release
+        env:
+          RUN_TAG: ${{ github.event.workflow_run.head_branch }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+        run: |
+          tag="${RUN_TAG:-${RELEASE_TAG:-$INPUT_TAG}}"
+          if [ -z "$tag" ]; then
+            tag="$(gh release list --repo "$REPO" --limit 50 --json tagName,isDraft \
+              -q '[.[] | select(.isDraft | not) | .tagName | select(startswith("sidecar-v"))][0]')"
+          fi
+          if [ -z "$tag" ] || [ "$tag" = "null" ]; then
+            echo "no sidecar release to check"
+            echo "TAG=" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          case "$tag" in sidecar-v*) ;; *) echo "not a sidecar tag: $tag" >&2; exit 1 ;; esac
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          echo "VERSION=${tag#sidecar-v}" >> "$GITHUB_ENV"
+          echo "checking $tag"
+
+      - name: Download the assets back from the release
+        if: env.TAG != ''
+        run: |
+          mkdir -p "$RUNNER_TEMP/assets"
+          # A release event can arrive before every upload finished.
+          for attempt in 1 2 3 4 5; do
+            rm -f "$RUNNER_TEMP"/assets/*
+            gh release download "$TAG" --repo "$REPO" --dir "$RUNNER_TEMP/assets" \
+              --pattern 'vouch-sidecar-*' --pattern SHA256SUMS && \
+              [ "$(ls "$RUNNER_TEMP"/assets/vouch-sidecar-* | wc -l)" -ge 5 ] && break
+            echo "attempt $attempt: assets not all there yet"
+            sleep 60
+          done
+          ls -l "$RUNNER_TEMP/assets"
+
+      - name: Verify each binary's build provenance
+        if: env.TAG != ''
+        run: |
+          mkdir -p "$RUNNER_TEMP/attested"
+          for f in "$RUNNER_TEMP"/assets/vouch-sidecar-*; do
+            gh attestation verify "$f" --repo "$REPO" \
+              --signer-workflow "$REPO/.github/workflows/publish-sidecar-binaries.yml" \
+              --format json > "$RUNNER_TEMP/attested/$(basename "$f").json" \
+              || { echo "MISMATCH $(basename "$f"): no valid attestation for these bytes"; exit 1; }
+          done
+
+      - name: Compare the bytes, SHA256SUMS, the attested digests and the pinned hashes
+        if: env.TAG != ''
+        run: |
+          python3 scripts/recheck_sidecar_release.py --version "$VERSION" \
+            --dir "$RUNNER_TEMP/assets" --attested "$RUNNER_TEMP/attested"

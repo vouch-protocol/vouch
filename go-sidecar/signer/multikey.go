@@ -12,16 +12,24 @@
 // Supported algorithms (Specification §13.5), with their multicodec codes
 // from the multicodec table:
 //
-//	Ed25519     ed25519-pub    0xed    (32-byte key)
-//	ML-DSA-44   mldsa-44-pub   0x1210  (1312-byte key)
+//	Ed25519            ed25519-pub           0xed    (32-byte key)
+//	ML-DSA-44          mldsa-44-pub          0x1210  (1312-byte key)
+//	SLH-DSA-SHA2-128s  slhdsa-sha2-128s-pub  0x1220  (32-byte key)
+//
+// An SLH-DSA-SHA2-128s key is written the way the W3C Quantum-Resistant
+// Cryptosuites draft writes it: base64url without padding, with a leading
+// 'u'. Each algorithm has one spelling: an Ed25519 or ML-DSA-44 key under
+// 'u', or an SLH-DSA key under 'z', is refused.
 //
 // Only public-key codes decode as keys. The private-key codes (ed25519-priv
-// 0x1300, mldsa-44-priv 0x1317) are recognised only so they can be refused.
+// 0x1300, mldsa-44-priv 0x1317, slhdsa-sha2-128s-priv 0x131d) are recognised
+// only so they can be refused.
 
 package signer
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -34,7 +42,14 @@ const (
 	MulticodecEd25519Priv = 0x1300
 	MulticodecMLDSA44Pub  = 0x1210
 	MulticodecMLDSA44Priv = 0x1317
+
+	MulticodecSLHDSA128Pub  = 0x1220
+	MulticodecSLHDSA128Priv = 0x131d
 )
+
+// AlgorithmSLHDSA128 is the algorithm name of an SLH-DSA-SHA2-128s key, as
+// MultikeyDecode reports it.
+const AlgorithmSLHDSA128 = "SLH-DSA-SHA2-128s"
 
 // Multicodec prefixes: the unsigned-varint encoding of each code.
 var (
@@ -42,6 +57,9 @@ var (
 	Ed25519PrivPrefix = binary.AppendUvarint(nil, MulticodecEd25519Priv)
 	MLDSA44PubPrefix  = binary.AppendUvarint(nil, MulticodecMLDSA44Pub)
 	MLDSA44PrivPrefix = binary.AppendUvarint(nil, MulticodecMLDSA44Priv)
+
+	SLHDSA128PubPrefix  = binary.AppendUvarint(nil, MulticodecSLHDSA128Pub)
+	SLHDSA128PrivPrefix = binary.AppendUvarint(nil, MulticodecSLHDSA128Priv)
 )
 
 const b58Alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
@@ -74,14 +92,51 @@ func EncodeMLDSA44Public(rawKey []byte) (string, error) {
 	return "z" + b58Encode(buf), nil
 }
 
+// EncodeSLHDSA128Public encodes a 32-byte SLH-DSA-SHA2-128s public key as a
+// Multikey string: "u" plus base64url without padding, as the W3C
+// Quantum-Resistant Cryptosuites draft writes it.
+func EncodeSLHDSA128Public(rawKey []byte) (string, error) {
+	if len(rawKey) != SLHDSA128PublicKeySize {
+		return "", fmt.Errorf("SLH-DSA-SHA2-128s public key must be 32 bytes, got %d", len(rawKey))
+	}
+	buf := append([]byte{}, SLHDSA128PubPrefix...)
+	buf = append(buf, rawKey...)
+	return "u" + base64.RawURLEncoding.EncodeToString(buf), nil
+}
+
+// decodeSLHDSA128Multikey reads the key in a u-prefixed (base64url) Multikey
+// body. Only an SLH-DSA-SHA2-128s public key has this spelling.
+func decodeSLHDSA128Multikey(body string) (string, []byte, error) {
+	notOne := errors.New("a base64url Multikey must be an SLH-DSA-SHA2-128s public key")
+	if len(body) != base64.RawURLEncoding.EncodedLen(len(SLHDSA128PubPrefix)+SLHDSA128PublicKeySize) {
+		return "", nil, notOne
+	}
+	decoded, err := decodeBase64URLStrict(body)
+	if err != nil {
+		return "", nil, errors.New("Multikey is not canonical base64url")
+	}
+	switch {
+	case bytes.HasPrefix(decoded, SLHDSA128PrivPrefix):
+		return "", nil, errors.New("Multikey carries a private-key codec, not a public key")
+	case bytes.HasPrefix(decoded, SLHDSA128PubPrefix):
+		return AlgorithmSLHDSA128, decoded[len(SLHDSA128PubPrefix):], nil
+	}
+	return "", nil, notOne
+}
+
 // MultikeyDecode decodes a public-key Multikey string into the algorithm name
 // and the raw key bytes. Only public-key codecs decode (a private-key codec is
 // refused), the key length must be exact for its algorithm (Ed25519 32 bytes,
-// ML-DSA-44 1312 bytes), and an Ed25519 key must be a canonical point that is
-// not of small order (CheckEd25519PublicKey).
+// ML-DSA-44 1312 bytes, SLH-DSA-SHA2-128s 32 bytes), and an Ed25519 key must
+// be a canonical point that is not of small order (CheckEd25519PublicKey). An
+// SLH-DSA-SHA2-128s key is base64url ("u"); the other two are base58btc
+// ("z").
 func MultikeyDecode(multikey string) (algorithm string, rawKey []byte, err error) {
+	if len(multikey) > 0 && multikey[0] == 'u' {
+		return decodeSLHDSA128Multikey(multikey[1:])
+	}
 	if len(multikey) == 0 || multikey[0] != 'z' {
-		return "", nil, errors.New("Multikey must use base58btc encoding (z-prefix)")
+		return "", nil, errors.New("Multikey must use base58btc encoding (z-prefix), or base64url (u-prefix) for SLH-DSA")
 	}
 	decoded, err := b58Decode(multikey[1:])
 	if err != nil {
@@ -103,8 +158,11 @@ func MultikeyDecode(multikey string) (algorithm string, rawKey []byte, err error
 			return "", nil, fmt.Errorf("ML-DSA-44 Multikey must carry 1312 bytes, got %d", len(body))
 		}
 		return "ML-DSA-44", body, nil
-	case bytes.HasPrefix(decoded, Ed25519PrivPrefix), bytes.HasPrefix(decoded, MLDSA44PrivPrefix):
+	case bytes.HasPrefix(decoded, Ed25519PrivPrefix), bytes.HasPrefix(decoded, MLDSA44PrivPrefix),
+		bytes.HasPrefix(decoded, SLHDSA128PrivPrefix):
 		return "", nil, errors.New("Multikey carries a private-key codec, not a public key")
+	case bytes.HasPrefix(decoded, SLHDSA128PubPrefix):
+		return "", nil, errors.New("an SLH-DSA-SHA2-128s Multikey is base64url (u-prefix)")
 	}
 	if len(decoded) < 2 {
 		return "", nil, errors.New("Multikey too short")

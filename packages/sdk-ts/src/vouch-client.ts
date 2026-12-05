@@ -6,9 +6,8 @@
  * it is about to do. To act under a grant, pass the grant (or the grant
  * chain, root first) as `parentCredential`; the sidecar checks the intent
  * against it and builds the delegation links itself. Works in Node.js and in
- * the browser (fetch).
+ * the browser (fetch). With a sidecar running:
  *
- * @example
  * ```typescript
  * import { SidecarClient } from '@vouch-protocol-official/sdk';
  *
@@ -102,6 +101,19 @@ export function resolveSidecarToken(explicit?: string): string | undefined {
   }
 }
 
+/**
+ * A client for the signing sidecar: it asks the sidecar to sign, so the key never enters this process.
+ *
+ * @example
+ * ```ts
+ * import { SidecarClient } from '@vouch-protocol-official/sdk';
+ *
+ * const sidecar = new SidecarClient({ url: 'http://127.0.0.1:8877' });
+ * console.log(sidecar.url); // http://127.0.0.1:8877
+ * // With a sidecar running (vouch sidecar --policy vouch-policy.json):
+ * // const credential = await sidecar.sign({ action: 'read', target: 'reports-api', resource: 'reports/q3' });
+ * ```
+ */
 export class SidecarClient {
   readonly url: string;
   private readonly token: string | undefined;

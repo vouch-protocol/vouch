@@ -342,7 +342,7 @@ func TestVerifierRefusesProofsNotBoundToTheIssuer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ok, _, err := Verify(cred, nil, 30); !ok || err != nil {
+	if ok, _, err := verifyAnyDidKey(cred, nil, 30); !ok || err != nil {
 		t.Fatalf("baseline: %v %v", ok, err)
 	}
 	cases := map[string]func(cred, proof map[string]any){
@@ -379,18 +379,18 @@ func TestVerifierRefusesProofsNotBoundToTheIssuer(t *testing.T) {
 	}
 	for name, edit := range cases {
 		tampered := resign(t, s, cred, edit)
-		if ok, _, err := Verify(tampered, nil, 30); ok {
+		if ok, _, err := verifyAnyDidKey(tampered, nil, 30); ok {
 			t.Errorf("%s: accepted (err %v)", name, err)
 		}
 	}
 	// The same re-signing with no edit still verifies, so each refusal above
 	// is the check, not the signature.
-	if ok, _, err := Verify(resign(t, s, cred, func(_, _ map[string]any) {}), nil, 30); !ok || err != nil {
+	if ok, _, err := verifyAnyDidKey(resign(t, s, cred, func(_, _ map[string]any) {}), nil, 30); !ok || err != nil {
 		t.Fatalf("re-signed baseline refused: %v", err)
 	}
 	// A VM with no fragment equal to the issuer DID is bound.
 	noFrag := resign(t, s, cred, func(_, p map[string]any) { p["verificationMethod"] = s.DID() })
-	if ok, _, _ := Verify(noFrag, nil, 30); !ok {
+	if ok, _, _ := verifyAnyDidKey(noFrag, nil, 30); !ok {
 		t.Fatal("a VM equal to the issuer DID was refused")
 	}
 }
@@ -407,10 +407,10 @@ func TestVerifierKeyRules(t *testing.T) {
 	// No key and an issuer that cannot be resolved offline: refused, never passed.
 	web := newTestSigner(t, "did:web:agent.example.com")
 	webCred, _ := web.Sign(SignOptions{Intent: validIntent()})
-	if ok, _, err := Verify(webCred, nil, 30); ok || !errors.Is(err, ErrNoVerificationKey) {
+	if ok, _, err := verifyAnyDidKey(webCred, nil, 30); ok || !errors.Is(err, ErrNoVerificationKey) {
 		t.Fatalf("no key: ok=%v err=%v", ok, err)
 	}
-	if ok, _, err := VerifyCredential(webCred, nil, formatISO8601(time.Now()), 30); ok || !errors.Is(err, ErrNoVerificationKey) {
+	if ok, _, err := verifyCredentialAnyDidKey(webCred, nil, formatISO8601(time.Now()), 30); ok || !errors.Is(err, ErrNoVerificationKey) {
 		t.Fatalf("VerifyCredential without a key: ok=%v err=%v", ok, err)
 	}
 	// Hostile key lengths never panic.
@@ -422,7 +422,7 @@ func TestVerifierKeyRules(t *testing.T) {
 	// A did:key that does not decode is refused cleanly.
 	broken := deepCopy(t, cred)
 	broken["issuer"] = "did:key:z" + b58Encode(append(append([]byte{}, Ed25519PubPrefix...), make([]byte, 31)...))
-	if ok, _, _ := Verify(broken, nil, 30); ok {
+	if ok, _, _ := verifyAnyDidKey(broken, nil, 30); ok {
 		t.Fatal("a 31-byte did:key verified")
 	}
 }
@@ -432,16 +432,16 @@ func TestVerifierRefusesBadSkewAndNow(t *testing.T) {
 	cred, _ := s.Sign(SignOptions{Intent: validIntent()})
 	now := formatISO8601(time.Now())
 	for _, skew := range []int64{-1, 121, 1 << 62, -(1 << 62)} {
-		if ok, _, err := VerifyCredential(cred, nil, now, skew); ok || err == nil {
+		if ok, _, err := verifyCredentialAnyDidKey(cred, nil, now, skew); ok || err == nil {
 			t.Errorf("skew %d: ok=%v err=%v", skew, ok, err)
 		}
 	}
 	for _, n := range []string{"2026-11-29T10:00:00", "garbage", "2026-11-29 10:00:00Z", "2026-11-29T10:00:00z"} {
-		if ok, _, err := VerifyCredential(cred, nil, n, 30); ok || err == nil {
+		if ok, _, err := verifyCredentialAnyDidKey(cred, nil, n, 30); ok || err == nil {
 			t.Errorf("now %q: ok=%v err=%v", n, ok, err)
 		}
 	}
-	if ok, _, err := VerifyCredential(cred, nil, now, 120); !ok || err != nil {
+	if ok, _, err := verifyCredentialAnyDidKey(cred, nil, now, 120); !ok || err != nil {
 		t.Fatalf("skew 120: %v %v", ok, err)
 	}
 }
@@ -451,14 +451,15 @@ func TestVerifierKeepsFractionalSeconds(t *testing.T) {
 	cred, _ := s.Sign(SignOptions{Intent: validIntent()})
 	until := asString(cred["validUntil"])
 	edited := resign(t, s, cred, func(c, _ map[string]any) {
-		c["validUntil"] = strings.TrimSuffix(until, "Z") + ".000000001Z"
+		c["validUntil"] = strings.TrimSuffix(until, "Z") + ".000001Z"
 	})
-	if ok, _, _ := VerifyCredential(edited, nil, until, 0); !ok {
-		t.Fatal("now equal to a validUntil one nanosecond later was refused")
+	// Times are read to the microsecond, as the reference reads them.
+	if ok, _, _ := verifyCredentialAnyDidKey(edited, nil, until, 0); !ok {
+		t.Fatal("now equal to a validUntil one microsecond later was refused")
 	}
-	after := strings.TrimSuffix(until, "Z") + ".000000002Z"
-	if ok, _, _ := VerifyCredential(edited, nil, after, 0); ok {
-		t.Fatal("now one nanosecond past validUntil was accepted")
+	after := strings.TrimSuffix(until, "Z") + ".000002Z"
+	if ok, _, _ := verifyCredentialAnyDidKey(edited, nil, after, 0); ok {
+		t.Fatal("now one microsecond past validUntil was accepted")
 	}
 }
 
@@ -483,7 +484,7 @@ func TestProofValueDecodingIsStrict(t *testing.T) {
 		t.Fatal(err)
 	}
 	ml := s.PublicKeyMLDSA44()
-	if ok, _, err := Verify(cred, nil, 30, ml); !ok || err != nil {
+	if ok, _, err := verifyAnyDidKey(cred, nil, 30, ml); !ok || err != nil {
 		t.Fatalf("baseline: %v %v", ok, err)
 	}
 	mlIndex := 1
@@ -506,7 +507,7 @@ func TestProofValueDecodingIsStrict(t *testing.T) {
 	for name, value := range mutations {
 		tampered := deepCopy(t, cred)
 		tampered["proof"].([]any)[mlIndex].(map[string]any)["proofValue"] = value
-		if ok, _, _ := Verify(tampered, nil, 30, ml); ok {
+		if ok, _, _ := verifyAnyDidKey(tampered, nil, 30, ml); ok {
 			t.Errorf("%s: accepted", name)
 		}
 	}
@@ -514,7 +515,7 @@ func TestProofValueDecodingIsStrict(t *testing.T) {
 	// read inside the earlier composite profile (D34).
 	legacy := deepCopy(t, cred)
 	legacy["proof"].([]any)[mlIndex].(map[string]any)["proofValue"] = "z" + b58Encode(raw)
-	if ok, _, _ := Verify(legacy, nil, 30, ml); ok {
+	if ok, _, _ := verifyAnyDidKey(legacy, nil, 30, ml); ok {
 		t.Fatal("a base58 ML-DSA proofValue in a proof set verified")
 	}
 	// Ed25519 proofValue that is not 64 bytes.
@@ -529,7 +530,7 @@ func TestProofValueDecodingIsStrict(t *testing.T) {
 	} {
 		tampered := deepCopy(t, single)
 		tampered["proof"].(map[string]any)["proofValue"] = value
-		if ok, _, _ := Verify(tampered, nil, 30); ok {
+		if ok, _, _ := verifyAnyDidKey(tampered, nil, 30); ok {
 			t.Errorf("ed25519 %s: accepted", name)
 		}
 	}
@@ -569,7 +570,7 @@ func TestProofSetChecksTypeAndEveryMember(t *testing.T) {
 		} else {
 			tampered["proof"] = edit(tampered["proof"].([]any))
 		}
-		if ok, _, _ := Verify(tampered, nil, 30, ml); ok {
+		if ok, _, _ := verifyAnyDidKey(tampered, nil, 30, ml); ok {
 			t.Errorf("%s: accepted", name)
 		}
 	}
@@ -580,7 +581,7 @@ func TestProofSetChecksTypeAndEveryMember(t *testing.T) {
 		t.Fatal("VerifyDualProof accepted a wrong ML-DSA proof type")
 	}
 	// A nil ML-DSA key is an error, never a panic.
-	if _, err := VerifyHybridDataIntegrityProof(cred, s.PublicKeyEd25519(), nil); !errors.Is(err, ErrMissingMLDSA44Key) {
+	if _, err := VerifyDualProof(cred, s.PublicKeyEd25519(), nil); !errors.Is(err, ErrMissingMLDSA44Key) {
 		t.Fatalf("nil key: %v", err)
 	}
 }
@@ -611,25 +612,25 @@ func chainFixture(t *testing.T) (root, leaf *Signer, cred map[string]any) {
 
 func TestChainNeedsTrustedRoots(t *testing.T) {
 	root, _, cred := chainFixture(t)
-	if ok, _, err := Verify(cred, nil, 30); ok || !errors.Is(err, ErrChainRootsRequired) {
+	if ok, _, err := verifyAnyDidKey(cred, nil, 30); ok || !errors.Is(err, ErrChainRootsRequired) {
 		t.Fatalf("no roots: ok=%v err=%v", ok, err)
 	}
 	if err := ErrChainRootsRequired.Error(); err != "the chain's starting point is not trusted: pass trusted roots" {
 		t.Fatalf("reason text changed: %q", err)
 	}
-	ok, passport, err := VerifyWith(cred, WithTrustedRoots(root.DID()))
+	ok, passport, err := VerifyWith(cred, WithoutPinnedDidKey(), WithTrustedRoots(root.DID()))
 	if !ok || err != nil {
 		t.Fatalf("with roots: %v %v", ok, err)
 	}
 	if len(passport.DelegationChain) != 1 || passport.DelegationChain[0].Issuer != root.DID() {
 		t.Fatalf("passport chain: %+v", passport.DelegationChain)
 	}
-	if ok, _, _ := VerifyWith(cred, WithTrustedRoots("did:key:z6MkSomeoneElse")); ok {
+	if ok, _, _ := VerifyWith(cred, WithoutPinnedDidKey(), WithTrustedRoots("did:key:z6MkSomeoneElse")); ok {
 		t.Fatal("a chain from an untrusted root verified")
 	}
 	// A credential with no chain needs no roots.
 	plain, _ := root.Sign(SignOptions{Intent: validIntent()})
-	if ok, _, err := Verify(plain, nil, 30); !ok || err != nil {
+	if ok, _, err := verifyAnyDidKey(plain, nil, 30); !ok || err != nil {
 		t.Fatalf("plain credential: %v %v", ok, err)
 	}
 }
@@ -643,7 +644,7 @@ func TestPassportChainComesFromTheSignedGrant(t *testing.T) {
 		link["intent"] = map[string]any{"action": "delete", "resource": "https://x"}
 		link["validUntil"] = "2099-01-01T00:00:00Z"
 	})
-	ok, passport, err := VerifyWith(forged, WithTrustedRoots(root.DID()))
+	ok, passport, err := VerifyWith(forged, WithoutPinnedDidKey(), WithTrustedRoots(root.DID()))
 	if !ok || err != nil {
 		t.Fatalf("verify: %v %v", ok, err)
 	}
@@ -659,7 +660,7 @@ func TestOversizedChainIsRefusedBeforeSignatures(t *testing.T) {
 		link := c["credentialSubject"].(map[string]any)["delegationChain"].([]any)[0].(map[string]any)
 		link["note"] = strings.Repeat("a", MaxEncodedChainBytes)
 	})
-	if ok, _, _ := VerifyWith(big, WithTrustedRoots(root.DID())); ok {
+	if ok, _, _ := VerifyWith(big, WithoutPinnedDidKey(), WithTrustedRoots(root.DID())); ok {
 		t.Fatal("an over-1 MiB chain verified")
 	}
 	if got := VerifyDelegationChain(big, formatISO8601(time.Now()), 30, nil, nil); got != ReasonBudgetExceeded {
@@ -687,20 +688,25 @@ func TestPostQuantumRequirementCoversEveryGrant(t *testing.T) {
 		if k, ok := mlKeys[did]; ok {
 			return k, nil
 		}
-		return nil, errors.New("unknown")
+		return nil, nil
 	})
 	leafKey := WithMLDSA44PublicKey(leaf.PublicKeyMLDSA44())
 	roots := WithTrustedRoots(root.DID())
 	// The leaf's key alone does not make a classical grant post-quantum.
-	if ok, _, err := VerifyWith(cred, leafKey, roots, resolver, WithoutReplayStore()); !ok || err != nil {
+	if ok, _, err := VerifyWith(cred, WithoutPinnedDidKey(), leafKey, roots, WithoutReplayStore()); !ok || err != nil {
 		t.Fatalf("classical grant under a post-quantum leaf: %v %v", ok, err)
 	}
+	// A resolver that knows the root's ML-DSA-44 key makes that proof
+	// required on the root's grants: the classical grant is refused.
+	if ok, _, _ := VerifyWith(cred, WithoutPinnedDidKey(), leafKey, roots, resolver, WithoutReplayStore()); ok {
+		t.Fatal("a classical grant from a root whose ML-DSA-44 key the resolver knows was accepted")
+	}
 	// Required everywhere, a classical grant is refused.
-	if ok, _, _ := VerifyWith(cred, leafKey, roots, resolver, WithRequirePostQuantum(), WithoutReplayStore()); ok {
+	if ok, _, _ := VerifyWith(cred, WithoutPinnedDidKey(), leafKey, roots, resolver, WithRequirePostQuantum(), WithoutReplayStore()); ok {
 		t.Fatal("a classical grant passed under WithRequirePostQuantum")
 	}
 	// The leaf's own proof is still post-quantum checked.
-	if ok, _, _ := VerifyWith(classicalGrant, WithMLDSA44PublicKey(root.PublicKeyMLDSA44()), WithoutReplayStore()); ok {
+	if ok, _, _ := VerifyWith(classicalGrant, WithoutPinnedDidKey(), WithMLDSA44PublicKey(root.PublicKeyMLDSA44()), WithoutReplayStore()); ok {
 		t.Fatal("a classical credential passed with an ML-DSA-44 key supplied")
 	}
 
@@ -713,11 +719,11 @@ func TestPostQuantumRequirementCoversEveryGrant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ok, _, err := VerifyWith(pqCred, leafKey, roots, resolver, WithRequirePostQuantum(), WithoutReplayStore()); !ok || err != nil {
+	if ok, _, err := VerifyWith(pqCred, WithoutPinnedDidKey(), leafKey, roots, resolver, WithRequirePostQuantum(), WithoutReplayStore()); !ok || err != nil {
 		t.Fatalf("post-quantum chain refused: %v", err)
 	}
 	// Required everywhere, a grant whose issuer's ML-DSA key is unknown fails.
-	if ok, _, _ := VerifyWith(pqCred, leafKey, roots, WithRequirePostQuantum(), WithoutReplayStore()); ok {
+	if ok, _, _ := VerifyWith(pqCred, WithoutPinnedDidKey(), leafKey, roots, WithRequirePostQuantum(), WithoutReplayStore()); ok {
 		t.Fatal("a grant verified without its issuer's ML-DSA-44 key")
 	}
 	// A known grant ML key is checked: a broken ML member refuses.
@@ -729,10 +735,10 @@ func TestPostQuantumRequirementCoversEveryGrant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ok, _, _ := VerifyWith(brokenCred, leafKey, roots, resolver, WithoutReplayStore()); ok {
+	if ok, _, _ := VerifyWith(brokenCred, WithoutPinnedDidKey(), leafKey, roots, resolver, WithoutReplayStore()); ok {
 		t.Fatal("a broken ML member passed with its key known")
 	}
-	if ok, _, err := VerifyWith(brokenCred, leafKey, roots, WithoutReplayStore()); !ok || err != nil {
+	if ok, _, err := VerifyWith(brokenCred, WithoutPinnedDidKey(), leafKey, roots, WithoutReplayStore()); !ok || err != nil {
 		t.Fatalf("unknown grant ML key, classical check: %v %v", ok, err)
 	}
 }
@@ -749,10 +755,10 @@ func TestReplayStoreRefusesASecondPresentation(t *testing.T) {
 	s := didKeySigner(t)
 	cred, _ := s.Sign(SignOptions{Intent: validIntent()})
 	store := NewMemoryReplayStore(10)
-	if ok, _, err := VerifyWith(cred, WithReplayStore(store)); !ok || err != nil {
+	if ok, _, err := VerifyWith(cred, WithoutPinnedDidKey(), WithReplayStore(store)); !ok || err != nil {
 		t.Fatalf("first: %v %v", ok, err)
 	}
-	if ok, _, err := VerifyWith(cred, WithReplayStore(store)); ok || !errors.Is(err, ErrCredentialAlreadyUsed) {
+	if ok, _, err := VerifyWith(cred, WithoutPinnedDidKey(), WithReplayStore(store)); ok || !errors.Is(err, ErrCredentialAlreadyUsed) {
 		t.Fatalf("replayed credential: ok=%v err=%v", ok, err)
 	}
 	if ErrCredentialAlreadyUsed.Error() != "this credential was already used" {
@@ -760,19 +766,19 @@ func TestReplayStoreRefusesASecondPresentation(t *testing.T) {
 	}
 	// Turned off, there is no replay tracking.
 	for i := 0; i < 2; i++ {
-		if ok, _, _ := VerifyWith(cred, WithoutReplayStore()); !ok {
+		if ok, _, _ := VerifyWith(cred, WithoutPinnedDidKey(), WithoutReplayStore()); !ok {
 			t.Fatal("verification without a store refused")
 		}
 	}
 	// A store that cannot answer refuses.
-	if ok, _, err := VerifyWith(cred, WithReplayStore(failingStore{})); ok || !errors.Is(err, ErrReplayStore) {
+	if ok, _, err := VerifyWith(cred, WithoutPinnedDidKey(), WithReplayStore(failingStore{})); ok || !errors.Is(err, ErrReplayStore) {
 		t.Fatalf("failing store: ok=%v err=%v", ok, err)
 	}
 	// An invalid credential does not use up a slot.
 	tampered := deepCopy(t, cred)
 	tampered["credentialSubject"].(map[string]any)["intent"].(map[string]any)["action"] = "x"
 	fresh := NewMemoryReplayStore(10)
-	_, _, _ = VerifyWith(tampered, WithReplayStore(fresh))
+	_, _, _ = VerifyWith(tampered, WithoutPinnedDidKey(), WithReplayStore(fresh))
 	if fresh.Len() != 0 {
 		t.Fatal("a refused credential was marked")
 	}
@@ -843,12 +849,12 @@ func TestVerifyWithStatusFetcher(t *testing.T) {
 		}
 		return nil, errors.New("not found")
 	})
-	if ok, _, err := VerifyWith(cred, fetch, WithoutReplayStore()); !ok || err != nil {
+	if ok, _, err := VerifyWith(cred, WithoutPinnedDidKey(), fetch, WithoutReplayStore()); !ok || err != nil {
 		t.Fatalf("not revoked: %v %v", ok, err)
 	}
 	_ = lst.Revoke(idx)
 	published = publish()
-	if ok, _, _ := VerifyWith(cred, fetch, WithoutReplayStore()); ok {
+	if ok, _, _ := VerifyWith(cred, WithoutPinnedDidKey(), fetch, WithoutReplayStore()); ok {
 		t.Fatal("revoked credential accepted")
 	}
 	// A list signed by someone else is unavailable, so the credential is refused.
@@ -857,7 +863,7 @@ func TestVerifyWithStatusFetcher(t *testing.T) {
 	_ = lst.Reinstate(idx)
 	forged, _ := other.AttachProof(listCred)
 	published = deepCopy(t, forged)
-	if ok, _, _ := VerifyWith(cred, fetch, WithoutReplayStore()); ok {
+	if ok, _, _ := VerifyWith(cred, WithoutPinnedDidKey(), fetch, WithoutReplayStore()); ok {
 		t.Fatal("a status list signed by another key was trusted")
 	}
 }
@@ -910,10 +916,10 @@ func TestVerifyWithAcceptsADomainAsATrustedRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	keys := map[string]ed25519.PublicKey{"yourcompany.com": root.PublicKeyEd25519()}
-	if ok, _, err := VerifyWith(cred, WithTrustedRootKeys(keys)); !ok || err != nil {
+	if ok, _, err := VerifyWith(cred, WithoutPinnedDidKey(), WithTrustedRootKeys(keys)); !ok || err != nil {
 		t.Fatalf("domain root: %v %v", ok, err)
 	}
-	if ok, _, err := VerifyWith(cred, WithTrustedRoots("not a domain")); ok || !errors.Is(err, ErrTrustedRoot) {
+	if ok, _, err := VerifyWith(cred, WithoutPinnedDidKey(), WithTrustedRoots("not a domain")); ok || !errors.Is(err, ErrTrustedRoot) {
 		t.Fatalf("bad root: ok=%v err=%v", ok, err)
 	}
 }
@@ -942,14 +948,14 @@ func TestProofContextMustBeTheDocuments(t *testing.T) {
 func TestVerifyWithRemembersCredentialsByDefault(t *testing.T) {
 	s := didKeySigner(t)
 	cred, _ := s.Sign(SignOptions{Intent: validIntent()})
-	if ok, _, err := VerifyWith(cred); !ok || err != nil {
+	if ok, _, err := VerifyWith(cred, WithoutPinnedDidKey()); !ok || err != nil {
 		t.Fatalf("first presentation: %v %v", ok, err)
 	}
-	if ok, _, err := VerifyWith(cred); ok || !errors.Is(err, ErrCredentialAlreadyUsed) {
+	if ok, _, err := VerifyWith(cred, WithoutPinnedDidKey()); ok || !errors.Is(err, ErrCredentialAlreadyUsed) {
 		t.Fatalf("second presentation: ok=%v err=%v", ok, err)
 	}
 	// The older entry points keep no replay store.
-	if ok, _, err := Verify(cred, nil, 30); !ok || err != nil {
+	if ok, _, err := verifyAnyDidKey(cred, nil, 30); !ok || err != nil {
 		t.Fatalf("Verify: %v %v", ok, err)
 	}
 }
@@ -960,7 +966,7 @@ func TestLongLivedCredentialsAreNotTracked(t *testing.T) {
 	// Over 12 hours (a badge): shown many times, never remembered.
 	long, _ := s.Sign(SignOptions{Intent: validIntent(), ValidSeconds: 12*3600 + 1})
 	for i := 0; i < 3; i++ {
-		if ok, _, err := VerifyWith(long, WithReplayStore(store)); !ok || err != nil {
+		if ok, _, err := VerifyWith(long, WithoutPinnedDidKey(), WithReplayStore(store)); !ok || err != nil {
 			t.Fatalf("long-lived presentation %d: %v %v", i, ok, err)
 		}
 	}
@@ -969,18 +975,18 @@ func TestLongLivedCredentialsAreNotTracked(t *testing.T) {
 	}
 	// Exactly 12 hours is still single use.
 	exact, _ := s.Sign(SignOptions{Intent: validIntent(), ValidSeconds: 12 * 3600})
-	if ok, _, err := VerifyWith(exact, WithReplayStore(store)); !ok || err != nil {
+	if ok, _, err := VerifyWith(exact, WithoutPinnedDidKey(), WithReplayStore(store)); !ok || err != nil {
 		t.Fatalf("12-hour credential: %v %v", ok, err)
 	}
-	if ok, _, err := VerifyWith(exact, WithReplayStore(store)); ok || !errors.Is(err, ErrCredentialAlreadyUsed) {
+	if ok, _, err := VerifyWith(exact, WithoutPinnedDidKey(), WithReplayStore(store)); ok || !errors.Is(err, ErrCredentialAlreadyUsed) {
 		t.Fatalf("12-hour credential twice: ok=%v err=%v", ok, err)
 	}
 	// The threshold is configurable: raised, the long credential is single use.
 	raised := NewMemoryReplayStore(10)
-	if ok, _, err := VerifyWith(long, WithReplayStore(raised), WithMaxReplayWindow(24*time.Hour)); !ok || err != nil {
+	if ok, _, err := VerifyWith(long, WithoutPinnedDidKey(), WithReplayStore(raised), WithMaxReplayWindow(24*time.Hour)); !ok || err != nil {
 		t.Fatalf("raised window: %v %v", ok, err)
 	}
-	if ok, _, err := VerifyWith(long, WithReplayStore(raised), WithMaxReplayWindow(24*time.Hour)); ok || !errors.Is(err, ErrCredentialAlreadyUsed) {
+	if ok, _, err := VerifyWith(long, WithoutPinnedDidKey(), WithReplayStore(raised), WithMaxReplayWindow(24*time.Hour)); ok || !errors.Is(err, ErrCredentialAlreadyUsed) {
 		t.Fatalf("raised window twice: ok=%v err=%v", ok, err)
 	}
 }

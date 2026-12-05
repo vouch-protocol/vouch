@@ -45,6 +45,11 @@ pub struct MlDsaKeyPair {
     pub secret_key: Vec<u8>,
     pub public_key: Vec<u8>,
 }
+pub struct SlhDsaKeyPair {
+    pub secret_key: Vec<u8>,
+    pub public_key: Vec<u8>,
+    pub multikey: String,
+}
 pub struct DecodedKey {
     pub algorithm: String,
     pub raw_key: Vec<u8>,
@@ -77,6 +82,7 @@ fn verify_inner(
     credential_json: &str,
     ed25519_public_key: &[u8],
     mldsa44_public_key: Option<&[u8]>,
+    slhdsa128_public_key: Option<&[u8]>,
     now_iso: &str,
     clock_skew_seconds: i64,
     roots: Option<&[String]>,
@@ -87,6 +93,7 @@ fn verify_inner(
         trusted_roots: roots,
         grant_keys,
         require_pq: require_post_quantum,
+        slhdsa128_key: slhdsa128_public_key,
         ..Default::default()
     };
     let (r, reason) = credentials::verify_with_keys(
@@ -119,6 +126,7 @@ pub fn generate_ed25519() -> Result<Ed25519KeyPair, CoreError> {
 }
 
 pub fn ed25519_sign(seed: Vec<u8>, message: Vec<u8>) -> Result<Vec<u8>, CoreError> {
+    let seed = zeroize::Zeroizing::new(seed);
     let kp = keys::Ed25519KeyPair::from_seed_slice(&seed)?;
     Ok(kp.sign(&message).to_vec())
 }
@@ -157,6 +165,7 @@ pub fn build_proof(
     verification_method: String,
     created: String,
 ) -> Result<String, CoreError> {
+    let seed = zeroize::Zeroizing::new(seed);
     let opts = data_integrity::BuildProofOptions::new(verification_method, created);
     Ok(data_integrity::build_proof(&parse(&credential_json)?, &seed, &opts)?.to_string())
 }
@@ -167,6 +176,7 @@ pub fn sign(
     verification_method: String,
     created: String,
 ) -> Result<String, CoreError> {
+    let seed = zeroize::Zeroizing::new(seed);
     let opts = data_integrity::BuildProofOptions::new(verification_method, created);
     Ok(data_integrity::sign(&parse(&credential_json)?, &seed, &opts)?.to_string())
 }
@@ -193,6 +203,7 @@ pub fn verify(
         &credential_json,
         &public_key,
         None,
+        None,
         &now_iso,
         clock_skew_seconds,
         None,
@@ -215,6 +226,7 @@ pub fn verify_with_roots(
     verify_inner(
         &credential_json,
         &public_key,
+        None,
         None,
         &now_iso,
         clock_skew_seconds,
@@ -246,6 +258,7 @@ pub fn verify_with_root_keys(
         &credential_json,
         &public_key,
         None,
+        None,
         &now_iso,
         clock_skew_seconds,
         Some(&roots),
@@ -255,15 +268,19 @@ pub fn verify_with_root_keys(
 }
 
 /// The top-level verifier for every proof shape (see
-/// `vouch_core::credentials::verify_with_keys`): pass the ML-DSA-44 key for a
-/// proof set or the earlier composite proof. A supplied ML-DSA-44 key (1312
-/// bytes) means post-quantum is required for this credential;
-/// `require_post_quantum` also requires it of every grant. Status and replay
-/// are the caller's, as for [`verify`].
+/// `vouch_core::credentials::verify_with_keys`): pass the ML-DSA-44 key and
+/// the SLH-DSA-SHA2-128s key for the post-quantum proofs a proof set carries.
+/// The earlier composite proof is refused. A supplied ML-DSA-44 key (1312
+/// bytes) or SLH-DSA key (32 bytes) means that suite's proof is required for
+/// this credential, and a set member with no key is refused;
+/// `require_post_quantum` also requires a post-quantum proof of every grant.
+/// Status and replay are the caller's, as for [`verify`].
+#[allow(clippy::too_many_arguments)]
 pub fn verify_with_keys(
     credential_json: String,
     ed25519_public_key: Vec<u8>,
     mldsa44_public_key: Option<Vec<u8>>,
+    slhdsa128_public_key: Option<Vec<u8>>,
     now_iso: String,
     clock_skew_seconds: i64,
     trusted_roots: Vec<String>,
@@ -273,6 +290,7 @@ pub fn verify_with_keys(
         &credential_json,
         &ed25519_public_key,
         mldsa44_public_key.as_deref(),
+        slhdsa128_public_key.as_deref(),
         &now_iso,
         clock_skew_seconds,
         Some(&trusted_roots),
@@ -670,6 +688,7 @@ pub fn threshold_generate_key(min_signers: u16, max_signers: u16) -> Result<Stri
 }
 
 pub fn threshold_commit(key_share_json: String) -> Result<String, CoreError> {
+    let key_share_json = zeroize::Zeroizing::new(key_share_json);
     Ok(threshold_json::commit(&key_share_json)?)
 }
 
@@ -679,6 +698,8 @@ pub fn threshold_sign_share(
     nonces_b64: String,
     commitments_json: String,
 ) -> Result<String, CoreError> {
+    let key_share_json = zeroize::Zeroizing::new(key_share_json);
+    let nonces_b64 = zeroize::Zeroizing::new(nonces_b64);
     Ok(threshold_json::sign_share(
         &message,
         &key_share_json,
@@ -706,10 +727,12 @@ pub fn recovery_split_secret(
     threshold: u16,
     shares: u16,
 ) -> Result<String, CoreError> {
+    let secret_b64 = zeroize::Zeroizing::new(secret_b64);
     Ok(recovery_json::split_secret(&secret_b64, threshold, shares)?)
 }
 
 pub fn recovery_combine_shares(shares_json: String) -> Result<String, CoreError> {
+    let shares_json = zeroize::Zeroizing::new(shares_json);
     Ok(recovery_json::combine_shares(&shares_json)?)
 }
 
@@ -718,6 +741,7 @@ pub fn recovery_split_identity(
     threshold: u16,
     shares: u16,
 ) -> Result<String, CoreError> {
+    let seed_b64 = zeroize::Zeroizing::new(seed_b64);
     Ok(recovery_json::split_identity(&seed_b64, threshold, shares)?)
 }
 
@@ -726,6 +750,7 @@ pub fn recovery_split_identity_keys(
     threshold: u16,
     shares: u16,
 ) -> Result<String, CoreError> {
+    let identity_json = zeroize::Zeroizing::new(identity_json);
     Ok(recovery_json::split_identity_keys(
         &identity_json,
         threshold,
@@ -734,6 +759,7 @@ pub fn recovery_split_identity_keys(
 }
 
 pub fn recovery_recover_identity(shares_json: String, did: String) -> Result<String, CoreError> {
+    let shares_json = zeroize::Zeroizing::new(shares_json);
     Ok(recovery_json::recover_identity(&shares_json, &did)?)
 }
 
@@ -750,6 +776,7 @@ pub fn mldsa44_sign(
     public_key: Vec<u8>,
     message: Vec<u8>,
 ) -> Result<Vec<u8>, CoreError> {
+    let secret = zeroize::Zeroizing::new(secret);
     let kp = pq::MlDsa44KeyPair::from_bytes(&secret, &public_key)?;
     Ok(kp.sign(&message)?)
 }
@@ -772,6 +799,8 @@ pub fn sign_dual(
     mldsa_vm: String,
     created: String,
 ) -> Result<String, CoreError> {
+    let ed25519_seed = zeroize::Zeroizing::new(ed25519_seed);
+    let mldsa_secret = zeroize::Zeroizing::new(mldsa_secret);
     let ml = pq::MlDsa44KeyPair::from_bytes(&mldsa_secret, &mldsa_public)?;
     Ok(hybrid::sign_dual(
         &parse(&credential_json)?,
@@ -796,15 +825,56 @@ pub fn verify_dual(
     )?)
 }
 
-pub fn verify_composite(
+/// Generate an SLH-DSA-SHA2-128s (FIPS 205) key pair: a 64-byte secret key
+/// and a 32-byte public key.
+pub fn generate_slhdsa128() -> Result<SlhDsaKeyPair, CoreError> {
+    let kp = vouch_core::slh::SlhDsa128KeyPair::generate()?;
+    Ok(SlhDsaKeyPair {
+        secret_key: kp.secret_key().to_vec(),
+        public_key: kp.public_key().to_vec(),
+        multikey: vouch_core::multikey::encode_slhdsa128_public(&kp.public_key())?,
+    })
+}
+
+/// Sign a message with an SLH-DSA-SHA2-128s secret key (64 bytes; it must
+/// hold its own public key). Returns the 7856-byte signature. Signing is
+/// hedged, so two signatures over one message differ.
+pub fn slhdsa128_sign(secret: Vec<u8>, message: Vec<u8>) -> Result<Vec<u8>, CoreError> {
+    let secret = zeroize::Zeroizing::new(secret);
+    let kp = vouch_core::slh::SlhDsa128KeyPair::from_secret(&secret)?;
+    Ok(kp.sign(&message)?)
+}
+
+/// Verify an SLH-DSA-SHA2-128s signature (7856 bytes) over a message with a
+/// 32-byte public key. A key or a signature of another length is an error.
+pub fn slhdsa128_verify(
+    public_key: Vec<u8>,
+    message: Vec<u8>,
+    signature: Vec<u8>,
+) -> Result<bool, CoreError> {
+    Ok(vouch_core::slh::verify(&public_key, &message, &signature)?)
+}
+
+/// Encode a 32-byte SLH-DSA-SHA2-128s public key as a Multikey ("u" plus
+/// base64url, the form the cryptosuite's draft uses).
+pub fn encode_slhdsa128_multikey(public_key: Vec<u8>) -> Result<String, CoreError> {
+    Ok(vouch_core::multikey::encode_slhdsa128_public(&public_key)?)
+}
+
+/// Verify a proof set with the issuer's keys: the Ed25519 proof and every
+/// post-quantum proof in it must verify, and a post-quantum proof whose key
+/// is not given fails the set (see `vouch_core::hybrid::verify_set`).
+pub fn verify_proof_set(
     credential_json: String,
     ed25519_public: Vec<u8>,
-    mldsa_public: Vec<u8>,
+    mldsa_public: Option<Vec<u8>>,
+    slhdsa_public: Option<Vec<u8>>,
 ) -> Result<bool, CoreError> {
-    Ok(hybrid::verify_composite(
+    Ok(hybrid::verify_set(
         &parse(&credential_json)?,
         &ed25519_public,
-        &mldsa_public,
+        mldsa_public.as_deref(),
+        slhdsa_public.as_deref(),
     )?)
 }
 
@@ -857,6 +927,7 @@ pub fn robotics_mint_identity(
     robot_seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let robot_seed = zeroize::Zeroizing::new(robot_seed);
     Ok(rjson::mint_robot_identity(&robot_seed, &params_json)?)
 }
 pub fn robotics_verify_identity(
@@ -881,6 +952,7 @@ pub fn robotics_build_provenance(
     signer_seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let signer_seed = zeroize::Zeroizing::new(signer_seed);
     Ok(rjson::build_provenance_attestation(
         &signer_seed,
         &params_json,
@@ -905,6 +977,7 @@ pub fn robotics_build_scope(
     signer_seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let signer_seed = zeroize::Zeroizing::new(signer_seed);
     Ok(rjson::build_physical_scope_credential(
         &signer_seed,
         &params_json,
@@ -934,6 +1007,7 @@ pub fn robotics_build_hello(
     signer_seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let signer_seed = zeroize::Zeroizing::new(signer_seed);
     Ok(rjson::build_hello(&signer_seed, &params_json)?)
 }
 #[allow(clippy::too_many_arguments)]
@@ -944,6 +1018,7 @@ pub fn robotics_build_accept(
     policy_json: String,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let signer_seed = zeroize::Zeroizing::new(signer_seed);
     Ok(rjson::build_accept(
         &signer_seed,
         &hello_json,
@@ -978,6 +1053,7 @@ pub fn robotics_build_confirm(
     session_json: String,
     created: String,
 ) -> Result<String, CoreError> {
+    let signer_seed = zeroize::Zeroizing::new(signer_seed);
     Ok(rjson::build_confirm(
         &signer_seed,
         &from_did,
@@ -1037,6 +1113,7 @@ pub fn robotics_build_killswitch(
     authority_seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let authority_seed = zeroize::Zeroizing::new(authority_seed);
     Ok(rjson::build_killswitch_credential(
         &authority_seed,
         &params_json,
@@ -1061,6 +1138,7 @@ pub fn robotics_build_passport(
     signer_seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let signer_seed = zeroize::Zeroizing::new(signer_seed);
     Ok(rjson::build_passport(&signer_seed, &params_json)?)
 }
 pub fn robotics_encode_passport(passport_json: String) -> Result<String, CoreError> {
@@ -1107,6 +1185,7 @@ pub fn robotics_build_heartbeat(
     robot_seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let robot_seed = zeroize::Zeroizing::new(robot_seed);
     Ok(rjson::build_robot_heartbeat(&robot_seed, &params_json)?)
 }
 pub fn robotics_verify_heartbeat(
@@ -1155,6 +1234,7 @@ pub fn robotics_attach_status(
     signer_seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let signer_seed = zeroize::Zeroizing::new(signer_seed);
     Ok(rjson::attach_credential_status(
         &credential_json,
         &signer_seed,
@@ -1196,6 +1276,7 @@ pub fn robotics_build_safety_record(
     signer_seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let signer_seed = zeroize::Zeroizing::new(signer_seed);
     Ok(rjson::build_safety_record(&signer_seed, &params_json)?)
 }
 pub fn robotics_verify_safety_record(
@@ -1234,6 +1315,7 @@ pub fn robotics_build_perception(
     robot_seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let robot_seed = zeroize::Zeroizing::new(robot_seed);
     Ok(rjson::build_perception_attestation(
         &robot_seed,
         &params_json,
@@ -1258,6 +1340,7 @@ pub fn robotics_build_lease(
     signer_seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let signer_seed = zeroize::Zeroizing::new(signer_seed);
     Ok(rjson::build_delegation_lease(&signer_seed, &params_json)?)
 }
 /// The host clock as a protocol time, for robotics verifiers whose caller gives
@@ -1300,6 +1383,7 @@ pub fn robotics_build_action_approval(
     approver_seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let approver_seed = zeroize::Zeroizing::new(approver_seed);
     Ok(rjson::build_action_approval(&approver_seed, &params_json)?)
 }
 // ---- robotics parity -------------------------------------------------------
@@ -1308,6 +1392,7 @@ pub fn robotics_build_blackbox_head(
     robot_seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let robot_seed = zeroize::Zeroizing::new(robot_seed);
     Ok(rjson::build_blackbox_head(&robot_seed, &params_json)?)
 }
 pub fn robotics_verify_blackbox_head(
@@ -1340,6 +1425,7 @@ pub fn robotics_build_release(
     releaser_seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let releaser_seed = zeroize::Zeroizing::new(releaser_seed);
     Ok(rjson::build_release(&releaser_seed, &params_json)?)
 }
 pub fn robotics_verify_lease_chain(params_json: String) -> Result<String, CoreError> {
@@ -1349,6 +1435,7 @@ pub fn robotics_build_revocation_accumulator_root(
     seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let seed = zeroize::Zeroizing::new(seed);
     Ok(rjson::build_revocation_accumulator_root(
         &seed,
         &params_json,
@@ -1359,6 +1446,7 @@ pub fn robotics_build_conditional_revocation(
     seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let seed = zeroize::Zeroizing::new(seed);
     Ok(rjson::build_conditional_revocation(
         &seed,
         &params_json,
@@ -1369,6 +1457,7 @@ pub fn robotics_build_revocation_renewal(
     seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let seed = zeroize::Zeroizing::new(seed);
     Ok(rjson::build_revocation_renewal(
         &seed,
         &params_json,
@@ -1379,6 +1468,7 @@ pub fn robotics_bind_credential_to_bundle(
     seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let seed = zeroize::Zeroizing::new(seed);
     Ok(rjson::bind_credential_to_bundle(
         &seed,
         &params_json,
@@ -1389,6 +1479,7 @@ pub fn robotics_build_custody_transfer(
     seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let seed = zeroize::Zeroizing::new(seed);
     Ok(rjson::build_custody_transfer(
         &seed,
         &params_json,
@@ -1399,6 +1490,7 @@ pub fn robotics_build_time_quality_attestation(
     seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let seed = zeroize::Zeroizing::new(seed);
     Ok(rjson::build_time_quality_attestation(
         &seed,
         &params_json,
@@ -1409,6 +1501,7 @@ pub fn robotics_build_autonomy_schedule(
     seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let seed = zeroize::Zeroizing::new(seed);
     Ok(rjson::build_autonomy_schedule(
         &seed,
         &params_json,
@@ -1419,6 +1512,7 @@ pub fn robotics_build_integrity_risk_attestation(
     seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let seed = zeroize::Zeroizing::new(seed);
     Ok(rjson::build_integrity_risk_attestation(
         &seed,
         &params_json,
@@ -1429,6 +1523,7 @@ pub fn robotics_build_freshness_token(
     seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let seed = zeroize::Zeroizing::new(seed);
     Ok(rjson::build_freshness_token(
         &seed,
         &params_json,
@@ -1439,6 +1534,7 @@ pub fn robotics_build_geoscoped_grant(
     seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let seed = zeroize::Zeroizing::new(seed);
     Ok(rjson::build_geoscoped_grant(
         &seed,
         &params_json,
@@ -1449,6 +1545,7 @@ pub fn robotics_build_range_observation(
     seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let seed = zeroize::Zeroizing::new(seed);
     Ok(rjson::build_range_observation(
         &seed,
         &params_json,
@@ -1459,6 +1556,7 @@ pub fn robotics_build_proof_of_location(
     seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let seed = zeroize::Zeroizing::new(seed);
     Ok(rjson::build_proof_of_location(
         &seed,
         &params_json,
@@ -1469,6 +1567,7 @@ pub fn robotics_build_beam_presence(
     seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let seed = zeroize::Zeroizing::new(seed);
     Ok(rjson::build_beam_presence(
         &seed,
         &params_json,
@@ -1479,6 +1578,7 @@ pub fn robotics_build_perception_claim(
     seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let seed = zeroize::Zeroizing::new(seed);
     Ok(rjson::build_perception_claim(
         &seed,
         &params_json,
@@ -1489,6 +1589,7 @@ pub fn robotics_build_interaction_attestation(
     seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let seed = zeroize::Zeroizing::new(seed);
     Ok(rjson::build_interaction_attestation(
         &seed,
         &params_json,
@@ -1499,6 +1600,7 @@ pub fn robotics_build_presence_attestation(
     seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let seed = zeroize::Zeroizing::new(seed);
     Ok(rjson::build_presence_attestation(
         &seed,
         &params_json,
@@ -1509,6 +1611,7 @@ pub fn robotics_build_distress_attestation(
     seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let seed = zeroize::Zeroizing::new(seed);
     Ok(rjson::build_distress_attestation(
         &seed,
         &params_json,
@@ -1519,6 +1622,7 @@ pub fn robotics_build_trust_state_update(
     seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let seed = zeroize::Zeroizing::new(seed);
     Ok(rjson::build_trust_state_update(
         &seed,
         &params_json,
@@ -1529,6 +1633,7 @@ pub fn robotics_build_key_continuity_predelegation(
     seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let seed = zeroize::Zeroizing::new(seed);
     Ok(rjson::build_key_continuity_predelegation(
         &seed,
         &params_json,
@@ -1539,6 +1644,7 @@ pub fn robotics_build_continuity_approval(
     seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let seed = zeroize::Zeroizing::new(seed);
     Ok(rjson::build_continuity_approval(
         &seed,
         &params_json,
@@ -1549,6 +1655,7 @@ pub fn robotics_build_robot_identity(
     seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let seed = zeroize::Zeroizing::new(seed);
     Ok(rjson::build_robot_identity(
         &seed,
         &params_json,
@@ -1813,6 +1920,7 @@ pub fn robotics_build_safety_evidence(
     robot_seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let robot_seed = zeroize::Zeroizing::new(robot_seed);
     Ok(rjson::build_safety_evidence(&robot_seed, &params_json)?)
 }
 pub fn robotics_verify_safety_evidence(
@@ -1833,30 +1941,35 @@ pub fn robotics_build_odd_credential(
     seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let seed = zeroize::Zeroizing::new(seed);
     Ok(rjson::build_odd_credential(&seed, &params_json)?)
 }
 pub fn robotics_build_odd_conformance(
     seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let seed = zeroize::Zeroizing::new(seed);
     Ok(rjson::build_odd_conformance(&seed, &params_json)?)
 }
 pub fn robotics_build_human_handover(
     seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let seed = zeroize::Zeroizing::new(seed);
     Ok(rjson::build_human_handover(&seed, &params_json)?)
 }
 pub fn robotics_build_handover_ack(
     seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let seed = zeroize::Zeroizing::new(seed);
     Ok(rjson::build_handover_ack(&seed, &params_json)?)
 }
 pub fn robotics_build_validity_root(
     seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let seed = zeroize::Zeroizing::new(seed);
     Ok(rjson::build_validity_root(&seed, &params_json)?)
 }
 pub fn robotics_verify_odd_credential(params_json: String) -> Result<String, CoreError> {
@@ -1908,6 +2021,7 @@ pub fn robotics_build_swarm_membership(
     seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let seed = zeroize::Zeroizing::new(seed);
     Ok(rjson::build_swarm_membership(&seed, &params_json)?)
 }
 pub fn robotics_verify_swarm_membership(params_json: String) -> Result<String, CoreError> {
@@ -1920,6 +2034,7 @@ pub fn robotics_build_collective_action(
     seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let seed = zeroize::Zeroizing::new(seed);
     Ok(rjson::build_collective_action(&seed, &params_json)?)
 }
 pub fn robotics_verify_collective_action(params_json: String) -> Result<String, CoreError> {
@@ -1932,6 +2047,7 @@ pub fn robotics_build_control_handoff(
     seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let seed = zeroize::Zeroizing::new(seed);
     Ok(rjson::build_control_handoff(&seed, &params_json)?)
 }
 pub fn robotics_verify_control_handoff(params_json: String) -> Result<String, CoreError> {
@@ -1959,6 +2075,7 @@ pub fn robotics_build_ownership_transfer(
     current_owner_seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let current_owner_seed = zeroize::Zeroizing::new(current_owner_seed);
     Ok(rjson::build_ownership_transfer(
         &current_owner_seed,
         &params_json,
@@ -1986,6 +2103,7 @@ pub fn robotics_build_key_rotation(
     old_key_seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let old_key_seed = zeroize::Zeroizing::new(old_key_seed);
     Ok(rjson::build_key_rotation(&old_key_seed, &params_json)?)
 }
 pub fn robotics_verify_key_rotation(
@@ -2008,6 +2126,7 @@ pub fn robotics_build_decommission(
     signer_seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let signer_seed = zeroize::Zeroizing::new(signer_seed);
     Ok(rjson::build_decommission(&signer_seed, &params_json)?)
 }
 pub fn robotics_verify_decommission(
@@ -2038,6 +2157,7 @@ pub fn robotics_build_conformance_attestation(
     signer_seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let signer_seed = zeroize::Zeroizing::new(signer_seed);
     Ok(rjson::build_conformance_attestation(
         &signer_seed,
         &params_json,
@@ -2063,6 +2183,8 @@ pub fn robotics_sign_pq(
     mldsa_public: Vec<u8>,
     created: String,
 ) -> Result<String, CoreError> {
+    let ed25519_seed = zeroize::Zeroizing::new(ed25519_seed);
+    let mldsa_secret = zeroize::Zeroizing::new(mldsa_secret);
     Ok(rjson::sign_pq(
         &credential_json,
         &ed25519_seed,
@@ -2107,6 +2229,8 @@ pub fn robotics_migrate_to_pq(
     mldsa_public: Vec<u8>,
     created: String,
 ) -> Result<String, CoreError> {
+    let ed25519_seed = zeroize::Zeroizing::new(ed25519_seed);
+    let mldsa_secret = zeroize::Zeroizing::new(mldsa_secret);
     Ok(rjson::migrate_to_pq(
         &credential_json,
         &ed25519_seed,
@@ -2119,6 +2243,7 @@ pub fn robotics_build_embodiment(
     agent_seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let agent_seed = zeroize::Zeroizing::new(agent_seed);
     Ok(rjson::build_embodiment(&agent_seed, &params_json)?)
 }
 pub fn robotics_verify_embodiment(
@@ -2147,10 +2272,47 @@ pub fn robotics_verify_continuity_chain(
 pub fn robotics_check_no_fork(params_json: String) -> Result<String, CoreError> {
     Ok(rjson::check_no_fork(&params_json)?)
 }
+/// Every robotics facade through one entry point (see
+/// `vouch_core::robotics_call`). The request may carry a seed: this copy is
+/// wiped.
+pub fn robotics_call(name: String, request_json: String) -> Result<String, CoreError> {
+    robotics_call_limited(name, request_json, 0, 0)
+}
+/// [`robotics_call`] with the host's limits for the log and history facades
+/// (0 keeps the default of 64 MiB and 1,000,000 items; refused above the
+/// hard ceiling of 1 GiB and 50,000,000 items).
+pub fn robotics_call_limited(
+    name: String,
+    request_json: String,
+    max_input_bytes: u64,
+    max_items: u64,
+) -> Result<String, CoreError> {
+    let mut request = request_json;
+    let defaults = vouch_core::robotics_json::LogLimits::DEFAULT;
+    let out = vouch_core::robotics_json::LogLimits::new(
+        if max_input_bytes == 0 {
+            defaults.max_bytes as u64
+        } else {
+            max_input_bytes
+        },
+        if max_items == 0 {
+            defaults.max_items as u64
+        } else {
+            max_items
+        },
+    )
+    .and_then(|limits| {
+        vouch_core::robotics_call::call_limited(&name, &request, &host_now_iso(), limits)
+    });
+    // Zero bytes keep the text UTF-8.
+    unsafe { request.as_bytes_mut() }.fill(0);
+    Ok(out?)
+}
 pub fn robotics_build_handoff(
     receiver_seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let receiver_seed = zeroize::Zeroizing::new(receiver_seed);
     Ok(rjson::build_handoff(&receiver_seed, &params_json)?)
 }
 pub fn robotics_verify_handoff(
@@ -2179,6 +2341,7 @@ pub fn robotics_build_access_grant(
     operator_seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let operator_seed = zeroize::Zeroizing::new(operator_seed);
     Ok(rjson::build_access_grant(&operator_seed, &params_json)?)
 }
 pub fn robotics_verify_access_grant(
@@ -2195,6 +2358,7 @@ pub fn robotics_build_access_request(
     robot_seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let robot_seed = zeroize::Zeroizing::new(robot_seed);
     Ok(rjson::build_access_request(&robot_seed, &params_json)?)
 }
 pub fn robotics_authorize_access(
@@ -2224,6 +2388,7 @@ pub fn robotics_build_fused_attestation(
     robot_seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let robot_seed = zeroize::Zeroizing::new(robot_seed);
     Ok(rjson::build_fused_attestation(&robot_seed, &params_json)?)
 }
 pub fn robotics_verify_fused_attestation(
@@ -2250,6 +2415,7 @@ pub fn robotics_build_wear_attestation(
     robot_seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let robot_seed = zeroize::Zeroizing::new(robot_seed);
     Ok(rjson::build_wear_attestation(&robot_seed, &params_json)?)
 }
 pub fn robotics_verify_wear_attestation(
@@ -2287,6 +2453,7 @@ pub fn robotics_build_consent_token(
     bystander_seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let bystander_seed = zeroize::Zeroizing::new(bystander_seed);
     Ok(rjson::build_consent_token(&bystander_seed, &params_json)?)
 }
 pub fn robotics_verify_consent_token(
@@ -2303,6 +2470,7 @@ pub fn robotics_build_consent_evidence(
     robot_seed: Vec<u8>,
     params_json: String,
 ) -> Result<String, CoreError> {
+    let robot_seed = zeroize::Zeroizing::new(robot_seed);
     Ok(rjson::build_consent_evidence(&robot_seed, &params_json)?)
 }
 pub fn robotics_verify_consent_evidence(
@@ -2314,6 +2482,65 @@ pub fn robotics_verify_consent_evidence(
         &robot_public_key,
         &host_now_iso(),
     )?)
+}
+
+// ---------------------------------------------------------------------------
+// The verifier's decision, the reference issuer, authority state and reasoned
+// actions: JSON in, JSON out, the same entry points as the C ABI, WASM and the
+// Go sidecar.
+// ---------------------------------------------------------------------------
+
+/// Decide whether to accept a credential (see `vouch_verify_decision`).
+pub fn verify_decision(request_json: String) -> Result<String, CoreError> {
+    Ok(vouch_core::decision::decide_json(&parse(&request_json)?)?.to_string())
+}
+
+/// What to fetch before `verify_decision` (see `vouch_verify_inputs_needed`).
+pub fn verify_inputs_needed(request_json: String) -> Result<String, CoreError> {
+    Ok(vouch_core::decision::fetch_plan_json(&parse(&request_json)?)?.to_string())
+}
+
+/// The replay key and keep-until of a verified credential.
+pub fn replay_identity(request_json: String) -> Result<String, CoreError> {
+    Ok(vouch_core::decision::replay_identity_json(&parse(&request_json)?)?.to_string())
+}
+
+/// Issue a Vouch Credential as the reference Signer does (see
+/// `vouch_issue_credential`). The core wipes its copy of the request.
+pub fn issue_credential(request_json: String) -> Result<String, CoreError> {
+    Ok(vouch_core::issuance::issue_json_text(request_json)?.to_string())
+}
+
+/// AuthorityState rules, {"fn": "build" | "verify" | "readEpoch" |
+/// "readStatus" | "freshnessRule", ...}.
+pub fn authority_state_rules(request_json: String) -> Result<String, CoreError> {
+    Ok(vouch_core::authority_state::rules_json(&parse(&request_json)?)?.to_string())
+}
+
+/// Authority Freshness from a JSON request (see
+/// `vouch_evaluate_authority_freshness`).
+pub fn evaluate_authority_freshness_json(request_json: String) -> Result<String, CoreError> {
+    Ok(vouch_core::authority_state::freshness_json(&parse(&request_json)?)?.to_string())
+}
+
+/// Build and sign an AuthorityState (see `vouch_sign_authority_state`).
+pub fn sign_authority_state(request_json: String) -> Result<String, CoreError> {
+    c_api::sign_authority_state_json(&parse(&request_json)?).map_err(CoreError::Core)
+}
+
+/// Why a voucher's authority fields are not well formed, or None.
+pub fn voucher_authority_problem(subject_json: String) -> Result<Option<String>, CoreError> {
+    Ok(vouch_core::authority_state::voucher_authority_problem(
+        &parse(&subject_json)?,
+    ))
+}
+
+/// Reasoned actions and the event-triggered intent recheck (see
+/// `vouch_reasoning_rules`).
+pub fn reasoning_rules(request_json: String) -> Result<String, CoreError> {
+    c_api::reasoning_rules(&parse(&request_json)?)
+        .map(|v| v.to_string())
+        .map_err(CoreError::Core)
 }
 
 uniffi::include_scaffolding!("vouch_core");

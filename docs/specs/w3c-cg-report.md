@@ -2,14 +2,14 @@
 
 ## W3C Community Group Report
 
-**Community Group Report, 31 May 2026**
+**Community Group Report, 4 December 2026**
 
-**Specification revision:** v1.6.2
+**Specification revision:** v1.7
 
 ---
 
 **This version:**
-https://vouch-protocol.com/specs/CG-REPORT/2026-05-31/
+https://vouch-protocol.com/specs/CG-REPORT/2026-12-04/
 
 **Latest published version:**
 https://vouch-protocol.com/specs/CG-REPORT/
@@ -226,11 +226,14 @@ An agent identity consists of:
 
 ### 4.2 Key Storage
 
-Private keys MUST be stored encrypted at rest. The RECOMMENDED encryption scheme is:
+Private keys SHOULD be stored encrypted at rest, or in a hardware module or platform key store. Two forms are in use:
 
-- **Key Derivation**: Scrypt (n=16384, r=8, p=1) with 16-byte random salt
-- **Encryption**: ChaCha20-Poly1305 (AEAD) with 12-byte random nonce
-- **File Permissions**: 0600 (owner read/write only)
+- **A locked identity.** The keystore identity that the reference command line writes (`vouch init`) can be locked with a passphrase. The RECOMMENDED scheme is:
+  - **Key Derivation**: Scrypt (n=16384, r=8, p=1) with 16-byte random salt
+  - **Encryption**: ChaCha20-Poly1305 (AEAD) with 12-byte random nonce
+- **A key file.** A key file is one JSON object that names the identity (`id`, a DID) and lists its keys as Multikey verification methods, each carrying its secret half in `secretKeyMultibase`. The Ed25519 key is required and the ML-DSA-44 key is optional. A key file is not encrypted, so a process that reads one unattended can start without a person typing a passphrase. A key file MUST be readable by its owner only (file permissions 0600), and it SHOULD be kept on a volume or in a secret store that only the signing process can reach.
+
+A signing process finds its key through one setting, `VOUCH_KEY`, which names where the key is: a key file, a key kept in the operating system's key store (`keyring:<did>`), a key held in a cloud key service (`kms:aws:<key>` or `kms:gcp:<key version>`), the key itself, or a throwaway development identity (`ephemeral`). `VOUCH_KEY_PASSPHRASE` opens a locked identity, and `VOUCH_DID` says which identity to use when a keystore holds more than one. With `VOUCH_KEY` unset, the reference tools use the identity that `vouch init` saved.
 
 Keys MAY be backed by a hardware security module (HSM), TPM, or platform key store.
 
@@ -376,7 +379,16 @@ Vouch-Credential: {"@context":[...],"type":["VerifiableCredential","VouchCredent
 
 The credential is bound to the request through `intent.resource`, which names the method as well as the URL, so a credential for one method is never accepted for another on the same URL. For a request without a body (such as GET), `intent.resource` is the upper-case method, a single space and the request URL, for example `GET https://api.example.com/v1/users?page=2`. For POST, PUT and PATCH, and for DELETE when it carries a body, the URL is followed by `#sha256:` and the lowercase hexadecimal SHA-256 of the request body, for example `POST https://api.example.com/api/resource#sha256:<hex>`, so the body stays unmodified and the credential still covers it. A POST, PUT or PATCH with an empty body binds the SHA-256 of zero bytes. The shared cases are in `test-vectors/http-resource/vector.json`. The reference guards (the Python `vouch.guard` package and the TypeScript `packages/sdk-ts/src/guard` adapter) read the credential from this header only, and refuse a header larger than the policy's credential size limit (`credential.maxBytes`, 256 KiB by default).
 
-A deployment MAY instead carry the credential in the request body with the media type `application/vc+vouch` (Appendix B.1). The reference guards do not read that form. Header size limits apply to the header form, particularly when using the dual-proof post-quantum profile (Section 13), so implementations SHOULD set the size limit of their HTTP stack to admit the largest credential they accept.
+A deployment MAY instead carry the credential in the request body with the media type `application/vc+vouch` (Appendix B.1). The reference guards do not read that form. Header size limits apply to the header form, particularly when using the dual-proof post-quantum profile (Section 13.4), so implementations SHOULD set the size limit of their HTTP stack to admit the largest credential they accept.
+
+**Refusals over HTTP.** A guard that refuses a call answers with one of the reasons of Section 10.7 and a status that tells the caller what to do next:
+
+| Status | When | Reasons |
+|---|---|---|
+| 401 | The caller is not established | `no credential`, `untrusted issuer`, `credential did not verify`, `credential already used`, `credential revoked`, `credential suspended`, `grant revoked`, `grant suspended` |
+| 403 | The caller is established and the call is not allowed | `credential does not match request`, the rule reasons, `no live session`, `trust below threshold`, `authority not fresh`, `tool is not protected` |
+| 413 | The header, or a body the credential is bound to, is larger than `credential.maxBytes` | `no credential`, with the detail `credential too large` |
+| 503 | The guard could not answer | `too many credential checks in progress` (and the same for one issuer), `revocation status unavailable`, `grant status unavailable`, a replay store that did not answer |
 
 #### 5.6.1 Transport Independence and Asynchronous Patterns
 
@@ -404,7 +416,7 @@ Implementations SHOULD NOT assume synchronous HTTP semantics when designing a Vo
 
 ### 6.1 DID Methods
 
-Vouch Protocol supports multiple DID methods. Implementations MUST support `did:web` and SHOULD support `did:key`.
+Vouch Protocol supports multiple DID methods. Implementations MUST support `did:web` and SHOULD support `did:key`. Support for `did:webvh` (Section 6.1.3) is OPTIONAL.
 
 #### 6.1.1 did:web
 
@@ -423,6 +435,105 @@ The `did:key` method encodes the public key directly in the identifier.
 - **Resolution**: The public key is derived directly from the identifier.
 - **Advantages**: Self-contained; no external resolution required.
 - **Limitations**: No key rotation without changing the DID.
+
+#### 6.1.3 did:webvh
+
+This section adds a DID method to Section 6.1. Support for `did:webvh` is OPTIONAL. A verifier that does not support it treats a `did:webvh` issuer as one it cannot resolve.
+
+The `did:webvh` method, version 1.0, is specified by the Decentralized Identity Foundation: [did:webvh v1.0](https://identity.foundation/didwebvh/v1.0/). It is `did:web` with one added part, the SCID, and a DID document that is a verifiable log of its own changes. This section states how Vouch Protocol applies that specification. Where the two differ, the rules here are the rules a Vouch Protocol verifier follows.
+
+##### 6.1.3.1 Format and Location
+
+- **Format**: `did:webvh:<scid>:<domain>[%3A<port>](:<path-segment>)*`.
+- **SCID**: exactly 46 base58btc characters, a SHA-256 multihash of the log's opening entry (with every occurrence of the SCID replaced by the text `{SCID}`, canonicalized with JCS). The DID therefore commits to where its history starts.
+- **Domain**: two or more ASCII labels, each 1 to 63 letters, digits or hyphens (an internationalized domain is written in its `xn--` form). The last label MUST NOT be all digits or a hexadecimal number. IP addresses in any form and `localhost` are refused. A port is 1 to 65535 with no leading zero.
+- **Path segments**: percent-decoded once; a segment MUST NOT be empty, be `.` or `..`, or contain `/`, `\`, a NUL or leading or trailing whitespace.
+- **Log location**: `https://<domain>[:<port>]/<segment>/.../did.jsonl`, or `https://<domain>[:<port>]/.well-known/did.jsonl` when there is no path. Each segment is re-encoded per RFC 3986.
+- **Fetching**: the log is fetched once, over HTTPS, without following redirects, with the address, size and deadline rules of Section 8.3 step 2. One deadline covers the fetch and the checks, and the verifier checks it again before each entry, so a large log cannot run past it. `did-witness.json` is never fetched and watchers are never contacted.
+
+##### 6.1.3.2 Scope
+
+A verifier that supports `did:webvh` MUST support:
+
+- Logs whose `parameters.method` is exactly `did:webvh:1.0`, with SHA-256 multihashes and log proofs of cryptosuite `eddsa-jcs-2022`.
+- The full DID syntax above.
+- Verification of every entry: SCID, entry hash, version numbering, `versionTime` order, parameters, the keys allowed to sign each entry, pre-rotation (`nextKeyHashes`), and each `state.id`.
+- The latest entry's `state` as the DID document, with the log's metadata (`versionId`, `versionTime`, `created`, `updated`, `scid`, `portable`, `deactivated`, `ttl`, `witness`, `watchers`).
+- Resolver options that select one version by `versionId`, `versionTime` or `versionNumber`. Credential verification always uses the latest entry.
+
+##### 6.1.3.3 Log Verification
+
+The verifier reads the whole log before it trusts any entry, and a failure anywhere refuses the whole log, even when the caller asked for an earlier version. The checks run in the order below, and the first one that fails decides the error code and text. This is the order of the reference module (`vouch/did/webvh.py`), and the shared vectors (`test-vectors/did-webvh/vector.json`) pin the result of every multi-fault case.
+
+1. **The bytes and the lines.** The log is within the size limit, does not start with a byte order mark, and is UTF-8. It is split on `\n` (one final newline is allowed) into at least one and at most `maxEntries` lines. Then each line, in order:
+   1. it is not blank, it is at most `maxLineBytes` long, it does not end with `\r` (no CRLF), it is one JSON object, it nests at most 64 levels, it repeats no member name, it holds no number outside plus or minus (2^53 - 1), and it holds no lone surrogate;
+   2. it has exactly the members `versionId`, `versionTime`, `parameters`, `state` and `proof`, with `versionId` and `versionTime` strings and `parameters` and `state` objects;
+   3. `proof` is a non-empty list of at most `maxProofs` objects.
+
+   Every line is read this way before any entry is verified.
+2. **Each entry, in order.**
+   1. No entry follows a deactivated one, or one that emptied `updateKeys` while pre-rotation is off.
+   2. `versionId` is `<n>-<entryHash>`: one dash, `n` written without leading zeros and counting up from 1 by one, and an entry hash that is a SHA-256 multihash.
+   3. `versionTime` is a valid time, in UTC (`Z` or `+00:00`), later than the previous entry's, and at most 300 seconds ahead of the verifier's clock.
+   4. The parameters: no member did:webvh v1.0 does not define, then no `null`, then entry 1 sets `method`, `scid` and `updateKeys`, then each parameter in this order: `method` (`did:webvh:1.0`, never downgraded), `scid` (entry 1 only), `updateKeys` (Ed25519 Multikeys, at most `maxUpdateKeys`, no duplicates), `nextKeyHashes` (at most `maxNextKeyHashes`, no duplicates), `witness` (empty), `watchers`, `portable` (`true` in entry 1 only), `deactivated`, `ttl` (a whole number from 0 to 2^31).
+   5. Pre-rotation: when the previous entry left `nextKeyHashes` non-empty, this entry lists `updateKeys`, every one of them hashes into the previous `nextKeyHashes`, and it gives a new `nextKeyHashes` (an empty list switches pre-rotation off).
+   6. For entry 1, the SCID: `parameters.scid` is the DID's SCID, and the SCID is the hash of the entry with the SCID written as `{SCID}`.
+   7. The entry hash: the base58btc multihash of the JCS form of the entry without its proof, with `versionId` set to the previous entry's full `versionId` (to the SCID for entry 1).
+   8. Every proof, in order: only the members `type`, `cryptosuite`, `verificationMethod`, `created`, `proofPurpose` and `proofValue`, all but `created` present; `type` `DataIntegrityProof`; cryptosuite `eddsa-jcs-2022`; `proofPurpose` `assertionMethod`; a valid `created` when present; a `verificationMethod` of the form `did:key:<multikey>#<multikey>` with an Ed25519 key; that key, exactly as written, among the `updateKeys` in force (the entry's own for entry 1 and under pre-rotation, otherwise the previous entry's); and a strict Ed25519 signature over the SHA-256 hash of the JCS proof options followed by the SHA-256 hash of the JCS entry without its proof.
+   9. `state.id` is a bare `did:webvh` DID with the log's SCID, and it is entry 1's `state.id`. A change is `invalidDid` when the DID is not portable and `unsupported` when it is.
+3. **The log as a whole.** Some entry's `state.id` is the DID being resolved; the version seen before (Section 6.1.3.6) is still in the log; the version query, if any, names an entry; and last, the selected entry is not the deactivated latest one.
+
+##### 6.1.3.4 Refusals
+
+A verifier MUST refuse the following, each with a fixed error code (Section 6.1.3.7):
+
+- A non-empty `witness` parameter (`unsupported`).
+- A `state.id` that changes: `invalidDid` when the DID is not portable, `unsupported` when it is portable (moving a DID). A first entry with `portable: true` is accepted while the DID stays where it is.
+- Any `method` other than `did:webvh:1.0` (`unsupported` for a version-shaped value such as `did:webvh:0.5` or `did:webvh:2.0`, `invalidDid` otherwise).
+- A domain whose `%XX` escapes decode to non-ASCII text, that is an internationalized domain in its U-label form (`unsupported`; write the `xn--` form). Raw non-ASCII characters in the DID, a single-label domain, an IP address or `localhost` are `invalidDid`.
+- A DID URL, that is a DID followed by a path, query or fragment (`unsupported`). Resolution returns the DID document and does not dereference DID URLs or add implicit services.
+- A deactivated DID, when the latest entry is the selected one (`deactivated`). An earlier version can be queried, and its metadata then says `deactivated: true`.
+- A log proof of any cryptosuite other than `eddsa-jcs-2022`, and ML-DSA keys in `updateKeys`.
+- A log that is larger than the verifier's limits (`tooLarge`).
+
+A `did:webvh` DID is never treated as the `did:web` DID at the same location, and the two prefixes (`did:web:` and `did:webvh:`) are always compared with their trailing colon.
+
+##### 6.1.3.5 Using the Selected State
+
+The selected state is the DID document for credential verification, under the same rules as Section 8.3 for `did:web`:
+
+- The state's `id` MUST be the DID exactly.
+- The verification method the credential's proof names MUST have the DID as its `controller` and MUST be listed in `assertionMethod`. Keys in `updateKeys` are for signing log entries only and are never credential keys unless the state lists them under `assertionMethod`.
+- **Post-quantum downgrade rule.** When the selected state lists an ML-DSA-44 key under `assertionMethod`, the verifier MUST require the post-quantum proof on the credential (Section 13.2) and check it with that key, so the proof cannot be dropped. The rule is evaluated on the selected state, which is why a verifier that must not accept an older, pre-ML-DSA state keeps the highest version seen (Section 6.1.3.6).
+- The issuer DID and the proof's `verificationMethod` MUST NOT carry a query or a path beyond the fragment.
+
+##### 6.1.3.6 Highest Version Seen
+
+A log served later with fewer entries (rolled back) or with a different entry at a known version (forked) is a way to bring back a key the DID's controller has since replaced, or to drop an ML-DSA-44 key the post-quantum rule depends on. A verifier SHOULD record the latest `versionId` it has verified for each DID and refuse a log that no longer contains it. When a log verifies and ends in a deactivation, the verifier records that latest `versionId` before it refuses the DID as deactivated, so a copy of the log from before the deactivation is refused afterwards and a deactivated DID does not come back. The reference resolvers take a record and a `seenVersionId` input, and the Python reference verifiers keep one record per process by default. A record shared between verifiers MUST keep the higher version when a version is put (compare, then set), and a verifier SHOULD read the record again just before it puts and never move it back. A record that has to forget DIDs to stay within its size forgets the one used least recently first, and never forgets a `did:webvh` trusted root.
+
+A verifier MAY keep a verified state and reuse it, for no longer than the log's `ttl` (the Python reference verifiers keep it at most 300 seconds). A `ttl` of 0 means the state is not kept. A kept state is used only while the record has seen no newer version of the DID, and a log handed over by the caller's own fetcher is checked in full every time. The asynchronous verifier follows the same rules as the synchronous one.
+
+##### 6.1.3.7 Trusted Roots, Limits and Error Codes
+
+**Trusted roots.** A `did:webvh` trusted root is the exact DID, SCID included. A bare domain never stands for a `did:webvh` DID, and a root is never widened to the domain or to the `did:web` DID there. A root with a query, path or fragment is refused.
+
+**Limits.** The reference verifiers default to 1 MiB for the log, 1000 entries, 128 KiB per line, 4 proofs per entry, 32 `updateKeys` and 32 `nextKeyHashes`. Every limit is a whole number from 1 to 2^53 - 1. Callers MAY set lower limits. The log size may be raised, and never past 5 MiB. The line size may be raised too (a line is never longer than the log). The entry, proof and key counts are the most a caller may allow.
+
+**Error codes.** Every refusal carries one of these codes, a fixed text, and (when the problem is in one entry) the 1-based line number:
+
+| Code | Meaning |
+| --- | --- |
+| `invalidDid` | The DID or its log is not valid. |
+| `notFound` | There is no log, or no version matches the query. |
+| `unsupported` | The DID uses something outside the scope of Section 6.1.3.2. |
+| `deactivated` | The selected version is the deactivated one. |
+| `tooLarge` | A size or count limit was exceeded. |
+| `timeout` | Resolution took longer than the deadline. |
+| `fetchFailed` | The log could not be fetched. |
+
+When a log has several problems, the first check that fails decides the error, and every implementation runs the checks in the order of Section 6.1.3.3. The shared vectors are at `test-vectors/did-webvh/vector.json`, and the Python, TypeScript, Go and Rust implementations each run them, matching the code, the text and the entry number of every case.
+
+**Creating a DID.** The Python reference also creates a new `did:webvh` DID for an Ed25519 key (`vouch.did.webvh.create_log`, and `vouch init --webvh` on the command line): one log entry whose `updateKeys` is that key, with `portable: false`, and a state that lists the same key as `<did>#key-1` under `assertionMethod`. The `create` cases in the shared vectors fix its output byte for byte. Later entries (new keys, pre-rotation, deactivation) are made with the Decentralized Identity Foundation's `did:webvh` tools.
 
 ### 6.2 Key Generation
 
@@ -462,7 +573,7 @@ To verify a Vouch Credential, the verifier:
 1. Parses the credential JSON and checks its shape (Section 5): the `@context`, the types, an `issuer` that is a DID, a supported `vouchVersion`, an `intent.resource` that is a non-empty string, and `validFrom` and `validUntil` as protocol times with `validFrom` no later than `validUntil`.
 2. Checks every proof's `type`, `cryptosuite`, `proofPurpose`, `verificationMethod` and `proofValue` form (Section 5.5).
 3. If the credential carries a delegation chain, applies the chain's size guard and requires trusted starting points before any signature is checked (Section 9.3).
-4. Obtains the issuer's public key: a key the relying party supplies, the key a `did:key` issuer encodes, or the key of the `did:web` verification method the proof names (Section 8.3). If no key can be obtained, verification fails.
+4. Obtains the issuer's public key: a key the relying party supplies, the key a `did:key` issuer encodes, or the key of the `did:web` verification method the proof names (Section 8.3). If no key can be obtained, verification fails. Anyone can make a `did:key` in a moment, so when the relying party supplies no key source, a `did:key` issuer is accepted only when the relying party named that DID (as a trusted issuer or root, or with its key); the reference verifiers refuse any other `did:key` issuer with the reason that it was not pinned or listed.
 5. Recomputes the signing input of Section 7.1 (the SHA-256 of the canonical proof configuration followed by the SHA-256 of the canonical credential without `proof`) and verifies the Ed25519 signature against the public key. A public key that is not canonical or has small order, and a signature whose `R` is not canonical or has small order or whose `S` is not below the group order, are refused. Under the dual-proof profile, the proofs the verifier's mode requires MUST all verify (Section 13.2).
 6. Validates the validity window: the credential is valid when `validFrom` minus the clock skew is no later than the current time, and the current time is no later than `validUntil` plus the clock skew.
 7. Validates `credentialStatus` if present (Section 11.2).
@@ -485,7 +596,7 @@ Implementations SHOULD allow a configurable clock skew tolerance. The RECOMMENDE
 
 For verification, the verifier MUST resolve the agent's DID Document to obtain the public key:
 
-1. Parse the DID to determine the method (`did:web`, `did:key`, etc.). For `did:key`, the public key is the one the identifier encodes.
+1. Parse the DID to determine the method (`did:web`, `did:key`, or `did:webvh` where the verifier supports it, Section 6.1.3). For `did:key`, the public key is the one the identifier encodes.
 2. For `did:web`: build the URL per [DID Web], decoding only a `%3A` that precedes a port from 1 to 65535. The host MUST consist of letter-digit-hyphen or punycode labels: no IP literal, no userinfo. No path segment may be empty or `..`, or contain `/`, `?`, `#`, `\` or whitespace. Fetch `https://<domain>/.well-known/did.json` (or the path form) over HTTPS without following redirects, with a response-size limit and a total deadline.
 3. Require the DID Document's `id` to equal the DID. Locate the `verificationMethod` the proof names; its `controller` MUST equal the DID, and it MUST be listed in `assertionMethod` (by absolute or relative reference, or embedded). Use the key that method holds, never another key in the document.
 4. Decode the `publicKeyMultibase` value. Base58 input longer than 8,192 characters is refused before decoding. Only public-key multicodecs decode as keys, at their exact lengths: `ed25519-pub` 32 bytes, `mldsa-44-pub` 1,312 bytes.
@@ -510,14 +621,16 @@ Verification MUST fail if any of the following conditions are met:
 
 ### 9.1 Overview
 
-In multi-agent systems, a root principal may delegate authority through a chain of agents. The Vouch Protocol supports cryptographic delegation chains that preserve accountability at each hop. The semantics are aligned with W3C Authorization Capabilities (ZCAP-LD) [ZCAP-LD], with two design distinctions:
+In multi-agent systems, a root principal may delegate authority through a chain of agents. The Vouch Protocol supports cryptographic delegation chains that preserve accountability at each hop. Delegation in Vouch follows the object-capability tradition: authority originates at a root principal, and at each link it is either restated unchanged or attenuated (narrowed), and never broadened. No delegate can grant more than it holds.
+
+The semantics align conceptually with W3C Authorization Capabilities (ZCAP-LD) [ZCAP-LD] and the broader object-capability tradition, including the restate-or-attenuate model used by UCAN. Vouch aligns with that model but does NOT take a normative dependency on the ZCAP-LD document, whose draft is not currently maintained; ZCAP-LD is tracked informatively (Appendix A). Two design distinctions remain:
 
 - **No JSON-LD requirement**: Delegation links use the same JCS-canonicalized JSON form as the surrounding credential, avoiding JSON-LD canonicalization.
 - **Explicit resource binding**: Each delegation link MUST carry a `resource` field, ensuring that capabilities are bound to specific URIs rather than abstract action names.
 
 ### 9.2 Delegation Link Structure
 
-Each link in a delegation chain contains:
+Each link in a delegation chain expresses a capability across up to six dimensions: action, target, resource, time, rate, and policy. The link carries the signed grant it came from, and the capability is read from that grant: action, target and resource from its `intent`, time from its `validFrom`/`validUntil`, and the optional `rate` and `policy` from its `intent`.
 
 ```json
 {
@@ -530,7 +643,10 @@ Each link in a delegation chain contains:
   },
   "validFrom": "2026-04-26T09:00:00Z",
   "validUntil": "2026-04-26T11:00:00Z",
-  "proof": { ...DataIntegrityProof... }
+  "parentCredential": {
+    "...": "the signed grant: a Vouch Credential issued by `issuer`, whose intent names `subject` as `delegatee` and MAY carry `rate` and `policy`"
+  },
+  "parentProofValue": "z..."
 }
 ```
 
@@ -538,28 +654,93 @@ Each link in a delegation chain contains:
 |---|---|---|
 | `issuer` | REQUIRED | DID of the delegator |
 | `subject` | REQUIRED | DID of the delegate (recipient of authority) |
-| `intent` | REQUIRED | Object describing the authorized scope, including required `resource` |
-| `validFrom`, `validUntil` | REQUIRED | Temporal bounds for the delegation |
-| `proof` | REQUIRED | Data Integrity proof signed by the `issuer` |
+| `intent`, `validFrom`, `validUntil` | REQUIRED | The scope as written on the link. Verifiers read the scope from `parentCredential`, never from these unsigned fields. |
+| `parentCredential` | REQUIRED | The signed grant. Its `intent` carries `action`, `target`, `resource`, the `delegatee` (equal to `subject`), and the OPTIONAL `rate` (`limit` per `window`) and `policy`. Its `validFrom`/`validUntil` are the time dimension. |
+| `parentProofValue` | REQUIRED | Binds the link to the grant's `eddsa-jcs-2022` proof value |
+
+A dimension that is absent on a link is treated as inherited unchanged from the parent; it cannot be widened by omission. A dimension a non-root link writes as `null`, or with the wrong type, refuses the step, so a bound cannot be erased; a malformed parent bound refuses the step too.
+
+#### 9.2.1 Flat Form: Grant Digests and Grant Chains
+
+A grant made by a delegatee (a sub-grant) does not copy the chain above it. It names its direct parent grant by a digest, and the delegatee is handed a grant chain: a list of grants, root first. A credential signed under that grant chain carries one link per grant, so the chain grows by one grant per step and the JSON nesting depth stays constant.
+
+**Grant digest.** The digest of a grant `g` is `"u" || base64url_nopad(0x12 0x20 || SHA-256(JCS(g)))`, computed over the whole grant including its `proof` (or proof set). It is a multibase (base64url, no padding) multihash (sha2-256), the same shape as `digestMultibase`. Digests are compared as exact strings: any other spelling of the same hash (another base, padding, upper case, another multihash code) does not match. A grant with no JCS form has no digest and is refused with `malformed_delegation`.
+
+**Sub-grant.** A grant signed under a parent whose intent names a `delegatee` is bare: it has no `delegationChain`. Its `credentialSubject` carries `parentGrantDigest`, the digest of the direct parent grant. Its window is clamped to the parent's, and its capability MUST NOT be broader than the effective capability of the whole parent chain (Section 9.3, step 6). Presented on its own, a sub-grant is a credential like any other: its signature and its validity window are checked, and the verifier reports its `parentGrantDigest` with the result. Whether it was made under a trusted chain is checked with its grant chain: by verifying a credential signed under it, or by presenting the chain as a fleet (below).
+
+**Link shape in the credential.** A credential signed under a grant chain `[G1 .. Gk]` (it names no delegatee) carries `credentialSubject.delegationChain = [L1 .. Lk]`, one link per grant, root first, in the link shape of Section 9.2. Link `Lj` has `issuer` and `subject` taken from `Gj`'s issuer and delegatee, `validFrom` and `validUntil` from `Gj`, `parentProofValue` bound to `Gj`, and `parentCredential` equal to `Gj`. Its `intent` is the intent signed at that step: `G(j+1)`'s intent, or the credential's own intent for `j = k`. The credential carries no `parentGrantDigest` of its own; its last link binds it.
+
+**Delivery.** A grant chain is a JSON array of grants, root first. A signer accepts a single grant (a root grant, or an older grant that embeds its chain) or a grant chain. A single grant that carries `parentGrantDigest` without its ancestors is refused at signing, because the signer cannot build the links without them. Before signing, the signer checks, in this order:
+
+- the last grant carries an intent, the new resource sits under its resource, it is signed, and it names this signer as its delegatee;
+- every grant in the chain is a signed credential with an intent, issued by a DID string (an issuer object's string `id` counts);
+- each grant's delegatee is the next grant's issuer;
+- a link copied from an older nested grant names that grant's issuer and delegatee;
+- every grant is bound to the grant before it, by the binding rule below;
+- with two grants or more, no grant is broader than the grants before it on any dimension, time included;
+- the new intent does not widen the effective capability of the chain.
+
+A parent with no JCS form has no digest, and the signer refuses it.
+
+**Binding rule (verifiers).** For every embedded `delegationChain`, each link's grant MUST be bound to the grant before it. The checks are made one link at a time, root first, and the first link that fails decides the reason. For each link, in this order:
+
+1. The types. A `parentGrantDigest` that is present but not a string, or a `delegationChain` inside a grant that is present but not a list, is `malformed_delegation` (null is never the same as absent). A grant that carries both a digest and a non-empty embedded chain is `malformed_delegation`.
+2. For the first link, the root check. Its grant MUST be a root grant. If it carries a digest or a non-empty embedded chain, the verifier reports `delegation_parent_mismatch`.
+3. For link `i >= 2`, the binding. The grant's `parentGrantDigest` MUST equal the digest of the grant in link `i-1`, or (the older nested form) its embedded chain MUST be JCS-equal to links `1 .. i-1` of this credential. With neither, or with a value that does not match, the verifier reports `delegation_parent_mismatch`. A grant that cannot be put in JCS form is `malformed_delegation`.
+
+This check runs at the end of the chain pre-filter, before any key is resolved or fetched, and only when every link's `parentCredential` is an object. Otherwise the per-link loop reports `delegation_link_unsigned` as before. The cost is one JCS and one SHA-256 per link, bounded by the size guard.
+
+**The credential's own fields.** The rule on a grant's binding fields applies to every credential a verifier reads, and to the grants inside an embedded chain. A credential's `parentGrantDigest`, if present, MUST be a string. Its `delegationChain`, if present, MUST be a list, and an empty list is no chain. It MUST NOT carry a `parentGrantDigest` together with a non-empty `delegationChain`. Any of these breaks is `malformed_delegation`. A value of the wrong type (null, an object, a number, a boolean, or a string where a list is required) is malformed, never absent.
+
+**Fleet.** When credentials are presented separately, root first, a verifier first refuses any entry that is not a JSON object (`credential {i} is not a JSON object`), over the whole list, before it looks at anything else. Then, before any credential is verified, each credential is checked against its neighbour, in this order:
+
+1. The credential's own fields, as in "The credential's own fields" above: a `parentGrantDigest` that is not a string, a `delegationChain` that is not a list, or a digest together with a non-empty `delegationChain` is `malformed_delegation`.
+2. The first credential MUST carry no `parentGrantDigest` and no non-empty `delegationChain`. If it does, the verifier reports `delegation_parent_mismatch`.
+3. Credential `i >= 1` that carries `parentGrantDigest` MUST carry the digest of credential `i-1`. One that carries a non-empty `delegationChain` instead (an older nested sub-grant, or a credential that embeds its chain) MUST end that chain with a link whose grant is JCS-equal to credential `i-1`. A mismatch is `delegation_parent_mismatch`. A credential, or that last link's grant, with no JCS form is `malformed_delegation`.
+
+The refusal names the credential: `credential {i}: delegation_parent_mismatch` or `credential {i}: malformed_delegation`. A credential with neither binding is read as before.
+
+**Older nested form.** A grant that embeds its own `delegationChain` (each link embedding its `parentCredential`) is still accepted. Its embedded chain MUST agree with the credential's chain as the binding rule above describes, so every grant is tied to its exact parent. The 1 MiB size guard and the absence of a depth limit (Section 9.4) are unchanged; the guard now limits the work a verifier does, and a flat chain of many links stays well inside it.
+
+**Replica grant.** Each running copy of an agent can act under a DID of its own, so that two copies never share one heartbeat session (Section 11.10). The parent agent signs a grant whose intent names the replica as `delegatee` and carries `replicaOf`, the parent's DID. A verifier refuses a chain that goes on past a replica grant (`replica_chain_too_long`), and a signer refuses to sign a grant under one, so a replica cannot hand its authority on. A parent that wants to be able to withdraw a replica gives the grant a `credentialStatus` entry (Section 11.2). An equivocation proof against the parent or the replica refuses the replica's calls.
 
 ### 9.3 Chain Validation
 
 To verify a delegation chain, the verifier:
 
-1. Validates the outermost Vouch Credential signature.
-2. Walks the chain from the last link to the first.
-3. For each link, verifies that `subject` matches the `issuer` of the next link.
-4. Verifies the root `issuer` is a trusted principal.
-5. Verifies that each downstream link's `intent.resource` is a sub-resource of, or equal to, the parent link's `intent.resource` (resource-narrowing rule).
-6. Verifies that each link's temporal bounds are within the parent's bounds.
+1. Before any signature is checked, refuses a chain whose encoded size (the UTF-8 length of its JCS form) exceeds the verifier's budget (the reference verifiers use 1 MiB), requires the relying party's trusted starting points (trusted roots; with none, the chain is refused with "the chain's starting point is not trusted"), and checks that every grant is bound to the grant before it (Section 9.2.1), reporting `delegation_parent_mismatch` or `malformed_delegation`. None of this needs a key, so it runs before any key is resolved or fetched.
+2. Validates the outermost Vouch Credential signature.
+3. For each link: verifies that every proof on the grant is made for `assertionMethod` by a verification method of the link's issuer and that it verifies (when the relying party requires the post-quantum profile, or the grant issuer's DID Document lists an ML-DSA-44 key under `assertionMethod`, the grant's proof set verifies in full); that `parentProofValue` binds to the grant; that the grant names a `delegatee` equal to the link's `subject`; and that the grant is within its validity window. A grant that carries `credentialStatus` is checked as Section 11.2 describes.
+4. Verifies that each link's `subject` matches the `issuer` of the next link, and that the last link's `subject` is the credential's issuer.
+5. Verifies that the first grant's issuer is one of the trusted roots.
+6. Verifies the **non-expansion rule** for each adjacent (parent, child) pair: the child capability MUST NOT be broader than its parent on any of {action, target, resource, time, rate, policy}. A child MAY restate any dimension unchanged or attenuate (narrow) it. Restating every dimension, that is re-delegating the same authority without narrowing, is valid and is often the intended behavior. Per dimension, "not broader" is defined as:
+   - **action**: a string or a list of strings; the child's set is a subset of, or equal to, the parent's. `"*"` is an ordinary string, not a wildcard.
+   - **target**: as for action.
+   - **resource**: child `intent.resource` equals the parent's, or extends it at a `/` boundary (trailing slashes ignored). A child resource containing a `.` or `..` path segment (raw or percent-encoded as `%2e`), a backslash, `%2F` or `%5C` in any case, or an ASCII control character is refused, because a server that normalizes the URL could land outside the parent's resource.
+   - **time**: child `[validFrom, validUntil]` is within, or equal to, the parent's interval, compared to the nanosecond. A link with no window is still bounded by every ancestor's window.
+   - **rate**: a rate is `{ "limit": <integer 0 to 2^53-1>, "window": <ISO 8601 duration, a month counted as 30 days> }`. With the parent at `pl` per `pw` seconds and the child at `cl` per `cw` seconds, the child is within the parent only if `cl <= pl` and `cl * ceil(pw / cw) <= pl`, computed in exact integers. The second condition keeps a burst inside the parent's window: under 10 per hour, 240 per day is refused (all 240 could fall in one hour), as is 1 per minute (60 in an hour), while 2 per 12 minutes and 10 per day are allowed.
+   - **policy**: a numeric value whose key starts with `max` may only be lowered, one starting with `min` may only be raised, and any other numeric value is restated unchanged; other values are equal in the JSON data model. `policy.maxSpend` caps the `amount` of every action under the grant.
+7. A chain is rejected with `scope_exceeds_parent`, naming the offending dimension (for example `resource`), if any child is broader than its parent on any dimension.
 
-### 9.4 Depth Limit
+Whether a particular narrowing is *acceptable* is not a protocol concern. The system where the capability is invoked is the authority on whether a delegated scope is acceptable, in both directions: a scope that is too broad for that system's rules, or a narrowing that is not sufficient for them. A verifier MAY enforce stricter local policy through an OPTIONAL narrowing hook. This protocol requires only that no link broadens its parent.
 
-Implementations MUST enforce a maximum chain depth. The RECOMMENDED maximum is 5 hops. See [[PAD-022](https://github.com/vouch-protocol/vouch/blob/main/docs/disclosures/PAD-022-swarm-limits-protocol.md)] Swarm Limits Protocol for handling of multi-agent delegation graphs that exceed simple linear chains.
+### 9.4 Chain Growth and Verifier Cost Budgets
 
-### 9.5 Inverse Capability Pattern
+There is no fixed maximum chain depth. The non-expansion rule (Section 9.3, step 6) is the control on authority: because no link can broaden its parent, authority along a chain can only stay equal or shrink, and can never grow without bound.
 
-For agents that require dynamic, attenuated authority, where a parent agent grants a sub-agent a reduced subset of its own capabilities, implementations SHOULD follow the Inverse Capability Pattern described in [[PAD-021](https://github.com/vouch-protocol/vouch/blob/main/docs/disclosures/PAD-021-inverse-capability-protocol.md)]. This pattern ensures that delegation links can only narrow, never broaden, the parent's authority.
+Earlier revisions (through v1.6.2) required a fixed maximum depth (RECOMMENDED 5 hops). That control is removed: at the limit, an agent that still needs to hand a slice of its authority to another agent cannot delegate, so it proxies the other agent's requests or shares its credentials, both of which grant broader authority and destroy the audit trail.
+
+Cost control moves to the verifier. A verifier MAY cap the work it will spend validating a chain, by encoded size, depth, or cumulative validity (TTL) across the chain. This is the verifier's local, configurable choice and is NOT a protocol-level requirement; the reference verifiers refuse an encoded chain larger than 1 MiB before checking any signature, and apply a depth or cumulative-validity budget only when the relying party sets one. When a verifier rejects a chain for exceeding its budget, it MUST report `verifier_budget_exceeded` and the specific limit reached, so the delegating agent narrows earlier rather than routing around the limit. See [[PAD-022](https://github.com/vouch-protocol/vouch/blob/main/docs/disclosures/PAD-022-swarm-limits-protocol.md)] for multi-agent delegation graphs beyond simple linear chains.
+
+### 9.5 Non-expansion (normative)
+
+Delegation links MUST NOT broaden the parent's authority on any dimension. A link MAY restate a capability unchanged or attenuate (narrow) it. This non-expansion property is the normative basis for Section 9.3 step 6, and follows the object-capability tradition of restate-or-attenuate, consistent with UCAN and W3C ZCAP-LD. For agents that need dynamic, attenuated authority, the Inverse Capability Pattern described in [[PAD-021](https://github.com/vouch-protocol/vouch/blob/main/docs/disclosures/PAD-021-inverse-capability-protocol.md)] is one way to hand a sub-agent a reduced subset of the parent's capabilities.
+
+### 9.6 Chain-Cascade Revocation
+
+When any link in a delegation chain is revoked, whether through the credential-level BitstringStatusList (`credentialStatus`) or the DID-level `vouch.status.registry` registry, every delegation downstream of that link becomes invalid. A verifier that encounters a revoked link MUST reject the chain and all authority derived below that link, reporting `delegation_revoked`.
+
+Key rotation is NOT treated as a cascade trigger. Delegation links SHOULD be issued to a key scoped to the delegation rather than to the issuer's long-lived authentication key, so that routine key rotation does not invalidate active chains. An issuer that prefers bulk revocability MAY instead issue to a long-lived key, accepting that revoking that key invalidates every delegation signed with it.
 
 ---
 
@@ -609,100 +790,142 @@ The deterministic policy engine at step 3 SHOULD enforce a **pre-declared intent
 
 ### 10.4 MCP Integration
 
-When used with the Model Context Protocol (MCP), the Identity Sidecar is exposed as an MCP Tool:
+When used with the Model Context Protocol (MCP), the Identity Sidecar is exposed as an MCP server whose tools issue and check Vouch Credentials. The signing tool is the minimal surface a client needs:
 
 ```json
 {
-  "name": "vouch_sign",
-  "description": "Issue a Vouch Credential for an intent payload",
+  "name": "sign",
+  "description": "Issue a Vouch Credential authorizing one action, bound to one resource",
   "inputSchema": {
     "type": "object",
     "properties": {
-      "intent": {
-        "type": "object",
-        "description": "The action, target, and resource to sign",
-        "required": ["action", "target", "resource"]
-      }
+      "action": {"type": "string"},
+      "target": {"type": "string"},
+      "resource": {"type": "string"},
+      "post_quantum": {"type": "boolean"},
+      "valid_seconds": {"type": "integer"}
     },
-    "required": ["intent"]
+    "required": ["action", "target"]
   }
 }
 ```
 
-> **Editor's note (informative).** This subsection deliberately specifies only the minimal MCP tool surface needed to invoke the Sidecar. The richer binding shipped by the reference implementation is documented immediately below as §10.4.1 (informative). Both will continue to evolve in step with the MCP specification.
+The tool returns the credential as JSON text, to be attached to the request as a `Vouch-Credential` header (Section 5.6). `resource` defaults to `target` and is signed exactly as given.
+
+> **Editor's note (informative).** This subsection specifies only the signing tool. The server shipped by the reference implementation registers more tools and is described in Section 10.4.1 (informative). Both will continue to evolve in step with the MCP specification.
+
+On the receiving side, a protected MCP server reads the credential from the request's `_meta` under the key `com.vouch-protocol/credential`, so the model never sees it. A session voucher travels under `com.vouch-protocol/session-voucher`. A client that cannot set `_meta` passes the credential in an argument named `credential`, and `_meta` wins when both are present. The reference guards for Python and TypeScript read these keys.
 
 #### 10.4.1 Reference MCP Binding (Informative)
 
-The reference implementation under `vouch.servers.mcp_signer` exposes three MCP tools and a small amount of MCP-resource surface. Implementations MAY adopt this shape directly; it is informative for v1.0 and is expected to firm up as the MCP specification stabilizes.
+The reference implementation, the Python module `vouch.servers.mcp_signer` (package `vouch-mcp-signer`), exposes the Sidecar as an MCP server. It is started with `vouch-mcp-signer --policy vouch-policy.json` (`vouch mcp-signer` runs the same server). The signer itself is Python only; a client in any language uses it over MCP. It speaks stdio by default and Streamable HTTP when `VOUCH_MCP_TRANSPORT=http` is set. The HTTP form listens on `127.0.0.1` unless `VOUCH_MCP_HOST` says otherwise, on the port in `VOUCH_MCP_PORT` (default 8080), and has no login of its own, so a deployment that serves other machines puts it behind a proxy that authenticates callers. The server signs as the identity found through `VOUCH_KEY` (Section 4.2) and will not start without a policy file (Section 10.7).
 
-**Tools.** Three tools are registered, each addressing a distinct lifecycle moment:
+**Tools.** The server registers 24 tools:
 
-| Tool name | Purpose | Returns |
+| Group | Tools | What they do |
 |---|---|---|
-| `sign_action` | Mint a single short-lived Vouch Credential bound to one `intent` (`action` + `target` + `resource`). Default credential lifetime 300 s. | Signed credential as a JSON object; or compact JWS string for legacy callers. |
-| `create_session` | Mint a longer-lived session credential covering multiple actions whose scope is declared up front. Used when per-action signing is too chatty (e.g. interactive agent loops). | Session credential; the agent attaches it as a parent credential on subsequent `sign_action` calls to form a delegation chain. |
-| `get_status` | Return the issuer DID, the cryptosuite in use, and the configured `validUntil` ceiling. | Plain JSON status object; not signed. |
+| Issue | `sign`, `delegate`, `create_session`, `disclose_ai_origin`, `create_authority_state` | `sign` issues one short-lived credential for one intent (`action`, `target`, `resource`). The default lifetime is `signing.defaultValidity` (5 minutes) and a caller may ask for up to `signing.maxValidity` (default 1 hour). With `post_quantum` set, the credential carries the dual-proof profile of Section 13. `delegate` issues a narrowed grant to a worker agent, and with `parent` it passes authority on and returns the grant chain (Section 9). `create_session` issues a session voucher whose trust decays (Section 11.5). `disclose_ai_origin` signs a statement that this agent produced content with a given hash. `create_authority_state` publishes an AuthorityState (Section 11.11). |
+| Check | `verify`, `check_revocation`, `check_action`, `check_trust`, `verify_authority_state`, `check_authority_freshness` | `verify` checks a credential another party presented, and a short-lived credential verifies once per server. `check_revocation` reads the credential's status list entry (Section 11.2). `check_action` answers `ALLOW` or `DENY` with a stable reason for one DID, action and resource under the rules. `check_trust` recomputes a voucher's trust after decay. `verify_authority_state` and `check_authority_freshness` check an AuthorityState and apply the freshness rule to a voucher. |
+| Freshness and edge | `evaluate_freshness`, `check_intent_freshness`, `verify_disconnected_edge` | Bounded-staleness revocation for a consequence tier, the event-triggered recheck of Section 11.9, and authentication of disconnected-edge credentials. |
+| Identity and review | `get_identity`, `decode_did`, `scan`, `reputation`, `attribute`, `check_action_aat` | The server's DID, the algorithm and size of a `did:key`, a scan of text for leaked private keys, a reputation score from recorded outcomes, authorship attribution from a signed manifest, and a check of a tool call against an AAT delegation chain. |
+| Robotics | `robot_check_action`, `robot_check_conformance`, `robot_verify_conformance_attestation`, `robot_verify_credential` | Checks of a robot's proposed action, its credentials against a regulatory profile, a conformance attestation, and a robot credential. |
 
-**Auto-sign mode (informative).** The reference server reads no auto-sign environment variable. Every signing call is checked against the server's policy file (`vouch-policy.json`), whose `rules` list what the server's DID may sign, and the server does not start with no rules for its DID unless `signing.allowAnyAction` is on. The planner may call the signing tool itself, or a wrapper may sign before the tool body runs (the in-process `vouch.autosign` path). In both cases the deterministic policy engine (Section 10.3) and its pre-declared allow-list (`PAD-056`) decide what is signed, and the credential format is identical either way.
+**Signing policy.** Every tool that signs (`sign`, `delegate`, `create_session`, `disclose_ai_origin`, `create_authority_state`) checks what it is about to sign against the policy rules for the server's own DID (Section 10.7). Nothing it signs lasts longer than `signing.maxValidity`, and a longer `valid_seconds` is refused, not shortened. The server does not start when the rules have nothing for its DID, unless `signing.allowAnyAction` is on (for local development).
 
-**Error codes.** The reference binding emits structured MCP errors using a `vouch.error.*` namespace so a client can branch on cause rather than parsing prose. Five codes are stable: `vouch.error.no_signer_configured`, `vouch.error.intent_outside_allowlist`, `vouch.error.delegation_resource_mismatch`, `vouch.error.heartbeat_required`, `vouch.error.cryptosuite_unavailable`. These are documented in `vouch.servers.mcp_signer.errors`; new codes may be added in v0.2.
+**Refusals.** When the rules do not allow a request, a signing tool returns a JSON refusal in place of a credential: `{"error": "refused", "reason": ..., "action": ..., "target": ..., "resource": ...}`, plus a `fix` holding a minimal rules file for the request when one applies. A client branches on `error` and `reason` rather than parsing prose. A server with no identity configured answers with an error message that names `VOUCH_KEY` and `vouch init`.
 
-**DID Document as MCP resource.** The reference server registers the agent's `did.json` as a fetchable MCP resource at URI `vouch://did/{did}/document`, so a verifier-side MCP client can resolve the issuer DID over the same channel it called the signing tool, without a separate HTTPS fetch. This is an MCP-native alternative to the `did:web` HTTPS resolution path in Section 6.
+**Trust for checking tools.** `verify` and `check_revocation` answer only for issuers the server trusts: `trust.issuers`, `trust.keys`, the chain starting points in `trust.roots`, and the server's own DID. Any other issuer is answered `UNTRUSTED ISSUER`, however valid its signature.
 
-**Why this is informative.** The MCP specification was in active revision at the time of this report. Pinning a normative binding now risks a versioning mismatch within months of publication. The format above represents the shape that has converged across the Python, TypeScript, and Go reference implementations and is stable enough to copy; the W3C-CCG submission will revisit normativity for v0.2 once the MCP specification has stabilized.
+**DID resolution.** The reference server registers no MCP resources. A verifier resolves the issuer DID through the resolution path of Section 8.3, and a `did:key` issuer needs no lookup at all.
+
+**Why this is informative.** The MCP specification was in active revision at the time of this report. Pinning a normative binding now risks a versioning mismatch. The shape above is the reference server's and is stable enough to copy.
 
 ### 10.5 Algorithm Migration
 
 The Sidecar boundary makes cryptographic algorithm migration drop-in. The LLM never sees algorithm-specific material; transitioning from Ed25519 to the dual-proof post-quantum profile (Section 13) requires no LLM-side changes.
 
-### 10.6 Reference Sidecar Tiering (Informative)
+### 10.6 Reference Sidecar (Informative)
 
-This subsection is informative implementation guidance, not normative. It captures the lessons from the three reference sidecars maintained alongside this specification.
+This subsection is informative implementation guidance, not normative.
 
-Three reference sidecar implementations ship with this specification.
-They are intentionally **not** feature-equivalent. Implementers selecting
-a sidecar for production deployment SHOULD pick by tier, not by language
-preference.
+The reference sidecar is one program, the Go binary `vouch-sidecar` (`go-sidecar/cmd/vouch-sidecar`). Every language uses it. `vouch sidecar` (Python) and `vouch-sidecar-ts` (the TypeScript SDK) are launchers that find the binary and run it, and they do not implement a sidecar of their own. The binary runs the protocol rules on the shared Rust core (`core/vouch-core`) and keeps the host's jobs for itself: the HTTP server, the key, the replay store and fetching. It is published as release binaries for Linux, macOS and Windows (with a `SHA256SUMS` file) and as the container image `ghcr.io/vouch-protocol/sidecar`.
 
-| Tier | Reference implementation | Key storage | Typical deployment |
-|---|---|---|---|
-| Production | Go (`go-sidecar/`) | Cloud KMS / file | Audited, regulated, or high-throughput |
-| Lightweight | the Go sidecar (`go-sidecar/`), started by `vouch sidecar` | File, env or cloud KMS | Non-regulated self-hosted, Python-native stacks |
-| Lightweight | TypeScript (`packages/sdk-ts/src/sidecar/`) | File or env | Non-regulated self-hosted, Node-native stacks |
-| Development | Python `dev_sidecar` (`website-agent/backend/vouch_agent/dev_sidecar.py`) | Ephemeral, in-memory | Local development, demos |
+The sidecar holds one signing key and signs as one DID. It will not start without a policy file (Section 10.7) or without a key, and it never makes up a lasting key. It signs only what the policy's rules allow for its own DID, and it refuses to start when the rules have nothing for that DID unless `signing.allowAnyAction` is on.
 
-The **Production** tier adds sensitive-mode JWE wrapping, which the
-**Lightweight** tier deliberately leaves out. When an implementation
-requires it, deployers MUST migrate to the Production tier sidecar. The
-HTTP wire contract is identical across tiers, so this migration is a
-single environment-variable change at the client.
+**Key.** `VOUCH_KEY` (or `--key`, which wins) says where the key is: a key file, `keyring:<did>`, `kms:aws:<key>`, `kms:gcp:<key version>`, the key itself, or `ephemeral[:<domain>]` (Section 4.2). `VOUCH_KEY_PASSPHRASE` opens a locked identity and `VOUCH_DID` picks an identity when a keystore holds more than one.
 
-All three sign the dual-proof post-quantum profile (Section 13) with
-`--hybrid`. `--kms` (a cloud key) is in the Python and Go sidecars. Each
-sidecar process signs as one DID. Heartbeat session validation (Section 11) runs in a separate
-validator service (`vouch validator`).
+**Policy keys.** The sidecar reads these parts of the policy file:
 
-All three sidecars expose the following HTTP API:
+| Policy key | What it sets |
+|---|---|
+| `rules` | What the sidecar may sign for its own DID. `checks.requireResource` refuses a credential with no resource. |
+| `signing.defaultValidity`, `signing.maxValidity` | How long a credential lasts (5 minutes and 1 hour when unset; the limit is 12 hours at most). |
+| `signing.hybrid` | Signs the dual-proof post-quantum profile (Section 13.2). |
+| `signing.consent` | `never`, `first-use` or `always`: whether a person is asked before the sidecar signs content for a page. |
+| `signing.allowGrants` | Lets the sidecar sign an intent that names a delegatee. Off by default. |
+| `network.allowedOrigins`, `network.allowedHosts` | The browser origins that may call it and the `Host` names it answers. |
 
-- `GET  /health`: liveness probe
-- `GET  /did`: the sidecar's configured DID
-- `GET  /.well-known/did.json`: the DID Document (optional, dev-friendly)
-- `POST /sign`: sign a Vouch Credential for an intent
+**Address and token.** The sidecar listens on `127.0.0.1:8877` (`--host`, `--port`). On any other address it requires the bearer token in `VOUCH_SIDECAR_TOKEN`.
 
-A shared **contract test suite** (`test-vectors/sidecar-contract/`)
-verifies that each implementation accepts and rejects the same inputs
-and emits semantically equivalent credentials. Implementers building a
-fourth sidecar (in another language or another runtime) SHOULD use this
-contract suite for conformance.
+**HTTP API.**
 
-This tiering is informative and does not impose normative requirements on
-implementations. An implementer MAY provide a single feature-complete
-sidecar in any language; the tier structure is a guidance pattern, not a
-conformance requirement.
+- `GET  /health`: readiness, the DID, the key source, the validity settings and the last signature time
+- `GET  /did`: the sidecar's DID and its verification method
+- `GET  /pubkey`: the public keys as Multikeys
+- `GET  /.well-known/did.json`: the DID Document for the signing key
+- `POST /sign`: sign a Vouch Credential for an intent, with an `eddsa-jcs-2022` proof
+- `POST /sign/hybrid`: the same, with the post-quantum proof set
+- `POST /sign/content`: sign page content for the browser extension (only with `signing.consent` on)
 
-<!-- ===================================================================== -->
-<!-- ▲▲▲ END NEW SECTION 10.6 ▲▲▲                                            -->
-<!-- ===================================================================== -->
+A signing request carries `intent` and may add `validSeconds`, `reputationScore`, `credentialStatus` and `parentCredential`. A field the sidecar does not know is a 400 that names it. To sign under a grant, the caller sends the grant, or the grant chain (root first), as `parentCredential`. The sidecar checks the intent against it with the rules of Section 9, builds the delegation links itself and never signs links sent to it.
+
+Heartbeat session validation (Section 11) runs in a separate validator service (`vouch validator`).
+
+This subsection is informative and does not impose normative requirements on implementations. An implementer MAY write a sidecar in any language. The behavior a conformant sidecar needs is in Sections 10.2, 10.3 and 17.2.
+
+### 10.7 Policy File and Guard Rules (Informative)
+
+A deployment states what it trusts and what it allows in one JSON file, `vouch-policy.json`. The sidecar, the MCP signer, the guards on the receiving side and the heartbeat validator all read it, so the rules a server applies to a credential it receives are the rules a sidecar applies before it signs one. The file has `"version": 1` and is described by a JSON Schema (`vouch/policy/vouch-policy-1.json`, `$id` `https://vouch-protocol.com/schemas/vouch-policy-1.json`). An unknown key is an error, so a typo never widens what is allowed. A duration is a string of digits and one unit (`s`, `m`, `h` or `d`), such as `90s`, and a bare number is refused. The reference command line writes a starter file (`vouch policy init`) and lists every problem in one (`vouch policy check`).
+
+| Section | What it holds |
+|---|---|
+| `trust` | `issuers` (DIDs accepted as issuers), `keys` (DIDs pinned to an Ed25519 Multikey, and optionally ML-DSA-44 and SLH-DSA ones, `mldsa44` and `slhdsa128`, which then make those proofs required from that issuer), `roots` (the starting points of delegation chains), `acceptDelegates`, `allowAnyIssuer` |
+| `credential` | `maxLifetime` (default 1 hour, at most 12 hours), `maxPresentationLifetime` (default 30 days, at most 366 days), `clockSkew` (default 30 seconds), `requirePostQuantum`, `requireSuites` (Section 13.2), `maxBytes` (default 256 KiB) |
+| `checks` | `revocation` (on by default), `chain` (`auto`, `required` or `optional`), `requireResource` (on by default) |
+| `rules` | What each issuer DID may do (below) |
+| `freshness` | `defaultTier`, `authorityEpochMaxStep` and the settings of each consequence tier (below) |
+| `network` | The replay store, DID resolution, fetch hosts and budget, the allowed hosts and origins, and limits on workers and pending checks |
+| `heartbeat` | `trustedValidators` and `quorum` for a verifier, `client` for an agent, and `validator` for the validator service (Section 11.3) |
+| `signing` | What a signer may issue (Section 10.6) |
+| `robotics` | `maxInputBytes` and `maxItems`, the input limits of the robotics log and history checks (default 64 MiB and 1,000,000 items, at most 1 GiB and 50,000,000) |
+
+**Rules.** `rules` is a list of blocks. A block has a `did` (an issuer DID, or `*` for any issuer the `trust` section accepted) and an `allow` list. Each entry in `allow` has an `action`, a `resource` and optionally an `id`, a `target` and a `tier` (`routine`, `sensitive` or `critical`). An `action` or `target` of `*` means any. A `resource` is a glob over `/`-separated segments: `*` matches exactly one segment, `**` matches zero or more segments, everything else is literal, and matching is case-sensitive. The answer is default deny: a malformed rule document, an unusable resource or no matching rule all refuse. The rules give one of these reasons, and they are stable strings that callers branch on: `allowed`, `unknown did`, `no matching rule`, `resource outside scope`, `invalid resource`, `malformed rules`.
+
+**Guard.** A guard is the receiving side of a call. It reads the credential (from the `Vouch-Credential` header, or from MCP `_meta` as in Section 10.4), verifies it under the policy, checks that its `intent.resource` is the resource of this exact call (Section 5.6), applies the rules for the issuer, and decides. A credential is accepted once. A refusal carries one of these reasons, and where one applies a detail:
+
+| Reason | Meaning |
+|---|---|
+| `no credential` | None was sent, or it was not usable. Details: `not valid JSON`, `nested too deeply`, `credential must be a JSON object`, `credential too large`. |
+| `untrusted issuer` | The issuer is not in `trust`. |
+| `credential did not verify` | The signature, the issuer binding or the validity window failed. Details include `delegation chain required`, `delegation chain is not trusted`, `scope exceeds the delegating grant`, `validity window is longer than this server accepts` and `replay store unavailable`. |
+| `credential does not match request` | The credential is for another call. Details: `a delegation grant is not a call credential`, `arguments cannot be canonicalized`, `intent.resource does not match these arguments`. |
+| `credential already used` | It was accepted before. |
+| `credential revoked`, `credential suspended`, `revocation status unavailable` | The credential's status (Section 11.2). |
+| `grant revoked`, `grant suspended`, `grant status unavailable` | The same, for a grant in its delegation chain. |
+| `tool is not protected` | The call names a tool the guard does not cover. |
+| `too many credential checks in progress`, `too many credential checks in progress for this issuer` | The guard is at its limit and does not answer by guessing. |
+| `no live session`, `trust below threshold`, `authority not fresh` | The freshness tier asked for a session voucher, more trust, or a current authority state (below). |
+| the rule reasons above | The rules refused the call. |
+
+**Freshness tiers.** A rule may name a consequence tier, and `freshness` sets what each tier needs. The reference values are:
+
+| Tier | Status list at most | Trust at least | Authority epoch checked | Live co-sign | Intent seal at most |
+|---|---|---|---|---|---|
+| `routine` | 30 days old | 0.5 | no | no | not required |
+| `sensitive` | 1 day old | 0.75 | yes | no | 300 seconds old |
+| `critical` | 1 hour old | 0.9 | yes | yes | 60 seconds old |
+
+The authority checks apply where the guard has a source of authority state (Section 11.11). The seal rule is Section 11.9, and the co-sign is described in Section 11.11. A deployment sets its own values per tier in `freshness.tiers`.
 
 ---
 
@@ -782,6 +1005,22 @@ Two fields ride beside the signed body and are left out of the proof and of ever
 
 A validator refuses a heartbeat it cannot accept with an HTTP 4xx answer that carries the reasons: 422 for a refused heartbeat, 400 for one it cannot read, 403 for a revoked agent, 415 for a body that is not `application/json`. 503 means revocation could not be checked.
 
+**Validator routes.** The reference validator service (`vouch validator`) serves these routes:
+
+| Route | Who calls it | What it does |
+|---|---|---|
+| `POST /heartbeat` | The agent | Takes a heartbeat. Answers 200 with the Session Voucher, or a refusal as above. |
+| `GET /healthz` | Anyone | `ok`, the validator's DID, and when they apply the quorum members (an agent names all of them in `audience`), `max_missed` (an agent sends at least that many earlier canary reveals) and `session_lineage` (the lineage mode, Section 11.10). |
+| `GET /sessions/{did}/{session_id}` | Anyone, no credential | Whether the session has an active voucher, and whether it is lapsed, canary-broken, superseded or revoked. |
+| `GET /vouchers/{did}/{session_id}` | A verifier | The session's current voucher, with an `ETag` and a `Cache-Control` of at most 30 seconds and never past `validUntil`. 404 when there is none, when the session is latched or when the agent is revoked. |
+| `POST /authority-state` | Anyone | Hands the validator an AuthorityState (Section 11.11), 8 KiB at most. It is kept only when it verifies under a trusted authority. Refused pushes are rate limited per client (429). |
+| `GET /equivocations/{did}` | Anyone | The equivocation proofs that froze the agent (Section 11.10). |
+| `GET /lineage/{did}` | An agent | The agent's chain head as this validator knows it, for an agent that lost its own lineage file. |
+| `POST /revoke` | The operator | Revokes an agent DID (`did`, and optionally `reason` and `revoked_by`). Off until the operator sets a bearer token or an authorizer (403 `revocation_not_enabled` before that, 401 for a wrong token). |
+| `POST /reset` | The operator | Under the same switch: clears the lapse or broken canary chain of one session (`did` and `session_id`), rotates an agent's key after a freeze (`did` and `new_key`), or drops the authority records kept for an agent (`did` and `authority_issuer`, `*` for every issuer). |
+
+The validator's settings are the `heartbeat.validator` keys of the policy file (Section 10.7).
+
 If a send fails or its answer is lost, the agent resends the same heartbeat with a fresh `issued_at`, at its next heartbeat time rather than in a tight loop (each resend is dated later than the one before). A resend may be signed again without its `audience`, and it is still the same heartbeat. The validator answers a resend once, and the canary chain stays intact. An exact copy of a resend is a replay and is refused. The agent never dates a heartbeat before one it already sent. A heartbeat older than the last one the validator accepted is refused as out of order, and its canary values are not checked, unless it is dated after the newest heartbeat the validator accepted (11.7).
 
 A quorum member (11.4) refuses a heartbeat whose `issued_at` is more than 15 seconds before its own clock, as well as one more than 2 seconds ahead of it. A resend carries a fresh `issued_at`, so a lost answer can still be asked for again.
@@ -804,7 +1043,11 @@ Upon successful validation, the Validator (or each Validator of a quorum) issues
     "initialTrust": 1.0,
     "maxTtl": 3600,
     "scope": ["agent_actions"],
-    "authorityEpoch": 5
+    "sessionId": "urn:uuid:13e1d5e4-4c2a-48f8-9c8c-bae38b4b25c8",
+    "authorityStateDigest": "<digest of the AuthorityState the validator verified>",
+    "authorityEpoch": 5,
+    "authorityStatus": "active",
+    "authorityIssuer": "did:web:treasury.example.com"
   },
   "proof": { ...DataIntegrityProof... }
 }
@@ -870,7 +1113,7 @@ This pattern, combined with the Cryptographic Mortality Protocol described in [[
 
 ### 11.8 Adaptive TTL (informative)
 
-A deployment MAY vary the validity of a Session Voucher with an agent's heartbeat history, for example a short window for a new agent and longer windows for an agent with many clean heartbeats. The values below are illustrative. The reference validator issues a fixed validity window (two minutes by default), set with `--voucher-validity`.
+A deployment MAY vary the validity of a Session Voucher with an agent's heartbeat history, for example a short window for a new agent and longer windows for an agent with many clean heartbeats. The values below are illustrative. The reference validator issues a fixed validity window (two minutes by default), set with `heartbeat.validator.voucherValidity` in the policy file.
 
 | Agent State | Clean Heartbeats | Illustrative TTL |
 |---|---|---|
@@ -940,11 +1183,34 @@ Each running copy of an agent gets its own DID through a replica grant from the 
 
 An authority issues an AuthorityState about an agent (its subject is the agent's DID). The agent carries it beside each heartbeat, and the heartbeat signs its digest: `"u"` followed by base64url (no padding) of `0x12 0x20` and the SHA-256 of the JCS form of the credential without its proof. Text with a key named twice in one object is refused.
 
+An AuthorityState is a credential of type `AuthorityState`. Its subject is the agent, and it carries a monotonic `authorityEpoch` (a whole number from 0 to 2^53 - 1) and a `status`: `active`, `suspended`, `incident`, `exposure_breached` or `revoked`. Only `active` lets an action that needs fresh authority go ahead, and every other status is a change of authority that bumps the epoch.
+
+```json
+{
+  "@context": ["https://www.w3.org/ns/credentials/v2", "https://vouch-protocol.com/contexts/v1"],
+  "id": "urn:uuid:11111111-1111-4111-8111-111111111111",
+  "type": ["VerifiableCredential", "AuthorityState"],
+  "issuer": "did:web:treasury.example.com",
+  "validFrom": "2026-07-26T10:00:00Z",
+  "validUntil": "2026-07-26T10:05:00Z",
+  "credentialSubject": {
+    "id": "did:web:agent.example.com",
+    "authorityEpoch": 5,
+    "status": "active"
+  },
+  "proof": { ...DataIntegrityProof... }
+}
+```
+
 A validator is configured with the authorities it trusts, each a DID bound to one key. A state counts only when it verifies under the key of the DID it names as its issuer. A state signed with another trusted authority's key is refused. The validator also checks that the subject is the heartbeat's agent, that the state is inside its validity window, and that its lifetime is no longer than the validator's limit.
 
 The validator keeps the highest verified epoch per (issuer, subject). It never forgets it when a session goes quiet; only an operator's reset clears it. A state older than the one kept is refused (`authority_state_stale`). Once a state was seen for an agent, a heartbeat that carries none, or an expired one, is refused (`authority_state_missing`). Anyone may hand the validator a newer state (`POST /authority-state` on the reference validator). A state it holds that is not active refuses every voucher of the agent (`authority_status_not_active`).
 
 A verifier verifies the state attached to a call itself, with its own trusted authorities, and checks that its digest equals the voucher's `authorityStateDigest`. It never learns an epoch from a voucher. It refuses with `authority_state_missing`, `authority_state_digest_mismatch` or `authority_issuer_untrusted`, the same text in every implementation. Quorum members are configured with the same trusted authorities, and take the voucher fields only from the carried state, so their copies agree.
+
+**Epoch step.** A signer that publishes states (the reference MCP signer does, through `create_authority_state`) keeps the last epoch it published for each subject. The next epoch must be greater than the last and at most the last plus `freshness.authorityEpochMaxStep` (default 1).
+
+**Live co-sign.** For the `critical` tier (Section 10.7) a verifier does not rely on a kept epoch. It challenges the authority with a nonce and requires a co-sign made at action time by the authority's M-of-N group: an object of type `AuthorityStateCosign` that carries the `authority`, the `authorityEpoch`, the `status`, the verifier's `nonce`, a `created` time and a `proofValue`, an Ed25519 signature that verifies under the group's key. The verifier refuses a co-sign with a different nonce, one made more than 30 seconds earlier (or dated ahead of its clock by more than that), and one whose status is not `active`.
 
 ## 12. Security Considerations
 
@@ -1045,7 +1311,13 @@ The verifier policy is local to the verifier and is not embedded in the credenti
 
 **Accepted earlier forms.** Verifiers accept three forms carried by credentials issued under earlier revisions, and implementations do not emit any of them: the identifier `mldsa44-jcs-2026` in place of `mldsa44-jcs-2024`; a base58btc proof value on an ML-DSA-44 proof; and a signing input consisting of a single SHA-256 digest over the JCS-canonicalized credential with its unsigned proof attached. Accepting these keeps every previously issued credential verifiable.
 
-**Why a proof set rather than a composite cryptosuite.** An earlier revision of this specification defined a single composite cryptosuite (`hybrid-eddsa-mldsa44-jcs-2026`) whose `proofValue` was a concatenation of an Ed25519 signature and an ML-DSA-44 signature. The proof-set formulation is preferred because (a) each proof uses a separately-standardized cryptosuite identifier, avoiding the need to register a Vouch Protocol-specific composite identifier; (b) the Data Integrity `proof` field is already specified as an array, so a proof set is a natural use of existing primitives; (c) future expansion to additional cryptosuites (ML-DSA-65, SLH-DSA, hash-based schemes) becomes additive rather than requiring a new composite identifier; and (d) verifiers that understand only one cryptosuite remain interoperable without needing to parse a bespoke composite proofValue. Implementations accept the composite identifier `hybrid-eddsa-mldsa44-jcs-2026` on verification so that credentials issued under v1.6.x continue to validate, and emit proof sets.
+**A further post-quantum proof: SLH-DSA.** A proof set MAY also carry one proof with `cryptosuite: "slhdsa128-jcs-2024"`, the identifier the W3C Quantum-Resistant Cryptosuites specification defines for SLH-DSA-SHA2-128s [FIPS 205] over JCS canonicalization. Its signing input is built the same way as for the other proofs, and its proof value is a base64url-nopad Multibase value. The issuer publishes the SLH-DSA key as a third Multikey (`#key-3` in the reference implementations).
+
+A proof set therefore holds exactly one `eddsa-jcs-2022` proof and one or more post-quantum proofs, with at most one proof per post-quantum cryptosuite. The `eddsa-jcs-2022` proof is always present. The reference verifiers check every proof in the set and accept the credential only when all of them verify, so they need the key for each proof the set carries. An SLH-DSA key supplied by the relying party, or listed under `assertionMethod` in the issuer's DID Document, makes the `slhdsa128-jcs-2024` proof required in the same way an ML-DSA-44 key makes the `mldsa44-jcs-2024` proof required.
+
+**Required cryptosuites.** A verifier MAY name the cryptosuites a credential must carry (`credential.requireSuites` in the policy file of the reference implementations, with the values `eddsa-jcs-2022`, `mldsa44-jcs-2024` and `slhdsa128-jcs-2024`). A credential whose proofs do not include every named cryptosuite is refused before any signature is checked, with the reason that the credential's proofs do not include a required cryptosuite. The setting is off by default.
+
+**Why a proof set rather than a composite cryptosuite.** An earlier revision of this specification defined a single composite cryptosuite (`hybrid-eddsa-mldsa44-jcs-2026`) whose `proofValue` was a concatenation of an Ed25519 signature and an ML-DSA-44 signature. The proof-set formulation is preferred because (a) each proof uses a separately-standardized cryptosuite identifier, avoiding the need to register a Vouch Protocol-specific composite identifier; (b) the Data Integrity `proof` field is already specified as an array, so a proof set is a natural use of existing primitives; (c) future expansion to additional cryptosuites (ML-DSA-65, SLH-DSA, hash-based schemes) becomes additive rather than requiring a new composite identifier; and (d) verifiers that understand only one cryptosuite remain interoperable without needing to parse a bespoke composite proofValue. As of release 4.0, verifiers refuse the composite identifier `hybrid-eddsa-mldsa44-jcs-2026` with the reason that a proof uses an unsupported cryptosuite, and implementations emit proof sets only. A credential issued with the composite proof is issued again as a proof set.
 
 ### 13.3 Migration Guidance
 
@@ -1059,7 +1331,7 @@ Implementers operating in regulated sectors are advised to align dual-proof adop
 
 ### 13.4 Payload Considerations
 
-ML-DSA-44 produces signatures of approximately 2,420 bytes and public keys of approximately 1,312 bytes. A credential carrying both an `eddsa-jcs-2022` proof and an `mldsa44-jcs-2024` proof therefore exceeds typical HTTP header size limits. Implementations using the dual-proof profile SHOULD transmit credentials in the HTTP request body (Section 5.6).
+ML-DSA-44 produces signatures of approximately 2,420 bytes and public keys of approximately 1,312 bytes. A credential carrying both an `eddsa-jcs-2022` proof and an `mldsa44-jcs-2024` proof therefore exceeds typical HTTP header size limits. A credential with a proof set is about 3 KB before any delegation chain, and a chain adds the grants it carries. The reference guards read the credential from the `Vouch-Credential` header (Section 5.6) and accept a header up to the policy's `credential.maxBytes` (256 KiB by default), so a deployment that carries the dual-proof profile sets the header limit of every HTTP server and proxy on the path (many default to 8 KiB or 16 KiB for one header) high enough for the largest credential it accepts. The request-body form of Appendix B.1 is available to a deployment that cannot raise those limits and controls both ends, but the reference guards do not read it. SLH-DSA-SHA2-128s has a 32-byte public key and a 7,856-byte signature, so a proof set that carries it is larger still.
 
 The defensive disclosure portfolio includes additional optimizations for post-quantum payloads:
 - [[PAD-033](https://github.com/vouch-protocol/vouch/blob/main/docs/disclosures/PAD-033-zk-pq-signature-compression.md)] ZK PQ Signature Compression (zero-knowledge proof compression of post-quantum signatures).
@@ -1074,8 +1346,9 @@ These are referenced as informative prior art and are not normative requirements
 |---|---|---|
 | Ed25519 | `ed25519-pub` (`0xed01`), registered | `eddsa-jcs-2022` |
 | ML-DSA-44 | `mldsa-44-pub` (`0x1210`); private key `mldsa-44-priv` (`0x1317`). Both are listed as draft in the multicodec table. | `mldsa44-jcs-2024` (provisional; to be aligned with the W3C Data Integrity Working Group's selection, expected to converge with the Digital Bazaar `mldsa44-rdfc-2024-cryptosuite` family's forthcoming JCS variant) |
+| SLH-DSA-SHA2-128s | Public key `0x1220`; private key `0x131d`, as listed by the W3C Quantum-Resistant Cryptosuites specification. | `slhdsa128-jcs-2024` |
 
-The dual-proof profile of Section 13.2 uses two independent Multikey entries (one Ed25519, one ML-DSA-44) in the issuer's DID Document, each with its own multicodec; no separate composite multicodec is defined. An ML-DSA-44 Multikey is therefore `z` followed by the base58btc encoding of the varint for `0x1210` and the 1,312-byte key. Final cryptosuite identifiers will be coordinated with the W3C Data Integrity Working Group and the multicodec registry.
+The dual-proof profile of Section 13.2 uses two independent Multikey entries (one Ed25519, one ML-DSA-44) in the issuer's DID Document, each with its own multicodec; no separate composite multicodec is defined. An ML-DSA-44 Multikey is therefore `z` followed by the base58btc encoding of the varint for `0x1210` and the 1,312-byte key. An SLH-DSA-SHA2-128s Multikey is `u` followed by the base64url-nopad encoding of the varint for `0x1220` and the 32-byte key. Final cryptosuite identifiers will be coordinated with the W3C Data Integrity Working Group and the multicodec registry.
 
 ### 13.6 Algorithm Quorum Verification (Optional)
 
@@ -1185,35 +1458,48 @@ For high-frequency agent-to-agent negotiation where on-chain or per-action crede
 
 A future revision of this specification is expected to make portions of the State Verifiability layer normative, including required behavioral attestation fields and validator quorum thresholds for regulated deployments, as implementer experience accumulates and regulatory expectations mature.
 
+### 15.1 Profiles and Companion Capabilities (Informative)
+
+The reference implementation carries the protocol into areas that build on the sections above. Each uses the same credential format, the same proofs and the same verifier, and none changes Sections 5 to 8.
+
+- **Robotics profile.** A set of credential types and checks for physical agents, in the Python package `vouch.profiles.robotics` and in the Rust core, with the shared vectors under `test-vectors/robotics/`. It covers hardware-rooted robot identity, model and configuration provenance, a physical capability scope that a delegated scope may only narrow (Section 9.3), a robot-to-robot trust handshake, a black box and kill switch, a scannable robot passport, a living trust heartbeat, credential revocation, an accountable safety record, perception provenance, an offline delegation lease, a physical quorum, lifecycle and decommissioning, regulatory conformance reports, post-quantum signing, identity continuity across embodiments, custody handoff, infrastructure access, fused-sensor provenance, wear and degradation, and bystander consent. The profile is described in `docs/robotics.md`. Its checks run on the Rust core in every language. A log or history longer than one call should hold is checked in segments, with a small state carried from one segment to the next and the same answer as a check of the whole.
+- **Disconnected operation.** Bounded-staleness revocation lets a verifier that cannot reach a status list decide whether its last snapshot is fresh enough for the consequence tier of an action, and fail closed when it is not. The MCP signer exposes it as `evaluate_freshness` and `verify_disconnected_edge` (Section 10.4.1).
+- **Authority freshness.** The AuthorityState credential, the epoch rule and the live co-sign of Section 11.11.
+- **Session lineage and replicas.** One heartbeat session per agent DID, equivocation proofs, and a DID per running copy through a replica grant (Sections 9.2.1 and 11.10).
+- **did:webvh.** An optional issuer DID method with a verifiable log of its own changes (Section 6.1.3).
+- **Policy and guards.** One policy file read by signers, guards and validators (Section 10.7).
+- **SPIFFE bridge.** An agent can tie its DID to the SPIFFE ID of the workload it runs as with a `VouchSpiffeBinding` credential: its issuer and its subject `id` are the agent's DID, its subject carries the `spiffeId` and the `trustDomain`, it has an `eddsa-jcs-2022` proof made with the agent's own key, and it lasts at most 30 days (one day by default). The agent signs it only after its current X.509-SVID or JWT-SVID checks out against the SPIFFE trust bundle. A guard given the bindings it accepts and the SPIFFE ID of the mutual TLS peer allows a call only when a valid binding, signed by the credential's verified issuer, names exactly that peer. Otherwise the guard answers `untrusted issuer` with one fixed detail, and the credential stays unused. The Python and Go implementations make the same binding byte for byte (`test-vectors/spiffe/`), and the bridge is described in `docs/spiffe-bridge.md`.
+
 ---
 
 ## 16. Implementer Interest and Charter Sponsors
 
 ### 16.1 Reference Implementations
 
-This specification is accompanied by three open-source reference implementations of the protocol primitives:
+This specification is accompanied by open-source reference implementations of the protocol primitives. Each one runs the protocol's rules (the verifier's decision, issuance, delegation and grant chains, trusted roots, authority state, heartbeat lineage, JCS) on the same Rust core, `core/vouch-core`, and keeps for itself the host's jobs: fetching, keys, the replay store and its own API.
 
 - **Python**: `vouch-protocol` package on PyPI. Source at
   `https://github.com/vouch-protocol/vouch/tree/main/vouch/`. Includes
   the reference Signer, Verifier, BitstringStatusList, delegation chain
-  validator, and the State Verifiability runtime (Section 15).
-- **TypeScript**: `@vouch-protocol/core` on npm. Source at
+  validator, the guards, the MCP signer, the heartbeat validator service
+  and the State Verifiability runtime (Section 15).
+- **TypeScript**: `@vouch-protocol-official/sdk` on npm. Source at
   `https://github.com/vouch-protocol/vouch/tree/main/packages/sdk-ts/`.
-  Includes the TypeScript Signer, Verifier, BitstringStatusList, and
-  the dual-proof post-quantum profile.
+  Includes the TypeScript Signer, Verifier, guard, BitstringStatusList, and
+  the dual-proof post-quantum profile. The Rust core comes with it as
+  `@vouch-protocol-official/core-wasm`.
 - **Go**: `github.com/vouch-protocol/vouch/go-sidecar` on Go modules.
   Source at `https://github.com/vouch-protocol/vouch/tree/main/go-sidecar/`.
-  Provides the production-tier Identity Sidecar binary
-  (Section 10.6) with cloud KMS or file key storage and the dual-proof
-  post-quantum profile.
+  Provides the Go signer and verifier and the Identity Sidecar binary
+  (Section 10.6) with key file, keyring or cloud KMS key storage and the
+  dual-proof post-quantum profile.
 
-All three reference implementations interoperate at the credential wire
+Wrappers for C, C++, .NET, the JVM and Swift call the same core. All the implementations interoperate at the credential wire
 format level. Test vectors at `test-vectors/` cover JCS canonicalization,
 the `eddsa-jcs-2022` cryptosuite, the dual-proof Ed25519 + ML-DSA-44
-post-quantum profile (Section 13), and BitstringStatusList. A shared
-sidecar-contract test suite verifies that the Production-tier and
-Lightweight-tier sidecars (Section 10.6) accept and reject equivalent
-inputs.
+post-quantum profile (Section 13), BitstringStatusList, delegation chains,
+the verifier's decision, did:webvh and the heartbeat and authority-state
+rules (Appendix C).
 
 These implementations are reference implementations only and do not
 imply endorsement of any specific deployment by their maintainers.
@@ -1229,7 +1515,7 @@ To lower the friction of evaluating and adopting this specification, four open-s
 | **Gemini Gem** | Google Gemini (Free / Advanced / Workspace) | `https://github.com/vouch-protocol/vouch/tree/main/gemini-gem` |
 | **Hosted Web Assistant** | vouch-protocol.com (the protocol's website) | `https://github.com/vouch-protocol/vouch/tree/main/website-agent` |
 
-All four surfaces share a single canonical knowledge base (the eleven reference documents covering credential format, delegation, sidecar pattern, revocation, post-quantum profile, state verifiability, integrations, and troubleshooting), so the guidance is consistent regardless of which surface a developer chooses.
+All four surfaces share a single canonical knowledge base (the reference documents under `claude-skill/skills/vouch-protocol/reference/`, covering credential format, delegation, the sidecar, revocation, the post-quantum profile, state verifiability, integrations, and troubleshooting), so the guidance is consistent regardless of which surface a developer chooses.
 
 Capabilities exposed across these surfaces include: answering integration questions grounded in the protocol's documentation; generating starter code in Python, TypeScript, or Go; auditing a developer's repository for places where Vouch credentials would be appropriate; explaining verification failures by mapping verifier reason codes to remediation steps; and (for the Hosted Web Assistant) signing real Vouch credentials as a live demonstration of the protocol.
 
@@ -1258,6 +1544,8 @@ An L1-conforming implementation MUST:
 - Enforce credential expiry against `validFrom` / `validUntil` per Sections 5.3 and 8.2.
 - Keep a replay store per Section 12.2, so a credential presented twice is accepted once.
 
+An L1 verifier that accepts a delegation chain MUST enforce the non-expansion rule (Section 9.3, step 6). Non-expansion is a core validity property of any presented chain, so any verifier that accepts a chain enforces it, even at L1.
+
 L1 implementations MAY omit: delegation chains, the Identity Sidecar pattern, status-list revocation, and the State Verifiability layer.
 
 ### 17.2 Level 2 (L2): Sidecar + Delegation + Revocation
@@ -1267,9 +1555,9 @@ The structural-security profile. Suitable for production deployments where the a
 An L2-conforming implementation MUST satisfy all L1 requirements, plus:
 
 - Deploy the Identity Sidecar pattern per Section 10: the signing key is held by a separate process; the LLM proposes intents over a local IPC channel; the Sidecar enforces a deployment-configured intent allow-list before signing.
-- Support delegation chains per Section 9, including the resource-narrowing rule and the depth limit of five links.
+- Support delegation chains per Section 9, including the non-expansion rule (no link broader than its parent on any of action, target, resource, time, rate and policy; restate or attenuate), the burst-safe rate rule, trusted roots for every chain, and the binding rule that ties every grant to its exact parent (Section 9.2.1). There is no fixed depth limit; a verifier MAY apply cost budgets of its own (Section 9.4).
 - Support BitstringStatusList revocation per Section 11.2, including status-list polling on a configurable interval.
-- Return structured rejection codes when refusing to sign (`intent_action_not_in_allowlist`, `intent_target_pattern_violation`, `intent_resource_out_of_scope`, `intent_missing_required_field`, `rate_limit_exceeded`, `delegation_chain_invalid`).
+- Refuse, with a stated reason, any signing request the policy rules do not allow. The reasons are the rule reasons of Section 10.7 (`unknown did`, `no matching rule`, `resource outside scope`, `invalid resource`, `malformed rules`). A guard that refuses a call uses the guard reasons of Section 10.7, and over HTTP answers with the statuses of Section 5.6 (401, 403, 413 and 503).
 
 L2 implementations MAY omit: the dual-proof post-quantum profile, the Heartbeat Protocol, the validator quorum.
 
@@ -1297,14 +1585,15 @@ A deployment claiming conformance at any level SHOULD publish a machine-readable
   "type": "VouchConformanceDeclaration",
   "deployment": "did:web:example.com",
   "level": "L2",
-  "implementations": ["vouch-python==1.0.0", "go-sidecar==1.0.0"],
-  "validated": "2026-05-25T00:00:00Z",
+  "implementations": ["vouch-protocol==4.0.0", "vouch-sidecar"],
+  "validated": "2026-12-04T00:00:00Z",
   "testVectorsPassing": [
     "jcs",
     "eddsa-jcs-2022",
     "bitstring-status-list",
     "delegation-chain",
-    "sidecar-contract"
+    "proof-set",
+    "http-resource"
   ]
 }
 ```
@@ -1476,7 +1765,7 @@ The companion disclosure [[PAD-060](https://github.com/vouch-protocol/vouch/blob
 
 This specification registers the media type `application/vc+vouch` for transport of Vouch Credentials in HTTP request bodies. The identifier follows the `application/vc+<variant>` family pattern emerging across W3C Verifiable Credential subtypes (e.g. `application/vc+ld+json` for JSON-LD-canonicalized credentials, `application/vc+jwt` for JWT-encoded credentials), which a verifier can branch on with a single `Accept` / `Content-Type` parse.
 
-The prior identifier `application/vouch+credential+json`, used by Vouch reference implementations through v1.6.x, is retained as a transitional alias for backward compatibility; new implementations SHOULD emit `application/vc+vouch` on the wire and accept either form during the transition window.
+The prior identifier `application/vouch+credential+json`, used by Vouch reference implementations through v1.6.x, is retained as a transitional alias for backward compatibility; new implementations SHOULD emit `application/vc+vouch` on the wire and accept either form during the transition window. The reference guards read the credential from the `Vouch-Credential` header (Appendix B.2 and Section 5.6) and do not read a credential sent as a body with either media type.
 
 ### B.2 HTTP Header Field Registration
 
@@ -1507,12 +1796,18 @@ Test vectors are published in the companion repository at `https://github.com/vo
 - **C.1 JCS canonicalization vectors**: Edge cases including Unicode normalization, numeric formatting, and key ordering, derived from RFC 8785 §3.2.
 - **C.2 Ed25519 signing vectors**: Reference credentials with known keys and expected `proofValue` outputs, at `test-vectors/data-integrity-eddsa-jcs-2022/`, and strict-key cases (non-canonical and small-order keys and signature points) at `test-vectors/ed25519-strict/`.
 - **C.3 DID Document examples**: `did:web` and `did:key` documents with Multikey verification methods.
-- **C.4 Delegation chain vectors**: Linear chains of depth 1, 3, and 5 with valid and invalid resource-narrowing examples.
+- **C.4 Delegation chain vectors**: Chains demonstrating valid attenuation on each dimension (action, target, resource, time, rate, policy), a valid restatement (re-delegation with unchanged scope), invalid widening on each dimension, a chain rejected by a verifier cost budget, and flat chains with the binding checked on every link. Python, TypeScript and Go MUST produce identical accept/reject decisions and identical rejection reasons for every vector. The shared vectors are at `test-vectors/delegation-attenuation/vector.json`, and the flat-chain and binding vectors at `test-vectors/delegation-chain/flat.json`.
 - **C.5 Heartbeat sequence vectors**: Sample heartbeat request/response pairs with canary reveal/commitment chains.
-- **C.6 Dual-proof post-quantum vectors**: Reference credentials carrying two independent Data Integrity proofs (one `eddsa-jcs-2022`, one `mldsa44-jcs-2024`) over the same unsecured document, published at `test-vectors/proof-set/vector.json`, with runners in Python, TypeScript, Go and the Rust core. The vector at `test-vectors/hybrid-eddsa-mldsa44/vector.json` holds the earlier composite `hybrid-eddsa-mldsa44-jcs-2026` proof, which verifiers continue to accept.
+- **C.6 Dual-proof post-quantum vectors**: Reference credentials carrying two independent Data Integrity proofs (one `eddsa-jcs-2022`, one `mldsa44-jcs-2024`) over the same unsecured document, published at `test-vectors/proof-set/vector.json`, with runners in Python, TypeScript, Go and the Rust core. The vector at `test-vectors/hybrid-eddsa-mldsa44/vector.json` holds the earlier composite `hybrid-eddsa-mldsa44-jcs-2026` proof, which every verifier refuses. SLH-DSA vectors are at `test-vectors/slhdsa128-jcs-2024/vector.json`, a proof set carrying all three proofs is at `test-vectors/proof-set/all-suites.json`, and required-cryptosuite cases are at `test-vectors/require-suites/vector.json`.
 - **C.7 Root of Trust vectors**: The three authority-layer credential types (`VouchRootOfTrust`, `RecognizedIssuerCredential`, `AgentIdentityCredential`) built from fixed seeds and timestamps, published at `test-vectors/root-of-trust/vector.json`, with a chain that verifies an agent identity against a pinned root.
 - **C.8 Protocol time vectors**: Accepted and refused times for the grammar of Section 8.2, at `test-vectors/time/`.
 - **C.9 Status list vectors**: Encoding and the strict profile of Section 11.2, at `test-vectors/bitstring-status-list/`.
+- **C.10 did:webvh vectors**: Parsing, log verification in the order of Section 6.1.3.3, resolver options and creation, at `test-vectors/did-webvh/vector.json`, run by Python, TypeScript, Go and Rust.
+- **C.11 Verifier decision vectors**: The verifier's decision with the keys, documents, status lists, trust settings and clock supplied as input, at `test-vectors/verify-decision/`; trusted-root spellings at `test-vectors/trusted-roots/`; the replay key shared by every implementation at `test-vectors/replay-key/`; and credential issuance at `test-vectors/issuance/`.
+- **C.12 HTTP resource vectors**: The resource string an HTTP request binds to (Section 5.6), at `test-vectors/http-resource/vector.json`.
+- **C.13 Heartbeat-family vectors**: Trust entropy (Section 11.5), validator quorum (11.6), Merkle roots, the canary chain (11.7), behavioural attestation, heartbeat validation (11.3), session lineage and equivocation proofs (11.10, `test-vectors/heartbeat-equivocation/`), authority state (11.11, `test-vectors/authority-state/`) and the intent recheck (11.9, `test-vectors/intent-recheck/`).
+- **C.14 Policy rule vectors**: The rules decisions and reasons of Section 10.7, at `test-vectors/policy-rules/`.
+- **C.15 Other vectors**: Audit-trail hash chains (`test-vectors/audit-trail/`), identity recovery shares (`test-vectors/recovery/`), AAT delegation (`test-vectors/aat/`), the grader's evidence checks (`test-vectors/grade/`) and the robotics profile (`test-vectors/robotics/`).
 
 Implementations claiming conformance MUST pass all test vectors in this revision. Cross-implementation interoperability testing is REQUIRED before an implementation may be listed in the Implementer Interest section.
 
@@ -1533,6 +1828,7 @@ Implementations claiming conformance MUST pass all test vectors in this revision
 - **[W3C DID Core]** Sporny, M., Longley, D., Sabadello, M., Reed, D., Steele, O., and C. Allen, "Decentralized Identifiers (DIDs) v1.0", W3C Recommendation, 19 July 2022.
 - **[W3C Controlled Identifiers]** "Controlled Identifiers (Multikey, JsonWebKey)", W3C Working Draft.
 - **[FIPS 204]** National Institute of Standards and Technology, "Module-Lattice-Based Digital Signature Standard", FIPS 204, August 2024.
+- **[FIPS 205]** National Institute of Standards and Technology, "Stateless Hash-Based Digital Signature Standard", FIPS 205, August 2024.
 
 ### Informative References
 

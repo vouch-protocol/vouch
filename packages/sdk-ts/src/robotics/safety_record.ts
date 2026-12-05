@@ -18,12 +18,13 @@
  */
 
 import type { Signer } from '../signer';
-import { VC_CONTEXT_V2, VOUCH_CONTEXT_V1 } from '../vc';
 
-import { GENESIS_PREV_HASH, entryHash, verifyBlackboxChain, verifyChainAgainstHead } from './blackbox';
+import { coreMessage, type RoboticsLimitsSource } from '../core';
+
+import { GENESIS_PREV_HASH } from './blackbox';
+import { defined, isoSeconds, paramsVerify, rcall, signedBuild, untilOf, wrapAs } from './core-bridge';
 import { RoboticsError } from './identity';
-import { type Keys, sameJson, verifyRoboticsCredential } from './verify';
-import { lifetimeMs } from '../lifetime';
+import { type Keys, issuerSet } from './verify';
 
 export const SAFETY_RECORD_TYPE = 'RobotSafetyRecordCredential';
 export const SAFETY_LOG_VERSION = '1.0';
@@ -81,26 +82,23 @@ export class SafetyEventLog {
 
   /** Append one safety event and return the new entry. */
   append(eventType: string, opts: AppendEventOptions = {}): Record<string, unknown> {
-    const severity = opts.severity ?? 'info';
-    if (!EVENT_TYPES.has(eventType)) {
-      const allowed = [...EVENT_TYPES].sort().join(', ');
-      throw new RoboticsError(`eventType must be one of ${allowed}, got ${eventType}`);
+    let out: { entry: Record<string, unknown>; head: string };
+    try {
+      out = rcall('safety_append_entry', {
+        params: defined({
+          eventType,
+          severity: opts.severity ?? 'info',
+          details: opts.details,
+          actor: opts.actor,
+          timestamp: opts.timestamp ?? iso(new Date()),
+          prevHash: this._head,
+          seq: this._entries.length,
+        }),
+      });
+    } catch (e) {
+      throw new RoboticsError(coreMessage(e));
     }
-    if (!(SEVERITIES as readonly string[]).includes(severity)) {
-      throw new RoboticsError(`severity must be one of ${SEVERITIES.join(', ')}, got ${severity}`);
-    }
-
-    const body: Record<string, unknown> = {
-      version: SAFETY_LOG_VERSION,
-      seq: this._entries.length,
-      timestamp: opts.timestamp ?? iso(new Date()),
-      eventType,
-      severity,
-      prevHash: this._head,
-    };
-    if (opts.details !== undefined) body.details = opts.details;
-    if (opts.actor !== undefined) body.actor = opts.actor;
-    body.entryHash = entryHash(body);
+    const body = out.entry;
     this._entries.push(body);
     this._head = body.entryHash as string;
     return body;
@@ -120,49 +118,30 @@ export class SafetyEventLog {
   }
 }
 
-/** Verify the hash chain over the ledger entries. Tamper-evident. */
+/** Verify a safety ledger's hash chain (the rules run in the core). */
 export function verifySafetyLog(
   entries: Array<Record<string, unknown>>,
-  genesisPrevHash: string = GENESIS_PREV_HASH
+  genesisPrevHash: string = GENESIS_PREV_HASH,
+  opts: { limits?: RoboticsLimitsSource } = {}
 ): { ok: boolean; reason?: string } {
-  return verifyBlackboxChain(entries, genesisPrevHash);
+  if (!Array.isArray(entries)) return { ok: false, reason: 'entries is not a list' };
+  try {
+    const r = rcall<{ ok: boolean; reason: string | null }>('verify_safety_log', { entries, genesisPrevHash }, opts.limits);
+    return r.ok ? { ok: true } : { ok: false, reason: r.reason ?? undefined };
+  } catch (e) {
+    return { ok: false, reason: coreMessage(e) };
+  }
 }
 
 /**
- * Summarize ledger entries into counts by event type and by severity, the total
- * event count, and (when supplied) the ledger head hash that anchors the summary
- * to a specific chain state. Event counts are keyed by sorted event type;
- * severity counts follow the info..critical order.
+ * Count a ledger's events by type and severity (every standard type and band
+ * present, zero when unseen). The core counts.
  */
 export function summarizeEntries(
   entries: Array<Record<string, unknown>>,
   head?: string
 ): SafetySummary {
-  const eventCounts: Record<string, number> = {};
-  for (const t of [...EVENT_TYPES].sort()) eventCounts[t] = 0;
-  const severityCounts: Record<string, number> = {};
-  for (const s of SEVERITIES) severityCounts[s] = 0;
-
-  for (const e of entries) {
-    const et = e.eventType;
-    const sv = e.severity;
-    if (typeof et === 'string' && et in eventCounts) {
-      eventCounts[et] += 1;
-    }
-    if (typeof sv === 'string' && sv in severityCounts) {
-      severityCounts[sv] += 1;
-    }
-  }
-
-  const summary: SafetySummary = {
-    eventCounts,
-    severityCounts,
-    totalEvents: entries.length,
-  };
-  if (head !== undefined) {
-    summary.logHead = head;
-  }
-  return summary;
+  return rcall<SafetySummary>('summarize_entries', { entries, head });
 }
 
 export interface BuildSafetyRecordOptions {
@@ -174,59 +153,43 @@ export interface BuildSafetyRecordOptions {
   validFrom?: Date;
 }
 
-/**
- * Build a signed RobotSafetyRecordCredential summarizing a robot's safety
- * ledger. The issuer (an owner, an auditor, or the robot itself) attests the
- * summary; `summary` is produced by SafetyEventLog.summarize or summarizeEntries.
- */
+/** Build a signed RobotSafetyRecordCredential over a ledger summary (checked and laid out by the core). */
 export async function buildSafetyRecord(
   signer: Signer,
   opts: BuildSafetyRecordOptions
 ): Promise<Record<string, unknown>> {
   validateSafetySummary(opts.summary);
-
   const issued = opts.validFrom ?? new Date();
-  const subject: Record<string, unknown> = { id: opts.robotDid, ...opts.summary };
-  if (opts.periodStart !== undefined || opts.periodEnd !== undefined) {
-    const period: Record<string, unknown> = {};
-    if (opts.periodStart !== undefined) period.start = iso(opts.periodStart);
-    if (opts.periodEnd !== undefined) period.end = iso(opts.periodEnd);
-    subject.period = period;
-  }
-
-  const credential: Record<string, unknown> = {
-    '@context': [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-    type: ['VerifiableCredential', SAFETY_RECORD_TYPE],
-    issuer: signer.getDid(),
-    validFrom: iso(issued),
-    credentialSubject: subject,
-  };
-  if (opts.validSeconds !== undefined) {
-    credential.validUntil = iso(new Date(issued.getTime() + lifetimeMs(opts.validSeconds)));
-  }
-  return signer.attachProof(credential);
+  return signedBuild(
+    'build_safety_record',
+    signer,
+    {
+      params: defined({
+        issuerDid: signer.getDid(),
+        robotDid: opts.robotDid,
+        summary: opts.summary,
+        periodStart: opts.periodStart !== undefined ? isoSeconds(opts.periodStart) : undefined,
+        periodEnd: opts.periodEnd !== undefined ? isoSeconds(opts.periodEnd) : undefined,
+        validFrom: isoSeconds(issued),
+        validUntil: untilOf(issued, opts.validSeconds),
+      }),
+    },
+    wrapAs(RoboticsError)
+  );
 }
 
-/** Structural validation of a safety summary. Throws RoboticsError if malformed. */
+/** Throw RoboticsError unless `summary` is a well-formed safety summary (checked by the core). */
 export function validateSafetySummary(summary: Record<string, unknown>): void {
   if (summary === null || typeof summary !== 'object' || Array.isArray(summary)) {
     throw new RoboticsError('summary must be an object');
   }
-  for (const name of ['eventCounts', 'severityCounts'] as const) {
-    const block = summary[name];
-    if (block === null || typeof block !== 'object' || Array.isArray(block)) {
-      throw new RoboticsError(`summary.${name} must be an object`);
-    }
-    for (const [k, v] of Object.entries(block as Record<string, unknown>)) {
-      if (typeof v !== 'number' || !Number.isInteger(v) || v < 0) {
-        throw new RoboticsError(`summary.${name}[${k}] must be a non-negative integer`);
-      }
-    }
+  let r: { ok: boolean; reason: string | null };
+  try {
+    r = rcall('validate_safety_summary', { params: { summary } });
+  } catch (e) {
+    throw new RoboticsError(coreMessage(e));
   }
-  const total = summary.totalEvents;
-  if (typeof total !== 'number' || !Number.isInteger(total) || total < 0) {
-    throw new RoboticsError('summary.totalEvents must be a non-negative integer');
-  }
+  if (!r.ok) throw new RoboticsError(r.reason ?? 'summary is malformed');
 }
 
 export interface VerifySafetyRecordOptions {
@@ -240,35 +203,28 @@ export interface VerifySafetyRecordOptions {
 }
 
 /**
- * Verify a RobotSafetyRecordCredential: the proof bound to the issuer,
- * validFrom present and the window current, and the structural validity of the
- * embedded summary, plus the checks in `opts`. Returns { ok, subject }.
+ * Verify a RobotSafetyRecordCredential: the proof bound to the issuer, validFrom
+ * present and current at `now`, a well-formed summary, the robot and the
+ * trusted issuers when given and, with `entries`, the ledger's head, count and
+ * recounted totals. The rules run in the core.
  */
 export function verifySafetyRecord(
   credential: Record<string, unknown>,
   keys: Keys,
   opts: VerifySafetyRecordOptions = {}
 ): { ok: boolean; subject?: Record<string, unknown> } {
-  const r = verifyRoboticsCredential(credential, keys, SAFETY_RECORD_TYPE, {
-    window: 'from_required',
-    now: opts.now,
-    trustedIssuers: opts.trustedIssuers,
-  });
-  if (!r.ok) return { ok: false };
-  const subject = r.subject;
-  try {
-    validateSafetySummary(subject);
-  } catch (e) {
-    if (e instanceof RoboticsError) return { ok: false };
-    throw e;
+  let trusted: string[] | undefined;
+  if (opts.trustedIssuers !== undefined && opts.trustedIssuers !== null) {
+    const t = issuerSet(opts.trustedIssuers);
+    if (t === null) return { ok: false };
+    trusted = [...t];
   }
-  if (opts.robotDid !== undefined && subject.id !== opts.robotDid) return { ok: false };
-  if (opts.entries !== undefined) {
-    if (!verifyChainAgainstHead(opts.entries, subject.logHead, subject.totalEvents).ok) return { ok: false };
-    const recount = summarizeEntries(opts.entries);
-    if (!sameJson(recount.eventCounts, subject.eventCounts) || !sameJson(recount.severityCounts, subject.severityCounts)) {
-      return { ok: false };
-    }
-  }
-  return { ok: true, subject };
+  const subject = paramsVerify(
+    'verify_safety_record_params',
+    credential,
+    keys,
+    { entries: opts.entries, robotDid: opts.robotDid, trustedIssuers: trusted },
+    opts.now
+  );
+  return subject ? { ok: true, subject } : { ok: false };
 }

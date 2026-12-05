@@ -78,7 +78,21 @@ from vouch.profiles.robotics import (
     verify_robotics_credential,
     verify_safety_record,
 )
-from vouch.profiles.robotics.blackbox import BlackBoxLog, _entry_hash
+from vouch.profiles.robotics.blackbox import BlackBoxLog
+
+
+def _entry_hash(body):
+    """An attacker re-hashing an edited entry (multibase SHA-256 of its JCS form)."""
+    import base64
+    import hashlib
+
+    from vouch.crypto.jcs import canonicalize
+
+    clean = {k: v for k, v in body.items() if k != "entryHash"}
+    digest = hashlib.sha256(canonicalize(clean)).digest()
+    return "u" + base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+
+
 from vouch.profiles.robotics.identity import _binding_bytes, _mb64
 from vouch.profiles.robotics.perception import PerceptionLog
 from vouch.profiles.robotics.safety_record import SafetyEventLog
@@ -293,7 +307,13 @@ class TestMalformed:
 
     def test_oversized_signed_credential_is_refused(self):
         akp, authority = did_key_party()
-        ks = build_killswitch_credential(authority, target="did:x:robot", reason="x" * 2_000_000)
+        # The core refuses to build a credential this large, so sign it directly.
+        from vouch.profiles.robotics._signing import attach_proof
+
+        ks = build_killswitch_credential(authority, target="did:x:robot", reason="x")
+        ks.pop("proof")
+        ks["credentialSubject"]["reason"] = "x" * 2_000_000
+        attach_proof(ks, authority)
         assert verify_killswitch_credential(ks, akp.public_key_jwk)[0] is False
 
     @pytest.mark.parametrize("bad", [None, [], "x", 7, {"type": 5}])
@@ -329,9 +349,15 @@ class TestCounting:
             )
             d["credentialSubject"]["observer"] = name
             creds.append(resign(d, mallory))
-        pairs = collect_verified(creds, None, "DistressAttestation")
+        # Mallory's distress verifies, but the names she wrote as observer are
+        # not the signer, so only she counts.
         assert not is_quarantined(
-            pairs, target_did="did:x:victim", threshold=2, member_dids=members, window=(0, 10)
+            creds,
+            target_did="did:x:victim",
+            threshold=2,
+            member_dids=members,
+            window=(0, 10),
+            trusted_issuers=members,
         )
 
     def test_two_member_dids_sharing_one_key_count_once(self):
@@ -348,7 +374,13 @@ class TestCounting:
         members = set(keys)
         assert len(pairs) == 2
         assert not is_quarantined(
-            pairs, target_did="did:x:v", threshold=2, member_dids=members, window=(0, 10), keys=keys
+            creds,
+            target_did="did:x:v",
+            threshold=2,
+            member_dids=members,
+            window=(0, 10),
+            public_keys=keys,
+            dedupe_by_key=True,
         )
 
     def test_trust_update_domains_come_from_the_anchor_map(self):
@@ -481,10 +513,9 @@ class TestCounting:
         creds.append(
             build_perception_claim(honest, scene_nonce="n", feature="f", value=10.0, epoch=1)
         )
-        pairs = collect_verified(
-            creds, None, "SharedPerceptionClaim", trusted_issuers={mallory.did, honest.did}
+        res = cross_check_perception(
+            creds, tolerance=1.0, threshold=2, trusted_issuers={mallory.did, honest.did}
         )
-        res = cross_check_perception(pairs, tolerance=1.0, threshold=2)
         # The names mallory wrote into the bodies are not signers, so nobody is
         # corroborated and only the one real node remains in play.
         assert res == {"corroborated": [], "flagged": [honest.did]}
@@ -496,23 +527,23 @@ class TestCounting:
             build_interaction_attestation(node, peer_did=node.did, outcome="ok", epoch=10),
             build_interaction_attestation(peer, peer_did=node.did, outcome="ok", epoch=10),
         ]
-        pairs = collect_verified(
-            creds,
-            None,
-            "InteractionAttestation",
-            role_field="attestor",
-            trusted_issuers={node.did, peer.did},
-        )
+        trusted = {node.did, peer.did}
         st = node_standing(
-            pairs, node_did=node.did, current_epoch=10, half_life_epochs=5, member_dids={node.did}
+            creds,
+            node_did=node.did,
+            current_epoch=10,
+            half_life_epochs=5,
+            member_dids={node.did},
+            trusted_issuers=trusted,
         )
         assert st == 0.0
         st2 = node_standing(
-            pairs,
+            creds,
             node_did=node.did,
             current_epoch=10,
             half_life_epochs=5,
             member_dids={node.did, peer.did},
+            trusted_issuers=trusted,
         )
         assert st2 == pytest.approx(1.0)
 
@@ -537,7 +568,7 @@ class TestCounting:
             trusted_issuers={obs.did},
         )
         assert len(pairs) == 3
-        assert count_consistent(pairs, [100, 0, 0], tolerance_m=1.0) == 1
+        assert count_consistent(creds, [100, 0, 0], tolerance_m=1.0, trusted_issuers={obs.did}) == 1
 
     def test_bundle_link_naming_another_custodian_breaks_the_chain(self):
         okp, origin = did_key_party()
@@ -545,8 +576,10 @@ class TestCounting:
         t = build_custody_transfer(mallory, bundle_id="b", previous_custodian=origin.did, epoch=1)
         t["credentialSubject"]["custodian"] = "did:x:trusted-relay"
         resign(t, mallory)
-        pairs = collect_verified([t], None, "BundleCustodyTransfer")
-        assert not custody_chain_ok(pairs, bundle_id="b", originator=origin.did)
+        # Mallory's link verifies, but it names another custodian, so the chain breaks.
+        assert not custody_chain_ok(
+            [t], bundle_id="b", originator=origin.did, trusted_issuers={mallory.did}
+        )
 
     def test_physical_quorum_counts_keys_and_vetoes_on_reject(self):
         kp1, s1 = did_web_party("a1.example")

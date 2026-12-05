@@ -3,7 +3,8 @@ Vouch <-> Amnesia bridge.
 
 Optional integration: when an Amnesia ``EgressDecision`` is available, wrap
 it in a Verifiable Credential 2.0 with a Data Integrity proof
-(``eddsa-jcs-2022`` or ``hybrid-eddsa-mldsa44-jcs-2026``) so that the
+(``eddsa-jcs-2022``, or with ``mldsa44-jcs-2024`` a post-quantum proof set:
+an ``eddsa-jcs-2022`` proof and an ``mldsa44-jcs-2024`` proof) so that the
 egress decision becomes a verifiable, replayable audit artifact in the
 broader Vouch ecosystem.
 
@@ -30,7 +31,7 @@ from __future__ import annotations
 import json
 import logging
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 from vouch.crypto import data_integrity
@@ -58,6 +59,7 @@ def attest_decision(
     issuer_did: Optional[str] = None,
     cryptosuite: str = "eddsa-jcs-2022",
     contexts: Optional[List[str]] = None,
+    valid_seconds: Optional[int] = None,
 ) -> AmnesiaEgressAttestation:
     """Wrap an Amnesia EgressDecision in a signed VC 2.0.
 
@@ -68,19 +70,29 @@ def attest_decision(
         private key.
       issuer_did: Optional override for ``vc.issuer``. Defaults to the
         signer's DID.
-      cryptosuite: ``eddsa-jcs-2022`` (classical) or
-        ``hybrid-eddsa-mldsa44-jcs-2026`` (post-quantum hybrid). The
-        corresponding proof type is selected automatically.
+      cryptosuite: ``eddsa-jcs-2022`` (classical, the default) or
+        ``mldsa44-jcs-2024`` (post-quantum: a proof set of an
+        ``eddsa-jcs-2022`` proof and an ``mldsa44-jcs-2024`` proof).
       contexts: Optional extra ``@context`` entries appended to the VC.
+      valid_seconds: How long the attestation stays valid, in whole seconds
+        (``validUntil``). None (the default) sets no end: an audit record
+        stays checkable. The start (``validFrom``) is the signing time.
 
     Returns:
       An ``AmnesiaEgressAttestation`` containing the signed credential and
       a small structured summary for convenience.
 
     Raises:
-      ValueError: if ``decision`` is missing required fields.
+      ValueError: if ``decision`` is missing required fields, the cryptosuite
+        is not one of the above (the earlier composite identifier is not a
+        choice), or ``valid_seconds`` is not a whole number above zero.
     """
     _validate_decision(decision)
+    if valid_seconds is not None and (
+        isinstance(valid_seconds, bool) or not isinstance(valid_seconds, int) or valid_seconds <= 0
+    ):
+        raise ValueError("valid_seconds must be a whole number of seconds above zero")
+    now = datetime.now(timezone.utc).replace(microsecond=0)
 
     issuer = issuer_did or signer.did
     rule_decisions = decision.get("rule_decisions", [])
@@ -97,12 +109,12 @@ def attest_decision(
         "@context": base_contexts,
         "type": ["VerifiableCredential", "AmnesiaEgressAttestation"],
         "issuer": issuer,
-        "issuanceDate": _now_iso(),
+        "validFrom": _iso(now),
         "credentialSubject": {
             "type": "AmnesiaEgressAttestation",
             "policyVersion": decision.get("policy_hash", ""),
             "diffHash": decision.get("diff_hash", ""),
-            "evaluatedAt": decision.get("decided_at", _now_iso()),
+            "evaluatedAt": decision.get("decided_at", _iso(now)),
             "decision": decision.get("overall", "unknown"),
             "blockReason": decision.get("block_reason"),
             "ruleDecisions": rule_decisions,
@@ -111,12 +123,15 @@ def attest_decision(
         },
     }
 
+    if valid_seconds is not None:
+        vc["validUntil"] = _iso(now + timedelta(seconds=valid_seconds))
+
     if cryptosuite == "eddsa-jcs-2022":
         signed = dict(vc)
         signed["proof"] = data_integrity.build_proof(
             vc, signer._credential_signer(), signer.verification_method_id()
         )
-    elif cryptosuite == "hybrid-eddsa-mldsa44-jcs-2026":
+    elif cryptosuite == "mldsa44-jcs-2024":
         signed = signer.attach_hybrid_proof(vc)
     else:
         raise ValueError(f"unsupported cryptosuite: {cryptosuite}")
@@ -172,8 +187,8 @@ def _validate_decision(d: Dict[str, Any]) -> None:
         )
 
 
-def _now_iso() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+def _iso(moment: datetime) -> str:
+    return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 __all__ = [

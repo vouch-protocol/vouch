@@ -28,6 +28,7 @@ import pytest
 from vouch import Signer, Verifier, cli, generate_identity
 from vouch.crypto import multikey
 from vouch.keys import KeyManager
+from vouch.verifier import REASON_UNPINNED_DID_KEY
 
 
 def _did_key_signer() -> Signer:
@@ -121,8 +122,13 @@ def _cli_verify(credential: Dict[str, Any], capsys) -> Any:
     return code, capsys.readouterr().out
 
 
-def test_cli_verify_without_key_accepts_a_genuine_did_key_credential(capsys):
-    code, out = _cli_verify(_genuine(), capsys)
+def test_cli_verify_accepts_a_genuine_did_key_credential_once_its_did_is_trusted(capsys):
+    credential = _genuine()
+    code, out = _cli_verify(credential, capsys)
+    assert code == 1
+    assert "INVALID" in out and f"--trust {credential['issuer']}" in out
+    code = cli.main(["verify", "--trust", credential["issuer"], json.dumps(credential)])
+    out = capsys.readouterr().out
     assert code == 0
     assert "VALID" in out and "INVALID" not in out
 
@@ -150,8 +156,11 @@ def test_cli_verify_json_output_without_key_rejects_a_tampered_credential(capsys
 # ---------------------------------------------------------------------------
 
 
-def test_static_verify_without_key_accepts_a_genuine_did_key_credential():
-    valid, passport = Verifier.verify(_genuine())
+def test_static_verify_without_key_accepts_a_genuine_did_key_credential_once_listed():
+    credential = _genuine()
+    refused = Verifier.verify(credential)
+    assert refused.valid is False and refused.reason == REASON_UNPINNED_DID_KEY
+    valid, passport = Verifier.verify(credential, trusted_roots=[credential["issuer"]])
     assert valid is True
     assert passport is not None and passport.intent["action"] == "read_database"
 

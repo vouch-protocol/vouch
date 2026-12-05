@@ -1134,6 +1134,63 @@ pub fn build_accept(
     policy: &TrustPolicy,
     params: &BuildAccept,
 ) -> Result<Value> {
+    build_accept_with(
+        signer_seed,
+        hello,
+        hello_keys,
+        policy,
+        params,
+        HandshakeLimits::default(),
+    )
+}
+
+/// The time limits of the handshake: the clock skew allowed either way, the
+/// oldest HELLO (for [`build_accept_with`]) or ACCEPT (for
+/// [`verify_accept_with`]) accepted, and the longest session an ACCEPT may
+/// grant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HandshakeLimits {
+    pub clock_skew_seconds: i64,
+    pub max_age_seconds: i64,
+    pub max_session_seconds: i64,
+}
+
+impl Default for HandshakeLimits {
+    fn default() -> Self {
+        Self {
+            clock_skew_seconds: DEFAULT_HANDSHAKE_SKEW_SECONDS,
+            max_age_seconds: DEFAULT_MAX_HELLO_AGE_SECONDS,
+            max_session_seconds: DEFAULT_MAX_SESSION_SECONDS,
+        }
+    }
+}
+
+impl HandshakeLimits {
+    fn check(&self) -> Result<()> {
+        if !(0..=120).contains(&self.clock_skew_seconds) {
+            return Err(CoreError::Json(
+                "clock skew must be between 0 and 120 seconds".into(),
+            ));
+        }
+        if self.max_age_seconds < 0 || self.max_session_seconds < 1 {
+            return Err(CoreError::Json(
+                "handshake age and session limits must be positive".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// [`build_accept`] with the caller's [`HandshakeLimits`].
+pub fn build_accept_with(
+    signer_seed: &[u8],
+    hello: &Value,
+    hello_keys: Keys<'_>,
+    policy: &TrustPolicy,
+    params: &BuildAccept,
+    limits: HandshakeLimits,
+) -> Result<Value> {
+    limits.check()?;
     let now = rv::require_now(&params.created)?;
     if !handshake_message_ok(hello, hello_keys, HELLO) {
         return Err(CoreError::Json(
@@ -1148,8 +1205,8 @@ pub fn build_accept(
     if !issued_recently(
         hello.get("issuedAt"),
         now,
-        DEFAULT_HANDSHAKE_SKEW_SECONDS,
-        DEFAULT_MAX_HELLO_AGE_SECONDS,
+        limits.clock_skew_seconds,
+        limits.max_age_seconds,
     ) {
         return Err(CoreError::Json(
             "HELLO is stale, from the future, or has no valid issuedAt".into(),
@@ -1212,6 +1269,28 @@ pub fn verify_accept(
     policy: Option<&TrustPolicy>,
     now_iso: &str,
 ) -> Result<Option<BoundedSession>> {
+    verify_accept_with(
+        accept,
+        accept_keys,
+        hello,
+        expected_nonce,
+        policy,
+        HandshakeLimits::default(),
+        now_iso,
+    )
+}
+
+/// [`verify_accept`] with the caller's [`HandshakeLimits`].
+pub fn verify_accept_with(
+    accept: &Value,
+    accept_keys: Keys<'_>,
+    hello: &Value,
+    expected_nonce: Option<&str>,
+    policy: Option<&TrustPolicy>,
+    limits: HandshakeLimits,
+    now_iso: &str,
+) -> Result<Option<BoundedSession>> {
+    limits.check()?;
     let now = rv::require_now(now_iso)?;
     if !hello.is_object() || !handshake_message_ok(accept, accept_keys, ACCEPT) {
         return Ok(None);
@@ -1277,8 +1356,8 @@ pub fn verify_accept(
     if !issued_recently(
         accept.get("issuedAt"),
         now,
-        DEFAULT_HANDSHAKE_SKEW_SECONDS,
-        DEFAULT_MAX_HELLO_AGE_SECONDS,
+        limits.clock_skew_seconds,
+        limits.max_age_seconds,
     ) {
         return Ok(None);
     }
@@ -1287,7 +1366,7 @@ pub fn verify_accept(
         rv::time_ns(accept.get("validUntil")),
     ) {
         (Some(i), Some(u))
-            if u > i && u - i <= i128::from(DEFAULT_MAX_SESSION_SECONDS) * 1_000_000_000 => {}
+            if u > i && u - i <= i128::from(limits.max_session_seconds) * 1_000_000_000 => {}
         _ => return Ok(None),
     }
     Ok(Some(session))
@@ -1398,13 +1477,34 @@ pub fn blackbox_append_entry(
     timestamp: &str,
     prev_hash: &str,
 ) -> Result<Value> {
+    blackbox_append_entry_with_nonce(key, seq, event, payload, timestamp, prev_hash, None)
+}
+
+/// [`blackbox_append_entry`] with the host's own 12-byte AES-GCM nonce (a
+/// host with its own random source or a secure element). A nonce must never
+/// be used twice under one key; without one the core draws a random nonce.
+pub fn blackbox_append_entry_with_nonce(
+    key: &[u8],
+    seq: u64,
+    event: &str,
+    payload: &Value,
+    timestamp: &str,
+    prev_hash: &str,
+    host_nonce: Option<&[u8]>,
+) -> Result<Value> {
     if key.len() != 32 {
         return Err(CoreError::Crypto(
             "black box key must be 32 bytes (AES-256)".into(),
         ));
     }
     let mut nonce = [0u8; 12];
-    getrandom::getrandom(&mut nonce).map_err(|e| CoreError::Crypto(format!("rng: {e}")))?;
+    match host_nonce {
+        Some(n) if n.len() == 12 => nonce.copy_from_slice(n),
+        Some(_) => return Err(CoreError::Crypto("black box nonce must be 12 bytes".into())),
+        None => {
+            getrandom::getrandom(&mut nonce).map_err(|e| CoreError::Crypto(format!("rng: {e}")))?
+        }
+    }
     let plaintext = jcs::canonicalize(payload);
     let mut body = Map::new();
     body.insert("version".into(), json!(BLACKBOX_VERSION));
@@ -1556,51 +1656,118 @@ pub fn verify_blackbox_chain(
     entries: &[Value],
     genesis_prev_hash_override: Option<&str>,
 ) -> ChainResult {
-    let mut prev = genesis_prev_hash_override
-        .map(String::from)
-        .unwrap_or_else(genesis_prev_hash);
-    let as_value = Value::Array(entries.to_vec());
-    if let Some(big) = rv::input_too_large(&as_value, MAX_LOG_BYTES) {
-        return ChainResult {
-            ok: false,
-            reason: Some(big),
-        };
+    verify_blackbox_chain_capped(entries, genesis_prev_hash_override, MAX_LOG_BYTES)
+}
+
+/// [`verify_blackbox_chain`] with the host's size limit for the log.
+pub fn verify_blackbox_chain_capped(
+    entries: &[Value],
+    genesis_prev_hash_override: Option<&str>,
+    max_bytes: usize,
+) -> ChainResult {
+    let mut progress = ChainProgress::start(genesis_prev_hash_override);
+    verify_chain_segment(&mut progress, entries, max_bytes);
+    progress.result()
+}
+
+/// Where a hash-chain check stands after the first entries of a log: the
+/// number the next entry must carry, the hash it must link to, and the first
+/// failure. A long log is checked one segment at a time by passing this from
+/// one [`verify_chain_segment`] call to the next, so memory stays bounded by
+/// one segment however long the log is. The verdict is the one
+/// [`verify_blackbox_chain`] gives for the whole log.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChainProgress {
+    /// The prevHash of entry 0.
+    pub genesis: String,
+    /// The number of entries checked so far (the next entry's seq).
+    pub next_seq: u64,
+    /// The entryHash of the last entry checked, or the genesis.
+    pub last_hash: String,
+    /// The first failure; once set, later segments are not read.
+    pub failure: Option<String>,
+}
+
+impl ChainProgress {
+    /// The start of a log. A `None` genesis uses [`genesis_prev_hash`].
+    pub fn start(genesis_prev_hash_override: Option<&str>) -> Self {
+        let genesis = genesis_prev_hash_override
+            .map(String::from)
+            .unwrap_or_else(genesis_prev_hash);
+        Self {
+            last_hash: genesis.clone(),
+            genesis,
+            next_seq: 0,
+            failure: None,
+        }
     }
-    for (i, entry) in entries.iter().enumerate() {
-        if !entry.is_object() {
-            return ChainResult {
-                ok: false,
-                reason: Some(format!("entry {i} is not an object")),
-            };
+
+    /// The verdict over every entry checked so far.
+    pub fn result(&self) -> ChainResult {
+        ChainResult {
+            ok: self.failure.is_none(),
+            reason: self.failure.clone(),
         }
-        if entry.get("seq").and_then(|v| v.as_u64()) != Some(i as u64) {
-            return ChainResult {
-                ok: false,
-                reason: Some(format!("entry {i} seq mismatch")),
-            };
+    }
+}
+
+/// The reason a segment of log entries nests too deeply or is larger than
+/// `max_bytes`, measured as [`rv::input_too_large`] measures the same entries
+/// in one list, without copying them.
+fn entries_too_large(entries: &[Value], max_bytes: usize) -> Option<String> {
+    use crate::attenuation::json_nesting_exceeds;
+    if entries
+        .iter()
+        .any(|e| json_nesting_exceeds(e, rv::MAX_NESTING - 1))
+    {
+        return Some(format!("input nests more than {} levels", rv::MAX_NESTING));
+    }
+    let mut total = 2 + entries.len();
+    for e in entries {
+        if total > max_bytes {
+            break;
         }
-        if entry.get("prevHash").and_then(|v| v.as_str()).unwrap_or("") != prev {
-            return ChainResult {
-                ok: false,
-                reason: Some(format!("entry {i} prevHash does not link")),
-            };
-        }
+        total += rv::approx_size(e, max_bytes - total);
+    }
+    if total > max_bytes {
+        return Some(format!("input larger than {max_bytes} bytes"));
+    }
+    None
+}
+
+/// Check the next `entries` of a log (one segment) and move `progress` past
+/// them. Every hash-linked log (black box, safety ledger, perception log)
+/// verifies through here, whole or in segments.
+pub fn verify_chain_segment(progress: &mut ChainProgress, entries: &[Value], max_bytes: usize) {
+    if progress.failure.is_some() {
+        return;
+    }
+    if let Some(big) = entries_too_large(entries, max_bytes) {
+        progress.failure = Some(big);
+        return;
+    }
+    for entry in entries {
+        let i = progress.next_seq;
         let obj = match entry.as_object() {
             Some(o) => o,
             None => {
-                return ChainResult {
-                    ok: false,
-                    reason: Some(format!("entry {i} is not an object")),
-                }
+                progress.failure = Some(format!("entry {i} is not an object"));
+                return;
             }
         };
+        if entry.get("seq").and_then(|v| v.as_u64()) != Some(i) {
+            progress.failure = Some(format!("entry {i} seq mismatch"));
+            return;
+        }
+        if entry.get("prevHash").and_then(|v| v.as_str()).unwrap_or("") != progress.last_hash {
+            progress.failure = Some(format!("entry {i} prevHash does not link"));
+            return;
+        }
         let want = match entry_hash(obj) {
             Ok(w) => w,
             Err(_) => {
-                return ChainResult {
-                    ok: false,
-                    reason: Some(format!("entry {i} hash error")),
-                }
+                progress.failure = Some(format!("entry {i} hash error"));
+                return;
             }
         };
         let eh = entry
@@ -1608,12 +1775,45 @@ pub fn verify_blackbox_chain(
             .and_then(|v| v.as_str())
             .unwrap_or("");
         if eh != want {
-            return ChainResult {
-                ok: false,
-                reason: Some(format!("entry {i} entryHash mismatch (tampered)")),
-            };
+            progress.failure = Some(format!("entry {i} entryHash mismatch (tampered)"));
+            return;
         }
-        prev = eh.to_string();
+        // A resumed state can carry any number; one past u64::MAX is no seq.
+        let Some(next) = progress.next_seq.checked_add(1) else {
+            progress.failure = Some(format!("entry {i} seq mismatch"));
+            return;
+        };
+        progress.last_hash = want;
+        progress.next_seq = next;
+    }
+}
+
+/// The end of a segmented check against a signed head: the same verdict
+/// [`verify_chain_against_head`] gives for the whole log.
+pub fn finish_chain_against_head(
+    progress: &ChainProgress,
+    head: Option<&Value>,
+    count: Option<&Value>,
+) -> ChainResult {
+    if progress.failure.is_some() {
+        return progress.result();
+    }
+    let fail = |r: String| ChainResult {
+        ok: false,
+        reason: Some(r),
+    };
+    let n = match count.and_then(|c| rv::strict_int(Some(c))) {
+        Some(n) if n >= 0 => n,
+        _ => return fail("anchored count is not a non-negative integer".into()),
+    };
+    if i128::from(progress.next_seq) != i128::from(n) {
+        return fail(format!(
+            "log has {} entries, the signed head says {n}",
+            progress.next_seq
+        ));
+    }
+    if head.and_then(|h| h.as_str()) != Some(progress.last_hash.as_str()) {
+        return fail("log does not end at the signed head".into());
     }
     ChainResult {
         ok: true,
@@ -1705,42 +1905,26 @@ pub fn verify_chain_against_head(
     count: Option<&Value>,
     genesis_prev_hash_override: Option<&str>,
 ) -> ChainResult {
-    let res = verify_blackbox_chain(entries, genesis_prev_hash_override);
-    if !res.ok {
-        return res;
-    }
-    let fail = |r: String| ChainResult {
-        ok: false,
-        reason: Some(r),
-    };
-    let n = match count.and_then(|c| rv::strict_int(Some(c))) {
-        Some(n) if n >= 0 => n,
-        _ => return fail("anchored count is not a non-negative integer".into()),
-    };
-    if entries.len() as i64 != n {
-        return fail(format!(
-            "log has {} entries, the signed head says {n}",
-            entries.len()
-        ));
-    }
-    let genesis = genesis_prev_hash_override
-        .map(String::from)
-        .unwrap_or_else(genesis_prev_hash);
-    let last = match entries.last() {
-        Some(e) => e
-            .get("entryHash")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string(),
-        None => genesis,
-    };
-    if head.and_then(|h| h.as_str()) != Some(last.as_str()) {
-        return fail("log does not end at the signed head".into());
-    }
-    ChainResult {
-        ok: true,
-        reason: None,
-    }
+    verify_chain_against_head_capped(
+        entries,
+        head,
+        count,
+        genesis_prev_hash_override,
+        MAX_LOG_BYTES,
+    )
+}
+
+/// [`verify_chain_against_head`] with the host's size limit for the log.
+pub fn verify_chain_against_head_capped(
+    entries: &[Value],
+    head: Option<&Value>,
+    count: Option<&Value>,
+    genesis_prev_hash_override: Option<&str>,
+    max_bytes: usize,
+) -> ChainResult {
+    let mut progress = ChainProgress::start(genesis_prev_hash_override);
+    verify_chain_segment(&mut progress, entries, max_bytes);
+    finish_chain_against_head(&progress, head, count)
 }
 
 /// Sign the head of a black-box log (entry count plus last hash). The robot is
@@ -1782,6 +1966,19 @@ pub fn verify_blackbox_head(
     genesis_prev_hash_override: Option<&str>,
     now_iso: &str,
 ) -> Result<ChainResult> {
+    let mut progress = ChainProgress::start(genesis_prev_hash_override);
+    verify_chain_segment(&mut progress, entries, MAX_LOG_BYTES);
+    finish_chain_against_head_credential(credential, robot_keys, &progress, now_iso)
+}
+
+/// The end of a segmented check against the robot's signed head credential:
+/// the same verdict [`verify_blackbox_head`] gives for the whole log.
+pub fn finish_chain_against_head_credential(
+    credential: &Value,
+    robot_keys: Keys<'_>,
+    progress: &ChainProgress,
+    now_iso: &str,
+) -> Result<ChainResult> {
     let now = rv::require_now(now_iso)?;
     let v = match rv::verify_robotics_credential(
         credential,
@@ -1804,11 +2001,10 @@ pub fn verify_blackbox_head(
             reason: Some("head is not issued by the robot it describes".into()),
         });
     }
-    Ok(verify_chain_against_head(
-        entries,
+    Ok(finish_chain_against_head(
+        progress,
         v.subject.get("logHead"),
         v.subject.get("entryCount"),
-        genesis_prev_hash_override,
     ))
 }
 
@@ -1869,6 +2065,9 @@ pub struct BuildSafetyEvidence {
     pub valid_seconds: Option<i64>,
     pub valid_from: String,
     pub created: String,
+    /// The robot's DID, when it is not the did:key of the signing key (a
+    /// did:web robot); without it the issuer is that did:key.
+    pub robot_did: Option<String>,
 }
 
 /// Seal a robot's Halos safety-event record into a signed
@@ -1886,8 +2085,14 @@ pub fn build_safety_evidence(signer_seed: &[u8], params: &BuildSafetyEvidence) -
         ));
     }
 
-    let kp = keys::Ed25519KeyPair::from_seed_slice(signer_seed)?;
-    let robot_did = keys::ed25519_to_did_key(&kp.public_key())?;
+    let robot_did = match params.robot_did.as_deref().filter(|d| !d.is_empty()) {
+        Some(d) if d.starts_with("did:") => d.to_string(),
+        Some(_) => return Err(CoreError::Json("robot_did must be a DID".into())),
+        None => {
+            let kp = keys::Ed25519KeyPair::from_seed_slice(signer_seed)?;
+            keys::ed25519_to_did_key(&kp.public_key())?
+        }
+    };
 
     let mut subject = Map::new();
     subject.insert("id".into(), json!(robot_did));
@@ -2424,6 +2629,29 @@ pub fn is_live(
     interval_seconds: Option<i64>,
     grace_intervals: i64,
 ) -> Result<bool> {
+    is_live_capped(
+        credential,
+        now_iso,
+        interval_seconds,
+        grace_intervals,
+        MAX_INTERVAL_SECONDS,
+    )
+}
+
+/// [`is_live`] with the caller's cap on a declared cadence instead of
+/// [`MAX_INTERVAL_SECONDS`].
+pub fn is_live_capped(
+    credential: &Value,
+    now_iso: &str,
+    interval_seconds: Option<i64>,
+    grace_intervals: i64,
+    max_interval_seconds: i64,
+) -> Result<bool> {
+    if max_interval_seconds < 1 {
+        return Err(CoreError::Json(
+            "max_interval_seconds must be at least 1".into(),
+        ));
+    }
     if grace_intervals < 1 {
         return Err(CoreError::Json("grace_intervals must be at least 1".into()));
     }
@@ -2446,7 +2674,7 @@ pub fn is_live(
     let cadence = match interval_seconds {
         Some(c) => c,
         None => match rv::strict_int(subject.get("intervalSeconds")) {
-            Some(d) if d > 0 => d.min(MAX_INTERVAL_SECONDS),
+            Some(d) if d > 0 => d.min(max_interval_seconds),
             _ => return Ok(false),
         },
     };
@@ -2691,6 +2919,7 @@ pub struct SafetyEventLog {
     genesis: String,
     entries: Vec<Value>,
     head: String,
+    seq_base: u64,
 }
 
 impl SafetyEventLog {
@@ -2703,7 +2932,17 @@ impl SafetyEventLog {
             head: genesis.clone(),
             genesis,
             entries: Vec::new(),
+            seq_base: 0,
         }
+    }
+
+    /// Continue a log whose head is `prev_hash` and whose next entry is
+    /// number `next_seq` (a host that keeps the log itself appends one entry
+    /// at a time this way).
+    pub fn resume(prev_hash: &str, next_seq: u64) -> Self {
+        let mut log = Self::new(Some(prev_hash));
+        log.seq_base = next_seq;
+        log
     }
 
     /// Append one safety event, link it to the chain head, and return the entry.
@@ -2728,7 +2967,10 @@ impl SafetyEventLog {
 
         let mut body = Map::new();
         body.insert("version".into(), json!(SAFETY_LOG_VERSION));
-        body.insert("seq".into(), json!(self.entries.len() as u64));
+        body.insert(
+            "seq".into(),
+            json!(self.seq_base + self.entries.len() as u64),
+        );
         body.insert("timestamp".into(), json!(timestamp));
         body.insert("eventType".into(), json!(event_type));
         body.insert("severity".into(), json!(severity));
@@ -2987,6 +3229,7 @@ pub struct PerceptionLog {
     genesis: String,
     entries: Vec<Value>,
     head: String,
+    seq_base: u64,
 }
 
 impl PerceptionLog {
@@ -2999,7 +3242,16 @@ impl PerceptionLog {
             head: genesis.clone(),
             genesis,
             entries: Vec::new(),
+            seq_base: 0,
         }
+    }
+
+    /// Continue a log whose head is `prev_hash` and whose next entry is
+    /// number `next_seq`.
+    pub fn resume(prev_hash: &str, next_seq: u64) -> Self {
+        let mut log = Self::new(Some(prev_hash));
+        log.seq_base = next_seq;
+        log
     }
 
     /// Append one frame-provenance record, link it to the chain head, and return
@@ -3034,7 +3286,10 @@ impl PerceptionLog {
 
         let mut body = Map::new();
         body.insert("version".into(), json!(PERCEPTION_LOG_VERSION));
-        body.insert("seq".into(), json!(self.entries.len() as u64));
+        body.insert(
+            "seq".into(),
+            json!(self.seq_base + self.entries.len() as u64),
+        );
         body.insert("timestamp".into(), json!(timestamp));
         body.insert("sensorId".into(), json!(sensor_id));
         body.insert("modality".into(), json!(modality));
@@ -3531,6 +3786,36 @@ pub fn verify_action_authorization(
     approver_set: Option<&HashSet<String>>,
     now_iso: &str,
 ) -> Result<(bool, Vec<String>)> {
+    verify_action_authorization_with(
+        approvals,
+        action_id,
+        robot_did,
+        approver_keys,
+        threshold,
+        approver_set,
+        MAX_APPROVAL_SECONDS,
+        now_iso,
+    )
+}
+
+/// [`verify_action_authorization`] with the caller's longest approval
+/// lifetime instead of [`MAX_APPROVAL_SECONDS`].
+#[allow(clippy::too_many_arguments)]
+pub fn verify_action_authorization_with(
+    approvals: &[Value],
+    action_id: &str,
+    robot_did: &str,
+    approver_keys: &[ApproverKey],
+    threshold: i64,
+    approver_set: Option<&HashSet<String>>,
+    max_approval_seconds: i64,
+    now_iso: &str,
+) -> Result<(bool, Vec<String>)> {
+    if max_approval_seconds < 1 {
+        return Err(CoreError::Json(
+            "max_approval_seconds must be at least 1".into(),
+        ));
+    }
     if threshold < 1 {
         return Err(CoreError::Json("threshold must be at least 1".into()));
     }
@@ -3607,7 +3892,7 @@ pub fn verify_action_authorization(
             (Some(a), Some(b)) => (a, b),
             _ => continue,
         };
-        if end - start > i128::from(MAX_APPROVAL_SECONDS) * 1_000_000_000 {
+        if end - start > i128::from(max_approval_seconds) * 1_000_000_000 {
             continue;
         }
         let newer = match latest.get(&v.issuer) {
@@ -4418,6 +4703,39 @@ fn conformance_profile(profile_id: &str) -> Option<ConformanceProfile> {
     }
 }
 
+/// A built-in conformance profile as JSON (`{regime, version, requirements:
+/// [{id, clause, title, credential, fields, expect, citation,
+/// citationNote?}]}`), or `null` for an unknown id.
+pub fn conformance_profile_json(profile_id: &str) -> Value {
+    let Some(p) = conformance_profile(profile_id) else {
+        return Value::Null;
+    };
+    let requirements: Vec<Value> = p
+        .requirements
+        .iter()
+        .map(|r| {
+            let expect: Map<String, Value> = r
+                .expect_true
+                .iter()
+                .map(|f| (f.to_string(), Value::Bool(true)))
+                .collect();
+            let mut m = Map::new();
+            m.insert("id".into(), json!(r.id));
+            m.insert("clause".into(), json!(r.clause));
+            m.insert("title".into(), json!(r.title));
+            m.insert("credential".into(), json!(r.credential));
+            m.insert("fields".into(), json!(r.fields));
+            m.insert("expect".into(), Value::Object(expect));
+            m.insert("citation".into(), json!(r.citation));
+            if let Some(n) = r.citation_note {
+                m.insert("citationNote".into(), json!(n));
+            }
+            Value::Object(m)
+        })
+        .collect();
+    json!({"regime": p.regime, "version": p.version, "requirements": requirements})
+}
+
 /// The type array of a credential, accepting a JSON string or an array of strings.
 fn credential_types(credential: &Value) -> Vec<&str> {
     match credential.get("type") {
@@ -4740,14 +5058,15 @@ pub fn verify_conformance_attestation(
 //   - migrate_to_pq: re-sign a fielded robot's classical credential under PQ.
 //
 // This is the open layer: hybrid signing, backward-compatible verification, and
-// a software re-signing migration path. It reuses the existing hybrid composite
-// path ([`crate::hybrid`]) and the ML-DSA-44 and multikey helpers rather than
+// a software re-signing migration path. It reuses the proof set of
+// [`crate::hybrid`] and the ML-DSA-44 and multikey helpers rather than
 // re-deriving any cryptography.
 
 /// The classical (Ed25519-only) robot credential cryptosuite.
 pub const CLASSICAL_CRYPTOSUITE: &str = data_integrity::CRYPTOSUITE_ID;
-/// The hybrid post-quantum robot credential cryptosuite.
-pub const HYBRID_CRYPTOSUITE: &str = hybrid::HYBRID_COMPOSITE_CRYPTOSUITE_ID;
+/// The ML-DSA-44 proof a post-quantum robot credential carries next to its
+/// classical proof, in a proof set.
+pub const POST_QUANTUM_CRYPTOSUITE: &str = hybrid::MLDSA44_CRYPTOSUITE_ID;
 
 /// Coerce an ML-DSA-44 public key supplied either as raw 1312-byte bytes or as a
 /// Multikey string into raw bytes. Errors on the wrong length or a non-ML-DSA
@@ -4810,31 +5129,22 @@ pub fn sign_pq(
     hybrid::sign_dual(credential, ed25519_seed, mldsa, &ed_vm, &ml_vm, created)
 }
 
-/// Return true if `credential` carries a post-quantum proof, in either the
-/// proof-set shape (a `proof` array holding an ML-DSA-44 proof) or the
-/// pre-alignment composite shape.
+/// Return true if `credential` carries a post-quantum proof: a `proof` array
+/// holding an ML-DSA-44 proof. One proof object is never post-quantum (the
+/// earlier composite proof is refused by every verifier).
 pub fn is_pq(credential: &Value) -> bool {
-    let proof = match credential.as_object().and_then(|o| o.get("proof")) {
-        Some(p) => p,
-        None => return false,
-    };
-    match proof {
-        Value::Array(proofs) => proofs.iter().any(|p| {
-            matches!(
-                p.get("cryptosuite").and_then(|v| v.as_str()),
-                Some(hybrid::MLDSA44_CRYPTOSUITE_ID) | Some(hybrid::MLDSA44_LEGACY_CRYPTOSUITE_ID)
-            )
-        }),
-        Value::Object(o) => {
-            o.get("cryptosuite").and_then(|v| v.as_str()) == Some(HYBRID_CRYPTOSUITE)
-        }
+    match credential.as_object().and_then(|o| o.get("proof")) {
+        Some(Value::Array(proofs)) => proofs
+            .iter()
+            .any(|p| hybrid::Suite::of_proof(p) == Some(hybrid::Suite::Mldsa44)),
         _ => false,
     }
 }
 
-/// Verify a post-quantum robot credential in whichever shape it carries. Both
-/// the Ed25519 and the ML-DSA-44 signatures MUST validate in either shape.
-fn verify_pq_either_shape(
+/// Verify a post-quantum robot credential: a proof set whose Ed25519 and
+/// ML-DSA-44 signatures both validate. One proof object is refused, the
+/// earlier composite proof included.
+fn verify_pq_proof_set(
     credential: &Value,
     ed25519_public_key: &[u8],
     mldsa44_public_key: &[u8],
@@ -4843,7 +5153,7 @@ fn verify_pq_either_shape(
         Some(Value::Array(_)) => {
             hybrid::verify_dual(credential, ed25519_public_key, mldsa44_public_key)
         }
-        _ => hybrid::verify_composite(credential, ed25519_public_key, mldsa44_public_key),
+        _ => Ok(false),
     }
 }
 
@@ -4856,7 +5166,7 @@ pub fn verify_pq(
     mldsa44_public_key: &[u8],
 ) -> Result<bool> {
     let resolved_ml = coerce_mldsa44_public(mldsa44_public_key)?;
-    verify_pq_either_shape(credential, ed25519_public_key, &resolved_ml)
+    verify_pq_proof_set(credential, ed25519_public_key, &resolved_ml)
 }
 
 /// [`verify_robot_credential`] with the ML-DSA-44 key taken from a key source
@@ -4960,7 +5270,7 @@ pub fn verify_robot_credential(
             Ok(m) => m,
             Err(_) => return Ok(false),
         };
-        return Ok(verify_pq_either_shape(credential, &ed, &resolved_ml).unwrap_or(false));
+        return Ok(verify_pq_proof_set(credential, &ed, &resolved_ml).unwrap_or(false));
     }
     if mldsa44_public_key.is_some() {
         return Ok(false);
@@ -5218,25 +5528,328 @@ pub fn check_no_fork(embodiments: &[Value]) -> Result<(bool, Option<ForkConflict
         windows.push((body, start, end));
     }
 
-    for i in 0..windows.len() {
-        let (body_i, start_i, end_i) = &windows[i];
-        for window_j in windows.iter().skip(i + 1) {
-            let (body_j, start_j, end_j) = window_j;
-            if body_i == body_j {
-                continue;
-            }
-            if windows_overlap(*start_i, *end_i, *start_j, *end_j) {
-                return Ok((
-                    false,
-                    Some(ForkConflict {
-                        body_a: body_i.clone(),
-                        body_b: body_j.clone(),
-                    }),
-                ));
-            }
+    let Some(first) = first_forked_index(&windows) else {
+        return Ok((true, None));
+    };
+    let (body_i, start_i, end_i) = &windows[first];
+    for (body_j, start_j, end_j) in &windows[first + 1..] {
+        if body_i != body_j && windows_overlap(*start_i, *end_i, *start_j, *end_j) {
+            return Ok((
+                false,
+                Some(ForkConflict {
+                    body_a: body_i.clone(),
+                    body_b: body_j.clone(),
+                }),
+            ));
         }
     }
-    Ok((true, None))
+    unreachable!("the forked window has a partner")
+}
+
+/// The most windows on one body a segmented fork check keeps at once (the
+/// windows whose ends still matter). A real history holds a handful; a
+/// history that needs more is refused and must be checked whole.
+pub const MAX_FORK_WINDOWS: usize = 4096;
+
+/// Why a segmented fork check failed for a reason other than a fork.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ForkFailure {
+    /// An embodiment has no body, no valid `validFrom`, or a `validUntil`
+    /// that is not a protocol time. The whole check answers `(false, None)`.
+    Malformed(u64),
+    /// An embodiment starts before the one before it. The segmented check
+    /// reads a history in `validFrom` order.
+    OutOfOrder(u64),
+    /// More than [`MAX_FORK_WINDOWS`] windows on one body overlap at once.
+    TooManyWindows(u64),
+}
+
+/// Where a fork check stands after the first embodiments of a history, so a
+/// long history is checked one segment at a time with bounded memory. The
+/// history must be in `validFrom` order (the order a history is recorded
+/// in); for such a history the verdict after the last segment is the one
+/// [`check_no_fork`] gives for the whole list, conflict included.
+///
+/// The bookkeeping: while no fork has been seen, every window still open at
+/// the latest start is on one body (two such windows on different bodies
+/// would overlap). `windows` keeps, for that body, the points where the
+/// latest end so far grows: `(start, latest end up to that start)`, with
+/// `None` for an open end. A later window on another body forks exactly
+/// when some kept window that starts before its end also ends after its
+/// start.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForkProgress {
+    /// Embodiments checked so far.
+    pub count: u64,
+    /// The latest `validFrom` seen, in nanoseconds.
+    pub last_start: Option<i128>,
+    /// The body every open window is on.
+    pub body: Option<String>,
+    /// `(start, latest end)` steps for `body`, oldest first.
+    pub windows: Vec<(i128, Option<i128>)>,
+    /// The first fork, as [`check_no_fork`] reports it.
+    pub conflict: Option<ForkConflict>,
+    /// A failure that is not a fork.
+    pub failure: Option<ForkFailure>,
+}
+
+impl Default for ForkProgress {
+    fn default() -> Self {
+        Self::start()
+    }
+}
+
+/// `a` ends after instant `t` (an open end is after everything).
+fn ends_after(end: Option<i128>, t: i128) -> bool {
+    end.is_none_or(|e| e > t)
+}
+
+impl ForkProgress {
+    pub fn start() -> Self {
+        Self {
+            count: 0,
+            last_start: None,
+            body: None,
+            windows: Vec::new(),
+            conflict: None,
+            failure: None,
+        }
+    }
+
+    /// The verdict over every embodiment checked so far: `(ok, conflict)`
+    /// as [`check_no_fork`] gives it, plus a reason when not ok.
+    pub fn result(&self) -> (bool, Option<ForkConflict>, Option<String>) {
+        match &self.failure {
+            Some(ForkFailure::Malformed(i)) => (
+                false,
+                None,
+                Some(format!(
+                    "embodiment {i} has no body, or a bad validFrom or validUntil"
+                )),
+            ),
+            Some(ForkFailure::OutOfOrder(i)) => (
+                false,
+                None,
+                Some(format!(
+                    "embodiment {i} starts before the one before it; a segmented check reads the history in validFrom order"
+                )),
+            ),
+            Some(ForkFailure::TooManyWindows(i)) => (
+                false,
+                None,
+                Some(format!(
+                    "at embodiment {i} more than {MAX_FORK_WINDOWS} windows on one body are open at once; check this history whole"
+                )),
+            ),
+            None => match &self.conflict {
+                Some(c) => (
+                    false,
+                    Some(c.clone()),
+                    Some("the agent is in two bodies at once".into()),
+                ),
+                None => (true, None, None),
+            },
+        }
+    }
+}
+
+/// Check the next `embodiments` of a history (one segment) for forks and
+/// move `progress` past them.
+pub fn check_no_fork_segment(progress: &mut ForkProgress, embodiments: &[Value]) {
+    for embodiment in embodiments {
+        let i = progress.count;
+        progress.count = progress.count.saturating_add(1);
+        if matches!(
+            progress.failure,
+            Some(ForkFailure::Malformed(_)) | Some(ForkFailure::OutOfOrder(_))
+        ) {
+            continue;
+        }
+        let body = embodiment
+            .get("credentialSubject")
+            .and_then(|s| s.as_object())
+            .and_then(|s| s.get("body"))
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty());
+        let start = rv::time_ns(embodiment.get("validFrom"));
+        let end = match embodiment.get("validUntil") {
+            None => Ok(None),
+            Some(v) => rv::time_ns(Some(v)).map(Some).ok_or(()),
+        };
+        let (body, start, end) = match (body, start, end) {
+            (Some(b), Some(s), Ok(e)) => (b, s, e),
+            _ => {
+                // The whole check answers (false, None) for a malformed
+                // entry anywhere in the list, a fork or not.
+                progress.failure = Some(ForkFailure::Malformed(i));
+                continue;
+            }
+        };
+        if progress.conflict.is_some() || progress.failure.is_some() {
+            // The verdict is set; only a malformed entry can still change it.
+            continue;
+        }
+        if progress.last_start.is_some_and(|p| start < p) {
+            progress.failure = Some(ForkFailure::OutOfOrder(i));
+            continue;
+        }
+        progress.last_start = Some(start);
+        // Steps whose latest end is not after this start can never overlap
+        // this or any later window (later windows start no earlier).
+        let live = progress
+            .windows
+            .iter()
+            .position(|(_, e)| ends_after(*e, start))
+            .unwrap_or(progress.windows.len());
+        progress.windows.drain(..live);
+        if progress.windows.is_empty() {
+            progress.body = None;
+        }
+        let same_body = progress.body.as_deref() == Some(body);
+        if !same_body && progress.body.is_some() {
+            // The latest end over the open windows on the other body that
+            // start before this window's end. A window that ends after it
+            // starts is past every kept start.
+            let latest = progress
+                .windows
+                .iter()
+                .take_while(|(s, _)| end.is_none_or(|e| *s < e))
+                .last()
+                .map(|(_, e)| *e);
+            if let Some(latest) = latest {
+                if ends_after(latest, start) {
+                    progress.conflict = Some(ForkConflict {
+                        body_a: progress.body.clone().unwrap_or_default(),
+                        body_b: body.to_string(),
+                    });
+                    continue;
+                }
+            }
+        }
+        // A window that ends at or before its start never overlaps a later
+        // window, so it is not kept.
+        if !ends_after(end, start) {
+            continue;
+        }
+        if !same_body {
+            progress.body = Some(body.to_string());
+            progress.windows.clear();
+        }
+        let grows = match progress.windows.last() {
+            None => true,
+            Some((_, latest)) => match (latest, end) {
+                (None, _) => false,
+                (Some(_), None) => true,
+                (Some(l), Some(e)) => e > *l,
+            },
+        };
+        if grows {
+            if progress.windows.len() >= MAX_FORK_WINDOWS {
+                progress.failure = Some(ForkFailure::TooManyWindows(i));
+                continue;
+            }
+            progress.windows.push((start, end));
+        }
+    }
+}
+
+/// The smallest i whose window overlaps a later window on another body, or
+/// None: the window a pairwise scan in list order reports first, found in
+/// O(n log n).
+///
+/// Times become ranks. Walking the list from the end, a Fenwick tree indexed by
+/// start rank holds the later windows; each node keeps the latest end for its
+/// range plus the latest end on any other body. Window i overlaps a later
+/// window j on another body exactly when some j with start_j < end_i, on
+/// another body, has end_j > start_i.
+fn first_forked_index(windows: &[(String, i128, Option<i128>)]) -> Option<usize> {
+    let mut times: Vec<i128> = windows
+        .iter()
+        .flat_map(|(_, s, e)| std::iter::once(*s).chain(*e))
+        .collect();
+    times.sort_unstable();
+    times.dedup();
+    let size = times.len();
+    let rank = |t: i128| times.binary_search(&t).expect("every time is ranked") as i64;
+    let mut body_ids: std::collections::HashMap<&str, i64> = std::collections::HashMap::new();
+    let ranked: Vec<(i64, i64, i64)> = windows
+        .iter()
+        .map(|(b, s, e)| {
+            let next = body_ids.len() as i64;
+            let id = *body_ids.entry(b.as_str()).or_insert(next);
+            (id, rank(*s), e.map_or(size as i64, rank))
+        })
+        .collect();
+
+    let mut tree = vec![TopTwo::EMPTY; size + 1];
+    let mut first = None;
+    for i in (0..ranked.len()).rev() {
+        let (body, start, end) = ranked[i];
+        let mut acc = TopTwo::EMPTY;
+        let mut k = (end as usize).min(size);
+        while k > 0 {
+            acc.add(tree[k].end, tree[k].body);
+            acc.add(tree[k].other_end, tree[k].other_body);
+            k &= k - 1;
+        }
+        let other_end = if acc.body != body {
+            acc.end
+        } else {
+            acc.other_end
+        };
+        if other_end > start {
+            first = Some(i);
+        }
+        let mut k = start as usize + 1;
+        while k <= size {
+            tree[k].add(end, body);
+            k += k & k.wrapping_neg();
+        }
+    }
+    first
+}
+
+/// The latest end in a range, and the latest end on a body other than its own.
+#[derive(Clone, Copy)]
+struct TopTwo {
+    end: i64,
+    body: i64,
+    other_end: i64,
+    other_body: i64,
+}
+
+impl TopTwo {
+    const EMPTY: TopTwo = TopTwo {
+        end: -1,
+        body: -1,
+        other_end: -1,
+        other_body: -1,
+    };
+
+    fn add(&mut self, end: i64, body: i64) {
+        if body < 0 {
+            return;
+        }
+        if body == self.body {
+            self.end = self.end.max(end);
+        } else if body == self.other_body {
+            if end > self.other_end {
+                self.other_end = end;
+                if self.other_end > self.end {
+                    std::mem::swap(&mut self.end, &mut self.other_end);
+                    std::mem::swap(&mut self.body, &mut self.other_body);
+                }
+            }
+        } else if end > self.end {
+            self.other_end = self.end;
+            self.other_body = self.body;
+            self.end = end;
+            self.body = body;
+        } else if end > self.other_end {
+            self.other_end = end;
+            self.other_body = body;
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -6836,6 +7449,7 @@ mod tests {
             valid_seconds: Some(3600),
             valid_from: "2026-01-01T00:00:00Z".into(),
             created: "2026-01-01T00:00:00Z".into(),
+            robot_did: None,
         };
         let cred = build_safety_evidence(&robot_seed, &params).unwrap();
 
@@ -10317,5 +10931,143 @@ mod port_hardening_tests {
     fn nan_wear_level_is_refused() {
         assert!(attenuate_for_wear(&json!({"maxForceN": 80.0}), f64::NAN).is_err());
         assert!(attenuate_for_wear(&json!({"maxForceN": 80.0}), 0.5).is_ok());
+    }
+}
+
+#[cfg(test)]
+mod fork_check_tests {
+    use super::*;
+
+    fn iso(offset: i64) -> String {
+        // 2026-01-01T00:00:00Z plus offset seconds, offsets kept within one day.
+        let s = offset.rem_euclid(86_400);
+        let day = if offset < 0 { 31 } else { 1 };
+        let month = if offset < 0 { "2025-12" } else { "2026-01" };
+        format!(
+            "{month}-{day:02}T{:02}:{:02}:{:02}Z",
+            s / 3600,
+            (s / 60) % 60,
+            s % 60
+        )
+    }
+
+    fn emb(body: &str, start: i64, end: Option<i64>) -> Value {
+        let mut e = json!({"credentialSubject": {"body": body}, "validFrom": iso(start)});
+        if let Some(end) = end {
+            e["validUntil"] = json!(iso(end));
+        }
+        e
+    }
+
+    fn pairwise(windows: &[(String, i64, Option<i64>)]) -> (bool, Option<(String, String)>) {
+        for (i, (bi, si, ei)) in windows.iter().enumerate() {
+            for (bj, sj, ej) in &windows[i + 1..] {
+                if bi == bj {
+                    continue;
+                }
+                let a_before_b = ei.is_some_and(|e| e <= *sj);
+                let b_before_a = ej.is_some_and(|e| e <= *si);
+                if !(a_before_b || b_before_a) {
+                    return (false, Some((bi.clone(), bj.clone())));
+                }
+            }
+        }
+        (true, None)
+    }
+
+    fn run(list: &[Value]) -> (bool, Option<(String, String)>) {
+        let (ok, conflict) = check_no_fork(list).unwrap();
+        (ok, conflict.map(|c| (c.body_a, c.body_b)))
+    }
+
+    #[test]
+    fn fork_check_matches_the_shared_vector() {
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../test-vectors/robotics/fork_vector.json");
+        let vector: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let cases = vector["cases"].as_array().unwrap();
+        assert!(cases.len() > 40);
+        for case in cases {
+            let list = case["embodiments"].as_array().unwrap();
+            let (ok, conflict) = check_no_fork(list).unwrap();
+            let expected = &case["expected"];
+            assert_eq!(ok, expected["ok"].as_bool().unwrap(), "{}", case["name"]);
+            let got = conflict.map(|c| json!({"bodyA": c.body_a, "bodyB": c.body_b}));
+            assert_eq!(got.as_ref(), expected.get("conflict"), "{}", case["name"]);
+        }
+    }
+
+    #[test]
+    fn fork_check_matches_the_pairwise_scan_on_random_lists() {
+        // A small fixed-seed generator keeps this free of extra dependencies.
+        let mut state: u64 = 0x5eed_2026_1204;
+        let mut next = |n: u64| {
+            state = state
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (state >> 33) % n
+        };
+        for _ in 0..3000 {
+            let bodies = 1 + next(5);
+            let len = next(15);
+            let windows: Vec<(String, i64, Option<i64>)> = (0..len)
+                .map(|_| {
+                    let body = ((b'a' + next(bodies) as u8) as char).to_string();
+                    let start = next(41) as i64;
+                    let end = if next(100) < 15 {
+                        None
+                    } else {
+                        Some(start + next(25) as i64 - 4)
+                    };
+                    (body, start, end)
+                })
+                .collect();
+            let list: Vec<Value> = windows.iter().map(|(b, s, e)| emb(b, *s, *e)).collect();
+            assert_eq!(run(&list), pairwise(&windows), "{windows:?}");
+        }
+    }
+
+    #[test]
+    fn fork_check_handles_a_large_list_with_a_late_fork() {
+        // Many overlapping windows on one body, then one other body overlapping
+        // only the last of them: the pairwise scan needs about 2e8 steps here.
+        let n = 20_000i64;
+        let mut list: Vec<Value> = (0..n).map(|i| emb("body-a", i, Some(n + 5))).collect();
+        list.push(emb("body-b", n + 4, Some(n + 6)));
+        let began = std::time::Instant::now();
+        assert_eq!(
+            run(&list),
+            (false, Some(("body-a".into(), "body-b".into())))
+        );
+        assert!(began.elapsed() < std::time::Duration::from_secs(10));
+
+        let clean: Vec<Value> = (0..n)
+            .map(|i| {
+                emb(
+                    &format!("body-{i}"),
+                    i,
+                    if i + 1 < n { Some(i + 1) } else { None },
+                )
+            })
+            .collect();
+        let began = std::time::Instant::now();
+        assert_eq!(run(&clean), (true, None));
+        assert!(began.elapsed() < std::time::Duration::from_secs(10));
+    }
+
+    #[test]
+    fn fork_check_still_refuses_malformed_entries() {
+        let good = emb("a", 0, Some(10));
+        assert_eq!(
+            run(&[good.clone(), json!({"validFrom": iso(0)})]),
+            (false, None)
+        );
+        assert_eq!(
+            run(&[good.clone(), json!({"credentialSubject": {"body": "b"}})]),
+            (false, None)
+        );
+        let mut bad_end = emb("b", 0, None);
+        bad_end["validUntil"] = json!("not a time");
+        assert_eq!(run(&[good, bad_end]), (false, None));
     }
 }

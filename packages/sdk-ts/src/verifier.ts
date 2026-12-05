@@ -4,83 +4,58 @@
  * Verifies W3C Verifiable Credentials with Data Integrity proofs
  * (eddsa-jcs-2022, and the post-quantum proof set) via
  * `Verifier.verify(credential, ...)`, the one-line `verify(credential)` and
- * `verifier.checkVouchCredential(credential)` (Specification §8). Mirrors
- * `vouch/verifier.py`, the Python reference, check for check.
+ * `verifier.checkVouchCredential(credential)` (Specification §8).
  *
- * A verdict of "valid" always means a signature was checked. When no key is
- * handed over, the verifier finds the issuer's key itself: a did:key carries
- * it in the identifier, and a did:web or did:webvh issuer's key is read from
- * its DID document (for did:webvh, the latest state of its verified log),
- * where it must be listed for assertions. When the key cannot be
- * found the answer is "not valid" ("no key to check the signature with").
- * Checking only the structure and dates of a credential is a separate, plainly
- * named call: {@link Verifier.checkStructureOnly}.
+ * Every rule runs in the Rust core (`core.ts`), the same code every Vouch
+ * Protocol SDK runs: the credential's shape, the trusted issuers and roots,
+ * the delegation chain, the proofs, the status lists and the replay key.
+ * This module does the host's part, in two phases the core plans:
  *
- * The order of the checks, the same on every path:
+ *   1. the core checks everything that needs nothing fetched (shape, proofs'
+ *      own fields, and for a delegation chain its size, trusted start and
+ *      links). A refusal here means nothing is fetched at all;
+ *   2. the keys: the caller's trusted keys and key resolver, and the DID
+ *      documents (did:web) or verified logs (did:webvh) the core names;
+ *   3. the core decides with them; only once every signature has verified
+ *      does it name the status lists to fetch, and then decides again with
+ *      the lists in hand;
+ *   4. the replay store: an accepted short-lived credential is marked used.
  *
- *   1. the credential's shape: contexts, types, issuer, vouchVersion, intent
- *      and its resource, the validity window, and every proof's type,
- *      cryptosuite, purpose and verificationMethod;
- *   2. for a delegation chain, the encoded-size guard (1 MiB), the trusted
- *      starting points (trusted roots), and that every grant is bound to the
- *      grant before it, before any signature is checked;
- *   3. the delegation chain's grants, from the trusted root down: each DID in
- *      the chain is resolved only after the grant that names it has verified;
- *   4. the issuer's keys, then the proof (or both proofs of a proof set);
- *   5. the credential's status (credentialStatus), on by default;
- *   6. replay, when a replay store is given.
+ * A verdict of "valid" always means a signature was checked. When the key
+ * cannot be found the answer is "not valid" ("no key to check the signature
+ * with"). Checking only the structure and dates of a credential is a
+ * separate, plainly named call: {@link Verifier.checkStructureOnly}.
  */
 
 import * as crypto from 'crypto';
 
-import { capabilityView, chainBudgetExceeded, firstBroaderStep } from './attenuation';
-import { PARENT_GRANT_DIGEST, bindingFieldsProblem, chainBindingProblem } from './grant-chain';
+import { core, coreJson, coreMessage, toJsonText } from './core';
+import { CRYPTOSUITE_ID, ed25519PublicKeyFromRaw, ed25519RawPublicKey, isStrictEd25519PublicKeyObject } from './data-integrity';
+import { DEFAULT_WEBVH_RECORD, DID_WEBVH_ACCEPT, isDidWebvh, resolveDidWebvhForVerifier, type DidLogFetcher, type VersionRecord } from './did-webvh';
+import { resolveDidWebDocument } from './did-resolve';
 import {
-  CRYPTOSUITE_ID,
-  ed25519PublicKeyFromRaw,
-  ed25519RawPublicKey,
-  isStrictEd25519PublicKeyObject,
-  PROOF_TYPE,
-  verifyProof,
-} from './data-integrity';
-import {
-  HYBRID_CRYPTOSUITE_ID,
-  hybridVerificationMethodPair,
-  MLDSA44_CRYPTOSUITE_ID,
-  MLDSA44_LEGACY_CRYPTOSUITE_ID,
-  verifyDualProof,
-  verifyHybridProof,
-} from './data-integrity-hybrid';
-import {
-  ed25519KeyFromDidKey,
-  ed25519KeyFromDocument,
-  mldsa44KeyFromDocument,
-  publishesMlDsa44Key,
-  resolveDidWebDocument,
-} from './did-resolve';
-import {
-  DEFAULT_WEBVH_RECORD,
-  DID_WEBVH_ACCEPT,
-  isDidWebvh,
-  resolveDidWebvhForVerifier,
-  type DidLogFetcher,
-  type VersionRecord,
-} from './did-webvh';
-import { decode as decodeMultikey } from './multikey';
-import { nestingTooDeep, pyPrefix } from './pycompat';
-import { MemoryReplayStore, replayExpiryMs, replayKey, type ReplayStore } from './replay';
+  decode as decodeMultikey,
+  encodeEd25519Public,
+  encodeMLDSA44Public,
+  encodeSLHDSA128Public,
+} from './multikey';
+import { nestingTooDeep } from './pycompat';
+import { MemoryReplayStore, type ReplayStore } from './replay';
 import type { JsonFetcher } from './safe-fetch';
 import { MAX_JSON_DEPTH, safeFetchBytes, safeFetchJson, DEFAULT_FETCH_MAX_BYTES } from './safe-fetch';
-import { checkCredentialStatus, MAX_STATUS_LIST_BYTES, type StatusKeyResolver } from './status-list';
-import {
-  checkClockSkew,
-  isProtocolTime,
-  ProtocolTimeError,
-  resolveNowNs,
-  tryParseProtocolTimeNs,
-  windowState,
-} from './timefmt';
+import { MAX_STATUS_LIST_BYTES } from './status-list';
+import { checkClockSkew, resolveNowNs } from './timefmt';
 import { normalizeRoot } from './trusted-roots';
+import {
+  ATTR_ACTION,
+  ATTR_CREDENTIAL_ID,
+  ATTR_DID,
+  ATTR_PROOF,
+  observe,
+  proofSuite,
+  showableAction,
+  telemetryEnabled,
+} from './telemetry';
 import type { CredentialPassport, CredentialVerificationResult, JWKKey, VerifierConfig } from './types';
 import type { DelegationLink, Intent, VouchCredential } from './vc';
 
@@ -129,17 +104,7 @@ export function untrustedRootReason(root: unknown, rootsGiven: boolean): string 
     : template;
 }
 
-/** The issuer the chain's first link names, when it names one. */
-function chainRoot(chain: unknown[]): unknown {
-  const first = chain.length ? chain[0] : null;
-  return first && typeof first === 'object' && !Array.isArray(first)
-    ? (first as Record<string, unknown>).issuer
-    : undefined;
-}
 export const REASON_BUDGET = 'verifier_budget_exceeded';
-
-const MLDSA_SUITES = [MLDSA44_CRYPTOSUITE_ID, MLDSA44_LEGACY_CRYPTOSUITE_ID];
-
 /**
  * The refusal when the caller pins the issuer's public key, the credential
  * carries a post-quantum proof, and no ML-DSA-44 key was given.
@@ -158,6 +123,16 @@ export interface VerifyOptions {
     did: string
   ) => Uint8Array | string | null | undefined | Promise<Uint8Array | string | null | undefined>;
   /**
+   * Resolves the SLH-DSA-SHA2-128s key (32 bytes or a Multikey) of the issuer
+   * or of a delegation grant issuer, as `mldsa44KeyResolver` does for
+   * ML-DSA-44. Its key checks an `slhdsa128-jcs-2024` proof the credential
+   * carries. To require that proof of the issuer, pass `slhdsa128PublicKey`
+   * or name the suite in `requireSuites`.
+   */
+  slhdsa128KeyResolver?: (
+    did: string
+  ) => Uint8Array | string | null | undefined | Promise<Uint8Array | string | null | undefined>;
+  /**
    * The trusted starting points of a delegation chain: a list of DIDs (a bare
    * domain means its did:web, so `yourcompany.com` is
    * `did:web:yourcompany.com`; a did:webvh root is always the exact DID), or a
@@ -173,8 +148,21 @@ export interface VerifyOptions {
    * Needed to verify a post-quantum proof; supplying it also requires one.
    */
   mldsa44PublicKey?: Uint8Array | string;
+  /**
+   * The issuer's SLH-DSA-SHA2-128s public key (raw 32 bytes or a Multikey
+   * string). Needed to verify an SLH-DSA proof when the issuer's DID document
+   * does not publish it; supplying it also requires that proof.
+   */
+  slhdsa128PublicKey?: Uint8Array | string;
   /** Require the post-quantum proof on the credential and on every delegation grant. */
   requirePostQuantum?: boolean;
+  /**
+   * Cryptosuite names the credential's proofs must include, from
+   * `eddsa-jcs-2022`, `mldsa44-jcs-2024` and `slhdsa128-jcs-2024`. A
+   * credential without one of them is refused. The Ed25519 proof is always
+   * required.
+   */
+  requireSuites?: string[];
   /** When given, intent.resource must equal it. */
   expectedResource?: string;
   /** Fetch did:web DID documents and did:webvh logs for keys (default true). */
@@ -228,6 +216,22 @@ export interface VerifyOptions {
    * 10 second deadline.
    */
   maxFetchMs?: number;
+  /**
+   * A did:key issuer is accepted only when the caller pinned or listed it:
+   * its key was handed over, `keyResolver` or a trusted key names it, it is
+   * one of the trusted roots, or its delegation chain starts at one. Naming
+   * trusted roots does not lift the rule for anyone else. Anyone can make a
+   * did:key, so this is on by default. A host that decides issuer trust
+   * itself (the guard) turns it off with `false`.
+   */
+  requirePinnedDidKey?: boolean;
+  /**
+   * With trusted roots named, refuse a credential that carries no delegation
+   * chain unless a root issued it (default true), so leaving the chain off
+   * never steps outside a grant. A host that applies its own chain rule (the
+   * guard) turns it off.
+   */
+  chainRequiredOutsideRoots?: boolean;
 }
 
 /** Default longest validity window accepted with a replay store: 12 hours. */
@@ -274,7 +278,45 @@ export function chooseReplayStore(given: unknown, fallback: ReplayStore = MODULE
 }
 
 /** The refusal from {@link rememberOnce} when a credential's validity window cannot be read. */
+
+/** The refusal from {@link rememberOnce} when a credential's validity window cannot be read. */
 export const REASON_WINDOW_MALFORMED = 'validity window is malformed';
+
+/** What a host keeps in its replay store for a credential (the core's answer). */
+interface ReplayIdentity {
+  key: string;
+  /** Seconds since the epoch until which the key is kept. */
+  expiresAt: number;
+  /** False for a credential valid longer than the replay window: never tracked. */
+  singleUse: boolean;
+}
+
+/** The replay key and keep-until of a credential, from the core. */
+export function replayIdentity(
+  credential: Record<string, unknown>,
+  nowNs: bigint,
+  clockSkew: number,
+  maxReplayWindowSeconds: number = DEFAULT_MAX_REPLAY_WINDOW_SECONDS
+): ReplayIdentity {
+  return coreJson<ReplayIdentity>(core().replayIdentity, {
+    credential,
+    now: nsToProtocolTime(nowNs),
+    clockSkewSeconds: clockSkew,
+    maxReplayWindowSeconds,
+  });
+}
+
+/** Mark a key in a store: null when it was the first use, else the refusal. */
+async function markOnce(store: ReplayStore, replay: ReplayIdentity, nowMs: number): Promise<string | null> {
+  if (!replay.singleUse) return null;
+  let first: boolean;
+  try {
+    first = await store.checkAndMark(replay.key, Math.floor(replay.expiresAt * 1000) + 1, nowMs);
+  } catch {
+    return 'the replay store could not answer';
+  }
+  return first ? null : REASON_REPLAYED;
+}
 
 /**
  * Mark a credential that has passed every other check as used, for flows that
@@ -288,38 +330,35 @@ export async function rememberOnce(
   issuer: string,
   clockSkew: number
 ): Promise<string | null> {
-  const from = tryParseProtocolTimeNs(credential.validFrom);
-  const until = tryParseProtocolTimeNs(credential.validUntil);
-  if (from === null || until === null) return REASON_WINDOW_MALFORMED;
-  if (until - from > BigInt(DEFAULT_MAX_REPLAY_WINDOW_SECONDS) * 1_000_000_000n) return null;
-  let first: boolean;
+  void issuer; // the core reads the issuer from the credential itself
+  let replay: ReplayIdentity;
   try {
-    first = await store.checkAndMark(
-      replayKey(issuer, parentProofBinding(credential)),
-      replayExpiryMs(credential.validUntil as string, clockSkew),
-      Date.now()
-    );
+    replay = replayIdentity(credential, BigInt(Date.now()) * 1_000_000n, clockSkew);
   } catch {
-    return 'the replay store could not answer';
+    return REASON_WINDOW_MALFORMED;
   }
-  return first ? null : REASON_REPLAYED;
+  return markOnce(store, replay, Date.now());
 }
 
 function refuse(error: string): CredentialVerificationResult {
   return { isValid: false, passport: null, error };
 }
 
+/**
+ * A time in nanoseconds since the epoch as a protocol time with nine
+ * fraction digits (the core reads it to the microsecond, as the reference
+ * does).
+ */
+function nsToProtocolTime(ns: bigint): string {
+  const second = ns >= 0n ? ns / 1_000_000_000n : -((-ns + 999_999_999n) / 1_000_000_000n);
+  const fraction = ns - second * 1_000_000_000n;
+  const whole = new Date(Number(second) * 1000).toISOString().slice(0, 19);
+  return `${whole}.${fraction.toString().padStart(9, '0')}Z`;
+}
+
 // ---------------------------------------------------------------------------
 // Keys
 // ---------------------------------------------------------------------------
-
-interface Keys {
-  ed25519: crypto.KeyObject | null;
-  mldsa44: Uint8Array | null;
-  publishesMlDsa44: boolean;
-  /** Set when a key the caller supplied cannot be used: refuse, never fall back. */
-  problem?: string;
-}
 
 /** One total deadline for every fetch a verification makes. */
 class FetchBudget {
@@ -376,43 +415,6 @@ class FetchBudget {
 }
 
 /**
- * True for the methods whose keys come from a fetched DID document: did:web
- * and did:webvh. Each prefix keeps its trailing colon, so a did:webvh DID never
- * takes the did:web path.
- */
-function hasDidDocument(did: string): boolean {
-  return did.startsWith('did:web:') || isDidWebvh(did);
-}
-
-function sameEd25519Key(a: crypto.KeyObject, b: crypto.KeyObject): boolean {
-  const x = ed25519RawPublicKey(a);
-  const y = ed25519RawPublicKey(b);
-  return !!x && !!y && Buffer.from(x).equals(Buffer.from(y));
-}
-
-/**
- * A key the caller supplied for `did`, checked: it must be usable, and for a
- * did:key it must be the key the DID encodes.
- */
-function checkSuppliedKey(did: string, supplied: PublicKeyInput): { key: crypto.KeyObject | null; problem?: string } {
-  // A key the caller named for this DID is the only one used for it, even when
-  // it turns out to be unusable or is not the key a did:key encodes: then
-  // there is no key (no fallback to the DID itself).
-  const key = coerceEd25519PublicKey(supplied);
-  if (!key) return { key: null, problem: REASON_NO_KEY };
-  if (did.startsWith('did:key:')) {
-    let own: crypto.KeyObject;
-    try {
-      own = ed25519KeyFromDidKey(did);
-    } catch {
-      return { key: null, problem: REASON_NO_KEY };
-    }
-    if (!sameEd25519Key(key, own)) return { key: null, problem: REASON_NO_KEY };
-  }
-  return { key };
-}
-
-/**
  * The did:webvh version record one verification uses: the process-wide
  * {@link DEFAULT_WEBVH_RECORD} for undefined, null or true, no record for
  * false, else the caller's own (anything with `get` and `put`).
@@ -463,6 +465,50 @@ interface WebvhSettings {
  * spent, a DID that still needs fetching has no key. A did:webvh log is
  * checked against the settings' version record and fetched with the caller's
  * fetcher when one is given.
+/**
+ * True for the methods whose keys come from a fetched DID document: did:web
+ * and did:webvh. Each prefix keeps its trailing colon, so a did:webvh DID never
+ * takes the did:web path.
+ */
+function hasDidDocument(did: string): boolean {
+  return did.startsWith('did:web:') || isDidWebvh(did);
+}
+
+/** A key the caller supplied, as the core reads keys: a Multikey, or "unusable". */
+const UNUSABLE_KEY = 'unusable';
+
+function keyText(supplied: PublicKeyInput): unknown {
+  // A Multikey or a JWK (object or text) goes to the core as it is, which
+  // reads it as the reference does; a key object goes as its Multikey.
+  if (typeof supplied === 'string') return supplied;
+  if (supplied instanceof crypto.KeyObject) {
+    const key = coerceEd25519PublicKey(supplied);
+    const raw = key ? ed25519RawPublicKey(key) : null;
+    return raw ? encodeEd25519Public(raw) : UNUSABLE_KEY;
+  }
+  return supplied && typeof supplied === 'object' ? supplied : UNUSABLE_KEY;
+}
+
+function slhdsaText(key: Uint8Array | string): string {
+  if (key instanceof Uint8Array) return key.length === 32 ? encodeSLHDSA128Public(key) : UNUSABLE_KEY;
+  return typeof key === 'string' ? key : UNUSABLE_KEY;
+}
+
+function mldsaText(key: Uint8Array | string): string {
+  if (key instanceof Uint8Array) return key.length === 1312 ? encodeMLDSA44Public(key) : UNUSABLE_KEY;
+  return typeof key === 'string' ? key : UNUSABLE_KEY;
+}
+
+/**
+ * Gathers what the core needs to know a signer's keys: the caller's trusted
+ * keys, then the caller's resolver, then (for did:web and did:webvh) the DID
+ * document or the latest state of the verified log. A did:key needs nothing:
+ * the core reads its key from the DID.
+ *
+ * Fetching DID documents shares the verification's time budget: once it is
+ * spent, a DID that still needs fetching has no key. A did:webvh log is
+ * checked against the settings' version record and fetched with the caller's
+ * fetcher when one is given.
  */
 class KeySource {
   readonly trusted: Map<string, PublicKeyInput>;
@@ -474,10 +520,11 @@ class KeySource {
     trusted: Map<string, PublicKeyInput> | null,
     private readonly resolver: VerifyOptions['keyResolver'],
     private readonly mlResolver: VerifyOptions['mldsa44KeyResolver'],
-    private readonly allowResolution: boolean,
+    readonly allowResolution: boolean,
     fetchDidDocument: JsonFetcher | undefined,
     private readonly budget: FetchBudget,
-    private readonly webvh: WebvhSettings
+    private readonly webvh: WebvhSettings,
+    private readonly slhResolver?: VerifyOptions['slhdsa128KeyResolver']
   ) {
     this.trusted = new Map(trusted ?? []);
     this.fetchDoc = budget.wrap(fetchDidDocument, DEFAULT_FETCH_MAX_BYTES);
@@ -501,7 +548,7 @@ class KeySource {
    * DID's verified log (a deactivated DID has none). Null when it cannot be
    * found or is refused, or when the fetch time is spent.
    */
-  private document(did: string): Promise<Obj | null> {
+  document(did: string): Promise<Obj | null> {
     let doc = this.documents.get(did);
     if (!doc) {
       const remaining = this.budget.remaining();
@@ -514,73 +561,83 @@ class KeySource {
             keep: this.webvh.fetchLog === undefined,
           }).then((resolution) => resolution.document)
         : resolveDidWebDocument(did, this.fetchDoc);
-      doc = found.catch(() => null);
+      doc = found.then((d) => (d && (d as Obj).id === did ? (d as Obj) : null)).catch(() => null);
       this.documents.set(did, doc);
     }
     return doc;
   }
 
   /**
-   * The signer's keys: a key pinned in the trusted map, else the resolver's
-   * answer, else the DID itself. A key the caller supplied that cannot be used,
-   * or that is not the key a did:key encodes, is a refusal (`problem`), never
-   * a reason to look elsewhere.
+   * The keys the caller supplied for these DIDs (`{did: Multikey or
+   * "unusable"}`): the trusted map first, else the resolver's answer. A DID
+   * with no answer is left out, so the core looks at the DID itself.
    */
-  async keys(did: string, edVm: string | null, mlVm: string | null): Promise<Keys> {
-    const found: Keys = { ed25519: null, mldsa44: null, publishesMlDsa44: false };
-    let supplied: PublicKeyInput | null | undefined;
-    if (this.trusted.has(did)) {
-      supplied = this.trusted.get(did);
-    } else if (this.resolver) {
-      try {
-        supplied = await this.resolver(did);
-      } catch {
-        supplied = null;
+  async supplied(dids: string[]): Promise<Record<string, unknown>> {
+    const out: Record<string, unknown> = {};
+    for (const did of new Set(dids)) {
+      let given: PublicKeyInput | null | undefined;
+      if (this.trusted.has(did)) {
+        given = this.trusted.get(did);
+      } else if (this.resolver) {
+        try {
+          given = await this.resolver(did);
+        } catch {
+          given = null;
+        }
       }
+      if (given !== null && given !== undefined) out[did] = keyText(given);
     }
-    if (this.mlResolver) {
+    return out;
+  }
+
+  /** The ML-DSA-44 keys the caller's resolver gives for these DIDs. */
+  async mldsa44(dids: string[]): Promise<Record<string, string>> {
+    const out: Record<string, string> = {};
+    if (!this.mlResolver) return out;
+    for (const did of new Set(dids)) {
       let ml: Uint8Array | string | null | undefined = null;
       try {
         ml = await this.mlResolver(did);
       } catch {
-        ml = null;
+        // A lookup that failed refuses: the requirement stands with no
+        // usable key, never dropped.
+        out[did] = UNUSABLE_KEY;
+        continue;
       }
-      if (ml !== null && ml !== undefined) found.mldsa44 = coerceMLDSA44PublicKey(ml);
+      if (ml !== null && ml !== undefined) out[did] = mldsaText(ml);
     }
-    if (supplied !== null && supplied !== undefined) {
-      const checked = checkSuppliedKey(did, supplied);
-      if (checked.problem) found.problem = checked.problem;
-      found.ed25519 = checked.key;
-      return found;
-    }
-    if (did.startsWith('did:key:')) {
+    return out;
+  }
+
+  /** The SLH-DSA keys the caller's resolver gives for these DIDs. */
+  async slhdsa128(dids: string[]): Promise<Record<string, string>> {
+    const out: Record<string, string> = {};
+    if (!this.slhResolver) return out;
+    for (const did of new Set(dids)) {
+      let slh: Uint8Array | string | null | undefined = null;
       try {
-        found.ed25519 = ed25519KeyFromDidKey(did);
+        slh = await this.slhResolver(did);
       } catch {
-        found.ed25519 = null;
+        // A lookup that failed refuses: the requirement stands with no
+        // usable key, never dropped.
+        out[did] = UNUSABLE_KEY;
+        continue;
       }
-      return found;
+      if (slh !== null && slh !== undefined) out[did] = slhdsaText(slh);
     }
-    if (hasDidDocument(did) && this.allowResolution) {
+    return out;
+  }
+
+  /** The documents of the DIDs the core asked for, that were found. */
+  async fetchDocuments(dids: string[], known: Record<string, unknown>): Promise<Record<string, Obj>> {
+    const out: Record<string, Obj> = {};
+    if (!this.allowResolution) return out;
+    for (const did of dids) {
+      if (did in known || !hasDidDocument(did)) continue;
       const doc = await this.document(did);
-      if (!doc || doc.id !== did) return found;
-      found.publishesMlDsa44 = publishesMlDsa44Key(doc, did);
-      if (edVm !== null) {
-        try {
-          found.ed25519 = ed25519KeyFromDocument(doc, did, edVm);
-        } catch {
-          found.ed25519 = null;
-        }
-      }
-      if (mlVm !== null && found.mldsa44 === null) {
-        try {
-          found.mldsa44 = mldsa44KeyFromDocument(doc, did, mlVm);
-        } catch {
-          found.mldsa44 = null;
-        }
-      }
+      if (doc) out[did] = doc;
     }
-    return found;
+    return out;
   }
 }
 
@@ -646,156 +703,9 @@ function coerceEd25519PublicKey(publicKey: PublicKeyInput): crypto.KeyObject | n
 // Reading a credential's shape
 // ---------------------------------------------------------------------------
 
-interface Proofs {
-  kind: 'single' | 'composite' | 'set';
-  eddsa?: Obj;
-  mldsa?: Obj;
-  composite?: Obj;
-}
-
-function edVm(p: Proofs): string | null {
-  const proof = p.eddsa ?? p.composite;
-  return proof && typeof proof.verificationMethod === 'string' ? proof.verificationMethod : null;
-}
-
-function mlVm(p: Proofs): string | null {
-  if (p.mldsa) return typeof p.mldsa.verificationMethod === 'string' ? p.mldsa.verificationMethod : null;
-  if (p.composite) return hybridVerificationMethodPair(p.composite.verificationMethod as string).mldsa44;
-  return null;
-}
-
-function replayProofValue(p: Proofs): string {
-  const proof = p.eddsa ?? p.composite;
-  return proof ? (proof.proofValue as string) : '';
-}
-
-/** The issuer DID: a string, or the `id` of an issuer object. */
-function issuerDid(credential: Obj): string | null {
-  let issuer = credential.issuer;
-  const o = asObj(issuer);
-  if (o) issuer = o.id;
-  return typeof issuer === 'string' && issuer.startsWith('did:') && issuer.length > 4 ? issuer : null;
-}
-
-function proofProblem(proof: unknown, issuer: string, nowNs: bigint, skew: number): string | null {
-  const p = asObj(proof);
-  if (!p) return 'a proof is not an object';
-  if (p.type !== PROOF_TYPE) return 'a proof is not a DataIntegrityProof';
-  const suite = p.cryptosuite;
-  if (suite !== CRYPTOSUITE_ID && suite !== HYBRID_CRYPTOSUITE_ID && !MLDSA_SUITES.includes(suite as string)) {
-    return 'a proof uses an unsupported cryptosuite';
-  }
-  if (p.proofPurpose !== 'assertionMethod') return "a proof's purpose is not assertionMethod";
-  const vm = p.verificationMethod;
-  if (typeof vm !== 'string' || vm.split('#')[0] !== issuer) {
-    return "a proof's verificationMethod does not belong to the issuer";
-  }
-  if (typeof p.proofValue !== 'string' || !p.proofValue) return 'a proof has no proofValue';
-  // created must be a protocol time; expires, when present, must not have
-  // passed (the credential's own window decides everything else).
-  if (Object.prototype.hasOwnProperty.call(p, 'created') && !isProtocolTime(p.created)) {
-    return "a proof's created is not a valid time";
-  }
-  if (Object.prototype.hasOwnProperty.call(p, 'expires')) {
-    if (p.expires === null) return "a proof's expires is not a valid time";
-    let state: string;
-    try {
-      state = windowState(nowNs, null, p.expires, skew);
-    } catch {
-      return "a proof's expires is not a valid time";
-    }
-    if (state !== 'ok') return 'a proof expired';
-  }
-  return null;
-}
-
-function readProofs(cred: Obj, issuer: string, nowNs: bigint, skew: number): Proofs | string {
-  const raw = cred.proof;
-  const single = asObj(raw);
-  if (single) {
-    const problem = proofProblem(single, issuer, nowNs, skew);
-    if (problem) return problem;
-    if (single.cryptosuite === CRYPTOSUITE_ID) return { kind: 'single', eddsa: single };
-    if (single.cryptosuite === HYBRID_CRYPTOSUITE_ID) return { kind: 'composite', composite: single };
-    return 'an ML-DSA-44 proof needs its eddsa-jcs-2022 partner in a proof set';
-  }
-  if (Array.isArray(raw)) {
-    for (const proof of raw) {
-      const problem = proofProblem(proof, issuer, nowNs, skew);
-      if (problem) return problem;
-    }
-    const suites = (raw as Obj[])
-      .map((p) => (MLDSA_SUITES.includes(p.cryptosuite as string) ? 'mldsa' : String(p.cryptosuite)))
-      .sort();
-    if (suites.length !== 2 || suites[0] !== CRYPTOSUITE_ID || suites[1] !== 'mldsa') {
-      return 'a proof set must be one eddsa-jcs-2022 proof and one mldsa44-jcs-2024 proof';
-    }
-    const eddsa = (raw as Obj[]).find((p) => p.cryptosuite === CRYPTOSUITE_ID)!;
-    const mldsa = (raw as Obj[]).find((p) => MLDSA_SUITES.includes(p.cryptosuite as string))!;
-    return { kind: 'set', eddsa, mldsa };
-  }
-  return 'the credential has no proof';
-}
-
-/**
- * The first rule of a Vouch Credential's shape that `cred` breaks.
- *
- * The last rule is the credential's own binding fields
- * (`bindingFieldsProblem`): a `parentGrantDigest` that is not a string, a
- * `delegationChain` that is not a list, or a digest together with a non-empty
- * `delegationChain` is `malformed_delegation`. A sub-grant with a string digest
- * and no chain passes; its digest is in the passport (`parentGrantDigest`).
- */
-function structureProblem(
-  cred: Obj,
-  nowNs: bigint,
-  skew: number,
-  expectedResource: string | undefined
-): string | null {
-  const context = cred['@context'];
-  if (!Array.isArray(context) || context.length === 0 || context[0] !== VC_CONTEXT_V2) {
-    return "the credential's @context does not start with the VC 2.0 context";
-  }
-  const types = cred.type;
-  if (!Array.isArray(types) || !REQUIRED_TYPES.every((t) => types.includes(t))) {
-    return "the credential's type must include VerifiableCredential and VouchCredential";
-  }
-  if (issuerDid(cred) === null) return "the credential's issuer is not a DID";
-  const subject = asObj(cred.credentialSubject);
-  if (!subject) return 'credentialSubject is not an object';
-  if (!SUPPORTED_VOUCH_VERSIONS.includes(subject.vouchVersion as string)) {
-    return 'credentialSubject.vouchVersion is missing or not supported';
-  }
-  const intent = asObj(subject.intent);
-  if (!intent) return 'credentialSubject.intent is not an object';
-  const resource = intent.resource;
-  // A non-empty string naming the resource; relative names such as
-  // "reports/q3.txt" are fine.
-  if (typeof resource !== 'string' || resource.length === 0) {
-    return 'intent.resource is missing or is not a non-empty string';
-  }
-  if (expectedResource !== undefined && resource !== expectedResource) {
-    return 'intent.resource is not the expected resource';
-  }
-  // Both bounds are required: a null bound would read as an open window.
-  if (cred.validFrom === undefined || cred.validFrom === null || cred.validUntil === undefined || cred.validUntil === null) {
-    return 'the credential has no validity window';
-  }
-  let state: string;
-  try {
-    state = windowState(nowNs, cred.validFrom, cred.validUntil, skew);
-  } catch {
-    return "the credential's validity window is not valid times";
-  }
-  if (state === 'inverted') return "the credential's validity window ends before it starts";
-  if (state === 'expired') return 'the credential expired';
-  if (state === 'not_yet_valid') return 'the credential is not yet valid';
-  // The credential's own binding fields: a present delegationChain is a list
-  // and a present parentGrantDigest is a string (null, {}, "", 0 or false is
-  // malformed, never absent, D29), and a credential never carries a digest
-  // together with a non-empty delegationChain.
-  return bindingFieldsProblem(subject);
-}
+// ---------------------------------------------------------------------------
+// Reading a credential
+// ---------------------------------------------------------------------------
 
 function parseCredential(credential: unknown): Obj | null {
   if (typeof credential === 'string') {
@@ -809,10 +719,31 @@ function parseCredential(credential: unknown): Obj | null {
   return asObj(credential);
 }
 
-function chainOf(cred: Obj): unknown[] | null {
+/**
+ * The credential when it is plain JSON (what the core reads, and what has a
+ * JCS form to sign): null when it holds a number that is not finite, text
+ * that is not valid Unicode, a value JSON cannot carry, or nests too deeply.
+ */
+function plainJson(cred: Obj): Obj | null {
+  try {
+    if (nestingTooDeep(toJsonText(cred), MAX_JSON_DEPTH)) return null;
+    return cred;
+  } catch {
+    return null;
+  }
+}
+
+function chainLinks(cred: Obj): Obj[] {
   const subject = asObj(cred.credentialSubject);
   const chain = subject ? subject.delegationChain : undefined;
-  return Array.isArray(chain) && chain.length > 0 ? chain : null;
+  return Array.isArray(chain) ? (chain.map(asObj).filter((l) => l !== null) as Obj[]) : [];
+}
+
+function issuerDid(credential: Obj): string | null {
+  let issuer = credential.issuer;
+  const o = asObj(issuer);
+  if (o) issuer = o.id;
+  return typeof issuer === 'string' && issuer.startsWith('did:') && issuer.length > 4 ? issuer : null;
 }
 
 /**
@@ -822,9 +753,11 @@ function chainOf(cred: Obj): unknown[] | null {
  * @throws TypeError the value is not a map or a list of strings.
  * @throws TrustedRootError an entry is not a DID or a domain name.
  */
-function normalizeTrustedRoots(
+function resolveRoots(
   roots: VerifyOptions['trustedRoots'] | string | undefined | null
 ): [Map<string, PublicKeyInput>, string[] | null] {
+  // Only the roots the caller names count: a verifier never reads the
+  // environment or a personal list.
   if (roots === undefined || roots === null) return [new Map(), null];
   if (typeof roots === 'string') return [new Map(), [normalizeRoot(roots)]];
   if (Array.isArray(roots)) {
@@ -843,14 +776,6 @@ function normalizeTrustedRoots(
   throw new TypeError('trustedRoots must be a {did: key} map or a list of DIDs');
 }
 
-/** The caller's trusted roots. */
-function resolveRoots(roots: VerifyOptions['trustedRoots']): [Map<string, PublicKeyInput>, string[] | null] {
-  const [keys, dids] = normalizeTrustedRoots(roots);
-  // Only the roots the caller names count: a verifier never reads the
-  // environment or a personal list.
-  return [keys, dids];
-}
-
 // ---------------------------------------------------------------------------
 // The verifier
 // ---------------------------------------------------------------------------
@@ -862,6 +787,21 @@ export interface StructureOnlyOptions {
   expectedResource?: string;
 }
 
+/**
+ * Checks credentials: the signature, the time window, the delegation chain, revocation status and replay.
+ *
+ * @example
+ * ```ts
+ * import { Agent, Verifier } from '@vouch-protocol-official/sdk';
+ *
+ * const agent = await Agent.create(undefined, { persist: false });
+ * const credential = await agent.sign({
+ *   intent: { action: 'read', target: 'reports-api', resource: 'reports/q3' },
+ * });
+ * const result = await Verifier.verify(credential, agent.publicKeyJwk);
+ * console.log(result.isValid, result.passport?.iss === agent.did); // true true
+ * ```
+ */
 export class Verifier {
   private trustedRootsRaw: Map<string, crypto.KeyObject>;
   private clockSkew: number;
@@ -927,11 +867,12 @@ export class Verifier {
     if (!cred) return refuse('the credential is not a JSON object');
     let problem: string | null;
     try {
-      problem = structureProblem(cred, nowNs, skew, opts.expectedResource);
-      if (problem === null) {
-        const proofs = readProofs(cred, issuerDid(cred) ?? '', nowNs, skew);
-        problem = typeof proofs === 'string' ? proofs : null;
-      }
+      problem = coreJson<{ problem: string | null }>(core().checkStructureOnly, {
+        credential: cred,
+        now: nsToProtocolTime(nowNs),
+        clockSkewSeconds: skew,
+        expectedResource: opts.expectedResource,
+      }).problem;
     } catch {
       problem = 'the credential is malformed';
     }
@@ -956,8 +897,7 @@ export class Verifier {
    *      For a chained credential this happens only after the whole chain has
    *      verified.
    *   5. Verify the proof. A proof set (eddsa-jcs-2022 plus mldsa44-jcs-2024)
-   *      needs both to verify; so does the earlier composite
-   *      `hybrid-eddsa-mldsa44-jcs-2026` proof. When the caller supplies an
+   *      needs both to verify. When the caller supplies an
    *      ML-DSA-44 key or sets `requirePostQuantum`, or the issuer's DID
    *      document publishes an ML-DSA-44 key, a classical proof alone is
    *      refused.
@@ -995,7 +935,8 @@ export class Verifier {
         options.allowDidResolution ?? true,
         options.fetchDidDocument,
         budget,
-        webvh
+        webvh,
+        options.slhdsa128KeyResolver
       ),
       budget,
       replayStore: chooseReplayStore(options.replayStore, MODULE_REPLAY_STORE),
@@ -1036,7 +977,8 @@ export class Verifier {
         options.allowDidResolution ?? true,
         options.fetchDidDocument,
         budget,
-        webvh
+        webvh,
+        options.slhdsa128KeyResolver
       ),
       budget,
       replayStore: chooseReplayStore(options.replayStore, this.replayStore),
@@ -1058,37 +1000,134 @@ interface VerifyContext {
   skew: number;
 }
 
-/**
- * The chain checks that need no key: every link names an issuer and a subject,
- * each link's issuer is the previous link's subject, the last link's subject
- * is the credential's issuer, the first link's issuer is a trusted root, and,
- * when every link carries its grant as an object, every grant is bound to the
- * grant before it (`chainBindingProblem`). Run before any key is resolved or
- * any document fetched, so a chain from an untrusted start, or one put
- * together from other chains, never makes the verifier fetch anything.
- */
-function chainPrefilter(chain: unknown[], leafIssuer: string | null, rootDids: string[]): string | null {
-  const links: Obj[] = [];
-  for (const raw of chain) {
-    const link = asObj(raw);
-    if (!link || typeof link.issuer !== 'string' || typeof link.subject !== 'string') return 'malformed_delegation';
-    links.push(link);
-  }
-  for (let i = 1; i < links.length; i++) {
-    if (links[i - 1].subject !== links[i].issuer) return 'delegation_subject_issuer_mismatch';
-  }
-  if (links[links.length - 1].subject !== leafIssuer) return 'delegation_subject_issuer_mismatch';
-  if (!rootDids.includes(links[0].issuer as string)) return 'untrusted_principal';
-  // A link without its grant is left to the per-link checks, which report it
-  // as delegation_link_unsigned.
-  if (links.every((link) => asObj(link.parentCredential) !== null)) return chainBindingProblem(links);
+/** The core's verdict (see `decide_json` in core/vouch-core/src/decision.rs). */
+interface CoreDecision {
+  valid: boolean;
+  reason: string | null;
+  passport: Obj | null;
+  replay: ReplayIdentity | null;
+  issuerKey: string | null;
+}
+
+interface CorePlan {
+  refusal: string | null;
+  dids: string[];
+  statusLists: string[];
+  truncated: boolean;
+}
+
+/** A core error that is a verdict, not a caller mistake. */
+function errorVerdict(error: unknown): string | null {
+  const message = coreMessage(error);
+  if (message.includes('missing_mldsa44_key')) return MISSING_MLDSA_KEY;
+  if (message.startsWith('json:')) return 'the credential is malformed (Error)';
   return null;
 }
 
+/**
+ * Ask the core. A post-quantum credential with no ML-DSA-44 key handed over
+ * is a refusal; any other error is the caller's settings.
+ *
+ * @throws TypeError the request's settings are not acceptable.
+ */
+function ask<T>(fn: (request: string) => string, request: Obj): T | string {
+  try {
+    return coreJson<T>(fn, request);
+  } catch (error) {
+    const verdict = errorVerdict(error);
+    if (verdict !== null) return verdict;
+    throw new TypeError(coreMessage(error));
+  }
+}
+
+interface ChainInputs {
+  reason: string | null;
+  /** The core could not read the request (`reason` is then its error verdict). */
+  unreadable: boolean;
+  supplied: Record<string, unknown>;
+  mldsa44Keys: Record<string, string>;
+  slhdsa128Keys: Record<string, string>;
+  documents: Record<string, Obj>;
+}
+
+/**
+ * The keys of a delegation chain's grant issuers, found from the trusted
+ * root down: before a grant issuer's resolver is asked or its DID document
+ * fetched, the core checks every grant above it (`throughLink`), so a DID
+ * that no verified grant named is never looked up. `reason` is the core's
+ * refusal of a grant above, or null when every issuer was looked up (the
+ * whole chain is then still to be checked with these inputs).
+ */
+async function chainInputs(
+  request: Obj,
+  signers: string[],
+  source: KeySource,
+  wantsDocument: (did: string) => boolean
+): Promise<ChainInputs> {
+  const inputs: ChainInputs = {
+    reason: null,
+    unreadable: false,
+    supplied: {},
+    mldsa44Keys: {},
+    slhdsa128Keys: {},
+    documents: {},
+  };
+  const seen = new Set<string>();
+  for (let i = 0; i < signers.length; i++) {
+    const did = signers[i];
+    if (seen.has(did)) continue;
+    if (i > 0) {
+      const probe = ask<{ reason: string | null }>(core().verifyDelegationChainRequest, {
+        ...request,
+        resolvedKeys: inputs.supplied,
+        mldsa44Keys: inputs.mldsa44Keys,
+        slhdsa128Keys: inputs.slhdsa128Keys,
+        documents: inputs.documents,
+        throughLink: i,
+      });
+      if (typeof probe === 'string') return { ...inputs, reason: probe, unreadable: true };
+      if (probe.reason !== null) return { ...inputs, reason: probe.reason };
+    }
+    seen.add(did);
+    Object.assign(inputs.supplied, await source.supplied([did]));
+    Object.assign(inputs.mldsa44Keys, await source.mldsa44([did]));
+    Object.assign(inputs.slhdsa128Keys, await source.slhdsa128([did]));
+    if (wantsDocument(did)) Object.assign(inputs.documents, await source.fetchDocuments([did], inputs.supplied));
+  }
+  return inputs;
+}
+
+/** The refusal for a did:key issuer the caller neither pinned nor listed (the same words in every SDK). */
+export const REASON_UNPINNED_DID_KEY =
+  'the issuer is a did:key that was not pinned or listed: pass its key, or list its DID in the trusted roots';
+
+/**
+ * {@link verifyCredentialCore}, inside a `vouch.verify` span when telemetry is
+ * on: the decision and its fixed reason; the issuer, action, credential id and
+ * proof suite only when valid.
+ */
 async function verifyCredential(credential: unknown, ctx: VerifyContext): Promise<CredentialVerificationResult> {
+  if (!telemetryEnabled()) return verifyCredentialCore(credential, ctx);
+  return observe('vouch.verify', 'verify', {}, async (op) => {
+    const result = await verifyCredentialCore(credential, ctx);
+    op.decision(result.isValid, result.error);
+    const passport = result.isValid ? result.passport : null;
+    if (passport) {
+      op.set(ATTR_DID, passport.iss);
+      op.set(ATTR_ACTION, showableAction(passport.action));
+      op.set(ATTR_CREDENTIAL_ID, passport.credentialId);
+      op.set(ATTR_PROOF, proofSuite(passport.rawCredential));
+    }
+    return result;
+  });
+}
+
+async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Promise<CredentialVerificationResult> {
   const { options, source, nowNs, skew } = ctx;
-  const cred = parseCredential(credential);
-  if (!cred) return refuse('the credential is not a JSON object');
+  const parsed = parseCredential(credential);
+  if (!parsed) return refuse('the credential is not a JSON object');
+  const cred = plainJson(parsed);
+  if (!cred) return refuse('the credential is malformed (Error)');
 
   // Caller configuration is checked first, so a bad setting is an error
   // whatever the credential holds (and whether or not a store is in use).
@@ -1099,222 +1138,158 @@ async function verifyCredential(credential: unknown, ctx: VerifyContext): Promis
   const [rootKeys, rootDids] = resolveRoots(ctx.trustedRoots);
   for (const [did, key] of rootKeys) if (!source.trusted.has(did)) source.trusted.set(did, key);
   await source.pinRoots(rootDids);
-  const requirePq = options.requirePostQuantum === true;
 
-  let issuer: string;
-  let proofs: Proofs;
-  let keys: Keys;
-  let grants: Obj[] = [];
-  try {
-    const problem = structureProblem(cred, nowNs, skew, options.expectedResource);
-    if (problem !== null) return refuse(problem);
-    issuer = issuerDid(cred)!;
-    const read = readProofs(cred, issuer, nowNs, skew);
-    if (typeof read === 'string') return refuse(read);
-    proofs = read;
-
-    const chain = chainOf(cred);
-    if (chain !== null) {
-      try {
-        if (chainBudgetExceeded(chain, { maxDepth: options.maxDepth, maxBytes: MAX_CHAIN_BYTES })) {
-          return refuse(REASON_BUDGET);
-        }
-      } catch {
-        return refuse('malformed_delegation');
-      }
-      if (!rootDids || rootDids.length === 0) return refuse(untrustedRootReason(chainRoot(chain), false));
-      const pre = chainPrefilter(chain, issuer, rootDids);
-      if (pre !== null) {
-        return refuse(pre === 'untrusted_principal' ? untrustedRootReason(chainRoot(chain), true) : pre);
-      }
-    }
-
-    // The delegation chain, from its trusted root down, before the issuer's
-    // own key is looked up: each DID is resolved only after the grant that
-    // names it has verified, so a DID that no trusted party named is never
-    // fetched.
-    if (chain !== null) {
-      const [chainReason, verified] = await checkChain(cred, chain, {
-        source,
-        rootDids: rootDids!,
-        nowNs,
-        skew,
-        requirePostQuantum: requirePq,
-      });
-      if (chainReason !== null) {
-        return refuse(
-          chainReason === 'untrusted_principal' ? untrustedRootReason(chainRoot(chain), true) : chainReason
-        );
-      }
-      grants = verified;
-    }
-
-    // The issuer's keys.
-    if (ctx.explicitKey !== undefined && ctx.explicitKey !== null) {
-      const ed = coerceEd25519PublicKey(ctx.explicitKey);
-      if (!ed) return refuse('the public key given is not a usable Ed25519 key');
-      if (issuer.startsWith('did:key:')) {
-        // The key given must be the one the issuer's did:key encodes.
-        let own: crypto.KeyObject;
-        try {
-          own = ed25519KeyFromDidKey(issuer);
-        } catch {
-          return refuse(REASON_KEY_NOT_DID_KEY);
-        }
-        if (!sameEd25519Key(ed, own)) return refuse(REASON_KEY_NOT_DID_KEY);
-      }
-      keys = { ed25519: ed, mldsa44: null, publishesMlDsa44: false };
-    } else {
-      keys = await source.keys(issuer, edVm(proofs), proofs.kind !== 'single' ? mlVm(proofs) : null);
-      if (keys.problem || !keys.ed25519) return refuse(REASON_NO_KEY);
-    }
-    if (options.mldsa44PublicKey !== undefined) {
-      keys.mldsa44 = coerceMLDSA44PublicKey(options.mldsa44PublicKey);
-      if (!keys.mldsa44) return refuse('the ML-DSA-44 public key given is not a 1312-byte key');
-    }
-
-    const reason = checkProofs(cred, proofs, keys, {
-      postQuantum: requirePq || options.mldsa44PublicKey !== undefined || keys.publishesMlDsa44,
-      explicit: ctx.explicitKey !== undefined && ctx.explicitKey !== null,
-    });
-    if (reason !== null) return refuse(reason);
-  } catch (e) {
-    if (e instanceof ProtocolTimeError) throw e;
-    return refuse(`the credential is malformed (${e instanceof Error ? e.name : 'Error'})`);
-  }
-
-  if (options.checkStatus !== false) {
-    const fetchStatusList = ctx.budget.wrap(options.fetchStatusList, MAX_STATUS_LIST_BYTES);
-    if ('credentialStatus' in cred) {
-      const result = await checkCredentialStatus(cred, {
-        fetchStatusList,
-        keyResolver: statusKeyResolver(issuer, proofs, keys, source),
-        now: options.now,
-        clockSkewSeconds: skew,
-      });
-      if (!result.ok) return refuse(result.reason);
-    }
-    // A delegation grant that carries credentialStatus is checked the same
-    // way: a revoked grant takes every credential under it down with it.
-    for (const grant of grants) {
-      if (!('credentialStatus' in grant)) continue;
-      const grantIssuer = issuerDid(grant)!;
-      const result = await checkCredentialStatus(grant, {
-        fetchStatusList,
-        keyResolver: async (did: string, vm: string) => {
-          if (did !== grantIssuer) return null;
-          const found = await source.keys(did, vm, vm);
-          return found.ed25519 ?? found.mldsa44;
-        },
-        now: options.now,
-        clockSkewSeconds: skew,
-      });
-      // A grant's status has its own reason: delegation_revoked,
-      // delegation_suspended or delegation_status_unavailable.
-      if (!result.ok) return refuse(`delegation_${result.reason}`);
-    }
-  }
-
-  if (ctx.replayStore) {
-    // Single use is for short-lived credentials (at most the replay window,
-    // 12 hours by default), which covers every action credential. A longer
-    // window (a badge, a certificate) is meant to be shown many times, so it
-    // is not tracked, and no entry is ever kept longer than the window.
-    const maxWindow = options.maxReplayWindowSeconds ?? DEFAULT_MAX_REPLAY_WINDOW_SECONDS;
-    const span = resolveNowNs(cred.validUntil as string) - resolveNowNs(cred.validFrom as string);
-    if (span > BigInt(maxWindow) * 1_000_000_000n) return { isValid: true, passport: buildPassport(cred, grants) };
-    let firstUse: boolean;
-    try {
-      firstUse = await ctx.replayStore.checkAndMark(
-        replayKey(issuer, replayProofValue(proofs)),
-        replayExpiryMs(cred.validUntil as string, skew),
-        Number(nowNs / 1_000_000n)
-      );
-    } catch {
-      return refuse('the replay store could not answer');
-    }
-    if (!firstUse) return refuse(REASON_REPLAYED);
-  }
-
-  return { isValid: true, passport: buildPassport(cred, grants) };
-}
-
-/** Null when the credential's proof (or both proofs) verify. */
-function checkProofs(
-  cred: Obj,
-  proofs: Proofs,
-  keys: Keys,
-  opts: { postQuantum: boolean; explicit: boolean }
-): string | null {
-  const ed = keys.ed25519!;
-  if (proofs.kind === 'single') {
-    if (opts.postQuantum) return 'a post-quantum proof is required';
-    const single: Obj = { ...cred, proof: proofs.eddsa };
-    return verifyProof(single, ed) ? null : 'the signature does not verify';
-  }
-  if (!keys.mldsa44) {
-    return opts.explicit ? MISSING_MLDSA_KEY : 'no ML-DSA-44 key to check the post-quantum proof with';
-  }
-  const ok =
-    proofs.kind === 'composite'
-      ? verifyHybridProof(cred, ed, keys.mldsa44)
-      : verifyDualProof(cred, ed, keys.mldsa44);
-  return ok ? null : 'the signature does not verify';
-}
-
-/**
- * Keys for the status list's proof: the issuer's keys already found for the
- * same verificationMethod, else the same sources as the credential.
- */
-function statusKeyResolver(issuer: string, proofs: Proofs, keys: Keys, source: KeySource): StatusKeyResolver {
-  return async (did: string, vm: string) => {
-    if (did !== issuer) return null;
-    if (vm === edVm(proofs) && keys.ed25519) return keys.ed25519;
-    if (vm === mlVm(proofs) && keys.mldsa44) return keys.mldsa44;
-    const found = await source.keys(did, vm, vm);
-    return found.ed25519 ?? found.mldsa44;
+  const request: Obj = {
+    // A credential received as text goes to the core as that text, so the
+    // core's one strict reader decides on the bytes the issuer signed (a
+    // number JSON.parse would round, or a member named twice, is refused).
+    credential: typeof credential === 'string' ? credential : cred,
+    now: nsToProtocolTime(nowNs),
+    clockSkewSeconds: skew,
+    requirePostQuantum: options.requirePostQuantum === true,
+    checkStatus: options.checkStatus !== false,
+    maxReplayWindowSeconds: maxWindow ?? DEFAULT_MAX_REPLAY_WINDOW_SECONDS,
   };
+  if (rootDids !== null) {
+    request.trustedRoots = rootDids;
+    if (options.chainRequiredOutsideRoots === false) request.chainRequiredOutsideRoots = false;
+  }
+  if (options.expectedResource !== undefined) request.expectedResource = options.expectedResource;
+  if (options.maxDepth !== undefined) request.maxDepth = options.maxDepth;
+  const explicit = ctx.explicitKey !== undefined && ctx.explicitKey !== null;
+  if (explicit) request.publicKey = keyText(ctx.explicitKey!);
+  if (options.mldsa44PublicKey !== undefined) request.mldsa44PublicKey = mldsaText(options.mldsa44PublicKey);
+  if (options.slhdsa128PublicKey !== undefined) {
+    request.slhdsa128PublicKey = slhdsaText(options.slhdsa128PublicKey);
+  }
+  if (options.requireSuites !== undefined && options.requireSuites.length > 0) {
+    request.requireSuites = options.requireSuites;
+  }
+
+  // 1. Everything that needs nothing fetched.
+  const plan = ask<CorePlan>(core().verifyInputsNeeded, { ...request, phase: 'documents' });
+  if (typeof plan === 'string') return refuse(plan);
+  if (plan.refusal !== null) return refuse(plan.refusal);
+
+  // 2. The keys, from the trusted root down: first the grant issuers of the
+  // delegation chain, and the chain is verified with them; only then the
+  // credential issuer's own, so a DID no trusted party named is never looked
+  // up or fetched.
+  const issuer = issuerDid(cred)!;
+  const signers = chainLinks(cred)
+    .map((link) => link.issuer)
+    .filter((d): d is string => typeof d === 'string');
+  const found = await chainInputs(request, signers, source, (did) => plan.dids.includes(did));
+  if (found.reason !== null) return refuse(found.reason);
+  const { supplied, mldsa44Keys, slhdsa128Keys, documents } = found;
+  if (signers.length > 0) {
+    const chain = ask<{ reason: string | null }>(core().verifyDelegationChainRequest, {
+      ...request,
+      resolvedKeys: supplied,
+      mldsa44Keys,
+      slhdsa128Keys,
+      documents,
+    });
+    if (typeof chain === 'string') return refuse(chain);
+    if (chain.reason !== null) return refuse(chain.reason);
+  }
+  if (!explicit) Object.assign(supplied, await source.supplied([issuer].filter((d) => !(d in supplied))));
+  Object.assign(mldsa44Keys, await source.mldsa44([issuer].filter((d) => !(d in mldsa44Keys))));
+  Object.assign(slhdsa128Keys, await source.slhdsa128([issuer].filter((d) => !(d in slhdsa128Keys))));
+  Object.assign(documents, await source.fetchDocuments([issuer].filter((d) => plan.dids.includes(d)), supplied));
+  request.resolvedKeys = supplied;
+  request.mldsa44Keys = mldsa44Keys;
+  request.slhdsa128Keys = slhdsa128Keys;
+  request.documents = documents;
+
+  // 3. The decision, without status first: status lists are fetched only
+  // for a credential whose signatures and chain have verified.
+  let decision = ask<CoreDecision>(core().verifyDecision, { ...request, checkStatus: false });
+  if (typeof decision === 'string') return refuse(decision);
+  if (!decision.valid) return refuse(decision.reason ?? 'the credential did not verify');
+  if (
+    options.requirePinnedDidKey !== false &&
+    issuer.startsWith('did:key:') &&
+    !explicit &&
+    // Named roots lift the rule only for a root itself, or for an issuer a
+    // root's delegation chain vouches for; a parent grant named by digest
+    // alone proves nothing.
+    signers.length === 0 &&
+    (rootDids === null || !rootDids.includes(issuer)) &&
+    !(issuer in supplied)
+  ) {
+    return refuse(REASON_UNPINNED_DID_KEY);
+  }
+  if (request.checkStatus) {
+    const lists = ask<CorePlan>(core().verifyInputsNeeded, { ...request, phase: 'statusLists' });
+    if (typeof lists === 'string') return refuse(lists);
+    if (lists.refusal !== null) return refuse(lists.refusal);
+    if (lists.statusLists.length > 0) {
+      const fetchStatusList = ctx.budget.wrap(options.fetchStatusList, MAX_STATUS_LIST_BYTES);
+      const statusLists: Record<string, unknown> = {};
+      for (const url of lists.statusLists) {
+        try {
+          statusLists[url] = await fetchStatusList(url);
+        } catch {
+          // A list that cannot be fetched is left out: status_unavailable.
+        }
+      }
+      // A list may be signed with another key of its issuer than the one the
+      // credential used: the issuer's DID documents are then needed too, even
+      // when the credential's key was handed over.
+      Object.assign(
+        documents,
+        await source.fetchDocuments(
+          [issuer, ...signers].filter((did) => !(did in documents)),
+          explicit ? {} : supplied
+        )
+      );
+      decision = ask<CoreDecision>(core().verifyDecision, { ...request, documents, statusLists });
+      if (typeof decision === 'string') return refuse(decision);
+      if (!decision.valid) return refuse(decision.reason ?? 'the credential did not verify');
+    }
+  }
+
+  // 4. Accept each short-lived credential once.
+  if (ctx.replayStore && decision.replay) {
+    const refusal = await markOnce(ctx.replayStore, decision.replay, Number(nowNs / 1_000_000n));
+    if (refusal !== null) return refuse(refusal);
+  }
+  return { isValid: true, passport: toPassport(decision.passport!, cred), issuerKey: decision.issuerKey ?? undefined };
 }
 
-function buildPassport(cred: Obj, grants: Obj[]): CredentialPassport {
-  const chain: DelegationLink[] = grants.map((grant) => {
-    const intent = asObj(asObj(grant.credentialSubject)!.intent)!;
-    return {
-      issuer: issuerDid(grant) ?? '',
-      subject: typeof intent.delegatee === 'string' ? intent.delegatee : '',
-      intent: { ...intent } as unknown as Intent,
-      validFrom: grant.validFrom as string,
-      validUntil: grant.validUntil as string,
-      parentProofValue: pyPrefix(parentProofBinding(grant), 64),
-    };
-  });
-  const subject = asObj(cred.credentialSubject)!;
-  const intent = asObj(subject.intent)! as unknown as Intent;
-  const rawScore = subject.reputationScore;
-  const repScore =
-    typeof rawScore === 'number' && Number.isInteger(rawScore) && rawScore >= 0 && rawScore <= 100
-      ? rawScore
-      : undefined;
-  const issuer = issuerDid(cred) ?? '';
-  const untilNs = resolveNowNs(cred.validUntil as string);
-  // The shape check has refused a digest that is not a string.
-  const digest = subject[PARENT_GRANT_DIGEST];
+/** The core's passport, with the SDK's convenience fields. */
+function toPassport(p: Obj, cred: Obj): CredentialPassport {
+  const intent = p.intent as Intent;
+  const until = Date.parse(p.validUntil as string);
+  const issuer = p.iss as string;
+  const chain = ((p.delegationChain as Obj[]) ?? []).map(
+    (link) =>
+      ({
+        issuer: link.issuer,
+        subject: link.subject,
+        intent: link.intent,
+        validFrom: link.validFrom,
+        validUntil: link.validUntil,
+        parentProofValue: link.parentProofValue,
+      }) as unknown as DelegationLink
+  );
   return {
-    sub: typeof subject.id === 'string' ? subject.id : '',
+    sub: p.sub as string,
     iss: issuer,
     issuer,
-    validFrom: cred.validFrom as string,
-    validUntil: cred.validUntil as string,
-    credentialId: typeof cred.id === 'string' ? cred.id : '',
+    validFrom: p.validFrom as string,
+    validUntil: p.validUntil as string,
+    credentialId: p.credentialId as string,
     intent,
     action: intent.action,
     target: intent.target,
     resource: intent.resource,
-    isExpired: untilNs < BigInt(Date.now()) * 1_000_000n,
-    reputationScore: repScore,
+    isExpired: Number.isNaN(until) ? false : until < Date.now(),
+    reputationScore: typeof p.reputationScore === 'number' ? p.reputationScore : undefined,
     delegationChain: chain,
     rawCredential: cred as unknown as VouchCredential,
-    ...(typeof digest === 'string' ? { parentGrantDigest: digest } : {}),
+    ...(typeof p.parentGrantDigest === 'string' ? { parentGrantDigest: p.parentGrantDigest } : {}),
   };
 }
 
@@ -1336,6 +1311,18 @@ function buildPassport(cred: Obj, grants: Obj[]): CredentialPassport {
  * DID document, a did:webvh through its verified log. Every option of
  * {@link Verifier.verify} is forwarded (`mldsa44PublicKey`, `trustedRoots`,
  * `checkStatus`, `replayStore`, ...).
+ *
+ * @example
+ * ```ts
+ * import { Agent, verify } from '@vouch-protocol-official/sdk';
+ *
+ * const agent = await Agent.create(undefined, { persist: false });
+ * const credential = await agent.sign({
+ *   intent: { action: 'read', target: 'reports-api', resource: 'reports/q3' },
+ * });
+ * const result = await verify(credential, agent.publicKeyJwk);
+ * console.log(result.isValid); // true
+ * ```
  */
 export async function verify(
   credential: VouchCredential | Record<string, unknown> | string,
@@ -1349,7 +1336,6 @@ export async function verify(
 // ---------------------------------------------------------------------------
 // Delegation chain verification (Specification 9.3)
 // ---------------------------------------------------------------------------
-
 /** The proof value a link binds to its parent (eddsa-jcs-2022 member of a proof set). */
 export function parentProofBinding(grant: Obj): string {
   const proof = grant.proof;
@@ -1371,7 +1357,7 @@ export function parentProofBinding(grant: Obj): string {
 /**
  * Verify a credential's embedded `delegationChain`. Resolves to null when the
  * chain is valid (or absent), otherwise a stable reason code. A faithful port
- * of `vouch.verifier.verify_delegation_chain`; the shared vectors in
+ * of `vouch.verifier.verify_delegation_chain`, run in the core; the shared vectors in
  * test-vectors/delegation-chain are the contract.
  *
  * First, before any signature is checked:
@@ -1422,28 +1408,26 @@ export async function verifyDelegationChain(
     record: webvhRecord(options.didWebvhRecord),
     fetchLog: logFetcher(options.fetchDidLog),
   };
-  const cred = parseCredential(credential);
+  const parsed = parseCredential(credential);
+  const cred = parsed ? plainJson(parsed) : null;
   if (!cred) return 'malformed_delegation';
-  const subject = asObj(cred.credentialSubject);
-  if (!subject) return null;
-  // The credential's own binding fields, the same rule as the full verifiers'
-  // shape check: a present delegationChain must be a list and a present
-  // parentGrantDigest a string (null, {}, "", 0 or false is malformed, never
-  // absent, D29), never both a digest and a chain.
-  const binding = bindingFieldsProblem(subject);
-  if (binding !== null) return binding;
-  const chain = subject.delegationChain;
-  // An absent or empty delegationChain is no chain.
-  if (!Array.isArray(chain) || chain.length === 0) return null;
-  try {
-    if (chainBudgetExceeded(chain, { maxDepth: options.maxDepth, maxBytes: MAX_CHAIN_BYTES })) return REASON_BUDGET;
-  } catch {
-    return 'malformed_delegation';
-  }
   const [rootKeys, rootDids] = resolveRoots(options.trustedRoots);
-  if (!rootDids || rootDids.length === 0) return 'untrusted_principal';
-  const pre = chainPrefilter(chain, issuerDid(cred), rootDids);
-  if (pre !== null) return pre;
+  const request: Obj = {
+    credential: cred,
+    now: nsToProtocolTime(nowNs),
+    clockSkewSeconds: skew,
+    requirePostQuantum: options.requirePostQuantum === true,
+  };
+  if (rootDids !== null) request.trustedRoots = rootDids;
+  if (options.maxDepth !== undefined) request.maxDepth = options.maxDepth;
+  const run = (linksOnly: boolean): string | null => {
+    const answer = ask<{ reason: string | null }>(core().verifyDelegationChainRequest, { ...request, linksOnly });
+    return typeof answer === 'string' ? 'malformed_delegation' : answer.reason;
+  };
+  // First the checks that need no key (the link fields, the trusted start,
+  // the binding): a chain they refuse asks for no key and fetches nothing.
+  const early = run(true);
+  if (early !== null || chainLinks(cred).length === 0) return early;
   const budget = new FetchBudget(options.maxFetchMs ?? DEFAULT_MAX_FETCH_MS);
   const source = new KeySource(
     rootKeys,
@@ -1452,118 +1436,18 @@ export async function verifyDelegationChain(
     options.allowDidResolution ?? false,
     options.fetchDidDocument,
     budget,
-    webvh
+    webvh,
+    options.slhdsa128KeyResolver
   );
   await source.pinRoots(rootDids);
-  try {
-    const [reason] = await checkChain(cred, chain, {
-      source,
-      rootDids,
-      nowNs,
-      skew,
-      requirePostQuantum: options.requirePostQuantum === true,
-    });
-    return reason;
-  } catch {
-    return 'malformed_delegation';
-  }
-}
-
-interface ChainContext {
-  source: KeySource;
-  rootDids: string[];
-  nowNs: bigint;
-  skew: number;
-  requirePostQuantum: boolean;
-}
-
-/** [reason or null, the verified grants in order]. */
-async function checkChain(cred: Obj, chain: unknown[], ctx: ChainContext): Promise<[string | null, Obj[]]> {
-  const grants: Obj[] = [];
-  for (const raw of chain) {
-    const link = asObj(raw);
-    if (!link || typeof link.issuer !== 'string' || typeof link.subject !== 'string') {
-      return ['malformed_delegation', []];
-    }
-    const grant = asObj(link.parentCredential);
-    if (!grant || (asObj(grant.proof) === null && !Array.isArray(grant.proof))) {
-      return ['delegation_link_unsigned', []];
-    }
-    const grantIssuer = issuerDid(grant);
-    if (grantIssuer === null || grantIssuer !== link.issuer) return ['delegation_link_issuer_mismatch', []];
-    const verdict = await verifyGrant(grant, grantIssuer, ctx);
-    if (verdict !== null) return [verdict, []];
-    if ('parentProofValue' in link) {
-      // Present but null or not text is malformed (D29); text must bind.
-      if (typeof link.parentProofValue !== 'string') return ['malformed_delegation', []];
-      if (link.parentProofValue !== pyPrefix(parentProofBinding(grant), 64)) return ['delegation_link_tampered', []];
-    }
-    const grantIntent = asObj(asObj(grant.credentialSubject)?.intent);
-    const delegatee = grantIntent ? grantIntent.delegatee : undefined;
-    if (typeof delegatee !== 'string' || !delegatee) return ['delegation_no_delegatee', []];
-    if (delegatee !== link.subject) return ['delegation_subject_mismatch', []];
-    let state: string;
-    try {
-      state = windowState(ctx.nowNs, grant.validFrom, grant.validUntil, ctx.skew);
-    } catch {
-      return ['malformed_delegation', []];
-    }
-    if (grant.validFrom === undefined || grant.validFrom === null) return ['malformed_delegation', []];
-    if (grant.validUntil === undefined || grant.validUntil === null) return ['malformed_delegation', []];
-    if (state === 'expired') return ['delegation_expired', []];
-    if (state === 'not_yet_valid') return ['delegation_not_yet_valid', []];
-    if (state === 'inverted') return ['malformed_delegation', []];
-    grants.push(grant);
-  }
-
-  const links = chain as Obj[];
-  for (let i = 1; i < links.length; i++) {
-    if (links[i - 1].subject !== links[i].issuer) return ['delegation_subject_issuer_mismatch', []];
-  }
-  if (links[links.length - 1].subject !== issuerDid(cred)) return ['delegation_subject_issuer_mismatch', []];
-
-  if (!ctx.rootDids.includes(links[0].issuer as string)) return ['untrusted_principal', []];
-
-  const views = [...grants.map((g) => capabilityView(g)), capabilityView(cred)];
-  const dim = firstBroaderStep(views);
-  if (dim !== null) return [`scope_exceeds_parent:${dim}`, []];
-  return [null, grants];
-}
-
-/** Null when the grant's proof (or proofs) verify with the issuer's keys. */
-async function verifyGrant(grant: Obj, issuer: string, ctx: ChainContext): Promise<string | null> {
-  const raw = grant.proof;
-  const members = Array.isArray(raw) ? raw : [raw];
-  for (const proof of members) {
-    const p = asObj(proof);
-    if (!p) return 'delegation_signature_invalid';
-    if (p.proofPurpose !== 'assertionMethod') return 'delegation_signature_invalid';
-    const vm = p.verificationMethod;
-    if (typeof vm !== 'string' || vm.split('#')[0] !== issuer) return 'delegation_signature_invalid';
-  }
-  const proofs = readProofs(grant, issuer, ctx.nowNs, ctx.skew);
-  if (typeof proofs === 'string') return 'delegation_signature_invalid';
-  const keys = await ctx.source.keys(issuer, edVm(proofs), proofs.kind !== 'single' ? mlVm(proofs) : null);
-  if (keys.problem || !keys.ed25519) return 'delegation_issuer_key_unresolved';
-  const postQuantum = ctx.requirePostQuantum || keys.publishesMlDsa44;
-  let ok: boolean;
-  try {
-    if (proofs.kind === 'single') {
-      if (postQuantum) return 'delegation_signature_invalid';
-      ok = verifyProof({ ...grant, proof: proofs.eddsa }, keys.ed25519);
-    } else if (keys.mldsa44) {
-      // The ML-DSA-44 member is checked whenever its key is known (caller,
-      // resolver or DID document); the earlier composite too.
-      ok = checkProofs(grant, proofs, keys, { postQuantum: true, explicit: false }) === null;
-    } else if (postQuantum || proofs.kind === 'composite') {
-      // Required but no key, or a composite that cannot be split into a
-      // proof that verifies on its own.
-      return 'delegation_signature_invalid';
-    } else {
-      ok = verifyProof({ ...grant, proof: proofs.eddsa }, keys.ed25519);
-    }
-  } catch {
-    ok = false;
-  }
-  return ok ? null : 'delegation_signature_invalid';
+  const signers = chainLinks(cred)
+    .map((link) => link.issuer)
+    .filter((d): d is string => typeof d === 'string');
+  const found = await chainInputs(request, signers, source, () => true);
+  if (found.reason !== null) return found.unreadable ? 'malformed_delegation' : found.reason;
+  request.resolvedKeys = found.supplied;
+  request.mldsa44Keys = found.mldsa44Keys;
+  request.slhdsa128Keys = found.slhdsa128Keys;
+  request.documents = found.documents;
+  return run(false);
 }

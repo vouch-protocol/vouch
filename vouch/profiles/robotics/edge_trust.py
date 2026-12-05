@@ -14,8 +14,6 @@ Edge trust-conditioning primitives:
 
 from __future__ import annotations
 
-import base64
-import hashlib
 import uuid
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Set, Tuple
@@ -26,18 +24,18 @@ from vouch.status.list import (
     CONSEQUENCE_SENSITIVE,
     VALID_CONSEQUENCE_TIERS,
 )
-from vouch.crypto.jcs import canonicalize
 
 from vouch.profiles.robotics.capability import (
     PhysicalAction,
-    attenuates,
-    check_physical_action,
-    scope_problems,
 )
-from vouch.profiles.robotics.freshness import epoch_acceptable, nonce_acceptable, require_nonce_rule
+from vouch.profiles.robotics.freshness import (
+    check_replay_args,
+    replay_fields,
+    require_nonce_rule,
+)
 from vouch.profiles.robotics.identity import RoboticsError
-from vouch.profiles.robotics._signing import attach_proof
-from vouch.profiles.robotics._verify import is_finite_number, is_strict_int, verify_typed_credential
+from vouch.profiles.robotics import _core
+from vouch.profiles.robotics._verify import is_finite_number, is_strict_int
 
 VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
 VOUCH_CONTEXT_V1 = "https://vouch-protocol.com/contexts/v1"
@@ -57,9 +55,9 @@ def _check_epoch(epoch: Any) -> int:
 
 
 def _verify_node_attestation(
+    name: str,
     attestation: Dict[str, Any],
     public_key: Any,
-    expected_type: str,
     *,
     verifier_epoch: int,
     expected_nonce: Optional[str],
@@ -70,41 +68,33 @@ def _verify_node_attestation(
     expected_subject: Optional[str],
     now: Optional[datetime] = None,
 ) -> Optional[Dict[str, Any]]:
-    """Shared checks for a node's self-attestation: binding, self-subject, epoch, nonce.
-
-    With ``public_key`` None, a did:key node verifies under its own key only
-    when ``expected_subject`` names it.
+    """Run the core's check of a node's self-attestation (binding, self-subject,
+    epoch, nonce, value ranges). With ``public_key`` None, a did:key node
+    verifies under its own key only when ``expected_subject`` names it. The
+    nonce is added to ``seen_nonces`` on success.
     """
     require_nonce_rule(expected_nonce, seen_nonces)
-    subject = verify_typed_credential(
-        attestation, public_key, expected_type, now=now, issuer_did=expected_subject
+    check_replay_args(verifier_epoch, seen_epoch)
+    keys = _core.key_map(public_key, _core.issuers_of([attestation]), issuer_did=expected_subject)
+    subject = _core.check(
+        name,
+        {
+            "params": {
+                "credential": attestation,
+                "publicKeys": keys,
+                "expectedSubject": expected_subject,
+                **replay_fields(
+                    verifier_epoch, tier, max_epoch_gap, seen_epoch, expected_nonce, seen_nonces
+                ),
+            }
+        },
+        now,
     )
-    if subject is None:
+    if not isinstance(subject, dict):
         return None
-    issuer = attestation.get("issuer")
-    issuer = issuer.get("id") if isinstance(issuer, dict) else issuer
-    if subject.get("id") != issuer:
-        return None
-    if expected_subject is not None and subject.get("id") != expected_subject:
-        return None
-    if not nonce_acceptable(
-        subject.get("nonce"), expected_nonce=expected_nonce, seen_nonces=seen_nonces
-    ):
-        return None
-    if not epoch_acceptable(
-        subject.get("epoch"),
-        verifier_epoch=verifier_epoch,
-        tier=tier,
-        max_epoch_gap=max_epoch_gap,
-        seen_epoch=seen_epoch,
-    ):
-        return None
-    return subject
-
-
-def _remember(subject: Dict[str, Any], seen_nonces: Optional[Set[str]]) -> None:
     if seen_nonces is not None:
         seen_nonces.add(subject["nonce"])
+    return subject
 
 
 # --------------------------------------------------------------------------- #
@@ -132,20 +122,20 @@ def build_time_quality_attestation(
     `epoch`, with an anti-replay `nonce`, bound to its identity."""
     if not _non_negative(uncertainty_s) or not _non_negative(since_discipline_s):
         raise RoboticsError("uncertainty_s and since_discipline_s must be finite and non-negative")
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "type": ["VerifiableCredential", TIME_QUALITY_TYPE],
-        "issuer": signer.get_did(),
-        "credentialSubject": {
-            "id": signer.get_did(),
-            "sourceClass": source_class,
-            "sinceDisciplineS": float(since_discipline_s),
-            "uncertaintyS": float(uncertainty_s),
-            "epoch": _check_epoch(epoch),
-            "nonce": nonce or uuid.uuid4().hex,
+    return _core.call(
+        "build_time_quality_attestation",
+        {
+            "seed": _core.seed_of(signer),
+            "params": {
+                "signerDid": signer.get_did(),
+                "sourceClass": source_class,
+                "sinceDisciplineS": float(since_discipline_s),
+                "uncertaintyS": float(uncertainty_s),
+                "epoch": _check_epoch(epoch),
+                "nonce": nonce or uuid.uuid4().hex,
+            },
         },
-    }
-    return attach_proof(credential, signer)
+    )
 
 
 def verify_time_quality_attestation(
@@ -170,9 +160,9 @@ def verify_time_quality_attestation(
     names it. `now` is the verifier's clock for any validity window.
     """
     subject = _verify_node_attestation(
+        "verify_time_quality_attestation",
         attestation,
         public_key,
-        TIME_QUALITY_TYPE,
         verifier_epoch=verifier_epoch,
         expected_nonce=expected_nonce,
         seen_nonces=seen_nonces,
@@ -184,11 +174,6 @@ def verify_time_quality_attestation(
     )
     if subject is None:
         return False, None
-    if not _non_negative(subject.get("uncertaintyS")):
-        return False, None
-    if not _non_negative(subject.get("sinceDisciplineS")):
-        return False, None
-    _remember(subject, seen_nonces)
     return True, subject
 
 
@@ -206,17 +191,20 @@ def time_quality_permits(
     """
     if not isinstance(subject, dict):
         return False
-    if tier not in VALID_CONSEQUENCE_TIERS:
+    if not isinstance(tier, str) or tier not in VALID_CONSEQUENCE_TIERS:
         tier = CONSEQUENCE_CRITICAL
-    unc = subject.get("uncertaintyS")
-    if not _non_negative(unc):
-        return False
-    budget = (budgets or DEFAULT_TIME_UNCERTAINTY_BUDGET).get(
-        tier, DEFAULT_TIME_UNCERTAINTY_BUDGET[CONSEQUENCE_CRITICAL]
+    budget = None
+    if budgets is not None:
+        budget = budgets.get(tier, DEFAULT_TIME_UNCERTAINTY_BUDGET[CONSEQUENCE_CRITICAL])
+        if not _non_negative(budget):
+            return False
+    return (
+        _core.check(
+            "time_quality_permits",
+            {"params": {"subject": subject, "tier": tier, "budgetOverride": budget}},
+        )
+        is True
     )
-    if not _non_negative(budget):
-        return False
-    return float(unc) <= budget
 
 
 # --------------------------------------------------------------------------- #
@@ -231,23 +219,10 @@ def schedule_problem(steps: Any) -> Optional[str]:
     "physicalScope": well-formed scope}, thresholds strictly ascending, and
     each scope an attenuation of the one before (narrow only).
     """
-    if not isinstance(steps, list) or not steps:
-        return "steps must be a non-empty list"
-    prev_thresh = -1
-    prev_scope: Optional[Dict[str, Any]] = None
-    for st in steps:
-        if not isinstance(st, dict):
-            return "each step must be an object"
-        thresh = st.get("maxStalenessEpochs")
-        scope = st.get("physicalScope")
-        if not is_strict_int(thresh) or thresh <= prev_thresh:
-            return "maxStalenessEpochs must be strictly ascending non-negative integers"
-        if not isinstance(scope, dict) or scope_problems(scope):
-            return "each step needs a well-formed physicalScope object"
-        if prev_scope is not None and not attenuates(prev_scope, scope):
-            return "each step's scope must attenuate the previous (narrow only)"
-        prev_thresh, prev_scope = thresh, scope
-    return None
+    try:
+        return _core.call("schedule_problem", {"params": {"steps": steps}})
+    except (TypeError, ValueError):
+        return "each step needs a well-formed physicalScope object"
 
 
 def build_autonomy_schedule(
@@ -267,13 +242,17 @@ def build_autonomy_schedule(
         raise RoboticsError(problem)
     if not subject_did:
         raise RoboticsError("subject_did is required")
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "type": ["VerifiableCredential", AUTONOMY_SCHEDULE_TYPE],
-        "issuer": authority_signer.get_did(),
-        "credentialSubject": {"id": subject_did, "steps": steps},
-    }
-    return attach_proof(credential, authority_signer)
+    return _core.call(
+        "build_autonomy_schedule",
+        {
+            "seed": _core.seed_of(authority_signer),
+            "params": {
+                "authorityDid": authority_signer.get_did(),
+                "subjectDid": subject_did,
+                "steps": steps,
+            },
+        },
+    )
 
 
 def verify_autonomy_schedule(
@@ -293,12 +272,18 @@ def verify_autonomy_schedule(
     """
     if not isinstance(expected_subject, str) or not expected_subject:
         raise RoboticsError("expected_subject is required")
-    subject = verify_typed_credential(
-        schedule, authority_public_key, AUTONOMY_SCHEDULE_TYPE, now=now
+    subject = _core.check(
+        "verify_autonomy_schedule",
+        {
+            "params": {
+                "credential": schedule,
+                "publicKeys": _core.key_map(authority_public_key, _core.issuers_of([schedule])),
+                "expectedSubject": expected_subject,
+            }
+        },
+        now,
     )
-    if subject is None or subject.get("id") != expected_subject:
-        return False, None
-    if schedule_problem(subject.get("steps")):
+    if not isinstance(subject, dict):
         return False, None
     return True, subject
 
@@ -320,15 +305,18 @@ def select_envelope(
     """
     if not isinstance(schedule_subject, dict):
         return None
-    steps = schedule_subject.get("steps")
-    if schedule_problem(steps):
+    if not is_strict_int(staleness_epochs) or staleness_epochs < 0 or type(hold_last) is not bool:
         return None
-    if not is_strict_int(staleness_epochs) or staleness_epochs < 0:
-        return None
-    for st in steps:
-        if staleness_epochs <= st["maxStalenessEpochs"]:
-            return st["physicalScope"]
-    return steps[-1]["physicalScope"] if hold_last else None
+    return _core.check(
+        "select_envelope",
+        {
+            "params": {
+                "subject": schedule_subject,
+                "stalenessEpochs": staleness_epochs,
+                "holdLast": hold_last,
+            }
+        },
+    )
 
 
 def autonomy_permits(
@@ -339,10 +327,25 @@ def autonomy_permits(
     hold_last: bool = False,
 ) -> bool:
     """Admit an action only if it fits the envelope selected for the current staleness."""
-    scope = select_envelope(schedule_subject, staleness_epochs, hold_last=hold_last)
-    if not isinstance(scope, dict):
+    request = _core.action_json(action)
+    if request is None or not isinstance(schedule_subject, dict):
         return False
-    return check_physical_action(scope, action).ok
+    if not is_strict_int(staleness_epochs) or staleness_epochs < 0 or type(hold_last) is not bool:
+        return False
+    return (
+        _core.check(
+            "autonomy_permits",
+            {
+                "params": {
+                    "subject": schedule_subject,
+                    "stalenessEpochs": staleness_epochs,
+                    "action": request,
+                    "holdLast": hold_last,
+                }
+            },
+        )
+        is True
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -356,8 +359,7 @@ INTEGRITY_SUSPECT = "suspect"
 
 def integrity_attestation_hash(attestation: Dict[str, Any]) -> str:
     """Multibase SHA-256 of the JCS form of a signed integrity attestation (the prevHash link)."""
-    digest = hashlib.sha256(canonicalize(attestation)).digest()
-    return "u" + base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+    return _core.call("integrity_attestation_hash", {"params": {"attestation": attestation}})
 
 
 def build_integrity_risk_attestation(
@@ -376,23 +378,20 @@ def build_integrity_risk_attestation(
     """
     if not _non_negative(cumulative_risk):
         raise RoboticsError("cumulative_risk must be finite and non-negative")
-    subject: Dict[str, Any] = {
-        "id": signer.get_did(),
-        "cumulativeRisk": float(cumulative_risk),
-        "epoch": _check_epoch(epoch),
-        "nonce": nonce or uuid.uuid4().hex,
-    }
-    if metrics is not None:
-        subject["metrics"] = metrics
-    if prev_hash is not None:
-        subject["prevHash"] = prev_hash
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "type": ["VerifiableCredential", INTEGRITY_RISK_TYPE],
-        "issuer": signer.get_did(),
-        "credentialSubject": subject,
-    }
-    return attach_proof(credential, signer)
+    return _core.call(
+        "build_integrity_risk_attestation",
+        {
+            "seed": _core.seed_of(signer),
+            "params": {
+                "signerDid": signer.get_did(),
+                "cumulativeRisk": float(cumulative_risk),
+                "epoch": _check_epoch(epoch),
+                "nonce": nonce or uuid.uuid4().hex,
+                "metrics": metrics,
+                "prevHash": prev_hash,
+            },
+        },
+    )
 
 
 def verify_integrity_risk_attestation(
@@ -412,9 +411,9 @@ def verify_integrity_risk_attestation(
     rules as :func:`verify_time_quality_attestation`; the risk must be finite and
     non-negative."""
     subject = _verify_node_attestation(
+        "verify_integrity_risk_attestation",
         attestation,
         public_key,
-        INTEGRITY_RISK_TYPE,
         verifier_epoch=verifier_epoch,
         expected_nonce=expected_nonce,
         seen_nonces=seen_nonces,
@@ -424,9 +423,8 @@ def verify_integrity_risk_attestation(
         expected_subject=expected_subject,
         now=now,
     )
-    if subject is None or not _non_negative(subject.get("cumulativeRisk")):
+    if subject is None:
         return False, None
-    _remember(subject, seen_nonces)
     return True, subject
 
 
@@ -465,50 +463,34 @@ def verify_integrity_chain(
     """
     if not isinstance(attestations, list) or not attestations:
         return False, None
-    if prior_head is not None:
-        if not isinstance(prior_head, str) or not prior_head:
-            return False, None
-        try:
-            if integrity_attestation_hash(attestations[0]) != prior_head:
-                return False, None
-        except Exception:  # noqa: BLE001 - a link that cannot be hashed is not the head
-            return False, None
+    if prior_head is not None and (not isinstance(prior_head, str) or not prior_head):
+        return False, None
     if seen_epoch is not None and (not is_strict_int(seen_epoch) or seen_epoch < 0):
         return False, None
-    prev: Optional[Dict[str, Any]] = None
-    prev_sub: Optional[Dict[str, Any]] = None
-    for i, att in enumerate(attestations):
-        last = i == len(attestations) - 1
-        subject = verify_typed_credential(
-            att, public_key, INTEGRITY_RISK_TYPE, now=now, issuer_did=expected_subject
-        )
-        if subject is None or subject.get("id") != expected_subject:
-            return False, None
-        issuer = att.get("issuer")
-        issuer = issuer.get("id") if isinstance(issuer, dict) else issuer
-        if issuer != expected_subject or not _non_negative(subject.get("cumulativeRisk")):
-            return False, None
-        epoch = subject.get("epoch")
-        if not is_strict_int(epoch) or epoch < 0:
-            return False, None
-        if seen_epoch is not None and epoch < seen_epoch:
-            return False, None
-        if prev is not None and prev_sub is not None:
-            if epoch <= prev_sub["epoch"]:
-                return False, None
-            if subject["cumulativeRisk"] < prev_sub["cumulativeRisk"]:
-                return False, None
-            try:
-                if subject.get("prevHash") != integrity_attestation_hash(prev):
-                    return False, None
-            except Exception:  # noqa: BLE001
-                return False, None
-        if last and not epoch_acceptable(
-            epoch, verifier_epoch=verifier_epoch, tier=tier, max_epoch_gap=max_epoch_gap
-        ):
-            return False, None
-        prev, prev_sub = att, subject
-    return True, prev_sub
+    if not isinstance(expected_subject, str) or not is_strict_int(verifier_epoch):
+        return False, None
+    replay = replay_fields(verifier_epoch, tier, max_epoch_gap, seen_epoch)
+    subject = _core.check(
+        "verify_integrity_chain",
+        {
+            "params": {
+                "attestations": attestations,
+                "publicKeys": _core.key_map(
+                    public_key, _core.issuers_of(attestations), issuer_did=expected_subject
+                ),
+                "verifierEpoch": verifier_epoch,
+                "expectedSubject": expected_subject,
+                "tier": replay["tier"],
+                "maxEpochGap": replay["maxEpochGap"],
+                "priorHead": prior_head,
+                "seenEpoch": seen_epoch,
+            }
+        },
+        now,
+    )
+    if not isinstance(subject, dict):
+        return False, None
+    return True, subject
 
 
 def integrity_authority_level(

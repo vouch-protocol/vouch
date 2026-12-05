@@ -27,7 +27,6 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from binding_generate import Party, b64u, resign  # noqa: E402
 
-from vouch.crypto import data_integrity
 from vouch.status import list as sl
 from vouch.profiles.robotics import dtn_revocation, handover, odd, passport  # noqa: E402
 from vouch.profiles.robotics import pq, revocation, swarm, teleop  # noqa: E402

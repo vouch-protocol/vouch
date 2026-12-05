@@ -10,12 +10,11 @@
  * and verifies in the other.
  */
 
-import { canonicalize } from '../jcs';
+import { coreMessage } from '../core';
 import type { Signer } from '../signer';
-import { VC_CONTEXT_V2, VOUCH_CONTEXT_V1 } from '../vc';
 
-import { type Keys, MAX_CREDENTIAL_BYTES, verifyRoboticsCredential } from './verify';
-import { lifetimeMs } from '../lifetime';
+import { defined, isoSeconds, keyMap, nowArg, rcall, signedBuild, untilOf, wrapAs } from './core-bridge';
+import { type Keys, issuerSet } from './verify';
 
 export const ROBOT_PASSPORT_TYPE = 'RobotPassport';
 export const PASSPORT_URI_SCHEME = 'vouch-passport:';
@@ -24,10 +23,6 @@ export const STATUS_SUSPENDED = 'suspended';
 export const STATUS_DECOMMISSIONED = 'decommissioned';
 
 export class PassportError extends Error {}
-
-function iso(d: Date): string {
-  return d.toISOString().replace(/\.\d{3}Z$/, 'Z');
-}
 
 export interface BuildPassportOptions {
   robotDid: string;
@@ -41,58 +36,47 @@ export interface BuildPassportOptions {
   validFrom?: Date;
 }
 
-/** Build a signed RobotPassport credential (issued by the robot or an authority). */
+/** Build a signed RobotPassport (laid out by the core). */
 export async function buildPassport(
   signer: Signer,
   opts: BuildPassportOptions
 ): Promise<Record<string, unknown>> {
   const issued = opts.validFrom ?? new Date();
-  const subject: Record<string, unknown> = {
-    id: opts.robotDid,
-    make: opts.make,
-    model: opts.model,
-    owner: opts.owner,
-    authorizedActions: [...opts.authorizedActions],
-    status: opts.status ?? STATUS_ACTIVE,
-  };
-  if (opts.certification !== undefined) subject.certification = opts.certification;
-
-  const credential: Record<string, unknown> = {
-    '@context': [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-    type: ['VerifiableCredential', ROBOT_PASSPORT_TYPE],
-    issuer: signer.getDid(),
-    validFrom: iso(issued),
-    credentialSubject: subject,
-  };
-  if (opts.validSeconds !== undefined) {
-    credential.validUntil = iso(new Date(issued.getTime() + lifetimeMs(opts.validSeconds)));
-  }
-  return signer.attachProof(credential);
+  return signedBuild(
+    'build_passport',
+    signer,
+    {
+      params: defined({
+        issuerDid: signer.getDid(),
+        robotDid: opts.robotDid,
+        make: opts.make,
+        model: opts.model,
+        owner: opts.owner,
+        authorizedActions: opts.authorizedActions,
+        certification: opts.certification,
+        status: opts.status,
+        validFrom: isoSeconds(issued),
+        validUntil: untilOf(issued, opts.validSeconds),
+      }),
+    },
+    wrapAs(PassportError)
+  );
 }
 
 /** Encode a passport into a compact vouch-passport: URI for a QR or NFC tag. */
+/** The compact `vouch-passport:` URI of a passport (encoded by the core). */
 export function encodePassport(passport: Record<string, unknown>): string {
-  const blob = Buffer.from(canonicalize(passport)).toString('base64url');
-  return PASSPORT_URI_SCHEME + 'u' + blob;
+  return rcall<string>('encode_passport', { passport });
 }
 
-/** Decode a vouch-passport: URI back into the passport credential. */
+/** Decode a `vouch-passport:` URI back to the passport (decoded by the core). */
 export function decodePassport(uri: string): Record<string, unknown> {
-  if (!uri.startsWith(PASSPORT_URI_SCHEME)) throw new PassportError(`not a ${PASSPORT_URI_SCHEME} URI`);
-  const body = uri.slice(PASSPORT_URI_SCHEME.length);
-  if (body.length > 2 * MAX_CREDENTIAL_BYTES) throw new PassportError('passport URI too large');
-  if (!body.startsWith('u')) throw new PassportError("expected multibase 'u' payload");
-  const raw = Buffer.from(body.slice(1), 'base64url');
-  let decoded: unknown;
+  if (typeof uri !== 'string') throw new PassportError(`not a ${PASSPORT_URI_SCHEME} URI`);
   try {
-    decoded = JSON.parse(raw.toString('utf8'));
-  } catch {
-    throw new PassportError('passport decode failed');
+    return rcall<Record<string, unknown>>('decode_passport', { uri });
+  } catch (e) {
+    throw new PassportError(coreMessage(e));
   }
-  if (decoded === null || typeof decoded !== 'object' || Array.isArray(decoded)) {
-    throw new PassportError('passport payload is not an object');
-  }
-  return decoded as Record<string, unknown>;
 }
 
 export interface PassportSummary {
@@ -103,17 +87,14 @@ export interface PassportSummary {
   authorizedActions: string[];
   certification?: string;
   status?: string;
-  /** The verified issuer DID. */
   issuer?: string;
 }
 
 /**
- * Verify a passport (a credential object or a vouch-passport: URI): the proof
- * bound to the issuer (`keys` is a `{did: key}` source, or the bare key of a
- * did:key issuer), validFrom present and the window current (strict times),
- * `authorizedActions` (when present) a list of strings, and (when given) the
- * issuer in `trustedIssuers`. A suspended or decommissioned status still
- * verifies but is surfaced in the summary so a scanner can refuse cooperation.
+ * Verify a RobotPassport (an object or a `vouch-passport:` URI): the proof bound
+ * to the issuer, validFrom present and current at `now`, the issuer in
+ * `trustedIssuers` when given, and well-formed authorizedActions. Returns the
+ * summary a scanner shows. The rules run in the core.
  */
 export function verifyPassport(
   passport: Record<string, any> | string,
@@ -130,28 +111,22 @@ export function verifyPassport(
   } else {
     p = passport;
   }
-  const r = verifyRoboticsCredential(p, keys, ROBOT_PASSPORT_TYPE, {
-    window: 'from_required',
-    now: opts.now,
-    trustedIssuers: opts.trustedIssuers,
-  });
-  if (!r.ok) return { ok: false };
-  const s = r.subject as Record<string, any>;
-  const actions = s.authorizedActions;
-  if (actions !== undefined && !(Array.isArray(actions) && actions.every((a) => typeof a === 'string'))) {
+  let trusted: string[] | undefined;
+  if (opts.trustedIssuers !== undefined && opts.trustedIssuers !== null) {
+    const t = issuerSet(opts.trustedIssuers);
+    if (t === null) return { ok: false };
+    trusted = [...t];
+  }
+  let r: { ok: boolean; summary: Record<string, unknown> | null };
+  try {
+    r = rcall('verify_passport_summary', {
+      params: defined({ passport: p, publicKeys: keyMap(keys, [p]), trustedIssuers: trusted, now: nowArg(opts.now) }),
+    });
+  } catch {
     return { ok: false };
   }
-  return {
-    ok: true,
-    summary: {
-      robot: s.id,
-      make: s.make,
-      model: s.model,
-      owner: s.owner,
-      authorizedActions: actions ?? [],
-      certification: s.certification,
-      status: s.status,
-      issuer: r.issuer,
-    },
-  };
+  if (!r.ok || !r.summary) return { ok: false };
+  const summary: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(r.summary)) if (v !== null) summary[k] = v;
+  return { ok: true, summary: summary as unknown as PassportSummary };
 }

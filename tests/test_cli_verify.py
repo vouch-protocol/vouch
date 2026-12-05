@@ -47,9 +47,9 @@ def no_network(monkeypatch):
     monkeypatch.setattr(did_web, "resolve_did_web_sync", refuse)
 
 
-def run_verify(credential, key=None, as_json=False):
+def run_verify(credential, key=None, as_json=False, trust=None):
     token = credential if isinstance(credential, str) else json.dumps(credential)
-    return cli.cmd_verify(types.SimpleNamespace(token=token, key=key, json=as_json))
+    return cli.cmd_verify(types.SimpleNamespace(token=token, key=key, json=as_json, trust=trust))
 
 
 def stored_identity(domain="agent.example.com", password=None):
@@ -142,13 +142,27 @@ def test_unknown_issuer_is_not_reported_valid(temp_keystore, no_network, capsys)
     assert "--key" in out
 
 
-def test_did_key_issuer_verifies_offline(temp_keystore, no_network, capsys):
+def test_did_key_issuer_verifies_offline_once_named(temp_keystore, no_network, capsys):
     keys = generate_did_key_identity()
     credential = vouch.sign(keys, INTENT)
 
-    assert run_verify(credential) == 0
+    # Anyone can make a did:key, so one that is not named is refused, with
+    # the way to name it.
+    assert run_verify(credential) == 1
+    out = capsys.readouterr().out
+    assert "was not pinned or listed" in out and f"--trust {keys.did}" in out
+    assert run_verify(credential, trust=[keys.did]) == 0
     assert "issuer's DID" in capsys.readouterr().out
-    assert run_verify(tampered(credential)) == 1
+    assert run_verify(tampered(credential), trust=[keys.did]) == 1
+
+
+def test_a_did_key_saved_in_the_keystore_is_pinned(temp_keystore, no_network, capsys):
+    keys = generate_did_key_identity()
+    KeyManager().save_identity(keys)
+    credential = vouch.sign(keys, INTENT)
+
+    assert run_verify(credential) == 0
+    assert "your local keystore" in capsys.readouterr().out
 
 
 def test_did_key_issuer_cannot_borrow_another_key(temp_keystore, no_network):

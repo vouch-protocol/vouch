@@ -29,19 +29,10 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Set
 
-from vouch.profiles.robotics.blackbox import (
-    GENESIS_PREV_HASH,
-    _entry_hash,
-    verify_blackbox_chain,
-    verify_chain_against_head,
-)
+from vouch._corecall import message
+from vouch.profiles.robotics import _core
+from vouch.profiles.robotics.blackbox import GENESIS_PREV_HASH
 from vouch.profiles.robotics.identity import RoboticsError
-from vouch.profiles.robotics._signing import attach_proof
-from vouch.profiles.robotics._verify import (
-    WINDOW_FROM_REQUIRED,
-    is_strict_int,
-    verify_robotics_credential,
-)
 from vouch._lifetime import check_valid_seconds
 
 VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
@@ -101,19 +92,21 @@ class SafetyEventLog:
         if severity not in SEVERITIES:
             raise RoboticsError(f"severity must be one of {SEVERITIES}, got {severity!r}")
 
-        body: Dict[str, Any] = {
-            "version": SAFETY_LOG_VERSION,
-            "seq": len(self._entries),
-            "timestamp": timestamp or _iso(datetime.now(timezone.utc)),
-            "eventType": event_type,
-            "severity": severity,
-            "prevHash": self._head,
-        }
-        if details is not None:
-            body["details"] = details
-        if actor is not None:
-            body["actor"] = actor
-        body["entryHash"] = _entry_hash(body)
+        out = _core.call(
+            "safety_append_entry",
+            {
+                "params": {
+                    "eventType": event_type,
+                    "severity": severity,
+                    "details": details,
+                    "actor": actor,
+                    "seq": len(self._entries),
+                    "prevHash": self._head,
+                    "timestamp": timestamp or _iso(datetime.now(timezone.utc)),
+                }
+            },
+        )
+        body = out["entry"]
         self._entries.append(body)
         self._head = body["entryHash"]
         return body
@@ -132,14 +125,29 @@ class SafetyEventLog:
 def verify_safety_log(
     entries: List[Dict[str, Any]],
     genesis_prev_hash: str = GENESIS_PREV_HASH,
+    *,
+    limits: Any = None,
 ) -> "tuple[bool, Optional[str]]":
     """Verify the hash links over the ledger entries.
 
     This catches entries edited in place or removed from the middle. Pass the
     entries to :func:`verify_safety_record` to also check them against the
     signed head and count.
+    ``limits`` (a :class:`vouch.policy.Policy` or its ``robotics`` section)
+    raises or lowers the input limit (64 MiB and 1,000,000 entries by
+    default); for a longer log use :mod:`vouch.profiles.robotics.segments`.
     """
-    return verify_blackbox_chain(entries, genesis_prev_hash)
+    if not isinstance(entries, list):
+        return False, "entries is not a list"
+    try:
+        res = _core.call(
+            "verify_safety_log",
+            {"entries": entries, "genesisPrevHash": genesis_prev_hash},
+            limits,
+        )
+    except (_core.CoreError, TypeError, ValueError, RecursionError) as exc:
+        return False, message(exc)
+    return bool(res["ok"]), res.get("reason")
 
 
 def summarize_entries(
@@ -152,23 +160,7 @@ def summarize_entries(
     event count, and (when supplied) the ledger head hash that anchors the
     summary to a specific chain state.
     """
-    event_counts = {t: 0 for t in sorted(EVENT_TYPES)}
-    severity_counts = {s: 0 for s in SEVERITIES}
-    for e in entries:
-        et = e.get("eventType")
-        sv = e.get("severity")
-        if et in event_counts:
-            event_counts[et] += 1
-        if sv in severity_counts:
-            severity_counts[sv] += 1
-    summary: Dict[str, Any] = {
-        "eventCounts": event_counts,
-        "severityCounts": severity_counts,
-        "totalEvents": len(entries),
-    }
-    if head is not None:
-        summary["logHead"] = head
-    return summary
+    return _core.call("summarize_entries", {"entries": list(entries), "head": head})
 
 
 def build_safety_record(
@@ -188,43 +180,32 @@ def build_safety_record(
     """
     check_valid_seconds(valid_seconds)
     validate_safety_summary(summary)
-
     issued = (valid_from or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    subject: Dict[str, Any] = {"id": robot_did, **summary}
-    if period_start is not None or period_end is not None:
-        period: Dict[str, Any] = {}
-        if period_start is not None:
-            period["start"] = _iso(period_start)
-        if period_end is not None:
-            period["end"] = _iso(period_end)
-        subject["period"] = period
-
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "type": ["VerifiableCredential", SAFETY_RECORD_TYPE],
-        "issuer": signer.get_did(),
+    params: Dict[str, Any] = {
+        "issuerDid": signer.get_did(),
+        "robotDid": robot_did,
+        "summary": summary,
+        "periodStart": None if period_start is None else _iso(period_start),
+        "periodEnd": None if period_end is None else _iso(period_end),
         "validFrom": _iso(issued),
-        "credentialSubject": subject,
     }
     if valid_seconds is not None:
-        credential["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
-    return attach_proof(credential, signer)
+        params["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
+    return _core.call(
+        "build_safety_record", {"signerSeed": _core.seed_of(signer), "params": params}
+    )
 
 
 def validate_safety_summary(summary: Dict[str, Any]) -> None:
     """Structural validation of a safety summary. Raises RoboticsError if malformed."""
     if not isinstance(summary, dict):
         raise RoboticsError("summary must be a dict")
-    for name in ("eventCounts", "severityCounts"):
-        block = summary.get(name)
-        if not isinstance(block, dict):
-            raise RoboticsError(f"summary.{name} must be a dict")
-        for k, v in block.items():
-            if not is_strict_int(v) or v < 0:
-                raise RoboticsError(f"summary.{name}[{k!r}] must be a non-negative integer")
-    total = summary.get("totalEvents")
-    if not is_strict_int(total) or total < 0:
-        raise RoboticsError("summary.totalEvents must be a non-negative integer")
+    try:
+        res = _core.call("validate_safety_summary", {"params": {"summary": summary}})
+    except (_core.CoreError, TypeError, ValueError) as exc:
+        raise RoboticsError(message(exc)) from None
+    if not res["ok"]:
+        raise RoboticsError(res["reason"])
 
 
 def verify_safety_record(
@@ -250,34 +231,20 @@ def verify_safety_record(
     Returns:
         (ok, credentialSubject).
     """
-    res = verify_robotics_credential(
+    trusted = _core.trusted_list(trusted_issuers)
+    if trusted is _core.NOT_A_SET:
+        return False, None
+    if entries is not None and not isinstance(entries, list):
+        return False, None
+    subject = _core.verify_params(
+        "verify_safety_record_params",
         credential,
         public_key,
-        SAFETY_RECORD_TYPE,
-        now=now,
-        window=WINDOW_FROM_REQUIRED,
-        trusted_issuers=trusted_issuers,
+        {"entries": entries, "robotDid": robot_did, "trustedIssuers": trusted},
+        now,
     )
-    if not res.ok:
+    if not isinstance(subject, dict):
         return False, None
-    subject = res.subject
-    try:
-        validate_safety_summary(subject)
-    except RoboticsError:
-        return False, None
-    if robot_did is not None and subject.get("id") != robot_did:
-        return False, None
-    if entries is not None:
-        ok, _ = verify_chain_against_head(
-            entries, head=subject.get("logHead"), count=subject.get("totalEvents")
-        )
-        if not ok:
-            return False, None
-        recount = summarize_entries(entries)
-        if recount["eventCounts"] != subject.get("eventCounts"):
-            return False, None
-        if recount["severityCounts"] != subject.get("severityCounts"):
-            return False, None
     return True, subject
 
 

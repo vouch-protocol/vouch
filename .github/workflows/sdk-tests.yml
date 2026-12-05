@@ -22,18 +22,20 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go-sidecar/go.mod
+      # The Go SDK runs its rules on the Rust core through cgo: build the
+      # core's static library and header into go-sidecar/lib first.
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build the Rust core for cgo
+        working-directory: go-sidecar
+        run: bash build-native.sh
       - name: Build and test
         working-directory: go-sidecar
+        env:
+          CGO_ENABLED: "1"
         run: |
           go build ./...
+          go vet ./...
           go test ./...
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Build and test FROST threshold signing (cgo, opt-in)
-        working-directory: go-sidecar
-        run: |
-          bash build-native.sh
-          CGO_ENABLED=1 LD_LIBRARY_PATH="$PWD/lib" go build -tags frost ./...
-          CGO_ENABLED=1 LD_LIBRARY_PATH="$PWD/lib" go test -tags frost ./...
 
   rust:
     name: Rust core and facades
@@ -61,8 +63,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
-      - name: Install wasm-pack
-        run: curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
+      - name: Install wasm-pack (pinned, from crates.io with its lockfile)
+        run: cargo install wasm-pack --locked --version 0.13.1
       - uses: actions/setup-node@v7
         with:
           node-version: '20'
@@ -75,24 +77,28 @@ jobs:
           python-version: '3.12'
       - name: Install the Python package for the interop tests
         run: python -m pip install -e .
-      # The sidecar client tests run against the Go sidecar binary.
+      # The sidecar client tests run against the Go sidecar binary, which
+      # links the Rust core (the Rust toolchain is set up above).
       - uses: actions/setup-go@v7
         with:
           go-version-file: go-sidecar/go.mod
       - name: Build the Go sidecar
         working-directory: go-sidecar
-        run: go build -o "$RUNNER_TEMP/vouch-sidecar" ./cmd/vouch-sidecar
+        env:
+          CGO_ENABLED: "1"
+        run: |
+          bash build-native.sh
+          go build -o "$RUNNER_TEMP/vouch-sidecar" ./cmd/vouch-sidecar
       - name: Install and test
         working-directory: packages/sdk-ts
         env:
           VOUCH_SIDECAR_BIN: ${{ runner.temp }}/vouch-sidecar
         run: |
-          # core-wasm is an optional peer dependency, built locally in the step
-          # above rather than resolved from the registry. --legacy-peer-deps
-          # keeps npm from trying to fetch the optional peer, then the local
-          # build is installed for the tests that exercise it.
+          # core-wasm is built from this commit in the step above and installed
+          # from that folder, so the job does not need the version the
+          # registry has. The change to package.json stays in this checkout.
+          npm pkg set 'dependencies.@vouch-protocol-official/core-wasm=file:../../core/wasm/pkg'
           npm install --legacy-peer-deps
-          npm install --no-save --legacy-peer-deps ../../core/wasm/pkg
           npm test
 
   vouch-mcp-ts:
@@ -100,12 +106,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - name: Install wasm-pack (pinned, from crates.io with its lockfile)
+        run: cargo install wasm-pack --locked --version 0.13.1
       - uses: actions/setup-node@v6
         with:
           node-version: '20'
+      - name: Build the WASM core the SDK runs on
+        working-directory: core/wasm
+        run: bash build-npm.sh
       - name: Install the SDK it builds on
         working-directory: packages/sdk-ts
-        run: npm install --legacy-peer-deps
+        run: |
+          # The SDK installs the core from this commit's build, not the registry.
+          npm pkg set 'dependencies.@vouch-protocol-official/core-wasm=file:../../core/wasm/pkg'
+          npm install --legacy-peer-deps
       - name: Install and test
         working-directory: packages/vouch-mcp-ts
         run: |
@@ -159,8 +176,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
-      - name: Install wasm-pack
-        run: curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
+      - name: Install wasm-pack (pinned, from crates.io with its lockfile)
+        run: cargo install wasm-pack --locked --version 0.13.1
       - uses: actions/setup-node@v7
         with:
           node-version: '20'

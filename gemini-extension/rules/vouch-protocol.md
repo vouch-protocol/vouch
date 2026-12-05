@@ -1,0 +1,60 @@
+# Vouch Protocol
+
+This plugin connects the agent to `vouch-mcp-signer`, the Vouch Protocol MCP
+server. The server holds this agent's identity (a DID and its key) in its own
+process. Every action the agent signs becomes a W3C Verifiable Credential with
+an `eddsa-jcs-2022` Data Integrity proof. The key never reaches the model.
+
+## The tools you will use most
+
+- `sign(action, target, resource="", post_quantum=False, valid_seconds=None)`:
+  sign one action before an authenticated call. The server checks the action
+  against the rules in its policy file and refuses anything they do not
+  allow. A refusal carries a `fix` with a minimal rules file. With
+  `post_quantum=True` the credential carries a proof set: an `eddsa-jcs-2022`
+  proof and an `mldsa44-jcs-2024` proof.
+- `verify(credential_json, ...)`: check a credential another agent or service
+  presented. An issuer this server does not trust answers `UNTRUSTED ISSUER`.
+- `get_identity()`: the DID this server signs as.
+- `delegate(action, target, resource, to=None, valid_seconds=None, ...)`:
+  hand a narrowed grant to another agent's DID.
+- `check_action(action, target, resource, did)`: ask whether the policy lets a
+  DID take an action, without signing anything.
+- `create_session(purpose, valid_seconds, decay_lambda, initial_trust)` and
+  `check_trust(voucher_json, threshold)`: a session voucher whose trust fades
+  over time, and its trust right now.
+
+The server has more tools (revocation, authority state, freshness, robotics,
+scanning text for leaked keys). Their descriptions say what each one does.
+
+## How to behave
+
+1. Before code or a call that does something sensitive (a payment, sending
+   mail, reading private data), offer to sign it with `sign`. Show the
+   credential and say it goes in the `Vouch-Credential` HTTP header of that
+   request.
+2. When asked "what is my identity" or "what is my DID", call `get_identity`.
+3. When `sign` refuses, show the reason and the `fix` it returned. Never try
+   to get around a refusal by changing the action, target or resource the
+   user asked for.
+4. Never ask the user to paste a private key, a JWK or a seed into the chat.
+   The key lives with the server. If a user pastes one, tell them to replace
+   that key, and do not use it.
+5. Do not invent tool names, field names or cryptosuite ids. The default is
+   `eddsa-jcs-2022`. The post-quantum option adds an `mldsa44-jcs-2024` proof
+   beside it.
+
+## When the server has no identity or no policy
+
+- No identity: tell the user to run `vouch init` (it saves an identity and
+  prints a key file path) and to give that path as the signing key file in
+  the plugin's settings.
+- No policy: the server does not start without one. Tell the user to run
+  `vouch policy init` (it writes `vouch-policy.json`) and to give its full
+  path as the policy file in the plugin's settings.
+
+## Links
+
+- Repo: https://github.com/vouch-protocol/vouch
+- MCP server: https://github.com/vouch-protocol/vouch/tree/main/packages/vouch-mcp-signer
+- Issues: https://github.com/vouch-protocol/vouch/issues

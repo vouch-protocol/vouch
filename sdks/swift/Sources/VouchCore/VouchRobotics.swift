@@ -678,6 +678,19 @@ public enum VouchRobotics {
         try VouchCore.roboticsCheckNoFork(paramsJson: paramsJson)
     }
 
+    /// Any robotics facade by name, for example the segment entry points
+    /// `verify_log_segment`, `finish_log_segments`, `finish_log_segments_head`
+    /// and `check_no_fork_segment`. The request holds the facade's arguments in camelCase.
+    public static func call(name: String, requestJson: String) throws -> String {
+        try VouchCore.roboticsCall(name: name, requestJson: requestJson)
+    }
+
+    /// `call` with the host's limits for the log and history facades (0 keeps the
+    /// default of 64 MiB and 1,000,000 items; refused above 1 GiB and 50,000,000).
+    public static func callLimited(name: String, requestJson: String, maxInputBytes: UInt64, maxItems: UInt64) throws -> String {
+        try VouchCore.roboticsCallLimited(name: name, requestJson: requestJson, maxInputBytes: maxInputBytes, maxItems: maxItems)
+    }
+
     /// Core `robotics_build_handoff` through the UniFFI binding.
     public static func buildHandoff(receiverSeed: Data, paramsJson: String) throws -> String {
         try VouchCore.roboticsBuildHandoff(receiverSeed: receiverSeed, paramsJson: paramsJson)

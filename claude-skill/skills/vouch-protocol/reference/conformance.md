@@ -54,7 +54,7 @@ highest passing level.
 ## The verified badge (coming)
 
 The self-test proves conformance to yourself. A hosted verifier turns it
-into a Vouch-verified, re-checkable result: it issues fresh random
+into a re-checkable result verified by Vouch Protocol: it issues fresh random
 challenges, re-checks every response server-side with the canonical
 core, derives the level, and mints a signed `VouchConformanceCredential`
 unique to your implementation. Because the verifier recomputes every

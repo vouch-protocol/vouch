@@ -7,7 +7,11 @@ contract for Vouch Protocol. Python is the source of truth; every other language
 There are two families of vectors in this directory:
 
 - **Spec-format vectors**, maintained by hand or by a per-folder `generate.py`:
-  `jcs/`, `data-integrity-eddsa-jcs-2022/`, `hybrid-eddsa-mldsa44/`,
+  `jcs/`, `data-integrity-eddsa-jcs-2022/`, `hybrid-eddsa-mldsa44/` (a
+  refusal vector: the earlier composite proof, which every verifier refuses
+  as of 4.0), `slhdsa128-jcs-2024/` (SLH-DSA-SHA2-128s keys, signatures and
+  credentials, written by the Rust core), `require-suites/` (the verifier's
+  `requireSuites` setting, written by the Rust core),
   `bitstring-status-list/`, `audit-trail/`, `robotics/`, `did-webvh/`,
   `heartbeat-equivocation/` (session lineage: when two signed openings prove a
   key is held twice), `authority-state/`, `http-resource/` (the resource
@@ -125,7 +129,7 @@ The harness removes every source of non-determinism so the output is stable:
 
 - The clock is pinned to **`2026-01-01T00:00:00Z`**. `trust_entropy` and
   `heartbeat` receive it through their existing `at_time` / `now` parameters;
-  the `SessionVoucher` builder (`vouch/vc.py`) has its `datetime.now` pinned.
+  the `SessionVoucher` builder (`sign_session_voucher` in `vouch/credential.py`) has its `datetime.now` pinned.
 - The `SessionVoucher` UUID is pinned to
   **`urn:uuid:00000000-0000-4000-8000-000000000001`**.
 - `os.urandom` (canary secrets) is pinned: the nth call (0-indexed) returns the

@@ -19,6 +19,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -39,6 +40,11 @@ type hybridVector struct {
 	} `json:"mldsa44"`
 	ExpectedCanonicalSHA256B64 string         `json:"expected_canonical_sha256_b64"`
 	SignedCredential           map[string]any `json:"signed_credential"`
+	Now                        string         `json:"now"`
+	Expected                   struct {
+		Valid  bool   `json:"valid"`
+		Reason string `json:"reason"`
+	} `json:"expected"`
 }
 
 func loadHybridInteropVector(t *testing.T) hybridVector {
@@ -89,7 +95,9 @@ func TestHybridInteropCanonicalDigest(t *testing.T) {
 	}
 }
 
-func TestHybridInteropVerifyPythonSignature(t *testing.T) {
+// The composite refusal vector: the credential carries two valid signatures,
+// and every Go verifier refuses it, with the ML-DSA-44 key or without it.
+func TestCompositeCredentialIsRefused(t *testing.T) {
 	vec := loadHybridInteropVector(t)
 
 	edPubBytes, err := base64.StdEncoding.DecodeString(vec.Ed25519.PublicKeyB64)
@@ -110,11 +118,45 @@ func TestHybridInteropVerifyPythonSignature(t *testing.T) {
 		t.Fatalf("unmarshal ML-DSA-44 pub: %v", err)
 	}
 
-	ok, err := VerifyHybridDataIntegrityProof(vec.SignedCredential, edPub, mlPub)
+	// The two signatures really are valid: the refusal is for the cryptosuite.
+	proof := vec.SignedCredential["proof"].(map[string]any)
+	unsigned := copyMap(proof)
+	delete(unsigned, "proofValue")
+	digest, err := LegacyProofDigest(unsecuredDocument(vec.SignedCredential), unsigned)
 	if err != nil {
-		t.Fatalf("verify: %v", err)
+		t.Fatal(err)
 	}
-	if !ok {
-		t.Fatal("Go verifier rejected a Python-generated hybrid signature")
+	combined, err := b58Decode(proof["proofValue"].(string)[1:])
+	if err != nil || len(combined) != ed25519.SignatureSize+2420 {
+		t.Fatalf("composite proofValue: %d bytes, %v", len(combined), err)
+	}
+	if !ed25519.Verify(edPub, digest, combined[:ed25519.SignatureSize]) {
+		t.Fatal("the vector's Ed25519 signature does not verify")
+	}
+	if !mldsa44.Verify(mlPub, digest, nil, combined[ed25519.SignatureSize:]) {
+		t.Fatal("the vector's ML-DSA-44 signature does not verify")
+	}
+
+	if vec.Expected.Valid || vec.Expected.Reason != ReasonUnsupportedCryptosuite {
+		t.Fatalf("unexpected vector expectation: %+v", vec.Expected)
+	}
+	for _, ml := range []*mldsa44.PublicKey{mlPub, nil} {
+		opts := []VerifyOption{WithPublicKey(edPub), WithNow(vec.Now), WithoutReplayStore()}
+		if ml != nil {
+			opts = append(opts, WithMLDSA44PublicKey(ml))
+		}
+		valid, _, reason, err := VerifyWithReason(vec.SignedCredential, opts...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if valid != vec.Expected.Valid || reason != vec.Expected.Reason {
+			t.Fatalf("valid=%v reason=%q, want %+v", valid, reason, vec.Expected)
+		}
+		if ok, err := VerifyProof(vec.SignedCredential, edPub, ml); ok || !errors.Is(err, ErrUnsupportedCryptosuite) {
+			t.Fatalf("VerifyProof: ok=%v err=%v", ok, err)
+		}
+	}
+	if ok, err := VerifyDualProof(vec.SignedCredential, edPub, mlPub); ok || err == nil {
+		t.Fatalf("VerifyDualProof read a proof object: ok=%v err=%v", ok, err)
 	}
 }

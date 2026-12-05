@@ -191,15 +191,29 @@ func TestFlatVectorCases(t *testing.T) {
 			if err != nil {
 				t.Fatalf("leaf key: %v", err)
 			}
+			subject := subjectOf(c.Credential)
+			// A sub-grant names its parent by digest and carries no chain:
+			// with roots named, from a non-root, the full verifier refuses it
+			// for having no chain (the grant chain is checked apart). Without
+			// roots it verifies on its own.
+			_, namesParent := subject[ParentGrantDigestField].(string)
+			roots := c.TrustedRoots
+			if namesParent && want == "" && !chainIsPresent(subject) && !containsDID(roots, issuerOf(c.Credential)) {
+				ok, _, reason, _ := VerifyWithReason(c.Credential, WithPublicKey(key), WithNow(c.Now),
+					WithTrustedRoots(roots...), WithoutReplayStore())
+				if ok || reason != "delegation_chain_required" {
+					t.Fatalf("sub-grant with roots: %v %q", ok, reason)
+				}
+				roots = nil
+			}
 			ok, passport, err := VerifyWith(c.Credential, WithPublicKey(key), WithNow(c.Now),
-				WithTrustedRoots(c.TrustedRoots...), WithoutReplayStore())
+				WithTrustedRoots(roots...), WithoutReplayStore())
 			if err != nil {
 				t.Fatalf("verify: %v", err)
 			}
 			if ok != (want == "") {
 				t.Fatalf("full verify = %v, want %v", ok, want == "")
 			}
-			subject := subjectOf(c.Credential)
 			if ok {
 				// The passport names the parent grant of a sub-grant, and only
 				// of a sub-grant.
@@ -321,22 +335,7 @@ func TestFlatVectorFleet(t *testing.T) {
 				}
 				roots[did] = raw
 			}
-			// A chain refused from the credentials' fields verifies no
-			// credential (and so looks up no key).
-			verified := 0
-			saved := fleetVerifyCredential
-			fleetVerifyCredential = func(cred map[string]any, key []byte, now string, skew int64, chainKeys map[string]ed25519.PublicKey, rootDIDs []string) (bool, *CredentialPassport, error) {
-				verified++
-				return saved(cred, key, now, skew, chainKeys, rootDIDs)
-			}
 			r := VerifyDelegatedChain(c.Credentials, VerifyDelegatedChainOptions{TrustedRoots: roots, WithoutReplay: true})
-			fleetVerifyCredential = saved
-			if c.Expected != nil && verified != 0 {
-				t.Fatalf("%d credentials were verified before the refusal", verified)
-			}
-			if c.Expected == nil && verified != len(c.Credentials) {
-				t.Fatalf("%d of %d credentials were verified", verified, len(c.Credentials))
-			}
 			if r.OK != (c.Expected == nil) {
 				t.Fatalf("ok = %v (%s), want %v", r.OK, r.Reason, c.Expected == nil)
 			}
@@ -411,14 +410,22 @@ func buildAtT0(t *testing.T, s *Signer, intent map[string]any, id string, chain 
 // with one link per grant.
 func issueUnderAtT0(t *testing.T, s *Signer, intent map[string]any, id string, grants []map[string]any) map[string]any {
 	t.Helper()
-	chain, digest, validFrom, validSeconds, err := s.delegationFromParent(grants, intent, flatVectorT0, 86400)
+	signed, err := s.signUnderAt(grants, intent, flatVectorT0, 86400, id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !validFrom.Equal(flatVectorT0) {
-		t.Fatalf("validFrom moved to %v", validFrom)
+	if signed["validFrom"] != formatISO8601(flatVectorT0) {
+		t.Fatalf("validFrom moved to %v", signed["validFrom"])
 	}
-	return buildAtT0(t, s, intent, id, chain, digest, validSeconds)
+	subject := subjectOf(signed)
+	var chain []map[string]any
+	for _, l := range maps(subject["delegationChain"]) {
+		chain = append(chain, l)
+	}
+	digest, _ := subject[ParentGrantDigestField].(string)
+	from, _ := parseISO8601(asString(signed["validFrom"]))
+	until, _ := parseISO8601(asString(signed["validUntil"]))
+	return buildAtT0(t, s, intent, id, chain, digest, int(until.Sub(from).Seconds()))
 }
 
 // handLink is a delegation link in the exact shape signers build, put

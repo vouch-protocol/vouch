@@ -29,16 +29,14 @@ scope for the open layer.
 
 from __future__ import annotations
 
-import hashlib
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
-from vouch.crypto.jcs import canonicalize
 
 from vouch.profiles.robotics.blackbox import _mb64
 from vouch.profiles.robotics.identity import RoboticsError
-from vouch.profiles.robotics._signing import attach_proof
-from vouch.profiles.robotics._verify import WINDOW_FROM_REQUIRED, verify_robotics_credential
+from vouch._corecall import message
+from vouch.profiles.robotics import _core
 from vouch._lifetime import check_valid_seconds
 
 VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
@@ -50,7 +48,7 @@ def hash_fused_output(output: bytes) -> str:
     """Return the multibase (base64url) SHA-256 of a raw fused output."""
     if not isinstance(output, (bytes, bytearray)):
         raise RoboticsError("output must be bytes")
-    return _mb64(hashlib.sha256(bytes(output)).digest())
+    return _core.call("hash_fused_output", {"output": _core.b64(bytes(output))})
 
 
 # Digest versions for the ordered input list. "1" (the original, also assumed
@@ -78,14 +76,15 @@ def fusion_inputs_digest(input_frame_hashes: List[str], *, version: str = INPUTS
     for h in input_frame_hashes:
         if not h or not isinstance(h, str):
             raise RoboticsError("each input frame hash must be a non-empty string")
-    if version == INPUTS_DIGEST_V2:
-        return _mb64(hashlib.sha256(canonicalize(list(input_frame_hashes))).digest())
-    if version == INPUTS_DIGEST_V1:
-        if any("\n" in h for h in input_frame_hashes):
-            raise RoboticsError("a version 1 input digest cannot carry a hash containing a newline")
-        joined = "\n".join(input_frame_hashes).encode("utf-8")
-        return _mb64(hashlib.sha256(joined).digest())
-    raise RoboticsError(f"unknown inputs digest version {version!r}")
+    if not isinstance(version, str):
+        raise RoboticsError(f"unknown inputs digest version {version!r}")
+    try:
+        return _core.call(
+            "fusion_inputs_digest",
+            {"params": {"inputFrameHashes": list(input_frame_hashes), "version": version}},
+        )
+    except _core.CoreError as exc:
+        raise RoboticsError(message(exc)) from None
 
 
 def build_fused_attestation(
@@ -120,29 +119,22 @@ def build_fused_attestation(
         fused_output_hash = hash_fused_output(fused_output)
     if not fused_output_hash:
         raise RoboticsError("fused_output or fused_output_hash is required")
-
+    fusion_inputs_digest(list(input_frame_hashes))
     issued = (valid_from or datetime.now(timezone.utc)).astimezone(timezone.utc)
     captured = (captured_at or issued).astimezone(timezone.utc)
-    subject: Dict[str, Any] = {
-        "id": robot_did,
+    params: Dict[str, Any] = {
+        "robotDid": robot_did,
         "fusionMethod": fusion_method,
-        "fusedOutputHash": fused_output_hash,
         "inputFrameHashes": list(input_frame_hashes),
-        "inputsDigest": fusion_inputs_digest(input_frame_hashes),
-        "inputsDigestVersion": INPUTS_DIGEST_V2,
+        "fusedOutputHash": fused_output_hash,
         "capturedAt": _iso(captured),
-    }
-
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "type": ["VerifiableCredential", FUSED_PERCEPTION_TYPE],
-        "issuer": robot_did,
         "validFrom": _iso(issued),
-        "credentialSubject": subject,
     }
     if valid_seconds is not None:
-        credential["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
-    return attach_proof(credential, signer)
+        params["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
+    return _core.call(
+        "build_fused_attestation", {"robotSeed": _core.seed_of(signer), "params": params}
+    )
 
 
 def verify_fused_attestation(
@@ -163,40 +155,23 @@ def verify_fused_attestation(
     supplied, that its hash reproduces the attested `fusedOutputHash`. Returns
     (ok, credentialSubject).
     """
-    res = verify_robotics_credential(
-        credential,
-        public_key,
-        FUSED_PERCEPTION_TYPE,
-        now=now,
-        window=WINDOW_FROM_REQUIRED,
-        issuer_did=robot_did,
+    if fused_output is not None and not isinstance(fused_output, (bytes, bytearray)):
+        return False, None
+    key = _core.issuer_key(credential, public_key, issuer_did=robot_did)
+    if key is None:
+        return False, None
+    subject = _core.check(
+        "verify_fused_attestation",
+        {
+            "credential": credential,
+            "publicKey": key[0],
+            "issuerDid": key[1],
+            "fusedOutputMb": None if fused_output is None else _mb64(bytes(fused_output)),
+        },
+        now,
     )
-    if not res.ok:
+    if not isinstance(subject, dict):
         return False, None
-    subject = res.subject
-    if subject.get("id") != res.issuer:
-        return False, None
-    inputs = subject.get("inputFrameHashes")
-    if not isinstance(subject.get("fusedOutputHash"), str) or not subject.get("fusedOutputHash"):
-        return False, None
-    if not isinstance(inputs, list) or not inputs:
-        return False, None
-    try:
-        version = subject.get("inputsDigestVersion", INPUTS_DIGEST_V1)
-        if version not in INPUTS_DIGEST_VERSIONS:
-            return False, None
-        if fusion_inputs_digest(inputs, version=version) != subject.get("inputsDigest"):
-            return False, None
-    except (RoboticsError, TypeError):
-        return False, None
-
-    if fused_output is not None:
-        try:
-            if hash_fused_output(fused_output) != subject.get("fusedOutputHash"):
-                return False, None
-        except RoboticsError:
-            return False, None
-
     return True, subject
 
 
@@ -213,15 +188,12 @@ def verify_fusion_inputs(
     """
     if not isinstance(log_entries, list) or not isinstance(credential, dict):
         return False, []
-    recorded = {
-        e.get("frameHash") for e in log_entries if isinstance(e, dict) and e.get("frameHash")
-    }
-    subject = credential.get("credentialSubject")
-    inputs = subject.get("inputFrameHashes") if isinstance(subject, dict) else None
-    if not isinstance(inputs, list) or not inputs:
+    res = _core.check(
+        "verify_fusion_inputs", {"params": {"credential": credential, "logEntries": log_entries}}
+    )
+    if not isinstance(res, dict):
         return False, []
-    missing = [h for h in inputs if h not in recorded]
-    return (not missing), missing
+    return bool(res["ok"]), list(res["missing"])
 
 
 def _iso(dt: datetime) -> str:

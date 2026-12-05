@@ -34,7 +34,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
-from vouch.profiles.robotics._signing import attach_proof
+from vouch.profiles.robotics import _core
 from vouch._lifetime import check_valid_seconds
 
 VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
@@ -77,44 +77,34 @@ def build_physical_scope_credential(
 ) -> Dict[str, Any]:
     """Build a signed PhysicalCapabilityScope credential."""
     check_valid_seconds(valid_seconds)
-    scope: Dict[str, Any] = {}
-    if max_force_n is not None:
-        scope["maxForceN"] = max_force_n
-    if max_speed_mps is not None:
-        scope["maxSpeedMps"] = max_speed_mps
-    if max_speed_near_humans_mps is not None:
-        scope["maxSpeedNearHumansMps"] = max_speed_near_humans_mps
-    if allowed_zones is not None:
-        scope["allowedZones"] = list(allowed_zones)
-    if shift_windows is not None:
-        scope["shiftWindows"] = list(shift_windows)
-
     issued = (valid_from or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "type": ["VerifiableCredential", PHYSICAL_SCOPE_TYPE],
-        "issuer": signer.get_did(),
+    params: Dict[str, Any] = {
+        "issuerDid": signer.get_did(),
+        "subjectDid": subject_did,
+        "maxForceN": max_force_n,
+        "maxSpeedMps": max_speed_mps,
+        "maxSpeedNearHumansMps": max_speed_near_humans_mps,
+        "allowedZones": None if allowed_zones is None else list(allowed_zones),
+        "shiftWindows": None if shift_windows is None else list(shift_windows),
         "validFrom": _iso(issued),
-        "credentialSubject": {"id": subject_did, "physicalScope": scope},
     }
     if valid_seconds is not None:
-        credential["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
-    return attach_proof(credential, signer)
+        params["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
+    return _core.call(
+        "build_physical_scope_credential",
+        {"signerSeed": _core.seed_of(signer), "params": params},
+    )
 
 
 CAP_KEYS = ("maxForceN", "maxSpeedMps", "maxSpeedNearHumansMps")
 SCOPE_KEYS = frozenset(CAP_KEYS + ("allowedZones", "shiftWindows"))
-_HM = re.compile(r"([01][0-9]|2[0-3]):([0-5][0-9])", re.ASCII)
 
 
 def parse_hm(value: Any) -> Optional[int]:
     """Minutes since midnight for a strict "HH:MM" string (00:00-23:59), else None."""
     if not isinstance(value, str):
         return None
-    m = _HM.fullmatch(value)
-    if m is None:
-        return None
-    return int(m.group(1)) * 60 + int(m.group(2))
+    return _core.check("parse_hm", {"params": {"value": value}})
 
 
 def finite_number(value: Any) -> bool:
@@ -164,15 +154,15 @@ def scope_problems(scope: Any) -> List[str]:
     """Reasons the scope itself cannot be read. Empty when every set dimension is well-formed."""
     if not isinstance(scope, dict):
         return ["scope_malformed: not an object"]
-    problems: List[str] = []
-    for key in CAP_KEYS:
-        if key in scope and not valid_cap(scope[key]):
-            problems.append(f"scope_malformed: {key} is not a finite non-negative number")
-    if "allowedZones" in scope and parse_zones(scope["allowedZones"]) is None:
-        problems.append("scope_malformed: allowedZones is not a list of strings")
-    if "shiftWindows" in scope and parse_windows(scope["shiftWindows"]) is None:
-        problems.append("scope_malformed: shiftWindows is not a list of HH:MM windows")
-    return problems
+    try:
+        return list(_core.call("scope_problems", {"params": {"scope": scope}}))
+    except (TypeError, ValueError):
+        # A value with no JSON form (NaN, infinity, bytes) is never a usable cap.
+        return [
+            f"scope_malformed: {key} is not a finite non-negative number"
+            for key in CAP_KEYS
+            if key in scope and not valid_cap(scope[key])
+        ] or ["scope_malformed: a value is not JSON"]
 
 
 def verify_physical_scope_credential(
@@ -193,25 +183,34 @@ def verify_physical_scope_credential(
     Returns:
         (ok, physicalScope).
     """
-    from vouch.profiles.robotics._verify import WINDOW_FROM_REQUIRED, verify_robotics_credential
-
-    res = verify_robotics_credential(
-        credential, public_key, PHYSICAL_SCOPE_TYPE, now=now, window=WINDOW_FROM_REQUIRED
+    key = _core.issuer_key(credential, public_key)
+    if key is None:
+        return False, None
+    res = _core.check(
+        "check_physical_action",
+        {
+            "scopeCredential": credential,
+            "action": {},
+            "publicKey": key[0],
+            "issuerDid": key[1],
+            "robotDid": subject_did,
+        },
+        now,
     )
-    if not res.ok:
+    if not isinstance(res, dict) or res.get("ok") is not True:
         return False, None
-    if subject_did is not None and res.subject.get("id") != subject_did:
-        return False, None
-    scope = res.subject.get("physicalScope")
-    if not isinstance(scope, dict) or scope_problems(scope) or set(scope) - SCOPE_KEYS:
-        return False, None
-    return True, scope
+    return True, credential["credentialSubject"]["physicalScope"]
 
 
-def _in_window(hm: str, window: Dict[str, str]) -> bool:
-    t = parse_hm(hm)
-    w = parse_window(window)
-    return t is not None and w is not None and w[0] <= t <= w[1]
+def _action_problems(action: PhysicalAction) -> List[str]:
+    """Action values that have no JSON number or boolean form for the core."""
+    reasons: List[str] = []
+    for name, value in (("force_n", action.force_n), ("speed_mps", action.speed_mps)):
+        if value is not None and (not finite_number(value) or value < 0):
+            reasons.append(f"action_malformed: {name} is not a finite non-negative number")
+    if type(action.near_humans) is not bool:
+        reasons.append("action_malformed: near_humans is not a boolean")
+    return reasons
 
 
 def check_physical_action(scope: Dict[str, Any], action: PhysicalAction) -> CheckResult:
@@ -224,40 +223,24 @@ def check_physical_action(scope: Dict[str, Any], action: PhysicalAction) -> Chec
     reasons: List[str] = scope_problems(scope)
     if reasons:
         return CheckResult(ok=False, reasons=reasons)
-
-    for name, value in (("force_n", action.force_n), ("speed_mps", action.speed_mps)):
-        if value is not None and (not finite_number(value) or value < 0):
-            reasons.append(f"action_malformed: {name} is not a finite non-negative number")
-    if type(action.near_humans) is not bool:
-        reasons.append("action_malformed: near_humans is not a boolean")
+    reasons = _action_problems(action)
     if reasons:
         return CheckResult(ok=False, reasons=reasons)
-
-    if action.force_n is not None and "maxForceN" in scope:
-        if action.force_n > scope["maxForceN"]:
-            reasons.append(f"force_exceeded: {action.force_n}N > {scope['maxForceN']}N")
-
-    if action.speed_mps is not None:
-        cap = scope.get("maxSpeedMps")
-        if action.near_humans and "maxSpeedNearHumansMps" in scope:
-            near = scope["maxSpeedNearHumansMps"]
-            cap = near if cap is None else min(cap, near)
-        if cap is not None and action.speed_mps > cap:
-            label = "near_humans " if action.near_humans else ""
-            reasons.append(f"{label}speed_exceeded: {action.speed_mps} m/s > {cap} m/s")
-
-    if action.zone is not None and "allowedZones" in scope:
-        if not isinstance(action.zone, str) or action.zone not in scope["allowedZones"]:
-            reasons.append(f"zone_not_allowed: {action.zone}")
-
-    if action.time_hm is not None and "shiftWindows" in scope:
-        t = parse_hm(action.time_hm)
-        if t is None:
-            reasons.append(f"action_malformed: time_hm {action.time_hm!r} is not HH:MM")
-        elif not any(s <= t <= e for s, e in parse_windows(scope["shiftWindows"]) or []):
-            reasons.append(f"outside_shift_window: {action.time_hm}")
-
-    return CheckResult(ok=not reasons, reasons=reasons)
+    request = {
+        "forceN": action.force_n,
+        "speedMps": action.speed_mps,
+        "nearHumans": action.near_humans,
+        "zone": action.zone,
+        "timeHm": action.time_hm,
+    }
+    for name in ("zone", "timeHm"):
+        if request[name] is not None and not isinstance(request[name], str):
+            if name == "zone":
+                return CheckResult(ok=False, reasons=[f"zone_not_allowed: {action.zone}"])
+            text = f"action_malformed: time_hm {action.time_hm!r} is not HH:MM"
+            return CheckResult(ok=False, reasons=[text])
+    res = _core.call("check_physical_action_scope", {"scope": scope, "action": request})
+    return CheckResult(ok=bool(res["ok"]), reasons=list(res["reasons"]))
 
 
 def attenuates(parent: Dict[str, Any], child: Dict[str, Any]) -> bool:
@@ -274,25 +257,7 @@ def attenuates(parent: Dict[str, Any], child: Dict[str, Any]) -> bool:
     """
     if scope_problems(parent) or scope_problems(child):
         return False
-    for key in CAP_KEYS:
-        if key in parent:
-            if key not in child or child[key] > parent[key]:
-                return False
-
-    if "allowedZones" in parent:
-        c_zones = child.get("allowedZones")
-        if not c_zones or not set(c_zones).issubset(set(parent["allowedZones"])):
-            return False
-
-    if "shiftWindows" in parent:
-        p_windows = parse_windows(parent["shiftWindows"]) or []
-        c_windows = parse_windows(child.get("shiftWindows")) if "shiftWindows" in child else None
-        if not c_windows:
-            return False
-        for cs, ce in c_windows:
-            if not any(ps <= cs and ce <= pe for ps, pe in p_windows):
-                return False
-    return True
+    return _core.check("attenuates", {"parent": parent, "child": child}) is True
 
 
 def _iso(dt: datetime) -> str:

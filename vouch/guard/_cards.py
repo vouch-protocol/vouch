@@ -27,6 +27,37 @@ def card_digest(card: Dict[str, Any]) -> str:
     return "sha256:" + hashlib.sha256(jcs.canonicalize(body)).hexdigest()
 
 
+#: Where an a2a-sdk 1.x card (A2A 1.0) lists its endpoints, the first one
+#: preferred: the card has no top-level ``url``.
+_INTERFACE_FIELDS = ("supportedInterfaces", "supported_interfaces")
+
+
+def card_url(card: Dict[str, Any]) -> Optional[str]:
+    """The url an Agent Card speaks for: its ``url`` (A2A 0.x), else the url
+    of the first entry of ``supportedInterfaces`` (A2A 1.0, as a2a-sdk 1.x
+    writes it). None when the card names no url."""
+    url = card.get("url")
+    if isinstance(url, str) and url:
+        return url
+    for field in _INTERFACE_FIELDS:
+        interfaces = card.get(field)
+        if isinstance(interfaces, list) and interfaces:
+            first = interfaces[0]
+            if isinstance(first, dict):
+                url = first.get("url")
+                if isinstance(url, str) and url:
+                    return url
+            return None
+    return None
+
+
+def card_identity(card: Dict[str, Any]) -> str:
+    """What a card's credential binds to (its ``intent.target``): the card's
+    url (:func:`card_url`), else its name."""
+    name = card.get("name")
+    return card_url(card) or (name if isinstance(name, str) and name else "a2a:agent")
+
+
 def _did_web_parts(did: Any) -> Optional[Tuple[str, List[str]]]:
     """The encoded host and the decoded path segments of a did:web.
 

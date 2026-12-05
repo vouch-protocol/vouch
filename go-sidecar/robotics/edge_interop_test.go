@@ -184,18 +184,14 @@ func subjOrNil(m map[string]any) any {
 
 func edgeCheck(fn string, p ep, now time.Time) (any, error) {
 	keys := p.keys("publicKeys")
-	// The member set for the threshold predicates: trustedIssuers when given;
-	// is_quarantined and node_standing fall back to their member list.
+	// The threshold predicates take the raw credentials; the core verifies
+	// them and falls back to the member list when trustedIssuers is absent.
 	var trusted map[string]bool
 	if p.m["trustedIssuers"] != nil {
 		trusted = p.set("trustedIssuers")
-	} else if fn == "is_quarantined" {
-		trusted = p.set("members")
-	} else if fn == "node_standing" {
-		trusted = p.set("memberDids")
 	}
-	pairs := func(k, typ, role string) []VerifiedPair {
-		return CollectVerified(p.list(k), keys, typ, now, WindowIfPresent, role, trusted)
+	evidence := func(k string) Evidence {
+		return Evidence{Credentials: p.list(k), Keys: keys, TrustedIssuers: trusted, Now: now}
 	}
 	switch fn {
 	case "verify_freshness_token":
@@ -240,9 +236,9 @@ func edgeCheck(fn string, p ep, now time.Time) (any, error) {
 	case "verify_range_observation":
 		return subjOrNil(VerifyRangeObservation(p.obj("credential"), keys, now)), nil
 	case "count_consistent":
-		return CountConsistent(pairs("observations", RangeObservationType, "observer"), p.v3("claimedPosition"), p.f("toleranceM"), p.s("targetDid"))
+		return CountConsistent(evidence("observations"), p.v3("claimedPosition"), p.f("toleranceM"), p.s("targetDid"))
 	case "location_confirmed":
-		return LocationConfirmed(pairs("observations", RangeObservationType, "observer"), p.v3("claimedPosition"), p.f("toleranceM"), int(p.i("threshold")), p.s("targetDid"))
+		return LocationConfirmed(evidence("observations"), p.v3("claimedPosition"), p.f("toleranceM"), int(p.i("threshold")), p.s("targetDid"))
 	case "kinematically_reachable":
 		return KinematicallyReachable(p.v3("priorPosition"), p.v3("claimedPosition"), p.f("elapsedSeconds"), p.obj("envelope"), p.ov3("priorVelocity"), p.f("toleranceM"))
 	case "within_beam":
@@ -290,7 +286,7 @@ func edgeCheck(fn string, p ep, now time.Time) (any, error) {
 	case "verify_perception_claim":
 		return subjOrNil(VerifyPerceptionClaim(p.obj("credential"), keys, now)), nil
 	case "cross_check_perception":
-		c, f, err := CrossCheckPerception(pairs("claims", PerceptionClaimType, "id"), p.f("tolerance"), int(p.i("threshold")), "", "")
+		c, f, err := CrossCheckPerception(evidence("claims"), p.f("tolerance"), int(p.i("threshold")), "", "")
 		if c == nil {
 			c = []string{}
 		}
@@ -301,15 +297,11 @@ func edgeCheck(fn string, p ep, now time.Time) (any, error) {
 	case "verify_interaction_attestation":
 		return subjOrNil(VerifyInteractionAttestation(p.obj("credential"), keys, now)), nil
 	case "node_standing":
-		return NodeStanding(pairs("attestations", InteractionAttestType, ""), p.s("nodeDid"), p.i("currentEpoch"), p.f("halfLifeEpochs"), p.set("memberDids"), []string{"ok", "success", "authenticated"}), nil
+		return NodeStanding(evidence("attestations"), p.s("nodeDid"), p.i("currentEpoch"), p.f("halfLifeEpochs"), p.set("memberDids"), []string{"ok", "success", "authenticated"}), nil
 	case "verify_distress_attestation":
 		return subjOrNil(VerifyDistressAttestation(p.obj("credential"), keys, now)), nil
 	case "is_quarantined":
-		var dedupe map[string]ed25519.PublicKey
-		if p.b("dedupeByKey") {
-			dedupe = p.rawKeys("publicKeys")
-		}
-		return IsQuarantined(pairs("credentials", DistressType, "observer"), p.s("targetDid"), int(p.i("threshold")), p.set("members"), p.pair("window"), dedupe)
+		return IsQuarantined(evidence("credentials"), p.s("targetDid"), int(p.i("threshold")), p.set("members"), p.pair("window"), p.b("dedupeByKey"))
 	case "verify_trust_state_update":
 		return subjOrNil(VerifyTrustStateUpdate(p.obj("credential"), keys, now)), nil
 	case "accept_trust_state_update":
@@ -349,7 +341,7 @@ func edgeCheck(fn string, p ep, now time.Time) (any, error) {
 	case "verify_custody_transfer":
 		return subjOrNil(VerifyCustodyTransfer(p.obj("credential"), keys, now)), nil
 	case "custody_chain_ok":
-		return CustodyChainOk(pairs("transfers", CustodyTransferType, ""), p.s("bundleId"), p.s("originator")), nil
+		return CustodyChainOk(evidence("transfers"), p.s("bundleId"), p.s("originator")), nil
 	case "sparse_merkle_root":
 		return map[string]any{"root": edgeTree(p.strs("revokedIds")).RootMultibase()}, nil
 	case "build_non_revocation_proof":
@@ -370,7 +362,7 @@ func edgeCheck(fn string, p ep, now time.Time) (any, error) {
 	case "verify_conditional_revocation":
 		return subjOrNil(VerifyConditionalRevocation(p.obj("credential"), keys, now)), nil
 	case "conditional_revocation_active":
-		return ConditionalRevocationActive(p.obj("subject"), p.i("currentEpoch"), p.s("authorityDid"), pairs("renewals", RevocationRenewalType, ""))
+		return ConditionalRevocationActive(p.obj("subject"), p.i("currentEpoch"), p.s("authorityDid"), evidence("renewals"))
 	case "provenance_attestation_id":
 		return ProvenanceAttestationID(p.obj("attestation"))
 	case "verify_provenance_chain":

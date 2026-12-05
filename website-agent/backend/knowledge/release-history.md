@@ -1,0 +1,110 @@
+# Release History
+
+What changed in Vouch Protocol, newest first. Each entry is one version of this
+knowledge set (the version the assistants show as "Version: v4.x"). Earlier
+releases are described in the CHANGELOG in the repository. A setting or name
+that a release removed is gone: do not suggest it.
+
+## v4.4
+
+- Signed tool calls in Microsoft Agent Framework, Pydantic AI, AWS Strands
+  Agents, LlamaIndex and the Claude Agent SDK. Install the extras
+  `agent-framework`, `pydantic-ai`, `strands`, `llama-index` or
+  `claude-agent-sdk`, then use `sign_tools`, or the framework-wide
+  `signing_middleware`, `sign_toolset` or `signing_hook`. In TypeScript, Mastra
+  tools are signed with `signMastraTools`. These wrappers never run a tool
+  unsigned: a call that cannot be signed answers the model with the refusal.
+- The ROS 2 action gate (`vouch_ros2`). It checks signed action requests from
+  trusted planners, or under an operator's grant, and passes only checked
+  fields to the actuators (the rest arrive under `extra`). It remembers accepted
+  requests across restarts, and `verify_blackbox_file` checks its black box.
+- Ready-made armv7 wheels for 32-bit Raspberry Pi OS, next to the aarch64 ones.
+- The SPIFFE bridge (`vouch.identity.spiffe`, the `spiffe` extra, the Go
+  `spiffe` package) ties an agent DID to its workload's SPIFFE ID.
+- OpenTelemetry spans (`vouch.telemetry.enable`, `enableTelemetry`). A span
+  leaves out arguments, keys and refused issuers unless they are named with
+  `record_refused_issuers`.
+- `vouch history <did>` shows one agent's checked timeline from local records.
+
+## v4.3
+
+- The robotics profile and status lists run on the Rust core in every language,
+  with one robotics entry point (`roboticsCall`, `vouch_robotics_call`).
+- Long robot logs are checked in segments (`verify_log_stream`,
+  `verifyLogStream`, `VerifyLogStream`), within the policy's `robotics` limits:
+  `robotics.maxInputBytes` and `robotics.maxItems`, 64 MiB and 1,000,000 items
+  by default, up to 1 GiB and 50,000,000.
+- Group checks among robots take signed credentials and trust nobody without a
+  trusted issuer set.
+- A proof set can carry a third proof, `slhdsa128-jcs-2024` (SLH-DSA, FIPS 205),
+  added with `vouch init --add-post-quantum-key --slh-dsa`.
+  `credential.requireSuites` in the policy names the proofs a verifier requires.
+  The composite proof stays refused, and the proof-set calls refuse anything
+  that is not a proof set.
+- A verifier given no key source accepts a did:key issuer only once it is named:
+  `trusted_roots=[did]` (TypeScript `trustedRoots`, Go `WithTrustedRoots`), its
+  key, or a policy that names it. `vouch verify` accepts your own saved
+  identities and takes `--trust` or `--key`.
+- Spend caps in every signing wrapper: `amount=` on the wrappers and
+  `max_spend` on the grant.
+- `signAiSdkTools` for the Vercel AI SDK.
+- The Go `policy` package and `signer.Guard`.
+- `Trust` on the .NET, JVM, Swift and C++ agents.
+- The Gemini CLI extension also works as an Antigravity CLI plugin.
+- The sidecar binary is checked against hashes pinned in the package.
+- The short-link service treats every record the same.
+
+## v4.2
+
+- The specification is v1.7. The delegation rules have no fixed depth limit,
+  did:webvh is in Section 6.1.3, the MCP signer (24 tools) and the one Go
+  sidecar are described in Sections 10.4 to 10.6, and Section 10.7 covers the
+  policy file and guard rules.
+- The knowledge file holds every reference file of the Claude skill, which is
+  the master copy.
+- A credential travels in the `Vouch-Credential` header, and the guards read no
+  request body.
+- The heartbeat validator's missed-interval limit is
+  `heartbeat.validator.maxMissed` in the policy file.
+
+## v4.1
+
+- The Python SDK, the TypeScript SDK and the Go sidecar run the protocol's rules
+  on the same Rust core as every other SDK. Python uses an extension built into
+  the package (one ready-made wheel per platform; a source build or an editable
+  install needs Rust). TypeScript uses `@vouch-protocol-official/core-wasm`,
+  which installs with the SDK (in a browser or edge runtime, call
+  `initCore(bytes)` once). Go uses cgo.
+- New in TypeScript: `verifySessionVoucher`, `evaluateTrust` and `initCore`. The
+  TypeScript guard checks session vouchers and authority state for the tiers
+  that ask for them.
+- With trusted roots named, TypeScript and Go refuse a credential from an issuer
+  outside the roots that carries no delegation chain, as Python does. A host
+  with its own chain rule turns this off with `chainRequiredOutsideRoots: false`
+  in TypeScript or `signer.WithChainOutsideRoots()` in Go.
+- Go's `signer.VerifyWithReason` gives the refusal reason in the same words as
+  the other SDKs.
+
+## v4.0
+
+Release 4.0 is a simplification. The protocol is the same, with fewer ways to
+do each thing.
+
+- One guard engine, `Guard(policy).check(credential, call)`, behind MCP servers,
+  plain functions, FastAPI, Hasura, A2A cards and OpenAI tool calls.
+  `sign_tools` is the one signing verb.
+- One policy file, `vouch-policy.json`, checked with `vouch policy check`. It
+  names who may call, the credential limits and the rules.
+- `VOUCH_KEY` is the one setting that names a signing key.
+- One Go sidecar, which needs a policy file. `vouch media serve` serves media.
+- `import vouch` gives 42 names. The rest sit under modules such as
+  `vouch.heartbeat`, `vouch.profiles`, `vouch.servers` and `vouch.tools`.
+  Extras such as `vouch-protocol[langchain]` replace the separate framework
+  packages.
+- Session lineage freezes a copied key.
+- The MCP packages are `vouch-mcp-signer` and
+  `@vouch-protocol-official/mcp-guard`.
+- `network.allowedOrigins` takes `chrome-extension://` and `moz-extension://`
+  origins.
+- The old per-framework minting tools (`VouchSignerTool`, `sign_request`,
+  `sign_action`, `sign_with_vouch`, `VertexAISigner`) are removed.

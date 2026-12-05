@@ -12,127 +12,31 @@ package signer
 import (
 	"errors"
 	"fmt"
-	"regexp"
 	"strconv"
 	"strings"
-	"unicode"
+
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
 )
 
 // ErrTrustedRoot is wrapped by every NormalizeTrustedRoot error.
 var ErrTrustedRoot = errors.New("a trusted root is a DID or a domain name")
 
-var (
-	didWebLabelRE    = regexp.MustCompile(`^[A-Za-z0-9-]{1,63}$`)
-	didWebPortRE     = regexp.MustCompile(`^[1-9][0-9]{0,4}$`)
-	didWebSegmentRE  = regexp.MustCompile(`^[A-Za-z0-9._~!$&'()*+,;=@%-]+$`)
-	didWebPercentRE  = regexp.MustCompile(`%([0-9A-Fa-f]{2})`)
-	didWebHostPortRE = regexp.MustCompile(`^([^%]*)%3[Aa]([^%]*)$`)
-)
-
 // NormalizeTrustedRoot returns the DID a trusted root names: a full DID as it
 // is, or a bare domain (with an optional port) as its did:web identifier.
 func NormalizeTrustedRoot(value string) (string, error) {
-	if value == "" || value != strings.TrimSpace(value) {
-		return "", ErrTrustedRoot
+	answer, err := core.NormalizeTrustedRoot(map[string]any{"root": value})
+	if err != nil {
+		msg := coreText(err.Error())
+		msg = strings.TrimPrefix(msg, "did:webvh: ")
+		return "", fmt.Errorf("%w: %s", ErrTrustedRoot, msg)
 	}
-	if strings.HasPrefix(value, "did:") {
-		parts := strings.SplitN(value, ":", 3)
-		if len(parts) != 3 || parts[1] == "" || parts[2] == "" || strings.IndexFunc(value, unicode.IsSpace) >= 0 {
-			return "", fmt.Errorf("%w: not a DID: %q", ErrTrustedRoot, truncateText(value))
-		}
-		if strings.HasPrefix(value, "did:web:") {
-			if err := checkDIDWeb(value); err != nil {
-				return "", fmt.Errorf("%w: %v", ErrTrustedRoot, err)
-			}
-		}
-		// A did:webvh root is that exact DID: its SCID pins one log, so it is
-		// never widened to the domain or to the did:web DID there.
-		if IsDIDWebVH(value) {
-			if _, err := ParseDIDWebVH(value); err != nil {
-				return "", fmt.Errorf("%w: %v", ErrTrustedRoot, err)
-			}
-		}
-		return value, nil
+	var out struct {
+		DID string `json:"did"`
 	}
-	// Every colon becomes %3A, as did:web writes the colon before a port; a
-	// second colon (a path-like shorthand) then fails the host rules.
-	did := "did:web:" + strings.ReplaceAll(value, ":", "%3A")
-	if err := checkDIDWeb(did); err != nil {
-		return "", fmt.Errorf("%w: not a DID or a domain name: %q (for example yourcompany.com)", ErrTrustedRoot, truncateText(value))
+	if err := core.Into(answer, &out); err != nil {
+		return "", err
 	}
-	return did, nil
-}
-
-// checkDIDWeb applies the did:web rules: the host is LDH (or punycode) labels
-// of 1 to 63 characters with no leading or trailing hyphen, at most 253
-// characters, no empty label (so no trailing dot), and not an IP address in
-// any form inet_aton accepts; the only percent-encoding in the host part is
-// %3A before a port of 1 to 65535; every path segment is non-empty and, once
-// its percent-escapes are decoded, is not "." or ".." and holds no '/', '\',
-// '?', '#', '%', control character or space.
-func checkDIDWeb(did string) error {
-	if !strings.HasPrefix(did, "did:web:") {
-		return errors.New("not a did:web identifier")
-	}
-	parts := strings.Split(did[len("did:web:"):], ":")
-	host, segments := parts[0], parts[1:]
-	if strings.Contains(host, "%") {
-		m := didWebHostPortRE.FindStringSubmatch(host)
-		if m == nil {
-			return errors.New("a did:web host may only percent-encode the colon before a port")
-		}
-		host = m[1]
-		if !didWebPortRE.MatchString(m[2]) {
-			return errors.New("a did:web port must be 1 to 65535")
-		}
-		if p, err := strconv.Atoi(m[2]); err != nil || p > 65535 {
-			return errors.New("a did:web port must be 1 to 65535")
-		}
-	}
-	if host == "" || len(host) > 253 {
-		return errors.New("a did:web host must be 1 to 253 characters")
-	}
-	labels := strings.Split(host, ".")
-	for _, label := range labels {
-		if !didWebLabelRE.MatchString(label) || label[0] == '-' || label[len(label)-1] == '-' {
-			return errors.New("a did:web host must be letters, digits, hyphens and dots")
-		}
-	}
-	if allDigits(labels[len(labels)-1]) || inetAtonAccepts(host) {
-		return errors.New("a did:web host must be a domain name, not an IP address")
-	}
-	for _, seg := range segments {
-		if !didWebSegmentRE.MatchString(seg) {
-			return errors.New("a did:web path segment is empty or holds a forbidden character")
-		}
-		if strings.Contains(didWebPercentRE.ReplaceAllString(seg, ""), "%") {
-			return errors.New("a did:web path segment holds a broken percent-escape")
-		}
-		decoded := didWebPercentRE.ReplaceAllStringFunc(seg, func(esc string) string {
-			b, _ := strconv.ParseUint(esc[1:], 16, 8)
-			return string(rune(b))
-		})
-		if decoded == "." || decoded == ".." || strings.IndexFunc(decoded, segmentForbidden) >= 0 {
-			return errors.New("a did:web path segment holds a forbidden character")
-		}
-	}
-	return nil
-}
-
-func segmentForbidden(r rune) bool {
-	return r <= 0x20 || r == 0x7f || strings.ContainsRune(`/\?#%`, r)
-}
-
-func allDigits(s string) bool {
-	if s == "" {
-		return false
-	}
-	for i := 0; i < len(s); i++ {
-		if s[i] < '0' || s[i] > '9' {
-			return false
-		}
-	}
-	return true
+	return out.DID, nil
 }
 
 // inetAtonAccepts reports whether the BSD inet_aton (which Python's

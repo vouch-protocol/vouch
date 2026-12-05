@@ -409,6 +409,8 @@ def verify_safetensors(
             check_status=check_status,
             replay_store=replay_store,
             expected_resource=expected,
+            # The signer is checked against the caller's anchor next.
+            require_pinned_did_key=False,
         )
     except MissingMLDSA44KeyError:
         return VerifyOutcome(False, None, "the credential needs an ML-DSA-44 key to verify")

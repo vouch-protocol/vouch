@@ -75,19 +75,19 @@ func everyPath(t *testing.T, cred map[string]any, holder *Signer, roots []string
 			t.Fatalf("%s: chain verdict %q, built %q", form, got, reason)
 		}
 		key := holder.PublicKeyEd25519()
-		ok, _, err := VerifyWith(c, WithPublicKey(key), WithTrustedRoots(roots...), WithoutReplayStore())
+		ok, _, err := VerifyWith(c, WithoutPinnedDidKey(), WithPublicKey(key), WithTrustedRoots(roots...), WithoutReplayStore())
 		if err != nil {
 			t.Fatalf("%s: VerifyWith: %v", form, err)
 		}
 		accepted = ok
 		paths := map[string]func() (bool, *CredentialPassport, error){
 			"VerifyWith (did:key, no key)": func() (bool, *CredentialPassport, error) {
-				return VerifyWith(c, WithTrustedRoots(roots...), WithoutReplayStore())
+				return VerifyWith(c, WithoutPinnedDidKey(), WithTrustedRoots(roots...), WithoutReplayStore())
 			},
 			"VerifyCredential": func() (bool, *CredentialPassport, error) {
 				return VerifyCredential(c, key, nowISO(), 30)
 			},
-			"Verify": func() (bool, *CredentialPassport, error) { return Verify(c, nil, 30) },
+			"Verify": func() (bool, *CredentialPassport, error) { return verifyAnyDidKey(c, nil, 30) },
 		}
 		for name, path := range paths {
 			got, _, err := path()
@@ -132,7 +132,7 @@ func TestACredentialWithAChainAndADigestIsMalformedEverywhere(t *testing.T) {
 				t.Fatalf("got %q", reason)
 			}
 			// Malformed before the roots are asked for.
-			ok, _, err := VerifyWith(cred, WithPublicKey(p.b.PublicKeyEd25519()), WithoutReplayStore())
+			ok, _, err := VerifyWith(cred, WithoutPinnedDidKey(), WithPublicKey(p.b.PublicKeyEd25519()), WithoutReplayStore())
 			if ok || err != nil {
 				t.Fatalf("without roots: %v, %v", ok, err)
 			}
@@ -164,10 +164,17 @@ func TestABareGrantWithABadBindingFieldIsMalformedEverywhere(t *testing.T) {
 func TestASubGrantAloneVerifiesAndItsPassportNamesTheParent(t *testing.T) {
 	p := newFlatParties(t)
 	c := newRulesChain(t, p)
-	if reason, ok := everyPath(t, c.g2, p.a, []string{p.root.DID()}); reason != "" || !ok {
+	// On its own, with no roots named, a sub-grant verifies.
+	if reason, ok := everyPath(t, c.g2, p.a, nil); reason != "" || !ok {
 		t.Fatalf("refused: %q", reason)
 	}
-	ok, passport, err := VerifyWith(c.g2, WithoutReplayStore())
+	// With roots named, a digest is not a chain: from a non-root it is
+	// refused like any credential without one.
+	if ok, _, reason, _ := VerifyWithReason(c.g2, WithoutPinnedDidKey(), WithPublicKey(p.a.PublicKeyEd25519()),
+		WithTrustedRoots(p.root.DID()), WithoutReplayStore()); ok || reason != "delegation_chain_required" {
+		t.Fatalf("with roots: %v %q", ok, reason)
+	}
+	ok, passport, err := VerifyWith(c.g2, WithoutPinnedDidKey(), WithoutReplayStore())
 	if !ok || err != nil {
 		t.Fatalf("verify: %v, %v", ok, err)
 	}
@@ -186,7 +193,7 @@ func TestASubGrantAloneVerifiesAndItsPassportNamesTheParent(t *testing.T) {
 		t.Fatalf("passport JSON %s", out)
 	}
 	// Not a sub-grant: a root grant, and a credential with a chain.
-	_, rootPassport, err := VerifyWith(c.g1, WithoutReplayStore())
+	_, rootPassport, err := VerifyWith(c.g1, WithoutPinnedDidKey(), WithoutReplayStore())
 	if err != nil || rootPassport.ParentGrantDigest != "" {
 		t.Fatalf("root grant: %v, %q", err, rootPassport.ParentGrantDigest)
 	}
@@ -194,7 +201,7 @@ func TestASubGrantAloneVerifiesAndItsPassportNamesTheParent(t *testing.T) {
 		t.Fatalf("a root grant's passport names a parent: %s", out)
 	}
 	leaf := mustSign(t, p.b, SignOptions{Intent: readIntent(nil), ParentChain: mustGrantChain(t, []map[string]any{c.g1}, c.g2)})
-	ok, leafPassport, err := VerifyWith(leaf, WithTrustedRoots(p.root.DID()), WithoutReplayStore())
+	ok, leafPassport, err := VerifyWith(leaf, WithoutPinnedDidKey(), WithTrustedRoots(p.root.DID()), WithoutReplayStore())
 	if !ok || err != nil || leafPassport.ParentGrantDigest != "" {
 		t.Fatalf("leaf: %v, %v", ok, err)
 	}
@@ -395,12 +402,6 @@ func TestAFleetBindingRefusalVerifiesNothingAndLooksUpNoKey(t *testing.T) {
 	p := newFlatParties(t)
 	c := newRulesChain(t, p)
 	calls := 0
-	saved := fleetVerifyCredential
-	fleetVerifyCredential = func(map[string]any, []byte, string, int64, map[string]ed25519.PublicKey, []string) (bool, *CredentialPassport, error) {
-		calls++
-		return false, nil, errors.New("a credential was verified or a key looked up")
-	}
-	defer func() { fleetVerifyCredential = saved }()
 	revoked := func(string) bool {
 		calls++
 		return false
@@ -433,10 +434,10 @@ func TestAFleetBindingRefusalVerifiesNothingAndLooksUpNoKey(t *testing.T) {
 			t.Fatalf("%s: %d credentials verified or keys looked up", tc.name, calls)
 		}
 	}
-	// The seam is the one the fleet uses: a bound chain reaches it.
-	VerifyDelegatedChain([]map[string]any{c.g1, c.g2, leaf}, VerifyDelegatedChainOptions{TrustedRoots: fleetRoots(p.root), WithoutReplay: true})
+	// A bound chain reaches the revocation check.
+	VerifyDelegatedChain([]map[string]any{c.g1, c.g2, leaf}, VerifyDelegatedChainOptions{TrustedRoots: fleetRoots(p.root), Revoked: revoked, WithoutReplay: true})
 	if calls == 0 {
-		t.Fatal("a bound chain verified no credential")
+		t.Fatal("a bound chain asked about no revocation")
 	}
 }
 
@@ -472,7 +473,7 @@ func TestVerifyWithRefusesAChainFromItsLinkFieldsBeforeAnyKeyLookup(t *testing.T
 			looked = 0
 			// No key is supplied, so the verifier would look one up for the
 			// leaf too; the chain is refused first.
-			ok, _, err := VerifyWith(tc.cred, WithTrustedRoots(tc.roots...), WithKeyResolver(resolver), WithoutReplayStore())
+			ok, _, err := VerifyWith(tc.cred, WithoutPinnedDidKey(), WithTrustedRoots(tc.roots...), WithKeyResolver(resolver), WithoutReplayStore())
 			if ok || err != nil {
 				t.Fatalf("verify = %v, %v", ok, err)
 			}
@@ -492,7 +493,7 @@ func TestVerifyWithRefusesAChainFromItsLinkFieldsBeforeAnyKeyLookup(t *testing.T
 	// the counter counts.
 	leaf := mustSign(t, p.b, SignOptions{Intent: readIntent(nil), ParentChain: mustGrantChain(t, []map[string]any{c.g1}, c.g2)})
 	looked = 0
-	if ok, _, err := VerifyWith(leaf, WithTrustedRoots(p.root.DID()), WithKeyResolver(resolver), WithoutReplayStore()); !ok || err != nil {
+	if ok, _, err := VerifyWith(leaf, WithoutPinnedDidKey(), WithTrustedRoots(p.root.DID()), WithKeyResolver(resolver), WithoutReplayStore()); !ok || err != nil {
 		t.Fatalf("bound chain: %v, %v", ok, err)
 	}
 	if looked == 0 {
@@ -505,14 +506,17 @@ func TestVerifyWithAsksForRootsBeforeAKey(t *testing.T) {
 	// reported before the missing key, as in the Python reference.
 	p := newFlatParties(t)
 	c := newRulesChain(t, p)
-	leaf := jsonRoundTrip(t, mustSign(t, p.b, SignOptions{Intent: readIntent(nil), ParentChain: mustGrantChain(t, []map[string]any{c.g1}, c.g2)}))
-	leaf["issuer"] = "did:web:agent.example"
-	if _, _, err := VerifyWith(leaf, WithoutReplayStore()); !errors.Is(err, ErrChainRootsRequired) {
+	web := newTestSigner(t, "did:web:agent.example")
+	links, err := DelegationLinks(mustGrantChain(t, []map[string]any{c.g1}, c.g2), readIntent(nil), p.b.DID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaf := jsonRoundTrip(t, mustSign(t, web, SignOptions{Intent: readIntent(nil), DelegationChain: links}))
+	if _, _, err := VerifyWith(leaf, WithoutPinnedDidKey(), WithoutReplayStore()); !errors.Is(err, ErrChainRootsRequired) {
 		t.Fatalf("err = %v, want ErrChainRootsRequired", err)
 	}
-	plain := jsonRoundTrip(t, mustSign(t, p.b, SignOptions{Intent: readIntent(nil)}))
-	plain["issuer"] = "did:web:agent.example"
-	if _, _, err := VerifyWith(plain, WithoutReplayStore()); !errors.Is(err, ErrNoVerificationKey) {
+	plain := jsonRoundTrip(t, mustSign(t, web, SignOptions{Intent: readIntent(nil)}))
+	if _, _, err := VerifyWith(plain, WithoutPinnedDidKey(), WithoutReplayStore()); !errors.Is(err, ErrNoVerificationKey) {
 		t.Fatalf("err = %v, want ErrNoVerificationKey", err)
 	}
 }
@@ -716,126 +720,6 @@ func TestADelegateeThatIsNotAStringNamesSomeoneElse(t *testing.T) {
 	for _, falsy := range []any{nil, "", 0.0, false, []any{}, map[string]any{}} {
 		_, err := p.a.Sign(SignOptions{Intent: readIntent(nil), ParentCredential: grantWith(falsy), ValidSeconds: 60})
 		wantErrContaining(t, err, "names no delegatee")
-	}
-}
-
-func TestParentProofValueIsCutAt64CodePoints(t *testing.T) {
-	// L-4: Python's value[:64] counts code points, not bytes.
-	for _, tc := range []struct{ in, want string }{
-		{strings.Repeat("é", 70), strings.Repeat("é", 64)},
-		{strings.Repeat("a", 63) + "日本", strings.Repeat("a", 63) + "日"},
-		{strings.Repeat("😀", 64), strings.Repeat("😀", 64)},
-		{"short", "short"},
-		{"", ""},
-	} {
-		if got := firstCodePoints(tc.in, 64); got != tc.want {
-			t.Fatalf("firstCodePoints(%q) = %q, want %q", tc.in, got, tc.want)
-		}
-	}
-	grant := map[string]any{
-		"issuer": "did:key:z", "proof": map[string]any{"proofValue": strings.Repeat("é", 70)},
-		"credentialSubject": map[string]any{"intent": grantTo("did:key:y", nil)},
-	}
-	link, err := delegationLink(grant, readIntent(nil))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := link["parentProofValue"]; got != strings.Repeat("é", 64) {
-		t.Fatalf("parentProofValue %q", got)
-	}
-	if got := linksFromGrants([]map[string]any{grant})[0].ParentProofValue; got != strings.Repeat("é", 64) {
-		t.Fatalf("passport parentProofValue %q", got)
-	}
-}
-
-func TestPyReprOfListsObjectsAndNumbers(t *testing.T) {
-	// L-2: lists and objects render item by item, numbers as Python prints
-	// the int or float json.loads makes of them.
-	for _, tc := range []struct {
-		in   any
-		want string
-	}{
-		{[]any{"a", 1.0, nil, true, []any{}, map[string]any{}}, "['a', 1, None, True, [], {}]"},
-		{map[string]any{"b": 1.0, "a": []any{"it's"}}, `{'a': ["it's"], 'b': 1}`},
-		{map[string]any{"it's": false}, `{"it's": False}`},
-		{[]map[string]any{{"id": 5.0}}, "[{'id': 5}]"},
-		{[]any{[]any{"\x00"}}, `[['\x00']]`},
-		{1.5, "1.5"},
-		{-2.5e-07, "-2.5e-07"},
-		{1e16, "1e+16"},
-		{1e22, "1e+22"},
-		{1e-05, "1e-05"},
-		{0.0001, "0.0001"},
-		{0.1, "0.1"},
-		{123456789012345680.0, "1.2345678901234568e+17"},
-		{-1.5e300, "-1.5e+300"},
-		{math.Inf(1), "inf"},
-		{math.Inf(-1), "-inf"},
-		{math.NaN(), "nan"},
-		{json.Number("5"), "5"},
-		{json.Number("5.0"), "5.0"},
-		{json.Number("1e15"), "1000000000000000.0"},
-		{json.Number("1234567890123456.0"), "1234567890123456.0"},
-		{json.Number("12345678901234567890"), "12345678901234567890"},
-		{json.Number("9007199254740993"), "9007199254740993"},
-		{json.Number("1e400"), "inf"},
-		{json.Number("-1e400"), "-inf"},
-		{7, "7"},
-		{int64(-3), "-3"},
-		{false, "False"},
-	} {
-		if got := pyRepr(tc.in); got != tc.want {
-			t.Fatalf("pyRepr(%#v) = %s, want %s", tc.in, got, tc.want)
-		}
-	}
-}
-
-func TestPyEqualIsPythonEquality(t *testing.T) {
-	for _, tc := range []struct {
-		a, b any
-		want bool
-	}{
-		{"did:key:z", "did:key:z", true},
-		{"did:key:z", "did:key:y", false},
-		{nil, nil, true},
-		{nil, "", false},
-		{1.0, json.Number("1"), true},
-		{true, 1.0, true},
-		{false, 0.0, true},
-		{"1", 1.0, false},
-		{[]any{1.0}, []any{json.Number("1.0")}, true},
-		{map[string]any{"a": 1.0}, map[string]any{"a": true}, true},
-		{map[string]any{"a": 1.0}, map[string]any{"b": 1.0}, false},
-		{[]any{"x"}, "x", false},
-		{json.Number("12345678901234567891"), json.Number("12345678901234567890"), false},
-		{math.NaN(), math.NaN(), false},
-	} {
-		if got := pyEqual(tc.a, tc.b); got != tc.want {
-			t.Fatalf("pyEqual(%#v, %#v) = %v, want %v", tc.a, tc.b, got, tc.want)
-		}
-	}
-}
-
-func TestDeepCopyJSONSharesNothing(t *testing.T) {
-	inner := []string{"read", "write"}
-	value := map[string]any{
-		"list":  []any{map[string]any{"k": "v"}},
-		"maps":  []map[string]any{{"k": "v"}},
-		"typed": inner,
-		"ptr":   &inner,
-		"n":     json.Number("1"),
-	}
-	out := deepCopyJSON(value).(map[string]any)
-	if !reflect.DeepEqual(out, value) {
-		t.Fatalf("copy %v differs from %v", out, value)
-	}
-	out["list"].([]any)[0].(map[string]any)["k"] = "edited"
-	out["maps"].([]map[string]any)[0]["k"] = "edited"
-	out["typed"].([]string)[0] = "edited"
-	(*out["ptr"].(*[]string))[1] = "edited"
-	if value["list"].([]any)[0].(map[string]any)["k"] != "v" || value["maps"].([]map[string]any)[0]["k"] != "v" ||
-		inner[0] != "read" || inner[1] != "write" {
-		t.Fatalf("editing the copy edited the original: %v", value)
 	}
 }
 

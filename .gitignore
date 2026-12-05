@@ -25,6 +25,9 @@ htmlcov/
 *.whl
 target/
 pkg/
+# The vouch._core extension, built in place by maturin or copied for local tests
+vouch/_core*.so
+vouch/_core*.pyd
 
 # Local config (don't commit secrets)
 vouch.json
@@ -50,9 +53,14 @@ vouch/media/certs/
 # Delegated authority signing key, written by bootstrap, load into a secret then delete
 adopter-authority-key.json
 
-# Node modules
+# Node modules (also a node_modules symlink to a shared install)
 node_modules/
+node_modules
 package-lock.json
+# The published npm packages install from committed lockfiles
+!packages/sdk-ts/package-lock.json
+!packages/vouch-mcp-ts/package-lock.json
+!sdks/clients/typescript/package-lock.json
 
 # arXiv submission packages
 arxiv/submissions/

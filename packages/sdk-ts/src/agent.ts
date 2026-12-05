@@ -28,7 +28,7 @@ import {
   IdentityExistsError,
   IdentityNotFoundError,
   KeyStore,
-  resolveDefaultStore,
+  openKeystore,
   StoredIdentity,
 } from './keystore';
 import { ed25519KeyFromDidKey } from './did-resolve';
@@ -55,6 +55,21 @@ export interface AgentVerifyOptions extends VerifyOptions {
   clockSkewSeconds?: number;
 }
 
+/**
+ * One object that holds an identity and signs and verifies with it.
+ *
+ * @example
+ * ```ts
+ * import { Agent } from '@vouch-protocol-official/sdk';
+ *
+ * const agent = await Agent.create(undefined, { persist: false }); // a did:key, in memory only
+ * const credential = await agent.sign({
+ *   intent: { action: 'read', target: 'reports-api', resource: 'reports/q3' },
+ * });
+ * const result = await agent.verify(credential);
+ * console.log(result.isValid); // true
+ * ```
+ */
 export class Agent {
   private readonly identity: StoredIdentity;
   private readonly signerInstance: Signer;
@@ -83,7 +98,7 @@ export class Agent {
   static async create(domain?: string, opts?: AgentCreateOptions): Promise<Agent> {
     const persist = opts?.persist ?? true;
     const resolved =
-      opts?.store !== undefined ? opts.store : persist ? resolveDefaultStore(opts?.password) : null;
+      opts?.store !== undefined ? opts.store : persist ? openKeystore(opts?.password) : null;
     if (domain && persist && resolved) {
       const did = `did:web:${domain}`;
       const saved = await loadSaved(resolved, did);

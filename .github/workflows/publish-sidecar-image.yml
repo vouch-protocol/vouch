@@ -14,6 +14,9 @@ on:
   pull_request:
     paths:
       - "go-sidecar/**"
+      - "core/vouch-core/**"
+      - "core/uniffi/**"
+      - "sdks/cpp/include/vouch_core.h"
       - ".github/workflows/publish-sidecar-image.yml"
   push:
     tags: ["sidecar-v*"]
@@ -37,6 +40,10 @@ jobs:
       PUBLISH: ${{ github.event_name != 'pull_request' }}
     steps:
       - uses: actions/checkout@v7
+
+      # The arm64 image is built under emulation (the Rust core is compiled
+      # and linked in through cgo on the platform it runs on).
+      - uses: docker/setup-qemu-action@v4
 
       - uses: docker/setup-buildx-action@v4
 
@@ -71,7 +78,9 @@ jobs:
         id: build
         uses: docker/build-push-action@v7
         with:
-          context: go-sidecar
+          # Built from the repository root: the image links the Rust core.
+          context: .
+          file: go-sidecar/Dockerfile
           platforms: linux/amd64,linux/arm64
           push: ${{ env.PUBLISH == 'true' }}
           tags: ${{ steps.meta.outputs.tags }}

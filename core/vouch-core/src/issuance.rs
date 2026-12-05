@@ -179,7 +179,12 @@ fn truthy(v: Option<&Value>) -> bool {
 
 /// Check `parent` and build the delegation links for `intent` signed under
 /// it by `signer_did` (the reference's `_extend_delegation_chain_from_parent`).
-fn links_from_parent(parent: &Value, intent: &Value, signer_did: &str) -> Result<Vec<Value>> {
+/// The delegation links for signing `intent` under `parent` (a grant naming
+/// `signer_did` as its delegatee, or a grant chain, root first), with the
+/// reference's checks and refusals: resource narrowing, a signed parent that
+/// names this signer, a chain whose grants follow on from and are bound to
+/// each other, and the non-expansion rule.
+pub fn links_from_parent(parent: &Value, intent: &Value, signer_did: &str) -> Result<Vec<Value>> {
     let grants = grant_chain::parent_grants(parent)?;
     let last = grants.last().expect("parent_grants is never empty");
     let Some(parent_intent) = last
@@ -362,16 +367,28 @@ pub fn verification_method(req: &IssueRequest) -> String {
         .unwrap_or_else(|| format!("{}#key-1", req.issuer_did))
 }
 
+/// The verificationMethod at another key slot of the DID an Ed25519
+/// verificationMethod belongs to.
+fn slot_verification_method(ed25519_method: &str, slot: &str) -> String {
+    match ed25519_method.strip_suffix("#key-1") {
+        Some(base) => format!("{base}#{slot}"),
+        None => match ed25519_method.split_once('#') {
+            Some((base, _)) => format!("{base}#{slot}"),
+            None => format!("{ed25519_method}#{slot}"),
+        },
+    }
+}
+
 /// The ML-DSA-44 verificationMethod that pairs with an Ed25519 one: the
 /// #key-2 slot of the same DID.
 pub fn mldsa44_verification_method(ed25519_method: &str) -> String {
-    match ed25519_method.strip_suffix("#key-1") {
-        Some(base) => format!("{base}#key-2"),
-        None => match ed25519_method.split_once('#') {
-            Some((base, _)) => format!("{base}#key-2"),
-            None => format!("{ed25519_method}#key-2"),
-        },
-    }
+    slot_verification_method(ed25519_method, "key-2")
+}
+
+/// The SLH-DSA-SHA2-128s verificationMethod that pairs with an Ed25519 one:
+/// the #key-3 slot of the same DID.
+pub fn slhdsa128_verification_method(ed25519_method: &str) -> String {
+    slot_verification_method(ed25519_method, "key-3")
 }
 
 /// The proof's `created`: the time now, in whole seconds.
@@ -421,16 +438,38 @@ pub fn issue_credential_dual(
     ed25519_seed: &[u8],
     mldsa44: &crate::pq::MlDsa44KeyPair,
 ) -> Result<Value> {
+    issue_credential_set(req, ed25519_seed, Some(mldsa44), None)
+}
+
+/// Issue a credential with a proof set: the eddsa-jcs-2022 proof, then a
+/// proof for each post-quantum key given (mldsa44-jcs-2024, then
+/// slhdsa128-jcs-2024), all over the same unsecured document with the same
+/// `created`. The ML-DSA-44 key's verificationMethod is the #key-2 slot of
+/// the Ed25519 one, the SLH-DSA key's the #key-3 slot. At least one
+/// post-quantum key is required.
+pub fn issue_credential_set(
+    req: &IssueRequest,
+    ed25519_seed: &[u8],
+    mldsa44: Option<&crate::pq::MlDsa44KeyPair>,
+    slhdsa128: Option<&crate::slh::SlhDsa128KeyPair>,
+) -> Result<Value> {
     check_signer(req, ed25519_seed)?;
     let unsigned = prepare_credential(req)?;
     let ed_vm = verification_method(req);
     let ml_vm = mldsa44_verification_method(&ed_vm);
-    crate::hybrid::sign_dual(
+    let slh_vm = slhdsa128_verification_method(&ed_vm);
+    crate::hybrid::sign_set(
         &unsigned,
         ed25519_seed,
-        mldsa44,
         &ed_vm,
-        &ml_vm,
+        mldsa44.map(|key| crate::hybrid::PqSigner {
+            key,
+            verification_method: &ml_vm,
+        }),
+        slhdsa128.map(|key| crate::hybrid::PqSigner {
+            key,
+            verification_method: &slh_vm,
+        }),
         &created(req)?,
     )
 }
@@ -461,7 +500,7 @@ pub fn prepare_signing(req: &IssueRequest) -> Result<Value> {
 // JSON in, JSON out (for the bindings)
 // ---------------------------------------------------------------------------
 
-const REQUEST_MEMBERS: [&str; 16] = [
+const REQUEST_MEMBERS: [&str; 17] = [
     "issuer",
     "intent",
     "now",
@@ -477,6 +516,7 @@ const REQUEST_MEMBERS: [&str; 16] = [
     "postQuantum",
     "mldsa44SecretKey",
     "mldsa44PublicKey",
+    "slhdsa128SecretKey",
     "prepare",
 ];
 
@@ -552,7 +592,10 @@ pub fn issue_request_from_json(obj: &Map<String, Value>) -> Result<IssueRequest>
 /// "validFrom", "validSeconds", "reputationScore", "delegationChain",
 /// "parentCredential", "credentialId", "credentialStatus",
 /// "verificationMethod", "ed25519Seed" (base64, 32 bytes), "postQuantum"
-/// (with "mldsa44SecretKey" and "mldsa44PublicKey", base64)}`. Returns the
+/// (with "mldsa44SecretKey" and "mldsa44PublicKey", and/or
+/// "slhdsa128SecretKey", base64)}`. With `postQuantum` the credential
+/// carries a proof set: the Ed25519 proof and one proof for each
+/// post-quantum key given (an SLH-DSA key alone is enough). Returns the
 /// signed credential. With `"prepare": true` and no key, returns
 /// [`prepare_signing`] instead.
 pub fn issue_json(request: &Value) -> Result<Value> {
@@ -567,20 +610,33 @@ pub fn issue_json(request: &Value) -> Result<Value> {
     let seed =
         Zeroizing::new(b64(obj, "ed25519Seed")?.ok_or_else(|| refused("ed25519Seed is required"))?);
     if matches!(present(obj, "postQuantum"), Some(Value::Bool(true))) {
-        let secret = Zeroizing::new(
-            b64(obj, "mldsa44SecretKey")?
-                .ok_or_else(|| refused("mldsa44SecretKey is required for postQuantum"))?,
-        );
-        let public = b64(obj, "mldsa44PublicKey")?
-            .ok_or_else(|| refused("mldsa44PublicKey is required for postQuantum"))?;
-        let kp = crate::pq::MlDsa44KeyPair::from_bytes(&secret, &public)?;
-        return issue_credential_dual(&req, &seed, &kp);
+        let slhdsa = match b64(obj, "slhdsa128SecretKey")?.map(Zeroizing::new) {
+            Some(secret) => Some(crate::slh::SlhDsa128KeyPair::from_secret(&secret)?),
+            None => None,
+        };
+        // The ML-DSA-44 key is required unless an SLH-DSA key is given and
+        // no ML-DSA-44 member is.
+        let wants_mldsa = slhdsa.is_none()
+            || present(obj, "mldsa44SecretKey").is_some()
+            || present(obj, "mldsa44PublicKey").is_some();
+        let mldsa = if wants_mldsa {
+            let secret = Zeroizing::new(
+                b64(obj, "mldsa44SecretKey")?
+                    .ok_or_else(|| refused("mldsa44SecretKey is required for postQuantum"))?,
+            );
+            let public = b64(obj, "mldsa44PublicKey")?
+                .ok_or_else(|| refused("mldsa44PublicKey is required for postQuantum"))?;
+            Some(crate::pq::MlDsa44KeyPair::from_bytes(&secret, &public)?)
+        } else {
+            None
+        };
+        return issue_credential_set(&req, &seed, mldsa.as_ref(), slhdsa.as_ref());
     }
     issue_credential(&req, &seed)
 }
 
 /// The request members that carry secrets.
-pub const SECRET_MEMBERS: [&str; 2] = ["ed25519Seed", "mldsa44SecretKey"];
+pub const SECRET_MEMBERS: [&str; 3] = ["ed25519Seed", "mldsa44SecretKey", "slhdsa128SecretKey"];
 
 /// Wipe the secret members of an issuance request (their text is
 /// overwritten in place, then removed), for a binding that parsed the
@@ -606,6 +662,18 @@ pub fn issue_json_text(mut request: String) -> Result<Value> {
     let out = issue_json(&parsed);
     wipe_secrets(&mut parsed);
     out
+}
+
+/// [`links_from_parent`] as JSON: `{"parentCredential", "intent",
+/// "signerDid"}` to the list of links.
+pub fn delegation_links_json(request: &Value) -> Result<Value> {
+    let obj = request
+        .as_object()
+        .ok_or_else(|| refused("the request must be a JSON object"))?;
+    let parent = obj.get("parentCredential").unwrap_or(&Value::Null);
+    let intent = obj.get("intent").unwrap_or(&Value::Null);
+    let signer = text(obj, "signerDid")?.unwrap_or_default();
+    Ok(Value::Array(links_from_parent(parent, intent, &signer)?))
 }
 
 #[cfg(test)]

@@ -23,6 +23,7 @@ here are the open, free protocol surface.
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from vouch.status import list as _status_list
@@ -34,7 +35,7 @@ from vouch.status.list import (
     build_status_list_entry,
 )
 from vouch.profiles.robotics.identity import RoboticsError
-from vouch.profiles.robotics._signing import attach_proof
+from vouch.profiles.robotics import _core
 from vouch.profiles.robotics._verify import issuer_id
 
 
@@ -59,24 +60,24 @@ def attach_credential_status(
 
     Returns the signed credential.
     """
-    entry = build_status_list_entry(
-        status_list_credential=status_list_credential,
-        status_list_index=status_list_index,
-        status_purpose=status_purpose,
-        entry_id=entry_id,
+    signed = _core.call(
+        "attach_credential_status",
+        {
+            "credential": credential,
+            "signerSeed": _core.seed_of(signer),
+            "params": {
+                "statusListCredential": status_list_credential,
+                "statusListIndex": status_list_index,
+                "statusPurpose": status_purpose,
+                "entryId": entry_id,
+                "created": _core.time_text(datetime.now(timezone.utc).replace(microsecond=0)),
+            },
+        },
     )
-
-    existing = credential.get("credentialStatus")
-    if existing is None:
-        credential["credentialStatus"] = entry
-    elif isinstance(existing, list):
-        existing.append(entry)
-    else:
-        credential["credentialStatus"] = [existing, entry]
-
-    # Re-sign: the proof must cover the credentialStatus we just added.
-    credential.pop("proof", None)
-    return attach_proof(credential, signer)
+    # The caller's object is updated in place, as before.
+    credential.clear()
+    credential.update(signed)
+    return credential
 
 
 def _status_entries(credential: Dict[str, Any]) -> List[Dict[str, Any]]:

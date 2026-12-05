@@ -31,43 +31,25 @@ class TrustedRootError(ValueError):
 def normalize_root(value: str) -> str:
     """The DID a trusted root names.
 
-    A full DID is kept as it is. A bare domain (``yourcompany.com``, or
-    ``yourcompany.com:8443`` with a port) becomes its did:web identifier.
+    A full DID is kept as it is (a did:web DID must parse as one, and a
+    did:webvh DID must carry its SCID). A bare domain (``yourcompany.com``,
+    or ``yourcompany.com:8443`` with a port) becomes its did:web identifier.
+    Text with spaces around it, an IP address, or a name that is not a
+    domain is refused. The rule runs in the Rust core, as in every SDK.
 
     Raises:
       TrustedRootError: ``value`` is neither.
     """
-    from vouch.did import web as did_web
+    from vouch._corecall import CoreError, call, message
 
-    if not isinstance(value, str) or not value or value != value.strip():
+    if not isinstance(value, str) or not value:
         raise TrustedRootError("a trusted root is a DID or a domain name")
-    if value.startswith("did:"):
-        parts = value.split(":", 2)
-        if len(parts) != 3 or not parts[1] or not parts[2]:
-            raise TrustedRootError(f"not a DID: {value[:80]!r}")
-        if any(ch.isspace() for ch in value):
-            raise TrustedRootError(f"not a DID: {value[:80]!r}")
-        if value.startswith("did:web:"):
-            try:
-                did_web.parse_did_web(value)
-            except ValueError as e:
-                raise TrustedRootError(str(e)) from None
-        if value.startswith("did:webvh:"):
-            # A did:webvh root is that exact DID: its SCID pins one log, so
-            # it is never widened to the domain or to the did:web DID there.
-            from vouch.did import webvh as did_webvh
-
-            try:
-                did_webvh.parse_did_webvh(value)
-            except did_webvh.DIDWebVHError as e:
-                raise TrustedRootError(str(e)) from None
-        return value
     try:
-        return did_web.create_did_web(value)
-    except ValueError:
-        raise TrustedRootError(
-            f"not a DID or a domain name: {value[:80]!r} (for example yourcompany.com)"
-        ) from None
+        return call("normalize_trusted_root", {"root": value})["did"]
+    except CoreError as e:
+        raise TrustedRootError(f"{message(e)}: {value[:80]!r}") from None
+    except UnicodeError:
+        raise TrustedRootError("a trusted root is a DID or a domain name") from None
 
 
 __all__ = [

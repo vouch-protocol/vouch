@@ -1,0 +1,111 @@
+package com.vouchprotocol.core;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.Base64;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.Test;
+
+/** The verifier's decision, the reference issuer, authority state, reasoned actions and the
+ *  post-quantum proof set, through the same JSON entry points as every other SDK. */
+class VouchDecisionTest {
+
+    private static String now() { return Instant.now().truncatedTo(ChronoUnit.SECONDS).toString(); }
+
+    private static Map<String, Object> key() { return Json.parseObject(Vouch.generateEd25519()); }
+
+    private static String issue(Map<String, Object> k, String resource) {
+        String did = (String) k.get("did_key");
+        return Vouch.issueCredential("{\"issuer\":\"" + did + "\",\"intent\":{\"action\":\"read\",\"target\":\"t\",\"resource\":\""
+                + resource + "\"},\"now\":\"" + now() + "\",\"validSeconds\":300,\"verificationMethod\":\"" + did
+                + "#key-1\",\"ed25519Seed\":\"" + k.get("seed_b64") + "\"}");
+    }
+
+    private static Map<String, Object> decide(String credential) {
+        return Json.parseObject(Vouch.verifyDecision("{\"credential\":" + credential + ",\"now\":\"" + now() + "\",\"clockSkewSeconds\":30}"));
+    }
+
+    @Test
+    void issueThenDecide() {
+        Map<String, Object> k = key();
+        String credential = issue(k, "https://x/y");
+        assertEquals(Boolean.TRUE, decide(credential).get("valid"));
+        assertEquals(Boolean.FALSE, decide(credential.replace("https://x/y", "https://x/z")).get("valid"));
+        Map<String, Object> plan = Json.parseObject(Vouch.verifyInputsNeeded(
+                "{\"credential\":" + credential + ",\"now\":\"" + now() + "\",\"phase\":\"documents\"}"));
+        assertNull(plan.get("refusal"));
+        Map<String, Object> replay = Json.parseObject(Vouch.replayIdentity(
+                "{\"credential\":" + credential + ",\"now\":\"" + now() + "\",\"clockSkewSeconds\":30}"));
+        assertNotNull(replay.get("key"));
+    }
+
+    @Test
+    void malformedRequestsThrow() {
+        assertThrows(Vouch.VouchException.class, () -> Vouch.verifyDecision("{\"now\": 1}"));
+        assertThrows(Vouch.VouchException.class, () -> Vouch.issueCredential("not json"));
+        assertThrows(Vouch.VouchException.class, () -> Vouch.reasoningRules("{\"fn\": \"nope\"}"));
+        assertThrows(Vouch.VouchException.class, () -> Vouch.signAuthorityState("{}"));
+    }
+
+    @Test
+    void authorityStateSignsAndVerifies() {
+        Map<String, Object> k = key();
+        String did = (String) k.get("did_key");
+        String request = "{\"issuerDid\":\"" + did + "\",\"credentialId\":\"urn:uuid:00000000-0000-4000-8000-000000000001\","
+                + "\"authorityEpoch\":3,\"status\":\"active\",\"validFrom\":\"2026-12-04T00:00:00Z\","
+                + "\"validUntil\":\"2026-12-04T01:00:00Z\",\"seed\":\"" + k.get("seed_b64") + "\",\"verificationMethod\":\""
+                + did + "#key-1\",\"created\":\"2026-12-04T00:00:00Z\"}";
+        String state = Vouch.signAuthorityState(request);
+        Map<String, Object> verdict = Json.parseObject(Vouch.authorityStateRules("{\"fn\":\"verify\",\"credential\":"
+                + Json.write(state) + ",\"publicKey\":\"" + k.get("public_b64") + "\",\"now\":\"2026-12-04T00:30:00Z\",\"clockSkewSeconds\":30}"));
+        assertEquals(Boolean.TRUE, verdict.get("valid"));
+        assertThrows(Vouch.VouchException.class, () -> Vouch.signAuthorityState(request.replace("\"authorityEpoch\":3", "\"authorityEpoch\":-1")));
+        assertNotNull(Json.parseObject(Vouch.voucherAuthorityProblem("{\"authorityStatus\":\"active\"}")).get("problem"));
+    }
+
+    @SuppressWarnings("unchecked")
+    @Test
+    void reasoningMatchesTheSharedVector() throws Exception {
+        Map<String, Object> v = Json.parseObject(Files.readString(Path.of("../../test-vectors/intent-recheck/vector.json")));
+        String escrow = Base64.getEncoder().encodeToString(HexFormat.of().parseHex((String) v.get("escrow_public_key_hex")));
+        for (Object c : (List<Object>) v.get("cases")) {
+            Map<String, Object> cs = (Map<String, Object>) c;
+            String request = "{\"fn\":\"recheckIntentFreshness\",\"credential\":" + Json.write(cs.get("credential"))
+                    + ",\"tier\":" + Json.write(cs.get("tier")) + ",\"lastPulse\":" + Json.write(cs.get("last_pulse"))
+                    + ",\"now\":" + Json.write(cs.get("now")) + ",\"clockSkewSeconds\":30,\"escrowPublicKey\":\"" + escrow + "\"}";
+            Map<String, Object> got = Json.parseObject(Vouch.reasoningRules(request));
+            assertEquals(cs.get("expected_reason"), got.get("reason"), (String) cs.get("name"));
+        }
+    }
+
+    @Test
+    void mldsa44AndTheProofSet() {
+        Map<String, Object> k = key();
+        String did = (String) k.get("did_key");
+        Map<String, Object> ml = Json.parseObject(Vouch.generateMldsa44());
+        String secret = (String) ml.get("secret_b64");
+        String pub = (String) ml.get("public_b64");
+        String message = Base64.getEncoder().encodeToString("hello".getBytes(StandardCharsets.UTF_8));
+        String sig = Vouch.mldsa44Sign(secret, pub, message);
+        assertTrue(Vouch.mldsa44Verify(pub, message, sig));
+        assertFalse(Vouch.mldsa44Verify(pub, Base64.getEncoder().encodeToString("hellp".getBytes(StandardCharsets.UTF_8)), sig));
+        String credential = "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],\"type\":[\"VerifiableCredential\"],\"issuer\":\""
+                + did + "\",\"credentialSubject\":{\"id\":\"" + did + "\"}}";
+        String signed = Vouch.signDual(credential, (String) k.get("seed_b64"), secret, pub, did + "#key-1", did + "#key-2", "2026-12-04T00:00:00Z");
+        assertTrue(Vouch.verifyDual(signed, (String) k.get("public_b64"), pub));
+        assertFalse(Vouch.verifyDual(signed.replace("VerifiableCredential", "VerifiableCredentiaX"), (String) k.get("public_b64"), pub));
+    }
+}

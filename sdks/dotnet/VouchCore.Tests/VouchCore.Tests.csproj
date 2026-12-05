@@ -31,6 +31,14 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>hybrid-vector.json</Link>
     </None>
+    <None Include="../../../test-vectors/slhdsa128-jcs-2024/vector.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>slhdsa128-vector.json</Link>
+    </None>
+    <None Include="../../../test-vectors/proof-set/all-suites.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>proof-set-all-suites.json</Link>
+    </None>
     <None Include="../../../test-vectors/bitstring-status-list/strict-profile.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>status-strict-vector.json</Link>
@@ -59,9 +67,17 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>robotics-binding-vector.json</Link>
     </None>
+    <None Include="../../../test-vectors/robotics/segment_vector.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>robotics-segment-vector.json</Link>
+    </None>
     <None Include="../../../test-vectors/delegation-chain/flat.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>flat-delegation-vector.json</Link>
+    </None>
+    <None Include="../../../test-vectors/intent-recheck/vector.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>intent-recheck-vector.json</Link>
     </None>
     <None Include="../../../test-vectors/did-webvh/vector.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

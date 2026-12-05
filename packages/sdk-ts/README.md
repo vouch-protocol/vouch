@@ -4,17 +4,32 @@ Official TypeScript SDK for the [Vouch Protocol](https://vouch-protocol.org).
 
 The open standards-aligned standard for cryptographic identity and provenance of AI agents. Works in both **Browser** and **Node.js**.
 
+**Reference:** every export of this package is in the [TypeScript API reference](https://vouch-protocol.org/reference/typescript/), and the policy file, sidecar API and refusal reasons are in the [developer reference](https://vouch-protocol.org/reference/).
+
 ## Installation
 
 ```bash
 npm install @vouch-protocol-official/sdk
 ```
 
+The SDK runs the protocol's rules on the Vouch Protocol Rust core, the same code every other Vouch Protocol SDK uses. The core comes as `@vouch-protocol-official/core-wasm`, a regular dependency that npm installs with the SDK. The verifier's decision, signing, delegation and grant chains, authority state and session vouchers all run there. The TypeScript side fetches DID documents and status lists, keeps the replay store and your keys, and gives you the TypeScript API.
+
+In Node the core loads itself the first time you use the SDK, so there is nothing to set up. In a browser or an edge runtime, load it once before anything else. Serve `vouch_core_wasm_bg.wasm` from `@vouch-protocol-official/core-wasm` with your app and hand its bytes to `initCore`:
+
+```typescript
+import { initCore } from '@vouch-protocol-official/sdk';
+
+const bytes = await (await fetch('/vouch_core_wasm_bg.wasm')).arrayBuffer();
+initCore(bytes);
+```
+
+`initCore` also takes a compiled `WebAssembly.Module`, and calling it a second time does nothing.
+
 ## What is in the package
 
 This package exports these complementary APIs:
 
-1. **Cryptographic SDK** (v1.0+): issue and verify Verifiable Credentials with Data Integrity proofs (`eddsa-jcs-2022`), Multikey verification methods, and an optional hybrid post-quantum profile (`hybrid-eddsa-mldsa44-jcs-2026`). Use for direct cryptographic agent identity.
+1. **Cryptographic SDK** (v1.0+): issue and verify Verifiable Credentials with Data Integrity proofs (`eddsa-jcs-2022`), Multikey verification methods, and an optional post-quantum proof set (`eddsa-jcs-2022` with `mldsa44-jcs-2024`, and `slhdsa128-jcs-2024` when the signer holds that key). Use for direct cryptographic agent identity.
 2. **Guard**: one engine that decides whether a call may run, from a policy file, with adapters for handlers and HTTP requests.
 3. **Sidecar client and launcher**: a client for the local signing sidecar, and `vouch-sidecar-ts`, which starts it. Use when the key should stay out of the agent's process.
 
@@ -59,9 +74,9 @@ A verdict of valid always means a signature was checked.
 ```typescript
 import { verify } from '@vouch-protocol-official/sdk';
 
-// With no key, the issuer's key is found from its DID: a did:key offline, a
-// did:web from its DID document (only a key listed under assertionMethod).
-const r = await verify(credential);
+// With no key, a did:web issuer's key is read from its DID document (only a
+// key listed under assertionMethod). A did:key is accepted once you list it.
+const r = await verify(credential, undefined, { trustedRoots: [issuerDid] });
 
 // Offline, with a key you already hold.
 const r2 = await verify(credential, issuerPublicKey);
@@ -85,6 +100,75 @@ DID documents and status lists are fetched over https from public addresses only
 The refusal reason is in `result.error`. A bad `clockSkewSeconds` (anything outside 0 to 120) or a `now` that is not a valid time throws, because it is a setting to fix rather than a credential to refuse.
 
 Trusted roots come from the call (`trustedRoots`) and nowhere else: the verifier reads no environment variable and no saved list. A guard reads them from `trust.roots` in its policy file. With none given, a chained credential is refused with "the chain's starting point is not trusted".
+
+With trusted roots named, a credential from an issuer outside them needs a delegation chain back to a root, and one without a chain is refused with `delegation_chain_required`. That way leaving the chain off never steps outside a grant. A host that applies its own chain rule can pass `chainRequiredOutsideRoots: false`; the guard does this, because it has its own chain rule. A verified result also carries `issuerKey`, the key the proof was checked against.
+
+A did:key issuer is accepted only once you name it (as above, or by passing its key). Otherwise the answer is "the issuer is a did:key that was not pinned or listed" (`REASON_UNPINNED_DID_KEY`). Code that decides issuer trust itself passes `requirePinnedDidKey: false`.
+
+## Signing Vercel AI SDK tools
+
+`signAiSdkTools` signs each tool you hand to `generateText` or `streamText` (AI SDK 5 and later, an optional peer dependency):
+
+```typescript
+import { Agent, signAiSdkTools } from '@vouch-protocol-official/sdk';
+
+const agent = await Agent.create();
+const tools = signAiSdkTools({ getWeather }, { signer: agent, target: 'weather-api' });
+```
+
+A call that cannot be signed answers the model with the reason, or throws with `onRefused: 'throw'`. Under a grant that caps spend, `amount` names what each call spends. The tool gets its credential as `vouchCredential` in its call options.
+
+## Signing Mastra tools
+
+`signMastraTools` signs the record of tools (made with `createTool`) you give a Mastra Agent. It takes the same options as `signAiSdkTools`, and `@mastra/core` is an optional peer dependency:
+
+```typescript
+import { Agent as VouchAgent, signMastraTools } from '@vouch-protocol-official/sdk';
+
+const me = await VouchAgent.create();
+const tools = signMastraTools({ readDay }, { signer: me, parent: grant, resource: 'calendar:{user}/{day}' });
+```
+
+Each tool keeps its class, so Mastra still treats it as a Mastra tool. Its context carries the credential as `vouchCredential`. The default target is `mastra:tool`.
+
+## Traces with OpenTelemetry
+
+`enableTelemetry(tracer)` adds spans for sign, delegate, verify, guard and session voucher checks, with the same names as the Python SDK and the Go sidecar. The SDK imports nothing from OpenTelemetry; it uses the tracer you hand it:
+
+```typescript
+import { trace } from '@opentelemetry/api';
+import { enableTelemetry } from '@vouch-protocol-official/sdk';
+
+enableTelemetry(trace.getTracer('my-service'));
+```
+
+A span never carries the call's arguments, the resource, keys or proof values. A refused call's issuer is left off, unless it is exactly one of the DIDs you name with `recordRefusedIssuers`. `disableTelemetry()` turns it off. The span and attribute names are in [docs/observability/opentelemetry.md](https://github.com/vouch-protocol/vouch/blob/main/docs/observability/opentelemetry.md).
+
+## Keys from `VOUCH_KEY`
+
+`parseKeySpec`, `keySpec`, `loadPrivateKey`, `readKeyFile`, `keyFileText` and `signerFromVouchKey` read `VOUCH_KEY` and a key file the same way the Python SDK and the sidecar do, including the file's ML-DSA-44 key (the `Signer` option `mldsa44Key`).
+
+## Checking a session voucher
+
+A heartbeat validator gives a live agent a short-lived SessionVoucher. `verifySessionVoucher` checks that validators you trust issued it (one, or M of N with `threshold`), that it is inside its window, and that the agent did not issue it to itself. `evaluateTrust` then tells you whether its trust, which decays from the moment it was issued, still reaches what an action needs.
+
+```typescript
+import { verifySessionVoucher, evaluateTrust } from '@vouch-protocol-official/sdk';
+
+const verdict = verifySessionVoucher(voucher, ['did:key:z6Mk...validator'], {
+  threshold: 1,
+  subjectKey: agentMultikey, // the key the agent's credential verified under
+});
+
+if (verdict.ok) {
+  const { trust, passed } = evaluateTrust(voucher, 0.5);
+  console.log(trust, passed);
+} else {
+  console.log('refused:', verdict.reason); // for example voucher_expired
+}
+```
+
+The validators can also be a map of `{DID: key}`, where the key is a Multikey, a JWK, or `null` for a did:key. A setting that cannot be used (a bad threshold, clock skew or key) throws a `TypeError`, because it is a setting to fix rather than a voucher to refuse. The guard runs these checks itself, together with the authority state check, for every tier that asks for a session.
 
 `Verifier.checkStructureOnly(credential)` checks shape and dates without any signature. It never says who made a credential, so use it to reject junk early, never to trust one.
 
@@ -136,7 +220,7 @@ The client reads its token from the `token` option, then `VOUCH_SIDECAR_TOKEN`, 
 
 ## Hybrid Post-Quantum Profile
 
-The optional `hybrid-eddsa-mldsa44-jcs-2026` profile signs a credential with two separate Data Integrity proofs, an `eddsa-jcs-2022` proof (Ed25519) and an `mldsa44-jcs-2024` proof (ML-DSA-44), over the same canonical bytes. Each proof verifies on its own, and a verifier accepts the credential only when both do. Aligns with NIST CNSA 2.0 / NSM-10 migration timelines.
+The optional post-quantum profile signs a credential with a proof set: two separate Data Integrity proofs, an `eddsa-jcs-2022` proof (Ed25519) and an `mldsa44-jcs-2024` proof (ML-DSA-44), over the same canonical bytes. Each proof verifies on its own, and a verifier accepts the credential only when both do. A `Signer` given `slhdsa128SecretKey` adds an `slhdsa128-jcs-2024` proof (SLH-DSA, FIPS 205) as a third member, and `postQuantumSuites` on `signHybrid` chooses the post-quantum proofs by name. The earlier composite `hybrid-eddsa-mldsa44-jcs-2026` proof is refused by every verifier as of 4.0; issue such credentials again as a proof set.
 
 ```typescript
 import { Signer, verify, generateIdentity } from '@vouch-protocol-official/sdk';
@@ -207,14 +291,16 @@ npx vouch-sidecar-ts --policy vouch-policy.json --key keyring:did:web:agent.exam
 npx vouch-sidecar-ts --policy vouch-policy.json --did did:web:localhost --key ephemeral   # a throwaway key for local testing
 ```
 
-The launcher looks for the binary at `VOUCH_SIDECAR_BIN`, then `vouch-sidecar` on the PATH, then where `go install` puts it (`$GOBIN`, `$GOPATH/bin`, `~/go/bin`). With none found it prints how to get one and exits with 127:
+The launcher looks for the binary at `VOUCH_SIDECAR_BIN`, then `vouch-sidecar` on the PATH, then the download cache `~/.vouch/bin`, then `$GOBIN`, `$GOPATH/bin` and `~/go/bin`. With none found it downloads the ready-made binary for your platform from the sidecar's GitHub release and keeps it in `~/.vouch/bin`. This package carries the SHA-256 of each binary for the sidecar version it uses, and the download must match that hash and the release's `SHA256SUMS`; for another version (`VOUCH_SIDECAR_VERSION`) it must match `SHA256SUMS`. A binary that does not match is deleted and never run. `VOUCH_SIDECAR_RELEASES` points at a mirror (https only), and `VOUCH_SIDECAR_NO_DOWNLOAD=1` turns the download off: the launcher then prints how to get a binary and exits with 127. Other ways to get the binary:
 
 ```bash
-go install github.com/vouch-protocol/vouch/go-sidecar/cmd/vouch-sidecar@latest
-docker run ghcr.io/vouch-protocol/sidecar:latest        # or the container image
+# a sidecar-v* release: vouch-sidecar-<os>-<arch> and SHA256SUMS, from
+#   https://github.com/vouch-protocol/vouch/releases
+docker run ghcr.io/vouch-protocol/sidecar:latest        # the container image
+cd go-sidecar && bash build-native.sh && go build ./cmd/vouch-sidecar   # from source: Rust, Go and a C compiler
 ```
 
-The sidecar will not start without a policy file (`--policy`, or `VOUCH_POLICY`, or `./vouch-policy.json`; `vouch policy init` writes one). The policy's `rules` say what the sidecar may sign for its own DID, its `signing` section sets the validity window (5 minutes by default, 1 hour at most), the post-quantum proof and consent, and its `network` section sets the browser origins and host names it answers. Which key it signs with:
+The sidecar will not start without a policy file (`--policy`, or `VOUCH_POLICY`, or `./vouch-policy.json`; `vouch policy init` writes one). The policy's `rules` say what the sidecar may sign for its own DID, its `signing` section sets the validity window (5 minutes by default; a longer limit, up to 12 hours, is set with `maxValidity`), the post-quantum proof and consent, and its `network` section sets the browser origins and host names it answers. Which key it signs with:
 
 - By default, the identity `vouch init` saved in `~/.vouch/keys`: the only one there, or the one you name with `--did` (or `VOUCH_DID`).
 - `--key` (or `VOUCH_KEY`) names a Multikey key file, `keyring:<did>`, `kms:aws:<key>`, `kms:gcp:<key version>`, the key itself, or `ephemeral`. A key file from an earlier release is converted once with `vouch keys convert`.
@@ -260,12 +346,14 @@ curl -s http://127.0.0.1:8877/sign -H 'Content-Type: application/json' \
 - `canonicalize`, `canonicalizeToString`, RFC 8785 JCS canonicalization
 - `encodeEd25519Public`, `encodeMLDSA44Public`, `decodeMultikey`, `multikeyAlgorithm`, Multikey verification methods
 - `verify`, `verifyDelegationChain`, `MemoryReplayStore`, `normalizeRoot`, verification with delegation chains, trusted roots and replay protection
+- `verifySessionVoucher`, `evaluateTrust`, SessionVoucher checks (one validator or M of N) and decayed trust, with the types `TrustedValidators`, `VerifySessionVoucherOptions`, `SessionVoucherVerdict` and `SessionTrustEvaluation`
+- `initCore`, loads the Rust core from `.wasm` bytes in a browser or edge runtime (Node loads it on first use)
 - `grantDigest`, `grantChain`, `GrantDigestError`, flat delegation chains: a sub-grant names the grant it was made under by digest (`parentGrantDigest`), and its delegatee is handed the grant chain (a list of grants, root first) to pass as `parentCredential`
 - `verifyStatus`, `verifyCredentialStatus`, `decodeBitstring`, BitstringStatusList checks
 - `parseProtocolTimeNs`, `windowState`, `checkClockSkew`, the one protocol time grammar
 - `buildProof`, `verifyProof`, `eddsa-jcs-2022` Data Integrity primitives
-- `buildHybridProof`, `verifyHybridProof`, `generateMLDSA44KeyPair`, hybrid post-quantum primitives
-- `MemoryKeyStore`, `EncryptedFileKeyStore`, `resolveDefaultStore`, saved identities, with the errors `IdentityError`, `IdentityLockedError`, `WrongPasswordError`, `IdentityDamagedError`, `IdentityExistsError` and `IdentityNotFoundError`
+- `buildProofSet`, `signProofSet`, `verifyProofSet`, `buildDualProof`, `verifyDualProof`, `generateMLDSA44KeyPair`, `generateSLHDSA128KeyPair`, `slhdsa128Sign`, `slhdsa128Verify`, post-quantum proof set primitives
+- `MemoryKeyStore`, `EncryptedFileKeyStore`, `openKeystore`, saved identities, with the errors `IdentityError`, `IdentityLockedError`, `WrongPasswordError`, `IdentityDamagedError`, `IdentityExistsError` and `IdentityNotFoundError`
 - `splitIdentity`, `recoverIdentity`, `splitSecret`, `combineShares`, recovery shares, and `RECOVERY_SHARE_PREFIX` (`vouch-recovery-2:`, the text every share starts with)
 - `Guard`, `policyFromObject`, `loadPolicy`, `requireGuard`, `requireAll`, `checkRequest`, `refusalResponse`, `Refused`, the guard engine and its adapters
 - `SidecarClient`, `SidecarError`, `delegationLinks`, the sidecar client

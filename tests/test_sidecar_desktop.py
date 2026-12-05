@@ -28,7 +28,7 @@ def _get(url, path, origin=None, token=None):
 
 
 def test_browser_callers_need_the_saved_token(tmp_path):
-    flags = ["--did", DID, "--dev"]
+    flags = ["--did", DID, "--key", "ephemeral"]
     policy = {"network": {"allowedOrigins": [EXT]}}
     with _go_sidecar.running(flags, str(tmp_path), policy=policy) as url:
         token_file = tmp_path / ".vouch" / "sidecar-token"
@@ -47,7 +47,7 @@ def test_browser_callers_need_the_saved_token(tmp_path):
 
 
 def test_bad_desktop_settings_stop_the_start(tmp_path):
-    flags = ["--did", DID, "--dev"]
+    flags = ["--did", DID, "--key", "ephemeral"]
     out = _go_sidecar.start_failure(flags, str(tmp_path), policy={"signing": {"consent": "prompt"}})
     assert "/signing/consent" in out and '"never", "first-use" or "always"' in out
     out = _go_sidecar.start_failure(

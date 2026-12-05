@@ -352,10 +352,10 @@ describe('ML-DSA-44 proof in a set', () => {
     expect(() => verifyDualProof({ ...DOC, proof: [...proofs, 'junk'] }, ed.pub, ml.publicKey)).toThrow();
   });
 
-  it('an unknown cryptosuite member never stands in for the ML-DSA proof', () => {
+  it('an unknown cryptosuite member never stands in for the ML-DSA proof, and is refused beside it', () => {
     const unknown = { ...mlProof, cryptosuite: 'future-suite-2030' };
     expect(verifyDualProof({ ...DOC, proof: [proofs[0], unknown] }, ed.pub, ml.publicKey)).toBe(false);
-    expect(verifyDualProof({ ...DOC, proof: [...proofs, unknown] }, ed.pub, ml.publicKey)).toBe(true);
+    expect(verifyDualProof({ ...DOC, proof: [...proofs, unknown] }, ed.pub, ml.publicKey)).toBe(false);
   });
 
   it('refuses an ML-DSA key of the wrong length', () => {

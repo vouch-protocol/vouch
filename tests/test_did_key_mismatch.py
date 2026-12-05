@@ -163,7 +163,9 @@ def test_cli_sign_and_delegate_refuse_a_did_key_of_another_key(tmp_path, vouch_c
     assert granted.returncode == 1 and granted.stdout == ""
     assert f"VOUCH_DID {mine.did} is the did:key of a different key" in granted.stderr
 
-    flags = ["--did", mine.did, "--key", other.private_key_jwk]
+    other_key = home / "other.jwk"
+    other_key.write_text(other.private_key_jwk)
+    flags = ["--did", mine.did, "--key", str(other_key)]
     signed = _run(vouch_command, home, "sign", *flags, "--json", json.dumps(INTENT))
     assert signed.returncode == 1
     assert f"Error: --did {mine.did} is the did:key of a different key; the key in --key" in (

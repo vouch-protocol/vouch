@@ -146,9 +146,13 @@ def test_new_user_signs_and_anyone_verifies(journey):
     )
     assert json.loads((work / "credential.json").read_text())["issuer"] == did
 
-    # Someone else, with nothing saved and no flags, verifies it from the DID.
+    # Someone else, with nothing saved, trusts a did:key only once they name
+    # it: anyone can make one. Named, it verifies from the DID.
     stranger = party("stranger")
-    out = _ok(stranger.run("verify", "credential.json")).stdout
+    refused = stranger.run("verify", "credential.json")
+    assert refused.returncode == 1
+    assert f"--trust {did}" in refused.stdout
+    out = _ok(stranger.run("verify", "--trust", did, "credential.json")).stdout
     assert out.startswith("✅ VALID")
     assert f"Issuer:  {did}" in out
     assert "checked against the issuer's DID" in out

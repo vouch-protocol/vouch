@@ -21,7 +21,7 @@
  * never changes a saved file: it creates new identity files, and it refuses to
  * replace one that exists.
  *
- * `resolveDefaultStore()` picks the best available backend. The store keeps the
+ * `openKeystore()` picks the best available backend. The store keeps the
  * private key sealed; it is only returned to a caller on an explicit `load`.
  */
 
@@ -30,6 +30,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
+import { slhdsa128PublicKey } from './data-integrity-hybrid';
 import { mldsa44KeysMatch } from './mldsa44-check';
 import { b58decode, decode as decodeMultikey, encodeMLDSA44Public, multicodecVarint } from './multikey';
 import {
@@ -53,6 +54,22 @@ export const MLDSA44 = 'ML-DSA-44';
 export const MLDSA44_KEY_ID = '#key-2';
 const MLDSA44_PUBLIC_KEY_SIZE = 1312;
 const MLDSA44_SECRET_KEY_SIZE = 2560;
+
+/**
+ * The algorithm name of an identity's optional second post-quantum key:
+ * SLH-DSA-SHA2-128s, the stateless hash-based signature of FIPS 205.
+ */
+export const SLHDSA128 = 'SLH-DSA-SHA2-128s';
+/** The DID slot of an identity's SLH-DSA key. */
+export const SLHDSA128_KEY_ID = '#key-3';
+const SLHDSA128_PUBLIC_KEY_SIZE = 32;
+const SLHDSA128_SECRET_KEY_SIZE = 64;
+
+/** The slot each further key of an identity is saved in. */
+const KEY_SLOTS: Record<string, string> = {
+  [MLDSA44]: MLDSA44_KEY_ID,
+  [SLHDSA128]: SLHDSA128_KEY_ID,
+};
 
 // The scrypt settings `vouch init` uses.
 const SCRYPT_N = 16384;
@@ -518,6 +535,35 @@ function open(key: Uint8Array, nonce: Uint8Array, sealed: Uint8Array, aad?: Uint
 // ---------------------------------------------------------------------------
 
 /**
+ * Check a saved SLH-DSA-SHA2-128s key: the sizes, and that the public key is
+ * the one the secret key makes (the Rust core derives it again).
+ */
+function checkSlhDsa128Key(key: StoredKey): void {
+  let algorithm: string;
+  let publicKey: Uint8Array;
+  try {
+    ({ algorithm, rawKey: publicKey } = decodeMultikey(key.publicKey));
+  } catch {
+    throw new IdentityDamagedError(`saved ${key.alg} public key is not a Multikey`);
+  }
+  if (algorithm !== SLHDSA128 || publicKey.length !== SLHDSA128_PUBLIC_KEY_SIZE) {
+    throw new IdentityDamagedError(`saved ${key.alg} public key is not an ${SLHDSA128} key`);
+  }
+  if (key.privateKey.length !== SLHDSA128_SECRET_KEY_SIZE) {
+    throw new IdentityDamagedError(`saved ${key.alg} private key is the wrong size`);
+  }
+  let made: Uint8Array;
+  try {
+    made = slhdsa128PublicKey(key.privateKey);
+  } catch {
+    made = new Uint8Array(0);
+  }
+  if (made.length !== publicKey.length || !made.every((b, i) => b === publicKey[i])) {
+    throw new IdentityDamagedError(`saved ${key.alg} public key does not match its private key`);
+  }
+}
+
+/**
  * Check that a saved key is whole and that its two halves belong together.
  *
  * An ML-DSA-44 private key must be exactly the one key generation makes for
@@ -530,6 +576,10 @@ function open(key: Uint8Array, nonce: Uint8Array, sealed: Uint8Array, aad?: Uint
  *   does not belong to its private half.
  */
 export function checkStoredKey(key: StoredKey): void {
+  if (key.alg === SLHDSA128) {
+    checkSlhDsa128Key(key);
+    return;
+  }
   if (key.alg !== MLDSA44) return;
   let algorithm: string;
   let publicKey: Uint8Array;
@@ -577,15 +627,23 @@ function readRows(
     const alg = get(row, 'alg');
     const keyId = get(row, 'id');
     const publicKey = get(row, 'public_key');
-    if (alg !== MLDSA44 && keyId !== MLDSA44_KEY_ID) {
-      // A key type this release does not know. Keep it as it is.
+    const knownAlg = typeof alg === 'string' && Object.prototype.hasOwnProperty.call(KEY_SLOTS, alg);
+    if (!knownAlg && keyId !== MLDSA44_KEY_ID) {
+      // A key type this release does not know. Keep it as it is. (A row in
+      // "#key-3" that names another algorithm than SLH-DSA-SHA2-128s is
+      // still an unknown key, as it was before that slot had an owner.)
       unknown.push(row);
       continue;
     }
-    if (alg !== MLDSA44 || keyId !== MLDSA44_KEY_ID || typeof publicKey !== 'string') {
-      throw damaged(`its ${MLDSA44} entry is malformed`);
+    // The algorithm the row is read as: the one it names, else ML-DSA-44 (a
+    // row in its slot). A row in the ML-DSA-44 slot, or one that names a
+    // post-quantum algorithm, must be exactly that algorithm's key in its
+    // own slot.
+    const name = knownAlg ? (alg as string) : MLDSA44;
+    if (!knownAlg || KEY_SLOTS[alg as string] !== keyId || typeof publicKey !== 'string') {
+      throw damaged(`its ${name} entry is malformed`);
     }
-    if (loaded.length > 0) throw damaged(`it holds two ${MLDSA44} keys`);
+    if (loaded.some((key) => key.alg === alg)) throw damaged(`it holds two ${name} keys`);
     let privateKey: Uint8Array;
     try {
       if (key !== null) {
@@ -614,9 +672,14 @@ function readRows(
         }
       }
     } catch {
-      throw damaged(`its ${MLDSA44} key cannot be read`);
+      throw damaged(`its ${name} key cannot be read`);
     }
-    const stored: StoredKey = { id: keyId, alg, publicKey: currentMlDsa44Multikey(publicKey), privateKey };
+    const stored: StoredKey = {
+      id: keyId as string,
+      alg: alg as string,
+      publicKey: alg === MLDSA44 ? currentMlDsa44Multikey(publicKey) : publicKey,
+      privateKey,
+    };
     checkStoredKey(stored);
     loaded.push(stored);
   }
@@ -1429,7 +1492,7 @@ function writeNewFile(file: string, bytes: Buffer, did: string): void {
  *   3. `null` (no secure persistence available; the caller should keep the
  *      identity in memory and tell the user).
  */
-export function resolveDefaultStore(password?: string): KeyStore | null {
+export function openKeystore(password?: string): KeyStore | null {
   const key = (process.env.VOUCH_KEY ?? '').trim();
   const pw = password ?? process.env.VOUCH_KEY_PASSPHRASE;
 

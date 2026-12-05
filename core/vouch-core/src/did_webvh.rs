@@ -1844,8 +1844,10 @@ fn check_proofs(entry: &Value, authorized: &[String], number: usize) -> Refusal<
         let signature = strict_signature(&p["proofValue"])
             .ok_or_else(|| fail("a log entry proof's proofValue is not an Ed25519 signature"))?;
         let raw = multikey::decode(&key)
+            .ok()
+            .filter(|d| d.algorithm == "Ed25519")
             .map(|d| d.raw_key)
-            .map_err(|_| fail("a log entry proof's key is not an Ed25519 Multikey"))?;
+            .ok_or_else(|| fail("a log entry proof's key is not an Ed25519 Multikey"))?;
         let document_hash = *document_hash
             .get_or_insert_with(|| Sha256::digest(jcs::canonicalize(&document)).into());
         // The proof configuration: the proof without proofValue, with the
@@ -2509,13 +2511,14 @@ pub fn verify_log_json(request: &Value) -> Result<Value> {
 
 /// The request members every verify request shares for the delegation
 /// chain and the did:webvh logs (see [`read_chain_request`]).
-pub(crate) const CHAIN_REQUEST_MEMBERS: [&str; 11] = [
+pub(crate) const CHAIN_REQUEST_MEMBERS: [&str; 12] = [
     "now",
     "clockSkewSeconds",
     "trustedRoots",
     "requirePostQuantum",
     "grantKeys",
     "grantMldsa44Keys",
+    "grantSlhdsa128Keys",
     "grantLogs",
     "grantLogsB64",
     "grantSeenVersionIds",
@@ -2531,6 +2534,7 @@ pub(crate) struct ChainRequest {
     pub(crate) require_pq: bool,
     pub(crate) grant_keys: Option<BTreeMap<String, Vec<u8>>>,
     pub(crate) grant_mldsa_keys: Option<BTreeMap<String, Vec<u8>>>,
+    pub(crate) grant_slhdsa_keys: Option<BTreeMap<String, Vec<u8>>>,
     /// The grant issuers' logs and versions seen, with the limits and the
     /// clock. The did:webvh credential request adds the issuer's log.
     pub(crate) logs: LogSet,
@@ -2620,6 +2624,7 @@ pub(crate) fn read_chain_request(
     };
     let grant_keys = key_map(obj, "grantKeys")?;
     let grant_mldsa_keys = key_map(obj, "grantMldsa44Keys")?;
+    let grant_slhdsa_keys = key_map(obj, "grantSlhdsa128Keys")?;
     let clock = match present(obj, "logNow") {
         None => clock,
         Some(v) => LogClock::At(time::parse_protocol_time_ns(
@@ -2664,6 +2669,7 @@ pub(crate) fn read_chain_request(
         require_pq,
         grant_keys,
         grant_mldsa_keys,
+        grant_slhdsa_keys,
         logs,
     })
 }
@@ -2748,6 +2754,7 @@ pub fn verify_credential_json_with_clock(request: &Value, clock: LogClock) -> Re
         trusted_roots: request.roots.as_deref(),
         grant_keys: request.grant_keys.as_ref(),
         mldsa_keys: request.grant_mldsa_keys.as_ref(),
+        slhdsa_keys: request.grant_slhdsa_keys.as_ref(),
         require_pq: request.require_pq,
         ..Default::default()
     };

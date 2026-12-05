@@ -17,20 +17,21 @@
  *  7. Check the verified values again, and ask the rules again.
  *  8. The tier's freshness checks (session voucher, authority state,
  *     equivocation proofs).
+ *
+ * The rules behind steps 6 and 8 run in the Rust core (`../core`), the same
+ * code as every other Vouch Protocol SDK: this engine fetches, keeps the
+ * replay store and asks the host's authority source.
  *  9. Mark the credential used, last.
  * 10. Allow.
  */
 
 import { createHash } from 'node:crypto';
 
-import {
-  AUTHORITY_FRESHNESS_POLICY,
-  evaluateAuthorityFreshness,
-  type FreshnessRule,
-} from '../authority-state';
+import { core, coreJson, coreMessage } from '../core';
 import { REASON_REPLICA_CHAIN_TOO_LONG } from '../grant-chain';
 import { canonicalizeToString } from '../jcs';
-import { proofAppliesTo, type EquivocationKey } from '../lineage';
+import { type EquivocationKey } from '../lineage';
+import { decode as decodeMultikey, encodeEd25519Public } from '../multikey';
 import {
   authorityRule,
   chainRequired,
@@ -40,10 +41,23 @@ import {
   tierOf,
   type Policy,
 } from '../policy';
-import { replayExpiryMs, replayKey, type ReplayStore } from '../replay';
+import { type ReplayStore } from '../replay';
 import { safeFetchJson, type JsonFetcher } from '../safe-fetch';
+import {
+  ATTR_ACTION,
+  ATTR_CREDENTIAL_ID,
+  ATTR_DID,
+  ATTR_REFUSED_ISSUER,
+  ATTR_RULE_ID,
+  ATTR_TIER,
+  ATTR_TRANSPORT,
+  observe,
+  refusedIssuer,
+  showableAction,
+  telemetryEnabled,
+} from '../telemetry';
 import { tryParseProtocolTimeNs } from '../timefmt';
-import { Verifier, defaultReplayStore, parentProofBinding } from '../verifier';
+import { Verifier, defaultReplayStore, replayIdentity } from '../verifier';
 
 // -- the refusal vocabulary (shared with the Python engine) -------------------
 
@@ -74,11 +88,34 @@ export const DETAIL_FAILED = 'signature, issuer binding, or validity window fail
 export const DETAIL_CHAIN_REQUIRED = 'delegation chain required';
 export const DETAIL_CHAIN_UNTRUSTED = 'delegation chain is not trusted';
 export const DETAIL_SCOPE = 'scope exceeds the delegating grant';
+export const DETAIL_GRANT_EXPIRED = 'a delegating grant has expired';
+export const DETAIL_GRANT_NOT_YET_VALID = 'a delegating grant is not valid yet';
+export const DETAIL_GRANT_WINDOW = "validity window reaches outside the delegating grant's";
 export const DETAIL_LIFETIME = 'validity window is longer than this server accepts';
 export const DETAIL_STORE_UNAVAILABLE = 'replay store unavailable';
 export const DETAIL_GRANT = 'a delegation grant is not a call credential';
 export const DETAIL_NOT_CANONICAL = 'arguments cannot be canonicalized';
 export const DETAIL_RESOURCE = 'intent.resource does not match these arguments';
+
+const FIXED_DETAILS = new Set([
+  DETAIL_NOT_JSON,
+  DETAIL_TOO_DEEP,
+  DETAIL_NOT_OBJECT,
+  DETAIL_TOO_LARGE,
+  DETAIL_NO_ISSUER,
+  DETAIL_FAILED,
+  DETAIL_CHAIN_REQUIRED,
+  DETAIL_CHAIN_UNTRUSTED,
+  DETAIL_SCOPE,
+  DETAIL_GRANT_EXPIRED,
+  DETAIL_GRANT_NOT_YET_VALID,
+  DETAIL_GRANT_WINDOW,
+  DETAIL_LIFETIME,
+  DETAIL_STORE_UNAVAILABLE,
+  DETAIL_GRANT,
+  DETAIL_NOT_CANONICAL,
+  DETAIL_RESOURCE,
+]);
 
 /** Every reason a guard can give (the rules' reasons included). */
 export const REASONS: readonly string[] = [
@@ -153,11 +190,31 @@ export interface Decision {
   note?: string;
 }
 
-/** What the host knows about the caller's authority right now. */
+/**
+ * What the host knows about the caller's authority right now.
+ *
+ * - `lastSeenEpoch`: the highest authority epoch this verifier has learned.
+ * - `currentStatus`: the authority's current status, when known.
+ * - `liveCosignOk`: whether a live co-sign came with the call and verified.
+ * - `state`: the AuthorityState attached to the call (object or JSON text).
+ * - `trustedAuthorities`: `{authority DID: base64 key, or null for a
+ *   did:key}` or a list of did:keys; with it, `state` must verify under a
+ *   trusted authority and match the voucher's `authorityStateDigest`.
+ * - `voucherEpoch`: the epoch the voucher was minted under, when the host
+ *   knows it from elsewhere (otherwise it is read from a voucher that records
+ *   a verified state; a lone `authorityEpoch` never counts).
+ * - `equivocations`: equivocation proofs the host holds. A proof that holds
+ *   for the caller, or for any DID in its delegation chain, refuses the call
+ *   on every tier.
+ * - `equivocationKeys`: `{DID: key}` for chain members whose key is not in
+ *   their DID.
+ */
 export interface AuthorityFacts {
   lastSeenEpoch?: number | null;
   currentStatus?: string | null;
   liveCosignOk?: boolean | null;
+  state?: unknown;
+  trustedAuthorities?: unknown;
   voucherEpoch?: number | null;
   equivocations?: unknown[];
   equivocationKeys?: Record<string, EquivocationKey>;
@@ -172,7 +229,16 @@ export interface GuardOptions {
   didFetch?: JsonFetcher;
   authoritySource?: AuthoritySource;
   now?: () => Date;
+  /**
+   * Where the one line per decision goes. Left out or `true`: stderr, as
+   * before. `false`: nowhere. A function: it gets the line and the decision,
+   * for a host's own logger.
+   */
+  log?: boolean | GuardLogSink;
 }
+
+/** Receives the guard's one line per decision (see `GuardOptions.log`). */
+export type GuardLogSink = (line: string, decision: Decision) => void;
 
 /** The structured refusal a transport sends back. */
 export function refusalPayload(decision: Decision, name: string): Record<string, unknown> {
@@ -184,6 +250,13 @@ export function refusalPayload(decision: Decision, name: string): Record<string,
 /**
  * The resource string a call with `args` binds to: by default the JCS of the
  * arguments (the `credential` key left out), else `resourceFn` of them.
+ *
+ * @example
+ * ```ts
+ * import { callResource } from '@vouch-protocol-official/sdk';
+ *
+ * console.log(callResource({ to: 'bob', amount: 10 })); // {"amount":10,"to":"bob"}
+ * ```
  */
 export function callResource(
   args: Record<string, unknown>,
@@ -253,7 +326,28 @@ function withExtra(decision: Decision, extra: Partial<Decision>): Decision {
   return out;
 }
 
-/** Decides whether a call may run, from one Policy. */
+/**
+ * Decides whether a call may run, from one Policy.
+ *
+ * @example
+ * ```ts
+ * import { Agent, Guard, policyFromObject } from '@vouch-protocol-official/sdk';
+ *
+ * const agent = await Agent.create(undefined, { persist: false });
+ * const guard = new Guard(policyFromObject({
+ *   version: 1,
+ *   target: 'ledger',
+ *   trust: { issuers: [agent.did] },
+ *   rules: [{ did: agent.did, allow: [{ action: 'transfer', resource: 'accounts/**' }] }],
+ * }));
+ * const credential = await agent.sign({
+ *   intent: { action: 'transfer', target: 'ledger', resource: 'accounts/7' },
+ * });
+ * const call = { action: 'transfer', resource: 'accounts/7' };
+ * console.log((await guard.check(credential, call)).allowed); // true
+ * console.log((await guard.check(credential, call)).reason); // credential already used
+ * ```
+ */
 export class Guard {
   readonly policy: Policy;
   private readonly store: ReplayStore;
@@ -261,12 +355,18 @@ export class Guard {
   private pending = 0;
   private readonly perHost = new Map<string, number>();
   private readonly named: Set<string>;
+  /** The trusted heartbeat validators' keys, `{DID: Multikey}`. */
+  private readonly validators: Record<string, string>;
 
   /** @throws PolicyError the policy cannot protect anything as written. */
   constructor(policy: Policy, options: GuardOptions = {}) {
     checkPolicy(policy, options.authoritySource);
+    this.validators = validatorKeys(policy);
     this.policy = policy;
     this.options = options;
+    if (options.log !== undefined && typeof options.log !== 'boolean' && typeof options.log !== 'function') {
+      throw new PolicyError('log must be true, false or a function');
+    }
     if (options.replayStore !== undefined) {
       if (!options.replayStore || typeof (options.replayStore as ReplayStore).checkAndMark !== 'function') {
         throw new PolicyError('replayStore must be a store object; a guard always remembers the credentials it accepts');
@@ -293,8 +393,35 @@ export class Guard {
     );
   }
 
-  /** Decide one call. Never throws; writes exactly one line to stderr. */
+  /**
+   * Decide one call. Never throws; logs exactly one line (to stderr unless
+   * `GuardOptions.log` says otherwise).
+   */
   async check(credential: unknown, call: Call): Promise<Decision> {
+    if (!telemetryEnabled()) return this.checkCore(credential, call);
+    return observe(
+      'vouch.guard',
+      'guard',
+      { [ATTR_ACTION]: showableAction(call.action), [ATTR_TRANSPORT]: call.transport ?? 'function', [ATTR_TIER]: call.tier },
+      async (op) => {
+        const decision = await this.checkCore(credential, call);
+        // The detail only when it is one of the fixed ones (an untrusted
+        // issuer's detail is the DID it claimed); the issuer only when allowed.
+        op.decision(decision.allowed, decision.reason, FIXED_DETAILS.has(decision.detail ?? '') ? decision.detail : undefined);
+        // Only a partner the operator named (enableTelemetry(..., { recordRefusedIssuers })).
+        if (!decision.allowed) op.set(ATTR_REFUSED_ISSUER, refusedIssuer(decision.issuer));
+        if (decision.allowed) {
+          op.set(ATTR_RULE_ID, decision.ruleId);
+          const passport = decision.passport as { iss?: unknown; credentialId?: unknown } | undefined;
+          op.set(ATTR_DID, passport?.iss);
+          op.set(ATTR_CREDENTIAL_ID, passport?.credentialId);
+        }
+        return decision;
+      },
+    );
+  }
+
+  private async checkCore(credential: unknown, call: Call): Promise<Decision> {
     let decision: Decision;
     let hosts: string[] | undefined;
     try {
@@ -349,6 +476,9 @@ export class Guard {
 
     // 1. Read the credential.
     const [credential, problem] = parseCredential(raw, p.credential.maxBytes);
+    // The core decides on the text as it was received, never on JSON.parse's
+    // reading of it (a member named twice, a rounded number).
+    const text = typeof raw === 'string' ? raw : undefined;
     if (!credential) return deny(REASON_NO_CREDENTIAL, problem);
 
     // 2. The claimed issuer, before anything is fetched.
@@ -380,13 +510,13 @@ export class Guard {
     let rules = p.rules.check(claimed, call.action, target ?? '', call.resource);
     let tier = call.tier ?? rules.tier ?? p.freshness.defaultTier;
     if (!rules.allow) {
-      const [failed, passport] = await this.verified(credential, claimed, tier);
+      const [failed, passport] = await this.verified(credential, claimed, tier, text);
       if (!failed) return deny(rules.reason, undefined, { passport, issuer: shown });
       return withExtra(failed, { issuer: shown, note: `rules before verification: ${rules.reason}` });
     }
 
     // 6. Verify, without marking.
-    const [failed, passport] = await this.verified(credential, claimed, tier);
+    const [failed, passport, issuerKey] = await this.verified(credential, claimed, tier, text);
     if (failed) return withExtra(failed, { issuer: shown });
     if (!passport) return deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, { issuer: shown });
 
@@ -401,7 +531,7 @@ export class Guard {
     tier = call.tier ?? rules.tier ?? p.freshness.defaultTier;
 
     // 8. Freshness for the tier.
-    const fresh = await this.freshness(tier, call, passport);
+    const fresh = await this.freshness(tier, call, passport, issuerKey);
     if (fresh) return deny(fresh[0], undefined, { passport, issuer: shown, note: fresh[1] });
 
     // 9. Mark it used, last.
@@ -411,11 +541,9 @@ export class Guard {
       // every window short enough to remember.
       let first: unknown;
       try {
-        first = await this.store.checkAndMark(
-          replayKey(claimed, parentProofBinding(credential)),
-          replayExpiryMs(credential.validUntil as string, p.credential.clockSkew),
-          this.now().getTime(),
-        );
+        const nowMs = this.now().getTime();
+        const replay = replayIdentity(credential, BigInt(nowMs) * 1_000_000n, p.credential.clockSkew);
+        first = await this.store.checkAndMark(replay.key, Math.floor(replay.expiresAt * 1000) + 1, nowMs);
       } catch (error) {
         return deny(REASON_DID_NOT_VERIFY, DETAIL_STORE_UNAVAILABLE, {
           issuer: shown,
@@ -471,36 +599,44 @@ export class Guard {
     credential: Record<string, unknown>,
     claimed: string,
     tier: string,
-  ): Promise<[Decision | undefined, Record<string, unknown> | undefined]> {
+    text?: string,
+  ): Promise<[Decision | undefined, Record<string, unknown> | undefined, string | undefined]> {
     const p = this.policy;
     const pinned = p.trust.keys;
     let result;
     try {
-      result = await Verifier.verify(credential, undefined, p.credential.clockSkew, {
+      result = await Verifier.verify(text ?? credential, undefined, p.credential.clockSkew, {
         keyResolver: (did: string) => pinned.get(did)?.ed25519 ?? null,
         mldsa44KeyResolver: (did: string) => pinned.get(did)?.mldsa44 ?? null,
         mldsa44PublicKey: pinned.get(claimed)?.mldsa44,
+        slhdsa128KeyResolver: (did: string) => pinned.get(did)?.slhdsa128 ?? null,
+        slhdsa128PublicKey: pinned.get(claimed)?.slhdsa128,
         trustedRoots: chainRoots(p.trust),
         now: this.now(),
         requirePostQuantum: p.credential.requirePostQuantum,
+        requireSuites: p.credential.requireSuites,
         allowDidResolution: p.network.didResolution,
         fetchDidDocument: this.options.didFetch,
         checkStatus: p.checks.revocation,
         fetchStatusList: this.statusFetcher(tier),
         replayStore: false,
         maxFetchMs: p.network.fetchBudget * 1000,
+        // This engine applies its own chain rule (step 4).
+        chainRequiredOutsideRoots: false,
+        // This engine decides issuer trust itself (step 2).
+        requirePinnedDidKey: false,
       });
     } catch (error) {
-      return [deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, { note: error instanceof Error ? error.name : 'Error' }), undefined];
+      return [deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, { note: error instanceof Error ? error.name : 'Error' }), undefined, undefined];
     }
     if (!result.isValid || !result.passport) {
       let refusal = verifyRefusal(result.error);
       if (result.error === REASON_REPLICA_CHAIN_TOO_LONG) refusal = withExtra(refusal, { note: REASON_REPLICA_CHAIN_TOO_LONG });
-      return [refusal, undefined];
+      return [refusal, undefined, undefined];
     }
     const passport = result.passport as unknown as Record<string, unknown>;
-    if (passport.issuer !== claimed) return [deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED), undefined];
-    return [undefined, passport];
+    if (passport.issuer !== claimed) return [deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED), undefined, undefined];
+    return [undefined, passport, result.issuerKey];
   }
 
   private statusFetcher(tier: string): JsonFetcher | undefined {
@@ -516,52 +652,94 @@ export class Guard {
       }
       const document = (base ? await base(url) : await safeFetchJson(url, { maxBytes: 5 * 1024 * 1024 })) as Record<string, unknown>;
       const issued = typeof document?.validFrom === 'string' ? Date.parse(document.validFrom) : NaN;
-      if (!Number.isNaN(issued) && (this.now().getTime() - issued) / 1000 > maxAge) {
+      // A list with no readable validFrom could be any age, so the tier's
+      // statusMaxAge cannot be met.
+      if (Number.isNaN(issued)) throw new Error('the status list has no validFrom, so its age is not known');
+      if ((this.now().getTime() - issued) / 1000 > maxAge) {
         throw new Error('the status list is older than this tier accepts');
       }
       return document;
     };
   }
 
-  private async freshness(tier: string, call: Call, passport: Record<string, unknown>): Promise<[string, string] | undefined> {
-    const settings = tierOf(this.policy, tier);
-    if (call.sessionVoucher !== undefined && call.sessionVoucher !== null) {
-      // SessionVoucher verification lives in the Python engine; this engine
-      // does not accept a voucher it cannot check.
-      return [REASON_NO_SESSION, 'voucher_unverified:not supported by this engine'];
+  /**
+   * Step 8: a SessionVoucher when the tier needs one (or one came), its
+   * decayed trust, and the authority checks, decided by the core. The host
+   * part is asking the authority source.
+   */
+  private async freshness(
+    tier: string,
+    call: Call,
+    passport: Record<string, unknown>,
+    verifiedKey: string | undefined,
+  ): Promise<[string, string] | undefined> {
+    const p = this.policy;
+    const settings = tierOf(p, tier);
+    const issuer = passport.issuer as string;
+    const issuerKey = verifiedKey ?? this.issuerKey(issuer);
+    const voucher = call.sessionVoucher ?? null;
+    const now = this.now().toISOString();
+    let session: [string, string] | undefined;
+    try {
+      session = askRefusal(core().guardSessionRefusal, {
+      requireSession: settings.requireSession,
+      trustThreshold: settings.trustThreshold,
+      voucher,
+      issuer,
+      issuerKey: issuerKey ?? null,
+      validators: this.validators,
+      quorum: p.heartbeat.quorum,
+      now,
+      clockSkewSeconds: p.credential.clockSkew,
+      });
+    } catch {
+      // A validator key that cannot be used, or a voucher that cannot be read.
+      return [REASON_NO_SESSION, 'voucher_malformed:ValueError'];
     }
-    if (settings.requireSession) return [REASON_NO_SESSION, 'voucher_missing'];
+    if (session) return session;
     const source = this.options.authoritySource;
     if (!source) return undefined;
+    const one = Array.isArray(voucher) && voucher.length > 0 ? voucher[0] : voucher;
     let facts: AuthorityFacts;
     try {
-      facts = await source(passport.issuer as string, call.sessionVoucher);
+      facts = await source(issuer, one ?? undefined);
     } catch (error) {
       return [REASON_AUTHORITY, error instanceof Error ? error.name : 'Error'];
     }
-    if (facts.equivocations && facts.equivocations.length > 0) {
-      const problem = equivocated(facts.equivocations, passport, facts.equivocationKeys ?? {});
-      if (problem) return [REASON_AUTHORITY, problem];
-    }
+    if (!facts || typeof facts !== 'object') return [REASON_AUTHORITY, 'the authority source gave no answer'];
     const rule = authorityRule(settings);
-    if (!rule.enforceEpoch && !rule.requireLiveCosign) return undefined;
-    const policy: Record<string, FreshnessRule> = { ...AUTHORITY_FRESHNESS_POLICY, [tier]: rule };
+    const chain = ((passport.delegationChain as Array<Record<string, unknown>>) ?? []).map((link) => ({
+      issuer: link?.issuer,
+      subject: link?.subject,
+    }));
     try {
-      const verdict = evaluateAuthorityFreshness(
+      return askRefusal(core().guardAuthorityRefusal, {
         tier,
-        facts.voucherEpoch ?? null,
-        facts.lastSeenEpoch ?? null,
-        facts.currentStatus ?? null,
-        facts.liveCosignOk ?? null,
-        policy,
-      );
-      return verdict.allow ? undefined : [REASON_AUTHORITY, verdict.reason];
+        enforceEpoch: rule.enforceEpoch,
+        requireLiveCosign: rule.requireLiveCosign,
+        voucher: one,
+        issuer,
+        issuerKey: issuerKey ?? null,
+        chain,
+        facts: { ...facts, equivocationKeys: keyTexts(facts.equivocationKeys ?? {}) },
+        now,
+        clockSkewSeconds: p.credential.clockSkew,
+      });
     } catch (error) {
-      return [REASON_AUTHORITY, error instanceof Error ? error.message.slice(0, 120) : 'Error'];
+      return [REASON_AUTHORITY, coreMessage(error).slice(0, 120)];
     }
   }
 
+  /** The issuer's pinned key, or the key its did:key carries. */
+  private issuerKey(did: string): string | undefined {
+    const pinned = this.policy.trust.keys.get(did)?.ed25519;
+    if (pinned) return pinned;
+    return did.startsWith('did:key:') ? did : undefined;
+  }
+
   private log(decision: Decision, call: Call): void {
+    const sink = this.options.log;
+    if (sink === false) return;
     const verdict = decision.allowed ? 'ALLOW' : 'DENY ';
     let detail = '';
     if (!decision.allowed) {
@@ -573,9 +751,28 @@ export class Guard {
       const r = call.resource;
       shown = typeof r === 'string' && r.length <= 128 && /^[\x20-\x7e]*$/.test(r) ? r : '-';
     }
+    // The action, the claimed issuer and the detail come from the caller or the
+    // credential: a newline in one would forge a log line.
+    const line =
+      `${verdict}  ${decision.issuer ? loggable(decision.issuer) : '-'}  ${loggable(call.action)}  ${shown}  ${detail ? loggable(detail) : ''}`.trimEnd();
+    if (typeof sink === 'function') {
+      try {
+        sink(line, decision);
+      } catch {
+        // A failing log sink never changes or hides the decision.
+      }
+      return;
+    }
     // eslint-disable-next-line no-console
-    console.error(`${verdict}  ${decision.issuer ?? '-'}  ${call.action}  ${shown}  ${detail}`.trimEnd());
+    console.error(line);
   }
+}
+
+/** `value` when it is plain printable text of at most `limit` characters, else a stand-in. */
+function loggable(value: unknown, limit = 160): string {
+  return typeof value === 'string' && value.length <= limit && /^[\x20-\x7e]*$/.test(value)
+    ? value
+    : '<unprintable>';
 }
 
 /** The policy errors a guard is built against. */
@@ -605,35 +802,63 @@ function checkPolicy(policy: Policy, authoritySource: AuthoritySource | undefine
   }
 }
 
-function equivocated(
-  proofs: unknown[],
-  passport: Record<string, unknown>,
-  keys: Record<string, EquivocationKey>,
-): string | undefined {
-  const caller = passport.issuer as string;
-  const dids: Array<[string, EquivocationKey | undefined]> = [[caller, keys[caller]]];
-  for (const link of (passport.delegationChain as Array<Record<string, unknown>>) ?? []) {
-    for (const did of [link?.issuer, link?.subject]) {
-      if (typeof did === 'string' && !dids.some(([known]) => known === did)) dids.push([did, keys[did]]);
+/** A refusal the core gives as `{refusal: null | {reason, note}}`. */
+function askRefusal(fn: (request: string) => string, request: Record<string, unknown>): [string, string] | undefined {
+  const answer = coreJson<{ refusal: { reason: string; note: string } | null }>(fn, request);
+  return answer.refusal ? [answer.refusal.reason, answer.refusal.note] : undefined;
+}
+
+/** Equivocation keys as the core reads keys: a did:key or a Multikey. */
+function keyTexts(keys: Record<string, EquivocationKey>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [did, key] of Object.entries(keys)) {
+    if (typeof key === 'string') out[did] = key;
+    else if (key instanceof Uint8Array) out[did] = encodeEd25519Public(key);
+    else {
+      const jwk = key.export({ format: 'jwk' }) as { x?: string };
+      if (jwk.x) out[did] = encodeEd25519Public(new Uint8Array(Buffer.from(jwk.x, 'base64url')));
     }
   }
-  const named = new Set(proofs.map((p) => asObj(p)?.agent).filter((x): x is string => typeof x === 'string'));
-  let unknown = false;
-  for (const [did, given] of dids) {
-    const key = given ?? (did.startsWith('did:key:') ? did : undefined);
-    if (key === undefined) {
-      unknown = unknown || named.has(did);
+  return out;
+}
+
+/**
+ * `{validator DID: Multikey}` for the trusted heartbeat validators: a key
+ * pinned in trust.keys, or the key a did:key carries.
+ *
+ * @throws PolicyError a validator has no usable key.
+ */
+function validatorKeys(policy: Policy): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const did of policy.heartbeat.trustedValidators) {
+    const pinned = policy.trust.keys.get(did)?.ed25519;
+    if (pinned) {
+      out[did] = pinned;
       continue;
     }
-    if (proofAppliesTo(proofs, did, key) !== null) return 'agent_equivocated';
+    if (did.startsWith('did:key:')) {
+      let usable = false;
+      try {
+        usable = decodeMultikey(did.slice('did:key:'.length)).algorithm === 'Ed25519';
+      } catch {
+        usable = false;
+      }
+      if (!usable) throw new PolicyError(`heartbeat.trustedValidators: ${did.slice(0, 80)} is not a usable did:key`);
+      out[did] = did;
+      continue;
+    }
+    throw new PolicyError(`heartbeat.trustedValidators: ${did.slice(0, 80)} has no key; pin it in trust.keys`);
   }
-  return unknown ? 'equivocation_key_unknown' : undefined;
+  return out;
 }
 
 function verifyRefusal(reason: string | undefined): Decision {
   if (reason !== undefined && Object.prototype.hasOwnProperty.call(STATUS_REFUSALS, reason)) return deny(STATUS_REFUSALS[reason]);
   if (reason !== undefined && STORE_FAILURES.has(reason)) return deny(REASON_DID_NOT_VERIFY, DETAIL_STORE_UNAVAILABLE);
   if (typeof reason === 'string') {
+    if (reason === 'delegation_expired') return deny(REASON_DID_NOT_VERIFY, DETAIL_GRANT_EXPIRED);
+    if (reason === 'delegation_not_yet_valid') return deny(REASON_DID_NOT_VERIFY, DETAIL_GRANT_NOT_YET_VALID);
+    if (reason === 'scope_exceeds_parent:time') return deny(REASON_DID_NOT_VERIFY, DETAIL_GRANT_WINDOW);
     if (reason.startsWith('scope_exceeds_parent:')) return deny(REASON_DID_NOT_VERIFY, DETAIL_SCOPE);
     if (reason.startsWith("the chain's starting point") || reason === 'untrusted_principal') {
       return deny(REASON_DID_NOT_VERIFY, DETAIL_CHAIN_UNTRUSTED);

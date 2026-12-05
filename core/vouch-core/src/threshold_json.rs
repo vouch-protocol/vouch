@@ -117,7 +117,7 @@ pub fn sign_share(
     commitments_json: &str,
 ) -> Result<String> {
     let share = key_share_from_json(&parse(key_share_json)?)?;
-    let nonces = unb64(nonces_b64)?;
+    let nonces = zeroize::Zeroizing::new(unb64(nonces_b64)?);
     let commitments = b64_map_from_json(&parse(commitments_json)?)?;
     let sig_share = t::sign_share(message, &share, &nonces, &commitments)?;
     Ok(b64(&sig_share))

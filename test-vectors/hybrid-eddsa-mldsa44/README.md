@@ -1,50 +1,41 @@
-# Hybrid Ed25519 + ML-DSA-44 Test Vectors
+# Composite proof refusal vector
 
-Cross-implementation interop vectors for the
-`hybrid-eddsa-mldsa44-jcs-2026` cryptosuite (W3C CG Report §13.2,
-PAD-040).
+`vector.json` holds one credential signed with the v1.6.x composite proof:
+a single proof object with the cryptosuite `hybrid-eddsa-mldsa44-jcs-2026`,
+whose `proofValue` is the multibase encoding of an Ed25519 signature
+followed by an ML-DSA-44 signature.
 
-All Vouch Protocol implementations (Python, TypeScript, Go) MUST be
-able to:
+Both signatures in the credential are valid for the published keys. The
+credential is here so every implementation can show that it refuses it.
 
-1. **Verify** any credential in `vector.json` against the published
-   public keys.
-2. **Reproduce** the canonical bytes of each credential via JCS
-   canonicalization (cross-checked against `../jcs/vectors.json`).
-3. **Verify in all three modes**:
-   - Mode A (classical-only): Ed25519 signature alone.
-   - Mode B (post-quantum-only): ML-DSA-44 signature alone.
-   - Mode C (both required): both signatures must validate.
+As of 4.0, every Vouch Protocol verifier (Python, TypeScript, Go, Rust and
+the bindings over the Rust core) refuses this credential, with or without
+the ML-DSA-44 key. One proof object is an `eddsa-jcs-2022` proof or it is
+refused, and the reason is:
 
-The vectors are generated deterministically from the seeds in
-`generation-params.json` so any implementation can regenerate them
-locally for self-validation.
+    a proof uses an unsupported cryptosuite
+
+Issue such credentials again as a proof set: a `proof` array with one
+`eddsa-jcs-2022` proof and one `mldsa44-jcs-2024` proof (see
+`../proof-set/`).
+
+## What an implementation checks
+
+1. Verify `signed_credential` at the time in `now`, with the Ed25519 key and
+   the ML-DSA-44 key. The answer is `expected.valid` (false) and the reason
+   is `expected.reason`.
+2. Verify it again without the ML-DSA-44 key. The answer is the same.
+3. No API of the implementation produces a proof with this cryptosuite.
 
 ## Files
 
-- `vector.json`: One canonical hybrid credential. Use as a smoke test.
-- `generation-params.json`: Seeds used to deterministically derive the
-  Ed25519 and ML-DSA-44 keypairs and the credential timestamps. Useful
-  for regenerating vectors when test conditions need updating.
+- `vector.json`: the credential, the keys, the time to verify at, and the
+  expected answer. The Ed25519 and ML-DSA-44 keys are also used by other
+  vectors in this directory tree.
+- `generation-params.json`: notes on how the credential was made.
 
-## Properties demonstrated
+`expected_canonical_sha256_b64` is the SHA-256 of the JCS form of the
+credential with its unsigned proof attached. Implementations still use it to
+check their JCS and SHA-256 pipeline on a real credential.
 
-The single vector demonstrates the **same-bytes** property of the
-hybrid cryptosuite (PAD-040): the Ed25519 signature and the ML-DSA-44
-signature are computed over the **same** JCS-canonicalized bytes, with
-a single SHA-256 digest. The `proofValue` is the multibase-encoded
-concatenation of the two signatures (Ed25519 first, then ML-DSA-44).
-
-## Adding new vectors
-
-When adding a new vector, ensure:
-
-1. The vector validates in Python, TypeScript, and Go reference
-   implementations.
-2. The canonical form is reproducible from the input via JCS.
-3. The vector's intent payload includes the required `action`,
-   `target`, and `resource` fields.
-4. Both signature components are included in the proofValue.
-
-The canonical fixtures are generated in CI; do not edit `vector.json`
-by hand once it has been signed.
+Do not edit `signed_credential` or the keys by hand.

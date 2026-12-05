@@ -5,7 +5,6 @@ import unittest
 from vouch import Signer, generate_identity
 from vouch.profiles.robotics import (
     CLASSICAL_CRYPTOSUITE,
-    HYBRID_CRYPTOSUITE,
     POST_QUANTUM_CRYPTOSUITE,
     SoftwareRootOfTrust,
     is_pq,
@@ -49,29 +48,39 @@ class TestPQSigning(unittest.TestCase):
 
     def test_sign_pq_never_emits_the_composite(self):
         cred = self._identity_pq()
-        self.assertNotIn(HYBRID_CRYPTOSUITE, [p["cryptosuite"] for p in cred["proof"]])
+        self.assertNotIn("hybrid-eddsa-mldsa44-jcs-2026", [p["cryptosuite"] for p in cred["proof"]])
 
-    def test_pre_alignment_composite_credential_is_still_recognized_and_verified(self):
-        """A robot credential fielded under the composite keeps verifying."""
-        from vouch.crypto import data_integrity_hybrid
+    def test_a_valid_composite_robot_credential_is_refused(self):
+        """A robot credential under the earlier composite proof is refused,
+        even though both of its signatures are valid: one proof object is an
+        eddsa-jcs-2022 proof or it is refused."""
+        from _composite import COMPOSITE_CRYPTOSUITE, build_composite_proof
 
         classical = mint_robot_identity(
             self.robot, self.root, make="Acme", model="AR-7", serial="SN-1"
         )
         ml_pub = self.robot.public_key_mldsa44()  # also generates the keypair
         body = {k: v for k, v in classical.items() if k != "proof"}
-        body["proof"] = data_integrity_hybrid.build_hybrid_proof(
+        body["proof"] = build_composite_proof(
             body,
             ed25519_private_key=self.robot._raw_priv,
             mldsa44_secret_key=self.robot._mldsa44_secret,
             verification_method=self.robot.verification_method_id(),
         )
-        self.assertEqual(body["proof"]["cryptosuite"], HYBRID_CRYPTOSUITE)
-        self.assertTrue(is_pq(body))
-        self.assertTrue(verify_pq(body, self.kp.public_key_jwk, ml_pub))
-        self.assertTrue(
+        self.assertEqual(body["proof"]["cryptosuite"], COMPOSITE_CRYPTOSUITE)
+        self.assertFalse(is_pq(body))
+        self.assertFalse(verify_pq(body, self.kp.public_key_jwk, ml_pub))
+        self.assertFalse(
             verify_robot_credential(
                 body, {self.kp.did: self.kp.public_key_jwk}, mldsa44_public_key=ml_pub
+            )
+        )
+        self.assertFalse(verify_robot_credential(body, {self.kp.did: self.kp.public_key_jwk}))
+        # The same body under a proof set verifies.
+        again = migrate_to_pq(body, self.robot)
+        self.assertTrue(
+            verify_robot_credential(
+                again, {self.kp.did: self.kp.public_key_jwk}, mldsa44_public_key=ml_pub
             )
         )
 

@@ -21,10 +21,7 @@
 package robotics
 
 import (
-	"crypto/sha256"
 	"errors"
-	"reflect"
-	"strings"
 	"time"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
@@ -99,304 +96,33 @@ type conformanceProfile struct {
 	Requirements []conformanceRequirement
 }
 
-func req(id, clause, title, credential string, fields ...string) conformanceRequirement {
-	if fields == nil {
-		fields = []string{}
-	}
-	return conformanceRequirement{
-		ID:         id,
-		Clause:     clause,
-		Title:      title,
-		Credential: credential,
-		Fields:     fields,
-		Citation:   CitationUnverifiedSecondary,
-	}
-}
-
-// expecting returns a copy of the requirement that additionally requires an
-// exact value at a subject path.
-func (r conformanceRequirement) expecting(path string, want any) conformanceRequirement {
-	expect := make(map[string]any, len(r.Expect)+1)
-	for k, v := range r.Expect {
-		expect[k] = v
-	}
-	expect[path] = want
-	r.Expect = expect
-	return r
-}
-
-// citing returns a copy of the requirement with the given citation provenance
-// and note.
-func (r conformanceRequirement) citing(citation, note string) conformanceRequirement {
-	r.Citation = citation
-	r.CitationNote = note
-	return r
-}
-
-// noting returns a copy of the requirement with a citation note, keeping the
-// default unverified-secondary provenance.
-func (r conformanceRequirement) noting(note string) conformanceRequirement {
-	return r.citing(CitationUnverifiedSecondary, note)
-}
-
-const (
-	iso10218EditionNote = "ISO 10218-1/-2:2011 were superseded by the 2025 editions (in force " +
-		"1 April 2025); this mapping still cites the 2011 clause numbering and has " +
-		"not been migrated."
-
-	isoPaywallNote = "Clause number taken from secondary sources; the standard is paywalled and " +
-		"the text has not been read."
-
-	ojNote = "Article number taken from a third-party reproduction of the Official " +
-		"Journal text, not from EUR-Lex itself."
-
-	ulNote = "UL 3300 (now ANSI/CAN/UL 3300:2024) is paywalled and no clause numbering " +
-		"was available; this names the topic only and cannot be looked up."
-
-	iso10218Note = isoPaywallNote + " " + iso10218EditionNote
-)
-
-// conformanceProfiles are the built-in profiles, keyed by profile id. The
-// contents (ids, regime strings, versions, and every per-requirement id, clause,
-// title, credential type, and field path) match the Python and TypeScript
-// references exactly, so the pinned report reproduces in every language.
-var conformanceProfiles = map[string]conformanceProfile{
-	"iso-10218": {
-		Regime:  "ISO 10218-1/-2 industrial robots",
-		Version: "2011 (superseded by the 2025 editions; mapping not yet migrated)",
-		Requirements: []conformanceRequirement{
-			req(
-				"iso10218-identification",
-				"ISO 10218-1:2011, 5.2",
-				"Robot identification bound to its hardware",
-				"RobotIdentityCredential",
-				"hardwareRoot.kind", "hardwareRoot.attestation",
-			).noting(iso10218Note),
-			req(
-				"iso10218-software-integrity",
-				"ISO 10218-1:2011, 5.3",
-				"Control software and configuration integrity",
-				"ModelProvenanceAttestation",
-				"vla.weightsHash",
-			).noting(iso10218Note),
-			req(
-				"iso10218-limits",
-				"ISO 10218-1:2011, 5.6",
-				"Limiting of speed, force, and workspace",
-				"PhysicalCapabilityScope",
-				"physicalScope.maxForceN", "physicalScope.maxSpeedMps", "physicalScope.allowedZones",
-			).noting(iso10218Note),
-			req(
-				"iso10218-records",
-				"ISO 10218-2:2011, 5.2",
-				"Records of safety-relevant events",
-				"RobotSafetyRecordCredential",
-				"totalEvents", "logHead",
-			).noting(iso10218Note),
-		},
-	},
-	"iso-ts-15066": {
-		Regime:  "ISO/TS 15066 collaborative robots",
-		Version: "2016",
-		Requirements: []conformanceRequirement{
-			req(
-				"iso15066-power-force-limiting",
-				"ISO/TS 15066:2016, 5.5.4",
-				"Power and force limiting near humans",
-				"PhysicalCapabilityScope",
-				"physicalScope.maxSpeedNearHumansMps", "physicalScope.maxForceN",
-			).noting(isoPaywallNote + " Secondary sources disagree on whether power and " +
-				"force limiting is 5.5.4 or 5.5.2; confirm against the published " +
-				"table of contents before relying on the number."),
-			req(
-				"iso15066-collaborative-workspace",
-				"ISO/TS 15066:2016, 5.5.2",
-				"Defined collaborative workspace",
-				"PhysicalCapabilityScope",
-				"physicalScope.allowedZones",
-			).noting(isoPaywallNote + " Shares the unresolved 5.5.2/5.5.4 numbering " +
-				"conflict with iso15066-power-force-limiting."),
-			req(
-				"iso15066-monitoring",
-				"ISO/TS 15066:2016, 5.2",
-				"Continuous monitoring of the collaborative operation",
-				"RobotHeartbeatCredential",
-				"motionDigest",
-			).expecting("motionDigest.withinEnvelope", true).noting(isoPaywallNote),
-		},
-	},
-	"eu-machinery-2023-1230": {
-		Regime:  "EU Machinery Regulation 2023/1230",
-		Version: "2023",
-		Requirements: []conformanceRequirement{
-			req(
-				"eu-mr-identification",
-				"Reg (EU) 2023/1230, Annex III 1.7.4",
-				"Machinery identification and traceability",
-				"RobotIdentityCredential",
-				"make", "model", "serial",
-			).noting(ojNote),
-			req(
-				"eu-mr-software-integrity",
-				"Reg (EU) 2023/1230, Annex III 1.1.9",
-				"Protection against corruption of safety software",
-				"ModelProvenanceAttestation",
-				"vla.weightsHash", "vla.safetyPolicy",
-			).noting(ojNote + " The Annex III subclause for protection against corruption " +
-				"has not been confirmed and may need to be re-pointed."),
-			req(
-				"eu-mr-safe-limits",
-				"Reg (EU) 2023/1230, Annex III 1.2.1",
-				"Safety and reliability of control systems and limits",
-				"PhysicalCapabilityScope",
-				"physicalScope.maxForceN",
-			).noting(ojNote),
-			req(
-				"eu-mr-records",
-				"Reg (EU) 2023/1230, Annex III 1.2.1",
-				"Recording of safety-relevant data",
-				"RobotSafetyRecordCredential",
-				"totalEvents", "logHead",
-			).noting(ojNote),
-		},
-	},
-	"eu-ai-act-high-risk": {
-		Regime:  "EU AI Act high-risk systems",
-		Version: "2024",
-		Requirements: []conformanceRequirement{
-			req(
-				"eu-aia-record-keeping",
-				"Reg (EU) 2024/1689, Art. 12",
-				"Automatic recording of events (logging)",
-				"RobotSafetyRecordCredential",
-				"logHead",
-			).noting(ojNote),
-			req(
-				"eu-aia-transparency",
-				"Reg (EU) 2024/1689, Art. 13",
-				"Model and configuration transparency",
-				"ModelProvenanceAttestation",
-				"vla.modelName", "vla.configHash",
-			).noting(ojNote),
-			req(
-				"eu-aia-human-oversight",
-				"Reg (EU) 2024/1689, Art. 14",
-				"Human oversight through enforced operating limits",
-				"PhysicalCapabilityScope",
-				"physicalScope.maxSpeedNearHumansMps",
-			).noting(ojNote + " Art. 14 also requires a means for the overseer to " +
-				"intervene or stop the system, which an operating-limit scope alone " +
-				"does not evidence."),
-			req(
-				"eu-aia-accuracy-robustness",
-				"Reg (EU) 2024/1689, Art. 15",
-				"Accuracy and robustness traceable to a known build",
-				"ModelProvenanceAttestation",
-				"vla.weightsHash",
-			).noting(ojNote),
-		},
-	},
-	"ul-3300": {
-		Regime:  "UL 3300 service, communication, and mobile robots",
-		Version: "2022 (see ANSI/CAN/UL 3300:2024)",
-		Requirements: []conformanceRequirement{
-			req(
-				"ul3300-identity",
-				"UL 3300, identification",
-				"Robot identity bound to its hardware",
-				"RobotIdentityCredential",
-				"hardwareRoot.kind", "hardwareRoot.attestation",
-			).citing(CitationDescriptive, ulNote),
-			req(
-				"ul3300-operating-limits",
-				"UL 3300, operating limits",
-				"Enforced speed and zone limits",
-				"PhysicalCapabilityScope",
-				"physicalScope.maxSpeedMps", "physicalScope.allowedZones",
-			).citing(CitationDescriptive, ulNote),
-			req(
-				"ul3300-perception-integrity",
-				"UL 3300, sensing integrity",
-				"Integrity of perception used for safe operation",
-				"PerceptionProvenanceCredential",
-				"frameHash",
-			).citing(CitationDescriptive, ulNote),
-			req(
-				"ul3300-records",
-				"UL 3300, incident records",
-				"Records of safety-relevant incidents",
-				"RobotSafetyRecordCredential",
-				"totalEvents", "logHead",
-			).citing(CitationDescriptive, ulNote),
-		},
-	},
-}
-
-// Profile returns a built-in profile by id, or an error if it is unknown.
+// Profile returns a built-in profile by id, or an error if it is unknown. The
+// profiles live in the core; this reads one back from an empty report, so
+// each requirement carries its id, clause, title and citation (the matching
+// credential type and fields stay inside the core's checker).
 func Profile(profileID string) (conformanceProfile, error) {
-	prof, ok := conformanceProfiles[profileID]
-	if !ok {
+	v, err := rcallValue("conformance_profile", withParams(map[string]any{"profileId": profileID}))
+	p, ok := v.(map[string]any)
+	if err != nil || !ok {
 		return conformanceProfile{}, errors.New("robotics: unknown conformance profile: " + profileID)
 	}
+	prof := conformanceProfile{}
+	prof.Regime, _ = p["regime"].(string)
+	prof.Version, _ = p["version"].(string)
+	reqs, _ := p["requirements"].([]any)
+	for _, raw := range reqs {
+		r, _ := raw.(map[string]any)
+		str := func(k string) string { v, _ := r[k].(string); return v }
+		expect, _ := r["expect"].(map[string]any)
+		if len(expect) == 0 {
+			expect = nil
+		}
+		prof.Requirements = append(prof.Requirements, conformanceRequirement{
+			ID: str("id"), Clause: str("clause"), Title: str("title"), Credential: str("credential"),
+			Fields: toStrSlice(r["fields"]), Expect: expect, Citation: str("citation"), CitationNote: str("citationNote"),
+		})
+	}
 	return prof, nil
-}
-
-// ---------------------------------------------------------------------------
-// Checker
-// ---------------------------------------------------------------------------
-
-// pathValue walks the dot-separated path rooted at subject, returning the value
-// or nil if any segment is missing or a non-object is traversed.
-func pathValue(subject map[string]any, path string) any {
-	var node any = subject
-	for _, part := range strings.Split(path, ".") {
-		m, ok := node.(map[string]any)
-		if !ok {
-			return nil
-		}
-		v, ok := m[part]
-		if !ok {
-			return nil
-		}
-		node = v
-	}
-	return node
-}
-
-// emptyValue reports whether a resolved field value counts as unsatisfied: nil,
-// an empty array, or an empty object.
-func emptyValue(v any) bool {
-	if v == nil {
-		return true
-	}
-	switch t := v.(type) {
-	case []any:
-		return len(t) == 0
-	case map[string]any:
-		return len(t) == 0
-	}
-	return false
-}
-
-// credentialSatisfies reports whether one credential satisfies a requirement:
-// its type array includes the requirement credential type and its subject has a
-// non-null, non-empty value at every required field path.
-func credentialSatisfies(credential map[string]any, requirement conformanceRequirement) bool {
-	if !hasType(credential["type"], requirement.Credential) {
-		return false
-	}
-	subject, _ := credential["credentialSubject"].(map[string]any)
-	for _, path := range requirement.Fields {
-		if emptyValue(pathValue(subject, path)) {
-			return false
-		}
-	}
-	for path, want := range requirement.Expect {
-		if !reflect.DeepEqual(pathValue(subject, path), want) {
-			return false
-		}
-	}
-	return true
 }
 
 // CheckConformance checks the presented credentials against the named profile and
@@ -429,80 +155,21 @@ func CheckConformance(credentials []map[string]any, profileID string) (map[strin
 // report carries "robotDid". Pass it whenever the set may hold more than one
 // robot.
 func CheckConformanceFor(credentials []map[string]any, profileID, robotDID string) (map[string]any, error) {
-	prof, err := Profile(profileID)
+	report, err := rcallObject("check_conformance", map[string]any{
+		"credentials": map[string]any{"credentials": anyMaps(credentials), "robotDid": optStr(robotDID)},
+		"profileId":   profileID,
+	})
 	if err != nil {
-		return nil, err
-	}
-	if robotDID != "" {
-		var mine []map[string]any
-		for _, c := range credentials {
-			if sub, ok := c["credentialSubject"].(map[string]any); ok && sub["id"] == robotDID {
-				mine = append(mine, c)
-			}
-		}
-		credentials = mine
-	}
-	results := make([]any, 0, len(prof.Requirements))
-	satisfied := 0
-	citations := make(map[string]any, len(CitationStatuses))
-	for _, status := range CitationStatuses {
-		citations[status] = 0
-	}
-	for _, requirement := range prof.Requirements {
-		ok := false
-		for _, c := range credentials {
-			if credentialSatisfies(c, requirement) {
-				ok = true
-				break
-			}
-		}
-		if ok {
-			satisfied++
-		}
-		citation := requirement.Citation
-		if citation == "" {
-			citation = CitationUnverifiedSecondary
-		}
-		citations[citation] = citations[citation].(int) + 1
-		result := map[string]any{
-			"id":        requirement.ID,
-			"clause":    requirement.Clause,
-			"title":     requirement.Title,
-			"satisfied": ok,
-			"citation":  citation,
-		}
-		if requirement.CitationNote != "" {
-			result["citationNote"] = requirement.CitationNote
-		}
-		results = append(results, result)
-	}
-	total := len(prof.Requirements)
-	report := map[string]any{
-		"profileId":      profileID,
-		"regime":         prof.Regime,
-		"version":        prof.Version,
-		"conforms":       satisfied == total,
-		"satisfiedCount": satisfied,
-		"totalCount":     total,
-		"citations":      citations,
-		"requirements":   results,
-	}
-	if robotDID != "" {
-		report["robotDid"] = robotDID
+		return nil, errors.New("robotics: " + err.Error())
 	}
 	return report, nil
 }
 
 // ReportDigest returns the multibase SHA-256 of the JCS-canonical report, for
-// binding a report into an attestation. Python, TypeScript, and Go canonicalize
-// identically, so the digest is the same byte string in every language.
+// binding a report into an attestation. Every language canonicalizes
+// identically, so the digest is the same byte string everywhere.
 func ReportDigest(report map[string]any) (string, error) {
-	canon, err := signer.Canonicalize(report)
-	if err != nil {
-		return "", err
-	}
-	sum := sha256.Sum256(canon)
-	return mb64(sum[:]), nil
+	return rcallString("report_digest", map[string]any{"report": jsonOrEmpty(report)})
 }
 
 // ---------------------------------------------------------------------------
@@ -523,52 +190,11 @@ type BuildConformanceAttestationOptions struct {
 // is the robot, its owner, or an assessing authority. The report is embedded and
 // bound by digest.
 func BuildConformanceAttestation(s *signer.Signer, opts BuildConformanceAttestationOptions) (map[string]any, error) {
-	if opts.RobotDID == "" {
-		return nil, errors.New("robotics: robot_did is required")
-	}
-	if _, ok := opts.Report["profileId"]; !ok {
-		return nil, errors.New("robotics: report must come from CheckConformance")
-	}
-	if _, ok := opts.Report["conforms"]; !ok {
-		return nil, errors.New("robotics: report must come from CheckConformance")
-	}
-
-	issued := opts.AttestedAt
-	if issued.IsZero() {
-		issued = time.Now().UTC()
-	}
-
-	digest, err := ReportDigest(opts.Report)
-	if err != nil {
+	p := map[string]any{"issuerDid": s.DID(), "robotDid": opts.RobotDID, "report": jsonOrEmpty(opts.Report)}
+	if _, err := windowArgs(p, opts.AttestedAt, opts.ValidSeconds, "validFrom"); err != nil {
 		return nil, err
 	}
-
-	subject := map[string]any{
-		"id":             opts.RobotDID,
-		"profileId":      opts.Report["profileId"],
-		"regime":         opts.Report["regime"],
-		"conforms":       opts.Report["conforms"],
-		"satisfiedCount": opts.Report["satisfiedCount"],
-		"totalCount":     opts.Report["totalCount"],
-		"citations":      reportCitations(opts.Report),
-		"reportDigest":   digest,
-		"report":         opts.Report,
-	}
-
-	cred := map[string]any{
-		"@context":          []any{vcContextV2, vouchContextV1},
-		"type":              []any{"VerifiableCredential", ConformanceAttestationType},
-		"issuer":            s.DID(),
-		"validFrom":         iso(issued),
-		"credentialSubject": subject,
-	}
-	if err := signer.CheckLifetime(opts.ValidSeconds); err != nil {
-		return nil, err
-	}
-	if opts.ValidSeconds > 0 {
-		cred["validUntil"] = iso(issued.Add(time.Duration(opts.ValidSeconds) * time.Second))
-	}
-	return s.AttachProof(cred)
+	return build(s, "build_conformance_attestation", withParams(p))
 }
 
 // VerifyConformanceAttestationOptions configures VerifyConformanceAttestation.
@@ -588,63 +214,7 @@ type VerifyConformanceAttestationOptions struct {
 // the attested subject. With no key source, a did:key issuer verifies only when
 // it is in a non-empty TrustedIssuers set. Returns (ok, subject).
 func VerifyConformanceAttestation(cred map[string]any, keys Keys, opts VerifyConformanceAttestationOptions) (bool, map[string]any) {
-	r := VerifyRoboticsCredential(cred, keys, ConformanceAttestationType, VerifyOptions{
-		Window: WindowFromRequired, Now: opts.Now, TrustedIssuers: opts.TrustedIssuers,
+	return paramsSubject("verify_conformance_attestation_params", cred, keys, opts.Now, map[string]any{
+		"robotDid": optStr(opts.RobotDID), "trustedIssuers": setList(opts.TrustedIssuers),
 	})
-	if !r.OK {
-		return false, nil
-	}
-	subject := r.Subject
-	embedded, ok := subject["report"].(map[string]any)
-	if !ok {
-		return false, nil
-	}
-	digest, err := ReportDigest(embedded)
-	if err != nil {
-		return false, nil
-	}
-	if d, _ := subject["reportDigest"].(string); d != digest {
-		return false, nil
-	}
-	for _, name := range []string{"profileId", "regime", "conforms", "satisfiedCount", "totalCount"} {
-		if !sameJSON(subject, embedded, name) {
-			return false, nil
-		}
-	}
-	if _, ok := subject["conforms"].(bool); !ok {
-		return false, nil
-	}
-	// A report bound to one robot cannot be attested as being about another.
-	if rd, present := embedded["robotDid"]; present && rd != subject["id"] {
-		return false, nil
-	}
-	if opts.RobotDID != "" && subject["id"] != opts.RobotDID {
-		return false, nil
-	}
-	return true, subject
-}
-
-// sameJSON reports whether a[key] and b[key] are both absent, or both present
-// with the same canonical JSON.
-func sameJSON(a, b map[string]any, key string) bool {
-	av, aok := a[key]
-	bv, bok := b[key]
-	if aok != bok {
-		return false
-	}
-	if !aok {
-		return true
-	}
-	ac, err1 := signer.Canonicalize(av)
-	bc, err2 := signer.Canonicalize(bv)
-	return err1 == nil && err2 == nil && string(ac) == string(bc)
-}
-
-// reportCitations lifts the citation summary out of a report, tolerating a
-// report produced before citations were carried.
-func reportCitations(report map[string]any) any {
-	if citations, ok := report["citations"]; ok {
-		return citations
-	}
-	return map[string]any{}
 }

@@ -14,10 +14,12 @@ MissingMLDSA44KeyError, or ``{"error": "invalid_request"}`` where it raises on
 a setting (a trusted root that is not a DID or domain, for example).
 
 The verdicts follow the 4.0 rules: the earlier composite post-quantum proof
-(hybrid-eddsa-mldsa44-jcs-2026) is refused like any unsupported cryptosuite;
-the post-quantum profile is the proof set of two separate proofs only. When
-the reference still accepts the composite proof, ``decide`` applies the rule
-by taking the composite suite off the reference's list of supported suites.
+(hybrid-eddsa-mldsa44-jcs-2026) is refused like any unsupported cryptosuite.
+The post-quantum profile is a proof set of separate proofs: one
+eddsa-jcs-2022 proof with an mldsa44-jcs-2024 proof, an slhdsa128-jcs-2024
+proof, or both. The composite credentials in the cases carry valid
+signatures; they are built by test-vectors/hybrid-eddsa-mldsa44/composite.py,
+since no SDK builds that proof.
 
 ``replay`` is the key and keep-until the host's replay
 store uses, and whether the credential is single use.
@@ -31,8 +33,8 @@ reference is checked against the stored vector on every test run.
 """
 
 import base64
-import contextlib
 import copy
+import importlib.util
 import json
 import os
 import sys
@@ -82,11 +84,13 @@ def _passport(p: Any) -> Optional[Dict[str, Any]]:
     }
 
 
-def _composite_refused(verifier):
-    """The 4.0 rule on a reference that still accepts the composite proof."""
-    if not hasattr(verifier, "_COMPOSITE"):
-        return contextlib.nullcontext()
-    return mock.patch.object(verifier, "_COMPOSITE", "(refused) hybrid-eddsa-mldsa44-jcs-2026")
+def _composite_builder():
+    """The composite proof builder for refusal cases (no SDK builds it)."""
+    path = Path(__file__).resolve().parents[1] / "hybrid-eddsa-mldsa44" / "composite.py"
+    spec = importlib.util.spec_from_file_location("vouch_composite_refusal", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.build_composite_proof
 
 
 def decide(request: Dict[str, Any]) -> Dict[str, Any]:
@@ -125,12 +129,7 @@ def decide(request: Dict[str, Any]) -> Dict[str, Any]:
         return resolved.get(did)
 
     try:
-        # No roots from the environment or a saved list: only the request's.
-        with (
-            mock.patch.object(verifier, "_fetch_document", fetch_document),
-            mock.patch.dict(os.environ, {"VOUCH_TRUSTED_ROOTS": ""}),
-            _composite_refused(verifier),
-        ):
+        with mock.patch.object(verifier, "_fetch_document", fetch_document):
             if "trustedKeys" in req or "requireTrustedIssuer" in req:
                 v = verifier.Verifier(
                     trusted_roots=req.get("trustedKeys"),
@@ -141,6 +140,7 @@ def decide(request: Dict[str, Any]) -> Dict[str, Any]:
                     require_post_quantum=req.get("requirePostQuantum", False),
                     max_replay_window=window,
                     require_trusted_issuer=req.get("requireTrustedIssuer", False),
+                    require_suites=req.get("requireSuites"),
                 )
                 # The object's own path, which also takes a key handed over.
                 outcome = v._check(
@@ -149,9 +149,13 @@ def decide(request: Dict[str, Any]) -> Dict[str, Any]:
                     key_resolver=key_resolver if resolved is not None else None,
                     trusted_roots=req.get("trustedRoots"),
                     mldsa44_public_key=req.get("mldsa44PublicKey"),
+                    slhdsa128_public_key=req.get("slhdsa128PublicKey"),
                     now=now,
                     expected_resource=req.get("expectedResource"),
                     max_depth=req.get("maxDepth"),
+                    # The vector is the core's decision; the did:key pin
+                    # rule is the host's, tested on its own.
+                    require_pinned_did_key=False,
                 )
             else:
                 outcome = verifier.Verifier.verify(
@@ -171,6 +175,9 @@ def decide(request: Dict[str, Any]) -> Dict[str, Any]:
                     max_depth=req.get("maxDepth"),
                     mldsa44_key_resolver=ml_resolver if ml_keys is not None else None,
                     max_replay_window=window,
+                    require_pinned_did_key=False,
+                    slhdsa128_public_key=req.get("slhdsa128PublicKey"),
+                    require_suites=req.get("requireSuites"),
                 )
     except verifier.MissingMLDSA44KeyError:
         return {"error": "missing_mldsa44_key"}
@@ -224,7 +231,7 @@ def frozen_clock():
 
 
 class Party:
-    def __init__(self, seed_byte: int, did: Optional[str] = None, ml=None):
+    def __init__(self, seed_byte: int, did: Optional[str] = None, ml=None, slh=None):
         from vouch.crypto import multikey
 
         self.seed = bytes([seed_byte]) * 32
@@ -235,6 +242,7 @@ class Party:
         self.multikey = multikey.encode_ed25519_public(self.pub)
         self.did = did or f"did:key:{self.multikey}"
         self.ml = ml  # (public, secret) or None
+        self.slh = slh  # (public, secret) or None
         self.jwk_private = json.dumps(
             {"kty": "OKP", "crv": "Ed25519", "d": _b64u(self.seed), "x": _b64u(self.pub)}
         )
@@ -247,9 +255,14 @@ class Party:
     def signer(self):
         from vouch.signer import Signer
 
-        return Signer(private_key=self.jwk_private, did=self.did, mldsa44_keypair=self.ml)
+        return Signer(
+            private_key=self.jwk_private,
+            did=self.did,
+            mldsa44_keypair=self.ml,
+            slhdsa128_keypair=self.slh,
+        )
 
-    def document(self, with_ml: bool = True) -> Dict[str, Any]:
+    def document(self, with_ml: bool = True, with_slh: bool = True) -> Dict[str, Any]:
         from vouch.crypto import multikey
 
         methods = [
@@ -271,6 +284,16 @@ class Party:
                 }
             )
             assertion.append(f"{self.did}#key-2")
+        if self.slh and with_slh:
+            methods.append(
+                {
+                    "id": f"{self.did}#key-3",
+                    "type": "Multikey",
+                    "controller": self.did,
+                    "publicKeyMultibase": multikey.encode_slhdsa128_public(self.slh[0]),
+                }
+            )
+            assertion.append(f"{self.did}#key-3")
         return {
             "@context": ["https://www.w3.org/ns/did/v1", "https://w3id.org/security/multikey/v1"],
             "id": self.did,
@@ -282,6 +305,11 @@ class Party:
         from vouch.crypto import multikey
 
         return multikey.encode_mldsa44_public(self.ml[0])
+
+    def slh_multikey(self) -> str:
+        from vouch.crypto import multikey
+
+        return multikey.encode_slhdsa128_public(self.slh[0])
 
 
 def _start(offset_seconds: int = 0) -> datetime:
@@ -537,7 +565,7 @@ def build_cases():
     with frozen_clock():
         unsigned = {k: v for k, v in good.items() if k != "proof"}
         composite = dict(unsigned)
-        composite["proof"] = data_integrity_hybrid.build_hybrid_proof(
+        composite["proof"] = _composite_builder()(
             unsigned,
             ed25519_private_key=agent.priv,
             mldsa44_secret_key=agent.ml[1],
@@ -552,6 +580,41 @@ def build_cases():
     grant = sign(root, grant_intent, seconds=3600, offset=-60)
     chained = sign(agent, parent_credential=grant)
     add("chain from a trusted root", chained, trustedRoots=[root.did])
+    # A sub-grant names its parent grant by digest. The digest is not looked
+    # up, so from a non-root with roots named it is refused for having no
+    # chain, as any credential without one is.
+    add(
+        "parentGrantDigest from a non-root, roots named, no chain",
+        resign(
+            other,
+            dict(
+                copy.deepcopy(good),
+                issuer=other.did,
+                credentialSubject=dict(
+                    copy.deepcopy(good["credentialSubject"]),
+                    id=other.did,
+                    parentGrantDigest="sha256:" + "0" * 64,
+                ),
+            ),
+        ),
+        trustedRoots=[root.did],
+    )
+    # requireSuites covers every grant, and a post-quantum key the resolver
+    # knows for a grant issuer makes that proof required on its grants.
+    pq_chained = sign(agent, parent_credential=grant, hybrid=True)
+    add(
+        "requireSuites refuses a classical grant",
+        pq_chained,
+        trustedRoots=[root.did],
+        mldsa44Keys={agent.did: agent.ml_multikey()},
+        requireSuites=["mldsa44-jcs-2024"],
+    )
+    add(
+        "a resolver's ML-DSA-44 key for the grant issuer requires its proof",
+        pq_chained,
+        trustedRoots=[root.did],
+        mldsa44Keys={agent.did: agent.ml_multikey(), root.did: pq_web.ml_multikey()},
+    )
     add("chain with no trusted roots", chained)
     add("chain from a root not listed", chained, trustedRoots=[mid.did])
     add("chain over the depth budget", chained, trustedRoots=[root.did], maxDepth=0)
@@ -712,6 +775,36 @@ def build_cases():
         statusLists={url: signed_active},
         publicKey=agent.multikey,
     )
+    # A status list signed with Ed25519 alone does not decide revocation for
+    # an issuer whose post-quantum key is known (here, from a lookup).
+    with frozen_clock():
+        classical_active = agent.signer().sign_status_list(
+            lst, valid_from=_start(-3600), post_quantum=False
+        )
+    add(
+        "a classical status list for an issuer whose ML-DSA-44 key a lookup answers",
+        sign(agent, hybrid=True, credential_status=entry),
+        statusLists={url: classical_active},
+        mldsa44Keys={agent.did: agent.ml_multikey()},
+    )
+    # A handed-over Ed25519 key keeps what the lookups require; an answer that
+    # is not a key keeps the requirement and checks nothing.
+    add(
+        "a lookup's ML-DSA-44 key stays required with the Ed25519 key handed over",
+        good,
+        publicKey=agent.multikey,
+        mldsa44Keys={agent.did: agent.ml_multikey()},
+    )
+    add(
+        "a lookup's unusable ML-DSA-44 answer refuses",
+        good,
+        mldsa44Keys={agent.did: "unusable"},
+    )
+    # A whole number outside the 64-bit range has no exact reading.
+    big_text = json.dumps(sign(agent, dict(INTENT, amount=1)), separators=(",", ":")).replace(
+        '"amount":1', '"amount":18446744073709551616'
+    )
+    add("a whole number outside the 64-bit range", big_text)
     rurl = "https://root.example/status/1"
     with frozen_clock():
         root_list_c = root.signer().sign_status_list(
@@ -831,6 +924,12 @@ def build_cases():
     over_padded = json.loads(agent.jwk_public)
     over_padded["x"] += "=="
     add("JWK x with too much padding", good, publicKey=over_padded)
+    three_padded = json.loads(agent.jwk_public)
+    three_padded["x"] += "==="
+    add("JWK x with three padding signs", good, publicKey=three_padded)
+    standard_alphabet = json.loads(agent.jwk_public)
+    standard_alphabet["x"] = "+/" + standard_alphabet["x"][2:]
+    add("JWK x in the standard base64 alphabet", good, publicKey=standard_alphabet)
     add(
         "trusted key that is not JWK text is dropped", good, trustedKeys={agent.did: agent.multikey}
     )
@@ -868,7 +967,7 @@ def build_cases():
     with frozen_clock():
         g_unsigned = {k: v for k, v in grant.items() if k != "proof"}
         comp_grant = dict(g_unsigned)
-        comp_grant["proof"] = data_integrity_hybrid.build_hybrid_proof(
+        comp_grant["proof"] = _composite_builder()(
             g_unsigned,
             ed25519_private_key=root.priv,
             mldsa44_secret_key=agent.ml[1],
@@ -906,6 +1005,77 @@ def build_cases():
         trustedKeys={root.did: root.jwk_public},
         documents={web.did: web.document()},
     )
+
+    # SLH-DSA-SHA2-128s (slhdsa128-jcs-2024) in the proof set, and the
+    # verifier's requireSuites setting.
+    slh_keys = data_integrity_hybrid.generate_slhdsa128_keypair()
+    slh_web = Party(9, "did:web:slh.example", ml=agent.ml, slh=slh_keys)
+    slh_doc = {slh_web.did: slh_web.document()}
+    triple = sign(slh_web, hybrid=True)
+    add("proof set of three suites, keys from the document", triple, documents=slh_doc)
+    add(
+        "proof set of three suites, all keys handed over",
+        triple,
+        publicKey=slh_web.multikey,
+        mldsa44PublicKey=slh_web.ml_multikey(),
+        slhdsa128PublicKey=slh_web.slh_multikey(),
+    )
+    add(
+        "proof set of three suites, no SLH-DSA key",
+        triple,
+        publicKey=slh_web.multikey,
+        mldsa44PublicKey=slh_web.ml_multikey(),
+    )
+    add(
+        "proof set of three suites, document without the SLH-DSA key",
+        triple,
+        documents={slh_web.did: slh_web.document(with_slh=False)},
+    )
+    ed_slh = sign(slh_web, hybrid=True, suites=["slhdsa128-jcs-2024"])
+    add(
+        "Ed25519 and SLH-DSA proof set, keys handed over",
+        ed_slh,
+        publicKey=slh_web.multikey,
+        slhdsa128PublicKey=slh_web.slh_multikey(),
+    )
+    add(
+        "document publishes the SLH-DSA key, proof set without the SLH-DSA proof",
+        sign(slh_web, hybrid=True, suites=["mldsa44-jcs-2024"]),
+        documents=slh_doc,
+    )
+    add("document publishes the SLH-DSA key, single proof", sign(slh_web), documents=slh_doc)
+    slh_tampered = copy.deepcopy(triple)
+    slh_tampered["credentialSubject"]["intent"]["action"] = "write"
+    add("proof set of three suites, tampered", slh_tampered, documents=slh_doc)
+    slh_short = copy.deepcopy(triple)
+    slh_short["proof"][2]["proofValue"] = "u" + "A" * 10
+    add("proof set of three suites, SLH-DSA proofValue malformed", slh_short, documents=slh_doc)
+    add("SLH-DSA proof on its own", dict(triple, proof=triple["proof"][2]), documents=slh_doc)
+    add(
+        "SLH-DSA key handed over is not one",
+        ed_slh,
+        publicKey=slh_web.multikey,
+        slhdsa128PublicKey=slh_web.multikey,
+    )
+    add("requireSuites met by a single proof", good, requireSuites=["eddsa-jcs-2022"])
+    add(
+        "requireSuites not met by a single proof",
+        good,
+        requireSuites=["eddsa-jcs-2022", "mldsa44-jcs-2024"],
+    )
+    add(
+        "requireSuites met by a proof set of three suites",
+        triple,
+        documents=slh_doc,
+        requireSuites=["eddsa-jcs-2022", "mldsa44-jcs-2024", "slhdsa128-jcs-2024"],
+    )
+    add(
+        "requireSuites not met by an Ed25519 and ML-DSA-44 proof set",
+        dual,
+        mldsa44Keys={agent.did: agent.ml_multikey()},
+        requireSuites=["slhdsa128-jcs-2024"],
+    )
+    add("requireSuites names an unknown suite", good, requireSuites=["rsa-jcs-2099"])
 
     for case in cases:
         case["expect"] = decide(case["request"])

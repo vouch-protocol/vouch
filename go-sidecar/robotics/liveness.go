@@ -20,7 +20,7 @@ package robotics
 
 import (
 	"errors"
-	"math"
+	"strings"
 	"sync"
 	"time"
 
@@ -46,14 +46,9 @@ func (e *MotionError) Error() string { return e.Msg }
 //
 // The zero value is not usable; build one with NewMotionCollector.
 type MotionCollector struct {
-	scope        map[string]any
-	mu           sync.Mutex
-	samples      int
-	maxForce     float64
-	maxSpeed     float64
-	maxSpeedNear float64
-	zoneBreaches int
-	breaches     int
+	scope   map[string]any
+	mu      sync.Mutex
+	samples []any
 }
 
 // NewMotionCollector builds a MotionCollector. A nil scope disables conformance
@@ -72,79 +67,46 @@ type MotionRecord struct {
 	TimeHm     string // "HH:MM" local; "" = not specified
 }
 
-// Record records a single observed motion sample.
+// Record records a single observed motion sample. The core checks it now and
+// counts it into the digest.
 func (c *MotionCollector) Record(r MotionRecord) error {
-	if r.ForceN != nil && (math.IsNaN(*r.ForceN) || math.IsInf(*r.ForceN, 0) || *r.ForceN < 0) {
-		return &MotionError{"force_n must be a finite non-negative number"}
-	}
-	if r.SpeedMps != nil && (math.IsNaN(*r.SpeedMps) || math.IsInf(*r.SpeedMps, 0) || *r.SpeedMps < 0) {
+	sample, bad := actionJSON(PhysicalAction(r))
+	if len(bad) > 0 {
+		if strings.Contains(bad[0], "force_n") {
+			return &MotionError{"force_n must be a finite non-negative number"}
+		}
 		return &MotionError{"speed_mps must be a finite non-negative number"}
 	}
-
+	if _, err := rcall("motion_digest", map[string]any{"params": map[string]any{"samples": []any{sample}}}); err != nil {
+		return &MotionError{err.Error()}
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-
-	c.samples++
-	if r.ForceN != nil && *r.ForceN > c.maxForce {
-		c.maxForce = *r.ForceN
-	}
-	if r.SpeedMps != nil {
-		if *r.SpeedMps > c.maxSpeed {
-			c.maxSpeed = *r.SpeedMps
-		}
-		if r.NearHumans && *r.SpeedMps > c.maxSpeedNear {
-			c.maxSpeedNear = *r.SpeedMps
-		}
-	}
-
-	if c.scope != nil {
-		result := CheckPhysicalAction(c.scope, PhysicalAction{
-			ForceN:     r.ForceN,
-			SpeedMps:   r.SpeedMps,
-			NearHumans: r.NearHumans,
-			Zone:       r.Zone,
-			TimeHm:     r.TimeHm,
-		})
-		if !result.OK {
-			c.breaches++
-			for _, reason := range result.Reasons {
-				if len(reason) >= len("zone_not_allowed") && reason[:len("zone_not_allowed")] == "zone_not_allowed" {
-					c.zoneBreaches++
-					break
-				}
-			}
-		}
-	}
+	c.samples = append(c.samples, sample)
 	return nil
 }
 
 // Digest returns the motionDigest object for embedding in a heartbeat
-// credential. Integral fields use Go integers and the three maxima use float64,
-// matching the Python types so the JCS canonical form is byte-identical.
+// credential: sample count, observed maxima, zone breaches, breach count and
+// withinEnvelope, computed by the core over the recorded samples.
 func (c *MotionCollector) Digest() map[string]any {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	return map[string]any{
-		"samples":               c.samples,
-		"maxForceN":             c.maxForce,
-		"maxSpeedMps":           c.maxSpeed,
-		"maxSpeedNearHumansMps": c.maxSpeedNear,
-		"zoneBreaches":          c.zoneBreaches,
-		"breachCount":           c.breaches,
-		"withinEnvelope":        c.breaches == 0,
+	samples := append([]any{}, c.samples...)
+	c.mu.Unlock()
+	d, err := rcallObject("motion_digest", map[string]any{"params": map[string]any{
+		"scope": jsonOrEmpty(c.scope), "samples": samples,
+	}})
+	if err != nil {
+		return nil
 	}
+	return d
 }
 
 // Reset clears all state. Call after submitting a heartbeat to start fresh.
 func (c *MotionCollector) Reset() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.samples = 0
-	c.maxForce = 0
-	c.maxSpeed = 0
-	c.maxSpeedNear = 0
-	c.zoneBreaches = 0
-	c.breaches = 0
+	c.samples = nil
 }
 
 // ValidateMotionDigest checks the structure of a motionDigest object. It does
@@ -154,41 +116,13 @@ func ValidateMotionDigest(digest map[string]any) error {
 	if digest == nil {
 		return &MotionError{"motionDigest must be an object"}
 	}
-	for _, name := range []string{"samples", "zoneBreaches", "breachCount"} {
-		v, ok := digest[name]
-		if !ok {
-			return &MotionError{"motionDigest." + name + " is required"}
-		}
-		n, isInt := digestInt(v)
-		if !isInt || n < 0 {
-			return &MotionError{"motionDigest." + name + " must be a non-negative integer"}
-		}
+	res, err := rcallObject("motion_digest_problem", withParams(map[string]any{"digest": digest}))
+	if err != nil {
+		return &MotionError{err.Error()}
 	}
-	for _, name := range []string{"maxForceN", "maxSpeedMps", "maxSpeedNearHumansMps"} {
-		v, ok := digest[name]
-		if !ok {
-			return &MotionError{"motionDigest." + name + " is required"}
-		}
-		f, isNum := FiniteNumber(v)
-		if !isNum {
-			return &MotionError{"motionDigest." + name + " must be a finite number"}
-		}
-		if f < 0 {
-			return &MotionError{"motionDigest." + name + " must be non-negative"}
-		}
-	}
-	if v, ok := digest["withinEnvelope"]; !ok {
-		return &MotionError{"motionDigest.withinEnvelope is required"}
-	} else if _, isBool := v.(bool); !isBool {
-		return &MotionError{"motionDigest.withinEnvelope must be a boolean"}
-	}
-	breaches, _ := digestInt(digest["breachCount"])
-	zone, _ := digestInt(digest["zoneBreaches"])
-	if digest["withinEnvelope"].(bool) != (breaches == 0) {
-		return &MotionError{"motionDigest.withinEnvelope disagrees with breachCount"}
-	}
-	if zone > breaches {
-		return &MotionError{"motionDigest.zoneBreaches exceeds breachCount"}
+	if res["ok"] != true {
+		reason, _ := res["reason"].(string)
+		return &MotionError{strings.TrimPrefix(reason, "json error: ")}
 	}
 	return nil
 }
@@ -207,36 +141,21 @@ type BuildHeartbeatOptions struct {
 // produced by a MotionCollector over the interval; IntervalSeconds is the
 // declared heartbeat cadence, which a verifier uses to judge freshness.
 func BuildRobotHeartbeat(robotSigner *signer.Signer, opts BuildHeartbeatOptions) (map[string]any, error) {
-	if opts.IntervalIndex < 0 {
-		return nil, &MotionError{"interval_index must be non-negative"}
-	}
-	if opts.IntervalSeconds <= 0 {
-		return nil, &MotionError{"interval_seconds must be positive"}
-	}
 	if err := ValidateMotionDigest(opts.MotionDigest); err != nil {
 		return nil, err
 	}
-
 	issued := opts.ValidFrom
 	if issued.IsZero() {
 		issued = time.Now().UTC()
 	}
-	robotDID := robotSigner.DID()
-	subject := map[string]any{
-		"id":              robotDID,
-		"sessionId":       opts.SessionID,
-		"intervalIndex":   opts.IntervalIndex,
-		"intervalSeconds": opts.IntervalSeconds,
-		"motionDigest":    opts.MotionDigest,
+	cred, err := build(robotSigner, "build_robot_heartbeat", withParams(map[string]any{
+		"robotDid": robotSigner.DID(), "sessionId": opts.SessionID, "intervalIndex": opts.IntervalIndex,
+		"intervalSeconds": opts.IntervalSeconds, "motionDigest": opts.MotionDigest, "validFrom": iso(issued),
+	}))
+	if err != nil {
+		return nil, &MotionError{strings.TrimPrefix(err.Error(), "robotics: ")}
 	}
-	cred := map[string]any{
-		"@context":          []any{vcContextV2, vouchContextV1},
-		"type":              []any{"VerifiableCredential", RobotHeartbeatType},
-		"issuer":            robotDID,
-		"validFrom":         iso(issued),
-		"credentialSubject": subject,
-	}
-	return robotSigner.AttachProof(cred)
+	return cred, nil
 }
 
 // VerifyRobotHeartbeat verifies a RobotHeartbeatCredential: the proof bound
@@ -245,15 +164,11 @@ func BuildRobotHeartbeat(robotSigner *signer.Signer, opts BuildHeartbeatOptions)
 // structural validity of the embedded motion digest. Whether the robot is
 // currently trusted is answered by IsLive. Returns (ok, subject).
 func VerifyRobotHeartbeat(cred map[string]any, robotKeys Keys, now time.Time) (bool, map[string]any) {
-	r := verifyBound(cred, robotKeys, RobotHeartbeatType, WindowFromRequired, now)
-	if !selfAttested(r) {
+	req, ok := singleKey(cred, robotKeys, "robotPublicKey")
+	if !ok {
 		return false, nil
 	}
-	digest, _ := r.Subject["motionDigest"].(map[string]any)
-	if err := ValidateMotionDigest(digest); err != nil {
-		return false, nil
-	}
-	return true, r.Subject
+	return verifiedSubject("verify_robot_heartbeat", with(req, "credential", jsonOrEmpty(cred), "now", nowArg(now)), cred)
 }
 
 // MaxIntervalSeconds caps the cadence a heartbeat may declare for itself.
@@ -285,61 +200,16 @@ func IsLive(cred map[string]any, opts IsLiveOptions) (bool, error) {
 	if grace < 1 {
 		return false, errors.New("robotics: grace_intervals must be at least 1")
 	}
-	subject, _ := cred["credentialSubject"].(map[string]any)
-	digest, _ := subject["motionDigest"].(map[string]any)
-	if ValidateMotionDigest(digest) != nil {
+	if cred == nil {
 		return false, nil
 	}
-	if n, _ := digestInt(digest["samples"]); n == 0 {
+	p := map[string]any{"credential": cred, "graceIntervals": grace, "maxIntervalSeconds": MaxIntervalSeconds, "now": nowArg(opts.Now)}
+	if opts.IntervalSeconds != 0 {
+		p["intervalSeconds"] = opts.IntervalSeconds
+	}
+	live, err := rcallBool("is_live_params", withParams(p))
+	if err != nil {
 		return false, nil
 	}
-	if within, _ := digest["withinEnvelope"].(bool); !within {
-		return false, nil
-	}
-	cadence := int64(opts.IntervalSeconds)
-	if cadence == 0 {
-		d, ok := StrictInt(subject["intervalSeconds"])
-		if !ok || d <= 0 {
-			return false, nil
-		}
-		if d > MaxIntervalSeconds {
-			d = MaxIntervalSeconds
-		}
-		cadence = d
-	}
-	if cadence <= 0 {
-		return false, nil
-	}
-	issued, ok := TimeOf(cred["validFrom"])
-	if !ok {
-		return false, nil
-	}
-	moment := opts.Now
-	if moment.IsZero() {
-		moment = time.Now()
-	}
-	moment = moment.UTC()
-	cadenceDur := time.Duration(cadence) * time.Second
-	// A heartbeat from the future (clock skew beyond one cadence) is not trusted.
-	if moment.Add(cadenceDur).Before(issued) {
-		return false, nil
-	}
-	return !moment.After(issued.Add(cadenceDur * time.Duration(grace))), nil
-}
-
-// digestInt reports a value as a Go int when it is an integer, coercing the
-// float64 that JSON decoding produces as well as native Go integers. A float64
-// with a fractional part is rejected.
-func digestInt(v any) (int, bool) {
-	switch n := v.(type) {
-	case int:
-		return n, true
-	case int64:
-		return int(n), true
-	case float64:
-		if i, ok := StrictInt(n); ok {
-			return int(i), true
-		}
-	}
-	return 0, false
+	return live, nil
 }

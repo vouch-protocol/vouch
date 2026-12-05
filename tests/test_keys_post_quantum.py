@@ -463,8 +463,8 @@ def test_sidecar_without_a_saved_key_refuses_post_quantum_signing(temp_keystore)
     assert pq(KeyManager().load_identity(DID)) is None
 
 
-def test_dev_mode_still_uses_a_key_for_one_run(temp_keystore):
-    with _go_sidecar.running(["--did", DID, "--dev"], go_home(temp_keystore)) as url:
+def test_an_ephemeral_key_lasts_one_run(temp_keystore):
+    with _go_sidecar.running(["--did", DID, "--key", "ephemeral"], go_home(temp_keystore)) as url:
         assert _go_sidecar.post(url, "/sign/hybrid", {"intent": INTENT})[0] == 200
         assert _go_sidecar.get(url, "/health")["postQuantumKey"] == "per-run"
 

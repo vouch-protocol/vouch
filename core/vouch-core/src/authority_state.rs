@@ -247,7 +247,11 @@ pub fn verify(
     }
     read_authority_epoch(credential)?;
     read_authority_status(credential)?;
-    let time_valid = verify_temporal(credential, now_iso, clock_skew_seconds)?;
+    // A window that is missing or not protocol times is not valid (never an
+    // error): only a bad clock skew or `now` is the caller's mistake.
+    crate::time::check_clock_skew(clock_skew_seconds)?;
+    crate::time::parse_protocol_time_ns(now_iso)?;
+    let time_valid = verify_temporal(credential, now_iso, clock_skew_seconds).unwrap_or(false);
     Ok(VerifyResult {
         proof_valid: signature_valid && bound && own_key,
         time_valid,
@@ -354,9 +358,54 @@ pub fn parse_json_no_duplicates(text: &str) -> Result<Value> {
             d.deserialize_any(Visit).map(NoDup)
         }
     }
+    if let Some(literal) = integer_out_of_range(text) {
+        return Err(CoreError::Json(format!(
+            "the whole number {literal} is outside the 64-bit range, so it has no exact \
+             JSON reading"
+        )));
+    }
     serde_json::from_str::<NoDup>(text)
         .map(|NoDup(v)| v)
         .map_err(|e| CoreError::Json(e.to_string()))
+}
+
+/// The first number literal with no fraction and no exponent that does not
+/// fit a 64-bit integer (signed or unsigned), outside strings. Such a number
+/// is read as the nearest double, so several texts would read the same and
+/// verify under one signature.
+fn integer_out_of_range(text: &str) -> Option<String> {
+    let bytes = text.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'"' => {
+                i += 1;
+                while i < bytes.len() && bytes[i] != b'"' {
+                    if bytes[i] == b'\\' {
+                        i += 1;
+                    }
+                    i += 1;
+                }
+                i += 1;
+            }
+            b'-' | b'0'..=b'9' => {
+                let start = i;
+                i += 1;
+                while i < bytes.len()
+                    && matches!(bytes[i], b'0'..=b'9' | b'.' | b'e' | b'E' | b'+' | b'-')
+                {
+                    i += 1;
+                }
+                let literal = &text[start..i];
+                let integer = !literal.contains(['.', 'e', 'E']);
+                if integer && literal.parse::<i64>().is_err() && literal.parse::<u64>().is_err() {
+                    return Some(literal.chars().take(40).collect());
+                }
+            }
+            _ => i += 1,
+        }
+    }
+    None
 }
 
 /// Parse an AuthorityState sent as JSON text: duplicate keys refused (see
@@ -850,6 +899,36 @@ pub fn evaluate_authority_freshness(
     current_status: Option<&str>,
     live_cosign_ok: Option<bool>,
 ) -> Result<AuthorityFreshnessVerdict> {
+    let policy: BTreeMap<String, FreshnessRule> = [
+        CONSEQUENCE_ROUTINE,
+        CONSEQUENCE_SENSITIVE,
+        CONSEQUENCE_CRITICAL,
+    ]
+    .iter()
+    .map(|t| (t.to_string(), freshness_rule(t)))
+    .collect();
+    evaluate_authority_freshness_with(
+        tier,
+        voucher_epoch,
+        last_seen_epoch,
+        current_status,
+        live_cosign_ok,
+        &policy,
+    )
+}
+
+/// [`evaluate_authority_freshness`] with the caller's consequence -> rule
+/// map in place of the default one (the reference's `policy` argument). An
+/// unknown tier is read as critical, and a tier the map does not name takes
+/// the strictest rule.
+pub fn evaluate_authority_freshness_with(
+    tier: &str,
+    voucher_epoch: Option<i64>,
+    last_seen_epoch: Option<i64>,
+    current_status: Option<&str>,
+    live_cosign_ok: Option<bool>,
+    policy: &BTreeMap<String, FreshnessRule>,
+) -> Result<AuthorityFreshnessVerdict> {
     for (name, e) in [
         ("voucher_epoch", voucher_epoch),
         ("last_seen_epoch", last_seen_epoch),
@@ -866,7 +945,13 @@ pub fn evaluate_authority_freshness(
         CONSEQUENCE_ROUTINE | CONSEQUENCE_SENSITIVE | CONSEQUENCE_CRITICAL => tier,
         _ => CONSEQUENCE_CRITICAL,
     };
-    let rule = freshness_rule(canonical_tier);
+    let rule = policy
+        .get(canonical_tier)
+        .copied()
+        .unwrap_or(FreshnessRule {
+            enforce_epoch: true,
+            require_live_cosign: true,
+        });
     let mk = |allow: bool, reason: String| AuthorityFreshnessVerdict {
         allow,
         tier: canonical_tier.to_string(),
@@ -932,9 +1017,202 @@ pub fn evaluate_authority_freshness(
     ))
 }
 
+/// Authority Freshness as JSON: {"tier", "voucherEpoch", "lastSeenEpoch",
+/// "currentStatus", "liveCosignOk", "policy"} to {allow, tier, reason}.
+/// "policy" ({tier: {enforceEpoch, requireLiveCosign}}) replaces the default
+/// rules; without it the default rules apply. Null members are unknown.
+pub fn freshness_json(req: &Value) -> Result<Value> {
+    let epoch = |name: &str| -> Result<Option<i64>> {
+        match req.get(name).filter(|v| !v.is_null()) {
+            None => Ok(None),
+            Some(v) => v
+                .as_i64()
+                .filter(|e| (0..=MAX_AUTHORITY_EPOCH).contains(e))
+                .map(Some)
+                .ok_or_else(|| {
+                    CoreError::Json(format!("{name} must be a whole number from 0 to 2^53-1"))
+                }),
+        }
+    };
+    let wrong = |what: String| CoreError::Json(what);
+    let tier = match req.get("tier") {
+        Some(Value::String(t)) => t.as_str(),
+        _ => return Err(wrong("tier must be text".into())),
+    };
+    let status = match req.get("currentStatus") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(s)) => Some(s.as_str()),
+        Some(_) => return Err(wrong("currentStatus must be text or null".into())),
+    };
+    let cosign = match req.get("liveCosignOk") {
+        None | Some(Value::Null) => None,
+        Some(Value::Bool(b)) => Some(*b),
+        Some(_) => return Err(wrong("liveCosignOk must be true, false or null".into())),
+    };
+    let policy_map = match req.get("policy") {
+        None | Some(Value::Null) => None,
+        Some(Value::Object(map)) => Some(map),
+        Some(_) => return Err(wrong("policy must be an object".into())),
+    };
+    let verdict = match policy_map {
+        None => evaluate_authority_freshness(
+            tier,
+            epoch("voucherEpoch")?,
+            epoch("lastSeenEpoch")?,
+            status,
+            cosign,
+        )?,
+        Some(map) => {
+            let mut policy = BTreeMap::new();
+            for (name, rule) in map {
+                let flag = |k: &str| -> Result<bool> {
+                    rule.get(k)
+                        .and_then(Value::as_bool)
+                        .ok_or_else(|| wrong(format!("policy.{name}.{k} must be true or false")))
+                };
+                policy.insert(
+                    name.clone(),
+                    FreshnessRule {
+                        enforce_epoch: flag("enforceEpoch")?,
+                        require_live_cosign: flag("requireLiveCosign")?,
+                    },
+                );
+            }
+            evaluate_authority_freshness_with(
+                tier,
+                epoch("voucherEpoch")?,
+                epoch("lastSeenEpoch")?,
+                status,
+                cosign,
+                &policy,
+            )?
+        }
+    };
+    Ok(json!({
+        "allow": verdict.allow,
+        "tier": verdict.tier,
+        "reason": verdict.reason,
+    }))
+}
+
+/// AuthorityState rules as one JSON request {"fn", ...}:
+///
+/// - "build" {issuerDid, credentialId, authorityEpoch, status, validFrom,
+///   validUntil, subjectDid?} to the unsigned credential;
+/// - "verify" {credential (JSON text), publicKey (base64), now,
+///   clockSkewSeconds} to {proofValid, timeValid, valid};
+/// - "readEpoch" / "readStatus" {credential (JSON text)} to the value;
+/// - "freshnessRule" {tier} to {enforceEpoch, requireLiveCosign}.
+pub fn rules_json(req: &Value) -> Result<Value> {
+    let text = |name: &str| {
+        req.get(name)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string()
+    };
+    let parse = |t: &str| -> Result<Value> {
+        serde_json::from_str(t).map_err(|e| CoreError::Json(e.to_string()))
+    };
+    match req.get("fn").and_then(Value::as_str).unwrap_or("") {
+        "build" => {
+            let epoch = match req.get("authorityEpoch") {
+                Some(Value::Number(n)) => n.as_i64().ok_or_else(|| {
+                    CoreError::Json("authorityEpoch must be a whole number from 0 to 2^53-1".into())
+                })?,
+                _ => {
+                    return Err(CoreError::Json(
+                        "authorityEpoch must be a whole number from 0 to 2^53-1".into(),
+                    ))
+                }
+            };
+            let opts = BuildAuthorityStateOptions {
+                issuer_did: text("issuerDid"),
+                credential_id: text("credentialId"),
+                authority_epoch: epoch,
+                status: text("status"),
+                valid_from: text("validFrom"),
+                valid_until: text("validUntil"),
+                subject_did: req
+                    .get("subjectDid")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string),
+            };
+            build_authority_state(&opts)
+        }
+        "verify" => {
+            let cred_text = text("credential");
+            check_epoch_literal(&cred_text)?;
+            let key = {
+                use base64::{engine::general_purpose::STANDARD, Engine};
+                STANDARD
+                    .decode(text("publicKey"))
+                    .map_err(|e| CoreError::Json(format!("base64: {e}")))?
+            };
+            let skew = match req.get("clockSkewSeconds") {
+                None | Some(Value::Null) => 30,
+                Some(v) => crate::time::clock_skew_from_json(v)?,
+            };
+            let r = verify(&parse(&cred_text)?, &key, &text("now"), skew)?;
+            Ok(
+                json!({"proofValid": r.proof_valid, "timeValid": r.time_valid, "valid": r.is_valid()}),
+            )
+        }
+        "readEpoch" => {
+            let cred_text = text("credential");
+            check_epoch_literal(&cred_text)?;
+            Ok(json!(read_authority_epoch(&parse(&cred_text)?)?))
+        }
+        "readStatus" => Ok(json!(read_authority_status(&parse(&text("credential"))?)?)),
+        "freshnessRule" => {
+            let r = freshness_rule(&text("tier"));
+            Ok(json!({"enforceEpoch": r.enforce_epoch, "requireLiveCosign": r.require_live_cosign}))
+        }
+        other => Err(CoreError::Json(format!(
+            "unknown authority state rule {:?}",
+            other.chars().take(40).collect::<String>()
+        ))),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn freshness_options_are_read_strictly() {
+        let ok = json!({"tier": "critical", "voucherEpoch": 3, "lastSeenEpoch": 3,
+                        "currentStatus": "active", "liveCosignOk": true});
+        assert_eq!(freshness_json(&ok).unwrap()["allow"], json!(true));
+        let policy = json!({"critical": {"enforceEpoch": true, "requireLiveCosign": false}});
+        let mut with_policy = ok.clone();
+        with_policy["policy"] = policy;
+        assert_eq!(freshness_json(&with_policy).unwrap()["allow"], json!(true));
+        for (name, value) in [
+            ("tier", json!(null)),
+            ("tier", json!(1)),
+            ("currentStatus", json!(true)),
+            ("liveCosignOk", json!("true")),
+            ("liveCosignOk", json!(1)),
+            ("policy", json!([])),
+            (
+                "policy",
+                json!({"critical": {"enforceEpoch": "yes", "requireLiveCosign": false}}),
+            ),
+            ("policy", json!({"critical": {"enforceEpoch": true}})),
+            (
+                "policy",
+                json!({"critical": {"requireLiveCosign": 0, "enforceEpoch": true}}),
+            ),
+        ] {
+            let mut request = ok.clone();
+            request[name] = value.clone();
+            assert!(freshness_json(&request).is_err(), "{name} {value}");
+        }
+        let mut no_tier = ok.clone();
+        no_tier.as_object_mut().unwrap().remove("tier");
+        assert!(freshness_json(&no_tier).is_err());
+    }
 
     fn opts() -> BuildAuthorityStateOptions {
         BuildAuthorityStateOptions {
@@ -1163,5 +1441,25 @@ mod tests {
         let v = evaluate_authority_freshness("made-up", Some(9), Some(9), None, None).unwrap();
         assert_eq!(v.tier, "critical");
         assert!(!v.allow);
+    }
+
+    #[test]
+    fn whole_numbers_outside_64_bits_are_refused() {
+        for text in [
+            r#"{"a":18446744073709551616}"#,
+            r#"{"a":-9223372036854775809}"#,
+            r#"{"a":[1,2,99999999999999999999]}"#,
+        ] {
+            assert!(parse_json_no_duplicates(text).is_err(), "{text}");
+        }
+        for text in [
+            r#"{"a":18446744073709551615}"#,
+            r#"{"a":-9223372036854775808}"#,
+            r#"{"a":1.8446744073709552e19}"#,
+            r#"{"a":"18446744073709551616"}"#,
+            r#"{"a\"":18446744073709551615}"#,
+        ] {
+            assert!(parse_json_no_duplicates(text).is_ok(), "{text}");
+        }
     }
 }

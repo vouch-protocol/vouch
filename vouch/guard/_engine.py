@@ -91,6 +91,9 @@ DETAIL_FAILED = "signature, issuer binding, or validity window failed"
 DETAIL_CHAIN_REQUIRED = "delegation chain required"
 DETAIL_CHAIN_UNTRUSTED = "delegation chain is not trusted"
 DETAIL_SCOPE = "scope exceeds the delegating grant"
+DETAIL_GRANT_EXPIRED = "a delegating grant has expired"
+DETAIL_GRANT_NOT_YET_VALID = "a delegating grant is not valid yet"
+DETAIL_GRANT_WINDOW = "validity window reaches outside the delegating grant's"
 DETAIL_LIFETIME = "validity window is longer than this server accepts"
 DETAIL_STORE_UNAVAILABLE = "replay store unavailable"
 # Details under "credential does not match request".
@@ -156,6 +159,27 @@ class Call:
       log_resource: what the decision log line shows for the call.
       resource_error: set by an adapter that could not compute the resource
         (the error's type name, for the log only).
+      peer_spiffe_id: the caller's SPIFFE ID, read from its verified mTLS
+        certificate (``vouch.identity.spiffe.peer_spiffe_id``). Used only by
+        a guard given ``spiffe=``.
+      spiffe_binding: a ``VouchSpiffeBinding`` that came with the call. Used
+        only by a guard whose bindings accept presented ones.
+
+    Example:
+      ```python
+      from vouch import Agent, Call, Guard, Policy
+
+      agent = Agent(persist=False)
+      guard = Guard(Policy.from_dict({
+          "version": 1,
+          "target": "ledger",
+          "trust": {"issuers": [agent.did]},
+          "rules": [{"did": agent.did, "allow": [{"action": "transfer", "resource": "accounts/**"}]}],
+      }))
+      credential = agent.sign(action="transfer", target="ledger", resource="accounts/7")
+      decision = guard.check(credential, Call(action="transfer", resource="accounts/7"))
+      print(decision.allowed)  # True
+      ```
     """
 
     action: str
@@ -167,11 +191,30 @@ class Call:
     session_voucher: Optional[Any] = None
     log_resource: Optional[str] = None
     resource_error: Optional[str] = None
+    peer_spiffe_id: Optional[str] = None
+    spiffe_binding: Optional[Any] = field(default=None, repr=False, compare=False)
 
 
 @dataclass(frozen=True)
 class Decision:
-    """The guard's answer. ``reason`` and ``detail`` are fixed strings."""
+    """The guard's answer. ``reason`` and ``detail`` are fixed strings.
+
+    Example:
+      ```python
+      from vouch import Agent, Call, Guard, Policy
+
+      agent = Agent(persist=False)
+      guard = Guard(Policy.from_dict({
+          "version": 1,
+          "target": "ledger",
+          "trust": {"issuers": [agent.did]},
+          "rules": [{"did": agent.did, "allow": [{"action": "read", "resource": "**"}]}],
+      }))
+      credential = agent.sign(action="read", target="ledger", resource="accounts/7")
+      decision = guard.check(credential, Call(action="transfer", resource="accounts/7"))
+      print(decision.allowed, decision.reason)  # False credential does not match request
+      ```
+    """
 
     allowed: bool
     reason: Optional[str] = None
@@ -226,9 +269,31 @@ class Guard:
         issuer and every DID in its chain before the credential is marked
         used. "Revoked" refuses as ``credential revoked``; no answer as
         ``revocation status unavailable``.
+      spiffe: optional ``vouch.identity.spiffe.SpiffeBindings``. With it, a
+        verified credential is accepted only when the call's
+        ``peer_spiffe_id`` (the caller's mTLS SPIFFE ID) is the one a valid
+        binding names for the credential's issuer; otherwise ``untrusted
+        issuer`` with a fixed SPIFFE detail. Off when not given.
 
     Raises:
       PolicyError: the policy cannot protect anything as written.
+
+    Example:
+      ```python
+      from vouch import Agent, Call, Guard, Policy
+
+      agent = Agent(persist=False)
+      guard = Guard(Policy.from_dict({
+          "version": 1,
+          "target": "ledger",
+          "trust": {"issuers": [agent.did]},
+          "rules": [{"did": agent.did, "allow": [{"action": "transfer", "resource": "accounts/**"}]}],
+      }))
+      credential = agent.sign(action="transfer", target="ledger", resource="accounts/7")
+      call = Call(action="transfer", resource="accounts/7")
+      print(guard.check(credential, call).allowed)  # True
+      print(guard.check(credential, call).reason)   # credential already used
+      ```
     """
 
     def __init__(
@@ -241,7 +306,11 @@ class Guard:
         authority_source: Optional[AuthoritySource] = None,
         clock: Optional[Callable[[], datetime]] = None,
         revocation_registry: Optional[Any] = None,
+        spiffe: Optional[Any] = None,
     ) -> None:
+        if spiffe is not None and not callable(getattr(spiffe, "refusal", None)):
+            raise PolicyError("spiffe must be a vouch.identity.spiffe.SpiffeBindings")
+        self._spiffe = spiffe
         if not isinstance(policy, Policy):
             import os as _os
             from collections.abc import Mapping as _Mapping
@@ -284,10 +353,12 @@ class Guard:
 
     @property
     def policy(self) -> Policy:
+        """The policy this guard decides with."""
         return self._policy
 
     @property
     def replay_store(self) -> Any:
+        """Where used credentials are remembered (network.replayStore)."""
         return self._store
 
     def describe(self) -> str:
@@ -303,7 +374,18 @@ class Guard:
     # -- the decision --------------------------------------------------------
 
     def check(self, credential: Any, call: Call) -> Decision:
-        """Decide one call. Never raises; emits exactly one log line."""
+        """Decide one call. Never raises; emits exactly one log line (and,
+        with vouch.telemetry on, one ``vouch.guard`` span)."""
+        from vouch import telemetry
+
+        if not telemetry.enabled():
+            return self._check(credential, call)
+        with telemetry.operation("vouch.guard", "guard", **_span_start(call)) as op:
+            decision = self._check(credential, call)
+            _span_decision(op, decision)
+            return decision
+
+    def _check(self, credential: Any, call: Call) -> Decision:
         try:
             decision = self._decide(credential, call)
         except Exception as exc:  # noqa: BLE001 - a guard failure is a refusal
@@ -324,8 +406,13 @@ class Guard:
                 hosts = _fetch_hosts(parsed, self._pinned, self._named)
         busy = self._slots.take(hosts, trusted)
         if busy is not None:
+            from vouch import telemetry
+
             decision = _deny(busy)
             self._log(decision, call)
+            if telemetry.enabled():
+                with telemetry.operation("vouch.guard", "guard", **_span_start(call)) as op:
+                    _span_decision(op, decision)
             return decision
         try:
             loop = asyncio.get_running_loop()
@@ -354,6 +441,9 @@ class Guard:
         credential, problem = _parse_credential(raw, p.credential.max_bytes)
         if credential is None:
             return _deny(REASON_NO_CREDENTIAL, problem)
+        # The core decides on the text as it was received, never on this
+        # reading of it (a member named twice reads differently).
+        text = _received_text(raw)
 
         # 2. The claimed issuer, before anything is fetched.
         claimed = _claimed_issuer(credential)
@@ -398,7 +488,7 @@ class Guard:
         rules = p.rules.check(claimed, call.action, target or "", call.resource)
         tier = call.tier or rules.tier or p.freshness.default_tier
         if not rules.allow:
-            refusal, passport, _key = self._verified(credential, claimed, tier)
+            refusal, passport, _key = self._verified(credential, claimed, tier, text)
             if refusal is None:
                 return _deny(rules.reason, passport=passport, issuer=printable)
             return _with(
@@ -406,7 +496,7 @@ class Guard:
             )
 
         # 6. Verify, without marking.
-        refusal, passport, verified_key = self._verified(credential, claimed, tier)
+        refusal, passport, verified_key = self._verified(credential, claimed, tier, text)
         if refusal is not None:
             return _with(refusal, issuer=printable)
         if passport is None:
@@ -454,6 +544,23 @@ class Guard:
             problem3 = _registry_refusal(self._registry, passport)
             if problem3 is not None:
                 return _deny(problem3[0], passport=passport, issuer=printable, note=problem3[1])
+        if self._spiffe is not None:
+            # The caller's mTLS workload must be the one the verified issuer
+            # bound itself to (vouch.identity.spiffe).
+            pinned = p.trust.keys.get(passport.iss)
+            post_quantum = bool(
+                p.credential.require_post_quantum
+                or (pinned is not None and (pinned.mldsa44 or pinned.slhdsa128))
+            )
+            problem4 = self._spiffe.refusal(
+                passport.iss,
+                call.peer_spiffe_id,
+                now=moment,
+                presented=call.spiffe_binding,
+                post_quantum=post_quantum,
+            )
+            if problem4 is not None:
+                return _deny(REASON_UNTRUSTED_ISSUER, problem4, passport=passport, issuer=printable)
 
         # 9. Mark it used, last.
         if call.consume:
@@ -510,7 +617,7 @@ class Guard:
         return None
 
     def _verified(
-        self, credential: Dict[str, Any], claimed: str, tier: str
+        self, credential: Dict[str, Any], claimed: str, tier: str, text: Optional[str] = None
     ) -> Tuple[Optional[Decision], Any, Any]:
         """(None, passport, the key it verified under) when ``credential``
         verifies and names ``claimed`` as its issuer, else (the refusal, None,
@@ -520,6 +627,7 @@ class Guard:
         p = self._policy
         pinned = p.trust.keys
         ml_keys = {did: key.mldsa44 for did, key in pinned.items() if key.mldsa44}
+        slh_keys = {did: key.slhdsa128 for did, key in pinned.items() if key.slhdsa128}
         documents = self._documents
         fetch = self._did_fetch
 
@@ -536,26 +644,29 @@ class Guard:
             source = v._KeySource(
                 trusted_keys={did: key.ed25519 for did, key in pinned.items()},
                 mldsa44_key_resolver=(lambda did: ml_keys.get(did)) if ml_keys else None,
+                slhdsa128_key_resolver=(lambda did: slh_keys.get(did)) if slh_keys else None,
                 allow_did_resolution=p.network.did_resolution,
                 fetch_budget_seconds=p.network.fetch_budget,
                 document_loader=loader,
                 webvh_record=v._webvh_record(None),
             )
             outcome = v._verify(
-                credential,
+                text if text is not None else credential,
                 explicit_key=None,
                 explicit_ml_key=ml_keys.get(claimed),
+                explicit_slh_key=slh_keys.get(claimed),
                 source=source,
                 trusted_roots=p.trust.chain_roots(),
                 moment=self._now(),
                 skew=p.credential.clock_skew,
                 require_post_quantum=p.credential.require_post_quantum,
+                require_suites=p.credential.require_suites,
                 expected_resource=None,
                 check_status=p.checks.revocation,
                 status_fetch=self._status_fetcher(tier),
                 replay_store=None,
                 max_depth=None,
-                root_issuer_without_chain=False,
+                chain_outside_roots=False,
             )
         except Exception as exc:  # noqa: BLE001 - a verifier failure is a refusal
             return _deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, note=type(exc).__name__), None, None
@@ -570,14 +681,8 @@ class Guard:
             return refusal, None, None
         if passport.iss != claimed:
             return _deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED), None, None
-        key = None
-        try:
-            proofs = v._read_proofs(credential, claimed, self._now(), p.credential.clock_skew)
-            if not isinstance(proofs, str):
-                key = source.keys(claimed, proofs.ed_vm, None).ed25519
-        except Exception:  # noqa: BLE001 - the key is only needed for equivocation proofs
-            key = None
-        return None, passport, key
+        # The key the signature was checked with, for equivocation proofs.
+        return None, passport, outcome.issuer_key
 
     def _status_fetcher(self, tier: str) -> Optional[Callable[[str], Dict[str, Any]]]:
         """The status list fetch for one check: the host's fetch or the
@@ -644,15 +749,67 @@ class Guard:
         if shown is None:
             r = call.resource
             shown = r if isinstance(r, str) and len(r) <= 128 and r.isprintable() else "-"
+        # The action, the claimed issuer and the detail come from the caller
+        # or the credential: a newline in one would forge a log line.
         logger.log(
             logging.INFO if decision.allowed else logging.WARNING,
             "%s  %s  %s  %s  %s",
             verdict,
-            decision.issuer or "-",
-            call.action,
+            _loggable(decision.issuer) if decision.issuer else "-",
+            _loggable(call.action),
             shown,
-            detail,
+            _loggable(detail) if detail else "",
         )
+
+
+def _loggable(value: Any, limit: int = 160) -> str:
+    """``value`` when it is printable text of at most ``limit`` characters,
+    else a stand-in, so a log line stays one line."""
+    if isinstance(value, str) and len(value) <= limit and value.isprintable():
+        return value
+    return "<unprintable>"
+
+
+def _fixed_details() -> frozenset:
+    from vouch.identity.spiffe import DETAILS
+
+    return frozenset(
+        value for name, value in globals().items() if name.startswith("DETAIL_")
+    ) | frozenset(DETAILS)
+
+
+def _span_start(call: Call) -> Dict[str, Any]:
+    from vouch import telemetry
+
+    return {
+        telemetry.ATTR_ACTION: telemetry.showable_action(call.action),
+        telemetry.ATTR_TRANSPORT: call.transport,
+        telemetry.ATTR_TIER: call.tier,
+    }
+
+
+def _span_decision(op: Any, decision: Decision) -> None:
+    """The decision on the guard's span: the fixed reason, the detail only
+    when it is one of the fixed details (an untrusted issuer's detail is the
+    DID it claimed), and the verified issuer only when allowed."""
+    from vouch import telemetry
+
+    if not telemetry.enabled():
+        return
+    detail = decision.detail if decision.detail in _fixed_details() else None
+    op.decision(decision.allowed, decision.reason, detail)
+    if not decision.allowed:
+        # Only a partner the operator named (enable(record_refused_issuers=...)).
+        op.set(telemetry.ATTR_REFUSED_ISSUER, telemetry.refused_issuer(decision.issuer))
+    if decision.allowed:
+        passport = decision.passport
+        op.set(telemetry.ATTR_RULE_ID, decision.rule_id)
+        if passport is not None:
+            op.set(telemetry.ATTR_DID, passport.iss)
+            op.set(
+                telemetry.ATTR_CREDENTIAL_ID,
+                telemetry.showable_text(passport.credential_id, "<credential>"),
+            )
 
 
 def _registry_refusal(registry: Any, passport: Any) -> Optional[Tuple[str, str]]:
@@ -782,6 +939,12 @@ def _verify_refusal(reason: Optional[str]) -> Decision:
     if reason in _STORE_FAILURES:
         return _deny(REASON_DID_NOT_VERIFY, DETAIL_STORE_UNAVAILABLE)
     if isinstance(reason, str):
+        if reason == "delegation_expired":
+            return _deny(REASON_DID_NOT_VERIFY, DETAIL_GRANT_EXPIRED)
+        if reason == "delegation_not_yet_valid":
+            return _deny(REASON_DID_NOT_VERIFY, DETAIL_GRANT_NOT_YET_VALID)
+        if reason == "scope_exceeds_parent:time":
+            return _deny(REASON_DID_NOT_VERIFY, DETAIL_GRANT_WINDOW)
         if reason.startswith("scope_exceeds_parent:"):
             return _deny(REASON_DID_NOT_VERIFY, DETAIL_SCOPE)
         if reason.startswith("the chain's starting point") or reason == "untrusted_principal":
@@ -847,6 +1010,15 @@ def _parse_credential(raw: Any, max_bytes: int) -> Tuple[Optional[Dict[str, Any]
     return credential, None
 
 
+def _received_text(raw: Any) -> Optional[str]:
+    """The credential as the text it arrived as (None for an object)."""
+    if isinstance(raw, str):
+        return raw
+    if isinstance(raw, (bytes, bytearray)):
+        return bytes(raw).decode("utf-8")
+    return None
+
+
 def _peek(raw: Any, max_bytes: int) -> Optional[Dict[str, Any]]:
     try:
         return _parse_credential(raw, max_bytes)[0]
@@ -877,8 +1049,10 @@ def _check_age(document: Any, now: datetime, max_age: float) -> None:
         return
     try:
         issued = parse_protocol_time_ns(document.get("validFrom")) / 1_000_000_000
-    except Exception:  # noqa: BLE001 - the status list check refuses it
-        return
+    except Exception:  # noqa: BLE001 - an age that cannot be known is too old
+        # A list with no readable validFrom could be any age, so the tier's
+        # statusMaxAge cannot be met.
+        raise ValueError("the status list has no validFrom, so its age is not known") from None
     if now.timestamp() - issued > max_age:
         raise ValueError("the status list is older than this tier accepts")
 

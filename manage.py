@@ -80,7 +80,10 @@ def clean():
 
 def run_sidecar():
     """Start the signing sidecar (the Go binary) with a throwaway key."""
-    run("go run ./cmd/vouch-sidecar --did did:web:localhost --dev", cwd=ROOT / "go-sidecar")
+    run(
+        "go run ./cmd/vouch-sidecar --did did:web:localhost --key ephemeral",
+        cwd=ROOT / "go-sidecar",
+    )
 
 
 def test():

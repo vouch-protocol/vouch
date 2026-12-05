@@ -155,10 +155,10 @@ export default function ConformancePage() {
   "type": "VouchConformanceDeclaration",
   "deployment": "did:web:example.com",
   "level": "L2",
-  "implementations": ["vouch-python==1.0.0", "go-sidecar==1.0.0"],
-  "validated": "2026-05-18T00:00:00Z",
+  "implementations": ["vouch-protocol==4.0.0", "vouch-sidecar"],
+  "validated": "2026-12-04T00:00:00Z",
   "testVectorsPassing": ["jcs", "eddsa-jcs-2022", "bitstring-status-list",
-                         "delegation-chain", "sidecar-contract"]
+                         "delegation-chain", "proof-set", "http-resource"]
 }`}
                     </pre>
                 </section>

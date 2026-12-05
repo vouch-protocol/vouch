@@ -1,6 +1,6 @@
 {
   "name": "@vouch-protocol-official/sdk",
-  "version": "5.0.0",
+  "version": "5.1.0",
   "description": "Official TypeScript SDK for Vouch Protocol. Verifiable Credentials with Data Integrity proofs (eddsa-jcs-2022), Multikey verification methods, optional hybrid post-quantum profile (Ed25519 + ML-DSA-44), plus a client for the signing sidecar.",
   "keywords": [
     "vouch",
@@ -83,24 +83,33 @@
     "@noble/ed25519": "^3.0.0",
     "@noble/hashes": "^1.4.0",
     "@noble/post-quantum": "^0.4.0",
+    "@vouch-protocol-official/core-wasm": "^4.1.0",
     "jose": "^5.2.0"
   },
-  "peerDependencies": {
-    "@vouch-protocol-official/core-wasm": "^2.0.0 || ^3.0.0 || ^4.0.0"
-  },
-  "peerDependenciesMeta": {
-    "@vouch-protocol-official/core-wasm": {
-      "optional": true
-    }
-  },
   "devDependencies": {
-    "@noble/post-quantum": "^0.4.0",
+    "@opentelemetry/api": "1.9.1",
+    "@opentelemetry/sdk-trace-base": "2.12.1",
     "@types/node": "^20.10.0",
-    "@vouch-protocol-official/core-wasm": "^2.0.0",
+    "@mastra/core": "^1.85.0",
+    "ai": "^6.0.0",
     "tsup": "^8.0.0",
+    "typedoc": "0.28.20",
     "typescript": "^5.3.0",
     "vitest": "^1.0.0",
-    "yaml": "^2.4.0"
+    "yaml": "^2.4.0",
+    "zod": "^4.0.0"
+  },
+  "peerDependencies": {
+    "@mastra/core": ">=1.0.0",
+    "ai": ">=5.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@mastra/core": {
+      "optional": true
+    },
+    "ai": {
+      "optional": true
+    }
   },
   "sideEffects": false
 }

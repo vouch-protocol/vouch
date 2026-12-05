@@ -1,0 +1,282 @@
+package policy
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
+	"sort"
+	"strings"
+	"syscall"
+	"testing"
+)
+
+const repoTests = "../../tests/policy_files"
+
+func noEnv(string) string { return "" }
+
+func write(t *testing.T, name, body string, mode os.FileMode) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, mode); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func lines(err error) []string {
+	if err == nil {
+		return nil
+	}
+	pe, ok := err.(*Error)
+	if !ok {
+		return []string{"not a policy error: " + err.Error()}
+	}
+	out := append([]string(nil), pe.Lines...)
+	sort.Strings(out)
+	return out
+}
+
+// Every loader reports the same error lines for the same document.
+func TestErrorVectorsMatchThePythonLoader(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(repoTests, "error_vectors.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var vectors struct {
+		Cases []struct {
+			Name     string          `json:"name"`
+			Document json.RawMessage `json:"document"`
+			Text     *string         `json:"text"`
+			Errors   []string        `json:"errors"`
+		} `json:"cases"`
+	}
+	if err := json.Unmarshal(raw, &vectors); err != nil {
+		t.Fatal(err)
+	}
+	if len(vectors.Cases) < 50 {
+		t.Fatalf("only %d vectors", len(vectors.Cases))
+	}
+	for _, c := range vectors.Cases {
+		doc := []byte(c.Document)
+		if c.Text != nil {
+			doc = []byte(*c.Text) // the file text itself
+		}
+		_, err := Parse(doc, "vouch-policy.json", noEnv)
+		want := append([]string(nil), c.Errors...)
+		sort.Strings(want)
+		got := lines(err)
+		if len(want) == 0 {
+			want = nil
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s:\n got  %q\n want %q", c.Name, got, want)
+		}
+	}
+}
+
+func TestWorkedExamplesLoad(t *testing.T) {
+	a, err := Load(filepath.Join(repoTests, "example_a.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Target != "reports" || !reflect.DeepEqual(a.Roots, []string{"did:web:acme.com"}) || a.MaxLifetime != 600 {
+		t.Fatalf("example A: %+v", a)
+	}
+	if !a.Rules.Check("did:web:agents.acme.com:nightly", "read_file", "reports", "reports/q3.txt").Allow {
+		t.Fatal("nightly may read reports")
+	}
+	if a.Rules.Check("did:web:other", "read_file", "reports", "reports/q3.txt").Allow {
+		t.Fatal("another agent may read only reports/public")
+	}
+	b, err := Load(filepath.Join(repoTests, "example_b.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := b.Rules.Check("did:web:agents.example.org:payer", "pay_invoice", "payments", "https://pay.example.org/invoices/17/pay")
+	if !d.Allow || d.Tier != "critical" {
+		t.Fatalf("payer pays: %+v", d)
+	}
+	if !reflect.DeepEqual(b.Network.AllowedHosts, []string{"validator.example.org"}) {
+		t.Fatalf("allowed hosts: %v", b.Network.AllowedHosts)
+	}
+}
+
+func TestSigningDefaultsAndSection(t *testing.T) {
+	p, err := Parse([]byte(`{"version": 1}`), "x", noEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Signing != (Signing{DefaultValidity: 300, MaxValidity: 3600, Consent: "never"}) {
+		t.Fatalf("defaults: %+v", p.Signing)
+	}
+	p, err = Parse([]byte(`{"version": 1, "signing": {"defaultValidity": "10m", "maxValidity": "2h", "hybrid": true, "consent": "first-use"}}`), "x", noEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Signing != (Signing{DefaultValidity: 600, MaxValidity: 7200, Hybrid: true, Consent: "first-use"}) {
+		t.Fatalf("signing: %+v", p.Signing)
+	}
+}
+
+func TestSignerNeedsRulesForItsDID(t *testing.T) {
+	p, _ := Parse([]byte(`{"version": 1}`), "x", noEnv)
+	if err := p.CheckSigner("did:web:s.example"); err == nil || err.Error() != "the signer has no rules for its own DID did:web:s.example; add rules or set signing.allowAnyAction" {
+		t.Fatalf("got %v", err)
+	}
+	p, _ = Parse([]byte(`{"version": 1, "signing": {"allowAnyAction": true}}`), "x", noEnv)
+	if p.CheckSigner("did:web:s.example") != nil {
+		t.Fatal("allowAnyAction lets it sign")
+	}
+	p, _ = Parse([]byte(`{"version": 1, "rules": [{"did": "did:web:s.example", "allow": [{"action": "send_email", "target": "*", "resource": "**"}]}]}`), "x", noEnv)
+	if p.CheckSigner("did:web:s.example") != nil || p.CheckSigner("did:web:o.example") == nil {
+		t.Fatal("rules name the signer")
+	}
+	if !p.Rules.Check("did:web:s.example", "send_email", "anything", "a/b").Allow {
+		t.Fatal("an allow-list entry becomes target * and resource **")
+	}
+}
+
+func TestStrictJSON(t *testing.T) {
+	cases := map[string]string{
+		"bom":       "\xef\xbb\xbf{\"version\": 1}",
+		"trailing":  `{"version": 1,}`,
+		"not utf8":  "\xff\xfe",
+		"surrogate": `{"version": 1, "description": "\ud800"}`,
+		"nan":       `{"version": NaN}`,
+		"long int":  `{"version": 1, "credential": {"maxBytes": ` + strings.Repeat("9", 4301) + `}}`,
+	}
+	for name, body := range cases {
+		_, err := Parse([]byte(body), "p.json", noEnv)
+		if err == nil || !strings.HasPrefix(err.Error(), "p.json: not valid JSON") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	_, err := Parse([]byte(strings.Repeat("[", 65)+strings.Repeat("]", 65)), "p.json", noEnv)
+	if err == nil || err.Error() != "p.json: nested more than 64 levels" {
+		t.Errorf("deep: %v", err)
+	}
+	_, err = Parse([]byte(`{"version": 1, "trust": {"issuers": [], "issuers": []}, "heartbeat": {"validator": {"initialTrust": 1e999}}}`), "p.json", noEnv)
+	got := lines(err)
+	want := []string{
+		"p.json: /heartbeat/validator/initialTrust: NaN and Infinity are not allowed",
+		"p.json: /heartbeat/validator/initialTrust: must be a number",
+		`p.json: /trust: duplicate key "issuers"`,
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("problems:\n got  %q\n want %q", got, want)
+	}
+}
+
+func TestFileRules(t *testing.T) {
+	body := `{"version": 1}`
+	if _, err := Load(write(t, "ok.json", body, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []os.FileMode{0o602, 0o666} {
+		_, err := Load(write(t, "w.json", body, mode))
+		if err == nil || !strings.HasSuffix(err.Error(), ": policy file can be changed by other users") {
+			t.Errorf("mode %o: %v", mode, err)
+		}
+	}
+	big := `{"version": 1, "description": "` + strings.Repeat("x", MaxPolicyBytes) + `"}`
+	if _, err := Load(write(t, "big.json", big, 0o600)); err == nil || !strings.HasSuffix(err.Error(), ": policy file is larger than 1 MiB") {
+		t.Errorf("big: %v", err)
+	}
+	dir := t.TempDir()
+	if _, err := Load(dir); err == nil || !strings.Contains(err.Error(), "cannot read the policy file (not a regular file)") {
+		t.Errorf("dir: %v", err)
+	}
+	fifo := filepath.Join(t.TempDir(), "fifo.json")
+	if err := syscall.Mkfifo(fifo, 0o600); err == nil {
+		if _, err := Load(fifo); err == nil || !strings.Contains(err.Error(), "not a regular file") {
+			t.Errorf("fifo: %v", err)
+		}
+	}
+	missing := filepath.Join(t.TempDir(), "missing.json")
+	if _, err := Load(missing); err == nil || err.Error() != missing+": cannot read the policy file (FileNotFoundError)" {
+		t.Errorf("missing: %v", err)
+	}
+}
+
+func TestSearchOrder(t *testing.T) {
+	dir := t.TempDir()
+	old, _ := os.Getwd()
+	defer os.Chdir(old)
+	if err := os.Chdir(dir); err != nil {
+		t.Fatal(err)
+	}
+	if Find("", noEnv) != "" {
+		t.Fatal("nothing to find")
+	}
+	t.Setenv("VOUCH_POLICY", "")
+	if _, err := Load(""); err == nil || err.Error() != NoPolicyMessage {
+		t.Fatalf("no policy: %v", err)
+	}
+	os.WriteFile(filepath.Join(dir, "vouch-policy.json"), []byte(`{"version": 1, "target": "cwd"}`), 0o600)
+	env := write(t, "env.json", `{"version": 1, "target": "env"}`, 0o600)
+	t.Setenv("VOUCH_POLICY", env)
+	if p, err := Load(""); err != nil || p.Target != "env" {
+		t.Fatalf("VOUCH_POLICY: %v %v", p, err)
+	}
+	explicit := write(t, "x.json", `{"version": 1, "target": "explicit"}`, 0o600)
+	if p, err := Load(explicit); err != nil || p.Target != "explicit" {
+		t.Fatalf("explicit: %v %v", p, err)
+	}
+	t.Setenv("VOUCH_POLICY", "")
+	if p, err := Load(""); err != nil || p.Target != "cwd" {
+		t.Fatalf("cwd: %v %v", p, err)
+	}
+}
+
+func TestReplayStoreOverrideIsNeverEchoed(t *testing.T) {
+	env := func(k string) string {
+		if k == "VOUCH_REPLAY_STORE" {
+			return "http://:hunter2@x"
+		}
+		return ""
+	}
+	_, err := Parse([]byte(`{"version": 1}`), "p.json", env)
+	if err == nil || strings.Contains(err.Error(), "hunter2") || !strings.Contains(err.Error(), "/network/replayStore") {
+		t.Fatalf("got %v", err)
+	}
+	ok := func(k string) string {
+		if k == "VOUCH_REPLAY_STORE" {
+			return "rediss://:pw@cache:6380/0"
+		}
+		return ""
+	}
+	p, err := Parse([]byte(`{"version": 1}`), "p.json", ok)
+	if err != nil || !strings.HasPrefix(p.Network.ReplayStore, "rediss://") {
+		t.Fatalf("got %v %v", p, err)
+	}
+}
+
+func TestRuleMatching(t *testing.T) {
+	rs := &RuleSet{byDID: map[string][]Rule{
+		"did:web:a": {{Action: "read", Target: "files", Resource: "reports/**", ID: "r"}},
+		Any:         {{Action: "read", Target: "files", Resource: "public/*", ID: "p"}},
+	}}
+	cases := []struct {
+		did, action, resource, reason string
+	}{
+		{"did:web:a", "read", "reports/2026/q3.txt", Allowed},
+		{"did:web:a", "read", "reports", Allowed},
+		{"did:web:b", "read", "public/a", Allowed},
+		{"did:web:b", "read", "public/a/b", ReasonResourceOutsideScope},
+		{"did:web:a", "write", "reports/x", ReasonNoMatchingRule},
+		{"did:web:a", "read", "reports/../..", ReasonInvalidResource},
+	}
+	for _, c := range cases {
+		if got := rs.Check(c.did, c.action, "files", c.resource).Reason; got != c.reason {
+			t.Errorf("%v: got %q", c, got)
+		}
+	}
+	empty := &RuleSet{byDID: map[string][]Rule{}}
+	if empty.Check("did:web:a", "read", "files", "x").Reason != ReasonUnknownDID {
+		t.Error("no rules: unknown did")
+	}
+}

@@ -25,11 +25,7 @@
 import * as crypto from 'crypto';
 
 import { encodeEd25519Public } from '../multikey';
-import {
-  ACTION_ISSUE_ROBOT_IDENTITY,
-  buildAgentIdentity,
-  verifyIdentityChain,
-} from '../root-of-trust';
+import { ACTION_ISSUE_ROBOT_IDENTITY, buildAgentIdentity, verifyIdentityChain } from '../root-of-trust';
 import type { Signer } from '../signer';
 
 import { verifyRobotIdentity } from './identity';

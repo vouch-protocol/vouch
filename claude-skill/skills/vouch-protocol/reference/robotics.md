@@ -1,6 +1,6 @@
-# Robotics: the complete guide to Vouch for robots and embodied agents
+# Robotics: the complete guide to Vouch Protocol for robots and embodied agents
 
-Vouch gives robots and embodied agents the same identity, accountability, and
+Vouch Protocol gives robots and embodied agents the same identity, accountability, and
 continuous trust it gives software agents, and adds the pieces that only matter
 once an agent has a body and can cause physical harm. This guide teaches every
 robotics capability end to end: what it is, the problem it closes, how it works,
@@ -8,7 +8,7 @@ the API, a worked example, and exactly what verification checks.
 
 ## The shared foundation
 
-Every robotics primitive is built on the same machinery as the rest of Vouch, so
+Every robotics primitive is built on the same machinery as the rest of Vouch Protocol, so
 there is nothing new to trust at the cryptographic layer:
 
 - Credentials are W3C Verifiable Credentials with an `eddsa-jcs-2022` Data
@@ -659,7 +659,7 @@ thereafter. Verification fails closed on a wrong type or an invalid proof.
 
 `vouch.profiles.robotics.conformance`
 
-What it is: a machine-checkable mapping from a robot's Vouch credentials to the
+What it is: a machine-checkable mapping from a robot's Vouch Protocol credentials to the
 clauses of a public safety or AI regulation, called a conformance profile.
 Built-in reference profiles cover ISO 10218-1/-2 (industrial robots), ISO/TS
 15066 (collaborative operation, power and force limiting), the EU Machinery
@@ -766,7 +766,7 @@ This is the open layer; managed PQ key custody and fleet-wide PQ migration orche
 
 What it is: a way for one AI agent, a mind, to run on one robot body today and a
 different body tomorrow while staying the same accountable identity. The agent is
-a policy that holds its own persistent Vouch identity. An
+a policy that holds its own persistent Vouch Protocol identity. An
 `AgentEmbodimentCredential` binds that agent identity to a specific body (a
 hardware-rooted robot identity) and that body's hardware root for a period, and
 the agent signs the binding with its own key. Linking each embodiment to the one
@@ -1189,6 +1189,50 @@ to its own identity while holding only hashes so consent is provable without
 retaining anyone's biometrics (21). Every artifact is the same Verifiable
 Credential format, so one verifier and one trust model cover all twenty-one.
 
+## Long logs and the input limits
+
+One check of a black-box, safety or perception log, or of an embodiment
+history, reads up to 64 MiB and 1,000,000 items. Every other robotics input
+keeps 1 MiB and 10,000 items. An operator raises the log limits in
+`vouch-policy.json`:
+
+```json
+{ "version": 1, "robotics": { "maxInputBytes": 268435456, "maxItems": 5000000 } }
+```
+
+The ceiling is 1 GiB and 50,000,000 items (256 MiB in WebAssembly). A longer
+log is checked in segments, with bounded memory and the same answer as the
+whole-log check:
+
+```python
+from vouch.profiles.robotics.segments import verify_log_stream, check_no_fork_stream
+
+ok, reason = verify_log_stream("blackbox.jsonl")       # one JSON entry per line
+```
+
+TypeScript has `verifyLogStream` and `checkNoForkStream`, Go
+`VerifyLogStream` and `CheckNoForkStream`. The state between segments is
+plain JSON; pass a 32-byte `state_key` when it is stored, and a state that was
+changed meanwhile is refused.
+
+## Group checks take signed credentials
+
+The threshold checks (count consistency, confirmed location, cross-checked
+perception, node standing, quarantine, custody chain, conditional revocation)
+take the signed credentials, keys and trust settings, and the Rust core
+verifies each credential before it counts it. With member credentials and no
+trusted issuers set they trust nobody: standing is 0 and nothing counts
+toward a quarantine.
+
+## One core entry point
+
+Every robotics check and builder is one JSON call on the Rust core: C ABI
+`vouch_robotics_call` (and `vouch_robotics_call_limited`), WASM `roboticsCall`,
+Python `vouch._core.robotics`, Go `core.Robotics`, and `Call` / `CallLimited`
+in .NET, JVM, C++ and Swift. For a signer the core does not hold, such as a
+cloud KMS key, `prepare:<builder>` returns the unsigned credential and the
+bytes to sign, and `finish` attaches the signature after checking it.
+
 ## Quick answers
 
 - Can a robot prove which hardware it is? Yes, hardware-rooted identity (1).
@@ -1298,6 +1342,117 @@ Credential format, so one verifier and one trust model cover all twenty-one.
   `PhysicalCapabilityScope` so an over-speed or out-of-zone action is denied before it
   is attempted, and appends every decision to the encrypted, hash-linked `BlackBoxLog`
   whose chain `verify_blackbox_chain` proves unaltered (2, 3, 5).
+
+## The ROS 2 action gate (`vouch_ros2`)
+
+`integrations/ros2` is a ROS 2 node that sits between a planner and a robot's
+actuators. Only actions it allows reach the actuator topic. It runs on ROS 2
+Jazzy (Ubuntu 24.04) and Humble (Ubuntu 22.04), and a CI job builds and tests
+it in the official `ros:jazzy` and `ros:humble` containers on every change.
+Install `vouch-protocol` from PyPI into the Python ROS uses, copy the package
+into a colcon workspace, and `colcon build --packages-select vouch_ros2`. The
+package is installed from the repository; it is not on the ROS index.
+
+For each proposed action the gate does three things, in order:
+
+1. **Checks the request is signed.** A request is a Vouch Protocol credential
+   with intent action `actuate`, the robot's DID as the target, the gate's
+   resource (`request.resource`, default `ros2:actuator/action`), and the
+   physical action under `physicalAction`. It must come from a planner in
+   `request.trusted_planners_json`, or under a grant from an operator in
+   `request.trusted_operators_json`. A tampered, expired, replayed,
+   untrusted or wrong-robot request is denied, and so is one valid for longer
+   than `request.max_valid_seconds` (60). `request.require_signature` is true
+   by default, and the node refuses to start with nobody to trust.
+2. **Checks the action fits the robot's physical scope** with
+   `check_physical_action` (force, speed, speed near people, zones, shift
+   windows). A field a scope limits must be present: no `speed_mps` under a
+   speed cap is `field_missing: speed_mps`. The time a shift window is checked
+   at comes from the robot's own clock, never from the request.
+3. **Records the decision** in the encrypted, hash-linked black box.
+
+Planners sign requests with `sign_action_request`:
+
+```python
+from vouch_ros2 import sign_action_request
+
+request = sign_action_request(
+    planner,                                   # the planner's Signer
+    robot_did="did:web:robot-7.example.com",   # the gate's identity.did
+    action={"task": "pick up the cup", "force_n": 20.0, "speed_mps": 0.3,
+            "near_humans": True, "zone": "cell-3"},
+    valid_seconds=30,
+)
+publisher.publish(String(data=json.dumps(request)))
+```
+
+**Operator grants.** Listing every planner on every robot does not scale. An
+operator (a fleet owner or site supervisor) signs a grant with
+`sign_operator_grant(operator, planner_did=..., robot_did=..., physical_scope=...,
+allowed_tasks=..., valid_seconds=...)`, and the planner signs each request
+under it with `sign_action_request(..., parent=grant)`. The robot lists only
+the operator. The gate checks the chain with the same `vouch.verify` every SDK
+uses, from the operator down, then adds its own rules: a grant's
+`physicalScope` and `allowedTasks` may only narrow the robot's scope and each
+grant above it; a grant may last at most `request.max_grant_valid_seconds`
+(one day by default); and a grant with a `credentialStatus` is checked against
+its status list (synced copies in `request.status_list_dir` first, then HTTPS
+when `request.fetch_status_lists` is true). A robot that cannot reach the list
+goes on, and the black box records that. Each failure has one fixed reason:
+`grant_operator_not_trusted`, `grant_chain_malformed`,
+`grant_lifetime_too_long`, `grant_expired`, `grant_not_for_this_robot`,
+`grant_chain_invalid`, `grant_scope_malformed`, `grant_widens_scope`,
+`grant_revoked`, `grant_status_invalid` and `outside_grant`.
+
+**What the actuators get.** An allowed action goes out with only the fields the
+gate checked or set at the top level, in `snake_case` (`action_id`, `task`,
+`force_n`, `speed_mps`, `near_humans`, `zone`, `time_hm`), plus the `vouch*`
+keys the gate adds (`vouchEntryHash`, `vouchPlanner`, `vouchRequestId`, and
+`vouchOperator` under a grant). Every other key the planner sent goes,
+unchanged, under one `extra` object, and a planner's own `vouch*` key is
+dropped. Actuators must read limits only from the top-level fields: nothing
+under `extra` was checked.
+
+**Replays across restarts.** The gate remembers each accepted request in a
+file (`request.replay_store_path`, else `<blackbox.log_path>.replay`, else a
+file under `$ROS_HOME/vouch_ros2/` for a robot with a fixed DID), so a restart
+does not let a captured request in again. The file holds only live entries,
+is locked to one gate, and a symbolic link is refused. A robot with a
+throwaway identity refuses any request signed before it started
+(`request_predates_gate_start`).
+
+**Checking a black box afterwards.** `blackbox.log_path` holds one chain
+across restarts. Check the whole file, of any size, in constant memory:
+
+```python
+from vouch_ros2.core import verify_blackbox_file
+
+ok, problem, entries, head = verify_blackbox_file("/var/log/robot/blackbox.jsonl")
+```
+
+`vouch_gate_selftest keygen` and `vouch_gate_selftest run` send thirteen test
+requests (valid, tampered, out of scope, expired, replayed, untrusted, and the
+grant cases) and exit 0 when each comes out as expected. `vouch_ros2.core`
+needs no ROS, so the same gate (`core_from_params`, `gate.evaluate`) can sit in
+front of any control stack. The full guide is `integrations/ros2/README.md`.
+
+## Raspberry Pi
+
+There are ready-made `vouch-protocol` wheels for both kinds of Raspberry Pi OS,
+so a Pi needs no compiler. 64-bit Raspberry Pi OS (Pi 3, 4, 5, Zero 2 W) gets
+the Linux aarch64 wheel. 32-bit Raspberry Pi OS (Pi 2, 3, 4, 5, Zero 2 W) gets
+the Linux armv7 wheel, and pip finds 32-bit builds of the dependencies on
+piwheels, which Raspberry Pi OS already uses. Install into a virtual
+environment and upgrade pip first, so it knows the newest wheel names:
+
+```bash
+python3 -m venv ~/vouch-env
+~/vouch-env/bin/pip install --upgrade pip
+~/vouch-env/bin/pip install vouch-protocol
+```
+
+The original Pi Zero, Pi Zero W and Pi 1 (ARMv6) have no ready-made wheel. The
+Raspberry Pi Pico is a microcontroller and does not run PyPI packages.
 
 ## Worked accountability flows
 

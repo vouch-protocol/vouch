@@ -82,12 +82,46 @@ class TrustEvaluation:
         }
 
 
+def _evaluate(session_voucher: Any, threshold: float, at_time: datetime) -> Dict[str, Any]:
+    """The core's trust evaluation (vouch._core): the voucher must be a
+    SessionVoucher whose credentialSubject carries non-negative numeric
+    initialTrust and decayLambda, and whose validFrom is a protocol time.
+
+    Raises:
+      TrustEntropyError: the voucher or the threshold is not usable (the
+        core's text).
+    """
+    from vouch._corecall import CoreError, call, message
+
+    if not isinstance(session_voucher, dict):
+        raise TrustEntropyError("session_voucher must be a dict")
+    if isinstance(threshold, float) and not math.isfinite(threshold):
+        # Named here, so the refusal blames the threshold and not the voucher.
+        raise TrustEntropyError("the threshold is not a finite number")
+    request = {"voucher": session_voucher, "threshold": threshold, "now": _micro(at_time)}
+    try:
+        found = call("evaluate_trust", request)
+    except CoreError as e:
+        raise TrustEntropyError(message(e)) from None
+    except (TypeError, ValueError, RecursionError) as e:
+        raise TrustEntropyError(f"the voucher is not plain JSON ({type(e).__name__})") from None
+    for name in ("trust", "elapsedSeconds", "initialTrust", "decayLambda"):
+        value = found.get(name)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise TrustEntropyError(f"{name} is not a finite number")
+        if not math.isfinite(value):
+            raise TrustEntropyError(f"{name} is not a finite number")
+    return found
+
+
 def compute_trust_at(
     session_voucher: Dict[str, Any],
     at_time: Optional[datetime] = None,
 ) -> float:
     """
-    Compute the current trust value of `session_voucher` at `at_time`.
+    Compute the current trust value of `session_voucher` at `at_time`:
+    ``initialTrust * exp(-decayLambda * elapsed)``, elapsed being the seconds
+    since validFrom (none before it), computed in the Rust core.
 
     Args:
       session_voucher: A signed or unsigned SessionVoucher VC dict.
@@ -101,57 +135,8 @@ def compute_trust_at(
     Raises:
       TrustEntropyError: if the voucher is malformed or required fields are missing.
     """
-    if not isinstance(session_voucher, dict):
-        raise TrustEntropyError("session_voucher must be a dict")
-
-    type_field = session_voucher.get("type", [])
-    if isinstance(type_field, str):
-        type_field = [type_field]
-    if SESSION_VOUCHER_TYPE not in type_field:
-        raise TrustEntropyError(
-            f"credential type must include {SESSION_VOUCHER_TYPE}, got {type_field}"
-        )
-
-    subject = session_voucher.get("credentialSubject")
-    if not isinstance(subject, dict):
-        raise TrustEntropyError("credentialSubject is required")
-
-    try:
-        initial_trust = float(subject["initialTrust"])
-    except (KeyError, TypeError, ValueError) as exc:
-        raise TrustEntropyError(f"credentialSubject.initialTrust must be a number: {exc}") from exc
-
-    try:
-        decay_lambda = float(subject["decayLambda"])
-    except (KeyError, TypeError, ValueError) as exc:
-        raise TrustEntropyError(f"credentialSubject.decayLambda must be a number: {exc}") from exc
-
-    if initial_trust < 0:
-        raise TrustEntropyError(f"initialTrust must be non-negative, got {initial_trust}")
-    if decay_lambda < 0:
-        raise TrustEntropyError(f"decayLambda must be non-negative, got {decay_lambda}")
-
-    valid_from_str = session_voucher.get("validFrom")
-    if not valid_from_str:
-        raise TrustEntropyError("validFrom is required")
-
-    try:
-        issued_at = _parse_iso_utc(valid_from_str)
-    except ValueError as exc:
-        raise TrustEntropyError(f"malformed validFrom: {exc}") from exc
-
     at_time = timefmt.resolve_now(at_time, "at_time")
-
-    elapsed_seconds = (at_time - issued_at).total_seconds()
-    if elapsed_seconds < 0:
-        elapsed_seconds = 0.0
-
-    # Guard against overflow in extreme inputs.
-    exponent = -decay_lambda * elapsed_seconds
-    if exponent < -700:
-        return 0.0
-
-    return initial_trust * math.exp(exponent)
+    return float(_evaluate(session_voucher, 0.0, at_time)["trust"])
 
 
 def evaluate_trust(
@@ -163,28 +148,32 @@ def evaluate_trust(
     Compute the current trust and return a structured evaluation result.
 
     Convenience wrapper around `compute_trust_at` that also captures the
-    parameters that produced the result, for logging and audit trails.
+    parameters that produced the result, for logging and audit trails. A
+    negative threshold is refused.
+
+    Example:
+      ```python
+      from vouch import Agent, evaluate_trust, HeartbeatSession, HeartbeatValidator
+      from vouch.credential import sign_session_voucher
+
+      agent = Agent(persist=False)
+      validator_identity = Agent(persist=False)
+      session = HeartbeatSession(subject_did=agent.did, signer=agent.signer)
+      validator = HeartbeatValidator(validator_did=validator_identity.did, interval_seconds=60)
+      result = validator.validate(session.build_request().to_dict())
+      voucher = sign_session_voucher(result.session_voucher, validator_identity.signer)
+      print(evaluate_trust(voucher, threshold=0.5).passed)  # True
+      ```
     """
-    if threshold < 0:
-        raise TrustEntropyError(f"threshold must be non-negative, got {threshold}")
-
     eval_time = timefmt.resolve_now(at_time, "at_time")
-
-    trust = compute_trust_at(session_voucher, eval_time)
-
-    subject = session_voucher["credentialSubject"]
-    initial_trust = float(subject["initialTrust"])
-    decay_lambda = float(subject["decayLambda"])
-    issued_at = _parse_iso_utc(session_voucher["validFrom"])
-    elapsed_seconds = max(0.0, (eval_time - issued_at).total_seconds())
-
+    found = _evaluate(session_voucher, threshold, eval_time)
     return TrustEvaluation(
-        trust=trust,
+        trust=float(found["trust"]),
         threshold=threshold,
-        passed=trust >= threshold,
-        elapsed_seconds=elapsed_seconds,
-        initial_trust=initial_trust,
-        decay_lambda=decay_lambda,
+        passed=bool(found["passed"]),
+        elapsed_seconds=float(found["elapsedSeconds"]),
+        initial_trust=float(found["initialTrust"]),
+        decay_lambda=float(found["decayLambda"]),
         evaluated_at=eval_time,
     )
 
@@ -263,6 +252,12 @@ def time_until_threshold(
     if remaining <= 0:
         return timedelta(0)
     return timedelta(seconds=remaining)
+
+
+def _micro(moment: datetime) -> str:
+    from vouch.verifier import _micro as micro
+
+    return micro(moment)
 
 
 def _parse_iso_utc(iso_str: str) -> datetime:

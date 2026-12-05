@@ -42,7 +42,7 @@ produce protocol-correct output.
 |---|---|---|
 | "Show me a Python quickstart for signing a Vouch credential." | `reference/python-sdk.md` | Code with `Signer.generate`, `build_vouch_credential`, `sign`, `Verifier` |
 | "Enable the post-quantum signature for my agent." | `reference/post-quantum.md` | Code that produces a proof array with `eddsa-jcs-2022` and `mldsa44-jcs-2024` proofs |
-| "Wrap a LangChain tool with Vouch." | `reference/integrations.md` | `VouchTool` wrapper code with `intent_template` |
+| "Wrap a LangChain tool with Vouch Protocol." | `reference/integrations.md` | `sign_tools` code from `vouch.integrations.langchain` |
 | "Why is my verifier returning verificationMethod_not_found?" | `reference/troubleshooting.md` | Three causes (rotation, cache, mismatch) |
 | "Build a heartbeat session that decays trust over 60 seconds." | `reference/state-verifiability.md` | `HeartbeatSession` + `HeartbeatScheduler` code |
 | "Set up an Identity Sidecar in Docker Compose." | `reference/sidecar.md` | docker-compose.yaml with read-only key mount |
@@ -74,8 +74,8 @@ pip install -e '.[dev]'
 pytest -q
 ```
 
-Expect: all tests in `tests/test_rag.py` and `tests/test_signer.py`
-pass.
+Expect: all tests in `website-agent/backend/tests/test_rag.py` and
+`website-agent/backend/tests/test_signer.py` pass.
 
 ### Full local run
 
@@ -83,16 +83,22 @@ You need three terminals.
 
 **Terminal 1: Vouch sidecar**
 
-```bash
-cd go-sidecar
-go run ./cmd/vouch-sidecar --did did:web:vouch-assistant.fly.dev --port 8877 --dev
-```
-
-If you don't have Go installed, use the Python sidecar:
+The sidecar signs only what a policy file allows, so write one first:
 
 ```bash
 pip install vouch-protocol
-vouch sidecar --did did:web:vouch-assistant.fly.dev --port 8877
+vouch policy init            # writes ./vouch-policy.json
+vouch sidecar --did did:web:vouch-assistant.fly.dev --port 8877 --key ephemeral --policy vouch-policy.json
+```
+
+`vouch sidecar` runs the ready-made sidecar binary and fetches it the first
+time. To build it from source instead (needs Go and a Rust toolchain):
+
+```bash
+cd go-sidecar
+./build-native.sh
+CGO_ENABLED=1 go build -o vouch-sidecar ./cmd/vouch-sidecar
+./vouch-sidecar --did did:web:vouch-assistant.fly.dev --port 8877 --key ephemeral --policy ../vouch-policy.json
 ```
 
 **Terminal 2: Agent backend**
@@ -197,19 +203,19 @@ In the existing Next.js website:
 **macOS / Linux**
 
 ```bash
-cp -r website-agent/frontend/components website/components/vouch-chat
+cp -r website-agent/frontend/components website/src/components/vouch-chat
 ```
 
 **Windows (PowerShell)**
 
 ```powershell
-Copy-Item -Recurse "website-agent\frontend\components" "website\components\vouch-chat"
+Copy-Item -Recurse "website-agent\frontend\components" "website\src\components\vouch-chat"
 ```
 
 Add a temporary test page:
 
 ```tsx
-// website/app/agent-test/page.tsx
+// website/src/app/agent-test/page.tsx
 'use client';
 import { VouchChat } from '@/components/vouch-chat/VouchChat';
 import '@/components/vouch-chat/styles.css';

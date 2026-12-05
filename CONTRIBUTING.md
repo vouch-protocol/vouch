@@ -2,6 +2,8 @@
 
 Thank you for your interest in contributing to Vouch Protocol! This document provides guidelines and instructions for contributing.
 
+The [developer reference](https://vouch-protocol.org/reference/) lists every policy key, command-line flag, sidecar route, refusal reason and public function. It is generated from the code by `scripts/reference/`, and CI checks it. When you add one of these, give it a plain description and an example (a docstring `Example:` section, an `@example` in TypeScript, help text and an entry in `vouch/cli/_examples.py` for a command), then run `python3 scripts/reference/build_all.py` and commit what it changes.
+
 ## 📋 Table of Contents
 
 - [Code of Conduct](#code-of-conduct)
@@ -94,6 +96,11 @@ venv\Scripts\Activate.ps1
 **3. Install development dependencies**
 
 The `[dev]` extra installs `pytest` and the other tools needed to run tests locally.
+
+The protocol rules run in the Rust core (`core/vouch-core`), which the Python
+package loads as its `vouch._core` extension. An install from the source tree
+builds it with maturin, so you need a Rust toolchain (https://rustup.rs) first.
+After you change Rust code, run the same install again to rebuild it.
 
 ```bash
 pip install -e ".[dev]"

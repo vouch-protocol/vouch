@@ -277,7 +277,7 @@ func TestIdentityChainActionAcceptedOnce(t *testing.T) {
 	if r := chain(foreign, store, false); r.Reason != "action_not_from_agent" {
 		t.Fatalf("foreign action, again: %q", r.Reason)
 	}
-	if ok, _, err := VerifyWith(foreign, WithReplayStore(store)); !ok {
+	if ok, _, err := VerifyWith(foreign, WithoutPinnedDidKey(), WithReplayStore(store)); !ok {
 		t.Fatalf("foreign action was marked by a refused binding: %v", err)
 	}
 }

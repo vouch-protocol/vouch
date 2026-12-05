@@ -19,7 +19,7 @@ import * as dtn from '../src/robotics/dtn';
 import { provenanceAttestationId, verifyProvenanceChain } from '../src/robotics/provenance';
 import { buildRobotIdentity, verifyRobotIdentityChain } from '../src/robotics/root-identity';
 import { validateSafetySummary } from '../src/robotics/safety_record';
-import { type Keys, type VerifiedPair, collectVerified } from '../src/robotics/verify';
+import type { Keys } from '../src/robotics/verify';
 
 type Obj = Record<string, any>;
 
@@ -36,10 +36,8 @@ const rawMap = (m: Obj): Record<string, Uint8Array> =>
   Object.fromEntries(Object.entries(m).map(([d, x]) => [d, raw(x as string)]));
 const opt = <T>(v: T | null | undefined): T | undefined => (v === null ? undefined : v);
 const orNull = (v: unknown) => (v === undefined ? null : v);
-// No publicKeys = no key source: a threshold then counts only a named member
-// set (trustedIssuers; is_quarantined and node_standing use their members).
-const pairs = (list: Obj[], keys: Keys, type: string, role?: string, trusted?: string[] | null): VerifiedPair[] =>
-  collectVerified(list ?? [], keys, type, NOW, 'if_present', role ?? null, trusted ?? null);
+// No publicKeys = no key source: a threshold then counts only a named trusted
+// set (trustedIssuers). A member list alone trusts nobody (fail closed).
 const replay = (p: Obj, epochRequired = true): dtn.Replay => ({
   verifierEpoch: epochRequired ? p.verifierEpoch : (p.verifierEpoch ?? 0),
   tier: opt(p.tier),
@@ -228,11 +226,13 @@ async function check(fn: string, p: Obj): Promise<unknown> {
     case 'verify_range_observation':
       return orNull(dtn.verifyRangeObservation(p.credential, keys, now));
     case 'count_consistent':
-      return dtn.countConsistent(pairs(p.observations, keys, dtn.RANGE_OBSERVATION_TYPE, 'observer', p.trustedIssuers),
-        p.claimedPosition, p.toleranceM, opt(p.targetDid));
+      return dtn.countConsistent(p.observations, keys, p.claimedPosition, p.toleranceM, {
+        targetDid: opt(p.targetDid), trustedIssuers: opt(p.trustedIssuers), now,
+      });
     case 'location_confirmed':
-      return dtn.locationConfirmed(pairs(p.observations, keys, dtn.RANGE_OBSERVATION_TYPE, 'observer', p.trustedIssuers),
-        p.claimedPosition, p.toleranceM, p.threshold, opt(p.targetDid));
+      return dtn.locationConfirmed(p.observations, keys, p.claimedPosition, p.toleranceM, p.threshold, {
+        targetDid: opt(p.targetDid), trustedIssuers: opt(p.trustedIssuers), now,
+      });
     case 'kinematically_reachable':
       return dtn.kinematicallyReachable(p.priorPosition, p.claimedPosition, p.elapsedSeconds, p.envelope,
         opt(p.priorVelocity), p.toleranceM ?? 0);
@@ -279,20 +279,20 @@ async function check(fn: string, p: Obj): Promise<unknown> {
     case 'verify_perception_claim':
       return orNull(dtn.verifyPerceptionClaim(p.credential, keys, now));
     case 'cross_check_perception':
-      return dtn.crossCheckPerception(
-        pairs(p.claims, keys, dtn.PERCEPTION_CLAIM_TYPE, 'id', p.trustedIssuers), p.tolerance, p.threshold);
+      return dtn.crossCheckPerception(p.claims, keys, p.tolerance, p.threshold, {
+        trustedIssuers: opt(p.trustedIssuers), now,
+      });
     case 'verify_interaction_attestation':
       return orNull(dtn.verifyInteractionAttestation(p.credential, keys, now));
     case 'node_standing':
-      return dtn.nodeStanding(
-        pairs(p.attestations, keys, dtn.INTERACTION_ATTESTATION_TYPE, undefined, p.trustedIssuers ?? p.memberDids), p.nodeDid,
-        p.currentEpoch, p.halfLifeEpochs, new Set(p.memberDids));
+      return dtn.nodeStanding(p.attestations, keys, p.nodeDid, p.currentEpoch, p.halfLifeEpochs, new Set(p.memberDids),
+        undefined, { trustedIssuers: opt(p.trustedIssuers), now });
     case 'verify_distress_attestation':
       return orNull(dtn.verifyDistressAttestation(p.credential, keys, now));
     case 'is_quarantined':
-      return dtn.isQuarantined(
-        pairs(p.credentials, keys, dtn.DISTRESS_TYPE, 'observer', p.trustedIssuers ?? p.members), p.targetDid, p.threshold,
-        new Set(p.members), p.window, p.dedupeByKey && p.publicKeys ? rawMap(p.publicKeys) : undefined);
+      return dtn.isQuarantined(p.credentials, keys, p.targetDid, p.threshold, new Set(p.members), p.window, {
+        dedupeByKey: !!p.dedupeByKey, trustedIssuers: opt(p.trustedIssuers), now,
+      });
     case 'verify_trust_state_update':
       return orNull(dtn.verifyTrustStateUpdate(p.credential, keys, now));
     case 'accept_trust_state_update': {
@@ -320,8 +320,9 @@ async function check(fn: string, p: Obj): Promise<unknown> {
     case 'verify_custody_transfer':
       return orNull(dtn.verifyCustodyTransfer(p.credential, keys, now));
     case 'custody_chain_ok':
-      return dtn.custodyChainOk(
-        pairs(p.transfers, keys, dtn.CUSTODY_TRANSFER_TYPE, undefined, p.trustedIssuers), p.bundleId, p.originator);
+      return dtn.custodyChainOk(p.transfers, keys, p.bundleId, p.originator, {
+        trustedIssuers: opt(p.trustedIssuers), now,
+      });
     case 'sparse_merkle_root':
       return { root: tree(p.revokedIds).rootMultibase() };
     case 'build_non_revocation_proof':
@@ -339,7 +340,7 @@ async function check(fn: string, p: Obj): Promise<unknown> {
     case 'conditional_revocation_active':
       return dtn.conditionalRevocationActive(p.subject, {
         currentEpoch: p.currentEpoch, authorityDid: opt(p.authorityDid),
-        verifiedRenewals: pairs(p.renewals, keys, dtn.REVOCATION_RENEWAL_TYPE, undefined, p.trustedIssuers),
+        renewals: p.renewals ?? [], authorityKeys: keys, trustedIssuers: opt(p.trustedIssuers), now,
       });
     case 'provenance_attestation_id':
       return provenanceAttestationId(p.attestation);

@@ -11,29 +11,93 @@ Where it looks, in order:
 
 1. ``VOUCH_SIDECAR_BIN``, the path to the binary;
 2. ``vouch-sidecar`` on the ``PATH``;
-3. where ``go install`` puts it: ``$GOBIN``, ``$GOPATH/bin``, ``~/go/bin``.
+3. the download cache, ``~/.vouch/bin``;
+4. where ``go install`` puts a binary built from source: ``$GOBIN``,
+   ``$GOPATH/bin``, ``~/go/bin``.
 
-There is no download: when no binary is found the command says how to get one
-and exits with status 127.
+When none is found, ``vouch sidecar`` downloads the ready-made binary for this
+platform from the sidecar's GitHub release (tag ``sidecar-v<version>``). The
+release carries a ``SHA256SUMS`` file, and this package carries its own copy
+of the hashes for the sidecar version it pins (``sidecar-hashes.json``, filled
+in when that release is cut). The download is checked before it is marked
+executable:
+
+* for a version with pinned hashes, the binary must match the pinned hash, and
+  ``SHA256SUMS`` must say the same; any disagreement is refused, so a release
+  whose files were swapped after this package shipped is never run;
+* the version this package names (``SIDECAR_VERSION``) is never downloaded
+  without a pinned hash;
+* for any other version, chosen with ``VOUCH_SIDECAR_VERSION`` and not pinned
+  here, the binary must match ``SHA256SUMS`` from the same release, and a
+  warning says the pin is not there.
+
+A binary that fails the check is deleted and never run. A cached binary of a
+pinned version is hashed again before every run; one that does not match the
+pin is deleted. Set
+``VOUCH_SIDECAR_NO_DOWNLOAD=1`` to turn the download off; the command then says
+how to get a binary and exits with status 127.
 """
 
 from __future__ import annotations
 
+import hashlib
+import hmac
+import ipaddress
+import json
 import os
+import platform
+import re
 import shutil
 import subprocess
 import sys
-from typing import List, Mapping, Optional
+import tempfile
+import urllib.error
+import urllib.parse
+import urllib.request
+from typing import Callable, Dict, List, Mapping, Optional
 
 BINARY_ENV = "VOUCH_SIDECAR_BIN"
 BINARY_NAME = "vouch-sidecar"
 NOT_FOUND_STATUS = 127
 
+#: The sidecar release this package downloads (the ``sidecar-v<version>`` tag).
+SIDECAR_VERSION = "0.5.0"
+#: Download a different sidecar release.
+VERSION_ENV = "VOUCH_SIDECAR_VERSION"
+#: Where the releases are, for a mirror: https only (plain http only on this machine).
+RELEASES_ENV = "VOUCH_SIDECAR_RELEASES"
+#: Set to 1 to never download.
+NO_DOWNLOAD_ENV = "VOUCH_SIDECAR_NO_DOWNLOAD"
+RELEASES_URL = "https://github.com/vouch-protocol/vouch/releases/download"
+CHECKSUMS_NAME = "SHA256SUMS"
+#: The pinned hashes shipped in this package: {version: {asset: sha256}}.
+PINNED_HASHES_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sidecar-hashes.json")
+
+#: The platforms the release builds a binary for: (operating system, CPU).
+PLATFORMS = (
+    ("linux", "amd64"),
+    ("linux", "arm64"),
+    ("darwin", "amd64"),
+    ("darwin", "arm64"),
+    ("windows", "amd64"),
+)
+
+_MAX_BINARY_BYTES = 256 * 1024 * 1024
+_MAX_CHECKSUMS_BYTES = 64 * 1024
+_TIMEOUT_SECONDS = 60
+_MAX_REDIRECTS = 5
+_VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
+_SUM_LINE_RE = re.compile(r"^([0-9a-fA-F]{64}) [ *](\S+)$")
+_DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
+
 INSTALL_HELP = (
     "vouch sidecar runs the Go sidecar binary (vouch-sidecar), and none was found.\n"
     "Get it one of these ways:\n"
-    "  go install github.com/vouch-protocol/vouch/go-sidecar/cmd/vouch-sidecar@latest\n"
+    "  download the binary for your platform from a sidecar-v* release at\n"
+    "    https://github.com/vouch-protocol/vouch/releases (check it against SHA256SUMS)\n"
     "  docker run ghcr.io/vouch-protocol/sidecar:latest   (the container image)\n"
+    "  build it from source: bash go-sidecar/build-native.sh, then\n"
+    "    go build ./cmd/vouch-sidecar in go-sidecar (needs Rust, Go and a C compiler)\n"
     f"Or set {BINARY_ENV} to the path of a vouch-sidecar binary you already have."
 )
 
@@ -42,16 +106,368 @@ class BinaryNotFound(RuntimeError):
     """No Go sidecar binary was found."""
 
 
+class DownloadRefused(BinaryNotFound):
+    """The sidecar binary could not be downloaded, or the download failed its
+    SHA-256 check. Nothing was installed."""
+
+
 def _executable(path: str) -> bool:
     return os.path.isfile(path) and os.access(path, os.X_OK)
 
 
-def find_binary(environ: Optional[Mapping[str, str]] = None) -> str:
+def _os_name(system: Optional[str]) -> str:
+    name = sys.platform if system is None else system
+    if name == "win32":
+        return "windows"
+    if name.startswith("linux"):
+        return "linux"
+    return name
+
+
+def _exe_suffix(os_name: str) -> str:
+    return ".exe" if os_name == "windows" else ""
+
+
+def platform_tag(system: Optional[str] = None, machine: Optional[str] = None) -> str:
+    """This platform as the release names it, for example ``linux-amd64``.
+
+    Args:
+      system: a ``sys.platform`` value (default: this one).
+      machine: a ``platform.machine()`` value (default: this one).
+
+    Raises:
+      DownloadRefused: the release has no binary for this platform.
+    """
+    os_name = _os_name(system)
+    cpu = (platform.machine() if machine is None else machine).lower()
+    cpu = {"x86_64": "amd64", "aarch64": "arm64"}.get(cpu, cpu)
+    if (os_name, cpu) not in PLATFORMS:
+        raise DownloadRefused(
+            f"there is no ready-made vouch-sidecar binary for {os_name}-{cpu}.\n" + INSTALL_HELP
+        )
+    return f"{os_name}-{cpu}"
+
+
+def asset_name(tag: str) -> str:
+    """The release asset for a platform tag, for example ``vouch-sidecar-linux-amd64``."""
+    return f"{BINARY_NAME}-{tag}{_exe_suffix(tag.split('-', 1)[0])}"
+
+
+def _home(env: Mapping[str, str]) -> str:
+    return env.get("HOME") or os.path.expanduser("~")
+
+
+def cache_dir(environ: Optional[Mapping[str, str]] = None) -> str:
+    """Where downloaded binaries are kept: ``~/.vouch/bin``."""
+    env = os.environ if environ is None else environ
+    return os.path.join(_home(env), ".vouch", "bin")
+
+
+def _version(env: Mapping[str, str]) -> str:
+    version = env.get(VERSION_ENV) or SIDECAR_VERSION
+    if version.startswith("v"):
+        version = version[1:]
+    if not _VERSION_RE.match(version):
+        raise DownloadRefused(f"{VERSION_ENV} is {version!r}, which is not a version like 1.2.3")
+    return version
+
+
+def _cached_path(env: Mapping[str, str], version: str, os_name: str) -> str:
+    return os.path.join(cache_dir(env), f"{BINARY_NAME}-{version}{_exe_suffix(os_name)}")
+
+
+def _loopback(host: str) -> bool:
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def _allowed(url: str) -> bool:
+    """https anywhere, plain http only to this machine."""
+    parts = urllib.parse.urlsplit(url)
+    if not parts.hostname:
+        return False
+    return parts.scheme == "https" or (parts.scheme == "http" and _loopback(parts.hostname))
+
+
+def _releases_url(env: Mapping[str, str]) -> str:
+    base = (env.get(RELEASES_ENV) or RELEASES_URL).rstrip("/")
+    if not _allowed(base):
+        raise DownloadRefused(
+            f"{RELEASES_ENV} is {base!r}: binaries are downloaded over https only "
+            "(plain http only from this machine)"
+        )
+    return base
+
+
+class _CheckedRedirects(urllib.request.HTTPRedirectHandler):
+    """Follows a redirect only to a URL the download may use, checked at every hop."""
+
+    max_redirections = _MAX_REDIRECTS
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
+        if not _allowed(newurl):
+            raise DownloadRefused(f"{req.full_url} redirected to {newurl}, which is not https")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_OPENER = urllib.request.build_opener(_CheckedRedirects)
+
+
+def _fetch(url: str, limit: int, sink: Callable[[bytes], None]) -> None:
+    """Fetch url into sink, refusing more than limit bytes and a redirect to
+    anything but https (at every hop)."""
+    if not _allowed(url):
+        raise DownloadRefused(f"{url} is not https")
+    try:
+        with _OPENER.open(url, timeout=_TIMEOUT_SECONDS) as response:
+            if not _allowed(response.geturl()):
+                raise DownloadRefused(
+                    f"{url} redirected to {response.geturl()}, which is not https"
+                )
+            total = 0
+            while True:
+                chunk = response.read(1024 * 1024)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > limit:
+                    raise DownloadRefused(f"{url} is larger than {limit} bytes")
+                sink(chunk)
+    except urllib.error.HTTPError as e:
+        raise DownloadRefused(f"{url} could not be downloaded (HTTP {e.code})") from e
+    except (urllib.error.URLError, OSError) as e:
+        raise DownloadRefused(f"{url} could not be downloaded: {e}") from e
+
+
+def parse_checksums(text: str) -> Dict[str, str]:
+    """``SHA256SUMS`` (the ``sha256sum`` output format) as {file name: hex digest}.
+
+    Raises:
+      DownloadRefused: a line is not in that format, or one file is listed twice.
+    """
+    sums: Dict[str, str] = {}
+    for number, line in enumerate(text.splitlines(), 1):
+        if not line.strip():
+            continue
+        match = _SUM_LINE_RE.match(line)
+        if not match:
+            raise DownloadRefused(f"{CHECKSUMS_NAME} line {number} is not '<sha256>  <file>'")
+        digest, name = match.group(1).lower(), match.group(2)
+        if name in sums:
+            raise DownloadRefused(f"{CHECKSUMS_NAME} lists {name} more than once")
+        sums[name] = digest
+    return sums
+
+
+def load_pinned_hashes(path: Optional[str] = None) -> Dict[str, Dict[str, str]]:
+    """The pinned hashes shipped in this package, as {version: {asset: sha256}}.
+
+    Args:
+      path: the file to read (default ``PINNED_HASHES_FILE``).
+
+    Raises:
+      DownloadRefused: the file is missing or is not in that shape. A download
+        never goes ahead on a pin file it cannot read.
+    """
+    path = PINNED_HASHES_FILE if path is None else path
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError) as e:
+        raise DownloadRefused(f"the pinned sidecar hashes ({path}) could not be read: {e}") from e
+    if not isinstance(data, dict):
+        raise DownloadRefused(f"the pinned sidecar hashes ({path}) are not a JSON object")
+    pins: Dict[str, Dict[str, str]] = {}
+    for version, assets in data.items():
+        if not _VERSION_RE.match(version) or not isinstance(assets, dict):
+            raise DownloadRefused(
+                f"the pinned sidecar hashes ({path}) have a bad entry {version!r}"
+            )
+        for name, digest in assets.items():
+            if not isinstance(digest, str) or not _DIGEST_RE.match(digest):
+                raise DownloadRefused(
+                    f"the pinned sidecar hashes ({path}) have a bad hash for {version} {name}"
+                )
+        pins[version] = dict(assets)
+    return pins
+
+
+def download_binary(
+    environ: Optional[Mapping[str, str]] = None,
+    *,
+    system: Optional[str] = None,
+    machine: Optional[str] = None,
+) -> str:
+    """Download the sidecar binary for this platform into ``~/.vouch/bin``.
+
+    The release's ``SHA256SUMS`` is fetched first. When this package pins
+    hashes for the version, the pinned hash is the one the binary must match,
+    and ``SHA256SUMS`` must agree with it before the binary is fetched. For a
+    version with no pin, the ``SHA256SUMS`` entry is used. The binary is
+    written to a temporary file next to its final name and its SHA-256 is
+    compared with the expected hash. Only a match is made executable and moved
+    into place. Anything else leaves nothing behind.
+
+    Returns:
+      The path of the installed binary.
+
+    Raises:
+      DownloadRefused: the platform has no binary, the release or the asset
+        is missing, the checksum file has no entry for it, the pinned hash and
+        ``SHA256SUMS`` disagree, or the SHA-256 differs.
+    """
+    env = os.environ if environ is None else environ
+    tag = platform_tag(system, machine)
+    os_name = tag.split("-", 1)[0]
+    version = _version(env)
+    release = f"{_releases_url(env)}/sidecar-v{version}"
+    asset = asset_name(tag)
+    pinned_assets = load_pinned_hashes().get(version)
+    if pinned_assets is None and version == SIDECAR_VERSION:
+        raise DownloadRefused(
+            f"this package has no pinned hashes for sidecar-v{version}, the version it "
+            "downloads, so it cannot check the download. Nothing was installed.\n" + INSTALL_HELP
+        )
+
+    raw = bytearray()
+    _fetch(f"{release}/{CHECKSUMS_NAME}", _MAX_CHECKSUMS_BYTES, raw.extend)
+    try:
+        sums = parse_checksums(bytes(raw).decode("utf-8"))
+    except UnicodeDecodeError as e:
+        raise DownloadRefused(f"{CHECKSUMS_NAME} of sidecar-v{version} is not text") from e
+    listed = sums.get(asset)
+    if listed is None:
+        raise DownloadRefused(f"{CHECKSUMS_NAME} of sidecar-v{version} has no entry for {asset}")
+    if pinned_assets is None:
+        expected, source = listed, CHECKSUMS_NAME
+        print(
+            f"vouch sidecar: WARNING: no pinned hash for sidecar-v{version} in this package "
+            f"({VERSION_ENV} is set), checking against {CHECKSUMS_NAME} only",
+            file=sys.stderr,
+        )
+    else:
+        pinned = pinned_assets.get(asset)
+        if pinned is None:
+            raise DownloadRefused(
+                f"this package pins sidecar-v{version} but has no hash for {asset}. "
+                "Nothing was installed."
+            )
+        if not hmac.compare_digest(pinned, listed):
+            raise DownloadRefused(
+                f"refused {asset} of sidecar-v{version}: {CHECKSUMS_NAME} says {listed}, "
+                f"but the hash pinned in this package is {pinned}. Nothing was installed."
+            )
+        expected, source = pinned, f"the pinned hash and {CHECKSUMS_NAME}"
+
+    print(f"vouch sidecar: downloading {asset} (sidecar-v{version})", file=sys.stderr)
+    folder = cache_dir(env)
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    final = _cached_path(env, version, os_name)
+    fd, partial = tempfile.mkstemp(prefix=f".{asset}.", suffix=".part", dir=folder)
+    installed = False
+    try:
+        digest = hashlib.sha256()
+        with os.fdopen(fd, "wb") as out:
+
+            def sink(chunk: bytes) -> None:
+                digest.update(chunk)
+                out.write(chunk)
+
+            _fetch(f"{release}/{asset}", _MAX_BINARY_BYTES, sink)
+        got = digest.hexdigest()
+        if not hmac.compare_digest(got, expected):
+            raise DownloadRefused(
+                f"refused {asset} of sidecar-v{version}: its SHA-256 is {got}, "
+                f"but {source} says {expected}. Nothing was installed."
+            )
+        os.chmod(partial, 0o755)
+        os.replace(partial, final)
+        installed = True
+    finally:
+        if not installed:
+            try:
+                os.unlink(partial)
+            except FileNotFoundError:
+                pass
+    print(f"vouch sidecar: SHA-256 matches {source}, installed {final}", file=sys.stderr)
+    return final
+
+
+def _file_sha256(path: str) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _checked_cache(
+    env: Mapping[str, str], system: Optional[str], machine: Optional[str]
+) -> Optional[str]:
+    """The cached binary for this version, when it may be run.
+
+    A cached binary of a pinned version is hashed again and must match the
+    pin; one that does not is deleted. A cached binary of this package's own
+    version with no pin is never run. A cached binary of another version with
+    no pin was checked against ``SHA256SUMS`` when it was downloaded and is
+    used as it is.
+    """
+    try:
+        version = _version(env)
+        tag = platform_tag(system, machine)
+    except DownloadRefused:
+        return None
+    cached = _cached_path(env, version, tag.split("-", 1)[0])
+    if not _executable(cached):
+        return None
+    try:
+        pinned_assets = load_pinned_hashes().get(version)
+    except DownloadRefused:
+        return None
+    if pinned_assets is None:
+        return None if version == SIDECAR_VERSION else cached
+    pinned = pinned_assets.get(asset_name(tag))
+    try:
+        ok = pinned is not None and hmac.compare_digest(_file_sha256(cached), pinned)
+    except OSError:
+        return None
+    if ok:
+        return cached
+    print(
+        f"vouch sidecar: the cached {cached} does not match the hash pinned in this "
+        "package; deleted it",
+        file=sys.stderr,
+    )
+    try:
+        os.unlink(cached)
+    except FileNotFoundError:
+        pass
+    return None
+
+
+def find_binary(
+    environ: Optional[Mapping[str, str]] = None,
+    *,
+    download: bool = False,
+    system: Optional[str] = None,
+    machine: Optional[str] = None,
+) -> str:
     """The path of the Go sidecar binary.
+
+    Args:
+      environ: the environment to read (default ``os.environ``).
+      download: when no binary is found, download the release binary for this
+        platform, unless ``VOUCH_SIDECAR_NO_DOWNLOAD`` is set.
+      system, machine: the platform, for tests (default: this one).
 
     Raises:
       BinaryNotFound: there is none, or ``VOUCH_SIDECAR_BIN`` names a file
         that is not an executable program.
+      DownloadRefused: the download failed or did not match ``SHA256SUMS``.
     """
     env = os.environ if environ is None else environ
     named = env.get(BINARY_ENV, "")
@@ -59,22 +475,27 @@ def find_binary(environ: Optional[Mapping[str, str]] = None) -> str:
         if not _executable(named):
             raise BinaryNotFound(f"{BINARY_ENV} is {named!r}, which is not an executable file")
         return named
-    exe = BINARY_NAME + (".exe" if sys.platform == "win32" else "")
+    os_name = _os_name(system)
+    exe = BINARY_NAME + _exe_suffix(os_name)
     on_path = shutil.which(exe, path=env.get("PATH"))
     if on_path:
         return on_path
     folders = []
+    cached = _checked_cache(env, system, machine)
+    if cached is not None:
+        return cached
     if env.get("GOBIN"):
         folders.append(env["GOBIN"])
     for gopath in (env.get("GOPATH") or "").split(os.pathsep):
         if gopath:
             folders.append(os.path.join(gopath, "bin"))
-    home = env.get("HOME") or os.path.expanduser("~")
-    folders.append(os.path.join(home, "go", "bin"))
+    folders.append(os.path.join(_home(env), "go", "bin"))
     for folder in folders:
         candidate = os.path.join(folder, exe)
         if _executable(candidate):
             return candidate
+    if download and env.get(NO_DOWNLOAD_ENV, "") in ("", "0"):
+        return download_binary(env, system=system, machine=machine)
     raise BinaryNotFound(INSTALL_HELP)
 
 
@@ -83,7 +504,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     there is no binary to run."""
     args = list(sys.argv[1:] if argv is None else argv)
     try:
-        binary = find_binary()
+        binary = find_binary(download=True)
     except BinaryNotFound as e:
         print(f"vouch sidecar: {e}", file=sys.stderr)
         return NOT_FOUND_STATUS

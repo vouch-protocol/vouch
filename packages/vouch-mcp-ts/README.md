@@ -175,6 +175,6 @@ wrapper someone has to remember to apply is a wrapper someone will forget.
 
 - `examples/mcp_server_ts/` in the repository, a working filesystem server.
 - The Python equivalent is `vouch.guard.mcp.FastMCP` in `vouch-protocol[mcp]`.
-- `test-vectors/shield/` is the cross-language contract the rules matcher meets in both implementations.
+- `test-vectors/policy-rules/` is the cross-language contract the rules matcher meets in both implementations.
 
 Apache-2.0.

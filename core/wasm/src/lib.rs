@@ -229,6 +229,7 @@ fn verify_verdict(
         credential_json,
         public_b64,
         None,
+        None,
         now_iso,
         clock_skew_seconds,
         roots,
@@ -240,19 +241,25 @@ fn verify_keys_verdict(
     credential_json: &str,
     public_b64: &str,
     mldsa44_public_b64: Option<String>,
+    slhdsa128_public_b64: Option<String>,
     now_iso: &str,
     clock_skew_seconds: i64,
     roots: Option<&[String]>,
     require_pq: bool,
 ) -> Result<String, JsError> {
-    let opts = delegation::ChainOptions {
-        trusted_roots: roots,
-        require_pq,
-        ..Default::default()
-    };
     let ml = match mldsa44_public_b64 {
         Some(s) => Some(b64d(&s)?),
         None => None,
+    };
+    let slh = match slhdsa128_public_b64 {
+        Some(s) => Some(b64d(&s)?),
+        None => None,
+    };
+    let opts = delegation::ChainOptions {
+        trusted_roots: roots,
+        require_pq,
+        slhdsa128_key: slh.as_deref(),
+        ..Default::default()
     };
     let (r, reason) = credentials::verify_with_keys(
         &parse(credential_json)?,
@@ -320,13 +327,18 @@ pub fn verify_with_roots(
     )
 }
 
-/// The top-level verifier for every proof shape: one eddsa-jcs-2022 proof, a
-/// proof set (Ed25519 and ML-DSA-44) or the earlier composite proof. Pass the
-/// ML-DSA-44 key for the last two (null otherwise); a supplied ML-DSA-44 key
-/// (1312 bytes) means post-quantum is required for this credential, and
-/// `requirePostQuantum` (a real boolean) also requires it of every grant.
+/// The top-level verifier for every proof shape: one eddsa-jcs-2022 proof, or
+/// a proof set (the Ed25519 proof with an ML-DSA-44 proof, an SLH-DSA proof,
+/// or both). The earlier composite proof is refused. Pass the ML-DSA-44 key
+/// (1312 bytes) and, as the last argument, the SLH-DSA-SHA2-128s key (32
+/// bytes) for the proofs the set carries, or null for a key that is not
+/// known. A supplied post-quantum key means that suite's proof is required
+/// for this credential, and a set member with no key is refused.
+/// `requirePostQuantum` (a real boolean) requires a post-quantum proof of
+/// every grant too.
 /// Returns the same verdict as verify; status and replay are the caller's.
 #[wasm_bindgen(js_name = verifyWithKeys)]
+#[allow(clippy::too_many_arguments)]
 pub fn verify_with_keys(
     credential_json: &str,
     ed25519_public_b64: &str,
@@ -335,6 +347,7 @@ pub fn verify_with_keys(
     clock_skew_seconds: JsValue,
     trusted_roots_json: &str,
     require_post_quantum: JsValue,
+    slhdsa128_public_b64: Option<String>,
 ) -> Result<String, JsError> {
     let roots: Vec<String> = serde_json::from_str(trusted_roots_json)
         .map_err(|_| JsError::new("trustedRoots must be a JSON array of strings"))?;
@@ -342,6 +355,7 @@ pub fn verify_with_keys(
         credential_json,
         ed25519_public_b64,
         mldsa44_public_b64,
+        slhdsa128_public_b64,
         now_iso,
         skew_arg(&clock_skew_seconds)?,
         Some(&roots),
@@ -608,18 +622,73 @@ pub fn verify_dual(
     .map_err(jerr)
 }
 
-#[wasm_bindgen(js_name = verifyComposite)]
-pub fn verify_composite(
+/// Verify a proof set with the issuer's keys (base64): the Ed25519 proof and
+/// every post-quantum proof in it must verify. Pass null or undefined for a
+/// post-quantum key that is not known: a proof of that suite then fails the
+/// set.
+#[wasm_bindgen(js_name = verifyProofSet)]
+pub fn verify_proof_set(
     credential_json: &str,
     ed25519_public_b64: &str,
-    mldsa_public_b64: &str,
+    mldsa_public_b64: Option<String>,
+    slhdsa_public_b64: Option<String>,
 ) -> Result<bool, JsError> {
-    hybrid::verify_composite(
+    let ml = mldsa_public_b64.as_deref().map(b64d).transpose()?;
+    let slh = slhdsa_public_b64.as_deref().map(b64d).transpose()?;
+    hybrid::verify_set(
         &parse(credential_json)?,
         &b64d(ed25519_public_b64)?,
-        &b64d(mldsa_public_b64)?,
+        ml.as_deref(),
+        slh.as_deref(),
     )
     .map_err(jerr)
+}
+
+// --------------------------------------------------------------------------
+// Post-quantum: SLH-DSA-SHA2-128s (FIPS 205), the signature of the
+// slhdsa128-jcs-2024 cryptosuite
+// --------------------------------------------------------------------------
+
+/// Generate an SLH-DSA-SHA2-128s key pair. Returns a JSON string
+/// {publicKey, secretKey} (standard base64: 32 and 64 bytes) and
+/// publicKeyMultibase (the Multikey: "u" plus base64url).
+#[wasm_bindgen(js_name = slhdsa128Generate)]
+pub fn slhdsa128_generate() -> Result<String, JsError> {
+    vouch_core::slh::generate_json(&json!({}))
+        .map(|v| v.to_string())
+        .map_err(jerr)
+}
+
+/// The public key of a saved SLH-DSA-SHA2-128s secret key: {"secretKey"}
+/// (base64, 64 bytes) to a JSON string {publicKey, publicKeyMultibase}. A
+/// secret key that does not hold its own public key is refused.
+#[wasm_bindgen(js_name = slhdsa128PublicKey)]
+pub fn slhdsa128_public_key(request_json: &str) -> Result<String, JsError> {
+    vouch_core::slh::public_key_json(&parse(request_json)?)
+        .map(|v| v.to_string())
+        .map_err(jerr)
+}
+
+/// Sign a message with SLH-DSA-SHA2-128s: {"secretKey" (base64, 64 bytes),
+/// "message" (base64)} to a JSON string {signature} (base64, 7856 bytes).
+/// Signing is hedged, so two signatures over one message differ.
+#[wasm_bindgen(js_name = slhdsa128Sign)]
+pub fn slhdsa128_sign(request_json: &str) -> Result<String, JsError> {
+    // The core wipes its copies of the secret key (the JavaScript string
+    // itself is the caller's).
+    vouch_core::slh::sign_json_text(request_json.to_string())
+        .map(|v| v.to_string())
+        .map_err(jerr)
+}
+
+/// Verify an SLH-DSA-SHA2-128s signature: {"publicKey" (base64, 32 bytes) or
+/// "publicKeyMultibase", "message", "signature" (base64)} to a JSON string
+/// {valid}. A key or a signature of the wrong length is not valid.
+#[wasm_bindgen(js_name = slhdsa128Verify)]
+pub fn slhdsa128_verify(request_json: &str) -> Result<String, JsError> {
+    vouch_core::slh::verify_json(&parse(request_json)?)
+        .map(|v| v.to_string())
+        .map_err(jerr)
 }
 
 // --------------------------------------------------------------------------
@@ -934,6 +1003,59 @@ pub fn version() -> String {
 // Robotics (Phase 5). Keys as base64; everything else as JSON strings, over the
 // shared core facades, so the browser gets the same robotics surface.
 // --------------------------------------------------------------------------
+
+/// The status list rules for a host that fetches and caches lists itself
+/// (see `vouch_core::status_list::rules_json`): `{op: "keysNeeded" |
+/// "validate" | "bit" | "decode", ...}` to that rule's JSON answer.
+#[wasm_bindgen(js_name = statusListRules)]
+pub fn status_list_rules(request_json: &str) -> Result<String, JsError> {
+    let request = parse(request_json)?;
+    vouch_core::status_list::rules_json(&request)
+        .map(|v| v.to_string())
+        .map_err(jerr)
+}
+
+/// Every robotics facade through one entry point (see
+/// `vouch_core::robotics_call`): the facade's name and a JSON request with its
+/// arguments in camelCase (bytes as standard base64, JSON arguments as JSON
+/// values, an optional `now`; the JavaScript clock otherwise). Answers in JSON.
+#[wasm_bindgen(js_name = roboticsCall)]
+pub fn robotics_call(name: &str, request_json: &str) -> Result<String, JsError> {
+    vouch_core::robotics_call::call(name, request_json, &host_now_iso()).map_err(jerr)
+}
+
+/// [`robotics_call`] with the host's limits for the log and history facades
+/// (from the operator's policy; 0 keeps the default of 64 MiB and 1,000,000
+/// items). WASM memory is at most 4 GiB, so the ceiling here is 256 MiB and
+/// 5,000,000 items, below the native 1 GiB and 50,000,000; above it the call
+/// is refused and says so. A longer log is checked in segments.
+#[wasm_bindgen(js_name = roboticsCallLimited)]
+pub fn robotics_call_limited(
+    name: &str,
+    request_json: &str,
+    max_input_bytes: f64,
+    max_items: f64,
+) -> Result<String, JsError> {
+    let whole = |v: f64, k: &str| -> Result<u64, JsError> {
+        if v.is_finite() && v >= 0.0 && v.fract() == 0.0 && v <= 9_007_199_254_740_991.0 {
+            Ok(v as u64)
+        } else {
+            Err(JsError::new(&format!("{k} must be a whole number from 0")))
+        }
+    };
+    let defaults = vouch_core::robotics_json::LogLimits::DEFAULT;
+    let bytes = match whole(max_input_bytes, "maxInputBytes")? {
+        0 => defaults.max_bytes as u64,
+        n => n,
+    };
+    let items = match whole(max_items, "maxItems")? {
+        0 => defaults.max_items as u64,
+        n => n,
+    };
+    let limits = vouch_core::robotics_json::LogLimits::new_wasm(bytes, items).map_err(jerr)?;
+    vouch_core::robotics_call::call_limited(name, request_json, &host_now_iso(), limits)
+        .map_err(jerr)
+}
 
 #[wasm_bindgen(js_name = roboticsMintIdentity)]
 pub fn robotics_mint_identity(robot_seed_b64: &str, params_json: &str) -> Result<String, JsError> {
@@ -2787,11 +2909,431 @@ pub fn issue_credential(request_json: &str) -> Result<String, JsError> {
         .map_err(jerr)
 }
 
-/// The trusted roots a verifier uses when the caller names none:
-/// {"env", "saved"} (text or null) to a JSON string {"roots"}.
-#[wasm_bindgen(js_name = defaultTrustedRoots)]
-pub fn default_trusted_roots(request_json: &str) -> Result<String, JsError> {
-    vouch_core::trusted_roots::default_roots_json(&parse(request_json)?)
+// --------------------------------------------------------------------------
+// Rule entry points the TypeScript SDK calls (the SDK keeps only fetching,
+// stores and keys; every rule is here).
+// --------------------------------------------------------------------------
+
+fn json_call(
+    request_json: &str,
+    f: fn(&Value) -> vouch_core::error::Result<Value>,
+) -> Result<String, JsError> {
+    f(&parse(request_json)?)
         .map(|v| v.to_string())
         .map_err(jerr)
+}
+
+/// A credential's shape, dates and proof fields, no signature checked:
+/// {"credential", "now", "clockSkewSeconds", "expectedResource"} to
+/// {"problem"} (null when nothing is wrong).
+#[wasm_bindgen(js_name = checkStructureOnly)]
+pub fn check_structure_only(request_json: &str) -> Result<String, JsError> {
+    json_call(request_json, vouch_core::decision::structure_only_json)
+}
+
+/// Only the embedded delegation chain (a decision request) to {"reason"}.
+#[wasm_bindgen(js_name = verifyDelegationChainRequest)]
+pub fn verify_delegation_chain_request(request_json: &str) -> Result<String, JsError> {
+    vouch_core::decision::delegation_chain_json_with_clock(&parse(request_json)?, log_clock())
+        .map(|v| v.to_string())
+        .map_err(jerr)
+}
+
+/// A trusted root as a DID: {"root"} to {"did"}; throws when it is neither
+/// a DID nor a domain name.
+#[wasm_bindgen(js_name = normalizeTrustedRoot)]
+pub fn normalize_trusted_root(request_json: &str) -> Result<String, JsError> {
+    json_call(request_json, vouch_core::decision::normalize_root_json)
+}
+
+/// The guard's session check (see vouch_core::session_voucher).
+#[wasm_bindgen(js_name = guardSessionRefusal)]
+pub fn guard_session_refusal(request_json: &str) -> Result<String, JsError> {
+    json_call(
+        request_json,
+        vouch_core::session_voucher::session_refusal_json,
+    )
+}
+
+/// The guard's authority check, after the host asked its authority source.
+#[wasm_bindgen(js_name = guardAuthorityRefusal)]
+pub fn guard_authority_refusal(request_json: &str) -> Result<String, JsError> {
+    json_call(
+        request_json,
+        vouch_core::session_voucher::authority_refusal_json,
+    )
+}
+
+/// Verify a SessionVoucher (one validator, or M of N): {"ok", "reason"}.
+#[wasm_bindgen(js_name = verifySessionVoucher)]
+pub fn verify_session_voucher(request_json: &str) -> Result<String, JsError> {
+    json_call(
+        request_json,
+        vouch_core::session_voucher::verify_session_voucher_json,
+    )
+}
+
+/// A SessionVoucher's decayed trust at a moment, against a threshold.
+#[wasm_bindgen(js_name = evaluateTrust)]
+pub fn evaluate_trust(request_json: &str) -> Result<String, JsError> {
+    json_call(
+        request_json,
+        vouch_core::session_voucher::evaluate_trust_json,
+    )
+}
+
+/// Authority Freshness with the caller's own consequence -> rule map:
+/// {"tier", "voucherEpoch", "lastSeenEpoch", "currentStatus",
+/// "liveCosignOk", "policy": {tier: {enforceEpoch, requireLiveCosign}}} to
+/// {allow, tier, reason}.
+#[wasm_bindgen(js_name = evaluateAuthorityFreshnessPolicy)]
+pub fn evaluate_authority_freshness_policy(request_json: &str) -> Result<String, JsError> {
+    let req = parse(request_json)?;
+    let epoch = |name: &str| -> Result<Option<i64>, JsError> {
+        match req.get(name).filter(|v| !v.is_null()) {
+            None => Ok(None),
+            Some(v) => v
+                .as_i64()
+                .filter(|e| (0..=authority_state::MAX_AUTHORITY_EPOCH).contains(e))
+                .map(Some)
+                .ok_or_else(|| {
+                    JsError::new(&format!("{name} must be a whole number from 0 to 2^53-1"))
+                }),
+        }
+    };
+    let mut policy = std::collections::BTreeMap::new();
+    if let Some(map) = req.get("policy").and_then(Value::as_object) {
+        for (tier, rule) in map {
+            let flag = |k: &str| rule.get(k).and_then(Value::as_bool).unwrap_or(false);
+            policy.insert(
+                tier.clone(),
+                authority_state::FreshnessRule {
+                    enforce_epoch: flag("enforceEpoch"),
+                    require_live_cosign: flag("requireLiveCosign"),
+                },
+            );
+        }
+    }
+    let verdict = authority_state::evaluate_authority_freshness_with(
+        req.get("tier").and_then(Value::as_str).unwrap_or(""),
+        epoch("voucherEpoch")?,
+        epoch("lastSeenEpoch")?,
+        req.get("currentStatus").and_then(Value::as_str),
+        req.get("liveCosignOk").and_then(Value::as_bool),
+        &policy,
+    )
+    .map_err(jerr)?;
+    Ok(
+        json!({ "allow": verdict.allow, "tier": verdict.tier, "reason": verdict.reason })
+            .to_string(),
+    )
+}
+
+/// The index of the first equivocation proof in `proofsJson` that holds for
+/// `did` under `publicKey` (a did:key DID or the raw key in base64), or -1.
+#[wasm_bindgen(js_name = equivocationProofAppliesTo)]
+pub fn equivocation_proof_applies_to(
+    proofs_json: &str,
+    did: &str,
+    public_key: &str,
+) -> Result<i32, JsError> {
+    let proofs = parse(proofs_json)?;
+    let items: Vec<Value> = match proofs {
+        Value::Array(a) => a,
+        other => vec![other],
+    };
+    let key = lineage::public_key_from_text(public_key).unwrap_or_default();
+    let found = lineage::proof_applies_to(&items, did, &key);
+    Ok(found
+        .and_then(|p| items.iter().position(|q| std::ptr::eq(q, p)))
+        .map_or(-1, |i| i as i32))
+}
+
+/// Why a heartbeat's predecessor field is malformed, or null.
+#[wasm_bindgen(js_name = lineagePredecessorProblem)]
+pub fn lineage_predecessor_problem(value_json: &str) -> Result<Option<String>, JsError> {
+    Ok(lineage::predecessor_problem(&parse(value_json)?))
+}
+
+/// The predecessor's key ("genesis" or "session:<id>").
+#[wasm_bindgen(js_name = lineagePredecessorKey)]
+pub fn lineage_predecessor_key(value_json: &str) -> Result<String, JsError> {
+    Ok(lineage::predecessor_key(&parse(value_json)?))
+}
+
+/// Why a heartbeat request is malformed, or null.
+#[wasm_bindgen(js_name = heartbeatRequestProblem)]
+pub fn heartbeat_request_problem(value_json: &str) -> Result<Option<String>, JsError> {
+    Ok(lineage::heartbeat_request_problem(&parse(value_json)?))
+}
+
+/// Throws when the text is not JSON or names a key twice in one object
+/// (readers resolve that differently, so every reader must see the same
+/// object). Keys are compared after unescaping, as the reference compares
+/// them.
+#[wasm_bindgen(js_name = checkJsonNoDuplicates)]
+pub fn check_json_no_duplicates(text: &str) -> Result<(), JsError> {
+    authority_state::parse_json_no_duplicates(text)
+        .map(|_| ())
+        .map_err(jerr)
+}
+
+/// True when the text is a DID as heartbeats and their proofs require.
+#[wasm_bindgen(js_name = lineageIsDidSyntax)]
+pub fn lineage_is_did_syntax(s: &str) -> bool {
+    lineage::is_did_syntax(s)
+}
+
+/// True when the JSON value is a canary value (u + 43 base64url characters
+/// of a 32-byte value, unused bits zero).
+#[wasm_bindgen(js_name = lineageIsCanaryValue)]
+pub fn lineage_is_canary_value(value_json: &str) -> Result<bool, JsError> {
+    Ok(lineage::is_canary_value(&parse(value_json)?))
+}
+
+/// The delegation links for signing an intent under a parent grant or grant
+/// chain: {"parentCredential", "intent", "signerDid"} to the links; throws
+/// with the reference's refusal.
+#[wasm_bindgen(js_name = delegationLinks)]
+pub fn delegation_links(request_json: &str) -> Result<String, JsError> {
+    json_call(request_json, vouch_core::issuance::delegation_links_json)
+}
+
+/// The grant chain rules (see vouch_core::grant_chain::rules_json):
+/// {"fn", ...arguments} to {"ok"} or {"error", "kind"}.
+#[wasm_bindgen(js_name = grantChainRules)]
+pub fn grant_chain_rules(request_json: &str) -> Result<String, JsError> {
+    json_call(request_json, vouch_core::grant_chain::rules_json)
+}
+
+/// The capability rules a binding's own walks use (see
+/// vouch_core::attenuation::rules_json): {"fn", ...arguments} to {"ok"}.
+#[wasm_bindgen(js_name = attenuationRules)]
+pub fn attenuation_rules(request_json: &str) -> Result<String, JsError> {
+    json_call(request_json, vouch_core::attenuation::rules_json)
+}
+
+// --------------------------------------------------------------------------
+// Fleet chains, trusted root keys and root-identity recovery (the functions
+// the C ABI and UniFFI export under the same names)
+// --------------------------------------------------------------------------
+
+fn text_list(json_text: &str, what: &str) -> Result<Vec<String>, JsError> {
+    serde_json::from_str(json_text)
+        .map_err(|_| JsError::new(&format!("{what} must be a JSON array of strings")))
+}
+
+fn key_map(
+    json_text: &str,
+    what: &str,
+) -> Result<std::collections::BTreeMap<String, Vec<u8>>, JsError> {
+    let given: std::collections::BTreeMap<String, String> = serde_json::from_str(json_text)
+        .map_err(|_| {
+            JsError::new(&format!(
+                "{what} must be a JSON object of DID to base64 key"
+            ))
+        })?;
+    let mut out = std::collections::BTreeMap::new();
+    for (did, key) in given {
+        out.insert(did, b64d(&key)?);
+    }
+    Ok(out)
+}
+
+/// verify the way a fleet verifier checks each presented credential:
+/// `rootKeysJson` is {root DID: base64 Ed25519 key}. Its DIDs are the trusted
+/// starting points an embedded delegation chain must begin from, and its keys
+/// resolve chain grants whose issuer is not a did:key. Returns the same
+/// verdict as verify; status and replay are the caller's.
+#[wasm_bindgen(js_name = verifyWithRootKeys)]
+pub fn verify_with_root_keys(
+    credential_json: &str,
+    public_b64: &str,
+    now_iso: &str,
+    clock_skew_seconds: JsValue,
+    root_keys_json: &str,
+) -> Result<String, JsError> {
+    let grant_keys = key_map(root_keys_json, "rootKeys")?;
+    let roots: Vec<String> = grant_keys.keys().cloned().collect();
+    let opts = delegation::ChainOptions {
+        trusted_roots: Some(&roots),
+        grant_keys: Some(&grant_keys),
+        ..Default::default()
+    };
+    let (r, reason) = credentials::verify_with_keys(
+        &parse(credential_json)?,
+        &b64d(public_b64)?,
+        None,
+        now_iso,
+        skew_arg(&clock_skew_seconds)?,
+        &opts,
+    )
+    .map_err(jerr)?;
+    Ok(json!({
+        "proofValid": r.proof_valid,
+        "timeValid": r.time_valid,
+        "chainValid": r.chain_valid,
+        "valid": r.is_valid(),
+        "chainReason": reason,
+    })
+    .to_string())
+}
+
+/// Why a presented chain (a JSON array of credential texts, root grant first)
+/// is not bound credential to credential: "null", or {index, code, reason}.
+#[wasm_bindgen(js_name = presentedChainProblem)]
+pub fn presented_chain_problem(credentials_json: &str) -> Result<String, JsError> {
+    let parsed: Vec<Value> = text_list(credentials_json, "credentials")?
+        .iter()
+        .map(|c| serde_json::from_str(c).unwrap_or(Value::Null))
+        .collect();
+    Ok(
+        match vouch_core::grant_chain::presented_chain_problem(&parsed) {
+            None => "null".into(),
+            Some((index, code)) => json!({
+                "index": index,
+                "code": code,
+                "reason": format!("credential {index}: {code}"),
+            })
+            .to_string(),
+        },
+    )
+}
+
+/// The identifiers the fleet revocation check asks about, as a JSON array.
+#[wasm_bindgen(js_name = fleetRevocationCandidates)]
+pub fn fleet_revocation_candidates(credentials_json: &str) -> Result<String, JsError> {
+    let parsed: Vec<Value> = text_list(credentials_json, "credentials")?
+        .iter()
+        .map(|c| serde_json::from_str(c).unwrap_or(Value::Null))
+        .collect();
+    Ok(json!(vouch_core::fleet::revocation_candidates(&parsed)).to_string())
+}
+
+/// Verify a fleet chain (credential texts, root grant first, leaf last).
+/// `trustedRootsJson` is {root DID: base64 Ed25519 key}; `optionsJson` is
+/// {"nowIso" (required), "clockSkewSeconds", "revoked", "requireAction",
+/// "requireTarget", "requireResource", "checkStatus", "statusLists"}.
+/// Returns {"ok", "reason", "leaf", "rootDid"}.
+#[wasm_bindgen(js_name = verifyDelegatedChain)]
+pub fn verify_delegated_chain(
+    credentials_json: &str,
+    trusted_roots_json: &str,
+    options_json: &str,
+) -> Result<String, JsError> {
+    let creds = text_list(credentials_json, "credentials")?;
+    let roots = key_map(trusted_roots_json, "trustedRoots")?;
+    let opts: Value = parse(options_json)?;
+    let opts = opts
+        .as_object()
+        .ok_or_else(|| JsError::new("options must be a JSON object"))?;
+    let text = |k: &str| -> Result<Option<String>, JsError> {
+        match opts.get(k) {
+            None => Ok(None),
+            Some(Value::String(s)) => Ok(Some(s.clone())),
+            Some(_) => Err(JsError::new(&format!("options.{k} must be a string"))),
+        }
+    };
+    let now = text("nowIso")?.ok_or_else(|| JsError::new("options.nowIso is required"))?;
+    let skew = match opts.get("clockSkewSeconds") {
+        None => 30,
+        Some(v) => v
+            .as_i64()
+            .ok_or_else(|| JsError::new("options.clockSkewSeconds must be an integer"))?,
+    };
+    vouch_core::time::check_clock_skew(skew).map_err(jerr)?;
+    vouch_core::time::parse_protocol_time_ns(&now).map_err(jerr)?;
+    let revoked: Vec<String> = match opts.get("revoked") {
+        None => Vec::new(),
+        Some(v) => serde_json::from_value(v.clone())
+            .map_err(|_| JsError::new("options.revoked must be a list of strings"))?,
+    };
+    let check_status = match opts.get("checkStatus") {
+        None => true,
+        Some(v) => v
+            .as_bool()
+            .ok_or_else(|| JsError::new("options.checkStatus must be true or false"))?,
+    };
+    let lists = match opts.get("statusLists") {
+        None => None,
+        Some(Value::Object(m)) => Some(m),
+        Some(_) => return Err(JsError::new("options.statusLists must be a JSON object")),
+    };
+    let (action, target, resource) = (
+        text("requireAction")?,
+        text("requireTarget")?,
+        text("requireResource")?,
+    );
+    let parsed: Vec<Value> = creds
+        .iter()
+        .map(|c| serde_json::from_str(c).unwrap_or(Value::Null))
+        .collect();
+    let r = vouch_core::fleet::verify_delegated_chain(
+        &parsed,
+        &vouch_core::fleet::FleetOptions {
+            trusted_roots: &roots,
+            revoked: &revoked,
+            now_iso: &now,
+            clock_skew_seconds: skew,
+            require_action: action.as_deref(),
+            require_target: target.as_deref(),
+            require_resource: resource.as_deref(),
+            check_status,
+            status_lists: lists,
+        },
+    );
+    Ok(r.to_json().to_string())
+}
+
+fn split_args(threshold: u32, shares: u32) -> Result<(u16, u16), JsError> {
+    if !(2..=255).contains(&threshold) || shares < threshold || shares > 255 {
+        return Err(JsError::new("require 2 <= threshold <= shares <= 255"));
+    }
+    Ok((threshold as u16, shares as u16))
+}
+
+/// Shamir-split a secret (base64) into shares: a JSON array of share texts.
+#[wasm_bindgen(js_name = recoverySplitSecret)]
+pub fn recovery_split_secret(
+    secret_b64: &str,
+    threshold: u32,
+    shares: u32,
+) -> Result<String, JsError> {
+    let (t, n) = split_args(threshold, shares)?;
+    vouch_core::recovery_json::split_secret(secret_b64, t, n).map_err(jerr)
+}
+
+/// Combine recovery shares (a JSON array) back into the secret (base64).
+#[wasm_bindgen(js_name = recoveryCombineShares)]
+pub fn recovery_combine_shares(shares_json: &str) -> Result<String, JsError> {
+    vouch_core::recovery_json::combine_shares(shares_json).map_err(jerr)
+}
+
+/// Split an Ed25519 identity seed (base64) into recovery shares.
+#[wasm_bindgen(js_name = recoverySplitIdentity)]
+pub fn recovery_split_identity(
+    seed_b64: &str,
+    threshold: u32,
+    shares: u32,
+) -> Result<String, JsError> {
+    let (t, n) = split_args(threshold, shares)?;
+    vouch_core::recovery_json::split_identity(seed_b64, t, n).map_err(jerr)
+}
+
+/// Split a whole identity ({"did"?, "seed", "keys"?}) into recovery shares.
+#[wasm_bindgen(js_name = recoverySplitIdentityKeys)]
+pub fn recovery_split_identity_keys(
+    identity_json: &str,
+    threshold: u32,
+    shares: u32,
+) -> Result<String, JsError> {
+    let (t, n) = split_args(threshold, shares)?;
+    vouch_core::recovery_json::split_identity_keys(identity_json, t, n).map_err(jerr)
+}
+
+/// Recover an identity from recovery shares (a JSON array); an empty did uses
+/// the DID the shares carry. Returns {did, seed, public_key, keys}.
+#[wasm_bindgen(js_name = recoveryRecoverIdentity)]
+pub fn recovery_recover_identity(shares_json: &str, did: &str) -> Result<String, JsError> {
+    vouch_core::recovery_json::recover_identity(shares_json, did).map_err(jerr)
 }

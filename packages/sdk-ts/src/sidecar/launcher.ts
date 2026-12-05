@@ -1,25 +1,77 @@
 /**
- * Finding and running the Go sidecar binary (`vouch-sidecar`).
+ * Finding, downloading and running the Go sidecar binary (`vouch-sidecar`).
  *
- * Where it looks, in order: VOUCH_SIDECAR_BIN (the path to the binary),
- * `vouch-sidecar` on the PATH, then where `go install` puts it ($GOBIN,
- * $GOPATH/bin, ~/go/bin). There is no download: when none is found the
- * command says how to get one and exits with status 127.
+ * Where it looks, in order:
+ *
+ * 1. VOUCH_SIDECAR_BIN, the path to the binary;
+ * 2. `vouch-sidecar` on the PATH;
+ * 3. the download cache, ~/.vouch/bin;
+ * 4. $GOBIN, $GOPATH/bin and ~/go/bin (a binary built from source).
+ *
+ * When none is found, the `vouch-sidecar-ts` command downloads the ready-made
+ * binary for this platform from the sidecar's GitHub release (tag
+ * `sidecar-v<version>`). The release carries a SHA256SUMS file, and this
+ * package carries its own copy of the hashes for the sidecar version it pins
+ * (sidecar-hashes.json, filled in when that release is cut). For a pinned
+ * version the binary must match the pinned hash and SHA256SUMS must say the
+ * same. The version this package names (SIDECAR_VERSION) is never downloaded
+ * without a pinned hash. Any other version, chosen with VOUCH_SIDECAR_VERSION
+ * and not pinned here, must match SHA256SUMS, and a warning says the pin is
+ * not there. A binary that fails the check is deleted and never run. A cached
+ * binary of a pinned version is hashed again before it is used; one that does
+ * not match the pin is deleted. Set
+ * VOUCH_SIDECAR_NO_DOWNLOAD=1 to turn the download off; the command then says
+ * how to get a binary and exits with status 127.
+ *
+ * `findSidecarBinary` never downloads. Only `findOrDownloadSidecarBinary`
+ * (what the command uses) and `downloadSidecarBinary` do.
  */
 
 import { spawn } from 'child_process';
+import { createHash, randomBytes, timingSafeEqual } from 'crypto';
 import * as fs from 'fs';
+import * as http from 'http';
+import * as https from 'https';
+import * as net from 'net';
 import * as os from 'os';
 import * as path from 'path';
 
+import pinnedHashesFile from './sidecar-hashes.json';
+
 export const BINARY_ENV = 'VOUCH_SIDECAR_BIN';
+export const BINARY_NAME = 'vouch-sidecar';
 export const NOT_FOUND_STATUS = 127;
+
+/** The sidecar release this package downloads (the `sidecar-v<version>` tag). */
+export const SIDECAR_VERSION = '0.5.0';
+/** Download a different sidecar release. */
+export const VERSION_ENV = 'VOUCH_SIDECAR_VERSION';
+/** Where the releases are, for a mirror: https only (plain http only on this machine). */
+export const RELEASES_ENV = 'VOUCH_SIDECAR_RELEASES';
+/** Set to 1 to never download. */
+export const NO_DOWNLOAD_ENV = 'VOUCH_SIDECAR_NO_DOWNLOAD';
+export const RELEASES_URL = 'https://github.com/vouch-protocol/vouch/releases/download';
+export const CHECKSUMS_NAME = 'SHA256SUMS';
+
+/** The platforms the release builds a binary for, as `<os>-<cpu>`. */
+export const PLATFORMS = ['linux-amd64', 'linux-arm64', 'darwin-amd64', 'darwin-arm64', 'windows-amd64'];
+
+const MAX_BINARY_BYTES = 256 * 1024 * 1024;
+const MAX_CHECKSUMS_BYTES = 64 * 1024;
+const MAX_REDIRECTS = 5;
+const TIMEOUT_MS = 60_000;
+const VERSION_RE = /^[0-9]+\.[0-9]+\.[0-9]+$/;
+const SUM_LINE_RE = /^([0-9a-fA-F]{64}) [ *](\S+)$/;
+const DIGEST_RE = /^[0-9a-f]{64}$/;
 
 export const INSTALL_HELP =
   'vouch-sidecar-ts runs the Go sidecar binary (vouch-sidecar), and none was found.\n' +
   'Get it one of these ways:\n' +
-  '  go install github.com/vouch-protocol/vouch/go-sidecar/cmd/vouch-sidecar@latest\n' +
+  '  download the binary for your platform from a sidecar-v* release at\n' +
+  '    https://github.com/vouch-protocol/vouch/releases (check it against SHA256SUMS)\n' +
   '  docker run ghcr.io/vouch-protocol/sidecar:latest   (the container image)\n' +
+  '  build it from source: bash go-sidecar/build-native.sh, then\n' +
+  '    go build ./cmd/vouch-sidecar in go-sidecar (needs Rust, Go and a C compiler)\n' +
   `Or set ${BINARY_ENV} to the path of a vouch-sidecar binary you already have.`;
 
 export class BinaryNotFoundError extends Error {
@@ -28,6 +80,34 @@ export class BinaryNotFoundError extends Error {
     this.name = 'BinaryNotFoundError';
   }
 }
+
+/** The sidecar binary could not be downloaded, or the download failed its
+ * SHA-256 check. Nothing was installed. */
+export class DownloadRefusedError extends BinaryNotFoundError {
+  constructor(message: string) {
+    super(message);
+    this.name = 'DownloadRefusedError';
+  }
+}
+
+/** Pinned hashes: {version: {asset: sha256}}. */
+export type PinnedHashes = Record<string, Record<string, string>>;
+
+export interface PlatformOptions {
+  /** A `process.platform` value (default: this one). */
+  platform?: string;
+  /** A `process.arch` value (default: this one). */
+  arch?: string;
+}
+
+export interface FindOptions extends PlatformOptions {
+  /** The pinned hashes to hold the release to (default: the ones shipped in this package). */
+  pinnedHashes?: unknown;
+  /** Where progress lines go (default: standard error). */
+  log?: (line: string) => void;
+}
+
+export type DownloadOptions = FindOptions;
 
 function executable(file: string): boolean {
   try {
@@ -39,8 +119,372 @@ function executable(file: string): boolean {
   }
 }
 
-/** The path of the Go sidecar binary; throws BinaryNotFoundError when there is none. */
-export function findSidecarBinary(env: NodeJS.ProcessEnv = process.env): string {
+function osName(platform?: string): string {
+  const name = platform ?? process.platform;
+  return name === 'win32' ? 'windows' : name;
+}
+
+function exeSuffix(osTag: string): string {
+  return osTag === 'windows' ? '.exe' : '';
+}
+
+function home(env: NodeJS.ProcessEnv): string {
+  return env.HOME || os.homedir();
+}
+
+/** This platform as the release names it, for example `linux-amd64`. */
+export function platformTag(opts: PlatformOptions = {}): string {
+  const osTag = osName(opts.platform);
+  const raw = (opts.arch ?? process.arch).toLowerCase();
+  const cpu = ({ x64: 'amd64', x86_64: 'amd64', aarch64: 'arm64' } as Record<string, string>)[raw] ?? raw;
+  const tag = `${osTag}-${cpu}`;
+  if (!PLATFORMS.includes(tag)) {
+    throw new DownloadRefusedError(`there is no ready-made vouch-sidecar binary for ${tag}.\n${INSTALL_HELP}`);
+  }
+  return tag;
+}
+
+/** The release asset for a platform tag, for example `vouch-sidecar-linux-amd64`. */
+export function assetName(tag: string): string {
+  return `${BINARY_NAME}-${tag}${exeSuffix(tag.split('-')[0])}`;
+}
+
+/** Where downloaded binaries are kept: ~/.vouch/bin. */
+export function cacheDir(env: NodeJS.ProcessEnv = process.env): string {
+  return path.join(home(env), '.vouch', 'bin');
+}
+
+function sidecarVersion(env: NodeJS.ProcessEnv): string {
+  let v = env[VERSION_ENV] || SIDECAR_VERSION;
+  if (v.startsWith('v')) v = v.slice(1);
+  if (!VERSION_RE.test(v)) {
+    throw new DownloadRefusedError(`${VERSION_ENV} is ${JSON.stringify(v)}, which is not a version like 1.2.3`);
+  }
+  return v;
+}
+
+function cachedPath(env: NodeJS.ProcessEnv, v: string, osTag: string): string {
+  return path.join(cacheDir(env), `${BINARY_NAME}-${v}${exeSuffix(osTag)}`);
+}
+
+function loopback(host: string): boolean {
+  const bare = host.replace(/^\[|\]$/g, '');
+  if (bare === 'localhost') return true;
+  if (net.isIPv4(bare)) return bare.split('.')[0] === '127';
+  if (net.isIPv6(bare)) return bare === '::1' || /^(0{1,4}:){7}0{0,3}1$/.test(bare);
+  return false;
+}
+
+/** https anywhere, plain http only to this machine. */
+function allowed(url: string): boolean {
+  let parts: URL;
+  try {
+    parts = new URL(url);
+  } catch {
+    return false;
+  }
+  if (!parts.hostname) return false;
+  return parts.protocol === 'https:' || (parts.protocol === 'http:' && loopback(parts.hostname));
+}
+
+function releasesUrl(env: NodeJS.ProcessEnv): string {
+  const base = (env[RELEASES_ENV] || RELEASES_URL).replace(/\/+$/, '');
+  if (!allowed(base)) {
+    throw new DownloadRefusedError(
+      `${RELEASES_ENV} is ${JSON.stringify(base)}: binaries are downloaded over https only ` +
+        '(plain http only from this machine)'
+    );
+  }
+  return base;
+}
+
+/** Fetch url into sink, refusing more than limit bytes, any answer but 200 and
+ * a redirect to anything but https. */
+function fetchInto(url: string, limit: number, sink: (chunk: Buffer) => void, hops = 0): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (!allowed(url)) {
+      reject(new DownloadRefusedError(`${url} is not https`));
+      return;
+    }
+    const get = url.startsWith('https:') ? https.get : http.get;
+    const request = get(url, { timeout: TIMEOUT_MS, headers: { 'User-Agent': 'vouch-sidecar-ts' } }, (response) => {
+      const status = response.statusCode ?? 0;
+      if (status >= 300 && status < 400 && response.headers.location) {
+        response.resume();
+        if (hops >= MAX_REDIRECTS) {
+          reject(new DownloadRefusedError(`${url} redirected too many times`));
+          return;
+        }
+        const next = new URL(response.headers.location, url).toString();
+        if (!allowed(next)) {
+          reject(new DownloadRefusedError(`${url} redirected to ${next}, which is not https`));
+          return;
+        }
+        fetchInto(next, limit, sink, hops + 1).then(resolve, reject);
+        return;
+      }
+      if (status !== 200) {
+        response.resume();
+        reject(new DownloadRefusedError(`${url} could not be downloaded (HTTP ${status})`));
+        return;
+      }
+      let total = 0;
+      let done = false;
+      const fail = (error: Error) => {
+        if (done) return;
+        done = true;
+        response.destroy();
+        reject(error);
+      };
+      response.on('data', (chunk: Buffer) => {
+        if (done) return;
+        total += chunk.length;
+        if (total > limit) {
+          fail(new DownloadRefusedError(`${url} is larger than ${limit} bytes`));
+          return;
+        }
+        try {
+          sink(chunk);
+        } catch (error) {
+          fail(error instanceof Error ? error : new Error(String(error)));
+        }
+      });
+      response.on('end', () => {
+        if (done) return;
+        if (!response.complete) {
+          fail(new DownloadRefusedError(`${url} could not be downloaded: the connection was cut`));
+          return;
+        }
+        done = true;
+        resolve();
+      });
+      response.on('error', (error) => fail(new DownloadRefusedError(`${url} could not be downloaded: ${error.message}`)));
+      response.on('aborted', () => fail(new DownloadRefusedError(`${url} could not be downloaded: the connection was cut`)));
+    });
+    request.on('timeout', () => request.destroy(new Error('timed out')));
+    request.on('error', (error) => reject(new DownloadRefusedError(`${url} could not be downloaded: ${error.message}`)));
+  });
+}
+
+/** SHA256SUMS (the `sha256sum` output format) as {file name: hex digest}. */
+export function parseChecksums(text: string): Record<string, string> {
+  const sums: Record<string, string> = Object.create(null);
+  text.split(/\r?\n/).forEach((line, index) => {
+    if (!line.trim()) return;
+    const match = SUM_LINE_RE.exec(line);
+    if (!match) {
+      throw new DownloadRefusedError(`${CHECKSUMS_NAME} line ${index + 1} is not '<sha256>  <file>'`);
+    }
+    const [, digest, name] = match;
+    if (name in sums) throw new DownloadRefusedError(`${CHECKSUMS_NAME} lists ${name} more than once`);
+    sums[name] = digest.toLowerCase();
+  });
+  return sums;
+}
+
+/** Check the pinned hashes are {version: {asset: sha256}}; anything else refuses every download. */
+export function checkPinnedHashes(data: unknown): PinnedHashes {
+  const bad = (why: string) => new DownloadRefusedError(`the pinned sidecar hashes ${why}`);
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) throw bad('are not a JSON object');
+  const pins: PinnedHashes = Object.create(null);
+  for (const [v, assets] of Object.entries(data as Record<string, unknown>)) {
+    if (!VERSION_RE.test(v) || typeof assets !== 'object' || assets === null || Array.isArray(assets)) {
+      throw bad(`have a bad entry ${JSON.stringify(v)}`);
+    }
+    const entry: Record<string, string> = Object.create(null);
+    for (const [name, digest] of Object.entries(assets as Record<string, unknown>)) {
+      if (typeof digest !== 'string' || !DIGEST_RE.test(digest)) throw bad(`have a bad hash for ${v} ${name}`);
+      entry[name] = digest;
+    }
+    pins[v] = entry;
+  }
+  return pins;
+}
+
+/** The pinned hashes shipped in this package. */
+export function loadPinnedHashes(): PinnedHashes {
+  return checkPinnedHashes(pinnedHashesFile as unknown);
+}
+
+function pinsFor(opts: FindOptions, v: string): Record<string, string> | undefined {
+  const pins = opts.pinnedHashes === undefined ? loadPinnedHashes() : checkPinnedHashes(opts.pinnedHashes);
+  return Object.prototype.hasOwnProperty.call(pins, v) ? pins[v] : undefined;
+}
+
+function fileSha256(file: string): string {
+  const hash = createHash('sha256');
+  const fd = fs.openSync(file, 'r');
+  try {
+    const buffer = Buffer.alloc(1024 * 1024);
+    for (;;) {
+      const n = fs.readSync(fd, buffer, 0, buffer.length, null);
+      if (n === 0) break;
+      hash.update(buffer.subarray(0, n));
+    }
+  } finally {
+    fs.closeSync(fd);
+  }
+  return hash.digest('hex');
+}
+
+function sameDigest(a: string, b: string): boolean {
+  const x = Buffer.from(a, 'utf8');
+  const y = Buffer.from(b, 'utf8');
+  return x.length === y.length && timingSafeEqual(x, y);
+}
+
+/**
+ * Download the sidecar binary for this platform into ~/.vouch/bin.
+ *
+ * SHA256SUMS is fetched first. For a pinned version, the pinned hash is the
+ * one the binary must match and SHA256SUMS must agree with it before the
+ * binary is fetched; for any other version, the SHA256SUMS entry is used. The
+ * binary is written to a temporary file next to its final name and its
+ * SHA-256 is compared with the expected hash. Only a match is made executable
+ * and renamed into place. Anything else leaves nothing behind.
+ *
+ * Resolves to the path of the installed binary; rejects with
+ * DownloadRefusedError otherwise.
+ */
+export async function downloadSidecarBinary(
+  env: NodeJS.ProcessEnv = process.env,
+  opts: DownloadOptions = {}
+): Promise<string> {
+  const log = opts.log ?? ((line: string) => process.stderr.write(`${line}\n`));
+  const tag = platformTag(opts);
+  const osTag = tag.split('-')[0];
+  const v = sidecarVersion(env);
+  const release = `${releasesUrl(env)}/sidecar-v${v}`;
+  const asset = assetName(tag);
+  const pinnedAssets = pinsFor(opts, v);
+  if (pinnedAssets === undefined && v === SIDECAR_VERSION) {
+    throw new DownloadRefusedError(
+      `this package has no pinned hashes for sidecar-v${v}, the version it downloads, ` +
+        `so it cannot check the download. Nothing was installed.\n${INSTALL_HELP}`
+    );
+  }
+
+  const chunks: Buffer[] = [];
+  await fetchInto(`${release}/${CHECKSUMS_NAME}`, MAX_CHECKSUMS_BYTES, (chunk) => chunks.push(chunk));
+  let text: string;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks));
+  } catch {
+    throw new DownloadRefusedError(`${CHECKSUMS_NAME} of sidecar-v${v} is not text`);
+  }
+  const sums = parseChecksums(text);
+  const listed = sums[asset];
+  if (listed === undefined) {
+    throw new DownloadRefusedError(`${CHECKSUMS_NAME} of sidecar-v${v} has no entry for ${asset}`);
+  }
+  let expected: string;
+  let source: string;
+  if (pinnedAssets === undefined) {
+    expected = listed;
+    source = CHECKSUMS_NAME;
+    log(
+      `vouch-sidecar-ts: WARNING: no pinned hash for sidecar-v${v} in this package ` +
+        `(${VERSION_ENV} is set), checking against ${CHECKSUMS_NAME} only`
+    );
+  } else {
+    const pinned = Object.prototype.hasOwnProperty.call(pinnedAssets, asset) ? pinnedAssets[asset] : undefined;
+    if (pinned === undefined) {
+      throw new DownloadRefusedError(`this package pins sidecar-v${v} but has no hash for ${asset}. Nothing was installed.`);
+    }
+    if (!sameDigest(pinned, listed)) {
+      throw new DownloadRefusedError(
+        `refused ${asset} of sidecar-v${v}: ${CHECKSUMS_NAME} says ${listed}, ` +
+          `but the hash pinned in this package is ${pinned}. Nothing was installed.`
+      );
+    }
+    expected = pinned;
+    source = `the pinned hash and ${CHECKSUMS_NAME}`;
+  }
+
+  log(`vouch-sidecar-ts: downloading ${asset} (sidecar-v${v})`);
+  const folder = cacheDir(env);
+  fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
+  const final = cachedPath(env, v, osTag);
+  const partial = path.join(folder, `.${asset}.${randomBytes(8).toString('hex')}.part`);
+  const fd = fs.openSync(partial, 'wx', 0o600);
+  let installed = false;
+  try {
+    const digest = createHash('sha256');
+    try {
+      await fetchInto(`${release}/${asset}`, MAX_BINARY_BYTES, (chunk) => {
+        digest.update(chunk);
+        fs.writeSync(fd, chunk);
+      });
+    } finally {
+      fs.closeSync(fd);
+    }
+    const got = digest.digest('hex');
+    if (!sameDigest(got, expected)) {
+      throw new DownloadRefusedError(
+        `refused ${asset} of sidecar-v${v}: its SHA-256 is ${got}, ` +
+          `but ${source} says ${expected}. Nothing was installed.`
+      );
+    }
+    fs.chmodSync(partial, 0o755);
+    fs.renameSync(partial, final);
+    installed = true;
+  } finally {
+    if (!installed) {
+      try {
+        fs.unlinkSync(partial);
+      } catch {
+        // Already gone.
+      }
+    }
+  }
+  log(`vouch-sidecar-ts: SHA-256 matches ${source}, installed ${final}`);
+  return final;
+}
+
+/**
+ * The cached binary for this version, when it may be run. A cached binary of
+ * a pinned version is hashed again and must match the pin; one that does not
+ * is deleted. A cached binary of this package's own version with no pin is
+ * never run. A cached binary of another version with no pin was checked
+ * against SHA256SUMS when it was downloaded and is used as it is.
+ */
+function checkedCache(env: NodeJS.ProcessEnv, opts: FindOptions): string | undefined {
+  let v: string;
+  let tag: string;
+  let pinnedAssets: Record<string, string> | undefined;
+  try {
+    v = sidecarVersion(env);
+    tag = platformTag(opts);
+    pinnedAssets = pinsFor(opts, v);
+  } catch (error) {
+    if (error instanceof DownloadRefusedError) return undefined;
+    throw error;
+  }
+  const cached = cachedPath(env, v, tag.split('-')[0]);
+  if (!executable(cached)) return undefined;
+  if (pinnedAssets === undefined) return v === SIDECAR_VERSION ? undefined : cached;
+  const asset = assetName(tag);
+  const pinned = Object.prototype.hasOwnProperty.call(pinnedAssets, asset) ? pinnedAssets[asset] : undefined;
+  let ok = false;
+  try {
+    ok = pinned !== undefined && sameDigest(fileSha256(cached), pinned);
+  } catch {
+    return undefined;
+  }
+  if (ok) return cached;
+  const log = opts.log ?? ((line: string) => process.stderr.write(`${line}\n`));
+  log(`vouch-sidecar-ts: the cached ${cached} does not match the hash pinned in this package; deleted it`);
+  try {
+    fs.unlinkSync(cached);
+  } catch {
+    // Already gone.
+  }
+  return undefined;
+}
+
+/** The path of the Go sidecar binary; throws BinaryNotFoundError when there is
+ * none. Never downloads. */
+export function findSidecarBinary(env: NodeJS.ProcessEnv = process.env, opts: FindOptions = {}): string {
   const named = env[BINARY_ENV];
   if (named) {
     if (!executable(named)) {
@@ -48,18 +492,41 @@ export function findSidecarBinary(env: NodeJS.ProcessEnv = process.env): string 
     }
     return named;
   }
-  const exe = process.platform === 'win32' ? 'vouch-sidecar.exe' : 'vouch-sidecar';
-  const folders = (env.PATH ?? '').split(path.delimiter).filter(Boolean);
+  const osTag = osName(opts.platform);
+  const exe = BINARY_NAME + exeSuffix(osTag);
+  for (const folder of (env.PATH ?? '').split(path.delimiter).filter(Boolean)) {
+    const candidate = path.join(folder, exe);
+    if (executable(candidate)) return candidate;
+  }
+  const cached = checkedCache(env, opts);
+  if (cached !== undefined) return cached;
+  const folders: string[] = [];
   if (env.GOBIN) folders.push(env.GOBIN);
   for (const gopath of (env.GOPATH ?? '').split(path.delimiter).filter(Boolean)) {
     folders.push(path.join(gopath, 'bin'));
   }
-  folders.push(path.join(env.HOME ?? os.homedir(), 'go', 'bin'));
+  folders.push(path.join(home(env), 'go', 'bin'));
   for (const folder of folders) {
     const candidate = path.join(folder, exe);
     if (executable(candidate)) return candidate;
   }
   throw new BinaryNotFoundError(INSTALL_HELP);
+}
+
+/** findSidecarBinary, then, when there is none and VOUCH_SIDECAR_NO_DOWNLOAD
+ * is not set, downloadSidecarBinary. */
+export async function findOrDownloadSidecarBinary(
+  env: NodeJS.ProcessEnv = process.env,
+  opts: DownloadOptions = {}
+): Promise<string> {
+  try {
+    return findSidecarBinary(env, opts);
+  } catch (error) {
+    const noDownload = env[NO_DOWNLOAD_ENV] ?? '';
+    const mayDownload = noDownload === '' || noDownload === '0';
+    if (env[BINARY_ENV] || !(error instanceof BinaryNotFoundError) || !mayDownload) throw error;
+  }
+  return downloadSidecarBinary(env, opts);
 }
 
 /**

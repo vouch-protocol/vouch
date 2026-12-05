@@ -1,9 +1,6 @@
 # Vouch Protocol signing sidecar.
 #
-# The published image is ghcr.io/vouch-protocol/sidecar. To build it yourself,
-# run this from this directory:
-#
-#   docker build -t vouch-sidecar .
+# The published image is ghcr.io/vouch-protocol/sidecar.
 #
 # Run next to the agent, with the agent's identity folder and its policy file
 # (`vouch policy init` writes one) mounted read-only. The sidecar does not
@@ -15,28 +12,44 @@
 #     -e VOUCH_SIDECAR_TOKEN -e VOUCH_POLICY=/home/vouch/vouch-policy.json \
 #     -v "$HOME/.vouch/keys:/home/vouch/.vouch/keys:ro" \
 #     -v "$PWD/vouch-policy.json:/home/vouch/vouch-policy.json:ro" \
-#     ghcr.io/vouch-protocol/sidecar:0.4.0 --host 0.0.0.0
+#     ghcr.io/vouch-protocol/sidecar:0.5.0 --host 0.0.0.0
 #
 # Inside a container the sidecar has to listen on all addresses for the port
 # mapping to reach it, so it requires VOUCH_SIDECAR_TOKEN. In a Kubernetes pod,
 # where the agent shares localhost with the sidecar, leave --host and the token
 # out.
 #
-# The image holds one static binary and runs as a non-root user.
+# The sidecar runs its protocol rules on the Rust core, linked in through cgo,
+# so the build needs the core's sources too. Build from the repository root:
+#
+#   docker build -f go-sidecar/Dockerfile -t vouch-sidecar .
+#
+# (Dockerfile.dockerignore next to this file keeps the context to the core,
+# the sidecar and the C header.) The image holds one binary, linked against
+# glibc, on the distroless C runtime image, and runs as a non-root user.
+#
+# Each stage runs on the platform it builds for, so a multi-platform build
+# (linux/amd64,linux/arm64) runs the other platform under emulation (QEMU).
 
-# The build stage runs on the machine doing the build and cross-compiles for
-# the target, so an arm64 image needs no emulation.
-FROM --platform=$BUILDPLATFORM golang:1.24 AS build
-ARG TARGETOS
-ARG TARGETARCH
+# 1. The Rust core as a static library.
+FROM rust:1.96-bookworm AS core
 WORKDIR /src
-COPY go.mod go.sum ./
-RUN go mod download
-COPY . .
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
-    go build -trimpath -ldflags="-s -w" -o /out/vouch-sidecar ./cmd/vouch-sidecar
+COPY core/vouch-core core/vouch-core
+COPY core/uniffi core/uniffi
+RUN cd core/uniffi && cargo build --release --lib --locked
 
-FROM gcr.io/distroless/static-debian12:nonroot
+# 2. The sidecar, linked against it.
+FROM golang:1.24-bookworm AS build
+WORKDIR /src/go-sidecar
+COPY go-sidecar/go.mod go-sidecar/go.sum ./
+RUN go mod download
+COPY go-sidecar/ ./
+COPY --from=core /src/core/uniffi/target/release/libvouch_core_uniffi.a lib/
+COPY sdks/cpp/include/vouch_core.h lib/
+RUN CGO_ENABLED=1 go build -trimpath -tags netgo,osusergo -ldflags="-s -w" \
+    -o /out/vouch-sidecar ./cmd/vouch-sidecar
+
+FROM gcr.io/distroless/cc-debian12:nonroot
 COPY --from=build /out/vouch-sidecar /vouch-sidecar
 EXPOSE 8877
 ENTRYPOINT ["/vouch-sidecar"]

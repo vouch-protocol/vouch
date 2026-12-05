@@ -86,10 +86,14 @@ char *vouch_verify_with_roots(const char *credential_json,
 
 /**
  * The top-level verifier for every proof shape: one eddsa-jcs-2022 proof or a
- * proof set (Ed25519 and ML-DSA-44). The earlier composite proof is refused.
- * Pass the ML-DSA-44 key (base64, 1312 bytes) for a proof set, or NULL; a supplied
- * ML-DSA-44 key means post-quantum is required for this credential, and
- * require_post_quantum non-zero also requires it of every grant.
+ * proof set (the Ed25519 proof with an ML-DSA-44 proof, an SLH-DSA proof, or
+ * both). The earlier composite proof is refused.
+ * Pass the ML-DSA-44 key (base64, 1312 bytes) and the SLH-DSA-SHA2-128s key
+ * (base64, 32 bytes) for the proofs the set carries, or NULL for a key that
+ * is not known. A supplied post-quantum key means that suite's proof is
+ * required for this credential, a set member with no key is refused, and
+ * require_post_quantum non-zero also requires a post-quantum proof of every
+ * grant.
  * trusted_roots_json is a JSON array of root DIDs ("[]" trusts nobody).
  * Returns JSON {proofValid, timeValid, chainValid, valid, chainReason}. Status
  * and replay are the caller's, as for vouch_verify.
@@ -97,6 +101,7 @@ char *vouch_verify_with_roots(const char *credential_json,
 char *vouch_verify_with_keys(const char *credential_json,
                              const char *ed25519_public_b64,
                              const char *mldsa44_public_b64,
+                             const char *slhdsa128_public_b64,
                              const char *now_iso,
                              int64_t clock_skew_seconds,
                              const char *trusted_roots_json,
@@ -219,8 +224,8 @@ char *vouch_verify_with_did_webvh_log(const char *request_json, char **err_out);
  * Verify a credential with the issuer's keys the caller holds, as one JSON
  * request that keeps a delegation chain's grant keys apart from its trusted
  * roots. request_json is {"credential", "publicKey" (base64 Ed25519),
- * "mldsa44PublicKey" (optional, base64; giving it requires the
- * post-quantum proof), "now", "clockSkewSeconds" (0 to 120, default 0),
+ * "mldsa44PublicKey" and "slhdsa128PublicKey" (optional, base64; giving
+ * one requires that suite's proof), "now", "clockSkewSeconds" (0 to 120, default 0),
  * "trustedRoots" (the DIDs a chain must start from; without it a chain is
  * refused), "requirePostQuantum", "grantKeys" (DID to base64 Ed25519 key:
  * resolves a grant signature, never makes its DID a trusted root),
@@ -260,12 +265,45 @@ char *vouch_verify_dual(const char *credential_json,
                         char **err_out);
 
 /**
- * Verify a v1.6.x composite hybrid proof. Returns "true"/"false".
+ * Verify a proof set with the issuer's keys (base64): the Ed25519 proof and
+ * every post-quantum proof in it must verify. Pass NULL for a post-quantum
+ * key that is not known: a proof of that suite then fails the set. Returns
+ * "true"/"false".
  */
-char *vouch_verify_composite(const char *credential_json,
+char *vouch_verify_proof_set(const char *credential_json,
                              const char *ed25519_public_b64,
                              const char *mldsa_public_b64,
+                             const char *slhdsa_public_b64,
                              char **err_out);
+
+/**
+ * Generate an SLH-DSA-SHA2-128s (FIPS 205) key pair, the signature of the
+ * slhdsa128-jcs-2024 cryptosuite. request_json is {}. Returns JSON
+ * {"publicKey", "secretKey"} (standard base64: 32 and 64 bytes) and
+ * "publicKeyMultibase" (the Multikey: "u" plus base64url).
+ */
+char *vouch_slhdsa128_generate(const char *request_json, char **err_out);
+
+/**
+ * The public key of a saved SLH-DSA-SHA2-128s secret key: {"secretKey"}
+ * (base64, 64 bytes) to {"publicKey", "publicKeyMultibase"}. A secret key
+ * that does not hold its own public key is refused.
+ */
+char *vouch_slhdsa128_public_key(const char *request_json, char **err_out);
+
+/**
+ * Sign a message with SLH-DSA-SHA2-128s: {"secretKey" (base64, 64 bytes),
+ * "message" (base64)} to {"signature"} (base64, 7856 bytes). Signing is
+ * hedged, so two signatures over one message differ.
+ */
+char *vouch_slhdsa128_sign(const char *request_json, char **err_out);
+
+/**
+ * Verify an SLH-DSA-SHA2-128s signature: {"publicKey" (base64, 32 bytes) or
+ * "publicKeyMultibase", "message", "signature" (base64)} to {"valid"}. A
+ * key or a signature of the wrong length is not valid.
+ */
+char *vouch_slhdsa128_verify(const char *request_json, char **err_out);
 
 /**
  * Apply the strict BitstringStatusList profile and read the credential's bit.
@@ -1940,7 +1978,9 @@ char *vouch_replay_identity(const char *request_json, char **err_out);
  * "intent", "now", "validFrom", "validSeconds", "reputationScore",
  * "delegationChain", "parentCredential", "credentialId",
  * "credentialStatus", "verificationMethod", "ed25519Seed" (base64),
- * "postQuantum", "mldsa44SecretKey", "mldsa44PublicKey" (base64)}. Returns
+ * "postQuantum", "mldsa44SecretKey", "mldsa44PublicKey",
+ * "slhdsa128SecretKey" (base64)}. With postQuantum the credential carries a
+ * proof set: the Ed25519 proof and one proof per post-quantum key. Returns
  * the signed credential (JSON). With "prepare": true and no key, returns
  * {"credential", "proof", "signingInput"} for a signer whose key lives
  * elsewhere. NULL (with *err_out set) with the reference's refusal.
@@ -1948,11 +1988,225 @@ char *vouch_replay_identity(const char *request_json, char **err_out);
 char *vouch_issue_credential(const char *request_json, char **err_out);
 
 /**
- * The trusted roots a verifier uses when the caller names none: request
- * {"env": VOUCH_TRUSTED_ROOTS or null, "saved": the saved list's text or
- * null} to JSON {"roots": [...] or null}.
+ * A credential's shape, dates and proof fields, no signature checked:
+ * {"credential", "now", "clockSkewSeconds", "expectedResource"} to
+ * {"problem"} (null when nothing is wrong).
  */
-char *vouch_default_trusted_roots(const char *request_json, char **err_out);
+char *vouch_check_structure_only(const char *request_json, char **err_out);
+
+/**
+ * Only the embedded delegation chain of a decision request (see
+ * vouch_verify_decision) to {"reason"} (null when the chain verifies).
+ * did:webvh logs are checked against the system clock unless the request
+ * gives logNow.
+ */
+char *vouch_verify_delegation_chain_request(const char *request_json, char **err_out);
+
+/**
+ * A trusted root as a DID: {"root"} to {"did"}. NULL (with *err_out set)
+ * when it is neither a DID nor a domain name.
+ */
+char *vouch_normalize_trusted_root(const char *request_json, char **err_out);
+
+/**
+ * The guard's session check (see vouch_core::session_voucher).
+ */
+char *vouch_guard_session_refusal(const char *request_json, char **err_out);
+
+/**
+ * The guard's authority check, after the host asked its authority source.
+ */
+char *vouch_guard_authority_refusal(const char *request_json, char **err_out);
+
+/**
+ * Verify a SessionVoucher (one validator, or M of N): {"ok", "reason"}.
+ */
+char *vouch_verify_session_voucher(const char *request_json, char **err_out);
+
+/**
+ * A SessionVoucher's decayed trust at a moment, against a threshold.
+ */
+char *vouch_evaluate_trust(const char *request_json, char **err_out);
+
+/**
+ * Authority Freshness: {"tier", "voucherEpoch", "lastSeenEpoch",
+ * "currentStatus", "liveCosignOk", "policy"} to {allow, tier, reason}.
+ * "policy" ({tier: {enforceEpoch, requireLiveCosign}}) replaces the default
+ * rules; without it the default rules apply. Null members are unknown.
+ */
+char *vouch_evaluate_authority_freshness(const char *request_json, char **err_out);
+
+/**
+ * AuthorityState rules as one JSON request {"fn", ...}:
+ *
+ * - "build" {issuerDid, credentialId, authorityEpoch, status, validFrom,
+ *   validUntil, subjectDid?} to the unsigned credential;
+ * - "verify" {credential (JSON text), publicKey (base64), now,
+ *   clockSkewSeconds} to {proofValid, timeValid, valid};
+ * - "readEpoch" / "readStatus" {credential (JSON text)} to the value;
+ * - "freshnessRule" {tier} to {enforceEpoch, requireLiveCosign}.
+ *
+ * NULL (with *err_out set) with the reference's error.
+ */
+char *vouch_authority_state_rules(const char *request_json, char **err_out);
+
+/**
+ * Throws (NULL with *err_out set) when the text is not JSON or names a key
+ * twice in one object; otherwise returns "true". Keys are compared after
+ * unescaping, as the reference compares them.
+ */
+char *vouch_check_json_no_duplicates(const char *text, char **err_out);
+
+/**
+ * Heartbeat lineage rules (see vouch_core::lineage::rules_json):
+ * {"fn", ...arguments} to {"ok"}.
+ */
+char *vouch_lineage_rules(const char *request_json, char **err_out);
+
+/**
+ * The delegation links for signing an intent under a parent grant or grant
+ * chain: {"parentCredential", "intent", "signerDid"} to the links. NULL
+ * (with *err_out set) with the reference's refusal.
+ */
+char *vouch_delegation_links(const char *request_json, char **err_out);
+
+/**
+ * The grant chain rules (see vouch_core::grant_chain::rules_json):
+ * {"fn", ...arguments} to {"ok"} or {"error", "kind"}.
+ */
+char *vouch_grant_chain_rules(const char *request_json, char **err_out);
+
+/**
+ * The capability rules (see vouch_core::attenuation::rules_json):
+ * {"fn", ...arguments} to {"ok"}.
+ */
+char *vouch_attenuation_rules(const char *request_json, char **err_out);
+
+/**
+ * The v1.7 attenuation chain validation (see
+ * vouch_core::attenuation::validate_chain_json): {"chain", "trustedRoots",
+ * "revoked", "budget", "now", "skew"} to {"valid", "reason", ...}.
+ */
+char *vouch_validate_delegation_chain(const char *request_json, char **err_out);
+
+/**
+ * Generate an ML-DSA-44 key pair. Returns JSON {secret_b64, public_b64,
+ * multikey}.
+ */
+char *vouch_generate_mldsa44(char **err_out);
+
+/**
+ * Sign raw bytes with an ML-DSA-44 key (FIPS 204). Every argument is base64;
+ * returns the signature, base64.
+ */
+char *vouch_mldsa44_sign(const char *secret_b64,
+                         const char *public_b64,
+                         const char *message_b64,
+                         char **err_out);
+
+/**
+ * Verify an ML-DSA-44 signature. Every argument is base64; returns
+ * "true"/"false".
+ */
+char *vouch_mldsa44_verify(const char *public_b64,
+                           const char *message_b64,
+                           const char *signature_b64,
+                           char **err_out);
+
+/**
+ * Attach the post-quantum proof set to a credential: an eddsa-jcs-2022 proof
+ * and an mldsa44-jcs-2024 proof, each standing on its own. Keys are base64
+ * (the 32-byte Ed25519 seed, the ML-DSA-44 secret and public keys). Returns
+ * the signed credential.
+ */
+char *vouch_sign_dual(const char *credential_json,
+                      const char *ed25519_seed_b64,
+                      const char *mldsa_secret_b64,
+                      const char *mldsa_public_b64,
+                      const char *ed25519_vm,
+                      const char *mldsa_vm,
+                      const char *created,
+                      char **err_out);
+
+/**
+ * Build and sign an AuthorityState credential (eddsa-jcs-2022):
+ * {"issuerDid", "credentialId", "authorityEpoch", "status", "validFrom",
+ * "validUntil", "subjectDid"?, "seed" (base64), "verificationMethod",
+ * "created"} to the signed credential.
+ */
+char *vouch_sign_authority_state(const char *request_json, char **err_out);
+
+/**
+ * Why a voucher's authority fields (all four or none) are not well formed,
+ * given its credentialSubject: {"problem"} (null when they are).
+ */
+char *vouch_voucher_authority_problem(const char *subject_json, char **err_out);
+
+/**
+ * The reasoned-action rules as one JSON request {"fn", ...}, the same
+ * functions WASM exports as reasoning*:
+ *
+ * - "artifactDigest" {artifact} to {digest};
+ * - "evidenceAnchor" {claim, reference, evidence?, evidenceHash?,
+ *   anchorType} to the anchor;
+ * - "buildJustification" {intent, anchors, commitmentLevel?} to the
+ *   justification;
+ * - "justificationDigest" {justification} to {digest};
+ * - "buildEscrowReceipt" {escrowSeed (base64), escrowDid,
+ *   escrowVerificationMethod, agentDid, committedDigest, depositedAt,
+ *   credentialId} to the signed receipt;
+ * - "verifyEscrowReceipt" {receipt, escrowPublicKey (base64)} to {valid,
+ *   subject};
+ * - "signReasonedAction" {seed (base64), issuerDid, verificationMethod,
+ *   intent, justification, validFrom, credentialId, includeReasoning?,
+ *   sealedAt?, escrowReceipt?} to the credential;
+ * - "checkReasonedAction" {credential, publicKey (base64), escrowPublicKey?,
+ *   requireEscrow, now?, clockSkewSeconds?} to {reason} (null when it
+ *   verifies; with "now" the seal times are also checked against it);
+ * - "pulseWindow" {lastPulse, intervalSeconds, execTime} to {inWindow,
+ *   inGap, secondsIntoWindow};
+ * - "defaultRequirement" {tier} to {requireFreshSeal, maxAgeSeconds};
+ * - "verifyIntentFreshness" {credential, tier, lastPulse} to {reason};
+ * - "recheckIntentFreshness" {credential, tier, lastPulse, now,
+ *   clockSkewSeconds, escrowPublicKey?} to {reason};
+ * - "resealIntent" {seed, issuerDid, verificationMethod, intent, anchors,
+ *   commitmentLevel?, now, credentialId, includeReasoning?} to the
+ *   credential.
+ *
+ * NULL (with *err_out set) on a malformed request.
+ */
+char *vouch_reasoning_rules(const char *request_json, char **err_out);
+
+/**
+ * The status list rules for a host that fetches and caches lists itself
+ * (vouch_core::status_list::rules_json): {"op": "keysNeeded" | "validate" |
+ * "bit" | "decode", ...} to that rule's JSON answer.
+ */
+char *vouch_status_list_rules(const char *request_json, char **err_out);
+
+/**
+ * Every robotics facade through one entry point
+ * (vouch_core::robotics_call): `name` is the facade (for example
+ * "verify_robot_identity"), `request_json` holds its arguments in camelCase
+ * (bytes as standard base64, JSON arguments as JSON values, an optional
+ * `now`; the host clock otherwise). Answers in JSON text.
+ */
+char *vouch_robotics_call(const char *name, const char *request_json, char **err_out);
+
+/**
+ * [`vouch_robotics_call`] with the host's limits for the log and history
+ * facades (the black-box, safety and perception log checks, the fork check
+ * and their segment entry points): `max_input_bytes` and `max_items`, from
+ * the operator's policy (vouch-policy.json `robotics`). 0 keeps the default
+ * (64 MiB and 1,000,000 items). Above the hard ceiling (1 GiB and
+ * 50,000,000 items) the call is refused; a longer log is checked in
+ * segments (`verify_log_segment`, `check_no_fork_segment`).
+ */
+char *vouch_robotics_call_limited(const char *name,
+                                  const char *request_json,
+                                  uint64_t max_input_bytes,
+                                  uint64_t max_items,
+                                  char **err_out);
 
 #ifdef __cplusplus
 }  // extern "C"

@@ -1,0 +1,127 @@
+# Permanent robustness checks, across Python, the Rust core, TypeScript and Go:
+#
+# * claims: every security claim in CHANGELOG.md and the specification has a
+#   test (tests/claims/check_claims.py), and each claim test runs the same
+#   input through every language and expects the same answer;
+# * differential: seeded random inputs (session vouchers, trust decay,
+#   attenuation, grant chains, JCS, verifier decisions) through every
+#   language, which must all agree (tests/differential);
+# * properties: Hypothesis tests for JCS, the verifier and the Rust core's
+#   Python boundary (tests/test_hypothesis_properties.py).
+#
+# Pull requests run a fixed seed and short profiles; the nightly run takes a
+# fresh seed and the long Hypothesis profile. The repository's logs are
+# public, so these steps print pass and fail counts only: never a failing
+# input, a case id, a language's answer or the nightly seed (derived from a
+# secret salt). A failure is reproduced locally from the salt and the run id
+# and recorded privately.
+name: Robustness
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  schedule:
+    - cron: "20 1 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  claims-index:
+    name: Every security claim has a test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+      - run: python tests/claims/check_claims.py
+
+  cross-language:
+    name: Claims, differential and property tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      # A language that cannot run is an error here, never a skip.
+      VOUCH_XLANG_REQUIRE: ts,go
+      CGO_ENABLED: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master, 2026-11-15
+        with:
+          toolchain: stable
+          targets: wasm32-unknown-unknown
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "20"
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go-sidecar/go.mod
+
+      - name: Install the Python package (builds the Rust core extension)
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+
+      - name: Build the core for Go (cgo)
+        working-directory: go-sidecar
+        run: bash build-native.sh
+
+      - name: Build the core for TypeScript (WebAssembly) and install the SDK
+        run: |
+          cargo install wasm-pack --locked --version 0.13.1
+          (cd core/wasm && bash build-npm.sh)
+          cd packages/sdk-ts
+          # The core comes from this commit's build, not the registry.
+          npm pkg set 'dependencies.@vouch-protocol-official/core-wasm=file:../../core/wasm/pkg'
+          npm install --legacy-peer-deps
+
+      - name: Pick the seed and the profile
+        env:
+          EVENT: ${{ github.event_name }}
+          RUN_ID: ${{ github.run_id }}
+          SEED_SALT: ${{ secrets.VOUCH_DIFF_SEED_SALT }}
+        run: |
+          if [ "$EVENT" = "schedule" ] || [ "$EVENT" = "workflow_dispatch" ]; then
+            # The seed is a digest of a secret salt and the run id, so the
+            # public log does not give anyone the inputs a failure used.
+            # Without the salt the seed would follow from the public run id.
+            if [ -z "$SEED_SALT" ]; then
+              echo "::error::the VOUCH_DIFF_SEED_SALT secret is not set; the nightly seed would be predictable"
+              exit 1
+            fi
+            seed="$(printf '%s:%s' "$SEED_SALT" "$RUN_ID" | sha256sum | cut -c1-15)"
+            seed="$((16#$seed))"
+            echo "::add-mask::$seed"
+            echo "VOUCH_DIFF_SEED=$seed" >> "$GITHUB_ENV"
+            echo "VOUCH_DIFF_CASES=1500" >> "$GITHUB_ENV"
+            echo "VOUCH_HYPOTHESIS_PROFILE=nightly" >> "$GITHUB_ENV"
+          else
+            echo "VOUCH_DIFF_CASES=200" >> "$GITHUB_ENV"
+            echo "VOUCH_HYPOTHESIS_PROFILE=ci" >> "$GITHUB_ENV"
+          fi
+
+      # Each run keeps pytest's output in a file that is deleted, and prints
+      # only its summary counts.
+      - name: Claim tests
+        run: bash .github/scripts/pytest-counts.sh tests/claims
+
+      - name: Differential tests
+        run: bash .github/scripts/pytest-counts.sh tests/differential
+
+      - name: Property tests
+        run: bash .github/scripts/pytest-counts.sh tests/test_hypothesis_properties.py tests/test_recheck_sidecar_release.py

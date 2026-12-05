@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #
-# Regenerate the API clients (#35) from the Vouch Bridge OpenAPI spec.
+# Regenerate the API clients (#35) from the media server's OpenAPI spec
+# (vouch media serve, vouch.servers.media.server).
 #
 # The spec (openapi.json) is exported from the FastAPI app. Refresh it first if
 # the API changed, then regenerate the typed clients with openapi-generator.
@@ -13,9 +14,9 @@ JAR="openapi-generator-cli.jar"
 
 # Optional: re-export the spec from the running app definition (needs the venv).
 if [ "${REFRESH_SPEC:-0}" = "1" ]; then
-  ( cd ../.. && python -c "import json; from vouch.bridge.server import app; \
+  ( cd ../.. && python -c "import json; from vouch.servers.media.server import app; \
       json.dump(app.openapi(), open('sdks/clients/openapi.json','w'), indent=2)" )
-  echo "refreshed openapi.json from vouch.bridge.server"
+  echo "refreshed openapi.json from vouch.servers.media.server"
 fi
 
 [ -f "$JAR" ] || curl -sL -o "$JAR" \

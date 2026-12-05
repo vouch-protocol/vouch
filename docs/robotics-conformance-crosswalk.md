@@ -1,9 +1,9 @@
 # Robotics conformance crosswalk
 
 A clause-by-clause assessment of the five built-in profiles in
-`vouch/robotics/conformance.py`: for each requirement, what the profile claims,
+`vouch/profiles/robotics/conformance.py`: for each requirement, what the profile claims,
 whether the cited credential genuinely evidences it, and what the regime
-requires that Vouch does not cover at all.
+requires that Vouch Protocol does not cover at all.
 
 The module describes its profiles as "a reference crosswalk to make conformance
 verifiable in the open, not legal advice." This document is the audit of that

@@ -102,23 +102,21 @@ This starts:
 
 | Variable | Description |
 |----------|-------------|
-| `X-Hasura-Role` | Computed from the issuer's DID (and its reputation, for issuers the policy lists) |
+| `X-Hasura-Role` | Computed from the issuer's DID with the `RoleMapping` you write |
 | `X-Hasura-User-Id` | Agent's DID |
-| `X-Hasura-Vouch-Reputation` | Agent's reputation score (0-100) |
 | `X-Hasura-Vouch-Intent` | Hash of the stated intent |
 | `X-Hasura-Vouch-Delegation-Depth` | If delegated, how many hops |
 
 ### Role Mapping
 
 ```
-Reputation ≥ 80  →  agent_admin
-Reputation ≥ 50  →  agent_writer
-Reputation ≥ 30  →  agent_reader
-Delegated agent  →  agent_delegated
-Otherwise        →  agent_minimal
+DID in did_roles           →  that role
+Delegated agent            →  agent_delegated
+Organisation or DID prefix →  that role
+Otherwise                  →  agent_minimal
 ```
 
-A reputation score is the issuer's own claim, so it gives a role only to an issuer listed in `trust.issuers` or `trust.keys`. Exact DIDs, organisation DIDs and DID prefixes map to roles with `RoleMapping` (`did_roles`, `org_roles`, `org_prefix_roles`).
+Every role comes from the mapping you write: exact DIDs, organisation DIDs and DID prefixes map to roles with `RoleMapping` (`did_roles`, `org_roles`, `org_prefix_roles`). A credential's `reputationScore` is the issuer's own claim, so it never picks a role and is not passed on to Hasura.
 
 ---
 

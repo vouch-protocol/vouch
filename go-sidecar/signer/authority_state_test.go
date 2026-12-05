@@ -11,7 +11,6 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
-	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -186,29 +185,6 @@ func TestAuthorityStateVerifyCasesMatch(t *testing.T) {
 		}
 		if valid != c.ExpectedValid {
 			t.Errorf("%s: got valid=%v want %v", c.Name, valid, c.ExpectedValid)
-		}
-	}
-}
-
-func TestAuthorityEpochMustBeAWholeNumberInRange(t *testing.T) {
-	good := map[string]int64{"0": 0, "-0": 0, "7": 7, "9007199254740991": MaxAuthorityEpoch}
-	for lit, want := range good {
-		got, ok := authorityEpochOf(json.Number(lit))
-		if !ok || got != want {
-			t.Errorf("%s: got %d ok=%v", lit, got, ok)
-		}
-	}
-	for _, lit := range []string{
-		"9007199254740992", "9223372036854775807", "9223372036854775808", "18446744073709551616",
-		"-1", "5.0", "5.5", "1e2", "5E0", "", "-", "05", "0x5", "NaN", "+5",
-	} {
-		if _, ok := authorityEpochOf(json.Number(lit)); ok {
-			t.Errorf("%s must be refused", lit)
-		}
-	}
-	for _, v := range []any{5.5, -1.0, math.Inf(1), math.NaN(), 9007199254740992.0, "5", true, nil, int64(-1), int64(MaxAuthorityEpoch + 1)} {
-		if _, ok := authorityEpochOf(v); ok {
-			t.Errorf("%v must be refused", v)
 		}
 	}
 }

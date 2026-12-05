@@ -6,6 +6,10 @@ credential's `proof` is an ARRAY carrying two independent proofs, one
 document with only its own proof configuration. Each proof verifies on its own,
 and both must verify for the credential to be accepted.
 
+An issuer can add a third proof, `slhdsa128-jcs-2024` (SLH-DSA, the hash-based
+signature of FIPS 205), or use it in place of the ML-DSA-44 proof. The Ed25519
+proof is always there. See "SLH-DSA as a second post-quantum proof" below.
+
 ## When to use it
 
 - Regulated sectors with PQ migration mandates (NIST CNSA 2.0, NSM-10, CNSSP-15)
@@ -21,16 +25,18 @@ on M-series Apple silicon.
 |---|---|---|
 | `eddsa-jcs-2022` | Ed25519 | base58btc multibase (`z`) |
 | `mldsa44-jcs-2024` | ML-DSA-44 (FIPS 204) | base64url-nopad multibase (`u`) |
+| `slhdsa128-jcs-2024` | SLH-DSA-SHA2-128s (FIPS 205) | base64url-nopad multibase (`u`) |
 
-`mldsa44-jcs-2024` is the identifier from the W3C Quantum-Resistant
-Cryptosuites work, and that specification is also where the base64url-nopad
-proof value encoding comes from. The classical `eddsa-jcs-2022` suite is
-specified separately and keeps base58btc.
+`mldsa44-jcs-2024` and `slhdsa128-jcs-2024` are the identifiers from the W3C
+Quantum-Resistant Cryptosuites work, and that specification is also where the
+base64url-nopad proof value encoding comes from. The classical
+`eddsa-jcs-2022` suite is specified separately and keeps base58btc.
 
-Credentials issued before this alignment keep verifying. The earlier
-`mldsa44-jcs-2026` identifier and the earlier composite
-`hybrid-eddsa-mldsa44-jcs-2026` proof, whose single `proofValue` concatenated
-the two signatures, are both accepted on verification and are never emitted.
+The earlier `mldsa44-jcs-2026` identifier still verifies and is never emitted.
+The earlier composite `hybrid-eddsa-mldsa44-jcs-2026` proof, whose single
+`proofValue` concatenated the two signatures, is refused by every verifier as
+of 4.0 (a verifier answers "a proof uses an unsupported cryptosuite"). Issue
+such credentials again as a proof set.
 
 ## Wire format
 
@@ -107,6 +113,142 @@ encoding and decoding. Note that the multibase used for a Multikey and the
 multibase used for a `proofValue` are set by different specifications, so the
 ML-DSA-44 key is `z`-prefixed while the ML-DSA-44 proof value is `u`-prefixed.
 
+## SLH-DSA as a second post-quantum proof
+
+ML-DSA-44 rests on a lattice problem. SLH-DSA rests on SHA-256 alone. If you
+want a proof that does not depend on lattices, add the `slhdsa128-jcs-2024`
+proof. It is the SLH-DSA-SHA2-128s parameter set of FIPS 205, the one the W3C
+Quantum-Resistant Cryptosuites draft names for this cryptosuite.
+
+A proof set is exactly one `eddsa-jcs-2022` proof and one proof of each
+post-quantum suite it carries. So there are three sets:
+
+- `eddsa-jcs-2022` and `mldsa44-jcs-2024` (the default)
+- `eddsa-jcs-2022` and `slhdsa128-jcs-2024`
+- `eddsa-jcs-2022`, `mldsa44-jcs-2024` and `slhdsa128-jcs-2024`
+
+Every proof in the set must verify. A set without the Ed25519 proof, or with
+two proofs of one suite, is refused.
+
+What it costs: an SLH-DSA signature is 7,856 bytes, so the credential grows by
+about 10.5 KB. Signing is slow, from about a tenth of a second up to a second
+depending on the machine, and verifying takes a few milliseconds at most. The
+public key is small, 32 bytes.
+
+The SLH-DSA key sits in the `#key-3` slot. Its Multikey is base64url with a
+leading `u` (multicodec `0x1220`), the form the draft uses, so it looks like
+`uoC...`:
+
+```json
+{
+    "id": "did:web:agent.example.com#key-3",
+    "type": "Multikey",
+    "controller": "did:web:agent.example.com",
+    "publicKeyMultibase": "uoC..."
+}
+```
+
+Add the key to a saved identity, then publish it:
+
+```bash
+vouch init --domain agent.example.com --add-post-quantum-key --slh-dsa
+vouch did-document --did did:web:agent.example.com --post-quantum
+```
+
+The first command keeps your existing keys and adds the SLH-DSA key (and the
+ML-DSA-44 key, if the identity had none). The key file that `VOUCH_KEY` and the
+sidecar's `--key` read then carries all three keys. The second command prints
+the DID document with `#key-2` and `#key-3` listed for assertions.
+
+A signer that holds an SLH-DSA key adds the third proof on its own. You can
+also choose the post-quantum proofs by name:
+
+```python
+signed = signer.sign_hybrid(action="read", target="files", resource="https://files.example/x")
+# proofs: eddsa-jcs-2022, mldsa44-jcs-2024, slhdsa128-jcs-2024
+
+signed = signer.sign_hybrid(
+    action="read", target="files", resource="https://files.example/x",
+    suites=["slhdsa128-jcs-2024"],
+)
+# proofs: eddsa-jcs-2022, slhdsa128-jcs-2024
+```
+
+In TypeScript pass `slhdsa128SecretKey` to the `Signer` and, to choose,
+`postQuantumSuites` to `signHybrid`. In Go set `SLHDSA128SecretKey` in
+`signer.Config` and `PostQuantumSuites` in `SignOptions`. The Go sidecar reads
+the key from the key file or the saved identity.
+
+A verifier finds the SLH-DSA key in the issuer's DID document, or you hand it
+over (`slhdsa128_public_key=` in Python, `slhdsa128PublicKey` in TypeScript,
+`WithSLHDSA128PublicKey` in Go). Without the key, a set that carries the proof
+is not valid ("no SLH-DSA key to check the post-quantum proof with").
+
+The same downgrade rule applies as for ML-DSA-44. When the issuer's DID
+document publishes an SLH-DSA key for assertions, or you hand one over, the
+SLH-DSA proof is required: a set without it is refused ("the credential's
+proofs do not include a required cryptosuite"), so nobody can strip the proof
+off a credential and pass the rest.
+
+SLH-DSA runs on the Rust core in every SDK. Robot credentials, fleet chains
+and status lists carry the Ed25519 and ML-DSA-44 pair.
+
+### Requiring suites in the policy
+
+A verifier can name the suites every credential must carry, in
+`vouch-policy.json`:
+
+```json
+{
+  "version": 1,
+  "credential": { "requireSuites": ["eddsa-jcs-2022", "mldsa44-jcs-2024"] }
+}
+```
+
+The names are `eddsa-jcs-2022`, `mldsa44-jcs-2024` and `slhdsa128-jcs-2024`.
+A credential whose proofs lack one of them is refused with "the credential's
+proofs do not include a required cryptosuite", before any signature is
+checked. Leave the setting out and nothing changes. The same rule is
+`require_suites=` in Python, `requireSuites` in TypeScript and
+`WithRequireSuites` in Go.
+
+### Pinning post-quantum keys
+
+A policy can pin an issuer's post-quantum keys next to its Ed25519 key, in
+`trust.keys`:
+
+```json
+{
+  "version": 1,
+  "trust": {
+    "keys": {
+      "did:web:agent.example.com": {
+        "ed25519": "z6Mk...",
+        "mldsa44": "z...",
+        "slhdsa128": "u..."
+      }
+    }
+  }
+}
+```
+
+A pinned post-quantum key checks that suite's proof, and the issuer's
+credentials, and every grant it issues, must then carry it. An SLH-DSA
+Multikey starts with `u`; the other two start with `z`. Without a policy,
+hand the verifier the key (`slhdsa128_public_key=` in Python,
+`slhdsa128PublicKey` in TypeScript, `WithSLHDSA128PublicKey` in Go) or answer
+it from your own lookup (`slhdsa128_key_resolver=`, `slhdsa128KeyResolver`,
+`WithSLHDSA128KeyResolver`). A key your lookup answers for a DID counts the
+same as a pinned key: that DID's credentials and grants must carry its proof,
+so it cannot be stripped off. A lookup that answers nothing for a DID
+requires nothing of it.
+
+`requireSuites` (`credential.requireSuites` in the policy) holds for every
+grant in a delegation chain as well as for the credential. A status list
+decides revocation for a verifier that requires post-quantum proofs only when
+it carries the ML-DSA-44 proof too; `sign_status_list` signs one that way when
+the issuer holds an ML-DSA-44 key.
+
 ## What a verifier does
 
 | Verifier | Behavior |
@@ -147,8 +289,9 @@ ML-DSA-44 key under `assertionMethod`, a credential with only a classical proof
 is refused ("a post-quantum proof is required"). The ML-DSA-44 key you supply
 is the credential issuer's, so it requires the post-quantum proof on the
 credential itself. A delegation grant needs its post-quantum proof when the
-post-quantum profile is required, or when the grant issuer's own ML-DSA-44 key
-is known (from `mldsa44_key_resolver=` or its DID document).
+post-quantum profile is required, when `requireSuites` names it, or when the
+grant issuer's own ML-DSA-44 key is known (pinned, from
+`mldsa44_key_resolver=`, or from its DID document).
 
 ## Issuing post-quantum credentials
 
@@ -236,7 +379,7 @@ TypeScript).
 
 The sidecar signs with the two keys saved in your identity. If the identity is
 locked with a passphrase, the sidecar opens it with `VOUCH_KEY_PASSPHRASE`, or
-asks for the passphrase when you run it in a terminal. A cloud key (`--kms`)
+asks for the passphrase when you run it in a terminal. A cloud key (`kms:`)
 signs Ed25519 proofs only, so it cannot be combined with `signing.hybrid`, and
 `/sign/hybrid` with a cloud key answers 409. `vouch init`
 creates both keys, the Ed25519 key and the ML-DSA-44 key, and saves them together,
@@ -252,22 +395,28 @@ they read the same policy and use the same saved keys.
 
 A policy can also require the proof set from callers with
 `credential.requirePostQuantum`, so a guard refuses a credential that carries
-only the classical proof.
+only the classical proof. `credential.requireSuites` names the exact suites a
+credential must carry (see "Requiring suites in the policy" above).
 
 ## Test vector
 
-Canonical post-quantum test vector at
-`test-vectors/hybrid-eddsa-mldsa44/vector.json`. Python, TypeScript, and Go all
-verify the same vector byte-identically. The vector includes the Ed25519 seed,
-ML-DSA-44 keypair, signed credential, and expected SHA-256 of the canonical
-form.
+The post-quantum vectors every SDK runs:
 
-To regenerate:
+- `test-vectors/proof-set/vector.json`: proof sets of `eddsa-jcs-2022` and
+  `mldsa44-jcs-2024`, with the expected answer for each case.
+- `test-vectors/proof-set/all-suites.json`: a credential that carries all three
+  proofs, and what a verifier answers when a key or a proof is missing.
+- `test-vectors/slhdsa128-jcs-2024/vector.json`: SLH-DSA keys, signatures
+  (valid, tampered, wrong key, truncated), Multikeys and credentials, plus the
+  W3C draft's own test vector.
+- `test-vectors/require-suites/vector.json`: the `requireSuites` setting.
+- `test-vectors/hybrid-eddsa-mldsa44/vector.json`: a refusal vector. It holds a
+  credential with the earlier composite proof, both signatures valid, and
+  every verifier refuses it.
 
-```bash
-cd test-vectors/hybrid-eddsa-mldsa44
-PYTHONPATH=../.. python generate.py
-```
+ML-DSA-44 and SLH-DSA signing use fresh randomness, so two signatures over one
+message differ. The vectors are checked by verifying, never by comparing
+signature bytes.
 
 ## Migration sequence
 
@@ -310,15 +459,13 @@ classical-only and rotate the underlying key more frequently.
 
 ## HTTP header size
 
-A credential carrying the proof set exceeds typical HTTP header size limits
-(8 KB). Transmit credentials in the request body, not headers:
-
-```
-POST /api/action HTTP/1.1
-Content-Type: application/vc+vouch
-
-{...the full credential...}
-```
+A credential carrying the proof set is about 3 KB, and a delegation chain adds
+the grants it carries. Send it in the `Vouch-Credential` header, as for any
+credential. A guard accepts a header up to the policy's `credential.maxBytes`
+(256 KiB by default). Many HTTP servers and proxies limit one header to 8 KiB or
+16 KiB, so raise that limit on every server and proxy on the path to fit the
+largest credential you accept. The guards read the credential from the header
+only, not from the request body.
 
 ## Common errors
 
@@ -330,4 +477,8 @@ Content-Type: application/vc+vouch
   profile. Iterate it and match on `cryptosuite`.
 - **Verifier decodes every proof value as base58**: decode by the multibase
   prefix instead. `eddsa-jcs-2022` proof values start with `z` (base58btc) and
-  `mldsa44-jcs-2024` proof values start with `u` (base64url-nopad).
+  `mldsa44-jcs-2024` and `slhdsa128-jcs-2024` proof values start with `u`
+  (base64url-nopad).
+- **"a proof uses an unsupported cryptosuite"**: the credential carries the
+  earlier composite `hybrid-eddsa-mldsa44-jcs-2026` proof, or another suite no
+  verifier accepts. Issue it again as a proof set.

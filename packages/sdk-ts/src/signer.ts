@@ -3,96 +3,113 @@
  *
  * Issues Verifiable Credentials with W3C Data Integrity proofs
  * (eddsa-jcs-2022, Specification §3.1) via Signer.sign(). The post-quantum
- * hybrid profile (hybrid-eddsa-mldsa44-jcs-2026) is available via
- * Signer.signHybrid().
+ * profile (a proof set of eddsa-jcs-2022 and mldsa44-jcs-2024) is available
+ * via Signer.signHybrid().
+ *
+ * The credential is built by the Rust core (`./core`), the same code as every
+ * other Vouch Protocol SDK: the intent checks, the lifetime, signing under a
+ * parent grant or grant chain (the delegation links, or a sub-grant's parent
+ * digest, and the window clamped to the parent grant), and the refusals.
+ * This module holds the key: it signs the core's signing input in process,
+ * or hands it to a backend that keeps the key elsewhere.
  */
 
 import * as crypto from 'crypto';
+import { mldsa44KeysMatch } from './mldsa44-check';
 import * as jose from 'jose';
 
-import { capabilityView, nonExpansion } from './attenuation';
-import {
-  GrantDigestError,
-  PARENT_NOT_PLAIN_JSON,
-  chainCapability,
-  checkGrantChain,
-  grantDigest,
-  isGrantIntent,
-  parentGrants,
-} from './grant-chain';
-import { pyTruthy } from './pycompat';
-import { tryParseProtocolTimeNs } from './timefmt';
+import { core, coreMessage, toJsonText } from './core';
 import { buildProof } from './data-integrity';
 import {
-  buildDualProof,
+  buildProofSet,
   generateMLDSA44KeyPair,
   hybridVerificationMethodPair,
+  slhdsa128PublicKey,
+  slhdsa128VerificationMethodFor,
+  MLDSA44_CRYPTOSUITE_ID,
+  SLHDSA128_CRYPTOSUITE_ID,
 } from './data-integrity-hybrid';
+import { PARENT_NOT_PLAIN_JSON } from './grant-chain';
 import {
+  b58encode,
   decode as decodeMultikey,
   encodeEd25519Public,
   encodeMLDSA44Public,
+  encodeSLHDSA128Public,
 } from './multikey';
 import type {
   SignOptions,
   SignerConfig,
   JWKKey,
 } from './types';
-import {
-  buildVouchCredential,
-  type DelegationLink,
-  type Intent,
-  type VouchCredential,
-} from './vc';
+import type { DelegationLink, Intent, VouchCredential } from './vc';
 import { checkValidSeconds } from './lifetime';
+import {
+  ATTR_ACTION,
+  ATTR_CREDENTIAL_ID,
+  ATTR_DELEGATEE,
+  ATTR_DID,
+  ATTR_PROOF,
+  observe,
+  proofSuite,
+  showableAction,
+  showableText,
+  telemetryEnabled,
+} from './telemetry';
 
-// v1.7 removes the fixed delegation depth limit (was 5).
-
-/**
- * Fit a child credential's window inside its parent grant's window. Throws if
- * the grant has no usable window or has expired.
- */
-function clampToParentWindow(
-  parent: VouchCredential,
-  validFrom: Date | undefined,
-  validSeconds: number
-): [Date, number] {
-  const pfNs = tryParseProtocolTimeNs(parent.validFrom);
-  const puNs = tryParseProtocolTimeNs(parent.validUntil);
-  if (pfNs === null || puNs === null) {
-    throw new Error('Delegation refused: the parent grant has no validity window');
-  }
-  // Whole milliseconds: the start rounds up and the end rounds down, so the
-  // child window stays inside the parent's at full precision.
-  const pf = Number((pfNs + 999_999n) / 1_000_000n);
-  const pu = Number(puNs / 1_000_000n);
-  let start = (validFrom ?? new Date()).getTime();
-  start = Math.max(start, pf);
-  const remaining = Math.floor((pu - start) / 1000);
-  if (remaining <= 0) {
-    throw new Error('Delegation refused: the parent grant has expired');
-  }
-  return [new Date(start), Math.min(validSeconds, remaining)];
+/** A time as a protocol time (milliseconds kept; the core reads it to the microsecond). */
+function protocolTime(d: Date): string {
+  if (!(d instanceof Date) || Number.isNaN(d.getTime())) throw new TypeError('validFrom must be a valid Date');
+  return d.toISOString();
 }
 
 /**
- * Signer for creating Vouch credentials (modern) or Vouch-Tokens (legacy).
+ * Ask the core to issue, or to prepare a credential for signing. Its
+ * refusal is an Error with the reference's words.
+ */
+function issue(request: Record<string, unknown>): Record<string, unknown> {
+  // A value with no JSON form (a number that is not finite, for one) is
+  // refused here, never written as null.
+  const body = toJsonText(request);
+  let text: string;
+  try {
+    text = core().issueCredential(body);
+  } catch (error) {
+    throw refusal(error);
+  }
+  return JSON.parse(text) as Record<string, unknown>;
+}
+
+/** The core's refusal as the reference raises it: a parent of the wrong kind is a TypeError. */
+function refusal(error: unknown): Error {
+  const message = coreMessage(error).replace(/^json error: /, '');
+  return message.startsWith('parent_credential must be') ? new TypeError(message) : new Error(message);
+}
+
+/** A parent grant or grant chain as plain JSON (it must have a JCS form to be named). */
+function plainParent(parent: unknown): unknown {
+  try {
+    return JSON.parse(toJsonText(parent));
+  } catch {
+    throw new Error(PARENT_NOT_PLAIN_JSON);
+  }
+}
+
+/**
+ * Signs credentials with one identity's Ed25519 key, and with its ML-DSA-44
+ * key too for the post-quantum form. Most code uses {@link Agent} or
+ * {@link sign} instead, which build a Signer for you.
  *
  * @example
- * ```typescript
- * const signer = new Signer({ privateKey: privateKeyJwk, did });
+ * ```ts
+ * import { Signer, generateIdentity } from '@vouch-protocol-official/sdk';
  *
- * // Legacy JWS path (unchanged):
- * const token = await signer.sign({ action: 'read_database' });
- *
- * // Modern VC + Data Integrity:
- * const cred = await signer.sign({
- *  intent: {
- *   action: 'read_database',
- *   target: 'users_table',
- *   resource: 'https://api.example.com/v1/users',
- *  },
+ * const keys = await generateIdentity('agent.example.com');
+ * const signer = new Signer({ privateKey: keys.privateKeyJwk, did: keys.did! });
+ * const credential = await signer.sign({
+ *   intent: { action: 'read', target: 'inbox', resource: 'mail/inbox' },
  * });
+ * console.log(credential.issuer); // did:web:agent.example.com
  * ```
  */
 export class Signer {
@@ -114,6 +131,10 @@ export class Signer {
   private mldsa44SecretKey?: Uint8Array;
   private mldsa44PublicKey?: Uint8Array;
 
+  // The identity's SLH-DSA-SHA2-128s key (the #key-3 slot), when it has one.
+  private slhdsa128SecretKey?: Uint8Array;
+  private slhdsa128PublicKeyBytes?: Uint8Array;
+
   constructor(config: SignerConfig) {
     if (!config.privateKey) {
       throw new Error('privateKey is required');
@@ -123,8 +144,25 @@ export class Signer {
     }
 
     this.did = config.did;
+    if (config.mldsa44Key !== undefined) {
+      const { publicKey, secretKey } = config.mldsa44Key;
+      if (
+        !(publicKey instanceof Uint8Array) ||
+        !(secretKey instanceof Uint8Array) ||
+        !mldsa44KeysMatch(publicKey, secretKey)
+      ) {
+        throw new Error('mldsa44Key must be an ML-DSA-44 public key and the secret key that belongs to it');
+      }
+      this.mldsa44PublicKey = Uint8Array.from(publicKey);
+      this.mldsa44SecretKey = Uint8Array.from(secretKey);
+    }
     checkValidSeconds(config.defaultExpirySeconds);
     this.defaultExpiry = config.defaultExpirySeconds ?? 300;
+    if (config.slhdsa128SecretKey !== undefined) {
+      // The core checks the key holds the public key that belongs to it.
+      this.slhdsa128PublicKeyBytes = slhdsa128PublicKey(config.slhdsa128SecretKey);
+      this.slhdsa128SecretKey = new Uint8Array(config.slhdsa128SecretKey);
+    }
 
     const jwk =
       typeof config.privateKey === 'string'
@@ -277,10 +315,13 @@ export class Signer {
 
   /**
    * Attach a post-quantum proof SET to a pre-built credential: an
-   * `eddsa-jcs-2022` proof and an `mldsa44-jcs-2024` proof, each standing on
-   * its own. The post-quantum counterpart to `attachProof`, for custom
-   * credential types the caller assembles by hand. Any existing proof is
-   * replaced. Lazily generates the ML-DSA-44 keypair.
+   * `eddsa-jcs-2022` proof and an `mldsa44-jcs-2024` proof (and an
+   * `slhdsa128-jcs-2024` proof when this signer holds an SLH-DSA key), each
+   * standing on its own. The post-quantum counterpart to `attachProof`, for
+   * custom credential types the caller assembles by hand. Any existing proof
+   * is replaced. Lazily generates the ML-DSA-44 keypair. `suites` chooses
+   * the post-quantum proofs by name, as `postQuantumSuites` does for
+   * signHybrid.
    *
    * The verification methods default to the signer's #key-1 (Ed25519) and the
    * parallel #key-2 slot (ML-DSA-44); pass them explicitly to bind the proofs
@@ -293,16 +334,25 @@ export class Signer {
       created?: Date;
       ed25519VerificationMethod?: string;
       mldsa44VerificationMethod?: string;
+      slhdsa128VerificationMethod?: string;
+      suites?: string[];
     }
   ): Promise<Record<string, unknown>> {
-    this.ensureMldsa44KeyPair();
+    const chosen = this.postQuantumSuites(opts?.suites);
+    const withMl = chosen.includes(MLDSA44_CRYPTOSUITE_ID);
+    const withSlh = chosen.includes(SLHDSA128_CRYPTOSUITE_ID);
+    if (withMl) this.ensureMldsa44KeyPair();
     const ed25519PrivateKey = await this.rawPrivateKeyPromise;
     const pair = hybridVerificationMethodPair(this.verificationMethodId());
-    const proof = buildDualProof(credential, {
+    const proof = buildProofSet(credential, {
       ed25519PrivateKey,
-      mldsa44SecretKey: this.mldsa44SecretKey!,
+      mldsa44SecretKey: withMl ? this.mldsa44SecretKey! : undefined,
+      slhdsa128SecretKey: withSlh ? this.slhdsa128SecretKey! : undefined,
       ed25519VerificationMethod: opts?.ed25519VerificationMethod ?? pair.ed25519,
       mldsa44VerificationMethod: opts?.mldsa44VerificationMethod ?? pair.mldsa44,
+      slhdsa128VerificationMethod:
+        opts?.slhdsa128VerificationMethod ??
+        slhdsa128VerificationMethodFor(opts?.ed25519VerificationMethod ?? pair.ed25519),
       created: opts?.created,
     });
     const base: Record<string, unknown> = { ...credential };
@@ -333,38 +383,75 @@ export class Signer {
    * in an HTTP body or header.
    */
   async sign(opts: SignOptions): Promise<VouchCredential> {
-    const intent = mergeIntent(opts);
-    let chain: DelegationLink[] | undefined = opts.delegationChain;
-    let parentDigest: string | undefined;
-    checkValidSeconds(opts.validSeconds);
-    let validSeconds = opts.validSeconds ?? this.defaultExpiry;
-    let validFrom = opts.validFrom;
-    if (opts.parentCredential !== undefined && opts.parentCredential !== null) {
-      [chain, parentDigest, validFrom, validSeconds] = this.delegationFromParent(
-        opts.parentCredential,
-        intent,
-        validFrom,
-        validSeconds
-      );
-    }
+    return this.observed(opts, () => this.signCore(opts));
+  }
 
-    const credential = buildVouchCredential({
-      issuerDid: this.did,
-      intent,
-      validSeconds,
-      reputationScore: opts.reputationScore,
-      delegationChain: chain,
-      credentialId: opts.credentialId,
-      validFrom,
-      parentGrantDigest: parentDigest,
-    });
-
-    const proof = buildProof(
-      credential as unknown as Record<string, unknown>,
-      await this.proofSignOptions()
+  /**
+   * Run one issuance inside a `vouch.sign` (or, for a grant, `vouch.delegate`)
+   * span when telemetry is on (see telemetry.ts).
+   */
+  private observed(opts: SignOptions, issueIt: () => Promise<VouchCredential>): Promise<VouchCredential> {
+    if (!telemetryEnabled()) return issueIt();
+    const intent = mergeIntent(opts) as Record<string, unknown>;
+    const delegatee = typeof intent.delegatee === 'string' ? intent.delegatee : undefined;
+    const kind = delegatee !== undefined ? 'delegate' : 'sign';
+    return observe(
+      `vouch.${kind}`,
+      kind,
+      {
+        [ATTR_DID]: this.did,
+        [ATTR_ACTION]: typeof intent.action === 'string' ? showableAction(intent.action) : undefined,
+        [ATTR_DELEGATEE]: showableText(delegatee, '<did>'),
+      },
+      async (op) => {
+        const credential = await issueIt();
+        op.set(ATTR_CREDENTIAL_ID, (credential as unknown as { id?: unknown }).id);
+        op.set(ATTR_PROOF, proofSuite(credential));
+        return credential;
+      },
     );
-    credential.proof = proof;
-    return credential;
+  }
+
+  private async signCore(opts: SignOptions): Promise<VouchCredential> {
+    if (!this.signFunc) {
+      // The key is here: the core signs with it, as the reference signs.
+      return issue({ ...this.issueRequest(opts), ed25519Seed: await this.seed() }) as unknown as VouchCredential;
+    }
+    // The key is elsewhere: the core prepares, the backend signs.
+    const prepared = issue({ ...this.issueRequest(opts), prepare: true });
+    const input = new Uint8Array(Buffer.from(prepared.signingInput as string, 'base64'));
+    const signature = this.signFunc
+      ? this.signFunc(input)
+      : new Uint8Array(crypto.sign(null, input, await this.rawPrivateKeyPromise));
+    const proof = { ...(prepared.proof as Record<string, unknown>), proofValue: 'z' + b58encode(signature) };
+    return { ...(prepared.credential as Record<string, unknown>), proof } as unknown as VouchCredential;
+  }
+
+  /** The Ed25519 seed (base64) of a Signer that holds its key. */
+  private async seed(): Promise<string> {
+    const jwk = (await this.rawPrivateKeyPromise).export({ format: 'jwk' }) as { d?: string };
+    if (!jwk.d) throw new Error('this Signer holds no Ed25519 private key');
+    return Buffer.from(jwk.d, 'base64url').toString('base64');
+  }
+
+  /** The core's issuance request for `opts` (no key in it). */
+  private issueRequest(opts: SignOptions): Record<string, unknown> {
+    checkValidSeconds(opts.validSeconds);
+    const request: Record<string, unknown> = {
+      issuer: this.did,
+      intent: mergeIntent(opts),
+      now: protocolTime(new Date()),
+      validSeconds: opts.validSeconds ?? this.defaultExpiry,
+      verificationMethod: this.verificationMethodId(),
+    };
+    if (opts.validFrom !== undefined) request.validFrom = protocolTime(opts.validFrom);
+    if (opts.reputationScore !== undefined) request.reputationScore = opts.reputationScore;
+    if (opts.credentialId !== undefined) request.credentialId = opts.credentialId;
+    if (opts.delegationChain !== undefined) request.delegationChain = opts.delegationChain;
+    if (opts.parentCredential !== undefined && opts.parentCredential !== null) {
+      request.parentCredential = plainParent(opts.parentCredential);
+    }
+    return request;
   }
 
   /**
@@ -396,59 +483,86 @@ export class Signer {
    * (Specification §13.2). The credential carries a `proof` SET: one
    * `eddsa-jcs-2022` proof and one `mldsa44-jcs-2024` proof, each computed
    * over the same unsecured document with its own proof configuration.
-   * Verification REQUIRES both to validate, and a verifier that understands
-   * only one of the two cryptosuites can still check that proof.
+   * Verification REQUIRES every proof to validate, and a verifier that
+   * understands only one of the cryptosuites can still check that proof.
+   *
+   * A signer that holds an SLH-DSA-SHA2-128s key adds an
+   * `slhdsa128-jcs-2024` proof as a third member; `opts.postQuantumSuites`
+   * chooses the post-quantum proofs by name instead.
    *
    * Note: this profile produces credentials roughly 2.5 KB larger than
    * the eddsa-jcs-2022 default. Callers using this profile SHOULD
    * transmit credentials in the HTTP request body.
    */
   async signHybrid(opts: SignOptions): Promise<VouchCredential> {
+    return this.observed(opts, () => this.signHybridCore(opts));
+  }
+
+  private async signHybridCore(opts: SignOptions): Promise<VouchCredential> {
     if (this.signFunc) {
       throw new Error(
         'signHybrid is not supported for a backend Signer (fromBackend); ' +
         'use the eddsa-jcs-2022 path or hold the key locally'
       );
     }
-    const intent = mergeIntent(opts);
-    let chain: DelegationLink[] | undefined = opts.delegationChain;
-    let parentDigest: string | undefined;
-    checkValidSeconds(opts.validSeconds);
-    let validSeconds = opts.validSeconds ?? this.defaultExpiry;
-    let validFrom = opts.validFrom;
-    if (opts.parentCredential !== undefined && opts.parentCredential !== null) {
-      [chain, parentDigest, validFrom, validSeconds] = this.delegationFromParent(
-        opts.parentCredential,
-        intent,
-        validFrom,
-        validSeconds
+    const chosen = this.postQuantumSuites(opts.postQuantumSuites);
+    const request: Record<string, unknown> = {
+      ...this.issueRequest(opts),
+      ed25519Seed: await this.seed(),
+      postQuantum: true,
+    };
+    if (chosen.includes(MLDSA44_CRYPTOSUITE_ID)) {
+      this.ensureMldsa44KeyPair();
+      request.mldsa44SecretKey = Buffer.from(this.mldsa44SecretKey!).toString('base64');
+      request.mldsa44PublicKey = Buffer.from(this.mldsa44PublicKey!).toString('base64');
+    }
+    if (chosen.includes(SLHDSA128_CRYPTOSUITE_ID)) {
+      request.slhdsa128SecretKey = Buffer.from(this.slhdsa128SecretKey!).toString('base64');
+    }
+    return issue(request) as unknown as VouchCredential;
+  }
+
+  /** True when this signer holds an SLH-DSA-SHA2-128s key. */
+  hasSLHDSA128Key(): boolean {
+    return this.slhdsa128SecretKey !== undefined;
+  }
+
+  /** The SLH-DSA-SHA2-128s public key bytes (32 bytes). Throws without one. */
+  publicKeySLHDSA128(): Uint8Array {
+    if (!this.slhdsa128PublicKeyBytes) {
+      throw new Error('this signer holds no SLH-DSA-SHA2-128s key');
+    }
+    return this.slhdsa128PublicKeyBytes;
+  }
+
+  /** The SLH-DSA-SHA2-128s public key as a Multikey string ("u", base64url). */
+  publicKeySLHDSA128Multikey(): string {
+    return encodeSLHDSA128Public(this.publicKeySLHDSA128());
+  }
+
+  /**
+   * The post-quantum proofs a proof set gets: the ones named, else ML-DSA-44
+   * plus SLH-DSA when this signer holds that key.
+   */
+  private postQuantumSuites(suites?: string[]): string[] {
+    const known = [MLDSA44_CRYPTOSUITE_ID, SLHDSA128_CRYPTOSUITE_ID];
+    if (suites === undefined) {
+      return this.hasSLHDSA128Key() ? known : [MLDSA44_CRYPTOSUITE_ID];
+    }
+    if (
+      !Array.isArray(suites) ||
+      suites.length === 0 ||
+      suites.some((s) => !known.includes(s)) ||
+      new Set(suites).size !== suites.length
+    ) {
+      throw new Error(
+        'postQuantumSuites names the post-quantum proofs: mldsa44-jcs-2024, slhdsa128-jcs-2024 or both'
       );
     }
-
-    const credential = buildVouchCredential({
-      issuerDid: this.did,
-      intent,
-      validSeconds,
-      reputationScore: opts.reputationScore,
-      delegationChain: chain,
-      credentialId: opts.credentialId,
-      validFrom,
-      parentGrantDigest: parentDigest,
-    });
-
-    this.ensureMldsa44KeyPair();
-    const ed25519PrivateKey = await this.rawPrivateKeyPromise;
-    const pair = hybridVerificationMethodPair(this.verificationMethodId());
-    credential.proof = buildDualProof(
-      credential as unknown as Record<string, unknown>,
-      {
-        ed25519PrivateKey,
-        mldsa44SecretKey: this.mldsa44SecretKey!,
-        ed25519VerificationMethod: pair.ed25519,
-        mldsa44VerificationMethod: pair.mldsa44,
-      }
-    );
-    return credential;
+    if (suites.includes(SLHDSA128_CRYPTOSUITE_ID) && !this.hasSLHDSA128Key()) {
+      throw new Error('this signer holds no SLH-DSA-SHA2-128s key (pass slhdsa128SecretKey)');
+    }
+    return known.filter((s) => suites.includes(s));
   }
 
   /**
@@ -474,51 +588,6 @@ export class Signer {
     const kp = generateMLDSA44KeyPair();
     this.mldsa44SecretKey = kp.secretKey;
     this.mldsa44PublicKey = kp.publicKey;
-  }
-
-  /**
-   * What signing under `parentCredential` adds to a new credential:
-   * [delegation links, parent grant digest, validFrom, validSeconds].
-   *
-   * A new grant (its intent names a delegatee) is a bare sub-grant: no links,
-   * and the digest of its direct parent grant. Anything else gets one link per
-   * grant of the chain and no digest. Either way the window is clamped to the
-   * direct parent grant, which sits inside every grant above it (the chain
-   * check refuses a grant that outlives, or starts before, a grant above it).
-   *
-   * A parent grant with no JCS form (a NaN or infinite number, a lone
-   * surrogate, or a type JSON cannot carry) has no digest, so a sub-grant
-   * cannot name it: "Delegation refused: the parent grant is not plain JSON,
-   * so it has no digest".
-   */
-  private delegationFromParent(
-    parentCredential: unknown,
-    intent: Intent,
-    validFrom: Date | undefined,
-    validSeconds: number
-  ): [DelegationLink[] | undefined, string | undefined, Date, number] {
-    try {
-      const links = this.extendDelegationChainFromParent(parentCredential, intent);
-      const directParent = links[links.length - 1].parentCredential as unknown as VouchCredential;
-      // A child never outlives, or starts before, the grant it acts under (the
-      // time dimension of the non-expansion rule).
-      const [from, seconds] = clampToParentWindow(directParent, validFrom, validSeconds);
-      if (isGrantIntent(intent)) return [undefined, grantDigest(directParent), from, seconds];
-      return [links, undefined, from, seconds];
-    } catch (e) {
-      // The digest error names only the kind of value; the refusal says what
-      // the signer was handed, and keeps no cause.
-      if (e instanceof GrantDigestError) throw new Error(PARENT_NOT_PLAIN_JSON);
-      throw e;
-    }
-  }
-
-  /** The delegation links for signing under `parentCredential` (see `delegationLinks`). */
-  private extendDelegationChainFromParent(
-    parentCredential: unknown,
-    currentIntent: Intent
-  ): DelegationLink[] {
-    return delegationLinks(parentCredential, currentIntent, this.did);
   }
 }
 
@@ -556,69 +625,14 @@ export function delegationLinks(
   currentIntent: Intent,
   agentDid: string
 ): DelegationLink[] {
-  const grants = parentGrants(parentCredential);
-  const parentObj = grants[grants.length - 1];
-  const parentSubject = parentObj.credentialSubject;
-  const parentIntent =
-    parentSubject && typeof parentSubject === 'object' && !Array.isArray(parentSubject)
-      ? (parentSubject as Record<string, unknown>).intent
-      : undefined;
-  if (!parentIntent || typeof parentIntent !== 'object' || Array.isArray(parentIntent)) {
-    throw new Error('Delegation refused: the parent grant carries no intent object');
+  const body = toJsonText({ parentCredential: plainParent(parentCredential), intent: currentIntent, signerDid: agentDid });
+  let text: string;
+  try {
+    text = core().delegationLinks(body);
+  } catch (error) {
+    throw refusal(error);
   }
-  const parentFields = parentIntent as Record<string, unknown>;
-
-  // v1.7 removes the fixed depth limit; cost is a verifier-side budget.
-  // Resource first, so the long-standing error message is unchanged.
-  const parentResource = parentFields.resource ?? '';
-  const childResource = currentIntent.resource ?? '';
-  if (
-    typeof parentResource === 'string' &&
-    typeof childResource === 'string' &&
-    parentResource &&
-    childResource &&
-    !isSubResource(childResource, parentResource)
-  ) {
-    throw new Error(
-      'Delegation violates resource-narrowing rule: child resource ' +
-      `${JSON.stringify(childResource)} is not a sub-resource of parent ` +
-      `${JSON.stringify(parentResource)}`
-    );
-  }
-
-  const proof = parentObj.proof;
-  if (!pyTruthy(parentObj.issuer) || proof === null || typeof proof !== 'object') {
-    throw new Error('Delegation refused: the parent grant is not a signed credential');
-  }
-  const delegatee = parentFields.delegatee;
-  if (!pyTruthy(delegatee)) {
-    throw new Error(
-      "Delegation refused: the parent grant names no delegatee; issue it with the delegatee's DID"
-    );
-  }
-  if (delegatee !== agentDid) {
-    throw new Error(
-      `Delegation refused: the parent grant names delegatee ${JSON.stringify(delegatee)}, ` +
-        `not this signer ${JSON.stringify(agentDid)}`
-    );
-  }
-
-  // The chain from its link fields: every grant signed by a DID, each
-  // delegatee the next grant's issuer, every grant bound to the one before
-  // it and no broader than it. The links are deep copies.
-  const links = checkGrantChain(grants, currentIntent);
-
-  const dimension = nonExpansion(
-    chainCapability(grants, false),
-    capabilityView({ credentialSubject: { intent: currentIntent } }, false)
-  );
-  if (dimension !== null) {
-    throw new Error(
-      'Delegation violates the non-expansion rule: the child is broader than the parent ' +
-        `grant on ${JSON.stringify(dimension)}`
-    );
-  }
-  return links as unknown as DelegationLink[];
+  return JSON.parse(text) as DelegationLink[];
 }
 
 /**
@@ -626,6 +640,14 @@ export function delegationLinks(
  *
  * @param domain - Optional domain for did:web generation
  * @returns Object containing privateKey, publicKey, and optional did
+ *
+ * @example
+ * ```ts
+ * import { generateIdentity } from '@vouch-protocol-official/sdk';
+ *
+ * const keys = await generateIdentity('agent.example.com');
+ * console.log(keys.did); // did:web:agent.example.com
+ * ```
  */
 export async function generateIdentity(domain?: string): Promise<{
   privateKeyJwk: string;
@@ -685,6 +707,15 @@ export async function generateDidKeyIdentity(): Promise<{
  *   action: 'read', target: 'did:web:files', resource: 'https://files/x',
  * });
  * ```
+ *
+ * @example
+ * ```ts
+ * import { generateIdentity, sign, verify } from '@vouch-protocol-official/sdk';
+ *
+ * const keys = await generateIdentity('agent.example.com');
+ * const credential = await sign(keys, { action: 'read', target: 'reports-api', resource: 'reports/q3' });
+ * console.log((await verify(credential, keys.publicKeyJwk)).isValid); // true
+ * ```
  */
 export async function sign(
   keypair: { privateKeyJwk: string; did: string | null },
@@ -742,10 +773,4 @@ function base64UrlEncode(bytes: Uint8Array): string {
     .replace(/\+/g, '-')
     .replace(/\//g, '_')
     .replace(/=+$/, '');
-}
-
-function isSubResource(child: string, parent: string): boolean {
-  if (child === parent) return true;
-  const trimmed = parent.replace(/\/+$/, '');
-  return child.startsWith(trimmed + '/');
 }

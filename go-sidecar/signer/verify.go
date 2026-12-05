@@ -1,11 +1,8 @@
-// Credential verification with the validity window and required intent.resource
-// binding, plus did:key resolution. Mirrors vouch/verifier.py's
-// CredentialPassport and verify().
-//
-// VerifyProof (data_integrity_hybrid.go) checks only the signature, whichever
-// proof shape the credential carries; this file adds the binding, temporal
-// and structural checks Specification §8.1 requires, and builds a passport
-// the same shape as the Python and TypeScript SDKs return.
+// Credential verification: the verifier's decision runs in the Rust core
+// (vouch_core::decision, through internal/core), the same code every SDK
+// calls. This file keeps the host's jobs: the Go options, asking the
+// caller's key resolvers, resolving did:webvh issuers through the caller's
+// log fetcher, fetching status lists, and the replay store.
 //
 // VerifyWith is the full verifier. VerifyCredential and Verify are the older
 // entry points; they run the same checks.
@@ -14,15 +11,18 @@ package signer
 
 import (
 	"crypto/ed25519"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"reflect"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 
-	"github.com/vouch-protocol/vouch/go-sidecar/attenuation"
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/timefmt"
 )
 
@@ -81,7 +81,7 @@ var (
 
 	// ErrReplayStore: the replay store could not answer, so the credential is
 	// refused rather than accepted untracked.
-	ErrReplayStore = errors.New("vouch: the replay store could not be checked")
+	ErrReplayStore = errors.New("the replay store could not answer")
 
 	// ErrCredentialAlreadyUsed: the credential was accepted before; a second
 	// presentation is refused.
@@ -90,10 +90,6 @@ var (
 	// ErrReplayWindow: WithMaxReplayWindow was given zero or a negative window.
 	ErrReplayWindow = errors.New("vouch: the replay window must be positive")
 )
-
-// SupportedVouchVersions lists every credentialSubject.vouchVersion this
-// codebase has issued. A credential with any other value, or none, is refused.
-var SupportedVouchVersions = []string{ProtocolVersion}
 
 // MaxEncodedChainBytes is the resource guard on a delegation chain: a chain
 // whose JSON encoding is larger than this is refused before any signature is
@@ -118,35 +114,82 @@ type ReplayStore interface {
 // cannot be found.
 type KeyResolver func(did string) (ed25519.PublicKey, error)
 
-// MLDSA44KeyResolver returns the ML-DSA-44 public key for a DID, used to check
-// the post-quantum half of each delegation grant when the caller requires the
-// post-quantum profile.
+// unusablePostQuantumKey stands for a lookup that failed or answered
+// something that is not a key: the core keeps the requirement and refuses.
+const unusablePostQuantumKey = "unusable"
+
+// MLDSA44KeyResolver returns the ML-DSA-44 public key for a DID: the
+// credential issuer's, or a delegation grant issuer's. A key it returns makes
+// that DID's ML-DSA-44 proof required, as a pinned key does. Return nil, nil
+// for a DID it has no key for; an error refuses the credential.
 type MLDSA44KeyResolver func(did string) (*mldsa44.PublicKey, error)
+
+// ReasonUnpinnedDidKey is the refusal for a did:key issuer the caller neither
+// pinned nor listed (the same words in every SDK).
+const ReasonUnpinnedDidKey = "the issuer is a did:key that was not pinned or listed: pass its key, or list its DID in the trusted roots"
+
+// WithoutPinnedDidKey accepts a did:key issuer the caller has not pinned
+// (WithPublicKey, WithKeyResolver, WithTrustedRootKeys) or listed
+// (WithTrustedRoots). Only for a host that decides issuer trust itself, as
+// the guard does.
+func WithoutPinnedDidKey() VerifyOption {
+	return func(c *verifyConfig) { c.noDidKeyPin = true }
+}
+
+func resolvedText(v any) string {
+	s, _ := v.(string)
+	return s
+}
+
+// SLHDSA128KeyResolver returns the SLH-DSA-SHA2-128s public key (32 bytes)
+// for a DID: the credential issuer's, or a delegation grant issuer's. A key it
+// returns makes that DID's slhdsa128-jcs-2024 proof required. Return nil, nil
+// for a DID it has no key for; an error, or a key of the wrong length,
+// refuses the credential.
+type SLHDSA128KeyResolver func(did string) ([]byte, error)
+
+// WithCredentialText hands over the credential exactly as it was received
+// (the JSON text the map was decoded from). The Rust core then reads that
+// text with its one strict reader and decides on it, so the answer is the
+// one every other SDK gives for the same bytes: text that is not UTF-8, a
+// lone surrogate escape, a member named twice, or a number Go's reader
+// would round is refused rather than read as something the issuer never
+// signed. Callers that decode a credential themselves should use
+// json.Decoder.UseNumber and check utf8.Valid, or pass the text here.
+func WithCredentialText(text []byte) VerifyOption {
+	return func(c *verifyConfig) { c.credentialText = append([]byte(nil), text...) }
+}
 
 // VerifyOption configures VerifyWith.
 type VerifyOption func(*verifyConfig)
 
 type verifyConfig struct {
-	publicKey        []byte
-	mldsa44          *mldsa44.PublicKey
-	now              string
-	skew             int64
-	trustedRoots     []string
-	rootKeys         map[string]ed25519.PublicKey
-	keyResolver      KeyResolver
-	mldsaResolver    MLDSA44KeyResolver
-	replay           ReplayStore
-	noReplay         bool
-	maxReplayWindow  time.Duration
-	requirePQ        bool
-	expectedResource string
-	hasExpected      bool
-	statusFetch      StatusListFetcher
-	didLogFetch      DIDLogFetcher
-	webvhRecord      DIDWebVHVersionRecord
-	noWebvhRecord    bool
-	webvhCache       *DIDWebVHStateCache
-	err              error
+	publicKey         []byte
+	mldsa44           *mldsa44.PublicKey
+	now               string
+	skew              int64
+	trustedRoots      []string
+	rootKeys          map[string]ed25519.PublicKey
+	keyResolver       KeyResolver
+	mldsaResolver     MLDSA44KeyResolver
+	slhdsaResolver    SLHDSA128KeyResolver
+	replay            ReplayStore
+	noReplay          bool
+	maxReplayWindow   time.Duration
+	requirePQ         bool
+	slhdsa128         []byte
+	requireSuites     []string
+	expectedResource  string
+	hasExpected       bool
+	statusFetch       StatusListFetcher
+	didLogFetch       DIDLogFetcher
+	webvhRecord       DIDWebVHVersionRecord
+	noWebvhRecord     bool
+	chainOutsideRoots bool
+	noDidKeyPin       bool
+	webvhCache        *DIDWebVHStateCache
+	credentialText    []byte
+	err               error
 }
 
 // webvhRecordInUse returns the did:webvh version record this verification
@@ -192,8 +235,8 @@ func WithPublicKey(key []byte) VerifyOption {
 }
 
 // WithMLDSA44PublicKey supplies the credential issuer's ML-DSA-44 key. It
-// means the credential itself must carry a post-quantum proof (a proof set, or
-// the earlier composite proof). It applies to the credential only: a
+// means the credential itself must carry a post-quantum proof (a proof set
+// with the ML-DSA-44 proof). It applies to the credential only: a
 // delegation grant's ML-DSA-44 member is checked when that grant issuer's key
 // is known (WithMLDSA44KeyResolver), and required with WithRequirePostQuantum.
 func WithMLDSA44PublicKey(key *mldsa44.PublicKey) VerifyOption {
@@ -266,6 +309,29 @@ func WithMLDSA44KeyResolver(resolver MLDSA44KeyResolver) VerifyOption {
 	return func(c *verifyConfig) { c.mldsaResolver = resolver }
 }
 
+// WithSLHDSA128KeyResolver resolves the SLH-DSA-SHA2-128s key of the
+// credential issuer and of each delegation grant issuer, as
+// WithMLDSA44KeyResolver does for ML-DSA-44.
+func WithSLHDSA128KeyResolver(resolver SLHDSA128KeyResolver) VerifyOption {
+	return func(c *verifyConfig) { c.slhdsaResolver = resolver }
+}
+
+// WithSLHDSA128PublicKey supplies the credential issuer's SLH-DSA-SHA2-128s
+// key (32 bytes). It means the credential itself must carry the SLH-DSA
+// proof. A credential whose issuer publishes that key in its DID document
+// needs no key here.
+func WithSLHDSA128PublicKey(key []byte) VerifyOption {
+	return func(c *verifyConfig) { c.slhdsa128 = append([]byte{}, key...) }
+}
+
+// WithRequireSuites names cryptosuites the credential's proofs must include,
+// from eddsa-jcs-2022, mldsa44-jcs-2024 and slhdsa128-jcs-2024. A credential
+// without one of them is refused (ReasonRequiredSuiteMissing). The Ed25519
+// proof is always required.
+func WithRequireSuites(suites ...string) VerifyOption {
+	return func(c *verifyConfig) { c.requireSuites = append([]string{}, suites...) }
+}
+
 // WithRequirePostQuantum requires the post-quantum profile everywhere: the
 // credential must carry a post-quantum proof (so WithMLDSA44PublicKey is
 // needed too) and so must every delegation grant, with its issuer's ML-DSA-44
@@ -296,20 +362,6 @@ func WithReplayStore(store ReplayStore) VerifyOption {
 
 // isNilStore reports whether store is nil or a typed nil pointer.
 func isNilStore(store ReplayStore) bool { return isNilValue(store) }
-
-// isNilValue reports whether x is nil or an interface holding a typed nil
-// (a nil pointer, map, func, slice or channel).
-func isNilValue(x any) bool {
-	if x == nil {
-		return true
-	}
-	v := reflect.ValueOf(x)
-	switch v.Kind() {
-	case reflect.Ptr, reflect.Map, reflect.Func, reflect.Interface, reflect.Slice, reflect.Chan:
-		return v.IsNil()
-	}
-	return false
-}
 
 // WithoutReplayStore turns replay protection off for this call: the same
 // credential then verifies every time it is presented.
@@ -403,6 +455,14 @@ func WithDIDWebVHStateCache(cache *DIDWebVHStateCache) VerifyOption {
 	return func(c *verifyConfig) { c.webvhCache = cache }
 }
 
+// WithChainOutsideRoots accepts, with trusted roots named, a credential
+// without a delegation chain from an issuer that is not a root (by default
+// such a credential is refused with delegation_chain_required, as the
+// reference refuses it).
+func WithChainOutsideRoots() VerifyOption {
+	return func(c *verifyConfig) { c.chainOutsideRoots = true }
+}
+
 // WithExpectedResource refuses a credential whose intent.resource is not
 // exactly resource (the request's effective resource).
 func WithExpectedResource(resource string) VerifyOption {
@@ -419,10 +479,15 @@ func WithExpectedResource(resource string) VerifyOption {
 // credential status, and, with a replay store, that the credential was not
 // presented before.
 //
-// A delegation chain is checked from its trusted root down before the
-// issuer's own key is looked up, so the key resolver is asked about a DID only
-// after a verified grant has named it, and a credential whose chain fails is
-// refused as invalid whatever its own proof holds.
+// With trusted roots named, a credential without a delegation chain is
+// accepted only from a root (delegation_chain_required), so leaving the chain
+// off never steps outside a grant; WithChainOutsideRoots turns that off.
+//
+// A delegation chain's link fields are checked first, and the chain is
+// verified from its trusted root down before the issuer's own key is looked
+// up, so the key resolver is asked about a DID only after a trusted party's
+// chain has named it, and a credential whose chain fails is refused as
+// invalid whatever its own proof holds.
 //
 // The simplest call verifies a did:key credential whose chain starts at a
 // trusted root:
@@ -439,8 +504,17 @@ func WithExpectedResource(resource string) VerifyOption {
 // err is non-nil for a caller-side problem (no key, no trusted roots for a
 // chain, a missing ML-DSA-44 key, a bad clock skew or now, a replay store
 // error) and for the replay refusal above; any other invalid or expired
-// credential returns (false, nil, nil).
+// credential returns (false, nil, nil). VerifyWithReason returns the refusal
+// text as well.
 func VerifyWith(credential map[string]any, opts ...VerifyOption) (bool, *CredentialPassport, error) {
+	ok, passport, _, err := VerifyWithReason(credential, opts...)
+	return ok, passport, err
+}
+
+// VerifyWithReason is VerifyWith that also returns why a credential was
+// refused: the reference's refusal text, the same in every SDK ("" when it
+// verified).
+func VerifyWithReason(credential map[string]any, opts ...VerifyOption) (bool, *CredentialPassport, string, error) {
 	cfg := verifyConfig{skew: 30}
 	for _, o := range opts {
 		if o != nil {
@@ -459,21 +533,14 @@ func VerifyWith(credential map[string]any, opts ...VerifyOption) (bool, *Credent
 // did:key issuer, anything else is refused); nowISO and clockSkewSeconds
 // bound the validity window. Returns (valid, passport, err).
 //
-// The proof is verified by shape, so a post-quantum credential carrying a
-// proof set verifies here the same way a classical one does. Pass the
-// credential's ML-DSA-44 public key as the trailing optional argument to check
-// a post-quantum credential; without it, a credential carrying an ML-DSA-44
-// proof returns ErrMissingMLDSA44Key rather than passing on the Ed25519 proof
-// alone.
+// Pass the credential's ML-DSA-44 public key as the trailing optional
+// argument to check a post-quantum credential; without it, a credential
+// carrying an ML-DSA-44 proof returns ErrMissingMLDSA44Key rather than
+// passing on the Ed25519 proof alone.
 //
 // A credential that carries a delegation chain needs trusted roots, which
 // this entry point cannot take: it returns ErrChainRootsRequired. Use
-// VerifyWith with WithTrustedRoots. This entry point keeps no replay store
-// (it is for checking a credential at a given time); VerifyWith remembers
-// accepted credentials by default.
-//
-// err is non-nil for a caller-side problem; an otherwise well-formed but
-// invalid/expired credential returns (false, nil, nil).
+// VerifyWith with WithTrustedRoots. This entry point keeps no replay store.
 func VerifyCredential(
 	credential map[string]any,
 	publicKey []byte,
@@ -486,11 +553,14 @@ func VerifyCredential(
 	}
 	cfg := verifyConfig{publicKey: publicKey, now: nowISO, skew: clockSkewSeconds}
 	WithMLDSA44PublicKey(optionalMLDSA44(mldsa44PublicKey))(&cfg)
-	return verifyCredentialCfg(credential, cfg)
+	ok, passport, _, err := verifyCredentialCfg(credential, cfg)
+	return ok, passport, err
 }
 
 // verifyCredential is the fleet path: chainKeys resolve grant issuers that are
-// not did:key, and trustedRoots are the chain's starting points.
+// not did:key, and trustedRoots are the chain's starting points. The fleet
+// walk binds each issuer itself (the first to a trusted root, every later one
+// to the delegatee the credential before it names).
 func verifyCredential(
 	credential map[string]any,
 	publicKey []byte,
@@ -499,518 +569,10 @@ func verifyCredential(
 	chainKeys map[string]ed25519.PublicKey,
 	trustedRoots []string,
 ) (bool, *CredentialPassport, error) {
-	cfg := verifyConfig{publicKey: publicKey, now: nowISO, skew: clockSkewSeconds, trustedRoots: trustedRoots}
+	cfg := verifyConfig{publicKey: publicKey, now: nowISO, skew: clockSkewSeconds, trustedRoots: trustedRoots, chainOutsideRoots: true, noDidKeyPin: true}
 	WithChainKeys(chainKeys)(&cfg)
-	return verifyCredentialCfg(credential, cfg)
-}
-
-// credentialWindow returns the credential's validFrom and validUntil, read at
-// full precision, and whether now is inside that window (with the skew). A
-// window that is not two valid times, or ends before it starts, is not.
-func credentialWindow(credential map[string]any, now time.Time, skew int64) (time.Time, time.Time, bool) {
-	validFrom, vfErr := parseISO8601Any(credential["validFrom"])
-	validUntil, vuErr := parseISO8601Any(credential["validUntil"])
-	if vfErr != nil || vuErr != nil {
-		return time.Time{}, time.Time{}, false
-	}
-	ok := timefmt.WindowState(now, &validFrom, &validUntil, skew) == timefmt.WindowOK
-	return validFrom, validUntil, ok
-}
-
-func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *CredentialPassport, error) {
-	if cfg.err != nil {
-		return false, nil, cfg.err
-	}
-	if err := timefmt.CheckSkew(cfg.skew); err != nil {
-		return false, nil, err
-	}
-	var now time.Time
-	if cfg.now == "" {
-		now = time.Now().UTC()
-	} else {
-		parsed, err := parseISO8601(cfg.now)
-		if err != nil {
-			return false, nil, fmt.Errorf("parse now: %w", err)
-		}
-		now = parsed
-	}
-	if credential == nil {
-		return false, nil, nil
-	}
-	issuer := credentialIssuerDID(credential)
-	if issuer == "" || !credentialShapeOK(credential) {
-		return false, nil, nil
-	}
-
-	// For a did:key issuer every key must be the one the DID encodes, and a
-	// did:key that does not decode refuses (D31). Both are read offline.
-	publicKey := cfg.publicKey
-	if IsDIDKey(issuer) {
-		resolved, err := Ed25519FromDIDKey(issuer)
-		if err != nil {
-			return false, nil, nil //nolint:nilerr // an unusable did:key is an invalid credential
-		}
-		if publicKey != nil && !ed25519.PublicKey(publicKey).Equal(resolved) {
-			// The proof names the did:key's own key; a different key cannot
-			// stand in for it.
-			return false, nil, nil
-		}
-	}
-
-	subjectRaw, hasSubject := credential["credentialSubject"]
-	subject, _ := subjectRaw.(map[string]any)
-	if hasSubject && subject == nil {
-		return false, nil, nil
-	}
-	// The credential's own binding fields: a present delegationChain is a list
-	// and a present parentGrantDigest is a string (null, {}, "", 0 or false is
-	// malformed, never absent, D29), and a credential never carries a digest
-	// together with a non-empty delegationChain. A sub-grant with a string
-	// digest and no chain passes; its digest is in the passport.
-	if bindingFieldsProblem(subject) != "" {
-		return false, nil, nil // malformed_delegation
-	}
-	// The delegation chain needs trusted starting points (D25), an oversized
-	// chain is refused before any signature is checked (D20), and the link
-	// fields alone must show a continuous, bound chain from a trusted root
-	// before any key is looked up, the credential's own included (D30).
-	var prefiltered []map[string]any
-	chainPresent := chainIsPresent(subject)
-	if chainPresent {
-		// The size guard runs before the roots check (D35).
-		if chainOverBudget(subject["delegationChain"]) {
-			return false, nil, nil
-		}
-		if len(cfg.trustedRoots) == 0 {
-			return false, nil, ErrChainRootsRequired
-		}
-		links, reason := chainPrefilter(credential, subject["delegationChain"], cfg.trustedRoots)
-		if reason != "" {
-			return false, nil, nil
-		}
-		prefiltered = links
-	}
-
-	// Validity window at full precision; an inverted window is refused.
-	validFrom, validUntil, windowOK := credentialWindow(credential, now, cfg.skew)
-	if !windowOK {
-		return false, nil, nil
-	}
-
-	if subject == nil {
-		return false, nil, nil
-	}
-	if !vouchVersionSupported(subject["vouchVersion"]) {
-		return false, nil, nil
-	}
-	intent, _ := subject["intent"].(map[string]any)
-	if intent == nil {
-		return false, nil, nil
-	}
-	resource, isString := intent["resource"].(string)
-	if !isString || resource == "" {
-		return false, nil, nil
-	}
-	if cfg.hasExpected && resource != cfg.expectedResource {
-		return false, nil, nil
-	}
-
-	// Delegation chain (Specification 9.3): grant signatures, linkage, expiry,
-	// and non-expansion on every dimension. It is checked from its trusted
-	// root down before the credential issuer's own key is looked up: each
-	// grant issuer's key is asked for only after the grant naming that issuer
-	// has verified, so the key resolver is never asked about a DID no trusted
-	// party named.
-	// With WithDIDLogFetcher a did:webvh issuer's DID document is one of the
-	// key sources, for the chain's grants and for the credential itself.
-	var documents *didDocumentSource
-	if cfg.didLogFetch != nil {
-		documents = newDIDDocumentSource(cfg.didLogFetch, cfg.webvhRecordInUse(), cfg.webvhCache)
-	}
-	var chain []DelegationLink
-	var chainGrants []map[string]any
-	chainCfg := chainConfig{
-		now:           now,
-		skew:          cfg.skew,
-		rootKeys:      cfg.rootKeys,
-		rootDIDs:      cfg.trustedRoots,
-		keyResolver:   cfg.keyResolver,
-		mldsaResolver: cfg.mldsaResolver,
-		requirePQ:     cfg.requirePQ,
-		documents:     documents,
-	}
-	if chainPresent {
-		// The link-field pre-filter ran above, before any key was looked up.
-		reason, grants := checkChainGrants(credential, prefiltered, chainCfg)
-		if reason != "" {
-			return false, nil, nil
-		}
-		chainGrants = grants
-		chain = linksFromGrants(grants)
-	}
-
-	// The key that checks the proof (D1, D31): the supplied key, else the
-	// caller's key sources (trusted root keys, chain keys, the key resolver),
-	// else the did:key itself, else (with WithDIDLogFetcher) a did:webvh
-	// issuer's DID document. For a chained credential this runs only after
-	// the whole chain has verified.
-	mlKey := cfg.mldsa44
-	fromDocument, publishesMLDSA44 := false, false
-	if publicKey == nil {
-		k, final := resolveChainKeyAnswered(issuer, cfg.rootKeys, cfg.keyResolver)
-		switch {
-		case k != nil:
-			publicKey = k
-		case IsDIDKey(issuer):
-			return false, nil, nil // a supplied key was not the did:key's own
-		case !final && documents.resolves(issuer):
-			// The proofs are checked before anything is fetched (the validity
-			// window was checked above).
-			if !proofsWellFormed(credential, issuer, now, cfg.skew) {
-				return false, nil, nil
-			}
-			edVM, mlVM := proofMethods(credential)
-			found := documents.keys(issuer, edVM, mlVM, mlKey == nil)
-			if found.ed25519 == nil {
-				return false, nil, nil // the document lists no such key for assertions
-			}
-			publicKey, fromDocument, publishesMLDSA44 = found.ed25519, true, found.publishesMLDSA44
-			if mlKey == nil {
-				mlKey = found.mldsa44
-			}
-		}
-	}
-	if publicKey == nil {
-		return false, nil, ErrNoVerificationKey
-	}
-
-	// Every proof is bound to the issuer and made for assertionMethod (D6).
-	if !proofsWellFormed(credential, issuer, now, cfg.skew) {
-		return false, nil, nil
-	}
-
-	proofOK, err := VerifyProof(credential, publicKey, mlKey)
-	if err != nil {
-		if errors.Is(err, ErrMissingMLDSA44Key) && !fromDocument {
-			return false, nil, err
-		}
-		return false, nil, nil //nolint:nilerr // malformed proof is "invalid", not a caller error
-	}
-	if !proofOK {
-		return false, nil, nil
-	}
-	// A DID document that publishes an ML-DSA-44 assertion key requires the
-	// post-quantum proof, so it cannot be stripped from the credential.
-	if (cfg.requirePQ || cfg.mldsa44 != nil || publishesMLDSA44) && !carriesPostQuantumProof(credential["proof"]) {
-		return false, nil, nil
-	}
-
-	// Status (D2): the credential's own entries, then each grant's.
-	if cfg.statusFetch != nil {
-		statusOpts := StatusCheckOptions{
-			Fetch:            cfg.statusFetch,
-			IssuerKey:        publicKey,
-			IssuerMLDSA44Key: mlKey,
-			ClockSkewSeconds: cfg.skew,
-		}
-		grantKeys := func(grant map[string]any) (ed25519.PublicKey, *mldsa44.PublicKey) {
-			ed, ml, _ := grantIssuerKeys(grant, issuerOf(grant), chainCfg)
-			return ed, ml
-		}
-		if !statusAcceptedWith(credential, chainGrants, statusOpts, grantKeys, now) {
-			return false, nil, nil
-		}
-	}
-
-	var repScore *int
-	if raw, ok := subject["reputationScore"]; ok {
-		if f, ok := raw.(float64); ok {
-			v := int(f)
-			repScore = &v
-		}
-	}
-
-	// Replay (D3): only after every other check passed.
-	if cfg.replay != nil {
-		maxWindow := cfg.maxReplayWindow
-		if maxWindow == 0 {
-			maxWindow = DefaultMaxReplayWindow
-		}
-		// A credential valid for longer than the replay window is meant to
-		// be shown many times: it is not tracked (D36).
-		if validUntil.Sub(validFrom) <= maxWindow {
-			key, ok := replayKey(credential, issuer)
-			if !ok {
-				return false, nil, nil
-			}
-			// The store checks and marks at the verification time, so a
-			// verification at a fixed time (WithNow) is judged at that time.
-			fresh, err := checkAndMarkAt(cfg.replay, key, validUntil.Add(time.Duration(cfg.skew)*time.Second), now)
-			if err != nil {
-				return false, nil, fmt.Errorf("%w: %v", ErrReplayStore, err)
-			}
-			if !fresh {
-				return false, nil, ErrCredentialAlreadyUsed
-			}
-		}
-	}
-
-	passport := &CredentialPassport{
-		Sub:             asString(subject["id"]),
-		Issuer:          issuer,
-		ValidFrom:       asString(credential["validFrom"]),
-		ValidUntil:      asString(credential["validUntil"]),
-		CredentialID:    asString(credential["id"]),
-		Intent:          intent,
-		ReputationScore: repScore,
-		DelegationChain: chain,
-		RawCredential:   credential,
-		// The shape check refused a digest that is not a string.
-		ParentGrantDigest: asString(subject[ParentGrantDigestField]),
-	}
-	return true, passport, nil
-}
-
-// statusAccepted runs the strict status check on a verified credential and on
-// each of its delegation grants that carries a status entry, each against a
-// list signed by that credential's own issuer: opts holds the credential
-// issuer's keys, and a grant issuer's keys come from rootKeys, keyResolver
-// (or its did:key) and mldsaResolver. It is false when any entry is revoked or
-// suspended, or its status cannot be established (with no fetcher, a status
-// entry never can).
-func statusAccepted(
-	credential map[string]any,
-	grants []map[string]any,
-	opts StatusCheckOptions,
-	rootKeys map[string]ed25519.PublicKey,
-	keyResolver KeyResolver,
-	mldsaResolver MLDSA44KeyResolver,
-	now time.Time,
-) bool {
-	grantKeys := func(grant map[string]any) (ed25519.PublicKey, *mldsa44.PublicKey) {
-		issuer := issuerOf(grant)
-		return resolveChainKey(issuer, rootKeys, keyResolver), resolveChainMLDSA44Key(issuer, mldsaResolver)
-	}
-	return statusAcceptedWith(credential, grants, opts, grantKeys, now)
-}
-
-// statusAcceptedWith is statusAccepted with grantKeys giving each grant
-// issuer's keys, from the same sources as the grant's own proof (VerifyWith
-// adds a did:webvh issuer's DID document to them).
-func statusAcceptedWith(
-	credential map[string]any,
-	grants []map[string]any,
-	opts StatusCheckOptions,
-	grantKeys func(grant map[string]any) (ed25519.PublicKey, *mldsa44.PublicKey),
-	now time.Time,
-) bool {
-	if !checkCredentialStatusAt(credential, opts, now).OK {
-		return false
-	}
-	for _, grant := range grants {
-		if _, carries := grant["credentialStatus"]; !carries {
-			continue
-		}
-		grantOpts := opts
-		grantOpts.IssuerKey, grantOpts.IssuerMLDSA44Key = grantKeys(grant)
-		if grantOpts.IssuerKey == nil || !checkCredentialStatusAt(grant, grantOpts, now).OK {
-			return false
-		}
-	}
-	return true
-}
-
-// linksFromGrants builds the passport's chain from the signed grants, never
-// from the unsigned link fields beside them.
-func linksFromGrants(grants []map[string]any) []DelegationLink {
-	if len(grants) == 0 {
-		return nil
-	}
-	out := make([]DelegationLink, 0, len(grants))
-	for _, g := range grants {
-		gs, _ := g["credentialSubject"].(map[string]any)
-		gi, _ := gs["intent"].(map[string]any)
-		out = append(out, DelegationLink{
-			Issuer:           issuerOf(g),
-			Subject:          asString(gi["delegatee"]),
-			Intent:           gi,
-			ValidFrom:        asString(g["validFrom"]),
-			ValidUntil:       asString(g["validUntil"]),
-			ParentProofValue: proofBinding(g),
-		})
-	}
-	return out
-}
-
-// chainIsPresent reports whether the subject carries a non-empty
-// delegationChain, or one of a shape the chain check refuses.
-func chainIsPresent(subject map[string]any) bool {
-	if subject == nil {
-		return false
-	}
-	raw, ok := subject["delegationChain"]
-	if !ok || raw == nil {
-		return false
-	}
-	switch v := raw.(type) {
-	case []any:
-		return len(v) > 0
-	case []map[string]any:
-		return len(v) > 0
-	}
-	return true
-}
-
-// chainOverBudget reports whether the chain's JCS encoding is larger
-// than MaxEncodedChainBytes, or it cannot be measured (not plain JSON, or
-// nested deeper than 128 levels). The size is measured the way every
-// implementation measures it (attenuation.EncodedSize).
-func chainOverBudget(chain any) bool {
-	over, err := attenuation.ChainBudgetExceeded(chain, -1)
-	return err != nil || over != ""
-}
-
-// carriesPostQuantumProof reports whether the proof is a proof set or the
-// earlier composite proof, the two shapes that carry an ML-DSA-44 signature.
-func carriesPostQuantumProof(raw any) bool {
-	switch p := raw.(type) {
-	case []any, []map[string]any:
-		return true
-	case map[string]any:
-		cs, _ := p["cryptosuite"].(string)
-		return cs == CryptosuiteHybridEddsaMldsa44
-	}
-	return false
-}
-
-// credentialIssuerDID returns the issuer DID the verifier binds proofs to: the
-// issuer string, or the id of an issuer object, when it is a DID. "" otherwise.
-func credentialIssuerDID(credential map[string]any) string {
-	var issuer string
-	switch v := credential["issuer"].(type) {
-	case string:
-		issuer = v
-	case map[string]any:
-		issuer = asString(v["id"])
-	}
-	if !strings.HasPrefix(issuer, "did:") || len(issuer) <= 4 {
-		return ""
-	}
-	return issuer
-}
-
-// credentialShapeOK checks the VC envelope: @context starts with the VC 2.0
-// context and type includes VerifiableCredential and VouchCredential.
-func credentialShapeOK(credential map[string]any) bool {
-	ctx, ok := credential["@context"].([]any)
-	if !ok || len(ctx) == 0 || ctx[0] != VCContextV2 {
-		return false
-	}
-	types, ok := credential["type"].([]any)
-	return ok && containsString(types, VCType) && containsString(types, VouchCredentialType)
-}
-
-var supportedCryptosuites = map[string]bool{
-	CryptosuiteEddsaJcs2022:       true,
-	CryptosuiteHybridEddsaMldsa44: true,
-	CryptosuiteMLDSA44Jcs2024:     true,
-	CryptosuiteMLDSA44JcsLegacy:   true,
-}
-
-func isMLDSA44Suite(cs string) bool {
-	return cs == CryptosuiteMLDSA44Jcs2024 || cs == CryptosuiteMLDSA44JcsLegacy
-}
-
-// proofWellFormed checks one proof (D6): a DataIntegrityProof with a supported
-// cryptosuite, proofPurpose assertionMethod, a verificationMethod whose DID
-// (before '#') is the issuer, a proofValue, a created that is a protocol
-// time (not compared with now), and an expires that has not passed.
-func proofWellFormed(p map[string]any, issuer string, now time.Time, skew int64) bool {
-	if t, _ := p["type"].(string); t != ProofTypeDataIntegrity {
-		return false
-	}
-	if cs, _ := p["cryptosuite"].(string); !supportedCryptosuites[cs] {
-		return false
-	}
-	if purpose, _ := p["proofPurpose"].(string); purpose != "assertionMethod" {
-		return false
-	}
-	vm, _ := p["verificationMethod"].(string)
-	if vm == "" || strings.SplitN(vm, "#", 2)[0] != issuer {
-		return false
-	}
-	if pv, _ := p["proofValue"].(string); pv == "" {
-		return false
-	}
-	// created must be a protocol time; it is not compared with now.
-	if raw, present := p["created"]; present {
-		if _, err := parseISO8601Any(raw); err != nil {
-			return false
-		}
-	}
-	if raw, present := p["expires"]; present {
-		expires, err := parseISO8601Any(raw)
-		if err != nil || timefmt.WindowState(now, nil, &expires, skew) != timefmt.WindowOK {
-			return false
-		}
-	}
-	return true
-}
-
-// proofsWellFormed checks every proof the credential carries: a single
-// eddsa-jcs-2022 or earlier composite proof, or a proof set of exactly one
-// eddsa-jcs-2022 and one ML-DSA-44 proof, each well formed and bound to the
-// issuer.
-func proofsWellFormed(credential map[string]any, issuer string, now time.Time, skew int64) bool {
-	switch raw := credential["proof"].(type) {
-	case map[string]any:
-		if !proofWellFormed(raw, issuer, now, skew) {
-			return false
-		}
-		cs, _ := raw["cryptosuite"].(string)
-		return cs == CryptosuiteEddsaJcs2022 || cs == CryptosuiteHybridEddsaMldsa44
-	case []any, []map[string]any:
-		proofs, ok := proofSet(raw)
-		if !ok || len(proofs) != 2 {
-			return false
-		}
-		ed, ml := 0, 0
-		for _, p := range proofs {
-			if !proofWellFormed(p, issuer, now, skew) {
-				return false
-			}
-			cs, _ := p["cryptosuite"].(string)
-			switch {
-			case cs == CryptosuiteEddsaJcs2022:
-				ed++
-			case isMLDSA44Suite(cs):
-				ml++
-			}
-		}
-		return ed == 1 && ml == 1
-	}
-	return false
-}
-
-func vouchVersionSupported(raw any) bool {
-	v, ok := raw.(string)
-	if !ok {
-		return false
-	}
-	for _, s := range SupportedVouchVersions {
-		if v == s {
-			return true
-		}
-	}
-	return false
-}
-
-// optionalMLDSA44 unwraps the trailing optional ML-DSA-44 key argument.
-func optionalMLDSA44(keys []*mldsa44.PublicKey) *mldsa44.PublicKey {
-	if len(keys) == 0 {
-		return nil
-	}
-	return keys[0]
+	ok, passport, _, err := verifyCredentialCfg(credential, cfg)
+	return ok, passport, err
 }
 
 // Verify verifies a credential, resolving the issuer's key automatically when
@@ -1032,7 +594,472 @@ func Verify(
 ) (bool, *CredentialPassport, error) {
 	cfg := verifyConfig{publicKey: publicKey, skew: clockSkewSeconds}
 	WithMLDSA44PublicKey(optionalMLDSA44(mldsa44PublicKey))(&cfg)
-	return verifyCredentialCfg(credential, cfg)
+	ok, passport, _, err := verifyCredentialCfg(credential, cfg)
+	return ok, passport, err
+}
+
+// optionalMLDSA44 unwraps the trailing optional ML-DSA-44 key argument.
+func optionalMLDSA44(keys []*mldsa44.PublicKey) *mldsa44.PublicKey {
+	if len(keys) == 0 {
+		return nil
+	}
+	return keys[0]
+}
+
+// coreDecision is the core's verdict (decide_json in
+// core/vouch-core/src/decision.rs).
+type coreDecision struct {
+	Valid    bool            `json:"valid"`
+	Reason   *string         `json:"reason"`
+	Passport json.RawMessage `json:"passport"`
+	Replay   *struct {
+		Key       string  `json:"key"`
+		ExpiresAt float64 `json:"expiresAt"`
+		SingleUse bool    `json:"singleUse"`
+	} `json:"replay"`
+}
+
+// corePlan is what the core says to fetch (fetch_plan_json).
+type corePlan struct {
+	Refusal     *string  `json:"refusal"`
+	DIDs        []string `json:"dids"`
+	StatusLists []string `json:"statusLists"`
+}
+
+// refusal is a verdict: false with the reason.
+type refusal struct{ reason string }
+
+func (r *refusal) Error() string { return r.reason }
+
+// ask runs one core entry point on request and decodes the answer into out.
+// A post-quantum credential with no ML-DSA-44 key is ErrMissingMLDSA44Key; a
+// credential the core cannot read is a refusal; any other error is the
+// caller's settings.
+func ask(fn func(any) ([]byte, error), request map[string]any, out any) error {
+	answer, err := fn(request)
+	if err != nil {
+		var ce *core.Error
+		if errors.As(err, &ce) {
+			msg := coreText(ce.Msg)
+			switch {
+			case strings.Contains(msg, "missing_mldsa44_key"):
+				return ErrMissingMLDSA44Key
+			case strings.HasPrefix(ce.Msg, "json:"):
+				return &refusal{reason: "the credential is malformed (Error)"}
+			}
+			return errors.New(msg)
+		}
+		return err
+	}
+	return json.Unmarshal(answer, out)
+}
+
+// keyText is a key as the core reads it (a Multikey).
+func keyText(key ed25519.PublicKey) string {
+	text, err := EncodeEd25519Public(key)
+	if err != nil {
+		return ""
+	}
+	return text
+}
+
+func mldsaText(key *mldsa44.PublicKey) string {
+	raw, err := key.MarshalBinary()
+	if err != nil {
+		return ""
+	}
+	text, err := EncodeMLDSA44Public(raw)
+	if err != nil {
+		return ""
+	}
+	return text
+}
+
+// verifyCredentialCfg runs the core's decision with everything the host
+// gathers for it. It returns (valid, passport, refusal reason, error).
+func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *CredentialPassport, string, error) {
+	if cfg.err != nil {
+		return false, nil, "", cfg.err
+	}
+	if err := timefmt.CheckSkew(cfg.skew); err != nil {
+		return false, nil, "", err
+	}
+	var now time.Time
+	if cfg.now == "" {
+		now = time.Now().UTC()
+	} else {
+		parsed, err := parseISO8601(cfg.now)
+		if err != nil {
+			return false, nil, "", fmt.Errorf("parse now: %w", err)
+		}
+		now = parsed
+	}
+	if credential == nil {
+		return false, nil, "the credential is not a JSON object", nil
+	}
+	if cfg.credentialText != nil && !utf8.Valid(cfg.credentialText) {
+		return false, nil, "the credential is malformed (Error)", nil
+	}
+	if checkUTF8(credential) != nil {
+		return false, nil, "the credential is malformed (Error)", nil
+	}
+	if _, err := core.Marshal(credential); err != nil {
+		return false, nil, "the credential is malformed (Error)", nil
+	}
+
+	maxWindow := cfg.maxReplayWindow
+	if maxWindow == 0 {
+		maxWindow = DefaultMaxReplayWindow
+	}
+	// The core decides on the text exactly as it was received when the
+	// caller has it (WithCredentialText), so a number or an escape Go's
+	// reader would round cannot verify as something the issuer never signed.
+	var credentialForCore any = credential
+	if cfg.credentialText != nil {
+		credentialForCore = string(cfg.credentialText)
+	}
+	request := map[string]any{
+		"credential":             credentialForCore,
+		"now":                    formatProtocolTime(now),
+		"clockSkewSeconds":       cfg.skew,
+		"requirePostQuantum":     cfg.requirePQ,
+		"checkStatus":            cfg.statusFetch != nil,
+		"maxReplayWindowSeconds": math.Ceil(maxWindow.Seconds()),
+	}
+	if len(cfg.trustedRoots) > 0 {
+		request["trustedRoots"] = cfg.trustedRoots
+		if cfg.chainOutsideRoots {
+			request["chainRequiredOutsideRoots"] = false
+		}
+	}
+	if cfg.hasExpected {
+		request["expectedResource"] = cfg.expectedResource
+	}
+	explicit := cfg.publicKey != nil
+	if explicit {
+		request["publicKey"] = keyText(cfg.publicKey)
+	}
+	if cfg.slhdsa128 != nil {
+		// A key of the wrong length goes to the core as it is not a key.
+		if text, err := EncodeSLHDSA128Public(cfg.slhdsa128); err == nil {
+			request["slhdsa128PublicKey"] = text
+		} else {
+			request["slhdsa128PublicKey"] = "unusable"
+		}
+	}
+	if len(cfg.requireSuites) > 0 {
+		request["requireSuites"] = cfg.requireSuites
+	}
+	if cfg.mldsa44 != nil {
+		request["mldsa44PublicKey"] = mldsaText(cfg.mldsa44)
+	}
+
+	issuer := credentialIssuerDID(credential)
+	var documents *didDocumentSource
+	if cfg.didLogFetch != nil {
+		documents = newDIDDocumentSource(cfg.didLogFetch, cfg.webvhRecordInUse(), cfg.webvhCache)
+	}
+	verdict := func(reason string) (bool, *CredentialPassport, string, error) {
+		switch {
+		// A did:webvh issuer resolved through the caller's fetcher whose
+		// document lists no such key is an invalid credential, not a
+		// caller error.
+		case reason == "no key to check the signature with" && !documents.resolves(issuer):
+			return false, nil, reason, ErrNoVerificationKey
+		case len(cfg.trustedRoots) == 0 && strings.HasPrefix(reason, "the chain's starting point is not trusted"):
+			return false, nil, reason, ErrChainRootsRequired
+		}
+		return false, nil, reason, nil
+	}
+	failed := func(err error) (bool, *CredentialPassport, string, error) {
+		var r *refusal
+		if errors.As(err, &r) {
+			return false, nil, r.reason, nil
+		}
+		return false, nil, "", err
+	}
+
+	// 1. Everything that needs nothing fetched.
+	var plan corePlan
+	request["phase"] = "documents"
+	if err := ask(core.VerifyInputsNeeded, request, &plan); err != nil {
+		return failed(err)
+	}
+	delete(request, "phase")
+	if plan.Refusal != nil {
+		return verdict(*plan.Refusal)
+	}
+
+	// 2. The keys, from the trusted root down: first the grant issuers of the
+	// delegation chain, and the chain is verified with them; only then the
+	// credential issuer's own, so a DID no trusted party named is never looked
+	// up or fetched.
+	signers := chainSigners(credential)
+	resolved := map[string]any{}
+	mldsaKeys := map[string]any{}
+	slhdsaKeys := map[string]any{}
+	docs := map[string]any{}
+	gather := func(dids []string, issuerOnly bool) {
+		for _, did := range dids {
+			if did == "" {
+				continue
+			}
+			if _, done := resolved[did]; !done && !(issuerOnly && explicit) {
+				if key, final := resolveChainKeyAnswered(did, cfg.rootKeys, cfg.keyResolver); key != nil {
+					resolved[did] = keyText(key)
+				} else if final {
+					// A source named the DID with no usable key: that is its
+					// only key, and nothing else is asked (fail closed).
+					resolved[did] = ""
+				}
+			}
+			if _, done := mldsaKeys[did]; !done && cfg.mldsaResolver != nil && !(issuerOnly && cfg.mldsa44 != nil) {
+				// nil, nil is no answer. A key makes the ML-DSA-44 proof
+				// required of that DID; an error is a lookup that failed,
+				// which refuses rather than dropping the requirement.
+				if key, err := cfg.mldsaResolver(did); err != nil {
+					mldsaKeys[did] = unusablePostQuantumKey
+				} else if key != nil {
+					mldsaKeys[did] = mldsaText(key)
+				}
+			}
+			if _, done := slhdsaKeys[did]; !done && cfg.slhdsaResolver != nil && !(issuerOnly && cfg.slhdsa128 != nil) {
+				// As for ML-DSA-44; a key of the wrong length is an unusable
+				// key, so the requirement stands and nothing can meet it.
+				if key, err := cfg.slhdsaResolver(did); err != nil {
+					slhdsaKeys[did] = unusablePostQuantumKey
+				} else if key != nil {
+					if text, err := EncodeSLHDSA128Public(key); err == nil {
+						slhdsaKeys[did] = text
+					} else {
+						slhdsaKeys[did] = unusablePostQuantumKey
+					}
+				}
+			}
+			_, keyed := resolved[did]
+			if _, done := docs[did]; !done && !keyed && !(issuerOnly && explicit) && containsDID(plan.DIDs, did) && documents.resolves(did) {
+				if doc := documents.document(did); doc != nil {
+					docs[did] = doc
+				}
+			}
+		}
+	}
+	request["resolvedKeys"] = resolved
+	request["mldsa44Keys"] = mldsaKeys
+	request["slhdsa128Keys"] = slhdsaKeys
+	request["documents"] = docs
+	// Before a grant issuer's keys are asked for or its DID document fetched,
+	// the core checks every grant above it (throughLink), so a DID that no
+	// verified grant named is never looked up.
+	for i, did := range chainLinkIssuers(credential) {
+		if i > 0 {
+			var probe struct {
+				Reason *string `json:"reason"`
+			}
+			request["throughLink"] = i
+			err := ask(core.VerifyDelegationChainRequest, request, &probe)
+			delete(request, "throughLink")
+			if err != nil {
+				return failed(err)
+			}
+			if probe.Reason != nil {
+				return verdict(*probe.Reason)
+			}
+		}
+		gather([]string{did}, false)
+	}
+	if len(signers) > 0 {
+		var chain struct {
+			Reason *string `json:"reason"`
+		}
+		if err := ask(core.VerifyDelegationChainRequest, request, &chain); err != nil {
+			return failed(err)
+		}
+		if chain.Reason != nil {
+			return verdict(*chain.Reason)
+		}
+	}
+	gather([]string{issuer}, true)
+
+	// 3. The decision, without status first: status lists are fetched only
+	// for a credential whose signatures and chain have verified.
+	var decision coreDecision
+	request["checkStatus"] = false
+	if err := ask(core.VerifyDecision, request, &decision); err != nil {
+		return failed(err)
+	}
+	if !decision.Valid {
+		return verdict(reasonText(decision.Reason))
+	}
+	// A did:key carries its own key, so anyone can make one: it is accepted
+	// only when the caller pinned or listed it. Named trusted roots do not
+	// lift this for an issuer that is not one of them and carries no
+	// delegation chain: a credential that only names a parent grant by
+	// digest proves nothing about who stands behind it.
+	if !cfg.noDidKeyPin && strings.HasPrefix(issuer, "did:key:") && !explicit &&
+		len(signers) == 0 && !containsDID(cfg.trustedRoots, issuer) &&
+		resolvedText(resolved[issuer]) == "" {
+		return verdict(ReasonUnpinnedDidKey)
+	}
+	if cfg.statusFetch != nil {
+		request["checkStatus"] = true
+		var lists corePlan
+		request["phase"] = "statusLists"
+		if err := ask(core.VerifyInputsNeeded, request, &lists); err != nil {
+			return failed(err)
+		}
+		delete(request, "phase")
+		if lists.Refusal != nil {
+			return verdict(*lists.Refusal)
+		}
+		statusLists := map[string]any{}
+		for _, url := range lists.StatusLists {
+			if list, err := cfg.statusFetch(url); err == nil && list != nil {
+				statusLists[url] = list
+			}
+		}
+		request["statusLists"] = statusLists
+		decision = coreDecision{}
+		if err := ask(core.VerifyDecision, request, &decision); err != nil {
+			return failed(err)
+		}
+		if !decision.Valid {
+			return verdict(reasonText(decision.Reason))
+		}
+	}
+
+	// 4. Accept each short-lived credential once.
+	if cfg.replay != nil && decision.Replay != nil && decision.Replay.SingleUse {
+		sec, frac := math.Modf(decision.Replay.ExpiresAt)
+		expires := time.Unix(int64(sec), int64(math.Round(frac*1e9))).UTC()
+		fresh, err := checkAndMarkAt(cfg.replay, decision.Replay.Key, expires, now)
+		if err != nil {
+			return false, nil, ErrReplayStore.Error(), fmt.Errorf("%w: %v", ErrReplayStore, err)
+		}
+		if !fresh {
+			return false, nil, ErrCredentialAlreadyUsed.Error(), ErrCredentialAlreadyUsed
+		}
+	}
+	passport, err := passportFrom(decision.Passport, credential)
+	if err != nil {
+		return false, nil, "", err
+	}
+	return true, passport, "", nil
+}
+
+func reasonText(reason *string) string {
+	if reason == nil {
+		return "the credential did not verify"
+	}
+	return *reason
+}
+
+// chainSigners returns the issuers named by a credential's delegation links.
+func chainSigners(credential map[string]any) []string {
+	links, _ := jsonList(subjectOf(credential)["delegationChain"])
+	var out []string
+	for _, l := range links {
+		link, _ := l.(map[string]any)
+		if did, ok := link["issuer"].(string); ok && !containsDID(out, did) {
+			out = append(out, did)
+		}
+	}
+	return out
+}
+
+// chainLinkIssuers is the issuer of each link of the credential's delegation
+// chain, in order ("" for a link with none).
+func chainLinkIssuers(credential map[string]any) []string {
+	links, _ := jsonList(subjectOf(credential)["delegationChain"])
+	out := make([]string, len(links))
+	for i, l := range links {
+		link, _ := l.(map[string]any)
+		out[i], _ = link["issuer"].(string)
+	}
+	return out
+}
+
+// containsDID reports whether dids holds did.
+func containsDID(dids []string, did string) bool {
+	for _, d := range dids {
+		if d == did {
+			return true
+		}
+	}
+	return false
+}
+
+// resolveChainKeyAnswered returns did's key from the caller's sources (the
+// trusted root keys and chain keys first, then the key resolver), and whether
+// a source answered for did (a key given for a did:key that is not its own
+// key is no key).
+func resolveChainKeyAnswered(did string, rootKeys map[string]ed25519.PublicKey, resolver KeyResolver) (ed25519.PublicKey, bool) {
+	if key, ok := rootKeys[did]; ok {
+		return key, true
+	}
+	if resolver != nil {
+		if key, err := resolver(did); err == nil && key != nil {
+			return key, true
+		}
+	}
+	return nil, false
+}
+
+// passportFrom builds the Go passport from the core's.
+func passportFrom(raw json.RawMessage, credential map[string]any) (*CredentialPassport, error) {
+	var p struct {
+		Sub             string           `json:"sub"`
+		Iss             string           `json:"iss"`
+		ValidFrom       any              `json:"validFrom"`
+		ValidUntil      any              `json:"validUntil"`
+		CredentialID    string           `json:"credentialId"`
+		Intent          map[string]any   `json:"intent"`
+		ReputationScore *int             `json:"reputationScore"`
+		DelegationChain []DelegationLink `json:"delegationChain"`
+		ParentGrant     *string          `json:"parentGrantDigest"`
+	}
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return nil, err
+	}
+	// The intent is the caller's own map, so its values keep their Go types.
+	intent, _ := subjectOf(credential)["intent"].(map[string]any)
+	if intent == nil {
+		intent = p.Intent
+	}
+	passport := &CredentialPassport{
+		Sub:             p.Sub,
+		Issuer:          p.Iss,
+		ValidFrom:       asString(p.ValidFrom),
+		ValidUntil:      asString(p.ValidUntil),
+		CredentialID:    p.CredentialID,
+		Intent:          intent,
+		ReputationScore: p.ReputationScore,
+		DelegationChain: p.DelegationChain,
+		RawCredential:   credential,
+	}
+	if len(passport.DelegationChain) == 0 {
+		passport.DelegationChain = nil
+	}
+	if p.ParentGrant != nil {
+		passport.ParentGrantDigest = *p.ParentGrant
+	}
+	return passport, nil
+}
+
+// credentialIssuerDID returns the issuer DID the verifier binds proofs to: the
+// issuer string, or the id of an issuer object, when it is a DID. "" otherwise.
+func credentialIssuerDID(credential map[string]any) string {
+	var issuer string
+	switch v := credential["issuer"].(type) {
+	case string:
+		issuer = v
+	case map[string]any:
+		issuer = asString(v["id"])
+	}
+	if !strings.HasPrefix(issuer, "did:") || len(issuer) <= 4 {
+		return ""
+	}
+	return issuer
 }
 
 // issuerOf returns the credential's issuer DID: the issuer string, the id of
@@ -1077,4 +1104,18 @@ func ParseProtocolTime(s string) (time.Time, error) {
 // CheckClockSkew returns an error unless seconds is within 0..120.
 func CheckClockSkew(seconds int64) error {
 	return timefmt.CheckSkew(seconds)
+}
+
+// isNilValue reports whether x is nil or an interface holding a typed nil
+// (a nil pointer, map, func, slice or channel).
+func isNilValue(x any) bool {
+	if x == nil {
+		return true
+	}
+	v := reflect.ValueOf(x)
+	switch v.Kind() {
+	case reflect.Ptr, reflect.Map, reflect.Func, reflect.Interface, reflect.Slice, reflect.Chan:
+		return v.IsNil()
+	}
+	return false
 }

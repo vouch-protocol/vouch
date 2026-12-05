@@ -1,82 +1,73 @@
 /**
- * Example: React Component with Vouch Integration
+ * Example: React components that sign with the Vouch Protocol sidecar.
  *
- * A ready-to-use React component for signing content.
+ * The signing key stays in the sidecar (`vouch sidecar --policy
+ * vouch-policy.json`, listening on http://127.0.0.1:8877). The page talks to
+ * it with the SDK's SidecarClient. A page served from a browser origin needs
+ * that origin in the policy's network.allowedOrigins and the sidecar's token,
+ * which the sidecar prints when it starts.
  */
 
 import React, { useState, useCallback } from 'react';
-import {
-    VouchClient,
-    VouchConnectionError,
-    NoKeysConfiguredError,
-    UserDeniedSignatureError,
-} from '@vouch-protocol/sdk';
+import { SidecarClient, SidecarError } from '@vouch-protocol-official/sdk';
+import type { ContentSignature } from '@vouch-protocol-official/sdk';
 
 // ============================================================================
-// Types
+// The client
 // ============================================================================
 
-interface SignatureResult {
-    signature: string;
-    timestamp: string;
-    did?: string;
+/** One client for the page. Pass the token the sidecar printed at start. */
+function makeClient(token?: string): SidecarClient {
+    return new SidecarClient({ url: 'http://127.0.0.1:8877', token });
 }
 
-type SigningState =
-    | { status: 'idle' }
-    | { status: 'signing' }
-    | { status: 'success'; result: SignatureResult }
-    | { status: 'error'; message: string; errorType: string };
+/** A refusal or failure in plain words, and a short kind for styling. */
+function describe(error: unknown): { message: string; errorType: string } {
+    if (error instanceof SidecarError) {
+        if (error.status === 0) {
+            return {
+                message: 'The Vouch Protocol sidecar is not running. Start it with: vouch sidecar --policy vouch-policy.json',
+                errorType: 'connection',
+            };
+        }
+        if (error.status === 401) {
+            return { message: 'The sidecar needs its token. Paste the token it printed when it started.', errorType: 'token' };
+        }
+        if (error.status === 403) {
+            return { message: `The sidecar refused: ${error.reason}`, errorType: 'refused' };
+        }
+        return { message: error.message, errorType: 'sidecar' };
+    }
+    return { message: (error as Error).message, errorType: 'unknown' };
+}
 
 // ============================================================================
 // Custom Hook: useVouchSign
 // ============================================================================
 
-function useVouchSign() {
+type SigningState =
+    | { status: 'idle' }
+    | { status: 'signing' }
+    | { status: 'success'; result: ContentSignature }
+    | { status: 'error'; message: string; errorType: string };
+
+function useVouchSign(token?: string) {
     const [state, setState] = useState<SigningState>({ status: 'idle' });
-    const [client] = useState(() => new VouchClient());
+    const [client] = useState(() => makeClient(token));
 
-    const sign = useCallback(async (content: string, origin: string = 'react-app') => {
+    const sign = useCallback(async (content: string) => {
         setState({ status: 'signing' });
-
         try {
-            const result = await client.sign(content, origin);
-            setState({
-                status: 'success',
-                result: {
-                    signature: result.signature,
-                    timestamp: result.timestamp,
-                    did: result.did,
-                },
-            });
+            const result = await client.signContent(content);
+            setState({ status: 'success', result });
             return result;
-
         } catch (error) {
-            let message: string;
-            let errorType: string;
-
-            if (error instanceof VouchConnectionError) {
-                message = 'Vouch daemon is not running. Please start it first.';
-                errorType = 'connection';
-            } else if (error instanceof NoKeysConfiguredError) {
-                message = 'No identity configured. Please set up your Vouch identity.';
-                errorType = 'no_keys';
-            } else if (error instanceof UserDeniedSignatureError) {
-                message = 'Signature was declined.';
-                errorType = 'denied';
-            } else {
-                message = (error as Error).message;
-                errorType = 'unknown';
-            }
-
-            setState({ status: 'error', message, errorType });
+            setState({ status: 'error', ...describe(error) });
             throw error;
         }
     }, [client]);
 
-    const reset = useCallback(() => {
-        setState({ status: 'idle' });
-    }, []);
+    const reset = useCallback(() => setState({ status: 'idle' }), []);
 
     return { state, sign, reset };
 }
@@ -86,28 +77,26 @@ function useVouchSign() {
 // ============================================================================
 
 interface SignTextProps {
-    onSigned?: (result: SignatureResult) => void;
+    token?: string;
+    onSigned?: (result: ContentSignature) => void;
 }
 
-function SignTextComponent({ onSigned }: SignTextProps) {
+function SignTextComponent({ token, onSigned }: SignTextProps) {
     const [content, setContent] = useState('');
-    const { state, sign, reset } = useVouchSign();
+    const { state, sign, reset } = useVouchSign(token);
 
     const handleSign = async () => {
         if (!content.trim()) return;
-
         try {
-            const result = await sign(content);
-            onSigned?.(result);
+            onSigned?.(await sign(content));
         } catch {
-            // Error is already in state
+            // The error is already in state.
         }
     };
 
     return (
         <div className="vouch-sign-text">
-            <h3>📝 Sign Text</h3>
-
+            <h3>Sign text</h3>
             <textarea
                 value={content}
                 onChange={(e) => setContent(e.target.value)}
@@ -115,34 +104,19 @@ function SignTextComponent({ onSigned }: SignTextProps) {
                 rows={4}
                 disabled={state.status === 'signing'}
             />
-
             <div className="actions">
-                <button
-                    onClick={handleSign}
-                    disabled={state.status === 'signing' || !content.trim()}
-                >
-                    {state.status === 'signing' ? 'Signing...' : '🔐 Sign'}
+                <button onClick={handleSign} disabled={state.status === 'signing' || !content.trim()}>
+                    {state.status === 'signing' ? 'Signing...' : 'Sign'}
                 </button>
-
-                {state.status !== 'idle' && (
-                    <button onClick={reset}>Reset</button>
-                )}
+                {state.status !== 'idle' && <button onClick={reset}>Reset</button>}
             </div>
-
-            {state.status === 'error' && (
-                <div className="error">
-                    ❌ {state.message}
-                </div>
-            )}
-
+            {state.status === 'error' && <div className="error">{state.message}</div>}
             {state.status === 'success' && (
                 <div className="success">
-                    <p>✅ Signed successfully!</p>
+                    <p>Signed.</p>
                     <p><strong>Signature:</strong> {state.result.signature.slice(0, 24)}...</p>
-                    <p><strong>Timestamp:</strong> {state.result.timestamp}</p>
-                    {state.result.did && (
-                        <p><strong>DID:</strong> {state.result.did}</p>
-                    )}
+                    <p><strong>Time:</strong> {state.result.timestamp}</p>
+                    <p><strong>DID:</strong> {state.result.did}</p>
                 </div>
             )}
         </div>
@@ -153,14 +127,21 @@ function SignTextComponent({ onSigned }: SignTextProps) {
 // Sign File Component
 // ============================================================================
 
-interface SignFileProps {
-    onSigned?: (signedBlob: Blob) => void;
+async function sha256Hex(file: File): Promise<string> {
+    const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+    return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-function SignFileComponent({ onSigned }: SignFileProps) {
+interface SignFileProps {
+    token?: string;
+    onSigned?: (signature: ContentSignature) => void;
+}
+
+/** Signs a file's SHA-256 digest and downloads the signature beside it. */
+function SignFileComponent({ token, onSigned }: SignFileProps) {
     const [file, setFile] = useState<File | null>(null);
     const [status, setStatus] = useState<'idle' | 'signing' | 'success' | 'error'>('idle');
-    const [error, setError] = useState<string>('');
+    const [error, setError] = useState('');
 
     const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         setFile(e.target.files?.[0] || null);
@@ -170,116 +151,82 @@ function SignFileComponent({ onSigned }: SignFileProps) {
 
     const handleSign = async () => {
         if (!file) return;
-
         setStatus('signing');
-        const client = new VouchClient();
-
         try {
-            const signedBlob = await client.signBlob(file, file.name, 'react-file-upload');
+            const signature = await makeClient(token).signContent(`sha256:${await sha256Hex(file)}`);
             setStatus('success');
-            onSigned?.(signedBlob);
-
-            // Auto-download
-            const url = URL.createObjectURL(signedBlob);
+            onSigned?.(signature);
+            const blob = new Blob([JSON.stringify(signature, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.href = url;
-            a.download = `signed_${file.name}`;
+            a.download = `${file.name}.vouch-signature.json`;
             a.click();
             URL.revokeObjectURL(url);
-
         } catch (err) {
             setStatus('error');
-            setError((err as Error).message);
+            setError(describe(err).message);
         }
     };
 
     return (
         <div className="vouch-sign-file">
-            <h3>📁 Sign File</h3>
-
-            <input
-                type="file"
-                onChange={handleFileChange}
-                disabled={status === 'signing'}
-            />
-
-            {file && (
-                <p>{file.name} ({(file.size / 1024).toFixed(1)} KB)</p>
-            )}
-
-            <button
-                onClick={handleSign}
-                disabled={!file || status === 'signing'}
-            >
-                {status === 'signing' ? 'Signing...' : '🔐 Sign File'}
+            <h3>Sign a file</h3>
+            <input type="file" onChange={handleFileChange} disabled={status === 'signing'} />
+            {file && <p>{file.name} ({(file.size / 1024).toFixed(1)} KB)</p>}
+            <button onClick={handleSign} disabled={!file || status === 'signing'}>
+                {status === 'signing' ? 'Signing...' : 'Sign file'}
             </button>
-
-            {status === 'error' && <div className="error">❌ {error}</div>}
-            {status === 'success' && <div className="success">✅ File signed and downloaded!</div>}
+            {status === 'error' && <div className="error">{error}</div>}
+            {status === 'success' && <div className="success">Signed. The signature file was downloaded.</div>}
         </div>
     );
 }
 
 // ============================================================================
-// Vouch Status Component
+// Sidecar Status Component
 // ============================================================================
 
-function VouchStatusComponent() {
+function VouchStatusComponent({ token }: { token?: string }) {
     const [status, setStatus] = useState<'unknown' | 'online' | 'offline'>('unknown');
-    const [identity, setIdentity] = useState<{ did: string; fingerprint: string } | null>(null);
+    const [did, setDid] = useState<string | null>(null);
 
-    const checkStatus = async () => {
-        const client = new VouchClient();
-
+    const checkStatus = useCallback(async () => {
+        const client = makeClient(token);
         try {
-            await client.connect();
+            await client.health();
             setStatus('online');
-
             try {
-                const keyInfo = await client.getPublicKey();
-                setIdentity({
-                    did: keyInfo.did,
-                    fingerprint: keyInfo.fingerprint,
-                });
+                setDid((await client.did()).did);
             } catch {
-                setIdentity(null);
+                setDid(null);
             }
-
         } catch {
             setStatus('offline');
-            setIdentity(null);
+            setDid(null);
         }
-    };
+    }, [token]);
 
     React.useEffect(() => {
         checkStatus();
-        const interval = setInterval(checkStatus, 30000); // Check every 30s
+        const interval = setInterval(checkStatus, 30000);
         return () => clearInterval(interval);
-    }, []);
+    }, [checkStatus]);
 
     return (
         <div className="vouch-status">
-            <h3>🔐 Vouch Status</h3>
-
+            <h3>Vouch Protocol sidecar</h3>
             <p>
-                <strong>Daemon:</strong>{' '}
-                {status === 'unknown' && '⏳ Checking...'}
-                {status === 'online' && '🟢 Online'}
-                {status === 'offline' && '🔴 Offline'}
+                <strong>Sidecar:</strong>{' '}
+                {status === 'unknown' && 'checking...'}
+                {status === 'online' && 'running'}
+                {status === 'offline' && 'not running'}
             </p>
-
-            {identity && (
-                <>
-                    <p><strong>DID:</strong> {identity.did.slice(0, 24)}...</p>
-                    <p><strong>Fingerprint:</strong> {identity.fingerprint}</p>
-                </>
-            )}
-
+            {did && <p><strong>DID:</strong> {did}</p>}
             {status === 'offline' && (
-                <p className="hint">Run <code>vouch-bridge</code> to start the daemon</p>
+                <p className="hint">Start it with <code>vouch sidecar --policy vouch-policy.json</code></p>
             )}
-
-            <button onClick={checkStatus}>↻ Refresh</button>
+            <button onClick={checkStatus}>Refresh</button>
         </div>
     );
 }
@@ -288,16 +235,15 @@ function VouchStatusComponent() {
 // Main App Component
 // ============================================================================
 
-function VouchApp() {
+function VouchApp({ token }: { token?: string }) {
     return (
         <div className="vouch-app">
-            <h1>Vouch React Integration</h1>
-
-            <VouchStatusComponent />
+            <h1>Vouch Protocol in React</h1>
+            <VouchStatusComponent token={token} />
             <hr />
-            <SignTextComponent onSigned={(r) => console.log('Signed:', r)} />
+            <SignTextComponent token={token} onSigned={(r) => console.log('Signed:', r)} />
             <hr />
-            <SignFileComponent onSigned={(b) => console.log('Signed blob:', b.size, 'bytes')} />
+            <SignFileComponent token={token} onSigned={(s) => console.log('Signed file digest:', s.content_hash)} />
         </div>
     );
 }

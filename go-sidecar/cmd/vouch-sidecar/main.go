@@ -44,7 +44,7 @@
 // or kms:gcp:<key version> for an Ed25519 key held by AWS KMS or Google Cloud
 // KMS, the private key itself (a Multikey or a key file's text), or
 // ephemeral / ephemeral:<domain> for a random key that lasts for this run
-// only (--dev does the same with --did). With no key the sidecar does not
+// only. With no key the sidecar does not
 // start. A passphrase-locked identity opens from the keystore with
 // VOUCH_KEY_PASSPHRASE, or with a prompt on the terminal.
 //
@@ -77,15 +77,15 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/vouch-protocol/vouch/go-sidecar/internal/policy"
+	"github.com/vouch-protocol/vouch/go-sidecar/policy"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
 
-// Version of the Vouch Sidecar binary. First versioned release introduces
-// the VC + Data Integrity credential path (eddsa-jcs-2022) and the
-// hybrid post-quantum profile (hybrid-eddsa-mldsa44-jcs-2026) alongside
-// the legacy composite JWS path.
-const Version = "0.4.0"
+// Version of the Vouch Sidecar binary. Credentials are W3C Verifiable
+// Credentials with Data Integrity proofs: one eddsa-jcs-2022 proof, or a
+// post-quantum proof set (eddsa-jcs-2022 with mldsa44-jcs-2024 and, when the
+// identity holds that key, slhdsa128-jcs-2024).
+const Version = "0.5.0"
 
 const (
 	didEnv          = "VOUCH_DID"
@@ -104,18 +104,21 @@ func main() {
 	port := flag.Int("port", envPort(portEnv, defaultPort), "HTTP listen port (or "+portEnv+")")
 	keyFlag := flag.String("key", "", "Where the signing key is, in place of the keystore (or "+keyEnv+"): a key `file`, "+
 		"keyring:<did>, kms:aws:<key>, kms:gcp:<key version>, or ephemeral[:<domain>]")
-	dev := flag.Bool("dev", false, "Use a random key for this run only (local testing); needs --did")
 	otelEndpoint := flag.String("otel-endpoint", os.Getenv(otelEndpointEnv),
 		"OpenTelemetry collector address for traces, for example http://localhost:4318")
-	kms := flag.String("kms", "",
-		"Sign with a cloud key instead of a saved identity: aws:<key id, ARN or alias> or gcp:<key version name>")
 	verbose := flag.Bool("verbose", false, "Log every request and the startup details")
-	sensitive := flag.Bool("s", false, "Enable sensitive mode (ML-KEM JWE vault)")
-	flag.BoolVar(sensitive, "sensitive", false, "Enable sensitive mode (ML-KEM JWE vault)")
+	sensitive := flag.Bool("s", false, "Sensitive mode. Not available in this release: the sidecar does not start with it")
+	flag.BoolVar(sensitive, "sensitive", false, "Sensitive mode. Not available in this release: the sidecar does not start with it")
 	policyPath := flag.String("policy", "", "The policy `file` (or VOUCH_POLICY, else ./vouch-policy.json; "+
 		"'vouch policy init' writes one). Required. Its rules say what this sidecar signs; its signing section sets "+
 		"the validity window, the post-quantum proof and consent; its network section the browser origins and host names")
 	flag.Parse()
+
+	// Sensitive mode is not offered in this release. Asking for it stops the
+	// start, so a caller never believes it is on when it is not.
+	if *sensitive {
+		fatal(errSensitiveUnavailable)
+	}
 
 	// A setting release 4.0 removed is refused by name, never ignored. They
 	// are all dropped from the environment first, since some hold secrets.
@@ -124,7 +127,7 @@ func main() {
 	}
 
 	// The policy file decides what is signed and for how long
-	// (internal/policy). No file, or one that does not load, stops the
+	// (the policy package). No file, or one that does not load, stops the
 	// sidecar.
 	settings, err := loadSidecarPolicy(*policyPath)
 	if err != nil {
@@ -141,7 +144,7 @@ func main() {
 	os.Unsetenv(keyEnv)
 	os.Unsetenv(tokenEnv)
 
-	keys, err := keySettings(*keyFlag, envKey, kms, dev)
+	keys, err := keySettings(*keyFlag, envKey)
 	if err != nil {
 		fatal(err)
 	}
@@ -169,19 +172,19 @@ func main() {
 	var id identity
 	var s *signer.Signer
 	var postQuantum string
-	if *kms != "" {
-		if err := cloudKeyConflicts(keys.otherKey, *dev && !keys.ephemeral, settings.hybrid, *sensitive); err != nil {
+	if keys.kms != "" {
+		if err := cloudKeyConflicts(settings.hybrid, *sensitive); err != nil {
 			fatal(err)
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), cloudTimeout)
-		key, err := cloudKeyFor(ctx, *kms)
+		key, err := cloudKeyFor(ctx, keys.kms)
 		cancel()
 		if err != nil {
 			fatal(err)
 		}
 		var cloudDID string
 		cloudWant := *did
-		if cloudWant == "" && keys.fromSpec {
+		if cloudWant == "" {
 			cloudWant = envDID
 		}
 		s, cloudDID, err = cloudSigner(key, cloudWant, defaultSeconds)
@@ -196,7 +199,6 @@ func main() {
 			envDID:          envDID,
 			keyPath:         keys.path,
 			inlineKey:       keys.inline,
-			dev:             *dev,
 			ephemeral:       keys.ephemeral,
 			ephemeralDomain: keys.ephemeralDomain,
 			keystoreDir:     defaultKeystoreDir(),
@@ -324,7 +326,7 @@ var timeouts = struct {
 
 // newSigner builds the signer for an identity and says where its post-quantum
 // key comes from. The post-quantum key is the one saved with the identity;
-// only an ephemeral key (--dev), where every key lasts one run, makes one up.
+// only an ephemeral key, where every key lasts one run, makes one up.
 func newSigner(id identity, defaultSeconds int, hybrid bool) (*signer.Signer, string, error) {
 	postQuantum := pqNone
 	switch {
@@ -346,6 +348,7 @@ func newSigner(id identity, defaultSeconds int, hybrid bool) (*signer.Signer, st
 		DID:                  id.did,
 		Ed25519Seed:          id.seed,
 		MLDSA44PrivateKey:    id.mldsa44,
+		SLHDSA128SecretKey:   id.slhdsa128,
 		DefaultExpirySeconds: defaultSeconds,
 	})
 	if err != nil {
@@ -355,6 +358,9 @@ func newSigner(id identity, defaultSeconds int, hybrid bool) (*signer.Signer, st
 }
 
 // fatal prints a startup problem in plain words and exits.
+// errSensitiveUnavailable is the startup refusal for -s / --sensitive.
+var errSensitiveUnavailable = errors.New("sensitive mode is not available in this release; start the sidecar without -s/--sensitive")
+
 func fatal(err error) {
 	fmt.Fprintln(os.Stderr, "vouch-sidecar:", err)
 	os.Exit(1)
@@ -380,20 +386,17 @@ func envPort(name string, fallback int) int {
 	return port
 }
 
-// keyChoice is what --key, VOUCH_KEY, --kms and --dev together say about the
-// signing key.
+// keyChoice is what --key or VOUCH_KEY says about the signing key.
 type keyChoice struct {
 	path            string // a key file, or keyring:<did>
 	inline          string // the key itself
+	kms             string // a cloud key: aws:<key> or gcp:<key version>
 	ephemeral       bool   // ephemeral[:<domain>]
 	ephemeralDomain string
-	fromSpec        bool   // the key came from --key or VOUCH_KEY
-	otherKey        string // the setting that names a key beside --kms, for the conflict message
 }
 
-// keySettings reads --key (which wins) or VOUCH_KEY, and folds a kms: or
-// ephemeral value into --kms or --dev. It sets *kms and *dev for those forms.
-func keySettings(keyFlag, envKey string, kms *string, dev *bool) (keyChoice, error) {
+// keySettings reads --key (which wins) or VOUCH_KEY.
+func keySettings(keyFlag, envKey string) (keyChoice, error) {
 	value, from := keyFlag, "--key"
 	if strings.TrimSpace(value) == "" {
 		value, from = envKey, keyEnv
@@ -405,29 +408,18 @@ func keySettings(keyFlag, envKey string, kms *string, dev *bool) (keyChoice, err
 	if err != nil {
 		return keyChoice{}, err
 	}
-	out := keyChoice{fromSpec: true}
+	var out keyChoice
 	switch spec.kind {
 	case specKMS:
-		if *kms != "" {
-			return keyChoice{}, fmt.Errorf("--kms signs with a cloud key, so leave out %s", from)
-		}
-		*kms = spec.value
+		out.kms = spec.value
 	case specEphemeral:
-		if *dev {
-			return keyChoice{}, fmt.Errorf("--dev and %s=ephemeral say the same thing; give only one", from)
-		}
-		*dev = true
 		out.ephemeral, out.ephemeralDomain = true, spec.value
-		out.otherKey = from
 	case specInline:
 		out.inline = spec.value
-		out.otherKey = from
 	case specKeyring:
 		out.path = keyringPrefix + spec.value
-		out.otherKey = from
 	default:
 		out.path = spec.value
-		out.otherKey = from
 	}
 	return out, nil
 }

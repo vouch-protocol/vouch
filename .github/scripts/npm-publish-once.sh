@@ -1,13 +1,26 @@
 #!/usr/bin/env bash
-# Publish the npm package in the current directory, once.
+# Publish one npm package, once.
+#
+# Usage: npm-publish-once.sh [package.tgz]
+#
+# With a tarball (made by `npm pack` in a job that holds no credentials), that
+# tarball is published as it is: nothing is installed or built here. Without
+# one, the package in the current directory is published.
 #
 # A version that is already on the registry is skipped. Any other publish
 # error fails the step, and after a publish the step waits until the registry
 # lists the new version, so a green run means the version is live.
 set -euo pipefail
 
-name=$(node -p "require('./package.json').name")
-version=$(node -p "require('./package.json').version")
+tarball="${1:-}"
+if [ -n "$tarball" ]; then
+  manifest=$(tar -xOzf "$tarball" package/package.json)
+  name=$(node -e 'process.stdout.write(JSON.parse(process.argv[1]).name)' "$manifest")
+  version=$(node -e 'process.stdout.write(JSON.parse(process.argv[1]).version)' "$manifest")
+else
+  name=$(node -p "require('./package.json').name")
+  version=$(node -p "require('./package.json').version")
+fi
 
 listed() {
   [ "$(npm view "${name}@${version}" version 2>/dev/null || true)" = "${version}" ]
@@ -18,7 +31,11 @@ if listed; then
   exit 0
 fi
 
-npm publish --access public --provenance
+if [ -n "$tarball" ]; then
+  npm publish "$tarball" --access public --provenance --ignore-scripts
+else
+  npm publish --access public --provenance
+fi
 
 for _ in $(seq 1 18); do
   if listed; then

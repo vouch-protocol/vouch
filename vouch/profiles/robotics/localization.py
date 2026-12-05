@@ -19,17 +19,13 @@ from __future__ import annotations
 
 import math
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
+from typing import Any, Collection, Dict, List, Optional, Sequence, Set, Tuple
 
 from vouch.profiles.robotics.identity import RoboticsError
-from vouch.profiles.robotics._signing import attach_proof
+from vouch._corecall import message
+from vouch.profiles.robotics import _core
 from vouch.profiles.robotics._verify import (
-    WINDOW_IF_PRESENT,
-    VerifiedPair,
     is_finite_number,
-    iter_pairs,
-    verify_robotics_credential,
-    verify_typed_credential,
 )
 
 VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
@@ -49,10 +45,6 @@ def _v3(x: Any, name: str) -> "List[float]":
     return [float(v) for v in x]
 
 
-def _dist(a: Vec3, b: Vec3) -> float:
-    return math.sqrt(sum((float(a[i]) - float(b[i])) ** 2 for i in range(3)))
-
-
 # --------------------------------------------------------------------------- #
 # PAD-113: distributed proof of location
 # --------------------------------------------------------------------------- #
@@ -70,20 +62,20 @@ def build_range_observation(
     """One observer signs its measured range to the target, with its own attested position."""
     if not nonce:
         raise RoboticsError("nonce is required")
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "type": ["VerifiableCredential", RANGE_OBSERVATION_TYPE],
-        "issuer": observer_signer.get_did(),
-        "credentialSubject": {
-            "id": target_did,
-            "observer": observer_signer.get_did(),
-            "observerPosition": _v3(observer_position, "observer_position"),
-            "measuredRangeM": float(measured_range_m),
-            "nonce": nonce,
-            "epoch": int(epoch),
+    return _core.call(
+        "build_range_observation",
+        {
+            "seed": _core.seed_of(observer_signer),
+            "params": {
+                "observerDid": observer_signer.get_did(),
+                "targetDid": target_did,
+                "observerPosition": _v3(observer_position, "observer_position"),
+                "measuredRangeM": float(measured_range_m),
+                "nonce": nonce,
+                "epoch": int(epoch),
+            },
         },
-    }
-    return attach_proof(credential, observer_signer)
+    )
 
 
 def verify_range_observation(
@@ -99,77 +91,92 @@ def verify_range_observation(
     own key only when ``observer_did`` names it. ``now`` is the verifier's
     clock for any validity window (default: the wall clock).
     """
-    res = verify_robotics_credential(
-        observation,
-        observer_public_key,
-        RANGE_OBSERVATION_TYPE,
-        now=now,
-        window=WINDOW_IF_PRESENT,
-        issuer_did=observer_did,
+    keys = _core.key_map(
+        observer_public_key, _core.issuers_of([observation]), issuer_did=observer_did
     )
-    if not res.ok or res.subject.get("observer") != res.issuer:
+    subject = _core.check(
+        "verify_range_observation",
+        {"params": {"credential": observation, "publicKeys": keys}},
+        now,
+    )
+    if not isinstance(subject, dict):
         return False, None
-    return True, res.subject
-
-
-def _consistent(s: Dict[str, Any], p: "List[float]", tolerance_m: float) -> bool:
-    obs_pos = s.get("observerPosition")
-    measured = s.get("measuredRangeM")
-    if not isinstance(obs_pos, list) or len(obs_pos) != 3:
-        return False
-    if not all(is_finite_number(v) for v in obs_pos) or not is_finite_number(measured):
-        return False
-    gap = abs(float(measured) - _dist(obs_pos, p))
-    return math.isfinite(gap) and gap <= tolerance_m
+    return True, subject
 
 
 def count_consistent(
-    verified: List[VerifiedPair],
+    observations: List[Dict[str, Any]],
     claimed_position: Vec3,
     *,
     tolerance_m: float,
     target_did: Optional[str] = None,
+    public_keys: Any = None,
+    trusted_issuers: Optional[Collection[str]] = None,
+    now: Optional[datetime] = None,
 ) -> int:
     """
-    Count the DISTINCT observers whose range observation is consistent with
+    Count distinct observers whose signed range is consistent with
     `claimed_position`, i.e. |measured_range - dist(observer, claimed)| <= tolerance.
 
-    `verified` is the list :func:`~vouch.profiles.robotics._verify.collect_verified`
-    returns for ``RangeObservationCredential`` credentials (any other item is
-    ignored). An observation counts for its verified
-    issuer only, when it names that issuer as ``observer``, and each observer
-    counts at most once however many observations it signed. When
-    `target_did` is given, only observations of that target count.
+    `observations` are signed ``RangeObservationCredential`` credentials. An
+    observation counts for its verified issuer only, when it names that issuer
+    as ``observer``, and each observer counts at most once however many
+    observations it signed. When `target_did` is given, only observations of
+    that target count.
+    Each credential is verified here: `public_keys` is a ``{did: key}`` map
+    or a resolver for the signers, `trusted_issuers` a set of member DIDs
+    (with no keys, its did:key members verify under the keys inside their
+    DIDs). With neither, nothing counts. `now` is the verifier's clock.
     """
     if not is_finite_number(tolerance_m) or tolerance_m < 0:
         raise RoboticsError("tolerance_m must be a finite non-negative number")
     p = _v3(claimed_position, "claimed_position")
     if not all(math.isfinite(v) for v in p):
         raise RoboticsError("claimed_position must be finite")
-    observers = set()
-    for issuer, s in iter_pairs(verified):
-        if s.get("observer") != issuer:
-            continue
-        if target_did is not None and s.get("id") != target_did:
-            continue
-        if _consistent(s, p, tolerance_m):
-            observers.add(issuer)
-    return len(observers)
+    keys = _core.pair_params(observations, public_keys, trusted_issuers)
+    if keys is None:
+        return 0
+    res = _core.check(
+        "count_consistent",
+        {
+            "params": {
+                "observations": list(observations),
+                "claimedPosition": p,
+                "toleranceM": tolerance_m,
+                "targetDid": target_did,
+                **keys,
+            }
+        },
+        now,
+    )
+    return res if isinstance(res, int) else 0
 
 
 def location_confirmed(
-    verified: List[VerifiedPair],
+    observations: List[Dict[str, Any]],
     claimed_position: Vec3,
     *,
     tolerance_m: float,
     threshold: int,
     target_did: Optional[str] = None,
+    public_keys: Any = None,
+    trusted_issuers: Optional[Collection[str]] = None,
+    now: Optional[datetime] = None,
 ) -> bool:
-    """True if at least `threshold` distinct observers are consistent with the claimed position."""
+    """True if at least `threshold` distinct observers corroborate the claimed
+    position (see :func:`count_consistent` for the inputs)."""
     if type(threshold) is not int or threshold <= 0:
         raise RoboticsError("threshold must be a positive integer")
     return (
-        count_consistent(verified, claimed_position, tolerance_m=tolerance_m, target_did=target_did)
+        count_consistent(
+            observations,
+            claimed_position,
+            tolerance_m=tolerance_m,
+            target_did=target_did,
+            public_keys=public_keys,
+            trusted_issuers=trusted_issuers,
+            now=now,
+        )
         >= threshold
     )
 
@@ -183,18 +190,19 @@ def build_proof_of_location(
     epoch: int,
 ) -> Dict[str, Any]:
     """A combiner issues a proof-of-location binding the target, the solved position, and the observers."""
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "type": ["VerifiableCredential", PROOF_OF_LOCATION_TYPE],
-        "issuer": combiner_signer.get_did(),
-        "credentialSubject": {
-            "id": target_did,
-            "position": _v3(position, "position"),
-            "observers": list(observer_dids),
-            "epoch": int(epoch),
+    return _core.call(
+        "build_proof_of_location",
+        {
+            "seed": _core.seed_of(combiner_signer),
+            "params": {
+                "combinerDid": combiner_signer.get_did(),
+                "targetDid": target_did,
+                "position": _v3(position, "position"),
+                "observerDids": list(observer_dids),
+                "epoch": int(epoch),
+            },
         },
-    }
-    return attach_proof(credential, combiner_signer)
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -227,32 +235,29 @@ def kinematically_reachable(
     """
     if elapsed_seconds < 0:
         raise RoboticsError("elapsed_seconds must be non-negative")
+    if envelope.get("model") == "two-body" and prior_velocity is None:
+        raise RoboticsError("two-body model requires prior_velocity")
+    return _geometry(
+        "kinematically_reachable",
+        {
+            "priorPosition": _v3(prior_position, "prior_position"),
+            "claimedPosition": _v3(claimed_position, "claimed_position"),
+            "elapsedSeconds": float(elapsed_seconds),
+            "envelope": envelope,
+            "priorVelocity": None
+            if prior_velocity is None
+            else _v3(prior_velocity, "prior_velocity"),
+            "toleranceM": float(tolerance_m),
+        },
+    )
 
-    if envelope.get("model") == "two-body":
-        if prior_velocity is None:
-            raise RoboticsError("two-body model requires prior_velocity")
-        from vouch.profiles.robotics.orbital import MU_EARTH, reachable_two_body
 
-        return reachable_two_body(
-            prior_position=prior_position,
-            prior_velocity=prior_velocity,
-            claimed_position=claimed_position,
-            elapsed_seconds=elapsed_seconds,
-            mu=float(envelope.get("muM3S2", MU_EARTH)),
-            max_delta_v_mps=float(envelope.get("maxDeltaVMps", 0.0)),
-            tolerance_m=tolerance_m,
-        )
-
-    d = _dist(prior_position, claimed_position)
-    max_speed = float(envelope.get("maxSpeedMps", 0.0))
-    if "maxDeltaVMps" in envelope:
-        v0 = 0.0
-        if prior_velocity is not None:
-            v0 = math.sqrt(sum(float(c) ** 2 for c in prior_velocity))
-        reach = (v0 + float(envelope["maxDeltaVMps"])) * elapsed_seconds
-    else:
-        reach = max_speed * elapsed_seconds
-    return d <= reach + tolerance_m
+def _geometry(name: str, params: Dict[str, Any]) -> bool:
+    """A geometric predicate on the core; malformed input raises RoboticsError."""
+    try:
+        return _core.call(name, {"params": params}) is True
+    except (_core.CoreError, TypeError, ValueError) as exc:
+        raise RoboticsError(message(exc)) from None
 
 
 # --------------------------------------------------------------------------- #
@@ -264,14 +269,14 @@ def within_beam(pointing: Vec3, peer_direction: Vec3, beamwidth_rad: float) -> b
     """True if `peer_direction` lies within half the beamwidth of the `pointing` axis."""
     if beamwidth_rad < 0:
         raise RoboticsError("beamwidth_rad must be non-negative")
-    a = _v3(pointing, "pointing")
-    b = _v3(peer_direction, "peer_direction")
-    na = math.sqrt(sum(c * c for c in a))
-    nb = math.sqrt(sum(c * c for c in b))
-    if na == 0 or nb == 0:
-        return False
-    cos = max(-1.0, min(1.0, sum(a[i] * b[i] for i in range(3)) / (na * nb)))
-    return math.acos(cos) <= beamwidth_rad / 2.0
+    return _geometry(
+        "within_beam",
+        {
+            "pointing": _v3(pointing, "pointing"),
+            "peerDirection": _v3(peer_direction, "peer_direction"),
+            "beamwidthRad": float(beamwidth_rad),
+        },
+    )
 
 
 def build_beam_presence(
@@ -285,18 +290,19 @@ def build_beam_presence(
     """Bind narrow-beam pointing geometry and a handshake nonce into a signed presence factor."""
     if not nonce:
         raise RoboticsError("nonce is required")
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "type": ["VerifiableCredential", BEAM_PRESENCE_TYPE],
-        "issuer": signer.get_did(),
-        "credentialSubject": {
-            "id": peer_did,
-            "nonce": nonce,
-            "pointing": _v3(pointing, "pointing"),
-            "beamwidthRad": float(beamwidth_rad),
+    return _core.call(
+        "build_beam_presence",
+        {
+            "seed": _core.seed_of(signer),
+            "params": {
+                "issuerDid": signer.get_did(),
+                "peerDid": peer_did,
+                "nonce": nonce,
+                "pointing": _v3(pointing, "pointing"),
+                "beamwidthRad": float(beamwidth_rad),
+            },
         },
-    }
-    return attach_proof(credential, signer)
+    )
 
 
 def verify_beam_presence(
@@ -316,33 +322,30 @@ def verify_beam_presence(
     and the verifier's `max_beamwidth_rad`, so an attestation cannot widen its
     own beam. Malformed geometry returns (False, None).
     """
-    from vouch.profiles.robotics.freshness import nonce_acceptable, require_nonce_rule
+    from vouch.profiles.robotics.freshness import require_nonce_rule
 
     require_nonce_rule(expected_nonce, seen_nonces)
-    subject = verify_typed_credential(
-        attestation, public_key, BEAM_PRESENCE_TYPE, issuer_did=issuer_did
-    )
-    if subject is None:
-        return False, None
-    if not nonce_acceptable(
-        subject.get("nonce"), expected_nonce=expected_nonce, seen_nonces=seen_nonces
-    ):
-        return False, None
-    pointing = subject.get("pointing")
-    beamwidth = subject.get("beamwidthRad")
-    if not isinstance(pointing, list) or not all(is_finite_number(c) for c in pointing):
-        return False, None
-    if not is_finite_number(beamwidth) or beamwidth < 0:
-        return False, None
     if not isinstance(peer_direction, (list, tuple)) or not all(
         is_finite_number(c) for c in peer_direction
     ):
         return False, None
-    try:
-        inside = within_beam(pointing, peer_direction, min(float(beamwidth), max_beamwidth_rad))
-    except RoboticsError:
+    if not is_finite_number(max_beamwidth_rad):
         return False, None
-    if not inside:
+    keys = _core.key_map(public_key, _core.issuers_of([attestation]), issuer_did=issuer_did)
+    subject = _core.check(
+        "verify_beam_presence",
+        {
+            "params": {
+                "credential": attestation,
+                "publicKeys": keys,
+                "peerDirection": list(peer_direction),
+                "maxBeamwidthRad": max_beamwidth_rad,
+                "expectedNonce": expected_nonce,
+                "seenNonces": None if seen_nonces is None else sorted(seen_nonces),
+            }
+        },
+    )
+    if not isinstance(subject, dict):
         return False, None
     if seen_nonces is not None:
         seen_nonces.add(subject["nonce"])

@@ -30,6 +30,31 @@ type Args = Record<string, unknown>;
 
 const GUARDED = new WeakMap<object, Guard>();
 
+/**
+ * Wrap a function so it runs only when the guard allows the call. The credential comes in the `credential` argument, and a refusal throws `Refused` with the guard's decision.
+ *
+ * @example
+ * ```ts
+ * import { Agent, Guard, callResource, policyFromObject, requireGuard } from '@vouch-protocol-official/sdk';
+ *
+ * const agent = await Agent.create(undefined, { persist: false });
+ * const guard = new Guard(policyFromObject({
+ *   version: 1,
+ *   target: 'ledger',
+ *   trust: { issuers: [agent.did] },
+ *   rules: [{ did: agent.did, allow: [{ action: 'transfer', resource: '**' }] }],
+ * }));
+ * const transfer = requireGuard(
+ *   guard,
+ *   async ({ amount, to }: { amount: number; to: string }) => `sent ${amount} to ${to}`,
+ *   { action: 'transfer' },
+ * );
+ * const credential = await agent.sign({
+ *   intent: { action: 'transfer', target: 'ledger', resource: callResource({ amount: 10, to: 'bob' }) },
+ * });
+ * console.log(await transfer({ amount: 10, to: 'bob', credential })); // sent 10 to bob
+ * ```
+ */
 export function guardHandler<A extends Args, R>(
   guard: Guard,
   handler: (args: A) => R | Promise<R>,

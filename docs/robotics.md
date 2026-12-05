@@ -6,7 +6,7 @@ built on the existing Vouch primitives, so they verify with the cross-language
 SDKs. These are formats plus references; hosted storage and fleet-scale services
 are out of scope.
 
-The examples below are in Python, but all six capabilities are implemented in
+The examples below are in Python, but all twenty-one capabilities are implemented in
 Python (`vouch.profiles.robotics`), TypeScript (`packages/sdk-ts/src/robotics`), Go
 (`go-sidecar/robotics`), and the Rust core (`core/vouch-core`, module `robotics`),
 which flows to the Swift, Kotlin/JVM, .NET, C/C++, and WebAssembly wrappers. A
@@ -120,6 +120,8 @@ payload = open_entry(log.entries()[0], key)          # only the key opens the pa
 stop = build_killswitch_credential(authority_signer, target=robot_did, reason="human in path")
 ok, subject = verify_killswitch_credential(stop, authority_pub, trusted_authorities={authority_did})
 ```
+
+Long logs: a black-box, safety or perception log check, or a fork check, reads up to 64 MiB and 1,000,000 entries in one call by default. An operator can raise that in `vouch-policy.json` with `robotics.maxInputBytes` and `robotics.maxItems`, up to 1 GiB and 50,000,000 entries (256 MiB in the browser build, where memory is smaller). For anything longer, Vouch Protocol checks the log in segments: `verify_log_stream` and `check_no_fork_stream` read a JSON Lines file or an iterator one piece at a time, carry a small state from one piece to the next, and give the same verdict as checking the whole log at once. The fork check reads embodiments in `validFrom` order, and a state saved between runs should be sealed with a 32-byte `state_key`.
 
 ## 5.6 Scannable robot passport (`vouch.profiles.robotics.passport`)
 

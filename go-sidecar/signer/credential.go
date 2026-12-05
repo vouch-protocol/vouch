@@ -1,10 +1,11 @@
 // Vouch Credential issuance using Verifiable Credentials with
 // Data Integrity proofs (eddsa-jcs-2022).
 //
-// This file extends Signer with a credential-issuance path that coexists
-// with the legacy composite-JWS path in signer.go. Both paths share the
-// same Ed25519 signing key. Existing callers using Signer.Sign() continue
-// to work unchanged. New callers should prefer Sign().
+// Issuance runs in the Rust core (vouch_core::issuance, through
+// internal/core): the intent checks, the lifetime, a parent grant or grant
+// chain (the links, the sub-grant digest and the window clamp) and the proof
+// are the same code every SDK calls. A Signer whose key lives elsewhere
+// (NewBackend) asks the core for the signing input and signs it itself.
 
 package signer
 
@@ -13,15 +14,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 
-	"github.com/vouch-protocol/vouch/go-sidecar/attenuation"
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
 )
-
-// v1.7 removes the fixed delegation depth limit (was 5).
 
 // SignOptions configures Signer.Sign.
 type SignOptions struct {
@@ -79,64 +77,58 @@ type SignOptions struct {
 	// (Specification §11.2). When non-nil, it is attached to the credential
 	// as the `credentialStatus` property.
 	CredentialStatus map[string]any
+
+	// PostQuantumSuites, for SignHybrid, names the post-quantum proofs of
+	// the proof set: mldsa44-jcs-2024, slhdsa128-jcs-2024 or both. nil means
+	// the ML-DSA-44 proof, plus the SLH-DSA proof when the signer holds an
+	// SLH-DSA key. The Ed25519 proof is always there.
+	PostQuantumSuites []string
 }
 
-// Sign issues a Verifiable Credential with a Data Integrity
-// proof using the eddsa-jcs-2022 cryptosuite (Specification §5, §7.1).
-// Returns the credential as a map suitable for JSON serialization.
-// parentProofBindingValue returns the proof value a delegation link binds to
-// its parent. When the parent carries a proof set (a proof array), it binds to
-// the classical eddsa-jcs-2022 member, whose value is deterministic, falling
-// back to the first proof. For a single proof object it uses that proof's value.
-func parentProofBindingValue(parentCredential map[string]any) string {
-	switch proof := parentCredential["proof"].(type) {
-	case map[string]any:
-		v, _ := proof["proofValue"].(string)
-		return v
-	case []any:
-		var first string
-		for _, entry := range proof {
-			pm, ok := entry.(map[string]any)
-			if !ok {
-				continue
-			}
-			pv, _ := pm["proofValue"].(string)
-			if first == "" {
-				first = pv
-			}
-			if cs, _ := pm["cryptosuite"].(string); cs == CryptosuiteEddsaJcs2022 {
-				return pv
-			}
-		}
-		return first
-	default:
-		return ""
-	}
-}
-
+// Sign issues a Verifiable Credential with a Data Integrity proof using the
+// eddsa-jcs-2022 cryptosuite (Specification §5, §7.1). Returns the credential
+// as a map suitable for JSON serialization.
 func (s *Signer) Sign(opts SignOptions) (map[string]any, error) {
-	cred, err := s.unsignedCredential(opts)
+	request, err := s.issueRequest(opts)
 	if err != nil {
 		return nil, err
 	}
-
-	proofOpts := BuildProofOptions{VerificationMethod: s.VerificationMethodID()}
 	if s.signFunc != nil {
-		proofOpts.Sign = s.signFunc
-	} else {
-		proofOpts.PrivateKey = s.ed25519Private
+		return s.signWithBackend(request)
 	}
-	proof, err := BuildDataIntegrityProof(cred, proofOpts)
-	if err != nil {
-		return nil, fmt.Errorf("build proof: %w", err)
-	}
-
-	cred["proof"] = proofToMap(proof)
-	return cred, nil
+	seed := s.ed25519Private.Seed()
+	defer clear(seed)
+	return issue(request, map[string][]byte{"ed25519Seed": seed})
 }
 
-// SignJSON returns the credential as a JSON-serialized byte slice
-// suitable for transmission over HTTP.
+// signWithBackend asks the core for the credential and the signing input,
+// signs the input with the backend, and attaches the proof.
+func (s *Signer) signWithBackend(request map[string]any) (map[string]any, error) {
+	request["prepare"] = true
+	answer, err := core.IssueCredential(request, nil)
+	if err != nil {
+		return nil, coreError(err)
+	}
+	var prepared struct {
+		Credential   map[string]any `json:"credential"`
+		Proof        map[string]any `json:"proof"`
+		SigningInput []byte         `json:"signingInput"`
+	}
+	if err := json.Unmarshal(answer, &prepared); err != nil {
+		return nil, err
+	}
+	signature := s.signFunc(prepared.SigningInput)
+	// A backend that failed (a cloud key service that could not be reached,
+	// say) hands back no signature. Never emit a proof without one.
+	if len(signature) != ed25519.SignatureSize {
+		return nil, errors.New("build proof: the signing backend returned no valid signature")
+	}
+	prepared.Proof["proofValue"] = "z" + b58Encode(signature)
+	prepared.Credential["proof"] = prepared.Proof
+	return prepared.Credential, nil
+}
+
+// SignJSON is Sign returning the JSON encoding.
 func (s *Signer) SignJSON(opts SignOptions) ([]byte, error) {
 	cred, err := s.Sign(opts)
 	if err != nil {
@@ -145,22 +137,19 @@ func (s *Signer) SignJSON(opts SignOptions) ([]byte, error) {
 	return json.Marshal(cred)
 }
 
-// VerificationMethodID returns the canonical verification method identifier
-// for this signer (Specification §5.5).
+// VerificationMethodID returns the Ed25519 verification method this signer
+// names in its proofs (the DID's #key-1).
 func (s *Signer) VerificationMethodID() string {
 	return s.did + "#key-1"
 }
 
-// PublicKeyMultikey returns the Ed25519 public key in Multikey format
-// (z-prefixed base58btc with the Ed25519 multicodec prefix). Used in
-// modern DID Documents per Specification §4.3.
+// PublicKeyMultikey returns the signer's Ed25519 public key as a Multikey.
 func (s *Signer) PublicKeyMultikey() (string, error) {
 	return EncodeEd25519Public(s.ed25519Public)
 }
 
-// PublicKeyMLDSA44Multikey returns the ML-DSA-44 public key in Multikey
-// format. Used in DID Documents alongside the Ed25519 entry when the
-// hybrid post-quantum profile is active (Specification §13.2).
+// PublicKeyMLDSA44Multikey returns the signer's ML-DSA-44 public key as a
+// Multikey.
 func (s *Signer) PublicKeyMLDSA44Multikey() (string, error) {
 	if s.mldsa44Public == nil {
 		return "", errors.New("vouch: this signer has no ML-DSA-44 key")
@@ -172,32 +161,29 @@ func (s *Signer) PublicKeyMLDSA44Multikey() (string, error) {
 	return EncodeMLDSA44Public(pubBytes)
 }
 
-// HoldsPrivateKey reports whether the Ed25519 private key is in this process.
-// It is false for a backend Signer (NewBackend), whose key lives elsewhere.
+// HoldsPrivateKey reports whether the Ed25519 private key is in this process
+// (false for a backend Signer).
 func (s *Signer) HoldsPrivateKey() bool {
 	return s.signFunc == nil
 }
 
-// PublicKeyEd25519 returns the raw Ed25519 public key bytes (32 bytes).
+// PublicKeyEd25519 returns the signer's Ed25519 public key.
 func (s *Signer) PublicKeyEd25519() ed25519.PublicKey {
 	return s.ed25519Public
 }
 
-// PublicKeyMLDSA44 returns the ML-DSA-44 public key for hybrid verification.
+// PublicKeyMLDSA44 returns the signer's ML-DSA-44 public key (nil for a
+// backend Signer).
 func (s *Signer) PublicKeyMLDSA44() *mldsa44.PublicKey {
 	return s.mldsa44Public
 }
 
-// DID returns the DID of this signer.
+// DID returns the signer's DID.
 func (s *Signer) DID() string {
 	return s.did
 }
 
-// AttachProof attaches an eddsa-jcs-2022 Data Integrity proof to a pre-built
-// credential map, for custom credential types (for example robotics
-// credentials) the caller assembles directly rather than from an intent.
-// Mirrors the signing step of Sign; returns the credential with its
-// "proof" set.
+// AttachProof signs an already-built credential with an eddsa-jcs-2022 proof.
 func (s *Signer) AttachProof(credential map[string]any) (map[string]any, error) {
 	proof, err := BuildDataIntegrityProof(credential, BuildProofOptions{
 		PrivateKey:         s.ed25519Private,
@@ -210,20 +196,15 @@ func (s *Signer) AttachProof(credential map[string]any) (map[string]any, error) 
 	return credential, nil
 }
 
-// MLDSA44VerificationMethodID returns the verification method identifier for
-// this signer's ML-DSA-44 key, the #key-2 slot parallel to the Ed25519 #key-1
-// entry on the same DID.
+// MLDSA44VerificationMethodID returns the ML-DSA-44 verification method that
+// pairs with VerificationMethodID (the DID's #key-2).
 func (s *Signer) MLDSA44VerificationMethodID() string {
 	_, mldsaVM := HybridVerificationMethodPair(s.VerificationMethodID())
 	return mldsaVM
 }
 
-// AttachHybridProof attaches a post-quantum proof set (an eddsa-jcs-2022 proof
-// alongside an mldsa44-jcs-2024 proof) to a pre-built credential map, for
-// custom credential types (for example robotics credentials) the caller
-// assembles directly rather than from an intent. Mirrors AttachProof; both keys
-// live in this process, so it is not available for a backend Signer. Returns
-// the credential with its "proof" set to the two-proof array.
+// AttachHybridProof signs an already-built credential with the post-quantum
+// proof set (eddsa-jcs-2022 and mldsa44-jcs-2024).
 func (s *Signer) AttachHybridProof(credential map[string]any) (map[string]any, error) {
 	if s.signFunc != nil {
 		return nil, errors.New("vouch: AttachHybridProof needs the raw keys and is not available for a backend Signer")
@@ -241,265 +222,271 @@ func (s *Signer) AttachHybridProof(credential map[string]any) (map[string]any, e
 	return credential, nil
 }
 
-// SignHybrid issues a Vouch Credential under the post-quantum profile. The
-// credential carries a `proof` ARRAY of two independent Data Integrity proofs,
-// an eddsa-jcs-2022 proof and an mldsa44-jcs-2024 proof, over the same
-// unsecured document. Verification REQUIRES both signatures to validate.
-//
-// Note: this profile produces credentials roughly 2.5 KB larger than the
-// eddsa-jcs-2022 default. Implementations using this profile SHOULD
-// transmit credentials in the HTTP request body (§5.6).
-func (s *Signer) SignHybrid(opts SignOptions) (map[string]any, error) {
-	if s.signFunc != nil {
-		// The hybrid profile needs both an Ed25519 and an ML-DSA-44 signature.
-		// A backend Signer only exposes the Ed25519 callback, so this path is
-		// not available there.
-		return nil, errors.New("vouch: SignHybrid is not supported for a backend Signer")
+// HasSLHDSA128Key reports whether this signer holds an SLH-DSA-SHA2-128s key.
+func (s *Signer) HasSLHDSA128Key() bool { return s.slhdsa128Secret != nil }
+
+// PublicKeySLHDSA128 returns the signer's SLH-DSA-SHA2-128s public key (32
+// bytes), or nil when it holds none.
+func (s *Signer) PublicKeySLHDSA128() []byte {
+	if s.slhdsa128Public == nil {
+		return nil
 	}
-	cred, err := s.unsignedCredential(opts)
+	return append([]byte{}, s.slhdsa128Public...)
+}
+
+// PublicKeySLHDSA128Multikey returns the SLH-DSA-SHA2-128s public key as a
+// Multikey string ("u", base64url).
+func (s *Signer) PublicKeySLHDSA128Multikey() (string, error) {
+	if s.slhdsa128Public == nil {
+		return "", errors.New("vouch: this signer holds no SLH-DSA-SHA2-128s key")
+	}
+	return EncodeSLHDSA128Public(s.slhdsa128Public)
+}
+
+// SLHDSA128VerificationMethodID returns the verification method ID of this
+// signer's SLH-DSA key, the #key-3 slot alongside the Ed25519 #key-1 entry.
+func (s *Signer) SLHDSA128VerificationMethodID() string {
+	return SLHDSA128VerificationMethodFor(s.VerificationMethodID())
+}
+
+// postQuantumSuites is the post-quantum proofs a proof set gets: the ones
+// named, else ML-DSA-44 plus SLH-DSA when this signer holds that key.
+func (s *Signer) postQuantumSuites(named []string) (ml, slh bool, err error) {
+	if named == nil {
+		return true, s.HasSLHDSA128Key(), nil
+	}
+	bad := errors.New("vouch: PostQuantumSuites names the post-quantum proofs: mldsa44-jcs-2024, slhdsa128-jcs-2024 or both")
+	if len(named) == 0 {
+		return false, false, bad
+	}
+	for _, suite := range named {
+		switch {
+		case suite == CryptosuiteMLDSA44Jcs2024 && !ml:
+			ml = true
+		case suite == CryptosuiteSLHDSA128Jcs2024 && !slh:
+			slh = true
+		default:
+			return false, false, bad
+		}
+	}
+	if slh && !s.HasSLHDSA128Key() {
+		return false, false, errors.New("vouch: this signer holds no SLH-DSA-SHA2-128s key")
+	}
+	return ml, slh, nil
+}
+
+// AttachProofSet signs an already-built credential with a proof set: the
+// eddsa-jcs-2022 proof and the post-quantum proofs named in suites
+// (mldsa44-jcs-2024, slhdsa128-jcs-2024 or both). With no suites it is the
+// ML-DSA-44 proof, plus the SLH-DSA proof when this signer holds that key.
+func (s *Signer) AttachProofSet(credential map[string]any, suites ...string) (map[string]any, error) {
+	if s.signFunc != nil {
+		return nil, errors.New("vouch: AttachProofSet needs the raw keys and is not available for a backend Signer")
+	}
+	var named []string
+	if len(suites) > 0 {
+		named = suites
+	}
+	ml, slh, err := s.postQuantumSuites(named)
 	if err != nil {
 		return nil, err
 	}
-
-	proof, err := BuildDualProof(cred, BuildDualProofOptions{
-		Ed25519PrivateKey:         s.ed25519Private,
-		MLDSA44PrivateKey:         s.mldsa44Private,
-		Ed25519VerificationMethod: s.VerificationMethodID(),
-		MLDSA44VerificationMethod: s.MLDSA44VerificationMethodID(),
-	})
-	if err != nil {
-		return nil, fmt.Errorf("build hybrid proof: %w", err)
+	opts := BuildDualProofOptions{
+		Ed25519PrivateKey:           s.ed25519Private,
+		Ed25519VerificationMethod:   s.VerificationMethodID(),
+		MLDSA44VerificationMethod:   s.MLDSA44VerificationMethodID(),
+		SLHDSA128VerificationMethod: s.SLHDSA128VerificationMethodID(),
 	}
-
-	cred["proof"] = proof
-	return cred, nil
+	if ml {
+		opts.MLDSA44PrivateKey = s.mldsa44Private
+	}
+	if slh {
+		opts.SLHDSA128SecretKey = s.slhdsa128Secret
+	}
+	proof, err := BuildProofSet(credential, opts)
+	if err != nil {
+		return nil, fmt.Errorf("attach proof set: %w", err)
+	}
+	credential["proof"] = proof
+	return credential, nil
 }
 
-// unsignedCredential builds the credential Sign and SignHybrid sign: the
-// merged intent, the validity window, and, under a parent, the delegation
-// links or the parent grant digest (delegationFromParent).
-func (s *Signer) unsignedCredential(opts SignOptions) (map[string]any, error) {
-	opts.Intent = mergeIntent(opts.Intent, opts.Action, opts.Target, opts.Resource)
+// SignHybrid issues a credential under the post-quantum profile: a proof set
+// of separate proofs, eddsa-jcs-2022 and mldsa44-jcs-2024, over the same
+// document (Specification §13.2). A signer that holds an SLH-DSA-SHA2-128s
+// key adds an slhdsa128-jcs-2024 proof as a third member; opts.PostQuantumSuites
+// chooses the post-quantum proofs by name instead.
+func (s *Signer) SignHybrid(opts SignOptions) (map[string]any, error) {
+	if s.signFunc != nil {
+		return nil, errors.New("vouch: SignHybrid is not supported for a backend Signer")
+	}
+	ml, slh, err := s.postQuantumSuites(opts.PostQuantumSuites)
+	if err != nil {
+		return nil, err
+	}
+	if ml && (s.mldsa44Private == nil || s.mldsa44Public == nil) {
+		return nil, errors.New("vouch: this signer has no ML-DSA-44 key")
+	}
+	request, err := s.issueRequest(opts)
+	if err != nil {
+		return nil, err
+	}
+	seed := s.ed25519Private.Seed()
+	defer clear(seed)
+	secrets := map[string][]byte{"ed25519Seed": seed}
+	if ml {
+		secret, err := s.mldsa44Private.MarshalBinary()
+		if err != nil {
+			return nil, fmt.Errorf("marshal ML-DSA-44 private: %w", err)
+		}
+		defer clear(secret)
+		public, err := s.mldsa44Public.MarshalBinary()
+		if err != nil {
+			return nil, fmt.Errorf("marshal ML-DSA-44 public: %w", err)
+		}
+		secrets["mldsa44SecretKey"] = secret
+		secrets["mldsa44PublicKey"] = public
+	}
+	if slh {
+		secrets["slhdsa128SecretKey"] = s.slhdsa128Secret
+	}
+	request["postQuantum"] = true
+	return issue(request, secrets)
+}
+
+// issueRequest is the core's issuance request for opts (no keys).
+func (s *Signer) issueRequest(opts SignOptions) (map[string]any, error) {
 	if opts.ParentCredential != nil && opts.ParentChain != nil {
 		return nil, errors.New("vouch: SignOptions sets both ParentCredential and ParentChain; set one of them")
 	}
-
-	chain := opts.DelegationChain
-	parentDigest := ""
 	validSeconds, err := lifetimeOrDefault(opts.ValidSeconds, s.defaultExpiry)
 	if err != nil {
 		return nil, err
 	}
-	validFrom := opts.ValidFrom
-	if opts.ParentCredential != nil || opts.ParentChain != nil {
-		var grants []map[string]any
-		var err error
-		if opts.ParentChain != nil {
-			grants, err = parentGrantsOfChain(opts.ParentChain)
-		} else {
-			grants, err = parentGrantsOfGrant(opts.ParentCredential)
-		}
-		if err != nil {
-			return nil, err
-		}
-		chain, parentDigest, validFrom, validSeconds, err = s.delegationFromParent(grants, opts.Intent, validFrom, validSeconds)
-		if err != nil {
-			return nil, err
-		}
+	now := timeNow().UTC()
+	request := map[string]any{
+		"issuer":       s.did,
+		"intent":       mergeIntent(opts.Intent, opts.Action, opts.Target, opts.Resource),
+		"now":          formatISO8601(now),
+		"validSeconds": validSeconds,
 	}
-
-	return BuildVouchCredential(BuildVouchCredentialOptions{
-		IssuerDID:         s.did,
-		Intent:            opts.Intent,
-		ValidSeconds:      validSeconds,
-		ReputationScore:   opts.ReputationScore,
-		DelegationChain:   chain,
-		CredentialID:      opts.CredentialID,
-		ValidFrom:         validFrom,
-		CredentialStatus:  opts.CredentialStatus,
-		ParentGrantDigest: parentDigest,
-	})
+	if !opts.ValidFrom.IsZero() {
+		request["validFrom"] = formatProtocolTime(opts.ValidFrom)
+	}
+	if opts.ReputationScore != nil {
+		request["reputationScore"] = *opts.ReputationScore
+	}
+	if len(opts.DelegationChain) > 0 {
+		request["delegationChain"] = opts.DelegationChain
+	}
+	switch {
+	case opts.ParentChain != nil:
+		request["parentCredential"] = opts.ParentChain
+	case opts.ParentCredential != nil:
+		request["parentCredential"] = opts.ParentCredential
+	}
+	if opts.CredentialID != "" {
+		request["credentialId"] = opts.CredentialID
+	}
+	if opts.CredentialStatus != nil {
+		request["credentialStatus"] = opts.CredentialStatus
+	}
+	if err := requestPlainJSON(request); err != nil {
+		return nil, err
+	}
+	return request, nil
 }
 
-// delegationFromParent returns what signing under grants (root first) adds
-// to a new credential: the delegation links, the parent grant digest, and the
-// clamped validFrom and validSeconds.
-//
-// A new grant (its intent names a delegatee) is a bare sub-grant: no links,
-// and the digest of its direct parent grant. Anything else gets one link per
-// grant of the chain and no digest. Either way the window is clamped to the
-// direct parent grant, which sits inside every grant above it (the chain
-// check refuses a grant that outlives, or starts before, a grant above it).
-//
-// A parent grant with no JCS form (a NaN or infinite number, text that is not
-// UTF-8, or a type JSON cannot carry) has no digest, so a sub-grant cannot
-// name it: the error is parentNotPlainJSON, which does not wrap
-// ErrGrantDigest.
-func (s *Signer) delegationFromParent(
-	grants []map[string]any,
-	intent map[string]any,
-	validFrom time.Time,
-	validSeconds int,
-) ([]map[string]any, string, time.Time, int, error) {
-	links, digest, from, seconds, err := s.delegationFromGrants(grants, intent, validFrom, validSeconds)
-	if errors.Is(err, ErrGrantDigest) {
-		err = errors.New(parentNotPlainJSON)
+// requestPlainJSON checks that a signing request has a JSON form, and
+// blames the part that has none: the intent, the parent grant, or another
+// field.
+func requestPlainJSON(request map[string]any) error {
+	if err := plainJSON(request["intent"]); err != nil {
+		return notPlainJSONError("the intent", err)
 	}
-	return links, digest, from, seconds, err
+	if parent, has := request["parentCredential"]; has {
+		if err := plainJSON(parent); err != nil {
+			return errors.New(parentNotPlainJSON)
+		}
+	}
+	if err := plainJSON(request); err != nil {
+		return notPlainJSONError("the request", err)
+	}
+	return nil
 }
 
-// parentNotPlainJSON is the refusal when a signer is handed a parent grant
-// that has no JCS form.
+// notPlainJSONError names what has no JSON form and why.
+func notPlainJSONError(what string, err error) error {
+	var e *notPlainJSON
+	if errors.As(err, &e) {
+		switch e.kind {
+		case "ValueError":
+			return fmt.Errorf("vouch: %s is not plain JSON: NaN and Infinity are not permitted", what)
+		case "UnicodeEncodeError":
+			return fmt.Errorf("vouch: %s is not plain JSON: its text is not valid UTF-8", what)
+		}
+	}
+	return fmt.Errorf("vouch: %s is not plain JSON: it holds a value with no JSON form", what)
+}
+
+// timeNow is the signer's clock (tests set it).
+var timeNow = time.Now
+
 const parentNotPlainJSON = "Delegation refused: the parent grant is not plain JSON, so it has no digest"
 
-// delegationFromGrants is delegationFromParent before a digest error is
-// named for the signer.
-func (s *Signer) delegationFromGrants(
-	grants []map[string]any,
-	intent map[string]any,
-	validFrom time.Time,
-	validSeconds int,
-) ([]map[string]any, string, time.Time, int, error) {
-	links, err := s.extendDelegationChain(grants, intent)
+// issue runs the core's issuance with the signing keys.
+func issue(request map[string]any, secrets map[string][]byte) (map[string]any, error) {
+	answer, err := core.IssueCredential(request, secrets)
 	if err != nil {
-		return nil, "", validFrom, validSeconds, err
+		return nil, coreError(err)
 	}
-	direct, _ := links[len(links)-1]["parentCredential"].(map[string]any)
-	// A child never outlives, or starts before, the grant it acts under (the
-	// time dimension of the non-expansion rule).
-	validFrom, validSeconds, err = clampToParentWindow(direct, validFrom, validSeconds)
-	if err != nil {
-		return nil, "", validFrom, validSeconds, err
+	var cred map[string]any
+	if err := json.Unmarshal(answer, &cred); err != nil {
+		return nil, err
 	}
-	if isGrantIntent(intent) {
-		digest, err := GrantDigest(direct)
-		if err != nil {
-			return nil, "", validFrom, validSeconds, err
-		}
-		return nil, digest, validFrom, validSeconds, nil
-	}
-	return links, "", validFrom, validSeconds, nil
+	return cred, nil
 }
 
-// extendDelegationChain checks grants (root first, the last naming this
-// signer as its delegatee) and builds the delegation links for currentIntent
-// signed under them (Specification §9.2), enforcing the v1.7 non-expansion
-// rule (§9.3-9.5): the new step must not broaden the chain on any dimension.
-// There is no fixed depth limit; verifiers bound chain cost with their own
-// budgets.
+// DelegationLinks builds the delegationChain links for a credential the
+// delegatee agentDID signs with intent under parent (a grant, or a grant
+// chain root first). It is the step Sign runs under a parent, for an agent
+// that holds no key in this process (its key sits in a sidecar, a KMS or
+// another program) and needs the links to hand to whatever signs for it.
 //
-// It refuses a parent that is unsigned, names no delegatee or a different
-// one (a delegatee that is not a string is a different one), a chain whose
-// grants do not follow on from each other, are not bound to each other, are
-// not issued by a DID string, or widen on any dimension (time included) from
-// one grant to the next, a nested grant that embeds a link naming another
-// issuer or subject than its grant, and a child that would broaden the chain
-// on any dimension (checkGrantChain).
-func (s *Signer) extendDelegationChain(
-	grants []map[string]any,
-	currentIntent map[string]any,
-) ([]map[string]any, error) {
-	parentCredential := grants[len(grants)-1]
-	parentIntent, err := intentOf(parentCredential)
-	if err != nil {
+// It applies the same checks as signing: the last grant must be signed and
+// name agentDID as its delegatee, the grants must follow on from and be bound
+// to each other, and intent must stay inside the chain on every dimension
+// (resource, action, target and the rest of the non-expansion rule). A
+// refusal carries the same reason Sign gives.
+//
+// For a sub-grant (an intent that names a delegatee) Sign attaches no links;
+// it names the parent grant by digest instead (see GrantChain).
+func DelegationLinks(parent any, intent map[string]any, agentDID string) ([]map[string]any, error) {
+	if m, isMap := parent.(map[string]any); isMap && m == nil {
+		parent = nil
+	}
+	if _, err := ParentGrants(parent); err != nil {
 		return nil, err
 	}
-
-	// Resource first, so the long-standing error message is unchanged.
-	parentResource, _ := parentIntent["resource"].(string)
-	childResource, _ := currentIntent["resource"].(string)
-	if parentResource != "" && childResource != "" {
-		if !isSubResource(childResource, parentResource) {
-			return nil, fmt.Errorf(
-				"delegation violates resource-narrowing rule: child resource %q is not a sub-resource of parent %q",
-				childResource, parentResource,
-			)
-		}
+	if intent == nil {
+		return nil, errors.New("the intent must be an object")
 	}
-
-	// Any issuer value at all counts here, as in the Python reference; the
-	// chain check then refuses one that is not a DID string.
-	if !pyTruthy(parentCredential["issuer"]) {
-		return nil, fmt.Errorf("delegation refused: the parent grant is not a signed credential")
-	}
-	switch parentCredential["proof"].(type) {
-	case map[string]any, []any, []map[string]any:
-	default:
-		return nil, fmt.Errorf("delegation refused: the parent grant is not a signed credential")
-	}
-	// A delegatee that is present but not a string (a number, a list) names
-	// someone other than this signer, as in the Python reference.
-	delegatee := parentIntent["delegatee"]
-	if !pyTruthy(delegatee) {
-		return nil, fmt.Errorf(
-			"delegation refused: the parent grant names no delegatee; issue it with the delegatee's DID",
-		)
-	}
-	if named, isString := delegatee.(string); !isString || named != s.did {
-		return nil, fmt.Errorf(
-			"Delegation refused: the parent grant names delegatee %s, not this signer %s",
-			pyRepr(delegatee), pyRepr(s.did),
-		)
-	}
-	// The chain from its link fields: every grant signed by a DID, each
-	// delegatee the next grant's issuer, every grant bound to the one before
-	// it and no broader than it. The links are deep copies.
-	links, err := checkGrantChain(grants, currentIntent)
-	if err != nil {
+	request := map[string]any{"parentCredential": parent, "intent": intent, "signerDid": agentDID}
+	if err := requestPlainJSON(request); err != nil {
 		return nil, err
 	}
-
-	childView := attenuation.CapabilityView(
-		map[string]any{"credentialSubject": map[string]any{"intent": currentIntent}}, false,
-	)
-	effective, err := chainCapability(grants, false)
+	answer, err := core.DelegationLinks(request)
 	if err != nil {
-		return nil, err
+		return nil, coreError(err)
 	}
-	if dim := attenuation.NonExpansion(effective, childView); dim != "" {
-		return nil, fmt.Errorf(
-			"delegation violates the non-expansion rule: the child is broader than the parent grant on %q", dim,
-		)
+	var links []map[string]any
+	if err := json.Unmarshal(answer, &links); err != nil {
+		return nil, err
 	}
 	return links, nil
 }
 
-// clampToParentWindow fits a child credential's window inside its parent
-// grant's window: the child starts no earlier and ends no later than the grant.
-func clampToParentWindow(parent map[string]any, validFrom time.Time, validSeconds int) (time.Time, int, error) {
-	pf, fErr := parseISO8601(asString(parent["validFrom"]))
-	pu, uErr := parseISO8601(asString(parent["validUntil"]))
-	if fErr != nil || uErr != nil {
-		return validFrom, validSeconds, fmt.Errorf("delegation refused: the parent grant has no validity window")
-	}
-	start := validFrom
-	if start.IsZero() {
-		start = time.Now().UTC()
-	}
-	if start.Before(pf) {
-		start = pf
-	}
-	remaining := int(pu.Sub(start).Seconds())
-	if remaining <= 0 {
-		return validFrom, validSeconds, fmt.Errorf("delegation refused: the parent grant has expired")
-	}
-	if validSeconds > remaining {
-		validSeconds = remaining
-	}
-	return start, validSeconds, nil
-}
-
-func isSubResource(child, parent string) bool {
-	if child == parent {
-		return true
-	}
-	trimmed := strings.TrimRight(parent, "/")
-	return strings.HasPrefix(child, trimmed+"/")
-}
-
-// mergeIntent folds the named action/target/resource into a copy of the intent
-// map. Named values override matching keys; the caller's map is not mutated.
-// Required-field validation is left to BuildVouchCredential.
+// mergeIntent returns a copy of intent with the named fields set.
 func mergeIntent(intent map[string]any, action, target, resource string) map[string]any {
 	merged := make(map[string]any, len(intent)+3)
 	for k, v := range intent {

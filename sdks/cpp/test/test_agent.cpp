@@ -48,7 +48,12 @@ int main() {
     vouch::Agent a = vouch::Agent::create();
     vouch::Agent b = vouch::Agent::create();
     std::string signed_by_b = b.sign("read", "t", "https://x/y");
-    check(a.verify(signed_by_b), "did:key cross-issuer resolution");
+    // A did:key carries its key, but carrying a key is not being trusted:
+    // b is refused until a names it.
+    check(!a.verify(signed_by_b), "unpinned did:key refused");
+    a.trust(b.did(), b.public_key_b64());
+    check(a.verify(signed_by_b), "pinned did:key accepted");
+    check(!a.verify(signed_by_b), "the same credential is refused the second time");
   }
 
   // Wrong key fails.
@@ -218,6 +223,168 @@ int main() {
       threw = true;
     }
     check(threw, "a malformed verify request throws");
+  }
+
+  // Agent::verify decides on the core: a pinned key that is not the issuer's
+  // own, a tampered credential, a credential whose "valid":true sits only in
+  // a nested value, and an expired one are all refused.
+  {
+    vouch::Agent a = vouch::Agent::create();
+    vouch::Agent b = vouch::Agent::create("b.example");
+    vouch::Agent mallory = vouch::Agent::create("b.example");
+    a.trust(b.did(), b.public_key_b64());
+    std::string forged = mallory.sign("read", "t", "https://x/y");
+    check(!a.verify(forged), "same DID, another key refused");
+    std::string good = b.sign("read", "t", "https://x/y");
+    std::string tampered = good;
+    size_t at = tampered.find("https://x/y");
+    tampered.replace(at, 11, "https://x/z");
+    check(!a.verify(tampered), "tampered credential refused");
+    std::string trick = b.sign("read", "t", "{\"valid\":true}");
+    check(a.verify(trick), "a value holding \"valid\":true is only a value");
+    std::string expired = b.sign("read", "t", "https://x/old", -120);
+    check(!a.verify(expired), "expired credential refused");
+    check(!a.verify("not json"), "malformed credential refused");
+    check(!a.verify("{}"), "empty object refused");
+  }
+
+  // The JSON entry points: decision, issuer, replay identity, authority
+  // state, reasoning, and the post-quantum proof set.
+  {
+    vouch::Agent agent = vouch::Agent::create();
+    std::string cred = agent.sign("read", "t", "https://x/y");
+    std::string now = vouch::detail::iso_now();
+    std::string decision = vouch::verify_decision(
+        "{\"credential\":" + cred + ",\"now\":\"" + now + "\",\"clockSkewSeconds\":30}");
+    check(vouch::detail::json_member(decision, "valid") == "true", "verify_decision on a did:key");
+    std::string plan = vouch::verify_inputs_needed(
+        "{\"credential\":" + cred + ",\"now\":\"" + now + "\",\"phase\":\"documents\"}");
+    check(vouch::detail::json_member(plan, "refusal") == "null", "verify_inputs_needed");
+    std::string replay = vouch::replay_identity(
+        "{\"credential\":" + cred + ",\"now\":\"" + now + "\",\"clockSkewSeconds\":30}");
+    check(!vouch::detail::json_member_string(replay, "key").empty(), "replay_identity");
+    bool threw = false;
+    try {
+      vouch::verify_decision("{\"now\": 1}");
+    } catch (const vouch::VouchError&) {
+      threw = true;
+    }
+    check(threw, "a malformed decision request throws");
+
+    std::string ml = vouch::generate_mldsa44();
+    std::string secret = vouch::detail::json_member_string(ml, "secret_b64");
+    std::string pub = vouch::detail::json_member_string(ml, "public_b64");
+    std::string sig = vouch::mldsa44_sign(secret, pub, "aGVsbG8=");
+    check(vouch::mldsa44_verify(pub, "aGVsbG8=", sig), "ML-DSA-44 sign and verify");
+    check(!vouch::mldsa44_verify(pub, "aGVsbG8h", sig), "ML-DSA-44 refuses another message");
+    bool bad_b64 = false;
+    try {
+      vouch::mldsa44_verify(pub, "aGVsbG9=", sig);
+    } catch (const vouch::VouchError& e) {
+      bad_b64 = std::string(e.what()).rfind("base64", 0) == 0;
+    }
+    check(bad_b64, "a core error reaches the caller with its message");
+
+    std::string pulse = vouch::reasoning_rules(
+        "{\"fn\":\"pulseWindow\",\"lastPulse\":\"2026-12-04T00:00:00Z\",\"intervalSeconds\":60,"
+        "\"execTime\":\"2026-12-04T00:00:30Z\"}");
+    check(vouch::detail::json_member(pulse, "inWindow") == "true", "reasoning_rules pulseWindow");
+    std::string problem = vouch::voucher_authority_problem("{\"authorityStatus\":\"active\"}");
+    check(vouch::detail::json_member(problem, "problem") != "null", "voucher_authority_problem");
+  }
+
+  // The rest of the core: canonical JSON, proofs, roots, fleet chains,
+  // threshold signing and recovery.
+  {
+    check(!vouch::version().empty(), "version");
+    check(vouch::canonicalize("{\"b\":1,\"a\":2}") == "{\"a\":2,\"b\":1}", "canonicalize");
+    bool dup = false;
+    try {
+      vouch::check_json_no_duplicates("{\"a\":1,\"a\":2}");
+    } catch (const vouch::VouchError&) {
+      dup = true;
+    }
+    check(dup, "a repeated key is refused");
+
+    vouch::Agent agent = vouch::Agent::create();
+    std::string cred = agent.sign("read", "t", "https://x/y");
+    check(vouch::verify_proof(cred, agent.public_key_b64()), "verify_proof");
+    vouch::Agent other = vouch::Agent::create();
+    check(!vouch::verify_proof(cred, other.public_key_b64()), "verify_proof refuses another key");
+    std::string now = vouch::detail::iso_now();
+    check(vouch::detail::json_member(vouch::verify_with_roots(cred, agent.public_key_b64(), now, 30, "[]"),
+                                     "valid") == "true",
+          "verify_with_roots");
+    check(vouch::detail::json_member(vouch::verify_with_root_keys(cred, agent.public_key_b64(), now, 30, "{}"),
+                                     "valid") == "true",
+          "verify_with_root_keys");
+    check(vouch::detail::json_member(
+              vouch::verify_with_keys(cred, agent.public_key_b64(), "", now, 30, "[]", false), "valid") == "true",
+          "verify_with_keys");
+    check(vouch::detail::json_member(
+              vouch::verify_with_keys(cred, other.public_key_b64(), "", now, 30, "[]", false), "valid") != "true",
+          "verify_with_keys refuses another key");
+
+    std::string root = vouch::detail::json_member_string(
+        vouch::normalize_trusted_root("{\"root\":\"example.com\"}"), "did");
+    check(root == "did:web:example.com", "normalize_trusted_root");
+    check(vouch::fleet_revocation_candidates("[]") == "[]", "fleet_revocation_candidates");
+    std::string fleet = vouch::verify_delegated_chain("[\"null\"]", "{}", "{\"nowIso\":\"" + now + "\"}");
+    check(vouch::detail::json_member_string(fleet, "reason") == "credential 0 is not a JSON object",
+          "verify_delegated_chain refuses a non-object");
+    check(vouch::replay_key("did:key:x", "zabc").size() == 64, "replay_key");
+
+    std::string shares = vouch::recovery_split_secret("YSBzZWNyZXQgb2YgdGhpcnR5LXR3byBieXRlcyEhISE=", 2, 3);
+    check(vouch::recovery_combine_shares(shares) == "YSBzZWNyZXQgb2YgdGhpcnR5LXR3byBieXRlcyEhISE=",
+          "recovery split and combine");
+    bool bad_split = false;
+    try {
+      vouch::recovery_split_secret("YQ==", 1, 3);
+    } catch (const vouch::VouchError&) {
+      bad_split = true;
+    }
+    check(bad_split, "recovery refuses threshold 1");
+
+    std::string key = vouch::threshold_generate_key(2, 3);
+    check(key.find("group") != std::string::npos || key.size() > 10, "threshold_generate_key");
+
+    std::string session = vouch::verify_session_voucher(
+        "{\"voucher\":{},\"validators\":[\"" + agent.did() + "\"],\"now\":\"" + now + "\"}");
+    check(vouch::detail::json_member(session, "ok") == "false", "verify_session_voucher refuses an empty voucher");
+  }
+
+  // SLH-DSA-SHA2-128s (the slhdsa128-jcs-2024 cryptosuite): generate, sign,
+  // verify, a changed message, and a secret key that does not hold its own
+  // public key.
+  {
+    auto field = [](const std::string& json, const std::string& key) {
+      const std::string mark = "\"" + key + "\":\"";
+      const auto start = json.find(mark) + mark.size();
+      return json.substr(start, json.find('"', start) - start);
+    };
+    const std::string made = vouch::slhdsa128_generate();
+    const std::string secret = field(made, "secretKey");
+    const std::string pub = field(made, "publicKey");
+    check(field(made, "publicKeyMultibase").rfind("u", 0) == 0, "SLH-DSA Multikey is base64url");
+    const std::string again = vouch::slhdsa128_public_key("{\"secretKey\":\"" + secret + "\"}");
+    check(field(again, "publicKey") == pub, "SLH-DSA public key from the secret key");
+    const std::string signature =
+        field(vouch::slhdsa128_sign("{\"secretKey\":\"" + secret + "\",\"message\":\"aGVsbG8=\"}"), "signature");
+    auto verify = [&](const std::string& message) {
+      return vouch::slhdsa128_verify("{\"publicKey\":\"" + pub + "\",\"message\":\"" + message +
+                                     "\",\"signature\":\"" + signature + "\"}");
+    };
+    check(verify("aGVsbG8=") == "{\"valid\":true}", "SLH-DSA signature verifies");
+    check(verify("aGVsbHA=") == "{\"valid\":false}", "SLH-DSA signature over another message is refused");
+    bool threw = false;
+    try {
+      // 64 zero bytes: not a key that key generation makes.
+      vouch::slhdsa128_public_key(
+          "{\"secretKey\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==\"}");
+    } catch (const vouch::VouchError&) {
+      threw = true;
+    }
+    check(threw, "an SLH-DSA secret key that does not hold its public key throws");
   }
 
   if (failures == 0) {

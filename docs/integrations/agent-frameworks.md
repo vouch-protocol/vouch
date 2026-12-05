@@ -1,0 +1,231 @@
+# Signed tool calls in more agent frameworks
+
+Vouch Protocol signs every tool call your agent makes, in code, before the tool runs. The model never has to remember to sign, and it cannot skip it.
+
+This page covers six frameworks:
+
+| Framework | Language | Install | Entry points |
+|---|---|---|---|
+| Microsoft Agent Framework | Python | `pip install "vouch-protocol[agent-framework]"` | `sign_tools`, `signing_middleware` |
+| Pydantic AI | Python | `pip install "vouch-protocol[pydantic-ai]"` | `sign_tools`, `sign_toolset` |
+| AWS Strands Agents | Python | `pip install "vouch-protocol[strands]"` | `sign_tools`, `signing_middleware` |
+| LlamaIndex | Python | `pip install "vouch-protocol[llama-index]"` | `sign_tools` |
+| Claude Agent SDK | Python | `pip install "vouch-protocol[claude-agent-sdk]"` | `sign_tools`, `signing_hook` |
+| Mastra | TypeScript | `npm install @vouch-protocol-official/sdk @mastra/core` | `signMastraTools` |
+
+The Python modules live under `vouch.integrations` (`agent_framework`, `pydantic_ai`, `strands`, `llama_index`, `claude_agent_sdk`). Pydantic AI, LlamaIndex and the Agent Framework need Python 3.11 or later. Strands and the Claude Agent SDK need Python 3.10 or later.
+
+## What happens on every call
+
+Think of it as a signed work order. Before the tool runs, the wrapper writes down who is asking (the agent's identity), what it wants to do (the tool's name) and what it is acting on (the call's arguments), and signs that. Then the tool runs.
+
+1. The call is signed as a Vouch Credential. The action is the tool's name. The target is the one you give, else the granted target, else `<framework>:tool`. The resource is the one you give, else the JCS form of the call's arguments, which is what a Vouch Protocol guard compares by default.
+2. If the agent works under a grant (`parent=`), the call is signed as a link of that grant's chain. The grant can only narrow what the agent may do.
+3. If the call cannot be signed, the tool does not run. The model gets the refusal as the tool's answer, so it sees why and the run goes on.
+
+A call cannot be signed when:
+
+- there is no identity to sign it (run `vouch init`, or pass `signer=`);
+- it reaches outside the grant (another action, target or resource);
+- it spends more than the grant's `maxSpend`, or does not say what it spends under a grant that caps spend;
+- the grant has expired.
+
+A tool never runs unsigned. Anything a wrapper does not know how to sign is refused with `TypeError` when you wrap it, so it cannot slip through.
+
+The refusal the model sees starts with `Refused by Vouch Protocol, so the tool did not run:` and then says why. Pass `on_refused="raise"` (TypeScript: `onRefused: 'throw'`) to raise `SigningRefusedError` instead.
+
+## The options
+
+Every wrapper takes the same options:
+
+| Option | What it does |
+|---|---|
+| `signer` | Who signs. Default: the identity `vouch init` saved, or the key `VOUCH_KEY` names. |
+| `parent` | The grant, or grant chain (root first), every call is signed under. |
+| `action` | The intent's action: a name, or a function of the tool's name. Default: the tool's name. |
+| `target` | A string, a template such as `"calendar:{user}"` filled from the call's arguments, or a function of the arguments. |
+| `resource` | Like `target`. Under a grant that narrows the resource, pass a template that names the arguments, for example `"calendar:{user}/{day}"`. |
+| `amount` | The argument that holds what a call spends, or a function of the arguments. Signed as `intent.amount` and checked against the grant's `maxSpend`. |
+| `valid_seconds` | How long each call's credential stays valid. |
+| `on_signed` | Receives each credential, for your log or to pass on. If it raises, the call is refused and does not run. |
+| `on_refused` | `"answer"` (the default) or `"raise"`. |
+
+The credential for the call in progress is also available to the tool body as `vouch.current_credential()`.
+
+## A grant, step by step
+
+A person lets an agent read Alice's calendar, and nothing else:
+
+```python
+import vouch
+
+grant = vouch.delegate(
+    action="read_day",
+    target="calendar",
+    resource="calendar:alice",
+    to=agent_did,
+    signer=person,
+)
+```
+
+The agent signs each call under it. A call for Alice's Monday runs. A call for Bob's Monday is refused, because `calendar:bob/monday` is not inside `calendar:alice`:
+
+```python
+tools = sign_tools([read_day], parent=grant, resource="calendar:{user}/{day}")
+```
+
+To cap spend, give the grant a `max_spend` and tell the wrapper which argument holds the amount:
+
+```python
+grant = vouch.delegate(action="pay", target="bank", resource="invoices",
+                       to=agent_did, signer=person, max_spend=100)
+tools = sign_tools([pay], parent=grant, resource="invoices/{invoice}", amount="total")
+```
+
+A helper agent can work under part of the agent's grant. The agent passes it on with `vouch.delegate(..., parent=grant, to=helper_did)` and hands the helper `vouch.grant_chain(grant, sub_grant)` as its `parent`. A guard that trusts the person (`trust.roots`) accepts the helper's calls.
+
+## Microsoft Agent Framework
+
+```python
+from agent_framework import Agent, tool
+from vouch.integrations.agent_framework import sign_tools, signing_middleware
+
+@tool
+def read_day(user: str, day: str) -> str:
+    """Read one day of a calendar."""
+    ...
+
+agent = Agent(client=client, tools=sign_tools([read_day], parent=grant,
+                                              resource="calendar:{user}/{day}"))
+```
+
+`sign_tools` takes `FunctionTool` objects made with `@tool`, or plain functions. It copies each tool and signs the arguments the framework validated, so the signed resource matches what runs.
+
+To sign the tools an MCP server provides (`MCPStdioTool`, `MCPStreamableHTTPTool`), use the function middleware instead. It signs every function call the agent makes:
+
+```python
+agent = Agent(client=client, tools=[mcp_tool],
+              middleware=[signing_middleware(parent=grant, resource="calendar:{user}")])
+```
+
+## Pydantic AI
+
+```python
+from pydantic_ai import Agent
+from vouch.integrations.pydantic_ai import sign_tools, sign_toolset
+
+agent = Agent("openai:gpt-5", toolsets=[sign_tools([read_day], parent=grant,
+                                                   resource="calendar:{user}/{day}")])
+```
+
+`sign_tools` puts your functions in a `FunctionToolset` and wraps it. `sign_toolset` wraps any toolset you already have, an MCP server included:
+
+```python
+agent = Agent(model, toolsets=[sign_toolset(MCPServerStreamableHTTP(url), parent=grant)])
+```
+
+Tools you register with `@agent.tool` go to the agent's own toolset, which is not wrapped. Pass them through `sign_tools` instead.
+
+## AWS Strands Agents
+
+```python
+from strands import Agent, tool
+from vouch.integrations.strands import sign_tools, signing_middleware
+
+agent = Agent(model=model, tools=sign_tools([read_day], parent=grant,
+                                            resource="calendar:{user}/{day}"))
+```
+
+To sign every tool call, the tools of an `MCPClient` included, register the middleware on the tool stage. It signs the call after any Input middleware has run, so it signs what the tool runs with:
+
+```python
+from strands.middleware import ExecuteToolStage
+
+agent.add_middleware(ExecuteToolStage, signing_middleware(parent=grant))
+```
+
+A refused call comes back to the model as an error tool result.
+
+## LlamaIndex
+
+```python
+from llama_index.core.agent.workflow import FunctionAgent
+from vouch.integrations.llama_index import sign_tools
+
+agent = FunctionAgent(tools=sign_tools([read_day], parent=grant,
+                                       resource="calendar:{user}/{day}"), llm=llm)
+```
+
+`sign_tools` takes `FunctionTool` objects, plain functions, and any other LlamaIndex tool (a `QueryEngineTool`, the tools `McpToolSpec` loads). It signs both the sync and the async path of each tool. A workflow `Context` argument is not part of the signed arguments.
+
+## Claude Agent SDK
+
+Sign your own tools before the in-process MCP server serves them:
+
+```python
+from claude_agent_sdk import ClaudeAgentOptions, create_sdk_mcp_server, tool
+from vouch.integrations.claude_agent_sdk import sign_tools
+
+@tool("read_day", "Read one day of a calendar", {"user": str, "day": str})
+async def read_day(args):
+    ...
+
+calendar = create_sdk_mcp_server("calendar", tools=sign_tools([read_day], parent=grant,
+                                                              resource="calendar:{user}/{day}"))
+options = ClaudeAgentOptions(mcp_servers={"calendar": calendar})
+```
+
+A refused call answers Claude with an error result that holds the refusal.
+
+To sign every tool call, the built-in tools and external MCP servers included, add the `PreToolUse` hook:
+
+```python
+from claude_agent_sdk import HookMatcher
+from vouch.integrations.claude_agent_sdk import signing_hook
+
+options = ClaudeAgentOptions(
+    hooks={"PreToolUse": [HookMatcher(hooks=[signing_hook(parent=grant)], on_failure="block")]},
+)
+```
+
+A signed call gets no decision from the hook, so your other hooks and permission settings still decide whether it runs. A call that cannot be signed is denied, with the refusal as the reason Claude sees. The hook never raises: a refusal, an `on_signed` callback that fails, or a malformed hook input is a deny, because the SDK treats a hook that raises as one that made no decision and would run the tool. Keep `on_failure="block"` on the `HookMatcher` so a hook that cannot run at all also stops the tool.
+
+Claude Code names an MCP tool `mcp__<server>__<tool>`, and that is the signed action unless you pass `action=`. To sign a tool by its own name under a grant, name the servers you mean: `action=mcp_server_action("calendar")` signs `mcp__calendar__read_day` as `read_day`, and every other tool under its full name. Do not cut the server off every name (`name.split("__")[-1]`): a `read_day` tool on any other MCP server would then pass as the `read_day` your grant allows.
+
+The hook signs the input as Claude sent it. If another `PreToolUse` hook rewrites the input (`updatedInput`), what runs is not what was signed, so put the signing hook last, and use `sign_tools` for tools whose input may be rewritten: a signed tool signs what it receives. A hook input with no tool name, or an input that is not an object, is denied.
+
+## Mastra
+
+```ts
+import { Agent } from '@mastra/core/agent';
+import { Agent as VouchAgent, signMastraTools } from '@vouch-protocol-official/sdk';
+
+const me = await VouchAgent.create();
+const agent = new Agent({
+  name: 'calendar',
+  instructions: 'Help with my calendar.',
+  model,
+  tools: signMastraTools({ readDay }, { signer: me, parent: grant, resource: 'calendar:{user}/{day}' }),
+});
+```
+
+`signMastraTools` takes the record of tools you give the Agent, made with `createTool`, and returns a new record. Each tool keeps its class, so Mastra still treats it as a Mastra tool. The tool's context carries its credential as `vouchCredential`. The options are those of `signAiSdkTools`, and the default target is `mastra:tool`. `@mastra/core` is an optional peer dependency.
+
+## Use one way per tool
+
+Each framework with two entry points (a tool wrapper and a middleware or hook) signs at either place. Use one of them for a given tool, so each call is signed once.
+
+## Examples
+
+Each example runs offline, with a stand-in model, and shows an allowed call and a refused one:
+
+- `examples/05_integrations/11_agent_framework.py`
+- `examples/05_integrations/12_pydantic_ai.py`
+- `examples/05_integrations/13_strands.py`
+- `examples/05_integrations/14_llama_index.py`
+- `examples/05_integrations/15_claude_agent_sdk.py`
+- `examples/05_integrations/16_mastra.ts`
+
+## Checking the calls on the receiving side
+
+The service the tool talks to checks each credential with `vouch.guard` (Python) or `Guard` (TypeScript). By default the guard compares the signed resource with the JCS form of the call's arguments, so a call whose arguments changed after signing is refused. With `trust.roots`, a guard accepts any agent whose grant chain starts at a party it trusts.

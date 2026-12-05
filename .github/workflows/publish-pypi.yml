@@ -7,6 +7,15 @@
 # Trigger: push a tag like `py-v2.0.1`, or run manually (workflow_dispatch).
 # skip-existing means already-published versions are left alone, so a run
 # publishes only the packages whose version was bumped.
+#
+# vouch-protocol carries the Rust protocol core as the vouch._core extension
+# (core/python, PyO3), so it is built by maturin into one abi3 wheel per
+# platform (CPython 3.9 and later): Linux x86_64, aarch64 and armv7 (glibc
+# and musl), macOS x86_64 and arm64, Windows x86_64, plus the sdist (which
+# builds from source with a Rust toolchain). armv7 is 32-bit Arm, such as a
+# Raspberry Pi running a 32-bit OS; its wheels are cross-built and then
+# imported on an emulated armv7 CPU before they are published. The other
+# packages are pure Python and build as before.
 name: Publish PyPI
 
 on:
@@ -18,15 +27,153 @@ permissions:
   contents: read
 
 jobs:
-  publish:
+  # vouch-protocol downloads the sidecar binary and holds it to the hashes it
+  # ships; it is never published without them.
+  sidecar-pins:
+    name: check the sidecar hashes are pinned
     runs-on: ubuntu-latest
-    permissions:
-      id-token: write # required for PyPI trusted publishing (OIDC)
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: python3 scripts/check_sidecar_pins.py
+
+  core-wheels:
+    name: wheel ${{ matrix.target }} (${{ matrix.manylinux || matrix.os }})
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: vouch-protocol, dir: "." }
+          - { os: ubuntu-latest, target: x86_64, manylinux: auto }
+          - { os: ubuntu-latest, target: aarch64, manylinux: auto }
+          - { os: ubuntu-latest, target: x86_64, manylinux: musllinux_1_2 }
+          - { os: ubuntu-latest, target: aarch64, manylinux: musllinux_1_2 }
+          # 32-bit Arm (armv7l), for example Raspberry Pi OS 32-bit.
+          # Images pinned by digest (python:3.11-slim-bookworm, python:3.11-alpine).
+          - { os: ubuntu-latest, target: armv7, manylinux: auto, image: "python:3.11-slim-bookworm@sha256:ef56ae98435cc40d8a27020b0b32a9941515acd5840f0fba34858bb34dd362d1" }
+          - { os: ubuntu-latest, target: armv7, manylinux: musllinux_1_2, image: "python:3.11-alpine@sha256:7fbad8e4652eae0186429a6f26cf5b23e27e8c6fd7ac4d0cfd7a6988cdeea1e1" }
+          # Intel macOS wheel, cross-built on an Apple Silicon runner (the
+          # Intel runners are retired). It cannot be imported there, so the
+          # import check skips this row.
+          - { os: macos-14, target: x86_64, cross: true }
+          - { os: macos-14, target: aarch64 }
+          - { os: windows-latest, target: x64 }
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - name: Build the abi3 wheel
+        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
+        with:
+          command: build
+          target: ${{ matrix.target }}
+          manylinux: ${{ matrix.manylinux || 'auto' }}
+          args: --release --out dist
+      - name: Check the wheel imports (native targets)
+        if: (!matrix.cross) && (matrix.target == 'x86_64' && matrix.manylinux != 'musllinux_1_2' || matrix.os == 'macos-14' || matrix.os == 'windows-latest')
+        shell: bash
+        run: |
+          python -m pip install dist/*.whl
+          cd "$RUNNER_TEMP"
+          python -c "import vouch._core as c; print(c.version(), c.canonicalize('{\"b\":1,\"a\":2}'))"
+      # The Intel macOS wheel is built on Apple Silicon, so it is tried under
+      # Rosetta with an x86_64 Python: install it, import the core, and sign
+      # and verify one credential.
+      - name: Set up an x86_64 Python (Intel macOS wheel, under Rosetta)
+        if: matrix.cross && matrix.os == 'macos-14' && matrix.target == 'x86_64'
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+          architecture: x64
+      - name: Check the wheel imports (Intel macOS, under Rosetta)
+        if: matrix.cross && matrix.os == 'macos-14' && matrix.target == 'x86_64'
+        shell: bash
+        run: |
+          python -c "import platform; m = platform.machine(); print(m); assert m == 'x86_64', m"
+          python -m pip install dist/*.whl
+          cd "$RUNNER_TEMP"
+          python - <<'PY'
+          import json
+          import vouch
+          import vouch._core as c
+          from vouch import Signer, generate_identity
+
+          print(c.version(), c.canonicalize('{"b":1,"a":2}'))
+          k = generate_identity()
+          cred = Signer.from_keypair(k).sign({"action": "read", "target": "t", "resource": "r"})
+          outcome = vouch.verify(json.dumps(cred), trusted_roots=[k.did], replay_store=False)
+          assert outcome.valid, outcome.reason
+          print("signed and verified on", k.did)
+          PY
+      - name: Set up an emulated armv7 CPU
+        if: matrix.target == 'armv7'
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm
+      - name: Check the wheel imports (armv7, emulated)
+        if: matrix.target == 'armv7'
+        run: |
+          cat > dist-check.sh <<'SH'
+          set -e
+          uname -m
+          python -m pip install --no-deps dist/*.whl
+          cd /tmp
+          python -c 'import vouch._core as c; print(c.version(), c.canonicalize("{\"b\":1,\"a\":2}"))'
+          SH
+          # Read-only: the container cannot change the wheel that is uploaded next.
+          docker run --rm --platform linux/arm/v7 -v "$PWD:/src:ro" -w /src "${{ matrix.image }}" sh dist-check.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: core-wheel-${{ matrix.os }}-${{ matrix.target }}-${{ matrix.manylinux || 'native' }}
+          path: dist/*.whl
+
+  core-sdist:
+    name: sdist vouch-protocol
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build the sdist (Python package plus core/vouch-core and core/python)
+        uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
+        with:
+          command: sdist
+          args: --out dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: core-sdist
+          path: dist/*.tar.gz
+
+  publish-core:
+    name: publish vouch-protocol
+    needs: [sidecar-pins, core-wheels, core-sdist]
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # required for PyPI trusted publishing (OIDC)
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: core-*
+          path: dist
+          merge-multiple: true
+      - name: Publish vouch-protocol to PyPI
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: dist
+          skip-existing: true
+
+  # The pure-Python packages are built in a job that holds no publishing
+  # credential, so nothing the build installs or runs can mint a PyPI token.
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
           - { name: vouch-api-client, dir: "sdks/clients/python" }
           # The MCP signer server's install name (code in vouch-protocol).
           - { name: vouch-mcp-signer, dir: "packages/vouch-mcp-signer" }
@@ -41,9 +188,11 @@ jobs:
           - { name: vouch-openai, dir: "packages/vouch-openai" }
           - { name: vouch-mlflow, dir: "packages/vouch-mlflow" }
           - { name: vouch-safetensors, dir: "packages/vouch-safetensors" }
-    name: publish ${{ matrix.name }}
+    name: build ${{ matrix.name }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
@@ -52,8 +201,40 @@ jobs:
           python -m pip install --upgrade build
           rm -rf "${{ matrix.dir }}/dist"
           python -m build "${{ matrix.dir }}"
-      - name: Publish ${{ matrix.name }} to PyPI
-        uses: pypa/gh-action-pypi-publish@release/v1
+      - uses: actions/upload-artifact@v4
         with:
-          packages-dir: ${{ matrix.dir }}/dist
+          name: pkg-${{ matrix.name }}
+          path: ${{ matrix.dir }}/dist/*
+
+  # Publishing only downloads what the build job made.
+  publish:
+    needs: [build]
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # required for PyPI trusted publishing (OIDC)
+    strategy:
+      fail-fast: false
+      matrix:
+        name:
+          - vouch-api-client
+          - vouch-mcp-signer
+          - vouch-mcp
+          - vouch-a2a
+          - vouch-langchain
+          - vouch-crewai
+          - vouch-langgraph
+          - vouch-goose
+          - vouch-openai
+          - vouch-mlflow
+          - vouch-safetensors
+    name: publish ${{ matrix.name }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: pkg-${{ matrix.name }}
+          path: dist
+      - name: Publish ${{ matrix.name }} to PyPI
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: dist
           skip-existing: true

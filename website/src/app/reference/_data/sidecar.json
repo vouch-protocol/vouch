@@ -1,0 +1,500 @@
+{
+  "openapi": "go-sidecar/openapi.json",
+  "base": "http://127.0.0.1:8877",
+  "version": "0.5.0",
+  "routes": [
+    {
+      "path": "/sign",
+      "method": "POST",
+      "summary": "Sign an intent",
+      "description": "Signs a credential for the intent with the sidecar's key, after the policy's rules allow it. With signing.hybrid in the policy the credential carries the post-quantum proof too.",
+      "auth": true,
+      "consent": false,
+      "request": {
+        "type": "object",
+        "required": [
+          "intent"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "intent": {
+            "type": "object",
+            "description": "What the credential allows: an action on a resource of a target service. An intent that names a delegatee is a grant, and the sidecar signs one only when the policy sets signing.allowGrants.",
+            "required": [
+              "action",
+              "target",
+              "resource"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The action, such as read or charge."
+              },
+              "target": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The service the call goes to."
+              },
+              "resource": {
+                "type": "string",
+                "minLength": 1,
+                "description": "What the action is on."
+              },
+              "delegatee": {
+                "type": "string",
+                "description": "The DID a grant hands authority to. Makes the request a grant."
+              }
+            }
+          },
+          "validSeconds": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "How long the credential lasts, in seconds. Left out, the policy's signing.defaultValidity. At most signing.maxValidity. valid_seconds is the same field."
+          },
+          "valid_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Another name for validSeconds."
+          },
+          "reputationScore": {
+            "type": "integer",
+            "description": "A reputation score to carry in the credential."
+          },
+          "credentialStatus": {
+            "type": "object",
+            "description": "A credentialStatus entry (a status list position) to put in the credential, so it can be revoked."
+          },
+          "parentCredential": {
+            "description": "The grant this agent signs under: a grant object, or a grant chain (a list of grants, root first). The sidecar checks the intent against it and builds the chain links. parent_credential is the same field.",
+            "oneOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                },
+                "minItems": 1
+              }
+            ]
+          },
+          "parent_credential": {
+            "description": "Another name for parentCredential.",
+            "oneOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                },
+                "minItems": 1
+              }
+            ]
+          }
+        }
+      },
+      "responses": [
+        {
+          "status": "200",
+          "description": "The signed credential."
+        },
+        {
+          "status": "400",
+          "description": "The request is not one the sidecar signs: not JSON, an unknown member, no intent, a lifetime outside the policy's window, or a grant that does not cover the intent. The body says which."
+        },
+        {
+          "status": "401",
+          "description": "The sidecar has a token (VOUCH_SIDECAR_TOKEN) and the request did not send it as Authorization: Bearer <token>."
+        },
+        {
+          "status": "403",
+          "description": "Refused: the policy rules do not allow this intent, the Host or Origin is not one the sidecar answers, the person declined the consent question, or the intent is a grant and the policy does not allow grants."
+        },
+        {
+          "status": "405",
+          "description": "Signing routes take POST only."
+        },
+        {
+          "status": "413",
+          "description": "The body is larger than 1 MiB."
+        },
+        {
+          "status": "415",
+          "description": "The Content-Type is not application/json."
+        },
+        {
+          "status": "500",
+          "description": "Signing failed (for a cloud key, the key service did not sign)."
+        }
+      ],
+      "examples": [
+        {
+          "name": "sign an intent",
+          "status": 200,
+          "curl": "curl -s \\\n  -X POST \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer $VOUCH_SIDECAR_TOKEN\" \\\n  -d '{\"intent\": {\"action\": \"read\", \"target\": \"reports-api\", \"resource\": \"reports/2026/q3\"}}' \\\n  http://127.0.0.1:8877/sign"
+        },
+        {
+          "name": "sign for one minute",
+          "status": 200,
+          "curl": "curl -s \\\n  -X POST \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer $VOUCH_SIDECAR_TOKEN\" \\\n  -d '{\"intent\": {\"action\": \"read\", \"target\": \"reports-api\", \"resource\": \"reports/2026/q3\"}, \"validSeconds\": 60}' \\\n  http://127.0.0.1:8877/sign"
+        },
+        {
+          "name": "no intent",
+          "status": 400,
+          "curl": "curl -s \\\n  -X POST \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer $VOUCH_SIDECAR_TOKEN\" \\\n  -d '{\"validSeconds\": 60}' \\\n  http://127.0.0.1:8877/sign"
+        },
+        {
+          "name": "unknown member",
+          "status": 400,
+          "curl": "curl -s \\\n  -X POST \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer $VOUCH_SIDECAR_TOKEN\" \\\n  -d '{\"intent\": {\"action\": \"read\", \"target\": \"reports-api\", \"resource\": \"reports/2026/q3\"}, \"lifetime\": 60}' \\\n  http://127.0.0.1:8877/sign"
+        }
+      ]
+    },
+    {
+      "path": "/sign/hybrid",
+      "method": "POST",
+      "summary": "Sign an intent with the post-quantum proof too",
+      "description": "The same as /sign, and the credential always carries both proofs: eddsa-jcs-2022 and mldsa44-jcs-2024. Answers 409 when the identity has no post-quantum key.",
+      "auth": true,
+      "consent": false,
+      "request": {
+        "type": "object",
+        "required": [
+          "intent"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "intent": {
+            "type": "object",
+            "description": "What the credential allows: an action on a resource of a target service. An intent that names a delegatee is a grant, and the sidecar signs one only when the policy sets signing.allowGrants.",
+            "required": [
+              "action",
+              "target",
+              "resource"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The action, such as read or charge."
+              },
+              "target": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The service the call goes to."
+              },
+              "resource": {
+                "type": "string",
+                "minLength": 1,
+                "description": "What the action is on."
+              },
+              "delegatee": {
+                "type": "string",
+                "description": "The DID a grant hands authority to. Makes the request a grant."
+              }
+            }
+          },
+          "validSeconds": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "How long the credential lasts, in seconds. Left out, the policy's signing.defaultValidity. At most signing.maxValidity. valid_seconds is the same field."
+          },
+          "valid_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Another name for validSeconds."
+          },
+          "reputationScore": {
+            "type": "integer",
+            "description": "A reputation score to carry in the credential."
+          },
+          "credentialStatus": {
+            "type": "object",
+            "description": "A credentialStatus entry (a status list position) to put in the credential, so it can be revoked."
+          },
+          "parentCredential": {
+            "description": "The grant this agent signs under: a grant object, or a grant chain (a list of grants, root first). The sidecar checks the intent against it and builds the chain links. parent_credential is the same field.",
+            "oneOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                },
+                "minItems": 1
+              }
+            ]
+          },
+          "parent_credential": {
+            "description": "Another name for parentCredential.",
+            "oneOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "object"
+                },
+                "minItems": 1
+              }
+            ]
+          }
+        }
+      },
+      "responses": [
+        {
+          "status": "200",
+          "description": "The signed credential, with both proofs."
+        },
+        {
+          "status": "409",
+          "description": "This identity has no post-quantum key. The body says how to add one."
+        },
+        {
+          "status": "400",
+          "description": "The request is not one the sidecar signs: not JSON, an unknown member, no intent, a lifetime outside the policy's window, or a grant that does not cover the intent. The body says which."
+        },
+        {
+          "status": "401",
+          "description": "The sidecar has a token (VOUCH_SIDECAR_TOKEN) and the request did not send it as Authorization: Bearer <token>."
+        },
+        {
+          "status": "403",
+          "description": "Refused: the policy rules do not allow this intent, the Host or Origin is not one the sidecar answers, the person declined the consent question, or the intent is a grant and the policy does not allow grants."
+        },
+        {
+          "status": "405",
+          "description": "Signing routes take POST only."
+        },
+        {
+          "status": "413",
+          "description": "The body is larger than 1 MiB."
+        },
+        {
+          "status": "415",
+          "description": "The Content-Type is not application/json."
+        },
+        {
+          "status": "500",
+          "description": "Signing failed (for a cloud key, the key service did not sign)."
+        }
+      ],
+      "examples": [
+        {
+          "name": "sign with both proofs",
+          "status": 200,
+          "curl": "curl -s \\\n  -X POST \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer $VOUCH_SIDECAR_TOKEN\" \\\n  -d '{\"intent\": {\"action\": \"read\", \"target\": \"reports-api\", \"resource\": \"reports/2026/q3\"}}' \\\n  http://127.0.0.1:8877/sign/hybrid"
+        }
+      ]
+    },
+    {
+      "path": "/sign/content",
+      "method": "POST",
+      "summary": "Sign a piece of text, after asking",
+      "description": "For the browser extension: signs text the person approves. Served only when the policy's signing.consent asks the person (first-use or always); otherwise it answers 404. The signature covers the text, its SHA-256, the calling origin and the time.",
+      "auth": true,
+      "consent": true,
+      "request": {
+        "type": "object",
+        "required": [
+          "content"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The text to sign, at most 64 KiB."
+          }
+        }
+      },
+      "responses": [
+        {
+          "status": "200",
+          "description": "The signature and what it covers."
+        },
+        {
+          "status": "404",
+          "description": "The policy does not ask for consent, so content signing is off."
+        },
+        {
+          "status": "400",
+          "description": "The request is not one the sidecar signs: not JSON, an unknown member, no intent, a lifetime outside the policy's window, or a grant that does not cover the intent. The body says which."
+        },
+        {
+          "status": "401",
+          "description": "The sidecar has a token (VOUCH_SIDECAR_TOKEN) and the request did not send it as Authorization: Bearer <token>."
+        },
+        {
+          "status": "403",
+          "description": "Refused: the policy rules do not allow this intent, the Host or Origin is not one the sidecar answers, the person declined the consent question, or the intent is a grant and the policy does not allow grants."
+        },
+        {
+          "status": "405",
+          "description": "Signing routes take POST only."
+        },
+        {
+          "status": "413",
+          "description": "The body is larger than 1 MiB."
+        },
+        {
+          "status": "415",
+          "description": "The Content-Type is not application/json."
+        },
+        {
+          "status": "500",
+          "description": "Signing failed (for a cloud key, the key service did not sign)."
+        }
+      ],
+      "examples": [
+        {
+          "name": "sign text",
+          "status": 200,
+          "curl": "curl -s \\\n  -X POST \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer $VOUCH_SIDECAR_TOKEN\" \\\n  -d '{\"content\": \"I approve the Q3 report.\"}' \\\n  http://127.0.0.1:8877/sign/content"
+        },
+        {
+          "name": "empty text",
+          "status": 400,
+          "curl": "curl -s \\\n  -X POST \\\n  -H \"Content-Type: application/json\" \\\n  -H \"Authorization: Bearer $VOUCH_SIDECAR_TOKEN\" \\\n  -d '{\"content\": \"\"}' \\\n  http://127.0.0.1:8877/sign/content"
+        }
+      ]
+    },
+    {
+      "path": "/health",
+      "method": "GET",
+      "summary": "Is the sidecar up",
+      "description": "Whether the sidecar is ready, which DID it signs as, where its key came from, whether it signs with the post-quantum proof, its validity window and when it last signed.",
+      "auth": false,
+      "consent": false,
+      "request": null,
+      "responses": [
+        {
+          "status": "200",
+          "description": "The sidecar's state."
+        }
+      ],
+      "examples": [
+        {
+          "name": "health",
+          "status": 200,
+          "curl": "curl -s \\\n  http://127.0.0.1:8877/health"
+        }
+      ]
+    },
+    {
+      "path": "/did",
+      "method": "GET",
+      "summary": "The DID it signs as",
+      "description": "The sidecar's DID and the verification method its proofs name.",
+      "auth": false,
+      "consent": false,
+      "request": null,
+      "responses": [
+        {
+          "status": "200",
+          "description": "The DID."
+        }
+      ],
+      "examples": [
+        {
+          "name": "did",
+          "status": 200,
+          "curl": "curl -s \\\n  http://127.0.0.1:8877/did"
+        }
+      ]
+    },
+    {
+      "path": "/pubkey",
+      "method": "GET",
+      "summary": "The public keys",
+      "description": "The Ed25519 public key as a Multikey and, when the sidecar has one, the ML-DSA-44 public key under mldsa44.",
+      "auth": false,
+      "consent": false,
+      "request": null,
+      "responses": [
+        {
+          "status": "200",
+          "description": "The public keys."
+        },
+        {
+          "status": "500",
+          "description": "The public key is not available."
+        }
+      ],
+      "examples": [
+        {
+          "name": "pubkey",
+          "status": 200,
+          "curl": "curl -s \\\n  http://127.0.0.1:8877/pubkey"
+        }
+      ]
+    },
+    {
+      "path": "/.well-known/did.json",
+      "method": "GET",
+      "summary": "The DID document",
+      "description": "The DID document for the signing key, with the key as a Multikey (and the ML-DSA-44 key in hybrid mode). Publish the same document at the DID's own address so verifiers can find it.",
+      "auth": false,
+      "consent": false,
+      "request": null,
+      "responses": [
+        {
+          "status": "200",
+          "description": "The DID document."
+        },
+        {
+          "status": "500",
+          "description": "The public key is not available."
+        }
+      ],
+      "examples": [
+        {
+          "name": "DID document",
+          "status": 200,
+          "curl": "curl -s \\\n  http://127.0.0.1:8877/.well-known/did.json"
+        }
+      ]
+    }
+  ],
+  "commonRefusals": [
+    {
+      "status": 400,
+      "message": "invalid request: the request has no Host header"
+    },
+    {
+      "status": 400,
+      "message": "invalid request: the request repeats the <name> header"
+    },
+    {
+      "status": 400,
+      "message": "invalid request: send the body with a Content-Length header"
+    },
+    {
+      "status": 400,
+      "message": "the request target must be a path"
+    },
+    {
+      "status": 413,
+      "message": "the request is too large"
+    },
+    {
+      "status": 403,
+      "message": "this sidecar only answers local requests"
+    },
+    {
+      "status": 403,
+      "message": "this sidecar does not answer for that host name (network.allowedHosts)"
+    },
+    {
+      "status": 404,
+      "message": "not found"
+    }
+  ]
+}

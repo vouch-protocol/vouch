@@ -32,20 +32,17 @@
  * compiled to WebAssembly, so every language produces byte-identical results
  * from one implementation.
  *
- * `@vouch-protocol-official/core-wasm` is an OPTIONAL peer dependency,
- * loaded lazily on first use, matching how `@noble/post-quantum` is handled
- * for the hybrid post-quantum profile. Importing this SDK never requires it
- * to be installed; only calling into this module does.
+ * The core is `@vouch-protocol-official/core-wasm`, a regular dependency of
+ * this SDK (every rule runs in it), loaded once (`./core`).
  *
  * There is deliberately no "reconstruct" function here. Nothing in this
  * module takes key shares and returns a seed or a private scalar.
  */
 
-import { createRequire } from 'node:module';
-import { readFileSync } from 'node:fs';
-
+import { core as loadCore, type CoreModule } from './core';
 import { encodeEd25519Public } from './multikey';
 
+/** A threshold signing step was given something it cannot use. */
 export class ThresholdError extends Error {}
 
 /** One participant's share of a threshold key. Secret; keep it only on the participant it was issued to. */
@@ -77,57 +74,21 @@ export function groupPublicKeyMultikey(groupPublicKey: GroupPublicKey): string {
   return encodeEd25519Public(new Uint8Array(raw));
 }
 
-interface CoreWasmModule {
-  thresholdGenerateKey(minSigners: number, maxSigners: number): string;
-  thresholdCommit(keyShareJson: string): string;
-  thresholdSignShare(messageB64: string, keyShareJson: string, noncesB64: string, commitmentsJson: string): string;
-  thresholdAggregate(
-    messageB64: string, commitmentsJson: string, sharesJson: string, groupPublicKeyJson: string
-  ): string;
+/** The loaded core (kept async for the existing API). */
+async function ensureCoreWasm(): Promise<CoreModule> {
+  return coreWasmSync();
 }
 
-let _core: CoreWasmModule | undefined;
-let _loading: Promise<CoreWasmModule> | undefined;
-
-/**
- * Lazily resolve and initialize the optional `@vouch-protocol-official/core-wasm`
- * peer dependency. WASM instantiation is asynchronous, so this is the only
- * async step; every function below only needs it once. Throws a clear,
- * actionable error if the optional dependency is not installed.
- */
-async function ensureCoreWasm(): Promise<CoreWasmModule> {
-  if (_core) return _core;
-  if (_loading) return _loading;
-  _loading = (async () => {
-    let mod: any;
-    try {
-      const req = createRequire(import.meta.url);
-      const wasmPath = req.resolve('@vouch-protocol-official/core-wasm/vouch_core_wasm_bg.wasm');
-      mod = await import('@vouch-protocol-official/core-wasm');
-      await mod.default({ module_or_path: readFileSync(wasmPath) });
-    } catch (err) {
-      throw new ThresholdError(
-        'FROST threshold signing requires the optional peer dependency ' +
-        '"@vouch-protocol-official/core-wasm". Install it with ' +
-        '`npm install @vouch-protocol-official/core-wasm` to use threshold signing. ' +
-        'Original error: ' + (err instanceof Error ? err.message : String(err))
-      );
-    }
-    _core = mod as CoreWasmModule;
-    return _core;
-  })();
-  return _loading;
-}
-
-/** Synchronous access to the already-loaded core, for use inside {@link ThresholdSigner.sign}. */
-function coreWasmSync(): CoreWasmModule {
-  if (!_core) {
+/** The loaded core, for use inside {@link ThresholdSigner.sign}. */
+function coreWasmSync(): CoreModule {
+  try {
+    return loadCore();
+  } catch (err) {
     throw new ThresholdError(
-      'core-wasm has not finished loading; await generateKey(), commit(), or ' +
-      'ThresholdSigner.create() at least once before calling sign() synchronously.'
+      'the Vouch Protocol core (@vouch-protocol-official/core-wasm) could not be loaded: ' +
+        (err instanceof Error ? err.message : String(err))
     );
   }
-  return _core;
 }
 
 function keyShareToJson(share: KeyShare): string {
@@ -146,7 +107,7 @@ function groupPublicKeyFromJson(v: any): GroupPublicKey {
   return { verifyingKey: v.verifying_key, publicKeyPackage: v.public_key_package };
 }
 
-function runGenerateKey(core: CoreWasmModule, minSigners: number, maxSigners: number): GenerateKeyResult {
+function runGenerateKey(core: CoreModule, minSigners: number, maxSigners: number): GenerateKeyResult {
   const data = JSON.parse(core.thresholdGenerateKey(minSigners, maxSigners));
   return {
     shares: data.shares.map(keyShareFromJson),
@@ -154,13 +115,13 @@ function runGenerateKey(core: CoreWasmModule, minSigners: number, maxSigners: nu
   };
 }
 
-function runCommit(core: CoreWasmModule, keyShare: KeyShare): Round1 {
+function runCommit(core: CoreModule, keyShare: KeyShare): Round1 {
   const data = JSON.parse(core.thresholdCommit(keyShareToJson(keyShare)));
   return { nonces: data.nonces, commitments: data.commitments };
 }
 
 function runSignShare(
-  core: CoreWasmModule,
+  core: CoreModule,
   message: Uint8Array,
   keyShare: KeyShare,
   nonces: string,
@@ -175,7 +136,7 @@ function runSignShare(
 }
 
 function runAggregate(
-  core: CoreWasmModule,
+  core: CoreModule,
   message: Uint8Array,
   commitmentsByParticipant: Record<string, string>,
   sharesByParticipant: Record<string, string>,

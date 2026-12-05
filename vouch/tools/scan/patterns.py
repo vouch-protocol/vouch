@@ -29,7 +29,7 @@ class Severity(str, Enum):
 
 
 class Kind(str, Enum):
-    """Structured failure kinds — stable across versions for tooling."""
+    """Structured failure kinds, stable across versions for tooling."""
 
     ED25519_PRIVATE_JWK = "vouch_ed25519_private_jwk"
     ED25519_PRIVATE_MULTIBASE = "vouch_ed25519_private_multibase"
@@ -119,7 +119,7 @@ VOUCH_PATTERNS: list[VouchPattern] = [
         description="Ed25519 private key in multibase form (privateKeyMultibase field with base58btc encoding)",
         remediation=(
             "Rotate the corresponding DID immediately. Multibase private keys are equivalent "
-            "to JWK 'd' material — same urgency, same response."
+            "to JWK 'd' material: same urgency, same response."
         ),
     ),
     VouchPattern(
@@ -156,7 +156,7 @@ VOUCH_PATTERNS: list[VouchPattern] = [
         kind=Kind.VOUCH_CONFIG_FILENAME,
         pattern=VOUCH_CONFIG_FILENAME_RE,
         severity=Severity.MEDIUM,
-        description="Vouch-specific config filename — verify the file does not contain private key material",
+        description="Vouch-specific config filename: verify the file does not contain private key material",
         remediation=(
             "Add the file to .gitignore if it carries keys. Move keys to a secret manager. "
             "Keep only the DID and configuration metadata in tracked files."

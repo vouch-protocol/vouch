@@ -34,7 +34,6 @@ from vouch.profiles.robotics import edge_trust, freshness, geoscope, localizatio
 from vouch.profiles.robotics import orbital, presence, provenance, quorum_trust  # noqa: E402
 from vouch.profiles.robotics import perception_consensus as pc  # noqa: E402
 from vouch.profiles.robotics import root_identity, safety_record  # noqa: E402
-from vouch.profiles.robotics._verify import collect_verified  # noqa: E402
 from vouch.profiles.robotics.capability import PhysicalAction  # noqa: E402
 
 T0 = datetime(2026, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
@@ -350,13 +349,6 @@ def main():
         ("two observers", [obs_a, obs_b]),
         ("one observer twice", [obs_a, obs_a]),
     ):
-        pairs = collect_verified(
-            observations,
-            xs(km(a, bb)),
-            localization.RANGE_OBSERVATION_TYPE,
-            now=NOW,
-            role_field="observer",
-        )
         base = {
             "observations": observations,
             "publicKeys": km(a, bb),
@@ -370,7 +362,12 @@ def main():
             "count_consistent",
             base,
             localization.count_consistent(
-                pairs, [0.0, 0.0, 0.0], tolerance_m=1.0, target_did=target
+                observations,
+                [0.0, 0.0, 0.0],
+                tolerance_m=1.0,
+                target_did=target,
+                public_keys=xs(km(a, bb)),
+                now=NOW,
             ),
         )
         add(
@@ -378,7 +375,13 @@ def main():
             "location_confirmed",
             dict(base, threshold=2),
             localization.location_confirmed(
-                pairs, [0.0, 0.0, 0.0], tolerance_m=1.0, threshold=2, target_did=target
+                observations,
+                [0.0, 0.0, 0.0],
+                tolerance_m=1.0,
+                threshold=2,
+                target_did=target,
+                public_keys=xs(km(a, bb)),
+                now=NOW,
             ),
         )
     build(
@@ -729,9 +732,6 @@ def main():
         verdict(pc.verify_perception_claim(cl_a, xs(km(a)))),
     )
     claims = [cl_a, claim(bb, 10.2), claim(c, 30.0)]
-    pairs = collect_verified(
-        claims, xs(km(a, bb, c)), pc.PERCEPTION_CLAIM_TYPE, now=NOW, role_field="id"
-    )
     add(
         "cross check perception",
         "cross_check_perception",
@@ -742,7 +742,9 @@ def main():
             "threshold": 1,
             "now": NOW,
         },
-        pc.cross_check_perception(pairs, tolerance=0.5, threshold=1),
+        pc.cross_check_perception(
+            claims, tolerance=0.5, threshold=1, public_keys=xs(km(a, bb, c)), now=NOW
+        ),
     )
     node = "did:web:edge-node.example.com"
     ia = build(
@@ -765,7 +767,6 @@ def main():
         verdict(pc.verify_interaction_attestation(ia, xs(km(a)))),
     )
     atts = [ia, ib, ic]
-    pairs = collect_verified(atts, xs(km(a, bb, c)), pc.INTERACTION_ATTESTATION_TYPE, now=NOW)
     add(
         "node standing",
         "node_standing",
@@ -779,11 +780,13 @@ def main():
             "now": NOW,
         },
         pc.node_standing(
-            pairs,
+            atts,
             node_did=node,
             current_epoch=10,
             half_life_epochs=4.0,
             member_dids={a.did, bb.did, c.did},
+            public_keys=xs(km(a, bb, c)),
+            now=NOW,
         ),
     )
 
@@ -821,9 +824,6 @@ def main():
         ("two members", [d_a, d_b], [0, 100]),
         ("aged out", [d_a, d_b], [6, 100]),
     ):
-        pairs = collect_verified(
-            creds, xs(km(a, bb, c)), quorum_trust.DISTRESS_TYPE, now=NOW, role_field="observer"
-        )
         add(
             f"quarantined {label}",
             "is_quarantined",
@@ -837,7 +837,13 @@ def main():
                 "now": NOW,
             },
             quorum_trust.is_quarantined(
-                pairs, target_did=bad, threshold=2, member_dids=set(members), window=tuple(window)
+                creds,
+                target_did=bad,
+                threshold=2,
+                member_dids=set(members),
+                window=tuple(window),
+                public_keys=xs(km(a, bb, c)),
+                now=NOW,
             ),
         )
     tsu_a = build(
@@ -1059,7 +1065,6 @@ def main():
         verdict(bundle.verify_custody_transfer(t1, xs(km(a)))),
     )
     for label, chain in (("in order", [t1, t2]), ("gap", [t2])):
-        pairs = collect_verified(chain, xs(km(a, bb)), bundle.CUSTODY_TRANSFER_TYPE, now=NOW)
         add(
             f"custody chain {label}",
             "custody_chain_ok",
@@ -1070,7 +1075,9 @@ def main():
                 "originator": origin,
                 "now": NOW,
             },
-            bundle.custody_chain_ok(pairs, bundle_id="bundle-1", originator=origin),
+            bundle.custody_chain_ok(
+                chain, bundle_id="bundle-1", originator=origin, public_keys=xs(km(a, bb)), now=NOW
+            ),
         )
 
     # --- DTN revocation and accumulator ---------------------------------------
@@ -1186,9 +1193,6 @@ def main():
         ("renewed", 130, [ren]),
         ("renewal by someone else", 130, [forged]),
     ):
-        pairs = collect_verified(
-            renewals, xs(km(auth, a)), dtn_revocation.REVOCATION_RENEWAL_TYPE, now=NOW
-        )
         add(
             f"conditional revocation active {label}",
             "conditional_revocation_active",
@@ -1201,7 +1205,12 @@ def main():
                 "now": NOW,
             },
             dtn_revocation.conditional_revocation_active(
-                cr_subject, current_epoch=epoch, authority_did=auth.did, verified_renewals=pairs
+                cr_subject,
+                current_epoch=epoch,
+                authority_did=auth.did,
+                renewals=renewals,
+                public_keys=xs(km(auth, a)),
+                now=NOW,
             ),
         )
 
@@ -1471,14 +1480,6 @@ def main():
 
     sk_observations = [sk_obs(sk[0], [3.0, 4.0, 0.0], 5.0), sk_obs(sk[1], [6.0, 8.0, 0.0], 10.0)]
     for label, trusted in (("no keys", None), ("named members", sk_dids)):
-        pairs = collect_verified(
-            sk_observations,
-            None,
-            localization.RANGE_OBSERVATION_TYPE,
-            now=NOW,
-            role_field="observer",
-            trusted_issuers=set(trusted) if trusted is not None else None,
-        )
         base = {
             "observations": sk_observations,
             "claimedPosition": [0.0, 0.0, 0.0],
@@ -1493,7 +1494,12 @@ def main():
             "count_consistent",
             base,
             localization.count_consistent(
-                pairs, [0.0, 0.0, 0.0], tolerance_m=1.0, target_did=target
+                sk_observations,
+                [0.0, 0.0, 0.0],
+                tolerance_m=1.0,
+                target_did=target,
+                trusted_issuers=set(trusted) if trusted is not None else None,
+                now=NOW,
             ),
         )
         add(
@@ -1501,7 +1507,13 @@ def main():
             "location_confirmed",
             dict(base, threshold=2),
             localization.location_confirmed(
-                pairs, [0.0, 0.0, 0.0], tolerance_m=1.0, threshold=2, target_did=target
+                sk_observations,
+                [0.0, 0.0, 0.0],
+                tolerance_m=1.0,
+                threshold=2,
+                target_did=target,
+                trusted_issuers=set(trusted) if trusted is not None else None,
+                now=NOW,
             ),
         )
 
@@ -1515,14 +1527,6 @@ def main():
         for p, v in zip(sk, (10.0, 10.1, 9.9))
     ]
     for label, trusted in (("no keys", None), ("named members", sk_dids)):
-        pairs = collect_verified(
-            sk_claims,
-            None,
-            pc.PERCEPTION_CLAIM_TYPE,
-            now=NOW,
-            role_field="id",
-            trusted_issuers=set(trusted) if trusted is not None else None,
-        )
         params = {"claims": sk_claims, "tolerance": 0.5, "threshold": 1, "now": NOW}
         if trusted is not None:
             params["trustedIssuers"] = trusted
@@ -1530,20 +1534,18 @@ def main():
             f"cross check did:key claims, {label}",
             "cross_check_perception",
             params,
-            pc.cross_check_perception(pairs, tolerance=0.5, threshold=1),
+            pc.cross_check_perception(
+                sk_claims,
+                tolerance=0.5,
+                threshold=1,
+                trusted_issuers=set(trusted) if trusted is not None else None,
+                now=NOW,
+            ),
         )
     null_scene = copy.deepcopy(sk_claims)
     for i, p in enumerate(sk):
         null_scene[i]["credentialSubject"]["sceneNonce"] = None
         null_scene[i] = resign(null_scene[i], p)
-    pairs = collect_verified(
-        null_scene,
-        None,
-        pc.PERCEPTION_CLAIM_TYPE,
-        now=NOW,
-        role_field="id",
-        trusted_issuers=set(sk_dids),
-    )
     add(
         "cross check claims with a null sceneNonce take no part",
         "cross_check_perception",
@@ -1554,37 +1556,44 @@ def main():
             "trustedIssuers": sk_dids,
             "now": NOW,
         },
-        pc.cross_check_perception(pairs, tolerance=0.5, threshold=1),
+        pc.cross_check_perception(
+            null_scene, tolerance=0.5, threshold=1, trusted_issuers=set(sk_dids), now=NOW
+        ),
     )
 
     sk_atts = [
         resign(pc.build_interaction_attestation(p.signer, peer_did=node, outcome="ok", epoch=8), p)
         for p in sk
     ]
-    for label, members in (
-        ("did:key members", sk_dids),
-        ("did:key strangers", [a.did, bb.did, c.did]),
+    # A member list alone trusts nobody (fail closed): only a trustedIssuers
+    # set lets an unkeyed did:key member count.
+    for label, members, trusted in (
+        ("did:key members", sk_dids, None),
+        ("did:key members named as trusted issuers", sk_dids, sk_dids),
+        ("did:key strangers", [a.did, bb.did, c.did], None),
     ):
-        pairs = collect_verified(
-            sk_atts, None, pc.INTERACTION_ATTESTATION_TYPE, now=NOW, trusted_issuers=set(members)
-        )
+        params = {
+            "attestations": sk_atts,
+            "nodeDid": node,
+            "currentEpoch": 10,
+            "halfLifeEpochs": 4.0,
+            "memberDids": members,
+            "now": NOW,
+        }
+        if trusted is not None:
+            params["trustedIssuers"] = trusted
         add(
             f"node standing, no keys, {label}",
             "node_standing",
-            {
-                "attestations": sk_atts,
-                "nodeDid": node,
-                "currentEpoch": 10,
-                "halfLifeEpochs": 4.0,
-                "memberDids": members,
-                "now": NOW,
-            },
+            params,
             pc.node_standing(
-                pairs,
+                sk_atts,
                 node_did=node,
                 current_epoch=10,
                 half_life_epochs=4.0,
                 member_dids=set(members),
+                trusted_issuers=set(trusted) if trusted is not None else None,
+                now=NOW,
             ),
         )
 
@@ -1597,31 +1606,33 @@ def main():
         )
         for p in sk
     ]
-    for label, members in (
-        ("did:key members", sk_dids),
-        ("did:key strangers", [a.did, bb.did, c.did]),
+    for label, members, trusted in (
+        ("did:key members", sk_dids, None),
+        ("did:key members named as trusted issuers", sk_dids, sk_dids),
+        ("did:key strangers", [a.did, bb.did, c.did], None),
     ):
-        pairs = collect_verified(
-            sk_distress,
-            None,
-            quorum_trust.DISTRESS_TYPE,
-            now=NOW,
-            role_field="observer",
-            trusted_issuers=set(members),
-        )
+        params = {
+            "credentials": sk_distress,
+            "targetDid": bad,
+            "threshold": 3,
+            "members": members,
+            "window": [0, 100],
+            "now": NOW,
+        }
+        if trusted is not None:
+            params["trustedIssuers"] = trusted
         add(
             f"quarantined, no keys, {label}",
             "is_quarantined",
-            {
-                "credentials": sk_distress,
-                "targetDid": bad,
-                "threshold": 3,
-                "members": members,
-                "window": [0, 100],
-                "now": NOW,
-            },
+            params,
             quorum_trust.is_quarantined(
-                pairs, target_did=bad, threshold=3, member_dids=set(members), window=(0, 100)
+                sk_distress,
+                target_did=bad,
+                threshold=3,
+                member_dids=set(members),
+                window=(0, 100),
+                trusted_issuers=set(trusted) if trusted is not None else None,
+                now=NOW,
             ),
         )
 
@@ -1640,13 +1651,6 @@ def main():
         ),
     ]
     for label, trusted in (("no keys", None), ("named members", sk_dids)):
-        pairs = collect_verified(
-            sk_transfers,
-            None,
-            bundle.CUSTODY_TRANSFER_TYPE,
-            now=NOW,
-            trusted_issuers=set(trusted) if trusted is not None else None,
-        )
         params = {
             "transfers": sk_transfers,
             "bundleId": "bundle-1",
@@ -1659,7 +1663,13 @@ def main():
             f"custody chain did:key relays, {label}",
             "custody_chain_ok",
             params,
-            bundle.custody_chain_ok(pairs, bundle_id="bundle-1", originator=origin),
+            bundle.custody_chain_ok(
+                sk_transfers,
+                bundle_id="bundle-1",
+                originator=origin,
+                trusted_issuers=set(trusted) if trusted is not None else None,
+                now=NOW,
+            ),
         )
 
     atk_ren = resign(
@@ -1671,7 +1681,6 @@ def main():
         ),
         atk,
     )
-    pairs = collect_verified([atk_ren], None, dtn_revocation.REVOCATION_RENEWAL_TYPE, now=NOW)
     add(
         "conditional revocation active, did:key renewal with no keys does not cancel it",
         "conditional_revocation_active",
@@ -1683,7 +1692,7 @@ def main():
             "now": NOW,
         },
         dtn_revocation.conditional_revocation_active(
-            cr_subject, current_epoch=130, authority_did=atk.did, verified_renewals=pairs
+            cr_subject, current_epoch=130, authority_did=atk.did, renewals=[atk_ren], now=NOW
         ),
     )
 

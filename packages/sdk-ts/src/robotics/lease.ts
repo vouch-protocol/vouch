@@ -21,28 +21,24 @@
  */
 
 import type { Signer } from '../signer';
-import { VC_CONTEXT_V2, VOUCH_CONTEXT_V1 } from '../vc';
 
-import { attenuates, checkPhysicalAction, scopeProblems } from './capability';
 import type { PhysicalAction } from './capability';
-import { RoboticsError } from './identity';
 import {
-  type Keys,
-  issuerId,
-  issuerSet,
-  nowNs,
-  sameJson,
-  timeNs,
-  verifyRoboticsCredential,
-  windowReason,
-} from './verify';
-import { lifetimeMs } from '../lifetime';
+  defined,
+  isoSeconds,
+  keyMap,
+  nowArg,
+  paramsVerify,
+  rbool,
+  rcall,
+  signedBuild,
+  untilOf,
+  wrapAs,
+} from './core-bridge';
+import { RoboticsError } from './identity';
+import { type Keys, issuerSet } from './verify';
 
 export const DELEGATION_LEASE_TYPE = 'DelegationLeaseCredential';
-
-function iso(d: Date): string {
-  return d.toISOString().replace(/\.\d{3}Z$/, 'Z');
-}
 
 export interface BuildDelegationLeaseOptions {
   robotDid: string;
@@ -55,44 +51,30 @@ export interface BuildDelegationLeaseOptions {
 
 /**
  * Build a signed DelegationLeaseCredential granting `robotDid` a bounded
- * physical `scope` for a fixed window. `scope` is a physicalScope object (the
- * same shape as a PhysicalCapabilityScope credentialSubject.physicalScope).
- * Leases are short-lived by design, so `validSeconds` is required. Set
- * `parentLeaseId` when sub-granting from another lease.
+ * physical `scope` for a fixed window (checked and laid out by the core).
  */
 export async function buildDelegationLease(
   signer: Signer,
   opts: BuildDelegationLeaseOptions
 ): Promise<Record<string, unknown>> {
-  if (opts.validSeconds <= 0) {
-    throw new RoboticsError('validSeconds must be positive');
-  }
-  if (!opts.leaseId) {
-    throw new RoboticsError('leaseId is required');
-  }
-  if (opts.scope === null || typeof opts.scope !== 'object' || Array.isArray(opts.scope)) {
-    throw new RoboticsError('scope must be a physicalScope object');
-  }
-
+  if (!(opts.validSeconds > 0)) throw new RoboticsError('validSeconds must be positive');
   const issued = opts.validFrom ?? new Date();
-  const subject: Record<string, unknown> = {
-    id: opts.robotDid,
-    leaseId: opts.leaseId,
-    physicalScope: opts.scope,
-  };
-  if (opts.parentLeaseId !== undefined) {
-    subject.parentLeaseId = opts.parentLeaseId;
-  }
-
-  const credential: Record<string, unknown> = {
-    '@context': [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-    type: ['VerifiableCredential', DELEGATION_LEASE_TYPE],
-    issuer: signer.getDid(),
-    validFrom: iso(issued),
-    validUntil: iso(new Date(issued.getTime() + lifetimeMs(opts.validSeconds))),
-    credentialSubject: subject,
-  };
-  return signer.attachProof(credential);
+  return signedBuild(
+    'build_delegation_lease',
+    signer,
+    {
+      params: defined({
+        issuerDid: signer.getDid(),
+        robotDid: opts.robotDid,
+        leaseId: opts.leaseId,
+        scope: opts.scope,
+        parentLeaseId: opts.parentLeaseId,
+        validFrom: isoSeconds(issued),
+        validUntil: untilOf(issued, opts.validSeconds),
+      }),
+    },
+    wrapAs(RoboticsError)
+  );
 }
 
 export interface VerifyDelegationLeaseOptions {
@@ -105,11 +87,11 @@ export interface VerifyDelegationLeaseOptions {
 }
 
 /**
- * Verify a DelegationLeaseCredential offline: the proof bound to the issuer,
- * both window bounds present and current, the lease granted to `expectedRobot`
- * with a leaseId and a well-formed scope, and (when `parentScope` is supplied)
- * that this lease's scope attenuates the parent. No network call. Returns
- * { ok, subject }.
+ * Verify a DelegationLease: the proof bound to the issuer, both validFrom and
+ * validUntil present and `now` inside them, the lease granted to
+ * `expectedRobot` with a lease id and a well-formed physicalScope, (with
+ * `parentScope`) a scope that attenuates it, and the issuer in
+ * `trustedIssuers` when given. The rules run in the core.
  */
 export function verifyDelegationLease(
   credential: Record<string, unknown>,
@@ -119,36 +101,30 @@ export function verifyDelegationLease(
   if (!opts || typeof opts.expectedRobot !== 'string' || !opts.expectedRobot) {
     throw new RoboticsError('expectedRobot is required');
   }
-  const r = verifyRoboticsCredential(credential, keys, DELEGATION_LEASE_TYPE, {
-    window: 'required',
-    now: opts.now,
-    trustedIssuers: opts.trustedIssuers,
-  });
-  if (!r.ok) return { ok: false };
-  const subject = r.subject;
-  if (subject.id !== opts.expectedRobot || typeof subject.leaseId !== 'string' || !subject.leaseId) {
-    return { ok: false };
-  }
-  const scope = subject.physicalScope;
-  if (scope === null || typeof scope !== 'object' || Array.isArray(scope) || scopeProblems(scope).length > 0) {
-    return { ok: false };
-  }
-  if (opts.parentScope !== undefined && !attenuates(opts.parentScope, scope as Record<string, unknown>)) {
-    return { ok: false };
-  }
-  return { ok: true, subject };
+  const trusted = trustedList(opts.trustedIssuers);
+  if (trusted === null) return { ok: false };
+  const subject = paramsVerify(
+    'verify_delegation_lease_params',
+    credential,
+    keys,
+    { expectedRobot: opts.expectedRobot, parentScope: opts.parentScope, trustedIssuers: trusted },
+    opts.now
+  );
+  return subject ? { ok: true, subject } : { ok: false };
+}
+
+/** A set of DIDs as a list; null when it is not a set or list of strings. */
+function trustedList(t: Set<string> | string[] | undefined | null): string[] | undefined | null {
+  if (t === undefined || t === null) return undefined;
+  const set = issuerSet(t);
+  return set === null ? null : [...set];
 }
 
 /**
- * Verify a chain of leases from a trusted root down to `expectedRobot`
- * (`leases` runs root to leaf). The root is issued by one of `rootIssuers` and
- * has no parentLeaseId; each later lease names the previous leaseId as its
- * parentLeaseId, is issued by the party the previous lease was granted to, has
- * a window inside the previous window, and attenuates the previous scope. Every
- * lease is current at `now`; the leaf is for `expectedRobot`. Each issuer is
- * pinned (the roots, then each holder), so did:key parties verify under
- * their own keys even with no key source. Returns { ok, subject } with the
- * leaf subject.
+ * Verify a chain of leases from a root issuer down to `expectedRobot`: each
+ * lease verifies, the first is issued by a root, each later one by the holder
+ * of the one before, names it as `parentLeaseId`, narrows its scope and sits
+ * inside its window. Returns the leaf subject. The rules run in the core.
  */
 export function verifyLeaseChain(
   leases: Array<Record<string, unknown>>,
@@ -160,36 +136,21 @@ export function verifyLeaseChain(
     return { ok: false };
   }
   if (!opts.expectedRobot) return { ok: false };
-  let prevLease: Record<string, unknown> | undefined;
-  let prevSub: Record<string, unknown> | undefined;
-  for (let i = 0; i < leases.length; i++) {
-    const lease = leases[i];
-    const holder = ((lease?.credentialSubject ?? {}) as Record<string, unknown>).id;
-    const target = i + 1 === leases.length ? opts.expectedRobot : holder;
-    if (typeof target !== 'string' || !target) return { ok: false };
-    const parentScope = prevSub?.physicalScope as Record<string, unknown> | undefined;
-    const { ok, subject } = verifyDelegationLease(lease, keys, {
-      expectedRobot: target,
-      now: opts.now,
-      parentScope: prevSub ? parentScope ?? {} : undefined,
-      trustedIssuers: prevSub ? (typeof prevSub.id === 'string' ? [prevSub.id] : []) : roots,
+  let r: { ok: boolean; leaf: Record<string, unknown> | null };
+  try {
+    r = rcall('verify_lease_chain', {
+      params: {
+        leases,
+        publicKeys: keyMap(keys, leases) ?? {},
+        expectedRobot: opts.expectedRobot,
+        rootIssuers: [...roots],
+        now: nowArg(opts.now),
+      },
     });
-    if (!ok || !subject) return { ok: false };
-    if (prevSub && prevLease) {
-      if (subject.parentLeaseId !== prevSub.leaseId) return { ok: false };
-      if (issuerId(lease.issuer) !== prevSub.id) return { ok: false };
-      const f = timeNs(lease.validFrom) as bigint;
-      const u = timeNs(lease.validUntil) as bigint;
-      if (f < (timeNs(prevLease.validFrom) as bigint) || u > (timeNs(prevLease.validUntil) as bigint)) {
-        return { ok: false };
-      }
-    } else if (subject.parentLeaseId !== undefined) {
-      return { ok: false };
-    }
-    prevLease = lease;
-    prevSub = subject;
+  } catch {
+    return { ok: false };
   }
-  return { ok: true, subject: prevSub };
+  return r.ok && r.leaf ? { ok: true, subject: r.leaf } : { ok: false };
 }
 
 export interface LeasePermitsOptions {
@@ -200,12 +161,9 @@ export interface LeasePermitsOptions {
 }
 
 /**
- * Decide whether a verified lease permits a proposed physical action. The full
- * lease `credential` is required and is verified again here (keys and trusted
- * issuers as for {@link verifyDelegationLease}), so its window is read from
- * signed data: a copy with a re-dated validUntil no longer verifies. Its
- * subject must equal `subject`, its window (both bounds) must contain `now`,
- * and the action must fit the scope.
+ * Decide whether a lease permits an action: the lease credential verifies
+ * again (so a re-dated copy fails), its subject is exactly `subject`, and the
+ * action is inside its physical scope. The rules run in the core.
  */
 export function leasePermits(
   subject: Record<string, unknown>,
@@ -215,17 +173,20 @@ export function leasePermits(
 ): boolean {
   if (!credential || typeof credential !== 'object' || !subject || typeof subject !== 'object') return false;
   if (!opts || !('keys' in opts)) return false;
-  const robot = subject.id;
-  if (typeof robot !== 'string' || !robot) return false;
-  const v = verifyDelegationLease(credential, opts.keys, {
-    expectedRobot: robot,
-    now: opts.now,
-    trustedIssuers: opts.trustedIssuers,
+  let trusted: string[] | undefined;
+  if (opts.trustedIssuers !== undefined && opts.trustedIssuers !== null) {
+    const t = issuerSet(opts.trustedIssuers);
+    if (t === null) return false;
+    trusted = [...t];
+  }
+  return rbool('lease_permits', {
+    params: defined({
+      subject,
+      action,
+      credential,
+      publicKeys: keyMap(opts.keys, [credential]),
+      trustedIssuers: trusted,
+      now: nowArg(opts.now),
+    }),
   });
-  if (!v.ok || !sameJson(v.subject, subject)) return false;
-  if (windowReason(credential, 'required', nowNs(opts.now)) !== null) return false;
-  if (!sameJson(credential.credentialSubject, subject)) return false;
-  const scope = subject.physicalScope;
-  if (scope === null || typeof scope !== 'object' || Array.isArray(scope)) return false;
-  return checkPhysicalAction(scope as Record<string, unknown>, action).ok;
 }

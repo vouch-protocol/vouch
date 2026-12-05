@@ -38,17 +38,13 @@
  *   copied from an older nested grant naming that grant's issuer and
  *   delegatee.
  *
- * Every rule lives here, and the signer, the verifiers and the fleet check
- * call into this module, so they agree by construction. A port of
- * `vouch/grant_chain.py`; the shared vectors in
- * test-vectors/delegation-chain/flat.json are the contract.
+ * Every rule runs in the Rust core (`core/vouch-core/src/grant_chain.rs`,
+ * through `./core`), the code the signer, the verifiers and the fleet check of
+ * every Vouch Protocol SDK share, so they agree by construction. The shared
+ * vectors in test-vectors/delegation-chain/flat.json are the contract.
  */
 
-import { sha256 } from '@noble/hashes/sha256';
-
-import { capabilityView, firstBroaderStep, inherit, malformedDimension } from './attenuation';
-import { canonicalizeToString } from './jcs';
-import { pyDeepCopy, pyEqual, pyPrefix, pyRepr, pyTruthy } from './pycompat';
+import { core, toJsonText } from './core';
 
 /** The reason a grant in a chain is not bound to the grant before it. */
 export const REASON_PARENT_MISMATCH = 'delegation_parent_mismatch';
@@ -79,17 +75,6 @@ export const SUB_GRANT_NOTE = 'This is a sub-grant: verify it with its grant cha
 export const PARENT_NOT_PLAIN_JSON =
   'Delegation refused: the parent grant is not plain JSON, so it has no digest';
 
-/** The refusal for a grant that is not an object, or whose subject carries no intent object. */
-const NO_INTENT = 'Delegation refused: the parent grant carries no intent object';
-
-// The multihash prefix of a SHA-256 digest: code 0x12, length 0x20 (32 bytes).
-const MULTIHASH_SHA2_256 = [0x12, 0x20];
-
-// The classical cryptosuite whose proofValue a link binds to.
-const EDDSA_JCS_2022 = 'eddsa-jcs-2022';
-
-type Obj = Record<string, unknown>;
-
 /**
  * A grant cannot be put in JCS form (it is not plain JSON: a NaN or infinite
  * number, a lone surrogate, or a type JSON cannot carry), so it has no digest.
@@ -105,43 +90,35 @@ export class GrantDigestError extends Error {
   }
 }
 
-function asObj(value: unknown): Obj | null {
-  return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Obj) : null;
-}
+type Obj = Record<string, unknown>;
 
-/** A member that is there, as JSON carries it (an undefined member is never signed). */
-function has(obj: Obj, key: string): boolean {
-  return Object.prototype.hasOwnProperty.call(obj, key) && obj[key] !== undefined;
-}
-
-/** The JCS text of `value`, or GrantDigestError when it has none. */
-function jcs(value: unknown): string {
+/** A value as JSON for the core, or undefined when it has no JSON form (no JCS form). */
+function plain(value: unknown): unknown {
   try {
-    return canonicalizeToString(value);
-  } catch (e) {
-    // The kind only: an error's own message or name can carry the value.
-    const kind = e instanceof RangeError ? 'RangeError' : e instanceof TypeError ? 'TypeError' : 'Error';
-    throw new GrantDigestError(`not plain JSON (${kind})`);
+    return JSON.parse(toJsonText(value));
+  } catch {
+    return undefined;
   }
 }
 
-function base64UrlNoPad(bytes: Uint8Array): string {
-  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
-  let out = '';
-  let i = 0;
-  for (; i + 2 < bytes.length; i += 3) {
-    const n = (bytes[i] << 16) | (bytes[i + 1] << 8) | bytes[i + 2];
-    out += alphabet[(n >> 18) & 63] + alphabet[(n >> 12) & 63] + alphabet[(n >> 6) & 63] + alphabet[n & 63];
-  }
-  const rest = bytes.length - i;
-  if (rest === 1) {
-    const n = bytes[i] << 16;
-    out += alphabet[(n >> 18) & 63] + alphabet[(n >> 12) & 63];
-  } else if (rest === 2) {
-    const n = (bytes[i] << 16) | (bytes[i + 1] << 8);
-    out += alphabet[(n >> 18) & 63] + alphabet[(n >> 12) & 63] + alphabet[(n >> 6) & 63];
-  }
-  return out;
+/** Ask the core; its refusal is thrown as the reference raises it. */
+function rule<T>(fn: string, args: Obj): T {
+  const answer = JSON.parse(core().grantChainRules(toJsonText({ fn, ...args }))) as {
+    ok?: T;
+    error?: string;
+    kind?: string;
+  };
+  if (answer.error === undefined) return answer.ok as T;
+  if (answer.kind === 'digest') throw new GrantDigestError(answer.error);
+  if (answer.kind === 'type') throw new TypeError(answer.error);
+  throw new Error(answer.error);
+}
+
+/** The list form of a chain argument; refused when it is not plain JSON. */
+function plainList(values: readonly unknown[], what: string): unknown[] {
+  const list = plain([...values]);
+  if (list === undefined) throw new Error(`Delegation refused: the ${what} is not plain JSON`);
+  return list as unknown[];
 }
 
 /**
@@ -155,20 +132,32 @@ function base64UrlNoPad(bytes: Uint8Array): string {
  * @returns the digest string: "u" and 46 base64url characters.
  * @throws GrantDigestError the grant is not a JSON object, or it is not plain
  *   JSON, so it has no JCS form.
+ *
+ * @example
+ * ```ts
+ * import { Agent, grantDigest } from '@vouch-protocol-official/sdk';
+ *
+ * const root = await Agent.create(undefined, { persist: false });
+ * const helper = await Agent.create(undefined, { persist: false });
+ * const grant = await root.delegate({
+ *   action: 'read', target: 'reports-api', resource: 'reports', to: helper.did,
+ * });
+ * console.log(grantDigest(grant).startsWith('u')); // true
+ * ```
  */
 export function grantDigest(grant: unknown): string {
-  if (asObj(grant) === null) throw new GrantDigestError('a grant must be a JSON object');
-  const hash = sha256(new TextEncoder().encode(jcs(grant)));
-  const multihash = new Uint8Array(MULTIHASH_SHA2_256.length + hash.length);
-  multihash.set(MULTIHASH_SHA2_256, 0);
-  multihash.set(hash, MULTIHASH_SHA2_256.length);
-  return 'u' + base64UrlNoPad(multihash);
-}
-
-/** The grant's `credentialSubject`; `{}` when the grant is not an object or its subject is not one. */
-function subjectOf(grant: unknown): Obj {
-  const g = asObj(grant);
-  return (g ? asObj(g.credentialSubject) : null) ?? {};
+  if (grant === null || typeof grant !== 'object' || Array.isArray(grant)) {
+    throw new GrantDigestError('a grant must be a JSON object');
+  }
+  let text: string;
+  try {
+    text = toJsonText(grant);
+  } catch (e) {
+    // The kind only: an error's own message or name can carry the value.
+    const kind = e instanceof RangeError ? 'RangeError' : e instanceof TypeError ? 'TypeError' : 'Error';
+    throw new GrantDigestError(`not plain JSON (${kind})`);
+  }
+  return rule<string>('grantDigest', { grant: JSON.parse(text) });
 }
 
 /**
@@ -191,53 +180,12 @@ function subjectOf(grant: unknown): Obj {
  *   object carries no binding fields.
  */
 export function bindingFieldsProblem(subject: unknown): string | null {
-  const s = asObj(subject);
-  if (s === null) return null;
-  const hasDigest = has(s, PARENT_GRANT_DIGEST);
-  if (hasDigest && typeof s[PARENT_GRANT_DIGEST] !== 'string') return REASON_MALFORMED;
-  if (has(s, 'delegationChain') && !Array.isArray(s.delegationChain)) return REASON_MALFORMED;
-  if (hasDigest && Array.isArray(s.delegationChain) && s.delegationChain.length > 0) return REASON_MALFORMED;
-  return null;
-}
-
-/**
- * [index of the link, reason] for the first link whose grant is not bound to
- * the grant before it, or null. Links are checked in order; for each one: the
- * binding fields' shape ({@link bindingFieldsProblem}), then the binding.
- */
-function bindingFailure(chain: readonly unknown[]): [number, string] | null {
-  for (let i = 0; i < chain.length; i++) {
-    const link = asObj(chain[i]);
-    const grant = link ? asObj(link.parentCredential) : null;
-    if (grant === null) return [i, REASON_MALFORMED];
-    const subject = subjectOf(grant);
-    const malformed = bindingFieldsProblem(subject);
-    if (malformed !== null) return [i, malformed];
-    const hasDigest = has(subject, PARENT_GRANT_DIGEST);
-    const embedded = Array.isArray(subject.delegationChain) ? (subject.delegationChain as unknown[]) : [];
-    if (i === 0) {
-      // The first grant is a root grant: it names no grant above it.
-      if (hasDigest || embedded.length > 0) return [i, REASON_PARENT_MISMATCH];
-      continue;
-    }
-    let bound: boolean;
-    try {
-      if (hasDigest) {
-        bound = subject[PARENT_GRANT_DIGEST] === grantDigest((chain[i - 1] as Obj).parentCredential);
-      } else if (embedded.length > 0) {
-        // The older nested form: the grant's own copy of the chain above it
-        // must be exactly the links before it.
-        bound = jcs(embedded) === jcs(chain.slice(0, i));
-      } else {
-        bound = false;
-      }
-    } catch (e) {
-      if (e instanceof GrantDigestError) return [i, REASON_MALFORMED];
-      throw e;
-    }
-    if (!bound) return [i, REASON_PARENT_MISMATCH];
-  }
-  return null;
+  if (subject === null || typeof subject !== 'object' || Array.isArray(subject)) return null;
+  const value = plain(subject);
+  // A member JSON cannot carry is left out, as it is never signed; a value
+  // with no JSON form is not plain JSON at all.
+  if (value === undefined) return REASON_MALFORMED;
+  return rule<string | null>('bindingFieldsProblem', { subject: value });
 }
 
 /**
@@ -269,25 +217,15 @@ function bindingFailure(chain: readonly unknown[]): [number, string] | null {
  * @param chain the delegation links, root first.
  */
 export function chainBindingProblem(chain: readonly unknown[]): string | null {
-  const failure = bindingFailure(chain);
-  if (failure !== null) return failure[1];
-  return replicaFailure(chain) === null ? null : REASON_REPLICA_CHAIN_TOO_LONG;
+  const value = plain([...chain]);
+  if (value === undefined) return REASON_MALFORMED;
+  return rule<string | null>('chainBindingProblem', { chain: value });
 }
 
 /** True when a grant's intent marks it as a replica grant (`replicaOf`). */
 export function isReplicaGrant(grant: unknown): boolean {
-  const intent = subjectOf(grant).intent;
-  return intent !== null && typeof intent === 'object' && !Array.isArray(intent) && REPLICA_OF in (intent as Obj);
-}
-
-/** The index of the first link before the last whose grant is a replica grant, or null. */
-function replicaFailure(chain: readonly unknown[]): number | null {
-  for (let i = 0; i + 1 < chain.length; i++) {
-    const link = chain[i];
-    const grant = link !== null && typeof link === 'object' ? (link as Obj).parentCredential : undefined;
-    if (isReplicaGrant(grant)) return i;
-  }
-  return null;
+  const value = plain(grant);
+  return value !== undefined && rule<boolean>('isReplicaGrant', { grant: value });
 }
 
 /**
@@ -324,51 +262,18 @@ function replicaFailure(chain: readonly unknown[]): number | null {
  * @param presented the presented credentials, root grant first.
  */
 export function presentedChainProblem(presented: Iterable<unknown>): [number, string] | null {
-  // Read once: credential i is compared with credential i-1.
-  const credentials = Array.from(presented);
-  for (let i = 0; i < credentials.length; i++) {
-    const cred = asObj(credentials[i]);
-    if (cred === null) return [i, REASON_MALFORMED];
-    const subject = subjectOf(cred);
-    const malformed = bindingFieldsProblem(subject);
-    if (malformed !== null) return [i, malformed];
-    const hasDigest = has(subject, PARENT_GRANT_DIGEST);
-    const embedded = Array.isArray(subject.delegationChain) ? (subject.delegationChain as unknown[]) : [];
-    if (i === 0) {
-      // The first credential is a root grant: it names nothing above it.
-      if (hasDigest || embedded.length > 0) return [i, REASON_PARENT_MISMATCH];
-      continue;
-    }
-    if (!hasDigest && embedded.length === 0) continue;
-    // Credential i-1 is an object: the loop refused it otherwise.
-    const previous = credentials[i - 1] as Obj;
-    let bound: boolean;
-    try {
-      if (hasDigest) {
-        bound = subject[PARENT_GRANT_DIGEST] === grantDigest(previous);
-      } else {
-        // The older nested form, or a credential that embeds its chain: the
-        // chain it carries ends at the credential before it.
-        const last = asObj(embedded[embedded.length - 1]);
-        const lastGrant = last ? asObj(last.parentCredential) : null;
-        bound = lastGrant !== null && jcs(lastGrant) === jcs(previous);
-      }
-    } catch (e) {
-      if (e instanceof GrantDigestError) return [i, REASON_MALFORMED];
-      throw e;
-    }
-    if (!bound) return [i, REASON_PARENT_MISMATCH];
-  }
-  return null;
-}
-
-// ---------------------------------------------------------------------------
-// Grant chains (the signing side)
-// ---------------------------------------------------------------------------
-
-function embeddedChain(grant: unknown): unknown[] {
-  const chain = subjectOf(grant).delegationChain;
-  return Array.isArray(chain) ? chain : [];
+  const list = [...presented];
+  const values = list.map(plain);
+  const broken = values.findIndex((v, i) => v === undefined && list[i] !== undefined);
+  if (broken < 0) return rule<[number, string] | null>('presentedChainProblem', { credentials: values });
+  // A credential with no JCS form (JSON never carries one; only an object
+  // built in memory can): what comes before it is checked as usual, and the
+  // first credential bound to it, or the credential itself after the first,
+  // is malformed. A lone first credential has nothing to be bound to.
+  const before = rule<[number, string] | null>('presentedChainProblem', { credentials: values.slice(0, broken) });
+  if (before !== null) return before;
+  if (broken > 0) return [broken, REASON_MALFORMED];
+  return list.length > 1 ? [1, REASON_MALFORMED] : null;
 }
 
 /**
@@ -376,9 +281,8 @@ function embeddedChain(grant: unknown): unknown[] {
  * signed with it is a grant.
  */
 export function isGrantIntent(intent: unknown): boolean {
-  const o = asObj(intent);
-  const delegatee = o ? o.delegatee : undefined;
-  return typeof delegatee === 'string' && delegatee.length > 0;
+  const value = plain(intent);
+  return value !== undefined && rule<boolean>('isGrantIntent', { intent: value });
 }
 
 /**
@@ -395,104 +299,9 @@ export function isGrantIntent(intent: unknown): boolean {
  * @throws TypeError the parent is neither an object nor a list.
  */
 export function parentGrants(parent: unknown): Obj[] {
-  const single = asObj(parent);
-  if (single !== null) {
-    const subject = subjectOf(single);
-    if (has(subject, PARENT_GRANT_DIGEST)) throw new Error(NAMES_PARENT_GRANT);
-    if (has(subject, 'delegationChain') && !Array.isArray(subject.delegationChain)) {
-      throw new Error("Delegation refused: the parent grant's delegationChain is not a list");
-    }
-    const grants: Obj[] = [];
-    for (const raw of embeddedChain(single)) {
-      const link = asObj(raw);
-      const grant = link ? asObj(link.parentCredential) : null;
-      if (grant === null) {
-        throw new Error(
-          "Delegation refused: a link in the parent grant's delegationChain carries no signed grant"
-        );
-      }
-      grants.push(grant);
-    }
-    return [...grants, single];
-  }
-  if (Array.isArray(parent)) {
-    if (parent.length === 0) throw new Error('Delegation refused: the grant chain is empty');
-    if (!parent.every((g) => asObj(g) !== null)) {
-      throw new Error('Delegation refused: every grant in the grant chain must be an object');
-    }
-    return [...(parent as Obj[])];
-  }
-  throw new TypeError(
-    'parentCredential must be a grant (an object) or a grant chain (a list of grants, root first)'
-  );
-}
-
-/**
- * The grant's intent object. A grant that is not an object, or whose subject
- * carries no intent object, is refused with the same text.
- */
-function intentOf(grant: unknown): Obj {
-  const intent = asObj(subjectOf(grant).intent);
-  if (intent === null) throw new Error(NO_INTENT);
-  return intent;
-}
-
-/**
- * The proof value a delegation link binds to its grant: the grant's own
- * proofValue, or for a proof set its eddsa-jcs-2022 member's, falling back to
- * the first member whose proofValue is a non-empty string. Empty when there is none.
- */
-function proofBinding(grant: Obj): string {
-  const proof = grant.proof;
-  const text = (v: unknown): string => (typeof v === 'string' ? v : '');
-  if (Array.isArray(proof)) {
-    for (const entry of proof) {
-      const o = asObj(entry);
-      if (o && o.cryptosuite === EDDSA_JCS_2022) return text(o.proofValue);
-    }
-    for (const entry of proof) {
-      const o = asObj(entry);
-      if (o && typeof o.proofValue === 'string' && o.proofValue) return o.proofValue;
-    }
-    return '';
-  }
-  const o = asObj(proof);
-  return o ? text(o.proofValue) : '';
-}
-
-function orNull(value: unknown): unknown {
-  return value === undefined ? null : value;
-}
-
-/** The grant's issuer: the string, or the `id` of an issuer object. */
-function issuerOf(grant: unknown): unknown {
-  const g = asObj(grant);
-  let issuer = g ? g.issuer : undefined;
-  const o = asObj(issuer);
-  if (o !== null) issuer = o.id;
-  return issuer;
-}
-
-/**
- * The delegation link for one grant (Specification 9.2), in the shape every
- * verifier reads: the intent is the one signed at the next step.
- *
- * The link's issuer is the grant's issuer as a string (the `id` of an issuer
- * object). The intent and the grant are deep copies, so the link shares
- * nothing with the caller's objects. `parentProofValue` is the first 64
- * characters of the proof value, counted in code points as Python counts them.
- */
-function linkFor(grant: Obj, intent: Obj): Obj {
-  const issuer = issuerOf(grant);
-  return {
-    issuer: typeof issuer === 'string' ? issuer : '',
-    subject: orNull(intentOf(grant).delegatee),
-    intent: pyDeepCopy(intent),
-    validFrom: orNull(grant.validFrom),
-    validUntil: orNull(grant.validUntil),
-    parentProofValue: pyPrefix(proofBinding(grant), 64),
-    parentCredential: pyDeepCopy(grant),
-  };
+  const value = plain(parent);
+  if (value === undefined && parent !== undefined) throw new Error(PARENT_NOT_PLAIN_JSON);
+  return rule<Obj[]>('parentGrants', { parent: value ?? null });
 }
 
 /**
@@ -515,51 +324,7 @@ function linkFor(grant: Obj, intent: Obj): Obj {
  *   than its grant.
  */
 export function chainLinks(grants: readonly Obj[], intent: Obj): Obj[] {
-  const list = [...grants];
-  for (const grant of list) intentOf(grant);
-  let links: Obj[] = [];
-  let start = 0;
-  for (let j = list.length - 1; j >= 0; j--) {
-    const embedded = embeddedChain(list[j]);
-    if (embedded.length === 0) continue;
-    const same =
-      embedded.length === j &&
-      embedded.every((raw, i) => {
-        const link = asObj(raw);
-        const grant = link ? asObj(link.parentCredential) : null;
-        return grant !== null && jcs(grant) === jcs(list[i]);
-      });
-    if (!same) {
-      throw new Error(
-        `Delegation refused: grant ${j + 1} of the grant chain embeds a chain ` +
-          'that is not the grants before it'
-      );
-    }
-    for (let i = 0; i < embedded.length; i++) {
-      // Every embedded entry is a link object: `same` refused it otherwise.
-      const link = embedded[i] as Obj;
-      if (!pyEqual(link.issuer, issuerOf(list[i]))) {
-        throw new Error(
-          `Delegation refused: grant ${j + 1} of the grant chain embeds a link ` +
-            `whose issuer is not the issuer of grant ${i + 1}`
-        );
-      }
-      if (!pyEqual(link.subject, intentOf(list[i]).delegatee)) {
-        throw new Error(
-          `Delegation refused: grant ${j + 1} of the grant chain embeds a link ` +
-            `whose subject is not the delegatee of grant ${i + 1}`
-        );
-      }
-    }
-    links = pyDeepCopy(embedded as Obj[]);
-    start = j;
-    break;
-  }
-  for (let j = start; j < list.length; j++) {
-    const stepIntent = j + 1 < list.length ? intentOf(list[j + 1]) : intent;
-    links.push(linkFor(list[j], stepIntent));
-  }
-  return links;
+  return rule<Obj[]>('chainLinks', { grants: plainList(grants, 'grant chain'), intent: plain(intent) ?? null });
 }
 
 /**
@@ -591,72 +356,7 @@ export function chainLinks(grants: readonly Obj[], intent: Obj): Obj[] {
  * @throws Error the first rule the chain breaks.
  */
 export function checkGrantChain(grants: readonly Obj[], intent: Obj): Obj[] {
-  const list = [...grants];
-  for (let j = 0; j < list.length; j++) {
-    const grant = list[j];
-    intentOf(grant);
-    const proof = grant.proof;
-    if (!pyTruthy(grant.issuer) || proof === null || typeof proof !== 'object') {
-      throw new Error('Delegation refused: the parent grant is not a signed credential');
-    }
-    if (typeof issuerOf(grant) !== 'string') {
-      throw new Error(
-        `Delegation refused: grant ${j + 1} of the grant chain has an issuer that ` +
-          'is not a string or an object with a string id'
-      );
-    }
-  }
-  for (let j = 0; j < list.length - 1; j++) {
-    const delegatee = intentOf(list[j]).delegatee;
-    if (typeof delegatee !== 'string' || !delegatee) {
-      throw new Error(`Delegation refused: grant ${j + 1} of the grant chain names no delegatee`);
-    }
-    const next = issuerOf(list[j + 1]);
-    if (delegatee !== next) {
-      throw new Error(
-        `Delegation refused: grant ${j + 1} of the grant chain names delegatee ` +
-          `${pyRepr(delegatee)}, but grant ${j + 2} is issued by ${pyRepr(next)}`
-      );
-    }
-  }
-  const links = chainLinks(list, intent);
-  const failure = bindingFailure(links);
-  if (failure !== null) {
-    const [index, reason] = failure;
-    throw new Error(
-      `Delegation refused: grant ${index + 1} of the grant chain is not bound to the ` +
-        `grant before it (${reason})`
-    );
-  }
-  let replica = replicaFailure(links);
-  if (replica === null && grants.length > 0 && isReplicaGrant(grants[grants.length - 1]) && isGrantIntent(intent)) {
-    replica = grants.length - 1;
-  }
-  if (replica !== null) {
-    throw new Error(
-      `Delegation refused: grant ${replica + 1} of the grant chain is a replica grant, and a replica ` +
-        'cannot hand its authority on (replica_chain_too_long)'
-    );
-  }
-  // A single grant has no grant before it; the signer checks the new intent
-  // against it.
-  if (list.length > 1) {
-    const views = list.map((g) => capabilityView(g));
-    // A malformed bound on the first grant is named as such: nothing in the
-    // chain can be shown to sit inside it.
-    let dimension = malformedDimension(views[0]);
-    if (dimension !== null) {
-      throw new Error(`Delegation refused: grant 1 of the grant chain has a malformed ${pyRepr(dimension)}`);
-    }
-    dimension = firstBroaderStep(views);
-    if (dimension !== null) {
-      throw new Error(
-        'Delegation refused: a grant in the grant chain is broader than the grant ' +
-          `before it on ${pyRepr(dimension)}`
-      );
-    }
-  }
-  return links;
+  return rule<Obj[]>('checkGrantChain', { grants: plainList(grants, 'grant chain'), intent: plain(intent) ?? null });
 }
 
 /**
@@ -665,13 +365,7 @@ export function checkGrantChain(grants: readonly Obj[], intent: Obj): Obj[] {
  * same fold `effectiveCapability` does over an embedded chain).
  */
 export function chainCapability(grants: readonly Obj[], includeTime = true): Obj {
-  let effective: Obj | null = null;
-  for (const grant of grants) {
-    const view = capabilityView(grant, includeTime);
-    effective = effective === null ? view : inherit(effective, view);
-  }
-  if (effective === null) throw new Error('Delegation refused: the grant chain is empty');
-  return effective;
+  return rule<Obj>('chainCapability', { grants: plainList(grants, 'grant chain'), includeTime });
 }
 
 /**
@@ -696,14 +390,24 @@ export function chainCapability(grants: readonly Obj[], includeTime = true): Obj
  *   rule of {@link checkGrantChain}.
  * @throws TypeError `parent` is neither a grant nor a grant chain, or `grant`
  *   is not an object.
+ *
+ * @example
+ * ```ts
+ * import { Agent, grantChain } from '@vouch-protocol-official/sdk';
+ *
+ * const root = await Agent.create(undefined, { persist: false });
+ * const manager = await Agent.create(undefined, { persist: false });
+ * const worker = await Agent.create(undefined, { persist: false });
+ * const reports = 'https://files.example.com/reports';
+ * const grant = await root.delegate({ action: 'read', target: 'files', resource: reports, to: manager.did });
+ * const sub = await manager.delegate({
+ *   action: 'read', target: 'files', resource: `${reports}/2026`, to: worker.did, parentCredential: grant,
+ * });
+ * console.log(grantChain(grant, sub).length); // 2
+ * ```
  */
 export function grantChain<T extends object>(parent: T | readonly T[], grant: T): T[] {
-  const grants = parentGrants(parent);
-  const g = asObj(grant);
-  if (g === null) throw new TypeError('grant must be a signed grant (an object)');
-  if (!isGrantIntent(intentOf(g))) {
-    throw new Error('this credential names no delegatee, so nobody can sign under it');
-  }
-  checkGrantChain([...grants, g], intentOf(g));
-  return pyDeepCopy([...grants, g]) as unknown as T[];
+  const p = plain(parent);
+  if (p === undefined) throw new Error(PARENT_NOT_PLAIN_JSON);
+  return rule<T[]>('grantChain', { parent: p, grant: plain(grant) ?? null });
 }

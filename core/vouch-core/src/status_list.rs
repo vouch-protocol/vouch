@@ -390,9 +390,17 @@ fn issuer_id(v: Option<&Value>) -> Option<&str> {
 }
 
 /// Check the list's proof: one `eddsa-jcs-2022` proof, or a proof set of one
-/// Ed25519 and one ML-DSA-44 proof (then `mldsa44_key` is required). Every
-/// proof needs proofPurpose "assertionMethod" and a verificationMethod of the
-/// issuer's DID.
+/// Ed25519 and one ML-DSA-44 proof. Every proof needs proofPurpose
+/// "assertionMethod" and a verificationMethod of the issuer's DID.
+///
+/// `required` is what the verifier requires of the credential the list
+/// speaks for (its `requirePostQuantum` and `requireSuites` settings). When
+/// it asks for anything post-quantum, a list with the Ed25519 proof alone is
+/// refused and the ML-DSA-44 member must verify with `mldsa44_key`, so a
+/// forged Ed25519 signature cannot serve a clean list. A list's post-quantum
+/// proof is always ML-DSA-44, so an SLH-DSA requirement is met by it. When
+/// nothing post-quantum is required, the ML-DSA-44 member is checked when
+/// its key is known, and the Ed25519 member always.
 fn list_proof_ok(
     list: &Value,
     issuer: &str,
@@ -400,6 +408,7 @@ fn list_proof_ok(
     mldsa44_key: Option<&[u8]>,
     now: i128,
     skew: i128,
+    required: crate::hybrid::Required,
 ) -> std::result::Result<(), &'static str> {
     let proofs: Vec<&Value> = match list.get("proof") {
         Some(p @ Value::Object(_)) => vec![p],
@@ -436,6 +445,11 @@ fn list_proof_ok(
         }
     }
     if proofs.len() == 1 {
+        if required.any() {
+            return Err(
+                "status list proof does not carry the post-quantum proof the verifier requires",
+            );
+        }
         return match crate::data_integrity::verify_proof(list, ed25519_key) {
             Ok(true) => Ok(()),
             _ => Err("status list signature does not verify"),
@@ -455,7 +469,15 @@ fn list_proof_ok(
         return Err("status list proof set is not one Ed25519 and one ML-DSA-44 proof");
     }
     let Some(ml) = mldsa44_key else {
-        return Err("no key to check the status list signature with");
+        if required.any() {
+            return Err("no key to check the status list signature with");
+        }
+        // Post-quantum not required and its key not known: the Ed25519
+        // member must verify, as for a grant's proof set.
+        return match crate::hybrid::verify_set_known_keys(list, ed25519_key, None, None) {
+            Ok(true) => Ok(()),
+            _ => Err("status list signature does not verify"),
+        };
     };
     match crate::hybrid::verify_dual(list, ed25519_key, ml) {
         Ok(true) => Ok(()),
@@ -472,6 +494,7 @@ fn list_ok(
     mldsa44_key: Option<&[u8]>,
     now: i128,
     skew: i128,
+    required: crate::hybrid::Required,
 ) -> std::result::Result<(), &'static str> {
     if !list.is_object() {
         return Err("status list is not a JSON object");
@@ -494,7 +517,7 @@ fn list_ok(
         WindowState::NotYetValid => return Err("status list is not yet valid"),
         WindowState::Inverted => return Err("status list window is inverted"),
     }
-    list_proof_ok(list, issuer, ed25519_key, mldsa44_key, now, skew)
+    list_proof_ok(list, issuer, ed25519_key, mldsa44_key, now, skew, required)
 }
 
 /// Check every status entry a credential carries, failing closed. A verifier
@@ -521,6 +544,9 @@ fn list_ok(
 ///
 /// Errors (a caller mistake, not a status result) on a malformed `now` or a
 /// skew outside 0..120 seconds.
+///
+/// Nothing post-quantum is required of the lists here; a verifier that
+/// requires post-quantum proofs calls [`check_credential_status_required`].
 pub fn check_credential_status(
     credential: &Value,
     status_lists: &Map<String, Value>,
@@ -528,6 +554,30 @@ pub fn check_credential_status(
     issuer_mldsa44_key: Option<&[u8]>,
     now_iso: &str,
     clock_skew_seconds: i64,
+) -> Result<StatusCheck> {
+    check_credential_status_required(
+        credential,
+        status_lists,
+        issuer_ed25519_key,
+        issuer_mldsa44_key,
+        now_iso,
+        clock_skew_seconds,
+        crate::hybrid::Required::default(),
+    )
+}
+
+/// [`check_credential_status`] for a verifier that requires post-quantum
+/// proofs: `required` is what it requires of the credential (or grant) the
+/// lists speak for, and every list's proof must meet it (see the list proof
+/// rules above). A list that does not is [`STATUS_UNAVAILABLE`].
+pub fn check_credential_status_required(
+    credential: &Value,
+    status_lists: &Map<String, Value>,
+    issuer_ed25519_key: Option<&[u8]>,
+    issuer_mldsa44_key: Option<&[u8]>,
+    now_iso: &str,
+    clock_skew_seconds: i64,
+    required: crate::hybrid::Required,
 ) -> Result<StatusCheck> {
     let skew = check_clock_skew(clock_skew_seconds)?;
     let now = parse_protocol_time_ns(now_iso)?;
@@ -595,7 +645,9 @@ pub fn check_credential_status(
             return Ok(StatusCheck::unavailable("status list could not be fetched"));
         };
         if !checked.contains(&url) {
-            if let Err(detail) = list_ok(list, issuer, &key, issuer_mldsa44_key, now, skew) {
+            if let Err(detail) =
+                list_ok(list, issuer, &key, issuer_mldsa44_key, now, skew, required)
+            {
                 return Ok(StatusCheck::unavailable(detail));
             }
             checked.push(url);
@@ -633,6 +685,291 @@ pub fn check_credential_status(
         reason: STATUS_OK,
         detail: "every status entry checked",
     })
+}
+
+// ---------------------------------------------------------------------------
+// One list at a time, for hosts that fetch and cache lists themselves
+// ---------------------------------------------------------------------------
+
+/// The shape a status list credential must have before its bits are read:
+/// `type` is an array holding BitstringStatusListCredential, the subject is a
+/// BitstringStatusList with a defined `statusPurpose` (equal to `purpose`
+/// when one is given), `statusSize` (when present) is 1, and `encodedList`
+/// decodes under the strict profile.
+fn list_shape_ok(list: &Value, purpose: Option<&str>) -> std::result::Result<String, String> {
+    let has_type = list
+        .get("type")
+        .and_then(|v| v.as_array())
+        .is_some_and(|a| {
+            a.iter()
+                .any(|t| t.as_str() == Some(BITSTRING_STATUS_LIST_CREDENTIAL_TYPE))
+        });
+    if !has_type {
+        return Err(format!(
+            "status list type must be an array containing {BITSTRING_STATUS_LIST_CREDENTIAL_TYPE}"
+        ));
+    }
+    let subject = list
+        .get("credentialSubject")
+        .and_then(|v| v.as_object())
+        .ok_or("status list has no credentialSubject")?;
+    if subject.get("type").and_then(|v| v.as_str()) != Some(BITSTRING_STATUS_LIST_SUBJECT_TYPE) {
+        return Err(format!(
+            "credentialSubject.type must be {BITSTRING_STATUS_LIST_SUBJECT_TYPE}"
+        ));
+    }
+    let declared = match subject.get("statusPurpose").and_then(|v| v.as_str()) {
+        Some(p) if VALID_STATUS_PURPOSES.contains(&p) => p,
+        _ => return Err("statusPurpose must be revocation, suspension or message".into()),
+    };
+    if purpose.is_some_and(|want| want != declared) {
+        return Err("statusPurpose mismatch".into());
+    }
+    if let Some(size) = subject.get("statusSize") {
+        if !matches!(size, Value::Number(n) if n.as_f64() == Some(1.0)) {
+            return Err("statusSize must be 1 (one bit per credential)".into());
+        }
+    }
+    let encoded = subject
+        .get("encodedList")
+        .and_then(|v| v.as_str())
+        .ok_or("credentialSubject.encodedList is required")?;
+    decode_bitstring(encoded).map_err(|e| e.to_string())?;
+    Ok(declared.to_string())
+}
+
+fn b64_key(request: &Value, name: &str) -> Result<Option<Vec<u8>>> {
+    use base64::engine::general_purpose::STANDARD;
+    match request.get(name) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) => STANDARD
+            .decode(s)
+            .map(Some)
+            .map_err(|_| CoreError::Json(format!("{name} must be standard base64"))),
+        Some(_) => Err(CoreError::Json(format!("{name} must be a base64 string"))),
+    }
+}
+
+/// The status list rules a host needs when it fetches, caches and checks
+/// lists itself, one JSON request at a time (`op` picks the rule):
+///
+/// * `keysNeeded` `{list}` -> `{issuer, proofs: [{cryptosuite,
+///   verificationMethod}]}`: the keys to look up before `validate`.
+/// * `validate` `{list, issuer, ed25519Key?, mldsa44Key?, purpose?, now,
+///   clockSkewSeconds?, requirePostQuantum?}` -> `{ok, reason, purpose}`: one list is usable for
+///   `issuer` at `now` (issued by it, inside its window, proof by it, keys in
+///   standard base64) and has the shape whose bits can be read. A host's cache
+///   keeps only lists that pass.
+/// * `bit` `{credentialStatus, list}` -> `{set}`: the strict profile and the
+///   bit (an error says why the entry and list do not fit).
+/// * `decode` `{encodedList}` -> `{bits}`: the raw bitstring, standard base64.
+pub fn rules_json(request: &Value) -> Result<Value> {
+    use serde_json::json;
+    let op = request
+        .get("op")
+        .and_then(Value::as_str)
+        .ok_or_else(|| CoreError::Json("op is required".into()))?;
+    let list = request.get("list").unwrap_or(&Value::Null);
+    match op {
+        "keysNeeded" => {
+            let proofs: Vec<&Value> = match list.get("proof") {
+                Some(p @ Value::Object(_)) => vec![p],
+                Some(Value::Array(a)) => a.iter().take(2).collect(),
+                _ => Vec::new(),
+            };
+            let wanted: Vec<Value> = proofs
+                .iter()
+                .filter_map(|p| {
+                    Some(json!({
+                        "cryptosuite": p.get("cryptosuite")?.as_str()?,
+                        "verificationMethod": p.get("verificationMethod")?.as_str()?,
+                    }))
+                })
+                .collect();
+            Ok(json!({"issuer": issuer_id(list.get("issuer")), "proofs": wanted}))
+        }
+        "validate" => {
+            let issuer = request
+                .get("issuer")
+                .and_then(Value::as_str)
+                .ok_or_else(|| CoreError::Json("issuer is required".into()))?;
+            let now = parse_protocol_time_ns(
+                request
+                    .get("now")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| CoreError::Json("now is required".into()))?,
+            )?;
+            let skew = match request.get("clockSkewSeconds") {
+                None | Some(Value::Null) => 0,
+                Some(v) => check_clock_skew(crate::time::clock_skew_from_json(v)?)?,
+            };
+            let ed = b64_key(request, "ed25519Key")?;
+            let ml = b64_key(request, "mldsa44Key")?;
+            let purpose = request.get("purpose").and_then(Value::as_str);
+            // A host whose verifier requires post-quantum proofs says so,
+            // and a list without a verified ML-DSA-44 proof is refused.
+            let required = match request.get("requirePostQuantum") {
+                None => crate::hybrid::Required::default(),
+                Some(Value::Bool(b)) => crate::hybrid::Required {
+                    post_quantum: *b,
+                    ..Default::default()
+                },
+                Some(_) => {
+                    return Err(CoreError::Json(
+                        "requirePostQuantum must be true or false".into(),
+                    ))
+                }
+            };
+            if crate::attenuation::json_nesting_exceeds(list, 128) {
+                return Ok(
+                    json!({"ok": false, "reason": "status list is nested too deeply", "purpose": null}),
+                );
+            }
+            let checked = list_ok(
+                list,
+                issuer,
+                ed.as_deref().unwrap_or(&[]),
+                ml.as_deref(),
+                now,
+                skew,
+                required,
+            )
+            .map_err(String::from)
+            .and_then(|()| list_shape_ok(list, purpose));
+            Ok(match checked {
+                Ok(p) => json!({"ok": true, "reason": null, "purpose": p}),
+                Err(why) => json!({"ok": false, "reason": why, "purpose": null}),
+            })
+        }
+        "bit" => {
+            let entry = request.get("credentialStatus").unwrap_or(&Value::Null);
+            Ok(json!({"set": verify_status(entry, list)?}))
+        }
+        "decode" => {
+            use base64::engine::general_purpose::STANDARD;
+            let encoded = request
+                .get("encodedList")
+                .and_then(Value::as_str)
+                .ok_or_else(|| CoreError::Json("encodedList must be a non-empty string".into()))?;
+            Ok(json!({"bits": STANDARD.encode(decode_bitstring(encoded)?)}))
+        }
+        other => Err(CoreError::Json(format!("unknown status list op {other:?}"))),
+    }
+}
+
+#[cfg(test)]
+mod rules_tests {
+    use super::*;
+    use crate::data_integrity::{self, BuildProofOptions};
+    use crate::keys::Ed25519KeyPair;
+    use base64::engine::general_purpose::STANDARD;
+    use serde_json::json;
+
+    const NOW: &str = "2026-06-01T00:00:00Z";
+
+    fn signed_list(kp: &Ed25519KeyPair, bit: Option<usize>) -> Value {
+        let mut bits = vec![0u8; DEFAULT_BITSTRING_LENGTH / 8];
+        if let Some(i) = bit {
+            set_status(&mut bits, i, true).unwrap();
+        }
+        let did = kp.did_key();
+        let list = json!({
+            "@context": ["https://www.w3.org/ns/credentials/v2"],
+            "id": "https://example.com/status/1",
+            "type": ["VerifiableCredential", "BitstringStatusListCredential"],
+            "issuer": did,
+            "validFrom": "2026-01-01T00:00:00Z",
+            "credentialSubject": {
+                "id": "https://example.com/status/1#list",
+                "type": "BitstringStatusList",
+                "statusPurpose": "revocation",
+                "encodedList": encode_bitstring(&bits).unwrap(),
+            }
+        });
+        let opts = BuildProofOptions::new(format!("{did}#{}", &did[8..]), "2026-01-01T00:00:00Z");
+        data_integrity::sign(&list, &kp.seed(), &opts).unwrap()
+    }
+
+    fn validate(list: &Value, issuer: &str, key: &[u8]) -> Value {
+        rules_json(&json!({
+            "op": "validate", "list": list, "issuer": issuer,
+            "ed25519Key": STANDARD.encode(key), "now": NOW, "clockSkewSeconds": 30,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_signed_list_passes_and_a_tampered_one_does_not() {
+        let kp = Ed25519KeyPair::from_seed(&[11u8; 32]);
+        let list = signed_list(&kp, Some(5));
+        let ok = validate(&list, &kp.did_key(), &kp.public_key());
+        assert_eq!(ok["ok"], json!(true), "{ok}");
+        assert_eq!(ok["purpose"], json!("revocation"));
+
+        let mut tampered = list.clone();
+        tampered["credentialSubject"]["statusPurpose"] = json!("suspension");
+        assert_eq!(
+            validate(&tampered, &kp.did_key(), &kp.public_key())["ok"],
+            json!(false)
+        );
+
+        let other = Ed25519KeyPair::from_seed(&[12u8; 32]);
+        assert_eq!(
+            validate(&list, &other.did_key(), &kp.public_key())["ok"],
+            json!(false)
+        );
+        assert_eq!(
+            validate(&list, &kp.did_key(), &other.public_key())["ok"],
+            json!(false)
+        );
+
+        let wrong_purpose = rules_json(&json!({
+            "op": "validate", "list": list, "issuer": kp.did_key(), "purpose": "suspension",
+            "ed25519Key": STANDARD.encode(kp.public_key()), "now": NOW,
+        }))
+        .unwrap();
+        assert_eq!(wrong_purpose["ok"], json!(false));
+
+        let expired = rules_json(&json!({
+            "op": "validate", "list": list, "issuer": kp.did_key(),
+            "ed25519Key": STANDARD.encode(kp.public_key()), "now": "2025-01-01T00:00:00Z",
+        }))
+        .unwrap();
+        assert_eq!(expired["ok"], json!(false));
+    }
+
+    #[test]
+    fn keys_needed_bit_and_decode() {
+        let kp = Ed25519KeyPair::from_seed(&[11u8; 32]);
+        let list = signed_list(&kp, Some(5));
+        let need = rules_json(&json!({"op": "keysNeeded", "list": list})).unwrap();
+        assert_eq!(need["issuer"], json!(kp.did_key()));
+        assert_eq!(need["proofs"].as_array().unwrap().len(), 1);
+        let entry = |i: &str| {
+            json!({"type": "BitstringStatusListEntry", "statusPurpose": "revocation",
+                   "statusListIndex": i, "statusListCredential": "https://example.com/status/1"})
+        };
+        let set = rules_json(&json!({"op": "bit", "credentialStatus": entry("5"), "list": list}))
+            .unwrap();
+        assert_eq!(set["set"], json!(true));
+        let clear = rules_json(&json!({"op": "bit", "credentialStatus": entry("6"), "list": list}))
+            .unwrap();
+        assert_eq!(clear["set"], json!(false));
+        assert!(
+            rules_json(&json!({"op": "bit", "credentialStatus": entry("05"), "list": list}))
+                .is_err()
+        );
+        let enc = list["credentialSubject"]["encodedList"].clone();
+        let bits = rules_json(&json!({"op": "decode", "encodedList": enc})).unwrap();
+        assert_eq!(
+            STANDARD
+                .decode(bits["bits"].as_str().unwrap())
+                .unwrap()
+                .len(),
+            DEFAULT_BITSTRING_LENGTH / 8
+        );
+        assert!(rules_json(&json!({"op": "nope"})).is_err());
+    }
 }
 
 #[cfg(test)]

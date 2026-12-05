@@ -1,0 +1,451 @@
+//! `vouch._core`: the Vouch Protocol core for Python.
+//!
+//! The protocol's rules (the verifier's decision, issuance, delegation
+//! chains, capability attenuation, authority state, session vouchers,
+//! heartbeat lineage, trusted roots, JCS) live once, in the `vouch-core`
+//! crate. This module hands them to Python the same way the C ABI hands them
+//! to Go and the WASM build hands them to TypeScript: JSON text in, JSON
+//! text out. Python keeps only the host's jobs (fetching, stores, keys held
+//! in the process, and the Python API).
+//!
+//! Every call releases the GIL while the core works, and a failed call
+//! raises `vouch._core.CoreError` (a `ValueError`) with the core's message.
+
+use pyo3::create_exception;
+use pyo3::exceptions::PyValueError;
+use pyo3::prelude::*;
+use serde_json::{json, Value};
+use vouch_core::error::{CoreError as RustError, Result};
+
+create_exception!(
+    _core,
+    CoreError,
+    PyValueError,
+    "The Vouch Protocol core refused a request; the message says why."
+);
+
+type Entry = fn(&Value) -> Result<Value>;
+
+fn webvh_system_clock(request: &Value) -> Result<Value> {
+    vouch_core::decision::delegation_chain_json_with_clock(
+        request,
+        vouch_core::did_webvh::LogClock::System,
+    )
+}
+
+/// The trusted authorities, time and clock skew of an authority request.
+#[allow(clippy::type_complexity)]
+fn authority_request(
+    request: &Value,
+) -> Result<(
+    Option<std::collections::BTreeMap<String, Vec<u8>>>,
+    String,
+    i64,
+)> {
+    let trusted = match request.get("trustedAuthorities") {
+        None | Some(Value::Null) => None,
+        Some(t) => Some(vouch_core::authority_state::trusted_authorities_from_json(
+            t,
+        )?),
+    };
+    let now = request
+        .get("nowIso")
+        .and_then(Value::as_str)
+        .ok_or_else(|| RustError::Json("nowIso is required".into()))?
+        .to_string();
+    let skew = match request.get("clockSkewSeconds") {
+        None | Some(Value::Null) => 30,
+        Some(v) => vouch_core::time::clock_skew_from_json(v)?,
+    };
+    Ok((trusted, now, skew))
+}
+
+fn text_field<'a>(request: &'a Value, name: &str) -> Result<&'a str> {
+    request
+        .get(name)
+        .and_then(Value::as_str)
+        .ok_or_else(|| RustError::Json(format!("{name} must be text")))
+}
+
+/// {"credential": JSON text} to {"digest"}.
+fn authority_state_digest(request: &Value) -> Result<Value> {
+    let digest = vouch_core::authority_state::authority_state_digest_text(text_field(
+        request,
+        "credential",
+    )?)?;
+    Ok(json!({ "digest": digest }))
+}
+
+/// {"credential": JSON text, "trustedAuthorities"?, "publicKeyB64"?,
+/// "issuerDid"?, "nowIso", "clockSkewSeconds"?} to {"valid", "passport"}.
+fn verify_authority_state_bound(request: &Value) -> Result<Value> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let (trusted, now, skew) = authority_request(request)?;
+    let key = match request.get("publicKeyB64").and_then(Value::as_str) {
+        Some(k) => Some(
+            STANDARD
+                .decode(k)
+                .map_err(|e| RustError::Json(format!("base64: {e}")))?,
+        ),
+        None => None,
+    };
+    let passport = vouch_core::authority_state::verify_authority_state_bound_text(
+        text_field(request, "credential")?,
+        key.as_deref(),
+        trusted.as_ref(),
+        request.get("issuerDid").and_then(Value::as_str),
+        &now,
+        skew,
+    )?;
+    Ok(json!({
+        "valid": passport.is_some(),
+        "passport": passport.map(|p| p.to_json()),
+    }))
+}
+
+/// {"voucher"} to {"authority", "problem"}.
+fn voucher_authority(request: &Value) -> Result<Value> {
+    let voucher = request.get("voucher").unwrap_or(&Value::Null);
+    let problem = voucher
+        .get("credentialSubject")
+        .and_then(vouch_core::authority_state::voucher_authority_problem);
+    Ok(json!({
+        "authority": vouch_core::authority_state::voucher_authority_json(voucher),
+        "problem": problem,
+    }))
+}
+
+/// {"state": JSON text or null, "trustedAuthorities", "voucher"?, "caller"?,
+/// "nowIso", "clockSkewSeconds"?} to {"ok", "reason", "passport"}.
+fn check_attached_authority_state(request: &Value) -> Result<Value> {
+    let (trusted, now, skew) = authority_request(request)?;
+    let trusted =
+        trusted.ok_or_else(|| RustError::Json("trustedAuthorities is required".into()))?;
+    let verdict = vouch_core::authority_state::check_attached_authority_state_text(
+        request.get("state").and_then(Value::as_str),
+        &trusted,
+        request.get("voucher").filter(|v| !v.is_null()),
+        request.get("caller").and_then(Value::as_str),
+        &now,
+        skew,
+    )?;
+    Ok(match verdict {
+        Ok(p) => json!({"ok": true, "reason": null, "passport": p.to_json()}),
+        Err(reason) => json!({"ok": false, "reason": reason, "passport": null}),
+    })
+}
+
+/// An issuance request that carries no key, so nothing secret passes
+/// through the generic JSON entry.
+fn issue_prepare(request: &Value) -> Result<Value> {
+    for name in vouch_core::issuance::SECRET_MEMBERS {
+        if request.get(name).is_some_and(|v| !v.is_null()) {
+            return Err(RustError::Json(
+                "a request with a key goes to issue_credential".into(),
+            ));
+        }
+    }
+    let mut request = request.clone();
+    if let Some(obj) = request.as_object_mut() {
+        obj.insert("prepare".into(), Value::Bool(true));
+    }
+    vouch_core::issuance::issue_json(&request)
+}
+
+/// The JSON entry points, by name. Each takes one JSON request and answers
+/// in JSON; the names match the C ABI's `vouch_<name>` functions.
+fn entry(name: &str) -> Option<Entry> {
+    Some(match name {
+        "verify_decision" => vouch_core::decision::decide_json,
+        "verify_inputs_needed" => vouch_core::decision::fetch_plan_json,
+        "replay_identity" => vouch_core::decision::replay_identity_json,
+        "check_structure_only" => vouch_core::decision::structure_only_json,
+        "verify_delegation_chain_request" => webvh_system_clock,
+        "normalize_trusted_root" => vouch_core::decision::normalize_root_json,
+        // SLH-DSA-SHA2-128s: the public half of a saved key, and verify. A
+        // request with a secret key to sign with goes to slhdsa128_sign.
+        "slhdsa128_public_key" => vouch_core::slh::public_key_json,
+        "slhdsa128_verify" => vouch_core::slh::verify_json,
+        // Without a key: {"prepare": true} for the unsigned credential and
+        // its signing input. A request with a key goes to issue_credential.
+        "issue_credential_prepare" => issue_prepare,
+        "delegation_links" => vouch_core::issuance::delegation_links_json,
+        "grant_chain_rules" => vouch_core::grant_chain::rules_json,
+        "attenuation_rules" => vouch_core::attenuation::rules_json,
+        "lineage_rules" => vouch_core::lineage::rules_json,
+        "guard_session_refusal" => vouch_core::session_voucher::session_refusal_json,
+        "guard_authority_refusal" => vouch_core::session_voucher::authority_refusal_json,
+        "verify_session_voucher" => vouch_core::session_voucher::verify_session_voucher_json,
+        "evaluate_trust" => vouch_core::session_voucher::evaluate_trust_json,
+        "evaluate_authority_freshness" => vouch_core::authority_state::freshness_json,
+        "authority_state_rules" => vouch_core::authority_state::rules_json,
+        "authority_state_digest" => authority_state_digest,
+        "verify_authority_state_bound" => verify_authority_state_bound,
+        "voucher_authority" => voucher_authority,
+        "check_attached_authority_state" => check_attached_authority_state,
+        "status_list_rules" => vouch_core::status_list::rules_json,
+        _ => return None,
+    })
+}
+
+fn refused(e: impl ToString) -> PyErr {
+    CoreError::new_err(e.to_string())
+}
+
+/// FROST-Ed25519 threshold signing (`vouch_core::threshold_json`), for
+/// `vouch.identity.threshold`: `threshold(op, request)` with `op` one of
+/// `generate_key` `{minSigners, maxSigners}`, `commit` `{keyShare}`,
+/// `sign_share` `{message, keyShare, nonces, commitments}` and `aggregate`
+/// `{message, commitments, shares, groupPublicKey}` (bytes as standard
+/// base64, maps and key objects as JSON objects). Answers in JSON text. The
+/// request holds secrets (key shares, nonces): its text is not kept.
+#[pyfunction]
+fn threshold(py: Python<'_>, op: &str, request: String) -> PyResult<String> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    use vouch_core::threshold_json as tj;
+    let request = zeroize::Zeroizing::new(request);
+    let op = op.to_string();
+    py.detach(move || -> std::result::Result<String, String> {
+        let v: Value = serde_json::from_str(&request).map_err(|e| format!("json: {e}"))?;
+        let text = |k: &str| -> std::result::Result<String, String> {
+            match v.get(k) {
+                Some(Value::String(s)) => Ok(s.clone()),
+                Some(other) if other.is_object() => Ok(other.to_string()),
+                _ => Err(format!("{k} is required")),
+            }
+        };
+        let bytes = |k: &str| -> std::result::Result<Vec<u8>, String> {
+            STANDARD
+                .decode(text(k)?)
+                .map_err(|_| format!("{k} must be standard base64"))
+        };
+        let number = |k: &str| -> std::result::Result<u16, String> {
+            v.get(k)
+                .and_then(Value::as_u64)
+                .and_then(|n| u16::try_from(n).ok())
+                .ok_or_else(|| format!("{k} must be a whole number"))
+        };
+        let e = |x: RustError| x.to_string();
+        match op.as_str() {
+            "generate_key" => {
+                tj::generate_key(number("minSigners")?, number("maxSigners")?).map_err(e)
+            }
+            "commit" => {
+                let share = zeroize::Zeroizing::new(text("keyShare")?);
+                tj::commit(&share).map_err(e)
+            }
+            "sign_share" => {
+                let share = zeroize::Zeroizing::new(text("keyShare")?);
+                let nonces = zeroize::Zeroizing::new(text("nonces")?);
+                let sig =
+                    tj::sign_share(&bytes("message")?, &share, &nonces, &text("commitments")?)
+                        .map_err(e)?;
+                Ok(json!({ "signatureShare": sig }).to_string())
+            }
+            "aggregate" => {
+                let sig = tj::aggregate(
+                    &bytes("message")?,
+                    &text("commitments")?,
+                    &text("shares")?,
+                    &text("groupPublicKey")?,
+                )
+                .map_err(e)?;
+                Ok(json!({ "signature": STANDARD.encode(sig) }).to_string())
+            }
+            other => Err(format!("no threshold operation named {other:?}")),
+        }
+    })
+    .map_err(refused)
+}
+
+/// Run one JSON entry point of the core: `call("verify_decision", text)`.
+/// The request and the answer are JSON text.
+#[pyfunction]
+fn call(py: Python<'_>, name: &str, request: &str) -> PyResult<String> {
+    let f = entry(name).ok_or_else(|| refused(format!("no core entry point named {name:?}")))?;
+    py.detach(|| {
+        let request: Value = serde_json::from_str(request).map_err(|e| format!("json: {e}"))?;
+        f(&request)
+            .map(|v| v.to_string())
+            .map_err(|e| e.to_string())
+    })
+    .map_err(refused)
+}
+
+/// The host clock as a protocol time (whole seconds, UTC).
+fn host_now_iso() -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    vouch_core::time::epoch_seconds_to_iso(secs)
+}
+
+/// Run one robotics facade (see `vouch_core::robotics_call`):
+/// `robotics("verify_robot_identity", text)`. The request holds the facade's
+/// arguments in camelCase (bytes as standard base64, JSON arguments as JSON
+/// values, an optional `now`; the host clock otherwise). Answers in JSON text.
+/// `max_input_bytes` and `max_items` are the host's limits for the log and
+/// history facades (from the operator's policy; 0 keeps the default of 64
+/// MiB and 1,000,000 items; refused above 1 GiB and 50,000,000 items).
+#[pyfunction]
+#[pyo3(signature = (name, request, max_input_bytes=0, max_items=0))]
+fn robotics(
+    py: Python<'_>,
+    name: &str,
+    request: String,
+    max_input_bytes: u64,
+    max_items: u64,
+) -> PyResult<String> {
+    py.detach(|| {
+        let mut request = request;
+        let defaults = vouch_core::robotics_json::LogLimits::DEFAULT;
+        let out = vouch_core::robotics_json::LogLimits::new(
+            if max_input_bytes == 0 {
+                defaults.max_bytes as u64
+            } else {
+                max_input_bytes
+            },
+            if max_items == 0 {
+                defaults.max_items as u64
+            } else {
+                max_items
+            },
+        )
+        .and_then(|limits| {
+            vouch_core::robotics_call::call_limited(name, &request, &host_now_iso(), limits)
+        });
+        // The request may carry a seed: wipe the core's copy.
+        unsafe { request.as_bytes_mut() }.fill(0);
+        out.map_err(|e| e.to_string())
+    })
+    .map_err(refused)
+}
+
+/// Issue a Vouch Credential as the reference Signer does (see
+/// `vouch_core::issuance`). The request carries the signing key; the core
+/// wipes its copy of the text once it is parsed.
+#[pyfunction]
+fn issue_credential(py: Python<'_>, request: String) -> PyResult<String> {
+    py.detach(|| {
+        vouch_core::issuance::issue_json_text(request)
+            .map(|v| v.to_string())
+            .map_err(|e| e.to_string())
+    })
+    .map_err(refused)
+}
+
+/// Generate an SLH-DSA-SHA2-128s (FIPS 205) key pair: JSON text
+/// `{"publicKey", "secretKey", "publicKeyMultibase"}` (see
+/// `vouch_core::slh::generate_json`).
+#[pyfunction]
+fn slhdsa128_generate(py: Python<'_>) -> PyResult<String> {
+    py.detach(|| {
+        vouch_core::slh::generate_json(&json!({}))
+            .map(|v| v.to_string())
+            .map_err(|e| e.to_string())
+    })
+    .map_err(refused)
+}
+
+/// Sign a message with SLH-DSA-SHA2-128s: `{"secretKey", "message"}` (both
+/// base64) to `{"signature"}`. The request carries the secret key; the core
+/// wipes its copy of the text once it is parsed.
+#[pyfunction]
+fn slhdsa128_sign(py: Python<'_>, request: String) -> PyResult<String> {
+    py.detach(|| {
+        vouch_core::slh::sign_json_text(request)
+            .map(|v| v.to_string())
+            .map_err(|e| e.to_string())
+    })
+    .map_err(refused)
+}
+
+/// The v1.7 attenuation chain validation on a JSON request text ({"chain",
+/// "trustedRoots", "revokedIndices", "budget", "nowIso",
+/// "clockSkewSeconds"}). Never fails: a malformed request is a
+/// malformed_delegation verdict.
+#[pyfunction]
+fn validate_delegation_chain(py: Python<'_>, request: &str) -> String {
+    py.detach(|| vouch_core::attenuation::validate_chain_json(request))
+}
+
+/// The deepest nesting `canonicalize` reads (the Python side refuses deeper
+/// values first, with ValueError).
+const MAX_JCS_DEPTH: usize = 512;
+
+/// The RFC 8785 (JCS) canonical form of a JSON text. Unlike the rule entry
+/// points it reads values nested deeper than 128 levels (up to
+/// MAX_JCS_DEPTH), because a hash over a log entry or a document must not
+/// depend on its shape.
+#[pyfunction]
+fn canonicalize(py: Python<'_>, text: &str) -> PyResult<String> {
+    py.detach(|| {
+        if nesting(text) > MAX_JCS_DEPTH {
+            return Err("json: the value is nested too deeply".to_string());
+        }
+        let mut de = serde_json::Deserializer::from_str(text);
+        de.disable_recursion_limit();
+        let value: Value =
+            serde::Deserialize::deserialize(&mut de).map_err(|e| format!("json: {e}"))?;
+        de.end().map_err(|e| format!("json: {e}"))?;
+        Ok(vouch_core::jcs::canonicalize_to_string(&value))
+    })
+    .map_err(refused)
+}
+
+/// The deepest bracket nesting of a JSON text, outside strings.
+fn nesting(text: &str) -> usize {
+    let (mut depth, mut deepest, mut in_string, mut escaped) = (0usize, 0usize, false, false);
+    for b in text.bytes() {
+        if in_string {
+            match (escaped, b) {
+                (true, _) => escaped = false,
+                (false, b'\\') => escaped = true,
+                (false, b'"') => in_string = false,
+                _ => {}
+            }
+            continue;
+        }
+        match b {
+            b'"' => in_string = true,
+            b'[' | b'{' => {
+                depth += 1;
+                deepest = deepest.max(depth);
+            }
+            b']' | b'}' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    deepest
+}
+
+/// Raise CoreError when the text is not JSON or names a key twice in one
+/// object (keys are compared after unescaping).
+#[pyfunction]
+fn check_json_no_duplicates(py: Python<'_>, text: &str) -> PyResult<()> {
+    py.detach(|| vouch_core::authority_state::parse_json_no_duplicates(text).map(|_| ()))
+        .map_err(refused)
+}
+
+/// The version of the Rust core this module was built from.
+#[pyfunction]
+fn version() -> &'static str {
+    env!("CARGO_PKG_VERSION")
+}
+
+#[pymodule]
+fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add("CoreError", m.py().get_type::<CoreError>())?;
+    m.add_function(wrap_pyfunction!(call, m)?)?;
+    m.add_function(wrap_pyfunction!(threshold, m)?)?;
+    m.add_function(wrap_pyfunction!(issue_credential, m)?)?;
+    m.add_function(wrap_pyfunction!(robotics, m)?)?;
+    m.add_function(wrap_pyfunction!(slhdsa128_generate, m)?)?;
+    m.add_function(wrap_pyfunction!(slhdsa128_sign, m)?)?;
+    m.add_function(wrap_pyfunction!(validate_delegation_chain, m)?)?;
+    m.add_function(wrap_pyfunction!(canonicalize, m)?)?;
+    m.add_function(wrap_pyfunction!(check_json_no_duplicates, m)?)?;
+    m.add_function(wrap_pyfunction!(version, m)?)?;
+    Ok(())
+}

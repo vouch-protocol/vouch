@@ -112,4 +112,6 @@ def test_a_policy_that_does_not_load_raises():
 
 def test_without_a_policy_verify_uses_only_its_arguments():
     s = _signer()
-    assert vouch.verify(s.sign(intent=dict(INTENT, resource="unspecified"))).valid
+    assert vouch.verify(
+        s.sign(intent=dict(INTENT, resource="unspecified")), trusted_roots=[s.did]
+    ).valid

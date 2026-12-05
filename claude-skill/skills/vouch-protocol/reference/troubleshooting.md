@@ -374,6 +374,15 @@ curl http://localhost:8877/did
 # Should match the `issuer` field in produced credentials
 ```
 
+## "the issuer is a did:key that was not pinned or listed"
+
+A did:key carries its own key, so anyone can make one. A verifier given no
+key source accepts a did:key issuer only once you name it. Pass
+`trusted_roots=[issuer_did]` (TypeScript `trustedRoots`, Go
+`WithTrustedRoots`), pass its key, or use a policy that names the issuer. On
+the command line, `vouch verify` accepts your own saved identities and takes
+`--trust <DID>` or `--key` for anyone else.
+
 ## Performance
 
 ### Slow verification (> 100 ms per credential)

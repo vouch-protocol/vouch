@@ -214,7 +214,7 @@ export default function PairScreen() {
                     <View style={styles.instructions}>
                         <Text style={styles.instructionsTitle}>How to pair:</Text>
                         <Text style={styles.instructionsText}>
-                            1. Run <Text style={styles.code}>vouch-bridge</Text> on your computer
+                            1. Run <Text style={styles.code}>vouch sidecar --policy vouch-policy.json</Text> on your computer
                         </Text>
                         <Text style={styles.instructionsText}>
                             2. Open the web dashboard at <Text style={styles.code}>localhost:21000</Text>

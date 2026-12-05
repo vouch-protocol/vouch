@@ -1,16 +1,48 @@
 {
   "name": "vouch",
-  "version": "1.0.0",
-  "description": "Cryptographic identity for AI agents. Sign agent actions as Verifiable Credentials and inspect your did:web/did:key identity, directly from Gemini CLI.",
+  "version": "4.1.0",
+  "description": "Vouch Protocol for Gemini CLI: sign each action your agent takes as a Verifiable Credential, check credentials other agents present, and hand out narrowed grants, with the key kept out of the model.",
   "contextFileName": "GEMINI.md",
   "mcpServers": {
     "vouch": {
-      "command": "vouch-mcp",
+      "command": "vouch-mcp-signer",
+      "args": ["--policy", "${VOUCH_POLICY}"],
       "env": {
-        "VOUCH_PRIVATE_KEY": "${VOUCH_PRIVATE_KEY}",
+        "VOUCH_KEY": "${VOUCH_KEY}",
+        "VOUCH_KEY_PASSPHRASE": "${VOUCH_KEY_PASSPHRASE}",
         "VOUCH_DID": "${VOUCH_DID}",
-        "VOUCH_AUTO_SIGN": "${VOUCH_AUTO_SIGN}"
+        "VOUCH_POLICY": "${VOUCH_POLICY}",
+        "VOUCH_DIR": "${VOUCH_DIR}"
       }
     }
-  }
+  },
+  "settings": [
+    {
+      "name": "Signing key",
+      "description": "Where the signing key is: a key file path (vouch init prints one), keyring:<did>, or ephemeral. Leave empty to use the identity vouch init saved.",
+      "envVar": "VOUCH_KEY",
+      "sensitive": true
+    },
+    {
+      "name": "Key passphrase",
+      "description": "The passphrase of a locked saved identity. Leave empty when the identity has none.",
+      "envVar": "VOUCH_KEY_PASSPHRASE",
+      "sensitive": true
+    },
+    {
+      "name": "Agent DID",
+      "description": "The DID to sign as, when more than one identity is saved. vouch whoami prints it.",
+      "envVar": "VOUCH_DID"
+    },
+    {
+      "name": "Policy file",
+      "description": "Path to vouch-policy.json, the rules for what this agent may sign. Leave empty to use your own policy, policy.json in the Vouch Protocol folder (vouch policy init writes it). A policy file inside the workspace is never read unless you name it here.",
+      "envVar": "VOUCH_POLICY"
+    },
+    {
+      "name": "Vouch Protocol folder",
+      "description": "The folder that holds saved identities (default ~/.vouch). Leave empty for the default.",
+      "envVar": "VOUCH_DIR"
+    }
+  ]
 }

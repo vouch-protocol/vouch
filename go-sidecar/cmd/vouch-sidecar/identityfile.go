@@ -110,7 +110,7 @@ func readIdentityFile(path string) ([]byte, map[string]json.RawMessage, error) {
 	// Open without following a link and without blocking (a FIFO swapped in
 	// now would block a plain open), then check that the open file is the
 	// regular file that was checked.
-	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	file, err := os.OpenFile(path, os.O_RDONLY|noFollowFlags, 0)
 	if errors.Is(err, syscall.ELOOP) {
 		return nil, nil, damaged("it is not a regular file")
 	}

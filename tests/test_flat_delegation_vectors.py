@@ -83,11 +83,28 @@ def test_chain_verdict(case):
 def test_full_verifiers_agree(case):
     cred = case["credential"]
     leaf_key = cred["issuer"].split("did:key:", 1)[1]
+    roots = case["trustedRoots"]
+    subject = cred.get("credentialSubject") or {}
+    # A sub-grant names its parent by digest and carries no chain: with roots
+    # named, from a non-root, the full verifiers refuse it for having no
+    # chain (the grant chain is checked apart). With its issuer trusted it
+    # verifies on its own.
+    if (
+        case["expected"] is None
+        and isinstance(subject.get("parentGrantDigest"), str)
+        and not subject.get("delegationChain")
+        and cred["issuer"] not in (roots or [])
+    ):
+        refused = Verifier.verify(
+            cred, public_key=leaf_key, now=_at(case["now"]), trusted_roots=roots, replay_store=False
+        )
+        assert refused.reason == "delegation_chain_required"
+        roots = [cred["issuer"]]
     outcome = Verifier.verify(
         cred,
         public_key=leaf_key,
         now=_at(case["now"]),
-        trusted_roots=case["trustedRoots"],
+        trusted_roots=roots,
         replay_store=False,
     )
     assert outcome.valid is (case["expected"] is None), outcome.reason
@@ -97,7 +114,7 @@ def test_full_verifiers_agree(case):
             cred,
             public_key=leaf_key,
             now=_at(case["now"]),
-            trusted_roots=case["trustedRoots"],
+            trusted_roots=roots,
             allow_did_resolution=False,
             replay_store=False,
         )

@@ -3,7 +3,7 @@
  *
  * Faithful port of vouch/policy/rules.py; the two MUST agree verdict for
  * verdict, and reason string for reason string, against
- * test-vectors/shield/cases.json.
+ * test-vectors/policy-rules/cases.json.
  *
  * A rule block's `did` may be `"*"` (any issuer the policy's trust section
  * accepted), and a rule's `action` or `target` may be `"*"` (any). Each rule

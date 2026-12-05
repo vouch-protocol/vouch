@@ -210,10 +210,10 @@ func TestSignClampsReputation(t *testing.T) {
 	credLow, _ := s.Sign(SignOptions{
 		Intent: validIntent(), ReputationScore: &low,
 	})
-	if v := credHigh["credentialSubject"].(map[string]any)["reputationScore"]; v != 100 {
+	if v := credHigh["credentialSubject"].(map[string]any)["reputationScore"]; v != 100.0 {
 		t.Fatalf("expected clamp to 100, got %v", v)
 	}
-	if v := credLow["credentialSubject"].(map[string]any)["reputationScore"]; v != 0 {
+	if v := credLow["credentialSubject"].(map[string]any)["reputationScore"]; v != 0.0 {
 		t.Fatalf("expected clamp to 0, got %v", v)
 	}
 }

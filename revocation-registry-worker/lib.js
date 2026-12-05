@@ -699,7 +699,7 @@ export function samplesIndexDocument(cfg) {
 
 export const PYTHON_SNIPPET = (cfg) => `import asyncio, json, urllib.request
 import vouch
-from vouch.revocation import HTTPRevocationStore
+from vouch.status.registry import HTTPRevocationStore
 
 def get(url):
     return json.load(urllib.request.urlopen(url))

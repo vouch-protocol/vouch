@@ -179,7 +179,7 @@ def main() -> None:
                 SimulatedRangeSensor({a.get_did(): 100.0}),
             ),
         ]
-        subjects = []
+        signed = []
         for signer_obs, nav, radio in observers:
             o = capture_range_observation(
                 signer_obs,
@@ -189,13 +189,15 @@ def main() -> None:
                 nonce="tri-42",
                 epoch_source=epoch,
             )
-            ok, sub = verify_range_observation(o, anchors)
-            if ok:
-                # The predicate counts the verified signer, never a name in the body.
-                subjects.append((sub["observer"], sub))
-        confirmed = location_confirmed(subjects, A_POSITION, tolerance_m=2.0, threshold=2)
+            if verify_range_observation(o, anchors)[0]:
+                signed.append(o)
+        # The predicate verifies each observation and counts its signer, never
+        # a name written in the body.
+        confirmed = location_confirmed(
+            signed, A_POSITION, tolerance_m=2.0, threshold=2, public_keys=anchors
+        )
         print(
-            f"  [location] {len(subjects)} signed observations, position confirmed (>=2): {confirmed}"
+            f"  [location] {len(signed)} signed observations, position confirmed (>=2): {confirmed}"
         )
 
         # 2d. Time quality: is A's clock good enough to trust its time-bound claims?

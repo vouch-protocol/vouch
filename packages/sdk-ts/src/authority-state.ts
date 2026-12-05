@@ -1,8 +1,8 @@
 /**
  * Authority Freshness: authority state as a first-class input to trust freshness.
  *
- * Mirrors `vouch/authority_state.py` and the Rust core
- * `core/vouch-core/src/authority_state.rs`. Time-decay trust answers "how long
+ * Every rule here runs in the Rust core (`core/vouch-core/src/authority_state.rs`,
+ * through `./core`), the same code as every other Vouch Protocol SDK. Time-decay trust answers "how long
  * ago was this trust established". That is not enough for a high-consequence
  * agent whose mandate can be suspended seconds after a valid credential is
  * issued. This module adds the state axis: a signed `AuthorityState` credential
@@ -18,17 +18,10 @@
 
 import * as crypto from 'crypto';
 
-import {
-  buildProof,
-  ed25519RawPublicKey,
-  isStrictEd25519PublicKeyObject,
-  verifyProof,
-  type BuildProofOptions,
-} from './data-integrity';
-import { grantDigest } from './grant-chain';
+import { core, coreMessage, toJsonText } from './core';
+import { buildProof, ed25519RawPublicKey, isStrictEd25519PublicKeyObject, type BuildProofOptions } from './data-integrity';
 import { decode as decodeMultikey } from './multikey';
-import { checkClockSkew, parseProtocolTime, windowState } from './timefmt';
-import { VC_CONTEXT_V2, VOUCH_CONTEXT_V1, VC_TYPE } from './vc';
+import { checkClockSkew, parseProtocolTime } from './timefmt';
 import { lifetimeMs } from './lifetime';
 
 export const AUTHORITY_STATE_TYPE = 'AuthorityState';
@@ -70,15 +63,6 @@ export class AuthorityStateError extends Error {
   }
 }
 
-/** A whole number from 0 to 2^53-1, the range every binding holds exactly. */
-function isEpoch(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
-}
-
-function isValidStatus(status: unknown): status is string {
-  return typeof status === 'string' && VALID_AUTHORITY_STATUSES.includes(status);
-}
-
 // --------------------------------------------------------------------------- //
 // The AuthorityState credential
 // --------------------------------------------------------------------------- //
@@ -118,6 +102,59 @@ export interface BuildAuthorityStateOptions {
   subjectDid?: string;
 }
 
+/** A whole number from 0 to 2^53-1, the range every binding holds exactly. */
+function isEpoch(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
+/** Run a core call; its refusal becomes an `AuthorityStateError`. */
+function inCore<T>(fn: () => T): T {
+  try {
+    return fn();
+  } catch (error) {
+    if (error instanceof AuthorityStateError || error instanceof RangeError) throw error;
+    throw new AuthorityStateError(coreMessage(error).replace(/^json error: /, ''));
+  }
+}
+
+/** A credential as the core reads it: its JSON text (text is passed as it is). */
+function credentialText(credential: AuthorityStateInput): string {
+  if (typeof credential === 'string') return credential;
+  try {
+    return toJsonText(credential);
+  } catch (e) {
+    throw new AuthorityStateError(`the AuthorityState has no JCS form: ${(e as Error).message}`);
+  }
+}
+
+/** A key as raw Ed25519 bytes in base64, or null when it is not one. */
+function keyBase64(key: PublicKeyInput): string | null {
+  let obj: crypto.KeyObject | null;
+  try {
+    obj = coerceEd25519PublicKey(key);
+  } catch {
+    obj = null;
+  }
+  const raw = obj && isStrictEd25519PublicKeyObject(obj) ? ed25519RawPublicKey(obj) : null;
+  return raw ? Buffer.from(raw).toString('base64') : null;
+}
+
+/** Trusted authorities as the core reads them: `{DID: base64 key}`. */
+function trustedJson(
+  trusted: Map<string, crypto.KeyObject> | Record<string, PublicKeyInput | null> | readonly string[]
+): string {
+  const keys = trustedMap(trusted);
+  const out: Record<string, string> = {};
+  for (const [did, key] of keys) out[did] = keyBase64(key)!;
+  return JSON.stringify(out);
+}
+
+function isoString(value: string | Date): string {
+  if (typeof value === 'string') return value;
+  // RFC 3339 / XML Schema dateTime, second precision with a Z suffix.
+  return value.toISOString().replace(/\.\d{3}Z$/, 'Z');
+}
+
 /**
  * Construct an unsigned AuthorityState credential.
  *
@@ -126,81 +163,51 @@ export interface BuildAuthorityStateOptions {
  * Integrity proof (`buildProof`) signed by the authority's key before
  * publishing it.
  */
-export function buildAuthorityState(
-  opts: BuildAuthorityStateOptions
-): AuthorityStateCredential {
+export function buildAuthorityState(opts: BuildAuthorityStateOptions): AuthorityStateCredential {
   const epoch = opts.authorityEpoch;
-  if (!Number.isInteger(epoch)) {
-    throw new AuthorityStateError('authorityEpoch must be an integer');
-  }
-  if (!isEpoch(epoch)) {
-    throw new AuthorityStateError(
-      `authorityEpoch must be a whole number from 0 to 2^53-1, got ${epoch}`
-    );
-  }
-  const status = opts.status ?? STATUS_ACTIVE;
-  if (!isValidStatus(status)) {
-    throw new AuthorityStateError(
-      `status must be one of ${JSON.stringify(VALID_AUTHORITY_STATUSES)}, got ${JSON.stringify(status)}`
-    );
-  }
-  if (!opts.issuerDid) {
-    throw new AuthorityStateError('issuerDid is required');
-  }
-
+  if (!Number.isInteger(epoch)) throw new AuthorityStateError('authorityEpoch must be an integer');
   const validFrom = isoString(opts.validFrom);
   let validUntil: string;
   if (opts.validUntil !== undefined) {
     validUntil = isoString(opts.validUntil);
   } else {
-    const base =
-      opts.validFrom instanceof Date
-        ? opts.validFrom
-        : parseProtocolTime(validFrom);
-    const seconds = opts.validSeconds ?? 300;
-    validUntil = isoString(new Date(base.getTime() + lifetimeMs(seconds)));
+    const base = opts.validFrom instanceof Date ? opts.validFrom : parseProtocolTime(validFrom);
+    validUntil = isoString(new Date(base.getTime() + lifetimeMs(opts.validSeconds ?? 300)));
   }
-
-  // Field insertion order matches the Python and Rust builders. JCS re-sorts
-  // keys during canonicalization, so this is cosmetic for the signature, but it
-  // keeps the emitted JSON identical to the shared interop vector.
-  return {
-    '@context': [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-    id: opts.credentialId,
-    type: [VC_TYPE, AUTHORITY_STATE_TYPE],
-    issuer: opts.issuerDid,
-    validFrom,
-    validUntil,
-    credentialSubject: {
-      id: opts.subjectDid ?? opts.issuerDid,
-      authorityEpoch: epoch,
-      status,
-    },
-  };
+  if (!opts.issuerDid) throw new AuthorityStateError('issuerDid is required');
+  return inCore(() =>
+    JSON.parse(
+      core().buildAuthorityState(
+        opts.issuerDid,
+        opts.credentialId,
+        epoch,
+        opts.status ?? STATUS_ACTIVE,
+        validFrom,
+        validUntil,
+        opts.subjectDid
+      )
+    )
+  ) as AuthorityStateCredential;
 }
 
 /**
  * Build and sign an AuthorityState credential in one step (eddsa-jcs-2022).
- * Mirrors `sign_vouch_credential`: build, then attach a Data Integrity proof
- * via the shared `buildProof`. Sign with `proofOpts.privateKey` (in process) or
- * `proofOpts.sign` (a callback that keeps the key outside this process).
+ * Sign with `proofOpts.privateKey` (in process) or `proofOpts.sign` (a
+ * callback that keeps the key outside this process).
  */
 export function signAuthorityState(
   opts: BuildAuthorityStateOptions,
   proofOpts: BuildProofOptions
 ): AuthorityStateCredential {
   const credential = buildAuthorityState(opts);
-  const proof = buildProof(
-    credential as unknown as Record<string, unknown>,
-    proofOpts
-  );
+  const proof = buildProof(credential as unknown as Record<string, unknown>, proofOpts);
   return { ...credential, proof };
 }
 
 /**
  * The outcome of verifying an AuthorityState credential. Proof validity and
  * temporal validity are reported separately so "bad signature" is
- * distinguished from "expired", mirroring the Rust `VerifyResult`.
+ * distinguished from "expired".
  *
  * `proofValid` also requires the proof to be bound to the issuer: a single
  * proof object with proofPurpose `assertionMethod` and a verificationMethod of
@@ -212,17 +219,14 @@ export interface AuthorityVerifyResult {
 }
 
 /** A credential, or its JSON text. See `verifyAuthorityState` on the text form. */
-type AuthorityStateInput =
-  | AuthorityStateCredential
-  | Record<string, unknown>
-  | string;
+type AuthorityStateInput = AuthorityStateCredential | Record<string, unknown> | string;
 
 /**
  * Verify an AuthorityState credential's Data Integrity proof and validity
- * window. Same shape as the Rust `verify`: the type MUST be, or include,
- * `AuthorityState`, the `eddsa-jcs-2022` proof is checked against `publicKey`
- * and bound to the issuer, and the temporal window is checked against `nowIso`
- * with `clockSkewSeconds` of tolerance.
+ * window: the type MUST be, or include, `AuthorityState`, the
+ * `eddsa-jcs-2022` proof is checked against `publicKey` and bound to the
+ * issuer, and the temporal window is checked against `nowIso` with
+ * `clockSkewSeconds` of tolerance.
  *
  * validFrom and validUntil must be strings, the subject an object, the status
  * one of the five known values and the epoch a whole number from 0 to 2^53-1;
@@ -242,41 +246,11 @@ export function verifyAuthorityState(
   nowIso: string,
   clockSkewSeconds = 30
 ): AuthorityVerifyResult {
-  const { cred, epochLiteral } = readInput(credential);
-  const typeField = cred.type;
-  const types = Array.isArray(typeField)
-    ? typeField
-    : typeof typeField === 'string'
-      ? [typeField]
-      : [];
-  if (!types.every((t) => typeof t === 'string') || !types.includes(AUTHORITY_STATE_TYPE)) {
-    throw new AuthorityStateError('credential is not an AuthorityState');
-  }
-
-  const key = coerceEd25519PublicKey(publicKey);
-  if (!key) {
-    throw new AuthorityStateError('could not coerce public key to Ed25519');
-  }
-
-  let proofValid: boolean;
-  try {
-    proofValid = verifyProof(cred, key) && proofBoundToIssuer(cred);
-  } catch {
-    proofValid = false;
-  }
-  // A did:key names its own key: nothing else can sign for it, whatever key
-  // the caller passed.
-  const issuer = authorityIssuer(cred);
-  if (issuer !== undefined && issuer.startsWith('did:key:')) {
-    const own = didKeyEd25519(issuer);
-    if (own === null || !sameKey(own, key)) proofValid = false;
-  }
-
-  // The shape the reference enforces at verify time.
-  readEpochOf(cred, epochLiteral);
-  readAuthorityStatus(cred);
-  const timeValid = verifyTemporal(cred, nowIso, clockSkewSeconds);
-  return { proofValid, timeValid };
+  const text = credentialText(credential);
+  const key = keyBase64(publicKey);
+  if (!key) throw new AuthorityStateError('could not coerce public key to Ed25519');
+  const r = inCore(() => JSON.parse(core().verifyAuthorityState(text, key, nowIso, clockSkewSeconds))) as AuthorityVerifyResult;
+  return { proofValid: r.proofValid, timeValid: r.timeValid };
 }
 
 /**
@@ -287,39 +261,15 @@ export function verifyAuthorityState(
  * `verifyAuthorityState`).
  */
 export function readAuthorityEpoch(credential: AuthorityStateInput): number {
-  const { cred, epochLiteral } = readInput(credential);
-  return readEpochOf(cred, epochLiteral);
-}
-
-function readEpochOf(
-  cred: Record<string, unknown>,
-  epochLiteral: string | undefined
-): number {
-  const subject = cred.credentialSubject;
-  const epoch =
-    subject && typeof subject === 'object' && !Array.isArray(subject)
-      ? (subject as Record<string, unknown>).authorityEpoch
-      : undefined;
-  if (!isEpoch(epoch)) {
-    throw new AuthorityStateError('missing or invalid authorityEpoch');
-  }
-  if (epochLiteral !== undefined && !/^-?(0|[1-9][0-9]*)$/.test(epochLiteral)) {
-    throw new AuthorityStateError('authorityEpoch must be written as an integer');
-  }
+  const text = credentialText(credential);
+  const epoch = inCore(() => core().readAuthorityEpoch(text));
   return epoch === 0 ? 0 : epoch; // -0 reads as 0
 }
 
 /** Read `credentialSubject.status` without verifying the proof. */
 export function readAuthorityStatus(credential: AuthorityStateInput): string {
-  const subject = readInput(credential).cred.credentialSubject;
-  const status =
-    subject && typeof subject === 'object' && !Array.isArray(subject)
-      ? (subject as Record<string, unknown>).status
-      : undefined;
-  if (!isValidStatus(status)) {
-    throw new AuthorityStateError('missing or invalid status');
-  }
-  return status;
+  const text = credentialText(credential);
+  return inCore(() => core().readAuthorityStatus(text));
 }
 
 // --------------------------------------------------------------------------- //
@@ -374,15 +324,9 @@ export interface AuthorityFreshnessVerdict {
  *   enforceEpoch, epoch unavailable            -> DENY  authority_epoch_unknown
  *   enforceEpoch, voucherEpoch < lastSeen      -> DENY  authority_epoch_stale
  *   otherwise                                  -> ALLOW
+ *
+ * @throws RangeError an epoch is given but is not a whole number from 0 to 2^53 - 1.
  */
-/**
- * Render an epoch for a reason code; "?" when absent, so the string is
- * identical across every language binding.
- */
-function epochStr(epoch: number | null | undefined): string {
-  return epoch == null ? '?' : String(epoch);
-}
-
 export function evaluateAuthorityFreshness(
   tier: string,
   voucherEpoch: number | null | undefined,
@@ -399,103 +343,15 @@ export function evaluateAuthorityFreshness(
       throw new RangeError(`${name} must be a whole number from 0 to 2^53 - 1`);
     }
   }
-  const canonicalTier = VALID_CONSEQUENCE_TIERS.includes(tier)
-    ? tier
-    : CONSEQUENCE_CRITICAL;
-  const rule =
-    policy[canonicalTier] ?? { enforceEpoch: true, requireLiveCosign: true };
-  const mk = (allow: boolean, reason: string): AuthorityFreshnessVerdict => ({
-    allow,
-    tier: canonicalTier,
-    reason,
-  });
-
-  if (!rule.enforceEpoch && !rule.requireLiveCosign) {
-    return mk(true, 'routine tier: time-decay only');
-  }
-
-  if (currentStatus != null && currentStatus !== STATUS_ACTIVE) {
-    return mk(false, `authority_status_not_active:status=${currentStatus}`);
-  }
-
-  if (rule.requireLiveCosign && liveCosignOk !== true) {
-    return mk(false, `live_cosign_required:tier=${canonicalTier}`);
-  }
-
-  if (rule.enforceEpoch) {
-    if (voucherEpoch == null || lastSeenEpoch == null) {
-      // An absent epoch renders as "?" so the reason code is identical in every
-      // language binding. Pinned by the interop vector.
-      return mk(
-        false,
-        `authority_epoch_unknown:voucher=${epochStr(voucherEpoch)},seen=${epochStr(lastSeenEpoch)}`
-      );
-    }
-    if (voucherEpoch < lastSeenEpoch) {
-      return mk(
-        false,
-        `authority_epoch_stale:seen=${lastSeenEpoch},voucher=${voucherEpoch}`
-      );
-    }
-  }
-
-  return mk(true, `${canonicalTier} tier: authority state fresh`);
-}
-
-// --------------------------------------------------------------------------- //
-// helpers
-// --------------------------------------------------------------------------- //
-
-function isoString(value: string | Date): string {
-  if (typeof value === 'string') return value;
-  // RFC 3339 / XML Schema dateTime, second precision with a Z suffix.
-  return value.toISOString().replace(/\.\d{3}Z$/, 'Z');
-}
-
-/**
- * Check the credential's validity window against `nowIso` with the given clock
- * skew tolerance (seconds). Mirrors the Rust `verify_temporal`: false when the
- * window is missing/unparseable, when now is past `validUntil` beyond skew, or
- * before `validFrom` beyond skew.
- */
-function verifyTemporal(
-  credential: Record<string, unknown>,
-  nowIso: string,
-  clockSkewSeconds: number
-): boolean {
-  // The one strict protocol-time grammar, compared to the nanosecond. A
-  // missing bound, a malformed time or skew, or an inverted window is false.
-  if (typeof credential.validFrom !== 'string' || typeof credential.validUntil !== 'string') {
-    return false;
-  }
-  try {
-    return windowState(nowIso, credential.validFrom, credential.validUntil, clockSkewSeconds) === 'ok';
-  } catch {
-    return false;
-  }
-}
-
-/** A credential object, or JSON text parsed with the epoch's literal kept. */
-function readInput(credential: AuthorityStateInput): {
-  cred: Record<string, unknown>;
-  epochLiteral: string | undefined;
-} {
-  if (typeof credential !== 'string') {
-    return { cred: credential as Record<string, unknown>, epochLiteral: undefined };
-  }
-  let parsed: unknown;
-  try {
-    parsed = parseJsonNoDuplicates(credential);
-  } catch {
-    throw new AuthorityStateError('credential is not valid JSON, or names a key twice');
-  }
-  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new AuthorityStateError('credential must be a JSON object');
-  }
-  return {
-    cred: parsed as Record<string, unknown>,
-    epochLiteral: findEpochLiteral(credential),
+  const request = {
+    tier,
+    voucherEpoch: voucherEpoch ?? null,
+    lastSeenEpoch: lastSeenEpoch ?? null,
+    currentStatus: currentStatus ?? null,
+    liveCosignOk: liveCosignOk ?? null,
+    policy,
   };
+  return JSON.parse(core().evaluateAuthorityFreshnessPolicy(toJsonText(request))) as AuthorityFreshnessVerdict;
 }
 
 // --------------------------------------------------------------------------- //
@@ -517,60 +373,11 @@ export const MAX_AUTHORITY_STATE_BYTES = 8192;
  */
 export function parseJsonNoDuplicates(text: string): unknown {
   const value = JSON.parse(text) as unknown;
-  let i = 0;
-  const ws = (): void => {
-    while (i < text.length && ' \n\r\t'.includes(text[i])) i++;
-  };
-  const str = (): string => {
-    const start = i;
-    i++;
-    while (text[i] !== '"') i += text[i] === '\\' ? 2 : 1;
-    i++;
-    return JSON.parse(text.slice(start, i)) as string;
-  };
-  const walk = (): void => {
-    ws();
-    const c = text[i];
-    if (c === '{') {
-      i++;
-      ws();
-      const seen = new Set<string>();
-      if (text[i] === '}') {
-        i++;
-        return;
-      }
-      for (;;) {
-        ws();
-        const key = str();
-        if (seen.has(key)) throw new SyntaxError(`duplicate key ${JSON.stringify(key)}`);
-        seen.add(key);
-        ws();
-        i++; // the colon
-        walk();
-        ws();
-        if (text[i++] === '}') return;
-      }
-    }
-    if (c === '[') {
-      i++;
-      ws();
-      if (text[i] === ']') {
-        i++;
-        return;
-      }
-      for (;;) {
-        walk();
-        ws();
-        if (text[i++] === ']') return;
-      }
-    }
-    if (c === '"') {
-      str();
-      return;
-    }
-    while (i < text.length && !',}] \n\r\t'.includes(text[i])) i++;
-  };
-  walk();
+  try {
+    core().checkJsonNoDuplicates(text);
+  } catch (error) {
+    throw new SyntaxError(coreMessage(error).replace(/^json error: /, ''));
+  }
   return value;
 }
 
@@ -583,26 +390,8 @@ export function parseJsonNoDuplicates(text: string): unknown {
  * anything but a JSON object.
  */
 export function authorityStateDigest(credential: AuthorityStateInput): string {
-  let cred: unknown = credential;
-  if (typeof credential === 'string') {
-    try {
-      cred = parseJsonNoDuplicates(credential);
-    } catch (e) {
-      throw new AuthorityStateError(`the AuthorityState is not JSON: ${(e as Error).message}`);
-    }
-  }
-  if (cred === null || typeof cred !== 'object' || Array.isArray(cred)) {
-    throw new AuthorityStateError('an AuthorityState must be a JSON object');
-  }
-  const body: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(cred as Record<string, unknown>)) {
-    if (k !== 'proof') body[k] = v;
-  }
-  try {
-    return grantDigest(body);
-  } catch (e) {
-    throw new AuthorityStateError(`the AuthorityState has no JCS form: ${(e as Error).message}`);
-  }
+  const text = credentialText(credential);
+  return inCore(() => core().authorityStateDigest(text));
 }
 
 type PublicKeyInput = crypto.KeyObject | Uint8Array | string | Record<string, unknown>;
@@ -728,38 +517,23 @@ export function verifyAuthorityStateBound(
   clockSkewSeconds = 30
 ): AuthorityStatePassport | null {
   checkClockSkew(clockSkewSeconds);
-  const trusted = binding.trustedAuthorities === undefined ? undefined : trustedMap(binding.trustedAuthorities);
-  let cred: Record<string, unknown>;
+  const trusted = binding.trustedAuthorities === undefined ? undefined : trustedJson(binding.trustedAuthorities);
+  let text: string;
   try {
-    cred = readInput(credential).cred;
+    text = credentialText(credential);
   } catch {
     return null;
   }
-  if (cred === null || typeof cred !== 'object' || Array.isArray(cred)) return null;
-  const claimed = authorityIssuer(cred);
-  if (claimed === undefined) return null;
-  if (binding.issuerDid !== undefined && binding.issuerDid !== claimed) return null;
-  let key: PublicKeyInput | null | undefined;
-  if (trusted !== undefined) key = trusted.get(claimed);
-  else if (binding.publicKey !== undefined) key = binding.publicKey;
-  else key = didKeyEd25519(claimed);
-  if (key === null || key === undefined) return null;
-  try {
-    const r = verifyAuthorityState(credential, key, nowIso, clockSkewSeconds);
-    if (!r.proofValid || !r.timeValid) return null;
-    const subject = cred.credentialSubject as Record<string, unknown>;
-    const subjectId = subject.id;
-    return {
-      issuerDid: claimed,
-      subjectDid: typeof subjectId === 'string' && subjectId !== '' ? subjectId : claimed,
-      authorityEpoch: readAuthorityEpoch(credential),
-      status: readAuthorityStatus(cred),
-      validFrom: cred.validFrom as string,
-      validUntil: cred.validUntil as string,
-    };
-  } catch {
-    return null;
+  let key: string | undefined;
+  if (trusted === undefined && binding.publicKey !== undefined) {
+    const b64 = keyBase64(binding.publicKey);
+    if (b64 === null) return null;
+    key = b64;
   }
+  const r = inCore(() =>
+    JSON.parse(core().verifyAuthorityStateBound(text, trusted, key, binding.issuerDid, nowIso, clockSkewSeconds))
+  ) as { valid: boolean; passport: AuthorityStatePassport | null };
+  return r.valid ? r.passport : null;
 }
 
 /**
@@ -780,17 +554,13 @@ export const VOUCHER_AUTHORITY_FIELDS: readonly string[] = [
  * `voucher_malformed:<problem>`; the epoch's own range is checked apart.
  */
 export function voucherAuthorityProblem(subject: unknown): string | null {
-  if (subject === null || typeof subject !== 'object' || Array.isArray(subject)) return null;
-  const s = subject as Record<string, unknown>;
-  const present = VOUCHER_AUTHORITY_FIELDS.filter((name) => Object.prototype.hasOwnProperty.call(s, name));
-  if (present.length === 0 || (present.length === 1 && present[0] === 'authorityEpoch')) return null;
-  if (present.length !== VOUCHER_AUTHORITY_FIELDS.length) {
-    return 'the authority fields must be all present or all absent';
+  let text: string;
+  try {
+    text = toJsonText(subject ?? null);
+  } catch {
+    return null;
   }
-  for (const name of ['authorityStateDigest', 'authorityStatus', 'authorityIssuer']) {
-    if (typeof s[name] !== 'string' || s[name] === '') return `${name} must be a non-empty string`;
-  }
-  return null;
+  return core().voucherAuthorityProblem(text) ?? null;
 }
 
 /** The authority record of a SessionVoucher. */
@@ -808,20 +578,13 @@ export interface VoucherAuthority {
  * voucher verified.
  */
 export function voucherAuthority(voucher: unknown): VoucherAuthority | null {
-  if (voucher === null || typeof voucher !== 'object' || Array.isArray(voucher)) return null;
-  const subject = (voucher as Record<string, unknown>).credentialSubject;
-  if (subject === null || typeof subject !== 'object' || Array.isArray(subject)) return null;
-  const s = subject as Record<string, unknown>;
-  if (voucherAuthorityProblem(s) !== null || !Object.prototype.hasOwnProperty.call(s, 'authorityStateDigest')) {
+  let text: string;
+  try {
+    text = toJsonText(voucher ?? null);
+  } catch {
     return null;
   }
-  if (!isEpoch(s.authorityEpoch)) return null;
-  return {
-    digest: s.authorityStateDigest as string,
-    epoch: s.authorityEpoch === 0 ? 0 : s.authorityEpoch,
-    status: s.authorityStatus as string,
-    issuer: s.authorityIssuer as string,
-  };
+  return JSON.parse(core().voucherAuthority(text)) as VoucherAuthority | null;
 }
 
 /**
@@ -863,125 +626,26 @@ export function checkAttachedAuthorityState(
   clockSkewSeconds = 30
 ): AttachedAuthorityVerdict {
   checkClockSkew(clockSkewSeconds);
-  const keys = trustedMap(trustedAuthorities);
+  const trusted = trustedJson(trustedAuthorities);
   const no = (reason: string): AttachedAuthorityVerdict => ({ ok: false, reason, passport: null });
   if (state === null || state === undefined) return no(AUTHORITY_STATE_MISSING);
-  let cred: Record<string, unknown>;
+  let text: string;
+  let voucherText: string | undefined;
   try {
-    cred = readInput(state).cred;
+    text = credentialText(state);
   } catch {
     return no(AUTHORITY_STATE_MISSING);
   }
-  if (cred === null || typeof cred !== 'object' || Array.isArray(cred)) return no(AUTHORITY_STATE_MISSING);
-  const issuer = authorityIssuer(cred);
-  if (issuer === undefined || !keys.has(issuer)) return no(AUTHORITY_ISSUER_UNTRUSTED);
-  const passport = verifyAuthorityStateBound(state, { trustedAuthorities: keys }, nowIso, clockSkewSeconds);
-  if (passport === null || !caller || passport.subjectDid !== caller) return no(AUTHORITY_STATE_MISSING);
-  let digest: string;
   try {
-    digest = authorityStateDigest(cred);
+    voucherText = voucher === null || voucher === undefined ? undefined : toJsonText(voucher);
   } catch {
-    return no(AUTHORITY_STATE_MISSING);
+    voucherText = undefined;
   }
-  const recorded = voucher === null || voucher === undefined ? null : voucherAuthority(voucher);
-  if (recorded === null || recorded.digest !== digest || recorded.issuer !== issuer) {
-    return no(AUTHORITY_STATE_DIGEST_MISMATCH);
-  }
-  return { ok: true, reason: null, passport };
-}
-
-/**
- * The issuer DID as the reference reads it for an AuthorityState: a non-empty
- * string, or the first entry of a non-empty list when that is one. An issuer
- * object is refused.
- */
-function authorityIssuer(cred: Record<string, unknown>): string | undefined {
-  const issuer = cred.issuer;
-  const first = Array.isArray(issuer) ? issuer[0] : issuer;
-  return typeof first === 'string' && first !== '' ? first : undefined;
-}
-
-/**
- * True when the proof is one object made for `assertionMethod` with a
- * verificationMethod of the issuer's DID (the part before `#`).
- */
-function proofBoundToIssuer(cred: Record<string, unknown>): boolean {
-  const proof = cred.proof;
-  if (proof === null || typeof proof !== 'object' || Array.isArray(proof)) return false;
-  const p = proof as Record<string, unknown>;
-  const issuer = authorityIssuer(cred);
-  if (issuer === undefined || p.proofPurpose !== 'assertionMethod') return false;
-  const vm = p.verificationMethod;
-  return typeof vm === 'string' && vm !== '' && vm.split('#', 1)[0] === issuer;
-}
-
-/**
- * The raw text of `credentialSubject.authorityEpoch` in well-formed JSON text
- * (the last one when a key repeats, as JSON.parse reads it), or undefined when
- * it cannot be found. Lets a verifier tell `5.0` and `1e2` from `5`.
- */
-function findEpochLiteral(text: string): string | undefined {
-  let i = 0;
-  let found: string | undefined;
-  const skipSpace = (): void => {
-    while (i < text.length && ' \n\r\t'.includes(text[i])) i++;
-  };
-  const readString = (): string => {
-    const start = i;
-    i++;
-    while (text[i] !== '"') i += text[i] === '\\' ? 2 : 1;
-    i++;
-    return JSON.parse(text.slice(start, i)) as string;
-  };
-  const readValue = (path: string[]): void => {
-    skipSpace();
-    const c = text[i];
-    if (c === '{') {
-      i++;
-      skipSpace();
-      if (text[i] === '}') {
-        i++;
-        return;
-      }
-      for (;;) {
-        skipSpace();
-        const key = readString();
-        skipSpace();
-        i++; // the colon
-        readValue(path.length < 2 ? [...path, key] : [...path, '']);
-        skipSpace();
-        if (text[i++] === '}') return;
-      }
-    }
-    if (c === '[') {
-      i++;
-      skipSpace();
-      if (text[i] === ']') {
-        i++;
-        return;
-      }
-      for (;;) {
-        readValue(path.length < 2 ? [...path, '[]'] : [...path, '']);
-        skipSpace();
-        if (text[i++] === ']') return;
-      }
-    }
-    if (c === '"') {
-      readString();
-      return;
-    }
-    const start = i;
-    while (i < text.length && !',}] \n\r\t'.includes(text[i])) i++;
-    if (path.length === 2 && path[0] === 'credentialSubject' && path[1] === 'authorityEpoch') {
-      found = text.slice(start, i);
-    }
-  };
-  try {
-    readValue([]);
-  } catch {
-    return undefined;
-  }
-  return found;
+  return inCore(() =>
+    JSON.parse(
+      core().checkAttachedAuthorityState(text, trusted, voucherText, caller || undefined, nowIso, clockSkewSeconds)
+    )
+  ) as AttachedAuthorityVerdict;
 }
 
 function coerceEd25519PublicKey(

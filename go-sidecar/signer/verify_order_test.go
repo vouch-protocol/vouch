@@ -118,3 +118,52 @@ func TestVerifyWithBrokenChainAndBrokenIssuerProofIsDecidedByTheChain(t *testing
 		}
 	}
 }
+
+// A chain whose first grant does not verify names a second grant issuer
+// further down: that issuer is never handed to the resolver and its DID log
+// is never fetched.
+func TestVerifyWithLooksUpNothingBelowAGrantThatFails(t *testing.T) {
+	root := didKeySigner(t)
+	leaf := didKeySigner(t)
+	for _, middleDID := range []string{
+		"did:web:middle.example",
+		"did:webvh:QmfGEUAcMpzo25kF2Rhn8L5FAXysfGnkzjwdKoNPi615XQ:middle.example",
+	} {
+		middle := newTestSigner(t, middleDID)
+		grant0 := mustSign(t, root, SignOptions{Intent: grantTo(middle.DID(), nil), ValidSeconds: 3600})
+		grant0 = jsonRoundTrip(t, grant0)
+		grant0["id"] = "urn:uuid:00000000-0000-4000-8000-0000000000ff"
+		grant1 := mustSign(t, middle, SignOptions{Intent: grantTo(leaf.DID(), nil), ParentCredential: grant0, ValidSeconds: 3600})
+		cred := forge(t, leaf, chainLinksFor(t, []map[string]any{grant0, grant1}))
+
+		var asked, fetched []string
+		resolver := func(did string) (ed25519.PublicKey, error) {
+			asked = append(asked, did)
+			return nil, errors.New("unknown DID")
+		}
+		fetch := func(url string) ([]byte, error) {
+			fetched = append(fetched, url)
+			return nil, errors.New("no network in tests")
+		}
+		ok, _, err := VerifyWith(cred,
+			WithTrustedRoots(root.DID()),
+			WithKeyResolver(resolver),
+			WithDIDLogFetcher(fetch),
+			WithoutReplayStore())
+		if ok || err != nil {
+			t.Fatalf("%s: verify = %v, %v; want false, nil", middleDID, ok, err)
+		}
+		_, _, reason, _ := VerifyWithReason(cred, WithTrustedRoots(root.DID()), WithoutReplayStore())
+		if reason != reasonSignatureInvalid {
+			t.Fatalf("%s: reason = %q, want %q", middleDID, reason, reasonSignatureInvalid)
+		}
+		for _, did := range asked {
+			if did == middle.DID() || did == leaf.DID() {
+				t.Fatalf("%s: a DID below the failed grant was asked for: %v", middleDID, asked)
+			}
+		}
+		if len(fetched) != 0 {
+			t.Fatalf("%s: fetched %v below the failed grant", middleDID, fetched)
+		}
+	}
+}

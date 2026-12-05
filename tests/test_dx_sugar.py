@@ -21,6 +21,7 @@ import pytest
 import vouch
 from vouch import Agent, Signer, Verifier, generate_identity, sign, verify
 from vouch.credential import Credential
+from vouch.verifier import REASON_UNPINNED_DID_KEY
 
 INTENT = {"action": "read", "target": "did:web:files", "resource": "https://files/x"}
 
@@ -52,9 +53,11 @@ def test_generate_identity_without_a_domain_is_a_did_key():
     assert kp.did.startswith("did:key:z6Mk")
     assert kp.did == _did_key_from_pub_jwk(kp.public_key_jwk)
     assert generate_identity("agent.example.org").did == "did:web:agent.example.org"
-    # It signs at once, and anyone verifies it offline from the DID alone.
+    # It signs at once, and anyone who names the DID verifies it offline.
     credential = Signer.from_keypair(kp).sign(intent=INTENT)
-    ok, passport = vouch.verify(credential, allow_did_resolution=False, replay_store=False)
+    ok, passport = vouch.verify(
+        credential, trusted_roots=[kp.did], allow_did_resolution=False, replay_store=False
+    )
     assert ok and passport.iss == kp.did
 
 
@@ -143,8 +146,8 @@ def test_agent_did_key_when_no_domain():
     agent = Agent(persist=False)
     assert agent.did.startswith("did:key:")
     signed = agent.sign(action="write", target="t", resource="r")
-    # did:key resolves offline through the default verify path.
-    ok, who = verify(signed)
+    # A named did:key resolves offline through the default verify path.
+    ok, who = verify(signed, trusted_roots=[agent.did])
     assert ok
     assert who.issuer == agent.did
 
@@ -203,7 +206,9 @@ def test_agent_delegate_and_chain():
 def test_did_key_resolves_without_network():
     agent = Agent(persist=False)  # did:key
     signed = agent.sign(intent=INTENT)
-    ok, who = verify(signed)  # no key, no trusted root -> resolved from did:key
+    # Not named, a did:key is refused: anyone can make one.
+    assert verify(signed).reason == REASON_UNPINNED_DID_KEY
+    ok, who = verify(signed, trusted_roots=[agent.did])  # named -> resolved from did:key
     assert ok
     assert who.issuer == agent.did
 
@@ -212,7 +217,7 @@ def test_did_key_resolution_allowed_even_offline_flag():
     agent = Agent(persist=False)
     signed = agent.sign(intent=INTENT)
     # did:key needs no network, so it works with resolution disabled too.
-    ok, _ = verify(signed, allow_did_resolution=False)
+    ok, _ = verify(signed, trusted_roots=[agent.did], allow_did_resolution=False)
     assert ok
 
 

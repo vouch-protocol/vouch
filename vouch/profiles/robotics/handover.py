@@ -20,9 +20,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 
-from vouch.profiles.robotics._signing import attach_proof
-from vouch.profiles.robotics.capability import finite_number, scope_problems
-from vouch.profiles.robotics._verify import WINDOW_FROM_REQUIRED, verify_robotics_credential
+from vouch.profiles.robotics import _core
 from vouch.profiles.robotics.identity import RoboticsError
 from vouch._lifetime import check_valid_seconds
 
@@ -30,25 +28,6 @@ VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
 VOUCH_CONTEXT_V1 = "https://vouch-protocol.com/contexts/v1"
 HUMAN_HANDOVER_TYPE = "HumanHandoverCredential"
 HANDOVER_ACK_TYPE = "HandoverAcknowledgement"
-
-
-def _in_envelope(force_n: float, speed_mps: float, scope: Dict[str, Any]) -> bool:
-    """A handover is in envelope if force and near-human speed are within the scope.
-
-    A non-finite or negative force or speed, or a scope that cannot be read, is
-    out of envelope (fail closed).
-    """
-    if scope_problems(scope):
-        return False
-    for value in (force_n, speed_mps):
-        if not finite_number(value) or value < 0:
-            return False
-    if "maxForceN" in scope and force_n > scope["maxForceN"]:
-        return False
-    caps = [scope[k] for k in ("maxSpeedNearHumansMps", "maxSpeedMps") if k in scope]
-    if caps and speed_mps > min(caps):
-        return False
-    return True
 
 
 def build_human_handover(
@@ -73,25 +52,20 @@ def build_human_handover(
     if not robot_did or not recipient or not object_id:
         raise RoboticsError("robot_did, recipient, and object_id are required")
     issued = (handover_at or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    subject: Dict[str, Any] = {
-        "id": robot_did,
+    params: Dict[str, Any] = {
+        "robotDid": robot_did,
         "recipient": recipient,
         "objectId": object_id,
-        "envelope": {"forceN": force_n, "speedMps": speed_mps},
-    }
-    if scope is not None:
-        subject["inEnvelope"] = _in_envelope(force_n, speed_mps, scope)
-
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "type": ["VerifiableCredential", HUMAN_HANDOVER_TYPE],
-        "issuer": robot_did,
+        "forceN": force_n,
+        "speedMps": speed_mps,
+        "scope": scope,
         "validFrom": _iso(issued),
-        "credentialSubject": subject,
     }
     if valid_seconds is not None:
-        credential["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
-    return attach_proof(credential, robot_signer)
+        params["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
+    return _core.call(
+        "build_human_handover", {"robotSeed": _core.seed_of(robot_signer), "params": params}
+    )
 
 
 def verify_human_handover(
@@ -109,34 +83,15 @@ def verify_human_handover(
     that recomputing the near-human envelope check over the attested force and speed
     reproduces the attested `inEnvelope` verdict. Returns (ok, subject).
     """
-    res = verify_robotics_credential(
-        credential,
-        robot_public_key,
-        HUMAN_HANDOVER_TYPE,
-        now=now,
-        window=WINDOW_FROM_REQUIRED,
-        issuer_did=robot_did,
+    keys = _core.key_map(robot_public_key, _core.issuers_of([credential]), issuer_did=robot_did)
+    res = _core.check(
+        "verify_human_handover",
+        {"params": {"credential": credential, "publicKeys": keys, "scope": scope}},
+        now,
     )
-    if not res.ok:
+    if not isinstance(res, dict) or not res.get("ok"):
         return False, None
-    subject = res.subject
-    if subject.get("id") != res.issuer:
-        return False, None
-    env = subject.get("envelope")
-    if not isinstance(env, dict):
-        return False, None
-    if "forceN" not in env or "speedMps" not in env:
-        return False, None
-    if not finite_number(env["forceN"]) or not finite_number(env["speedMps"]):
-        return False, None
-    if scope is not None:
-        # Always recompute against the verifier's scope. A credential that states
-        # a verdict must state the right one; one that states none must be inside.
-        recomputed = _in_envelope(env["forceN"], env["speedMps"], scope)
-        claimed = subject.get("inEnvelope", True)
-        if type(claimed) is not bool or recomputed != claimed:
-            return False, None
-    return True, subject
+    return True, res["subject"]
 
 
 def build_handover_ack(
@@ -154,16 +109,12 @@ def build_handover_ack(
     ref = (handover.get("proof") or {}).get("proofValue")
     if not recipient_did or not ref:
         raise RoboticsError("recipient_did and a signed handover are required")
-    subject_id = (handover.get("credentialSubject") or {}).get("objectId")
     issued = (acknowledged_at or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "type": ["VerifiableCredential", HANDOVER_ACK_TYPE],
-        "issuer": recipient_did,
-        "validFrom": _iso(issued),
-        "credentialSubject": {"id": recipient_did, "handoverRef": ref, "objectId": subject_id},
-    }
-    return attach_proof(credential, recipient_signer)
+    params = {"recipientDid": recipient_did, "handover": handover, "validFrom": _iso(issued)}
+    return _core.call(
+        "build_handover_ack",
+        {"recipientSeed": _core.seed_of(recipient_signer), "params": params},
+    )
 
 
 def verify_handover_ack(
@@ -180,27 +131,17 @@ def verify_handover_ack(
     ``now``, and that it is bound to the given handover by its proof value. Returns
     (ok, subject).
     """
-    res = verify_robotics_credential(
-        ack,
-        recipient_public_key,
-        HANDOVER_ACK_TYPE,
-        now=now,
-        window=WINDOW_FROM_REQUIRED,
-        issuer_did=recipient_did,
+    if not isinstance(handover, dict):
+        return False, None
+    keys = _core.key_map(recipient_public_key, _core.issuers_of([ack]), issuer_did=recipient_did)
+    res = _core.check(
+        "verify_handover_ack",
+        {"params": {"credential": ack, "publicKeys": keys, "handover": handover}},
+        now,
     )
-    if not res.ok or not isinstance(handover, dict):
+    if not isinstance(res, dict) or not res.get("ok"):
         return False, None
-    subject = res.subject
-    if subject.get("id") != res.issuer:
-        return False, None
-    handover_subject = handover.get("credentialSubject")
-    if not isinstance(handover_subject, dict) or handover_subject.get("recipient") != res.issuer:
-        return False, None
-    proof = handover.get("proof")
-    ref = proof.get("proofValue") if isinstance(proof, dict) else None
-    if not ref or subject.get("handoverRef") != ref:
-        return False, None
-    return True, subject
+    return True, res["subject"]
 
 
 def _iso(dt: datetime) -> str:

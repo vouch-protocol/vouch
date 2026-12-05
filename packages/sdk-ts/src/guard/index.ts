@@ -13,7 +13,7 @@ export {
   httpResource,
   refusalPayload,
 } from './engine';
-export type { AuthorityFacts, AuthoritySource, Call, Decision, GuardOptions } from './engine';
+export type { AuthorityFacts, AuthoritySource, Call, Decision, GuardLogSink, GuardOptions } from './engine';
 export { Refused, guardHandler as require, guardHandler, requireAll } from './function';
 export type { RequireOptions } from './function';
 export { checkRequest, refusalResponse, statusFor } from './http';

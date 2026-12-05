@@ -2,6 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://vouch-protocol.com/schemas/vouch-policy-1.json",
   "title": "Vouch Protocol policy, version 1",
+  "description": "The policy file a guard, verifier or signer reads: who may call, what a credential may look like, which checks run, and what each caller may do. Every section is optional except version.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -9,17 +10,33 @@
   ],
   "properties": {
     "$schema": {
-      "type": "string"
+      "type": "string",
+      "description": "The JSON Schema this file follows. Editors use it to check the file as you type. The loader ignores it.",
+      "examples": [
+        "https://vouch-protocol.com/schemas/vouch-policy-1.json"
+      ]
     },
     "version": {
-      "const": 1
+      "const": 1,
+      "description": "The policy format version. Always 1.",
+      "examples": [
+        1
+      ]
     },
     "description": {
       "type": "string",
-      "maxLength": 4096
+      "maxLength": 4096,
+      "description": "A note for people reading the file: what this policy is for. The loader keeps it and does nothing else with it. At most 4,096 characters.",
+      "examples": [
+        "Billing API: only the nightly agent may charge invoices"
+      ]
     },
     "target": {
-      "$ref": "#/$defs/name"
+      "$ref": "#/$defs/name",
+      "description": "The name of this service. A credential must name it in intent.target, so a credential made for one service does not open another. A rule entry without its own target uses this one.",
+      "examples": [
+        "billing-api"
+      ]
     },
     "trust": {
       "type": "object",
@@ -31,7 +48,13 @@
             "$ref": "#/$defs/did"
           },
           "uniqueItems": true,
-          "maxItems": 10000
+          "maxItems": 10000,
+          "description": "The DIDs whose credentials are accepted. Their keys are found from the DID itself: a did:key carries its key, and a did:web document is fetched when network.didResolution allows it.",
+          "examples": [
+            [
+              "did:web:agents.acme.com:nightly"
+            ]
+          ]
         },
         "keys": {
           "type": "object",
@@ -56,11 +79,20 @@
                   },
                   "mldsa44": {
                     "$ref": "#/$defs/multikey"
+                  },
+                  "slhdsa128": {
+                    "$ref": "#/$defs/slhdsa128Multikey"
                   }
                 }
               }
             ]
-          }
+          },
+          "description": "Pinned keys: a DID and the public key it is checked against. A DID listed here is trusted, and its DID document is never fetched. The value is an Ed25519 Multikey, or an object with ed25519 and mldsa44 keys. With mldsa44 set, that issuer's credentials must carry the post-quantum proof too.",
+          "examples": [
+            {
+              "did:web:agents.acme.com:nightly": "z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"
+            }
+          ]
         },
         "roots": {
           "type": "array",
@@ -68,57 +100,125 @@
             "$ref": "#/$defs/root"
           },
           "uniqueItems": true,
-          "maxItems": 10000
+          "maxItems": 10000,
+          "description": "The trusted starting points of delegation chains. A root may also sign a call itself. Write a DID, or a bare domain name, which means that domain's did:web.",
+          "examples": [
+            [
+              "acme.com"
+            ]
+          ]
         },
         "acceptDelegates": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Accept an issuer you did not list when its credential carries a delegation chain that starts at one of trust.roots and stays inside its grant. Needs trust.roots.",
+          "examples": [
+            true
+          ]
         },
         "allowAnyIssuer": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Accept any issuer whose key resolves, so a brand new did:key is enough. Use it only for endpoints that are open on purpose.",
+          "examples": [
+            true
+          ]
         }
-      }
+      },
+      "description": "Who may call: the issuers you accept, the keys you pin, and the roots a delegation chain may start from."
     },
     "credential": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "maxLifetime": {
-          "$ref": "#/$defs/duration"
+          "$ref": "#/$defs/duration",
+          "description": "The longest validity window a credential may have on a single-use call. The upper limit of 12 hours is the replay window, so every credential a guard accepts is also remembered.",
+          "examples": [
+            "10m"
+          ]
         },
         "maxPresentationLifetime": {
-          "$ref": "#/$defs/duration"
+          "$ref": "#/$defs/duration",
+          "description": "The longest validity window for a credential checked as a published document, such as an A2A Agent Card, which is not marked as used.",
+          "examples": [
+            "7d"
+          ]
         },
         "clockSkew": {
-          "$ref": "#/$defs/duration"
+          "$ref": "#/$defs/duration",
+          "description": "How much clock drift is allowed when reading validity windows.",
+          "examples": [
+            "1m"
+          ]
         },
         "requirePostQuantum": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Every credential, and every grant in its delegation chain, must carry the ML-DSA-44 post-quantum proof as well as the Ed25519 one.",
+          "examples": [
+            true
+          ]
+        },
+        "requireSuites": {
+          "description": "The cryptosuites that every credential, and every grant in its delegation chain, must carry a proof for. A credential or grant without one of them is refused. Not set: no such rule.",
+          "type": "array",
+          "maxItems": 3,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "eddsa-jcs-2022",
+              "mldsa44-jcs-2024",
+              "slhdsa128-jcs-2024"
+            ]
+          },
+          "examples": [
+            [
+              "eddsa-jcs-2022",
+              "mldsa44-jcs-2024"
+            ]
+          ]
         },
         "maxBytes": {
           "type": "integer",
           "minimum": 1024,
-          "maximum": 4194304
+          "maximum": 4194304,
+          "description": "The largest credential read, in bytes of JSON text. A larger one is refused before it is parsed.",
+          "examples": [
+            65536
+          ]
         }
-      }
+      },
+      "description": "What a credential may look like: how long it may last, how much clock drift is allowed, its size, and whether it must carry the post-quantum proof."
     },
     "checks": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "revocation": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Check the revocation status (credentialStatus) of the credential and of every grant in its chain.",
+          "examples": [
+            false
+          ]
         },
         "chain": {
           "enum": [
             "auto",
             "required",
             "optional"
+          ],
+          "description": "When a delegation chain is needed. auto: needed when trust.roots is not empty. required: always needed, so trust.roots must be set. optional: never needed, but with roots set a credential without a chain is accepted only from a root.",
+          "examples": [
+            "required"
           ]
         },
         "requireResource": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Refuse a credential whose intent.resource is empty or \"unspecified\", in signers and in vouch.verify with a policy. Guards always compare the resource exactly, so this setting cannot loosen a guard.",
+          "examples": [
+            false
+          ]
         }
-      }
+      },
+      "description": "Which checks run on every credential: revocation status, delegation chains, and whether a resource must be named."
     },
     "rules": {
       "type": "array",
@@ -139,6 +239,10 @@
               {
                 "$ref": "#/$defs/did"
               }
+            ],
+            "description": "The DID this block is for, or \"*\" for any issuer the trust section accepted.",
+            "examples": [
+              "did:web:agents.acme.com:nightly"
             ]
           },
           "allow": {
@@ -154,56 +258,91 @@
               "properties": {
                 "id": {
                   "type": "string",
-                  "maxLength": 256
+                  "maxLength": 256,
+                  "description": "A label for this entry, shown in logs and in Decision.rule_id. Left out, it becomes the DID and the entry's position.",
+                  "examples": [
+                    "charge-invoices"
+                  ]
                 },
                 "action": {
-                  "$ref": "#/$defs/name"
+                  "$ref": "#/$defs/name",
+                  "description": "The action the call must name in intent.action, matched exactly. \"*\" matches any action.",
+                  "examples": [
+                    "charge"
+                  ]
                 },
                 "target": {
-                  "$ref": "#/$defs/name"
+                  "$ref": "#/$defs/name",
+                  "description": "The service the call must name in intent.target, matched exactly. \"*\" matches any. Left out, it is the top-level target.",
+                  "examples": [
+                    "billing-api"
+                  ]
                 },
                 "resource": {
                   "type": "string",
                   "minLength": 1,
-                  "maxLength": 4096
+                  "maxLength": 4096,
+                  "description": "The resources this entry covers, as a path pattern. Segments are split on \"/\". \"*\" matches one segment and \"**\" matches any number. Everything else is literal and case-sensitive. At most 64 segments.",
+                  "examples": [
+                    "invoices/**"
+                  ]
                 },
                 "tier": {
-                  "$ref": "#/$defs/tier"
+                  "$ref": "#/$defs/tier",
+                  "description": "How much a call this entry allows matters: routine, sensitive or critical. The tier picks the freshness settings the call must meet. Left out, it is freshness.defaultTier.",
+                  "examples": [
+                    "sensitive"
+                  ]
                 }
               }
-            }
+            },
+            "description": "The calls this DID may make. Each entry names an action and a resource, and optionally a target, an id and a tier."
           }
         }
-      }
+      },
+      "description": "What each caller may do: a list of blocks, each naming a DID (or \"*\" for any trusted issuer) and the calls it may make. Any matching entry allows the call; nothing else does."
     },
     "freshness": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "defaultTier": {
-          "$ref": "#/$defs/tier"
+          "$ref": "#/$defs/tier",
+          "description": "The tier for a call whose rule entry names none.",
+          "examples": [
+            "sensitive"
+          ]
         },
         "authorityEpochMaxStep": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 1000000
+          "maximum": 1000000,
+          "description": "How far one authority state may move the authority epoch forward in a single step.",
+          "examples": [
+            5
+          ]
         },
         "tiers": {
           "type": "object",
           "additionalProperties": false,
           "properties": {
             "routine": {
-              "$ref": "#/$defs/tierSettings"
+              "$ref": "#/$defs/tierSettings",
+              "description": "Settings for routine calls: everyday actions with little at stake."
             },
             "sensitive": {
-              "$ref": "#/$defs/tierSettings"
+              "$ref": "#/$defs/tierSettings",
+              "description": "Settings for sensitive calls: actions that are hard to undo."
             },
             "critical": {
-              "$ref": "#/$defs/tierSettings"
+              "$ref": "#/$defs/tierSettings",
+              "description": "Settings for critical calls: actions with the most at stake."
             }
-          }
+          },
+          "description": "The settings for each tier: routine, sensitive and critical. A tier left out takes all its defaults, and a key left out of a tier takes its default."
         }
-      }
+      },
+      "description": "How live a caller's trust must be, per consequence tier: how old a status list may be, whether a live session is needed, and how fresh the authority behind a credential must be."
     },
     "network": {
       "type": "object",
@@ -211,10 +350,18 @@
       "properties": {
         "replayStore": {
           "type": "string",
-          "pattern": "^(memory|(redis|rediss|unix)://.+)$"
+          "pattern": "^(memory|(redis|rediss|unix)://.+)$",
+          "description": "Where used credentials are remembered, so each one works once: \"memory\" for one process, or a redis://, rediss:// or unix:// URL to share it between processes. The VOUCH_REPLAY_STORE environment variable overrides it.",
+          "examples": [
+            "redis://localhost:6379/0"
+          ]
         },
         "didResolution": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Fetch did:web documents to find keys. Set it to false and only did:key issuers and keys pinned in trust.keys are checked.",
+          "examples": [
+            false
+          ]
         },
         "fetchHosts": {
           "type": "array",
@@ -222,10 +369,21 @@
             "$ref": "#/$defs/host"
           },
           "uniqueItems": true,
-          "maxItems": 1000
+          "maxItems": 1000,
+          "description": "When not empty, DID documents and status lists are fetched only from these hosts. The fetch rules always apply too: https only, public addresses only, no redirects, size limits.",
+          "examples": [
+            [
+              "agents.acme.com",
+              "status.acme.com"
+            ]
+          ]
         },
         "fetchBudget": {
-          "$ref": "#/$defs/duration"
+          "$ref": "#/$defs/duration",
+          "description": "The most time one check may spend fetching DID documents and status lists, all fetches together.",
+          "examples": [
+            "10s"
+          ]
         },
         "allowedHosts": {
           "type": "array",
@@ -233,7 +391,13 @@
             "$ref": "#/$defs/host"
           },
           "uniqueItems": true,
-          "maxItems": 1000
+          "maxItems": 1000,
+          "description": "The Host header names a server answers to (the validator, the sidecar, the MCP signer over HTTP). Empty means: on a loopback address only loopback names, elsewhere any name.",
+          "examples": [
+            [
+              "signer.internal.acme.com"
+            ]
+          ]
         },
         "allowedOrigins": {
           "type": "array",
@@ -242,17 +406,31 @@
             "pattern": "^(https?://[A-Za-z0-9.-]+(:[0-9]{1,5})?|chrome-extension://[a-p]{32}|moz-extension://[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$"
           },
           "uniqueItems": true,
-          "maxItems": 1000
+          "maxItems": 1000,
+          "description": "The browser origins allowed to call the sidecar, such as a web app or a browser extension.",
+          "examples": [
+            [
+              "https://app.acme.com"
+            ]
+          ]
         },
         "workers": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 256
+          "maximum": 256,
+          "description": "How many threads a guard checks credentials on.",
+          "examples": [
+            16
+          ]
         },
         "maxPending": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 65536
+          "maximum": 65536,
+          "description": "How many checks may be running or waiting at once. Past that, a call is refused as busy.",
+          "examples": [
+            256
+          ]
         },
         "maxPendingPerHost": {
           "type": [
@@ -260,9 +438,14 @@
             "null"
           ],
           "minimum": 1,
-          "maximum": 65536
+          "maximum": 65536,
+          "description": "How many checks for issuers on one did:web host may be running or waiting at once. null means half of network.workers, at least 1.",
+          "examples": [
+            2
+          ]
         }
-      }
+      },
+      "description": "Where used credentials are remembered, what may be fetched over the network, which host names and browser origins a server answers, and how many checks run at once."
     },
     "heartbeat": {
       "type": "object",
@@ -274,12 +457,22 @@
             "$ref": "#/$defs/did"
           },
           "uniqueItems": true,
-          "maxItems": 16
+          "maxItems": 16,
+          "description": "The DIDs of validators whose SessionVouchers a guard accepts. Their keys come from trust.keys when pinned there, otherwise from the DID.",
+          "examples": [
+            [
+              "did:web:validator.acme.com"
+            ]
+          ]
         },
         "quorum": {
           "type": "integer",
           "minimum": 1,
-          "maximum": 16
+          "maximum": 16,
+          "description": "How many trusted validators must have signed a session voucher. At most the number of trusted validators.",
+          "examples": [
+            1
+          ]
         },
         "client": {
           "type": "object",
@@ -287,12 +480,21 @@
           "properties": {
             "validator": {
               "type": "string",
-              "pattern": "^https?://"
+              "pattern": "^https?://",
+              "description": "The validator's URL, which the agent sends heartbeats to.",
+              "examples": [
+                "https://validator.acme.com"
+              ]
             },
             "interval": {
-              "$ref": "#/$defs/duration"
+              "$ref": "#/$defs/duration",
+              "description": "How often the agent sends a heartbeat.",
+              "examples": [
+                "30s"
+              ]
             }
-          }
+          },
+          "description": "The agent side: where the agent sends its heartbeats and how often."
         },
         "validator": {
           "type": "object",
@@ -304,24 +506,50 @@
                 "$ref": "#/$defs/did"
               },
               "uniqueItems": true,
-              "maxItems": 100000
+              "maxItems": 100000,
+              "description": "The agent DIDs this validator accepts heartbeats from.",
+              "examples": [
+                [
+                  "did:web:agents.acme.com:nightly"
+                ]
+              ]
             },
             "acceptAnyDidKey": {
-              "type": "boolean"
+              "type": "boolean",
+              "description": "Accept heartbeats from any did:key agent, without listing it in agents. For tests and open validators.",
+              "examples": [
+                true
+              ]
             },
             "interval": {
-              "$ref": "#/$defs/duration"
+              "$ref": "#/$defs/duration",
+              "description": "How often agents are expected to send a heartbeat.",
+              "examples": [
+                "30s"
+              ]
             },
             "maxMissed": {
               "type": "integer",
               "minimum": 0,
-              "maximum": 1000
+              "maximum": 1000,
+              "description": "How many heartbeats in a row an agent may miss before its session ends.",
+              "examples": [
+                3
+              ]
             },
             "voucherValidity": {
-              "$ref": "#/$defs/duration"
+              "$ref": "#/$defs/duration",
+              "description": "How long a SessionVoucher the validator issues lasts. At least one interval.",
+              "examples": [
+                "5m"
+              ]
             },
             "requireAudience": {
-              "type": "boolean"
+              "type": "boolean",
+              "description": "Heartbeats must name this validator as their audience, so a heartbeat sent to one validator cannot be replayed to another.",
+              "examples": [
+                false
+              ]
             },
             "quorumMembers": {
               "type": "array",
@@ -337,20 +565,39 @@
                   "minItems": 2,
                   "maxItems": 16
                 }
+              ],
+              "description": "The other validators in a quorum with this one: none, or 2 to 16 DIDs.",
+              "examples": [
+                [
+                  "did:web:v1.acme.com",
+                  "did:web:v2.acme.com"
+                ]
               ]
             },
             "initialTrust": {
               "type": "number",
               "minimum": 0,
-              "maximum": 1
+              "maximum": 1,
+              "description": "The trust score a new session starts with, from 0 to 1.",
+              "examples": [
+                0.8
+              ]
             },
             "decayLambda": {
               "type": "number",
               "exclusiveMinimum": 0,
-              "maximum": 10
+              "maximum": 10,
+              "description": "How fast trust decays between heartbeats. A larger number decays faster.",
+              "examples": [
+                0.05
+              ]
             },
             "maxTtl": {
-              "$ref": "#/$defs/duration"
+              "$ref": "#/$defs/duration",
+              "description": "The longest a session may live before the agent must start a new one.",
+              "examples": [
+                "8h"
+              ]
             },
             "scope": {
               "type": "array",
@@ -358,45 +605,112 @@
                 "$ref": "#/$defs/name"
               },
               "minItems": 1,
-              "maxItems": 64
+              "maxItems": 64,
+              "description": "The scopes a SessionVoucher from this validator covers.",
+              "examples": [
+                [
+                  "agent_actions",
+                  "payments"
+                ]
+              ]
             },
             "maxRequestAge": {
-              "$ref": "#/$defs/duration"
+              "$ref": "#/$defs/duration",
+              "description": "The oldest heartbeat request accepted, by the time it was signed.",
+              "examples": [
+                "1m"
+              ]
             },
             "requireActionLeafHashes": {
-              "type": "boolean"
+              "type": "boolean",
+              "description": "Heartbeats must carry the hashes of the actions the agent took since the last one, so the validator can check them later.",
+              "examples": [
+                false
+              ]
             }
-          }
+          },
+          "description": "The validator side, read by vouch validator: which agents it serves and how it scores them."
         }
-      }
+      },
+      "description": "Live sessions: which validators' SessionVouchers count, how an agent reaches its validator, and how a validator decides."
     },
     "signing": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "defaultValidity": {
-          "$ref": "#/$defs/duration"
+          "$ref": "#/$defs/duration",
+          "description": "How long a credential lasts when the caller does not ask for a lifetime. At most signing.maxValidity.",
+          "examples": [
+            "2m"
+          ]
         },
         "maxValidity": {
-          "$ref": "#/$defs/duration"
+          "$ref": "#/$defs/duration",
+          "description": "The longest lifetime a caller may ask for.",
+          "examples": [
+            "30m"
+          ]
         },
         "hybrid": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Sign with both proofs, Ed25519 and ML-DSA-44, so the credential is post-quantum too.",
+          "examples": [
+            true
+          ]
         },
         "consent": {
           "enum": [
             "never",
             "first-use",
             "always"
+          ],
+          "description": "Ask the person at the keyboard before signing: never, the first time an origin asks (first-use), or every time (always). Needs a desktop session.",
+          "examples": [
+            "first-use"
           ]
         },
         "allowAnyAction": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Sign any intent without asking the rules. For local development only.",
+          "examples": [
+            true
+          ]
         },
         "allowGrants": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Let the signer issue grants: credentials whose intent names a delegatee, which hand this agent's authority to someone else.",
+          "examples": [
+            true
+          ]
         }
-      }
+      },
+      "description": "What the signers (the sidecar and the MCP signer server) will sign, and for how long."
+    },
+    "robotics": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "maxInputBytes": {
+          "type": "integer",
+          "minimum": 1048576,
+          "maximum": 1073741824,
+          "description": "The largest log or history, in bytes, that one robotics log check or fork check reads. The default is 64 MiB.",
+          "examples": [
+            67108864
+          ]
+        },
+        "maxItems": {
+          "type": "integer",
+          "minimum": 10000,
+          "maximum": 50000000,
+          "description": "The most items one list may hold in a robotics log check or fork check. The default is 1,000,000.",
+          "examples": [
+            1000000
+          ]
+        }
+      },
+      "description": "Limits for the robotics log checks and the fork check: how much one call may read. A longer log is checked in segments, whose memory does not grow with the log."
     }
   },
   "$defs": {
@@ -404,75 +718,113 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 256,
-      "pattern": "^[^\\u0000-\\u001f\\u007f]+$"
+      "pattern": "^[^\\u0000-\\u001f\\u007f]+$",
+      "description": "A short name: 1 to 256 characters, no control characters."
     },
     "did": {
       "type": "string",
       "maxLength": 2048,
-      "pattern": "^did:[a-z0-9]+:[^\\s]+$"
+      "pattern": "^did:[a-z0-9]+:[^\\s]+$",
+      "description": "A DID: a string that starts with did:, a method name and an identifier, at most 2,048 characters, no whitespace."
     },
     "root": {
       "type": "string",
       "maxLength": 2048,
-      "pattern": "^(did:[a-z0-9]+:[^\\s]+|[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+)$"
+      "pattern": "^(did:[a-z0-9]+:[^\\s]+|[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+)$",
+      "description": "A DID, or a bare domain name, which means that domain's did:web (acme.com means did:web:acme.com)."
     },
     "host": {
       "type": "string",
       "maxLength": 253,
-      "pattern": "^[A-Za-z0-9.-]+(:[0-9]{1,5})?$"
+      "pattern": "^[A-Za-z0-9.-]+(:[0-9]{1,5})?$",
+      "description": "A host name, optionally with a port, such as api.acme.com or localhost:8443."
     },
     "multikey": {
       "type": "string",
       "minLength": 2,
       "maxLength": 4096,
-      "pattern": "^z[1-9A-HJ-NP-Za-km-z]+$"
+      "pattern": "^z[1-9A-HJ-NP-Za-km-z]+$",
+      "description": "A public key in Multikey form: a z followed by base58btc text. Ed25519 keys start with z6Mk."
+    },
+    "slhdsa128Multikey": {
+      "description": "An SLH-DSA-SHA2-128s public key as a Multikey: base64url with no padding.",
+      "type": "string",
+      "pattern": "^u[A-Za-z0-9_-]{46}$"
     },
     "duration": {
       "type": "string",
-      "pattern": "^(0|[1-9][0-9]{0,8})(s|m|h|d)$"
+      "pattern": "^(0|[1-9][0-9]{0,8})(s|m|h|d)$",
+      "description": "A length of time: digits and one unit, s, m, h or d, such as \"90s\", \"5m\", \"1h\" or \"30d\". Bare numbers are refused."
     },
     "tier": {
       "enum": [
         "routine",
         "sensitive",
         "critical"
-      ]
+      ],
+      "description": "A consequence tier: routine, sensitive or critical."
     },
     "tierSettings": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "statusMaxAge": {
-          "$ref": "#/$defs/duration"
+          "$ref": "#/$defs/duration",
+          "description": "The oldest status list accepted when checking revocation for a call in this tier.",
+          "examples": [
+            "12h"
+          ]
         },
         "requireSession": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "A call in this tier must come with a valid SessionVoucher, which shows the caller has a live session with a trusted validator.",
+          "examples": [
+            true
+          ]
         },
         "trustThreshold": {
           "type": "number",
           "minimum": 0,
-          "maximum": 1
+          "maximum": 1,
+          "description": "The lowest trust score, from the session voucher after decay, a call in this tier accepts. From 0 to 1.",
+          "examples": [
+            0.8
+          ]
         },
         "authority": {
           "type": "object",
           "additionalProperties": false,
           "properties": {
             "enforceEpoch": {
-              "type": "boolean"
+              "type": "boolean",
+              "description": "The credential's authority epoch must be the current one, so authority withdrawn by a newer epoch is refused.",
+              "examples": [
+                true
+              ]
             },
             "requireLiveCosign": {
-              "type": "boolean"
+              "type": "boolean",
+              "description": "The authority state must carry a live co-signature. A stored one is not enough.",
+              "examples": [
+                true
+              ]
             }
-          }
+          },
+          "description": "How fresh the authority behind a credential must be. Takes effect only where the service has an authority source."
         },
         "intentSealMaxAge": {
           "type": [
             "string",
             "null"
           ],
-          "pattern": "^(0|[1-9][0-9]{0,8})(s|m|h|d)$"
+          "pattern": "^(0|[1-9][0-9]{0,8})(s|m|h|d)$",
+          "description": "How old the intent seal may be: the agent must re-confirm its intent within this time before acting. null means no seal is needed.",
+          "examples": [
+            "2m"
+          ]
         }
-      }
+      },
+      "description": "The freshness settings for one tier."
     }
   }
 }

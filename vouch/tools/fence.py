@@ -6,9 +6,12 @@ operating system has to keep, because the agent runs code as the same user.
 
 ``run_fenced`` keeps it on Linux by starting the agent inside a Landlock
 ruleset. Landlock is a kernel security module that a process applies to itself,
-with no administrator rights. Once applied, the kernel refuses every file access
-outside the listed paths, for the agent and for every process it starts, for as
-long as they live.
+with no administrator rights. Once applied, the kernel refuses opening,
+creating, writing, renaming and removing files outside the listed paths, for
+the agent and for every process it starts, for as long as they live. A small
+system call filter refuses more of what Landlock does not check (see
+``_syscall_filter``), and on Linux 6.12 and newer the fence also keeps signals
+and abstract Unix sockets inside it.
 
     from vouch.tools.fence import FencePolicy, run_fenced
 
@@ -29,20 +32,24 @@ expose it is refused before anything runs. Secret-bearing ``VOUCH_*``
 environment variables are removed from the agent's environment, and file
 descriptors the launcher inherited are closed before the agent starts.
 
-Scope: file access. The launcher refuses to start the agent when the kernel
+Scope: file access, and local services (Unix sockets) unless the caller
+allows them. The network stays open. The launcher refuses to start the agent when the kernel
 cannot enforce the fence, unless the caller passes ``allow_unfenced=True``.
 """
 
 from __future__ import annotations
 
 import ctypes
+import errno
 import hashlib
 import json
 import logging
 import os
 import platform
+import re
 import shutil
 import signal
+import socket
 import stat
 import struct
 import subprocess
@@ -149,6 +156,16 @@ _SYSTEM_READ_ONLY = (
     "/etc/hosts",
     "/etc/nsswitch.conf",
     "/etc/localtime",
+    # Who the user is, and which system this is: `whoami`, `ssh`, `id` and
+    # Python's venv read these. They hold no secrets (passwords are in
+    # /etc/shadow, which stays out).
+    "/etc/passwd",
+    "/etc/group",
+    "/etc/os-release",
+    "/etc/debian_version",
+    # File types by name: Python's mimetypes, which venv's ensurepip and
+    # many web tools load.
+    "/etc/mime.types",
     "/dev/zero",
     "/dev/random",
     "/dev/urandom",
@@ -191,8 +208,17 @@ _GENERIC_SYSCALL_MACHINES = frozenset(
 )
 _LANDLOCK_CREATE_RULESET_VERSION = 1
 _LANDLOCK_RULE_PATH_BENEATH = 1
+# Landlock ABI 6: keep the agent from signalling processes outside its
+# Landlock domain and from reaching abstract Unix sockets outside it.
+_LANDLOCK_SCOPE_ABSTRACT_UNIX_SOCKET = 1 << 0
+_LANDLOCK_SCOPE_SIGNAL = 1 << 1
+_LANDLOCK_SCOPE_ABI = 6
 _PR_SET_NO_NEW_PRIVS = 38
 _PR_SET_PDEATHSIG = 1
+_PR_SET_CHILD_SUBREAPER = 36
+_PR_GET_CHILD_SUBREAPER = 37
+_PR_SET_SECCOMP = 22
+_SECCOMP_MODE_FILTER = 2
 
 _libc_handle: Optional[ctypes.CDLL] = None
 
@@ -229,6 +255,12 @@ class FencePolicy:
         drop_env: Extra environment variable names to remove from the agent's
             environment.
         system_paths: Grant read and execute on the system runtime folders.
+        allow_local_services: Leave the agent able to reach local services
+            over Unix sockets (the session bus, an SSH or GPG agent, Docker),
+            and keep ``SSH_AUTH_SOCK``, ``DBUS_SESSION_BUS_ADDRESS`` and
+            ``GPG_AGENT_INFO`` in its environment. Off by default: a local
+            service such as ``systemd --user`` can run commands outside the
+            fence on the agent's behalf.
     """
 
     workspace: str = "."
@@ -238,6 +270,7 @@ class FencePolicy:
     protect: Tuple[str, ...] = ()
     drop_env: Tuple[str, ...] = ()
     system_paths: bool = True
+    allow_local_services: bool = False
 
 
 @dataclass(frozen=True)
@@ -375,9 +408,17 @@ def _grant_access(kind: str, is_dir: bool, abi: int) -> int:
     return access
 
 
-def _build_ruleset(prepared: Sequence[_Prepared], abi: int) -> int:
+def _ruleset_attr(abi: int, scoped: int) -> bytes:
+    """The ruleset attribute: the file-system rights it handles and, from
+    Landlock ABI 6, the scopes it closes (``scoped`` is 0 otherwise)."""
+    if scoped:
+        return struct.pack("=QQQ", _handled_access(abi), 0, scoped)
+    return struct.pack("=Q", _handled_access(abi))
+
+
+def _build_ruleset(prepared: Sequence[_Prepared], abi: int, scoped: int = 0) -> int:
     """Create a Landlock ruleset holding every grant and return its handle."""
-    attr = struct.pack("=Q", _handled_access(abi))
+    attr = _ruleset_attr(abi, scoped)
     attr_buf = ctypes.create_string_buffer(attr, len(attr))
     try:
         ruleset_fd = _syscall(
@@ -427,6 +468,387 @@ def _restrict_self(ruleset_fd: int) -> None:
         code = ctypes.get_errno()
         raise OSError(code, os.strerror(code))
     _syscall(_SYS_LANDLOCK_RESTRICT_SELF, ctypes.c_int(ruleset_fd), ctypes.c_uint(0))
+
+
+# --------------------------------------------------------------------------
+# System call filter
+# --------------------------------------------------------------------------
+
+# Classic BPF, as seccomp runs it.
+_BPF_LD_W_ABS = 0x20
+_BPF_JEQ_K = 0x15
+_BPF_JGE_K = 0x35
+_BPF_AND_K = 0x54
+_BPF_RET_K = 0x06
+_SECCOMP_RET_ALLOW = 0x7FFF0000
+_SECCOMP_RET_ERRNO = 0x00050000
+_X32_SYSCALL_BIT = 0x40000000
+_AF_UNIX = 1
+_SOCK_STREAM = 1
+_SOCK_SEQPACKET = 5
+_F_SETFL = 4
+_F_SETOWN = 8
+_F_SETSIG = 10
+_F_SETOWN_EX = 15
+_O_ASYNC = 0o20000
+_FIOASYNC = 0x5452
+_FIOSETOWN = 0x8901
+_SIOCSPGRP = 0x8902
+_PRIO_PROCESS = 0
+_IOPRIO_WHO_PROCESS = 1
+
+# File controls that change a file through any descriptor, even one opened
+# only for reading, or that make or remove a btrfs or bcachefs subvolume
+# without the folder checks Landlock makes (x86-64 and 64-bit Arm).
+_FILE_IOCTLS = (
+    0x40086602,  # FS_IOC_SETFLAGS
+    0x40046602,  # FS_IOC32_SETFLAGS
+    0x401C5820,  # FS_IOC_FSSETXATTR
+    0x40087602,  # FS_IOC_SETVERSION
+    0x40047602,  # FS_IOC32_SETVERSION
+    0x40086604,  # EXT4_IOC_SETVERSION
+    0x40046604,  # EXT4_IOC32_SETVERSION
+    0x40806685,  # FS_IOC_ENABLE_VERITY
+    0x800C6613,  # FS_IOC_SET_ENCRYPTION_POLICY
+    0x50009401,  # BTRFS_IOC_SNAP_CREATE
+    0x50009417,  # BTRFS_IOC_SNAP_CREATE_V2
+    0x5000940E,  # BTRFS_IOC_SUBVOL_CREATE
+    0x50009418,  # BTRFS_IOC_SUBVOL_CREATE_V2
+    0x5000940F,  # BTRFS_IOC_SNAP_DESTROY
+    0x5000943F,  # BTRFS_IOC_SNAP_DESTROY_V2
+    0x4008941A,  # BTRFS_IOC_SUBVOL_SETFLAGS
+    0xC0C89425,  # BTRFS_IOC_SET_RECEIVED_SUBVOL
+    0xC0C09425,  # BTRFS_IOC_SET_RECEIVED_SUBVOL_32
+    0x4020BC10,  # BCH_IOCTL_SUBVOLUME_CREATE
+    0x4020BC11,  # BCH_IOCTL_SUBVOLUME_DESTROY
+    0x8008BC40,  # BCHFS_IOC_REINHERIT_ATTRS
+    0xC0506617,  # FS_IOC_ADD_ENCRYPTION_KEY
+    0xC0406618,  # FS_IOC_REMOVE_ENCRYPTION_KEY
+    0xC0406619,  # FS_IOC_REMOVE_ENCRYPTION_KEY_ALL_USERS
+)
+
+# (audit architecture, system call numbers) for the machines the filter is
+# written for.
+_FILTER_ARCH: Dict[str, Tuple[int, Dict[str, Any]]] = {
+    "x86_64": (
+        0xC000003E,
+        {
+            "ioctl": 16,
+            "fcntl": 72,
+            "socket": 41,
+            "socketpair": 53,
+            # Another process's limits, priority and scheduling.
+            "prlimit64": 302,
+            "setpriority": 141,
+            "ioprio_set": 251,
+            "sched_setparam": 142,
+            "sched_setscheduler": 144,
+            "sched_setaffinity": 203,
+            "sched_setattr": 314,
+            "io_uring_setup": 425,
+            # Signals and process handles, kept away from the launcher.
+            "kill": 62,
+            "tkill": 200,
+            "tgkill": 234,
+            "rt_sigqueueinfo": 129,
+            "rt_tgsigqueueinfo": 297,
+            "pidfd_open": 434,
+            "pidfd_send_signal": 424,
+            "file_setattr": 469,
+            # System V IPC, the kernel keyring and POSIX message queues.
+            "shared": (29, 30, 31, 64, 65, 66, 67, 68, 69, 70, 71, 220, 248, 249, 250)
+            + (240, 241, 242, 243, 244, 245),
+            # Changing a file's owner and extended attributes, which
+            # Landlock does not check.
+            "owner_xattr": (92, 93, 94, 260) + (188, 189, 190, 197, 198, 199, 463, 466),
+        },
+    ),
+    "aarch64": (
+        0xC00000B7,
+        {
+            "ioctl": 29,
+            "fcntl": 25,
+            "socket": 198,
+            "socketpair": 199,
+            # Another process's limits, priority and scheduling.
+            "prlimit64": 261,
+            "setpriority": 140,
+            "ioprio_set": 30,
+            "sched_setparam": 118,
+            "sched_setscheduler": 119,
+            "sched_setaffinity": 122,
+            "sched_setattr": 274,
+            "io_uring_setup": 425,
+            # Signals and process handles, kept away from the launcher.
+            "kill": 129,
+            "tkill": 130,
+            "tgkill": 131,
+            "rt_sigqueueinfo": 138,
+            "rt_tgsigqueueinfo": 240,
+            "pidfd_open": 434,
+            "pidfd_send_signal": 424,
+            "file_setattr": 469,
+            # System V IPC, the kernel keyring and POSIX message queues.
+            "shared": tuple(range(186, 198)) + (217, 218, 219) + tuple(range(180, 186)),
+            # Changing a file's owner and extended attributes, which
+            # Landlock does not check.
+            "owner_xattr": (54, 55, 5, 6, 7, 14, 15, 16, 463, 466),
+        },
+    ),
+}
+_FILTER_ARCH["amd64"] = _FILTER_ARCH["x86_64"]
+_FILTER_ARCH["arm64"] = _FILTER_ARCH["aarch64"]
+
+
+class _Filter:
+    """A small assembler for a seccomp program with forward jumps by label."""
+
+    def __init__(self) -> None:
+        self.code: List[Tuple[int, Any, Any, int]] = []
+        self.labels: Dict[str, int] = {}
+
+    def load(self, offset: int) -> None:
+        self.code.append((_BPF_LD_W_ABS, 0, 0, offset))
+
+    def load_arg(self, index: int) -> None:
+        # The low 32 bits of a 64-bit argument (little-endian machines).
+        self.load(16 + 8 * index)
+
+    def load_arg_high(self, index: int) -> None:
+        # The high 32 bits of a 64-bit argument (little-endian machines).
+        self.load(16 + 8 * index + 4)
+
+    def mask(self, value: int) -> None:
+        self.code.append((_BPF_AND_K, 0, 0, value))
+
+    def jeq(self, value: int, then: str, otherwise: Optional[str] = None) -> None:
+        self.code.append((_BPF_JEQ_K, then, otherwise, value))
+
+    def jge(self, value: int, then: str) -> None:
+        self.code.append((_BPF_JGE_K, then, None, value))
+
+    def ret(self, value: int) -> None:
+        self.code.append((_BPF_RET_K, 0, 0, value))
+
+    def label(self, name: str) -> None:
+        self.labels[name] = len(self.code)
+
+    def _offset(self, at: int, target: Any) -> int:
+        if target is None or target == 0:
+            return 0
+        return self.labels[target] - at - 1
+
+    def assemble(self) -> bytes:
+        out = []
+        for at, (op, jt, jf, k) in enumerate(self.code):
+            out.append(struct.pack("=HBBI", op, self._offset(at, jt), self._offset(at, jf), k))
+        return b"".join(out)
+
+
+def _syscall_filter(
+    local_services: bool = False,
+    launcher: Optional[Tuple[int, int]] = None,
+    supervisor: Optional[int] = None,
+) -> Optional[bytes]:
+    """The seccomp program for a fenced agent, or None when this machine is
+    not one the filter is written for.
+
+    Landlock checks opening, creating, writing, renaming and removing files.
+    This filter refuses more of what it does not check:
+
+    - system calls made for another architecture (so 32-bit programs do not
+      run);
+    - the file controls in ``_FILE_IOCTLS``: changing a file's flags,
+      version number, project id or encryption, or turning on fs-verity,
+      through any descriptor; adding or removing a file system encryption key
+      (fscrypt); making, snapshotting, removing or changing a btrfs or
+      bcachefs subvolume. ``file_setattr`` (Linux 6.17), which changes a
+      file's extended flags and project id by path, too;
+    - changing a file's owner (``chown`` in every form) and setting or
+      removing extended attributes (and so ACLs) in every form, and io_uring,
+      which can set extended attributes past this filter;
+    - System V shared memory, semaphores and message queues, POSIX message
+      queues (``mq_*``) and the kernel keyring (``add_key``,
+      ``request_key``, ``keyctl``): they are not files, Landlock does not see
+      them, and other processes of the user keep data and secrets there;
+    - unless ``local_services``: Unix sockets other than connected pairs
+      (``socket`` with ``AF_UNIX``, and ``socketpair`` other than an
+      ``AF_UNIX`` stream or sequenced pair), so the agent cannot ask a local
+      service such as ``systemd --user`` to act outside the fence.
+
+    - changing another process's resource limits (``prlimit64`` with a new
+      limit for a process other than 0), nice value and disk priority
+      (``setpriority``, ``ioprio_set`` for anything but process 0) and
+      scheduling (``sched_setparam``, ``sched_setscheduler``,
+      ``sched_setattr``, ``sched_setaffinity`` for anything but process 0).
+      Reading another process's limits passes. A limit of 0 open files on
+      the supervisor would blind its sweep; a CPU limit on the launcher would
+      end it before its checks;
+    - signal-driven I/O: turning it on (``F_SETFL`` with ``O_ASYNC``,
+      ``FIOASYNC``), choosing its signal (``F_SETSIG``) and choosing who gets
+      the signals (``F_SETOWN``, ``F_SETOWN_EX``, ``FIOSETOWN``,
+      ``SIOCSPGRP``). The kernel would send any signal the agent picks,
+      SIGKILL included, to any process it names.
+
+    With ``launcher`` (its process id and process group id) and
+    ``supervisor`` (the run's supervisor, in a process group of its own),
+    given when the agent does not run in a PID namespace of its own (from
+    there it cannot name either):
+    the agent cannot signal either (``kill``, ``tgkill``,
+    ``rt_sigqueueinfo``, ``rt_tgsigqueueinfo`` naming it, its process group,
+    or every process with -1), nor take a handle to it (``pidfd_open``);
+    ``tkill``, which names a single thread, and ``pidfd_send_signal`` are
+    refused outright. The supervisor stops whatever the agent leaves running
+    when it ends, so the agent must not stop it, or the launcher, first.
+
+    Changing a file's mode and times stays allowed, by path too: build tools,
+    git and archivers need it.
+    """
+    arch = _FILTER_ARCH.get(platform.machine())
+    if not sys.platform.startswith("linux") or arch is None:
+        return None
+    audit_arch, nr = arch
+    deny = _SECCOMP_RET_ERRNO | errno.EPERM
+    f = _Filter()
+    f.load(4)  # arch
+    f.jeq(audit_arch, "native", "deny")
+    f.label("native")
+    f.load(0)  # system call number
+    if audit_arch == 0xC000003E:
+        f.jge(_X32_SYSCALL_BIT, "deny")
+    f.jeq(nr["ioctl"], "ioctl")
+    f.jeq(nr["fcntl"], "fcntl")
+    f.jeq(nr["file_setattr"], "deny")
+    f.jeq(nr["prlimit64"], "prlimit")
+    f.jeq(nr["setpriority"], "setpriority")
+    f.jeq(nr["ioprio_set"], "ioprio")
+    for name in ("sched_setparam", "sched_setscheduler", "sched_setattr", "sched_setaffinity"):
+        f.jeq(nr[name], "self")
+    f.jeq(nr["io_uring_setup"], "deny")
+    for number in nr["shared"] + nr["owner_xattr"]:
+        f.jeq(number, "deny")
+    if launcher is not None:
+        f.jeq(nr["kill"], "kill")
+        for name in ("tgkill", "rt_sigqueueinfo", "rt_tgsigqueueinfo", "pidfd_open"):
+            f.jeq(nr[name], "launcher_pid")
+        # tkill names a thread, which could be one of the launcher's.
+        f.jeq(nr["tkill"], "deny")
+        f.jeq(nr["pidfd_send_signal"], "deny")
+    if not local_services:
+        f.jeq(nr["socket"], "socket")
+        f.jeq(nr["socketpair"], "socketpair")
+    f.ret(_SECCOMP_RET_ALLOW)
+
+    f.label("ioctl")
+    f.load_arg(1)
+    for cmd in _FILE_IOCTLS:
+        f.jeq(cmd, "deny")
+    f.jeq(_FIOASYNC, "deny")
+    f.jeq(_FIOSETOWN, "deny")
+    f.jeq(_SIOCSPGRP, "deny")
+    f.ret(_SECCOMP_RET_ALLOW)
+
+    # Signal-driven I/O: the kernel would signal whoever F_SETOWN names,
+    # with the signal F_SETSIG picks, the launcher included.
+    f.label("fcntl")
+    f.load_arg(1)
+    f.jeq(_F_SETOWN, "deny")
+    f.jeq(_F_SETOWN_EX, "deny")
+    f.jeq(_F_SETSIG, "deny")
+    f.jeq(_F_SETFL, "setfl")
+    f.ret(_SECCOMP_RET_ALLOW)
+    f.label("setfl")
+    f.load_arg(2)
+    f.mask(_O_ASYNC)
+    f.jeq(_O_ASYNC, "deny")
+    f.ret(_SECCOMP_RET_ALLOW)
+
+    if launcher is not None:
+        launcher_pid, launcher_pgid = launcher
+        # kill(pid, sig): not the launcher, its process group, or everyone.
+        f.label("kill")
+        f.load_arg(0)
+        f.jeq(0xFFFFFFFF, "deny")
+        f.jeq((-launcher_pgid) & 0xFFFFFFFF, "deny")
+        f.jeq((-launcher_pid) & 0xFFFFFFFF, "deny")
+        if supervisor is not None:
+            f.jeq((-supervisor) & 0xFFFFFFFF, "deny")
+            f.jeq(supervisor, "deny")
+        f.jeq(launcher_pid, "deny", "allow")
+        # The others name one process (or thread group) first.
+        f.label("launcher_pid")
+        f.load_arg(0)
+        if supervisor is not None:
+            f.jeq(supervisor, "deny")
+        f.jeq(launcher_pid, "deny", "allow")
+
+    if not local_services:
+        # socket(family, ...): anything but a Unix socket.
+        f.label("socket")
+        f.load_arg(0)
+        f.jeq(_AF_UNIX, "deny", "allow")
+        # socketpair(family, type, ...): a Unix stream or sequenced pair.
+        f.label("socketpair")
+        f.load_arg(0)
+        f.jeq(_AF_UNIX, "pair", "deny")
+        f.label("pair")
+        f.load_arg(1)
+        f.mask(0xF)
+        f.jeq(_SOCK_STREAM, "allow")
+        f.jeq(_SOCK_SEQPACKET, "allow", "deny")
+
+    # prlimit64(pid, resource, new_limit, old_limit): another process's
+    # limits may be read (new_limit NULL, all 64 bits), not set.
+    f.label("prlimit")
+    f.load_arg(0)
+    f.jeq(0, "allow")
+    f.load_arg(2)
+    f.jeq(0, "prlimit_high", "deny")
+    f.label("prlimit_high")
+    f.load_arg_high(2)
+    f.jeq(0, "allow", "deny")
+    # setpriority(which, who, ...) and ioprio_set(which, who, ...): one
+    # process, and that process is the caller (who 0).
+    f.label("setpriority")
+    f.load_arg(0)
+    f.jeq(_PRIO_PROCESS, "who", "deny")
+    f.label("ioprio")
+    f.load_arg(0)
+    f.jeq(_IOPRIO_WHO_PROCESS, "who", "deny")
+    f.label("who")
+    f.load_arg(1)
+    f.jeq(0, "allow", "deny")
+    # sched_*(pid, ...): the caller only (pid 0).
+    f.label("self")
+    f.load_arg(0)
+    f.jeq(0, "allow", "deny")
+
+    f.label("allow")
+    f.ret(_SECCOMP_RET_ALLOW)
+    f.label("deny")
+    f.ret(deny)
+    return f.assemble()
+
+
+def _apply_filter(program: bytes) -> None:
+    """Install a seccomp program on the calling process. There is no way back."""
+
+    class _SockFprog(ctypes.Structure):
+        _fields_ = [("len", ctypes.c_ushort), ("filter", ctypes.c_void_p)]
+
+    libc = _libc()
+    buf = ctypes.create_string_buffer(program, len(program))
+    prog = _SockFprog(len(program) // 8, ctypes.cast(buf, ctypes.c_void_p))
+    for option, arg in (
+        (_PR_SET_NO_NEW_PRIVS, ctypes.c_ulong(1)),
+        (_PR_SET_SECCOMP, ctypes.c_ulong(_SECCOMP_MODE_FILTER)),
+    ):
+        ctypes.set_errno(0)
+        extra = ctypes.byref(prog) if option == _PR_SET_SECCOMP else ctypes.c_ulong(0)
+        result = libc.prctl(ctypes.c_int(option), arg, extra, ctypes.c_ulong(0), ctypes.c_ulong(0))
+        if result != 0:
+            code = ctypes.get_errno()
+            raise OSError(code, os.strerror(code))
 
 
 # --------------------------------------------------------------------------
@@ -543,6 +965,11 @@ def _prepare(policy: FencePolicy, abi: int, temp_dir: Optional[str]) -> List[_Pr
     return prepared
 
 
+# Where the agent would find local services that act for the user outside the
+# fence. Removed from its environment unless the caller allows local services.
+_LOCAL_SERVICE_ENV = ("SSH_AUTH_SOCK", "DBUS_SESSION_BUS_ADDRESS", "GPG_AGENT_INFO")
+
+
 def _is_vouch_secret(name: str) -> bool:
     upper = name.upper()
     if upper in _SECRET_NAMES:
@@ -651,7 +1078,10 @@ def _make_plan(
     executable = _resolve_executable(argv[0], launch_cwd, environ.get("PATH"))
     if abi_used:
         _require_executable_inside(executable, prepared)
-    child_env, dropped = _child_environment(environ, policy.drop_env, temp_dir)
+    drop = tuple(policy.drop_env)
+    if not policy.allow_local_services:
+        drop += _LOCAL_SERVICE_ENV
+    child_env, dropped = _child_environment(environ, drop, temp_dir)
     plan = FencePlan(
         fenced=abi_used > 0,
         landlock_abi_kernel=abi_kernel,
@@ -702,34 +1132,51 @@ def _close_other_fds(keep: Set[int]) -> None:
 
 
 def _child(
-    error_read: int,
     error_fd: int,
+    close_fds: Sequence[int],
     ruleset_fd: Optional[int],
-    signal_mask: Optional[Set[Any]],
+    syscall_filter: Optional[bytes],
     parent_pid: int,
     workspace: str,
     executable: str,
     argv: Sequence[str],
     env: Mapping[str, str],
+    terminal: Optional[Tuple[int, Sequence[int], bool]],
 ) -> NoReturn:
-    """Become the agent: fence this process, then replace it with the command."""
+    """Become the agent: fence this process, then replace it with the command.
+
+    Runs in the supervisor's child. ``terminal`` is the pseudo-terminal the
+    launcher owns, with the standard streams it stands in for.
+    """
     try:
-        os.close(error_read)
-        if signal_mask is not None:
-            signal.pthread_sigmask(signal.SIG_SETMASK, signal_mask)
-        # A session of its own: the agent has no controlling terminal, so it
-        # cannot push keystrokes into the terminal the launcher was started from.
+        for fd in close_fds:
+            os.close(fd)
+        # A session of its own: the agent cannot push keystrokes into the
+        # terminal the launcher was started from. Given a pseudo-terminal, it
+        # makes that its controlling terminal instead.
         os.setsid()
+        if terminal is not None:
+            slave, streams, null_stdin = terminal
+            for fd in streams:
+                os.dup2(slave, fd)
+            if null_stdin:
+                null = os.open(os.devnull, os.O_RDONLY)
+                os.dup2(null, 0)
+                os.close(null)
+            if slave not in streams:
+                os.close(slave)
+            import fcntl
+            import termios
+
+            fcntl.ioctl(streams[0], termios.TIOCSCTTY, 0)
         if sys.platform.startswith("linux"):
             _end_with_parent(parent_pid)
-        keep = {0, 1, 2, error_fd}
-        if ruleset_fd is not None:
-            keep.add(ruleset_fd)
-        _close_other_fds(keep)
         os.chdir(workspace)
         if ruleset_fd is not None:
             _restrict_self(ruleset_fd)
             os.close(ruleset_fd)
+        if syscall_filter is not None:
+            _apply_filter(syscall_filter)
         os.execve(executable, list(argv), dict(env))
     except BaseException as exc:  # nothing may escape the child
         message = "%s: %s" % (type(exc).__name__, exc)
@@ -764,14 +1211,18 @@ def _forwarded_signals() -> Set[Any]:
     return {getattr(signal, name) for name in names if hasattr(signal, name)}
 
 
-def _supervise_signals(pid: int) -> Callable[[], None]:
-    """Pass stop requests on to the agent while the launcher waits for it.
+def _supervise_signals(pid: int, terminal: Optional["_Terminal"] = None) -> Callable[[], None]:
+    """Pass stop requests on to the supervisor, which passes them on to the
+    agent, while the launcher waits. With a launcher-owned terminal, a
+    window-size change is copied to it first.
 
     The agent runs in its own session, so a terminal's interrupt reaches only
     the launcher, which hands it on.
     """
 
     def forward(signum: int, _frame: Any) -> None:
+        if terminal is not None and signum == getattr(signal, "SIGWINCH", None):
+            terminal.resize()
         try:
             os.kill(pid, signum)
         except ProcessLookupError:
@@ -794,8 +1245,28 @@ def _spawn_and_wait(
     executable: str,
     argv: Sequence[str],
     env: Mapping[str, str],
+    syscall_filter: Any = None,
+    outcome: Optional[Dict[str, Any]] = None,
 ) -> int:
-    """Start the agent in a child process and return its exit code."""
+    """Start the agent and return its exit code.
+
+    The launcher starts a supervisor for the run, and the supervisor starts
+    the agent, in a PID namespace of its own where the machine allows one
+    (see ``_supervisor``). Without one, the supervisor is a child subreaper: a process the agent
+    leaves behind (detached, double-forked, in a session of its own) becomes
+    the supervisor's child when its parent ends. Once the agent has ended,
+    the supervisor stops and reaps those, and only those, and passes the
+    agent's wait status back over a pipe. So nothing the agent started
+    outlives the run, other runs and the launcher's own child processes are
+    left alone, and the launcher reaps only the supervisor.
+    ``outcome["leftovers"]`` says how many processes were stopped, and
+    ``outcome["supervisorLost"]`` is set when the supervisor ended before
+    reporting. ``syscall_filter`` is a seccomp program, or a function from
+    the supervisor's process id to one, that the agent installs last. When
+    standard input is the user's terminal and the launcher runs in its
+    foreground, the agent gets a pseudo-terminal the launcher owns instead
+    (see ``_Terminal``).
+    """
     if not hasattr(os, "fork"):
         return subprocess.call(list(argv), executable=executable, cwd=workspace, env=dict(env))
 
@@ -813,42 +1284,1001 @@ def _spawn_and_wait(
         signal_mask = signal.pthread_sigmask(signal.SIG_BLOCK, _forwarded_signals())
     parent_pid = os.getpid()
     error_read, error_write = os.pipe()
+    status_read, status_write = os.pipe()
+    terminal: Optional[_Terminal] = None
+    wanted = _Terminal.wanted()
+    if wanted:
+        try:
+            terminal = _Terminal(*wanted)
+        except OSError:
+            terminal = None
+    quiet = _ignore_io_signals()
     restore: Callable[[], None] = lambda: None  # noqa: E731
     try:
         try:
             pid = os.fork()
         except OSError as exc:
-            os.close(error_read)
-            os.close(error_write)
+            for fd in (error_read, error_write, status_read, status_write):
+                os.close(fd)
+            if terminal is not None:
+                terminal.close()
+            quiet()
             raise FenceStartError("could not start a process: %s" % exc.strerror)
         if pid == 0:
-            _child(
+            os.close(status_read)
+            _supervisor(
                 error_read,
                 error_write,
+                status_write,
                 ruleset_fd,
+                syscall_filter,
                 signal_mask,
                 parent_pid,
                 workspace,
                 executable,
                 argv,
                 env,
+                (terminal.slave, terminal.streams, terminal.null_stdin)
+                if terminal is not None
+                else None,
             )
         os.close(error_write)
+        os.close(status_write)
+        if terminal is not None:
+            terminal.start()
         if supervising:
-            restore = _supervise_signals(pid)
+            restore = _supervise_signals(pid, terminal)
     finally:
         if signal_mask is not None:
             signal.pthread_sigmask(signal.SIG_SETMASK, signal_mask)
+    lines: Dict[str, int] = {}
     try:
         with os.fdopen(error_read, "rb") as pipe:
             failure = pipe.read()
-        _, status = os.waitpid(pid, 0)
+        with os.fdopen(status_read, "rb") as pipe:
+            for line in pipe.read().decode("ascii", "replace").splitlines():
+                key, _, value = line.partition(" ")
+                try:
+                    lines[key] = int(value)
+                except ValueError:
+                    continue
+        _, supervisor_status = os.waitpid(pid, 0)
     finally:
         restore()
+        quiet()
+        if terminal is not None:
+            terminal.close()
+    if outcome is not None and "isolation" in lines:
+        outcome["isolation"] = "pid-namespace" if lines["isolation"] else "filter"
+    if "status" not in lines or lines.get("lost"):
+        # The supervisor ended before it reported: stop what is left of the
+        # agent's session, as far as it can still be found. In a PID
+        # namespace there is nothing to look for: its first process ends
+        # with the supervisor, and the kernel ends everything left in it.
+        if lines.get("agent") and not lines.get("isolation"):
+            for left in _in_session(lines["agent"]):
+                try:
+                    os.kill(left, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+        if outcome is not None:
+            outcome["supervisorLost"] = True
+        if failure and not lines.get("agent"):
+            raise FenceStartError(failure.decode("utf-8", "replace"))
+        if "status" in lines:
+            code = os.waitstatus_to_exitcode(lines["status"])
+            return 128 - code if code < 0 else code
+        code = os.waitstatus_to_exitcode(supervisor_status)
+        return 128 - code if code < 0 else (code or 128 + int(signal.SIGKILL))
+    if outcome is not None:
+        outcome["leftovers"] = lines.get("leftovers", 0)
     if failure:
         raise FenceStartError(failure.decode("utf-8", "replace"))
-    code = os.waitstatus_to_exitcode(status)
+    code = os.waitstatus_to_exitcode(lines["status"])
     return 128 - code if code < 0 else code
+
+
+class _LauncherGone(Exception):
+    """The launcher ended while the supervisor waited for the agent."""
+
+
+def _ignore_io_signals() -> Callable[[], None]:
+    """Ignore the signals file descriptors can be set to send (SIGIO, also
+    called SIGPOLL, and SIGURG) until the returned function is called. Only
+    the main thread can do this; elsewhere it does nothing."""
+    if threading.current_thread() is not threading.main_thread():
+        return lambda: None
+    previous: Dict[Any, Any] = {}
+    for name in ("SIGIO", "SIGURG"):
+        signum = getattr(signal, name, None)
+        if signum is not None:
+            previous[signum] = signal.signal(signum, signal.SIG_IGN)
+
+    def restore() -> None:
+        for signum, handler in previous.items():
+            signal.signal(signum, signal.SIG_DFL if handler is None else handler)
+
+    return restore
+
+
+def _proc_stat_fields(proc: int, name: str) -> Optional[List[bytes]]:
+    """The fields of /proc/<name>/stat after the command name, read through
+    the open /proc folder ``proc``; None when the process is gone."""
+    try:
+        fd = os.open("%s/stat" % name, os.O_RDONLY | os.O_CLOEXEC, dir_fd=proc)
+    except (FileNotFoundError, ProcessLookupError):
+        return None
+    try:
+        data = os.read(fd, 4096)
+    finally:
+        os.close(fd)
+    # The command name is in parentheses and may hold anything, so the
+    # fields are counted from the last closing parenthesis.
+    return data[data.rfind(b")") + 2 :].split()
+
+
+def _children(pid: int, proc: Optional[int] = None, running: bool = False) -> Set[int]:
+    """The processes whose parent is ``pid``, read from /proc (through the
+    open folder ``proc`` when given); with ``running``, only those that have
+    not already ended (zombies). A /proc that cannot be read raises."""
+    opened = proc is None
+    if proc is None:
+        proc = os.open("/proc", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        found: Set[int] = set()
+        for name in os.listdir(proc):
+            if not name.isdigit():
+                continue
+            fields = _proc_stat_fields(proc, name)
+            if fields is not None and len(fields) > 1 and fields[1] == str(pid).encode():
+                if not (running and fields[0] == b"Z"):
+                    found.add(int(name))
+        return found
+    finally:
+        if opened:
+            os.close(proc)
+
+
+def _in_session(sid: int) -> Set[int]:
+    """The processes in session ``sid``, read from /proc; empty when /proc
+    cannot be read."""
+    found: Set[int] = set()
+    try:
+        proc = os.open("/proc", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    except OSError:
+        return found
+    try:
+        for name in os.listdir(proc):
+            if not name.isdigit():
+                continue
+            try:
+                fields = _proc_stat_fields(proc, name)
+            except OSError:
+                continue
+            if fields is not None and len(fields) > 3 and fields[3] == str(sid).encode():
+                found.add(int(name))
+    except OSError:
+        pass
+    finally:
+        os.close(proc)
+    return found
+
+
+def _sweep(proc: int) -> int:
+    """Stop and reap every child of this process, and theirs as they become
+    its children, and return how many it stopped. Called by the supervisor,
+    a child subreaper whose only children are the agent's tree, with /proc
+    opened before the agent started. Anything it cannot read raises, so a
+    sweep that could not look is never reported as clean."""
+    me = os.getpid()
+    stopped: Set[int] = set()
+    for _ in range(100000):
+        left = _children(me, proc)
+        if not left:
+            break
+        running = _children(me, proc, running=True)
+        for pid in left:
+            try:
+                os.kill(pid, signal.SIGKILL)
+                if pid in running:
+                    stopped.add(pid)
+            except ProcessLookupError:
+                pass
+        for pid in left:
+            try:
+                os.waitpid(pid, 0)
+            except ChildProcessError:
+                pass
+    else:
+        raise OSError(errno.EAGAIN, "the agent's processes kept multiplying")
+    while True:
+        try:
+            pid, _ = os.waitpid(-1, os.WNOHANG)
+        except ChildProcessError:
+            break
+        if pid == 0:
+            break
+    return len(stopped)
+
+
+# Run the agent in a PID namespace of its own where the kernel lets an
+# ordinary user make one (with a user namespace that maps the user to
+# itself). Tests turn it off to check the other path.
+_USE_PID_NAMESPACE = True
+_CLONE_NEWUSER = 0x10000000
+_CLONE_NEWPID = 0x20000000
+
+
+def _enter_namespaces() -> None:
+    """Make a user namespace mapping this user to itself, and a PID
+    namespace whose first process is this process's next child."""
+    uid, gid = os.getuid(), os.getgid()
+    libc = _libc()
+    ctypes.set_errno(0)
+    if libc.unshare(ctypes.c_int(_CLONE_NEWUSER | _CLONE_NEWPID)) != 0:
+        code = ctypes.get_errno()
+        raise OSError(code, os.strerror(code))
+    for name, text in (
+        ("uid_map", "%d %d 1\n" % (uid, uid)),
+        ("setgroups", "deny"),
+        ("gid_map", "%d %d 1\n" % (gid, gid)),
+    ):
+        with open("/proc/self/" + name, "w") as handle:
+            handle.write(text)
+
+
+def _pid_namespace_works() -> bool:
+    """Whether this machine lets an ordinary user run a process in a PID
+    namespace of its own: tried in a throwaway child, because a half-made
+    namespace cannot be undone. Blocked by kernel.unprivileged_userns_clone
+    = 0, user.max_user_namespaces = 0, or Ubuntu's AppArmor restriction on
+    unprivileged user namespaces."""
+    if not _USE_PID_NAMESPACE or not sys.platform.startswith("linux"):
+        return False
+    try:
+        pid = os.fork()
+    except OSError:
+        return False
+    if pid == 0:
+        code = 1
+        try:
+            _enter_namespaces()
+            child = os.fork()
+            if child == 0:
+                os._exit(0 if os.getpid() == 1 else 1)
+            _, status = os.waitpid(child, 0)
+            code = 0 if os.waitstatus_to_exitcode(status) == 0 else 1
+        except BaseException:
+            code = 1
+        os._exit(code)
+    _, status = os.waitpid(pid, 0)
+    return os.waitstatus_to_exitcode(status) == 0
+
+
+def _namespace_init(status_write: int, start_agent: Callable[[], NoReturn]) -> NoReturn:
+    """The first process of the agent's PID namespace. It starts the agent,
+    passes stop requests on to it, reaps what is orphaned, and when the
+    agent ends stops everything else in the namespace, counts what it
+    stopped, and writes the agent's wait status. When this process ends,
+    the kernel ends whatever is left in the namespace."""
+    code = 1
+    try:
+        _libc().prctl(
+            ctypes.c_int(_PR_SET_PDEATHSIG),
+            ctypes.c_ulong(int(signal.SIGKILL)),
+            ctypes.c_ulong(0),
+            ctypes.c_ulong(0),
+            ctypes.c_ulong(0),
+        )
+        agent = [0]
+
+        def forward(signum: int, _frame: Any) -> None:
+            if agent[0]:
+                try:
+                    os.kill(agent[0], signum)
+                except ProcessLookupError:
+                    pass
+
+        for signum in _forwarded_signals():
+            signal.signal(signum, forward)
+        pid = os.fork()
+        if pid == 0:
+            for signum in _forwarded_signals():
+                signal.signal(signum, signal.SIG_DFL)
+            start_agent()
+        agent[0] = pid
+        status = 0
+        while True:
+            done, wait_status = os.waitpid(-1, 0)
+            if done == pid:
+                status = wait_status
+                break
+        agent[0] = 0
+        # Reap what has already ended: only what is still running counts.
+        while True:
+            try:
+                done, _ = os.waitpid(-1, os.WNOHANG)
+            except ChildProcessError:
+                break
+            if done == 0:
+                break
+        # Everything else in the namespace: the agent's leftovers.
+        try:
+            os.kill(-1, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        stopped = 0
+        while True:
+            try:
+                os.waitpid(-1, 0)
+            except ChildProcessError:
+                break
+            stopped += 1
+        os.write(status_write, b"status %d\nleftovers %d\n" % (status, stopped))
+        code = 0
+    finally:
+        os._exit(code)
+
+
+def _supervisor(
+    error_read: int,
+    error_write: int,
+    status_write: int,
+    ruleset_fd: Optional[int],
+    syscall_filter: Any,
+    signal_mask: Optional[Set[Any]],
+    launcher_pid: int,
+    workspace: str,
+    executable: str,
+    argv: Sequence[str],
+    env: Mapping[str, str],
+    terminal: Optional[Tuple[int, Sequence[int], bool]],
+) -> NoReturn:
+    """The launcher's child for one run.
+
+    Where the machine allows it, the agent runs in a PID namespace of its
+    own (``_namespace_init`` is its first process): from there the agent
+    cannot name the supervisor, the launcher or any other process outside,
+    and when the namespace's first process ends the kernel ends everything
+    left in it. Elsewhere the supervisor makes itself a child subreaper,
+    starts the agent as its own child, and when the agent ends stops and
+    reaps everything it left behind (only its own descendants), through a
+    /proc folder it opened before the agent started; a sweep that cannot
+    read /proc fails. Either way it writes the agent's wait status, how
+    many processes were stopped, and which isolation was used to
+    ``status_write``."""
+    code = EXIT_CANNOT_START
+    try:
+        os.close(error_read)
+        # A process group of its own, apart from the launcher's.
+        os.setpgid(0, 0)
+        keep = {0, 1, 2, error_write, status_write}
+        if ruleset_fd is not None:
+            keep.add(ruleset_fd)
+        if terminal is not None:
+            keep.add(terminal[0])
+        _close_other_fds(keep)
+        libc = _libc()
+        if sys.platform.startswith("linux"):
+            # If the launcher ends, stop the agent and sweep.
+            libc.prctl(
+                ctypes.c_int(_PR_SET_PDEATHSIG),
+                ctypes.c_ulong(int(signal.SIGUSR2)),
+                ctypes.c_ulong(0),
+                ctypes.c_ulong(0),
+                ctypes.c_ulong(0),
+            )
+            if os.getppid() != launcher_pid:
+                raise ProcessLookupError("the launcher exited before the command started")
+        namespace = _pid_namespace_works()
+        if namespace:
+            _enter_namespaces()
+        proc: Optional[int] = None
+        if not namespace:
+            proc = os.open("/proc", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+        if sys.platform.startswith("linux") and not namespace:
+            ctypes.set_errno(0)
+            if (
+                libc.prctl(
+                    ctypes.c_int(_PR_SET_CHILD_SUBREAPER),
+                    ctypes.c_ulong(1),
+                    ctypes.c_ulong(0),
+                    ctypes.c_ulong(0),
+                    ctypes.c_ulong(0),
+                )
+                != 0
+            ):
+                raise FenceStartError(
+                    "could not watch the agent's processes: %s" % os.strerror(ctypes.get_errno())
+                )
+        if callable(syscall_filter):
+            # In a PID namespace the agent cannot name the launcher or the
+            # supervisor, so the filter leaves out the rules that name them.
+            syscall_filter = syscall_filter(None if namespace else os.getpid())
+        agent = [0]
+
+        def forward(signum: int, _frame: Any) -> None:
+            if agent[0]:
+                try:
+                    os.kill(agent[0], signum)
+                except ProcessLookupError:
+                    pass
+
+        def gone(_signum: int, _frame: Any) -> None:
+            raise _LauncherGone()
+
+        for signum in _forwarded_signals():
+            signal.signal(signum, forward)
+        signal.signal(signal.SIGUSR2, gone)
+        for name in ("SIGIO", "SIGURG"):
+            if hasattr(signal, name):
+                signal.signal(getattr(signal, name), signal.SIG_IGN)
+        pid = os.fork()
+        if pid == 0:
+            for signum in list(_forwarded_signals()) + [signal.SIGUSR2]:
+                signal.signal(signum, signal.SIG_DFL)
+            for name in ("SIGIO", "SIGURG"):
+                if hasattr(signal, name):
+                    signal.signal(getattr(signal, name), signal.SIG_DFL)
+            if signal_mask is not None:
+                signal.pthread_sigmask(signal.SIG_SETMASK, signal_mask)
+            close = [status_write]
+            if proc is not None:
+                close.append(proc)
+
+            def start_agent() -> NoReturn:
+                _child(
+                    error_write,
+                    close,
+                    ruleset_fd,
+                    syscall_filter,
+                    os.getppid(),
+                    workspace,
+                    executable,
+                    argv,
+                    env,
+                    terminal,
+                )
+
+            if namespace:
+                _namespace_init(status_write, start_agent)
+            start_agent()
+        agent[0] = pid
+        os.close(error_write)
+        if terminal is not None:
+            os.close(terminal[0])
+        if ruleset_fd is not None:
+            os.close(ruleset_fd)
+        os.write(
+            status_write,
+            b"agent %d\nisolation %d\n" % (pid, 1 if namespace else 0),
+        )
+        if signal_mask is not None:
+            signal.pthread_sigmask(signal.SIG_SETMASK, signal_mask)
+        try:
+            _, status = os.waitpid(pid, 0)
+        except _LauncherGone:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            _, status = os.waitpid(pid, 0)
+        agent[0] = 0
+        if namespace:
+            # The namespace's first process wrote the agent's status; if it
+            # ended any other way, the run is reported as lost.
+            if os.waitstatus_to_exitcode(status) != 0:
+                os.write(status_write, b"lost 1\n")
+        else:
+            try:
+                leftovers = _sweep(proc) if proc is not None else 0
+            except OSError:
+                os.write(status_write, b"status %d\nlost 1\n" % status)
+            else:
+                os.write(status_write, b"status %d\nleftovers %d\n" % (status, leftovers))
+        code = 0
+    except BaseException as exc:  # nothing may escape the supervisor
+        try:
+            message = "%s: %s" % (type(exc).__name__, exc)
+            os.write(error_write, message.encode("utf-8", "replace")[:4096])
+        except OSError:
+            pass
+        try:
+            _sweep(os.open("/proc", os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC))
+        except BaseException:
+            pass
+    finally:
+        os._exit(code)
+
+
+# The escape filter's states (see _EscapeFilter).
+_GROUND, _ESC, _ESC_INTER, _CSI, _OSC, _OSC_ESC, _STR, _STR_ESC = range(8)
+
+
+class _EscapeFilter:
+    """Keeps, of what the agent writes to the user's terminal, only what
+    draws on the screen, and removes everything else. It reads the output
+    the way a terminal does (the DEC VT500 parser) and works on a stream, so
+    a sequence split across writes is read as one.
+
+    What passes:
+
+    * text (valid UTF-8; a byte that is not becomes U+FFFD, the
+      replacement character a UTF-8 terminal shows for it anyway), with
+      the control characters backspace, tab, line feed, carriage return
+      and bell;
+    * CSI sequences that set colours and styles (SGR, ``m``), move the
+      cursor (``A`` to ``H``, ``f``, ``d``, ``s``, ``u``), erase, insert or
+      delete (``J``, ``K``, ``L``, ``M``, ``P``, ``@``, ``X``), scroll
+      (``S``, ``T``) or set the scroll region (``r``), with numbers and
+      semicolons only;
+    * the private modes that show or hide the cursor (``?25``), switch to
+      the alternate screen (``?1049``) and turn on bracketed paste
+      (``?2004``);
+    * ``ESC 7`` and ``ESC 8`` (save and restore the cursor) and ``ESC M``
+      (scroll back one line), which ``less`` and other full-screen tools
+      use;
+    * OSC 8 hyperlinks to an ``http`` or ``https`` address made of the
+      characters an address may hold, or with no address (which ends a
+      link). ``file`` links are removed: some terminals hand the path to
+      the host's file opener.
+
+    Everything else is removed: every other OSC (the clipboard, titles,
+    colour queries and changes), DCS, APC, PM and SOS strings, every other
+    CSI and escape sequence (the device and window queries a terminal
+    answers by typing into its input among them), the other control
+    characters, and C1 controls (U+0080 to U+009F) in any form. ESC, CAN
+    and SUB end any sequence or string; ESC starts a new one. A sequence
+    longer than the limits below is removed whole.
+
+    At the end of the run (``flush``) it puts back what the agent left
+    switched: the alternate screen, bracketed paste, a hidden cursor, a
+    scroll region, colours and an open hyperlink."""
+
+    _CSI_LIMIT = 64
+    _OSC_LIMIT = 2304
+    _URI_LIMIT = 2048
+
+    # Valid UTF-8 apart from C1 controls, and the kept control characters.
+    _TEXT = re.compile(
+        rb"(?:[\x07-\x0a\x0d\x20-\x7e]|\xc2[\xa0-\xbf]|[\xc3-\xdf][\x80-\xbf]"
+        rb"|\xe0[\xa0-\xbf][\x80-\xbf]|[\xe1-\xec\xee\xef][\x80-\xbf]{2}"
+        rb"|\xed[\x80-\x9f][\x80-\xbf]|\xf0[\x90-\xbf][\x80-\xbf]{2}"
+        rb"|[\xf1-\xf3][\x80-\xbf]{3}|\xf4[\x80-\x8f][\x80-\xbf]{2})+"
+    )
+    _KEPT_CSI = re.compile(
+        rb"\x1b\[([0-9;]{0,64})([@A-HJ-MPSTXdfmrsu])|\x1b\[(\?(?:25|1049|2004))([hl])"
+    )
+    _NUMBERS = re.compile(rb"[0-9;]*")
+    _FINALS = frozenset(b"@ABCDEFGHJKLMPSTXdfmrsu")
+    _PRIVATE = (b"?25", b"?1049", b"?2004")
+    _CSI_BYTES = re.compile(rb"[\x20-\x3f]+")
+    _OSC_BYTES = re.compile(rb"[\x20-\x7e]+")
+    # Inside a string that is dropped, only these bytes can end it.
+    _SKIP = re.compile(rb"[^\x07\x18\x1a\x1b\xc2]+")
+    _HYPERLINK = re.compile(
+        rb"8;([A-Za-z0-9_.:=+-]{0,250});"
+        rb"((?:(?i:https?)://(?:[A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=-]|%[0-9A-Fa-f]{2})*)?)"
+    )
+    _C1 = {0x90: _STR, 0x98: _STR, 0x9B: _CSI, 0x9D: _OSC, 0x9E: _STR, 0x9F: _STR}
+
+    def __init__(self) -> None:
+        self.state = _GROUND
+        self.partial = b""  # an unfinished UTF-8 character
+        self.seq = bytearray()  # the CSI parameters or OSC text being read
+        self.bad = False  # the sequence being read is removed
+        self.modes: Dict[bytes, bool] = {}
+        self.styled = False
+        self.region = False
+        self.linked = False
+
+    def feed(self, data: bytes) -> bytes:
+        if self.partial:
+            data = self.partial + data
+            self.partial = b""
+        out = bytearray()
+        i = 0
+        n = len(data)
+        while i < n:
+            state = self.state
+            if state == _GROUND:
+                m = self._TEXT.match(data, i)
+                if m is not None:
+                    out += m.group()
+                    i = m.end()
+                    continue
+                m = self._KEPT_CSI.match(data, i)
+                if m is not None:
+                    if m.group(1) is not None:
+                        out += self._csi(m.group(1), m.group(2)[0])
+                    else:
+                        out += self._csi(m.group(3), m.group(4)[0])
+                    i = m.end()
+                    continue
+            elif state == _STR or (state == _OSC and self.bad):
+                m = self._SKIP.match(data, i)
+                if m is not None:
+                    i = m.end()
+                    continue
+            elif state == _OSC or state == _CSI:
+                m = (self._OSC_BYTES if state == _OSC else self._CSI_BYTES).match(data, i)
+                if m is not None:
+                    self._collect(m.group(), self._OSC_LIMIT if state == _OSC else self._CSI_LIMIT)
+                    i = m.end()
+                    continue
+            char, size = self._decode(data, i)
+            if not size:
+                self.partial = data[i:]
+                break
+            self._step(char, data[i : i + size], out)
+            i += size
+        return bytes(out)
+
+    def flush(self) -> bytes:
+        """Ends the stream: removes what is unfinished and puts back what
+        the agent left switched."""
+        self.partial = b""
+        self._reset()
+        out = bytearray()
+        if self.linked:
+            out += b"\x1b]8;;\x1b\\"
+        if self.modes.get(b"?1049"):
+            out += b"\x1b[?1049l"
+        if self.modes.get(b"?2004"):
+            out += b"\x1b[?2004l"
+        if self.modes.get(b"?25") is False:
+            out += b"\x1b[?25h"
+        if self.region:
+            out += b"\x1b7\x1b[r\x1b8"
+        if self.styled:
+            out += b"\x1b[m"
+        self.modes.clear()
+        self.styled = self.region = self.linked = False
+        return bytes(out)
+
+    def _reset(self) -> None:
+        self.state = _GROUND
+        self.seq.clear()
+        self.bad = False
+
+    def _collect(self, data: bytes, limit: int) -> None:
+        if self.bad:
+            return
+        if len(self.seq) + len(data) > limit:
+            self.bad = True
+            self.seq.clear()
+        else:
+            self.seq += data
+
+    @staticmethod
+    def _decode(data: bytes, i: int) -> Tuple[int, int]:
+        """(code point, length) of the UTF-8 character at ``i``; U+FFFD
+        for bytes that are not valid UTF-8; length 0 when the character is
+        unfinished at the end of ``data``."""
+        b = data[i]
+        if b < 0x80:
+            return b, 1
+        if 0xC2 <= b <= 0xDF:
+            need, low, high, code = 1, 0x80, 0xBF, b & 0x1F
+        elif b == 0xE0:
+            need, low, high, code = 2, 0xA0, 0xBF, 0
+        elif b == 0xED:
+            need, low, high, code = 2, 0x80, 0x9F, 0xD
+        elif 0xE1 <= b <= 0xEF:
+            need, low, high, code = 2, 0x80, 0xBF, b & 0x0F
+        elif b == 0xF0:
+            need, low, high, code = 3, 0x90, 0xBF, 0
+        elif 0xF1 <= b <= 0xF3:
+            need, low, high, code = 3, 0x80, 0xBF, b & 0x07
+        elif b == 0xF4:
+            need, low, high, code = 3, 0x80, 0x8F, 4
+        else:
+            return 0xFFFD, 1
+        for k in range(1, need + 1):
+            if i + k >= len(data):
+                return 0, 0
+            c = data[i + k]
+            if not low <= c <= high:
+                return 0xFFFD, k
+            code = (code << 6) | (c & 0x3F)
+            low, high = 0x80, 0xBF
+        return code, need + 1
+
+    def _step(self, c: int, raw: bytes, out: bytearray) -> None:
+        state = self.state
+        # In any state: CAN and SUB cancel, a C1 control ends what is being
+        # read and starts its own sequence (removed whole), ESC starts a new
+        # sequence or, in a string, may be the start of its terminator.
+        if c == 0x18 or c == 0x1A:
+            self._reset()
+            return
+        if 0x80 <= c <= 0x9F:
+            self._reset()
+            self.state = self._C1.get(c, _GROUND)
+            self.bad = True
+            return
+        if c == 0x1B:
+            if state == _OSC:
+                self.state = _OSC_ESC
+            elif state == _STR:
+                self.state = _STR_ESC
+            else:
+                self._reset()
+                self.state = _ESC
+            return
+        if state == _OSC_ESC or state == _STR_ESC:
+            if c == 0x5C:  # ESC \ ends the string
+                if state == _OSC_ESC:
+                    self._end_osc(b"\x1b\\", out)
+                else:
+                    self._reset()
+                return
+            # Any other ESC ends the string unfinished and starts a new
+            # sequence.
+            self._reset()
+            state = self.state = _ESC
+        if state == _GROUND:
+            if c >= 0x20 and c != 0x7F:
+                out += raw if c != 0xFFFD else b"\xef\xbf\xbd"
+            elif c in (0x07, 0x08, 0x09, 0x0A, 0x0D):
+                out += raw
+            return
+        if state == _ESC:
+            if c == 0x5B:
+                self.state = _CSI
+            elif c == 0x5D:
+                self.state = _OSC
+            elif c in (0x50, 0x58, 0x5E, 0x5F):  # DCS, SOS, PM, APC
+                self.state = _STR
+            elif 0x20 <= c <= 0x2F:
+                self.state = _ESC_INTER
+            elif c in (0x37, 0x38, 0x4D):  # ESC 7, ESC 8, ESC M
+                out += b"\x1b" + raw
+                self.state = _GROUND
+            elif 0x30 <= c <= 0x7E:
+                self.state = _GROUND
+            else:
+                self._control(c, raw, out)
+            return
+        if state == _ESC_INTER:
+            if 0x30 <= c <= 0x7E:
+                self.state = _GROUND
+            else:
+                self._control(c, raw, out)
+            return
+        if state == _CSI:
+            if 0x40 <= c <= 0x7E:
+                params, bad = bytes(self.seq), self.bad
+                self._reset()
+                if not bad:
+                    out += self._csi(params, c)
+            elif 0x20 <= c <= 0x3F:
+                self._collect(raw, self._CSI_LIMIT)
+            elif c < 0x20 or c == 0x7F:
+                self._control(c, raw, out)
+            else:
+                self.bad = True
+            return
+        if state == _OSC:
+            if c == 0x07:
+                self._end_osc(b"\x07", out)
+            elif 0x20 <= c <= 0x7E:
+                self._collect(raw, self._OSC_LIMIT)
+            else:
+                # Control characters and anything outside ASCII.
+                self.bad = True
+                self.seq.clear()
+            return
+        # _STR: the string's contents are removed.
+
+    @staticmethod
+    def _control(c: int, raw: bytes, out: bytearray) -> None:
+        """A control character inside an escape or CSI sequence: a terminal
+        carries it out at once, so the kept ones pass; others are removed."""
+        if c in (0x07, 0x08, 0x09, 0x0A, 0x0D):
+            out += raw
+
+    def _csi(self, params: bytes, final: int) -> bytes:
+        """The CSI sequence to write for ``params`` and ``final``, or b""
+        when it is removed."""
+        if params in self._PRIVATE:
+            if final in (0x68, 0x6C):  # h, l
+                self.modes[params] = final == 0x68
+                return b"\x1b[" + params + bytes((final,))
+            return b""
+        if final not in self._FINALS or self._NUMBERS.fullmatch(params) is None:
+            return b""
+        if final in (0x53, 0x54) and b";" in params:  # S, T: one number only
+            return b""
+        if final == 0x6D:
+            self.styled = params not in (b"", b"0")
+        elif final == 0x72:
+            self.region = params != b""
+        return b"\x1b[" + params + bytes((final,))
+
+    def _end_osc(self, terminator: bytes, out: bytearray) -> None:
+        body, bad = bytes(self.seq), self.bad
+        self._reset()
+        if bad:
+            return
+        m = self._HYPERLINK.fullmatch(body)
+        if m is None or len(m.group(2)) > self._URI_LIMIT:
+            return
+        self.linked = bool(m.group(2))
+        out += b"\x1b]" + body + terminator
+
+
+class _Terminal:
+    """A pseudo-terminal the launcher owns, standing in for the user's
+    terminal on the agent's standard streams, so the agent never holds the
+    user's terminal. Started in the terminal's foreground with standard
+    input on it, the launcher relays both ways and keeps the window size in
+    step. Otherwise (in the background, or with standard input elsewhere)
+    it relays the agent's output only, and a terminal on standard input is
+    replaced with /dev/null. Either way it closes the pseudo-terminal when
+    the agent ends, so nothing the agent left behind can read what the user
+    types next. Of the agent's output it passes on only what
+    ``_EscapeFilter`` keeps: what draws on the screen."""
+
+    def __init__(self, streams: Sequence[int], interactive: bool, null_stdin: bool) -> None:
+        import termios
+
+        self.streams = list(streams)
+        self.interactive = interactive
+        self.null_stdin = null_stdin
+        self.tty = 0 if interactive else self.streams[0]
+        self.out = next((fd for fd in (1, 2) if fd in streams), self.tty)
+        self.master, self.slave = os.openpty()
+        self.saved = termios.tcgetattr(self.tty)
+        settings = termios.tcgetattr(self.tty)
+        # Ctrl-Z would stop the agent with nothing to resume it; pass it on
+        # as a keystroke instead.
+        settings[6][termios.VSUSP] = b"\x00"
+        termios.tcsetattr(self.slave, termios.TCSANOW, settings)
+        self.resize()
+        self.wake_read, self.wake_write = os.pipe()
+        self.thread: Optional[threading.Thread] = None
+        self.raw = False
+        self.escapes = _EscapeFilter()
+
+    @staticmethod
+    def wanted() -> Optional[Tuple[List[int], bool, bool]]:
+        """(streams, interactive, null_stdin) when any standard stream is a
+        terminal: the streams the pseudo-terminal stands in for, whether
+        the launcher relays input too (it runs in the terminal's foreground
+        with standard input on it), and whether a terminal on standard input
+        is replaced with /dev/null; else None."""
+        if not sys.platform.startswith("linux"):
+            return None
+        ttys = []
+        for fd in (0, 1, 2):
+            try:
+                if os.isatty(fd):
+                    ttys.append(fd)
+            except OSError:
+                continue
+        if not ttys:
+            return None
+        interactive = False
+        if 0 in ttys:
+            try:
+                interactive = os.tcgetpgrp(0) == os.getpgrp()
+            except OSError:
+                interactive = False
+        if interactive:
+            return ttys, True, False
+        streams = [fd for fd in ttys if fd != 0]
+        if not streams:
+            return [0], False, True
+        return streams, False, 0 in ttys
+
+    def resize(self) -> None:
+        import fcntl
+        import termios
+
+        try:
+            size = fcntl.ioctl(self.tty, termios.TIOCGWINSZ, b"\0" * 8)
+            fcntl.ioctl(self.master, termios.TIOCSWINSZ, size)
+        except OSError:
+            pass
+
+    def start(self) -> None:
+        import termios
+        import tty
+
+        os.close(self.slave)
+        self.slave = -1
+        if self.interactive:
+            tty.setraw(self.tty, termios.TCSADRAIN)
+            self.raw = True
+        self.thread = threading.Thread(target=self._relay, name="vouch-run-terminal")
+        self.thread.daemon = True
+        self.thread.start()
+
+    def _relay(self) -> None:
+        import select
+
+        sources = [self.master, self.wake_read]
+        if self.interactive:
+            sources.insert(0, self.tty)
+        while self.master in sources:
+            try:
+                ready, _, _ = select.select(sources, [], [])
+            except (OSError, ValueError):
+                return
+            if self.wake_read in ready:
+                # The agent has ended: pass on what it wrote last, then stop.
+                self._drain()
+                return
+            for fd in ready:
+                try:
+                    data = os.read(fd, 65536)
+                except OSError:
+                    data = b""
+                if not data:
+                    sources.remove(fd)
+                    continue
+                try:
+                    if fd == self.tty:
+                        _write_all(self.master, data)
+                    else:
+                        _write_all(self.out, self.escapes.feed(data))
+                except OSError:
+                    return
+        try:
+            _write_all(self.out, self.escapes.flush())
+        except OSError:
+            pass
+
+    def _drain(self) -> None:
+        import select
+
+        while True:
+            try:
+                ready, _, _ = select.select([self.master], [], [], 0.2)
+                if not ready:
+                    break
+                data = os.read(self.master, 65536)
+            except OSError:
+                break
+            if not data:
+                break
+            try:
+                _write_all(self.out, self.escapes.feed(data))
+            except OSError:
+                return
+        try:
+            _write_all(self.out, self.escapes.flush())
+        except OSError:
+            pass
+
+    def close(self) -> None:
+        import termios
+
+        try:
+            os.write(self.wake_write, b"x")
+        except OSError:
+            pass
+        if self.thread is not None:
+            self.thread.join(2)
+        if self.raw:
+            try:
+                termios.tcsetattr(self.tty, termios.TCSADRAIN, self.saved)
+            except termios.error:
+                pass
+        for fd in (self.master, self.slave, self.wake_read, self.wake_write):
+            if fd >= 0:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+
+
+def _write_all(fd: int, data: bytes) -> None:
+    view = memoryview(data)
+    while view:
+        written = os.write(fd, view)
+        view = view[written:]
 
 
 def plan_fence(
@@ -896,6 +2326,7 @@ def run_fenced(
     allow_unfenced: bool = False,
     report_path: Optional[str] = None,
     env: Optional[Mapping[str, str]] = None,
+    notice: Optional[Callable[[str], None]] = None,
 ) -> int:
     """Run a command inside the fence and return its exit code.
 
@@ -912,6 +2343,9 @@ def run_fenced(
         report_path: Where to write a JSON record of the fence that was
             applied. Must be outside every path the agent can write.
         env: Environment for the agent. Defaults to this process's.
+        notice: Called with a plain sentence when the agent changed the
+            workspace's git files that make git run commands. Defaults to a
+            logged warning.
 
     Returns:
         The command's exit code, or 128 plus the signal number when a signal
@@ -928,6 +2362,10 @@ def run_fenced(
     argv = [str(part) for part in command]
     if not argv:
         raise FenceCommandNotFoundError("no command given")
+    if not policy.allow_local_services:
+        # A socket handed in on standard input, output or error is one the
+        # agent did not make, so the filter never sees it being made.
+        _refuse_socket_stdio()
     environ = dict(os.environ if env is None else env)
 
     abi_kernel = landlock_abi()
@@ -943,6 +2381,7 @@ def run_fenced(
     launch_cwd = os.getcwd()
     temp_dir = tempfile.mkdtemp(prefix="vouch-run-")
     ruleset_fd: Optional[int] = None
+    launcher = (os.getpid(), os.getpgrp())
     try:
         prepared = _prepare(policy, abi_used, temp_dir)
         try:
@@ -950,24 +2389,562 @@ def run_fenced(
                 prepared, policy, argv, environ, abi_kernel, abi_used, launch_cwd, temp_dir
             )
             report_file = _checked_report_path(report_path, prepared)
+            scoped = 0
+            if abi_kernel >= _LANDLOCK_SCOPE_ABI:
+                scoped = _LANDLOCK_SCOPE_SIGNAL
+                if not policy.allow_local_services:
+                    scoped |= _LANDLOCK_SCOPE_ABSTRACT_UNIX_SOCKET
             if abi_used:
-                ruleset_fd = _build_ruleset(prepared, abi_used)
+                ruleset_fd = _build_ruleset(prepared, abi_used, scoped)
         finally:
             _close_prepared(prepared)
+        syscall_filter: Any = None
+        if ruleset_fd is not None:
+            syscall_filter = _syscall_filter(
+                local_services=policy.allow_local_services, launcher=launcher
+            )
+            if syscall_filter is None and not policy.allow_local_services:
+                raise FenceUnavailableError(
+                    "the system call filter that closes local services (Unix sockets) "
+                    "is written for x86-64 and 64-bit Arm only; on this machine pass "
+                    "--allow-local-services to run with the Landlock fence alone"
+                )
 
         report = plan.to_dict()
+        if ruleset_fd is not None:
+            report["syscallFilter"] = "off" if syscall_filter is None else "fence"
+            report["localServices"] = policy.allow_local_services or syscall_filter is None
+            if scoped:
+                report["landlockScopes"] = _scope_names(scoped)
         report["startedAt"] = _now()
         if report_file is not None:
             _write_report(report_file, report)
 
-        exit_code = _spawn_and_wait(ruleset_fd, plan.workspace, plan.executable, argv, child_env)
+        git_before = _git_fingerprint(plan.workspace)
+        if syscall_filter is not None:
+            local = policy.allow_local_services
 
-        if report_file is not None:
-            report["endedAt"] = _now()
-            report["exitCode"] = exit_code
-            _write_report(report_file, report)
+            def syscall_filter(supervisor: Optional[int]) -> Optional[bytes]:
+                # None: the agent runs in a PID namespace of its own, where
+                # it cannot name the launcher or the supervisor.
+                return _syscall_filter(
+                    local_services=local,
+                    launcher=launcher if supervisor is not None else None,
+                    supervisor=supervisor,
+                )
+
+        outcome: Dict[str, Any] = {}
+        exit_code = _spawn_and_wait(
+            ruleset_fd,
+            plan.workspace,
+            plan.executable,
+            argv,
+            child_env,
+            syscall_filter,
+            outcome,
+        )
+        if outcome.get("isolation"):
+            report["processIsolation"] = outcome["isolation"]
+        if outcome.get("supervisorLost"):
+            report["supervisorLost"] = True
+            (notice or logger.warning)(
+                "the process that watches the agent's processes ended early; anything "
+                "the agent started may still be running"
+            )
+        if outcome.get("leftovers"):
+            report["leftoverProcessesEnded"] = outcome["leftovers"]
+            (notice or logger.warning)(
+                "the agent left %d process(es) running when it ended; they were stopped"
+                % outcome["leftovers"]
+            )
+
+        try:
+            _report_git(git_before, plan.workspace, report, notice)
+        finally:
+            if report_file is not None:
+                report["endedAt"] = _now()
+                report["exitCode"] = exit_code
+                _write_report(report_file, report)
         return exit_code
     finally:
         if ruleset_fd is not None:
             os.close(ruleset_fd)
         shutil.rmtree(temp_dir, ignore_errors=True)
+
+
+def _scope_names(scoped: int) -> List[str]:
+    names = []
+    if scoped & _LANDLOCK_SCOPE_ABSTRACT_UNIX_SOCKET:
+        names.append("abstract-unix-socket")
+    if scoped & _LANDLOCK_SCOPE_SIGNAL:
+        names.append("signal")
+    return names
+
+
+# Git runs commands named in a repository's git folder (its configuration,
+# hooks, and the folders its commondir, gitdir file, submodules and linked
+# worktrees point to), in files its configuration includes, and in the folder
+# core.hooksPath names. vouch run records those that sit inside the
+# workspace, for every repository in it, before the agent starts and after it
+# ends: first the files that make git run something, then the rest of each
+# git folder. The parts of a git folder that hold only data (objects, logs,
+# refs, the index) are left out. One budget bounds the whole check: time,
+# configuration files read, and files recorded. When the check cannot finish
+# (out of budget, a folder it cannot list, any error), it says so, and the
+# launcher tells the user to treat the git files as changed.
+_GIT_DATA = frozenset({"objects", "logs", "refs", "lfs"})
+_GIT_READ_LIMIT = 1 << 20  # bytes read from one file
+_GIT_FILE_LIMIT = 20000  # files recorded, after the ones that run commands
+_GIT_CONFIG_LIMIT = 2000  # configuration files read
+_GIT_TIME_LIMIT = 15.0  # seconds for one check
+_GIT_BYTES_LIMIT = 64 << 20  # bytes read for one check
+_GIT_PARTIAL = "(more than vouch run checks)"
+_GIT_FAILED = "(the check could not finish)"
+
+
+class _GitBudgetSpent(Exception):
+    """The git check ran out of time or configuration reads."""
+
+
+def _file_digest(path: str, budget: Optional[List[int]] = None) -> str:
+    """A short record of one file, read without following a link, without
+    blocking on a pipe or device, and at most ``_GIT_READ_LIMIT`` bytes, and
+    no more than ``budget[0]`` bytes, which it lowers by what it reads."""
+    try:
+        st = os.lstat(path)
+    except OSError as exc:
+        return "missing:%d" % exc.errno
+    if stat.S_ISLNK(st.st_mode):
+        try:
+            return "link:" + os.readlink(path)
+        except OSError as exc:
+            return "link-unreadable:%d" % exc.errno
+    if not stat.S_ISREG(st.st_mode):
+        return "type:%o mode:%o" % (stat.S_IFMT(st.st_mode), stat.S_IMODE(st.st_mode))
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(path, flags | getattr(os, "O_CLOEXEC", 0))
+    except OSError as exc:
+        return "unreadable:%d" % exc.errno
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            return "type:%o" % stat.S_IFMT(st.st_mode)
+        digest = hashlib.sha256()
+        left = _GIT_READ_LIMIT
+        if budget is not None:
+            left = min(left, budget[0])
+            if left <= 0 and st.st_size > 0:
+                raise _GitBudgetSpent("bytes read")
+        while left > 0:
+            chunk = os.read(fd, min(left, 65536))
+            if not chunk:
+                break
+            digest.update(chunk)
+            left -= len(chunk)
+            if budget is not None:
+                budget[0] -= len(chunk)
+        return "mode:%o size:%d sha256:%s" % (
+            stat.S_IMODE(st.st_mode),
+            st.st_size,
+            digest.hexdigest(),
+        )
+    except OSError as exc:
+        return "unreadable:%d" % exc.errno
+    finally:
+        os.close(fd)
+
+
+def _read_small(path: str) -> str:
+    """The start of a small text file, or "" when it cannot be read safely."""
+    try:
+        if not stat.S_ISREG(os.lstat(path).st_mode):
+            return ""
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+        fd = os.open(path, flags | getattr(os, "O_CLOEXEC", 0))
+    except OSError:
+        return ""
+    try:
+        return os.read(fd, 65536).decode("utf-8", "replace")
+    except OSError:
+        return ""
+    finally:
+        os.close(fd)
+
+
+def _git_config_entries(text: str) -> List[Tuple[str, str, str]]:
+    """(section, key, value) for each entry of a git configuration file,
+    sections and keys in lower case (subsections kept)."""
+    entries: List[Tuple[str, str, str]] = []
+    section = ""
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line[0] in "#;":
+            continue
+        if line.startswith("["):
+            end = line.find("]")
+            if end < 0:
+                continue
+            header = line[1:end].strip()
+            if '"' in header:
+                name, _, sub = header.partition('"')
+                section = name.strip().lower() + "." + sub.rsplit('"', 1)[0]
+            else:
+                section = header.lower()
+            line = line[end + 1 :].strip()
+            if not line or line[0] in "#;":
+                continue
+        key, sep, value = line.partition("=")
+        value = value.strip() if sep else "true"
+        if value.startswith('"'):
+            value = value[1:].split('"', 1)[0]
+        else:
+            for mark in (" #", " ;", "\t#", "\t;"):
+                value = value.split(mark, 1)[0]
+        entries.append((section, key.strip().lower(), value.strip()))
+    return entries
+
+
+class _GitWatch:
+    """Collects the record of the workspace's git files, within one budget."""
+
+    def __init__(self, workspace: str, time_limit: float = _GIT_TIME_LIMIT) -> None:
+        import time
+
+        self.clock = time.monotonic
+        self.deadline = self.clock() + time_limit
+        self.workspace = os.path.realpath(workspace)
+        self.out: Dict[str, str] = {}
+        self.configs: Set[str] = set()
+        self.reads = 0
+        self.bytes = [_GIT_BYTES_LIMIT]
+        self.partial = False
+
+    def tick(self) -> None:
+        if self.clock() > self.deadline:
+            raise _GitBudgetSpent("time")
+
+    def inside(self, path: str) -> bool:
+        return _is_within(os.path.realpath(path), self.workspace)
+
+    def record(self, path: str, runs_commands: bool = False) -> None:
+        """Record one file. Those that make git run something are always
+        recorded; the rest only while the file count allows."""
+        self.tick()
+        if not os.path.lexists(path):
+            # A file that is not there is left out: one that appears later
+            # shows up as a change.
+            return
+        if not _is_within(os.path.realpath(os.path.dirname(path)), self.workspace):
+            return
+        key = os.path.relpath(path, self.workspace)
+        if key in self.out:
+            return
+        if not runs_commands and len(self.out) >= _GIT_FILE_LIMIT:
+            self.partial = True
+            return
+        self.out[key] = _file_digest(path, self.bytes)
+
+    def listing(self, folder: str) -> List[Any]:
+        """The entries of one folder, sorted; a folder that cannot be listed
+        makes the check partial."""
+        self.tick()
+        try:
+            with os.scandir(folder) as entries:
+                return sorted(entries, key=lambda entry: entry.name)
+        except FileNotFoundError:
+            return []
+        except OSError:
+            self.partial = True
+            return []
+
+    def files(self, top: str, runs_commands: bool = False, data: bool = True) -> None:
+        """Record every file under ``top`` without following links, leaving
+        out the data parts of any git folder in it (unless ``data``)."""
+        if not self.inside(top):
+            return
+        if not os.path.isdir(top) or os.path.islink(top):
+            self.record(top, runs_commands)
+            return
+        stack = [top]
+        while stack:
+            here = stack.pop()
+            entries = self.listing(here)
+            git_folder = any(e.name == "HEAD" for e in entries)
+            folders = []
+            for entry in entries:
+                path = os.path.join(here, entry.name)
+                try:
+                    is_dir = entry.is_dir(follow_symlinks=False)
+                except OSError:
+                    self.partial = True
+                    continue
+                if is_dir:
+                    if git_folder and not data and entry.name in _GIT_DATA:
+                        continue
+                    folders.append(path)
+                elif not (git_folder and not data and entry.name == "index"):
+                    self.record(path, runs_commands)
+            stack.extend(reversed(folders))
+
+    def config(self, path: str, worktree: str) -> None:
+        """Follow core.hooksPath and the include paths of one configuration
+        file, and of every file it includes, to what they name inside the
+        workspace. Each file is read once, however it is named."""
+        stack = [(path, 0)]
+        while stack:
+            current, depth = stack.pop()
+            self.tick()
+            real = os.path.realpath(current)
+            if depth > 10 or real in self.configs:
+                continue
+            self.configs.add(real)
+            self.reads += 1
+            if self.reads > _GIT_CONFIG_LIMIT:
+                raise _GitBudgetSpent("configuration reads")
+            if self.inside(current):
+                self.record(current, True)
+            for section, key, value in _git_config_entries(_read_small(current)):
+                if not value:
+                    continue
+                target = os.path.expanduser(value)
+                if section == "core" and key == "hookspath":
+                    if not os.path.isabs(target):
+                        target = os.path.join(worktree, target)
+                    self.files(target, True)
+                elif key == "path" and (section == "include" or section.startswith("includeif.")):
+                    if not os.path.isabs(target):
+                        target = os.path.join(os.path.dirname(current), target)
+                    stack.append((target, depth + 1))
+
+    def git_folders(self, gitdir: str) -> List[str]:
+        """A git folder and those inside it that git also treats as git
+        folders: submodules (modules/...) and linked worktrees."""
+        found = []
+        stack = [gitdir]
+        while stack:
+            here = stack.pop()
+            if not self.inside(here) and here != gitdir:
+                continue
+            found.append(here)
+            for sub in ("modules", "worktrees"):
+                parent = os.path.join(here, sub)
+                if not os.path.isdir(parent) or os.path.islink(parent) or not self.inside(parent):
+                    continue
+                walk = [parent]
+                while walk:
+                    folder = walk.pop()
+                    for entry in self.listing(folder):
+                        path = os.path.join(folder, entry.name)
+                        if not entry.is_dir(follow_symlinks=False):
+                            continue
+                        if os.path.lexists(os.path.join(path, "HEAD")):
+                            stack.append(path)
+                        else:
+                            walk.append(path)
+        return found
+
+    def commands(self, gitdir: str, worktree: str) -> List[str]:
+        """Record the files of one git folder that make git run something,
+        and return the git folders found, for the full record later."""
+        folders = []
+        for folder in self.git_folders(gitdir):
+            folders.append(folder)
+            for name in ("config", "config.worktree", "commondir", "gitdir"):
+                self.record(os.path.join(folder, name), True)
+            self.files(os.path.join(folder, "hooks"), True)
+            self.files(os.path.join(folder, "info"), True)
+            for name in ("config", "config.worktree"):
+                self.config(os.path.join(folder, name), worktree)
+            common = _read_small(os.path.join(folder, "commondir")).strip()
+            if common:
+                target = common if os.path.isabs(common) else os.path.join(folder, common)
+                if self.inside(target):
+                    folders.append(target)
+                    for name in ("config", "config.worktree"):
+                        self.record(os.path.join(target, name), True)
+                    self.files(os.path.join(target, "hooks"), True)
+                    self.config(os.path.join(target, "config"), worktree)
+        return folders
+
+    def repositories(self) -> List[str]:
+        """Every .git entry in the workspace (a folder or a file), at any
+        depth, without following links."""
+        found = []
+        stack = [self.workspace]
+        while stack:
+            here = stack.pop()
+            folders = []
+            for entry in self.listing(here):
+                path = os.path.join(here, entry.name)
+                if entry.name == ".git":
+                    found.append(path)
+                    continue
+                try:
+                    if entry.is_dir(follow_symlinks=False):
+                        folders.append(path)
+                except OSError:
+                    self.partial = True
+            stack.extend(reversed(folders))
+        return found
+
+    def run(self) -> Dict[str, str]:
+        repos = self.repositories()
+        later: List[str] = []
+        # First, for every repository, what makes git run something.
+        for dotgit in repos:
+            worktree = os.path.dirname(dotgit)
+            self.record(dotgit, True)
+            self.record(os.path.join(worktree, ".gitmodules"), True)
+            if os.path.isdir(dotgit) and not os.path.islink(dotgit):
+                later.extend(self.commands(dotgit, worktree))
+                continue
+            # A .git file names the git folder (linked worktrees, submodules).
+            text = _read_small(dotgit).strip()
+            if text.startswith("gitdir:"):
+                target = text[len("gitdir:") :].strip()
+                if not os.path.isabs(target):
+                    target = os.path.join(worktree, target)
+                if self.inside(target):
+                    later.extend(self.commands(target, worktree))
+        # The user's own configuration can point core.hooksPath at a folder in
+        # a repository's work tree.
+        home = os.path.expanduser("~")
+        xdg = os.environ.get("XDG_CONFIG_HOME") or os.path.join(home, ".config")
+        for path in (
+            os.path.join(home, ".gitconfig"),
+            os.path.join(xdg, "git", "config"),
+            "/etc/gitconfig",
+        ):
+            if os.path.isfile(path):
+                for dotgit in repos:
+                    self.config(path, os.path.dirname(dotgit))
+                    self.configs.discard(os.path.realpath(path))
+        # Then the rest of each git folder.
+        for folder in later:
+            self.files(folder, data=False)
+        if self.partial:
+            self.out[_GIT_PARTIAL] = "1"
+        return self.out
+
+
+def _git_fingerprint(workspace: str, time_limit: float = _GIT_TIME_LIMIT) -> Dict[str, str]:
+    """A record of every file in the workspace that can make git run a
+    command: for each repository in it, its git folder (without objects,
+    logs, refs and the index), its submodules' and worktrees' git folders,
+    a .git file and the folder it names, the commondir folder,
+    .gitmodules, and the files and folders that core.hooksPath and include
+    paths name inside the workspace. When the check cannot finish, the
+    record says so (``_GIT_PARTIAL``, or ``_GIT_FAILED`` with the reason)."""
+    watch = _GitWatch(workspace, time_limit)
+    try:
+        return watch.run()
+    except _GitBudgetSpent as exc:
+        watch.out[_GIT_FAILED] = "out of %s" % exc
+    except Exception as exc:  # any failure: the check did not finish
+        watch.out[_GIT_FAILED] = type(exc).__name__
+    return watch.out
+
+
+def _git_changes(before: Mapping[str, str], after: Mapping[str, str]) -> List[str]:
+    """The watched git files that were added, changed or removed."""
+    return sorted(
+        name
+        for name in set(before) | set(after)
+        if name not in (_GIT_PARTIAL, _GIT_FAILED) and before.get(name) != after.get(name)
+    )
+
+
+def _report_git(
+    before: Mapping[str, str],
+    workspace: str,
+    report: Dict[str, Any],
+    notice: Optional[Callable[[str], None]],
+) -> None:
+    """Compare the workspace's git files with ``before``, and tell the user
+    what changed, or that the check could not finish."""
+    say = notice or logger.warning
+    after = _git_fingerprint(workspace)
+    changed = _git_changes(before, after)
+    if changed:
+        report["gitChanged"] = changed
+        # The files that make git run something first.
+        first = sorted(
+            changed,
+            key=lambda name: (
+                not (
+                    os.path.basename(name)
+                    in (".git", ".gitmodules", "config", "config.worktree", "commondir", "gitdir")
+                    or "/hooks/" in name
+                ),
+                name,
+            ),
+        )
+        shown = ", ".join(first[:6])
+        if len(changed) > 6:
+            shown += " and %d more (listed in the report)" % (len(changed) - 6)
+        say(
+            "the agent changed %s in the workspace. Git runs commands named in "
+            "these files (hooks, core.fsmonitor, filters) the next time you use git "
+            "there, outside the fence: check them before you do" % shown
+        )
+    unfinished = [
+        why
+        for record in (before, after)
+        for why in (record.get(_GIT_FAILED), "partial" if _GIT_PARTIAL in record else None)
+        if why
+    ]
+    if unfinished:
+        report["gitCheck"] = "incomplete: " + ", ".join(sorted(set(unfinished)))
+        say(
+            "could not check the workspace's git files (%s); treat them as changed: "
+            "check .git and any hooks or included files before you run git in the "
+            "workspace" % ", ".join(sorted(set(unfinished)))
+        )
+
+
+_STREAM_NAMES = {0: "standard input", 1: "standard output", 2: "standard error"}
+
+
+def _refuse_socket_stdio(fds: Sequence[int] = (0, 1, 2)) -> None:
+    """Refuse a socket on the agent's standard streams, other than a
+    connected local (Unix) socket such as a link to the system journal.
+
+    The agent inherits these descriptors, and the system call filter never
+    sees such a socket being made: an unconnected local socket could reach a
+    local service.
+
+    Raises:
+        FenceError: One of ``fds`` is such a socket.
+    """
+    for fd in fds:
+        try:
+            if not stat.S_ISSOCK(os.fstat(fd).st_mode):
+                continue
+        except OSError:
+            continue
+        family, connected, listening = -1, False, True
+        copy = os.dup(fd)
+        try:
+            sock = socket.socket(fileno=copy)
+        except OSError:
+            os.close(copy)
+        else:
+            try:
+                family = sock.family
+                listening = bool(sock.getsockopt(socket.SOL_SOCKET, socket.SO_ACCEPTCONN))
+                try:
+                    sock.getpeername()
+                    connected = True
+                except OSError:
+                    connected = False
+            finally:
+                sock.close()
+        if family == socket.AF_UNIX and connected and not listening:
+            continue
+        name = _STREAM_NAMES.get(fd, "descriptor %d" % fd)
+        raise FenceError(
+            "%s is a socket made outside the fence, through which the agent could "
+            "reach a local service; give the agent a terminal, a pipe or a file "
+            "instead, or pass --allow-local-services" % name
+        )

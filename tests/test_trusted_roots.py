@@ -130,7 +130,7 @@ def test_a_library_verifier_never_reads_the_environment_or_the_personal_policy(m
 def test_a_credential_without_a_chain_needs_no_roots():
     signer = _did_key_signer()
     cred = signer.sign(intent={"action": "read", "target": "calendar", "resource": CAL})
-    assert vouch.verify(cred)[0] is True
+    assert vouch.verify(cred, public_key=signer.get_public_key_multikey())[0] is True
 
 
 def test_a_bare_domain_root_with_its_key():

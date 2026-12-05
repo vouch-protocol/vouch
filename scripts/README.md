@@ -101,3 +101,27 @@ documents in that commit, and the badge passes only when its chain leads back
 to `did:web:vouch-protocol.com`. An issuer whose DID document lists a
 post-quantum key, like the conformance issuer, must sign its badges with both
 proofs.
+
+## The developer reference
+
+`scripts/reference/` builds the developer reference on the website
+(`/reference/`) from the code, so it always matches the release:
+
+| Script | What it reads | What it writes |
+|---|---|---|
+| `gen_policy.py` | `schemas/vouch-policy-1.json`, the Python policy loader, `tests/policy_files/error_vectors.json` | every policy key, with its default and its refusals |
+| `gen_cli.py` | the `vouch` argparse definitions, `vouch/cli/_examples.py`, the Go sidecar's flags | every command and flag |
+| `gen_sidecar.py` | the Go sidecar's route table, `sidecar_routes.py` | `go-sidecar/openapi.json` and the route pages |
+| `gen_refusals.py` | the guard, the rules, the Rust core, the shared vectors, `refusals.json` | every refusal reason, with its meaning and fix |
+| `gen_sdks.py` | the .NET, JVM and Swift wrapper source | their public members and doc comments |
+| `gen_api_docs.py` | the `vouch` package (pdoc) and the TypeScript SDK (TypeDoc) | the Python and TypeScript API pages |
+
+Regenerate everything with one line, and commit what changes:
+
+```
+python3 scripts/reference/build_all.py
+```
+
+`--check` fails when a file is stale; CI runs it (`.github/workflows/reference.yml`)
+along with `tests/test_reference.py`. The API pages are built before each
+website deploy and are not committed.

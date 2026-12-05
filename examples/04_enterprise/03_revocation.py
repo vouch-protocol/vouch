@@ -91,8 +91,9 @@ async def main():
 
     async def verify_with_revocation(credential: dict, store: MemoryRevocationStore):
         """Verify a credential and check if the signer is revoked."""
-        # First verify the signature (replay_store=False so we can re-check)
-        is_valid, passport = vouch.verify(credential, replay_store=False)
+        # First verify the signature (replay_store=False so we can re-check).
+        # Anyone can make a did:key, so the verifier names the agent it trusts.
+        is_valid, passport = vouch.verify(credential, trusted_roots=[agent.did], replay_store=False)
 
         if not is_valid or not passport:
             return {"valid": False, "reason": "Invalid signature"}

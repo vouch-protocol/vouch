@@ -28,15 +28,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Set
 
-from vouch.profiles.robotics._signing import attach_proof
-from vouch.profiles.robotics.capability import (
-    finite_number,
-    parse_hm,
-    parse_windows,
-    parse_zones,
-    valid_cap,
-)
-from vouch.profiles.robotics._verify import WINDOW_FROM_REQUIRED, verify_robotics_credential
+from vouch.profiles.robotics import _core
 from vouch.profiles.robotics.identity import RoboticsError
 from vouch._lifetime import check_valid_seconds
 
@@ -80,18 +72,18 @@ def build_odd_credential(
         domain["conditions"] = dict(conditions)
     if time_windows is not None:
         domain["timeWindows"] = list(time_windows)
-
     issued = (valid_from or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "type": ["VerifiableCredential", OPERATING_DOMAIN_TYPE],
-        "issuer": operator_signer.get_did(),
+    params: Dict[str, Any] = {
+        "operatorDid": operator_signer.get_did(),
+        "robotDid": robot_did,
+        "domain": domain,
         "validFrom": _iso(issued),
-        "credentialSubject": {"id": robot_did, "operatingDomain": domain},
     }
     if valid_seconds is not None:
-        credential["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
-    return attach_proof(credential, operator_signer)
+        params["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
+    return _core.call(
+        "build_odd_credential", {"operatorSeed": _core.seed_of(operator_signer), "params": params}
+    )
 
 
 def verify_odd_credential(
@@ -114,25 +106,24 @@ def verify_odd_credential(
     Returns:
         (ok, operatingDomain).
     """
-    res = verify_robotics_credential(
-        credential,
-        operator_public_key,
-        OPERATING_DOMAIN_TYPE,
-        now=now,
-        window=WINDOW_FROM_REQUIRED,
-        trusted_issuers=trusted_operators,
+    trusted = _core.trusted_list(trusted_operators)
+    if trusted is _core.NOT_A_SET:
+        return False, None
+    res = _core.check(
+        "verify_odd_credential",
+        {
+            "params": {
+                "credential": credential,
+                "publicKeys": _core.key_map(operator_public_key, _core.issuers_of([credential])),
+                "robotDid": robot_did,
+                "trustedOperators": trusted,
+            }
+        },
+        now,
     )
-    if not res.ok:
+    if not isinstance(res, dict) or not res.get("ok"):
         return False, None
-    subject = res.subject
-    if robot_did is not None and subject.get("id") != robot_did:
-        return False, None
-    domain = subject.get("operatingDomain")
-    if domain is None:
-        domain = {}
-    if not isinstance(domain, dict):
-        return False, None
-    return True, domain
+    return True, res["domain"]
 
 
 # The domain dimensions check_in_domain evaluates. Anything else is refused.
@@ -160,73 +151,12 @@ def check_in_domain(domain: Dict[str, Any], observed: Dict[str, Any]) -> ODDResu
     """
     if not isinstance(domain, dict) or not isinstance(observed, dict):
         return ODDResult(ok=False, reasons=["malformed: domain and observed must be objects"])
-    reasons: List[str] = []
-    for key in sorted((k for k in domain if k not in ODD_DIMENSIONS), key=str):
-        reasons.append(f"unknown_dimension: {key}")
-
-    if "maxSpeedMps" in domain:
-        cap, val = domain["maxSpeedMps"], observed.get("maxSpeedMps")
-        if not valid_cap(cap):
-            reasons.append("domain_malformed: maxSpeedMps")
-        elif val is None:
-            reasons.append("not_observed: maxSpeedMps")
-        elif not valid_cap(val):
-            reasons.append("observed_malformed: maxSpeedMps")
-        elif val > cap:
-            reasons.append(f"speed_out_of_domain: {val} > {cap}")
-
-    if "allowedZones" in domain:
-        allowed = parse_zones(domain["allowedZones"])
-        zones = observed.get("zones")
-        if allowed is None:
-            reasons.append("domain_malformed: allowedZones")
-        elif zones is None:
-            reasons.append("not_observed: zones")
-        elif parse_zones(zones) is None:
-            reasons.append("observed_malformed: zones")
-        else:
-            outside = [z for z in zones if z not in set(allowed)]
-            if outside:
-                reasons.append(f"zone_out_of_domain: {outside}")
-
-    if "conditions" in domain:
-        bounds = domain["conditions"]
-        seen = observed.get("conditions")
-        if not isinstance(bounds, dict):
-            reasons.append("domain_malformed: conditions")
-        elif not isinstance(seen, dict):
-            reasons.append("not_observed: conditions")
-        else:
-            for key, bound in bounds.items():
-                if not isinstance(key, str) or not (key.startswith("max") or key.startswith("min")):
-                    reasons.append(f"domain_malformed: condition {key!r}")
-                    continue
-                if not finite_number(bound):
-                    reasons.append(f"domain_malformed: condition {key}")
-                    continue
-                val = seen.get(key)
-                if val is None:
-                    reasons.append(f"not_observed: condition {key}")
-                elif not finite_number(val):
-                    reasons.append(f"observed_malformed: condition {key}")
-                elif key.startswith("max") and val > bound:
-                    reasons.append(f"condition_out_of_domain: {key} {val} > {bound}")
-                elif key.startswith("min") and val < bound:
-                    reasons.append(f"condition_out_of_domain: {key} {val} < {bound}")
-
-    if "timeWindows" in domain:
-        windows = parse_windows(domain["timeWindows"])
-        t = observed.get("timeHm")
-        if windows is None:
-            reasons.append("domain_malformed: timeWindows")
-        elif t is None:
-            reasons.append("not_observed: timeHm")
-        elif parse_hm(t) is None:
-            reasons.append("observed_malformed: timeHm")
-        elif not any(s <= parse_hm(t) <= e for s, e in windows):
-            reasons.append(f"time_out_of_domain: {t}")
-
-    return ODDResult(ok=not reasons, reasons=reasons)
+    try:
+        res = _core.call("check_in_domain", {"params": {"domain": domain, "observed": observed}})
+    except (TypeError, ValueError):
+        # A value with no JSON form (NaN, infinity, bytes) is malformed.
+        return ODDResult(ok=False, reasons=["malformed: a domain or observed value is not JSON"])
+    return ODDResult(ok=bool(res["ok"]), reasons=list(res["reasons"]))
 
 
 def build_odd_conformance(
@@ -248,25 +178,19 @@ def build_odd_conformance(
     check_valid_seconds(valid_seconds)
     if not robot_did:
         raise RoboticsError("robot_did is required")
-    result = check_in_domain(domain, observed)
     issued = (attested_at or datetime.now(timezone.utc)).astimezone(timezone.utc)
-    subject: Dict[str, Any] = {
-        "id": robot_did,
-        "intervalIndex": interval_index,
+    params: Dict[str, Any] = {
+        "robotDid": robot_did,
+        "domain": domain,
         "observed": dict(observed),
-        "inDomain": result.ok,
-        "reasons": list(result.reasons),
-    }
-    credential: Dict[str, Any] = {
-        "@context": [VC_CONTEXT_V2, VOUCH_CONTEXT_V1],
-        "type": ["VerifiableCredential", ODD_CONFORMANCE_TYPE],
-        "issuer": robot_did,
+        "intervalIndex": interval_index,
         "validFrom": _iso(issued),
-        "credentialSubject": subject,
     }
     if valid_seconds is not None:
-        credential["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
-    return attach_proof(credential, robot_signer)
+        params["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
+    return _core.call(
+        "build_odd_conformance", {"robotSeed": _core.seed_of(robot_signer), "params": params}
+    )
 
 
 def verify_odd_conformance(
@@ -294,31 +218,17 @@ def verify_odd_conformance(
     Returns:
         (ok, subject).
     """
-    res = verify_robotics_credential(
-        credential,
-        robot_public_key,
-        ODD_CONFORMANCE_TYPE,
-        now=now,
-        window=WINDOW_FROM_REQUIRED,
-        issuer_did=robot_did,
+    if not isinstance(domain, dict):
+        return False, None
+    keys = _core.key_map(robot_public_key, _core.issuers_of([credential]), issuer_did=robot_did)
+    res = _core.check(
+        "verify_odd_conformance",
+        {"params": {"credential": credential, "publicKeys": keys, "domain": domain}},
+        now,
     )
-    if not res.ok:
+    if not isinstance(res, dict) or not res.get("ok"):
         return False, None
-    subject = res.subject
-    if subject.get("id") != res.issuer:
-        return False, None
-    if type(subject.get("inDomain")) is not bool:
-        return False, None
-    observed = subject.get("observed")
-    if not isinstance(domain, dict) or not isinstance(observed, dict):
-        return False, None
-    try:
-        recomputed = check_in_domain(domain, observed)
-    except (TypeError, ValueError, AttributeError, KeyError):
-        return False, None
-    if recomputed.ok != subject.get("inDomain"):
-        return False, None
-    return True, subject
+    return True, res["subject"]
 
 
 def _iso(dt: datetime) -> str:

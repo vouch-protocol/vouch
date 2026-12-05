@@ -10,6 +10,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -121,8 +122,8 @@ func TestSignHybridShape(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(edSig) != ed25519SignatureSize {
-		t.Fatalf("Ed25519 sig size %d, expected %d", len(edSig), ed25519SignatureSize)
+	if len(edSig) != ed25519.SignatureSize {
+		t.Fatalf("Ed25519 sig size %d, expected %d", len(edSig), ed25519.SignatureSize)
 	}
 
 	// mldsa44-jcs-2024 uses base64url-nopad ("u").
@@ -147,7 +148,7 @@ func TestSignHybridShape(t *testing.T) {
 	}
 
 	// The composite identifier is never emitted.
-	if ed["cryptosuite"] == CryptosuiteHybridEddsaMldsa44 || ml["cryptosuite"] == CryptosuiteHybridEddsaMldsa44 {
+	if ed["cryptosuite"] == compositeCryptosuite || ml["cryptosuite"] == compositeCryptosuite {
 		t.Fatal("the composite cryptosuite must never be emitted")
 	}
 }
@@ -381,8 +382,8 @@ func TestHybridVerificationMethodPair(t *testing.T) {
 // Direct primitive (independent of Signer)
 // ---------------------------------------------------------------------------
 
-// The v1.6.x composite wire format is verify-only. Rebuilding it here is the
-// regression check that credentials issued under it still verify.
+// The v1.6.x composite proof is refused. Rebuilding it here, with two valid
+// signatures inside, is the check that no verifier reads it.
 func TestBuildAndVerifyHybridProofDirect(t *testing.T) {
 	edPub, edPriv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -407,22 +408,73 @@ func TestBuildAndVerifyHybridProofDirect(t *testing.T) {
 		},
 	}
 
-	proof, err := BuildHybridDataIntegrityProof(cred, BuildHybridProofOptions{
-		Ed25519PrivateKey:  edPriv,
-		MLDSA44PrivateKey:  mlPriv,
-		VerificationMethod: "did:web:test.example.com#key-1",
+	// A composite proof with two valid signatures is refused by every
+	// verifier: one proof object is an eddsa-jcs-2022 proof or it is refused.
+	cred["proof"] = buildCompositeProofForTest(t, cred, edPriv, mlPriv, "did:web:test.example.com#key-1")
+
+	if ok, err := VerifyProof(cred, edPub, mlPub); ok || !errors.Is(err, ErrUnsupportedCryptosuite) {
+		t.Fatalf("VerifyProof with the ML-DSA-44 key: ok=%v err=%v", ok, err)
+	}
+	if ok, err := VerifyProof(cred, edPub, nil); ok || !errors.Is(err, ErrUnsupportedCryptosuite) {
+		t.Fatalf("VerifyProof without the ML-DSA-44 key: ok=%v err=%v", ok, err)
+	}
+	if ok, err := VerifyDualProof(cred, edPub, mlPub); ok || err == nil {
+		t.Fatalf("VerifyDualProof read a proof object: ok=%v err=%v", ok, err)
+	}
+	if ok, err := VerifyDataIntegrityProof(cred, edPub); ok || err == nil {
+		t.Fatalf("VerifyDataIntegrityProof read a composite proof: ok=%v err=%v", ok, err)
+	}
+	if got := ProofSuites(cred); got != nil {
+		t.Fatalf("ProofSuites of a composite proof: %v", got)
+	}
+
+	// The same composite proof next to a valid dual pair makes the array
+	// something other than a proof set. The set primitives refuse it; they do
+	// not leave the member out.
+	composite := cred["proof"]
+	pair, err := BuildDualProof(cred, BuildDualProofOptions{
+		Ed25519PrivateKey:         edPriv,
+		MLDSA44PrivateKey:         mlPriv,
+		Ed25519VerificationMethod: "did:web:test.example.com#key-1",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	cred["proof"] = proofToMap(proof)
-
-	ok, err := VerifyHybridDataIntegrityProof(cred, edPub, mlPub)
-	if err != nil {
-		t.Fatal(err)
+	unknown := copyMap(pair[0].(map[string]any))
+	unknown["cryptosuite"] = "some-unregistered-suite-2030"
+	answers := func(proof []any) [2]bool {
+		t.Helper()
+		signed := copyMap(cred)
+		signed["proof"] = proof
+		dual, err := VerifyDualProof(signed, edPub, mlPub)
+		if err != nil {
+			t.Fatal(err)
+		}
+		set, err := VerifyProofSet(signed, edPub, mlPub, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return [2]bool{dual, set}
 	}
-	if !ok {
-		t.Fatal("direct composite proof verification failed")
+	if got := answers(pair); got != [2]bool{true, true} {
+		t.Fatalf("the dual pair: %v", got)
+	}
+	for name, proof := range map[string][]any{
+		"composite after the pair":   {pair[0], pair[1], composite},
+		"composite before the pair":  {composite, pair[0], pair[1]},
+		"composite for the PQ proof": {pair[0], composite},
+		"composite alone":            {composite},
+		"unknown suite member":       {pair[0], pair[1], unknown},
+		"unknown for the PQ proof":   {pair[0], unknown},
+		"two eddsa-jcs-2022 proofs":  {pair[0], pair[0], pair[1]},
+		"two ML-DSA-44 proofs":       {pair[0], pair[1], pair[1]},
+		"no eddsa-jcs-2022 proof":    {pair[1]},
+		"the Ed25519 proof alone":    {pair[0]},
+		"an empty array":             {},
+	} {
+		if got := answers(proof); got != [2]bool{false, false} {
+			t.Fatalf("%s: %v", name, got)
+		}
 	}
 }
 

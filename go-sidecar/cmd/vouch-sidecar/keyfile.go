@@ -28,7 +28,9 @@ import (
 //	}
 //
 // The Ed25519 key (#key-1) is required. The ML-DSA-44 key (#key-2) is
-// optional and makes the post-quantum proof set possible. The same text is
+// optional and makes the post-quantum proof set possible. An
+// SLH-DSA-SHA2-128s key (#key-3) is optional too and adds its proof to the
+// set; its two Multikey values are base64url ("u"). The same text is
 // what --key reads from a file and what a keyring entry holds. `vouch keys
 // convert` writes it from an older key file (a JWK or an identity file).
 
@@ -145,13 +147,29 @@ func keyFileMethod(id *identity, method map[string]json.RawMessage) error {
 			return fmt.Errorf("the ML-DSA-44 key's id must be %s", wantID)
 		}
 		id.mldsa44 = &key
+	case signer.AlgorithmSLHDSA128:
+		if id.slhdsa128 != nil {
+			return errors.New("the key file holds two SLH-DSA keys")
+		}
+		if methodID != id.did+"#key-3" {
+			return fmt.Errorf("the SLH-DSA key's id must be %s#key-3", id.did)
+		}
+		made, err := signer.SLHDSA128PublicKey(raw)
+		if err != nil {
+			return errors.New("its secret key does not hold its own public key")
+		}
+		own, _ := signer.EncodeSLHDSA128Public(made)
+		if public != own {
+			return errors.New("its publicKeyMultibase does not match its secret key")
+		}
+		id.slhdsa128 = raw
 	}
 	return nil
 }
 
 // encodeKeyFile writes an identity as a Multikey key file (the form
 // `vouch keys convert` writes, here for tests and the keyring).
-func encodeKeyFile(did string, seed []byte, pq *mldsa44.PrivateKey) ([]byte, error) {
+func encodeKeyFile(did string, seed []byte, pq *mldsa44.PrivateKey, slh ...[]byte) ([]byte, error) {
 	edPublic, err := signer.EncodeEd25519Public(ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey))
 	if err != nil {
 		return nil, err
@@ -179,6 +197,24 @@ func encodeKeyFile(did string, seed []byte, pq *mldsa44.PrivateKey) ([]byte, err
 		methods = append(methods, map[string]string{
 			"id": pqID, "type": "Multikey", "controller": did,
 			"publicKeyMultibase": pqPublic, "secretKeyMultibase": pqSecret,
+		})
+	}
+	if len(slh) == 1 && slh[0] != nil {
+		slhPublicRaw, err := signer.SLHDSA128PublicKey(slh[0])
+		if err != nil {
+			return nil, err
+		}
+		slhPublic, err := signer.EncodeSLHDSA128Public(slhPublicRaw)
+		if err != nil {
+			return nil, err
+		}
+		slhSecret, err := signer.EncodeSecretMultikey(signer.AlgorithmSLHDSA128, slh[0])
+		if err != nil {
+			return nil, err
+		}
+		methods = append(methods, map[string]string{
+			"id": did + "#key-3", "type": "Multikey", "controller": did,
+			"publicKeyMultibase": slhPublic, "secretKeyMultibase": slhSecret,
 		})
 	}
 	var out bytes.Buffer

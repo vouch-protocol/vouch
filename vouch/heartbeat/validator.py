@@ -657,6 +657,20 @@ class HeartbeatValidator:
       lineage: Where chain heads, freezes and authority records are kept (a
         `vouch.heartbeat.lineage.LineageRegistry`; `vouch validator` keeps it in its
         data directory). Default: in memory.
+
+    Example:
+      ```python
+      from vouch import Agent, HeartbeatSession, HeartbeatValidator
+      from vouch.credential import sign_session_voucher
+
+      agent = Agent(persist=False)
+      validator_identity = Agent(persist=False)
+      session = HeartbeatSession(subject_did=agent.did, signer=agent.signer)
+      validator = HeartbeatValidator(validator_did=validator_identity.did, interval_seconds=60)
+      result = validator.validate(session.build_request().to_dict())
+      voucher = sign_session_voucher(result.session_voucher, validator_identity.signer)
+      print(result.ok, voucher["type"][-1])  # True SessionVoucher
+      ```
     """
 
     validator_did: str
@@ -937,7 +951,39 @@ class HeartbeatValidator:
         return None, record
 
     def validate(self, request: Dict[str, Any]) -> HeartbeatValidationResult:
-        """Validate a heartbeat request dict and emit a (possibly empty) result."""
+        """Validate a heartbeat request dict and emit a (possibly empty) result.
+
+        With vouch.telemetry on, each call is one ``vouch.heartbeat`` span:
+        the agent, session and interval, the decision with its first fixed
+        reason, and a ``vouch.heartbeat.equivocation`` or
+        ``vouch.voucher.issued`` event when one happened."""
+        from vouch import telemetry
+
+        if not telemetry.enabled():
+            return self._validate_once(request)
+        body = request if isinstance(request, dict) else {}
+        start = {
+            telemetry.ATTR_VALIDATOR: self.validator_did,
+            telemetry.ATTR_SESSION_ID: telemetry.showable_text(body.get("session_id"), "<session>")
+            if isinstance(body.get("session_id"), str)
+            else None,
+            telemetry.ATTR_INTERVAL: body.get("interval_index")
+            if isinstance(body.get("interval_index"), int)
+            and not isinstance(body.get("interval_index"), bool)
+            else None,
+        }
+        with telemetry.operation("vouch.heartbeat", "heartbeat", **start) as op:
+            result = self._validate_once(request)
+            op.decision(result.ok, result.reasons[0] if result.reasons else None)
+            if result.ok and isinstance(body.get("subject_did"), str):
+                op.set(telemetry.ATTR_DID, body["subject_did"])
+            if result.equivocation is not None:
+                op.event(telemetry.EVENT_EQUIVOCATION)
+            if result.session_voucher is not None:
+                op.event(telemetry.EVENT_VOUCHER_ISSUED)
+            return result
+
+    def _validate_once(self, request: Dict[str, Any]) -> HeartbeatValidationResult:
         try:
             return self._validate(request)
         except SessionLimitError as exc:

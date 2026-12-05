@@ -106,8 +106,8 @@ class DIDDocument:
             ``publicKeyMultibase``, or ``JsonWebKey2020`` / ``JsonWebKey`` (or
             the earlier ``Ed25519VerificationKey2020``) with a public Ed25519
             ``publicKeyJwk`` meant for signatures;
-          - the key is a well-formed ``algorithm`` key ("Ed25519" or
-            "ML-DSA-44"), decoded strictly.
+          - the key is a well-formed ``algorithm`` key ("Ed25519",
+            "ML-DSA-44" or "SLH-DSA-SHA2-128s"), decoded strictly.
 
         Raises:
           ValueError: with the first rule that failed.
@@ -150,6 +150,31 @@ class DIDDocument:
             except ValueError:
                 continue
             if raw[:2] == multikey.MLDSA44_PUB_PREFIX:
+                return True
+        return False
+
+    def publishes_slhdsa128_assertion_key(self, did: str) -> bool:
+        """True when the document lists, for ``did``'s assertions, a method
+        whose Multikey is an SLH-DSA-SHA2-128s key. A verifier then requires
+        the ``slhdsa128-jcs-2024`` proof, so it cannot be dropped from a
+        credential."""
+        from vouch.crypto import multikey
+
+        if self.id != did:
+            return False
+        assertion = self._assertion_ids(did)
+        for vm in self._all_methods():
+            vm_id = _absolute(vm.get("id"), did)
+            if vm_id is None or vm_id not in assertion or vm.get("controller") != did:
+                continue
+            value = vm.get("publicKeyMultibase")
+            if not isinstance(value, str) or not value.startswith("u"):
+                continue
+            try:
+                alg, _raw = multikey.decode(value)
+            except ValueError:
+                continue
+            if alg == multikey.SLHDSA128:
                 return True
         return False
 
@@ -247,6 +272,45 @@ class DIDDocument:
             return None
         return multikey.decode(mk)[1]
 
+    def get_slhdsa128_public_key_multibase(self, key_id: Optional[str] = None) -> Optional[str]:
+        """The `publicKeyMultibase` of the document's SLH-DSA-SHA2-128s
+        Multikey verification method (the key of an ``slhdsa128-jcs-2024``
+        proof), or None.
+
+        With `key_id`, only that method is considered, and it must be one this
+        document lists for the DID's assertions (see :meth:`assertion_key`).
+        """
+        from vouch.crypto import multikey
+
+        if key_id:
+            try:
+                return multikey.encode_slhdsa128_public(
+                    self.assertion_key(self.id, key_id, multikey.SLHDSA128)
+                )
+            except ValueError:
+                return None
+        for vm in self.verification_methods:
+            if vm.type != "Multikey" or not vm.public_key_multibase:
+                continue
+            try:
+                alg, _ = multikey.decode(vm.public_key_multibase)
+            except ValueError:
+                continue
+            if alg == multikey.SLHDSA128:
+                return vm.public_key_multibase
+        return None
+
+    def get_slhdsa128_public_key(self, key_id: Optional[str] = None) -> Optional[bytes]:
+        """The raw SLH-DSA-SHA2-128s public key (32 bytes) from this document,
+        or None. With `key_id`, the same rules as :meth:`assertion_key`
+        apply."""
+        from vouch.crypto import multikey
+
+        mk = self.get_slhdsa128_public_key_multibase(key_id)
+        if mk is None:
+            return None
+        return multikey.decode(mk)[1]
+
     def get_ed25519_public_key(self, key_id: Optional[str] = None):
         """
         Resolve an Ed25519 public key from this DID Document.
@@ -290,7 +354,7 @@ def _absolute(ref: Any, did: str) -> Optional[str]:
 
 # The verification method types and the one key property each may carry.
 _MULTIBASE_TYPES = {
-    "Multikey": ("Ed25519", "ML-DSA-44"),
+    "Multikey": ("Ed25519", "ML-DSA-44", "SLH-DSA-SHA2-128s"),
     "Ed25519VerificationKey2020": ("Ed25519",),
 }
 # Ed25519VerificationKey2020 with a JWK is the form earlier Vouch Protocol DID

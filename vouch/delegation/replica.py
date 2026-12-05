@@ -84,7 +84,7 @@ def replica_chain_problem(passport: Any, credential: Any = None) -> Optional[str
         if isinstance(intent, dict) and REPLICA_OF in intent and index != len(chain) - 1:
             return REASON_REPLICA_CHAIN_TOO_LONG
     if passport is None and credential is not None:
-        from vouch.delegation.grants import _replica_failure
+        from vouch.delegation.grants import is_replica_grant
 
         if isinstance(credential, str):
             import json
@@ -95,7 +95,10 @@ def replica_chain_problem(passport: Any, credential: Any = None) -> Optional[str
                 return None
         subject = credential.get("credentialSubject") if isinstance(credential, dict) else None
         links = subject.get("delegationChain") if isinstance(subject, dict) else None
-        if isinstance(links, list) and _replica_failure(links) is not None:
+        if isinstance(links, list) and any(
+            is_replica_grant(link.get("parentCredential") if isinstance(link, dict) else None)
+            for link in links[:-1]
+        ):
             return REASON_REPLICA_CHAIN_TOO_LONG
     return None
 

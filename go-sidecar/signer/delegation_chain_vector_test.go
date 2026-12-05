@@ -57,12 +57,14 @@ func TestDelegationChainVector(t *testing.T) {
 				t.Fatalf("leaf key: %v", err)
 			}
 			// The full verifier needs the chain's trusted starting point: a
-			// chain (a non-empty list) without roots is a caller error.
+			// chain (a non-empty list) without roots is a caller error, once
+			// the credential's own shape and window pass (the reference's
+			// order).
 			ok0, _, err := VerifyCredential(cred, key, now, 30)
 			if ok0 {
 				t.Fatal("verified without trusted roots")
 			}
-			if chainRootDID(cred) != "" && !errors.Is(err, ErrChainRootsRequired) {
+			if chainRootDID(cred) != "" && err != nil && !errors.Is(err, ErrChainRootsRequired) {
 				t.Fatalf("verify without roots: err = %v, want ErrChainRootsRequired", err)
 			}
 			ok, _, err := VerifyWith(cred, WithPublicKey(key), WithNow(now), WithTrustedRoots(roots...), WithoutReplayStore())

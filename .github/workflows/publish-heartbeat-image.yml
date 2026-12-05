@@ -17,6 +17,8 @@ on:
       - "vouch/**"
       - "MANIFEST.in"
       - "pyproject.toml"
+      - "core/vouch-core/**"
+      - "core/python/**"
       - "deploy/heartbeat/**"
       - ".github/workflows/publish-heartbeat-image.yml"
   push:

@@ -146,7 +146,7 @@ export default function PrivacyPage() {
                         The maintainer is based in India. Data is processed in:
                         Mumbai (Fly.io), Cloudflare&apos;s global network (Workers, KV), the EU/US (Resend), and Google&apos;s
                         US infrastructure (Gemini). If you&apos;re in the EU, the GDPR rights summarised above apply; see also{' '}
-                        <Link className="text-burgundy" href="/compliance/gdpr">our GDPR mapping</Link> for how the protocol
+                        <Link className="text-burgundy" href="/compliance/">our GDPR mapping</Link> for how the protocol
                         layer addresses specific articles.
                     </p>
                 </Section>

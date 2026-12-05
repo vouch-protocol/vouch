@@ -44,9 +44,20 @@ const signedDual = core.signDual(JSON.stringify(eddsa.unsigned_credential), seed
 ok('dual proof is an array', Array.isArray(JSON.parse(signedDual).proof));
 ok('verifies dual proof', core.verifyDual(signedDual, pub, hybrid.mldsa44.public_key_b64) === true);
 
-// Composite verify of the shared hybrid credential end-to-end
-ok('verifies shared composite credential',
-  core.verifyComposite(JSON.stringify(hybrid.signed_credential), hybrid.ed25519.public_key_b64, hybrid.mldsa44.public_key_b64) === true);
+// The composite refusal vector: a composite credential whose two signatures
+// are valid is refused, with the ML-DSA-44 key and without it, and nothing
+// here builds or reads that proof.
+ok('no composite export', core.verifyComposite === undefined);
+{
+  const edMk = core.encodeEd25519Multikey(hybrid.ed25519.public_key_b64);
+  const refused = JSON.parse(core.verifyDecision(JSON.stringify({
+    credential: hybrid.signed_credential, now: hybrid.now, publicKey: edMk, checkStatus: false })));
+  ok('the composite credential is refused for its cryptosuite',
+    refused.valid === hybrid.expected.valid && refused.reason === hybrid.expected.reason);
+  let threw = false;
+  try { core.verifyDual(JSON.stringify(hybrid.signed_credential), hybrid.ed25519.public_key_b64, hybrid.mldsa44.public_key_b64); } catch { threw = true; }
+  ok('verifyDual does not read a composite proof', threw);
+}
 
 // Revocation
 ok('status revoked sample', core.verifyStatus(JSON.stringify(status.sample_credential_status_revoked), JSON.stringify(status.status_list_credential)) === true);
@@ -559,10 +570,151 @@ for (const c of issueVec.cases) {
 ok(`issueCredential matches the reference on ${issueVec.cases.length} cases` +
   (issueBad.length ? ` (differs: ${issueBad.join('; ')})` : ''), issueBad.length === 0);
 
-// Default trusted roots, against the shared vector.
-const rootsVec = rd('../../test-vectors/trusted-roots-list/vector.json');
-ok('defaultTrustedRoots matches the reference', rootsVec.cases.every((c) =>
-  JSON.stringify(JSON.parse(core.defaultTrustedRoots(JSON.stringify({ env: c.env, saved: c.saved }))).roots) === JSON.stringify(c.roots)));
+// Trusted roots come from the request only: there is no default-roots export.
+ok('no defaultTrustedRoots export', core.defaultTrustedRoots === undefined);
+
+// SLH-DSA-SHA2-128s (slhdsa128-jcs-2024), proof sets of every combination
+// and the requireSuites setting, against the vectors the core wrote.
+const slhVec = rd('../../test-vectors/slhdsa128-jcs-2024/vector.json');
+const allVec = rd('../../test-vectors/proof-set/all-suites.json');
+const requireVec = rd('../../test-vectors/require-suites/vector.json');
+ok(`slhdsa128Verify matches ${slhVec.signatureCases.length} signature cases`, slhVec.signatureCases.every((c) =>
+  JSON.parse(core.slhdsa128Verify(JSON.stringify({ publicKey: c.publicKey_b64, message: c.message_b64, signature: c.signature_b64 }))).valid === c.valid));
+ok(`decodeMultikey matches ${slhVec.multikeyCases.length} SLH-DSA Multikey cases`, slhVec.multikeyCases.every((c) => {
+  try { return (JSON.parse(core.decodeMultikey(c.multikey)).algorithm === 'SLH-DSA-SHA2-128s') === c.valid; } catch { return c.valid === false; }
+}));
+{
+  const made = JSON.parse(core.slhdsa128Generate());
+  const message = Buffer.from('hello').toString('base64');
+  const signed = JSON.parse(core.slhdsa128Sign(JSON.stringify({ secretKey: made.secretKey, message })));
+  const check = (m) => JSON.parse(core.slhdsa128Verify(JSON.stringify({ publicKey: made.publicKey, message: m, signature: signed.signature }))).valid;
+  ok('SLH-DSA generate, sign, verify', check(message) === true && Buffer.from(signed.signature, 'base64').length === 7856);
+  ok('SLH-DSA refuses another message', check(Buffer.from('hellp').toString('base64')) === false);
+  ok('SLH-DSA public key from the secret key',
+    JSON.parse(core.slhdsa128PublicKey(JSON.stringify({ secretKey: made.secretKey }))).publicKeyMultibase === made.publicKeyMultibase);
+  const saved = JSON.parse(core.slhdsa128PublicKey(JSON.stringify({ secretKey: slhVec.keys.secretKey_b64 })));
+  ok('the vector key pair belongs together', saved.publicKey === slhVec.keys.publicKey_b64 && saved.publicKeyMultibase === slhVec.keys.publicKeyMultibase);
+}
+const pqDecisionBad = [];
+const runPqDecision = (name, request, expect) => {
+  let got;
+  try { got = JSON.parse(core.verifyDecision(JSON.stringify(request))); } catch (e) {
+    const missing = String(e.message ?? e).includes('missing_mldsa44_key');
+    if (expect.error === undefined || missing !== (expect.error === 'missing_mldsa44_key')) pqDecisionBad.push(name);
+    return;
+  }
+  if (expect.error !== undefined || got.valid !== expect.valid || got.reason !== expect.reason) pqDecisionBad.push(name);
+};
+for (const c of slhVec.credentialCases) runPqDecision(c.name, c.request, c.expect);
+for (const c of allVec.cases) runPqDecision(c.name, c.request, c.expect);
+for (const c of requireVec.cases) runPqDecision(c.name, { ...c.request, credential: requireVec.credentials[c.credential] }, c.expect);
+const pqDecisionCount = slhVec.credentialCases.length + allVec.cases.length + requireVec.cases.length;
+ok(`verifyDecision matches the post-quantum suite vectors on ${pqDecisionCount} cases` +
+  (pqDecisionBad.length ? ` (differs: ${pqDecisionBad.join('; ')})` : ''), pqDecisionBad.length === 0);
+{
+  const keyOf = (mk) => JSON.parse(core.decodeMultikey(mk)).raw_b64;
+  const cred = JSON.stringify(allVec.credential);
+  const [edK, mlK, slhK] = [keyOf(allVec.publicKey), keyOf(allVec.mldsa44PublicKey), keyOf(allVec.slhdsa128PublicKey)];
+  ok('verifyProofSet needs every key', core.verifyProofSet(cred, edK, mlK, slhK) === true &&
+    core.verifyProofSet(cred, edK, mlK, undefined) === false && core.verifyProofSet(cred, edK, null, slhK) === false &&
+    core.verifyDual(cred, edK, mlK) === false);
+  // An array that is not a proof set is refused, whatever its good members
+  // say: a member of another suite, the composite proof, no eddsa-jcs-2022
+  // proof or two, two proofs of one suite.
+  const own = allVec.credential.proof;
+  let setBad = [];
+  for (const c of allVec.setCases) {
+    const proof = c.members.map((m) => own.find((p) => p.cryptosuite === m) ?? allVec.extraProofs[m]);
+    const text = JSON.stringify({ ...allVec.credential, proof });
+    const got = core.verifyProofSet(text, edK,
+      c.keys.includes('mldsa44-jcs-2024') ? mlK : undefined,
+      c.keys.includes('slhdsa128-jcs-2024') ? slhK : undefined);
+    if (got !== c.valid || core.verifyDual(text, edK, mlK) !== c.dual) setBad.push(c.name);
+  }
+  // The positional verifier takes the SLH-DSA key as its last argument.
+  const withKeys = (slhArg) => JSON.parse(core.verifyWithKeys(cred, edK, mlK, allVec.now, 30, '[]', false, slhArg));
+  ok('verifyWithKeys takes the SLH-DSA key', withKeys(slhK).valid === true &&
+    withKeys(undefined).proofValid === false && withKeys(null).proofValid === false);
+  ok(`verifyProofSet set cases (${allVec.setCases.length})`, allVec.setCases.length >= 20 && setBad.length === 0);
+  if (setBad.length) console.log('    ' + setBad.join('; '));
+}
+
+// Fleet chains, trusted root keys and recovery: the exports the C ABI and
+// UniFFI give under the same names, against the shared flat vector.
+const fleetNow = '2026-12-04T00:00:00Z';
+const fleetBad = [];
+for (const c of flat.fleet) {
+  const roots = Object.fromEntries(Object.keys(c.trustedRoots).map((d) => [d, core.ed25519FromDidKey(d)]));
+  const creds = JSON.stringify(c.credentials.map((x) => JSON.stringify(x)));
+  const r = JSON.parse(core.verifyDelegatedChain(creds, JSON.stringify(roots), JSON.stringify({ nowIso: fleetNow, checkStatus: false })));
+  const want = c.expected === null ? null : `credential ${c.index}: ${c.expected}`;
+  if (r.ok !== (want === null) || (want !== null && r.reason !== want)) fleetBad.push(`${c.name}: ${r.reason}`);
+  const problem = JSON.parse(core.presentedChainProblem(creds));
+  if (problem !== null && (want === null || problem.reason !== want)) fleetBad.push(`${c.name} (binding): ${problem.reason}`);
+  if (!Array.isArray(JSON.parse(core.fleetRevocationCandidates(creds)))) fleetBad.push(`${c.name} (candidates)`);
+}
+ok(`verifyDelegatedChain and presentedChainProblem match all ${flat.fleet.length} fleet cases` +
+  (fleetBad.length ? ` (${fleetBad.join('; ')})` : ''), fleetBad.length === 0);
+ok('verifyDelegatedChain refuses a credential that is not a JSON object',
+  JSON.parse(core.verifyDelegatedChain('["null"]', '{}', JSON.stringify({ nowIso: fleetNow }))).reason === 'credential 0 is not a JSON object');
+ok('verifyDelegatedChain refuses a bad clock skew', refuses(() =>
+  core.verifyDelegatedChain('[]', '{}', JSON.stringify({ nowIso: fleetNow, clockSkewSeconds: 500 }))));
+ok('verifyDelegatedChain refuses a key that is not base64', refuses(() =>
+  core.verifyDelegatedChain('[]', '{"did:key:x":"not base64!"}', JSON.stringify({ nowIso: fleetNow }))));
+const vrk = JSON.parse(core.verifyWithRootKeys(JSON.stringify(eddsa.signed_credential), pub, '2026-04-26T10:02:00Z', 30, '{}'));
+ok('verifyWithRootKeys without a chain', vrk.valid === true);
+const vrkWrong = JSON.parse(core.verifyWithRootKeys(JSON.stringify(eddsa.signed_credential), core.ed25519FromDidKey(Object.keys(flat.fleet[0].trustedRoots)[0]), '2026-04-26T10:02:00Z', 30, '{}'));
+ok('verifyWithRootKeys refuses another key', vrkWrong.valid === false);
+const secretShares = core.recoverySplitSecret(Buffer.from('a secret of thirty-two bytes!!!!').toString('base64'), 2, 3);
+const shareList = JSON.parse(secretShares);
+ok('recovery split and combine', shareList.length === 3 &&
+  core.recoveryCombineShares(JSON.stringify(shareList.slice(1))) === Buffer.from('a secret of thirty-two bytes!!!!').toString('base64'));
+ok('recovery refuses one share', refuses(() => core.recoveryCombineShares(JSON.stringify(shareList.slice(0, 1)))));
+ok('recovery refuses threshold 1 and 256 shares',
+  refuses(() => core.recoverySplitSecret(seed, 1, 3)) && refuses(() => core.recoverySplitSecret(seed, 2, 256)));
+const idShares = JSON.parse(core.recoverySplitIdentity(seed, 2, 3));
+const recovered = JSON.parse(core.recoveryRecoverIdentity(JSON.stringify(idShares.slice(0, 2)), ''));
+ok('recovery recovers the identity seed', recovered.seed === seed);
+
+// Segmented verification of long logs and histories, against the shared vector.
+const segVec = rd('../../test-vectors/robotics/segment_vector.json');
+const segBad = [];
+for (const c of segVec.cases) {
+  const log = c.kind === 'log';
+  let state = null;
+  c.segments.forEach((seg, k) => {
+    if (c.tamper && c.tamper.before === k && state) state = { ...state, ...c.tamper.set };
+    const req = log ? { entries: seg } : { embodiments: seg };
+    if (state) req.state = state;
+    if (c.stateKey && (c.dropKeyBefore === undefined || k < c.dropKeyBefore)) req.stateKey = c.stateKey;
+    const out = JSON.parse(core.roboticsCall(log ? 'verify_log_segment' : 'check_no_fork_segment', JSON.stringify(req)));
+    const exp = c.expected[k];
+    const fields = ['ok', 'reason', ...(log ? [] : ['conflict'])];
+    if (fields.some((f) => JSON.stringify(out[f]) !== JSON.stringify(exp[f]))) segBad.push(`${c.name} #${k}`);
+    if ('state' in exp) {
+      if (out.state !== null) segBad.push(`${c.name} #${k} state`);
+    } else if ((log ? ['nextSeq', 'lastHash', 'check'] : ['count', 'digest', 'check']).some((f) => out.state[f] !== exp[f])) {
+      segBad.push(`${c.name} #${k} state`);
+    }
+    state = out.state;
+  });
+  if (c.finish) {
+    const req = { state, head: c.finish.head, count: c.finish.count, ...(c.stateKey ? { stateKey: c.stateKey } : {}) };
+    if (core.roboticsCall('finish_log_segments', JSON.stringify(req)) !== JSON.stringify(c.finish.expected)) segBad.push(`${c.name} finish`);
+  }
+}
+ok(`segment vector holds on ${segVec.cases.length} cases` + (segBad.length ? ` (differs: ${segBad.join('; ')})` : ''), segBad.length === 0);
+
+// The host's log limits: raised below the WASM ceiling, refused above it with the reason.
+const many = JSON.stringify({ entries: new Array(1_000_001).fill(0) });
+let refused = '';
+try { core.roboticsCall('verify_safety_log', many); } catch (e) { refused = String(e.message ?? e); }
+ok('default log limit refuses 1,000,001 items', refused.includes('more than 1000000 items'));
+ok('raised log limit reads 1,000,001 items',
+  JSON.parse(core.roboticsCallLimited('verify_safety_log', many, 0, 2_000_000)).reason === 'entry 0 is not an object');
+let wasmCeiling = '';
+try { core.roboticsCallLimited('verify_safety_log', '{"entries":[]}', 1024 * 1024 * 1024, 0); } catch (e) { wasmCeiling = String(e.message ?? e); }
+ok('WASM refuses limits above its ceiling and says why', wasmCeiling.includes('WASM ceiling of 268435456 bytes') && wasmCeiling.includes('4 GiB'));
 
 console.log(`\nTOTAL: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

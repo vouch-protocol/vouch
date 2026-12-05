@@ -1,6 +1,6 @@
-"""Vouch Shield decisions against the shared cross-language vectors.
+"""Policy rules decisions against the shared cross-language vectors.
 
-`test-vectors/shield/` is the contract every implementation must meet: the same
+`test-vectors/policy-rules/` is the contract every implementation must meet: the same
 rules file, the same calls, the same verdicts, and the same reason strings
 character for character. Python is the reference, so it has to pass them first.
 
@@ -18,7 +18,7 @@ import pytest
 
 from vouch.policy.rules import load_rules, load_rules_file
 
-VECTORS = Path(__file__).resolve().parents[1] / "test-vectors" / "shield"
+VECTORS = Path(__file__).resolve().parents[1] / "test-vectors" / "policy-rules"
 CASES_PATH = VECTORS / "cases.json"
 
 _doc = json.loads(CASES_PATH.read_text(encoding="utf-8"))
@@ -32,7 +32,6 @@ def _ids():
 
 @pytest.fixture(scope="module")
 def default_rules():
-    pytest.importorskip("yaml", reason="the shared rules file is YAML")
     return load_rules_file(VECTORS / _doc["default_rules"])
 
 
