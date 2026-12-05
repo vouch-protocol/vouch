@@ -214,6 +214,31 @@ fn no_std_build_refuses_deep_json_on_a_small_stack() {
     }
 }
 
+/// The revocation tree is 256 levels deep. Its root and its non-revocation
+/// proofs are built without recursion, so a device with a small stack can
+/// build them: here on a 32 KiB thread, with several revoked ids.
+#[test]
+fn revocation_tree_builds_on_a_small_stack() {
+    use vouch_core::robotics_dtn::{verify_non_revocation_proof, SparseMerkleTree};
+    let ok = std::thread::Builder::new()
+        .stack_size(32 * 1024)
+        .spawn(|| {
+            let mut smt = SparseMerkleTree::new();
+            for i in 0..8 {
+                smt.revoke(&format!("urn:uuid:{i}"));
+            }
+            let root = smt.root();
+            let proof = smt.non_revocation_proof("urn:uuid:not-revoked");
+            let revoked = smt.non_revocation_proof("urn:uuid:3");
+            verify_non_revocation_proof("urn:uuid:not-revoked", &proof, &root)
+                && !verify_non_revocation_proof("urn:uuid:3", &revoked, &root)
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+    assert!(ok);
+}
+
 fn base64_decode(s: &str) -> Vec<u8> {
     use base64::{engine::general_purpose::STANDARD, Engine};
     STANDARD.decode(s).unwrap()

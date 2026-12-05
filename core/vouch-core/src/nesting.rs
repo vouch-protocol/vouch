@@ -143,7 +143,41 @@ impl<T: Nested + ?Sized> Nested for &mut T {
 /// when any of the values nests past [`NO_STD_MAX_NESTING`]. Serde_json's
 /// clone, comparison, printing and drop all recurse, so this runs before any
 /// of them. The `std` build compiles it away.
+///
+/// Values the function owns (taken by value) go after `drop`, as in
+/// `deep_guard!(refusal; attributes; drop credential_status)` or
+/// `deep_guard!(refusal; drop credential_status)`. On a refusal they are taken
+/// apart with [`drop_flat`] before the return, so a deep owned value is never
+/// dropped by serde_json's recursive drop.
 macro_rules! deep_guard {
+    ($refusal:expr; drop $($owned:ident),+ $(,)?) => {
+        #[cfg(not(feature = "std"))]
+        if false
+            $(|| $crate::nesting::Nested::nests_past(
+                &$owned,
+                $crate::nesting::NO_STD_MAX_NESTING,
+            ))+
+        {
+            $($crate::nesting::drop_flat_all($owned);)+
+            return $refusal;
+        }
+    };
+    ($refusal:expr; $($value:expr),+ ; drop $($owned:ident),+ $(,)?) => {
+        #[cfg(not(feature = "std"))]
+        if false
+            $(|| $crate::nesting::Nested::nests_past(
+                &$value,
+                $crate::nesting::NO_STD_MAX_NESTING,
+            ))+
+            $(|| $crate::nesting::Nested::nests_past(
+                &$owned,
+                $crate::nesting::NO_STD_MAX_NESTING,
+            ))+
+        {
+            $($crate::nesting::drop_flat_all($owned);)+
+            return $refusal;
+        }
+    };
     ($refusal:expr; $($value:expr),+ $(,)?) => {
         #[cfg(not(feature = "std"))]
         if false
@@ -186,6 +220,14 @@ pub(crate) fn drop_flat(value: Value) {
             Value::Object(map) => pending.extend(map.into_iter().map(|(_, v)| v)),
             _ => {}
         }
+    }
+}
+
+/// [`drop_flat`] for every value in `values`, such as an `Option<Value>`.
+#[allow(dead_code)]
+pub(crate) fn drop_flat_all<I: IntoIterator<Item = Value>>(values: I) {
+    for value in values {
+        drop_flat(value);
     }
 }
 
@@ -551,8 +593,13 @@ mod tests {
                 let first = body.trim_start();
                 let ok = if first.starts_with("crate::nesting::deep_guard!(") {
                     let (args, _) = bracketed(first, first.find('(').unwrap());
-                    let covered = args.rsplit(';').next().unwrap();
-                    let covered: Vec<&str> = covered.split(',').map(str::trim).collect();
+                    // Every list after the refusal, owned (`drop`) values too.
+                    let covered: Vec<&str> = args
+                        .split(';')
+                        .skip(1)
+                        .flat_map(|list| list.trim().trim_start_matches("drop ").split(','))
+                        .map(str::trim)
+                        .collect();
                     json_params.iter().all(|p| covered.contains(&p.as_str()))
                 } else {
                     body.contains("crate::nesting::too_deep_here(")

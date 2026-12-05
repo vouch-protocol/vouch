@@ -242,7 +242,7 @@ fn rules_on(v: &Value) -> Result<Value> {
     };
     let shares_text = || -> Result<zeroize::Zeroizing<String>> {
         match v.get("shares") {
-            Some(s @ Value::Array(_)) => Ok(zeroize::Zeroizing::new(s.to_string())),
+            Some(s @ Value::Array(_)) => Ok(crate::jcs::secret_value_text(s)),
             _ => Err(CoreError::Json("expected a JSON array of shares".into())),
         }
     };
@@ -261,7 +261,7 @@ fn rules_on(v: &Value) -> Result<Value> {
                 .get("identity")
                 .filter(|i| i.is_object())
                 .ok_or_else(|| CoreError::Json("identity must be a JSON object".into()))?;
-            let identity = zeroize::Zeroizing::new(identity.to_string());
+            let identity = crate::jcs::secret_value_text(identity);
             json!({
                 "shares": parse(split_identity_keys(&identity, count("threshold")?, count("shares")?)?)?
             })

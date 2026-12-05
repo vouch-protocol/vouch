@@ -315,7 +315,7 @@ pub fn build_robot_identity(
     credential_id: &str,
     hardware_root_key_multibase: Option<&str>,
 ) -> Result<Value> {
-    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); attributes, credential_status);
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); attributes; drop credential_status);
     if robot_did.is_empty() {
         return Err(CoreError::Json("robot_did is required".into()));
     }

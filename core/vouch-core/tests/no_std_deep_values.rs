@@ -668,3 +668,67 @@ fn text_entries_refuse_deep_text_before_parsing() {
         assert_eq!(answer.matches(TOO_DEEP).count(), 5, "{n} levels: {answer}");
     }
 }
+
+/// A `credential_status` nested 200,000 levels, built in memory without
+/// recursion.
+fn very_deep_status() -> Value {
+    let mut inner = json!(1);
+    for _ in 0..200_000 {
+        inner = Value::Array(vec![inner]);
+    }
+    inner
+}
+
+/// The identity builders take `credential_status` by value. A deep one is
+/// refused and then taken apart without recursion, so the call returns
+/// cleanly on a 32 KiB stack instead of running the stack out while dropping
+/// the argument.
+#[test]
+fn identity_builders_refuse_and_drop_a_deep_owned_status() {
+    let attributes = json!({"owner": "did:example:owner"});
+    let statuses = [very_deep_status(), very_deep_status(), very_deep_status()];
+    let answer = call_on_small_stack(move || {
+        let [a, b, c] = statuses;
+        let seed = [7u8; 32];
+        let t = "2026-01-01T00:00:00Z";
+        format!(
+            "{:?} {:?} {:?}",
+            vouch_core::root_of_trust::build_recognized_issuer(
+                &seed,
+                "did:example:issuer",
+                None,
+                3600,
+                t,
+                t,
+                Some(a),
+                "urn:uuid:1",
+            )
+            .map(|_| ()),
+            vouch_core::root_of_trust::build_agent_identity(
+                &seed,
+                "did:example:agent",
+                &attributes,
+                3600,
+                t,
+                t,
+                Some(b),
+                "urn:uuid:2",
+            )
+            .map(|_| ()),
+            robotics::build_robot_identity(
+                &seed,
+                "did:example:robot",
+                "zHardware",
+                &attributes,
+                3600,
+                t,
+                t,
+                Some(c),
+                "urn:uuid:3",
+                None,
+            )
+            .map(|_| ()),
+        )
+    });
+    assert_eq!(answer.matches(TOO_DEEP).count(), 3, "{answer}");
+}

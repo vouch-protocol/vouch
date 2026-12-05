@@ -17,7 +17,6 @@ use core::alloc::{GlobalAlloc, Layout};
 use core::cell::UnsafeCell;
 
 use vouch_core::credentials;
-use vouch_core::serde_json;
 
 /// The shared eddsa-jcs-2022 test vector, signed credential included.
 const VECTOR: &str =
@@ -34,7 +33,9 @@ const NOW: &str = "2026-04-26T10:01:00Z";
 
 /// Verify the credential: proof, issuer binding and validity window.
 fn verify(text: &str, key: &[u8], now: &str) -> bool {
-    let Ok(vector) = serde_json::from_str::<serde_json::Value>(text) else {
+    // `nesting::parse` refuses text nested too deep before serde_json reads
+    // it. Firmware should read every JSON input this way.
+    let Ok(vector) = vouch_core::nesting::parse(text) else {
         return false;
     };
     match credentials::verify(&vector["signed_credential"], key, now, 60) {

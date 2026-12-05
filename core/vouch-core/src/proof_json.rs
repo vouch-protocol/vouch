@@ -682,21 +682,18 @@ const SLHDSA128_SECRET_SIZE: usize = crate::slh::SLHDSA128_SECRET_LEN;
 /// (the 2560-byte packed key), base64url ("u") for SLH-DSA-SHA2-128s.
 pub fn secret_multikey_encode(algorithm: &str, raw: &[u8]) -> Result<zeroize::Zeroizing<String>> {
     let mut bytes = zeroize::Zeroizing::new(Vec::with_capacity(raw.len() + 2));
-    let text = match (algorithm, raw.len()) {
+    let base58 = match (algorithm, raw.len()) {
         ("Ed25519", ED25519_SECRET_SIZE) => {
             bytes.extend_from_slice(&multikey::ED25519_PRIV_PREFIX);
-            bytes.extend_from_slice(raw);
-            format!("z{}", bs58::encode(&bytes[..]).into_string())
+            true
         }
         ("ML-DSA-44", MLDSA44_SECRET_SIZE) => {
             bytes.extend_from_slice(&multikey::MLDSA44_PRIV_PREFIX);
-            bytes.extend_from_slice(raw);
-            format!("z{}", bs58::encode(&bytes[..]).into_string())
+            true
         }
         (SLHDSA128_ALG, SLHDSA128_SECRET_SIZE) => {
             bytes.extend_from_slice(&multikey::SLHDSA128_PRIV_PREFIX);
-            bytes.extend_from_slice(raw);
-            format!("u{}", URL_SAFE_NO_PAD.encode(&bytes[..]))
+            false
         }
         _ => {
             return Err(value_error(format!(
@@ -705,7 +702,38 @@ pub fn secret_multikey_encode(algorithm: &str, raw: &[u8]) -> Result<zeroize::Ze
             )))
         }
     };
-    Ok(zeroize::Zeroizing::new(text))
+    bytes.extend_from_slice(raw);
+    // The text is written straight into one buffer sized up front, so no
+    // temporary string or regrown buffer is left holding the key; the buffer
+    // is wiped when the answer is dropped.
+    let encode_error = |e: &dyn core::fmt::Display| value_error(format!("encode: {e}"));
+    let mut text = zeroize::Zeroizing::new(Vec::new());
+    if base58 {
+        // At most 1.5 characters per byte (bs58's own bound).
+        text.resize(1 + bytes.len() + (bytes.len() + 1) / 2, 0);
+        text[0] = b'z';
+        let n = bs58::encode(&bytes[..])
+            .onto(&mut text[1..])
+            .map_err(|e| encode_error(&e))?;
+        text.truncate(1 + n);
+    } else {
+        let size = base64::encoded_len(bytes.len(), false)
+            .ok_or_else(|| value_error("encode: the key is too long"))?;
+        text.resize(1 + size, 0);
+        text[0] = b'u';
+        let n = URL_SAFE_NO_PAD
+            .encode_slice(&bytes[..], &mut text[1..])
+            .map_err(|e| encode_error(&e))?;
+        text.truncate(1 + n);
+    }
+    match String::from_utf8(core::mem::take(&mut *text)) {
+        Ok(text) => Ok(zeroize::Zeroizing::new(text)),
+        Err(e) => {
+            // Never reached: both alphabets are ASCII.
+            zeroize::Zeroize::zeroize(&mut e.into_bytes());
+            Err(value_error("encode: the text is not ASCII"))
+        }
+    }
 }
 
 /// Read a `secretKeyMultibase` value: its algorithm and raw secret key, with

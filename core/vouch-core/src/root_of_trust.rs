@@ -148,7 +148,7 @@ pub fn build_recognized_issuer(
     credential_status: Option<Value>,
     credential_id: &str,
 ) -> Result<Value> {
-    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential_status);
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); drop credential_status);
     if issuer_did.is_empty() {
         return Err(CoreError::Json("issuer_did is required".into()));
     }
@@ -190,7 +190,7 @@ pub fn build_agent_identity(
     credential_status: Option<Value>,
     credential_id: &str,
 ) -> Result<Value> {
-    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); attributes, credential_status);
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); attributes; drop credential_status);
     if subject_did.is_empty() {
         return Err(CoreError::Json("subject_did is required".into()));
     }

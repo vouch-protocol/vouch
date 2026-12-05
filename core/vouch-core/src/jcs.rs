@@ -241,6 +241,23 @@ pub fn wipe_strings(value: &mut serde_json::Value) {
 /// where the secrets it writes (recovery shares) are made.
 #[cfg(feature = "std")]
 pub fn secret_json_text(mut value: serde_json::Value) -> String {
+    let text = exact_json_text(&value);
+    wipe_strings(&mut value);
+    text
+}
+
+/// JSON text of a value that holds a secret, written into a buffer of exactly
+/// its size (so no growing buffer leaves a copy behind) and held in a
+/// `Zeroizing` wrapper. The value itself is left as it is.
+#[cfg(feature = "std")]
+pub(crate) fn secret_value_text(value: &serde_json::Value) -> zeroize::Zeroizing<String> {
+    zeroize::Zeroizing::new(exact_json_text(value))
+}
+
+/// `value.to_string()`, written in two passes: one to count the bytes, one to
+/// write them into a buffer of that size.
+#[cfg(feature = "std")]
+fn exact_json_text(value: &serde_json::Value) -> String {
     struct Count(usize);
     impl std::io::Write for Count {
         fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
@@ -253,10 +270,9 @@ pub fn secret_json_text(mut value: serde_json::Value) -> String {
     }
     let mut count = Count(0);
     // Writing a Value to memory cannot fail.
-    let _ = serde_json::to_writer(&mut count, &value);
+    let _ = serde_json::to_writer(&mut count, value);
     let mut buf = Vec::with_capacity(count.0);
-    let _ = serde_json::to_writer(&mut buf, &value);
-    wipe_strings(&mut value);
+    let _ = serde_json::to_writer(&mut buf, value);
     String::from_utf8(buf).unwrap_or_default()
 }
 

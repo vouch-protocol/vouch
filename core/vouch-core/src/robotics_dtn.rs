@@ -1701,32 +1701,32 @@ fn fill_defaults(d: &mut DefaultTable) {
     }
 }
 
-/// Computed once per process with `std`.
-#[cfg(feature = "std")]
-fn defaults() -> &'static DefaultTable {
-    use std::sync::OnceLock;
-    static DEFAULTS: OnceLock<DefaultTable> = OnceLock::new();
-    DEFAULTS.get_or_init(|| {
-        let mut d = [[0u8; 32]; SMT_DEPTH + 1];
-        fill_defaults(&mut d);
-        d
-    })
-}
-
-/// Without `std` there is no once-cell that works on every board, so each
-/// root, proof or proof check builds the table once (256 SHA-256 hashes, the
-/// same values) and passes it down. It is built on the heap: 8 KiB is too much
-/// for a microcontroller's stack.
-#[cfg(not(feature = "std"))]
-fn defaults() -> Box<DefaultTable> {
-    #[cfg(test)]
-    tests::DEFAULT_TABLES_BUILT.with(|n| n.set(n.get() + 1));
+/// A filled table, built on the heap: 8 KiB is too much for a small stack.
+fn table_on_heap() -> Box<DefaultTable> {
     let mut d: Box<DefaultTable> = vec![[0u8; 32]; SMT_DEPTH + 1]
         .into_boxed_slice()
         .try_into()
         .expect("the table has SMT_DEPTH + 1 entries");
     fill_defaults(&mut d);
     d
+}
+
+/// Computed once per process with `std`.
+#[cfg(feature = "std")]
+fn defaults() -> &'static DefaultTable {
+    use std::sync::OnceLock;
+    static DEFAULTS: OnceLock<Box<DefaultTable>> = OnceLock::new();
+    DEFAULTS.get_or_init(table_on_heap)
+}
+
+/// Without `std` there is no once-cell that works on every board, so each
+/// root, proof or proof check builds the table once (256 SHA-256 hashes, the
+/// same values) and passes it down.
+#[cfg(not(feature = "std"))]
+fn defaults() -> Box<DefaultTable> {
+    #[cfg(test)]
+    tests::DEFAULT_TABLES_BUILT.with(|n| n.set(n.get() + 1));
+    table_on_heap()
 }
 
 fn smt_key(credential_id: &str) -> [u8; 32] {
@@ -1737,18 +1737,51 @@ fn smt_bit(key: &[u8; 32], level: usize) -> u8 {
     (key[level >> 3] >> (7 - (level & 7))) & 1
 }
 
+/// The hash of the subtree at `level` that holds `keys`, which must be sorted
+/// (byte order is bit-path order, most significant bit first) and share their
+/// first `level` bits. No recursion: the tree is 256 levels deep and a
+/// microcontroller's stack is small, so the pending subtrees and the finished
+/// hashes live on two heap stacks instead.
 fn smt_node(level: usize, keys: &[[u8; 32]], defaults: &DefaultTable) -> [u8; 32] {
-    if keys.is_empty() {
-        return defaults[level];
+    enum Step {
+        /// Hash the subtree at this level over `keys[lo..hi]`.
+        Visit(usize, usize, usize),
+        /// Pop the right then the left child hash and push their parent.
+        Join,
     }
-    if level == SMT_DEPTH {
-        return revoked_leaf();
+    let mut steps = vec![Step::Visit(level, 0, keys.len())];
+    let mut done: Vec<[u8; 32]> = Vec::new();
+    while let Some(step) = steps.pop() {
+        match step {
+            Step::Visit(level, lo, hi) => {
+                if lo == hi {
+                    done.push(defaults[level]);
+                } else if level == SMT_DEPTH {
+                    done.push(revoked_leaf());
+                } else {
+                    // Sorted keys with a shared prefix: every 0 bit at this
+                    // level comes before every 1 bit.
+                    let mid = lo + keys[lo..hi].partition_point(|k| smt_bit(k, level) == 0);
+                    steps.push(Step::Join);
+                    steps.push(Step::Visit(level + 1, mid, hi));
+                    steps.push(Step::Visit(level + 1, lo, mid));
+                }
+            }
+            Step::Join => {
+                let right = done.pop().expect("a right child hash");
+                let left = done.pop().expect("a left child hash");
+                done.push(sha256(&[&left, &right]));
+            }
+        }
     }
-    let (left, right): (Vec<_>, Vec<_>) = keys.iter().partition(|k| smt_bit(k, level) == 0);
-    sha256(&[
-        &smt_node(level + 1, &left, defaults),
-        &smt_node(level + 1, &right, defaults),
-    ])
+    done.pop().expect("the subtree hash")
+}
+
+/// The revoked keys, sorted for [`smt_node`].
+fn sorted_keys(revoked: &HashSet<[u8; 32]>) -> Vec<[u8; 32]> {
+    let mut keys: Vec<[u8; 32]> = revoked.iter().copied().collect();
+    keys.sort_unstable();
+    keys
 }
 
 /// A dynamic revocation accumulator over the revoked set (PAD-120).
@@ -1771,8 +1804,7 @@ impl SparseMerkleTree {
         self.revoked.contains(&smt_key(credential_id))
     }
     pub fn root(&self) -> [u8; 32] {
-        let keys: Vec<[u8; 32]> = self.revoked.iter().copied().collect();
-        smt_node(0, &keys, &defaults())
+        smt_node(0, &sorted_keys(&self.revoked), &defaults())
     }
     pub fn root_multibase(&self) -> String {
         mb64(&self.root())
@@ -1780,18 +1812,23 @@ impl SparseMerkleTree {
     /// Compressed non-membership proof: only non-default siblings, indexed by a bitmap.
     pub fn non_revocation_proof(&self, credential_id: &str) -> Value {
         let key = smt_key(credential_id);
-        let mut keys: Vec<[u8; 32]> = self.revoked.iter().copied().collect();
+        let keys = sorted_keys(&self.revoked);
+        // `keys[lo..hi]` are the keys under the path walked so far.
+        let (mut lo, mut hi) = (0usize, keys.len());
         let mut bitmap = [0u8; SMT_DEPTH / 8];
         let mut siblings: Vec<String> = Vec::new();
         let defaults = defaults();
         for level in 0..SMT_DEPTH {
-            let (left, right): (Vec<_>, Vec<_>) = keys.iter().partition(|k| smt_bit(k, level) == 0);
-            let (sib, next) = if smt_bit(&key, level) == 0 {
-                (smt_node(level + 1, &right, &defaults), left)
+            let mid = lo + keys[lo..hi].partition_point(|k| smt_bit(k, level) == 0);
+            let sib = if smt_bit(&key, level) == 0 {
+                let sib = smt_node(level + 1, &keys[mid..hi], &defaults);
+                hi = mid;
+                sib
             } else {
-                (smt_node(level + 1, &left, &defaults), right)
+                let sib = smt_node(level + 1, &keys[lo..mid], &defaults);
+                lo = mid;
+                sib
             };
-            keys = next;
             if sib != defaults[level + 1] {
                 bitmap[level >> 3] |= 1 << (7 - (level & 7));
                 siblings.push(mb64(&sib));
@@ -3433,6 +3470,71 @@ mod tests {
             .join()
             .unwrap();
         assert!(ok);
+    }
+
+    /// The recursive build the tree used before, kept here as the reference.
+    fn smt_node_recursive(level: usize, keys: &[[u8; 32]], defaults: &DefaultTable) -> [u8; 32] {
+        if keys.is_empty() {
+            return defaults[level];
+        }
+        if level == SMT_DEPTH {
+            return revoked_leaf();
+        }
+        let (left, right): (Vec<_>, Vec<_>) = keys.iter().partition(|k| smt_bit(k, level) == 0);
+        sha256(&[
+            &smt_node_recursive(level + 1, &left, defaults),
+            &smt_node_recursive(level + 1, &right, defaults),
+        ])
+    }
+
+    /// The non-revocation proof as the recursive build made it.
+    fn proof_recursive(smt: &SparseMerkleTree, credential_id: &str) -> Value {
+        let key = smt_key(credential_id);
+        let mut keys: Vec<[u8; 32]> = smt.revoked.iter().copied().collect();
+        let mut bitmap = [0u8; SMT_DEPTH / 8];
+        let mut siblings: Vec<String> = Vec::new();
+        let defaults = defaults();
+        for level in 0..SMT_DEPTH {
+            let (left, right): (Vec<_>, Vec<_>) = keys.iter().partition(|k| smt_bit(k, level) == 0);
+            let (sib, next) = if smt_bit(&key, level) == 0 {
+                (smt_node_recursive(level + 1, &right, &defaults), left)
+            } else {
+                (smt_node_recursive(level + 1, &left, &defaults), right)
+            };
+            keys = next;
+            if sib != defaults[level + 1] {
+                bitmap[level >> 3] |= 1 << (7 - (level & 7));
+                siblings.push(mb64(&sib));
+            }
+        }
+        json!({"bitmap": mb64(&bitmap), "siblings": siblings})
+    }
+
+    /// The tree is built without recursion and gives the same roots and
+    /// proofs, byte for byte, as the recursive build, for empty, one-key and
+    /// larger revocation sets, including proofs for revoked ids.
+    #[test]
+    fn iterative_tree_matches_the_recursive_build() {
+        for n in [0usize, 1, 2, 3, 7, 33, 200] {
+            let mut smt = SparseMerkleTree::new();
+            for i in 0..n {
+                smt.revoke(&format!("urn:x:{i}"));
+            }
+            let keys: Vec<[u8; 32]> = smt.revoked.iter().copied().collect();
+            let want = smt_node_recursive(0, &keys, &defaults());
+            assert_eq!(smt.root(), want, "{n} keys");
+            for id in ["urn:y", "urn:x:0", "urn:x:5", "urn:z:123"] {
+                assert_eq!(
+                    smt.non_revocation_proof(id),
+                    proof_recursive(&smt, id),
+                    "{n} keys, {id}"
+                );
+            }
+            if n > 0 {
+                let proof = smt.non_revocation_proof("urn:y");
+                assert!(verify_non_revocation_proof("urn:y", &proof, &want));
+            }
+        }
     }
 
     /// The thread stack for [`non_revocation_check_runs_on_a_small_stack`].
