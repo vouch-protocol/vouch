@@ -70,10 +70,12 @@ const VOUCH_CONTEXT_V1 = 'https://vouch-protocol.com/contexts/v1';
  *
  * @example
  * ```ts
+ * import { parseSpiffeId, SpiffeError } from '@vouch-protocol-official/sdk';
+ *
  * try {
  *   parseSpiffeId('https://example.org/agent');
  * } catch (e) {
- *   if (e instanceof SpiffeError) console.log(e.reason);
+ *   if (e instanceof SpiffeError) console.log(e.reason); // spiffe_id_malformed
  * }
  * ```
  */
@@ -109,8 +111,10 @@ export interface SpiffeId {
  *
  * @example
  * ```ts
+ * import { parseSpiffeId } from '@vouch-protocol-official/sdk';
+ *
  * const id = parseSpiffeId('spiffe://example.org/agents/billing');
- * // { trustDomain: 'example.org', path: '/agents/billing' }
+ * console.log(id.trustDomain, id.path); // example.org /agents/billing
  * ```
  */
 export function parseSpiffeId(value: unknown): SpiffeId {
@@ -480,14 +484,17 @@ function validAt(cert: crypto.X509Certificate, now: Date): boolean {
  *
  * @example
  * ```ts
- * import * as fs from 'fs';
+ * import * as tls from 'node:tls';
  * import { PeerSpiffe } from '@vouch-protocol-official/sdk';
  *
- * const peer = new PeerSpiffe({
- *   bundles: { 'example.org': [fs.readFileSync('example.org-bundle.pem')] },
- * });
- * // In a TLS server with requestCert: true and the bundle as `ca`:
- * const spiffeId = peer.fromSocket(socket); // e.g. spiffe://example.org/agent
+ * // A TLS server that asks every caller for a client certificate. `bundlePem`
+ * // is the trust bundle (CA certificates) of the trust domain you accept.
+ * function serve(bundlePem: string, key: string, cert: string): tls.Server {
+ *   const peer = new PeerSpiffe({ bundles: { 'example.org': [bundlePem] } });
+ *   return tls.createServer({ requestCert: true, ca: bundlePem, key, cert }, (socket) => {
+ *     socket.end(peer.fromSocket(socket)); // e.g. spiffe://example.org/agent
+ *   });
+ * }
  * ```
  */
 export class PeerSpiffe {
@@ -647,9 +654,12 @@ export interface TlsSocketLike {
  *
  * @example
  * ```ts
- * const spiffeId = peerSpiffeIdFromCertificate([leafDer, intermediateDer], {
- *   bundles: { 'example.org': [fs.readFileSync('example.org-bundle.pem')] },
- * });
+ * import { peerSpiffeIdFromCertificate } from '@vouch-protocol-official/sdk';
+ *
+ * // The DER certificates the peer sent, leaf first, and your trust bundle.
+ * function callerOf(chain: Uint8Array[], bundlePem: string): string {
+ *   return peerSpiffeIdFromCertificate(chain, { bundles: { 'example.org': [bundlePem] } });
+ * }
  * ```
  */
 export function peerSpiffeIdFromCertificate(chain: Uint8Array | readonly Uint8Array[], options: PeerSpiffeOptions): string {
@@ -661,9 +671,15 @@ export function peerSpiffeIdFromCertificate(chain: Uint8Array | readonly Uint8Ar
  *
  * @example
  * ```ts
- * const server = tls.createServer({ requestCert: true, ca: bundlePem, key, cert }, (socket) => {
- *   const spiffeId = peerSpiffeIdFromSocket(socket, { bundles: { 'example.org': [bundlePem] } });
- * });
+ * import * as tls from 'node:tls';
+ * import { peerSpiffeIdFromSocket } from '@vouch-protocol-official/sdk';
+ *
+ * function serve(bundlePem: string, key: string, cert: string): tls.Server {
+ *   return tls.createServer({ requestCert: true, ca: bundlePem, key, cert }, (socket) => {
+ *     const spiffeId = peerSpiffeIdFromSocket(socket, { bundles: { 'example.org': [bundlePem] } });
+ *     socket.end(spiffeId);
+ *   });
+ * }
  * ```
  */
 export function peerSpiffeIdFromSocket(socket: TlsSocketLike | null | undefined, options: PeerSpiffeOptions): string {
@@ -699,11 +715,16 @@ export interface IssueBindingOptions {
  *
  * @example
  * ```ts
+ * import * as crypto from 'node:crypto';
+ * import { issueBinding } from '@vouch-protocol-official/sdk';
+ *
+ * const { privateKey } = crypto.generateKeyPairSync('ed25519');
  * const binding = issueBinding(
  *   { did: 'did:web:agent.example.org', verificationMethod: 'did:web:agent.example.org#key-1', privateKey },
  *   'spiffe://example.org/agents/billing',
  *   { validSeconds: 3600 },
  * );
+ * console.log(binding.type);
  * ```
  */
 export function issueBinding(
@@ -837,6 +858,15 @@ export interface VerifyBindingOptions {
  *
  * @example
  * ```ts
+ * import * as crypto from 'node:crypto';
+ * import { issueBinding, verifyBinding } from '@vouch-protocol-official/sdk';
+ *
+ * const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
+ * const did = 'did:web:agent.example.org';
+ * const binding = issueBinding(
+ *   { did, verificationMethod: `${did}#key-1`, privateKey },
+ *   'spiffe://example.org/agents/billing',
+ * );
  * const check = verifyBinding(binding, { publicKey, trustDomains: ['example.org'] });
  * if (check.valid) console.log(check.did, 'runs as', check.spiffeId);
  * ```
@@ -910,8 +940,20 @@ interface Kept {
  *
  * @example
  * ```ts
- * const bindings = new SpiffeBindings([binding], { trustDomains: ['example.org'], keyResolver });
- * bindings.spiffeIds('did:web:agent.example.org'); // ['spiffe://example.org/agents/billing']
+ * import * as crypto from 'node:crypto';
+ * import { issueBinding, SpiffeBindings } from '@vouch-protocol-official/sdk';
+ *
+ * const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
+ * const did = 'did:web:agent.example.org';
+ * const binding = issueBinding(
+ *   { did, verificationMethod: `${did}#key-1`, privateKey },
+ *   'spiffe://example.org/agents/billing',
+ * );
+ * const bindings = new SpiffeBindings([binding], {
+ *   trustDomains: ['example.org'],
+ *   keyResolver: (who) => (who === did ? publicKey : null),
+ * });
+ * console.log(bindings.spiffeIds(did)); // ['spiffe://example.org/agents/billing']
  * ```
  */
 export class SpiffeBindings {
@@ -1005,7 +1047,15 @@ export class SpiffeBindings {
  *
  * @example
  * ```ts
- * const digest = bindingDigest(binding); // hex SHA-256 of the canonical binding
+ * import * as crypto from 'node:crypto';
+ * import { bindingDigest, issueBinding } from '@vouch-protocol-official/sdk';
+ *
+ * const { privateKey } = crypto.generateKeyPairSync('ed25519');
+ * const binding = issueBinding(
+ *   { did: 'did:web:agent.example.org', verificationMethod: 'did:web:agent.example.org#key-1', privateKey },
+ *   'spiffe://example.org/agents/billing',
+ * );
+ * console.log(bindingDigest(binding)); // hex SHA-256 of the canonical binding
  * ```
  */
 export function bindingDigest(binding: Record<string, unknown>): string {
