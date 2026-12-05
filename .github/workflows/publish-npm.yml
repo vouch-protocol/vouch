@@ -63,7 +63,9 @@ jobs:
         run: bash build-npm.sh
       - name: Pack core-wasm
         working-directory: core/wasm/pkg
-        run: npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/tarballs"
+        run: |
+          mkdir -p "$RUNNER_TEMP/tarballs"
+          npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/tarballs"
       - uses: actions/upload-artifact@v4
         with:
           name: npm-core-wasm
@@ -110,12 +112,14 @@ jobs:
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           npm run build
+          mkdir -p "$RUNNER_TEMP/tarballs"
           npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/tarballs"
       - name: Build and pack the api-client
         working-directory: sdks/clients/typescript
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           npm run build
+          mkdir -p "$RUNNER_TEMP/tarballs"
           npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/tarballs"
       - name: Build and pack mcp-guard
         working-directory: packages/vouch-mcp-ts
@@ -124,6 +128,7 @@ jobs:
           # source by the tsconfig path mapping, so it is not fetched here.
           npm ci --ignore-scripts --legacy-peer-deps --no-audit --no-fund
           npm run build
+          mkdir -p "$RUNNER_TEMP/tarballs"
           npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/tarballs"
       - uses: actions/upload-artifact@v4
         with:
