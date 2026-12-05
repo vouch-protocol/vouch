@@ -101,7 +101,14 @@ func checkUTF8Value(v reflect.Value, depth int) error {
 	case reflect.Map:
 		iter := v.MapRange()
 		for iter.Next() {
-			if err := checkUTF8Value(iter.Key(), depth+1); err != nil {
+			key := iter.Key()
+			// encoding/json writes a key of string kind as the string itself,
+			// whatever text method its type has, so check that string.
+			if key.Kind() == reflect.String {
+				if !utf8.ValidString(key.String()) {
+					return errNotUTF8
+				}
+			} else if err := checkUTF8Value(key, depth+1); err != nil {
 				return err
 			}
 			if err := checkUTF8Value(iter.Value(), depth+1); err != nil {

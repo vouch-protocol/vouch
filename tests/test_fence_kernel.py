@@ -1656,6 +1656,95 @@ def test_grant_file_check_counts_the_grants_own_write_rules(tmp_path):
     assert fence._kernel_writable_paths(None) == []
 
 
+def test_grant_file_check_leaves_the_workspace_with_dotdot(tmp_path, monkeypatch):
+    """From inside the workspace, ``../grants/g.json`` names a file outside it
+    and passes; ``sub/../`` through a folder inside the workspace is refused,
+    since the agent could replace that folder with a link."""
+    home, ws, safe = _home_with_workspace(tmp_path)
+    grants = home / "grants"
+    grants.mkdir()
+    (grants / "g.json").write_text("{}")
+    (ws / "sub").mkdir()
+    prepared = [_writable(ws)]
+    monkeypatch.chdir(str(ws))
+    fence._check_grant_file("../grants/g.json", prepared)
+    with pytest.raises(fence.FenceError, match="can write"):
+        fence._check_grant_file("sub/../../grants/g.json", prepared)
+
+
+def test_grant_file_check_accepts_a_grant_from_a_pipe(tmp_path):
+    """A grant read from an unnamed pipe (``/dev/stdin`` fed by ``cat g |``)
+    has no file to replace, so it passes; a named FIFO in the workspace is
+    refused like any other file there."""
+    import subprocess
+
+    home, ws, safe = _home_with_workspace(tmp_path)
+    script = (
+        "import sys; sys.path.insert(0, %r)\n"
+        "from vouch.tools import fence\n"
+        "g = fence.Grant(path=%r, kind=fence.KIND_WORKSPACE, is_dir=True, access=0)\n"
+        "fence._check_grant_file('/dev/stdin', [fence._Prepared(grant=g, fd=None)])\n"
+        "print('accepted')\n"
+    ) % (os.path.dirname(os.path.dirname(fence.__file__)), os.path.realpath(str(ws)))
+    result = subprocess.run(
+        [sys.executable, "-c", script], input="{}", capture_output=True, text=True
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "accepted"
+    fifo = ws / "g.fifo"
+    os.mkfifo(str(fifo))
+    with pytest.raises(fence.FenceError, match="can write"):
+        fence._check_grant_file(str(fifo), [_writable(ws)])
+
+
+@pytest.mark.skipif(not os.path.exists("/proc/self/mountinfo"), reason="needs /proc")
+def test_grant_file_check_sees_a_bind_mount_of_a_subfolder(tmp_path):
+    """A folder inside the workspace bind-mounted elsewhere: a grant file
+    reached through the second path is still refused."""
+    import subprocess
+
+    if not _can_bind_mount():
+        pytest.skip("needs unshare -rm with bind mounts")
+    ws = tmp_path / "ws"
+    (ws / "sub").mkdir(parents=True)
+    (ws / "sub" / "g.json").write_text("{}")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    script = (
+        "import sys; sys.path.insert(0, %r)\n"
+        "from vouch.tools import fence\n"
+        "g = fence.Grant(path=%r, kind=fence.KIND_WORKSPACE, is_dir=True, access=0)\n"
+        "try:\n"
+        "    fence._check_grant_file(%r, [fence._Prepared(grant=g, fd=None)])\n"
+        "except fence.FenceError:\n"
+        "    print('refused')\n"
+        "else:\n"
+        "    print('accepted')\n"
+    ) % (
+        os.path.dirname(os.path.dirname(fence.__file__)),
+        os.path.realpath(str(ws)),
+        str(elsewhere / "g.json"),
+    )
+    result = subprocess.run(
+        [
+            "unshare",
+            "-rm",
+            "sh",
+            "-c",
+            'mount --bind "$1" "$2" && exec "$3" -c "$4"',
+            "sh",
+            str(ws / "sub"),
+            str(elsewhere),
+            sys.executable,
+            script,
+        ],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.strip() == "refused"
+
+
 def _can_bind_mount():
     import shutil
     import subprocess

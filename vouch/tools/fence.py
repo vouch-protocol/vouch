@@ -1166,13 +1166,20 @@ def _checked_report_path(
 _MAX_LINK_HOPS = 40
 
 
-def _walk_grant_path(path: str) -> Tuple[List[str], str]:
+_ANONYMOUS_STREAM = re.compile(r"^(pipe|socket):\[[0-9]+\]$")
+
+
+def _walk_grant_path(path: str) -> Tuple[List[str], str, Set[str]]:
     """Resolve ``path`` one step at a time, the way the kernel does.
 
     Returns every place met on the way (each folder, each symbolic link
-    name, each place a link leads to, through any number of hops) and the
-    final real path.
+    name, each place a link leads to, through any number of hops), the
+    final real path, and the folders the path only passed through and left
+    again with ``..``. A final path of ``""`` means the grant is read from
+    an unnamed pipe or socket (``/dev/stdin`` fed by a pipe), which has no
+    file anyone could replace.
     """
+    left: Set[str] = set()
     visited: List[str] = ["/"]
     pending = [part for part in path.split("/") if part]
     pending.reverse()
@@ -1183,6 +1190,7 @@ def _walk_grant_path(path: str) -> Tuple[List[str], str]:
         if part == ".":
             continue
         if part == "..":
+            left.add(current)
             current = os.path.dirname(current)
             continue
         candidate = os.path.join(current, part)
@@ -1196,6 +1204,8 @@ def _walk_grant_path(path: str) -> Tuple[List[str], str]:
             if hops > _MAX_LINK_HOPS:
                 raise FenceError("the grant file %r is behind too many links" % path)
             link = os.readlink(candidate)
+            if candidate.startswith("/proc/") and _ANONYMOUS_STREAM.match(link):
+                return visited, "", left
             if link.startswith("/"):
                 current = "/"
             parts = [item for item in link.split("/") if item]
@@ -1203,7 +1213,34 @@ def _walk_grant_path(path: str) -> Tuple[List[str], str]:
             pending.extend(parts)
             continue
         current = candidate
-    return visited, current
+    return visited, current, left
+
+
+def _fs_place(path: str) -> Optional[Tuple[int, str]]:
+    """``path``'s device and its path inside that file system, from
+    /proc/self/mountinfo (the mount whose point is the longest prefix of
+    ``path`` and whose device matches). None when it cannot be read."""
+    try:
+        dev = os.stat(path).st_dev
+        with open("/proc/self/mountinfo", "r", encoding="utf-8") as handle:
+            lines = handle.read().splitlines()
+    except OSError:
+        return None
+    major, minor = os.major(dev), os.minor(dev)
+    best: Optional[Tuple[str, str]] = None
+    for line in lines:
+        fields = line.split()
+        if len(fields) < 5 or fields[2] != "%d:%d" % (major, minor):
+            continue
+        root = fields[3].replace("\\040", " ")
+        point = fields[4].replace("\\040", " ")
+        if _is_within(path, point) and (best is None or len(point) > len(best[1])):
+            best = (root, point)
+    if best is None:
+        return None
+    root, point = best
+    rest = path[len(point) :].lstrip("/") if point != "/" else path.lstrip("/")
+    return dev, os.path.normpath(os.path.join(root, rest)) if rest else root
 
 
 def _kernel_writable_paths(kernel: Any) -> List[str]:
@@ -1239,7 +1276,9 @@ def _check_grant_file(
     given = os.path.expanduser(grant_file)
     if not given.startswith("/"):
         given = os.getcwd() + "/" + given
-    visited, final = _walk_grant_path(given)
+    visited, final, left = _walk_grant_path(given)
+    if final == "":
+        return
     try:
         final_info = os.stat(final)
     except OSError as exc:
@@ -1254,25 +1293,28 @@ def _check_grant_file(
             "the grant file %r has another hard link, which the fenced process might "
             "reach; keep a single copy outside the fence" % grant_file
         )
-    writable: Set[Tuple[int, int]] = set()
-    for root in kernel_writable:
-        for place in visited:
-            if _is_within(place, root):
-                raise refusal
-        try:
-            info = os.stat(root)
-        except OSError:
-            continue
-        writable.add((info.st_dev, info.st_ino))
+
+    def inside(place: str, root: str, is_dir: bool = True) -> bool:
+        if not is_dir:
+            return place == root
+        if place in left:
+            # A folder the path only passed through and left with "..": the
+            # agent can replace it only when it sits strictly inside a
+            # writable folder (the writable folder itself is not its to move).
+            return place != root and _is_within(place, root)
+        return _is_within(place, root)
+
+    roots: List[Tuple[str, bool, Optional[int]]] = [(root, True, None) for root in kernel_writable]
     for item in prepared:
-        grant = item.grant
-        if grant.kind not in _WRITABLE_KINDS:
-            continue
+        if item.grant.kind in _WRITABLE_KINDS:
+            roots.append((item.grant.path, item.grant.is_dir, item.fd))
+    writable: Set[Tuple[int, int]] = set()
+    for root, is_dir, fd in roots:
         for place in visited:
-            if _is_within(place, grant.path) if grant.is_dir else place == grant.path:
+            if inside(place, root, is_dir):
                 raise refusal
         try:
-            info = os.fstat(item.fd) if item.fd is not None else os.stat(grant.path)
+            info = os.fstat(fd) if fd is not None else os.stat(root)
         except OSError:
             continue
         writable.add((info.st_dev, info.st_ino))
@@ -1280,13 +1322,27 @@ def _check_grant_file(
         return
     # The same folder can appear at a second path through a bind mount. Every
     # folder walked through is an ancestor of the file or of a link target,
-    # so comparing each one by identity finds a writable folder under any name.
+    # so comparing each one by identity finds a writable folder, or one of
+    # its parents, under any name.
     for place in visited:
+        if place in left:
+            continue
         try:
             info = os.lstat(place)
         except OSError:
             continue
         if (info.st_dev, info.st_ino) in writable:
+            raise refusal
+    # A bind mount of a folder inside a writable one: compare paths inside
+    # the file system, from the mount table.
+    grant_place = _fs_place(final)
+    if grant_place is None:
+        return
+    for root, is_dir, _fd in roots:
+        root_place = _fs_place(root)
+        if root_place is None or root_place[0] != grant_place[0]:
+            continue
+        if _is_within(grant_place[1], root_place[1]) if is_dir else grant_place[1] == root_place[1]:
             raise refusal
 
 

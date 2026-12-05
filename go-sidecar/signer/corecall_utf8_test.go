@@ -110,3 +110,18 @@ func TestCheckUTF8UsesPointerMethodsOnAddressableValues(t *testing.T) {
 		}
 	}
 }
+
+// textKey has a text method, but encoding/json writes a map key of string
+// kind as the string itself, so the string is what must be valid UTF-8.
+type textKey string
+
+func (k textKey) MarshalText() ([]byte, error) { return []byte("fine"), nil }
+
+func TestCheckUTF8ChecksStringKeysThemselves(t *testing.T) {
+	if checkUTF8(map[textKey]int{"x\xff": 1}) == nil {
+		t.Fatal("a map key of string kind with invalid UTF-8 passed")
+	}
+	if err := checkUTF8(map[textKey]int{"x": 1}); err != nil {
+		t.Fatalf("a valid string key was refused: %v", err)
+	}
+}
