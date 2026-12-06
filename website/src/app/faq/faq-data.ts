@@ -806,6 +806,19 @@ The verifier needs the ML-DSA-44 public key too, from the issuer's DID document 
     title: 'Deployment, keys and operations',
     items: [
       {
+        q: 'What do the version numbers mean, and is an upgrade safe?',
+        a: `Every Vouch Protocol package uses three numbers, like 4.3.0. Read them from the right:
+
+- **The last number** (4.3.**0** to 4.3.**1**) means bug fixes only. Same features, same output. Upgrade without thinking about it.
+- **The middle number** (4.**2** to 4.**3**) means something new arrived: a new flag, a new check, or a change in what signatures look like. Everything you already signed keeps verifying, and your code keeps working. Read the release notes before you upgrade, because new output can look different.
+- **The first number** (**4** to **5**) means something old stopped working: a name was removed or a call changed shape. Plan the upgrade.
+
+Each package has its own number. The Python package, the TypeScript SDK and the Go sidecar move together on the middle number, so a 4.3 release can ship as Python 4.3.0, TypeScript SDK 5.3.0 and sidecar 0.7.0.
+
+An example: 4.3 changed the name a did:key signer gives its key, and every proof now carries a copy of the document's \`@context\`. Old credentials still verify, so it is not a 5.0. But signed output changed, so it is not a 4.2.4 either: a team that pins "bug fixes only" should not see new signature bytes.`,
+        helpLinks: [{ label: 'Versions and upgrades', href: '/help/#versions-and-upgrades' }],
+      },
+      {
         q: 'How do I run the sidecar in production?',
         a: `Get the binary, write a policy file, and start it:
 

@@ -3293,6 +3293,49 @@ The DID is still only a claim, so read the attribute as "a credential claiming t
 - \`vouch_rate_limit_exceeded_total\` going up: a caller is past its limit, or something is looping
 `,
       },
+      {
+        id: 'versions-and-upgrades',
+        title: 'Versions and upgrades',
+        summary:
+          'What each of the three version numbers means, which upgrades are safe to take at once, and how to pin.',
+        aliases: ['versions', 'semver', 'upgrading'],
+        body: `
+## Three numbers, read from the right
+
+Every Vouch Protocol package has a version like \`4.3.0\`.
+
+| Change | Example | What it means for you |
+| --- | --- | --- |
+| Last number | 4.3.0 to 4.3.1 | Bug fixes only. Same features, same output. Take it at once. |
+| Middle number | 4.2 to 4.3 | Something new: a flag, a check, or a change in what signatures look like. Everything already signed still verifies, and your code still works. Read the release notes first. |
+| First number | 4 to 5 | Something old was removed or changed shape. Plan the upgrade and test it. |
+
+## Why 4.3 is a middle-number release
+
+In 4.3 a did:key signer names its key the way the did:key method does, and every proof carries a copy of the document's \`@context\`. That lets other projects' verifiers check Vouch Protocol credentials.
+
+Credentials signed before 4.3 keep verifying, so nothing broke: no 5.0. But the bytes a signer writes are different, so it can't be a bug-fix release either. If you pinned "bug fixes only", you should never see new signature output appear on its own.
+
+## Each package has its own number
+
+The Python package, the Rust core, the .NET, JVM and Swift wrappers, the TypeScript SDK, the WebAssembly build and the Go sidecar each carry their own version. A release moves all of them together on the middle number. For example, 4.3 shipped as Python 4.3.0, TypeScript SDK 5.3.0 and sidecar 0.7.0.
+
+## How to pin
+
+Pin to the middle number and let bug fixes in:
+
+\`\`\`bash
+pip install "vouch-protocol~=4.3.0"
+npm install @vouch-protocol-official/sdk@~5.3.0
+\`\`\`
+
+\`~=4.3.0\` (pip) and \`~5.3.0\` (npm) accept 4.3.1 and 4.3.2, and wait for you to choose 4.4.
+
+## Upgrading verifiers and signers
+
+Upgrade verifiers first, then signers. A new verifier accepts everything an older signer makes. 4.3 is gentler still: credentials from 4.3 signers also verify on 4.2 verifiers, so the order does not matter for this release.
+`,
+      },
     ],
   },
   {

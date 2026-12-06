@@ -11113,6 +11113,28 @@ knowledge set (the version the assistants show as "Version: v4.x"). Earlier
 releases are described in the CHANGELOG in the repository. A setting or name
 that a release removed is gone: do not suggest it.
 
+### Version numbers
+
+Every Vouch Protocol package has three numbers, like 4.3.0. Read them from the
+right:
+
+- Last number (4.3.0 to 4.3.1): bug fixes only. Same features, same output.
+  Safe to take at once.
+- Middle number (4.2 to 4.3): something new, such as a flag, a check, or a
+  change in what signatures look like. Everything already signed keeps
+  verifying and existing code keeps working. Read the release notes first.
+- First number (4 to 5): something was removed or changed shape. Plan the
+  upgrade.
+
+Each package keeps its own number, and a release moves them together on the
+middle number: 4.3 shipped as Python 4.3.0, TypeScript SDK 5.3.0 and sidecar
+0.7.0. Why 4.3 is a middle-number release: a did:key signer now names its key
+the way the did:key method does, and every proof carries a copy of the
+document's `@context`. Old credentials still verify (so not 5.0), but signed
+output changed (so not 4.2.4). Recommend pinning to the middle number:
+`pip install "vouch-protocol~=4.3.0"`, `npm install @vouch-protocol-official/sdk@~5.3.0`.
+Upgrade verifiers before signers.
+
 ### v4.5
 
 This version covers Vouch Protocol 4.2.
