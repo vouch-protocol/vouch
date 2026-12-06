@@ -13,10 +13,12 @@ func (p *Policy) GuardPolicy() signer.GuardPolicy {
 	tiers := map[string]signer.GuardTier{}
 	for name, t := range p.Tiers {
 		gt := signer.GuardTier{
-			RequireSession:   t.RequireSession,
-			TrustThreshold:   t.TrustThreshold,
-			StatusMaxAge:     t.StatusMaxAge,
-			IntentSealMaxAge: t.IntentSealMaxAge,
+			RequireSession: t.RequireSession,
+			TrustThreshold: t.TrustThreshold,
+			StatusMaxAge:   signer.Seconds(t.StatusMaxAge),
+		}
+		if t.IntentSealMaxAge != nil {
+			gt.IntentSealMaxAge = signer.Seconds(*t.IntentSealMaxAge)
 		}
 		if t.Authority != nil {
 			gt.Authority = &signer.GuardAuthority{
@@ -38,7 +40,7 @@ func (p *Policy) GuardPolicy() signer.GuardPolicy {
 		Revocation:              p.Revocation,
 		MaxLifetime:             p.MaxLifetime,
 		MaxPresentationLifetime: p.MaxPresentationLifetime,
-		ClockSkew:               p.ClockSkew,
+		ClockSkew:               signer.Seconds(p.ClockSkew),
 		RequirePostQuantum:      p.RequirePostQuantum,
 		RequireSuites:           append([]string(nil), p.RequireSuites...),
 		MaxBytes:                p.MaxBytes,

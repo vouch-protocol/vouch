@@ -66,6 +66,15 @@ type asker interface {
 	Ask(ctx context.Context, title, question string) bool
 }
 
+// What a consent question is for. First-use approval of one never covers
+// another: approving an action credential does not let the same caller
+// issue grants or sign text.
+const (
+	consentForCredential = "credential"
+	consentForGrant      = "grant"
+	consentForContent    = "content"
+)
+
 // consentPolicy decides when to ask.
 type consentPolicy struct {
 	mode string
@@ -73,22 +82,26 @@ type consentPolicy struct {
 
 	// mu keeps to one question at a time, and guards approved.
 	mu sync.Mutex
-	// approved holds the callers approved once, in first-use mode ("" is a
-	// local program).
+	// approved holds the callers approved once, in first-use mode, per kind
+	// of request ("" is a local program).
 	approved map[string]bool
 }
 
 // on reports whether the sidecar asks at all.
 func (c *consentPolicy) on() bool { return c != nil && c.mode != consentNever && c.mode != "" }
 
-// approve asks before signing for origin, unless the mode lets it through.
-func (c *consentPolicy) approve(ctx context.Context, origin, question string) bool {
+// approve asks before signing a request of this kind for origin, unless the
+// mode lets it through. Free text (consentForContent) is asked about every
+// time, in first-use mode too: its signature can say anything.
+func (c *consentPolicy) approve(ctx context.Context, kind, origin, question string) bool {
 	if !c.on() {
 		return true
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.mode == consentFirstUse && c.approved[origin] {
+	remember := c.mode == consentFirstUse && kind != consentForContent
+	key := kind + "\x00" + origin
+	if remember && c.approved[key] {
 		return true
 	}
 	ctx, cancel := context.WithTimeout(ctx, consentTimeout)
@@ -97,15 +110,19 @@ func (c *consentPolicy) approve(ctx context.Context, origin, question string) bo
 	if who == "" {
 		who = localProgram
 	}
-	if c.mode == consentFirstUse {
-		question += "\n\nApproving lets this caller sign without asking again until the sidecar stops."
+	if remember {
+		what := "action credentials"
+		if kind == consentForGrant {
+			what = "grants"
+		}
+		question += "\n\nApproving lets this caller sign " + what + " without asking again until the sidecar stops."
 	}
 	yes := c.ask.Ask(ctx, "Vouch Protocol signature request", "From: "+who+"\n\n"+question)
-	if yes && c.mode == consentFirstUse {
+	if yes && remember {
 		if c.approved == nil {
 			c.approved = map[string]bool{}
 		}
-		c.approved[origin] = true
+		c.approved[key] = true
 	}
 	return yes
 }
@@ -224,7 +241,7 @@ func (h *handler) signContent(w http.ResponseWriter, r *http.Request) {
 	if len(preview) > 300 {
 		preview = strings.ToValidUTF8(preview[:300], "") + "..."
 	}
-	if !h.cfg.consent.approve(r.Context(), origin, "Sign this text?\n\n"+preview+"\n\nSHA-256: "+contentHash) {
+	if !h.cfg.consent.approve(r.Context(), consentForContent, origin, "Sign this text?\n\n"+preview+"\n\nSHA-256: "+contentHash) {
 		h.refuse(w, r, http.StatusForbidden, "signature request denied by user")
 		return
 	}

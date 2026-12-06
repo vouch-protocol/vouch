@@ -30,7 +30,8 @@ func recordingResolver(leaf *Signer, asked *[]string) KeyResolver {
 		if did == leaf.DID() {
 			return leaf.PublicKeyEd25519(), nil
 		}
-		return nil, errors.New("unknown DID")
+		// Not known here (a did:key then uses its own key).
+		return nil, nil
 	}
 }
 
@@ -41,7 +42,7 @@ func TestVerifyWithDoesNotAskForAnIssuerWhoseRootGrantFails(t *testing.T) {
 	roots := []string{root.DID()}
 
 	var asked []string
-	ok, _, err := VerifyWith(cred, WithTrustedRoots(roots...), WithKeyResolver(recordingResolver(leaf, &asked)), WithoutReplayStore())
+	ok, _, err := VerifyWith(cred, namedRoots(roots), WithKeyResolver(recordingResolver(leaf, &asked)), WithoutReplayStore())
 	if ok || err != nil {
 		t.Fatalf("verify = %v, %v; want false, nil", ok, err)
 	}
@@ -56,7 +57,7 @@ func TestVerifyWithDoesNotAskForAnIssuerWhoseRootGrantFails(t *testing.T) {
 
 	// With no key source for the issuer at all, the chain still decides:
 	// refused as invalid, never ErrNoVerificationKey.
-	if ok, _, err := VerifyWith(cred, WithTrustedRoots(roots...), WithoutReplayStore()); ok || err != nil {
+	if ok, _, err := VerifyWith(cred, namedRoots(roots), WithoutReplayStore()); ok || err != nil {
 		t.Fatalf("no issuer key: verify = %v, %v; want false, nil", ok, err)
 	}
 }
@@ -108,7 +109,7 @@ func TestVerifyWithBrokenChainAndBrokenIssuerProofIsDecidedByTheChain(t *testing
 		asked = append(asked, did)
 		return nil, errors.New("unknown DID")
 	}
-	ok, _, err := VerifyWith(cred, WithNow(now), WithTrustedRoots(roots...), WithKeyResolver(resolver), WithoutReplayStore())
+	ok, _, err := VerifyWith(cred, WithNow(now), namedRoots(roots), WithKeyResolver(resolver), WithoutReplayStore())
 	if ok || err != nil {
 		t.Fatalf("verify = %v, %v; want false, nil", ok, err)
 	}

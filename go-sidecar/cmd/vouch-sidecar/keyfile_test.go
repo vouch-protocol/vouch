@@ -353,6 +353,45 @@ func TestFirstUseAsksOncePerCaller(t *testing.T) {
 	}
 }
 
+// First-use approval of action credentials never covers free text: every
+// content signature is asked about, and a grant is asked about apart.
+func TestFirstUseApprovalDoesNotCoverContentOrGrants(t *testing.T) {
+	ask := &fakeAsker{answer: true}
+	h := desktopHandler(t, consentFirstUse, ask)
+	if rec := do(t, h, http.MethodPost, "/sign", goodIntent, fromOrigin(extOrigin, "tok")); rec.Code != http.StatusOK {
+		t.Fatalf("approved: %d %s", rec.Code, rec.Body.String())
+	}
+	if len(ask.asked) != 1 {
+		t.Fatalf("asked %d times", len(ask.asked))
+	}
+	ask.answer = false
+	rec := do(t, h, http.MethodPost, "/sign/content", `{"content":"I authorize wire transfer $100000"}`, fromOrigin(extOrigin, "tok"))
+	if rec.Code != http.StatusForbidden || len(ask.asked) != 2 {
+		t.Fatalf("content after a first-use approval: %d, asked %d", rec.Code, len(ask.asked))
+	}
+	ask.answer = true
+	for i := 0; i < 2; i++ {
+		if rec := do(t, h, http.MethodPost, "/sign/content", `{"content":"x"}`, fromOrigin(extOrigin, "tok")); rec.Code != http.StatusOK {
+			t.Fatalf("content approved: %d", rec.Code)
+		}
+	}
+	if len(ask.asked) != 4 {
+		t.Fatalf("content was not asked about every time: asked %d, want 4", len(ask.asked))
+	}
+	c := &consentPolicy{mode: consentFirstUse, ask: ask}
+	ctx := context.Background()
+	if !c.approve(ctx, consentForCredential, extOrigin, "q") || len(ask.asked) != 5 {
+		t.Fatal("first credential question")
+	}
+	ask.answer = false
+	if c.approve(ctx, consentForGrant, extOrigin, "q") || len(ask.asked) != 6 {
+		t.Fatal("a grant rode on a credential approval")
+	}
+	if !c.approve(ctx, consentForCredential, extOrigin, "q") || len(ask.asked) != 6 {
+		t.Fatal("the credential approval was not remembered")
+	}
+}
+
 func TestContentSigning(t *testing.T) {
 	ask := &fakeAsker{answer: true}
 	h := desktopHandler(t, consentAlways, ask)
