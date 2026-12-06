@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - New helpers name a signer's key and check a proof's key name in one place: `signerMethod` and `proofNamesIssuer` in the core's proof rules, `data_integrity.signer_verification_method` and `data_integrity.proof_names_issuer` in Python, `signerVerificationMethod` and `proofNamesIssuer` in TypeScript, `signer.SignerVerificationMethod` and `signer.ProofNamesIssuer` in Go.
 - `vouch init --yes` (and any run without a terminal) encrypts the new key with `VOUCH_KEY_PASSPHRASE` when it is set, so an unattended setup can save the key locked. `--no-passphrase` saves it without a passphrase and without asking, at a terminal too. The same holds for `vouch root init` and `vouch agent enroll`.
 
+### Added
+
+- Every `vouch` command-line flag has a note on when to use it, with a real case. The notes show on the command-line reference page and in the knowledge base (`cli-flags.md`).
+- Versions and upgrades: the FAQ, the Help guides, the Support page and the assistants explain what each of the three version numbers means and how to pin.
+- A step-by-step guide to the Pacing Profile (`docs/guides/pacing-profile-guide.md`) with a walkthrough script that runs every check (`examples/pacing/pacing_walkthrough.py`).
+
 ### Security-relevant behaviour
 
 - An Ed25519 proof by a did:key issuer is accepted only when it names `did:key:<key>#<key>` or the earlier `did:key:<key>#key-1`. A proof that names another key's value, any other label, or no fragment is refused.
