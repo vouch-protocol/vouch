@@ -44,7 +44,6 @@ def test_numeric_policy_direction(parent, child, expected):
 # Exact integers above 2**53 must compare exactly; the shared core compares
 # them as doubles today. Strict, so it fails once the core compares them
 # exactly: then remove the mark and the knownFailure in tests/claims/claims.json.
-@pytest.mark.xfail(strict=True, reason="the shared core compares policy integers as doubles")
 @pytest.mark.parametrize(
     "parent, child",
     [

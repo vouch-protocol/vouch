@@ -200,7 +200,7 @@ For browser callers:
 
 - With `network.allowedOrigins` set, a request with any other `Origin` header is a 403 before anything runs.
 - Every browser request needs the token. The sidecar makes one in `~/.vouch/sidecar-token` when none is set.
-- With `signing.consent` on, the sidecar asks the person before it signs content for a page. `first-use` asks once per caller, and `always` asks every time.
+- With `signing.consent` on, the sidecar asks the person before it signs content for a page. `first-use` asks once per caller for credentials and once for grants, and `always` asks every time. Signing page content (`POST /sign/content`) always asks.
 
 ## Calling from Python
 

@@ -193,7 +193,7 @@ Each verifier keeps its own short list, on its own machine:
 
 - **On your laptop:** \`vouch trust acme.com\` saves it in \`~/.vouch/policy.json\`. Only the \`vouch\` command reads this file.
 - **In a service:** the \`trust\` section of the service's own \`vouch-policy.json\`.
-- **In code:** you hand the list to \`vouch.verify\` with \`trusted_roots=\`. Given no list, it accepts a did:web whose domain publishes the key, and refuses a did:key nobody named.
+- **In code:** you hand the list to \`vouch.verify\` with \`trusted_roots=\`. Given no list, it accepts a did:web whose domain publishes the key, and refuses a did:key nobody named. Given an empty list, it trusts no one.
 
 Nobody else can add to your list.
 

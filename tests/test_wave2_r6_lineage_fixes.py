@@ -614,9 +614,6 @@ def test_the_replica_vector_matches():
 # shared core's presented-chain rule does not check it yet. Strict, so it
 # fails once the core refuses it: then remove the mark and the knownFailure in
 # tests/claims/claims.json.
-@pytest.mark.xfail(
-    strict=True, reason="the shared core's fleet rule does not yet stop at a replica grant"
-)
 def test_a_fleet_chain_past_a_replica_grant_is_refused():
     import importlib
 

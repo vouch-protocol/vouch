@@ -155,7 +155,7 @@ A "valid" answer means all of these held:
 - `intent.resource` is a non-empty string.
 - The validity window holds (clock skew 0 to 120 seconds, 30 by default).
 - `credentialStatus` was checked, unless you pass `check_status=False`.
-- A delegation chain starts at one of the trusted roots (`trusted_roots=`, or the `trust.roots` of a policy you pass as `policy=`). A library verifier reads only what it's given. `vouch trust` writes `trust.roots` in `$VOUCH_DIR/policy.json`, which only the command-line tools read.
+- A delegation chain starts at one of the trusted roots (`trusted_roots=`, or the `trust.roots` of a policy you pass as `policy=`). An empty list (`trusted_roots=[]`) trusts no starting point. A library verifier reads only what it's given. `vouch trust` writes `trust.roots` in `$VOUCH_DIR/policy.json`, which only the command-line tools read.
 - The credential hadn't been accepted before. Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can never be used twice.
   - If you run more than one server, give them one shared store: `replay_store=RedisNonceTracker(redis.Redis.from_url("redis://cache:6379"))`.
   - Turn it off for one check with `replay_store=False`.

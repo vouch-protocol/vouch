@@ -870,7 +870,7 @@ Each of these checks something specific. For each one, here's whom you trust and
 - **The signing sidecar and the browser extension**.
   - The one Go sidecar (port 8877) is what the browser extension and the SDK clients talk to.
   - A browser origin must be listed in the policy's `network.allowedOrigins` (which accepts `chrome-extension://...` and `moz-extension://...` origins besides http and https). Then every call carries a token.
-  - With `signing.consent` set to `first-use` or `always`, the sidecar asks the person at the machine before it signs. `POST /sign/content` signs text for the extension.
+  - With `signing.consent` set to `first-use` or `always`, the sidecar asks the person at the machine before it signs. A first-use approval covers one kind of request (credentials or grants). `POST /sign/content` signs text for the extension and asks every time.
 - **The browser extension**.
   - A signer you haven't trusted shows as "Not verified", with a "Trust this key" button.
   - Trusting a key takes an explicit click and a confirmation.

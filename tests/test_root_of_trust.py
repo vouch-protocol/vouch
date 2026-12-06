@@ -407,9 +407,6 @@ def test_register_recognized_issuer(chain):
 # issuer; the shared core does not check it yet. Strict, so it fails once the
 # core refuses it: then remove the mark and the knownFailure in
 # tests/claims/claims.json.
-@pytest.mark.xfail(
-    strict=True, reason="the shared core does not yet refuse an identity its issuer gave itself"
-)
 def test_an_identity_the_issuer_gave_itself_is_rejected(chain):
     issuer = chain["issuer"]
     identity = build_agent_identity(issuer, subject_did=issuer.did, attributes={"owner": "Acme"})

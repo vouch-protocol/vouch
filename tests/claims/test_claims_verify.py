@@ -78,11 +78,6 @@ def test_every_required_member_must_be_there(xresults):
 # still accept a signed credential without them. The test is strict, so it
 # fails as soon as the core refuses them: then remove the mark and the
 # knownFailure in claims.json.
-@pytest.mark.xfail(
-    strict=True,
-    reason="the shared core does not yet require the Vouch Protocol context, "
-    "credentialSubject.id, intent.action, intent.target and proof.created",
-)
 def test_the_vouch_context_subject_id_action_target_and_proof_time_are_required(xresults):
     for cid in (
         "verify.vouch_context_missing",

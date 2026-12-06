@@ -2596,6 +2596,8 @@ The agent's own seal time is only its word. So at those tiers, someone must witn
 
 A missing receipt is refused with \`intent_seal_missing:tier=<n>\`. A seal made too early is refused with \`intent_seal_stale\`. Routine, low-stakes actions aren't affected, so everyday work doesn't pay for the extra seal.
 
+A guard makes this check on a tier where the policy file sets \`freshness.tiers.<tier>.intentSealMaxAge\`. No tier asks for a seal unless the policy sets one. Give the guard the escrow's public key (\`escrow_key\` in Python, \`escrowKey\` in TypeScript, \`WithGuardEscrowKey\` in Go), and optionally the time of the last heartbeat. A call without a fresh, witnessed seal is refused with \`intent not fresh\`.
+
 \`\`\`python
 from datetime import datetime, timedelta, timezone
 from vouch import Signer
@@ -3369,7 +3371,7 @@ The Python command \`vouch sidecar ...\` and the TypeScript \`vouch-sidecar-ts\`
 A policy file. The sidecar won't start without one. It looks at \`--policy\`, then \`VOUCH_POLICY\`, then \`./vouch-policy.json\`. \`vouch policy init\` writes one.
 
 - \`rules\` must allow the sidecar's own DID the actions it signs, or \`signing.allowAnyAction\` must be true. A sidecar with no rules for its own DID won't start.
-- \`signing\` sets \`defaultValidity\`, \`maxValidity\`, \`hybrid\` (the post-quantum proof set) and \`consent\` (\`never\`, \`first-use\` or \`always\`).
+- \`signing\` sets \`defaultValidity\`, \`maxValidity\`, \`hybrid\` (the post-quantum proof set) and \`consent\` (\`never\`, \`first-use\` or \`always\`). A first-use approval covers one kind of request, credentials or grants, and signing page content always asks.
 - \`network\` sets \`allowedOrigins\` (browser origins that may call it, including \`chrome-extension://...\` and \`moz-extension://...\` origins for the browser extension) and \`allowedHosts\`.
 
 \`vouch onboard\` writes \`vouch-policy.json\` for you and prints the command to run, \`vouch sidecar --did <did> --policy vouch-policy.json\`.
