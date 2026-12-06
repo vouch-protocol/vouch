@@ -1,14 +1,18 @@
 # Troubleshooting Reference
 
-Common errors during integration, with diagnoses and fixes.
+This page lists the errors people hit most often while setting up Vouch Protocol.
+For each one: what it means, and how to fix it. Find the error text you see in
+the headings below.
 
 ## Installation
 
 ### `pip install vouch-protocol` fails while building `pqcrypto`
 
-Cause: the post-quantum library `pqcrypto` ships prebuilt wheels for mainstream
-platforms. On an unusual one, pip builds it from source, which needs a C
+**Why.** `pqcrypto` is the post-quantum library. It ships ready-made wheels for
+common platforms. On an unusual one, pip builds it from source, which needs a C
 compiler and the Python headers.
+
+**Fix.** Install those, then retry:
 
 - macOS: `xcode-select --install` then retry
 - Ubuntu/Debian: `apt install build-essential python3-dev` then retry
@@ -16,20 +20,19 @@ compiler and the Python headers.
 
 ### `npm install @vouch-protocol-official/sdk` fails on Node 16
 
-The SDK requires Node 18+. Upgrade Node.
+The SDK needs Node 18+. Upgrade Node.
 
 ### Go build error: `package github.com/cloudflare/circl/sign/mldsa/mldsa44`
 
-Make sure `go mod tidy` has run. The post-quantum signer uses Cloudflare's
-CIRCL library; it's a transitive dependency that's fetched on first
-build.
+Make sure `go mod tidy` has run. The post-quantum signer uses Cloudflare's CIRCL
+library. It's pulled in by another dependency and fetched on the first build.
 
 ## Signing
 
 ### "intent.target is REQUIRED" (or `action`, or `resource`)
 
-The credential's `intent` is missing one of `action`, `target`, or
-`resource`. All three are required. Empty strings count as missing.
+The credential's `intent` is missing one of `action`, `target` or `resource`. All
+three are required. Empty strings count as missing.
 
 ```python
 # Wrong:
@@ -45,35 +48,48 @@ signer.sign(intent={
 
 ### Signature byte length is wrong
 
-Ed25519 signatures are always exactly 64 bytes (raw). After multibase
-base58btc encoding with the `z` prefix, expect ~88 characters. If you
-see a different length, check that you are reading the Data Integrity
+Ed25519 signatures are always exactly 64 bytes (raw). After multibase base58btc
+encoding with the `z` prefix, expect about 88 characters.
+
+If you see a different length, check that you're reading the Data Integrity
 proof.proofValue, not a raw or double-encoded signature.
 
-Under the post-quantum profile the credential carries two proof values: a
-64-byte Ed25519 signature in base58btc (`z` prefix) and a 2,420-byte ML-DSA-44
-signature in base64url-nopad multibase (`u` prefix).
+Under the post-quantum profile the credential carries two proof values:
+
+- a 64-byte Ed25519 signature in base58btc (`z` prefix)
+- a 2,420-byte ML-DSA-44 signature in base64url-nopad multibase (`u` prefix)
 
 ### "DID Document not found" when signing
 
-Signing doesn't need the DID Document; verification does. If you see
-this error during signing, your SDK is incorrectly trying to verify
-the just-signed credential. Check that you're using `sign`,
-not a misconfigured roundtrip helper.
+Signing doesn't need the DID Document. Verification does.
+
+If you see this error while signing, your SDK is wrongly trying to verify the
+credential it just signed. Check that you're using `sign`, not a misconfigured
+roundtrip helper.
 
 ## Verification
 
 ### No key to check the signature with
 
-A verifier never reports a credential valid without checking its proof. It
-uses the key you pass (`public_key=` in Python, the second argument in
-TypeScript, `--key` on the command line), or finds it: a did:key carries its
-key, and a did:web key comes from the issuer's DID document. When neither
-works, the credential is refused. The Python and TypeScript SDKs give the
-reason as "no key to check the signature with", and the `vouch verify` command
-says the same in a sentence that names the DID and the fix. For a did:web
-issuer, the fixes are to host its DID document (`vouch did-document` writes
-it), to use a did:key identity, or to pass the key. Common causes:
+**What it means.** A verifier never says a credential is valid without checking
+its proof. To check it, the verifier needs the issuer's public key. It uses the
+key you pass (`public_key=` in Python, the second argument in TypeScript, `--key`
+on the command line), or it finds the key itself:
+
+- a did:key carries its key
+- a did:web key comes from the issuer's DID document
+
+When neither works, the credential is refused. The Python and TypeScript SDKs
+give the reason as "no key to check the signature with". The `vouch verify`
+command says the same in a sentence that names the DID and the fix.
+
+**Fix.** For a did:web issuer, either:
+
+- host its DID document (`vouch did-document` writes it)
+- use a did:key identity
+- pass the key
+
+**Common causes:**
 
 - did:web URL doesn't resolve: check `https://{domain}/.well-known/did.json`
   returns a valid JSON document
@@ -90,117 +106,158 @@ curl https://agent.example.com/.well-known/did.json
 
 ### "a proof's verificationMethod does not belong to the issuer"
 
-Every proof must name a verification method of the issuer's own DID, with
-`proofPurpose: assertionMethod` (otherwise: "a proof's purpose is not
-assertionMethod"). For a did:web issuer the method must also be in the DID
-document, with the document's `id` and the method's `controller` equal to the
-DID, and listed under `assertionMethod`. If the key was rotated and the
-credential was signed with the old one, the verifier refuses it. A verifier
-caches resolved keys for 5 minutes; `Verifier().clear_cache()` drops them.
+**What it means.** The proof points at a key that isn't the issuer's.
+
+Every proof must name a verification method (a key) of the issuer's own DID,
+with `proofPurpose: assertionMethod`. Otherwise you get "a proof's purpose is not
+assertionMethod".
+
+For a did:web issuer, the method must also:
+
+- be in the DID document
+- have the document's `id` and the method's `controller` equal to the DID
+- be listed under `assertionMethod`
+
+If the key was rotated and the credential was signed with the old one, the
+verifier refuses it.
+
+A verifier caches resolved keys for 5 minutes. `Verifier().clear_cache()` drops
+them.
 
 ### "the signature does not verify"
 
 The signature math failed. Common causes:
 
-- Credential was tampered with after signing
-- JCS canonicalization mismatch: SDK versions differ in canonicalization
-  rules. Run test vectors at `test-vectors/jcs/` to identify the
-  divergence
-- Wrong public key: the DID Doc has a key, but it's not the one that
-  signed this credential (key rotation gap)
-- Proof set read as a single proof: under the post-quantum profile `proof` is
-  an array. Iterate it and match on `proof.cryptosuite`
+- The credential was changed after signing.
+- JCS canonicalization mismatch: SDK versions differ in how they write the JSON
+  before signing. Run the test vectors at `test-vectors/jcs/` to find where they
+  differ.
+- Wrong public key: the DID Doc has a key, but it's not the one that signed this
+  credential (a gap after key rotation).
+- Proof set read as a single proof: under the post-quantum profile, `proof` is an
+  array. Loop over it and match on `proof.cryptosuite`.
 
 ### "the credential expired" (or "the credential is not yet valid")
 
-The verifier's time, give or take the clock skew (30 seconds by default, at
-most 120), is outside `validFrom` to `validUntil`. If this is unexpected:
+The verifier's time is outside `validFrom` to `validUntil`, allowing for clock
+skew (30 seconds by default, at most 120).
+
+If this is unexpected:
 
 - Clock skew between issuer and verifier (check system NTP)
 - Credential reused beyond its validity window (refresh)
-- For long-running agents, use SessionVoucher with shorter intent
-  credentials
+- For long-running agents, use SessionVoucher with shorter intent credentials
 
 ### "this credential was already used"
 
-Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can never be used twice. If you run more than one server, give them one shared store. The verifier remembers a credential by its issuer and a
-SHA-256 of its proof value until `validUntil` plus the skew. Either:
+**What it means.** Vouch Protocol remembers every short-lived credential it
+accepts until it expires, so it can never be used twice. If you run more than one
+server, give them one shared store.
 
-- Someone presented the same credential again
-- A legitimate retry reused the credential (the caller should sign a fresh one)
-- Your own code verified the same credential twice with two verifiers: reuse
-  one verifier, or pass `replay_store=False` to the inner check
-- Several servers each kept their own store: give them one shared store
-  (`replay_store=RedisNonceTracker(...)`, from `vouch.replay`)
+The verifier remembers a credential by its issuer and a SHA-256 of its proof
+value, until `validUntil` plus the skew.
 
-"the replay store could not answer" means the store failed, so the
-credential was refused.
+**Possible causes:**
+
+- Someone presented the same credential again.
+- A genuine retry reused the credential. The caller should sign a fresh one.
+- Your own code verified the same credential twice with two verifiers. Reuse one
+  verifier, or pass `replay_store=False` to the inner check.
+- Several servers each kept their own store. Give them one shared store
+  (`replay_store=RedisNonceTracker(...)`, from `vouch.replay`).
+
+"the replay store could not answer" means the store failed, so the credential was
+refused.
 
 ### A long-lived credential verifies every time it is shown
 
-Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can never be used twice; long-lived ones such as badges are meant to be shown many times. Single use covers credentials valid for 12 hours
-or less, which is every action credential (the sidecar caps validity at an
-hour, and the default is 5 minutes). A credential valid for longer, such as a
-contributor badge or a certificate, is accepted without being remembered.
-`max_replay_window=` (seconds) moves that line.
+That's expected. Vouch Protocol remembers every short-lived credential it accepts
+until it expires, so it can never be used twice. Long-lived ones, such as badges,
+are meant to be shown many times.
+
+- Single use covers credentials valid for 12 hours or less. That's every action
+  credential (the sidecar caps validity at an hour, and the default is 5
+  minutes).
+- A credential valid for longer, such as a contributor badge or a certificate, is
+  accepted without being remembered.
+- `max_replay_window=` (seconds) moves that line.
 
 ### "revoked", "suspended" or "status_unavailable"
 
-The credential's `credentialStatus` was checked (verifiers do this by
-default). `revoked` or `suspended` means the issuer set the bit. To confirm,
-fetch the list again with `fetcher.get(url, force_refresh=True)`.
-`status_unavailable` means the list could not be fetched or checked: see the
-Revocation reference.
+The credential's `credentialStatus` was checked (verifiers do this by default).
+
+- `revoked` or `suspended` means the issuer set the bit. To confirm, fetch the
+  list again with `fetcher.get(url, force_refresh=True)`.
+- `status_unavailable` means the list couldn't be fetched or checked. See the
+  Revocation reference.
 
 ### "issuer_revoked" or "revocation_unavailable"
 
-A guard built with a revocation registry
-(`Guard(policy, revocation_registry=registry)`) refuses `credential revoked`
-when the signing DID, or a DID in its delegation chain, is in the registry.
-`revocation status unavailable` means the registry or a status list could not
-answer, so the call was refused. Blocking a DID is revocation: there is no
-separate block list.
+These come from a guard built with a revocation registry
+(`Guard(policy, revocation_registry=registry)`).
+
+- It refuses with `credential revoked` when the signing DID, or a DID in its
+  delegation chain, is in the registry.
+- `revocation status unavailable` means the registry or a status list couldn't
+  answer, so the call was refused.
+
+Blocking a DID is revocation. There's no separate block list.
 
 ### "credentialSubject.vouchVersion is missing or not supported"
 
-The credential has no `vouchVersion`, or one this verifier does not know.
-Every credential the SDKs issue carries `"1.0"`.
+The credential has no `vouchVersion`, or one this verifier doesn't know. Every
+credential the SDKs issue carries `"1.0"`.
 
 ### "intent.resource is missing or is not a non-empty string"
 
-`intent.resource` must be a non-empty string: a URL, or a relative name such
-as `reports/q3.txt`.
+`intent.resource` must be a non-empty string: a URL, or a relative name such as
+`reports/q3.txt`.
 
 ### The chain's starting point is not trusted
 
-The credential carries a delegation chain, and no trusted roots were given.
-The refusal names the chain's root DID and the `vouch trust` command that
-trusts it, in `vouch verify` and in the Python and TypeScript `verify`. Pass
-`trusted_roots=[<root DID>]`, list it under `trust.roots` in the policy file
-for a service (`vouch policy check` shows the effective policy), or run
-`vouch trust <root DID>` once for the command-line tools. `vouch trust` writes
-`trust.roots` into `$VOUCH_DIR/policy.json` (default `~/.vouch/policy.json`),
-which only the `vouch` command reads: library verifiers and services read only
-what they are given. A refusal that adds "it is not one of the trusted roots"
-means trusted roots were given and the chain starts somewhere else.
+**What it means.** The credential carries a delegation chain (a series of grants
+handing authority down), and no trusted roots were given. A trusted root is the
+identity you've decided to trust at the top of the chain.
 
-With `trust.roots` set, a guard accepts an issuer it was not told about when
-that issuer holds a delegation chain from a root, within its grant
-(`acceptDelegates`). A credential with no chain is accepted only from a root
-itself.
+The refusal names the chain's root DID and the `vouch trust` command that trusts
+it. You see this in `vouch verify` and in the Python and TypeScript `verify`.
 
-The verifier checks a delegation chain from its trusted root down before it
-looks up the issuer's own key, and it resolves each DID only after the grant
-naming it has verified. So a credential whose chain and own proof are both
-broken reports the chain's reason, and a DID no trusted party named is never
-fetched. This holds in Python, TypeScript and Go.
+**Fix.** Pick the one that fits:
+
+- In code, pass `trusted_roots=[<root DID>]`.
+- For a service, list it under `trust.roots` in the policy file. (`vouch policy
+  check` shows the effective policy.)
+- For the command-line tools, run `vouch trust <root DID>` once.
+
+`vouch trust` writes `trust.roots` into `$VOUCH_DIR/policy.json` (default
+`~/.vouch/policy.json`). Only the `vouch` command reads that file. Library
+verifiers and services read only what they're given.
+
+A refusal that adds "it is not one of the trusted roots" means trusted roots were
+given, and the chain starts somewhere else.
+
+**How guards treat delegates.** With `trust.roots` set, a guard accepts an issuer
+it wasn't told about when that issuer holds a delegation chain from a root,
+within its grant (`acceptDelegates`). A credential with no chain is accepted only
+from a root itself.
+
+**Check order.** The verifier checks a delegation chain from its trusted root
+down, before it looks up the issuer's own key. It resolves each DID only after
+the grant naming it has verified. So:
+
+- a credential whose chain and own proof are both broken reports the chain's
+  reason
+- a DID no trusted party named is never fetched
+
+This holds in Python, TypeScript and Go.
 
 ### A guard will not start
 
-A `Guard` (and everything built on it: `vouch.guard.require`,
-`vouch.guard.mcp.FastMCP`, `RouteGuard`, `HasuraWebhook`, the TypeScript
-`requireGuard`) needs to know who may call it and what they may do. The error
-says which part is missing:
+A `Guard` needs to know who may call it and what they may do. That includes
+everything built on it: `vouch.guard.require`, `vouch.guard.mcp.FastMCP`,
+`RouteGuard`, `HasuraWebhook`, the TypeScript `requireGuard`.
+
+The error says which part is missing:
 
 - "the guard needs to know who may call it": set `trust.issuers`, `trust.keys`
   or `trust.roots` in `vouch-policy.json`, or `trust.allowAnyIssuer` for a
@@ -211,123 +268,150 @@ says which part is missing:
 - "has no target and the policy has no top-level target": give each allow entry
   a `target`, or set `target` once at the top of the file.
 - An unknown key, a duplicate key, a number that is NaN, or a file other users
-  can write: the policy is refused and every problem is listed with its JSON
-  pointer. `vouch policy check` prints the same list and, when the file is
-  fine, the effective policy. `vouch policy init --target <name>` writes a
-  starter file.
+  can write: the policy is refused, and every problem is listed with its JSON
+  pointer. `vouch policy check` prints the same list and, when the file is fine,
+  the effective policy. `vouch policy init --target <name>` writes a starter
+  file.
 
 `checks.chain` set to `"required"` also needs `trust.roots`. A Redis
-`VOUCH_REPLAY_STORE` (or `network.replayStore`) that does not answer stops the
+`VOUCH_REPLAY_STORE` (or `network.replayStore`) that doesn't answer stops the
 server at start.
 
 ### "credential does not match request" or "credential already used"
 
-A credential is bound to the exact call: the `action`, `target` and `resource`
-are compared exactly, and an HTTP POST, PUT or PATCH also binds the body
-(`POST <url>#sha256:<hex>`, and a DELETE does too when it has a body). The refusal's `detail` says which part differed. Each
-accepted credential works once, so sign a fresh one for every call. A credential
-may last one hour at most by default (`credential.maxLifetime`, never more than
-12 hours): a longer one is refused with "validity window is longer than this
-server accepts".
+**What it means.** A credential is tied to the exact call it was signed for.
 
-Over HTTP a refusal maps to a status: 401 when the caller is not established,
-403 when the caller is known but not allowed, 503 when the guard could not
-answer, 413 when the request is too large. The reasons are fixed strings
-(`vouch.guard.REASONS`), so you can alert on them.
+- The `action`, `target` and `resource` are compared exactly.
+- An HTTP POST, PUT or PATCH also binds the body (`POST <url>#sha256:<hex>`). A
+  DELETE does too when it has a body.
+- The refusal's `detail` says which part differed.
 
-An MCP client that cannot set `_meta` on a tool call passes the credential in
-the tool's `credential` argument instead.
+Each accepted credential works once, so sign a fresh one for every call.
+
+A credential may last one hour at most by default (`credential.maxLifetime`,
+never more than 12 hours). A longer one is refused with "validity window is
+longer than this server accepts".
+
+**HTTP status codes.** Over HTTP, a refusal maps to a status:
+
+- 401 when the caller isn't established
+- 403 when the caller is known but not allowed
+- 503 when the guard couldn't answer
+- 413 when the request is too large
+
+The reasons are fixed strings (`vouch.guard.REASONS`), so you can alert on them.
+
+An MCP client that can't set `_meta` on a tool call passes the credential in the
+tool's `credential` argument instead.
 
 ### A signing key is not found, or a setting is refused by name
 
-`VOUCH_KEY` is the one environment variable that names a signing key: a key
-file path, `keyring:<did>`, `kms:aws:<key>` or `kms:gcp:<key version>`, the key
-inline, or `ephemeral` (a throwaway key, never a silent fallback). With it unset,
-the keystore folder `$VOUCH_DIR/keys` (default `~/.vouch/keys`, written by
-`vouch init`) is used, and `VOUCH_DID` picks the identity. `vouch init --env`
-prints the two `export` lines. A locked key opens with `VOUCH_KEY_PASSPHRASE`.
+**Where the key comes from.** `VOUCH_KEY` is the one environment variable that
+names a signing key. It takes:
 
-If a service stops at start naming an older setting (`VOUCH_PRIVATE_KEY`,
-`VOUCH_ED25519_SEED`, `VOUCH_KEYSTORE` and similar), replace it with
-`VOUCH_KEY`. To bring an older key file across, run `vouch keys convert <file>
---out <new file>`.
+- a key file path
+- `keyring:<did>`
+- `kms:aws:<key>` or `kms:gcp:<key version>`
+- the key inline
+- `ephemeral` (a throwaway key, never a silent fallback)
+
+With it unset, the keystore folder `$VOUCH_DIR/keys` (default `~/.vouch/keys`,
+written by `vouch init`) is used, and `VOUCH_DID` picks the identity.
+`vouch init --env` prints the two `export` lines. A locked key opens with
+`VOUCH_KEY_PASSPHRASE`.
+
+**Older settings.** If a service stops at start naming an older setting
+(`VOUCH_PRIVATE_KEY`, `VOUCH_ED25519_SEED`, `VOUCH_KEYSTORE` and similar),
+replace it with `VOUCH_KEY`. To bring an older key file across, run
+`vouch keys convert <file> --out <new file>`.
 
 ### A `SignEachCall` refusal
 
-`SignEachCall` needs `target=` (the target the server checks, the `target` in its policy file),
-or `connections=` with `MultiServerMCPClient`. It refuses a call when the server
-publishes a fixed resource (pass `resource=`), when the call is for a different
-server than the one it sends to (use one `SignEachCall` per server), when another
-interceptor comes after it (put it last), and when it cannot see where
-`langchain-mcp-adapters` would send the call. Install
-`pip install 'langchain-mcp-adapters>=0.3,<0.4'`. If the server answers
-`intent.resource does not match these arguments`, `resource=` does not match what
-the server's own `resource=` function returns. A server's `resource=` function is
-not published, so copy it into the client.
+`SignEachCall` signs each MCP tool call sent through `langchain-mcp-adapters`.
+
+**What it needs.** `target=` (the target the server checks: the `target` in its
+policy file), or `connections=` with `MultiServerMCPClient`.
+
+**When it refuses a call:**
+
+- the server publishes a fixed resource (pass `resource=`)
+- the call is for a different server than the one it sends to (use one
+  `SignEachCall` per server)
+- another interceptor comes after it (put it last)
+- it can't see where `langchain-mcp-adapters` would send the call
+
+Install `pip install 'langchain-mcp-adapters>=0.3,<0.4'`.
+
+If the server answers `intent.resource does not match these arguments`, then
+`resource=` doesn't match what the server's own `resource=` function returns. A
+server's `resource=` function isn't published, so copy it into the client.
 
 ### A delegation reason
 
 A link in the chain failed verification. The reasons:
 
-- `delegation_link_tampered`: a link's `parentProofValue` doesn't match
-  the signed grant it carries. The chain was reassembled incorrectly.
+- `delegation_link_tampered`: a link's `parentProofValue` doesn't match the
+  signed grant it carries. The chain was put back together wrongly.
 - `verifier_budget_exceeded`: the chain is larger than 1 MiB, or crossed a
-  budget the caller set (depth, cumulative validity, or the number of
-  caveats). There is no fixed depth limit.
+  budget the caller set (depth, total validity, or the number of caveats). There
+  is no fixed depth limit.
 - `untrusted_principal`: the chain root isn't in the verifier's trust set.
 - `delegation_signature_invalid`: the signed grant a link carries
   (`parentCredential`) failed signature verification.
-- `delegation_subject_mismatch`: the grant names a different delegate than
-  the link's subject. Issue grants with `vouch.delegate(..., to=did)`.
+- `delegation_subject_mismatch`: the grant names a different delegate than the
+  link's subject. Issue grants with `vouch.delegate(..., to=did)`.
 - `delegation_expired` / `delegation_not_yet_valid`: a grant is outside its
   validity window.
-- `scope_exceeds_parent:<dimension>`: a step is broader than the one before
-  it on action, target, resource, time, rate, or policy.
-- `delegation_issuer_key_unresolved`: the grantor's key could not be found.
-  Pass `trusted_roots=` or `key_resolver=` for grantors that are not
-  `did:key`. The `vouch verify` command says which DID it could not find a
-  key for, and the fix: host that DID's document (`vouch did-document`), use a
-  did:key identity, or pass `--key`.
+- `scope_exceeds_parent:<dimension>`: a step is broader than the one before it
+  on action, target, resource, time, rate, or policy.
+- `delegation_issuer_key_unresolved`: the grantor's key couldn't be found. Pass
+  `trusted_roots=` or `key_resolver=` for grantors that aren't `did:key`. The
+  `vouch verify` command says which DID it couldn't find a key for, and the fix:
+  host that DID's document (`vouch did-document`), use a did:key identity, or
+  pass `--key`.
 
 ## Cross-language
 
 ### "Same input, different proofValue across languages"
 
-JCS canonicalization disagreement. Run the test vectors at
-`test-vectors/jcs/vectors.json` against all three SDKs; identify the
-divergence. Common causes:
+The SDKs disagree on JCS canonicalization (the fixed way JSON is written before
+signing). Run the test vectors at `test-vectors/jcs/vectors.json` against all
+three SDKs to find where they differ.
 
-- Floats / integers: JCS has specific rules for numeric formatting
+Common causes:
+
+- Floats / integers: JCS has specific rules for number formatting
 - Unicode escape sequences: JCS uses specific escaping
 - Key ordering: must be lexicographic at every nesting level
 - Whitespace: JCS strips all insignificant whitespace
 
 ### Python signs, TypeScript can't verify
 
-Check `proof.cryptosuite`. If it's `mldsa44-jcs-2024`, update the TypeScript
-SDK to 4.3.0 or later, which includes post-quantum support.
+Check `proof.cryptosuite`. If it's `mldsa44-jcs-2024`, update the TypeScript SDK
+to the latest release, which includes post-quantum support.
 
 ### Go signs, but the multibase prefix differs
 
-Go's `compress/flate` produces a different DEFLATE stream from Python's
-zlib for BitstringStatusList. Both decode to the same bitstring, but
-the encoded form differs. The spec requires equivalence of the
-decompressed bitstring, not the gzip envelope. Verification works
-across both.
+This is fine. Go's `compress/flate` makes a different DEFLATE stream from
+Python's zlib for BitstringStatusList. Both decode to the same bitstring, but the
+encoded form differs.
+
+The spec requires the decompressed bitstring to match, not the gzip envelope.
+Verification works across both.
 
 ## Sidecar
 
 ### Sidecar refuses to start
 
 - Port already in use: `netstat -an | grep 8877`
-- No policy file: the sidecar reads `--policy`, `VOUCH_POLICY` or `./vouch-policy.json`.
-  Its rules must allow the sidecar's own DID the actions it signs (or set
-  `signing.allowAnyAction`). `vouch policy check` lists any problem
+- No policy file: the sidecar reads `--policy`, `VOUCH_POLICY` or
+  `./vouch-policy.json`. Its rules must allow the sidecar's own DID the actions
+  it signs (or set `signing.allowAnyAction`). `vouch policy check` lists any
+  problem
 - DID not resolvable: see "No key to check the signature with" above
 - Key file unreadable: check permissions and ownership
-- Identity file reported as damaged: restore the file from a backup. The
-  Python, Go and TypeScript readers all refuse the same files, and the message
-  says why:
+- Identity file reported as damaged: restore the file from a backup. The Python,
+  Go and TypeScript readers all refuse the same files, and the message says why:
   - "its 'encrypted' member is not true or false"
   - "its public key does not match its private key"
   - "it is not a regular file", "it is too large" (over 1 MiB) or "it is not
@@ -342,32 +426,36 @@ across both.
 
 ### Sidecar answers 500 "signing failed: the cloud key service did not sign"
 
-The cloud key service refused to sign, or did not answer within 10 seconds. The
-sidecar's log has the service's error. Check that the caller has `kms:Sign` (AWS)
-or `roles/cloudkms.signerVerifier` (Google) on the key, and that the sidecar can
-reach the service.
+The cloud key service refused to sign, or didn't answer within 10 seconds. The
+sidecar's log has the service's error.
+
+Check that:
+
+- the caller has `kms:Sign` (AWS) or `roles/cloudkms.signerVerifier` (Google) on
+  the key
+- the sidecar can reach the service
 
 ### Calls to sidecar hang
 
 - Sidecar process crashed: check logs
-- Network policy blocking: verify connectivity with `curl http://localhost:8877/health`
-- TLS handshake at the network boundary: if sidecar is over network,
-  ensure TLS certificate is valid
+- Network policy blocking: check connectivity with `curl http://localhost:8877/health`
+- TLS handshake at the network boundary: if the sidecar is over the network,
+  make sure its TLS certificate is valid
 
 ### `vouch run` stops with exit code 125
 
-The launcher refused the policy, or the kernel cannot enforce the fence.
+The launcher refused the policy, or the kernel can't enforce the fence.
 
 - Check the kernel: `vouch run` needs Linux 5.13 or newer with Landlock
   enabled. `python -c "from vouch.tools.fence import landlock_abi; print(landlock_abi())"`
-  prints 0 when the fence cannot be enforced.
+  prints 0 when the fence can't be enforced.
 - A workspace that contains `~/.vouch` is refused. Pick the project folder.
-- If the program lives outside the system folders, add it with `--rx`.
-  The error names the folder to add.
+- If the program lives outside the system folders, add it with `--rx`. The error
+  names the folder to add.
 
 ### Sidecar signs but verifier rejects
 
-Sidecar's DID and the verifier's expected issuer don't match. Verify:
+The sidecar's DID and the verifier's expected issuer don't match. Check:
 
 ```bash
 curl http://localhost:8877/did
@@ -376,38 +464,45 @@ curl http://localhost:8877/did
 
 ## "the issuer is a did:key that was not pinned or listed"
 
-A did:key carries its own key, so anyone can make one. A verifier given no
-key source accepts a did:key issuer only once you name it. Pass
-`trusted_roots=[issuer_did]` (TypeScript `trustedRoots`, Go
-`WithTrustedRoots`), pass its key, or use a policy that names the issuer. On
-the command line, `vouch verify` accepts your own saved identities and takes
+**What it means.** A did:key carries its own key, so anyone can make one. A
+verifier given no key source accepts a did:key issuer only once you name it.
+
+**Fix.** Any one of these:
+
+- pass `trusted_roots=[issuer_did]` (TypeScript `trustedRoots`, Go
+  `WithTrustedRoots`)
+- pass its key
+- use a policy that names the issuer
+
+On the command line, `vouch verify` accepts your own saved identities and takes
 `--trust <DID>` or `--key` for anyone else.
 
 ## Performance
 
 ### Slow verification (> 100 ms per credential)
 
-- did:web resolution on every call: the verifier caches resolved keys for
-  5 minutes, so reuse one process, or pass the key (`public_key=`) or a
+- did:web resolution on every call: the verifier caches resolved keys for 5
+  minutes, so reuse one process, or pass the key (`public_key=`) or a
   `key_resolver`
 - A shared Redis replay store adds one round trip per credential: run Redis
   close to the verifier
-- Status lists fetched on every verification: reuse one `StatusListFetcher` (`vouch.net.fetch`)
-  (it caches for 300 seconds) and pass it as `status_fetch=fetcher.get`
+- Status lists fetched on every verification: reuse one `StatusListFetcher`
+  (`vouch.net.fetch`), which caches for 300 seconds, and pass it as
+  `status_fetch=fetcher.get`
 
 ### Slow signing
 
 - The post-quantum profile (3 ms per credential) vs classical (50 µs): expected
-- Cold start cost on first sign: subsequent are faster
-- KMS-backed signing has network RTT: about 30-50 ms per sign for AWS
-  KMS in same region
+- Cold start cost on first sign: later signs are faster
+- KMS-backed signing has network round-trip time: about 30-50 ms per sign for
+  AWS KMS in the same region
 
 ### Memory growth in long-running verifier
 
-- The verifier's built-in replay store is in memory and holds at most
-  1,000,000 live credentials. When it is full it first drops expired entries,
-  then refuses new credentials rather than forget a live one, so for heavy
-  traffic use the shared Redis store
+- The verifier's built-in replay store is in memory and holds at most 1,000,000
+  live credentials. When it's full, it first drops expired entries, then refuses
+  new credentials rather than forget a live one. For heavy traffic, use the
+  shared Redis store
 - The verifier's key cache holds at most 1,024 DIDs
 - The status list cache holds at most `max_cache_entries` lists (1,024 by
   default) on `StatusListFetcher`
@@ -447,8 +542,8 @@ pytest tests/test_proof_set_vector.py tests/test_hybrid_interop.py
 ## When to file an issue
 
 - Cross-language verification fails on a credential you can share
-- A claimed-supported integration (LangChain, CrewAI, etc.) errors
-- A test vector fails reproducibly on a clean checkout
+- A supported integration (LangChain, CrewAI, etc.) errors
+- A test vector fails every time on a clean checkout
 - Documentation contradicts behavior
 
 Repo: https://github.com/vouch-protocol/vouch/issues

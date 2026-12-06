@@ -1,37 +1,58 @@
 # Evidence-Backed Reputation Reference
 
-Reputation in Vouch Protocol is a verifiable aggregate of signed, interaction-bound
-receipts, computed by a public deterministic function and keyed to the agent's
-DID. A consumer trusts the signatures and the math, never a server's stored
-number: given the same receipts and the same function version, every party
-computes the same score. It ships in the Python SDK as the package `vouch.profiles.reputation`:
-`receipts`, `aggregate`, `ledger`, `policy`, `portability` and `disputes`.
+Reputation in Vouch Protocol is a score you can check yourself. It's built from
+signed receipts about what an agent actually did, and it's tied to the agent's
+DID (its public identity).
 
-This is distinct from the older `vouch.profiles.reputation.engine`, which keeps a mutable
-operator-set score. The evidence-backed path is the one to lead with.
+You'd use it when you need to decide whether to work with an agent you don't
+know yet, and you don't want to take a server's word for its score.
+
+Here's how it works. Each receipt is signed and tied to one interaction. A
+public function, which always gives the same answer for the same input, turns
+the receipts into a score. So a consumer trusts the signatures and the math,
+never a number some server has stored. Given the same receipts and the same
+function version, everyone computes the same score.
+
+It ships in the Python SDK as the package `vouch.profiles.reputation`, with
+these modules: `receipts`, `aggregate`, `ledger`, `policy`, `portability` and
+`disputes`.
+
+This is separate from the older `vouch.profiles.reputation.engine`, which keeps
+a score an operator can change at will. Lead with the evidence-backed path.
 
 ## The signals (objective-first)
 
-Every input is a signed Verifiable Credential about an agent DID, tied to an
-`interactionId`:
+Each input is a signed Verifiable Credential (a signed statement) about an
+agent DID. Each one is tied to an `interactionId`, so it points at one real
+interaction.
 
-- `StateReceipt`: the relying party the agent acted on signs the result of an
-  action (success or failure, SLA met). The agent cannot withhold it. Objective.
-- `OutcomeAttestationCredential`: a settled commit-before-outcome verdict (from
-  `vouch.accountability.outcomes`). Objective.
+There are four kinds:
+
+- `StateReceipt`: the relying party (the service the agent acted on) signs the
+  result of an action, such as success or failure, or whether the SLA was met.
+  The agent can't withhold it. Objective.
+- `OutcomeAttestationCredential`: a settled verdict from commit-before-outcome
+  (from `vouch.accountability.outcomes`). Objective.
 - `PenaltyReceipt`: a validator or authority records a violation. Negative.
-- `ReviewCredential`: a human rater's multi-dimensional rating, bound to proof of
-  interaction. Subjective, low weight.
+- `ReviewCredential`: a human rater's rating across several dimensions, bound to
+  proof that the interaction happened. Subjective, so it gets low weight.
 
-Each receipt normalizes to dimensioned signals (`reliability`, `performance`,
-`compliance`, `satisfaction`) in [-1, 1].
+Each receipt is turned into signals on four dimensions (`reliability`,
+`performance`, `compliance`, `satisfaction`). Each signal is a number in
+[-1, 1].
 
 ## The aggregation function
 
-Deterministic and versioned. A signal contributes to its dimension with weight
-`type_weight(source) * decay(age) * issuer_weight(issuer)`. A dimension score is
-the baseline plus the weighted-mean signal value scaled across the span, clamped
-to [0, 100]; the composite is the support-weighted mean of the dimensions.
+This is the math that turns signals into a score. It's deterministic (same
+input, same output) and versioned.
+
+1. Each signal counts toward its dimension with this weight:
+   `type_weight(source) * decay(age) * issuer_weight(issuer)`. So the kind of
+   receipt, its age and who issued it all matter.
+2. A dimension score is the baseline plus the weighted-mean signal value,
+   scaled across the span and clamped to [0, 100].
+3. The composite score is the mean of the dimensions, weighted by how much
+   evidence (support) each one has.
 
 ```python
 from vouch.profiles.reputation.aggregate import aggregate_receipts
@@ -40,11 +61,13 @@ score = aggregate_receipts(receipts, agent="did:web:agent.example.com")
 print(score.composite, score.dimensions)
 ```
 
-Each signed receipt counts once. A receipt whose issuer and `id` were already
-counted, or whose content (the receipt without its proof) was, is ignored, so
-sending a receipt twice changes nothing.
+Each signed receipt counts once. A receipt is ignored if its issuer and `id`
+were already counted, or if its content (the receipt without its proof) was
+already counted. So sending a receipt twice changes nothing.
 
 ## The ledger and a signed snapshot
+
+The ledger stores receipts and can hand out a signed snapshot of the score.
 
 ```python
 from vouch.profiles.reputation.ledger import ReputationLedger, verify_reputation_credential
@@ -54,11 +77,18 @@ ledger.append(state_receipt)   # verifies the signature; False for a receipt it 
 snapshot = ledger.snapshot(registry_signer, agent_did)   # a signed ReputationCredential
 ```
 
-The ledger keeps receipts in a Merkle log, so a consumer can be handed the
-receipts plus inclusion proofs and recompute the score rather than trust the
-snapshot's number.
+The ledger keeps receipts in a Merkle log (an append-only log where you can
+prove a given entry is in it). So a consumer can be handed the receipts plus
+inclusion proofs and recompute the score, instead of trusting the snapshot's
+number.
 
 ## Policy gate, portability, disputes
+
+Three things you can do with a score:
+
+- **Policy gate:** decide whether a score is good enough for the stakes.
+- **Portability:** prove a score passes a threshold without showing the score.
+- **Disputes:** challenge a receipt, and drop it if the dispute is upheld.
 
 ```python
 from vouch.profiles.reputation.policy import evaluate_reputation, policy_for_stakes
@@ -76,15 +106,19 @@ from vouch.profiles.reputation.disputes import build_dispute, build_dispute_reso
 ledger.apply_resolution(resolution, arbiter_pub)   # an upheld dispute drops the receipt it names
 ```
 
-An upheld dispute that names the receipt's digest is remembered, so the
-receipt stays out even when it reaches the ledger after the resolution.
+An upheld dispute that names a receipt's digest is remembered. So the receipt
+stays out even if it reaches the ledger after the resolution.
 `apply_resolution` returns True only when it matched a receipt the ledger
 already held.
 
 ## Where it sits
 
-Reviews and ratings are a subjective, application-level signal and easy to game;
-objective receipts (relying-party state, settled outcomes) carry the score.
-Demo: `python examples/reputation_demo.py`. The hosted registry and a public
-`GET /v1/reputation/{did}` API are a separate commercial layer; the formats, the
-aggregation function, and a self-hostable ledger are open.
+Reviews and ratings are subjective, belong at the application level, and are
+easy to game. The objective receipts (relying-party state, settled outcomes)
+carry the score.
+
+Demo: `python examples/reputation_demo.py`.
+
+The hosted registry and a public `GET /v1/reputation/{did}` API are a separate
+commercial layer. The formats, the aggregation function and a self-hostable
+ledger are open.
