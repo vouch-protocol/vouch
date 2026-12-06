@@ -746,11 +746,11 @@ func (h *handler) signCredential(w http.ResponseWriter, r *http.Request, top map
 		}
 	}
 
-	question := intentQuestion(intent)
+	question, kind := intentQuestion(intent), consentForCredential
 	if isGrant {
-		question = grantQuestion(intent, validSeconds)
+		question, kind = grantQuestion(intent, validSeconds), consentForGrant
 	}
-	if !h.cfg.consent.approve(r.Context(), r.Header.Get("Origin"), question) {
+	if !h.cfg.consent.approve(r.Context(), kind, r.Header.Get("Origin"), question) {
 		h.refuse(w, r, http.StatusForbidden, "signature request denied by user")
 		return
 	}

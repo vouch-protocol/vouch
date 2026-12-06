@@ -109,9 +109,11 @@ type ReplayStore interface {
 	CheckAndMark(key string, expiresAt time.Time) (fresh bool, err error)
 }
 
-// KeyResolver returns the Ed25519 public key for a DID, used for delegation
-// chain grant issuers that are not did:key. Return an error when the key
-// cannot be found.
+// KeyResolver returns the Ed25519 public key for a DID: a delegation grant
+// issuer's, or the credential issuer's. Return nil, nil for a DID the
+// resolver does not know (a did:key then uses its own key). An error means
+// the lookup failed: the DID is refused, and a did:key's own key is never
+// used in its place.
 type KeyResolver func(did string) (ed25519.PublicKey, error)
 
 // unusablePostQuantumKey stands for a lookup that failed or answered
@@ -169,6 +171,7 @@ type verifyConfig struct {
 	now               string
 	skew              int64
 	trustedRoots      []string
+	rootsNamed        bool
 	rootKeys          map[string]ed25519.PublicKey
 	keyResolver       KeyResolver
 	mldsaResolver     MLDSA44KeyResolver
@@ -261,6 +264,7 @@ func WithClockSkew(seconds int64) VerifyOption {
 // VerifyWith return an error.
 func WithTrustedRoots(dids ...string) VerifyOption {
 	return func(c *verifyConfig) {
+		c.rootsNamed = true
 		for _, d := range dids {
 			c.addRoot(d)
 		}
@@ -271,6 +275,7 @@ func WithTrustedRoots(dids ...string) VerifyOption {
 // becomes a trusted starting point and its key resolves grants it issued.
 func WithTrustedRootKeys(roots map[string]ed25519.PublicKey) VerifyOption {
 	return func(c *verifyConfig) {
+		c.rootsNamed = true
 		if c.rootKeys == nil {
 			c.rootKeys = make(map[string]ed25519.PublicKey, len(roots))
 		}
@@ -726,12 +731,7 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 		"checkStatus":            cfg.statusFetch != nil,
 		"maxReplayWindowSeconds": math.Ceil(maxWindow.Seconds()),
 	}
-	if len(cfg.trustedRoots) > 0 {
-		request["trustedRoots"] = cfg.trustedRoots
-		if cfg.chainOutsideRoots {
-			request["chainRequiredOutsideRoots"] = false
-		}
-	}
+	cfg.applyTrustedRoots(request)
 	if cfg.hasExpected {
 		request["expectedResource"] = cfg.expectedResource
 	}
@@ -989,16 +989,41 @@ func containsDID(dids []string, did string) bool {
 	return false
 }
 
+// applyTrustedRoots puts the trusted roots into a core request. Roots the
+// caller named go in even when the list is empty: an empty list trusts no
+// starting point, so an issuer outside it needs a chain, which is stricter
+// than naming no roots at all.
+func (c *verifyConfig) applyTrustedRoots(request map[string]any) {
+	if !c.rootsNamed && len(c.trustedRoots) == 0 {
+		return
+	}
+	roots := c.trustedRoots
+	if roots == nil {
+		roots = []string{}
+	}
+	request["trustedRoots"] = roots
+	if c.chainOutsideRoots {
+		request["chainRequiredOutsideRoots"] = false
+	}
+}
+
 // resolveChainKeyAnswered returns did's key from the caller's sources (the
 // trusted root keys and chain keys first, then the key resolver), and whether
 // a source answered for did (a key given for a did:key that is not its own
-// key is no key).
+// key is no key). A resolver error is an answer with no key, so the DID is
+// refused; a resolver that returns nil, nil does not know the DID.
 func resolveChainKeyAnswered(did string, rootKeys map[string]ed25519.PublicKey, resolver KeyResolver) (ed25519.PublicKey, bool) {
 	if key, ok := rootKeys[did]; ok {
 		return key, true
 	}
 	if resolver != nil {
-		if key, err := resolver(did); err == nil && key != nil {
+		key, err := resolver(did)
+		if err != nil {
+			// A lookup that failed is an answer with no usable key: the
+			// DID's own key (a did:key's) is never used in its place.
+			return nil, true
+		}
+		if key != nil {
 			return key, true
 		}
 	}

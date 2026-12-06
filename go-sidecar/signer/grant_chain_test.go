@@ -102,7 +102,7 @@ func verifyAll(t *testing.T, cred map[string]any, holder *Signer, roots []string
 		if got := VerifyDelegationChain(c, nowISO(), 30, nil, roots); got != reason {
 			t.Fatalf("%s: chain verdict %q, built %q", form, got, reason)
 		}
-		ok, _, err := VerifyWith(c, WithPublicKey(holder.PublicKeyEd25519()), WithTrustedRoots(roots...), WithoutReplayStore())
+		ok, _, err := VerifyWith(c, WithPublicKey(holder.PublicKeyEd25519()), namedRoots(roots), WithoutReplayStore())
 		if err != nil {
 			t.Fatalf("%s: verify: %v", form, err)
 		}
