@@ -205,22 +205,70 @@ fn is_number(v: &Value) -> bool {
     matches!(v, Value::Number(_))
 }
 
-/// Equality in the JSON data model: numbers by value (9 == 9.0), a boolean is
-/// never a number, and containers compare element by element.
+/// A JSON number's exact integer value, when it is held as an integer.
+fn exact_integer(n: &serde_json::Number) -> Option<i128> {
+    n.as_i64()
+        .map(i128::from)
+        .or_else(|| n.as_u64().map(i128::from))
+}
+
+/// An integer against a finite float, exactly (no rounding of either).
+fn cmp_int_float(i: i128, f: f64) -> core::cmp::Ordering {
+    use core::cmp::Ordering;
+    // 2^127: every i128 is below it, and at or above -2^127.
+    const LIMIT: f64 = 170_141_183_460_469_231_731_687_303_715_884_105_728.0;
+    if f >= LIMIT {
+        return Ordering::Less;
+    }
+    if f < -LIMIT {
+        return Ordering::Greater;
+    }
+    let whole = f.trunc();
+    let t = whole as i128; // exact: |whole| < 2^127 and whole is integral
+    match i.cmp(&t) {
+        Ordering::Equal => {
+            let frac = f - whole;
+            if frac > 0.0 {
+                Ordering::Less
+            } else if frac < 0.0 {
+                Ordering::Greater
+            } else {
+                Ordering::Equal
+            }
+        }
+        other => other,
+    }
+}
+
+/// Two JSON numbers compared by their exact values: integers as integers
+/// (so 2^53 + 1 is above 2^53), an integer against a float without
+/// rounding, two floats as floats. None only for a value that is not a
+/// finite number, which JSON cannot carry.
+pub fn compare_numbers(
+    x: &serde_json::Number,
+    y: &serde_json::Number,
+) -> Option<core::cmp::Ordering> {
+    match (exact_integer(x), exact_integer(y)) {
+        (Some(i), Some(j)) => Some(i.cmp(&j)),
+        (Some(i), None) => {
+            let f = y.as_f64().filter(|f| f.is_finite())?;
+            Some(cmp_int_float(i, f))
+        }
+        (None, Some(j)) => {
+            let f = x.as_f64().filter(|f| f.is_finite())?;
+            Some(cmp_int_float(j, f).reverse())
+        }
+        (None, None) => x.as_f64()?.partial_cmp(&y.as_f64()?),
+    }
+}
+
+/// Equality in the JSON data model: numbers by exact value (9 == 9.0), a
+/// boolean is never a number, and containers compare element by element.
 pub fn json_equal(a: &Value, b: &Value) -> bool {
     crate::nesting::deep_guard!(false; a, b);
     match (a, b) {
         (Value::Number(x), Value::Number(y)) => {
-            if let (Some(i), Some(j)) = (x.as_i64(), y.as_i64()) {
-                return i == j;
-            }
-            if let (Some(i), Some(j)) = (x.as_u64(), y.as_u64()) {
-                return i == j;
-            }
-            match (x.as_f64(), y.as_f64()) {
-                (Some(i), Some(j)) => i == j,
-                _ => false,
-            }
+            compare_numbers(x, y) == Some(core::cmp::Ordering::Equal)
         }
         (Value::Array(x), Value::Array(y)) => {
             x.len() == y.len() && x.iter().zip(y).all(|(i, j)| json_equal(i, j))
@@ -441,13 +489,17 @@ fn policy_not_weaker(parent: &Value, child: &Value) -> bool {
         };
         match (is_number(pv), is_number(cv)) {
             (true, true) => {
-                let (Some(pn), Some(cn)) = (pv.as_f64(), cv.as_f64()) else {
+                let (Value::Number(pn), Value::Number(cn)) = (pv, cv) else {
+                    return false;
+                };
+                // Compared exactly: integers past 2^53 do not round together.
+                let Some(order) = compare_numbers(cn, pn) else {
                     return false;
                 };
                 let weaker = if k.starts_with("max") {
-                    cn > pn // a raised ceiling is broader
+                    order == core::cmp::Ordering::Greater // a raised ceiling is broader
                 } else if k.starts_with("min") {
-                    cn < pn // a lowered floor is broader
+                    order == core::cmp::Ordering::Less // a lowered floor is broader
                 } else {
                     !json_equal(pv, cv) // unknown direction: must be restated
                 };
@@ -606,9 +658,17 @@ pub fn non_expansion(parent: &Value, child: &Value) -> core::result::Result<(), 
         .and_then(|p| p.get("maxSpend"))
     {
         if let Some(amount) = c_intent.get("amount") {
-            match (amount.as_f64(), cap.as_f64()) {
-                (Some(a), Some(c)) if a <= c => {}
-                _ => return Err(Dimension::Policy),
+            // A number from zero up to the cap, compared exactly. A negative
+            // amount is never within a spend cap.
+            let (Value::Number(a), Value::Number(c)) = (amount, cap) else {
+                return Err(Dimension::Policy);
+            };
+            let zero = serde_json::Number::from(0u8);
+            let non_negative =
+                compare_numbers(a, &zero).is_some_and(|o| o != core::cmp::Ordering::Less);
+            let within = compare_numbers(a, c).is_some_and(|o| o != core::cmp::Ordering::Greater);
+            if !(non_negative && within) {
+                return Err(Dimension::Policy);
             }
         }
     }

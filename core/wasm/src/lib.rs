@@ -68,8 +68,11 @@ fn now_or_host(now_iso: Option<String>) -> String {
     now_iso.unwrap_or_else(host_now_iso)
 }
 
+/// JSON text from JavaScript, read strictly: a key named twice in one object
+/// is refused (readers disagree on which copy wins), as are NaN and Infinity.
 fn parse(s: &str) -> Result<Value, JsError> {
-    serde_json::from_str(s).map_err(|e| JsError::new(&format!("json: {e}")))
+    vouch_core::authority_state::parse_json_no_duplicates(s)
+        .map_err(|e| JsError::new(&format!("json: {e}")))
 }
 fn jerr<E: std::fmt::Display>(e: E) -> JsError {
     JsError::new(&e.to_string())
@@ -3054,45 +3057,13 @@ pub fn evaluate_trust(request_json: &str) -> Result<String, JsError> {
 /// {allow, tier, reason}.
 #[wasm_bindgen(js_name = evaluateAuthorityFreshnessPolicy)]
 pub fn evaluate_authority_freshness_policy(request_json: &str) -> Result<String, JsError> {
+    // The core's one reader, as every other binding uses: every policy flag
+    // must be true or false, currentStatus text or null, and liveCosignOk
+    // true, false or null. Anything else is an error, never a silent "off".
     let req = parse(request_json)?;
-    let epoch = |name: &str| -> Result<Option<i64>, JsError> {
-        match req.get(name).filter(|v| !v.is_null()) {
-            None => Ok(None),
-            Some(v) => v
-                .as_i64()
-                .filter(|e| (0..=authority_state::MAX_AUTHORITY_EPOCH).contains(e))
-                .map(Some)
-                .ok_or_else(|| {
-                    JsError::new(&format!("{name} must be a whole number from 0 to 2^53-1"))
-                }),
-        }
-    };
-    let mut policy = std::collections::BTreeMap::new();
-    if let Some(map) = req.get("policy").and_then(Value::as_object) {
-        for (tier, rule) in map {
-            let flag = |k: &str| rule.get(k).and_then(Value::as_bool).unwrap_or(false);
-            policy.insert(
-                tier.clone(),
-                authority_state::FreshnessRule {
-                    enforce_epoch: flag("enforceEpoch"),
-                    require_live_cosign: flag("requireLiveCosign"),
-                },
-            );
-        }
-    }
-    let verdict = authority_state::evaluate_authority_freshness_with(
-        req.get("tier").and_then(Value::as_str).unwrap_or(""),
-        epoch("voucherEpoch")?,
-        epoch("lastSeenEpoch")?,
-        req.get("currentStatus").and_then(Value::as_str),
-        req.get("liveCosignOk").and_then(Value::as_bool),
-        &policy,
-    )
-    .map_err(jerr)?;
-    Ok(
-        json!({ "allow": verdict.allow, "tier": verdict.tier, "reason": verdict.reason })
-            .to_string(),
-    )
+    Ok(authority_state::freshness_json(&req)
+        .map_err(jerr)?
+        .to_string())
 }
 
 /// The index of the first equivocation proof in `proofsJson` that holds for
@@ -3251,7 +3222,7 @@ pub fn verify_with_root_keys(
 pub fn presented_chain_problem(credentials_json: &str) -> Result<String, JsError> {
     let parsed: Vec<Value> = text_list(credentials_json, "credentials")?
         .iter()
-        .map(|c| serde_json::from_str(c).unwrap_or(Value::Null))
+        .map(|c| vouch_core::authority_state::parse_json_no_duplicates(c).unwrap_or(Value::Null))
         .collect();
     Ok(
         match vouch_core::grant_chain::presented_chain_problem(&parsed) {
@@ -3271,7 +3242,7 @@ pub fn presented_chain_problem(credentials_json: &str) -> Result<String, JsError
 pub fn fleet_revocation_candidates(credentials_json: &str) -> Result<String, JsError> {
     let parsed: Vec<Value> = text_list(credentials_json, "credentials")?
         .iter()
-        .map(|c| serde_json::from_str(c).unwrap_or(Value::Null))
+        .map(|c| vouch_core::authority_state::parse_json_no_duplicates(c).unwrap_or(Value::Null))
         .collect();
     Ok(json!(vouch_core::fleet::revocation_candidates(&parsed)).to_string())
 }
@@ -3332,7 +3303,7 @@ pub fn verify_delegated_chain(
     );
     let parsed: Vec<Value> = creds
         .iter()
-        .map(|c| serde_json::from_str(c).unwrap_or(Value::Null))
+        .map(|c| vouch_core::authority_state::parse_json_no_duplicates(c).unwrap_or(Value::Null))
         .collect();
     let r = vouch_core::fleet::verify_delegated_chain(
         &parsed,

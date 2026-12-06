@@ -249,6 +249,44 @@ pub fn check_intent_resource(credential: &Value) -> Result<()> {
     }
 }
 
+/// True when the credential's `@context` array names the Vouch Protocol
+/// context (Specification §5.3).
+pub fn names_vouch_context(credential: &Value) -> bool {
+    crate::nesting::deep_guard!(false; credential);
+    credential
+        .get("@context")
+        .and_then(Value::as_array)
+        .is_some_and(|c| c.iter().any(|x| x.as_str() == Some(VOUCH_CONTEXT_V1)))
+}
+
+/// The first REQUIRED subject field (Specification §5.4 and §5.4.1) that
+/// `subject` lacks, or None: `id` is a DID, and the intent's `action` and
+/// `target` are present and neither null nor "". A grant's intent, which
+/// names a `delegatee`, may leave `target` out, as issuance allows.
+pub fn subject_fields_problem(subject: &Value) -> Option<&'static str> {
+    crate::nesting::deep_guard!(Some(crate::nesting::TOO_DEEP); subject);
+    let id_ok = subject
+        .get("id")
+        .and_then(Value::as_str)
+        .is_some_and(|d| d.starts_with("did:") && d.len() > 4);
+    if !id_ok {
+        return Some("credentialSubject.id is missing or is not a DID");
+    }
+    let intent = subject.get("intent")?;
+    let given = |name: &str| match intent.get(name) {
+        None | Some(Value::Null) => false,
+        Some(Value::String(s)) => !s.is_empty(),
+        Some(_) => true,
+    };
+    if !given("action") {
+        return Some("intent.action is missing");
+    }
+    if !crate::grant_chain::is_grant_intent(intent) && !given("target") {
+        return Some("intent.target is missing");
+    }
+    None
+}
+
 /// Refuse a credential whose envelope is not a Vouch Credential: `@context` is
 /// an array starting with the VC 2.0 context, `type` is an array holding
 /// "VerifiableCredential" and "VouchCredential", and `credentialSubject` and
@@ -264,6 +302,11 @@ pub fn check_envelope(credential: &Value) -> Result<()> {
     if !ctx_ok {
         return Err(CoreError::Json(
             "the credential's @context must start with the VC 2.0 context".into(),
+        ));
+    }
+    if !names_vouch_context(credential) {
+        return Err(CoreError::Json(
+            "the credential's @context must include the Vouch Protocol context".into(),
         ));
     }
     let types_ok = credential
@@ -289,13 +332,18 @@ pub fn check_envelope(credential: &Value) -> Result<()> {
             "credentialSubject and its intent must be objects".into(),
         ));
     }
+    if let Some(problem) = subject_fields_problem(&credential["credentialSubject"]) {
+        return Err(CoreError::Json(problem.into()));
+    }
     Ok(())
 }
 
 /// A proof's own fields, checked before any signature: type
 /// "DataIntegrityProof", a known cryptosuite, proofPurpose "assertionMethod",
 /// a verificationMethod of the issuer's DID, a non-empty proofValue, and a
-/// `created` (when present) in the time grammar. `Ok(false)` refuses the proof;
+/// `created` (when present) in the time grammar. A Vouch Credential's proofs
+/// (and its grants') must also carry `created` ([`proof_has_created`]); a
+/// status list, a W3C credential of its own, may leave it out. `Ok(false)` refuses the proof;
 /// `Err` is a malformed time.
 fn proof_fields_ok(proof: &Value, issuer: &str) -> Result<bool> {
     let Some(p) = proof.as_object() else {
@@ -330,6 +378,12 @@ fn proof_fields_ok(proof: &Value, issuer: &str) -> Result<bool> {
         }
     }
     Ok(true)
+}
+
+/// True when a proof carries `created`, REQUIRED on every proof of a Vouch
+/// Credential (Specification §5.5). Its form is checked by the proof rules.
+pub(crate) fn proof_has_created(proof: &Value) -> bool {
+    proof.get("created").is_some()
 }
 
 /// The replay key for a credential, the same in every language:
@@ -581,7 +635,7 @@ fn verify_with_selected_keys(
             };
             let mut fields_ok = !members.is_empty();
             for m in &members {
-                fields_ok = fields_ok && proof_fields_ok(m, issuer)?;
+                fields_ok = fields_ok && proof_fields_ok(m, issuer)? && proof_has_created(m);
             }
             match ed25519_key {
                 Some(ed) => {
@@ -886,10 +940,15 @@ fn proof_shape_verifies(
     opts: &crate::delegation::ChainOptions,
 ) -> Result<bool> {
     use crate::hybrid::Suite;
-    let required = crate::hybrid::Required {
+    let mut required = crate::hybrid::Required {
         post_quantum: issuer_requires.post_quantum || opts.require_pq,
         ..issuer_requires
     };
+    // The verifier's requireSuites setting holds for the credential itself,
+    // as it does for every grant of its chain.
+    for suite in opts.require_suites {
+        required = required.with(*suite);
+    }
     match proof {
         // One proof object is an eddsa-jcs-2022 proof or nothing: a
         // post-quantum proof needs its eddsa-jcs-2022 partner in a set, and
@@ -1342,7 +1401,8 @@ mod tests {
             &BuildProofOptions::new("agent.example.com#key-1", "2026-04-26T10:00:00Z"),
         )
         .unwrap();
-        assert!(!verify(&signed, &pk(), NOW, 30).unwrap().proof_valid);
+        // (Its subject id is not a DID either, so the envelope refuses it.)
+        assert!(verify(&signed, &pk(), NOW, 30).map_or(true, |r| !r.proof_valid));
         // A malformed proof.created is refused.
         let mut c = ok.clone();
         c["proof"]["created"] = json!("yesterday");

@@ -337,6 +337,11 @@ pub fn structure_problem(
     if first_context.and_then(Value::as_str) != Some(VC_CONTEXT_V2) {
         return Some("the credential's @context does not start with the VC 2.0 context".into());
     }
+    if !crate::credentials::names_vouch_context(credential) {
+        return Some(
+            "the credential's @context does not include the Vouch Protocol context".into(),
+        );
+    }
     let types_ok = cred.get("type").and_then(Value::as_array).is_some_and(|t| {
         REQUIRED_TYPES
             .iter()
@@ -367,6 +372,11 @@ pub fn structure_problem(
         Some(r) if !r.is_empty() => r,
         _ => return Some("intent.resource is missing or is not a non-empty string".into()),
     };
+    if let Some(problem) =
+        crate::credentials::subject_fields_problem(&credential["credentialSubject"])
+    {
+        return Some(problem.into());
+    }
     if expected_resource.is_some_and(|want| want != resource) {
         return Some("intent.resource is not the expected resource".into());
     }
@@ -478,10 +488,13 @@ fn proof_problem(proof: &Value, issuer: &str, now: i128, skew: i128) -> Option<&
     {
         return Some("a proof has no proofValue");
     }
-    if let Some(created) = p.get("created") {
-        if protocol_time(created).is_none() {
-            return Some("a proof's created is not a valid time");
+    // `created` is REQUIRED (Specification §5.5).
+    match p.get("created") {
+        None => return Some("a proof has no created time"),
+        Some(created) if protocol_time(created).is_none() => {
+            return Some("a proof's created is not a valid time")
         }
+        Some(_) => {}
     }
     if let Some(expires) = p.get("expires") {
         let Some(e) = protocol_time(expires) else {
@@ -955,34 +968,34 @@ fn check_proofs(
 // ---------------------------------------------------------------------------
 
 /// The verificationMethods a status list's proof names: (its eddsa-jcs-2022
-/// proof's, its ML-DSA-44 proof's).
-fn list_proof_methods(list: &Value) -> (Option<String>, Option<String>) {
+/// proof's, its ML-DSA-44 proof's, its SLH-DSA proof's).
+fn list_proof_methods(list: &Value) -> (Option<String>, Option<String>, Option<String>) {
     let vm = |p: &Value| {
         p.get("verificationMethod")
             .and_then(Value::as_str)
             .map(String::from)
     };
-    let suite = |p: &Value| {
-        p.get("cryptosuite")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_string()
-    };
     match list.get("proof") {
-        Some(p @ Value::Object(_)) => (vm(p), None),
-        Some(Value::Array(items)) => (
-            items
-                .iter()
-                .find(|p| suite(p) == hybrid::EDDSA_CRYPTOSUITE_ID)
-                .and_then(vm),
-            items
-                .iter()
-                .find(|p| suite(p) == hybrid::MLDSA44_CRYPTOSUITE_ID)
-                .and_then(vm),
-        ),
-        _ => (None, None),
+        Some(p @ Value::Object(_)) => (vm(p), None, None),
+        Some(Value::Array(items)) => {
+            let of = |suite: hybrid::Suite| {
+                items
+                    .iter()
+                    .find(|p| hybrid::Suite::of_proof(p) == Some(suite))
+                    .and_then(vm)
+            };
+            (
+                of(hybrid::Suite::Eddsa),
+                of(hybrid::Suite::Mldsa44),
+                of(hybrid::Suite::Slhdsa128),
+            )
+        }
+        _ => (None, None, None),
     }
 }
+
+/// A status list's keys: (Ed25519, ML-DSA-44, SLH-DSA).
+type ListKeys = (Option<Vec<u8>>, Option<Vec<u8>>, Option<Vec<u8>>);
 
 /// The keys for one status list's proofs, as the reference's resolver gives
 /// them: for each proof, the verificationMethod it names is resolved on its
@@ -994,12 +1007,12 @@ fn list_keys(
     issuer: &str,
     known: Option<(&Proofs, &SignerKeys)>,
     source: &KeySource,
-) -> (Option<Vec<u8>>, Option<Vec<u8>>) {
+) -> ListKeys {
     let Some(list) = list else {
-        return (None, None);
+        return (None, None, None);
     };
-    // Each proof's method is resolved for its own kind of key, so an
-    // ML-DSA-44 method never answers with the issuer's Ed25519 key.
+    // Each proof's method is resolved for its own kind of key, so a
+    // post-quantum method never answers with the issuer's Ed25519 key.
     let resolve_ed = |vm: &str| -> Option<Vec<u8>> {
         if let Some((proofs, keys)) = known {
             if Some(vm) == proofs.ed_vm().as_deref() && keys.ed25519.is_some() {
@@ -1016,7 +1029,15 @@ fn list_keys(
         }
         source.keys(issuer, None, Some(vm), None).mldsa44
     };
-    let (ed_vm, ml_vm) = list_proof_methods(list);
+    let resolve_slh = |vm: &str| -> Option<Vec<u8>> {
+        if let Some((proofs, keys)) = known {
+            if Some(vm) == proofs.slh_vm().as_deref() && keys.slhdsa128.is_some() {
+                return keys.slhdsa128.clone();
+            }
+        }
+        source.keys(issuer, None, None, Some(vm)).slhdsa128
+    };
+    let (ed_vm, ml_vm, slh_vm) = list_proof_methods(list);
     // Only a method of the issuer's own DID resolves.
     let own =
         |vm: Option<String>| vm.filter(|v| crate::verification_method::method_did(v) == issuer);
@@ -1027,23 +1048,46 @@ fn list_keys(
     let ml = own(ml_vm)
         .and_then(|vm| resolve_ml(&vm))
         .filter(|k| k.len() == pq::MLDSA44_PUBLIC_LEN);
-    (ed, ml)
+    let slh = own(slh_vm)
+        .and_then(|vm| resolve_slh(&vm))
+        .filter(|k| k.len() == crate::slh::SLHDSA128_PUBLIC_LEN);
+    (ed, ml, slh)
 }
 
-/// What a status list must carry: with `requirePostQuantum`, a post-quantum
-/// suite in `requireSuites`, or a post-quantum key required of the list's
-/// issuer (pinned, handed over, from a lookup or published), a list signed
-/// with Ed25519 alone does not decide revocation.
-fn list_requirement(input: &DecisionInput, issuer_requires_pq: bool) -> hybrid::Required {
-    hybrid::Required {
-        post_quantum: issuer_requires_pq
-            || input.require_post_quantum
-            || input
-                .require_suites
-                .iter()
-                .any(|s| *s != hybrid::Suite::Eddsa),
-        ..Default::default()
+/// The post-quantum suites `did`'s DID document publishes for assertions.
+/// A did:web or did:webvh signer whose document was handed over but is not
+/// its own document object is `Err` (the requirement cannot be read, so the
+/// caller fails closed). A DID with no document (did:key), or a document not
+/// handed over, publishes nothing here.
+fn pq_published(did: &str, input: &DecisionInput) -> core::result::Result<hybrid::Required, ()> {
+    if !has_did_document(did) {
+        return Ok(hybrid::Required::default());
     }
+    let Some(doc) = input.documents.get(did) else {
+        return Ok(hybrid::Required::default());
+    };
+    if !doc.is_object() || doc.get("id").and_then(Value::as_str) != Some(did) {
+        return Err(());
+    }
+    Ok(hybrid::Required {
+        post_quantum: false,
+        mldsa44: did_document::publishes_mldsa44_assertion_key(doc, did),
+        slhdsa128: did_document::publishes_slhdsa128_assertion_key(doc, did),
+    })
+}
+
+/// What a status list must carry: everything required of the list's issuer
+/// (`issuer_requires`: a post-quantum key pinned, handed over, from a lookup
+/// or published), plus `requirePostQuantum` and every suite in
+/// `requireSuites`. A list that lacks a required suite does not decide
+/// revocation.
+fn list_requirement(input: &DecisionInput, issuer_requires: hybrid::Required) -> hybrid::Required {
+    let mut required = issuer_requires;
+    required.post_quantum |= input.require_post_quantum;
+    for suite in &input.require_suites {
+        required = required.with(*suite);
+    }
+    required
 }
 
 /// The status reason for one credential (the verifier's own credential, or
@@ -1058,7 +1102,7 @@ fn status_reason(
     known: Option<(&Proofs, &SignerKeys)>,
     source: &KeySource,
     input: &DecisionInput,
-    issuer_requires_pq: bool,
+    issuer_requires: hybrid::Required,
 ) -> Result<Option<String>> {
     let Some(raw) = checked.get("credentialStatus") else {
         return Ok(None);
@@ -1078,7 +1122,7 @@ fn status_reason(
             .get("statusListCredential")
             .and_then(Value::as_str)
             .and_then(|url| input.status_lists.get(url));
-        let (ed_key, ml_key) = list_keys(list, &issuer, known, source);
+        let (ed_key, ml_key, slh_key) = list_keys(list, &issuer, known, source);
         let mut one = checked.clone();
         one["credentialStatus"] = entry.clone();
         let result = status_list::check_credential_status_required(
@@ -1086,9 +1130,10 @@ fn status_reason(
             &input.status_lists,
             ed_key.as_deref(),
             ml_key.as_deref(),
+            slh_key.as_deref(),
             &input.now,
             input.clock_skew_seconds,
-            list_requirement(input, issuer_requires_pq),
+            list_requirement(input, issuer_requires),
         )?;
         if !result.ok {
             return Ok(Some(result.reason.to_string()));
@@ -1254,6 +1299,9 @@ fn chain_prefilter(cred: &Value, chain: &[Value], root_dids: &[String]) -> Optio
     if chain[chain.len() - 1]["subject"].as_str() != issuer_did(cred) {
         return Some("delegation_subject_issuer_mismatch");
     }
+    if grant_chain::chain_revisits_principal(chain) {
+        return Some(grant_chain::REASON_DELEGATION_CYCLE);
+    }
     let root = chain[0]["issuer"].as_str().unwrap_or_default();
     if !root_dids.iter().any(|d| d == root) {
         return Some("untrusted_principal");
@@ -1338,7 +1386,7 @@ fn precheck(input: &DecisionInput) -> Result<core::result::Result<Precheck<'_>, 
     if chain.is_none()
         && !names_parent
         && input.chain_required_outside_roots
-        && !root_dids.is_empty()
+        && input.trusted_roots.is_some()
         && !root_dids.contains(&issuer)
     {
         return Ok(Err(REASON_CHAIN_REQUIRED.into()));
@@ -1542,18 +1590,30 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
     // The credential's own status, then every grant's, each against a list
     // signed by that credential's issuer.
     if input.check_status {
-        if let Some(reason) =
-            status_reason(cred, Some((&proofs, &keys)), &source, input, required.any())?
+        if let Some(reason) = status_reason(cred, Some((&proofs, &keys)), &source, input, required)?
         {
             return Ok(Decision::refuse(reason));
         }
         for grant in &grants {
-            // A grant issuer whose post-quantum key is known (pinned or from
-            // a lookup) needs that proof on its lists too.
+            // A grant issuer whose post-quantum key is known (pinned, from
+            // a lookup, or published in its DID document) needs that proof
+            // on its lists too, as the credential's own issuer does.
             let grant_issuer = issuer_did(grant).unwrap_or_default();
-            let grant_pq = input.mldsa44_keys.contains_key(grant_issuer)
-                || input.slhdsa128_keys.contains_key(grant_issuer);
-            if let Some(reason) = status_reason(grant, None, &source, input, grant_pq)? {
+            let grant_requires = match pq_published(grant_issuer, input) {
+                Ok(published) => hybrid::Required {
+                    post_quantum: false,
+                    mldsa44: input.mldsa44_keys.contains_key(grant_issuer) || published.mldsa44,
+                    slhdsa128: input.slhdsa128_keys.contains_key(grant_issuer)
+                        || published.slhdsa128,
+                },
+                Err(()) => {
+                    return Ok(Decision::refuse(format!(
+                        "delegation_{}",
+                        status_list::STATUS_UNAVAILABLE
+                    )))
+                }
+            };
+            if let Some(reason) = status_reason(grant, None, &source, input, grant_requires)? {
                 return Ok(Decision::refuse(format!("delegation_{reason}")));
             }
         }

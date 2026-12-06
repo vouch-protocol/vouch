@@ -30,8 +30,12 @@ impl From<vouch_core::CoreError> for CoreError {
     }
 }
 
+/// JSON text from the foreign side, read strictly: a key named twice in one
+/// object is refused (readers disagree on which copy wins), as are NaN and
+/// Infinity.
 fn parse(s: &str) -> Result<Value, CoreError> {
-    serde_json::from_str(s).map_err(|e| CoreError::Core(format!("json: {e}")))
+    vouch_core::authority_state::parse_json_no_duplicates(s)
+        .map_err(|e| CoreError::Core(format!("json: {e}")))
 }
 
 // Records returned to the foreign side (match the UDL dictionaries).
@@ -513,7 +517,7 @@ pub fn verify_credential_request(request_json: String) -> Result<String, CoreErr
 pub fn presented_chain_problem(credentials: Vec<String>) -> String {
     let parsed: Vec<Value> = credentials
         .iter()
-        .map(|c| serde_json::from_str(c).unwrap_or(Value::Null))
+        .map(|c| vouch_core::authority_state::parse_json_no_duplicates(c).unwrap_or(Value::Null))
         .collect();
     match vouch_core::grant_chain::presented_chain_problem(&parsed) {
         None => "null".into(),
@@ -565,7 +569,7 @@ pub(crate) fn fleet_verify(
     vouch_core::time::parse_protocol_time_ns(now_iso)?;
     let parsed: Vec<Value> = credentials
         .iter()
-        .map(|c| serde_json::from_str(c).unwrap_or(Value::Null))
+        .map(|c| vouch_core::authority_state::parse_json_no_duplicates(c).unwrap_or(Value::Null))
         .collect();
     Ok(vouch_core::fleet::verify_delegated_chain(
         &parsed,
@@ -635,7 +639,7 @@ pub fn verify_delegated_chain(
 pub fn fleet_revocation_candidates(credentials: Vec<String>) -> Vec<String> {
     let parsed: Vec<Value> = credentials
         .iter()
-        .map(|c| serde_json::from_str(c).unwrap_or(Value::Null))
+        .map(|c| vouch_core::authority_state::parse_json_no_duplicates(c).unwrap_or(Value::Null))
         .collect();
     vouch_core::fleet::revocation_candidates(&parsed)
 }
@@ -2525,7 +2529,13 @@ pub fn evaluate_authority_freshness_json(request_json: String) -> Result<String,
 
 /// Build and sign an AuthorityState (see `vouch_sign_authority_state`).
 pub fn sign_authority_state(request_json: String) -> Result<String, CoreError> {
-    c_api::sign_authority_state_json(&parse(&request_json)?).map_err(CoreError::Core)
+    // The request carries the seed: the text and every parsed string are
+    // wiped once the state is signed.
+    let request_json = zeroize::Zeroizing::new(request_json);
+    let mut request = parse(&request_json)?;
+    let out = c_api::sign_authority_state_json(&request).map_err(CoreError::Core);
+    vouch_core::jcs::wipe_strings(&mut request);
+    out
 }
 
 /// Why a voucher's authority fields are not well formed, or None.

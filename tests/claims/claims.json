@@ -2390,6 +2390,21 @@
       ]
     },
     {
+      "id": "spec-1318-an-ml-dsa-44-proof-value-must-use-the-u",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 1318,
+      "text": "An ML-DSA-44 proof value MUST use the `u` (base64url without padding) form of Section 5.5; a verifier MUST refuse a base58btc (`z`) proof value on an ML-DSA-44 proof.",
+      "tests": [
+        "tests/test_hybrid.py::test_verify_dual_refuses_a_base58_mldsa_proof_value"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go"
+      ]
+    },
+    {
       "id": "spec-1546-an-l1-verifier-that-accepts-a-delegation-chain-m",
       "source": "docs/specs/w3c-cg-report.md",
       "line": 1553,

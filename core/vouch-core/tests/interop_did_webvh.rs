@@ -684,13 +684,32 @@ mod credentials_with_a_log {
         )
     }
 
+    /// A delegation link's parentProofValue for `grant`: the first 64
+    /// characters of its eddsa-jcs-2022 proofValue.
+    fn proof_binding(grant: &Value) -> String {
+        let proof = match &grant["proof"] {
+            Value::Array(items) => items
+                .iter()
+                .find(|p| p["cryptosuite"] == "eddsa-jcs-2022")
+                .unwrap_or(&items[0])
+                .clone(),
+            other => other.clone(),
+        };
+        proof["proofValue"]
+            .as_str()
+            .unwrap()
+            .chars()
+            .take(64)
+            .collect()
+    }
+
     fn did_key_vm(did: &str) -> String {
         format!("{did}#{}", did.trim_start_matches("did:key:"))
     }
 
     fn grant_body(from: &str, to: &str) -> Value {
         json!({
-            "@context": ["https://www.w3.org/ns/credentials/v2"],
+            "@context": ["https://www.w3.org/ns/credentials/v2", "https://vouch-protocol.com/contexts/v1"],
             "type": ["VerifiableCredential", "VouchCredential"],
             "issuer": from,
             "validFrom": "2026-04-26T09:00:00Z",
@@ -703,9 +722,10 @@ mod credentials_with_a_log {
     /// A leaf credential from the did:key agent, under one grant from the
     /// did:webvh root `root`, the grant signed as `signed_grant` gives it.
     fn chained(root: &str, signed_grant: Value, leaf: &(String, [u8; 32])) -> Value {
-        let link = json!({"issuer": root, "subject": leaf.0, "parentCredential": signed_grant});
+        let link = json!({"issuer": root, "subject": leaf.0,
+            "parentProofValue": proof_binding(&signed_grant), "parentCredential": signed_grant});
         let body = json!({
-            "@context": ["https://www.w3.org/ns/credentials/v2"],
+            "@context": ["https://www.w3.org/ns/credentials/v2", "https://vouch-protocol.com/contexts/v1"],
             "type": ["VerifiableCredential", "VouchCredential"],
             "issuer": leaf.0,
             "validFrom": "2026-04-26T10:00:00Z",
@@ -959,7 +979,8 @@ mod credentials_with_a_log {
         let issuer = update["did"].as_str().unwrap();
         assert_ne!(issuer, root);
         let grant = classical_grant(root, issuer);
-        let link = json!({"issuer": root, "subject": issuer, "parentCredential": grant});
+        let link = json!({"issuer": root, "subject": issuer,
+            "parentProofValue": proof_binding(&grant), "parentCredential": grant});
         let mut body = credential(issuer);
         body["validFrom"] = json!("2026-04-26T10:00:00Z");
         body["validUntil"] = json!("2026-04-26T10:05:00Z");

@@ -424,23 +424,26 @@ fn issuer_id(v: Option<&Value>) -> Option<&str> {
     }
 }
 
-/// Check the list's proof: one `eddsa-jcs-2022` proof, or a proof set of one
-/// Ed25519 and one ML-DSA-44 proof. Every proof needs proofPurpose
+/// Check the list's proof: one `eddsa-jcs-2022` proof, or a proof set
+/// ([`crate::hybrid::set_members`]: one Ed25519 proof and at most one proof
+/// of each post-quantum suite). Every proof needs proofPurpose
 /// "assertionMethod" and a verificationMethod of the issuer's DID.
 ///
 /// `required` is what the verifier requires of the credential the list
-/// speaks for (its `requirePostQuantum` and `requireSuites` settings). When
-/// it asks for anything post-quantum, a list with the Ed25519 proof alone is
-/// refused and the ML-DSA-44 member must verify with `mldsa44_key`, so a
-/// forged Ed25519 signature cannot serve a clean list. A list's post-quantum
-/// proof is always ML-DSA-44, so an SLH-DSA requirement is met by it. When
-/// nothing post-quantum is required, the ML-DSA-44 member is checked when
-/// its key is known, and the Ed25519 member always.
+/// speaks for (its `requirePostQuantum` and `requireSuites` settings, and the
+/// post-quantum keys known for the issuer). When it asks for anything
+/// post-quantum, a list with the Ed25519 proof alone is refused, every suite
+/// it names must be in the set, and every member must verify with its key,
+/// so a forged Ed25519 signature cannot serve a clean list. When nothing
+/// post-quantum is required, each post-quantum member is checked when its
+/// key is known, and the Ed25519 member always.
+#[allow(clippy::too_many_arguments)]
 fn list_proof_ok(
     list: &Value,
     issuer: &str,
     ed25519_key: &[u8],
     mldsa44_key: Option<&[u8]>,
+    slhdsa128_key: Option<&[u8]>,
     now: i128,
     skew: i128,
     required: crate::hybrid::Required,
@@ -450,7 +453,7 @@ fn list_proof_ok(
         Some(Value::Array(a)) => a.iter().collect(),
         _ => Vec::new(),
     };
-    if proofs.is_empty() || proofs.len() > 2 {
+    if proofs.is_empty() || proofs.len() > 3 {
         return Err("status list has no usable proof");
     }
     for p in &proofs {
@@ -479,42 +482,36 @@ fn list_proof_ok(
             WindowState::Inverted => return Err("status list proof expires before it is created"),
         }
     }
-    if proofs.len() == 1 {
+    let Some(Value::Array(items)) = list.get("proof") else {
         if required.any() {
             return Err(
                 "status list proof does not carry the post-quantum proof the verifier requires",
             );
         }
+        if crate::hybrid::Suite::of_proof(proofs[0]) != Some(crate::hybrid::Suite::Eddsa) {
+            return Err("status list has no usable proof");
+        }
         return match crate::data_integrity::verify_proof(list, ed25519_key) {
             Ok(true) => Ok(()),
             _ => Err("status list signature does not verify"),
         };
-    }
-    let mut suites: Vec<&str> = proofs
-        .iter()
-        .map(|p| p.get("cryptosuite").and_then(|v| v.as_str()).unwrap_or(""))
-        .collect();
-    suites.sort_unstable();
-    if suites
-        != [
-            crate::hybrid::EDDSA_CRYPTOSUITE_ID,
-            crate::hybrid::MLDSA44_CRYPTOSUITE_ID,
-        ]
-    {
-        return Err("status list proof set is not one Ed25519 and one ML-DSA-44 proof");
-    }
-    let Some(ml) = mldsa44_key else {
-        if required.any() {
-            return Err("no key to check the status list signature with");
-        }
-        // Post-quantum not required and its key not known: the Ed25519
-        // member must verify, as for a grant's proof set.
-        return match crate::hybrid::verify_set_known_keys(list, ed25519_key, None, None) {
-            Ok(true) => Ok(()),
-            _ => Err("status list signature does not verify"),
-        };
     };
-    match crate::hybrid::verify_dual(list, ed25519_key, ml) {
+    let Some(members) = crate::hybrid::set_members(items) else {
+        return Err("status list proof set is not one Ed25519 proof and its post-quantum proofs");
+    };
+    if !required.met_by(&members.suites()) {
+        return Err(
+            "status list proof does not carry the post-quantum proof the verifier requires",
+        );
+    }
+    let verdict = if required.any() {
+        crate::hybrid::verify_set(list, ed25519_key, mldsa44_key, slhdsa128_key)
+    } else {
+        // Post-quantum not required: the Ed25519 member must verify, and
+        // each post-quantum member whose key is known, as for a grant.
+        crate::hybrid::verify_set_known_keys(list, ed25519_key, mldsa44_key, slhdsa128_key)
+    };
+    match verdict {
         Ok(true) => Ok(()),
         _ => Err("status list signature does not verify"),
     }
@@ -522,11 +519,13 @@ fn list_proof_ok(
 
 /// Check one fetched list: an object, issued by the credential's issuer,
 /// inside its validity window, with a proof by the issuer.
+#[allow(clippy::too_many_arguments)]
 fn list_ok(
     list: &Value,
     issuer: &str,
     ed25519_key: &[u8],
     mldsa44_key: Option<&[u8]>,
+    slhdsa128_key: Option<&[u8]>,
     now: i128,
     skew: i128,
     required: crate::hybrid::Required,
@@ -552,7 +551,16 @@ fn list_ok(
         WindowState::NotYetValid => return Err("status list is not yet valid"),
         WindowState::Inverted => return Err("status list window is inverted"),
     }
-    list_proof_ok(list, issuer, ed25519_key, mldsa44_key, now, skew, required)
+    list_proof_ok(
+        list,
+        issuer,
+        ed25519_key,
+        mldsa44_key,
+        slhdsa128_key,
+        now,
+        skew,
+        required,
+    )
 }
 
 /// Check every status entry a credential carries, failing closed. A verifier
@@ -596,6 +604,7 @@ pub fn check_credential_status(
         status_lists,
         issuer_ed25519_key,
         issuer_mldsa44_key,
+        None,
         now_iso,
         clock_skew_seconds,
         crate::hybrid::Required::default(),
@@ -606,11 +615,13 @@ pub fn check_credential_status(
 /// proofs: `required` is what it requires of the credential (or grant) the
 /// lists speak for, and every list's proof must meet it (see the list proof
 /// rules above). A list that does not is [`STATUS_UNAVAILABLE`].
+#[allow(clippy::too_many_arguments)]
 pub fn check_credential_status_required(
     credential: &Value,
     status_lists: &Map<String, Value>,
     issuer_ed25519_key: Option<&[u8]>,
     issuer_mldsa44_key: Option<&[u8]>,
+    issuer_slhdsa128_key: Option<&[u8]>,
     now_iso: &str,
     clock_skew_seconds: i64,
     required: crate::hybrid::Required,
@@ -682,9 +693,16 @@ pub fn check_credential_status_required(
             return Ok(StatusCheck::unavailable("status list could not be fetched"));
         };
         if !checked.contains(&url) {
-            if let Err(detail) =
-                list_ok(list, issuer, &key, issuer_mldsa44_key, now, skew, required)
-            {
+            if let Err(detail) = list_ok(
+                list,
+                issuer,
+                &key,
+                issuer_mldsa44_key,
+                issuer_slhdsa128_key,
+                now,
+                skew,
+                required,
+            ) {
                 return Ok(StatusCheck::unavailable(detail));
             }
             checked.push(url);
@@ -792,7 +810,7 @@ fn b64_key(request: &Value, name: &str) -> Result<Option<Vec<u8>>> {
 ///
 /// * `keysNeeded` `{list}` -> `{issuer, proofs: [{cryptosuite,
 ///   verificationMethod}]}`: the keys to look up before `validate`.
-/// * `validate` `{list, issuer, ed25519Key?, mldsa44Key?, purpose?, now,
+/// * `validate` `{list, issuer, ed25519Key?, mldsa44Key?, slhdsa128Key?, purpose?, now,
 ///   clockSkewSeconds?, requirePostQuantum?}` -> `{ok, reason, purpose}`: one list is usable for
 ///   `issuer` at `now` (issued by it, inside its window, proof by it, keys in
 ///   standard base64) and has the shape whose bits can be read. A host's cache
@@ -802,7 +820,7 @@ fn b64_key(request: &Value, name: &str) -> Result<Option<Vec<u8>>> {
 /// * `decode` `{encodedList}` -> `{bits}`: the raw bitstring, standard base64.
 /// * `encode` `{bits}` -> `{encodedList}`: the issuer side (at least 131,072
 ///   bits), the same text in every SDK.
-/// * `signature` `{list, ed25519Key?, mldsa44Key?, now, clockSkewSeconds?}`
+/// * `signature` `{list, ed25519Key?, mldsa44Key?, slhdsa128Key?, now, clockSkewSeconds?}`
 ///   -> `{ok, reason}`: the list is signed by the issuer it names (type, DID
 ///   issuer, no null bound, every proof); its validity window is not judged.
 pub fn rules_json(request: &Value) -> Result<Value> {
@@ -817,7 +835,7 @@ pub fn rules_json(request: &Value) -> Result<Value> {
         "keysNeeded" => {
             let proofs: Vec<&Value> = match list.get("proof") {
                 Some(p @ Value::Object(_)) => vec![p],
-                Some(Value::Array(a)) => a.iter().take(2).collect(),
+                Some(Value::Array(a)) => a.iter().take(3).collect(),
                 _ => Vec::new(),
             };
             let wanted: Vec<Value> = proofs
@@ -848,6 +866,7 @@ pub fn rules_json(request: &Value) -> Result<Value> {
             };
             let ed = b64_key(request, "ed25519Key")?;
             let ml = b64_key(request, "mldsa44Key")?;
+            let slh = b64_key(request, "slhdsa128Key")?;
             let purpose = request.get("purpose").and_then(Value::as_str);
             // A host whose verifier requires post-quantum proofs says so,
             // and a list without a verified ML-DSA-44 proof is refused.
@@ -873,6 +892,7 @@ pub fn rules_json(request: &Value) -> Result<Value> {
                 issuer,
                 ed.as_deref().unwrap_or(&[]),
                 ml.as_deref(),
+                slh.as_deref(),
                 now,
                 skew,
                 required,
@@ -905,6 +925,7 @@ pub fn rules_json(request: &Value) -> Result<Value> {
             };
             let ed = b64_key(request, "ed25519Key")?;
             let ml = b64_key(request, "mldsa44Key")?;
+            let slh = b64_key(request, "slhdsa128Key")?;
             let refuse = |why: &str| Ok(json!({"ok": false, "reason": why}));
             if !list.is_object() || crate::attenuation::json_nesting_exceeds(list, 128) {
                 return refuse("status list is not a JSON object");
@@ -930,6 +951,7 @@ pub fn rules_json(request: &Value) -> Result<Value> {
                 issuer,
                 ed.as_deref().unwrap_or(&[]),
                 ml.as_deref(),
+                slh.as_deref(),
                 now,
                 skew,
                 crate::hybrid::Required::default(),

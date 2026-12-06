@@ -36,18 +36,28 @@ fn gs(v: &Value, k: &str) -> Result<String> {
         .ok_or_else(|| CoreError::Json(format!("missing or non-string field: {k}")))
 }
 
+/// A key share as JSON. Its strings are moved in, never copied, so
+/// [`crate::jcs::secret_json_text`] can wipe them once they are written.
 fn key_share_to_json(share: &t::KeyShare) -> Value {
-    json!({
-        "identifier": b64(&share.identifier),
-        "key_package": b64(&share.key_package),
-    })
+    let mut m = serde_json::Map::new();
+    m.insert("identifier".into(), Value::String(b64(&share.identifier)));
+    m.insert("key_package".into(), Value::String(b64(&share.key_package)));
+    Value::Object(m)
 }
 
-fn key_share_from_json(v: &Value) -> Result<t::KeyShare> {
-    Ok(t::KeyShare {
-        identifier: unb64(&gs(v, "identifier")?)?,
-        key_package: unb64(&gs(v, "key_package")?)?,
-    })
+/// A key share read from its JSON text. The parsed text's strings and the
+/// decoded key package's base64 are wiped once the share is read.
+fn key_share_from_text(text: &str) -> Result<t::KeyShare> {
+    let mut v = parse(text)?;
+    let share = (|| {
+        let package = zeroize::Zeroizing::new(gs(&v, "key_package")?);
+        Ok(t::KeyShare {
+            identifier: unb64(&gs(&v, "identifier")?)?,
+            key_package: unb64(&package)?,
+        })
+    })();
+    crate::jcs::wipe_strings(&mut v);
+    share
 }
 
 fn group_public_key_to_json(gpk: &t::GroupPublicKey) -> Value {
@@ -89,11 +99,17 @@ fn b64_map_from_json(v: &Value) -> Result<alloc::collections::BTreeMap<Vec<u8>, 
 ///   "group_public_key": {"verifying_key": b64, "public_key_package": b64}}`
 pub fn generate_key(min_signers: u16, max_signers: u16) -> Result<String> {
     let result = t::generate_key(min_signers, max_signers)?;
-    let out = json!({
-        "shares": result.shares.iter().map(key_share_to_json).collect::<Vec<_>>(),
-        "group_public_key": group_public_key_to_json(&result.group_public_key),
-    });
-    Ok(out.to_string())
+    let mut out = serde_json::Map::new();
+    out.insert(
+        "shares".into(),
+        Value::Array(result.shares.iter().map(key_share_to_json).collect()),
+    );
+    out.insert(
+        "group_public_key".into(),
+        group_public_key_to_json(&result.group_public_key),
+    );
+    // The shares are secret: written into an exact buffer and wiped.
+    Ok(crate::jcs::secret_json_text(Value::Object(out)))
 }
 
 /// Round 1 for one signer. `key_share_json` is one entry from `generate_key`'s
@@ -101,13 +117,16 @@ pub fn generate_key(min_signers: u16, max_signers: u16) -> Result<String> {
 /// `nonces` field is SECRET: keep it only on this signer's device, use it for
 /// exactly one `sign_share` call, then discard it.
 pub fn commit(key_share_json: &str) -> Result<String> {
-    let share = key_share_from_json(&parse(key_share_json)?)?;
+    let share = key_share_from_text(key_share_json)?;
     let round1 = t::commit(&share)?;
-    let out = json!({
-        "nonces": b64(&round1.nonces),
-        "commitments": b64(&round1.commitments),
-    });
-    Ok(out.to_string())
+    let mut out = serde_json::Map::new();
+    out.insert("nonces".into(), Value::String(b64(&round1.nonces)));
+    out.insert(
+        "commitments".into(),
+        Value::String(b64(&round1.commitments)),
+    );
+    // The nonces are secret: written into an exact buffer and wiped.
+    Ok(crate::jcs::secret_json_text(Value::Object(out)))
 }
 
 /// Round 2 for one signer. `commitments_json` is a JSON object mapping each
@@ -119,7 +138,7 @@ pub fn sign_share(
     nonces_b64: &str,
     commitments_json: &str,
 ) -> Result<String> {
-    let share = key_share_from_json(&parse(key_share_json)?)?;
+    let share = key_share_from_text(key_share_json)?;
     let nonces = zeroize::Zeroizing::new(unb64(nonces_b64)?);
     let commitments = b64_map_from_json(&parse(commitments_json)?)?;
     let sig_share = t::sign_share(message, &share, &nonces, &commitments)?;
