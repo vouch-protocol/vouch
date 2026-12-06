@@ -17,7 +17,14 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-GENERATORS = ["gen_policy.py", "gen_cli.py", "gen_sidecar.py", "gen_refusals.py", "gen_sdks.py"]
+GENERATORS = [
+    "gen_policy.py",
+    "gen_cli.py",
+    "gen_cli_flags_md.py",
+    "gen_sidecar.py",
+    "gen_refusals.py",
+    "gen_sdks.py",
+]
 
 
 def main() -> int:

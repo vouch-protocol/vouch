@@ -28,6 +28,11 @@ function Options({ options }: { options: CliOption[] }) {
                             </td>
                             <td className="py-2 pr-4 text-ink-soft">
                                 <Inline text={o.help} />
+                                {o.useWhen && (
+                                    <span className="block mt-1.5 text-ink-faint">
+                                        <Inline text={o.useWhen} />
+                                    </span>
+                                )}
                                 {o.choices && (
                                     <span className="block mt-1 text-ink-faint">
                                         One of: {o.choices.map((c, i) => (

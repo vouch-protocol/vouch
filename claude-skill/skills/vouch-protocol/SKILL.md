@@ -770,6 +770,7 @@ For depth on any topic, read the relevant file under `reference/`:
 - `reference/pacing-profile.md` - The Pacing Profile (`vouch.profiles.pacing`, Python): what each of the eleven modules answers, the main function names, how they compose, and a minimal example
 - `reference/troubleshooting.md` - Common errors and fixes
 - `reference/verified-contributor.md` - The Vouch Verified Contributor credential earned on a merged PR, and how to verify it
+- `reference/cli-flags.md` - Every `vouch` command-line flag with a note on when to use it and a real case
 - `reference/release-history.md` - What changed in each release, newest first (v4.0 to v4.5), and the names and settings each release removed
 
 ## What this skill does NOT do
