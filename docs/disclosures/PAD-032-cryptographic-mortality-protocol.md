@@ -167,7 +167,7 @@ The agent must submit periodic liveness proofs to the escrow service. These proo
 
 **Liveness Proof Protocol:**
 
-```
+```text
 Agent                        Mortality Escrow
   |                                |
   |-- Liveness proof ------------->|  (every mortality_horizon / 3)
@@ -221,7 +221,7 @@ At identity creation time, the agent generates a signed revocation certificate a
 
 **Why Pre-Commitment Is Critical:**
 
-```
+```text
 Scenario: Agent key is compromised by insider threat.
   |
   +-- WITHOUT pre-committed revocation:
@@ -272,7 +272,7 @@ When an agent terminates, its capabilities can be inherited by designated succes
 
 **Inheritance DAG Example:**
 
-```
+```text
 Terminating Agent (did:vouch:z6MkAgent123)
   |
   |-- cap-001 (database:read) ──────> Successor A (did:vouch:z6MkSuccessorA)
@@ -286,7 +286,7 @@ Terminating Agent (did:vouch:z6MkAgent123)
 
 **Acceptance Protocol:**
 
-```
+```text
 Mortality Escrow              Successor Agent
       |                              |
       |-- Inheritance offer -------->|
@@ -361,7 +361,7 @@ When a terminating agent has active delegation chains (PAD-002), the mortality p
 
 **Unwinding Order:**
 
-```
+```text
 Leaves-first (default):
   Revoke sub-sub-agents → revoke sub-agents → revoke agent
 
@@ -418,7 +418,7 @@ Key differentiators:
 
 ### 5.1 Escrow Data Model
 
-```
+```text
 Key: mortality:{mortality_id}  -  Hash (agent_did, deposited_at, horizon, status)
 Key: mortality:{mortality_id}:instructions  -  Encrypted blob (AES-256-GCM, time-locked)
 Key: mortality:{mortality_id}:liveness  -  Sorted Set (score = timestamp, value = liveness proof)
@@ -430,7 +430,7 @@ Key: mortality:agent_index:{agent_did}  -  Set of mortality_ids for this agent
 
 ### 5.2 Mortality State Machine
 
-```
+```text
                     ACTIVE
                       |
           [Liveness proofs arriving regularly]
@@ -462,7 +462,7 @@ At any point before TERMINATED, a valid liveness proof resets the state to ACTIV
 
 ### 5.3 Liveness Proof Verification
 
-```
+```text
 Input: Signed liveness proof from agent
   |
   1. Verify Ed25519 signature against agent's registered public key

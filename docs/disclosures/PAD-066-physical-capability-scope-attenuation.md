@@ -67,7 +67,7 @@ robot's authority.
 
 A PhysicalCapabilityScope credential carries a `physicalScope` object:
 
-```
+```json
 { "maxForceN", "maxSpeedMps", "maxSpeedNearHumansMps",
   "allowedZones": [...], "shiftWindows": [{"start","end"}, ...] }
 ```

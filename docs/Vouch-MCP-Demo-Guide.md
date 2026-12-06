@@ -26,7 +26,7 @@ python3 examples/mcp_server/setup_demo.py --out /tmp/vouch-demo
 That mints a `did:key` identity, writes a `vouch-policy.json` naming it, and
 creates two files to act on:
 
-```
+```text
 /tmp/vouch-demo/reports/q3.txt     <- the agent may read this
 /tmp/vouch-demo/secrets/keys.txt   <- it may not
 ```
@@ -80,14 +80,14 @@ file."*
 
 Claude calls `vouch.sign`:
 
-```
+```text
 action=read_file  target=files  resource=reports/q3.txt
 ```
 
 and gets a credential back. Then it calls `files.read_file` with that credential
 attached. The server log shows:
 
-```
+```text
 ALLOW  did:key:z6Mk...  read_file  reports/q3.txt
 ```
 
@@ -184,13 +184,13 @@ except Exception as e:
 EOF
 ```
 
-```
+```text
 REFUSED: "error":"refused","reason":"credential does not match request",...
 ```
 
 Server log:
 
-```
+```text
 DENY   did:key:z6Mk...  read_file  reports/q4.txt  credential does not match request
 ```
 
@@ -229,13 +229,13 @@ except Exception as e:
 EOF
 ```
 
-```
+```text
 REFUSED: "error":"refused","reason":"resource outside scope",...
 ```
 
 Server log:
 
-```
+```text
 DENY   did:key:z6Mk...  read_file  secrets/keys.txt  resource outside scope
 ```
 
@@ -250,7 +250,7 @@ ls -R /tmp/vouch-demo/reports /tmp/vouch-demo/secrets
 cat /tmp/vouch-demo/secrets/keys.txt
 ```
 
-```
+```text
 this file must never be read
 ```
 
@@ -269,7 +269,7 @@ SDK, and without asking either server.
 vouch verify "$(cat /tmp/vouch-demo/cred.json)"
 ```
 
-```
+```text
 ✅ VALID
    Subject: did:key:z6Mk...
    Issuer:  did:key:z6Mk...
@@ -292,7 +292,7 @@ rm -rf /tmp/aat-demo
 python3 integrations/aat/demo_setup.py --out /tmp/aat-demo
 ```
 
-```
+```text
   root AAT grants : read_file, write_file on reports/*
   leaf AAT grants : read_file on reports/*
 Narrowed offline. No authorization server was contacted.
@@ -325,7 +325,7 @@ for tool, path in [("read_file", "reports/q3.txt"),
 EOF
 ```
 
-```
+```text
 Policy rules derived from the AAT leaf:
   action=read_file  target=files  resource=reports/*/**
 

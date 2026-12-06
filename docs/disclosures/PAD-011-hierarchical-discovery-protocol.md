@@ -32,7 +32,7 @@ We disclose the **"Universal Adapter Discovery Protocol"** for hierarchical prov
 
 ### Discovery Hierarchy
 
-```
+```text
 ┌─────────────────────────────────────────────────────────────────────────┐
 │              HIERARCHICAL DISCOVERY PROTOCOL                             │
 ├─────────────────────────────────────────────────────────────────────────┤
@@ -199,7 +199,7 @@ The localhost probe is exempt from CORS restrictions (same-machine origin), but 
 
 ### Scenario A: Power User (Full Stack)
 
-```
+```text
 User has: Bridge Daemon + Extension installed
 
 Discovery:
@@ -214,7 +214,7 @@ Result:
 
 ### Scenario B: Casual User (Extension Only)
 
-```
+```text
 User has: Extension only (no Bridge)
 
 Discovery:
@@ -229,7 +229,7 @@ Result:
 
 ### Scenario C: New User (Nothing Installed)
 
-```
+```text
 User has: No Vouch software
 
 Discovery:

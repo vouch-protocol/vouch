@@ -160,7 +160,7 @@ For enterprise use cases, the system extends cross-modal provenance with enterpr
 
 A single verification endpoint accepts any content type and returns unified provenance:
 
-```
+```text
 POST /api/v1/verify/multi-modal
 Content-Type: application/json
 
@@ -217,7 +217,7 @@ Key differentiators:
 
 ### 5.2 Registry Data Model
 
-```
+```text
 Key: provenance:{did}:events — Sorted Set (score = timestamp)
 Key: provenance:content:{content_hash} — Hash (did, modality, mechanism, signed_at)
 Key: provenance:watermark:{watermark_id} — Hash (did, audio_hash, embedded_at)

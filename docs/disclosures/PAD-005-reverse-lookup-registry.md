@@ -35,7 +35,7 @@ We disclose a system for non-repudiation and authorship discovery of detached co
 
 ### Mechanism
 
-```
+```text
 ┌─────────────────────────────────────────────────────────────┐
 │              REVERSE LOOKUP ARCHITECTURE                    │
 ├─────────────────────────────────────────────────────────────┤
@@ -77,13 +77,13 @@ We disclose a system for non-repudiation and authorship discovery of detached co
 ### Query Methods
 
 **1. Exact Hash Match (Primary)**
-```
+```text
 GET /api/lookup?hash=sha256:a7b3c9d2...
 Response: { found: true, signer: "Alice", ... }
 ```
 
 **2. Semantic Similarity (Optional Enhancement)**
-```
+```text
 POST /api/lookup/semantic
 Body: { text: "AI Agents are the future" }
 Response: { similarity: 0.97, original_signer: "Alice", ... }

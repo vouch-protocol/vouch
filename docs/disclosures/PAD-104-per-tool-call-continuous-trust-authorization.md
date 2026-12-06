@@ -80,7 +80,7 @@ structured reason set.
 
 The decision is the conjunction:
 
-```
+```text
 ok = credential_valid
      AND delegation_chain_attenuates
      AND (required_resource is None OR intent.resource == required_resource)

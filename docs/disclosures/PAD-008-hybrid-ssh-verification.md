@@ -34,7 +34,7 @@ We disclose a method for "Zero-Config" identity verification that bootstraps a n
 
 ### Mechanism
 
-```
+```text
 ┌─────────────────────────────────────────────────────────────┐
 │                  SSH PIGGYBACK FLOW                         │
 ├─────────────────────────────────────────────────────────────┤
@@ -88,7 +88,7 @@ We disclose a method for "Zero-Config" identity verification that bootstraps a n
 
 Instead of maintaining a proprietary key registry:
 
-```
+```text
 Traditional:       User → Register Key → Protocol DB → Verify
 SSH Piggyback:     User → Existing SSH → GitHub API → Verify
 ```
@@ -159,7 +159,7 @@ async def resolve_identity(signature: bytes, key_fingerprint: str) -> Identity:
 
 ### Caching Strategy
 
-```
+```text
 SSH Fingerprint → User Mapping
 ├─ Cache TTL: 1 hour (balance freshness vs. rate limits)
 ├─ Invalidation: On 401/403 from API

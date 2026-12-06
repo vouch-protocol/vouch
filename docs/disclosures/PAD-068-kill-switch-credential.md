@@ -62,7 +62,7 @@ anyone can verify a stop was legitimate) should be separable.
 
 A KillSwitchCredential is a Verifiable Credential whose subject carries:
 
-```
+```json
 { "id": <target robot/fleet/zone>, "command": "emergency_stop",
   "reason": <text>, "issuedBy": <authority DID>, "scope"?: [...] }
 ```

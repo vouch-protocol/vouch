@@ -25,7 +25,7 @@ location-first reachability everywhere else, behind a single API.
 
 ## Module layout
 
-```
+```text
 vouch/transport/
 ├── __init__.py          Public API surface
 ├── base.py              Transport ABC, PeerAddress, DeliveryResult, errors

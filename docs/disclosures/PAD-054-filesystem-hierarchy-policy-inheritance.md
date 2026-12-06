@@ -34,7 +34,7 @@ Key innovations:
 
 A typical monorepo has structure like:
 
-```
+```text
 my-monorepo/
   public-library/        (will be open-sourced; lax rules)
   internal-services/     (proprietary; strict rules)
@@ -72,7 +72,7 @@ A purpose-built inheritance model is needed, drawing on the strengths of these p
 
 Any directory may host:
 
-```
+```text
 <dir>/
   .vouchpolicy             (compacted rules effective at and below this directory)
   .vouch/
@@ -87,7 +87,7 @@ The Compactor at each level is the same binary; it operates on the local `.vouch
 
 When a rule is needed for an operation at path `P`:
 
-```
+```text
 1. Initialize effective_policy as empty.
 2. Set current = directory of P.
 3. Loop:
@@ -111,7 +111,7 @@ When merging a parent policy into the effective policy (which may already contai
 
 Identity tuple format:
 
-```
+```text
 (scope, target) = (
     "function" | "class" | "file" | "directory" | "workspace" | "global",
     <fully qualified path or identifier>
@@ -204,7 +204,7 @@ rules:
 
 To avoid traversing past the developer's intended workspace boundary, the cascade lookup stops at any directory containing a workspace-root marker:
 
-```
+```text
 .git/                          (standard)
 .vouch/workspace-root           (explicit Amnesia marker)
 package.json with "vouch.root: true"  (npm-aware)
@@ -216,7 +216,7 @@ The first marker encountered terminates traversal even if `vouch:inherit` is not
 
 Each merge operation that resolves a conflict via override is logged:
 
-```
+```text
 .vouch/merge-audit.log:
 {"ts":"...","at":"./internal/payments","child_rule":"rule-payments-block","overridden_parent":"rule-workspace-block","kept":"child"}
 ```

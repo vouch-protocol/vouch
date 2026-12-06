@@ -32,7 +32,7 @@ We disclose a system for granular, automated provenance tracking integrated dire
 
 ### Mechanism
 
-```
+```text
 ┌─────────────────────────────────────────────────────────────┐
 │                  GHOST SIGNATURE FLOW                       │
 ├─────────────────────────────────────────────────────────────┤

@@ -105,7 +105,7 @@ distinguish these cases.
 
 ### 3.1 Architecture
 
-```
+```text
 +----------------+      +--------------------+      +-------------------+
 | Git push /     |----->| vouch scan         |----->| Detection event   |
 | CI run         |      | (leak scanner)     |      | (typed payload)   |
@@ -138,7 +138,7 @@ The leak scanner recognizes the following patterns. Detection occurs
 locally in a developer's IDE, in CI for every push, or in a hosted
 continuous monitor receiving repository webhooks.
 
-```
+```text
 1.  Ed25519 JWK with private component:
     \"kty\"\s*:\s*\"OKP\".*\"crv\"\s*:\s*\"Ed25519\".*\"d\"\s*:\s*\"[A-Za-z0-9_-]{43,44}\"
 

@@ -14,7 +14,7 @@ Reading each one takes its own tool. And a record you read is only useful if you
 
 ## Using it
 
-```
+```bash
 vouch history did:key:z6Mk... \
   --audit-trail audit.jsonl --audit-head audit-head.json --audit-head-key z6Mk... \
   --flight-recorder ~/.vouch/logs/flight_recorder.log \

@@ -59,7 +59,7 @@ Three facts are available to a disconnected verifier at decision time:
 
 Staleness is defined against the snapshot's `validFrom`, not its `validUntil`:
 
-```
+```text
 staleness = verifier_now − snapshot.validFrom
 ```
 
@@ -254,7 +254,7 @@ At authorization time the verifier requires the presenter to show a
 `FreshnessToken` whose `validUntil` is current **and** whose `epoch` is within a
 tier-scoped window of the verifier's own last-known epoch:
 
-```
+```text
 epoch_gap = verifier_epoch − token.epoch
 allow if epoch_gap ≤ max_epoch_gap[tier]     (0 for the tightest critical policy)
 ```

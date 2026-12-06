@@ -65,7 +65,7 @@ Neither is currently standard.
 
 The rule tag is extended with an `expires` attribute:
 
-```
+```text
 <r expires="2h"> Block public pushes during this debugging window </r>
 <r expires="2026-05-01T09:00:00Z"> No production deployments before 9am UTC </r>
 <r expires="end-of-session"> Treat this prototype directory as throwaway </r>
@@ -96,7 +96,7 @@ The Compactor's pass period (default 30 seconds, configurable down to 5 seconds)
 
 Rules declared with `severity=block` and an `expires` attribute may opt in to severity escalation:
 
-```
+```text
 <r expires="2h" escalate="true"> Block pushes to main </r>
 ```
 
@@ -112,7 +112,7 @@ The developer can:
 
 Every expiry event is preserved:
 
-```
+```text
 .vouch/archive/expired/
   2026-04-30/
     rule_1714400111000_a8f3d1b2.json     (original declaration)
@@ -182,7 +182,7 @@ def is_near_expiry(rule, now):
 
 A renewal declaration:
 
-```
+```text
 <r expires="2h" renew="true" body="Block pushes to main">
 ```
 

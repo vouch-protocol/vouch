@@ -121,7 +121,7 @@ weakest assumption that survives quantum attack.
 
 The new cryptosuite identifier is constructed parametrically:
 
-```
+```text
 quorum-{M}of{N}-{algorithm_family_codes}-jcs-2026
 ```
 
@@ -146,7 +146,7 @@ same-bytes property of PAD-040):
    producing a signature in its native format.
 5. Assemble the proofValue as a length-prefixed concatenation:
 
-```
+```text
 proofValue = "z" + base58btc(
     1 byte:  M_required
     1 byte:  N_total

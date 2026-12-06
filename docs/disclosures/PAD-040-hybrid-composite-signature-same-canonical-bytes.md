@@ -77,7 +77,7 @@ cannot reconstruct the other algorithm's signed bytes.
 
 The signing pipeline is:
 
-```
+```text
 1. Build credential as VC (no proof yet).
 2. Build unsigned proof object with cryptosuite =
   "hybrid-eddsa-mldsa44-jcs-2026".
@@ -136,7 +136,7 @@ The same novel mechanism (both signatures over identical canonical bytes) can be
 
 **Dual-proof signing pipeline:**
 
-```
+```text
 1. Build credential as VC (no proof yet).
 2. For each cryptosuite C in {eddsa-jcs-2022, mldsa44-jcs-2026}:
    a. Build unsigned proof object with cryptosuite = C.

@@ -32,7 +32,7 @@ When you sign your content:
 
 Add the signed block at the end of your article:
 
-```
+```json
 [Signed]
 Your article content here...
 

@@ -46,7 +46,7 @@ The architecture prioritizes:
 
 ### 2.2 Complete Stack
 
-```
+```text
 ┌─────────────────────────────────────────────────────────────────┐
 │                      PRESENTATION LAYER                         │
 │                    React Native + Expo                          │
@@ -162,7 +162,7 @@ impl SonicListener {
 
 **DSP Pipeline (Rust internals):**
 
-```
+```text
 Audio Input → Resample (16kHz) → Frame Buffer (50ms)
     ↓
 FFT Analysis → Chirp Sync Detection → PN Correlation
@@ -245,7 +245,7 @@ export interface VouchSecurityModule {
 
 Desktop ↔ Mobile secure communication for remote signing.
 
-```
+```text
 ┌─────────────────┐                              ┌─────────────────┐
 │  Desktop Bridge │                              │   Mobile App    │
 │  (Port 21000)   │                              │ (Vouch Verifier)│
@@ -345,7 +345,7 @@ interface SessionEnd {
 
 ### 4.1 Sonic Detection Flow
 
-```
+```text
 ┌──────────────────────────────────────────────────────────────────┐
 │                         MOBILE DEVICE                            │
 │                                                                  │
@@ -391,7 +391,7 @@ interface SessionEnd {
 
 ### 4.2 Remote Signing Flow
 
-```
+```text
 ┌─────────────────────────────┐         ┌─────────────────────────────┐
 │      DESKTOP (macOS)        │         │      MOBILE (iPhone)        │
 │                             │         │                             │
@@ -469,7 +469,7 @@ interface SessionEnd {
 
 ### 5.4 Secure Storage Model
 
-```
+```text
 ┌─────────────────────────────────────────────────────────────────┐
 │                    DEVICE STORAGE MODEL                         │
 ├─────────────────────────────────────────────────────────────────┤
@@ -505,7 +505,7 @@ interface SessionEnd {
 
 ### 6.1 Home Screen (Sonic Listener)
 
-```
+```text
 ┌─────────────────────────────────────┐
 │ ← Vouch Verifier           ⚙️  🔗   │
 ├─────────────────────────────────────┤
@@ -540,7 +540,7 @@ interface SessionEnd {
 
 ### 6.2 Remote Bridge Pairing
 
-```
+```text
 ┌─────────────────────────────────────┐
 │ ← Pair with Desktop                 │
 ├─────────────────────────────────────┤
@@ -575,7 +575,7 @@ interface SessionEnd {
 
 ### 6.3 Signing Request Modal
 
-```
+```text
 ┌─────────────────────────────────────┐
 │                                     │
 │   ┌─────────────────────────────┐   │
@@ -608,7 +608,7 @@ interface SessionEnd {
 
 ## 7. Project Structure
 
-```
+```text
 vouch-mobile/
 ├── app/                           # React Native / Expo app
 │   ├── src/

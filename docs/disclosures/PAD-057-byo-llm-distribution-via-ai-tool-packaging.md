@@ -119,7 +119,7 @@ build step (or manual copy) replicates them into each package's
 knowledge directory. Updating the protocol updates one source; the
 three packages are regenerated identically.
 
-```
+```text
 ~/vouch-protocol/
 ├── claude-skill/
 │   ├── SKILL.md

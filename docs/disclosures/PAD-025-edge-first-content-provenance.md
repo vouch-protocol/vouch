@@ -95,7 +95,7 @@ The system separates concerns between client and server:
 
 The WebAssembly module is compiled from Rust source using wasm-bindgen:
 
-```
+```python
 Source: Rust (shared DSP core)
   |
   v
@@ -123,7 +123,7 @@ The WASM module uses only WASM-compatible dependencies:
 
 For higher-accuracy voice embeddings, the system uses ONNX Runtime Web:
 
-```
+```text
 ECAPA-TDNN model (quantized INT8, ~3MB)
   |
   v
@@ -142,7 +142,7 @@ The model is downloaded once and cached indefinitely. Subsequent visits load fro
 
 The system supports multiple client capabilities:
 
-```
+```text
 Tier 1 (Browser, primary):  WASM + ONNX Runtime Web
 Tier 2 (CLI / API clients): Server-side TypeScript DSP fallback
 Tier 3 (Batch / enterprise): Python bridge with full codec support

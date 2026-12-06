@@ -32,7 +32,7 @@ We disclose the **"Unified Local Provenance Oracle"** which decouples **Key Cust
 
 ### Architecture
 
-```
+```text
 ┌─────────────────────────────────────────────────────────────────────────┐
 │                    UNIFIED LOCAL IDENTITY BRIDGE                         │
 ├─────────────────────────────────────────────────────────────────────────┤
@@ -89,7 +89,7 @@ We disclose the **"Unified Local Provenance Oracle"** which decouples **Key Cust
 
 ### Key Innovation: Localhost as Security Boundary
 
-```
+```text
 Traditional Cloud Signing:
   App → Network → Cloud HSM → Sign → Network → App
   ❌ Latency, ❌ Privacy leak, ❌ Network dependency

@@ -68,7 +68,7 @@ The combination is novel. Each component has weak analogues elsewhere (one-time 
 
 The developer invokes the override after seeing a blocked push:
 
-```
+```bash
 $ git push origin main
 error: pre-push hook rejected: rule rule_1714400111000_a8f3d1b2
        severity=block matched file payments/legacy_pricing.py

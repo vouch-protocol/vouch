@@ -40,7 +40,7 @@ do not need the bridge.
 
 ## Architecture
 
-```
+```text
   Developer typing in Claude Code / Cursor
         |
         v
@@ -156,7 +156,7 @@ produces only the JSON `blocks.log` entry.
 
 The attestation file format is one signed VC per push attempt, named:
 
-```
+```text
 .vouch/attestations/<ISO-timestamp>_<diff-hash-prefix>.json
 ```
 

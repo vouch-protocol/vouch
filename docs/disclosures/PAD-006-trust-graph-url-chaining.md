@@ -36,7 +36,7 @@ We disclose a transport mechanism that encodes a hierarchical Chain of Trust int
 
 ### Mechanism
 
-```
+```text
 ┌─────────────────────────────────────────────────────────────┐
 │         TRUST GRAPH URL FLOW            │
 ├─────────────────────────────────────────────────────────────┤

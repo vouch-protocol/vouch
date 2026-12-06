@@ -63,7 +63,7 @@ so a robot's behavior can change without an auditable cause.
 A ModelProvenanceAttestation is a Verifiable Credential whose subject carries a
 `vla` block:
 
-```
+```json
 { "modelName", "weightsHash", "safetyPolicy", "version", "configHash" }
 ```
 

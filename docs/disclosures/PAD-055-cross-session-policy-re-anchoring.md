@@ -73,7 +73,7 @@ The developer's first user prompt is processed by the LLM with the policy alread
 
 The compactor produces a compact summary keyed for in-context efficiency:
 
-```
+```text
 Active operational rules (standard, machine-binding):
 
 1. [block] Never push files containing AWS_ACCESS_KEY_ID patterns. (workspace)
@@ -111,7 +111,7 @@ The wrapper detects which assistant is in use (via the API endpoint pattern, the
 
 A developer who genuinely needs a clean-slate session (e.g., to test a tool's behavior without policy interference, or to write code that would be incorrectly flagged by a stale rule) can opt out:
 
-```
+```text
 amnesia session-start --no-anchor --reason "Testing isolated build"
 ```
 
@@ -145,7 +145,7 @@ The `policy_hash` is the SHA-256 of the active `.vouchpolicy` at injection time,
 
 Rules with `expires=end-of-session` (PAD-053) are NOT injected at the start of a new session, because they expired at the end of the prior session. Rules with absolute or duration-based expiry that have not yet elapsed ARE injected, with their remaining lifetime communicated in the summary:
 
-```
+```text
 2. [block] internal/payments/ in regulatory freeze; no pushes (expires in 14d 6h).
 ```
 

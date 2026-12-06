@@ -40,7 +40,7 @@ The system introduces several interlocking mechanisms:
 
 The Vouch Protocol ecosystem solves identity (PAD-001), action auditing (PAD-017), and delegation governance (PAD-002), but lacks a mechanism for **trust discovery**: when an enterprise encounters an unknown agent for the first time, it has no quantitative basis for deciding whether to trust that agent with sensitive operations.
 
-```
+```text
 Enterprise Firewall / Gatekeeper:
  |
  Incoming request from: did:vouch:z6MkUnknownAgent...
@@ -82,7 +82,7 @@ An agent reporting its own success rate is fundamentally unreliable:
 
 The primary attack against any reputation system is Sybil inflation: creating fake evaluators to generate positive reviews. In the agent ecosystem, this manifests as:
 
-```
+```text
 Attacker controls:
  - Agent DID: did:vouch:z6MkMaliciousAgent
  - 100 fake "target systems": did:web:fake-1.com ... did:web:fake-100.com
@@ -163,7 +163,7 @@ The VSR closes the loop: existing PADs prove what the agent *intended* and *reas
 
 ### 3.3 Trust Registry Architecture
 
-```
+```text
                Trust Registry
 +--------------------------------------------------------------------+
 |                                  |
@@ -205,7 +205,7 @@ The VSR closes the loop: existing PADs prove what the agent *intended* and *reas
 
 Every submitted VSR undergoes bidirectional cryptographic verification before it can influence scoring:
 
-```
+```text
 VSR submitted to Ingestion API:
  |
  Step 1: TARGET SYSTEM SIGNATURE VERIFICATION
@@ -303,7 +303,7 @@ The scoring algorithm processes verified VSRs through three interacting mathemat
 
 Successful VSRs increase the agent's score logarithmically:
 
-```
+```text
 score_increment(n) = k * log(1 + n / scale_factor)
 
 Where:
@@ -327,7 +327,7 @@ This ensures:
 
 Failure VSRs trigger exponential penalties:
 
-```
+```text
 slash_penalty(severity, current_score) = current_score * decay_rate ^ severity
 
 Where:
@@ -350,7 +350,7 @@ A single critical failure (state hallucination where the agent claimed success b
 
 Older VSRs carry exponentially less weight than recent ones:
 
-```
+```text
 time_weight(vsr) = exp(-lambda * age_days(vsr))
 
 Where:
@@ -371,7 +371,7 @@ This ensures:
 
 #### 3.6.4 Composite Score Calculation
 
-```
+```text
 For each dimension d in {accuracy, safety, latency, data_handling}:
 
  raw_score_d = sum over all VSRs v:
@@ -398,7 +398,7 @@ The composite score maps to human-readable trust tiers:
 
 ### 3.8 Enterprise Gatekeeper API
 
-```
+```text
 GET /v1/reputation/{agent_did}
 
 Response:
@@ -435,7 +435,7 @@ Response:
 
 **Gatekeeper Decision Flow:**
 
-```
+```text
 Enterprise middleware receives agent request:
  |
  1. Extract agent DID from Vouch Token (PAD-003)
@@ -485,7 +485,7 @@ Agents can dispute VSRs they believe are incorrect:
 
 This system explicitly complements PAD-030 (ZK Reputation Portability):
 
-```
+```text
       Agent decides which reputation mode to use:
               |
        +-------------+-------------+
@@ -532,7 +532,7 @@ Key differentiators:
 
 ### 5.1 Data Model
 
-```
+```text
 Key: vsr:{receipt_id} - Hash (agent_did, target_did, outcome, state_hashes, target_sig)
 Key: vsr:agent:{did}:receipts - Sorted Set (score = timestamp, value = receipt_id)
 Key: vsr:agent:{did}:scoring_matrix - Hash (dimension -> {raw_score, weighted_score, time_adjusted})
@@ -556,7 +556,7 @@ Key: vsr:intent_index:{intent_hash} - Hash (agent_did, target_did, timestamp, vo
 
 ### 5.3 Ingestion Pipeline
 
-```
+```text
 VSR arrives at Ingestion API:
  |
  [Rate limiter: max 100 VSRs/s per target_system_did]

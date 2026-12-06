@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { highlight } from './highlight';
 
 type Props = {
     /** Raw code text to render. Whitespace preserved. */
@@ -80,7 +81,7 @@ export default function CodeBlock({ code, language, className = '', bare = false
                 )}
             </button>
             <pre className={`text-sm ${className} ${language ? 'pt-7' : ''}`}>
-                <code>{code}</code>
+                <code>{highlight(code, language)}</code>
             </pre>
         </div>
     );

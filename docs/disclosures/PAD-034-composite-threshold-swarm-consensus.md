@@ -82,7 +82,7 @@ BLS12-381 signatures are based on elliptic curve pairings, which are vulnerable 
 
 ### 3.1 Protocol Overview
 
-```
+```text
 Phase 1: INTENT COMMITMENT (Byzantine Fault Tolerance)
   Each agent broadcasts:
     intent_commit = Sign_Ed25519(agent_did, SHA-256(consensus_payload))
@@ -124,7 +124,7 @@ Phase 6: COMPOSITE TOKEN ASSEMBLY
 **Why BLS:**
 BLS (Boneh-Lynn-Shacham) signatures have a unique property: they are aggregatable. Given N individual signatures over the same message, they can be combined into a single signature that verifies against the aggregate of the corresponding public keys.
 
-```
+```text
 Individual signatures:
   sig_1 = sk_1 * H(m)
   sig_2 = sk_2 * H(m)
@@ -152,7 +152,7 @@ Verification:
 
 A compact bit vector indicating which agents contributed to the aggregate:
 
-```
+```text
 Swarm roster: [Agent_0, Agent_1, Agent_2, ..., Agent_{N-1}]
 Bitmap:        [1,       1,       0,       ..., 1          ]
                 ^participating     ^absent
@@ -166,7 +166,7 @@ The bitmap is included in the compound payload signed by the leader's ML-DSA key
 
 The leader for each consensus round is elected using a Verifiable Random Function:
 
-```
+```text
 For each agent i in the swarm:
   (vrf_output_i, vrf_proof_i) = VRF_Eval(agent_i_vrf_sk, round_nonce)
 
@@ -186,7 +186,7 @@ Verification by any party:
 
 The leader's ML-DSA signature covers the compound payload:
 
-```
+```text
 compound_payload = {
   consensus_action: SHA-256(original_payload),
   bls_aggregate: 96_byte_aggregate_signature,
@@ -251,7 +251,7 @@ This binding ensures:
 
 The intent commitment phase (Phase 1) ensures genuine consensus before BLS signature generation:
 
-```
+```text
 Byzantine Fault Tolerance Parameters:
   N = total swarm size
   f = maximum Byzantine agents tolerated
@@ -270,7 +270,7 @@ This prevents a malicious leader from fabricating BLS aggregates without genuine
 
 If the elected leader fails to produce the ML-DSA signature within the timeout window:
 
-```
+```text
 1. Timeout expires (configurable, default 10 seconds)
 2. Next VRF-ranked agent becomes the fallback leader
 3. Fallback leader generates ML-DSA signature over the same compound payload
@@ -312,7 +312,7 @@ Key differentiators:
 
 ### 5.2 Data Model
 
-```
+```text
 Key: swarm:{swarm_id}:roster - Set of agent DIDs in this swarm
 Key: swarm:{swarm_id}:round:{n} - Hash (payload_hash, leader_did, status, timestamp)
 Key: swarm:{swarm_id}:round:{n}:intents - Hash (did -> intent_commit signature)
@@ -324,7 +324,7 @@ Key: swarm:{swarm_id}:mldsa_pubkeys - Hash (did -> ML-DSA public key)
 
 ### 5.3 Verification Algorithm
 
-```
+```text
 Input: composite_token, swarm_roster (set of agent public keys)
 
 Step 1: Verify participation bitmap consistency

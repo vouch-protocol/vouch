@@ -57,7 +57,7 @@ Existing video fingerprinting systems are:
 
 A video signed with the Vouch Protocol (PAD-001, PAD-005) produces a cryptographic content hash (SHA-256) stored in the reverse lookup registry. However, any transformation -- no matter how minor -- changes the content hash:
 
-```
+```text
 Original video:     sha256:a1b2c3d4... --> Signing record found
 Re-encoded (H.264->H.265): sha256:e5f6g7h8... --> No match
 Resolution changed:   sha256:i9j0k1l2... --> No match
@@ -90,7 +90,7 @@ This gap enables:
 
 A five-step pipeline that computes a temporal perceptual fingerprint from video content and stores it alongside the Vouch Protocol signing record, enabling provenance-linked reverse search for any copy of the video, regardless of transformations applied.
 
-```
+```text
 SIGNING TIME:
                           ┌──────────────────────┐
 ┌─────────┐  ┌──────────────┐  ┌────────────┐  │  Provenance DB   │
@@ -316,7 +316,7 @@ Efficient similarity search requires data structures optimized for Hamming dista
 
 3. **Redis-Native Approach**: For smaller deployments, store temporal hashes as binary strings in Redis with a Lua script that computes Hamming distance via `BITCOUNT(XOR(a, b))`. Suitable for databases up to ~1 million entries.
 
-```
+```text
 Redis Key Structure:
  vouch:video:thash:<signing_id> -> <temporal_hash_bytes>
  vouch:video:meta:<signing_id>  -> <JSON signing record>
@@ -560,7 +560,7 @@ A fallback method where video frames for perceptual hashing are extracted by par
 
 A false positive occurs when two genuinely different videos produce temporal hashes within the acceptance threshold. The false positive rate depends on:
 
-```
+```text
 Per-frame pHash: 64 bits
 Threshold:    10 bits (15.6% of bits may differ)
 Frames:      8
@@ -616,7 +616,7 @@ An attacker who compromises the temporal hash index but not the signing keys can
 
 ### 7.1 Signing Pipeline Integration
 
-```
+```text
 ┌──────────────────────────────────────────────────────────────┐
 │          VIDEO SIGNING PIPELINE           │
 ├──────────────────────────────────────────────────────────────┤
@@ -645,7 +645,7 @@ An attacker who compromises the temporal hash index but not the signing keys can
 
 ### 7.2 Search API
 
-```
+```text
 GET /api/v1/video/search?temporal_hash=<base64>&threshold=80
 Authorization: Bearer <api_key>
 
@@ -692,7 +692,7 @@ Response:
 
 ### 7.4 Planned Implementation Files
 
-```
+```text
 vouch/
  video/
   __init__.py

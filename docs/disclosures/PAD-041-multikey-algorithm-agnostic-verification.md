@@ -58,7 +58,7 @@ told, somehow, that a new algorithm is now in scope.
 
 Every verification method in a DID Document is encoded as Multikey:
 
-```
+```text
 publicKeyMultibase = "z" + base58btc(multicodec_prefix || raw_key_bytes)
 ```
 

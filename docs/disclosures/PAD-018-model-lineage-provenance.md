@@ -55,7 +55,7 @@ Without cryptographic provenance, we cannot answer fundamental questions:
 
 Existing provenance systems (including earlier Vouch Protocol PADs) focus on the **outputs** of AI systems:
 
-```
+```text
 Current Vouch Protocol Coverage:
     [Agent Identity] --> [Agent Action] --> [Output Signature]
          PAD-001           PAD-002            PAD-017
@@ -75,7 +75,7 @@ This gap means a perfectly signed output from a perfectly identified agent tells
 
 Recursive self-improvement creates unique provenance challenges:
 
-```
+```text
 Generation 0 (Human-authored):
     Researchers design architecture, curate data, train model
     → Provenance: CLEAR (human decisions documented)
@@ -111,7 +111,7 @@ Binary hashing (SHA-256 of model file) is therefore **necessary but insufficient
 
 When a model causes harm, the current accountability chain breaks at the model layer:
 
-```
+```text
 Harm Event
     └── Which agent did this?     → PAD-001 (Agent Identity) ✓
     └── Who authorized it?        → PAD-002 (Delegation Chain) ✓
@@ -361,7 +361,7 @@ The training data provenance component creates a cryptographic commitment to the
 
 #### 3.2.1 Training Data Merkle Tree
 
-```
+```text
                         Dataset Merkle Root
                        /                    \
                   H(L+R)                    H(L+R)
@@ -520,7 +520,7 @@ AI models are not created in isolation. They inherit from, distill from, merge w
 
 #### 3.3.1 Lineage DAG Structure
 
-```
+```text
                     ┌──────────────────┐
                     │   Foundation     │
                     │   Model v1.0     │
@@ -819,7 +819,7 @@ SAFETY_REVIEW_REQUIREMENTS = {
 
 The self-modification audit trail is structured as an append-only hash chain:
 
-```
+```text
 ┌────────────┐     ┌────────────┐     ┌────────────┐     ┌────────────┐
 │ Contrib 0  │ --> │ Contrib 1  │ --> │ Contrib 2  │ --> │ Contrib 3  │
 │            │     │            │     │            │     │            │
@@ -1145,7 +1145,7 @@ The C2PA (Coalition for Content Provenance and Authenticity) standard provides "
 
 #### 3.7.1 Conceptual Extension
 
-```
+```text
 C2PA Today:
     "Who made this IMAGE?"
     ┌──────────────────────────────────┐
@@ -1487,7 +1487,7 @@ The ultimate goal is for verifiers to check a model's birth certificate BEFORE a
 
 #### 3.9.1 Inference-Time Verification Flow
 
-```
+```text
 ┌──────────┐                                           ┌──────────────┐
 │          │  1. Request + Agent Vouch Token            │              │
 │  Client  │ ----------------------------------------> │   AI Agent   │
@@ -1729,7 +1729,7 @@ def verify_issuer_trust(birth_certificate: dict) -> bool:
 
 PAD-001 provides cryptographic identity for AI agents. PAD-018 extends this by giving the underlying MODEL its own identity:
 
-```
+```text
 PAD-001: Agent Identity          PAD-018: Model Identity
 ┌───────────────────────┐        ┌───────────────────────┐
 │ Agent DID             │        │ Model DID             │
