@@ -715,7 +715,7 @@ like any other Vouch credential. See `reference/verified-contributor.md`.
 ## Decision rules
 
 - **User is just signing one credential** -> Python signer, three lines.
-- **User asks whether an upgrade is safe, or what a version number means** -> last number is bug fixes only, middle number adds something while old credentials keep verifying, first number removes something. See `reference/release-history.md` (Version numbers).
+- **User asks whether an upgrade is safe, or what a version number means** -> last number is bug fixes only, middle number adds something and can tighten a security check on purpose (the release notes list each one), first number changes how you sign or verify. See `reference/release-history.md` (Version numbers).
 - **User has long-running agent and prompt injection risk** -> Identity Sidecar (Go).
 - **User is in a regulated sector (healthcare, finance, government)** -> the post-quantum profile + delegation chain + behavioral attestation.
 - **User needs to revoke individual credentials** -> BitstringStatusList.

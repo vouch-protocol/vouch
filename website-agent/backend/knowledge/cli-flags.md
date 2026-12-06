@@ -13,7 +13,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--webvh DOMAIN`: Use it when you want a did:web style identity that keeps a history of its own key changes. Run 'vouch did-log' afterwards and host the log it writes next to the identity.
 - `--env`: Use it when a program wants the identity as environment variables: a container or a CI job that reads VOUCH_DID and VOUCH_KEY. It makes and saves an identity first if you have none. The output holds your private key, so keep it out of logs.
 - `--add-post-quantum-key`: Use it when an identity you already made should also sign with a post-quantum key, for example before you serve its DID document with --post-quantum. It adds that key and changes nothing else.
-- `--slh-dsa`: Use it with --add-post-quantum-key when you want a third, hash-based signature next to the ML-DSA-44 one. Credentials then carry three proofs and are about 10 KB larger.
+- `--slh-dsa`: Use it with --add-post-quantum-key when you want a third, hash-based signature next to the ML-DSA-44 one. Credentials signed with post-quantum proofs then carry three proofs and are about 10 KB larger; ordinary signing is unchanged.
 - `--did DID`: Use it when you have saved more than one identity and need to say which one: to add the post-quantum key to it, or to print it with --env.
 - `--yes, -y`: Use it when nobody is at the keyboard: a CI job, a Dockerfile, a setup script. It asks no questions. Set VOUCH_KEY_PASSPHRASE first and the key is saved encrypted; without it the key is saved in plain text, readable only by you.
 - `--no-passphrase`: Use it on a throwaway machine, such as a test container, where a passphrase only gets in the way. The key is saved in plain text, readable only by you, even when VOUCH_KEY_PASSPHRASE is set.
@@ -73,7 +73,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--grants PATH`: Use it when you want to see who delegated what in the story. Point at a grant file, or a folder of them. Repeat for more.
 - `--validator-dir DIR`: Use it when you run a heartbeat validator and want its record in the story. Point at its data directory. Repeat for several validators.
 - `--vouchers PATH`: Use it when you want to see which sessions a validator vouched for. Point at a voucher file, or a folder of them. Repeat for more.
-- `--key DID=KEY`: Use it when a signer in the story is not a did:key, so its key cannot be worked out from the DID. Give DID=KEY. DID=mldsa44:MULTIKEY adds its post-quantum key, and its records without one then fail.
+- `--key DID=KEY`: Use it to give the key of any signer you want counted: a grant from anyone other than the agent, a validator's vouchers, or a signer that is not a did:key. Give DID=KEY. DID=mldsa44:MULTIKEY adds its post-quantum key, and its records without one then fail.
 - `--log-key KEY`: Use it when you give --transparency receipts and have the log's public key. The receipts are then checked against it.
 - `--json`: Use it when a tool reads the history: a report generator or an incident script. You get JSON, not text.
 
@@ -105,12 +105,12 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--key KEY`: Use it when the key is not the one 'vouch init' saved: a key file on a build server, or one in the system keyring. Give it as a file path, keyring:<did> or ephemeral. The key itself never goes on the command line.
 - `--title TITLE`: Use it to give the image a title inside the signed record, for example the name of a campaign photo.
 - `--pro`: Use it when you want the credential labelled PRO instead of FREE. It is only a label in the record and unlocks nothing.
-- `--c2pa`: Use it when the image has to open in tools that read the industry C2PA format. It needs certificates, and the c2pa extra: pip install "vouch-protocol[media]".
+- `--c2pa`: Use it to try the industry C2PA format alongside the Vouch Protocol signature. It signs with a throwaway test certificate, so C2PA tools show the manifest but not a trusted signer. Needs the c2pa extra: pip install "vouch-protocol[media]".
 - `--save-test-ca FILE`: Use it with --c2pa when you try C2PA signing on your own machine. It saves the throwaway test CA certificate, which you then pass to 'vouch media verify --c2pa --trust-anchors'. Trust it for local testing only.
 
 ## vouch media serve
 
-- `--host HOST`: Use it when other machines must reach the media server, for example 0.0.0.0 inside a container. The default, 127.0.0.1, answers only this machine.
+- `--host HOST`: Use it when other machines must reach the media server, for example 0.0.0.0 inside a container. Set VOUCH_MEDIA_TOKEN first (at least 32 characters): beyond this machine the server starts only with a token. The default, 127.0.0.1, answers only this machine.
 - `--port PORT`: Use it when 21001 is taken, or when your deployment expects a fixed port.
 - `--policy POLICY`: Use it when the server should follow a policy file kept somewhere else than ./vouch-policy.json.
 - `--trust-anchors PEM`: Use it when the server verifies C2PA images. Give the CA certificates you trust, such as the C2PA trust list. With c2pa 0.29 and later, a manifest from a CA that is not in the file is invalid.
@@ -126,7 +126,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 ## vouch root init
 
 - `--name NAME`: Use it to give the root a name people recognise, such as the name of your company or lab. It is shown wherever the root is shown.
-- `--scope SCOPE [SCOPE ...]`: Use it to say what the root vouches for: ai-agent, robot, or both. The default is both.
+- `--scope SCOPE [SCOPE ...]`: Use it to say what the root vouches for, for example ai-agent, robot, or both (the default). The values are labels your verifiers read; any word is accepted.
 - `--domain DOMAIN`: Use it when the root should be tied to your own domain, as a did:web, so people can fetch its DID document from your site. Without it the root is a did:key.
 - `--out OUT`: Use it to choose where the Root of Trust credential is written. The default is root-of-trust.json in the current folder.
 - `--reference`: Use it when you set up a root for testing and want that said on screen. It prints a notice that this is a self-hosted reference root, and that verifiers must pin its DID out of band.
@@ -137,14 +137,14 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 
 - `--issuer ISSUER`: Use it to name the issuer the root now recognizes, for example the DID of the team that enrols your agents.
 - `--actions ACTIONS`: Use it to limit what the issuer is recognized for. The default is issueAgentIdentity. Give a comma-separated list for more.
-- `--root-did ROOT_DID`: Use it when you keep more than one root and need to say which one signs the recognition. Without it the stored root signs.
+- `--root-did ROOT_DID`: Use it when more than one identity is saved, for example your own did:key next to the root: it names which one signs the recognition. With a single saved identity you can leave it off.
 - `--out OUT`: Use it to choose where the recognition credential is written. The default is recognition.json.
 
 ## vouch root issue-identity
 
 - `--subject SUBJECT`: Use it to name the agent you are vouching for: its DID goes into the identity credential.
 - `--attr KEY=VALUE`: Use it to bind facts to the agent, such as owner=Acme or team=payments. Repeat it for several. Verifiers see them as signed claims.
-- `--issuer-did ISSUER_DID`: Use it when you hold more than one recognized issuer identity and need to pick the signer. Without it the stored issuer signs.
+- `--issuer-did ISSUER_DID`: Use it when more than one identity is saved, for example your own did:key next to the issuer: it names which one signs. With a single saved identity you can leave it off.
 - `--out OUT`: Use it to choose where the identity credential is written. The default is identity.json.
 
 ## vouch root verify-chain
@@ -159,12 +159,13 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 ## vouch agent enroll
 
 - `--agent-did AGENT_DID`: Use it when the agent already has its identity and you attest that one. Without it a new did:key agent identity is made for you.
-- `--issuer-did ISSUER_DID`: Use it when you hold more than one recognized issuer identity and need to pick the signer. Without it the stored issuer signs.
+- `--issuer-did ISSUER_DID`: Use it when more than one identity is saved, for example your own did:key next to the issuer: it names which one signs. With a single saved identity you can leave it off.
 - `--attr KEY=VALUE`: Use it to bind facts to the agent, such as owner=Acme or env=production. Repeat it for several.
 - `--recognition RECOGNITION`: Use it to include the credential that shows a root recognizes your issuer. It travels in the bundle, so a verifier needs nothing more.
 - `--action ACTION`: Use it when the bundle should also carry an action credential, for example the agent's first signed task. Give its file.
 - `--out OUT`: Use it to choose where the identity bundle is written. The default is identity-bundle.json.
-- `--yes, -y`: Use it when nobody is at the keyboard, for example a provisioning script. A freshly generated agent key is saved without asking for a passphrase.
+- `--yes, -y`: Use it when nobody is at the keyboard, for example a provisioning script. It asks no questions. Set VOUCH_KEY_PASSPHRASE first and a newly generated agent key is saved encrypted; without it the key is saved in plain text, readable only by you.
+- `--no-passphrase`: Use it when a newly generated agent key should be saved without a passphrase on purpose, for example in a throwaway test, at a terminal too. The key is saved in plain text, readable only by you.
 
 ## vouch agent verify
 
@@ -257,7 +258,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 ## vouch sidecar
 
 - `-did string`: Use it when the key store holds several identities and the sidecar must sign as one of them. It can also come from VOUCH_DID. With one identity you can leave it off.
-- `-host string`: Use it when other containers or machines must reach the sidecar, for example 0.0.0.0 in a pod. Leave the default when only programs on this machine call it.
+- `-host string`: Use it when other containers or machines must reach the sidecar, for example 0.0.0.0 in a pod. Set VOUCH_SIDECAR_TOKEN first: beyond this machine the sidecar starts only with a token, and callers send it. Leave the default when only programs on this machine call it.
 - `-port int`: Use it when the default port is taken, or when you run several sidecars on one machine.
 - `-key file`: Use it when the key is not in the key store: a key file mounted into a container, the system keyring, a cloud key in AWS or GCP (kms:aws:<key> or kms:gcp:<key version>), or ephemeral for a test run.
 - `-otel-endpoint string`: Use it when you collect traces, for example from an OpenTelemetry collector at http://localhost:4318. It also reads OTEL_EXPORTER_OTLP_ENDPOINT.

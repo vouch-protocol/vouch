@@ -641,7 +641,7 @@ All three are well-established DID methods. Vouch Protocol supports them nativel
 
 Every proof names the key that signed it in \`verificationMethod\`.
 
-- **did:key** credentials name their key the way the did:key method does: the key value is the fragment, so \`did:key:z6Mk...\` signs as \`did:key:z6Mk...#z6Mk...\`. Verifiers also accept \`#key-1\`, the name credentials signed before 4.3.0 used. Any other name for a did:key is refused.
+- **did:key** credentials name their key the way the did:key method does: the key value is the fragment, so \`did:key:z6Mk...\` signs as \`did:key:z6Mk...#z6Mk...\`. Verifiers also accept \`#key-1\`, the name credentials signed before 4.3.0 used. Any other name for a did:key's Ed25519 proof is refused.
 - **did:web** and **did:webvh** name the \`#key-1\` entry of their DID document.
 - Post-quantum proofs name \`#key-2\` (ML-DSA-44) and \`#key-3\` (SLH-DSA), for every DID method.
 
@@ -3297,7 +3297,7 @@ The DID is still only a claim, so read the attribute as "a credential claiming t
         id: 'versions-and-upgrades',
         title: 'Versions and upgrades',
         summary:
-          'What each of the three version numbers means, which upgrades are safe to take at once, and how to pin.',
+          'What each of the three version numbers means, what to read before an upgrade, and how to pin.',
         aliases: ['versions', 'semver', 'upgrading'],
         body: `
 ## Three numbers, read from the right
@@ -3307,14 +3307,21 @@ Every Vouch Protocol package has a version like \`4.3.0\`.
 | Change | Example | What it means for you |
 | --- | --- | --- |
 | Last number | 4.3.0 to 4.3.1 | Bug fixes only. Same features, same output. Take it at once. |
-| Middle number | 4.2 to 4.3 | Something new: a flag, a check, or a change in what signatures look like. Everything already signed still verifies, and your code still works. Read the release notes first. |
-| First number | 4 to 5 | Something old was removed or changed shape. Plan the upgrade and test it. |
+| Middle number | 4.2 to 4.3 | Something new: a flag, a check, or a change in what signatures look like. It can also tighten a security check on purpose. Read the release notes first. |
+| First number | 4 to 5 | The everyday parts changed shape: how you sign, verify or name keys. Plan the upgrade and test it. |
 
-## Why 4.3 is a middle-number release
+## What to read before a middle-number upgrade
 
-In 4.3 a did:key signer names its key the way the did:key method does, and every proof carries a copy of the document's \`@context\`. That lets other projects' verifiers check Vouch Protocol credentials.
+The release notes have two lists to check:
 
-Credentials signed before 4.3 keep verifying, so nothing broke: no 5.0. But the bytes a signer writes are different, so it can't be a bug-fix release either. If you pinned "bug fixes only", you should never see new signature output appear on its own.
+- **Changed**: calls that take a new setting. In 4.3, \`build_geoscoped_grant\` needs \`valid_seconds\`, and \`verify_custody_chain\` needs the robot's custody head (or \`history_only=True\`).
+- **Security-relevant behaviour**: records that are now refused because they were made the weaker way. In 4.3: a geofenced grant with no end time, a wear history whose newest reading is stale, a chain of custody the robot has not confirmed, and a safety summary without its ledger from an issuer you did not name.
+
+Ordinary credentials, delegation grants and the rest of the protocol work as before.
+
+## Why 4.3 and not 5.0 or 4.2.4
+
+In 4.3 a did:key signer names its key the way the did:key method does, and every proof carries a copy of the document's \`@context\`. That lets other projects' verifiers check Vouch Protocol credentials. Signed output changed, so it is not a bug-fix release (4.2.4). Signing, verifying and naming keys work the same way, so it is not a 5.0 either.
 
 ## Each package has its own number
 
@@ -3329,11 +3336,11 @@ pip install "vouch-protocol~=4.3.0"
 npm install @vouch-protocol-official/sdk@~5.3.0
 \`\`\`
 
-\`~=4.3.0\` (pip) and \`~5.3.0\` (npm) accept 4.3.1 and 4.3.2, and wait for you to choose 4.4.
+\`~=4.3.0\` (pip) accepts 4.3.1, 4.3.2 and later 4.3 releases. \`~5.3.0\` (npm) accepts 5.3.1, 5.3.2 and later 5.3 releases. Both wait for you to choose the next middle number.
 
-## Upgrading verifiers and signers
+## Upgrade verifiers first
 
-Upgrade verifiers first, then signers. A new verifier accepts everything an older signer makes. 4.3 is gentler still: credentials from 4.3 signers also verify on 4.2 verifiers, so the order does not matter for this release.
+Upgrade the services that check credentials before the ones that sign. In 4.3, an ordinary credential from a new signer still verifies on a 4.2 verifier, but pacing records and escrow receipts from a 4.3 signer need a 4.3 verifier.
 `,
       },
     ],

@@ -13,19 +13,26 @@ right:
 - Last number (4.3.0 to 4.3.1): bug fixes only. Same features, same output.
   Safe to take at once.
 - Middle number (4.2 to 4.3): something new, such as a flag, a check, or a
-  change in what signatures look like. Everything already signed keeps
-  verifying and existing code keeps working. Read the release notes first.
-- First number (4 to 5): something was removed or changed shape. Plan the
-  upgrade.
+  change in what signatures look like. It can also tighten a security check on
+  purpose, so a record made the weaker way is refused. The release notes list
+  these under "Security-relevant behaviour", and calls that need a new setting
+  under "Changed".
+- First number (4 to 5): the everyday parts changed shape (how you sign, verify
+  or name keys). Plan the upgrade.
 
 Each package keeps its own number, and a release moves them together on the
 middle number: 4.3 shipped as Python 4.3.0, TypeScript SDK 5.3.0 and sidecar
-0.7.0. Why 4.3 is a middle-number release: a did:key signer now names its key
-the way the did:key method does, and every proof carries a copy of the
-document's `@context`. Old credentials still verify (so not 5.0), but signed
-output changed (so not 4.2.4). Recommend pinning to the middle number:
-`pip install "vouch-protocol~=4.3.0"`, `npm install @vouch-protocol-official/sdk@~5.3.0`.
-Upgrade verifiers before signers.
+0.7.0. Why 4.3: a did:key signer now names its key the way the did:key method
+does, and every proof carries a copy of the document's `@context` (signed output
+changed, so not 4.2.4; signing and verifying work the same way, so not 5.0).
+4.3 also tightens four robotics checks: geoscoped grants need `valid_seconds`,
+wear histories need a fresh newest reading, `verify_custody_chain` needs the
+robot's custody head (or `history_only=True`), and a safety summary without its
+ledger needs a trusted issuer. Recommend pinning to the middle number:
+`pip install "vouch-protocol~=4.3.0"` (accepts 4.3.x),
+`npm install @vouch-protocol-official/sdk@~5.3.0` (accepts 5.3.x). Upgrade
+verifiers before signers: pacing records and escrow receipts from a 4.3 signer
+need a 4.3 verifier.
 
 ## v4.5
 

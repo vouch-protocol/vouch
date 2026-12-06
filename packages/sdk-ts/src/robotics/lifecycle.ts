@@ -140,6 +140,30 @@ export interface BuildCustodyHeadOptions {
  * Build a RobotCustodyHead: the robot signs who owns it now and which transfer
  * it follows. Signed by the robot. A former owner no longer holds the robot, so
  * it can't get a fresh head that names itself after a sale. Laid out by the core.
+ *
+ * @example
+ * ```ts
+ * import { Signer, generateIdentity, buildOwnershipTransfer, buildCustodyHead, verifyCustodyChain } from '@vouch-protocol-official/sdk';
+ *
+ * const car = Signer.fromKeypair(await generateIdentity('car-17.fleet.example'));
+ * const fleet = Signer.fromKeypair(await generateIdentity('fleet.example'));
+ * const buyer = Signer.fromKeypair(await generateIdentity('buyer.example'));
+ * const sale = await buildOwnershipTransfer(fleet, { robotDid: car.getDid(), toOwner: buyer.getDid() });
+ * const head = await buildCustodyHead(car, {
+ *   robotDid: car.getDid(),
+ *   owner: buyer.getDid(),
+ *   headTransferId: sale.id as string,
+ *   challenge: 'check-381',
+ * });
+ * const keys = { [fleet.getDid()]: await fleet.getPublicKeyMultikey(), [car.getDid()]: await car.getPublicKeyMultikey() };
+ * const res = verifyCustodyChain([sale], keys, {
+ *   robotDid: car.getDid(),
+ *   originOwner: fleet.getDid(),
+ *   custodyHead: head,
+ *   challenge: 'check-381',
+ * });
+ * if (!res.ok || res.currentOwner !== buyer.getDid()) throw new Error('custody not confirmed');
+ * ```
  */
 export async function buildCustodyHead(
   robotSigner: Signer,

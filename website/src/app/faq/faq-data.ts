@@ -140,7 +140,7 @@ Before signing, the JSON is written in one fixed form (JCS, RFC 8785): keys sort
 
 did:web and did:webvh identities name the \`#key-1\` entry of their own DID document, as before. Post-quantum keys keep \`#key-2\` (ML-DSA-44) and \`#key-3\` (SLH-DSA).
 
-Credentials signed before 4.3.0 named a did:key as \`#key-1\`. They still verify. Any other name for a did:key, like another key's value or a made-up label, is refused.`,
+Credentials signed before 4.3.0 named a did:key as \`#key-1\`. They still verify. Any other name for a did:key's Ed25519 proof, like another key's value or a made-up label, is refused.`,
         helpLinks: [{ label: 'DIDs and keys', href: '/help/#did-management' }],
         meta: 'Specification 5.5 and 6.1.2. Shipped in 4.3.0.',
       },
@@ -816,12 +816,12 @@ The verifier needs the ML-DSA-44 public key too, from the issuer's DID document 
         a: `Every Vouch Protocol package uses three numbers, like 4.3.0. Read them from the right:
 
 - **The last number** (4.3.**0** to 4.3.**1**) means bug fixes only. Same features, same output. Upgrade without thinking about it.
-- **The middle number** (4.**2** to 4.**3**) means something new arrived: a new flag, a new check, or a change in what signatures look like. Everything you already signed keeps verifying, and your code keeps working. Read the release notes before you upgrade, because new output can look different.
-- **The first number** (**4** to **5**) means something old stopped working: a name was removed or a call changed shape. Plan the upgrade.
+- **The middle number** (4.**2** to 4.**3**) means something new arrived: a new flag, a new check, or a change in what signatures look like. It can also tighten a security check on purpose, so a record made the old, weaker way is refused. The release notes list every such change under "Security-relevant behaviour", and every call that needs a new setting under "Changed". Read them before you upgrade.
+- **The first number** (**4** to **5**) means the everyday parts changed shape: how you sign, verify or name keys. Plan the upgrade.
 
 Each package has its own number. The Python package, the TypeScript SDK and the Go sidecar move together on the middle number, so a 4.3 release can ship as Python 4.3.0, TypeScript SDK 5.3.0 and sidecar 0.7.0.
 
-An example: 4.3 changed the name a did:key signer gives its key, and every proof now carries a copy of the document's \`@context\`. Old credentials still verify, so it is not a 5.0. But signed output changed, so it is not a 4.2.4 either: a team that pins "bug fixes only" should not see new signature bytes.`,
+An example: 4.3 changed the name a did:key signer gives its key, and every proof now carries a copy of the document's \`@context\`. Ordinary credentials signed before 4.3 still verify. It also made four robotics checks stricter: a geofenced grant needs an end time, a wear history needs a fresh newest reading, a current owner needs the robot's own confirmation, and a safety summary without its ledger needs a trusted issuer. Signing and verifying work the same way, so it is a 4.3. Signed output changed, so it is not a 4.2.4.`,
         helpLinks: [{ label: 'Versions and upgrades', href: '/help/#versions-and-upgrades' }],
       },
       {

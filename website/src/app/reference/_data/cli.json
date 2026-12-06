@@ -96,7 +96,7 @@
           "required": false,
           "repeatable": false,
           "takesValue": false,
-          "useWhen": "Use it with --add-post-quantum-key when you want a third, hash-based signature next to the ML-DSA-44 one. Credentials then carry three proofs and are about 10 KB larger."
+          "useWhen": "Use it with --add-post-quantum-key when you want a third, hash-based signature next to the ML-DSA-44 one. Credentials signed with post-quantum proofs then carry three proofs and are about 10 KB larger; ordinary signing is unchanged."
         },
         {
           "name": "--did DID",
@@ -746,7 +746,7 @@
           "required": false,
           "repeatable": true,
           "takesValue": true,
-          "useWhen": "Use it when a signer in the story is not a did:key, so its key cannot be worked out from the DID. Give DID=KEY. DID=mldsa44:MULTIKEY adds its post-quantum key, and its records without one then fail."
+          "useWhen": "Use it to give the key of any signer you want counted: a grant from anyone other than the agent, a validator's vouchers, or a signer that is not a did:key. Give DID=KEY. DID=mldsa44:MULTIKEY adds its post-quantum key, and its records without one then fail."
         },
         {
           "name": "--log-key KEY",
@@ -1200,7 +1200,7 @@
           "required": false,
           "repeatable": false,
           "takesValue": false,
-          "useWhen": "Use it when the image has to open in tools that read the industry C2PA format. It needs certificates, and the c2pa extra: pip install \"vouch-protocol[media]\"."
+          "useWhen": "Use it to try the industry C2PA format alongside the Vouch Protocol signature. It signs with a throwaway test certificate, so C2PA tools show the manifest but not a trusted signer. Needs the c2pa extra: pip install \"vouch-protocol[media]\"."
         },
         {
           "name": "--save-test-ca FILE",
@@ -1241,7 +1241,7 @@
           "required": false,
           "repeatable": false,
           "takesValue": true,
-          "useWhen": "Use it when other machines must reach the media server, for example 0.0.0.0 inside a container. The default, 127.0.0.1, answers only this machine."
+          "useWhen": "Use it when other machines must reach the media server, for example 0.0.0.0 inside a container. Set VOUCH_MEDIA_TOKEN first (at least 32 characters): beyond this machine the server starts only with a token. The default, 127.0.0.1, answers only this machine."
         },
         {
           "name": "--port PORT",
@@ -1425,7 +1425,7 @@
           "required": false,
           "repeatable": false,
           "takesValue": true,
-          "useWhen": "Use it to say what the root vouches for: ai-agent, robot, or both. The default is both."
+          "useWhen": "Use it to say what the root vouches for, for example ai-agent, robot, or both (the default). The values are labels your verifiers read; any word is accepted."
         },
         {
           "name": "--domain DOMAIN",
@@ -1539,7 +1539,7 @@
           "required": false,
           "repeatable": false,
           "takesValue": true,
-          "useWhen": "Use it when you keep more than one root and need to say which one signs the recognition. Without it the stored root signs."
+          "useWhen": "Use it when more than one identity is saved, for example your own did:key next to the root: it names which one signs the recognition. With a single saved identity you can leave it off."
         },
         {
           "name": "--out OUT",
@@ -1600,11 +1600,11 @@
             "--issuer-did"
           ],
           "positional": false,
-          "help": "DID of the recognized issuer to sign with (default: the stored issuer)",
+          "help": "DID of the recognized issuer to sign with (default: the only saved identity)",
           "required": false,
           "repeatable": false,
           "takesValue": true,
-          "useWhen": "Use it when you hold more than one recognized issuer identity and need to pick the signer. Without it the stored issuer signs."
+          "useWhen": "Use it when more than one identity is saved, for example your own did:key next to the issuer: it names which one signs. With a single saved identity you can leave it off."
         },
         {
           "name": "--out OUT",
@@ -1731,7 +1731,7 @@
       "path": "agent enroll",
       "summary": "Attest an agent and write a portable identity bundle",
       "description": "Local self-host path: the operator holds the recognized issuer key, attests an agent identity, and writes a portable bundle a verifier can check against a pinned root. A hosted issuer service, where a provider signs attestations for you, is a separate path.",
-      "usage": "vouch agent enroll [-h] [--agent-did AGENT_DID] [--issuer-did ISSUER_DID] [--attr KEY=VALUE] --recognition RECOGNITION [--action ACTION] [--out OUT] [--yes]",
+      "usage": "vouch agent enroll [-h] [--agent-did AGENT_DID] [--issuer-did ISSUER_DID] [--attr KEY=VALUE] --recognition RECOGNITION [--action ACTION] [--out OUT] [--yes] [--no-passphrase]",
       "group": false,
       "source": "python",
       "options": [
@@ -1757,7 +1757,7 @@
           "required": false,
           "repeatable": false,
           "takesValue": true,
-          "useWhen": "Use it when you hold more than one recognized issuer identity and need to pick the signer. Without it the stored issuer signs."
+          "useWhen": "Use it when more than one identity is saved, for example your own did:key next to the issuer: it names which one signs. With a single saved identity you can leave it off."
         },
         {
           "name": "--attr KEY=VALUE",
@@ -1814,11 +1814,23 @@
             "-y"
           ],
           "positional": false,
-          "help": "Non-interactive: save a generated agent key without prompting for a passphrase",
+          "help": "Non-interactive: ask no questions. A generated agent key is encrypted with VOUCH_KEY_PASSPHRASE when it is set, else saved without a passphrase",
           "required": false,
           "repeatable": false,
           "takesValue": false,
-          "useWhen": "Use it when nobody is at the keyboard, for example a provisioning script. A freshly generated agent key is saved without asking for a passphrase."
+          "useWhen": "Use it when nobody is at the keyboard, for example a provisioning script. It asks no questions. Set VOUCH_KEY_PASSPHRASE first and a newly generated agent key is saved encrypted; without it the key is saved in plain text, readable only by you."
+        },
+        {
+          "name": "--no-passphrase",
+          "flags": [
+            "--no-passphrase"
+          ],
+          "positional": false,
+          "help": "Save a generated agent key without a passphrase and without asking (plain text, readable only by you). Without this flag, --yes saves it encrypted when VOUCH_KEY_PASSPHRASE is set",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false,
+          "useWhen": "Use it when a newly generated agent key should be saved without a passphrase on purpose, for example in a throwaway test, at a terminal too. The key is saved in plain text, readable only by you."
         }
       ],
       "examples": [
@@ -2803,7 +2815,7 @@
           "repeatable": false,
           "takesValue": true,
           "default": "127.0.0.1",
-          "useWhen": "Use it when other containers or machines must reach the sidecar, for example 0.0.0.0 in a pod. Leave the default when only programs on this machine call it."
+          "useWhen": "Use it when other containers or machines must reach the sidecar, for example 0.0.0.0 in a pod. Set VOUCH_SIDECAR_TOKEN first: beyond this machine the sidecar starts only with a token, and callers send it. Leave the default when only programs on this machine call it."
         },
         {
           "name": "-port int",

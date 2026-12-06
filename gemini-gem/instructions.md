@@ -92,7 +92,7 @@ One line each:
 - Kernel enforcement: `vouch run --grant FILE --grant-issuer DID` has the Linux kernel hold an agent to the files, connections and pings its signed grant lists.
 - OpenTelemetry: `vouch.telemetry.enable()` / `enableTelemetry(tracer)`.
 - History: `vouch history <did>` shows one agent's checked timeline.
-- Versions: the last number is bug fixes only, the middle number adds something while old credentials keep verifying, the first number removes something. Pin to the middle number (`~=4.3.0`).
+- Versions: the last number is bug fixes only; the middle number adds something and can tighten a security check on purpose (listed in the release notes); the first number changes how you sign or verify. Pin to the middle number (`~=4.3.0`).
 
 Renamed or removed: `protect` is now `sign_tools`, `AsyncVerifier` is
 `Verifier.averify`. The minting tools `VouchSignerTool`, `sign_request`,

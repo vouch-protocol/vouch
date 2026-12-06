@@ -49,7 +49,7 @@ Each step below says:
 - **The output.** Pasted from a real run. Keys are generated fresh each run, so digests and roots differ from run to run. The DIDs and the PASS and REFUSED lines stay the same.
 - **How the other party checks it**, including what a refusal looks like.
 
-Every check returns a list of reasons. An empty list means the check passed. A refusal names its reason, such as `quorum_not_met`, so the other party knows exactly what failed.
+Most checks return a list of reasons, and an empty list means the check passed. A few return a decision object instead (`decide_admission`, `check_load`), with the reason inside. A refusal names its reason, such as `quorum_not_met`, so the other party knows exactly what failed.
 
 Install the package with `pip install "vouch-protocol[pacing]"`.
 

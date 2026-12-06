@@ -39,7 +39,7 @@ The approval says where the car may drive and in what conditions. Somebody has t
 
 {{code:03_operating_domain.py|# 3. The car signs|# 4. Geofenced}}
 
-**4. Tie authority to a place.** Here the operator lets the car reposition itself driverless only inside the depot yard, at walking pace. `geoscope_permits` is evaluated against the car's own position fix at each action. Sub-grants can only shrink the region (`region_attenuates`).
+**4. Tie authority to a place.** Here the operator lets the car reposition itself driverless only inside the depot yard, for one shift. The grant also carries a 4 m/s speed cap in its `physicalScope` for the car's controller to hold. `geoscope_permits` is evaluated against the car's own position fix at each action. When you check a sub-grant, pass the parent's region as `parent_region`, and a sub-grant that does not fit inside it is refused (`region_attenuates`).
 
 {{code:03_operating_domain.py|# 4. Geofenced|# 5. Tonight}}
 
@@ -52,7 +52,7 @@ The approval says where the car may drive and in what conditions. Somebody has t
 - **Edited interval report**: changing the observed zones after signing breaks the car's signature.
 - **A false "in domain" verdict**: the verifier recomputes the verdict from the domain it holds, so a report that says `inDomain: true` over out-of-domain observations does not verify.
 - **A domain from someone else**: `trusted_operators` limits domains to operators you name.
-- **A wider sub-lease or sub-region**: a child that raises a cap, adds a zone, widens a window or grows the region is refused.
+- **A wider sub-lease or sub-region**: a child lease that raises a cap, adds a zone or widens a window is refused, and so is a sub-grant that grows the region when it is checked against its parent's region.
 
 ## Run it
 

@@ -137,8 +137,8 @@ You can add additional intent fields beyond these three (e.g.,
   and the method must be listed under `assertionMethod`. The verifier uses the
   key this method names, never another key in the document.
   did:key credentials name their key the way the did:key method does: the key
-  value is the fragment, `did:key:z6Mk...#z6Mk...`. A verifier also accepts the
-  earlier `did:key:z6Mk...#key-1` and refuses any other fragment (another key's
+  value is the fragment, `did:key:z6Mk...#z6Mk...`. For that Ed25519 proof, a
+  verifier also accepts the earlier `did:key:z6Mk...#key-1` and refuses any other fragment (another key's
   value, any other label) or none. Post-quantum proofs keep `#key-2`
   (ML-DSA-44) and `#key-3` (SLH-DSA) for every DID method.
 - `proofPurpose`: `assertionMethod`. A verifier refuses any other purpose.

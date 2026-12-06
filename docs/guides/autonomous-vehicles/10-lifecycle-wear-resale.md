@@ -235,7 +235,7 @@ print(
 ## How a forgery is refused
 
 - **Wear edited down before a sale**: the record's signature breaks, and so does the link from the next record.
-- **A history cut before its newest, highest reading**: refused, because the newest record left is not fresh and does not carry the buyer's challenge.
+- **A history cut before its newest, highest reading**: refused, because the newest record left does not carry the buyer's challenge. Without a challenge, it is refused once that record is more than a day old.
 - **A former owner showing the chain cut at its own purchase**: refused, because the car's custody head names the later sale.
 - **A sale signed by someone who never owned the car**: the chain fails at that link.
 - **A rotation signed by a key that was never current**: the key history fails.

@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Robotics: a robot signs a custody head (`build_custody_head`) naming the sale it now follows and its owner. `verify_custody_chain` names a current owner only when that head confirms the end of the chain; `history_only=True` checks past sales alone. A wear reading and a custody head can echo a verifier's challenge, and `verify_wear_chain` takes `max_age_seconds`, `from_proof` and `challenge`.
 - Robotics: `build_geoscoped_grant` takes a required `valid_seconds`, so every grant tied to a place also ends in time.
 - `vouch init --yes` (and any run without a terminal) encrypts the new key with `VOUCH_KEY_PASSPHRASE` when it is set, so an unattended setup can save the key locked. `--no-passphrase` saves it without a passphrase and without asking, at a terminal too. The same holds for `vouch root init` and `vouch agent enroll`.
+- `vouch agent enroll` chooses its issuer and reads the recognition before it makes a new agent key, so a failed enrollment leaves no key behind. When several identities are saved, `vouch root recognize`, `vouch root issue-identity` and `vouch agent enroll` name the flag that picks one (`--root-did` or `--issuer-did`).
 
 ### Added
 
