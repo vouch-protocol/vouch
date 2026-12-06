@@ -810,7 +810,7 @@ func TestVerifyWithDIDWebVHChainRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	verify := func(fetch DIDLogFetcher, roots ...string) bool {
-		opts := []VerifyOption{WithPublicKey(agent.PublicKeyEd25519()), WithTrustedRoots(roots...), WithoutReplayStore()}
+		opts := []VerifyOption{WithPublicKey(agent.PublicKeyEd25519()), namedRoots(roots), WithoutReplayStore()}
 		if fetch != nil {
 			opts = append(opts, WithDIDLogFetcher(fetch))
 		}

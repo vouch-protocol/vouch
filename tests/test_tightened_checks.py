@@ -1,0 +1,376 @@
+"""
+The checks tightened in this release, through the public Python API: the
+fields every credential must carry, delegation chains that loop back, spend
+caps, required suites on the credential and on its status lists, an empty
+list of trusted roots, session-voucher quorums and proof times, and the
+secret-bearing calls of the native extension.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+
+import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+import vouch
+from vouch import _core
+from vouch.credential import (
+    VOUCH_CONTEXT_V1,
+    build_session_voucher,
+    build_vouch_credential,
+    sign_session_voucher,
+)
+from vouch.crypto import data_integrity, data_integrity_hybrid, multikey
+from vouch.did import web as did_web
+from vouch.heartbeat.voucher import verify_session_voucher
+from vouch.status import list as status_list_module
+from vouch.status.authority import FreshnessRule, evaluate_authority_freshness
+from vouch.status.list import StatusList, build_status_list_entry
+
+INTENT = {"action": "read", "target": "t", "resource": "https://api.example/x"}
+STATUS_URL = "https://root.example/status/1"
+MLDSA44 = data_integrity_hybrid.CRYPTOSUITE_MLDSA44
+SLHDSA128 = "slhdsa128-jcs-2024"
+
+
+def _signer(**pq) -> vouch.Signer:
+    k = vouch.generate_identity()
+    return vouch.Signer(private_key=k.private_key_jwk, did=k.did, **pq)
+
+
+def _proofs(cred):
+    proof = cred["proof"]
+    return proof if isinstance(proof, list) else [proof]
+
+
+# ---------------------------------------------------------------------------
+# Required credential fields
+# ---------------------------------------------------------------------------
+
+
+def test_every_shipped_signer_writes_the_required_fields():
+    """The Signer (whose issuance runs in the shared core the TypeScript and
+    Go signers call too) writes every REQUIRED field on an action, a grant
+    and a post-quantum credential, and each one verifies."""
+    root = _signer()
+    agent = _signer()
+    grant = root.sign(intent=dict(INTENT, delegatee=agent.did))
+    action = agent.sign(intent=INTENT, parent_credential=grant)
+    k = vouch.generate_identity(post_quantum=True)
+    hybrid = vouch.Signer.from_keypair(k).sign_hybrid(INTENT)
+    for cred in (grant, action, hybrid):
+        assert VOUCH_CONTEXT_V1 in cred["@context"]
+        assert cred["credentialSubject"]["id"].startswith("did:")
+        intent = cred["credentialSubject"]["intent"]
+        assert intent["action"] and intent["target"]
+        for proof in _proofs(cred):
+            assert proof["created"]
+    assert vouch.verify(action, trusted_roots=[root.did], replay_store=False).valid
+    assert vouch.verify(
+        hybrid,
+        trusted_roots=[k.did],
+        mldsa44_public_key=k.mldsa44_keypair()[0],
+        replay_store=False,
+    ).valid
+
+
+# ---------------------------------------------------------------------------
+# Delegation chains
+# ---------------------------------------------------------------------------
+
+
+def test_a_chain_that_comes_back_to_a_signer_is_refused():
+    root, a, b = _signer(), _signer(), _signer()
+    g1 = root.sign(intent=dict(INTENT, delegatee=a.did))
+    g2 = a.sign(intent=dict(INTENT, delegatee=b.did), parent_credential=g1)
+    g3 = b.sign(intent=dict(INTENT, delegatee=a.did), parent_credential=[g1, g2])
+    leaf = a.sign(intent=INTENT, parent_credential=[g1, g2, g3])
+    outcome = vouch.verify(leaf, trusted_roots=[root.did], replay_store=False)
+    assert outcome.valid is False
+    assert outcome.reason == "delegation_cycle"
+    # The same delegate without the loop verifies.
+    straight = b.sign(intent=INTENT, parent_credential=[g1, g2])
+    assert vouch.verify(straight, trusted_roots=[root.did], replay_store=False).valid
+
+
+# ---------------------------------------------------------------------------
+# Spend caps
+# ---------------------------------------------------------------------------
+
+
+def _resigned(signer: vouch.Signer, cred, **intent):
+    """``cred`` with its intent changed and signed again by ``signer`` (the
+    Signer itself refuses to sign outside its grant)."""
+    body = json.loads(json.dumps(cred))
+    body.pop("proof")
+    body["credentialSubject"]["intent"].update(intent)
+    body["proof"] = data_integrity.build_proof(
+        body, signer._raw_priv, signer.verification_method_id()
+    )
+    return body
+
+
+@pytest.mark.parametrize("amount", [-5, -0.5, 2**53 + 1])
+def test_a_spend_outside_the_cap_is_refused(amount):
+    root, agent = _signer(), _signer()
+    cap = 2**53
+    grant = root.sign(intent=dict(INTENT, delegatee=agent.did, policy={"maxSpend": cap}))
+    within = agent.sign(intent=dict(INTENT, amount=cap), parent_credential=grant)
+    assert vouch.verify(within, trusted_roots=[root.did], replay_store=False).valid
+    outside = _resigned(agent, within, amount=amount)
+    outcome = vouch.verify(outside, trusted_roots=[root.did], replay_store=False)
+    assert outcome.valid is False
+    assert outcome.reason == "scope_exceeds_parent:policy"
+
+
+# ---------------------------------------------------------------------------
+# Required suites: the credential itself and its status lists
+# ---------------------------------------------------------------------------
+
+
+def test_require_suites_applies_to_the_credential_itself():
+    signer = _signer()
+    cred = signer.sign(intent=INTENT)
+    outcome = vouch.verify(
+        cred,
+        trusted_roots=[signer.did],
+        require_suites=["eddsa-jcs-2022", SLHDSA128],
+        replay_store=False,
+    )
+    assert outcome.valid is False
+    assert vouch.verify(cred, trusted_roots=[signer.did], replay_store=False).valid
+
+
+def test_a_status_list_must_carry_every_required_suite_slh_dsa_included():
+    k = vouch.generate_identity(post_quantum=True)
+    slh = data_integrity_hybrid.generate_slhdsa128_keypair()
+    signer = vouch.Signer(
+        private_key=k.private_key_jwk,
+        did=k.did,
+        mldsa44_keypair=k.mldsa44_keypair(),
+        slhdsa128_keypair=slh,
+    )
+    lst = StatusList(status_list_id=STATUS_URL)
+    idx = lst.allocate_index()
+    cred = signer.sign_hybrid(
+        INTENT,
+        suites=[MLDSA44, SLHDSA128],
+        credential_status=build_status_list_entry(
+            status_list_credential=STATUS_URL, status_list_index=idx
+        ),
+    )
+    unsigned = status_list_module.build_status_list_credential(
+        issuer_did=signer.did, status_list=lst
+    )
+    ml_only = signer.attach_hybrid_proof(unsigned, suites=[MLDSA44])
+    both = signer.attach_hybrid_proof(unsigned, suites=[MLDSA44, SLHDSA128])
+
+    def run(listed):
+        return vouch.verify(
+            cred,
+            trusted_roots=[signer.did],
+            mldsa44_public_key=k.mldsa44_keypair()[0],
+            slhdsa128_public_key=slh[0],
+            require_suites=["eddsa-jcs-2022", SLHDSA128],
+            status_fetch=lambda url: listed,
+            replay_store=False,
+        )
+
+    refused = run(ml_only)
+    assert refused.valid is False and refused.reason == "status_unavailable"
+    assert run(both).valid
+
+
+def test_a_grant_issuers_published_post_quantum_key_is_required_on_its_lists(monkeypatch):
+    k = vouch.generate_identity(domain="root.example", post_quantum=True)
+    root = vouch.Signer(
+        private_key=k.private_key_jwk, did=k.did, mldsa44_keypair=k.mldsa44_keypair()
+    )
+    agent = _signer()
+    did = root.did
+    document = {
+        "id": did,
+        "verificationMethod": [
+            {
+                "id": f"{did}#key-1",
+                "type": "Multikey",
+                "controller": did,
+                "publicKeyMultibase": root.get_public_key_multikey(),
+            },
+            {
+                "id": f"{did}#key-2",
+                "type": "Multikey",
+                "controller": did,
+                "publicKeyMultibase": multikey.encode_mldsa44_public(k.mldsa44_keypair()[0]),
+            },
+        ],
+        "assertionMethod": [f"{did}#key-1", f"{did}#key-2"],
+    }
+    monkeypatch.setattr(
+        did_web, "resolve_did_web_sync", lambda *a, **kw: did_web.DIDDocument.from_json(document)
+    )
+    lst = StatusList(status_list_id=STATUS_URL)
+    idx = lst.allocate_index()
+    grant = root.sign_hybrid(
+        dict(INTENT, delegatee=agent.did),
+        credential_status=build_status_list_entry(
+            status_list_credential=STATUS_URL, status_list_index=idx
+        ),
+    )
+    leaf = agent.sign(intent=INTENT, parent_credential=grant)
+
+    def run(listed):
+        return vouch.verify(
+            leaf, trusted_roots=[did], status_fetch=lambda url: listed, replay_store=False
+        )
+
+    assert run(root.sign_status_list(lst, post_quantum=True)).valid
+    classical = run(root.sign_status_list(lst, post_quantum=False))
+    assert classical.valid is False
+    assert classical.reason == "delegation_status_unavailable"
+
+
+# ---------------------------------------------------------------------------
+# An empty list of trusted roots
+# ---------------------------------------------------------------------------
+
+
+def test_an_empty_trusted_root_list_trusts_no_starting_point():
+    signer = _signer()
+    cred = signer.sign(intent=INTENT)
+    key = signer.get_public_key_jwk()
+    assert vouch.verify(cred, key, replay_store=False).valid
+    outcome = vouch.verify(cred, key, trusted_roots=[], replay_store=False)
+    assert outcome.valid is False
+    assert outcome.reason == "delegation_chain_required"
+
+
+# ---------------------------------------------------------------------------
+# Session vouchers
+# ---------------------------------------------------------------------------
+
+T0 = datetime(2026, 12, 2, 6, 0, 0, tzinfo=timezone.utc)
+AT = T0 + timedelta(seconds=5)
+
+
+def _voucher(subject, issuers):
+    return build_session_voucher(
+        subject_did=subject,
+        validator_dids=list(issuers),
+        decay_lambda=0.0,
+        initial_trust=1.0,
+        max_ttl_seconds=60,
+        scope=["agent_actions"],
+        valid_seconds=120,
+        issued_at=T0,
+    )
+
+
+def test_a_quorum_larger_than_the_named_validators_is_refused():
+    from vouch.guard._freshness import REASON_NO_SESSION, _session_refusal
+
+    agent, a, b = _signer(), _signer(), _signer()
+    v = sign_session_voucher(_voucher(agent.did, [a.did, b.did]), a, co_sign=True)
+    v = sign_session_voucher(v, b, co_sign=True)
+    keys = {a.did: a.did, b.did: b.did}
+    tier = SimpleNamespace(require_session=True, trust_threshold=0.5)
+
+    def refusal(quorum):
+        return _session_refusal(
+            tier=tier,
+            voucher=v,
+            issuer=agent.did,
+            issuer_key=None,
+            validator_keys=keys,
+            quorum=quorum,
+            now=AT,
+            clock_skew=30,
+        )
+
+    assert refusal(2) is None
+    refused = refusal(3)
+    assert refused is not None and refused[0] == REASON_NO_SESSION
+
+
+def _did_key():
+    priv = Ed25519PrivateKey.generate()
+    raw = priv.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    return priv, "did:key:" + multikey.encode_ed25519_public(raw)
+
+
+def _signed_with_proof_fields(unsigned, priv, did, **fields):
+    proof = data_integrity.build_proof(unsigned, priv, f"{did}#key-1", created=T0)
+    proof.pop("proofValue")
+    proof.update(fields)
+    signature = priv.sign(data_integrity.hash_data(unsigned, proof))
+    proof["proofValue"] = "z" + data_integrity._b58encode(signature)
+    return dict(unsigned, proof=proof)
+
+
+def test_a_voucher_proof_past_its_expiry_or_with_unreadable_times_is_refused():
+    priv, validator = _did_key()
+    agent = _signer()
+    unsigned = _voucher(agent.did, [validator])
+    fresh = _signed_with_proof_fields(unsigned, priv, validator, expires="2026-12-02T06:01:00Z")
+    assert verify_session_voucher(fresh, validator, at_time=AT, clock_skew_seconds=0)[0]
+    expired = _signed_with_proof_fields(unsigned, priv, validator, expires="2026-12-02T06:00:01Z")
+    assert verify_session_voucher(expired, validator, at_time=AT, clock_skew_seconds=0)[0] is False
+    unreadable = _signed_with_proof_fields(unsigned, priv, validator, created="yesterday")
+    assert verify_session_voucher(unreadable, validator, at_time=AT)[0] is False
+
+
+# ---------------------------------------------------------------------------
+# Repeated JSON keys and the authority freshness reader
+# ---------------------------------------------------------------------------
+
+
+def test_credential_text_with_a_repeated_key_is_refused():
+    signer = _signer()
+    text = json.dumps(signer.sign(intent=INTENT))
+    doubled = text.replace('"action": "read"', '"action": "write", "action": "read"', 1)
+    assert doubled != text
+    assert vouch.verify(text, trusted_roots=[signer.did], replay_store=False).valid
+    assert vouch.verify(doubled, trusted_roots=[signer.did], replay_store=False).valid is False
+
+
+@pytest.mark.parametrize("flag", ["true", 1, None])
+def test_the_authority_freshness_reader_refuses_a_flag_that_is_not_a_boolean(flag):
+    with pytest.raises(ValueError, match="must be true or false"):
+        evaluate_authority_freshness(
+            tier="critical",
+            voucher_epoch=1,
+            last_seen_epoch=5,
+            policy={"critical": FreshnessRule(enforce_epoch=flag, require_live_cosign=True)},
+        )
+
+
+# ---------------------------------------------------------------------------
+# Secret-bearing calls of the native extension
+# ---------------------------------------------------------------------------
+
+
+def test_secret_bearing_calls_return_only_what_they_are_asked_for():
+    """The calls that handle key material still work and answer with exactly
+    the members they document, no copy of a secret they were not asked for."""
+    made = json.loads(_core.slhdsa128_generate())
+    assert set(made) == {"publicKey", "secretKey", "publicKeyMultibase"}
+    public = json.loads(
+        _core.call("slhdsa128_public_key", json.dumps({"secretKey": made["secretKey"]}))
+    )
+    assert set(public) == {"publicKey", "publicKeyMultibase"}
+    assert public["publicKey"] == made["publicKey"]
+
+    generated = json.loads(
+        _core.threshold("generate_key", json.dumps({"minSigners": 2, "maxSigners": 3}))
+    )
+    assert set(generated) == {"shares", "group_public_key"}
+    share = generated["shares"][0]
+    round1 = json.loads(_core.threshold("commit", json.dumps({"keyShare": share})))
+    assert set(round1) == {"nonces", "commitments"}
+    assert share["key_package"] not in json.dumps(round1)
+    assert base64.b64decode(round1["commitments"])

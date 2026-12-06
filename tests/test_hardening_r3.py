@@ -49,6 +49,64 @@ def test_a_presented_binding_does_not_count_for_a_post_quantum_issuer():
     ).allowed
 
 
+def test_a_presented_binding_does_not_count_when_the_policy_requires_a_post_quantum_suite(
+    monkeypatch,
+):
+    from _guard_kit import TARGET, allow_all, policy
+
+    from vouch.did import web as did_web
+    from vouch.identity import spiffe as sp
+
+    k = generate_identity("agent.example", post_quantum=True)
+    s = Signer.from_keypair(k)
+    document = {
+        "@context": ["https://www.w3.org/ns/did/v1", "https://w3id.org/security/multikey/v1"],
+        "id": k.did,
+        "verificationMethod": [
+            {
+                "id": k.did + "#key-1",
+                "type": "Multikey",
+                "controller": k.did,
+                "publicKeyMultibase": s.get_public_key_multikey(),
+            },
+            {
+                "id": k.did + "#key-2",
+                "type": "Multikey",
+                "controller": k.did,
+                "publicKeyMultibase": s.public_key_mldsa44_multikey(),
+            },
+        ],
+        "assertionMethod": [k.did + "#key-1", k.did + "#key-2"],
+    }
+    monkeypatch.setattr(
+        did_web,
+        "resolve_did_web_sync",
+        lambda did, *a, **kw: did_web.DIDDocument.from_json(json.loads(json.dumps(document))),
+    )
+    # The issuer's post-quantum key is not pinned and requirePostQuantum is
+    # off: requireSuites alone asks for the post-quantum proof.
+    pol = policy(
+        {"issuers": [k.did]},
+        [allow_all()],
+        checks={"revocation": False},
+        credential={"requireSuites": ["eddsa-jcs-2022", "mldsa44-jcs-2024"]},
+    )
+    peer = "spiffe://example.org/agent/evil"
+    g = Guard(
+        pol,
+        replay_store=MemoryNonceTracker(),
+        spiffe=sp.SpiffeBindings(
+            [], accept_presented=True, key_resolver=lambda did: s.get_public_key_multikey()
+        ),
+    )
+    intent = {"action": "read", "target": TARGET, "resource": "r/1"}
+    d = g.check(
+        json.dumps(s.sign_hybrid(intent)),
+        Call("read", "r/1", peer_spiffe_id=peer, spiffe_binding=sp.issue_binding(s, peer)),
+    )
+    assert (d.allowed, d.reason) == (False, "untrusted issuer")
+
+
 def test_history_never_marks_a_proof_set_verified_on_its_ed25519_proof(tmp_path):
     from vouch.accountability.history import build_history
 

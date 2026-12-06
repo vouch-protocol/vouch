@@ -20,3 +20,12 @@ func verifyCredentialAnyDidKey(credential map[string]any, publicKey []byte, nowI
 	ok, passport, _, err := verifyCredentialCfg(credential, cfg)
 	return ok, passport, err
 }
+
+// namedRoots names roots as trusted roots, or names none at all when the
+// list is empty (an explicitly empty list trusts no starting point).
+func namedRoots(roots []string) VerifyOption {
+	if len(roots) == 0 {
+		return func(*verifyConfig) {}
+	}
+	return WithTrustedRoots(roots...)
+}

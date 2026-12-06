@@ -34,6 +34,14 @@ fn parse(s: &str) -> Result<Value, CoreError> {
     serde_json::from_str(s).map_err(|e| CoreError::Core(format!("json: {e}")))
 }
 
+/// A credential's JSON text, read strictly: a key named twice in one object
+/// is refused (readers disagree on which copy wins), so the verifier and
+/// whoever reads the credential after it see the same values.
+fn parse_credential(s: &str) -> Result<Value, CoreError> {
+    vouch_core::authority_state::parse_json_no_duplicates(s)
+        .map_err(|e| CoreError::Core(format!("json: {e}")))
+}
+
 // Records returned to the foreign side (match the UDL dictionaries).
 pub struct Ed25519KeyPair {
     pub seed: Vec<u8>,
@@ -97,7 +105,7 @@ fn verify_inner(
         ..Default::default()
     };
     let (r, reason) = credentials::verify_with_keys(
-        &parse(credential_json)?,
+        &parse_credential(credential_json)?,
         ed25519_public_key,
         mldsa44_public_key,
         now_iso,
@@ -167,7 +175,10 @@ pub fn build_proof(
 ) -> Result<String, CoreError> {
     let seed = zeroize::Zeroizing::new(seed);
     let opts = data_integrity::BuildProofOptions::new(verification_method, created);
-    Ok(data_integrity::build_proof(&parse(&credential_json)?, &seed, &opts)?.to_string())
+    Ok(
+        data_integrity::build_proof(&parse_credential(&credential_json)?, &seed, &opts)?
+            .to_string(),
+    )
 }
 
 pub fn sign(
@@ -178,12 +189,12 @@ pub fn sign(
 ) -> Result<String, CoreError> {
     let seed = zeroize::Zeroizing::new(seed);
     let opts = data_integrity::BuildProofOptions::new(verification_method, created);
-    Ok(data_integrity::sign(&parse(&credential_json)?, &seed, &opts)?.to_string())
+    Ok(data_integrity::sign(&parse_credential(&credential_json)?, &seed, &opts)?.to_string())
 }
 
 pub fn verify_proof(credential_json: String, public_key: Vec<u8>) -> Result<bool, CoreError> {
     Ok(data_integrity::verify_proof(
-        &parse(&credential_json)?,
+        &parse_credential(&credential_json)?,
         &public_key,
     )?)
 }
@@ -513,7 +524,7 @@ pub fn verify_credential_request(request_json: String) -> Result<String, CoreErr
 pub fn presented_chain_problem(credentials: Vec<String>) -> String {
     let parsed: Vec<Value> = credentials
         .iter()
-        .map(|c| serde_json::from_str(c).unwrap_or(Value::Null))
+        .map(|c| vouch_core::authority_state::parse_json_no_duplicates(c).unwrap_or(Value::Null))
         .collect();
     match vouch_core::grant_chain::presented_chain_problem(&parsed) {
         None => "null".into(),
@@ -565,7 +576,7 @@ pub(crate) fn fleet_verify(
     vouch_core::time::parse_protocol_time_ns(now_iso)?;
     let parsed: Vec<Value> = credentials
         .iter()
-        .map(|c| serde_json::from_str(c).unwrap_or(Value::Null))
+        .map(|c| vouch_core::authority_state::parse_json_no_duplicates(c).unwrap_or(Value::Null))
         .collect();
     Ok(vouch_core::fleet::verify_delegated_chain(
         &parsed,
@@ -635,7 +646,7 @@ pub fn verify_delegated_chain(
 pub fn fleet_revocation_candidates(credentials: Vec<String>) -> Vec<String> {
     let parsed: Vec<Value> = credentials
         .iter()
-        .map(|c| serde_json::from_str(c).unwrap_or(Value::Null))
+        .map(|c| vouch_core::authority_state::parse_json_no_duplicates(c).unwrap_or(Value::Null))
         .collect();
     vouch_core::fleet::revocation_candidates(&parsed)
 }
@@ -803,7 +814,7 @@ pub fn sign_dual(
     let mldsa_secret = zeroize::Zeroizing::new(mldsa_secret);
     let ml = pq::MlDsa44KeyPair::from_bytes(&mldsa_secret, &mldsa_public)?;
     Ok(hybrid::sign_dual(
-        &parse(&credential_json)?,
+        &parse_credential(&credential_json)?,
         &ed25519_seed,
         &ml,
         &ed25519_vm,
@@ -819,7 +830,7 @@ pub fn verify_dual(
     mldsa_public: Vec<u8>,
 ) -> Result<bool, CoreError> {
     Ok(hybrid::verify_dual(
-        &parse(&credential_json)?,
+        &parse_credential(&credential_json)?,
         &ed25519_public,
         &mldsa_public,
     )?)
@@ -871,7 +882,7 @@ pub fn verify_proof_set(
     slhdsa_public: Option<Vec<u8>>,
 ) -> Result<bool, CoreError> {
     Ok(hybrid::verify_set(
-        &parse(&credential_json)?,
+        &parse_credential(&credential_json)?,
         &ed25519_public,
         mldsa_public.as_deref(),
         slhdsa_public.as_deref(),
@@ -908,7 +919,7 @@ pub fn check_credential_status(
         .as_object()
         .ok_or_else(|| CoreError::Core("status lists must be a JSON object".into()))?;
     let r = status_list::check_credential_status(
-        &parse(&credential_json)?,
+        &parse_credential(&credential_json)?,
         lists,
         issuer_public_key.as_deref(),
         issuer_mldsa44_public_key.as_deref(),
@@ -2525,7 +2536,13 @@ pub fn evaluate_authority_freshness_json(request_json: String) -> Result<String,
 
 /// Build and sign an AuthorityState (see `vouch_sign_authority_state`).
 pub fn sign_authority_state(request_json: String) -> Result<String, CoreError> {
-    c_api::sign_authority_state_json(&parse(&request_json)?).map_err(CoreError::Core)
+    // The request carries the seed: the text and every parsed string are
+    // wiped once the state is signed.
+    let request_json = zeroize::Zeroizing::new(request_json);
+    let mut request = parse(&request_json)?;
+    let out = c_api::sign_authority_state_json(&request).map_err(CoreError::Core);
+    vouch_core::jcs::wipe_strings(&mut request);
+    out
 }
 
 /// Why a voucher's authority fields are not well formed, or None.

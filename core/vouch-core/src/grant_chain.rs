@@ -71,6 +71,44 @@ pub const REASON_MALFORMED: &str = "malformed_delegation";
 /// A chain that goes on past a replica grant: a replica cannot hand its
 /// authority on.
 pub const REASON_REPLICA_CHAIN_TOO_LONG: &str = "replica_chain_too_long";
+/// A delegation chain that names one principal twice (it delegates back to
+/// a DID already in the chain).
+pub const REASON_DELEGATION_CYCLE: &str = "delegation_cycle";
+
+/// The index of the first DID in `principals` that an earlier one already
+/// named, or None.
+fn first_repeat<'a>(principals: impl Iterator<Item = &'a str>) -> Option<usize> {
+    let mut seen: Vec<&str> = Vec::new();
+    for (i, p) in principals.enumerate() {
+        if seen.contains(&p) {
+            return Some(i);
+        }
+        seen.push(p);
+    }
+    None
+}
+
+/// True when an embedded delegation chain revisits a principal: the root
+/// issuer and every link's subject must all be different DIDs. Links whose
+/// issuer or subject is not text are left to the shape checks.
+pub fn chain_revisits_principal(chain: &[Value]) -> bool {
+    crate::nesting::deep_guard!(true; chain);
+    let Some(root) = chain
+        .first()
+        .and_then(|l| l.get("issuer"))
+        .and_then(Value::as_str)
+    else {
+        return false;
+    };
+    first_repeat(
+        core::iter::once(root).chain(
+            chain
+                .iter()
+                .filter_map(|l| l.get("subject").and_then(Value::as_str)),
+        ),
+    )
+    .is_some()
+}
 /// The intent field that marks a replica grant.
 pub const REPLICA_OF: &str = "replicaOf";
 
@@ -356,6 +394,31 @@ pub fn presented_chain_problem(credentials: &[Value]) -> Option<(usize, &'static
         if !bound {
             return Some((i, REASON_PARENT_MISMATCH));
         }
+    }
+    // A replica grant cannot hand its authority on: it may only be followed
+    // by the replica's own action, never by another grant.
+    let n = credentials.len();
+    for i in 0..n.saturating_sub(1) {
+        if is_replica_grant(&credentials[i]) {
+            let next_is_grant = subject_of(&credentials[i + 1])
+                .and_then(|s| s.get("intent"))
+                .is_some_and(is_grant_intent);
+            if i + 2 < n || next_is_grant {
+                return Some((i, REASON_REPLICA_CHAIN_TOO_LONG));
+            }
+        }
+    }
+    // Every credential in the chain has a different issuer: a chain that
+    // comes back to a principal already in it is refused.
+    let mut seen: Vec<&str> = Vec::new();
+    for (i, cred) in credentials.iter().enumerate() {
+        let Some(did) = crate::decision::issuer_did(cred) else {
+            continue;
+        };
+        if seen.contains(&did) {
+            return Some((i, REASON_DELEGATION_CYCLE));
+        }
+        seen.push(did);
     }
     None
 }

@@ -79,10 +79,20 @@ function sign(cred: Obj, key: Key, proofOver: Obj = {}): Obj {
 }
 
 /** root -> leaf, with the grant signed by `root` and the leaf by `leaf`. */
+/**
+ * The parentProofValue a delegation link carries: the first 64 characters of
+ * its grant's proofValue (in a proof set, the eddsa-jcs-2022 member's).
+ */
+function boundTo(grant: Obj): string {
+  const proofs = Array.isArray(grant.proof) ? (grant.proof as Obj[]) : [grant.proof as Obj];
+  const member = proofs.find((p) => p && typeof p === 'object' && p.cryptosuite === 'eddsa-jcs-2022') ?? proofs[0];
+  return String(member?.proofValue ?? '').slice(0, 64);
+}
+
 function chain(root: Key, leaf: Key, grant?: Obj, linkOver: Obj = {}): Obj {
   const g =
     grant ?? sign(unsigned(root.didKey, {}, {}, { resource: 'https://mail.example.com', delegatee: leaf.didKey }), root);
-  const link = { issuer: root.didKey, subject: leaf.didKey, intent: {}, parentCredential: g, ...linkOver };
+  const link = { issuer: root.didKey, subject: leaf.didKey, intent: {}, parentProofValue: boundTo(g), parentCredential: g, ...linkOver };
   return sign(unsigned(leaf.didKey, {}, { delegationChain: [link] }), leaf);
 }
 

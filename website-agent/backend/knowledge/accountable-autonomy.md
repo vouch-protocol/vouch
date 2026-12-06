@@ -281,6 +281,13 @@ reason = verify_intent_freshness(cred, TIER_HIGH, last_pulse,
 This checks the escrow receipt. `vouch.profiles.reasoning.check_reasoned_action`
 checks the agent's own proof.
 
+A guard makes the same check on a tier where the policy file sets
+`freshness.tiers.<tier>.intentSealMaxAge`. No tier asks for a seal unless the
+policy sets one. Give the guard the escrow's public key (`escrow_key` in Python,
+`escrowKey` in TypeScript, `WithGuardEscrowKey` in Go), and optionally the time of
+the last heartbeat. A call without a fresh, witnessed seal is refused with
+`intent not fresh`.
+
 Routine, low-consequence actions aren't affected. The recheck reuses
 `eddsa-jcs-2022` signing and works with the Reasoned Action Proofs and the
 Heartbeat Protocol. It adds no new cryptography.

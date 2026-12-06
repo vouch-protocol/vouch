@@ -36,6 +36,7 @@ const (
 	GuardReasonGrantStatusUnavailable = "grant status unavailable"
 	GuardReasonNoSession              = "no live session"
 	GuardReasonLowTrust               = "trust below threshold"
+	GuardReasonIntentNotFresh         = "intent not fresh"
 
 	GuardDetailNotJSON          = "not valid JSON"
 	GuardDetailTooDeep          = "nested too deeply"
@@ -83,12 +84,17 @@ type GuardTier struct {
 	RequireSession bool
 	TrustThreshold float64
 	// StatusMaxAge is the oldest status list (by its validFrom) the tier
-	// accepts, in seconds; 0 means the tier's default (routine 30 days,
-	// sensitive 1 day, critical 1 hour, as in every SDK).
-	StatusMaxAge int64
-	// IntentSealMaxAge is the tier's intentSealMaxAge in seconds (0: not
-	// set). Carried for parity; the Go guard does not check intent seals.
-	IntentSealMaxAge int64
+	// accepts, in seconds; nil means the tier's default (routine 30 days,
+	// sensitive 1 day, critical 1 hour, as in every SDK). Seconds(0) is
+	// exactly zero.
+	StatusMaxAge *int64
+	// IntentSealMaxAge is the tier's intentSealMaxAge in seconds, or nil
+	// when the tier asks for no intent seal. When set, every call on the
+	// tier must carry a justification (credentialSubject.justification)
+	// whose escrow receipt verifies under the guard's escrow key
+	// (WithGuardEscrowKey) and is at most this old (Section 11.9); a call
+	// without one is refused.
+	IntentSealMaxAge *int64
 	// Authority is the tier's written authority-state settings, nil when
 	// none are written. The Go guard has no authority source, so NewGuard
 	// refuses a tier that turns one of them on, as Python and TypeScript do
@@ -110,6 +116,20 @@ var guardTierDefaultStatusMaxAge = map[string]int64{
 	"critical":  3600,
 }
 
+// Seconds returns a pointer to n, for the guard settings where nil means
+// "the default" and 0 means exactly zero.
+func Seconds(n int64) *int64 {
+	return &n
+}
+
+// guardTierDefaultTrustThreshold is each tier's trustThreshold for a tier
+// the policy does not list (the shared defaults).
+var guardTierDefaultTrustThreshold = map[string]float64{
+	"routine":   0.5,
+	"sensitive": 0.75,
+	"critical":  0.9,
+}
+
 // tierSettings is the settings of a tier by name. An unknown name is the
 // strictest tier, critical, as in every SDK: a rule or a call naming a tier
 // this policy does not know never gets looser settings.
@@ -119,17 +139,30 @@ func (p GuardPolicy) tierSettings(name string) (GuardTier, string) {
 	}
 	settings, ok := p.Tiers[name]
 	if !ok {
-		settings = GuardTier{TrustThreshold: 0.5}
-		if name == "critical" {
-			settings.TrustThreshold = 0.9
-		} else if name == "sensitive" {
-			settings.TrustThreshold = 0.75
-		}
+		settings = GuardTier{TrustThreshold: guardTierDefaultTrustThreshold[name]}
 	}
-	if settings.StatusMaxAge == 0 {
-		settings.StatusMaxAge = guardTierDefaultStatusMaxAge[name]
+	if settings.StatusMaxAge == nil {
+		settings.StatusMaxAge = Seconds(guardTierDefaultStatusMaxAge[name])
 	}
 	return settings, name
+}
+
+// postQuantumRequired reports whether the policy requires a post-quantum
+// proof of issuer: requirePostQuantum, a pinned post-quantum key, or a
+// requireSuites entry other than eddsa-jcs-2022.
+func (p GuardPolicy) postQuantumRequired(issuer string) bool {
+	if p.RequirePostQuantum {
+		return true
+	}
+	if pin := p.Keys[issuer]; pin.MLDSA44 != "" || pin.SLHDSA128 != "" {
+		return true
+	}
+	for _, suite := range p.RequireSuites {
+		if suite != "eddsa-jcs-2022" {
+			return true
+		}
+	}
+	return false
 }
 
 // GuardPolicy is what a Guard decides by. A loaded policy file gives one
@@ -143,9 +176,9 @@ type GuardPolicy struct {
 	AllowAnyIssuer          bool
 	ChainRequired           bool
 	Revocation              bool
-	MaxLifetime             int64 // seconds, for a call (default 3600)
-	MaxPresentationLifetime int64 // seconds, for a presentation (Consume false)
-	ClockSkew               int64 // seconds (default 30)
+	MaxLifetime             int64  // seconds, for a call (default 3600)
+	MaxPresentationLifetime int64  // seconds, for a presentation (Consume false)
+	ClockSkew               *int64 // seconds; nil is the 30 second default, Seconds(0) is exactly zero
 	RequirePostQuantum      bool
 	RequireSuites           []string // credential.requireSuites
 	MaxBytes                int64    // default 256 KiB
@@ -215,8 +248,10 @@ func WithGuardClock(now func() time.Time) GuardOption {
 	return func(g *Guard) { g.now = now }
 }
 
-// WithGuardKeyResolver resolves the key of a DID that is neither pinned nor
-// a did:key (for example a did:web the host resolves itself).
+// WithGuardKeyResolver resolves the key of a DID that is not pinned (for
+// example a did:web the host resolves itself). It is asked only after the
+// credential's delegation chain, if any, has verified. Return nil, nil for a
+// DID it does not know; an error refuses the DID (see KeyResolver).
 func WithGuardKeyResolver(resolver KeyResolver) GuardOption {
 	return func(g *Guard) { g.resolver = resolver }
 }
@@ -226,6 +261,22 @@ func WithGuardKeyResolver(resolver KeyResolver) GuardOption {
 // refused under checks.revocation (fail closed).
 func WithGuardStatusFetcher(fetch StatusListFetcher) GuardOption {
 	return func(g *Guard) { g.status = fetch }
+}
+
+// WithGuardEscrowKey is the escrow's Ed25519 key, which a tier's
+// intentSealMaxAge checks intent seals with: the seal time is the escrow
+// receipt's depositedAt, and the receipt must verify under this key. Without
+// it, every call on a tier that sets intentSealMaxAge is refused.
+func WithGuardEscrowKey(key ed25519.PublicKey) GuardOption {
+	return func(g *Guard) { g.escrowKey = append(ed25519.PublicKey(nil), key...) }
+}
+
+// WithGuardLastPulse tells the guard when the caller's last heartbeat pulse
+// boundary was (a protocol time), so a seal made before it is refused as
+// stale (Section 11.9). It returns "" when the host does not know. Without
+// it, a seal is checked against the tier's intentSealMaxAge alone.
+func WithGuardLastPulse(lastPulse func(issuer string) string) GuardOption {
+	return func(g *Guard) { g.lastPulse = lastPulse }
 }
 
 // WithGuardPeerCheck adds a check on the caller after verification (for
@@ -245,6 +296,7 @@ func WithGuardLog(logf func(line string, decision GuardDecision)) GuardOption {
 // TypeScript guards. The verification itself runs in the Rust core.
 type Guard struct {
 	policy   GuardPolicy
+	skew     int64
 	store    ReplayStore
 	now      func() time.Time
 	resolver KeyResolver
@@ -252,6 +304,9 @@ type Guard struct {
 	logf     func(string, GuardDecision)
 	logSet   bool
 	peer     PeerCheck
+
+	escrowKey ed25519.PublicKey
+	lastPulse func(issuer string) string
 }
 
 // ErrGuardPolicy is a policy a guard cannot protect anything with.
@@ -280,10 +335,11 @@ func NewGuard(p GuardPolicy, opts ...GuardOption) (*Guard, error) {
 	if p.MaxPresentationLifetime == 0 {
 		p.MaxPresentationLifetime = 30 * 86400
 	}
-	if p.ClockSkew == 0 {
-		p.ClockSkew = 30
+	skew := int64(30)
+	if p.ClockSkew != nil {
+		skew = *p.ClockSkew
 	}
-	if err := timefmt.CheckSkew(p.ClockSkew); err != nil {
+	if err := timefmt.CheckSkew(skew); err != nil {
 		return nil, fmt.Errorf("%w: %v", ErrGuardPolicy, err)
 	}
 	if p.MaxBytes == 0 {
@@ -301,9 +357,13 @@ func NewGuard(p GuardPolicy, opts ...GuardOption) (*Guard, error) {
 			return nil, fmt.Errorf("%w: freshness tier %q checks authority state but this component has no authority source", ErrGuardPolicy, name)
 		}
 	}
-	// A pinned post-quantum key that does not decode would be no key at all,
-	// and its proof would never be required: refuse the policy instead.
+	// A pinned key that does not decode would be no key at all (and a
+	// pinned post-quantum key's proof would never be required): refuse the
+	// policy instead.
 	for did, key := range p.Keys {
+		if alg, raw, err := MultikeyDecode(key.Ed25519); err != nil || alg != "Ed25519" || len(raw) != ed25519.PublicKeySize {
+			return nil, fmt.Errorf("%w: the pinned ed25519 key of %s is not an Ed25519 Multikey", ErrGuardPolicy, did)
+		}
 		if key.MLDSA44 != "" {
 			alg, raw, err := MultikeyDecode(key.MLDSA44)
 			var pk mldsa44.PublicKey
@@ -326,7 +386,7 @@ func NewGuard(p GuardPolicy, opts ...GuardOption) (*Guard, error) {
 			return nil, fmt.Errorf("%w: freshness tier %q requires a session but heartbeat.trustedValidators is empty", ErrGuardPolicy, name)
 		}
 	}
-	g := &Guard{policy: p, now: time.Now}
+	g := &Guard{policy: p, skew: skew, now: time.Now}
 	for _, opt := range opts {
 		opt(g)
 	}
@@ -440,15 +500,19 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 	if reason, note := g.sessionRefusal(tier, call, passport.Issuer); reason != "" {
 		return GuardDecision{Reason: reason, Note: note, Issuer: shown, Passport: passport}
 	}
+	if note := g.sealRefusal(tier, credential, passport.Issuer); note != "" {
+		return GuardDecision{Reason: GuardReasonIntentNotFresh, Note: note, Issuer: shown, Passport: passport}
+	}
 	if g.peer != nil {
 		// The caller's workload must be the one the verified issuer bound
 		// itself to (spiffe.Bindings).
 		// A binding carries the Ed25519 proof alone: for an issuer whose
 		// credentials must carry a post-quantum proof (pinned post-quantum
-		// key, or requirePostQuantum), only a configured binding counts, never
-		// one that came with the call.
+		// key, requirePostQuantum, or a required suite other than
+		// eddsa-jcs-2022), only a configured binding counts, never one that
+		// came with the call.
 		presented := call.SpiffeBinding
-		if pin := p.Keys[passport.Issuer]; p.RequirePostQuantum || pin.MLDSA44 != "" || pin.SLHDSA128 != "" {
+		if p.postQuantumRequired(passport.Issuer) {
 			presented = nil
 		}
 		if detail := g.peer.Refusal(passport.Issuer, call.PeerSpiffeID, presented, g.now().UTC()); detail != "" {
@@ -458,7 +522,7 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 
 	// 9. Mark it used, last.
 	if !call.Presentation {
-		if refusal := rememberOnce(passport, g.store, p.ClockSkew, g.now().UTC()); refusal != "" {
+		if refusal := rememberOnce(passport, g.store, g.skew, g.now().UTC()); refusal != "" {
 			switch refusal {
 			case ErrCredentialAlreadyUsed.Error():
 				return GuardDecision{Reason: GuardReasonAlreadyUsed, Issuer: shown, Passport: passport}
@@ -609,7 +673,7 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 		// The core decides on the text as received, not on Go's reading of it.
 		WithCredentialText(text),
 		WithNow(formatProtocolTime(g.now())),
-		WithClockSkew(p.ClockSkew),
+		WithClockSkew(g.skew),
 		WithoutReplayStore(),
 		// The guard decides issuer trust itself (step 2).
 		WithoutPinnedDidKey(),
@@ -623,15 +687,17 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 			if g.resolver != nil {
 				return g.resolver(did)
 			}
-			return nil, errors.New("no key for this DID")
+			// Not known here: a did:key uses its own key, anything else
+			// has no key and is refused.
+			return nil, nil
 		}),
 	}
+	// The claimed issuer's key comes from a pin, or through the key resolver
+	// above, which VerifyWithReason asks only after the delegation chain has
+	// verified from its trusted root down: a DID no trusted party named is
+	// never looked up.
 	if key, named := g.pinnedKey(claimed); named && key != nil {
 		opts = append(opts, WithPublicKey(key))
-	} else if !named && !strings.HasPrefix(claimed, "did:key:") && g.resolver != nil {
-		if key, err := g.resolver(claimed); err == nil && key != nil {
-			opts = append(opts, WithPublicKey(key))
-		}
 	}
 	if roots := g.chainRoots(); len(roots) > 0 {
 		opts = append(opts, WithTrustedRoots(roots...))
@@ -661,7 +727,7 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 		// A status list older than the tier's statusMaxAge (by its
 		// validFrom) is not used, as in every SDK.
 		settings, _ := p.tierSettings(tier)
-		maxAge := time.Duration(settings.StatusMaxAge) * time.Second
+		maxAge := time.Duration(*settings.StatusMaxAge) * time.Second
 		base := fetch
 		fetch = func(url string) (map[string]any, error) {
 			list, err := base(url)
@@ -767,7 +833,7 @@ func (g *Guard) sessionRefusal(tier string, call GuardCall, issuer string) (stri
 		"validators":       validators,
 		"quorum":           p.Quorum,
 		"now":              formatProtocolTime(g.now()),
-		"clockSkewSeconds": p.ClockSkew,
+		"clockSkewSeconds": g.skew,
 	}
 	answer, err := core.GuardSessionRefusal(request)
 	if err != nil {
@@ -786,6 +852,39 @@ func (g *Guard) sessionRefusal(tier string, call GuardCall, issuer string) (stri
 		return "", ""
 	}
 	return out.Refusal.Reason, out.Refusal.Note
+}
+
+// guardSealTier is the consequence tier number a freshness tier's seal
+// check reports (Section 11.9: high is 3, critical is 4).
+var guardSealTier = map[string]int{"routine": TierRoutine, "sensitive": TierHigh, "critical": TierCritical}
+
+// noPulseKnown stands for "no pulse boundary known": every seal is after it,
+// so only the receipt and the tier's intentSealMaxAge decide.
+const noPulseKnown = "1970-01-01T00:00:00Z"
+
+// sealRefusal is step 8's intent seal part: when the tier sets
+// intentSealMaxAge, the verified credential must carry an escrow receipt
+// that verifies under the guard's escrow key and is fresh enough (the Rust
+// core's intent recheck). It returns "" when the call may go on, else the
+// core's reason, for the log.
+func (g *Guard) sealRefusal(tier string, credential map[string]any, issuer string) string {
+	settings, name := g.policy.tierSettings(tier)
+	if settings.IntentSealMaxAge == nil {
+		return ""
+	}
+	pulse := ""
+	if g.lastPulse != nil {
+		pulse = g.lastPulse(issuer)
+	}
+	if pulse == "" {
+		pulse = noPulseKnown
+	}
+	req := FreshnessRequirement{RequireFreshSeal: true, MaxAgeSeconds: *settings.IntentSealMaxAge}
+	reason, err := VerifyIntentFreshness(credential, guardSealTier[name], pulse, req, g.escrowKey, formatProtocolTime(g.now()), g.skew)
+	if err != nil {
+		return "intent_recheck_error"
+	}
+	return reason
 }
 
 func (g *Guard) log(decision GuardDecision, call GuardCall) {

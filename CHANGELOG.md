@@ -5,6 +5,34 @@ All notable changes to Vouch Protocol will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- Key material passed through the C ABI, UniFFI and the Python extension (key generation, SLH-DSA public keys, authority-state signing and threshold signing shares) is wiped after use.
+
+### Security-relevant behaviour
+
+- The Python and TypeScript guards read `network.fetchHosts` exactly. A subdomain of a listed host, or the same host on another port, is outside the list, and a status list is fetched only from a listed host and port.
+- A SPIFFE binding that comes with a call does not count when `credential.requireSuites` names a post-quantum suite, in the Python and TypeScript guards, the same as when the policy sets `requirePostQuantum` or pins a post-quantum key.
+- On a tier whose policy sets `intentSealMaxAge`, the Python and TypeScript guards refuse a call unless its credential carries an escrow receipt for its intent that verifies under the guard's escrow key (`escrow_key` in Python, `escrowKey` in TypeScript) and was made no longer ago than the tier allows, and after the last heartbeat when the guard is told it (`last_pulse`, `lastPulse`). The reason is `intent not fresh`. A guard with no escrow key refuses every call on such a tier.
+- No tier asks for an intent seal unless the policy file sets `intentSealMaxAge` for it. The Python and TypeScript policy loaders no longer fill in 300 seconds for `sensitive` and 60 seconds for `critical`.
+- `check_agent_card(..., single_use=True)` marks the card's credential used only after every card check passed, so a refused card leaves its credential unused.
+- The sidecar launchers (`vouch sidecar` and `vouch-sidecar-ts`) never follow an https download to plain http, not even to this machine, and refuse a version or a pinned hash with anything after it.
+- The sidecar launchers never use a download cache (`~/.vouch` or `~/.vouch/bin`) or a cached binary that is a symbolic link or that other users can change. A cached binary of a version with no pinned hash is hashed again before every run, against the hash recorded when it was downloaded, and one with no record is never run.
+- The TypeScript SDK refuses `undefined` inside a list when it signs or verifies, where it wrote `null` before.
+- A credential must carry everything the specification marks as required: the Vouch Protocol context in `@context`, a DID in `credentialSubject.id`, `intent.action`, `intent.target` (a grant may leave the target out) and `proof.created`. Every signer Vouch Protocol ships already writes them.
+- A delegation link must carry `parentProofValue`; a link without it is refused as `malformed_delegation`. A chain that comes back to a signer it already passed through is refused as `delegation_cycle`.
+- A presented fleet chain that continues past a replica grant is refused as `replica_chain_too_long`.
+- Policy limits and spend caps compare numbers exactly, whole numbers past 2^53 included, and a negative spend amount is refused.
+- `requireSuites` applies to the credential itself as well as to every grant, and a status list must carry exactly the suites the verifier requires, SLH-DSA included. A grant issuer's status list must carry the post-quantum proofs that issuer's known keys call for, keys published in its DID document included.
+- An explicitly empty list of trusted roots (`trusted_roots=[]`, `trustedRoots: []`, `WithTrustedRoots()` in Go) trusts no starting point, so an unchained credential is refused.
+- A session-voucher quorum larger than the number of named validators is refused, and a voucher proof whose `expires` has passed, or whose times do not read, is refused.
+- An agent identity credential whose subject is its own issuer is refused, and the builders will not make one.
+- Credential text with a repeated JSON key is refused when it is verified. The authority freshness check refuses a policy flag that is not true or false.
+- The Go guard and verifier: a key resolver that fails refuses the DID, a pinned Ed25519 key that does not decode stops the guard from starting, the issuer's key is looked up only after its chain verified, the default trust thresholds are 0.5, 0.75 and 0.9 for the three tiers, and a `clockSkew` or `statusMaxAge` of zero stays zero. The Go guard enforces `intentSealMaxAge` the same way as the Python and TypeScript guards.
+- The Go sidecar remembers a first-use approval separately for credentials and for grants, and always asks before it signs content.
+
 ## [4.3.0] - 2026-12-06
 
 ### Changed
@@ -1503,7 +1531,7 @@ and MultiEdit operations automatically, plus the `who_wrote_this` runnable
 example. The attribution engine itself shipped earlier; this release adds the
 Claude Code integration and the example on top of it.
 
-## [4.1.0] - 2026-12-05
+## Notes recorded after 1.6.3 (shipped in the 2.x releases)
 
 ### Added
 

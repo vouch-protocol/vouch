@@ -580,6 +580,8 @@ Required. It ties the credential to one action on one resource:
 
 The signer refuses an intent that's missing any of the three ("intent.target is REQUIRED ...").
 
+The verifier refuses a credential that leaves out anything the specification marks as required: the Vouch Protocol context in `@context`, a DID in `credentialSubject.id`, `intent.action`, `intent.target` (a grant may leave the target out) and `proof.created`. Every signer Vouch Protocol ships writes them all.
+
 The verifier refuses a credential whose `resource` is missing or empty ("intent.resource is missing or is not a non-empty string"). With `expected_resource=` it also checks that the resource is the one you expect.
 
 You can add more intent fields beyond these three (for example `reasoning`, `idempotency_key`). They pass through verification.
@@ -1166,7 +1168,8 @@ A caller can set its own budget too, such as `max_depth=`.
 
 - **`delegation_link_tampered`**: a link's `parentProofValue` doesn't match its signed grant. Usually the chain was put back together out of order.
 - **`delegation_parent_mismatch`**: a grant isn't bound to the grant before it. Either its `parentGrantDigest` doesn't match, or the first grant isn't a root grant, or an older nested grant embeds a chain that differs from the links before it. Hand the delegatee the grant chain that was built with the grant.
-- **`malformed_delegation`**: a binding field has the wrong type. That's a `parentGrantDigest` that isn't a string, a `delegationChain` that isn't a list, a digest together with a non-empty `delegationChain`, or a grant that can't be put in JCS form.
+- **`delegation_cycle`**: the chain comes back to a signer it already passed through (A to B and back to A). Each signer may appear in a chain once.
+- **`malformed_delegation`**: a link has no `parentProofValue`, or a binding field has the wrong type. That's a `parentGrantDigest` that isn't a string, a `delegationChain` that isn't a list, a digest together with a non-empty `delegationChain`, or a grant that can't be put in JCS form.
 - **`scope_exceeds_parent:<dimension>`**: a child link tried to go beyond its parent on action, target, resource, time, rate, or policy.
 - **`delegation_subject_mismatch`**: the grant names a different delegate than the link's subject. Issue grants with `to=<delegate DID>`.
 - **`verifier_budget_exceeded`**: the chain is larger than 1 MiB, or passes a budget the caller set.
@@ -2234,7 +2237,9 @@ when the sidecar saved one.
 
 The browser extension talks to the same sidecar. It sends its origin, which must
 be listed in `network.allowedOrigins`. When `signing.consent` is `first-use` or
-`always`, the sidecar asks the person at the machine before it signs.
+`always`, the sidecar asks the person at the machine before it signs. A first-use
+approval covers one kind of request (credentials or grants), and signing page
+content always asks.
 
 ### How long a credential lasts
 
@@ -4537,7 +4542,7 @@ Each of these checks something specific. For each one, here's whom you trust and
 - **The signing sidecar and the browser extension**.
   - The one Go sidecar (port 8877) is what the browser extension and the SDK clients talk to.
   - A browser origin must be listed in the policy's `network.allowedOrigins` (which accepts `chrome-extension://...` and `moz-extension://...` origins besides http and https). Then every call carries a token.
-  - With `signing.consent` set to `first-use` or `always`, the sidecar asks the person at the machine before it signs. `POST /sign/content` signs text for the extension.
+  - With `signing.consent` set to `first-use` or `always`, the sidecar asks the person at the machine before it signs. A first-use approval covers one kind of request (credentials or grants). `POST /sign/content` signs text for the extension and asks every time.
 - **The browser extension**.
   - A signer you haven't trusted shows as "Not verified", with a "Trust this key" button.
   - Trusting a key takes an explicit click and a confirmation.
@@ -6521,6 +6526,13 @@ reason = verify_intent_freshness(cred, TIER_HIGH, last_pulse,
 
 This checks the escrow receipt. `vouch.profiles.reasoning.check_reasoned_action`
 checks the agent's own proof.
+
+A guard makes the same check on a tier where the policy file sets
+`freshness.tiers.<tier>.intentSealMaxAge`. No tier asks for a seal unless the
+policy sets one. Give the guard the escrow's public key (`escrow_key` in Python,
+`escrowKey` in TypeScript, `WithGuardEscrowKey` in Go), and optionally the time of
+the last heartbeat. A call without a fresh, witnessed seal is refused with
+`intent not fresh`.
 
 Routine, low-consequence actions aren't affected. The recheck reuses
 `eddsa-jcs-2022` signing and works with the Reasoned Action Proofs and the
@@ -11404,7 +11416,7 @@ For browser callers:
 
 - With `network.allowedOrigins` set, a request with any other `Origin` header is a 403 before anything runs.
 - Every browser request needs the token. The sidecar makes one in `~/.vouch/sidecar-token` when none is set.
-- With `signing.consent` on, the sidecar asks the person before it signs content for a page. `first-use` asks once per caller, and `always` asks every time.
+- With `signing.consent` on, the sidecar asks the person before it signs content for a page. `first-use` asks once per caller for credentials and once for grants, and `always` asks every time. Signing page content (`POST /sign/content`) always asks.
 
 ### Calling from Python
 
@@ -11755,7 +11767,7 @@ A "valid" answer means all of these held:
 - `intent.resource` is a non-empty string.
 - The validity window holds (clock skew 0 to 120 seconds, 30 by default).
 - `credentialStatus` was checked, unless you pass `check_status=False`.
-- A delegation chain starts at one of the trusted roots (`trusted_roots=`, or the `trust.roots` of a policy you pass as `policy=`). A library verifier reads only what it's given. `vouch trust` writes `trust.roots` in `$VOUCH_DIR/policy.json`, which only the command-line tools read.
+- A delegation chain starts at one of the trusted roots (`trusted_roots=`, or the `trust.roots` of a policy you pass as `policy=`). An empty list (`trusted_roots=[]`) trusts no starting point. A library verifier reads only what it's given. `vouch trust` writes `trust.roots` in `$VOUCH_DIR/policy.json`, which only the command-line tools read.
 - The credential hadn't been accepted before. Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can never be used twice.
   - If you run more than one server, give them one shared store: `replay_store=RedisNonceTracker(redis.Redis.from_url("redis://cache:6379"))`.
   - Turn it off for one check with `replay_store=False`.

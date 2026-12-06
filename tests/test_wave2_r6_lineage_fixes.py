@@ -610,6 +610,39 @@ def test_the_replica_vector_matches():
             check_grant_chain(case["grants"], case["intent"])
 
 
+# A fleet chain presented one by one must stop at a replica grant too.
+def test_a_fleet_chain_past_a_replica_grant_is_refused():
+    import importlib
+
+    gc = importlib.import_module("vouch.delegation.grants")
+    from vouch.crypto import data_integrity
+    from vouch.delegation.replica import issue_replica_identity
+
+    parent = did_key_signer()
+    replica, grant = issue_replica_identity(
+        parent, action="read", target="inbox", resource="https://mail.example/inbox"
+    )
+    third = did_key_signer()
+
+    def bound(signer, intent, parent_grant):
+        body = {k: v for k, v in signer.sign(intent=intent).items() if k != "proof"}
+        body["credentialSubject"]["parentGrantDigest"] = gc.grant_digest(parent_grant)
+        body["proof"] = data_integrity.build_proof(
+            body, signer._raw_priv, signer.verification_method_id()
+        )
+        return body
+
+    resource = "https://mail.example/inbox"
+    sub = bound(
+        replica,
+        {"action": "read", "target": "inbox", "resource": resource, "delegatee": third.did},
+        grant,
+    )
+    leaf = bound(third, {"action": "read", "target": "inbox", "resource": resource}, sub)
+    problem = gc.presented_chain_problem([grant, sub, leaf])
+    assert problem is not None and problem[1] == "replica_chain_too_long"
+
+
 def test_a_chain_past_a_replica_grant_fails_plain_verification():
     import importlib
 

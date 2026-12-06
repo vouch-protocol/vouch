@@ -534,9 +534,13 @@ func bindingFields(b map[string]any) (did, spiffeID string, from, until time.Tim
 func bindingKey(did string, opts VerifyOptions) (ed25519.PublicKey, string) {
 	key := opts.PublicKey
 	if key == nil && opts.KeyResolver != nil {
-		if found, err := opts.KeyResolver(did); err == nil {
-			key = found
+		found, err := opts.KeyResolver(did)
+		if err != nil {
+			// A lookup that failed refuses: a did:key's own key is never
+			// used in its place.
+			return nil, ReasonBindingKey
 		}
+		key = found
 	}
 	if key != nil {
 		if len(key) != ed25519.PublicKeySize {

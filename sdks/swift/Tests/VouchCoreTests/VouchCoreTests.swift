@@ -4,7 +4,7 @@ import XCTest
 
 final class VouchCoreTests: XCTestCase {
     private let sampleCredential = """
-        {"@context":["https://www.w3.org/ns/credentials/v2"],\
+        {"@context":["https://www.w3.org/ns/credentials/v2","https://vouch-protocol.com/contexts/v1"],\
         "type":["VerifiableCredential","VouchCredential"],\
         "issuer":"did:web:agent.example.com",\
         "validFrom":"2026-04-26T10:00:00Z","validUntil":"2026-04-26T10:05:00Z",\
@@ -230,7 +230,7 @@ final class VouchCoreTests: XCTestCase {
     func testTrustedRootsAndChainReason() throws {
         let kp = try Vouch.generateEd25519()
         let chained = """
-            {"@context":["https://www.w3.org/ns/credentials/v2"],\
+            {"@context":["https://www.w3.org/ns/credentials/v2","https://vouch-protocol.com/contexts/v1"],\
             "type":["VerifiableCredential","VouchCredential"],\
             "issuer":"did:web:agent.example.com",\
             "validFrom":"2026-04-26T10:00:00Z","validUntil":"2026-04-26T10:05:00Z",\

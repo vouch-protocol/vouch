@@ -67,6 +67,10 @@
     "meaning": "The authority behind the credential is not fresh enough for the tier: an old authority epoch, or no live co-signature.",
     "fix": "Refresh the authority state, or check freshness.tiers.<tier>.authority for what the tier needs."
   },
+  "intent not fresh": {
+    "meaning": "The tier sets intentSealMaxAge, and the credential carries no escrow receipt for its intent, a receipt the guard's escrow key does not verify, or a seal older than the tier allows or made before the last heartbeat.",
+    "fix": "Re-seal the intent with the escrow right before the call (reseal_intent) and send its justification with the call credential, and give the guard the escrow's key."
+  },
   "unknown did": {
     "meaning": "The policy has no rules block for this issuer and no \"*\" block.",
     "fix": "Add a rules block for the issuer's DID (or a \"*\" block) that allows the call."
@@ -471,13 +475,9 @@
     "meaning": "The status list's signature does not match its content and the issuer's key.",
     "fix": "Publish the status list unchanged, signed with the issuer's current key."
   },
-  "status list proof set is not one Ed25519 and one ML-DSA-44 proof": {
-    "meaning": "A post-quantum status list must carry exactly one proof of each kind.",
-    "fix": "Sign the status list with both proofs, as the SDK does."
-  },
-  "no key to check the status list signature with": {
-    "meaning": "No key was found for the status list's issuer.",
-    "fix": "Make the issuer's key available to the verifier."
+  "status list proof set is not one Ed25519 proof and its post-quantum proofs": {
+    "meaning": "A status list's proof set must hold one Ed25519 proof and at most one proof of each post-quantum kind.",
+    "fix": "Sign the status list with the issuer's keys as one proof set, as the SDK does."
   },
   "status list is not a JSON object": {
     "meaning": "What was fetched is not a status list credential.",
@@ -770,5 +770,17 @@
   "field_missing": {
     "meaning": "A limit applies to a field the action left out, for example no speed_mps under a speed cap.",
     "fix": "Send every field a limit applies to: force_n, speed_mps, near_humans and zone when the scope or a grant caps them."
+  },
+  "the credential's @context does not include the Vouch Protocol context": {
+    "meaning": "The credential's @context lacks the Vouch Protocol context URL, which every Vouch Protocol credential carries.",
+    "fix": "Issue the credential with an SDK, which writes both the VC 2.0 and the Vouch Protocol contexts."
+  },
+  "a proof has no created time": {
+    "meaning": "A proof on the credential has no created time, which every proof of a Vouch Protocol credential carries.",
+    "fix": "Sign the credential with an SDK, which writes created on every proof."
+  },
+  "delegation_cycle": {
+    "meaning": "The delegation chain names the same DID twice: it delegates back to someone already in the chain.",
+    "fix": "Issue a chain in which every delegate is a different DID, each grant going to a new principal."
   }
 }

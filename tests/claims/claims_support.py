@@ -135,6 +135,30 @@ def _malleable(cred: Dict[str, Any]) -> Dict[str, Any]:
 _GOOD: Dict[str, Any] = {}
 
 
+def _signed_without_created(cred: Dict[str, Any]) -> Dict[str, Any]:
+    """``cred`` signed again with an eddsa-jcs-2022 proof that has no
+    ``created``: the signature is good, so only the missing member can refuse
+    it."""
+    import hashlib
+
+    from vouch.crypto import jcs
+
+    unsigned = {k: v for k, v in cred.items() if k != "proof"}
+    config = {
+        "@context": unsigned["@context"],
+        "type": "DataIntegrityProof",
+        "cryptosuite": "eddsa-jcs-2022",
+        "verificationMethod": AGENT.vm,
+        "proofPurpose": "assertionMethod",
+    }
+    signing_input = (
+        hashlib.sha256(jcs.canonicalize(config)).digest()
+        + hashlib.sha256(jcs.canonicalize(unsigned)).digest()
+    )
+    proof = dict(config, proofValue=b.b58(AGENT.priv.sign(signing_input)))
+    return dict(unsigned, proof=proof)
+
+
 def _decision(cid: str, credential: Any, **request: Any) -> Dict[str, Any]:
     req: Dict[str, Any] = {"credential": credential, "now": b.NOW}
     req.update(request)
@@ -285,6 +309,26 @@ def build_cases() -> List[Dict[str, Any]]:
             b.edited(AGENT, good, lambda c: c["credentialSubject"]["intent"].update(resource=7)),
         )
     )
+    # Every REQUIRED member of Section 5: a credential signed without one is
+    # refused, so a check other than the signature is what refuses it.
+    for cid, change in (
+        ("verify.issuer_missing", lambda c: c.pop("issuer")),
+        ("verify.valid_from_missing", lambda c: c.pop("validFrom")),
+        ("verify.valid_until_missing", lambda c: c.pop("validUntil")),
+        ("verify.subject_missing", lambda c: c.pop("credentialSubject")),
+        ("verify.intent_missing", lambda c: c["credentialSubject"].pop("intent")),
+        (
+            "verify.vouch_context_missing",
+            lambda c: c.update({"@context": ["https://www.w3.org/ns/credentials/v2"]}),
+        ),
+        ("verify.subject_id_missing", lambda c: c["credentialSubject"].pop("id")),
+        ("verify.action_missing", lambda c: c["credentialSubject"]["intent"].pop("action")),
+        ("verify.target_missing", lambda c: c["credentialSubject"]["intent"].pop("target")),
+    ):
+        add(_decision(cid, b.edited(AGENT, good, change)))
+    add(_decision("verify.proof_value_missing", b.with_proof(good, proofValue=None)))
+    add(_decision("verify.proof_value_not_multibase", b.with_proof(good, proofValue="AAAA")))
+    add(_decision("verify.proof_created_missing", _signed_without_created(good)))
     add(
         _decision(
             "verify.expected_resource_differs", good, expectedResource="https://files.example/other"

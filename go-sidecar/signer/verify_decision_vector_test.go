@@ -140,7 +140,7 @@ func apiOptions(r map[string]any) ([]VerifyOption, *spyReplayStore, bool) {
 			if k, ok := keys[did]; ok {
 				return k, nil
 			}
-			return nil, errors.New("not in the case")
+			return nil, nil // not in the case: no answer
 		}))
 	}
 	if v, ok := r["mldsa44Keys"].(map[string]any); ok {

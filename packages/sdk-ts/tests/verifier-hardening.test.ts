@@ -104,6 +104,11 @@ function signedDidKey(key: Key, over: Obj = {}, subjectOver: Obj = {}, intentOve
   return sign(unsigned(key.didKey, over, subjectOver, intentOver), key, `${key.didKey}#key-1`);
 }
 
+/** The parentProofValue a delegation link carries: the first 64 characters of its grant's proofValue. */
+function boundTo(grant: Obj): string {
+  return String((grant.proof as Obj).proofValue).slice(0, 64);
+}
+
 /** Re-sign after adding extra proof members to the unsigned proof. */
 function signWithProofFields(cred: Obj, key: Key, vm: string, fields: Obj): Obj {
   const doc: Obj = { ...cred };
@@ -666,6 +671,7 @@ describe('delegation chains: trusted starting points, budget and passport', () =
       intent: { action: 'everything', target: '*', resource: 'https://evil.example/' },
       validFrom: FROM,
       validUntil: '2099-01-01T00:00:00Z',
+      parentProofValue: boundTo(grant),
       parentCredential: grant,
     };
     const leaf = sign(unsigned(leafKey.didKey, {}, { delegationChain: [link] }), leafKey, `${leafKey.didKey}#key-1`);
@@ -705,7 +711,7 @@ describe('a delegation grant with credentialStatus is checked too', () => {
         root,
         `${root.didKey}#key-1`
       );
-      const link = { issuer: root.didKey, subject: leafKey.didKey, intent: {}, parentCredential: grant };
+      const link = { issuer: root.didKey, subject: leafKey.didKey, intent: {}, parentProofValue: boundTo(grant), parentCredential: grant };
       return sign(unsigned(leafKey.didKey, {}, { delegationChain: [link] }), leafKey, `${leafKey.didKey}#key-1`);
     };
     const o = { now: NOW, allowDidResolution: false, trustedRoots: [root.didKey], fetchStatusList };
@@ -791,7 +797,7 @@ describe('a delegation chain is checked from its root before the issuer is resol
       signer,
       `${root.didKey}#key-1`
     );
-    const link = { issuer: root.didKey, subject: leafDid, parentCredential: grant };
+    const link = { issuer: root.didKey, subject: leafDid, parentProofValue: boundTo(grant), parentCredential: grant };
     return sign(unsigned(leafDid, {}, { delegationChain: [link] }), leafKey, leafVm);
   }
 

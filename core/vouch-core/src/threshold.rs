@@ -71,6 +71,14 @@ pub struct KeyShare {
     pub key_package: Vec<u8>,
 }
 
+impl Drop for KeyShare {
+    /// The key package is secret: it is wiped when the share is dropped.
+    fn drop(&mut self) {
+        use zeroize::Zeroize;
+        self.key_package.zeroize();
+    }
+}
+
 /// The group's public identity. `verifying_key` is a standard 32-byte Ed25519
 /// public key: it is what you publish as the DID's verification method key,
 /// exactly like any other Vouch identity's public key.
@@ -139,6 +147,14 @@ pub fn generate_key(min_signers: u16, max_signers: u16) -> Result<GenerateKeyRes
 pub struct Round1 {
     pub nonces: Vec<u8>,
     pub commitments: Vec<u8>,
+}
+
+impl Drop for Round1 {
+    /// The nonces are secret: they are wiped when the round is dropped.
+    fn drop(&mut self) {
+        use zeroize::Zeroize;
+        self.nonces.zeroize();
+    }
 }
 
 /// Round 1: a signer generates its single-use nonces and public commitment.
@@ -264,8 +280,8 @@ mod tests {
         let mut commitments = BTreeMap::new();
         for share in &chosen {
             let round1 = commit(share).expect("commit");
-            commitments.insert(share.identifier.clone(), round1.commitments);
-            nonces_by_signer.insert(share.identifier.clone(), round1.nonces);
+            commitments.insert(share.identifier.clone(), round1.commitments.clone());
+            nonces_by_signer.insert(share.identifier.clone(), round1.nonces.clone());
         }
 
         let mut shares_out = BTreeMap::new();
@@ -329,8 +345,8 @@ mod tests {
             let mut commitments = BTreeMap::new();
             for share in &chosen {
                 let round1 = commit(share).expect("commit");
-                commitments.insert(share.identifier.clone(), round1.commitments);
-                nonces_by_signer.insert(share.identifier.clone(), round1.nonces);
+                commitments.insert(share.identifier.clone(), round1.commitments.clone());
+                nonces_by_signer.insert(share.identifier.clone(), round1.nonces.clone());
             }
             let mut shares_out = BTreeMap::new();
             for share in &chosen {
@@ -400,7 +416,7 @@ mod tests {
         let share0 = &generated.shares[0];
         let round1 = commit(share0).unwrap();
         let mut commitments = BTreeMap::new();
-        commitments.insert(share0.identifier.clone(), round1.commitments);
+        commitments.insert(share0.identifier.clone(), round1.commitments.clone());
 
         // Only one participant's commitment: below the 2-signer threshold.
         let result = sign_share(message, share0, &round1.nonces, &commitments);

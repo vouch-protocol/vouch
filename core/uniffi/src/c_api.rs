@@ -26,6 +26,12 @@ use std::ptr;
 use crate as core;
 
 /// Copy a C string argument into an owned `String` (sound: no borrow escapes).
+/// JSON text from the caller, read strictly: a key named twice in one object
+/// is refused (readers disagree on which copy wins), as are NaN and Infinity.
+fn json_text(text: &str) -> Result<serde_json::Value, String> {
+    vouch_core::authority_state::parse_json_no_duplicates(text).map_err(|e| format!("json: {e}"))
+}
+
 fn cstr_in(p: *const c_char) -> Result<String, String> {
     if p.is_null() {
         return Err("null argument".into());
@@ -181,13 +187,29 @@ pub extern "C" fn vouch_canonicalize(
 /// Generate an Ed25519 key pair. Returns JSON {seed_b64, public_b64, multikey, did_key}.
 #[no_mangle]
 pub extern "C" fn vouch_generate_ed25519(err_out: *mut *mut c_char) -> *mut c_char {
-    guard(err_out, move || {
-        let kp = core::generate_ed25519().map_err(|e| e.to_string())?;
-        Ok(serde_json::json!({
-            "seed_b64": b64(&kp.seed), "public_b64": b64(&kp.public_key),
-            "multikey": kp.multikey, "did_key": kp.did_key
-        })
-        .to_string())
+    // The answer holds the seed: written into an exact buffer, every copy
+    // wiped.
+    guard_secret(err_out, move || {
+        use zeroize::Zeroize;
+        let mut kp = core::generate_ed25519().map_err(|e| e.to_string())?;
+        let mut out = serde_json::Map::new();
+        out.insert("seed_b64".into(), serde_json::Value::String(b64(&kp.seed)));
+        kp.seed.zeroize();
+        out.insert(
+            "public_b64".into(),
+            serde_json::Value::String(b64(&kp.public_key)),
+        );
+        out.insert(
+            "multikey".into(),
+            serde_json::Value::String(std::mem::take(&mut kp.multikey)),
+        );
+        out.insert(
+            "did_key".into(),
+            serde_json::Value::String(std::mem::take(&mut kp.did_key)),
+        );
+        Ok(vouch_core::jcs::secret_json_text(
+            serde_json::Value::Object(out),
+        ))
     })
 }
 
@@ -277,7 +299,7 @@ fn verify_keys_json(
     grant_keys: Option<&BTreeMap<String, Vec<u8>>>,
     require_pq: bool,
 ) -> Result<String, String> {
-    let cred: serde_json::Value = serde_json::from_str(cred).map_err(|e| format!("json: {e}"))?;
+    let cred = json_text(cred)?;
     let opts = vouch_core::delegation::ChainOptions {
         trusted_roots: roots,
         grant_keys,
@@ -749,7 +771,15 @@ pub extern "C" fn vouch_slhdsa128_generate(
     request_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
-    json_entry(request_json, err_out, vouch_core::slh::generate_json)
+    // The answer holds the secret key: written into an exact buffer, every
+    // copy wiped.
+    guard_secret(err_out, move || {
+        let request =
+            serde_json::from_str(&cstr_in(request_json)?).map_err(|e| format!("json: {e}"))?;
+        vouch_core::slh::generate_json(&request)
+            .map(vouch_core::jcs::secret_json_text)
+            .map_err(|e| e.to_string())
+    })
 }
 
 /// The public key of a saved SLH-DSA-SHA2-128s secret key: {"secretKey"}
@@ -760,7 +790,12 @@ pub extern "C" fn vouch_slhdsa128_public_key(
     request_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
-    json_entry(request_json, err_out, vouch_core::slh::public_key_json)
+    guard(err_out, move || {
+        // The request carries the secret key: the core wipes its copies.
+        vouch_core::slh::public_key_json_text(cstr_in_secret(request_json)?.to_string())
+            .map(|v| v.to_string())
+            .map_err(|e| e.to_string())
+    })
 }
 
 /// Sign a message with SLH-DSA-SHA2-128s: {"secretKey" (base64, 64 bytes),
@@ -4407,7 +4442,7 @@ mod tests {
         let leaf_did = leaf.did_key();
         let grant = vouch_core::data_integrity::sign(
             &serde_json::json!({
-                "@context": ["https://www.w3.org/ns/credentials/v2"],
+                "@context": ["https://www.w3.org/ns/credentials/v2", "https://vouch-protocol.com/contexts/v1"],
                 "type": ["VerifiableCredential", "VouchCredential"],
                 "issuer": did,
                 "validFrom": "2026-04-26T09:00:00Z",
@@ -4425,7 +4460,7 @@ mod tests {
         .unwrap();
         let leaf_cred = vouch_core::data_integrity::sign(
             &serde_json::json!({
-                "@context": ["https://www.w3.org/ns/credentials/v2"],
+                "@context": ["https://www.w3.org/ns/credentials/v2", "https://vouch-protocol.com/contexts/v1"],
                 "type": ["VerifiableCredential", "VouchCredential"],
                 "issuer": leaf_did,
                 "validFrom": "2026-04-26T10:00:00Z",
@@ -4433,7 +4468,9 @@ mod tests {
                 "credentialSubject": {"id": leaf_did, "vouchVersion": "1.0",
                     "intent": {"action": "read", "target": "t", "resource": "https://x/a/b"},
                     "delegationChain": [
-                        {"issuer": did, "subject": leaf_did, "parentCredential": grant}]}
+                        {"issuer": did, "subject": leaf_did,
+                         "parentProofValue": grant["proof"]["proofValue"].as_str().unwrap()[..64],
+                         "parentCredential": grant}]}
             }),
             &leaf_seed,
             &vouch_core::data_integrity::BuildProofOptions::new(
@@ -5504,16 +5541,27 @@ pub extern "C" fn vouch_validate_delegation_chain(
 /// multikey}.
 #[no_mangle]
 pub extern "C" fn vouch_generate_mldsa44(err_out: *mut *mut c_char) -> *mut c_char {
-    guard(err_out, move || {
-        let kp = core::generate_mldsa44().map_err(|e| e.to_string())?;
-        let multikey = vouch_core::multikey::encode_mldsa44_public(&kp.public_key)
-            .map_err(|e| e.to_string())?;
-        Ok(serde_json::json!({
-            "secret_b64": b64(&kp.secret_key),
-            "public_b64": b64(&kp.public_key),
-            "multikey": multikey,
-        })
-        .to_string())
+    // The answer holds the secret key: written into an exact buffer, every
+    // copy wiped.
+    guard_secret(err_out, move || {
+        use zeroize::Zeroize;
+        let mut kp = core::generate_mldsa44().map_err(|e| e.to_string())?;
+        let multikey = vouch_core::multikey::encode_mldsa44_public(&kp.public_key);
+        let mut out = serde_json::Map::new();
+        out.insert(
+            "secret_b64".into(),
+            serde_json::Value::String(b64(&kp.secret_key)),
+        );
+        kp.secret_key.zeroize();
+        let multikey = multikey.map_err(|e| e.to_string())?;
+        out.insert(
+            "public_b64".into(),
+            serde_json::Value::String(b64(&kp.public_key)),
+        );
+        out.insert("multikey".into(), serde_json::Value::String(multikey));
+        Ok(vouch_core::jcs::secret_json_text(
+            serde_json::Value::Object(out),
+        ))
     })
 }
 
@@ -5602,9 +5650,12 @@ pub extern "C" fn vouch_sign_authority_state(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let request: serde_json::Value =
-            serde_json::from_str(&cstr_in(request_json)?).map_err(|e| format!("json: {e}"))?;
-        sign_authority_state_json(&request)
+        // The request carries the seed: the text and every parsed string are
+        // wiped once the state is signed.
+        let mut request = json_text(&cstr_in_secret(request_json)?)?;
+        let out = sign_authority_state_json(&request);
+        vouch_core::jcs::wipe_strings(&mut request);
+        out
     })
 }
 
@@ -5619,7 +5670,7 @@ pub(crate) fn sign_authority_state_json(request: &serde_json::Value) -> Result<S
         valid_until: req_str(request, "validUntil")?,
         subject_did: opt_str(request, "subjectDid")?,
     };
-    let seed = unb64_secret(&req_str(request, "seed")?)?;
+    let seed = unb64_secret(&zeroize::Zeroizing::new(req_str(request, "seed")?))?;
     let proof_opts = vouch_core::data_integrity::BuildProofOptions::new(
         &req_str(request, "verificationMethod")?,
         &req_str(request, "created")?,
@@ -5831,8 +5882,8 @@ pub extern "C" fn vouch_robotics_call(
         let name = cstr_in(name)?;
         let mut request = cstr_in(request_json)?;
         let out = vouch_core::robotics_call::call(&name, &request, &crate::host_now_iso());
-        // The request may carry a seed: wipe this copy (zero bytes keep it UTF-8).
-        unsafe { request.as_bytes_mut() }.fill(0);
+        // The request may carry a seed: wipe this copy.
+        zeroize::Zeroize::zeroize(&mut request);
         out.map_err(|e| e.to_string())
     })
 }
@@ -5871,8 +5922,8 @@ pub extern "C" fn vouch_robotics_call_limited(
         .and_then(|limits| {
             vouch_core::robotics_call::call_limited(&name, &request, &crate::host_now_iso(), limits)
         });
-        // The request may carry a seed: wipe this copy (zero bytes keep it UTF-8).
-        unsafe { request.as_bytes_mut() }.fill(0);
+        // The request may carry a seed: wipe this copy.
+        zeroize::Zeroize::zeroize(&mut request);
         out.map_err(|e| e.to_string())
     })
 }

@@ -102,7 +102,7 @@ func verifyAll(t *testing.T, cred map[string]any, holder *Signer, roots []string
 		if got := VerifyDelegationChain(c, nowISO(), 30, nil, roots); got != reason {
 			t.Fatalf("%s: chain verdict %q, built %q", form, got, reason)
 		}
-		ok, _, err := VerifyWith(c, WithPublicKey(holder.PublicKeyEd25519()), WithTrustedRoots(roots...), WithoutReplayStore())
+		ok, _, err := VerifyWith(c, WithPublicKey(holder.PublicKeyEd25519()), namedRoots(roots), WithoutReplayStore())
 		if err != nil {
 			t.Fatalf("%s: verify: %v", form, err)
 		}
@@ -959,9 +959,15 @@ func TestPresentedChainProblemEdges(t *testing.T) {
 	if i, code := presentedChainProblem([]map[string]any{f.g1, f.leaf, f.g2}); i != 1 || code != ReasonParentMismatch {
 		t.Fatalf("got (%d, %q)", i, code)
 	}
-	// Credentials with neither binding are read as before.
-	plain := mustSign(t, p.b, SignOptions{Intent: readIntent(nil)})
-	if i, code := presentedChainProblem([]map[string]any{f.g1, plain, plain}); i != -1 || code != "" {
+	// Credentials with neither binding are read as before. Each comes from
+	// a different principal, so the chain revisits none.
+	plainB := mustSign(t, p.b, SignOptions{Intent: readIntent(nil)})
+	plainC := mustSign(t, p.c, SignOptions{Intent: readIntent(nil)})
+	if i, code := presentedChainProblem([]map[string]any{f.g1, plainB, plainC}); i != -1 || code != "" {
+		t.Fatalf("got (%d, %q)", i, code)
+	}
+	// The same principal twice is a cycle, reported where it comes back.
+	if i, code := presentedChainProblem([]map[string]any{f.g1, plainB, plainB}); i != 2 || code != "delegation_cycle" {
 		t.Fatalf("got (%d, %q)", i, code)
 	}
 }

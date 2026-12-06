@@ -160,10 +160,11 @@ export interface SigningPolicy {
   allowGrants: boolean;
 }
 
+// No tier asks for an intent seal unless the policy file sets intentSealMaxAge for it.
 const TIER_DEFAULTS: Record<string, [number, number, boolean, boolean, number | undefined]> = {
   routine: [30 * 86400, 0.5, false, false, undefined],
-  sensitive: [86400, 0.75, true, false, 300],
-  critical: [3600, 0.9, true, true, 60],
+  sensitive: [86400, 0.75, true, false, undefined],
+  critical: [3600, 0.9, true, true, undefined],
 };
 
 /** The defaults of one tier. */

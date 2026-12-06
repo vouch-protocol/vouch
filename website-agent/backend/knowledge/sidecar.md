@@ -250,7 +250,9 @@ when the sidecar saved one.
 
 The browser extension talks to the same sidecar. It sends its origin, which must
 be listed in `network.allowedOrigins`. When `signing.consent` is `first-use` or
-`always`, the sidecar asks the person at the machine before it signs.
+`always`, the sidecar asks the person at the machine before it signs. A first-use
+approval covers one kind of request (credentials or grants), and signing page
+content always asks.
 
 ## How long a credential lasts
 

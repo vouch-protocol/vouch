@@ -44,7 +44,7 @@ export interface IntentFreshnessOptions {
  * A key as the caller wrote it, read by the core the reference's way (a
  * Multikey, a JWK object or its JSON text, strictly checked), or 32 raw bytes.
  */
-function rawEd25519(key: string | Record<string, unknown> | Uint8Array, what: string): Uint8Array {
+export function rawEd25519(key: string | Record<string, unknown> | Uint8Array, what: string): Uint8Array {
   if (key instanceof Uint8Array) {
     if (key.length !== 32) throw new Error(`${what} must be a 32-byte Ed25519 key`);
     return key;

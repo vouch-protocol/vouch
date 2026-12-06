@@ -96,6 +96,8 @@ Required. It ties the credential to one action on one resource:
 
 The signer refuses an intent that's missing any of the three ("intent.target is REQUIRED ...").
 
+The verifier refuses a credential that leaves out anything the specification marks as required: the Vouch Protocol context in `@context`, a DID in `credentialSubject.id`, `intent.action`, `intent.target` (a grant may leave the target out) and `proof.created`. Every signer Vouch Protocol ships writes them all.
+
 The verifier refuses a credential whose `resource` is missing or empty ("intent.resource is missing or is not a non-empty string"). With `expected_resource=` it also checks that the resource is the one you expect.
 
 You can add more intent fields beyond these three (for example `reasoning`, `idempotency_key`). They pass through verification.

@@ -41,6 +41,18 @@ def test_numeric_policy_direction(parent, child, expected):
     assert non_expansion(_link(parent), _link(child)) == expected
 
 
+# Exact integers above 2**53 compare exactly, never rounded to a double.
+@pytest.mark.parametrize(
+    "parent, child",
+    [
+        ({"maxSpend": 2**53}, {"maxSpend": 2**53 + 1}),
+        ({"minHeartbeatAgeSeconds": 2**53 + 1}, {"minHeartbeatAgeSeconds": 2**53}),
+    ],
+)
+def test_numeric_policy_direction_is_exact_past_2_to_the_53(parent, child):
+    assert non_expansion(_link(parent), _link(child)) == "policy"
+
+
 def _did_key_signer():
     kp = generate_identity()
     raw = base64.urlsafe_b64decode(json.loads(kp.public_key_jwk)["x"] + "==")

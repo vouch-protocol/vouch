@@ -75,14 +75,14 @@ func everyPath(t *testing.T, cred map[string]any, holder *Signer, roots []string
 			t.Fatalf("%s: chain verdict %q, built %q", form, got, reason)
 		}
 		key := holder.PublicKeyEd25519()
-		ok, _, err := VerifyWith(c, WithoutPinnedDidKey(), WithPublicKey(key), WithTrustedRoots(roots...), WithoutReplayStore())
+		ok, _, err := VerifyWith(c, WithoutPinnedDidKey(), WithPublicKey(key), namedRoots(roots), WithoutReplayStore())
 		if err != nil {
 			t.Fatalf("%s: VerifyWith: %v", form, err)
 		}
 		accepted = ok
 		paths := map[string]func() (bool, *CredentialPassport, error){
 			"VerifyWith (did:key, no key)": func() (bool, *CredentialPassport, error) {
-				return VerifyWith(c, WithoutPinnedDidKey(), WithTrustedRoots(roots...), WithoutReplayStore())
+				return VerifyWith(c, WithoutPinnedDidKey(), namedRoots(roots), WithoutReplayStore())
 			},
 			"VerifyCredential": func() (bool, *CredentialPassport, error) {
 				return VerifyCredential(c, key, nowISO(), 30)
@@ -453,7 +453,8 @@ func TestVerifyWithRefusesAChainFromItsLinkFieldsBeforeAnyKeyLookup(t *testing.T
 	looked := 0
 	resolver := func(string) (ed25519.PublicKey, error) {
 		looked++
-		return nil, errors.New("a key was looked up")
+		// Not known here: a did:key falls back to its own key.
+		return nil, nil
 	}
 	spliced := forge(t, p.b, chainLinksFor(t, []map[string]any{c.g1, c.g2b}))
 	broken := chainLinksFor(t, []map[string]any{c.g1, c.g2})
@@ -475,7 +476,7 @@ func TestVerifyWithRefusesAChainFromItsLinkFieldsBeforeAnyKeyLookup(t *testing.T
 			looked = 0
 			// No key is supplied, so the verifier would look one up for the
 			// leaf too; the chain is refused first.
-			ok, _, err := VerifyWith(tc.cred, WithoutPinnedDidKey(), WithTrustedRoots(tc.roots...), WithKeyResolver(resolver), WithoutReplayStore())
+			ok, _, err := VerifyWith(tc.cred, WithoutPinnedDidKey(), namedRoots(tc.roots), WithKeyResolver(resolver), WithoutReplayStore())
 			if ok || err != nil {
 				t.Fatalf("verify = %v, %v", ok, err)
 			}

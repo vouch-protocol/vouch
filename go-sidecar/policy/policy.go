@@ -93,10 +93,12 @@ type PinnedKey struct {
 type Tier struct {
 	RequireSession bool
 	TrustThreshold float64
-	StatusMaxAge   int64
-	// IntentSealMaxAge is the tier's intentSealMaxAge in seconds (0: not
-	// written).
-	IntentSealMaxAge int64
+	// StatusMaxAge is in seconds: the written value, else the tier's
+	// default. "0s" is exactly zero.
+	StatusMaxAge int64
+	// IntentSealMaxAge is the tier's intentSealMaxAge in seconds, or nil
+	// when it is not written (or written as null).
+	IntentSealMaxAge *int64
 	// Authority is the tier's written authority section, or nil when the
 	// policy does not write one.
 	Authority *TierAuthority
@@ -343,6 +345,17 @@ var limits = map[string][2]int64{
 }
 
 var tiers = []string{"routine", "sensitive", "critical"}
+
+// tierDefaults is each tier's statusMaxAge (seconds) and trustThreshold when
+// the policy leaves them out, as in Python and TypeScript.
+var tierDefaults = map[string]struct {
+	statusMaxAge   int64
+	trustThreshold float64
+}{
+	"routine":   {30 * day, 0.5},
+	"sensitive": {day, 0.75},
+	"critical":  {3600, 0.9},
+}
 
 // HumanDuration writes seconds the way the file does ("1h", "90s").
 func HumanDuration(seconds int64) string {
@@ -883,7 +896,8 @@ func (r *reader) policy(doc interface{}, getenv func(string) string) (*Policy, e
 	for _, name := range tiers {
 		tp := "/freshness/tiers/" + name
 		tv := r.obj(tiersIn[name], tp, "statusMaxAge", "requireSession", "trustThreshold", "authority", "intentSealMaxAge")
-		threshold := r.number(tv, "trustThreshold", tp, 0.5, 0, 1, false)
+		defaults := tierDefaults[name]
+		threshold := r.number(tv, "trustThreshold", tp, defaults.trustThreshold, 0, 1, false)
 		var authority *TierAuthority
 		if _, has := tv["authority"]; has {
 			a := r.obj(tv["authority"], tp+"/authority", "enforceEpoch", "requireLiveCosign")
@@ -896,11 +910,14 @@ func (r *reader) policy(doc interface{}, getenv func(string) string) (*Policy, e
 				RequireLiveCosign: r.boolean(a, "requireLiveCosign", tp+"/authority", cosign),
 			}
 		}
-		var sealAge int64
+		// intentSealMaxAge applies only where the policy writes it (null
+		// is "no seal"); a written value is enforced by every guard.
+		var sealAge *int64
 		if v, has := tv["intentSealMaxAge"]; has && v != nil {
-			sealAge = r.seconds(tv, "intentSealMaxAge", tp, 0, "intentSealMaxAge")
+			age := r.seconds(tv, "intentSealMaxAge", tp, 0, "intentSealMaxAge")
+			sealAge = &age
 		}
-		maxAge := r.seconds(tv, "statusMaxAge", tp, 0, "statusMaxAge")
+		maxAge := r.seconds(tv, "statusMaxAge", tp, defaults.statusMaxAge, "statusMaxAge")
 		p.Tiers[name] = Tier{
 			RequireSession:   r.boolean(tv, "requireSession", tp, false),
 			TrustThreshold:   threshold,

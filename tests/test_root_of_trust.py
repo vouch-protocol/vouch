@@ -401,3 +401,22 @@ def test_register_recognized_issuer(chain):
     did = register_recognized_issuer(reg, chain["recognition"])
     assert did == chain["issuer"].did
     assert chain["issuer"].did in reg.trusted
+
+
+# An Agent Identity Credential's subject MUST NOT be its issuer: the builder
+# will not make one, and the chain walk refuses one made by hand.
+def test_an_identity_the_issuer_gave_itself_is_rejected(chain):
+    from vouch.identity.root_of_trust import _sign
+
+    issuer = chain["issuer"]
+    with pytest.raises(ValueError, match="must not be its issuer"):
+        build_agent_identity(issuer, subject_did=issuer.did, attributes={"owner": "Acme"})
+    made = build_agent_identity(
+        issuer, subject_did=chain["agent"].did, attributes={"owner": "Acme"}
+    )
+    made.pop("proof")
+    made["credentialSubject"]["id"] = issuer.did
+    identity = _sign(issuer, made)
+    result = verify_identity_chain(identity, chain["recognition"], trusted_root=chain["root"].did)
+    assert not result.ok
+    assert result.reason == "identity_self_issued"

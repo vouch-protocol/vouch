@@ -394,9 +394,10 @@ fn grant_proof_well_formed(grant: &Value, issuer: &str, now: i128, skew: i128) -
         other => vec![other],
     };
     if members.is_empty()
-        || !members
-            .iter()
-            .all(|m| crate::credentials::proof_member_ok(m, issuer, now, skew))
+        || !members.iter().all(|m| {
+            crate::credentials::proof_member_ok(m, issuer, now, skew)
+                && crate::credentials::proof_has_created(m)
+        })
     {
         return false;
     }
@@ -590,6 +591,9 @@ pub fn chain_links_problem(
     if last_subject.map(String::from) != issuer_did(credential) {
         return Some("delegation_subject_issuer_mismatch".into());
     }
+    if grant_chain::chain_revisits_principal(chain) {
+        return Some(grant_chain::REASON_DELEGATION_CYCLE.into());
+    }
     let root = chain[0]
         .get("issuer")
         .and_then(|v| v.as_str())
@@ -730,14 +734,13 @@ pub fn verify_delegation_chain_with(
         ) {
             return Some("delegation_signature_invalid".into());
         }
-        if let Some(bound) = link.get("parentProofValue") {
-            // Present but null or not text is malformed, never "absent" (D29).
-            let Some(bound) = bound.as_str() else {
-                return malformed();
-            };
-            if bound != first_64(&parent_proof_binding_value(grant)) {
-                return Some("delegation_link_tampered".into());
-            }
+        // parentProofValue is REQUIRED on every link: absent, null or not
+        // text is malformed.
+        let Some(bound) = link.get("parentProofValue").and_then(Value::as_str) else {
+            return malformed();
+        };
+        if bound != first_64(&parent_proof_binding_value(grant)) {
+            return Some("delegation_link_tampered".into());
         }
         let delegatee = grant
             .get("credentialSubject")
@@ -895,6 +898,13 @@ mod tests {
 
     const NOW: &str = "2026-04-26T10:01:00Z";
 
+    /// A link that carries its grant and the grant's parentProofValue.
+    fn bound_link(issuer: &str, subject: &str, grant: &Value) -> Value {
+        json!({"issuer": issuer, "subject": subject,
+               "parentProofValue": first_64(&parent_proof_binding_value(grant)),
+               "parentCredential": grant})
+    }
+
     fn opts_with<'a>(roots: &'a [String]) -> ChainOptions<'a> {
         ChainOptions {
             trusted_roots: Some(roots),
@@ -911,7 +921,7 @@ mod tests {
             &data_integrity::BuildProofOptions::new(vm(&root), "2026-04-26T09:00:00Z"),
         )
         .unwrap();
-        let link = json!({"issuer": root.did, "subject": leaf.did, "parentCredential": grant});
+        let link = bound_link(&root.did, &leaf.did, &grant);
         let cred = leaf_credential(&leaf, link.clone());
         let roots = vec![root.did.clone()];
         assert_eq!(
@@ -1002,12 +1012,8 @@ mod tests {
             require_pq: true,
             ..Default::default()
         };
-        let chain_of = |grant: &Value| {
-            leaf_credential(
-                &leaf,
-                json!({"issuer": root.did, "subject": leaf.did, "parentCredential": grant}),
-            )
-        };
+        let chain_of =
+            |grant: &Value| leaf_credential(&leaf, bound_link(&root.did, &leaf.did, &grant));
         assert_eq!(
             verify_delegation_chain_with(&chain_of(&dual), NOW, 30, &pq),
             None
@@ -1051,10 +1057,7 @@ mod tests {
     fn chain_with_proof(root: &Party, leaf: &Party, proof: Value) -> Value {
         let mut grant = grant_body(root, leaf);
         grant["proof"] = proof;
-        leaf_credential(
-            leaf,
-            json!({"issuer": root.did, "subject": leaf.did, "parentCredential": grant}),
-        )
+        leaf_credential(leaf, bound_link(&root.did, &leaf.did, &grant))
     }
 
     fn eddsa_proof(root: &Party, leaf: &Party, opts: data_integrity::BuildProofOptions) -> Value {
@@ -1115,10 +1118,7 @@ mod tests {
             &data_integrity::BuildProofOptions::new(vm(&root), "2026-04-26T09:00:00Z"),
         )
         .unwrap();
-        let cred = leaf_credential(
-            &leaf,
-            json!({"issuer": root.did, "subject": leaf.did, "parentCredential": grant}),
-        );
+        let cred = leaf_credential(&leaf, bound_link(&root.did, &leaf.did, &grant));
         assert_eq!(
             verify_delegation_chain_with(&cred, NOW, 30, &opts_with(&roots)),
             Some("delegation_link_issuer_mismatch".into())
@@ -1148,12 +1148,7 @@ mod tests {
             mldsa_keys: Some(&keys),
             ..Default::default()
         };
-        let link = |g: &Value| {
-            leaf_credential(
-                &leaf,
-                json!({"issuer": root.did, "subject": leaf.did, "parentCredential": g}),
-            )
-        };
+        let link = |g: &Value| leaf_credential(&leaf, bound_link(&root.did, &leaf.did, &g));
         assert_eq!(
             verify_delegation_chain_with(&link(&dual), NOW, 30, &known),
             None
@@ -1207,12 +1202,7 @@ mod tests {
         let roots = vec![root.did.clone()];
         let ml_keys = BTreeMap::from([(root.did.clone(), ml.public_key().to_vec())]);
         let slh_keys = BTreeMap::from([(root.did.clone(), slh.public_key().to_vec())]);
-        let link = |g: &Value| {
-            leaf_credential(
-                &leaf,
-                json!({"issuer": root.did, "subject": leaf.did, "parentCredential": g}),
-            )
-        };
+        let link = |g: &Value| leaf_credential(&leaf, bound_link(&root.did, &leaf.did, &g));
         let all = ChainOptions {
             trusted_roots: Some(&roots),
             mldsa_keys: Some(&ml_keys),
@@ -1282,10 +1272,7 @@ mod tests {
             &data_integrity::BuildProofOptions::new(vm(&root), "2026-04-26T09:00:00Z"),
         )
         .unwrap();
-        let cred = leaf_credential(
-            &leaf,
-            json!({"issuer": root.did, "subject": leaf.did, "parentCredential": grant}),
-        );
+        let cred = leaf_credential(&leaf, bound_link(&root.did, &leaf.did, &grant));
         let roots = vec![root.did.clone()];
         let mut keys = BTreeMap::new();
         keys.insert(

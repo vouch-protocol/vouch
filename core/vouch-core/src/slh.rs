@@ -245,6 +245,23 @@ pub fn public_key_json(request: &Value) -> Result<Value> {
     public_json(&SlhDsa128KeyPair::from_secret(&secret)?)
 }
 
+/// [`public_key_json`] for a request the caller hands over as text: the text
+/// and the parsed secret key are wiped once the public key is read.
+pub fn public_key_json_text(mut request: String) -> Result<Value> {
+    if let Err(e) = crate::nesting::check_text(request.as_bytes()) {
+        request.zeroize();
+        return Err(e);
+    }
+    let parsed = serde_json::from_str::<Value>(&request);
+    request.zeroize();
+    let mut parsed = parsed.map_err(|e| refused(format!("the request is not JSON: {e}")))?;
+    let out = public_key_json(&parsed);
+    if let Some(Value::String(text)) = parsed.get_mut("secretKey") {
+        text.zeroize();
+    }
+    out
+}
+
 /// Sign a message: `{"secretKey"}` (base64, 64 bytes), `{"message"}`
 /// (base64) to `{"signature"}` (base64, 7856 bytes). Signing is hedged, so
 /// two signatures over one message differ. The secret key must hold its own

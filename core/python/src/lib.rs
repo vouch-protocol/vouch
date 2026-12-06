@@ -173,7 +173,6 @@ fn entry(name: &str) -> Option<Entry> {
         "normalize_trusted_root" => vouch_core::decision::normalize_root_json,
         // SLH-DSA-SHA2-128s: the public half of a saved key, and verify. A
         // request with a secret key to sign with goes to slhdsa128_sign.
-        "slhdsa128_public_key" => vouch_core::slh::public_key_json,
         "slhdsa128_verify" => vouch_core::slh::verify_json,
         // Without a key: {"prepare": true} for the unsigned credential and
         // its signing input. A request with a key goes to issue_credential.
@@ -212,13 +211,30 @@ fn refused(e: impl ToString) -> PyErr {
 /// base64, maps and key objects as JSON objects). Answers in JSON text. The
 /// request holds secrets (key shares, nonces): its text is not kept.
 #[pyfunction]
-fn threshold(py: Python<'_>, op: &str, request: String) -> PyResult<String> {
-    use base64::{engine::general_purpose::STANDARD, Engine};
-    use vouch_core::threshold_json as tj;
+fn threshold(py: Python<'_>, op: &str, request: String) -> PyResult<Py<PyString>> {
     let request = zeroize::Zeroizing::new(request);
     let op = op.to_string();
-    py.detach(move || -> std::result::Result<String, String> {
-        let v: Value = serde_json::from_str(&request).map_err(|e| format!("json: {e}"))?;
+    // The answer may hold secrets (key shares, nonces): its text is wiped
+    // once Python has its own copy, and so is every parsed request string.
+    let text = py
+        .detach(
+            move || -> std::result::Result<zeroize::Zeroizing<String>, String> {
+                let mut v: Value =
+                    serde_json::from_str(&request).map_err(|e| format!("json: {e}"))?;
+                let out = threshold_op(&op, &v);
+                vouch_core::jcs::wipe_strings(&mut v);
+                out.map(zeroize::Zeroizing::new)
+            },
+        )
+        .map_err(refused)?;
+    Ok(PyString::new(py, &text).unbind())
+}
+
+/// One threshold operation over its parsed request (see [`threshold`]).
+fn threshold_op(op: &str, v: &Value) -> std::result::Result<String, String> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    use vouch_core::threshold_json as tj;
+    {
         let text = |k: &str| -> std::result::Result<String, String> {
             match v.get(k) {
                 Some(Value::String(s)) => Ok(s.clone()),
@@ -238,7 +254,7 @@ fn threshold(py: Python<'_>, op: &str, request: String) -> PyResult<String> {
                 .ok_or_else(|| format!("{k} must be a whole number"))
         };
         let e = |x: RustError| x.to_string();
-        match op.as_str() {
+        match op {
             "generate_key" => {
                 tj::generate_key(number("minSigners")?, number("maxSigners")?).map_err(e)
             }
@@ -266,8 +282,7 @@ fn threshold(py: Python<'_>, op: &str, request: String) -> PyResult<String> {
             }
             other => Err(format!("no threshold operation named {other:?}")),
         }
-    })
-    .map_err(refused)
+    }
 }
 
 /// Run one JSON entry point of the core: `call("verify_decision", text)`.
@@ -284,6 +299,17 @@ fn call(py: Python<'_>, name: &str, request: &str) -> PyResult<String> {
                         .map(|v| v.to_string())
                         .map_err(|e| e.to_string())
                 })
+            })
+            .map_err(refused);
+    }
+    if name == "slhdsa128_public_key" {
+        // The request carries a secret key: the core wipes its copies.
+        let request = request.to_string();
+        return py
+            .detach(|| {
+                vouch_core::slh::public_key_json_text(request)
+                    .map(|v| v.to_string())
+                    .map_err(|e| e.to_string())
             })
             .map_err(refused);
     }
@@ -368,7 +394,7 @@ fn robotics(
             vouch_core::robotics_call::call_limited(name, &request, &host_now_iso(), limits)
         });
         // The request may carry a seed: wipe the core's copy.
-        unsafe { request.as_bytes_mut() }.fill(0);
+        zeroize::Zeroize::zeroize(&mut request);
         out.map_err(|e| e.to_string())
     })
     .map_err(refused)
@@ -391,13 +417,17 @@ fn issue_credential(py: Python<'_>, request: String) -> PyResult<String> {
 /// `{"publicKey", "secretKey", "publicKeyMultibase"}` (see
 /// `vouch_core::slh::generate_json`).
 #[pyfunction]
-fn slhdsa128_generate(py: Python<'_>) -> PyResult<String> {
-    py.detach(|| {
-        vouch_core::slh::generate_json(&json!({}))
-            .map(|v| v.to_string())
-            .map_err(|e| e.to_string())
-    })
-    .map_err(refused)
+fn slhdsa128_generate(py: Python<'_>) -> PyResult<Py<PyString>> {
+    // The answer holds the secret key: written into an exact buffer, every
+    // copy wiped once Python has its own.
+    let text = py
+        .detach(|| {
+            vouch_core::slh::generate_json(&json!({}))
+                .map(|v| zeroize::Zeroizing::new(vouch_core::jcs::secret_json_text(v)))
+                .map_err(|e| e.to_string())
+        })
+        .map_err(refused)?;
+    Ok(PyString::new(py, &text).unbind())
 }
 
 /// Sign a message with SLH-DSA-SHA2-128s: `{"secretKey", "message"}` (both

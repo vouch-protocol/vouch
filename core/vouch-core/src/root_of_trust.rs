@@ -204,6 +204,11 @@ pub fn build_agent_identity(
         }
     }
     let issuer_did = did_of_seed(issuer_seed)?;
+    if subject_did == issuer_did {
+        return Err(CoreError::Json(
+            "an agent identity's subject must not be its issuer".into(),
+        ));
+    }
     let mut subject = Map::new();
     subject.insert("id".into(), json!(subject_did));
     subject.insert("identity".into(), attributes.clone());
@@ -381,6 +386,11 @@ pub fn walk_identity_chain(
         Some(s) if !s.is_empty() => s.to_string(),
         _ => return fail("identity_no_subject"),
     };
+    // An identity credential binds another DID: its subject MUST NOT be its
+    // own issuer (Specification 18.1.3).
+    if agent_did == recognized_did {
+        return fail("identity_self_issued");
+    }
     let attributes = id_subject.get("identity").cloned();
 
     // 3. Optional: confirm the root credential is genuinely self-issued.
@@ -1036,6 +1046,11 @@ pub fn rules_json(request: &Value) -> Result<Value> {
                                 "subject_did is required".into()
                             })
                         })?;
+                    if subject_did == issuer {
+                        return Err(CoreError::Json(
+                            "an agent identity's subject must not be its issuer".into(),
+                        ));
+                    }
                     let attributes = if robot {
                         let hw = request
                             .get("hardwareKeyMultibase")
@@ -1244,6 +1259,52 @@ mod tests {
         assert_eq!(root["issuer"], vector["trustedRoot"]);
         assert_eq!(root["validUntil"], vector["rootOfTrust"]["validUntil"]);
         assert_eq!(identity["issuer"], vector["agentIdentity"]["issuer"]);
+    }
+
+    #[test]
+    fn an_identity_issued_to_its_own_issuer_is_refused() {
+        let (_, recognition, _) = build_all();
+        let root_did = did_of_seed(&ROOT_SEED).unwrap();
+        let issuer_did = did_of_seed(&ISSUER_SEED).unwrap();
+        // The builders refuse it.
+        assert!(build_agent_identity(
+            &ISSUER_SEED,
+            &issuer_did,
+            &agent_attributes(),
+            VALID_SECONDS,
+            VALID_FROM,
+            CREATED,
+            None,
+            IDENTITY_ID,
+        )
+        .is_err());
+        // One signed by hand is refused by the chain walk.
+        let mut subject = Map::new();
+        subject.insert("id".into(), json!(issuer_did));
+        subject.insert("identity".into(), agent_attributes());
+        let unsigned = envelope(
+            IDENTITY_ID,
+            &[VC_TYPE, AGENT_IDENTITY_TYPE],
+            &issuer_did,
+            Value::Object(subject),
+            VALID_FROM,
+            VALID_SECONDS,
+            None,
+        )
+        .unwrap();
+        let identity = sign(&unsigned, &ISSUER_SEED, &issuer_did, CREATED).unwrap();
+        let result = verify_identity_chain(
+            &identity,
+            &recognition,
+            &root_did,
+            None,
+            None,
+            ACTION_ISSUE_AGENT_IDENTITY,
+            NOW,
+            30,
+        );
+        assert!(!result.ok);
+        assert_eq!(result.reason.as_deref(), Some("identity_self_issued"));
     }
 
     // Round-trip: credentials we build verify through our own chain walker.

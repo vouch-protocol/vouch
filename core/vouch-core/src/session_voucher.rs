@@ -22,7 +22,7 @@ use crate::authority_state::{self, FreshnessRule, MAX_AUTHORITY_EPOCH};
 use crate::data_integrity;
 use crate::error::{CoreError, Result};
 use crate::grant_chain::{py_repr, py_repr_float};
-use crate::time::{check_clock_skew, parse_protocol_time_ns};
+use crate::time::{check_clock_skew, parse_protocol_time_ns, window_state_ns, WindowState};
 
 /// The credential type every SessionVoucher carries.
 pub const SESSION_VOUCHER_TYPE: &str = "SessionVoucher";
@@ -508,18 +508,48 @@ fn subject_keys(voucher: Option<&Value>, subject_key: Option<&[u8]>) -> Vec<Vec<
     keys
 }
 
+/// True when a proof's own times hold at `at_us`: a `created` or `expires`
+/// that is present must be a protocol time, a proof must not expire before
+/// it is created, and it must not have expired (beyond the skew). A voucher
+/// is checked against its own validity window for when it starts, so its
+/// proof's `created` is not compared with now.
+fn proof_times_ok(p: &Map<String, Value>, at_us: i128, skew_ns: i128) -> bool {
+    let time = |key: &str| -> core::result::Result<Option<i128>, ()> {
+        match p.get(key) {
+            None => Ok(None),
+            Some(Value::String(t)) => parse_protocol_time_ns(t).map(Some).map_err(|_| ()),
+            Some(_) => Err(()),
+        }
+    };
+    let (Ok(created), Ok(expires)) = (time("created"), time("expires")) else {
+        return false;
+    };
+    if let (Some(c), Some(e)) = (created, expires) {
+        if c > e {
+            return false;
+        }
+    }
+    window_state_ns(at_us.saturating_mul(1000), None, expires, skew_ns) == WindowState::Ok
+}
+
 /// True when one of `proofs` is an assertionMethod proof by one of the
-/// issuers (by `only_did` when given) that verifies under `key`.
+/// issuers (by `only_did` when given) that verifies under `key` and whose
+/// own `created` and `expires` hold at `at_us`.
 fn proof_verifies(
     unsigned: &Map<String, Value>,
     proofs: &[Value],
     issuers: &[Value],
     key: &[u8],
     only_did: Option<&str>,
+    at_us: i128,
+    skew_ns: i128,
 ) -> bool {
     for proof in proofs {
         let Some(p) = proof.as_object() else { continue };
         if p.get("proofPurpose").and_then(Value::as_str) != Some("assertionMethod") {
+            continue;
+        }
+        if !proof_times_ok(p, at_us, skew_ns) {
             continue;
         }
         let Some(vm) = p.get("verificationMethod").and_then(Value::as_str) else {
@@ -600,6 +630,8 @@ pub fn verify_session_voucher(
         &issuer_list(obj),
         &key,
         key_did.as_deref(),
+        at_us,
+        skew,
     ) {
         return Ok(Err("voucher_signature_invalid".into()));
     }
@@ -676,7 +708,7 @@ pub fn verify_session_voucher_quorum(
     let mut count = 0i64;
     for (did, key) in validators {
         if issuers.iter().any(|i| i.as_str() == Some(did.as_str()))
-            && proof_verifies(&unsigned, &proofs, &issuers, key, Some(did))
+            && proof_verifies(&unsigned, &proofs, &issuers, key, Some(did), at_us, skew)
         {
             if agent_keys.contains(key) {
                 return Ok(Err("voucher_self_issued".into()));
@@ -772,7 +804,7 @@ pub fn session_refusal(
         verify_session_voucher_quorum(
             voucher,
             validators,
-            quorum.min(validators.len() as i64),
+            quorum,
             at_us,
             clock_skew_seconds,
             issuer_key,
@@ -1308,6 +1340,28 @@ mod tests {
         micros_of(t).unwrap()
     }
 
+    /// Sign `unsigned` with a proof that carries its own `expires`.
+    fn sign_with_expiry(unsigned: &Value, seed: &[u8; 32], did: &str, expires: &str) -> Value {
+        let opts = BuildProofOptions::new(format!("{did}#key-1"), "2026-01-01T00:00:00Z");
+        let mut proof = data_integrity::build_proof(unsigned, seed, &opts)
+            .unwrap()
+            .as_object()
+            .unwrap()
+            .clone();
+        proof.remove("proofValue");
+        proof.insert("expires".into(), json!(expires));
+        let input = data_integrity::hash_data(unsigned, &proof).unwrap();
+        let kp = crate::keys::Ed25519KeyPair::from_seed_slice(seed).unwrap();
+        let sig = kp.sign(&input);
+        proof.insert(
+            "proofValue".into(),
+            json!(format!("z{}", bs58::encode(sig).into_string())),
+        );
+        let mut out = unsigned.clone();
+        out["proof"] = Value::Object(proof);
+        out
+    }
+
     #[test]
     fn one_validator() {
         let (v, vs) = did_key(1);
@@ -1615,6 +1669,88 @@ mod tests {
         assert_eq!(
             bits(4.138_136_797_057_238_460_39e-08),
             0x3e66_3769_72be_a4d0
+        );
+    }
+
+    #[test]
+    fn quorum_larger_than_the_validator_set_is_refused() {
+        let (v1, s1) = did_key(21);
+        let (v2, s2) = did_key(22);
+        let (agent, _) = did_key(23);
+        let unsigned = json!({
+            "@context": ["https://www.w3.org/ns/credentials/v2"],
+            "type": ["VerifiableCredential", "SessionVoucher"],
+            "issuer": [v1.clone(), v2.clone()],
+            "validFrom": "2026-01-01T00:00:00Z",
+            "validUntil": "2026-01-01T00:05:00Z",
+            "credentialSubject": {"id": agent.clone(), "initialTrust": 1.0, "decayLambda": 0.001},
+        });
+        let p1 = data_integrity::sign(
+            &unsigned,
+            &s1,
+            &BuildProofOptions::new(format!("{v1}#key-1"), "2026-01-01T00:00:00Z"),
+        )
+        .unwrap();
+        let p2 = data_integrity::sign(
+            &unsigned,
+            &s2,
+            &BuildProofOptions::new(format!("{v2}#key-1"), "2026-01-01T00:00:00Z"),
+        )
+        .unwrap();
+        let doc = json!([p1, p2]);
+        let validators = validator_key_map(&json!([v1, v2])).unwrap();
+        let now = at("2026-01-01T00:01:00Z");
+        assert_eq!(
+            session_refusal(true, 0.5, Some(&doc), &agent, None, &validators, 2, now, 30),
+            None
+        );
+        let refused = session_refusal(true, 0.5, Some(&doc), &agent, None, &validators, 3, now, 30);
+        assert_eq!(refused.unwrap().0, REASON_NO_SESSION);
+    }
+
+    #[test]
+    fn a_voucher_proof_past_its_expiry_is_refused() {
+        let (v, vs) = did_key(24);
+        let (agent, _) = did_key(25);
+        let unsigned = json!({
+            "@context": ["https://www.w3.org/ns/credentials/v2"],
+            "type": ["VerifiableCredential", "SessionVoucher"],
+            "issuer": v.clone(),
+            "validFrom": "2026-01-01T00:00:00Z",
+            "validUntil": "2026-01-01T00:05:00Z",
+            "credentialSubject": {"id": agent.clone(), "initialTrust": 1.0, "decayLambda": 0.001},
+        });
+        let doc = sign_with_expiry(&unsigned, &vs, &v, "2026-01-01T00:00:10Z");
+        let key = json!(v.clone());
+        let early = at("2026-01-01T00:00:05Z");
+        assert_eq!(
+            verify_session_voucher(&doc, Some(&key), early, 0, false, None).unwrap(),
+            Ok(())
+        );
+        let late = at("2026-01-01T00:02:00Z");
+        assert!(
+            verify_session_voucher(&doc, Some(&key), late, 0, false, None)
+                .unwrap()
+                .is_err()
+        );
+        let validators = validator_key_map(&json!([v])).unwrap();
+        assert!(verify_session_voucher_quorum(
+            &json!([doc.clone()]),
+            &validators,
+            1,
+            late,
+            0,
+            None
+        )
+        .unwrap()
+        .is_err());
+        // A proof whose created is not a time.
+        let mut bad_created = doc.clone();
+        bad_created["proof"]["created"] = json!("not-a-time");
+        assert!(
+            verify_session_voucher(&bad_created, Some(&key), early, 0, false, None)
+                .unwrap()
+                .is_err()
         );
     }
 }

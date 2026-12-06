@@ -370,7 +370,7 @@
           },
           "uniqueItems": true,
           "maxItems": 1000,
-          "description": "When not empty, DID documents and status lists are fetched only from these hosts. The fetch rules always apply too: https only, public addresses only, no redirects, size limits.",
+          "description": "When not empty, DID documents and status lists are fetched only from these hosts. Each entry is matched exactly, host and port; a subdomain or another port is outside the list. The fetch rules always apply too: https only, public addresses only, no redirects, size limits.",
           "examples": [
             [
               "agents.acme.com",

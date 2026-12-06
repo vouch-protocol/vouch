@@ -35,7 +35,7 @@ Signing stays on the sending side: ``vouch.integrations.a2a.sign_agent_card``.
 
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from vouch.guard._cards import (
     VOUCH_CARD_FIELD,
@@ -52,6 +52,7 @@ from vouch.guard._engine import (
     Call,
     Decision,
     Guard,
+    _parse_credential,
 )
 
 __all__ = ["check_agent_card", "CARD_ACTION", "CARD_RESOURCE", "DETAIL_CARD_CHANGED"]
@@ -77,12 +78,50 @@ def check_agent_card(guard: Guard, card: Dict[str, Any], *, single_use: bool = F
         CARD_RESOURCE,
         target=card_identity(card),
         transport="a2a",
-        consume=single_use,
+        consume=False,
         log_resource=CARD_RESOURCE,
     )
-    decision = guard.check(card.get(VOUCH_CARD_FIELD), call)
+    raw = card.get(VOUCH_CARD_FIELD)
+    # The credential is checked without being used up: a card refused below
+    # must leave it unused. It is marked used only after every check passed.
+    decision = guard.check(raw, call)
     if not decision.allowed:
         return decision
+    refusal = _card_refusal(guard, card, decision)
+    if refusal is not None:
+        return refusal
+    if single_use:
+        refusal = _mark_used(guard, raw, call, decision)
+        if refusal is not None:
+            return refusal
+    return decision
+
+
+def _mark_used(guard: Guard, raw: Any, call: Call, decision: Decision) -> Optional[Decision]:
+    """Mark the accepted card credential used; a refusal when it was used
+    before or the replay store cannot answer."""
+    credential, problem = _parse_credential(raw, guard.policy.credential.max_bytes)
+    if credential is None:
+        refusal: Optional[Decision] = Decision(False, REASON_NO_CREDENTIAL, problem)
+    else:
+        refusal = guard._mark(credential, guard._now())
+    if refusal is None:
+        return None
+    refusal = Decision(
+        False,
+        refusal.reason,
+        refusal.detail,
+        passport=decision.passport,
+        issuer=decision.issuer,
+        note=refusal.note,
+    )
+    guard._log(refusal, call)
+    return refusal
+
+
+def _card_refusal(guard: Guard, card: Dict[str, Any], decision: Decision) -> Optional[Decision]:
+    """None when the verified credential is good for this card, else the
+    refusal."""
     passport = decision.passport
     try:
         digest = card_digest(card)
@@ -100,7 +139,7 @@ def check_agent_card(guard: Guard, card: Dict[str, Any], *, single_use: bool = F
         or _delegate_of_a_root(passport, trust)
         or _issuer_owns_url(passport.iss, card_url(card))
     ):
-        return decision
+        return None
     return Decision(False, REASON_UNTRUSTED_ISSUER, decision.issuer, issuer=decision.issuer)
 
 

@@ -49,7 +49,7 @@ from typing import Any, Callable, Container, Dict, Iterable, List, Optional, Tup
 from vouch.exceptions import PolicyError
 from vouch.policy import MAX_LIFETIME_LIMIT, Policy, replay_store_for
 
-from vouch.guard._freshness import AuthoritySource, freshness_refusal
+from vouch.guard._freshness import AuthoritySource, freshness_refusal, intent_refusal
 
 logger = logging.getLogger("vouch.guard")
 
@@ -79,6 +79,7 @@ REASON_BUSY_ISSUER = "too many credential checks in progress for this issuer"
 REASON_NO_SESSION = "no live session"
 REASON_LOW_TRUST = "trust below threshold"
 REASON_AUTHORITY = "authority not fresh"
+REASON_INTENT = "intent not fresh"
 
 # Details under "no credential".
 DETAIL_NOT_JSON = "not valid JSON"
@@ -120,6 +121,7 @@ REASONS = (
     REASON_NO_SESSION,
     REASON_LOW_TRUST,
     REASON_AUTHORITY,
+    REASON_INTENT,
     "unknown did",
     "no matching rule",
     "resource outside scope",
@@ -274,6 +276,14 @@ class Guard:
         ``peer_spiffe_id`` (the caller's mTLS SPIFFE ID) is the one a valid
         binding names for the credential's issuer; otherwise ``untrusted
         issuer`` with a fixed SPIFFE detail. Off when not given.
+      escrow_key: the escrow's Ed25519 public key. A tier whose policy sets
+        ``intentSealMaxAge`` accepts a call only when its credential carries
+        an escrow receipt (``credentialSubject.justification.escrowReceipt``)
+        that verifies under this key and whose ``depositedAt`` is recent
+        enough (Section 11.9); without the key every call on such a tier is
+        refused (``intent not fresh``).
+      last_pulse: ``issuer DID -> protocol time or None``, the caller's last
+        heartbeat pulse. With it, a seal made before that pulse is stale.
 
     Raises:
       PolicyError: the policy cannot protect anything as written.
@@ -307,7 +317,11 @@ class Guard:
         clock: Optional[Callable[[], datetime]] = None,
         revocation_registry: Optional[Any] = None,
         spiffe: Optional[Any] = None,
+        escrow_key: Any = None,
+        last_pulse: Optional[Callable[[str], Optional[str]]] = None,
     ) -> None:
+        self._escrow_key = escrow_key
+        self._last_pulse = last_pulse
         if spiffe is not None and not callable(getattr(spiffe, "refusal", None)):
             raise PolicyError("spiffe must be a vouch.identity.spiffe.SpiffeBindings")
         self._spiffe = spiffe
@@ -473,8 +487,8 @@ class Guard:
         if p.network.fetch_hosts:
             outside = [
                 h
-                for h in _fetch_hosts(credential, self._pinned, ())
-                if h.split(":", 1)[0] not in p.network.fetch_hosts
+                for h in _web_hosts(credential, self._pinned)
+                if not _host_listed(h, p.network.fetch_hosts)
             ]
             if outside:
                 return _deny(
@@ -538,6 +552,18 @@ class Guard:
             now=moment,
             clock_skew=p.credential.clock_skew,
         )
+        if problem2 is None:
+            problem2 = intent_refusal(
+                tier_name=tier,
+                tier=p.freshness.tier(tier),
+                credential=credential,
+                escrow_key=self._escrow_key,
+                last_pulse=(
+                    self._last_pulse(passport.iss) if self._last_pulse is not None else None
+                ),
+                now=moment,
+                clock_skew=p.credential.clock_skew,
+            )
         if problem2 is not None:
             return _deny(problem2[0], passport=passport, issuer=printable, note=problem2[1])
         if self._registry is not None:
@@ -548,8 +574,11 @@ class Guard:
             # The caller's mTLS workload must be the one the verified issuer
             # bound itself to (vouch.identity.spiffe).
             pinned = p.trust.keys.get(passport.iss)
+            # Any required suite other than Ed25519 is a post-quantum one, so
+            # an Ed25519-only binding is refused then too.
             post_quantum = bool(
                 p.credential.require_post_quantum
+                or any(suite != "eddsa-jcs-2022" for suite in p.credential.require_suites)
                 or (pinned is not None and (pinned.mldsa44 or pinned.slhdsa128))
             )
             problem4 = self._spiffe.refusal(
@@ -701,7 +730,11 @@ class Guard:
             if hosts:
                 from urllib.parse import urlsplit
 
-                if (urlsplit(url).hostname or "").lower() not in hosts:
+                parts = urlsplit(url)
+                host = (parts.hostname or "").lower()
+                if parts.port is not None:
+                    host = f"{host}:{parts.port}"
+                if not _host_listed(host, hosts):
                     raise ValueError("the status list host is not in network.fetchHosts")
             if base is not None:
                 document = base(url)
@@ -1222,12 +1255,19 @@ def _host_group(host: str) -> str:
     return ".".join(labels[-2:]) if labels else name
 
 
-def _fetch_hosts(
-    credential: Dict[str, Any], pinned: Container[str] = (), named: Container[str] = ()
-) -> Tuple[str, ...]:
-    """Every did:web host a check of ``credential`` may fetch from: the
-    issuer's, and each delegation link's, once each. A named DID's host
-    counts as itself; any other under :func:`_host_group`."""
+def _host_listed(host: str, hosts: Container[str]) -> bool:
+    """True when ``host`` (lower case, with its port when it has one) is in
+    ``network.fetchHosts`` exactly. A name with no port and the same name on
+    port 443 are one host; a subdomain or any other port is a different one."""
+    if host in hosts:
+        return True
+    if host.endswith(":443"):
+        return host[: -len(":443")] in hosts
+    return f"{host}:443" in hosts
+
+
+def _credential_dids(credential: Dict[str, Any]) -> List[Any]:
+    """The claimed issuer, then each delegation link's issuer and subject."""
     dids: List[Any] = [_claimed_issuer(credential)]
     subject = credential.get("credentialSubject")
     chain = subject.get("delegationChain") if isinstance(subject, dict) else None
@@ -1236,8 +1276,29 @@ def _fetch_hosts(
             if isinstance(link, dict):
                 dids.append(link.get("issuer"))
                 dids.append(link.get("subject"))
+    return dids
+
+
+def _web_hosts(credential: Dict[str, Any], pinned: Container[str] = ()) -> Tuple[str, ...]:
+    """Every did:web host a check of ``credential`` may fetch from, exactly
+    as it would be fetched (lower case, with its port): the issuer's, and
+    each delegation link's, once each."""
     keys: "OrderedDict[str, None]" = OrderedDict()
-    for did in dids:
+    for did in _credential_dids(credential):
+        host = _did_web_host(did, pinned)
+        if host is not None:
+            keys[host] = None
+    return tuple(keys)
+
+
+def _fetch_hosts(
+    credential: Dict[str, Any], pinned: Container[str] = (), named: Container[str] = ()
+) -> Tuple[str, ...]:
+    """The busy-limit keys for a check of ``credential``: each host from
+    :func:`_web_hosts` once. A named DID's host counts as itself; any other
+    under :func:`_host_group`."""
+    keys: "OrderedDict[str, None]" = OrderedDict()
+    for did in _credential_dids(credential):
         host = _did_web_host(did, pinned)
         if host is None:
             continue

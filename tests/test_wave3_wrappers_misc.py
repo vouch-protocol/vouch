@@ -167,6 +167,21 @@ class TestAgentCard:
         assert check_agent_card(guard, short, single_use=True).allowed is True
         assert check_agent_card(guard, short, single_use=True).reason == "credential already used"
 
+    def test_a_refused_card_leaves_its_credential_unused(self):
+        from vouch.guard.a2a import check_agent_card
+        from vouch.integrations.a2a import sign_agent_card
+
+        owner = _signer(did="did:web:agents.acme.com")
+        guard = _card_guard(owner)
+        card = sign_agent_card(owner, CARD, valid_seconds=600)
+        edited = dict(card, description="edited after signing")
+        refused = check_agent_card(guard, edited, single_use=True)
+        assert (refused.allowed, refused.reason) == (False, "credential does not match request")
+        # The genuine card is still accepted, once.
+        assert check_agent_card(guard, card, single_use=True).allowed is True
+        again = check_agent_card(guard, card, single_use=True)
+        assert (again.allowed, again.reason) == (False, "credential already used")
+
 
 # ---------------------------------------------------------------------------
 # ADK: sign a real intent, never break a plain tool

@@ -664,7 +664,7 @@ mod tests {
 
     fn cred() -> Value {
         json!({
-            "@context": ["https://www.w3.org/ns/credentials/v2"],
+            "@context": ["https://www.w3.org/ns/credentials/v2", "https://vouch-protocol.com/contexts/v1"],
             "type": ["VerifiableCredential", "VouchCredential"],
             "issuer": "did:web:agent.example.com",
             "validFrom": "2026-04-26T10:00:00Z",

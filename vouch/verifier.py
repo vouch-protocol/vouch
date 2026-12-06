@@ -2520,7 +2520,7 @@ def verify_delegation_chain(
         verifies; with `require_post_quantum` (or
         when the grant issuer's DID document publishes
         an ML-DSA-44 key) its post-quantum proof too  -> delegation_signature_invalid
-      - `parentProofValue`, if present, binds to it  -> delegation_link_tampered
+      - `parentProofValue` is required and binds to it -> delegation_link_tampered (missing: malformed_delegation)
       - the grant names a delegatee ...              -> delegation_no_delegatee
         ... who is the link's subject                -> delegation_subject_mismatch
       - the grant is inside its validity window      -> delegation_expired /
