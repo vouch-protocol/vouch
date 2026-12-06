@@ -3274,6 +3274,8 @@ pub fn build_safety_record(signer_seed: &[u8], params: &BuildSafetyRecord) -> Re
 pub struct SafetyRecordCheck<'a> {
     /// The ledger entries: they must link, end at the summary's `logHead` with
     /// exactly `totalEvents` entries, and reproduce the summary's counts.
+    /// Without them the record is accepted only when `trusted_issuers` names
+    /// its issuer.
     pub entries: Option<&'a [Value]>,
     /// The record must be about this robot.
     pub robot_did: Option<&'a str>,
@@ -3293,6 +3295,11 @@ pub fn verify_safety_record(
 ) -> Result<Option<Value>> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential, check);
     let now = rv::require_now(now_iso)?;
+    // A summary is the issuer's own count. Without the ledger to recount it,
+    // it is accepted only from an issuer the verifier named as trusted.
+    if check.entries.is_none() && check.trusted_issuers.is_none_or(|t| t.is_empty()) {
+        return Ok(None);
+    }
     let opts = VerifyOptions {
         trusted_issuers: check.trusted_issuers,
         ..VerifyOptions::window(Window::FromRequired)
@@ -4184,29 +4191,19 @@ pub struct OwnerKey {
     pub public_key: Vec<u8>,
 }
 
-/// Verify an ordered list of transfer credentials forms a valid chain of custody
-/// for `robot_did`: every link verifies under the owner who signed it (keys
-/// from `public_keys`), names the previous link's `id` as its
-/// `prevTransferId`, is dated no earlier than the previous link, each
-/// `toOwner` is the next link's `fromOwner`, and the first `fromOwner` is
-/// `origin_owner`. Returns `(ok, current_owner)`.
-///
-/// `origin_owner` is required: with no known first owner, anyone could sign a
-/// first transfer of any robot from themselves. Without it the chain is
-/// refused. Each link's signer is pinned (the origin, then each `toOwner`), so
-/// a did:key owner verifies under its own key even with no entry in
-/// `public_keys`.
-pub fn verify_custody_chain(
+/// The links of a chain of custody (see [`verify_custody_chain`]). Returns
+/// `(ok, last_owner, last_transfer_id)`.
+fn custody_links(
     transfers: &[Value],
     public_keys: &[OwnerKey],
     robot_did: &str,
     origin_owner: Option<&str>,
     now_iso: &str,
-) -> Result<(bool, Option<String>)> {
+) -> Result<(bool, Option<String>, Option<String>)> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); transfers);
     rv::require_now(now_iso)?;
     if robot_did.is_empty() || origin_owner.is_none_or(str::is_empty) {
-        return Ok((false, None));
+        return Ok((false, None, None));
     }
     let map = Keys::map_of(public_keys.iter().map(|k| (k.did.clone(), &k.public_key)));
     let mut expected_from: Option<String> = origin_owner.map(String::from);
@@ -4217,21 +4214,21 @@ pub fn verify_custody_chain(
         let keys = rv::pin_if_keyless(Keys::Map(&map), expected_from.as_deref());
         let subject = match verify_ownership_transfer(transfer, keys, Some(robot_did), now_iso)? {
             Some(s) => s,
-            None => return Ok((false, None)),
+            None => return Ok((false, None, None)),
         };
         if let Some(expected) = &expected_from {
             if subject.get("fromOwner").and_then(|v| v.as_str()) != Some(expected.as_str()) {
-                return Ok((false, None));
+                return Ok((false, None, None));
             }
         }
         let this_time = match rv::time_ns(transfer.get("validFrom")) {
             Some(t) if prev_time.is_none_or(|p| t >= p) => t,
-            _ => return Ok((false, None)),
+            _ => return Ok((false, None, None)),
         };
         if i > 0 {
             match &prev_id {
                 Some(p) if subject.get("prevTransferId").and_then(|v| v.as_str()) == Some(p) => {}
-                _ => return Ok((false, None)),
+                _ => return Ok((false, None, None)),
             }
         }
         prev_id = non_empty_str(transfer, "id").map(String::from);
@@ -4242,7 +4239,166 @@ pub fn verify_custody_chain(
             .map(String::from);
         expected_from = current_owner.clone();
     }
-    Ok((true, current_owner))
+    Ok((true, current_owner, prev_id))
+}
+
+/// The type of a robot's signed statement naming its current owner.
+pub const CUSTODY_HEAD_TYPE: &str = "RobotCustodyHead";
+
+/// How fresh a custody head must be, by default: one day.
+pub const CUSTODY_HEAD_MAX_AGE_SECONDS: i64 = 86_400;
+
+/// Parameters for [`build_custody_head`].
+#[derive(Debug, Clone)]
+pub struct BuildCustodyHead {
+    pub robot_did: String,
+    /// The owner the robot now follows: the `toOwner` of the newest transfer
+    /// it accepted, or the origin owner when there is none.
+    pub owner: String,
+    /// The `id` of that newest transfer; `None` before any transfer.
+    pub head_transfer_id: Option<String>,
+    pub attested_at: String,
+    /// A verifier's challenge, echoed so the statement can't be replayed.
+    pub challenge: Option<String>,
+}
+
+/// Build a `RobotCustodyHead`: the robot signs which transfer it now follows
+/// and who its owner is. A former owner no longer holds the robot, so it can't
+/// get a fresh head naming itself after a sale.
+pub fn build_custody_head(robot_seed: &[u8], params: &BuildCustodyHead) -> Result<Value> {
+    if params.robot_did.is_empty() || params.owner.is_empty() {
+        return Err(CoreError::Json("robot_did and owner are required".into()));
+    }
+    if params.head_transfer_id.as_deref() == Some("") {
+        return Err(CoreError::Json("head_transfer_id must not be empty".into()));
+    }
+    if rv::time_ns(Some(&json!(params.attested_at))).is_none() {
+        return Err(CoreError::Json(
+            "attested_at must be an RFC 3339 time".into(),
+        ));
+    }
+    let mut subject = Map::new();
+    subject.insert("id".into(), json!(params.robot_did));
+    subject.insert("owner".into(), json!(params.owner));
+    if let Some(t) = &params.head_transfer_id {
+        subject.insert("headTransferId".into(), json!(t));
+    }
+    subject.insert("attestedAt".into(), json!(params.attested_at));
+    if let Some(c) = &params.challenge {
+        if c.is_empty() {
+            return Err(CoreError::Json("challenge must not be empty".into()));
+        }
+        subject.insert("challenge".into(), json!(c));
+    }
+    let mut cred = Map::new();
+    cred.insert("@context".into(), json!([VC_CONTEXT_V2, VOUCH_CONTEXT_V1]));
+    cred.insert(
+        "type".into(),
+        json!(["VerifiableCredential", CUSTODY_HEAD_TYPE]),
+    );
+    cred.insert("issuer".into(), json!(params.robot_did));
+    cred.insert("validFrom".into(), json!(params.attested_at));
+    cred.insert("credentialSubject".into(), Value::Object(subject));
+    let opts = BuildProofOptions::new(
+        crate::verification_method::ed25519_method(&params.robot_did),
+        &params.attested_at,
+    );
+    data_integrity::sign(&Value::Object(cred), robot_seed, &opts)
+}
+
+/// What a verifier asks of a chain of custody beyond the links.
+#[derive(Debug, Clone, Default)]
+pub struct CustodyCheck<'a> {
+    /// The robot's signed [`CUSTODY_HEAD_TYPE`] statement. Required unless
+    /// `history_only` is set.
+    pub head: Option<&'a Value>,
+    /// Check the links alone. The result then names the last owner in the
+    /// chain given and no current owner.
+    pub history_only: bool,
+    /// The head's `attestedAt` must be no older than this at `now`. `None`
+    /// means [`CUSTODY_HEAD_MAX_AGE_SECONDS`].
+    pub max_age_seconds: Option<i64>,
+    /// When given, the head must carry exactly this challenge.
+    pub challenge: Option<&'a str>,
+}
+
+/// The outcome of [`verify_custody_chain`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CustodyResult {
+    pub ok: bool,
+    /// The `toOwner` of the last transfer given (or the origin owner).
+    pub last_owner: Option<String>,
+    /// The owner the robot itself confirmed, set only when a head verified.
+    pub current_owner: Option<String>,
+}
+
+/// Verify an ordered list of transfer credentials forms a valid chain of custody
+/// for `robot_did`, and that the robot itself confirms its end.
+///
+/// The links: every transfer verifies under the owner who signed it (keys from
+/// `public_keys`), names the previous transfer's `id` as its
+/// `prevTransferId`, is dated no earlier than the previous one, each `toOwner`
+/// is the next transfer's `fromOwner`, and the first `fromOwner` is
+/// `origin_owner` (required: with no known first owner, anyone could sign a
+/// first transfer of any robot from themselves). Each link's signer is pinned,
+/// so a did:key owner verifies under its own key.
+///
+/// The end: a chain cut short still links, so the links alone can't say who
+/// owns the robot now. The robot's [`CUSTODY_HEAD_TYPE`] statement must verify
+/// under the robot's key (from `public_keys`, or a did:key robot's own), name
+/// the last transfer's `id` and its `toOwner`, be fresh at `now_iso`, and carry
+/// `check.challenge` when one is given. Only then is `current_owner` set. With
+/// `check.history_only` the head is not needed and `current_owner` stays empty.
+pub fn verify_custody_chain(
+    transfers: &[Value],
+    public_keys: &[OwnerKey],
+    robot_did: &str,
+    origin_owner: Option<&str>,
+    now_iso: &str,
+    check: &CustodyCheck<'_>,
+) -> Result<CustodyResult> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); transfers, check);
+    let refused = CustodyResult::default();
+    let (ok, last_owner, last_id) =
+        custody_links(transfers, public_keys, robot_did, origin_owner, now_iso)?;
+    if !ok {
+        return Ok(refused);
+    }
+    let Some(head) = check.head else {
+        return Ok(if check.history_only {
+            CustodyResult {
+                ok: true,
+                last_owner,
+                current_owner: None,
+            }
+        } else {
+            refused
+        });
+    };
+    let map = Keys::map_of(public_keys.iter().map(|k| (k.did.clone(), &k.public_key)));
+    let keys = rv::pin_if_keyless(Keys::Map(&map), Some(robot_did));
+    let v = match bound(head, keys, CUSTODY_HEAD_TYPE, now_iso, Window::FromRequired)? {
+        Some(v) if issuer_is_subject(&v) && v.issuer == robot_did => v,
+        _ => return Ok(refused),
+    };
+    let subject = &v.subject;
+    let names_end = non_empty_str(subject, "owner") == last_owner.as_deref()
+        && subject.get("headTransferId").and_then(|x| x.as_str()) == last_id.as_deref();
+    let max_age = check
+        .max_age_seconds
+        .unwrap_or(CUSTODY_HEAD_MAX_AGE_SECONDS);
+    let challenged = match check.challenge {
+        None => true,
+        Some(c) => !c.is_empty() && subject.get("challenge").and_then(|x| x.as_str()) == Some(c),
+    };
+    if !names_end || !fresh_at(subject, now_iso, max_age) || !challenged {
+        return Ok(refused);
+    }
+    Ok(CustodyResult {
+        ok: true,
+        current_owner: last_owner.clone(),
+        last_owner,
+    })
 }
 
 /// Parameters for [`build_key_rotation`]. The credential is signed by the old key
@@ -7084,6 +7240,8 @@ pub struct BuildWearAttestation {
     pub attested_at: Option<String>,
     pub valid_from: String,
     pub valid_until: Option<String>,
+    /// A verifier's challenge, echoed so a reading made for it can't be replayed.
+    pub challenge: Option<String>,
 }
 
 /// Build a signed `RobotWearAttestation`: the robot attests its own degradation as
@@ -7115,6 +7273,12 @@ pub fn build_wear_attestation(robot_seed: &[u8], params: &BuildWearAttestation) 
     }
     if let Some(prev) = &params.prev_proof {
         subject.insert("prevProof".into(), json!(prev));
+    }
+    if let Some(c) = &params.challenge {
+        if c.is_empty() {
+            return Err(CoreError::Json("challenge must not be empty".into()));
+        }
+        subject.insert("challenge".into(), json!(c));
     }
 
     let mut cred = Map::new();
@@ -7163,22 +7327,76 @@ pub fn verify_wear_attestation(
     }
 }
 
+/// How fresh the newest wear reading must be, by default: one day.
+pub const WEAR_MAX_AGE_SECONDS: i64 = 86_400;
+
+/// Clock skew allowed for a reading dated slightly after `now`.
+const FRESHNESS_SKEW_NS: i128 = 300 * 1_000_000_000;
+
+/// What a verifier asks of a wear history beyond the links themselves.
+#[derive(Debug, Clone, Default)]
+pub struct WearChainCheck<'a> {
+    /// The newest reading's `attestedAt` must be no older than this at `now`.
+    /// `None` means [`WEAR_MAX_AGE_SECONDS`].
+    pub max_age_seconds: Option<i64>,
+    /// The proof value the history continues from, when the verifier already
+    /// holds the earlier part. Without it the first reading must start the
+    /// history (no `prevProof`).
+    pub from_proof: Option<&'a str>,
+    /// When given, the newest reading must carry exactly this challenge.
+    pub challenge: Option<&'a str>,
+}
+
+/// True when `subject.attestedAt` lies within `max_age_seconds` before `now`
+/// (and no more than the clock skew after it).
+pub(crate) fn fresh_at(subject: &Value, now_iso: &str, max_age_seconds: i64) -> bool {
+    if max_age_seconds <= 0 {
+        return false;
+    }
+    let (Some(at), Some(now)) = (
+        rv::time_ns(subject.get("attestedAt")),
+        rv::time_ns(Some(&Value::String(now_iso.to_string()))),
+    ) else {
+        return false;
+    };
+    let max = i128::from(max_age_seconds) * 1_000_000_000;
+    at <= now + FRESHNESS_SKEW_NS && now - at <= max
+}
+
 /// Verify an ordered wear history: each attestation verifies under the same
 /// robot, each one after the first links to the previous by its proof value,
 /// and they are in time order. Each earlier attestation must still have been
-/// valid when the next was made, and the last at `now_iso`. Returns the latest
-/// credentialSubject on success, `None` if the chain is empty or invalid.
+/// valid when the next was made, and the last at `now_iso`.
+///
+/// The history must be whole at both ends. The first reading starts it (no
+/// `prevProof`), or links to `check.from_proof`. The newest reading was made
+/// within `check.max_age_seconds` of `now_iso` and, when `check.challenge` is
+/// given, carries that challenge, so a history that stops at an older, lower
+/// reading is refused. Returns the latest credentialSubject on success, `None`
+/// if the chain is empty or invalid.
 pub fn verify_wear_chain(
     attestations: &[Value],
     keys: Keys<'_>,
     now_iso: &str,
+    check: &WearChainCheck<'_>,
 ) -> Result<Option<Value>> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); attestations);
     rv::require_now(now_iso)?;
     if attestations.is_empty() {
         return Ok(None);
     }
-    let mut prev_proof: Option<String> = None;
+    let mut prev_proof: Option<String> = check.from_proof.map(String::from);
+    if let Some(first) = attestations.first() {
+        let first_prev = first
+            .get("credentialSubject")
+            .and_then(|s| s.get("prevProof"))
+            .filter(|v| !v.is_null());
+        match (check.from_proof, first_prev) {
+            (None, None) => {}
+            (Some(_), Some(_)) => {}
+            _ => return Ok(None),
+        }
+    }
     let mut prev_time: Option<i128> = None;
     let mut robot: Option<String> = None;
     let mut latest: Option<Value> = None;
@@ -7216,7 +7434,19 @@ pub fn verify_wear_chain(
             .map(String::from);
         latest = Some(subject);
     }
-    Ok(latest)
+    let Some(latest) = latest else {
+        return Ok(None);
+    };
+    let max_age = check.max_age_seconds.unwrap_or(WEAR_MAX_AGE_SECONDS);
+    if !fresh_at(&latest, now_iso, max_age) {
+        return Ok(None);
+    }
+    if let Some(c) = check.challenge {
+        if c.is_empty() || latest.get("challenge").and_then(|v| v.as_str()) != Some(c) {
+            return Ok(None);
+        }
+    }
+    Ok(Some(latest))
 }
 
 /// Derive a physical scope narrowed for the given wear level: each numeric cap is
@@ -7581,6 +7811,7 @@ crate::nesting::nested_fields!(BuildHandoff; release);
 crate::nesting::nested_fields!(BuildWearAttestation; metrics);
 crate::nesting::nested_fields!(BuildConsentEvidence; consent_tokens);
 crate::nesting::nested_fields!(SafetyRecordCheck<'_>; entries);
+crate::nesting::nested_fields!(CustodyCheck<'_>; head);
 crate::nesting::nested_fields!(MotionCollector; scope);
 
 #[cfg(test)]
@@ -8610,10 +8841,26 @@ mod tests {
         )
         .unwrap();
 
-        let subject = verify_safety_record(
+        // A summary alone is the issuer's own count: refused unless the
+        // verifier names the issuer as trusted (or recounts the ledger).
+        assert!(verify_safety_record(
             &record,
             kd(&record, &kp.public_key()),
             SafetyRecordCheck::default(),
+            "2026-03-01T00:00:00Z",
+        )
+        .unwrap()
+        .is_none());
+        let trusted: HashSet<String> = ["did:web:owner.example.com".to_string()]
+            .into_iter()
+            .collect();
+        let subject = verify_safety_record(
+            &record,
+            kd(&record, &kp.public_key()),
+            SafetyRecordCheck {
+                trusted_issuers: Some(&trusted),
+                ..Default::default()
+            },
             "2026-03-01T00:00:00Z",
         )
         .unwrap()
@@ -9380,6 +9627,26 @@ mod tests {
         );
     }
 
+    /// The links of a custody chain, checked without a head.
+    fn links_only(
+        transfers: &[Value],
+        keys: &[OwnerKey],
+        robot: &str,
+        origin: Option<&str>,
+        now: &str,
+    ) -> Result<(bool, Option<String>)> {
+        let check = CustodyCheck {
+            history_only: true,
+            ..Default::default()
+        };
+        let r = verify_custody_chain(transfers, keys, robot, origin, now, &check)?;
+        assert!(
+            r.current_owner.is_none(),
+            "history alone never names a current owner"
+        );
+        Ok((r.ok, r.last_owner))
+    }
+
     #[test]
     fn custody_chain_links_and_rejects() {
         let owner_a_seed = [51u8; 32];
@@ -9436,7 +9703,7 @@ mod tests {
         ];
 
         // A clean two-link chain rooted at owner A ends at owner C.
-        let (ok, current) = verify_custody_chain(
+        let (ok, current) = links_only(
             &[t1.clone(), t2.clone()],
             &keys,
             "did:web:robot.example.com",
@@ -9448,7 +9715,7 @@ mod tests {
         assert_eq!(current.as_deref(), Some(owner_c));
 
         // A wrong declared origin breaks the first link.
-        let (bad_origin, _) = verify_custody_chain(
+        let (bad_origin, _) = links_only(
             &[t1.clone(), t2.clone()],
             &keys,
             "did:web:robot.example.com",
@@ -9459,7 +9726,7 @@ mod tests {
         assert!(!bad_origin);
 
         // A gap (link two without link one) breaks the toOwner -> fromOwner join.
-        let (gap, _) = verify_custody_chain(
+        let (gap, _) = links_only(
             core::slice::from_ref(&t2),
             &keys,
             "did:web:robot.example.com",
@@ -9474,7 +9741,7 @@ mod tests {
             did: owner_a.into(),
             public_key: a.public_key().to_vec(),
         }];
-        let (no_key, _) = verify_custody_chain(
+        let (no_key, _) = links_only(
             &[t1, t2],
             &partial,
             "did:web:robot.example.com",
@@ -10687,9 +10954,16 @@ mod tests {
         let robot_pub = jwk_pub(&vector["robot_public_key_jwk"]);
 
         let chain: Vec<Value> = vector["wear_chain"].as_array().unwrap().clone();
-        let latest = verify_wear_chain(&chain, Keys::Resolver(&any_did(&robot_pub)), TNOW)
-            .unwrap()
-            .expect("wear chain verifies");
+        // Checked at the vector's moment, when its newest reading is fresh.
+        let at = vector["wear_now"].as_str().unwrap();
+        let latest = verify_wear_chain(
+            &chain,
+            Keys::Resolver(&any_did(&robot_pub)),
+            at,
+            &WearChainCheck::default(),
+        )
+        .unwrap()
+        .expect("wear chain verifies");
         assert_eq!(latest["wearLevel"].as_f64().unwrap(), 0.3);
 
         let scope = vector["wear_input_scope"].clone();

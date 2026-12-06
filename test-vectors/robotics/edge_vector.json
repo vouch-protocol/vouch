@@ -807,6 +807,7 @@
      ],
      "radiusM": 50.0
     },
+    "validSeconds": 3600,
     "created": "2026-01-01T00:00:00Z"
    },
    "expect": {
@@ -819,6 +820,8 @@
      "EphemerisScopedGrantCredential"
     ],
     "issuer": "did:web:edge-a.example.com",
+    "validFrom": "2026-01-01T00:00:00Z",
+    "validUntil": "2026-01-01T01:00:00Z",
     "credentialSubject": {
      "id": "did:web:rover",
      "grantId": "g1",
@@ -842,7 +845,7 @@
      "created": "2026-01-01T00:00:00Z",
      "verificationMethod": "did:web:edge-a.example.com#key-1",
      "proofPurpose": "assertionMethod",
-     "proofValue": "z2njgxgrWvkT4hQmmHcjemPFWW7vPhkQJmcbxaLSQiXCr1mmdVYMwHMasLQjYbjPGtpGURxNbp7uVDwxezdQXqDEX"
+     "proofValue": "zcG1XpNGdB3hM92CjcySaiVnDEAyLYwg7i7PpG9Hy4xPLx2aCha8VCtzmW73Zu4UgXc2whfMQyqBkVCafZHq1J3w"
     }
    },
    "seed": 97
@@ -861,6 +864,8 @@
       "EphemerisScopedGrantCredential"
      ],
      "issuer": "did:web:edge-a.example.com",
+     "validFrom": "2026-01-01T00:00:00Z",
+     "validUntil": "2026-01-01T01:00:00Z",
      "credentialSubject": {
       "id": "did:web:rover",
       "grantId": "g1",
@@ -884,7 +889,7 @@
       "created": "2026-01-01T00:00:00Z",
       "verificationMethod": "did:web:edge-a.example.com#key-1",
       "proofPurpose": "assertionMethod",
-      "proofValue": "z2njgxgrWvkT4hQmmHcjemPFWW7vPhkQJmcbxaLSQiXCr1mmdVYMwHMasLQjYbjPGtpGURxNbp7uVDwxezdQXqDEX"
+      "proofValue": "zcG1XpNGdB3hM92CjcySaiVnDEAyLYwg7i7PpG9Hy4xPLx2aCha8VCtzmW73Zu4UgXc2whfMQyqBkVCafZHq1J3w"
      }
     },
     "publicKeys": {
@@ -920,6 +925,8 @@
       "EphemerisScopedGrantCredential"
      ],
      "issuer": "did:web:edge-a.example.com",
+     "validFrom": "2026-01-01T00:00:00Z",
+     "validUntil": "2026-01-01T01:00:00Z",
      "credentialSubject": {
       "id": "did:web:rover",
       "grantId": "g1",
@@ -943,7 +950,7 @@
       "created": "2026-01-01T00:00:00Z",
       "verificationMethod": "did:web:edge-a.example.com#key-1",
       "proofPurpose": "assertionMethod",
-      "proofValue": "z2njgxgrWvkT4hQmmHcjemPFWW7vPhkQJmcbxaLSQiXCr1mmdVYMwHMasLQjYbjPGtpGURxNbp7uVDwxezdQXqDEX"
+      "proofValue": "zcG1XpNGdB3hM92CjcySaiVnDEAyLYwg7i7PpG9Hy4xPLx2aCha8VCtzmW73Zu4UgXc2whfMQyqBkVCafZHq1J3w"
      }
     },
     "publicKeys": {
@@ -6393,6 +6400,8 @@
       "EphemerisScopedGrantCredential"
      ],
      "issuer": "did:key:z6Mkg9LoYg8rg7tcGRCPJ2jpQEZ4R3p394L2CjadyMjj58qv",
+     "validFrom": "2026-01-01T00:00:00Z",
+     "validUntil": "2026-01-01T01:00:00Z",
      "credentialSubject": {
       "id": "did:web:rover",
       "grantId": "g1",
@@ -6416,7 +6425,7 @@
       "created": "2026-01-01T00:00:00Z",
       "verificationMethod": "did:key:z6Mkg9LoYg8rg7tcGRCPJ2jpQEZ4R3p394L2CjadyMjj58qv#z6Mkg9LoYg8rg7tcGRCPJ2jpQEZ4R3p394L2CjadyMjj58qv",
       "proofPurpose": "assertionMethod",
-      "proofValue": "z2nXbstkw57b9wgyDqyibnVuGKy1qAuBcw217E5NqXsrDS9F2Cww73jtSkz7VDMZAU7Exvg5icJP1aXoKJqPV7BSE"
+      "proofValue": "z4xFnfoAZ9QpVedwvbMnKa76RPBkkpgcUtkEcNn7TEGxJH4BKenc4rQbSgD7CuujbZ35dum4xnE96Hk3aSn3SS8xZ"
      }
     },
     "now": "2026-01-01T00:02:00Z"

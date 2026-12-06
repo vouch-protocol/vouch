@@ -119,7 +119,15 @@ class TestSafetyRecord:
             period_end=datetime(2026, 6, 30, tzinfo=timezone.utc),
         )
         assert "RobotSafetyRecordCredential" in rec["type"]
-        ok, subject = verify_safety_record(rec, {kp.did: kp.public_key_jwk})
+        # A summary alone is the issuer's own count: refused unless the issuer
+        # is named as trusted, or the ledger is given to recount it.
+        ok, _ = verify_safety_record(rec, {kp.did: kp.public_key_jwk})
+        assert ok is False
+        ok, _ = verify_safety_record(rec, {kp.did: kp.public_key_jwk}, entries=log.entries())
+        assert ok is True
+        ok, subject = verify_safety_record(
+            rec, {kp.did: kp.public_key_jwk}, trusted_issuers={kp.did}
+        )
         assert ok is True
         assert subject["id"] == ROBOT
         assert subject["totalEvents"] == 2

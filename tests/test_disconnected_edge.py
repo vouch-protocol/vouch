@@ -6,6 +6,7 @@ Tests for the disconnected-edge robotics primitives:
 """
 
 import math
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -196,6 +197,7 @@ class TestGeoscopedGrant:
         signer, kp = verifier
         grant = build_geoscoped_grant(
             signer,
+            valid_seconds=3600,
             holder_did="did:web:rover.example",
             grant_id="grant-1",
             region={"type": "sphere", "centerM": [0, 0, 0], "radiusM": 50.0},
@@ -211,6 +213,7 @@ class TestGeoscopedGrant:
         # a valid sub-grant region fully inside the parent
         child = build_geoscoped_grant(
             signer,
+            valid_seconds=3600,
             holder_did="did:web:rover",
             grant_id="g2",
             region={"type": "sphere", "centerM": [10, 0, 0], "radiusM": 20.0},
@@ -224,6 +227,7 @@ class TestGeoscopedGrant:
         # a sub-grant that pokes outside the parent is rejected
         wide = build_geoscoped_grant(
             signer,
+            valid_seconds=3600,
             holder_did="did:web:rover",
             grant_id="g3",
             region={"type": "sphere", "centerM": [90, 0, 0], "radiusM": 30.0},
@@ -238,6 +242,7 @@ class TestGeoscopedGrant:
         signer, _ = verifier
         grant = build_geoscoped_grant(
             signer,
+            valid_seconds=3600,
             holder_did="did:web:rover",
             grant_id="g",
             region={"type": "altitudeBand", "minM": 0.0, "maxM": 100.0},

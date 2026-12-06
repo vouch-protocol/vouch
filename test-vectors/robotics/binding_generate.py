@@ -1222,13 +1222,25 @@ def main():
             credential_id=cid,
         )
 
-    def ownership_case(name, transfers, keys, origin):
-        py_keys = {
-            d: next(p.jwk for p in (a, b, c, sybil, owner_b) if p.x == x) for d, x in keys.items()
-        }
+    robot_owner_party = Party(20, robot)
+
+    def ownership_case(name, transfers, keys, origin, head=None, history_only=True):
+        parties = (a, b, c, sybil, owner_b, robot_owner_party)
+        py_keys = {d: next(p.jwk for p in parties if p.x == x) for d, x in keys.items()}
         ok, owner = lifecycle.verify_custody_chain(
-            transfers, py_keys, robot_did=robot, origin_owner=origin, now=NOW
+            transfers,
+            py_keys,
+            robot_did=robot,
+            origin_owner=origin,
+            custody_head=head,
+            history_only=history_only,
+            now=NOW,
         )
+        last = None
+        if ok and history_only and head is None:
+            last = transfers[-1]["credentialSubject"]["toOwner"] if transfers else origin
+        elif ok:
+            last = owner
         cases.append(
             {
                 "name": name,
@@ -1237,8 +1249,10 @@ def main():
                 "keys": keys,
                 "robotDid": robot,
                 "originOwner": origin,
+                "custodyHead": head,
+                "historyOnly": history_only,
                 "now": NOW,
-                "expect": {"ok": ok, "currentOwner": owner},
+                "expect": {"ok": ok, "currentOwner": owner, "lastOwner": last},
             }
         )
 
@@ -1252,6 +1266,57 @@ def main():
     )
     keys_o = keymap(a, owner_b, c)
     ownership_case("linked transfers verify", [t1, t2], keys_o, a.did)
+    keys_or = keymap(a, owner_b, c, robot_owner_party)
+
+    def custody_head(owner, head_id, at, party=None):
+        return lifecycle.build_custody_head(
+            (party or robot_owner_party).signer,
+            robot_did=robot,
+            owner=owner,
+            head_transfer_id=head_id,
+            attested_at=at,
+        )
+
+    good_head = custody_head(c.did, t2["id"], T0 + timedelta(seconds=60))
+    ownership_case(
+        "the robot's fresh head names the current owner",
+        [t1, t2],
+        keys_or,
+        a.did,
+        head=good_head,
+        history_only=False,
+    )
+    ownership_case(
+        "links without the robot's head are refused",
+        [t1, t2],
+        keys_or,
+        a.did,
+        history_only=False,
+    )
+    ownership_case(
+        "a chain cut before the last sale is refused",
+        [t1],
+        keys_or,
+        a.did,
+        head=good_head,
+        history_only=False,
+    )
+    ownership_case(
+        "a head naming a former owner is refused",
+        [t1, t2],
+        keys_or,
+        a.did,
+        head=custody_head(owner_b.did, t1["id"], T0 + timedelta(seconds=60)),
+        history_only=False,
+    )
+    ownership_case(
+        "a head signed by someone other than the robot is refused",
+        [t1, t2],
+        keys_or,
+        a.did,
+        head=custody_head(c.did, t2["id"], T0 + timedelta(seconds=60), party=c),
+        history_only=False,
+    )
     ownership_case(
         "spliced transfer (wrong prevTransferId) is refused",
         [

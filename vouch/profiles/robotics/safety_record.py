@@ -228,6 +228,9 @@ def verify_safety_record(
     the summary's counts. When given, the record must be about `robot_did`
     and the issuer must be in `trusted_issuers`.
 
+    A summary is its issuer's own count. Without `entries` to recount it, the
+    record is accepted only when `trusted_issuers` names its issuer.
+
     Returns:
         (ok, credentialSubject).
     """

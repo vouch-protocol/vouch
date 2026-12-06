@@ -86,6 +86,7 @@ def main() -> None:
         holder_did=car.did,
         grant_id="depot-7-yard-mode",
         region=yard,
+        valid_seconds=8 * 3600,  # one shift; a place-bound grant always ends
         physical_scope={"maxSpeedMps": 4.0},
     )
     ok, gsub = verify_geoscoped_grant(grant, fleet_key)

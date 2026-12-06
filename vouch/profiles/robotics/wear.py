@@ -54,12 +54,15 @@ def build_wear_attestation(
     attested_at: Optional[datetime] = None,
     valid_seconds: Optional[int] = None,
     valid_from: Optional[datetime] = None,
+    challenge: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
     Build a signed RobotWearAttestation: the robot attests its own degradation as a
     normalized `wear_level` in [0, 1], optionally with detailed `metrics`. When
     `prev_proof` is the proof value of the previous attestation, the new attestation
     links to it, forming a tamper-evident wear history. Signed by the robot.
+    `challenge` echoes a verifier's challenge, so a reading made for one buyer
+    can't be shown to another later.
     """
     check_valid_seconds(valid_seconds)
     if not robot_did:
@@ -76,6 +79,7 @@ def build_wear_attestation(
         "prevProof": prev_proof,
         "attestedAt": _iso(attested),
         "validFrom": _iso(issued),
+        "challenge": challenge,
     }
     if valid_seconds is not None:
         params["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
@@ -121,15 +125,25 @@ def verify_wear_chain(
     *,
     now: Now = None,
     robot_did: Optional[str] = None,
+    max_age_seconds: Optional[int] = None,
+    from_proof: Optional[str] = None,
+    challenge: Optional[str] = None,
 ) -> "tuple[bool, Optional[Dict[str, Any]]]":
     """
-    Verify an ordered wear history.
+    Verify an ordered wear history, whole at both ends.
 
     Each attestation must verify under the same robot, each one after the
     first must link to the previous by its proof value, and they must be in
     time order. Each earlier attestation must still have been valid when the
     next was made, and the last at ``now``. ``robot_did`` pins the robot
     (with ``public_key`` None, a did:key robot verifies only when named).
+
+    The history can't be cut short. The first reading must start it (no
+    ``prevProof``), or link to ``from_proof`` when you already hold the
+    earlier part. The newest reading must be no older than
+    ``max_age_seconds`` (one day by default) and, when ``challenge`` is given,
+    carry it. Ask the robot for a fresh reading, with your challenge, before
+    you rely on its wear level.
 
     Returns:
         (ok, latest_subject).
@@ -142,7 +156,13 @@ def verify_wear_chain(
     res = _core.check(
         "verify_wear_chain",
         {
-            "params": {"attestations": attestations, "robotDid": key[1]},
+            "params": {
+                "attestations": attestations,
+                "robotDid": key[1],
+                "maxAgeSeconds": max_age_seconds,
+                "fromProof": from_proof,
+                "challenge": challenge,
+            },
             "publicKey": key[0],
         },
         now,

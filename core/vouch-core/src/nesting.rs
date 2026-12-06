@@ -346,6 +346,7 @@ mod tests {
         "BuildSafetyRecord",
         "BuildWearAttestation",
         "ChainOptions",
+        "CustodyCheck",
         "DecisionInput",
         "DelegationLinkInput",
         "FleetOptions",

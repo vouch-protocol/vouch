@@ -164,6 +164,7 @@ pub const NAMES: &[&str] = &[
     "build_ownership_transfer",
     "verify_ownership_transfer",
     "verify_custody_chain",
+    "build_custody_head",
     "build_key_rotation",
     "verify_key_rotation",
     "verify_key_history",
@@ -807,6 +808,11 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
         "verify_custody_chain" => {
             let params_json = json_arg(req, "params")?;
             rj::verify_custody_chain(&params_json, &now)
+        }
+        "build_custody_head" => {
+            let robot_seed = bytes_arg(req, "robotSeed")?;
+            let params_json = json_arg(req, "params")?;
+            rj::build_custody_head(&robot_seed, &params_json, &now)
         }
         "build_key_rotation" => {
             let old_key_seed = bytes_arg(req, "oldKeySeed")?;
@@ -1719,6 +1725,7 @@ pub const SEED_FIELDS: &[(&str, &str)] = &[
     ("build_delegation_lease", "signerSeed"),
     ("build_action_approval", "approverSeed"),
     ("build_ownership_transfer", "currentOwnerSeed"),
+    ("build_custody_head", "robotSeed"),
     ("build_key_rotation", "oldKeySeed"),
     ("build_decommission", "signerSeed"),
     ("build_conformance_attestation", "signerSeed"),

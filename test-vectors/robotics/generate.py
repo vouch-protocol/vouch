@@ -533,6 +533,9 @@ def main():
         "expected_fused_output_hash": hash_fused_output(fused_output_bytes),
         "fused_perception_attestation": fused_attestation,
         "wear_chain": [wear_a, wear_b],
+        # Verify the wear history at this moment: its newest reading must be
+        # fresh (no older than a day) when it is checked.
+        "wear_now": "2026-01-01T01:00:00Z",
         "wear_input_scope": wear_input_scope,
         "wear_attenuation_level": wear_attenuation_level,
         "expected_attenuated_scope": expected_attenuated_scope,
