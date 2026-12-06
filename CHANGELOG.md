@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Every `vouch` command-line flag has a note on when to use it, with a real case. The notes show on the command-line reference page and in the knowledge base (`cli-flags.md`).
 - Versions and upgrades: the FAQ, the Help guides, the Support page and the assistants explain what each of the three version numbers means and how to pin.
 - A step-by-step guide to the Pacing Profile (`docs/guides/pacing-profile-guide.md`) with a walkthrough script that runs every check (`examples/pacing/pacing_walkthrough.py`).
+- A draft mapping to India's Digital Personal Data Protection Act, 2023 and the DPDP Rules, 2025 (`docs/compliance/dpdpa.md`), first on the compliance page.
 - Twelve guides for autonomous vehicles (`docs/guides/autonomous-vehicles/`), from vehicle identity and software updates to event recorders, resale and the in-car assistant, each with a script that runs (`examples/autonomous_vehicles/`).
 
 ### Security-relevant behaviour
