@@ -715,6 +715,7 @@ like any other Vouch credential. See `reference/verified-contributor.md`.
 ## Decision rules
 
 - **User is just signing one credential** -> Python signer, three lines.
+- **User asks how to try a feature on their own machine** -> give the matching example from `reference/demo-examples.md` and link its demo page. Each example is tested on every change.
 - **User asks whether an upgrade is safe, or what a version number means** -> last number is bug fixes only, middle number adds something and can tighten a security check on purpose (the release notes list each one), first number changes how you sign or verify. See `reference/release-history.md` (Version numbers).
 - **User has long-running agent and prompt injection risk** -> Identity Sidecar (Go).
 - **User is in a regulated sector (healthcare, finance, government)** -> the post-quantum profile + delegation chain + behavioral attestation.
@@ -772,6 +773,7 @@ For depth on any topic, read the relevant file under `reference/`:
 - `reference/verified-contributor.md` - The Vouch Verified Contributor credential earned on a merged PR, and how to verify it
 - `reference/cli-flags.md` - Every `vouch` command-line flag with a note on when to use it and a real case
 - `reference/release-history.md` - What changed in each release, newest first (v4.0 to v4.5), and the names and settings each release removed
+- `reference/demo-examples.md` - A short, tested example for every interactive demo, to run on your own machine (shell or Python)
 
 ## What this skill does NOT do
 

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { classifyError, type VouchError } from '@/lib/error-codes';
+import { highlight } from './highlight';
 
 type Source = { source: string; score: number };
 type Credential = Record<string, unknown> & {
@@ -230,7 +231,7 @@ function CodeFence({ code, language }: { code: string; language?: string }) {
                 </span>
             )}
             <pre className={`text-[0.78rem] leading-relaxed ${language ? 'pt-6' : ''}`}>
-                <code>{code}</code>
+                <code>{highlight(code, language)}</code>
             </pre>
         </div>
     );

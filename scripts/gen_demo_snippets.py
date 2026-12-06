@@ -1,11 +1,17 @@
-"""Copy the demo examples into the website, so each demo shows tested code.
+"""Copy the demo examples into the website and the knowledge base.
 
 Each file in examples/demos/ is named after a demo page (validity.sh shows on
-/demos/validity/). This writes website/src/app/demos/snippets.ts. Run with
---check to fail when the generated file is out of date.
+/demos/validity/). This writes:
+
+- website/src/app/demos/snippets.ts, which the demo pages and Help guides show;
+- demo-examples.md in the Claude skill reference and the website assistant's
+  knowledge, and the matching section of the GPT and Gem knowledge file.
+
+Run with --check to fail when any generated file is out of date.
 """
 
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -13,6 +19,17 @@ ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "examples" / "demos"
 OUT = ROOT / "website" / "src" / "app" / "demos" / "snippets.ts"
 LANG = {".py": "python", ".sh": "bash"}
+PATH_TS = ROOT / "website" / "src" / "app" / "demos" / "path.ts"
+KB_FILES = [
+    ROOT / "claude-skill" / "skills" / "vouch-protocol" / "reference" / "demo-examples.md",
+    ROOT / "website-agent" / "backend" / "knowledge" / "demo-examples.md",
+]
+COMBINED = [
+    ROOT / "openai-gpt" / "knowledge" / "vouch-knowledge.md",
+    ROOT / "gemini-gem" / "knowledge" / "vouch-knowledge.md",
+]
+KB_TITLE = "Try-it-yourself Examples"
+START, END = "<!-- demo-examples:start -->", "<!-- demo-examples:end -->"
 
 
 def render() -> str:
@@ -33,14 +50,86 @@ def render() -> str:
     )
 
 
+def steps() -> list:
+    """The demo steps in order, as (number, slug, title, line), from path.ts."""
+    text = PATH_TS.read_text()
+    found = re.findall(r"title: '([^']*)',\s*line: '([^']*)',\s*href: '/demos/([a-z0-9-]+)/'", text)
+    return [(i + 1, slug, title, line) for i, (title, line, slug) in enumerate(found)]
+
+
+def render_kb() -> str:
+    files = {p.stem: p for p in SRC.iterdir() if p.suffix in LANG}
+    parts = [
+        f"# {KB_TITLE}",
+        "",
+        "Every interactive demo on vouch-protocol.org/demos/ has a short example that does the same",
+        "thing on your own machine. Use these when someone asks how to try a feature: install with",
+        "`pip install vouch-protocol`, then run the commands in a terminal (shell examples) or save the",
+        "file and run it with Python. Each example checks its own results and runs on every change to",
+        "the repository, so the code here works as written.",
+    ]
+    for n, slug, title, line in steps():
+        path = files.get(slug)
+        if path is None:
+            continue
+        parts += [
+            "",
+            f"## Step {n}: {title}",
+            "",
+            line.replace("\u2019", "'"),
+            "",
+            f"Demo: https://vouch-protocol.org/demos/{slug}/ . Example file: `examples/demos/{path.name}`.",
+            "",
+            f"```{LANG[path.suffix]}",
+            path.read_text().rstrip("\n"),
+            "```",
+        ]
+    return "\n".join(parts) + "\n"
+
+
+def demote(text: str) -> str:
+    out, fence = [], False
+    for line in text.split("\n"):
+        if line.startswith("```"):
+            fence = not fence
+        if not fence and re.match(r"^#{1,5} ", line):
+            line = "#" + line
+        out.append(line)
+    return "\n".join(out)
+
+
+def render_combined(current: str, kb: str) -> str:
+    section = f"{START}\n{demote(kb.strip())}\n{END}"
+    if START in current:
+        before, rest = current.split(START, 1)
+        after = rest.split(END, 1)[1]
+        return before + section + after
+    contents = "- Release History\n"
+    if contents in current and f"- {KB_TITLE}" not in current:
+        current = current.replace(contents, contents + f"- {KB_TITLE}\n", 1)
+    return current.rstrip("\n") + "\n\n---\n\n" + section + "\n"
+
+
+def outputs() -> dict:
+    kb = render_kb()
+    out = {OUT: render()}
+    for path in KB_FILES:
+        out[path] = kb
+    for path in COMBINED:
+        out[path] = render_combined(path.read_text(), kb)
+    return out
+
+
 def main() -> int:
-    text = render()
+    stale = [p for p, text in outputs().items() if not p.exists() or p.read_text() != text]
     if "--check" in sys.argv:
-        if not OUT.exists() or OUT.read_text() != text:
-            print("snippets.ts is out of date: run python scripts/gen_demo_snippets.py")
+        if stale:
+            names = ", ".join(str(p.relative_to(ROOT)) for p in stale)
+            print(f"out of date: {names}. Run python scripts/gen_demo_snippets.py")
             return 1
         return 0
-    OUT.write_text(text)
+    for path, text in outputs().items():
+        path.write_text(text)
     return 0
 
 

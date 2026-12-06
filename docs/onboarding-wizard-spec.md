@@ -99,7 +99,7 @@ at the first non-`done` step.
 
 ## 3. CLI surface
 
-```
+```bash
 vouch onboard [--resume | --reset]
               [--non-interactive]
               [--domain DOMAIN]

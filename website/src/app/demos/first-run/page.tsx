@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 
 import FirstRunDemo from './FirstRunDemo';
 import DemoNav from '../DemoNav';
+import { highlight } from '@/components/highlight';
 
 export const metadata: Metadata = {
   title: 'Your first signed agent action',
@@ -49,8 +50,8 @@ export default function FirstRunDemoPage() {
             <p className="text-ink-soft text-[0.95rem] leading-relaxed mb-4">
               The same story, on your own computer. The agent and the verifier each run their own commands.
             </p>
-            <pre className="font-mono text-[0.82rem] leading-relaxed text-ink bg-parchment-deep/50 border border-rule px-4 py-3 whitespace-pre-wrap break-all">
-              {[
+            <pre className="text-[0.82rem] leading-relaxed whitespace-pre-wrap break-all">
+              {highlight([
                 '# on the agent’s machine',
                 'pip install vouch-protocol',
                 'vouch init',
@@ -61,7 +62,7 @@ export default function FirstRunDemoPage() {
                 'vouch verify credential.json',
                 'vouch trust <the DID that vouch init printed>',
                 'vouch verify credential.json',
-              ].join('\n')}
+              ].join('\n'), 'bash')}
             </pre>
             <p className="footnote mt-4">
               Only one computer? Put <code className="font-mono text-[0.85em]">VOUCH_DIR=verifier</code> in front of

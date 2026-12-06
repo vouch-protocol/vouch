@@ -56,7 +56,7 @@ cryptographically valid while no longer representing current authority.
 Authority Freshness treats the freshness of an action as a function of three
 inputs instead of one:
 
-```
+```text
 freshness(action) = f(elapsed_time, authority_state_version, consequence)
 ```
 

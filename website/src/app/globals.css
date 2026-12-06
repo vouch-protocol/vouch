@@ -358,3 +358,24 @@
 
 @media (max-width:640px){ .demo-ctl{ grid-template-columns:96px 1fr 60px; } }
 @media (prefers-reduced-motion:reduce){ .demo-stamp{ transform:none; } }
+
+/* ------------------------------------------------------------------ */
+/* Code colours (components/highlight.tsx). Editor-style colours on the */
+/* dark code background, the same in light and dark themes.            */
+/* ------------------------------------------------------------------ */
+pre .tok-comment { color: #7f9a7a; font-style: italic; }
+pre .tok-string { color: #e5a57d; }
+pre .tok-number { color: #b5cea8; }
+pre .tok-keyword { color: #d49be0; }
+pre .tok-constant { color: #6fb3f2; }
+pre .tok-builtin { color: #5fd1b9; }
+pre .tok-function { color: #e8dc9a; }
+pre .tok-property { color: #9cdcfe; }
+pre .tok-variable { color: #9cdcfe; }
+pre .tok-flag { color: #8fc7f5; }
+pre .tok-command { color: #e8dc9a; font-weight: 600; }
+pre .tok-decorator { color: #e8dc9a; }
+pre .tok-punct { color: inherit; }
+@media print {
+  pre [class^='tok-'] { color: black !important; font-style: normal !important; }
+}

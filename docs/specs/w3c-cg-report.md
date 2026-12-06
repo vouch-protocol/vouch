@@ -767,7 +767,7 @@ The Identity Sidecar pattern (described in defensive disclosure [[PAD-003](https
 1. **The Brain (Stochastic)**: The LLM that reasons and plans. It holds ZERO cryptographic secrets.
 2. **The Passport (Deterministic)**: A sidecar process that holds private keys in secure memory and performs signing operations.
 
-```
+```text
 ┌─────────────────────────────────────────────────────┐
 │                    AGENT                            │
 │  ┌──────────────┐         ┌──────────────────────┐  │
@@ -1071,7 +1071,7 @@ Validators that run apart, each under its own operator and key, can issue the sa
 
 Trust decays continuously via an exponential function:
 
-```
+```text
 trust(t) = initialTrust * e^(-decayLambda * (t - issuedAt))
 ```
 

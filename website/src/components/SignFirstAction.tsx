@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { loadVouchCore, type VouchCore } from '@/lib/vouch-core';
+import { highlight } from './highlight';
 
 /**
  * "Sign your first agent action": the home page's hands-on moment. One click
@@ -184,7 +185,7 @@ export default function SignFirstAction() {
             See the signed credential
           </summary>
           <pre className="mt-3 text-[0.7rem] max-h-64 overflow-auto whitespace-pre-wrap break-all">
-            {JSON.stringify(signed.credential, null, 2)}
+            {highlight(JSON.stringify(signed.credential, null, 2), 'json')}
           </pre>
         </details>
       )}

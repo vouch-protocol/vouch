@@ -24,7 +24,7 @@ Vouch Protocol provides cryptographic identity for AI agents. This document just
 
 ## 3. Trust Boundaries
 
-```
+```text
 ┌─────────────────────────────────────────────────────────────┐
 │          TRUSTED ZONE               │
 │ ┌─────────────┐  ┌─────────────┐  ┌─────────────┐   │
