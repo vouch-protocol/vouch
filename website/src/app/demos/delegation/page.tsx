@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 
 import DelegationDemos from './DelegationDemos';
 import DemoNav from '../DemoNav';
+import TryIt from '../TryIt';
 
 export const metadata: Metadata = {
   title: 'Delegation chain interactive demo',
@@ -48,6 +49,7 @@ export default function DelegationDemosPage() {
           </div>
         </div>
       </section>
+      <TryIt slug="delegation" />
       <DemoNav current="/demos/delegation/" />
     </>
   );

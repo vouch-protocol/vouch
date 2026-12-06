@@ -1,0 +1,56 @@
+"""Every "Try it yourself" snippet on the demos pages runs.
+
+The website shows each file in examples/demos/ under the demo of the same name.
+Each example checks its own results (Python with assert, shell with set -e and
+explicit tests), so a non-zero exit means the snippet on the site is broken.
+"""
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+EXAMPLES = ROOT / "examples" / "demos"
+SCRIPTS = sorted(p.name for p in EXAMPLES.iterdir() if p.suffix in (".py", ".sh"))
+
+
+def _env(tmp_path: Path) -> dict:
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(ROOT) + os.pathsep + env.get("PYTHONPATH", "")
+    env["HOME"] = str(tmp_path)
+    env["VOUCH_DIR"] = str(tmp_path / ".vouch")
+    for key in ("VOUCH_KEY", "VOUCH_DID", "VOUCH_KEY_PASSPHRASE", "VOUCH_POLICY"):
+        env.pop(key, None)
+    # A `vouch` command that runs this checkout, whatever is installed.
+    shim = tmp_path / "bin"
+    shim.mkdir()
+    (shim / "vouch").write_text(f'#!/bin/sh\nexec "{sys.executable}" -m vouch.cli "$@"\n')
+    (shim / "vouch").chmod(0o755)
+    env["PATH"] = str(shim) + os.pathsep + env.get("PATH", "")
+    return env
+
+
+def test_snippets_file_is_current():
+    result = subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "gen_demo_snippets.py"), "--check"],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stdout
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the shell examples are POSIX shell")
+@pytest.mark.parametrize("name", SCRIPTS)
+def test_example_runs(name, tmp_path):
+    work = tmp_path / "work"
+    work.mkdir()
+    path = EXAMPLES / name
+    cmd = ["bash", "-e", str(path)] if name.endswith(".sh") else [sys.executable, str(path)]
+    result = subprocess.run(
+        cmd, capture_output=True, text=True, timeout=300, cwd=str(work), env=_env(tmp_path)
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.strip(), "the example printed nothing"

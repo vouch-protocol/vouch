@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 
 import { Envelope } from '../DemosClient';
 import DemoNav from '../DemoNav';
+import TryIt from '../TryIt';
 
 export const metadata: Metadata = {
   title: 'Delegation envelope demo',
@@ -29,6 +30,7 @@ export default function Page() {
         </div>
       </section>
 
+      <TryIt slug="envelope" />
       <DemoNav current="/demos/envelope/" />
     </>
   );
