@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+A big development step, like a large training run, is usually described only after the results are in, and the tests used to judge it are picked afterwards too. With this method, before the step starts, the operator publishes one commitment that fixes both the step's configuration and the evaluation plan it will be judged by. The commitment goes into an append-only log, whose order, not the operator's clock, proves it came first, and a challenge window opens. During the window, outside parties named in the commitment can file a binding objection. Only after the window closes with no objection can an execution credential be issued, and the compute scheduler runs the job only if the job's configuration matches that credential. Later results must refer back to the committed plan, so any test that was added or dropped shows, and any change to the plan restarts the window as a dated amendment.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A high-consequence development step, such as a large training run, is currently announced

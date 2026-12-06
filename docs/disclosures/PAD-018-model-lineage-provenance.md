@@ -11,6 +11,12 @@
 
 ---
 
+## In plain words
+
+We can sign what an AI agent does, but we usually cannot check the model behind it: what data trained it, which models it came from, or whether it helped build itself. This method gives every model a signed "birth certificate" when training ends. The certificate commits to the training data through a hash tree, so a data owner can get proof that their item was or was not used without the whole dataset being revealed. It also records the parent models, the model's layer design, and a log of any work the model did on its own successor, each entry signed off by human reviewers. A generation counter rises every time a model helps create the next one and can never go down, and a behavioural fingerprint from a secret set of test prompts reveals later tampering. A verifier can check the certificate before accepting a model's output, for example refusing any model more than two self-improvement generations deep.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A system and method for establishing cryptographic chain of custody for AI models themselves---not merely their outputs---through a comprehensive "Birth Certificate" that binds a model's identity to its verifiable lineage. As AI systems increasingly participate in their own creation (OpenAI disclosed that GPT-5.3 Codex was "instrumental in creating itself"), the provenance of intelligence itself becomes a critical safety and governance requirement. Without cryptographic model lineage, the AI ecosystem faces an existential trust gap: we cannot verify what data trained a model, which prior models contributed to its creation, whether it was structurally modified after signing, or how many generations of recursive self-improvement it has undergone.

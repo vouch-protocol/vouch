@@ -8,6 +8,12 @@
 
 ---
 
+## In plain words
+
+Checking a signature on text in a web page usually means selecting the text by hand, and one extra space or hidden character makes a genuine signature look broken. This method lets a browser extension do the matching instead. It finds the Vouch Protocol signature on the page and reads the content hash it covers. A hash is a short fingerprint of the exact text. The extension then walks through the page's headings and paragraphs, cleans up spacing and invisible characters, and fingerprints each block. Any block whose fingerprint matches exactly is highlighted as verified, so the reader sees which text was signed without selecting anything.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## Abstract
 
 This disclosure describes a method for automatically locating and visually highlighting cryptographically signed content within a web page, eliminating the need for manual text selection during verification.

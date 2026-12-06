@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+A strict rule that makes sense for production work gets in the way during a quick experiment, and temporary rules are easy to forget to remove. In this method the developer gives a rule an end time when declaring it, such as "2h", a fixed date, the end of the session or day, or "until the next push". The non-AI program that builds the policy file checks these end times every few seconds by default and drops expired rules on its own. It never deletes them: each expired rule is archived with its original wording and logged with the time it lapsed, so anyone can later work out which rules were active at any past moment. A blocking rule can also be set to warn shortly before it ends, by switching from block to "sign and record" near the end, so a rule the developer relies on does not lapse silently. Repeating a rule extends it rather than creating a copy.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for declaring **time-bounded ephemeral rules** in an LLM coding assistant session, by extending the rule-tag grammar of PAD-048 with an `expires` attribute that specifies a duration (`30m`, `2h`, `7d`) or an absolute timestamp after which the rule is deterministically removed from active policy by the Compactor. The method enables developers to switch between "strict mode" (heavy rule enforcement during production-impacting work) and "exploration mode" (relaxed enforcement during prototyping and debugging) without manually deleting rules afterwards.

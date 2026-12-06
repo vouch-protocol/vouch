@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+As AI agents multiply, there is no reliable way to find one that can actually do a given job, and any agent can claim any skill. In this method each agent publishes a signed list of its skills, using a shared, layered naming scheme such as legal translation from English to German. Each skill can be backed by the operator's word, by other agents, by reputation records or by passed tests. The lists go to a shared lookup network with no central owner, so a business can search for, say, HIPAA-compliant medical image checking under 10 cents and get ranked matches. Testers can send an agent a sample task and attach a signed pass or fail to its listing. Agents can also sign service promises, and if their receipts show they miss them, they drop in the rankings.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A system and method for enabling autonomous AI agents to cryptographically advertise their capabilities and for other agents and enterprises to discover, evaluate, and connect to them through a decentralized, trust-weighted discovery protocol. The system functions as a **DNS for AI agents**: a resolution layer that maps capability queries ("I need an agent that can translate legal documents from English to German with HIPAA compliance") to ranked sets of verified agents that demonstrably possess those capabilities.

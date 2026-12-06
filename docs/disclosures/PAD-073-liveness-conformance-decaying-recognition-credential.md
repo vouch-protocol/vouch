@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+A badge or reputation credential stays valid long after the system it describes goes quiet or stops working properly. This method ties the trust a credential shows to regular, independent checks. A neutral prober re-runs the protocol's own conformance test against the holder's live endpoint and signs a receipt for each check. The credential carries a decay rule, such as a half-life, so the trust a reader sees drops as time passes since the last passing check and recovers when a fresh one arrives. If checks keep failing, or stop arriving, past a set limit, the credential is revoked automatically through the status list. Because every check is a signed receipt, anyone can recompute the trust value from the evidence instead of taking a number on faith.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A point-in-time recognition or reputation credential stays valid after the

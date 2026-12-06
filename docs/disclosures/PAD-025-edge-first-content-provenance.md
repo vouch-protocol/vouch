@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+Most watermarking and voice-ID services make you upload your recordings, which exposes private audio and costs time and money. In this design the heavy work runs inside the user's own browser. A small WebAssembly module, compiled code that runs in the browser at near-native speed, embeds and detects watermarks and extracts voice features, and a small machine-learning model cached in the browser gives more accurate voice features. The server only handles login, quotas, logs and signed tokens, and receives hashes, IDs and number lists, never the audio. Even a full server breach reveals no recordings, and checks can run offline once the code and model are cached.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A system architecture for content provenance (audio watermarking, voice biometric enrollment, media signing) in which all computationally intensive operations (digital signal processing, machine learning inference, feature extraction, watermark embedding, and watermark detection) execute entirely on the client device within the user's web browser using WebAssembly (WASM) and on-device ML inference (ONNX Runtime Web). The server's role is reduced to authentication, metadata storage, audit logging, and cryptographic token signing.

@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+Proposals for coordinating AI systems usually offer only a stop switch, and a switch nobody dares pull is no control at all. This method offers a dial. A group of key holders from different governance domains jointly signs a small "pace epoch" record carrying an increasing epoch number, a decay rate, a start time and a scope. Verifiers already let authority fade over time since it was granted, and the pace epoch sets how fast. Raising the rate makes every grant in scope fade faster at once, so the most serious operations stop first, then the next, with nothing revoked and no system shut down. No single holder can turn the dial alone or block the others from turning it, an old slower epoch cannot be replayed, and a verifier that hears nothing new for too long falls back to the more cautious rate.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 Coordination proposals for autonomous systems offer a switch: run or halt. What

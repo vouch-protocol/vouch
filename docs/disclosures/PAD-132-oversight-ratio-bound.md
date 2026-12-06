@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+The common worry about AI development is that capability grows while oversight does not, and there is no way to enforce a link between the two. With this method, each piece of oversight work, such as interpretability analysis, red-teaming, evaluations or human review, becomes a signed receipt naming who did it, what kind of work it was, how much, and the exact items it examined. A development or deployment step is allowed only when the weighted oversight bound to that step's own items reaches at least a ratio of the step's compute, and that ratio was fixed in advance. Each receipt can be spent only once, so the same review cannot be counted for two steps, though leftover amount can carry forward. Outside reviewers can be weighted differently from internal ones, and minimums per kind of work stop a step from passing on the cheapest kind alone. In one line: capability may not grow faster than the verified oversight tied to it.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 The concern most often expressed about the pace of autonomous system development is not

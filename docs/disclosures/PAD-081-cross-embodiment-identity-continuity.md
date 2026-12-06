@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+The AI that drives a robot is becoming separate from the robot's body: the same agent can run on one body today and another body tomorrow. A body's hardware identity cannot follow the agent, so actions on two bodies cannot be tied to the same accountable agent. With this method, the agent signs an embodiment credential with its own long-lived key each time it moves into a body. The credential names the agent, the new body, that body's hardware root, and the body it just left. A verifier walks these links, checks that every one is signed by the same agent key, and finds the current body. It works like a custody chain turned around: the agent stays fixed while the bodies change.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for keeping one AI agent identity accountable as it moves between robot

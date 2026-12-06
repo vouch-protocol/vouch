@@ -11,6 +11,12 @@
 
 ---
 
+## In plain words
+
+Audio signatures usually live in the file's header, so converting a WAV to an MP3 or re-recording a clip through a microphone wipes them out. This method writes the signed provenance into the sound wave itself: the signer's identity, a fingerprint of the audio, a timestamp and a signature. The data is spread thinly across many frequencies, repeated through the recording, and hidden behind louder sounds so the ear does not notice it. Short frequency sweeps act as timing markers, so the decoder can still line up the signal after the audio is sped up, slowed down or pitch-shifted. The decoder pulls the packet out, repairs missing bits from the repeats, and checks the signature against this audio. A clip can then be traced to its signer after compression, format changes, editing or playback through a speaker.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A system and method for embedding immutable cryptographic provenance information into audio streams using advanced psychoacoustic steganography. Unlike metadata headers (which are stripped during transcoding), container-based signatures (which fail format conversion), or audible watermarks (which degrade listening quality), "Vouch Sonic" injects a spread-spectrum signal into the audio waveform at frequencies and amplitudes masked by the human auditory system.

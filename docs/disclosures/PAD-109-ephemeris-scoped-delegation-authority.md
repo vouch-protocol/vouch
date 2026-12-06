@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+A delegation grant usually runs for a time window, but a node that has been out of contact for months may not know the right time. For a spacecraft or field robot, the natural limit is often where it is, not when. With this method, the grant is valid only inside a region described by geometry, such as an orbital arc, a ground-station footprint, an altitude band or a geofenced volume. The vehicle checks the grant's signature offline and allows an action only while its own navigation says it is inside that region and the action fits the grant's physical limits. A grant can be passed on, but each hop can only shrink the region and the physical limits. The vehicle's position can be backed up by a physical measurement (PAD-108), and the grant can still be revoked (PAD-106).
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for a delegation grant whose validity window is expressed not as a wall-

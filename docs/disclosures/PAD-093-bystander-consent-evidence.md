@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+A robot with cameras and microphones records bystanders by accident, and it needs to show on what basis it did so. Storing the images or people's identities to prove it would defeat the privacy it is meant to protect. With this method, the robot signs a record that ties a capture, named only by its hash (a fingerprint of the recording), to one basis from a fixed list: explicit consent, posted notice, legitimate interest, or an applied redaction. For explicit consent, the record points to the bystanders' consent tokens by their signature values. A verifier checks the robot's signature and the basis, and can recheck the capture hash and the tokens when it has them. Only hashes and the basis are ever stored, never an image or anyone's identifying data.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for a robot to record, in a signed and privacy-preserving form, the basis

@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+A signed credential proves a peer holds a key, but not that the peer is where it says it is. A captured credential can be replayed from anywhere, and a node in orbit or under water has no live server to catch that. With this method, the verifying node measures something physical about the link during the handshake, such as signal travel time, range, or Doppler shift. That measurement only matches if the peer is truly at the position and speed it claims. The measurement, the claimed position and a fresh nonce are signed together, and the peer is accepted only if they agree within a tolerance that gets tighter for more serious actions. Someone replaying a credential from a different place cannot fake the right physics, so the replay fails.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for fusing a *measured physical-channel geometry predicate* into a

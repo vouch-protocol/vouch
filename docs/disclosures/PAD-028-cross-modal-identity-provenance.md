@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+Today a photo, a voice clip and a video are each checked by a different tool with a different idea of identity, so nobody can easily show the same person made all of them. This method signs every kind of content with one identity, a single decentralized identifier backed by one key. Images and documents carry it in a signed C2PA manifest, audio carries it in an inaudible watermark, a person's voice is tied to it through an enrolled voiceprint, and video is signed with C2PA plus frame-by-frame deepfake checks and a perceptual fingerprint. A registry records every signing event by that identity, so from any one piece of content you can find everything else the same identity signed. When several independent checks agree on one item, for example a signed video track, a watermarked audio track and a matching voice, their chances of being faked are multiplied together, which gives much stronger confidence. One verification call can take mixed content and report whether it all traces to the same identity.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A system and method for establishing verifiable content provenance across multiple media modalities — images, audio, video, documents, and voice — under a single cryptographic identity (Decentralized Identifier backed by Ed25519). Unlike existing provenance systems that operate on a single content type using a single mechanism, this system unifies five independent provenance technologies under one identity:

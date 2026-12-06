@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+Most agent systems approve a session once, with an API key or a token, and then trust every tool call that follows, even if the agent is hijacked halfway through. This method decides again on every single tool call, such as a Model Context Protocol call. A call goes through only if four things all hold at that moment. The credential is valid, every step of its delegation chain narrowed the authority, the agent's trust score (which fades over time) is still above the bar for that kind of operation, and the credential names exactly the resource the call is about to touch. So the same credential can be accepted early in a session and refused later. And a prompt injection cannot steer an authorized agent onto a different target.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for authorizing a single agent tool call (for example a Model Context

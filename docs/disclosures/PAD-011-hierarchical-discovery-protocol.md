@@ -8,6 +8,12 @@
 
 ---
 
+## In plain words
+
+Web apps usually hard-code one way to get a signature, so users with stronger local security cannot use it. In this method the app looks for signing options from most secure to least. It starts with a local bridge program on port 7823, waiting two seconds at most, then tries a browser extension, then a configured cloud signer. The chosen provider lists what it can do, such as which algorithms and file types it supports, and the session sticks with it. The same app code serves every user. Anyone who installs the stronger option gets better security without the app changing.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## Abstract
 
 A client-side negotiation protocol that enables web applications to automatically discover and utilize the most secure available signing provider on a user's device. The protocol defines a **"Hierarchy of Trust"** where the application sequentially attempts to handshake with: (1) A Local Native Bridge (highest security), (2) A Browser Extension (medium security), and (3) A Cloud/Software Fallback (lowest security). This ensures backward compatibility while seamlessly upgrading security for users with native hardware support, without requiring any code changes or user configuration.

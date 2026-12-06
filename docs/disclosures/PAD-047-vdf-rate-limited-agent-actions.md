@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+A buggy or hijacked AI agent can fire off thousands of risky actions a second, and limits based on clocks or server counters can be dodged or depend on someone else watching. In this method every high-stakes credential must carry the output of a verifiable delay function, a calculation that has to be done step by step, cannot be sped up with more computers, and whose result anyone can check quickly. Each new calculation starts from the result of the previous one plus details of the new credential, so outputs cannot be prepared in advance or borrowed from another agent. The minimum gap is set by risk, for example 100 milliseconds for a write and one second for a payment, and the agent keeps a separate chain for each level. A verifier checks the delay proof along with the signature and knows the required time really passed, with no trusted clock involved. So a runaway trading agent, for example, simply cannot place more than one trade a second.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for cryptographically enforcing a **minimum elapsed wall-clock

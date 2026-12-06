@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+A narrow laser link between two satellites only works when both ends are pointed straight at each other, so a node somewhere else simply cannot receive the beam. This method turns that fact into proof of where a peer is. During the handshake, each terminal signs its pointing direction and beam width together with the handshake nonce. If the signed exchange went through over that narrow beam, the peer must have been in that direction. A verifier checks this offline from the signed record, with no ranging instrument needed. Adding a distance measurement (PAD-108) pins the peer to a direction and a distance, and several terminals together can pin it to a point (PAD-113).
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A narrow-beam optical inter-satellite link (or any highly-directional link) only closes

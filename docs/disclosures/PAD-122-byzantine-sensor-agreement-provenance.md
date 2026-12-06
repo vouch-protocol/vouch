@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+A node can faithfully sign a sensor reading that is wrong, whether its sensor failed or the node was taken over. A signature proves it recorded the reading, not that the reading is true. With this method, when several nodes see the same scene, each signs what it saw of a shared feature, along with its identity and its attested position. The group compares these signed reports, and a node that disagrees with enough independent peers is flagged or given less weight for that observation. Each node's claimed position can itself be backed by presence or location checks (PAD-108, PAD-113), so it cannot explain away a disagreement by lying about where it stood. Persistent or safety-related disagreement escalates to peer quarantine (PAD-110), so a phantom obstacle or a missed real one is caught by the group, offline.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 Signed perception provenance lets a node prove what its sensors recorded. This method

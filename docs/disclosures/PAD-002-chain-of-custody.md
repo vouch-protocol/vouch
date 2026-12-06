@@ -5,6 +5,12 @@
 **Status:** Public Prior Art  
 **License:** CC0 1.0 Universal (public domain dedication)  
 
+## In plain words
+
+When one AI agent hands a task to another, the next service in line sees only the last agent and loses track of who started it and why. Here every handoff is a signed note. It names who is handing over, who receives the task, and the exact task being allowed, such as "book a flight under $500". Each note wraps the one before it, like Russian dolls, so a request from the last agent carries the whole chain back to the person who asked. A verifier checks every signature in the chain and checks that the final action still fits the original task. If any link fails or the action has drifted, the request is refused, and if something goes wrong there is a signed record of exactly how it happened.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 This disclosure describes a method for establishing a cryptographically verifiable "Chain of Custody" for autonomous Artificial Intelligence (AI) agents. Unlike traditional authorization systems (e.g., OAuth 2.0, RBAC) which bind static *permissions* to an identity, this system binds dynamic *intent* (reasoning/logic) to a recursive delegation chain. This ensures that every action taken by a downstream sub-agent can be traced back to a specific root user intent, enabling forensic liability and automated policy enforcement in non-deterministic systems.

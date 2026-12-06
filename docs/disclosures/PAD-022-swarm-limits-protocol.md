@@ -11,6 +11,12 @@
 
 ---
 
+## In plain words
+
+Every AI agent can follow its own rules and a thousand of them together can still flood a website, move a market or fail in the same way at once. This method governs the group as a whole. Each running agent must hold a numbered slot, signed by its organization and an independent validator, and the slots are capped, as is resource use across all agents together and toward any single target. The organization sends a regular, hash-linked group heartbeat whose statistics flag agents piling onto one target, acting in lockstep or hoarding resources. Further rules limit how deep a chain of command can go, require large groups to mix different models, and catch operators who split agents across many identities to dodge the cap. In a crisis the group can be shrunk in stages by an auditable lottery or by priority.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A system and method for governing the **aggregate behavior of populations of autonomous AI agents** through cryptographic population caps, collective resource bounds, emergent behavior detection, and population-level attestation. The protocol addresses a critical gap in current agent governance frameworks: while individual agent identity (PAD-001), behavioral compliance (PAD-016), reasoning audit (PAD-017), communication transparency (PAD-019), capability containment (PAD-020), and inverse capability scaling (PAD-021) provide robust per-agent governance, **none of these mechanisms constrain the emergent properties of agent populations as a whole**.

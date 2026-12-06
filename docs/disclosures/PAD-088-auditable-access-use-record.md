@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+A normal access log is written by the door or the server, so it proves nothing about which robot actually asked. With this method, the robot signs its own access request naming the resource and the operation it wants. The resource checks the request together with the operator's signed grant, confirms both name the same robot and resource, and checks the operation is allowed. If it refuses, it lists the reasons. The signed grant and the signed request together form a record anyone can check later with the two public keys, with no central log to trust. So after an incident, there is proof of which robot used which resource, for what, and when.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for producing a tamper-evident, attributable record of a robot's use of a

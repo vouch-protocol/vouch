@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+When a node in a disconnected swarm is taken over, it keeps its valid credentials, and no revocation list can reach the group until the next contact with home. The only witnesses are the neighbours watching it misbehave. With this method, each neighbour that sees bad behavior signs a distress attestation pointing to the actual evidence, such as a signed sensor frame or a move outside its physical limits. Only admitted members with hardware-rooted identities can sign. Once enough distinct members have signed within a time window, every node holding those signatures stops cooperating with the target. This quarantine is local, expires unless renewed, and can be appealed to the real authority at the next contact, so collusion or a mistake causes limited, reversible harm under a stated honest-majority assumption.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method by which a local cluster of mutually-attested peer nodes can quarantine a

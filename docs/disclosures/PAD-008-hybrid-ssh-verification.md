@@ -8,6 +8,12 @@
 
 ---
 
+## In plain words
+
+Asking people to create and manage yet another key slows down any new identity system. This method reuses the SSH key a developer already has for Git. The developer signs with that key through their normal SSH agent. The verifier checks the signature, then asks a code host such as GitHub, GitLab or Bitbucket which account owns that key, and if needed whether that account belongs to a given organization. Results are cached for a while to stay within rate limits. So a developer is verified on day one with no new key and no registration step.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## Abstract
 
 This disclosure describes a method for achieving "Zero-Config" identity verification by leveraging existing SSH keys as the root of trust, with dynamic resolution against third-party authorities like GitHub or GitLab.

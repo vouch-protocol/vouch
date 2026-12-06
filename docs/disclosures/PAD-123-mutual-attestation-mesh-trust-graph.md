@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+A disconnected group of machines has no central service telling it who is still trustworthy, so a failed or captured node can keep looking trusted. With this method, whenever two peers authenticate and work together successfully, they sign a short record saying so, with the epoch. These records form a signed trust graph that keeps updating as the group works. A node's standing comes from how recently and how many different neighbours have vouched for it, and it fades, using the decay curve of PAD-119, when those records stop coming. A node that goes silent, fails, or is flagged by distress signals (PAD-110) loses standing with no central authority. Group decisions such as threshold votes (PAD-111) can then require signers with enough standing.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 Where a single authority is unreachable, a disconnected cluster can still maintain a live

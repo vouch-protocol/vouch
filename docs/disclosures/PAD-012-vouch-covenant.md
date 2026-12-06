@@ -11,6 +11,12 @@
 
 ---
 
+## In plain words
+
+A "do not train on this" tag in a file is easy to ignore, and licence terms on a separate web page get lost once the file is downloaded. This method puts the creator's usage rules inside the file's signed provenance record, the C2PA manifest that travels with the media. The rules are written so a machine can evaluate them, for example "no AI training", "remixes allowed with credit and a 5% royalty" or "news and education only, no face swaps". AI tools and content pipelines that support it read the rules before using the file, then allow, allow with conditions, block, or allow and log. A remix inherits its parent's restrictions and can never loosen them. Because the rules are signed with the creator's key, any tampering breaks the signature, so the creator's terms stay with the file wherever it goes.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A system and method for embedding "Vouch Covenants"—machine-readable, cryptographically binding, and computationally enforceable usage policies—within the C2PA provenance manifests of digital assets. Unlike passive metadata tags that merely suggest usage restrictions, a Covenant functions as a **portable smart contract** that dictates the *terms of engagement* for downstream AI systems, rendering engines, and content platforms.

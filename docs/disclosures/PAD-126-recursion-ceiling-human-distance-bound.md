@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+"Keep a human in the loop" is usually a good intention, not something anyone can measure. With this method, every piece of work that enters an AI development pipeline, such as code changes, data, evaluations, reward specs and settings, carries a signed authorship credential. That credential shows whether the signing key is held by a person, proven by an authenticator that needs a human present, or by an automated process. A verifier then counts each item's "human distance": the fewest approval steps back to a person who signed over that exact item. Anything derived from an item is at least one step further away unless a person reviews it directly, and work a model helped produce for its successor adds steps too. A pipeline step runs only if all its inputs are within a declared limit, committed in advance, so lowering the limit forces more real human sign-offs into the loop and slows it down by design.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 "Keep a human in the loop" is stated as an intention and enforced as a habit. This method

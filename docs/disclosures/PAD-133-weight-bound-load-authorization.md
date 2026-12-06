@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+Once a model's trained weights exist, they are just a file, and whoever holds it can run it without asking anyone. With this method, the model's identifier is computed from a fingerprint of the weights themselves, so the weights name themselves and nobody can attach that name to different weights. A group of holders from different domains then signs a load authorization for that identifier, with a start time, a decay rate and an envelope of allowed uses. A runtime fingerprints the weights before loading, finds a current authorization, and keeps rechecking it while the model runs, narrowing the allowed uses, most serious first, as the authorization ages. Any change to the weights, such as fine-tuning, merging or quantizing, gives a new identifier that needs its own authorization, and the decay rate can follow the pace epoch of PAD-129. So running a model becomes consent that has to keep being renewed.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A set of trained parameters, once produced, is a file. Whatever governance attached to its

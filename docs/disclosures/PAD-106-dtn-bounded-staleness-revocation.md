@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+A spacecraft, a submarine robot or an underground machine cannot reach a live revocation service, so it checks credentials against a copy of the revocation list taken at its last contact. A credential revoked after that copy still looks fine. This method treats the problem as one of freshness. Each action is sorted into a consequence tier, and each tier has a limit on how old the revocation copy may be. Sending a status beacon can accept an old copy, while an irreversible move needs a recent one. A credential that is marked revoked is always refused, and anything unclear, such as no copy, an expired copy, an unknown tier or an untrusted clock, is refused for every action above the lowest tier.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for making a revocation decision at a verifier that cannot reach a live

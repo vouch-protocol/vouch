@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+When one AI agent calls another, the receiver can usually tell which agent sent the message, but not whether that caller is still in good standing right now or on whose behalf it is acting. In this method the caller attaches, in the call's metadata under one named extension, its signed identity credential, its delegation chain, and a session voucher giving a starting trust level, a decay rate and a start time. When the call arrives, the receiver checks the signatures and the chain, then works out the caller's trust at that exact moment, as the starting trust shrinking over time. If it has fallen below what the requested operation needs, the call is refused, even though the identity itself is valid. The receiver also checks that the credential was meant for the exact skill being called, and it can announce in its public agent card that it requires this identity, so callers know before the first call. This lets agents from different organizations decide whether to cooperate based on the caller's current trust and its full chain back to a person or root agent.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method by which a calling agent, when invoking another agent over an

@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+An operator that promises to stay under a compute limit has nothing it can show to prove it kept that promise. With this method, every accelerator chip in the fleet is enrolled with a key rooted in its hardware, and the full list is fixed as a census with a published count. Each period, every chip signs a record of its work, with the amounts hidden. The operator then publishes a proof that the largest single workload stayed under the ceiling and the total stayed under the quota, without showing the numbers. A chip that stays silent breaks the proof unless a signed, dated decommission or maintenance record explains it, and everything goes into an append-only log. So hiding a workload means hiding a chip, and hiding a chip shows.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 An operator that has committed to a compute ceiling currently has no artifact with which

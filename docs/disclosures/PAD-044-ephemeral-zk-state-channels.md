@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+Some AI agents need to negotiate thousands of times a second, for example over compute prices, and a full signed credential for every offer would swamp the network. In this method two agents open a short-lived private channel with a jointly signed opening credential that sets its purpose, limits and end time and anchors a starting state with a settlement service. Inside the channel they trade signed offers and replies directly, and each keeps the full log. When they finish, they produce one closing credential with the final result and a ZK-SNARK, a short proof that every step was correctly signed, in scope and leads to that result. Only the opening and closing reach the settlement layer, which checks the proof in milliseconds however many steps there were. Disputes are settled within a set window using the signed log or a smaller proof.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for enabling high-frequency machine-to-machine negotiation

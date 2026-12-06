@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+Some AI coding tools are closed: they offer no plugin hook, ignore proxy settings or refuse any proxy they do not already trust, so the earlier ways of capturing a developer's rules do not work with them. This method reads what those tools already save to disk. A small background program asks the operating system to tell it when the tool's chat history, database, log files or cache folders change. It then opens them read-only, picks out the developer's own recent messages, finds rule tags in them, and writes the rules to the shared policy ledger. It never changes, locks or injects anything into the tool, and a short description file per tool tells it where and how that tool stores its data, so supporting a new tool is a settings change, not new code. The developer is shown which folders are watched and can turn any tool off.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for extending in-session policy capture (per PAD-048) to closed-source AI coding applications, IDE extensions, and proprietary UI wrappers, where neither network interception (PAD-051) nor source-code monitoring (PAD-049) is feasible. The method uses operating-system-level passive file-system monitoring (`inotify` on Linux/WSL, `FSEvents` on macOS, `ReadDirectoryChangesW` on Windows) to observe the application's own session caches, SQLite databases, log files, and temporary state directories. When the target application persists user input (chat history, recent prompts, telemetry buffers), the monitor reads the persisted state, locates rule tags such as `<r>...</r>` in the user's recent input, and emits them into the standard Amnesia ledger.

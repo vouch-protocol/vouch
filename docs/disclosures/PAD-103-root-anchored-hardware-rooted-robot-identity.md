@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+A robot can carry a maker's statement that it is a genuine unit and, separately, a hardware attestation that its key lives in a secure chip. If the two are checked apart, nothing forces them to be about the same key, so a genuine maker's record could be shown next to a software-only key. With this method, a maker recognized by a root authority issues the robot's identity credential, and that credential names the robot's hardware-rooted key. A verifier that trusts just that one root checks, offline, that the maker is recognized, that the hardware attestation is valid, and that the key the maker vouched for is exactly the key the hardware attested. Each kind of failure gets its own reason code, so the verifier knows which fact broke. So one check proves both where the robot came from and that its key is tied to real hardware.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method that lets a verifier pinning one root confirm two facts about a robot in a

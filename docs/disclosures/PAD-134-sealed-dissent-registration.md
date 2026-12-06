@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+Someone who spots a problem early today has two bad options: speak up now at whatever cost, or stay quiet and lose any way to show later that they saw it in time. With this method, the person writes the concern down, encrypts it to an independent escrow or to several escrow holders, and puts only a blinded fingerprint of it into an append-only log. The log entry proves when the concern was registered but reveals nothing about what it says, who it is about, or who wrote it. It opens on a set condition: the author opens it, enough escrow holders agree, a time lock runs out, or the author stops checking in. When it opens, anyone can confirm it is exactly the concern that was registered back then. People can also register a hidden tag for the same subject, so it becomes possible to count how many separate people raised the same concern without any of them having to go first.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A person who sees a problem early can either raise it at once, at whatever cost that

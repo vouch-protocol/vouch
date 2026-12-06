@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+When a developer opens a new session with an AI coding assistant, the assistant has no memory of the rules saved on disk, so pushes keep failing for reasons it cannot see. In this method a small wrapper notices each new session, reads the current policy files and turns them into a short summary, one line per rule with its strength, scope and time left. A plain script, not an AI, writes this summary and places it in the most important instruction slot the assistant offers, before the developer's first message. The assistant then plans around the rules from the start, and opening a fresh session is no way to escape them. A developer can skip this once with a side command and a stated reason, which is logged, while the push check still enforces every rule. Each injection is logged with a fingerprint of the exact policy used.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for closing the "new session resets the rules" gap in LLM coding assistant workflows. Even when in-session policy capture (PAD-048), source-comment policy (PAD-049), and parallel-extraction (PAD-051) are all functioning, a developer who closes their assistant client and opens a new session typically begins with an empty context window. The rules persisted on disk are still enforced by the deterministic egress layer (PAD-050), but the LLM driving the new session is not aware of them and will routinely propose actions that the egress layer will silently block, creating a frustrating "every push fails for unexplained reasons" experience.

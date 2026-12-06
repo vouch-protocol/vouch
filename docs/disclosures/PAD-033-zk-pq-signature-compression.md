@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+Post-quantum signatures, built to resist future quantum computers, are big: an ML-DSA signature runs to about 2,400 to 4,600 bytes, which crowds the header space web servers allow. In this method a separate sidecar process holds the keys, so the AI model never sees them, even if a prompt tricks it. The sidecar makes a small Ed25519 signature and a full ML-DSA signature, then builds a ZK-SNARK, a short proof of about 128 to 288 bytes that a valid ML-DSA signature exists, without including it. The agent sends one envelope holding the Ed25519 signature and the short proof, so older verifiers check the classic signature and newer ones also check the proof. The proving setup is prepared once per ML-DSA size and published. When an audit needs the full post-quantum signature, the sidecar can send it later through a separate channel.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A system and method for compressing post-quantum digital signatures to sub-kilobyte sizes for transmission over standard HTTP, while preserving full cryptographic assurance. The core invention is a **sidecar-mediated ZK-SNARK compression layer** that sits between post-quantum signature generation and network transmission, enabling AI agents to prove possession of valid module-lattice signatures (ML-DSA-44/65/87) without transmitting the signatures themselves.

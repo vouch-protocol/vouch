@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+Every AI agent framework logs its actions in its own format, so an auditor cannot line up records from different tools or prove who did what. This disclosure defines one open record format for an agent action, signed before it is written to a tamper-proof log. Seven fields are required: the agent's identity, the exact model version, a fingerprint of the system prompt, the temperature setting, a pointer to the human approval that allowed the action, the list of tools called with fingerprints of their inputs and outputs, and the exact signing time. Optional fields add things like the model provider, a random seed or a fingerprint of the reasoning. Prompts and tool data are stored only as fingerprints, so the log does not leak private content, yet anyone holding the original can confirm it matches. Any auditor can then rebuild the agent's situation at the moment it acted, whatever framework produced the record.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 This publication defines an open, standardized JSON / W3C Verifiable

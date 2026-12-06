@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+When two robots from different companies need to work together, there is no standard step for checking who the other is and agreeing how far to trust it. In this method they run a three-message signed handshake. The opening robot sends a signed hello with its identity, a fresh random number and the tasks or limits it proposes. The other robot checks the signature and whether the sender's home domain is on its trusted list, works out the overlap between what was proposed and what it will allow, and signs an accept with that overlap and an expiry. The opening robot checks the accept and signs a confirm, and the shared random number ties all three messages to one session so they cannot be replayed. Both robots end up limited to what both agreed to, which can include physical limits like force, speed and zones.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method by which two robots that belong to different trust domains establish a

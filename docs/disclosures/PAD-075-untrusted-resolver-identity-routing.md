@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+A decentralized identifier (a DID, a public name tied to a key) tells you an agent's key but not where the agent is right now, and directories that answer "where" can lie or serve old answers. With this method, the agent signs its own small route record: its DID, its current endpoint, an expiry and a random nonce. Any directory can store and serve the record, but nobody trusts the directory. The caller checks three things itself: the signature matches the key in the DID, the record has not expired, and the record is for the exact DID it asked about. That last check stops a directory from handing back some other agent's genuine record. So the directory can run anywhere, even on machines the agent does not control.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for resolving an autonomous agent's decentralized identifier (DID) to

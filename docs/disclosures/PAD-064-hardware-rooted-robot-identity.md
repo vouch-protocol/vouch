@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+Robots today are identified by vendor serial numbers or closed accounts, and an identity that is only a software key can be copied onto other hardware. In this method, when a robot is commissioned, its tamper-resistant security chip, such as a TPM or secure element, signs a statement linking the robot's decentralized identifier to its software signing key. That signed statement goes inside an open credential that also records the robot's make, model, serial number and lifecycle history, from manufacture to ownership changes and retirement, and the robot signs the credential with its software key. A verifier checks both signatures: the robot's own and the chip's signature over that exact identifier and key. Because the chip's key never leaves the hardware, the identity is tied to that one machine and cannot be moved elsewhere. The same format works with a TPM, a secure element or a software stand-in for testing, and anyone can verify it without a central registry.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for giving a physical robot a verifiable identity in which the robot's

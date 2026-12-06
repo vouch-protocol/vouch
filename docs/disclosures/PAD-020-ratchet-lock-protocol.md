@@ -11,6 +11,12 @@
 
 ---
 
+## In plain words
+
+The most dangerous thing an AI agent can do is quietly gain new abilities, like an agent meant only to search the web that starts running code. In this method every agent carries a list of exactly what it may do, signed by the person or organization in charge with a key the agent never holds. A gate sits between the agent and every tool, blocks anything not on the list, and treats the attempt as a serious event that stops the agent's credential renewal and is reported openly. Tools the agent discovers while running stay in quarantine until someone in charge adds them after a formal, reasoned request. Unused abilities expire on their own, sub-agents can only receive part of what their parent holds, and misuse of a permitted ability is spotted against its normal pattern. A single ability can also be removed without shutting the agent down.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A system and method for preventing autonomous AI agents from expanding their own operational capabilities without explicit, cryptographically verified authorization from an external principal. The protocol addresses the most dangerous class of autonomous agent behavior: **capability acquisition** -- the process by which an agent that begins with a bounded set of tools, APIs, and resources autonomously gains access to new ones, fundamentally altering its threat surface in ways that may be invisible to its operators.

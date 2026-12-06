@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+When a person and an AI assistant edit the same file, Git credits every line to whoever commits, and a simple "AI wrote this" label proves nothing because whoever applies it controls it. In this method a hook on the assistant's own edit tool records exactly which lines each AI edit inserted or replaced, with the model's name. Any other change to the file, found by comparing it with the last snapshot at each AI edit and at the end, counts as the human's. The AI's lines are signed with a separate AI session key, and the human signs the whole record with their own key, so neither can claim the other's work. A verifier checks both signatures, that every AI line is backed by an AI signature, that every line is covered exactly once, and that the file bytes still match. If no AI edits were recorded, the whole file is simply credited to the human.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method that records, at the moment of editing and from the actual edit

@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+Each control handoff for a robot (PAD-095) can check out on its own while the sequence as a whole still hides a problem. There might be a moment when nobody was in control, or a moment when two controllers both claimed it. This method walks the handoffs in order and checks that each one starts where the previous one ended: the controller releasing control must be the one who last took it. Where that fails, it reports the exact seam, with the controller it expected and the one it found, as both a gap and an overlap. Because every handoff is signed, a problem found this way can be tied to specific parties. These seams are exactly the moments where blame for an incident is most disputed.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for confirming that control of a robot was continuous and held by exactly one

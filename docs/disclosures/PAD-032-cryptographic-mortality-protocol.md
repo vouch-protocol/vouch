@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+When an AI agent, its operator or a whole company stops existing, the agent's keys and permissions usually stay valid, which leaves an easy identity to steal. In this method the operator gives an independent escrow service a sealed "digital will" for the agent, including a revocation notice the agent signed on day one and a list of which successor takes over which permission. While it runs, the agent sends the escrow a signed "still alive" message on a regular schedule. If those messages stop for longer than a set period, the escrow publishes the revocation, offers each permission to its named successor, and revokes anything nobody accepts. It also revokes the agent's sub-agents from the bottom up and seals the agent's records into a timestamped, encrypted archive. A valid "still alive" message at any point before the end stops the whole process.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A system and method for governing the **permanent cessation** of an AI agent's identity  -  including cryptographic key revocation, capability transfer to designated successors, forensic preservation of operational state, and orderly unwinding of delegated authority chains. The protocol addresses a critical gap in identity lifecycle management: while existing systems handle identity creation (PAD-001), ongoing renewal (PAD-016), and recovery (PAD-027), no system governs what happens when an agent, an operator, or an entire organization permanently ceases to exist.

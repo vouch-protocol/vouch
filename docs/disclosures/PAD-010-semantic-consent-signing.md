@@ -8,6 +8,12 @@
 
 ---
 
+## In plain words
+
+Signing prompts usually show an unreadable hash, so a person can be tricked into approving something other than what they think. In this method the signing program looks at what kind of content it was handed, and checks the file's first bytes to confirm the type. It then shows a readable preview in its own system window, which the requesting app cannot draw over or fake. A photo shows as a thumbnail, code as highlighted text, data as a tidy tree. If the file already carries provenance data, the window asks whether to add your signature to that history, and AI-generated images get a clear label. The "Deny" button is selected by default, and nothing is signed until the person approves what they actually see.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## Abstract
 
 A security method for "Human-in-the-Loop" verification of cryptographic signing requests. Unlike traditional ledger signing (which often displays raw hex strings or opaque hashes), this method introduces a **"Semantic Analysis Layer"** within the signing daemon. When a request is received, the system analyzes the `Content-Type` (e.g., `image/jpeg`, `text/x-python`, `application/json`) and renders a human-readable preview (Thumbnail, Syntax-Highlighted Code, or Structured Data) in a secure system-level window. The user must physically approve this "Semantic View" to authorize the signature, implementing **"What You See Is What You Sign" (WYSIWYS)**.

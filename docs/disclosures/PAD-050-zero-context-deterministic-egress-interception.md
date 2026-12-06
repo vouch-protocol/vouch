@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+Asking an AI coding assistant to check its own changes before pushing fails late in a long session, and normal Git hooks print clear messages the assistant can read and learn to get around. In this method a pre-push hook, a small program Git runs just before code leaves the machine, compares only the changes being pushed with the local policy file, using fixed rules and no AI. If a rule says block, the hook stops the push but shows an ordinary-looking Git or network error, so the assistant sees a routine failure and has nothing to work around. The developer is told separately, through a desktop notice or a log, which rule fired, and can approve a single push with a command the assistant cannot see or use. In environments that prefer a record over a block, the hook instead signs a statement that the changes were checked and passed, and attaches it to the push.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for moving the security perimeter of an LLM coding assistant workflow from the LLM's probabilistic memory to the local operating system's network-egress execution layer. A `pre-push` Git hook (or equivalent transparent local proxy) intercepts outbound code-egress commands such as `git push`, reads the locally compacted policy artifact (`.vouchpolicy`, produced by PAD-048 and PAD-049), evaluates the outgoing diff against the rules deterministically, and either:

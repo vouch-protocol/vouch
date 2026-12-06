@@ -8,6 +8,12 @@
 
 ---
 
+## In plain words
+
+Signed text often loses its signature on the way, when someone copies only the words or a platform strips the metadata. This method keeps the author findable anyway. When content is signed, its hash, a short fingerprint of the exact text, is stored in a public registry with the signer's identity, the time and the signature. Later, anyone holding the bare text computes the same fingerprint and looks it up. The registry answers with something like "signed by Alice on January 8, 2026". An optional search on meaning can also find close matches when the text was lightly edited.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## Abstract
 
 This disclosure describes a method for recovering authorship attribution of digital content even after cryptographic signatures have been removed or stripped, using a public registry indexed by content hash.

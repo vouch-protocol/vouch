@@ -8,6 +8,12 @@
 
 ---
 
+## In plain words
+
+Code today is often written partly by a person and partly by an AI assistant, yet a commit credits all of it to the person who made it. This method lets the editor tell the two apart by how text arrives. A person types a few characters a second with backspaces and cursor jumps, while an AI tool drops in hundreds of characters at once. The editor labels each range of lines as human, AI-written or mixed, and records details such as which model wrote it. On save or commit it signs that record with the developer's own key and attaches it to the commit, in git notes, a side file or a commit trailer. Teams then get an honest, signed account of who wrote what, with no manual tagging.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## Abstract
 
 This disclosure describes a system for automatically tracking and attesting the provenance of code based on input telemetry, distinguishing between human-typed and AI-generated content without manual tagging.

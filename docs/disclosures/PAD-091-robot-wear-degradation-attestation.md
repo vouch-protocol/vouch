@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+A robot wears out over its life, but its condition lives in maintenance logs and telemetry that the robot does not sign and that do not follow it to a new owner or insurer. With this method, the robot signs its own wear attestation under its identity key. The attestation carries one wear level on a fixed scale from as-new to fully worn, plus optional details such as actuator wear, calibration drift, cycle count and fault rate. Each new attestation links to the previous one by its proof, forming a chain. A verifier walks the chain, checks every link against the robot's key, and reads the latest state. So the robot's wear history is attributable to the robot and cannot be reordered or trimmed without it showing.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for a robot to attest its own physical degradation in a signed, verifiable

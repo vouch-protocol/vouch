@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+Someone can download a trusted open model, quietly retrain a small part of it to misbehave, and keep running it under the original identity. In this method the agent's signing key is made from the model's own weights. The sidecar reads every weight in a fixed order, so the same weights give the same bytes whatever the file format, hashes them, and feeds that hash into a standard key-derivation step that produces the agent's key. Change even one number in the model and the key changes, so the modified model can no longer sign under the published identity. The sidecar recomputes the hash before every signature and refuses to sign if it no longer matches, which also catches a model patched in memory. A legitimate fine-tune gets a new identity, and the original signer can sign a note linking the two models.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for binding an AI agent's cryptographic signing identity

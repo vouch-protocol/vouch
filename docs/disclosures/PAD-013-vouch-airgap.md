@@ -11,6 +11,12 @@
 
 ---
 
+## In plain words
+
+A signature on a recording is lost the moment the sound plays through a speaker and is picked up by a microphone, and voice clones can now fake a speaker live. This method hides a small signed identity token inside the audio itself, in sounds people cannot hear. It uses near-silent high tones or signals spread thinly across many frequencies, placed where louder sounds mask them. A phone or laptop listening nearby pulls the token back out, corrects errors, and checks the signature and a fresh timestamp. Two offline devices can also prove who they are to each other by trading signed challenges over sound, and a fast challenge-response shows the speaker is live and not a replay. This lets people check a speaker, a meeting or a broadcast with no network at all.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A system and method for transmitting cryptographic proofs of identity and content authenticity over an "Air Gap"—analog sound waves traversing physical space—using advanced audio steganography techniques. The system encodes a cryptographic signature, identity assertion, or blockchain registry pointer into an audio stream using a combination of spread-spectrum watermarking, ultrasonic data beacons, and psychoacoustic masking.

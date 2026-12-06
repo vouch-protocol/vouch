@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+Hard blocks with no way out get switched off, and the usual escape hatches, such as a bypass setting or commenting a rule out, tend to stay in place and leave no clear record. In this method, after a push is blocked the developer runs a one-time approve command, naming the rule and giving a written reason of at least 20 characters by default. It creates a signed override record tied to that one rule, a limited number of commits and a short expiry of 5 minutes by default, plus a small pointer file the push check looks for. On the next push the check verifies the signature, expiry and scope, lets that one rule through as "record and allow", and deletes the pointer at once, so the override cannot be reused even if the push then fails for another reason. Other rules still block, and the signed override is linked into the push's own signed decision record. Because every override leaves its own signed record, frequent overrides or an overly broad rule show up plainly in the audit log, and a manager's separate signed approval can be linked in as well.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for permitting a developer to override a single specific deterministic-policy block at egress time, with a structural guarantee that the override applies only once, applies only to the specific commit range and rule that produced the block, expires within a short bounded window, and produces a separately-signed cryptographic record of the override event that is verifiable by a third party.
