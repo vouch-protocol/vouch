@@ -506,80 +506,88 @@ function IntentRecheck() {
 export default function DemosClient() {
   return (
     <>
-      <section id="reasoned-action" className="border-b border-rule scroll-mt-24">
-        <div className="container-wide py-16">
-          <div className="section-heading">
-            <span className="num">§ I</span>
-            <h2>Reasoned action</h2>
-          </div>
-          <p className="eyebrow mb-6">Every action states why, and can&apos;t lie about it · vouch.profiles.reasoning</p>
-          <ReasonedAction />
+      <section id="acting-alone" className="border-b border-rule bg-burgundy/[0.03] scroll-mt-24">
+        <div className="container-wide py-12">
+          <div className="eyebrow mb-3">Part 2</div>
+          <h2 className="font-serif font-semibold text-ink tracking-tight text-[1.6rem] mb-3">When agents act on their own</h2>
+          <p className="text-ink-soft leading-relaxed max-w-prose">An agent that runs for hours needs more than a signature. These demos show how trust stays current, how an agent explains itself, and how you keep a veto.</p>
         </div>
       </section>
-
-      <section id="deliberation" className="border-b border-rule scroll-mt-24">
-        <div className="container-wide py-16">
-          <div className="section-heading">
-            <span className="num">§ II</span>
-            <h2>The deliberation</h2>
-          </div>
-          <p className="eyebrow mb-6">Irreversible actions wait, and you can veto · vouch.profiles.reasoning.deliberation</p>
-          <Deliberation />
-        </div>
-      </section>
-
-      <section id="caveats" className="border-b border-rule scroll-mt-24">
-        <div className="container-wide py-16">
-          <div className="section-heading">
-            <span className="num">§ III</span>
-            <h2>The envelope</h2>
-          </div>
-          <p className="eyebrow mb-6">A rule the CEO sets binds an agent two hops down · vouch.profiles.reasoning.caveats</p>
-          <Envelope />
-        </div>
-      </section>
-
-      <section id="provenance" className="border-b border-rule scroll-mt-24">
-        <div className="container-wide py-16">
-          <div className="section-heading">
-            <span className="num">§ IV</span>
-            <h2>The provenance</h2>
-          </div>
-          <p className="eyebrow mb-6">Prove the output came from this model on this context · vouch.profiles.media.provenance</p>
-          <Provenance />
-        </div>
-      </section>
-
-      <section id="transparency" className="border-b border-rule scroll-mt-24">
-        <div className="container-wide py-16">
-          <div className="section-heading">
-            <span className="num">§ V</span>
-            <h2>The transparency log</h2>
-          </div>
-          <p className="eyebrow mb-6">An action can&apos;t be hidden or rewritten · vouch.accountability.transparency</p>
-          <Transparency />
-        </div>
-      </section>
-
       <section id="authority-freshness" className="border-b border-rule scroll-mt-24">
         <div className="container-wide py-16">
           <div className="section-heading">
-            <span className="num">§ VI</span>
-            <h2>Authority freshness</h2>
+            <span className="num">Step 6</span>
+            <h2>Stop an agent the moment its authority changes</h2>
           </div>
-          <p className="eyebrow mb-6">A change in authority collapses the window to now, not in five minutes · vouch.status.authority</p>
+          <p className="eyebrow mb-6">Suspend an agent and its old vouchers stop working at once</p>
           <AuthorityFreshness />
         </div>
       </section>
-
-      <section id="intent-recheck" className="scroll-mt-24">
+      <section id="reasoned-action" className="border-b border-rule scroll-mt-24">
         <div className="container-wide py-16">
           <div className="section-heading">
-            <span className="num">§ VII</span>
-            <h2>The intent recheck</h2>
+            <span className="num">Step 7</span>
+            <h2>Make every action say why</h2>
           </div>
-          <p className="eyebrow mb-6">Timing the gap between heartbeats does not help · vouch.profiles.reasoning</p>
+          <p className="eyebrow mb-6">The agent states its reason, and can&apos;t change it afterwards</p>
+          <ReasonedAction />
+        </div>
+      </section>
+      <section id="deliberation" className="border-b border-rule scroll-mt-24">
+        <div className="container-wide py-16">
+          <div className="section-heading">
+            <span className="num">Step 8</span>
+            <h2>Make irreversible actions wait for a veto</h2>
+          </div>
+          <p className="eyebrow mb-6">A risky action waits, and you can stop it</p>
+          <Deliberation />
+        </div>
+      </section>
+      <section id="caveats" className="border-b border-rule scroll-mt-24">
+        <div className="container-wide py-16">
+          <div className="section-heading">
+            <span className="num">Step 9</span>
+            <h2>Keep a rule binding two hops down</h2>
+          </div>
+          <p className="eyebrow mb-6">A rule the CEO sets still binds an agent two hops down</p>
+          <Envelope />
+        </div>
+      </section>
+      <section id="intent-recheck" className="border-b border-rule scroll-mt-24">
+        <div className="container-wide py-16">
+          <div className="section-heading">
+            <span className="num">Step 10</span>
+            <h2>Recheck intent at the moment of action</h2>
+          </div>
+          <p className="eyebrow mb-6">Timing the gap between heartbeats doesn&apos;t help an attacker</p>
           <IntentRecheck />
+        </div>
+      </section>
+      <section id="proving" className="border-b border-rule bg-burgundy/[0.03] scroll-mt-24">
+        <div className="container-wide py-12">
+          <div className="eyebrow mb-3">Part 3</div>
+          <h2 className="font-serif font-semibold text-ink tracking-tight text-[1.6rem] mb-3">Proving what happened</h2>
+          <p className="text-ink-soft leading-relaxed max-w-prose">When something goes wrong, you want a record nobody could quietly change. These demos show how.</p>
+        </div>
+      </section>
+      <section id="transparency" className="border-b border-rule scroll-mt-24">
+        <div className="container-wide py-16">
+          <div className="section-heading">
+            <span className="num">Step 11</span>
+            <h2>A log nobody can rewrite</h2>
+          </div>
+          <p className="eyebrow mb-6">An action can&apos;t be hidden or edited later</p>
+          <Transparency />
+        </div>
+      </section>
+      <section id="provenance" className="scroll-mt-24">
+        <div className="container-wide py-16">
+          <div className="section-heading">
+            <span className="num">Step 12</span>
+            <h2>Prove where an output came from</h2>
+          </div>
+          <p className="eyebrow mb-6">This output came from this model, on this input</p>
+          <Provenance />
         </div>
       </section>
     </>

@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 
 import RoboticsDemos from './RoboticsDemos';
+import DemoNav from '../DemoNav';
 
 export const metadata: Metadata = {
   title: 'Robotics interactive demos',
@@ -62,6 +63,7 @@ export default function RoboticsDemosPage() {
           </div>
         </div>
       </section>
+      <DemoNav current="/demos/robotics/" />
     </>
   );
 }

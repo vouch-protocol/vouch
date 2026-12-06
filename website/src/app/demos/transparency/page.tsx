@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 
 import TransparencyDemos from './TransparencyDemos';
+import DemoNav from '../DemoNav';
 
 export const metadata: Metadata = {
   title: 'AI transparency marking interactive demo',
@@ -51,6 +52,7 @@ export default function TransparencyDemosPage() {
           </div>
         </div>
       </section>
+      <DemoNav current="/demos/transparency/" />
     </>
   );
 }

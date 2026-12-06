@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 
 import ValidityDemos from './ValidityDemos';
+import DemoNav from '../DemoNav';
 
 export const metadata: Metadata = {
   title: 'Credential validity interactive demo',
@@ -50,6 +51,7 @@ export default function ValidityDemosPage() {
           </div>
         </div>
       </section>
+      <DemoNav current="/demos/validity/" />
     </>
   );
 }
