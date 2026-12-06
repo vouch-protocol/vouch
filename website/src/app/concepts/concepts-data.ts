@@ -334,7 +334,7 @@ Delegating doesn't hand over your key. Each agent always signs with its own key.
 `,
     related: [
       { label: 'Help: permission chains', href: '/help/#delegation-chains' },
-      { label: 'Demo: the delegation envelope', href: '/demos/#caveats' },
+      { label: 'Demo: the delegation envelope', href: '/demos/envelope/' },
       { label: 'FAQ: the parts, explained simply', href: '/faq/#concepts' },
     ],
   },
@@ -520,7 +520,7 @@ Heartbeats aren't an add-on. They come with every install of Vouch Protocol, in 
     related: [
       { label: 'Help: heartbeat quickstart', href: '/help/#state-verifiability-quickstart' },
       { label: 'Help: authority freshness', href: '/help/#authority-freshness' },
-      { label: 'Demo: authority freshness', href: '/demos/#authority-freshness' },
+      { label: 'Demo: authority freshness', href: '/demos/authority-freshness/' },
       { label: 'FAQ: guards, revocation and live trust', href: '/faq/#safety' },
     ],
   },

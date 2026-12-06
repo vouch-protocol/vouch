@@ -1,0 +1,35 @@
+import type { Metadata } from 'next';
+
+import { AuthorityFreshness } from '../DemosClient';
+import DemoNav from '../DemoNav';
+
+export const metadata: Metadata = {
+  title: 'Authority freshness demo',
+  description: "Suspend an agent and watch its old vouchers stop working at once. Runs in your browser.",
+};
+
+export default function Page() {
+  return (
+    <>
+      <section className="border-b border-rule">
+        <div className="container-wide py-16 md:py-20">
+          <div className="eyebrow mb-5">Support · Interactive demos</div>
+          <h1 className="font-serif font-semibold text-ink leading-[1.1] tracking-tight mb-5 text-[clamp(2rem,4.2vw,3rem)]">
+            Stop an agent the moment its authority changes.
+          </h1>
+          <p className="text-ink-soft text-[1.05rem] leading-relaxed max-w-prose">
+            An agent can hold a voucher that is still in date when its owner suspends it. Here the authority behind the agent bumps a counter, and the guard refuses the old voucher at once instead of waiting for it to run out.
+          </p>
+        </div>
+      </section>
+
+      <section className="border-b border-rule">
+        <div className="container-wide py-16">
+          <AuthorityFreshness />
+        </div>
+      </section>
+
+      <DemoNav current="/demos/authority-freshness/" />
+    </>
+  );
+}

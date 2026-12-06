@@ -1696,7 +1696,7 @@ This guide helps you hand permission down a line: from a person or company, to a
 
 Say a company lets an agent submit claims, and the agent passes one claim on to a worker. Later, someone asks: who allowed this action, and how much were they allowed at each step? A permission chain answers both. In this guide, "delegate" means to hand part of your permission to someone else, and the company at the top is called the principal.
 
-See it in the browser: the [interactive demos](/demos/#caveats) show a chain whose limits block an action two steps down, and an action that can't be undone that you can veto while there's still time.
+See it in the browser: the [interactive demos](/demos/envelope/) show a chain whose limits block an action two steps down, and an action that can't be undone that you can veto while there's still time.
 
 ## Three rules
 
@@ -2469,7 +2469,7 @@ ok, subject = verify_reasoned_action(cred, agent_pub)
 good, reason = verify_justification(just, subject, resolver=lookup)
 \`\`\`
 
-See \`examples/reasoned_action_demo.py\` and the [reasoned-action demo](/demos/#reasoned-action).
+See \`examples/reasoned_action_demo.py\` and the [reasoned-action demo](/demos/reasoned-action/).
 
 ## Proof of Deliberation
 
@@ -2479,7 +2479,7 @@ See \`examples/reasoned_action_demo.py\` and the [reasoned-action demo](/demos/#
 2. The agent waits out the window.
 3. If nobody vetoes, a verifier accepts the credential that carries out the action.
 
-The agent can't shorten the window (\`challenge_window_not_elapsed\`) or clear its own veto (\`vetoed\`). Actions that can be undone run with no delay. See \`examples/deliberation_demo.py\` and the [deliberation demo](/demos/#deliberation).
+The agent can't shorten the window (\`challenge_window_not_elapsed\`) or clear its own veto (\`vetoed\`). Actions that can be undone run with no delay. See \`examples/deliberation_demo.py\` and the [deliberation demo](/demos/deliberation/).
 
 ## Executable Caveats
 
@@ -2489,7 +2489,7 @@ The agent can't shorten the window (\`challenge_window_not_elapsed\`) or clear i
 - Every verifier must check every caveat in the chain.
 - A standard set of caveats gives the same answer in every language. For anything else, there's a custom caveat identified by the hash of its code.
 
-See \`examples/caveats_demo.py\` and the [caveats demo](/demos/#caveats).
+See \`examples/caveats_demo.py\` and the [caveats demo](/demos/envelope/).
 
 ## Inference Provenance
 
@@ -2499,7 +2499,7 @@ See \`examples/caveats_demo.py\` and the [caveats demo](/demos/#caveats).
 - a single fingerprint (a Merkle root) of all the context the model looked up
 - the sampler settings
 
-An auditor can then check it. They fetch the sources again and rebuild the context fingerprint (\`context_root_mismatch\` if the context was swapped). They run the model again with the same seed and compare the output byte for byte (\`output_mismatch\`, \`weights_mismatch\`). See \`examples/provenance_demo.py\` and the [provenance demo](/demos/#provenance).
+An auditor can then check it. They fetch the sources again and rebuild the context fingerprint (\`context_root_mismatch\` if the context was swapped). They run the model again with the same seed and compare the output byte for byte (\`output_mismatch\`, \`weights_mismatch\`). See \`examples/provenance_demo.py\` and the [provenance demo](/demos/provenance/).
 
 ## Action Transparency
 
@@ -5243,7 +5243,7 @@ The live co-sign builder and verifier ship in the Python SDK.
 - Anything that writes, spends inside a budget, or touches regulated data: \`sensitive\`. It costs you one number comparison.
 - Moving money, a commitment you can't undo, a physical move: \`critical\`. Make sure your quorum is actually reachable wherever you enforce it.
 
-See [the Authority Freshness design note](https://github.com/vouch-protocol/vouch/blob/main/docs/authority-freshness.md) for the full write-up, and try it as the verifier in the [authority freshness demo](/demos/#authority-freshness).
+See [the Authority Freshness design note](https://github.com/vouch-protocol/vouch/blob/main/docs/authority-freshness.md) for the full write-up, and try it as the verifier in the [authority freshness demo](/demos/authority-freshness/).
 `,
       },
     ],
