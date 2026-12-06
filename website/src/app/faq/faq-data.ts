@@ -892,7 +892,7 @@ Its signature is large, so a credential that carries it grows by about 10.5 KB.`
 "credential": { "requireSuites": ["eddsa-jcs-2022", "mldsa44-jcs-2024"] }
 \`\`\`
 
-A credential that's missing any suite you name is refused before any signature is checked. Leave the line out and nothing changes.
+A credential that's missing any suite you name is refused before any signature is checked. The same rule covers every grant in its chain and the status lists it points to. Leave the line out and nothing changes.
 
 You can also pin an issuer's post-quantum keys in \`trust.keys\` (\`mldsa44\`, \`slhdsa128\`). That issuer's credentials must then carry those proofs.`,
         helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],

@@ -1187,7 +1187,7 @@
       "key": "network.fetchHosts",
       "pointer": "/network/fetchHosts",
       "section": "network",
-      "description": "When not empty, DID documents and status lists are fetched only from these hosts. The fetch rules always apply too: https only, public addresses only, no redirects, size limits.",
+      "description": "When not empty, DID documents and status lists are fetched only from these hosts. Each entry is matched exactly, host and port; a subdomain or another port is outside the list. The fetch rules always apply too: https only, public addresses only, no redirects, size limits.",
       "type": "list of host names",
       "allowed": "at most 1,000 items; no repeats; A host name, optionally with a port, such as api.acme.com or localhost:8443.",
       "default": [],
