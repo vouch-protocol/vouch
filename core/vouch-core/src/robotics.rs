@@ -4376,7 +4376,13 @@ pub fn verify_custody_chain(
         });
     };
     let map = Keys::map_of(public_keys.iter().map(|k| (k.did.clone(), &k.public_key)));
-    let keys = rv::pin_if_keyless(Keys::Map(&map), Some(robot_did));
+    // The head must be the robot's own: its key from the map, or, when the map
+    // has none for it, the key inside a did:key robot's DID.
+    let keys = if public_keys.iter().any(|k| k.did == robot_did) {
+        Keys::Map(&map)
+    } else {
+        Keys::Pinned(robot_did)
+    };
     let v = match bound(head, keys, CUSTODY_HEAD_TYPE, now_iso, Window::FromRequired)? {
         Some(v) if issuer_is_subject(&v) && v.issuer == robot_did => v,
         _ => return Ok(refused),

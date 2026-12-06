@@ -11,7 +11,7 @@ The approval says where the car may drive and in what conditions. Somebody has t
 - **Operational design domain (ODD)**: the conditions a driving system is designed to work in: roads and zones, speed, weather, light and time of day. SAE J3016 uses this term.
 - **Operating-domain credential**: the ODD written down as a signed credential by the operator. Here it can hold allowed zones, a maximum speed, condition bounds (a `max...` key is an upper bound, a `min...` key a lower bound) and time windows.
 - **ODD conformance attestation**: a record the car signs for one time interval, saying what it observed and whether that was inside the domain.
-- **Geoscoped grant**: authority that holds only while the vehicle's own position is inside a region (a sphere, a box or an altitude band in a shared metric frame).
+- **Geoscoped grant**: authority that holds only while the vehicle's own position is inside a region (a sphere, a box or an altitude band in a shared metric frame), and only until it expires. Every geoscoped grant carries an end time.
 - **Delegation lease**: a short-lived grant with a physical scope (speed, speed near people, zones, time windows) that the car checks itself, with no network call.
 
 ## Who signs and who verifies

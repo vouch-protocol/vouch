@@ -65,7 +65,7 @@ BINARY_NAME = "vouch-sidecar"
 NOT_FOUND_STATUS = 127
 
 #: The sidecar release this package downloads (the ``sidecar-v<version>`` tag).
-SIDECAR_VERSION = "0.7.0"
+SIDECAR_VERSION = "0.6.0"
 #: Download a different sidecar release.
 VERSION_ENV = "VOUCH_SIDECAR_VERSION"
 #: Where the releases are, for a mirror: https only (plain http only on this machine).

@@ -11,6 +11,8 @@ Each of those moments changes what should be trusted: how hard the car may drive
 - **Wear attestation**: a record the car signs of its own condition as a wear level from 0 (as new) to 1 (fully worn), with optional metrics. Each record links to the one before by its signature.
 - **Attenuation for wear**: a rule that scales the car's numeric limits down by its wear level. The result is always a valid narrowing of the original limits.
 - **Ownership transfer**: a record signed by the current owner that passes the vehicle to a new owner. Transfers link into a chain.
+- **Custody head**: a record the car signs naming the sale it now follows and its owner. A former owner no longer has the car, so it can't get a fresh one naming itself.
+- **Challenge**: a one-time word the verifier makes up and asks the car to sign back, so the answer was made just now, for this verifier.
 - **Key rotation**: a record signed by the current key that names the next key. Rotations link into a key history.
 - **Decommission**: a record from an authority, such as an authorised treatment facility, that retires the vehicle and states what happened to it.
 - **Post-quantum proof**: a second signature with ML-DSA-44, a signature scheme designed to resist quantum computers, carried next to the Ed25519 signature. The two proofs are separate and each verifies on its own.
@@ -21,6 +23,7 @@ Each of those moments changes what should be trusted: how hard the car may drive
 | --- | --- | --- |
 | Wear history | The car | The operator, a buyer, an insurer |
 | Ownership transfers | Each selling owner | A buyer, a registry, a depot |
+| Custody head | The car | A buyer, a registry, a depot |
 | Key rotations | The outgoing key | Anyone who knew the original key |
 | Decommission | An authority the verifier recognises | Anyone the car tries to talk to |
 | Post-quantum proof | The same signer as the classical proof | Verifiers that know the ML-DSA-44 key |
@@ -35,6 +38,7 @@ from vouch.profiles.robotics import (
     SoftwareRootOfTrust,
     attenuate_for_wear,
     attenuates,
+    build_custody_head,
     build_decommission,
     build_key_rotation,
     build_ownership_transfer,
@@ -55,13 +59,15 @@ def new_signer() -> Signer:
     return Signer.from_keypair(generate_identity())
 ```
 
-**1. Record wear and narrow the limits.** `verify_wear_chain` checks every signature, the links and the time order. `attenuate_for_wear` scales caps down by the latest wear level, and `attenuates` confirms the result only narrows the original.
+**1. Record wear and narrow the limits.** `verify_wear_chain` checks every signature, the links and the time order. It also checks the history is whole at both ends: the first record starts it, and the newest one is fresh (no older than a day by default). At a sale, the buyer asks the car for a reading with the buyer's own challenge, so the newest record is made right then. `attenuate_for_wear` scales caps down by the latest wear level, and `attenuates` confirms the result only narrows the original.
 
 ```python
 car = new_signer()
 car_key = {car.did: car.get_public_key_multikey()}
 
 # 1. Wear history: each record links to the one before it by its proof.
+#    The buyer asks the car for a fresh reading with its own challenge, so
+#    the newest record is made in front of the buyer.
 w1 = build_wear_attestation(
     car, robot_did=car.did, wear_level=0.05, metrics={"odometerKm": 12000}
 )
@@ -72,36 +78,60 @@ w2 = build_wear_attestation(
     metrics={"odometerKm": 180000, "brakePadMm": 5},
     prev_proof=w1["proof"]["proofValue"],
 )
-ok, latest = verify_wear_chain([w1, w2], car_key)
+w3 = build_wear_attestation(
+    car,
+    robot_did=car.did,
+    wear_level=0.45,
+    metrics={"odometerKm": 240000, "brakePadMm": 3},
+    prev_proof=w2["proof"]["proofValue"],
+    challenge="buyer-check-4821",
+)
+ok, latest = verify_wear_chain([w1, w2, w3], car_key, challenge="buyer-check-4821")
 print("1. wear history verifies:", ok, "| latest wear level:", latest["wearLevel"])
 factory = {"maxSpeedMps": 30.0, "maxSpeedNearHumansMps": 10.0}
 worn = attenuate_for_wear(factory, latest["wearLevel"])
 print("   limits after wear:", worn, "| a valid narrowing:", attenuates(factory, worn))
 rewritten = copy.deepcopy(w2)
 rewritten["credentialSubject"]["wearLevel"] = 0.1
-ok, _ = verify_wear_chain([w1, rewritten], car_key)
+ok, _ = verify_wear_chain([w1, rewritten, w3], car_key, challenge="buyer-check-4821")
 print("   wear level edited down before a sale:", ok)
+ok, _ = verify_wear_chain([w1, w2], car_key, challenge="buyer-check-4821")
+print("   history cut before the newest reading:", ok)
 ```
 
-**2. Pass ownership along.** `verify_custody_chain` starts from the original owner you name and checks that each transfer is signed by the owner at that point. It returns the owner at the end of the chain it was given. A registry or a depot that keeps every transfer it sees holds the newest one, so a buyer checks the seller's chain against that record before paying.
+**2. Pass ownership along.** `verify_custody_chain` starts from the original owner you name and checks that each transfer is signed by the owner at that point. Then it checks the car's own custody head: it must name the last sale and its buyer, be fresh, and carry the verifier's challenge. Only then does it name a current owner. To audit past sales alone, pass `history_only=True`; the result then names no current owner.
 
 ```python
-# 2. Ownership: fleet -> leasing company -> private buyer.
+# 2. Ownership: fleet -> leasing company -> private buyer. Each sale is
+#    signed by the owner who sells, and the car itself signs which sale it
+#    now follows (its custody head).
 fleet, lessor, buyer = new_signer(), new_signer(), new_signer()
 t1 = build_ownership_transfer(fleet, robot_did=car.did, to_owner=lessor.did)
 t2 = build_ownership_transfer(
     lessor, robot_did=car.did, to_owner=buyer.did, prev_transfer_id=t1["id"]
 )
 owner_keys = {s.did: s.get_public_key_multikey() for s in (fleet, lessor, buyer)}
+head = build_custody_head(
+    car, robot_did=car.did, owner=buyer.did, head_transfer_id=t2["id"], challenge="reg-77"
+)
 ok, owner = verify_custody_chain(
-    [t1, t2], owner_keys, robot_did=car.did, origin_owner=fleet.did
+    [t1, t2],
+    owner_keys,
+    robot_did=car.did,
+    origin_owner=fleet.did,
+    custody_head=head,
+    challenge="reg-77",
 )
-print(
-    "2. ownership chain verifies:",
-    ok,
-    "| last owner in this chain is the buyer:",
-    owner == buyer.did,
+print("2. ownership verifies:", ok, "| the car confirms the buyer owns it:", owner == buyer.did)
+ok, _ = verify_custody_chain(
+    [t1],
+    owner_keys,
+    robot_did=car.did,
+    origin_owner=fleet.did,
+    custody_head=head,
+    challenge="reg-77",
 )
+print("   the leasing company shows the chain cut at itself:", ok)
 scammer = new_signer()
 t_fake = build_ownership_transfer(
     scammer,
@@ -112,7 +142,11 @@ t_fake = build_ownership_transfer(
 )
 keys_with_scammer = dict(owner_keys, **{scammer.did: scammer.get_public_key_multikey()})
 ok, _ = verify_custody_chain(
-    [t1, t_fake], keys_with_scammer, robot_did=car.did, origin_owner=fleet.did
+    [t1, t_fake],
+    keys_with_scammer,
+    robot_did=car.did,
+    origin_owner=fleet.did,
+    history_only=True,
 )
 print("   a 'sale' signed by someone who never owned it:", ok)
 ```
@@ -201,6 +235,8 @@ print(
 ## How a forgery is refused
 
 - **Wear edited down before a sale**: the record's signature breaks, and so does the link from the next record.
+- **A history cut before its newest, highest reading**: refused, because the newest record left is not fresh and does not carry the buyer's challenge.
+- **A former owner showing the chain cut at its own purchase**: refused, because the car's custody head names the later sale.
 - **A sale signed by someone who never owned the car**: the chain fails at that link.
 - **A rotation signed by a key that was never current**: the key history fails.
 - **A scrappage record from an unknown facility**: refused by the allowlist.
@@ -213,10 +249,12 @@ python examples/autonomous_vehicles/10_lifecycle_wear_resale.py
 ```
 
 ```text
-1. wear history verifies: True | latest wear level: 0.3
-   limits after wear: {'maxSpeedMps': 21.0, 'maxSpeedNearHumansMps': 7.0} | a valid narrowing: True
+1. wear history verifies: True | latest wear level: 0.45
+   limits after wear: {'maxSpeedMps': 16.5, 'maxSpeedNearHumansMps': 5.5} | a valid narrowing: True
    wear level edited down before a sale: False
-2. ownership chain verifies: True | last owner in this chain is the buyer: True
+   history cut before the newest reading: False
+2. ownership verifies: True | the car confirms the buyer owns it: True
+   the leasing company shows the chain cut at itself: False
    a 'sale' signed by someone who never owned it: False
 3. key history verifies: True | current key is the third key: True
    rotation signed by a key that was never current: False
@@ -229,7 +267,8 @@ python examples/autonomous_vehicles/10_lifecycle_wear_resale.py
 
 ## Good to know
 
-- At a sale, ask the car for a fresh wear attestation with a short `valid_seconds` and check it with `now=`. The buyer then sees the condition today, linked to the history.
+- Pick the challenge yourself, fresh for each check, and pass the same value to the verify call. `max_age_seconds` sets how fresh the newest reading or custody head must be.
+- The car signs a new custody head when it accepts a sale, and again whenever someone asks with a challenge.
 - Ownership transfers and decommissions can be bound to a status list like any other credential, as in [Revocation while offline](09-offline-revocation.md).
 - `SoftwareRootOfTrust` in the example stands in for the vehicle's secure element.
 

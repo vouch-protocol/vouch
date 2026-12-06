@@ -2,7 +2,8 @@
 A vehicle's whole life: wear, resale, key rotation, scrappage and long-lived keys.
 
 The car signs its own wear level over the years, and its driving limits shrink
-with it. Each sale is signed by the owner who sells. A new key is authorised by
+with it. Each sale is signed by the owner who sells, and the car signs which
+sale it now follows. A new key is authorised by
 the old key. At the end, a scrappage record retires the car. Credentials that
 must outlive classical signatures carry a second, post-quantum proof.
 
@@ -16,6 +17,7 @@ from vouch.profiles.robotics import (
     SoftwareRootOfTrust,
     attenuate_for_wear,
     attenuates,
+    build_custody_head,
     build_decommission,
     build_key_rotation,
     build_ownership_transfer,
@@ -41,6 +43,8 @@ def main() -> None:
     car_key = {car.did: car.get_public_key_multikey()}
 
     # 1. Wear history: each record links to the one before it by its proof.
+    #    The buyer asks the car for a fresh reading with its own challenge, so
+    #    the newest record is made in front of the buyer.
     w1 = build_wear_attestation(
         car, robot_did=car.did, wear_level=0.05, metrics={"odometerKm": 12000}
     )
@@ -51,32 +55,56 @@ def main() -> None:
         metrics={"odometerKm": 180000, "brakePadMm": 5},
         prev_proof=w1["proof"]["proofValue"],
     )
-    ok, latest = verify_wear_chain([w1, w2], car_key)
+    w3 = build_wear_attestation(
+        car,
+        robot_did=car.did,
+        wear_level=0.45,
+        metrics={"odometerKm": 240000, "brakePadMm": 3},
+        prev_proof=w2["proof"]["proofValue"],
+        challenge="buyer-check-4821",
+    )
+    ok, latest = verify_wear_chain([w1, w2, w3], car_key, challenge="buyer-check-4821")
     print("1. wear history verifies:", ok, "| latest wear level:", latest["wearLevel"])
     factory = {"maxSpeedMps": 30.0, "maxSpeedNearHumansMps": 10.0}
     worn = attenuate_for_wear(factory, latest["wearLevel"])
     print("   limits after wear:", worn, "| a valid narrowing:", attenuates(factory, worn))
     rewritten = copy.deepcopy(w2)
     rewritten["credentialSubject"]["wearLevel"] = 0.1
-    ok, _ = verify_wear_chain([w1, rewritten], car_key)
+    ok, _ = verify_wear_chain([w1, rewritten, w3], car_key, challenge="buyer-check-4821")
     print("   wear level edited down before a sale:", ok)
+    ok, _ = verify_wear_chain([w1, w2], car_key, challenge="buyer-check-4821")
+    print("   history cut before the newest reading:", ok)
 
-    # 2. Ownership: fleet -> leasing company -> private buyer.
+    # 2. Ownership: fleet -> leasing company -> private buyer. Each sale is
+    #    signed by the owner who sells, and the car itself signs which sale it
+    #    now follows (its custody head).
     fleet, lessor, buyer = new_signer(), new_signer(), new_signer()
     t1 = build_ownership_transfer(fleet, robot_did=car.did, to_owner=lessor.did)
     t2 = build_ownership_transfer(
         lessor, robot_did=car.did, to_owner=buyer.did, prev_transfer_id=t1["id"]
     )
     owner_keys = {s.did: s.get_public_key_multikey() for s in (fleet, lessor, buyer)}
+    head = build_custody_head(
+        car, robot_did=car.did, owner=buyer.did, head_transfer_id=t2["id"], challenge="reg-77"
+    )
     ok, owner = verify_custody_chain(
-        [t1, t2], owner_keys, robot_did=car.did, origin_owner=fleet.did
+        [t1, t2],
+        owner_keys,
+        robot_did=car.did,
+        origin_owner=fleet.did,
+        custody_head=head,
+        challenge="reg-77",
     )
-    print(
-        "2. ownership chain verifies:",
-        ok,
-        "| last owner in this chain is the buyer:",
-        owner == buyer.did,
+    print("2. ownership verifies:", ok, "| the car confirms the buyer owns it:", owner == buyer.did)
+    ok, _ = verify_custody_chain(
+        [t1],
+        owner_keys,
+        robot_did=car.did,
+        origin_owner=fleet.did,
+        custody_head=head,
+        challenge="reg-77",
     )
+    print("   the leasing company shows the chain cut at itself:", ok)
     scammer = new_signer()
     t_fake = build_ownership_transfer(
         scammer,
@@ -87,7 +115,11 @@ def main() -> None:
     )
     keys_with_scammer = dict(owner_keys, **{scammer.did: scammer.get_public_key_multikey()})
     ok, _ = verify_custody_chain(
-        [t1, t_fake], keys_with_scammer, robot_did=car.did, origin_owner=fleet.did
+        [t1, t_fake],
+        keys_with_scammer,
+        robot_did=car.did,
+        origin_owner=fleet.did,
+        history_only=True,
     )
     print("   a 'sale' signed by someone who never owned it:", ok)
 

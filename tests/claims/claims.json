@@ -4257,6 +4257,72 @@
         "typescript",
         "go"
       ]
+    },
+    {
+      "id": "cl-robotics-wear-history-whole",
+      "source": "CHANGELOG.md",
+      "line": 30,
+      "text": "A wear history is accepted only when it is whole at both ends: its first reading starts the history (or links to the proof the verifier names), and its newest reading is no older than a day by default and carries the verifier's challenge when one is given.",
+      "tests": [
+        "tests/test_robot_wear.py::TestWearChain::test_history_cut_short_is_refused"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "cl-robotics-custody-head",
+      "source": "CHANGELOG.md",
+      "line": 31,
+      "text": "A chain of custody names a current owner only when the robot's own custody head, signed by the robot, names the last transfer and its new owner and is fresh.",
+      "tests": [
+        "tests/test_robot_lifecycle.py::TestOwnershipTransfer::test_former_owner_cannot_cut_the_chain",
+        "tests/test_robot_lifecycle.py::TestOwnershipTransfer::test_custody_chain"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "cl-robotics-custody-needs-head",
+      "source": "CHANGELOG.md",
+      "line": 31,
+      "text": "Without a head, the chain is refused unless only the history was asked for.",
+      "tests": [
+        "tests/test_robot_lifecycle.py::TestOwnershipTransfer::test_custody_chain"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "cl-robotics-geoscope-expiry",
+      "source": "CHANGELOG.md",
+      "line": 32,
+      "text": "A geoscoped grant without a `validUntil` is refused.",
+      "tests": [
+        "tests/test_disconnected_edge.py::TestGeoscopedGrant::test_needs_an_expiry"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "cl-robotics-safety-summary-trusted",
+      "source": "CHANGELOG.md",
+      "line": 33,
+      "text": "A safety record checked without its ledger is accepted only when the verifier names its issuer as trusted.",
+      "tests": [
+        "tests/test_robot_safety_record.py::TestSafetyRecord::test_build_and_verify"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
     }
   ]
 }

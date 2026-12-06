@@ -97,7 +97,7 @@ with tempfile.TemporaryDirectory() as tmp:
     print("   recorder file checked in segments:", ok)
 ```
 
-**2. Keep a safety ledger and sign a summary.** `summarize_entries` counts events by type and severity and records the ledger head. `verify_safety_record(..., entries=...)` recomputes the summary from the ledger and refuses a signed summary whose counts do not match.
+**2. Keep a safety ledger and sign a summary.** `summarize_entries` counts events by type and severity and records the ledger head. `verify_safety_record(..., entries=...)` recomputes the summary from the ledger and refuses a signed summary whose counts do not match. A summary alone is the signer's own count, so without the ledger it is accepted only from an issuer you name in `trusted_issuers`, such as an independent assessor.
 
 ```python
 # 2. The safety ledger and the signed record a regulator or insurer receives.
