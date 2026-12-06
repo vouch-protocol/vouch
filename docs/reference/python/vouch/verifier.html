@@ -2022,7 +2022,7 @@ assertionMethod, and its eddsa-jcs-2022 proof
 verifies; with <code>require_post_quantum</code> (or
 when the grant issuer's DID document publishes
 an ML-DSA-44 key) its post-quantum proof too  -> delegation_signature_invalid</li>
-<li><code>parentProofValue</code>, if present, binds to it  -> delegation_link_tampered</li>
+<li><code>parentProofValue</code> is required and binds to it -> delegation_link_tampered (missing: malformed_delegation)</li>
 <li>the grant names a delegatee ...              -> delegation_no_delegatee
 ... who is the link's subject                -> delegation_subject_mismatch</li>
 <li>the grant is inside its validity window      -> delegation_expired /

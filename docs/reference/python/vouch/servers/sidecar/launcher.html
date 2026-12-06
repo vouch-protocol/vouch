@@ -165,9 +165,13 @@ here, the binary must match <code>SHA256SUMS</code> from the same release, and a
 warning says the pin is not there.</li>
 </ul>
 
-<p>A binary that fails the check is deleted and never run. A cached binary of a
-pinned version is hashed again before every run; one that does not match the
-pin is deleted. Set
+<p>A binary that fails the check is deleted and never run. Every redirect is
+checked, and an https download is never followed to plain http. A cached
+binary is hashed again before every run, against the pin, or, for a version
+with no pin, against the <code>SHA256SUMS</code> hash recorded next to it when it was
+downloaded; one that does not match is deleted. <code>~/.vouch</code>, <code>~/.vouch/bin</code>
+and the cached binary must be this user's own: a symbolic link, or anything
+other users can change, is never used. Set
 <code>VOUCH_SIDECAR_NO_DOWNLOAD=1</code> to turn the download off; the command then says
 how to get a binary and exits with status 127.</p>
 
