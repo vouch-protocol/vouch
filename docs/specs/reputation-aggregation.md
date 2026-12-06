@@ -46,7 +46,7 @@ an objective signal. The strong objective source is the relying-party
 
 Each receipt normalizes to zero or more `Signal`s:
 
-```
+```text
 Signal = {
   dimension: str,
   value: float in [-1, 1],   # -1 worst, +1 best
@@ -72,7 +72,7 @@ Normalization rules:
 Deterministic and versioned (`AGGREGATION_VERSION`). For each dimension, over its
 signals:
 
-```
+```text
 w(signal)        = type_weight[source_type]
                  * decay(age, half_life)
                  * issuer_weight(issuer)

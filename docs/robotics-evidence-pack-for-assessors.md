@@ -64,7 +64,7 @@ This is the actual, unedited output of the reference example
 deliberately shows an *incomplete* pack, so you can see the tool reporting gaps
 rather than only successes:
 
-```
+```text
 base credential set (identity, provenance, scope, safety record):
   eu-ai-act-high-risk      CONFORMS (4/4)  EU AI Act high-risk systems
     citations: 4 unverified-secondary

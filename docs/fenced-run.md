@@ -785,7 +785,7 @@ To give administrator rights to the helper alone, install it where only root
 can change it and allow exactly one command in your sudo rules, with its
 arguments, for example with `visudo -f /etc/sudoers.d/vouch-ebpf`:
 
-```
+```text
 alice ALL=(root) NOPASSWD: /usr/local/bin/vouch-ebpf serve --events
 ```
 
