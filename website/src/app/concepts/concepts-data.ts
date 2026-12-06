@@ -539,8 +539,9 @@ A passphrase locks the file. Your passphrase is stretched into an encryption key
 ## How \`vouch init\` saves it
 
 - **At a terminal, \`vouch init\`** asks for a passphrase. Type one and the file is locked. Leave it empty and the key is saved in plain text, and the command prints a warning saying so.
-- **\`vouch init --yes\`** never asks. It saves the key without a passphrase. The same happens when there is no terminal at all, such as in CI or a pipe, so a script never hangs waiting for input.
-- **\`vouch root init\` and \`vouch agent enroll\`** work the same way, with the same \`--yes\`.
+- **\`vouch init --yes\`** never asks. If \`VOUCH_KEY_PASSPHRASE\` is set, the key is saved locked with it; if not, it is saved in plain text. The same happens when there is no terminal at all, such as in CI or a pipe, so a script never hangs waiting for input.
+- **\`vouch init --no-passphrase\`** saves the key in plain text on purpose, without asking, even at a terminal.
+- **\`vouch root init\` and \`vouch agent enroll\`** work the same way, with the same \`--yes\` and \`--no-passphrase\`.
 
 ## Opening a locked key later
 
@@ -549,8 +550,8 @@ At a terminal, you are asked for the passphrase. With no terminal, set \`VOUCH_K
 ## When each fits
 
 - **Your own laptop:** a passphrase. Type it when asked.
-- **A test job with a throwaway identity:** \`--yes\` is fine. Even simpler, \`VOUCH_KEY=ephemeral\` gives a throwaway key for that run, and only when you ask for it by name.
-- **A server that runs unattended:** a locked file, with \`VOUCH_KEY_PASSPHRASE\` coming from your secret manager. Or keep the key out of files: \`VOUCH_KEY=kms:aws:<key>\` or \`kms:gcp:<key version>\` for a key held in a cloud KMS, or \`keyring:<did>\` for the operating system keyring.
+- **A test job with a throwaway identity:** \`--yes\` or \`--no-passphrase\` is fine. Even simpler, \`VOUCH_KEY=ephemeral\` gives a throwaway key for that run, and only when you ask for it by name.
+- **A server that runs unattended:** a locked file, with \`VOUCH_KEY_PASSPHRASE\` coming from your secret manager. Set it before \`vouch init --yes\` and the new key is locked from the start. Or keep the key out of files: \`VOUCH_KEY=kms:aws:<key>\` or \`kms:gcp:<key version>\` for a key held in a cloud KMS, or \`keyring:<did>\` for the operating system keyring.
 - **An agent driven by a language model:** keep the key in the sidecar, a small separate program that signs on the agent's behalf, so the model never sees the key. \`vouch run\` adds a fence on Linux that keeps the agent away from the key store on disk.
 
 \`VOUCH_KEY\` is the one setting that names a signing key for every Vouch Protocol service. \`vouch init --env\` prints \`export VOUCH_DID=...\` and \`export VOUCH_KEY=...\` lines for your shell. That \`VOUCH_KEY\` line carries the key itself, so treat it like the key file.
@@ -952,7 +953,7 @@ Read 4.2.3 as MAJOR.MINOR.PATCH.
 
 **Patch (4.2.2 to 4.2.3).** Fixes and small improvements. Nothing you wrote needs to change. For example, 4.2.1 made the \`vouch\` command print on consoles that cannot show every character.
 
-**Minor (4.1 to 4.2).** New things you can choose to use. Code that worked before keeps working. For example, 4.2.0 added \`vouch run --grant\`, which lets the Linux kernel enforce a signed grant.
+**Minor (4.2 to 4.3).** New things you can choose to use, and sometimes a security check made stricter on purpose. For example, 4.2.0 added \`vouch run --grant\`, which lets the Linux kernel enforce a signed grant. 4.3.0 changed how a did:key names its key and made four robotics checks stricter, so a geofenced grant without an end time is now refused. The release notes list every such change under "Security-relevant behaviour", and every call that needs a new setting under "Changed".
 
 **Major (3.x to 4.0).** Something you rely on changed or went away, so read the upgrade notes first. 4.0, for example, kept one way to do each thing, with no leftover shims, and stopped accepting the older combined post-quantum proof.
 
@@ -969,10 +970,10 @@ Each package counts on its own. At 4.0, for example, the Python package was 4.0.
 ## How to upgrade
 
 - **Patch:** upgrade any time.
-- **Minor:** upgrade, then read the "Added" part of the CHANGELOG for what is new.
+- **Minor:** read the "Changed" and "Security-relevant behaviour" parts of the CHANGELOG first, then upgrade. Upgrade the services that verify before the ones that sign.
 - **Major:** read the upgrading section first, and try it on a branch.
 
-In production, pin to a major version, for example \`vouch-protocol>=4.2,<5\` in a requirements file, so a new major never arrives by surprise.
+In production, pin to a minor version and take its patches, for example \`vouch-protocol~=4.3.0\` (pip) or \`@vouch-protocol-official/sdk@~5.3.0\` (npm), so a new minor or major never arrives by surprise.
 
 ## What can go wrong
 
