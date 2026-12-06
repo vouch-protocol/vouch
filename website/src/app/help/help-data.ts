@@ -5782,14 +5782,16 @@ The passport carries a status: active, suspended or decommissioned. A suspended 
 Three signed records cover a robot's life after the factory:
 
 - \`build_ownership_transfer\`: the current owner hands the robot to a new owner. Transfers link up into a chain that \`verify_custody_chain\` walks.
+- \`build_custody_head\`: the robot signs which transfer it now follows and who owns it. \`verify_custody_chain\` names a current owner only when this head confirms the end of the chain.
 - \`build_key_rotation\`: the robot's current key names its successor. The rotations form a key history (\`verify_key_history\`).
 - \`build_decommission\`: the robot is retired, and a verifier should stop trusting it.
 
 \`\`\`python
 from vouch.keys import generate_identity
 from vouch.signer import Signer
-from vouch.profiles.robotics import (build_ownership_transfer, build_key_rotation,
-                                     build_decommission, verify_custody_chain)
+from vouch.profiles.robotics import (build_ownership_transfer, build_custody_head,
+                                     build_key_rotation, build_decommission,
+                                     verify_custody_chain)
 
 seller = Signer.from_keypair(generate_identity(domain="seller.example.com"))
 transfer = build_ownership_transfer(seller, robot_did=robot_did, to_owner="did:web:buyer.example.com")
@@ -5799,12 +5801,17 @@ rotation = build_key_rotation(robot, robot_did=robot_did, new_key_multibase=new_
 retired = build_decommission(seller, robot_did=robot_did, reason="end of service life",
                              final_disposition="recycled")
 
+# The robot confirms the end of the chain, with the verifier's challenge.
+head = build_custody_head(robot, robot_did=robot_did, owner="did:web:buyer.example.com",
+                          head_transfer_id=transfer["id"], challenge="check-381")
+
 # The verifier names where the chain starts: the owner the robot began with.
-ok, owner = verify_custody_chain([transfer], {seller.did: seller.get_public_key_multikey()},
-                                 robot_did=robot_did, origin_owner=seller.did)
+keys = {seller.did: seller.get_public_key_multikey(), **robot_key}
+ok, owner = verify_custody_chain([transfer], keys, robot_did=robot_did, origin_owner=seller.did,
+                                 custody_head=head, challenge="check-381")
 \`\`\`
 
-A transfer counts only when the current owner signed it, so nobody else can hand the robot on. A key change counts only when the old key signed it, so the history has no gaps.
+A transfer counts only when the current owner signed it, so nobody else can hand the robot on. A former owner can't show the chain cut at its own purchase either: the robot's fresh head names the newest sale. To audit past sales alone, pass \`history_only=True\`; the result then names no current owner. A key change counts only when the old key signed it, so the history has no gaps.
 
 ## One mind, many bodies {#robotics-embodiment}
 
@@ -5914,15 +5921,15 @@ live = liveness.is_live(hb)                            # fresh AND within the li
 
 Motors wear, joints loosen and sensors drift. A robot can sign its own wear level over time and work inside tighter limits as it ages.
 
-\`build_wear_attestation\` signs a wear level from 0 (as new) to 1 (fully worn), with optional measurements. Each record links to the one before, so \`verify_wear_chain\` reads a history nobody can quietly edit. \`attenuate_for_wear\` scales the force and speed caps down by the wear level, and the result is a valid narrowing of the original limits.
+\`build_wear_attestation\` signs a wear level from 0 (as new) to 1 (fully worn), with optional measurements. Each record links to the one before, so \`verify_wear_chain\` reads a history nobody can quietly edit or cut short: the first record must start it, and the newest must be fresh (a day by default, \`max_age_seconds\`). Ask the robot for a reading with your own \`challenge\` before you rely on it. \`attenuate_for_wear\` scales the force and speed caps down by the wear level, and the result is a valid narrowing of the original limits.
 
 \`\`\`python
 from vouch.profiles.robotics import build_wear_attestation, verify_wear_chain, attenuate_for_wear
 
 w1 = build_wear_attestation(robot, robot_did=robot_did, wear_level=0.1)
 w2 = build_wear_attestation(robot, robot_did=robot_did, wear_level=0.3,
-                            prev_proof=w1["proof"]["proofValue"])
-ok, latest = verify_wear_chain([w1, w2], robot_key)
+                            prev_proof=w1["proof"]["proofValue"], challenge="check-512")
+ok, latest = verify_wear_chain([w1, w2], robot_key, challenge="check-512")
 narrowed = attenuate_for_wear(scope, latest["wearLevel"])   # caps scaled to 0.7
 \`\`\`
 
@@ -6188,7 +6195,11 @@ log = safety_record.SafetyEventLog()
 log.append("near_miss", severity="low", details={"zone": "cell-3"})
 log.append("envelope_breach", severity="high")
 rec = safety_record.build_safety_record(inspector, robot_did=robot_did, summary=log.summarize())
-ok, subject = safety_record.verify_safety_record(rec, {inspector.did: inspector.get_public_key_multikey()})
+inspector_key = {inspector.did: inspector.get_public_key_multikey()}
+# Recount the summary from the ledger...
+ok, subject = safety_record.verify_safety_record(rec, inspector_key, entries=log.entries())
+# ...or accept the summary alone from an issuer you trust.
+ok, subject = safety_record.verify_safety_record(rec, inspector_key, trusted_issuers={inspector.did})
 \`\`\`
 
 \`verify_safety_log\` finds any changed or removed entry. The record is tied to the ledger's latest hash, so a summary that leaves out an incident no longer matches the ledger.
