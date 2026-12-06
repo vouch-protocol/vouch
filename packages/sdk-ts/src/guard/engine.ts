@@ -27,8 +27,9 @@
 
 import { createHash } from 'node:crypto';
 
-import { core, coreJson, coreMessage } from '../core';
+import { core, coreJson, coreMessage, ruleCall } from '../core';
 import { REASON_REPLICA_CHAIN_TOO_LONG } from '../grant-chain';
+import { rawEd25519 } from '../intent-freshness';
 import { canonicalizeToString } from '../jcs';
 import { type EquivocationKey } from '../lineage';
 import { decode as decodeMultikey, encodeEd25519Public } from '../multikey';
@@ -79,6 +80,12 @@ export const REASON_BUSY_ISSUER = 'too many credential checks in progress for th
 export const REASON_NO_SESSION = 'no live session';
 export const REASON_LOW_TRUST = 'trust below threshold';
 export const REASON_AUTHORITY = 'authority not fresh';
+export const REASON_INTENT = 'intent not fresh';
+
+/** The consequence tier number a freshness tier's seal check reports (Section 11.9: high is 3, critical is 4). */
+const SEAL_TIER: Record<string, number> = { routine: 0, sensitive: 3, critical: 4 };
+/** "No pulse boundary known": every seal is after it, so only the receipt and intentSealMaxAge decide. */
+const NO_PULSE = '1970-01-01T00:00:00Z';
 
 export const DETAIL_NOT_JSON = 'not valid JSON';
 export const DETAIL_TOO_DEEP = 'nested too deeply';
@@ -137,6 +144,7 @@ export const REASONS: readonly string[] = [
   REASON_NO_SESSION,
   REASON_LOW_TRUST,
   REASON_AUTHORITY,
+  REASON_INTENT,
   'unknown did',
   'no matching rule',
   'resource outside scope',
@@ -242,6 +250,16 @@ export interface GuardOptions {
    * names. Off when not given.
    */
   spiffe?: SpiffeBindings;
+  /**
+   * The escrow's Ed25519 key (a Multikey, a JWK, or the 32 raw bytes). A tier
+   * whose policy sets intentSealMaxAge accepts a call only when its credential
+   * carries an escrow receipt (credentialSubject.justification.escrowReceipt)
+   * that verifies under this key and whose depositedAt is recent enough
+   * (Section 11.9); without the key every call on such a tier is refused.
+   */
+  escrowKey?: string | Record<string, unknown> | Uint8Array;
+  /** The caller's last heartbeat pulse, a protocol time; with it, a seal made before that pulse is stale. */
+  lastPulse?: (issuer: string) => string | undefined;
   now?: () => Date;
   /**
    * Where the one line per decision goes. Left out or `true`: stderr, as
@@ -517,8 +535,8 @@ export class Guard {
       this.chainRefusal(claimed, hasChain(credential));
     if (refusal) return withExtra(refusal, { issuer: shown });
     if (p.network.fetchHosts.length > 0) {
-      const outside = fetchHosts(credential, new Set(), p.trust.keys).filter(
-        (h) => !p.network.fetchHosts.includes(h.split(':', 1)[0]),
+      const outside = webHosts(credential, p.trust.keys).filter(
+        (h) => !hostListed(h, p.network.fetchHosts),
       );
       if (outside.length > 0) return deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, { issuer: shown, note: 'host not in fetchHosts' });
     }
@@ -548,14 +566,23 @@ export class Guard {
     tier = call.tier ?? rules.tier ?? p.freshness.defaultTier;
 
     // 8. Freshness for the tier.
-    const fresh = await this.freshness(tier, call, passport, issuerKey);
+    const fresh =
+      (await this.freshness(tier, call, passport, issuerKey)) ??
+      this.intentRefusal(tier, credential, passport.issuer as string);
     if (fresh) return deny(fresh[0], undefined, { passport, issuer: shown, note: fresh[1] });
 
     // 8b. The caller's mTLS workload must be the one the verified issuer
     // bound itself to.
     if (this.options.spiffe) {
       const pinnedKeys = p.trust.keys.get(passport.issuer as string);
-      const postQuantum = Boolean(p.credential.requirePostQuantum || pinnedKeys?.mldsa44 || pinnedKeys?.slhdsa128);
+      // Any required suite other than Ed25519 is a post-quantum one, so an
+      // Ed25519-only binding is refused then too.
+      const postQuantum = Boolean(
+        p.credential.requirePostQuantum ||
+          p.credential.requireSuites.some((suite) => suite !== 'eddsa-jcs-2022') ||
+          pinnedKeys?.mldsa44 ||
+          pinnedKeys?.slhdsa128,
+      );
       const detail = this.options.spiffe.refusal(passport.issuer as string, call.peerSpiffeId, {
         now: this.now(),
         presented: call.spiffeBinding,
@@ -677,8 +704,9 @@ export class Guard {
     if (!base && !p.network.didResolution) return undefined; // offline: the verifier refuses
     return async (url: string) => {
       if (hosts.length > 0) {
-        const host = new URL(url).hostname.toLowerCase();
-        if (!hosts.includes(host)) throw new Error('the status list host is not in network.fetchHosts');
+        const parsed = new URL(url);
+        const host = parsed.hostname.toLowerCase() + (parsed.port ? `:${parsed.port}` : '');
+        if (!hostListed(host, hosts)) throw new Error('the status list host is not in network.fetchHosts');
       }
       const document = (base ? await base(url) : await safeFetchJson(url, { maxBytes: 5 * 1024 * 1024 })) as Record<string, unknown>;
       const issued = typeof document?.validFrom === 'string' ? Date.parse(document.validFrom) : NaN;
@@ -757,6 +785,37 @@ export class Guard {
       });
     } catch (error) {
       return [REASON_AUTHORITY, coreMessage(error).slice(0, 120)];
+    }
+  }
+
+  /**
+   * The intent seal check, for a tier whose policy sets intentSealMaxAge
+   * (Section 11.9): the credential's escrow receipt must verify under the
+   * escrowKey option, and its depositedAt must be after the last pulse (when
+   * known) and no older than the tier allows. The refusal is "intent not
+   * fresh" with the core's intent recheck reason as its note.
+   */
+  private intentRefusal(tier: string, credential: Record<string, unknown>, issuer: string): [string, string] | undefined {
+    const maxAge = tierOf(this.policy, tier).intentSealMaxAge;
+    if (maxAge === undefined) return undefined;
+    const note = (text: string) => (text.length <= 120 ? text : `${text.slice(0, 117)}...`);
+    try {
+      const key = this.options.escrowKey;
+      // No key verifies nothing: the core refuses every receipt.
+      const escrow = key === undefined ? '' : Buffer.from(rawEd25519(key, 'escrowKey')).toString('base64');
+      const reason = ruleCall<{ reason: string | null }>('reasoningRules', {
+        fn: 'recheckIntentFreshness',
+        credential,
+        tier: SEAL_TIER[tier] ?? 4,
+        lastPulse: this.options.lastPulse?.(issuer) || NO_PULSE,
+        requirement: { requireFreshSeal: true, maxAgeSeconds: Math.trunc(maxAge) },
+        now: this.now().toISOString(),
+        clockSkewSeconds: this.policy.credential.clockSkew,
+        escrowPublicKey: escrow,
+      }).reason;
+      return reason ? [REASON_INTENT, note(reason)] : undefined;
+    } catch (error) {
+      return [REASON_INTENT, `intent_recheck_error:${error instanceof Error ? error.name : 'Error'}`];
     }
   }
 
@@ -1026,13 +1085,39 @@ function hostGroup(host: string): string {
   return labels.slice(-2).join('.') || name;
 }
 
-/** Every did:web host a check of `credential` may fetch from. */
-function fetchHosts(credential: Record<string, unknown>, named: Set<string>, pinned: { has(did: string): boolean } = new Set<string>()): string[] {
+/**
+ * True when `host` (lower case, with its port when it has one) is in
+ * `network.fetchHosts` exactly. A name with no port and the same name on port
+ * 443 are one host; a subdomain or any other port is a different one.
+ */
+function hostListed(host: string, hosts: readonly string[]): boolean {
+  if (hosts.includes(host)) return true;
+  if (host.endsWith(':443')) return hosts.includes(host.slice(0, -4));
+  return hosts.includes(`${host}:443`);
+}
+
+/** The claimed issuer, then each delegation link's issuer and subject. */
+function credentialDids(credential: Record<string, unknown>): unknown[] {
   const dids: unknown[] = [claimedIssuer(credential)];
   const chain = asObj(credential.credentialSubject)?.delegationChain;
   if (Array.isArray(chain)) for (const link of chain) dids.push(asObj(link)?.issuer, asObj(link)?.subject);
+  return dids;
+}
+
+/** Every did:web host a check of `credential` may fetch from, exactly as it would be fetched. */
+function webHosts(credential: Record<string, unknown>, pinned: { has(did: string): boolean }): string[] {
   const out = new Set<string>();
-  for (const did of dids) {
+  for (const did of credentialDids(credential)) {
+    const host = didWebHost(did, pinned);
+    if (host) out.add(host);
+  }
+  return [...out];
+}
+
+/** The busy-limit keys for a check of `credential`: a named DID's host as itself, any other by group. */
+function fetchHosts(credential: Record<string, unknown>, named: Set<string>, pinned: { has(did: string): boolean } = new Set<string>()): string[] {
+  const out = new Set<string>();
+  for (const did of credentialDids(credential)) {
     const host = didWebHost(did, pinned);
     if (host) out.add(typeof did === 'string' && named.has(did) ? host : hostGroup(host));
   }

@@ -143,6 +143,14 @@
             "vouch/guard/_engine.py",
             "core/vouch-core/src/session_voucher.rs"
           ]
+        },
+        {
+          "reason": "intent not fresh",
+          "meaning": "The tier sets intentSealMaxAge, and the credential carries no escrow receipt for its intent, a receipt the guard's escrow key does not verify, or a seal older than the tier allows or made before the last heartbeat.",
+          "fix": "Re-seal the intent with the escrow right before the call (reseal_intent) and send its justification with the call credential, and give the guard the escrow's key.",
+          "sources": [
+            "vouch/guard/_engine.py"
+          ]
         }
       ]
     },

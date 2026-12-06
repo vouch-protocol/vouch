@@ -236,7 +236,7 @@ describe('the document', () => {
   it('agrees with the Python loader on the effective defaults', () => {
     const p = policyFromObject(base({ heartbeat: { validator: {} } }), { env: {} });
     expect(p.heartbeat.validator).toMatchObject({ interval: 60, voucherValidity: 120, maxMissed: 2, requireAudience: true, scope: ['agent_actions'] });
-    expect(p.freshness.tiers.get('sensitive')?.intentSealMaxAge).toBe(300);
+    expect(p.freshness.tiers.get('sensitive')?.intentSealMaxAge).toBeUndefined();
   });
 });
 

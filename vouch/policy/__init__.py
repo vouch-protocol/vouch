@@ -96,11 +96,12 @@ _DURATION = re.compile(r"^(0|[1-9][0-9]{0,8})([smhd])$")
 _UNIT_SECONDS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
 
 #: Per-tier defaults: (statusMaxAge, trustThreshold, enforceEpoch, requireLiveCosign,
-#: intentSealMaxAge).
+#: intentSealMaxAge). No tier asks for an intent seal unless the policy file
+#: sets intentSealMaxAge for it.
 _TIER_DEFAULTS = {
     "routine": (30 * 86400, 0.5, False, False, None),
-    "sensitive": (86400, 0.75, True, False, 300),
-    "critical": (3600, 0.9, True, True, 60),
+    "sensitive": (86400, 0.75, True, False, None),
+    "critical": (3600, 0.9, True, True, None),
 }
 
 

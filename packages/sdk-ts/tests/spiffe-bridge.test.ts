@@ -37,6 +37,8 @@ import {
   type TlsSocketLike,
   policyFromObject,
   verifyBinding,
+  Signer,
+  generateIdentity,
 } from '../src';
 import {
   DETAIL_BINDING_INVALID,
@@ -214,6 +216,54 @@ describe('the guard option', () => {
     expect((await off.check(await one.a.sign(intent()), call)).detail).toBe(DETAIL_NO_BINDING);
     const on = guardWith(one.did, new SpiffeBindings([], { acceptPresented: true }));
     expect((await on.check(await one.a.sign(intent()), call)).allowed).toBe(true);
+  });
+
+  test('a binding that comes with the call does not count when the policy requires a post-quantum suite', async () => {
+    // A did:web issuer whose post-quantum key is published, not pinned, and
+    // requirePostQuantum off: requireSuites alone asks for the post-quantum proof.
+    const did = 'did:web:agent.example';
+    const keys = await generateIdentity('agent.example');
+    const signer = new Signer({ privateKey: keys.privateKeyJwk, did });
+    const ed25519 = await signer.getPublicKeyMultikey();
+    const document = {
+      '@context': ['https://www.w3.org/ns/did/v1', 'https://w3id.org/security/multikey/v1'],
+      id: did,
+      verificationMethod: [
+        { id: `${did}#key-1`, type: 'Multikey', controller: did, publicKeyMultibase: ed25519 },
+        { id: `${did}#key-2`, type: 'Multikey', controller: did, publicKeyMultibase: signer.publicKeyMLDSA44Multikey() },
+      ],
+      assertionMethod: [`${did}#key-1`, `${did}#key-2`],
+    };
+    const bindingSigner = {
+      did,
+      verificationMethod: `${did}#key-1`,
+      privateKey: crypto.createPrivateKey({ key: JSON.parse(keys.privateKeyJwk), format: 'jwk' }),
+    };
+    const presented = issueBinding(bindingSigner, PEER);
+    const call = { action: 'read', resource: 'reports/q3', peerSpiffeId: PEER, spiffeBinding: presented };
+    const policy = policyFromObject(
+      {
+        version: 1,
+        target: TARGET,
+        trust: { issuers: [did] },
+        credential: { requireSuites: ['eddsa-jcs-2022', 'mldsa44-jcs-2024'] },
+        checks: { revocation: false },
+        rules: [{ did: '*', allow: [{ action: '*', target: '*', resource: '**' }] }],
+      },
+      { env: {} },
+    );
+    const g = new Guard(policy, {
+      replayStore: new MemoryReplayStore(),
+      didFetch: async () => JSON.parse(JSON.stringify(document)),
+      spiffe: new SpiffeBindings([], {
+        acceptPresented: true,
+        keyResolver: () => crypto.createPublicKey({ key: JSON.parse(keys.publicKeyJwk), format: 'jwk' }),
+      }),
+      log: false,
+    });
+    const d = await g.check(await signer.signHybrid({ intent: intent() }), call);
+    expect(d.allowed).toBe(false);
+    expect(d.reason).toBe('untrusted issuer');
   });
 
   test('a guard without the option ignores the peer, and the option must be a SpiffeBindings', async () => {

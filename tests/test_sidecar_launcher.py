@@ -157,8 +157,18 @@ def test_lookup_order(tmp_path, pins):
     assert find_binary({"PATH": "", "HOME": home}) == go_home
 
 
+def _record(path):
+    """Record a fake cached binary's SHA-256, as a download of a version with
+    no pin does."""
+    with open(path, "rb") as f:
+        digest = hashlib.sha256(f.read()).hexdigest()
+    with open(path + ".sha256", "w") as f:
+        f.write(digest + "\n")
+    return path
+
+
 def test_cache_is_per_version(tmp_path):
-    _fake(_cache(tmp_path), name="vouch-sidecar-0.0.1")
+    _record(_fake(_cache(tmp_path), name="vouch-sidecar-0.0.1"))
     with pytest.raises(BinaryNotFound):
         find_binary({"PATH": "", "HOME": str(tmp_path / "home")})
     found = find_binary({"PATH": "", "HOME": str(tmp_path / "home"), VERSION_ENV: "0.0.1"})
@@ -582,6 +592,100 @@ def test_redirects_on_this_machine_are_followed_up_to_a_limit(tmp_path):
         with pytest.raises(DownloadRefused):
             download_binary(_download_env(tmp_path / "again", base), **LINUX)
         assert len(asked) <= launcher._MAX_REDIRECTS + 1
+
+
+def test_an_https_url_is_never_redirected_to_plain_http_on_this_machine():
+    import urllib.request
+
+    handler = launcher._CheckedRedirects()
+    request = urllib.request.Request("https://mirror.example/sidecar-v0.7.0/SHA256SUMS")
+    for target in (
+        "http://127.0.0.1:8877/health",
+        "http://localhost:8877/health",
+        "http://[::1]:8877/health",
+    ):
+        with pytest.raises(DownloadRefused, match="which is not https"):
+            handler.redirect_request(request, None, 302, "Found", {}, target)
+    # https to https is followed, and plain http on this machine stays usable
+    # for a mirror that starts there.
+    assert (
+        handler.redirect_request(request, None, 302, "Found", {}, "https://objects.example/a")
+        is not None
+    )
+    local = urllib.request.Request("http://127.0.0.1:9/x")
+    assert handler.redirect_request(local, None, 302, "Found", {}, "http://127.0.0.1:9/y")
+
+
+def test_a_version_or_hash_with_a_trailing_newline_is_refused(tmp_path):
+    with pytest.raises(DownloadRefused, match="not a version"):
+        launcher._version({VERSION_ENV: "0.7.0\n"})
+    bad = tmp_path / "pins.json"
+    bad.write_text(json.dumps({"0.7.0": {ASSET: "a" * 64 + "\n"}}))
+    with pytest.raises(DownloadRefused, match="bad hash"):
+        launcher.load_pinned_hashes(str(bad))
+    bad.write_text(json.dumps({"0.7.0\n": {ASSET: "a" * 64}}))
+    with pytest.raises(DownloadRefused, match="bad entry"):
+        launcher.load_pinned_hashes(str(bad))
+
+
+def test_a_cached_binary_that_is_a_symbolic_link_is_never_run(tmp_path, capsys):
+    payload = _fake(tmp_path / "elsewhere", name="payload")
+    _cache(tmp_path).mkdir(parents=True)
+    link = _cache(tmp_path) / "vouch-sidecar-0.8.0"
+    link.symlink_to(payload)
+    _record(str(link))
+    env = {"PATH": "", "HOME": str(tmp_path / "home"), VERSION_ENV: "0.8.0"}
+    with pytest.raises(BinaryNotFound):
+        find_binary(env)
+    assert "is a symbolic link" in capsys.readouterr().err
+
+
+def test_a_cached_binary_of_an_unpinned_version_needs_its_recorded_hash(tmp_path, capsys):
+    env = {"PATH": "", "HOME": str(tmp_path / "home"), VERSION_ENV: "0.8.0"}
+    cached = _fake(_cache(tmp_path), name="vouch-sidecar-0.8.0")
+    with pytest.raises(BinaryNotFound):
+        find_binary(env)  # no record: never run
+    cached = _record(_fake(_cache(tmp_path), name="vouch-sidecar-0.8.0"))
+    assert find_binary(env) == cached
+    with open(cached, "a") as f:
+        f.write("# changed after download\n")
+    with pytest.raises(BinaryNotFound):
+        find_binary(env)
+    assert not os.path.exists(cached)
+    assert "does not match the hash it was checked against" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("which", ["top", "bin", "binary"])
+def test_a_cache_other_users_can_change_is_never_used(tmp_path, capsys, which):
+    env = {"PATH": "", "HOME": str(tmp_path / "home"), VERSION_ENV: "0.8.0"}
+    cached = _record(_fake(_cache(tmp_path), name="vouch-sidecar-0.8.0"))
+    target = {"top": _cache(tmp_path).parent, "bin": _cache(tmp_path), "binary": cached}[which]
+    os.chmod(target, os.stat(target).st_mode | stat.S_IWOTH)
+    with pytest.raises(BinaryNotFound):
+        find_binary(env)
+    assert "can be changed by other users" in capsys.readouterr().err
+
+
+def test_a_download_into_a_linked_cache_is_refused(tmp_path):
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    (tmp_path / "home" / ".vouch").mkdir(parents=True)
+    _cache(tmp_path).symlink_to(shared)
+    with _release_server(_release()) as (base, asked):
+        with pytest.raises(DownloadRefused, match="is a symbolic link"):
+            download_binary(_download_env(tmp_path, base), **LINUX)
+    assert list(shared.iterdir()) == []
+
+
+def test_a_download_of_an_unpinned_version_records_its_hash(tmp_path, capsys):
+    files = _release(version="9.9.8")
+    with _release_server(files) as (base, _):
+        env = _download_env(tmp_path, base, **{VERSION_ENV: "9.9.8"})
+        path = download_binary(env, **LINUX)
+    with open(path + ".sha256") as f:
+        assert f.read() == hashlib.sha256(FAKE_BINARY).hexdigest() + "\n"
+    assert stat.S_IMODE(os.stat(path).st_mode) == 0o700
+    assert find_binary(dict(env, **{NO_DOWNLOAD_ENV: "1"}), **LINUX) == path
 
 
 # --- the release gate ----------------------------------------------------------

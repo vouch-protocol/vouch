@@ -391,7 +391,7 @@ A deployment MAY instead carry the credential in the request body with the media
 | Status | When | Reasons |
 |---|---|---|
 | 401 | The caller is not established | `no credential`, `untrusted issuer`, `credential did not verify`, `credential already used`, `credential revoked`, `credential suspended`, `grant revoked`, `grant suspended` |
-| 403 | The caller is established and the call is not allowed | `credential does not match request`, the rule reasons, `no live session`, `trust below threshold`, `authority not fresh`, `tool is not protected` |
+| 403 | The caller is established and the call is not allowed | `credential does not match request`, the rule reasons, `no live session`, `trust below threshold`, `authority not fresh`, `intent not fresh`, `tool is not protected` |
 | 413 | The header, or a body the credential is bound to, is larger than `credential.maxBytes` | `no credential`, with the detail `credential too large` |
 | 503 | The guard could not answer | `too many credential checks in progress` (and the same for one issuer), `revocation status unavailable`, `grant status unavailable`, a replay store that did not answer |
 
@@ -920,7 +920,7 @@ A deployment states what it trusts and what it allows in one JSON file, `vouch-p
 | `grant revoked`, `grant suspended`, `grant status unavailable` | The same, for a grant in its delegation chain. |
 | `tool is not protected` | The call names a tool the guard does not cover. |
 | `too many credential checks in progress`, `too many credential checks in progress for this issuer` | The guard is at its limit and does not answer by guessing. |
-| `no live session`, `trust below threshold`, `authority not fresh` | The freshness tier asked for a session voucher, more trust, or a current authority state (below). |
+| `no live session`, `trust below threshold`, `authority not fresh`, `intent not fresh` | The freshness tier asked for a session voucher, more trust, a current authority state, or an intent sealed recently enough (below). The note of `intent not fresh` is the intent recheck reason of Section 11.9, such as `intent_seal_missing`, `intent_seal_stale`, `intent_seal_expired` or `escrow_receipt_invalid`. |
 | the rule reasons above | The rules refused the call. |
 
 **Freshness tiers.** A rule may name a consequence tier, and `freshness` sets what each tier needs. The reference values are:
@@ -928,10 +928,10 @@ A deployment states what it trusts and what it allows in one JSON file, `vouch-p
 | Tier | Status list at most | Trust at least | Authority epoch checked | Live co-sign | Intent seal at most |
 |---|---|---|---|---|---|
 | `routine` | 30 days old | 0.5 | no | no | not required |
-| `sensitive` | 1 day old | 0.75 | yes | no | 300 seconds old |
-| `critical` | 1 hour old | 0.9 | yes | yes | 60 seconds old |
+| `sensitive` | 1 day old | 0.75 | yes | no | not required unless set |
+| `critical` | 1 hour old | 0.9 | yes | yes | not required unless set |
 
-The authority checks apply where the guard has a source of authority state (Section 11.11). The seal rule is Section 11.9, and the co-sign is described in Section 11.11. A deployment sets its own values per tier in `freshness.tiers`.
+The authority checks apply where the guard has a source of authority state (Section 11.11). The seal rule is Section 11.9, and it applies only to a tier whose policy sets `intentSealMaxAge`: the call credential's `credentialSubject.justification` must carry an escrow receipt that verifies under the escrow key the guard was given, and the receipt's `depositedAt` must come after the caller's last heartbeat pulse (when the guard knows it) and be no older than the tier allows. A guard with no escrow key refuses every call on such a tier. The co-sign is described in Section 11.11. A deployment sets its own values per tier in `freshness.tiers`.
 
 ---
 

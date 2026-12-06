@@ -4338,6 +4338,1409 @@
         "python",
         "rust"
       ]
+    },
+    {
+      "id": "cl-12-the-python-and-typescript-guards-read-network-fe",
+      "source": "CHANGELOG.md",
+      "line": 12,
+      "text": "The Python and TypeScript guards read `network.fetchHosts` exactly.",
+      "tests": [
+        "tests/test_guard_engine.py::test_fetch_hosts_names_hosts_exactly_not_their_parent_domain",
+        "packages/sdk-ts/tests/guard-engine.test.ts::names hosts exactly"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-12-a-subdomain-of-a-listed-host-or-the-same-host-on",
+      "source": "CHANGELOG.md",
+      "line": 12,
+      "text": "A subdomain of a listed host, or the same host on another port, is outside the list, and a status list is fetched only from a listed host and port.",
+      "tests": [
+        "tests/test_guard_engine.py::test_fetch_hosts_names_hosts_exactly_not_their_parent_domain",
+        "tests/test_guard_engine.py::test_a_status_list_on_an_unlisted_port_is_not_fetched",
+        "packages/sdk-ts/tests/guard-engine.test.ts::a listed subdomain and a listed port are inside"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-13-a-spiffe-binding-that-comes-with-a-call-does-not",
+      "source": "CHANGELOG.md",
+      "line": 13,
+      "text": "A SPIFFE binding that comes with a call does not count when `credential.requireSuites` names a post-quantum suite, in the Python and TypeScript guards, the same as when the policy sets `requirePostQuantum` or pins a post-quantum key.",
+      "tests": [
+        "tests/test_hardening_r3.py::test_a_presented_binding_does_not_count_when_the_policy_requires_a_post_quantum_suite",
+        "packages/sdk-ts/tests/spiffe-bridge.test.ts::a binding that comes with the call does not count when the policy requires a post-quantum suite"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-14-on-a-tier-whose-policy-sets-intentsealmaxage-the",
+      "source": "CHANGELOG.md",
+      "line": 14,
+      "text": "On a tier whose policy sets `intentSealMaxAge`, the Python and TypeScript guards refuse a call unless its credential carries an escrow receipt for its intent that verifies under the guard's escrow key (`escrow_key` in Python, `escrowKey` in TypeScript) and was made no longer ago than the tier allows, and after the last heartbeat when the guard is told it (`last_pulse`, `lastPulse`).",
+      "tests": [
+        "tests/test_guard_engine.py::test_a_tier_with_an_intent_seal_age_needs_a_fresh_escrowed_seal",
+        "packages/sdk-ts/tests/hardening-r2.test.ts::the intent seal on a tier that asks for one"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-14-the-reason-is-intent-not-fresh",
+      "source": "CHANGELOG.md",
+      "line": 14,
+      "text": "The reason is `intent not fresh`.",
+      "tests": [
+        "tests/test_guard_engine.py::test_a_tier_with_an_intent_seal_age_needs_a_fresh_escrowed_seal",
+        "packages/sdk-ts/tests/hardening-r2.test.ts::the intent seal on a tier that asks for one"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-14-a-guard-with-no-escrow-key-refuses-every-call-on",
+      "source": "CHANGELOG.md",
+      "line": 14,
+      "text": "A guard with no escrow key refuses every call on such a tier.",
+      "tests": [
+        "tests/test_guard_engine.py::test_a_tier_with_an_intent_seal_age_needs_a_fresh_escrowed_seal",
+        "packages/sdk-ts/tests/hardening-r2.test.ts::the intent seal on a tier that asks for one"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-15-no-tier-asks-for-an-intent-seal-unless-the-polic",
+      "source": "CHANGELOG.md",
+      "line": 15,
+      "text": "No tier asks for an intent seal unless the policy file sets `intentSealMaxAge` for it.",
+      "tests": [
+        "tests/test_guard_engine.py::test_no_tier_asks_for_an_intent_seal_unless_the_policy_says_so",
+        "packages/sdk-ts/tests/hardening-r2.test.ts::no tier asks for a seal unless the policy says so"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-15-the-python-and-typescript-policy-loaders-no-long",
+      "source": "CHANGELOG.md",
+      "line": 15,
+      "text": "The Python and TypeScript policy loaders no longer fill in 300 seconds for `sensitive` and 60 seconds for `critical`.",
+      "tests": [
+        "tests/test_guard_engine.py::test_no_tier_asks_for_an_intent_seal_unless_the_policy_says_so",
+        "packages/sdk-ts/tests/hardening-r2.test.ts::no tier asks for a seal unless the policy says so"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-16-check-agent-card-single-use-true-marks-the-card",
+      "source": "CHANGELOG.md",
+      "line": 16,
+      "text": "`check_agent_card(..., single_use=True)` marks the card's credential used only after every card check passed, so a refused card leaves its credential unused.",
+      "tests": [
+        "tests/test_wave3_wrappers_misc.py::test_a_refused_card_leaves_its_credential_unused"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-17-the-sidecar-launchers-vouch-sidecar-and-vouch-si",
+      "source": "CHANGELOG.md",
+      "line": 17,
+      "text": "The sidecar launchers (`vouch sidecar` and `vouch-sidecar-ts`) never follow an https download to plain http, not even to this machine, and refuse a version or a pinned hash with anything after it.",
+      "tests": [
+        "tests/test_sidecar_launcher.py::test_an_https_url_is_never_redirected_to_plain_http_on_this_machine",
+        "tests/test_sidecar_launcher.py::test_a_version_or_hash_with_a_trailing_newline_is_refused",
+        "packages/sdk-ts/tests/sidecar-launcher.test.ts::never follows an https URL to plain http, not even on this machine"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-18-the-sidecar-launchers-never-use-a-download-cache",
+      "source": "CHANGELOG.md",
+      "line": 18,
+      "text": "The sidecar launchers never use a download cache (`~/.vouch` or `~/.vouch/bin`) or a cached binary that is a symbolic link or that other users can change.",
+      "tests": [
+        "tests/test_sidecar_launcher.py::test_a_cached_binary_that_is_a_symbolic_link_is_never_run",
+        "tests/test_sidecar_launcher.py::test_a_cache_other_users_can_change_is_never_used",
+        "tests/test_sidecar_launcher.py::test_a_download_into_a_linked_cache_is_refused",
+        "packages/sdk-ts/tests/sidecar-launcher.test.ts::never runs a cached binary that is a symbolic link",
+        "packages/sdk-ts/tests/sidecar-launcher.test.ts::refuses to download into a cache that is a symbolic link"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-18-a-cached-binary-of-a-version-with-no-pinned-hash",
+      "source": "CHANGELOG.md",
+      "line": 18,
+      "text": "A cached binary of a version with no pinned hash is hashed again before every run, against the hash recorded when it was downloaded, and one with no record is never run.",
+      "tests": [
+        "tests/test_sidecar_launcher.py::test_a_cached_binary_of_an_unpinned_version_needs_its_recorded_hash",
+        "packages/sdk-ts/tests/sidecar-launcher.test.ts::runs a cached binary of an unpinned version only while it matches its recorded hash"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-19-the-typescript-sdk-refuses-undefined-inside-a-li",
+      "source": "CHANGELOG.md",
+      "line": 19,
+      "text": "The TypeScript SDK refuses `undefined` inside a list when it signs or verifies, where it wrote `null` before.",
+      "tests": [
+        "packages/sdk-ts/tests/credential.test.ts::undefined in a list is refused, never read as null"
+      ],
+      "languages": [
+        "typescript"
+      ]
+    },
+    {
+      "id": "spec-194-must-include-the-required-claims-defined-in-sect",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 194,
+      "text": "MUST include the REQUIRED claims defined in Section 5.",
+      "tests": [
+        "tests/claims/test_claims_signing.py::test_credentials_use_eddsa_jcs_2022_and_multikey",
+        "tests/claims/test_claims_verify.py::test_every_required_member_must_be_there"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
+      "id": "spec-195-must-set-proof-type-to-dataintegrityproof-and-pr",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 195,
+      "text": "MUST set `proof.type` to `\"DataIntegrityProof\"` and `proof.cryptosuite` to `\"eddsa-jcs-2022\"`.",
+      "tests": [
+        "tests/claims/test_claims_signing.py::test_credentials_use_eddsa_jcs_2022_and_multikey"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
+      "id": "spec-196-must-canonicalize-the-credential-payload-using-j",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 196,
+      "text": "MUST canonicalize the credential payload using JSON Canonicalization Scheme (JCS) [RFC 8785] prior to signing.",
+      "tests": [
+        "tests/claims/test_claims_signing.py::test_credentials_use_eddsa_jcs_2022_and_multikey",
+        "tests/test_jcs_interop.py::test_jcs_interop_vector"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
+      "id": "spec-201-must-validate-temporal-claims-validfrom-validunt",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 201,
+      "text": "MUST validate temporal claims (`validFrom`, `validUntil`) with configurable clock skew tolerance.",
+      "tests": [
+        "tests/claims/test_claims_verify.py::test_expired_and_not_yet_valid_credentials_are_refused",
+        "tests/claims/test_claims_verify.py::test_clock_skew_outside_0_to_120_is_refused"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
+      "id": "spec-209-must-use-the-identity-sidecar-pattern-section-10",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 209,
+      "text": "MUST use the Identity Sidecar pattern (Section 10) to isolate private keys from the LLM context window.",
+      "tests": [
+        "tests/test_keys_post_quantum.py::test_the_private_key_is_not_printed_with_the_identity",
+        "go-sidecar/cmd/vouch-sidecar::TestTheSidecarSignsOnlyWhatThePolicyRulesAllow"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-210-must-include-an-intent-payload-in-every-vouch-cr",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 210,
+      "text": "MUST include an intent payload in every Vouch Credential.",
+      "tests": [
+        "tests/claims/test_claims_verify.py::test_every_required_member_must_be_there"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
+      "id": "spec-234-a-key-file-must-be-readable-by-its-owner-only-fi",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 234,
+      "text": "A key file MUST be readable by its owner only (file permissions 0600), and it SHOULD be kept on a volume or in a secret store that only the signing process can reach.",
+      "tests": [
+        "tests/test_key_file_permissions.py::test_a_readable_key_file_warns_once",
+        "tests/test_key_file_permissions.py::test_a_world_writable_key_file_is_refused",
+        "tests/test_cli_pq_key_file.py::test_rewritten_key_file_is_owner_only"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-242-agents-using-did-web-must-host-a-did-document-at",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 242,
+      "text": "Agents using `did:web` MUST host a DID Document at `https://<domain>/.well-known/did.json`:",
+      "tests": [
+        "tests/test_verifier_hardening.py::test_did_web_to_url"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-318-context-required-array-must-contain-https-www-w3",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 318,
+      "text": "`@context` | REQUIRED | Array | MUST contain `https://www.w3.org/ns/credentials/v2` and the Vouch context URL. |",
+      "tests": [
+        "tests/claims/test_claims_verify.py::test_the_vouch_context_subject_id_action_target_and_proof_time_are_required"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ],
+      "knownFailure": "the shared core does not yet require the Vouch Protocol context URL"
+    },
+    {
+      "id": "spec-321-issuer-required-did-the-did-of-the-issuing-agent",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 321,
+      "text": "`issuer` | REQUIRED | DID | The DID of the issuing agent. |",
+      "tests": [
+        "tests/claims/test_claims_verify.py::test_every_required_member_must_be_there"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
+      "id": "spec-322-validfrom-required-protocol-time-section-8-2-tim",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 322,
+      "text": "`validFrom` | REQUIRED | Protocol time (Section 8.2) | Timestamp before which the credential is not valid. |",
+      "tests": [
+        "tests/claims/test_claims_verify.py::test_every_required_member_must_be_there"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
+      "id": "spec-323-validuntil-required-protocol-time-section-8-2-ex",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 323,
+      "text": "`validUntil` | REQUIRED | Protocol time (Section 8.2) | Expiration.",
+      "tests": [
+        "tests/claims/test_claims_verify.py::test_every_required_member_must_be_there"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
+      "id": "spec-323-must-not-be-earlier-than-validfrom",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 323,
+      "text": "MUST NOT be earlier than `validFrom`. |",
+      "tests": [
+        "tests/claims/test_claims_verify.py::test_expired_and_not_yet_valid_credentials_are_refused"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
+      "id": "spec-324-credentialsubject-required-object-contains-agent",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 324,
+      "text": "`credentialSubject` | REQUIRED | Object | Contains agent intent.",
+      "tests": [
+        "tests/claims/test_claims_verify.py::test_every_required_member_must_be_there"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
+      "id": "spec-325-proof-required-object-data-integrity-proof",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 325,
+      "text": "`proof` | REQUIRED | Object | Data Integrity proof.",
+      "tests": [
+        "tests/claims/test_claims_verify.py::test_a_credential_is_valid_only_when_its_proof_verifies"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
+      "id": "spec-330-the-credentialsubject-object-must-contain",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 330,
+      "text": "The `credentialSubject` object MUST contain:",
+      "tests": [
+        "tests/claims/test_claims_verify.py::test_every_required_member_must_be_there",
+        "tests/claims/test_claims_verify.py::test_vouch_version_missing_or_unsupported_is_refused"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
+      "id": "spec-334-id-required-did-the-did-of-the-agent-the-credent",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 334,
+      "text": "`id` | REQUIRED | DID | The DID of the agent the credential describes.",
+      "tests": [
+        "tests/claims/test_claims_verify.py::test_the_vouch_context_subject_id_action_target_and_proof_time_are_required"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ],
+      "knownFailure": "the shared core does not yet require credentialSubject.id"
+    },
+    {
+      "id": "spec-335-vouchversion-required-string-protocol-version",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 335,
+      "text": "`vouchVersion` | REQUIRED | String | Protocol version.",
+      "tests": [
+        "tests/claims/test_claims_verify.py::test_vouch_version_missing_or_unsupported_is_refused"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
+      "id": "spec-336-intent-required-object-the-action-being-authoriz",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 336,
+      "text": "`intent` | REQUIRED | Object | The action being authorized.",
+      "tests": [
+        "tests/claims/test_claims_verify.py::test_every_required_member_must_be_there"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
+      "id": "spec-342-it-must-include",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 342,
+      "text": "It MUST include:",
+      "tests": [
+        "tests/claims/test_claims_verify.py::test_resource_must_be_a_non_empty_string"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
+      "id": "spec-346-action-required-the-action-being-performed-e-g-r",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 346,
+      "text": "`action` | REQUIRED | The action being performed (e.g., `\"read_database\"`, `\"execute_trade\"`, `\"submit_claim\"`) |",
+      "tests": [
+        "tests/claims/test_claims_verify.py::test_the_vouch_context_subject_id_action_target_and_proof_time_are_required"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ],
+      "knownFailure": "the shared core does not yet require intent.action"
+    },
+    {
+      "id": "spec-347-target-required-the-semantic-target-of-the-actio",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 347,
+      "text": "`target` | REQUIRED | The semantic target of the action (e.g., `\"users_table\"`, `\"order:42\"`) |",
+      "tests": [
+        "tests/claims/test_claims_verify.py::test_the_vouch_context_subject_id_action_target_and_proof_time_are_required"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ],
+      "knownFailure": "the shared core does not yet require intent.target"
+    },
+    {
+      "id": "spec-348-resource-required-a-non-empty-string-naming-the",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 348,
+      "text": "`resource` | REQUIRED | A non-empty string naming the resource: a URL (e.g., `\"https://api.example.com/v1/users\"`), a relative name such as `\"reports/q3.txt\"`, a database connection string, or an MCP tool URI |",
+      "tests": [
+        "tests/claims/test_claims_verify.py::test_resource_must_be_a_non_empty_string"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
+      "id": "spec-350-the-resource-field-is-required-to-support-precis",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 350,
+      "text": "The `resource` field is REQUIRED to support precise authorization-capability semantics (see Section 9 and [[PAD-021](https://github.com/vouch-protocol/vouch/blob/main/docs/disclosures/PAD-021-inverse-capability-protocol.md)] Inverse Capability Protocol).",
+      "tests": [
+        "tests/claims/test_claims_verify.py::test_resource_must_be_a_non_empty_string"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
+      "id": "spec-350-implementations-must-not-issue-vouch-credentials",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 350,
+      "text": "Implementations MUST NOT issue Vouch Credentials with vague or missing resource bindings.",
+      "tests": [
+        "tests/claims/test_claims_verify.py::test_resource_must_be_a_non_empty_string",
+        "tests/claims/test_claims_signing.py::test_a_value_with_no_json_form_is_refused"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
+      "id": "spec-356-the-proof-object-must-conform-to-vc-data-integri",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 356,
+      "text": "The `proof` object MUST conform to [VC-DATA-INTEGRITY] using the `eddsa-jcs-2022` cryptosuite [VC-DI-EDDSA]:",
+      "tests": [
+        "tests/claims/test_claims_verify.py::test_every_proof_rule_refuses"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
+      "id": "spec-361-type-required-must-be-dataintegrityproof",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 361,
+      "text": "`type` | REQUIRED | MUST be `\"DataIntegrityProof\"` |",
+      "tests": [
+        "tests/claims/test_claims_verify.py::test_every_proof_rule_refuses"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
+      "id": "spec-362-cryptosuite-required-must-be-eddsa-jcs-2022-for",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 362,
+      "text": "`cryptosuite` | REQUIRED | MUST be `\"eddsa-jcs-2022\"` for the classical proof.",
+      "tests": [
+        "tests/claims/test_claims_verify.py::test_every_proof_rule_refuses"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
+      "id": "spec-363-created-required-protocol-time-section-8-2",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 363,
+      "text": "`created` | REQUIRED | Protocol time (Section 8.2) |",
+      "tests": [
+        "tests/claims/test_claims_verify.py::test_the_vouch_context_subject_id_action_target_and_proof_time_are_required"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ],
+      "knownFailure": "the shared core does not yet require proof.created"
+    },
+    {
+      "id": "spec-364-verificationmethod-required-did-url-of-a-verific",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 364,
+      "text": "`verificationMethod` | REQUIRED | DID URL of a verification method of the issuer (e.g., `did:web:agent.example.com#key-1`).",
+      "tests": [
+        "tests/claims/test_claims_verify.py::test_every_proof_rule_refuses"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
+      "id": "spec-364-the-did-before-must-equal-issuer",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 364,
+      "text": "The DID before `#` MUST equal `issuer`.",
+      "tests": [
+        "tests/claims/test_claims_verify.py::test_every_proof_rule_refuses"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
+      "id": "spec-365-proofpurpose-required-must-be-assertionmethod",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 365,
+      "text": "`proofPurpose` | REQUIRED | MUST be `\"assertionMethod\"` |",
+      "tests": [
+        "tests/claims/test_claims_verify.py::test_every_proof_rule_refuses"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
+      "id": "spec-366-proofvalue-required-multibase-encoded-signature",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 366,
+      "text": "`proofValue` | REQUIRED | Multibase-encoded signature.",
+      "tests": [
+        "tests/claims/test_claims_verify.py::test_every_required_member_must_be_there"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
+      "id": "spec-424-implementations-must-support-did-web-and-should",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 424,
+      "text": "Implementations MUST support `did:web` and SHOULD support `did:key`.",
+      "tests": [
+        "tests/test_verifier_hardening.py::test_did_web_to_url",
+        "tests/claims/test_claims_verify.py::test_a_did_key_signer_names_its_key_by_value_or_key_1_only"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
+      "id": "spec-455-the-last-label-must-not-be-all-digits-or-a-hexad",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 455,
+      "text": "The last label MUST NOT be all digits or a hexadecimal number.",
+      "tests": [
+        "tests/test_did_webvh.py::test_a_malformed_did_is_invalid"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-456-path-segments-percent-decoded-once-a-segment-mus",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 456,
+      "text": "**Path segments**: percent-decoded once; a segment MUST NOT be empty, be `.` or `..`, or contain `/`, `\\`, a NUL or leading or trailing whitespace.",
+      "tests": [
+        "tests/test_did_webvh.py::test_a_malformed_did_is_invalid"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-511-the-state-s-id-must-be-the-did-exactly",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 511,
+      "text": "The state's `id` MUST be the DID exactly.",
+      "tests": [
+        "tests/test_did_webvh.py::test_state_id_rules",
+        "tests/test_did_webvh.py::test_the_did_must_be_some_entry_state_id_exactly"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-546-implementations-must-generate-ed25519-keys-using",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 546,
+      "text": "Implementations MUST generate Ed25519 keys using a cryptographically secure random number generator (CSPRNG).",
+      "tests": [
+        "tests/test_multikey.py::test_ed25519_round_trip",
+        "tests/claims/test_claims_signing.py::test_credentials_use_eddsa_jcs_2022_and_multikey"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
+      "id": "spec-546-the-public-key-must-be-encoded-as-a-multikey-wit",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 546,
+      "text": "The public key MUST be encoded as a `Multikey` with the appropriate multicodec prefix (`0xed01` for Ed25519).",
+      "tests": [
+        "tests/test_multikey.py::test_ed25519_known_vector",
+        "tests/test_multikey.py::test_unknown_prefix_rejected"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-546-private-keys-must-not-be-transmitted-logged-or-e",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 546,
+      "text": "Private keys MUST NOT be transmitted, logged, or exposed to the LLM context window.",
+      "tests": [
+        "tests/test_keys_post_quantum.py::test_the_private_key_is_not_printed_with_the_identity"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-556-constructs-the-credential-object-with-all-requir",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 556,
+      "text": "Constructs the credential object with all REQUIRED fields (Section 5), without `proof`.",
+      "tests": [
+        "tests/claims/test_claims_signing.py::test_credentials_use_eddsa_jcs_2022_and_multikey",
+        "tests/claims/test_claims_verify.py::test_every_required_member_must_be_there"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
+      "id": "spec-563-issuers-must-not-produce-it",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 563,
+      "text": "Issuers MUST NOT produce it.",
+      "tests": [
+        "tests/claims/test_claims_signing.py::test_credentials_use_eddsa_jcs_2022_and_multikey",
+        "tests/test_data_integrity.py::test_pre_alignment_credential_signature_is_over_the_legacy_digest"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
+      "id": "spec-589-an-implementation-may-offer-a-separately-named-o",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 589,
+      "text": "An implementation MAY offer a separately named operation that checks only a credential's shape and dates; that operation MUST NOT report who issued the credential.",
+      "tests": [
+        "tests/claims/test_claims_verify.py::test_structure_check_never_reports_an_issuer",
+        "tests/test_verifier_hardening.py::test_structure_only_is_a_separate_named_check_and_gives_no_passport"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
+      "id": "spec-597-the-instant-moved-to-utc-must-also-fall-within-t",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 597,
+      "text": "The instant, moved to UTC, MUST also fall within the years 0001 to 9999.",
+      "tests": [
+        "tests/test_timefmt.py::test_year_edges_do_not_overflow",
+        "tests/test_core_reference_edges.py::test_builders_refuse_wrong_types_and_lifetimes_past_year_9999"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-606-the-host-must-consist-of-letter-digit-hyphen-or",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 606,
+      "text": "The host MUST consist of letter-digit-hyphen or punycode labels: no IP literal, no userinfo.",
+      "tests": [
+        "tests/test_verifier_hardening.py::test_did_web_to_url"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-635-explicit-resource-binding-each-delegation-link-m",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 635,
+      "text": "**Explicit resource binding**: Each delegation link MUST carry a `resource` field, ensuring that capabilities are bound to specific URIs rather than abstract action names.",
+      "tests": [
+        "tests/test_signer_vc.py::test_delegation_chain_resource_narrowing_violation_raises",
+        "tests/test_delegation_verify.py::test_leaf_broader_than_grant_is_rejected"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-661-issuer-required-did-of-the-delegator",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 661,
+      "text": "`issuer` | REQUIRED | DID of the delegator |",
+      "tests": [
+        "tests/test_delegation_verify.py::test_forged_parent_is_rejected",
+        "tests/test_delegation_verify.py::test_stolen_chain_used_by_another_agent_is_rejected"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-662-subject-required-did-of-the-delegate-recipient-o",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 662,
+      "text": "`subject` | REQUIRED | DID of the delegate (recipient of authority) |",
+      "tests": [
+        "tests/test_delegation_verify.py::test_link_subject_must_be_the_grant_delegatee"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-663-intent-validfrom-validuntil-required-the-scope-a",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 663,
+      "text": "`intent`, `validFrom`, `validUntil` | REQUIRED | The scope as written on the link.",
+      "tests": [
+        "tests/test_delegation_hardening.py::test_null_intent_dimension_is_refused_on_a_child",
+        "tests/test_delegation_verify.py::test_leaf_outliving_its_grant_is_rejected"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-664-parentcredential-required-the-signed-grant",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 664,
+      "text": "`parentCredential` | REQUIRED | The signed grant.",
+      "tests": [
+        "tests/test_delegation_verify.py::test_legacy_link_without_parent_credential_is_rejected"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-665-parentproofvalue-required-binds-the-link-to-the",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 665,
+      "text": "`parentProofValue` | REQUIRED | Binds the link to the grant's `eddsa-jcs-2022` proof value |",
+      "tests": [
+        "tests/test_delegation_verify.py::test_a_link_without_parent_proof_value_is_rejected",
+        "tests/test_delegation_verify.py::test_swapped_parent_proof_binding_is_rejected"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ],
+      "knownFailure": "the shared core does not yet require parentProofValue on a link"
+    },
+    {
+      "id": "spec-675-its-window-is-clamped-to-the-parent-s-and-its-ca",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 675,
+      "text": "Its window is clamped to the parent's, and its capability MUST NOT be broader than the effective capability of the whole parent chain (Section 9.3, step 6).",
+      "tests": [
+        "tests/test_delegation_verify.py::test_signer_clamps_child_validity_to_grant",
+        "tests/test_grant_chain_rules.py::test_the_signer_refuses_an_intermediate_grant_broader_than_the_root"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-694-its-grant-must-be-a-root-grant",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 694,
+      "text": "Its grant MUST be a root grant.",
+      "tests": [
+        "tests/test_flat_delegation.py::test_the_first_grant_must_be_a_root_grant"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-695-the-grant-s-parentgrantdigest-must-equal-the-dig",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 695,
+      "text": "The grant's `parentGrantDigest` MUST equal the digest of the grant in link `i-1`, or (the older nested form) its embedded chain MUST be JCS-equal to links `1 .. i-1` of this credential.",
+      "tests": [
+        "tests/test_flat_delegation.py::test_an_older_embedded_chain_must_match_the_links_before_it",
+        "tests/test_flat_delegation.py::test_digest_spellings_of_the_right_hash_are_refused"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-699-a-credential-s-parentgrantdigest-if-present-must",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 699,
+      "text": "A credential's `parentGrantDigest`, if present, MUST be a string.",
+      "tests": [
+        "tests/test_grant_chain_rules.py::test_a_bare_grant_with_a_bad_binding_field_is_malformed_everywhere",
+        "tests/test_flat_delegation.py::test_fleet_refuses_a_digest_that_is_not_a_string"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-699-its-delegationchain-if-present-must-be-a-list-an",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 699,
+      "text": "Its `delegationChain`, if present, MUST be a list, and an empty list is no chain.",
+      "tests": [
+        "tests/test_verifier_round2.py::test_a_present_delegation_chain_that_is_not_a_list_is_malformed"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-699-it-must-not-carry-a-parentgrantdigest-together-w",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 699,
+      "text": "It MUST NOT carry a `parentGrantDigest` together with a non-empty `delegationChain`.",
+      "tests": [
+        "tests/test_grant_chain_rules.py::test_a_credential_with_a_chain_and_a_digest_is_malformed_everywhere"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-704-the-first-credential-must-carry-no-parentgrantdi",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 704,
+      "text": "The first credential MUST carry no `parentGrantDigest` and no non-empty `delegationChain`.",
+      "tests": [
+        "tests/test_flat_delegation.py::test_fleet_refuses_a_first_credential_that_names_a_parent",
+        "tests/test_grant_chain_rules.py::test_fleet_refuses_a_nested_sub_grant_as_credential_0"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-705-credential-i-1-that-carries-parentgrantdigest-mu",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 705,
+      "text": "Credential `i >= 1` that carries `parentGrantDigest` MUST carry the digest of credential `i-1`.",
+      "tests": [
+        "tests/test_flat_delegation.py::test_fleet_refuses_a_digest_mismatch",
+        "tests/test_wave2_r6_lineage_fixes.py::test_a_fleet_chain_past_a_replica_grant_is_refused"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ],
+      "knownFailure": "the shared core's fleet rule does not yet stop at a replica grant"
+    },
+    {
+      "id": "spec-705-one-that-carries-a-non-empty-delegationchain-ins",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 705,
+      "text": "One that carries a non-empty `delegationChain` instead (an older nested sub-grant, or a credential that embeds its chain) MUST end that chain with a link whose grant is JCS-equal to credential `i-1`.",
+      "tests": [
+        "tests/test_grant_chain_rules.py::test_fleet_accepts_older_nested_chains_and_mixed_chains",
+        "tests/test_grant_chain_rules.py::test_fleet_refuses_a_nested_sub_grant_from_another_root"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-709-its-embedded-chain-must-agree-with-the-credentia",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 709,
+      "text": "Its embedded chain MUST agree with the credential's chain as the binding rule above describes, so every grant is tied to its exact parent.",
+      "tests": [
+        "tests/test_flat_delegation.py::test_an_older_embedded_chain_must_match_the_links_before_it",
+        "tests/test_grant_chain_rules.py::test_fleet_refuses_a_nested_sub_grant_from_another_root"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-729-a-chain-is-rejected-with-scope-exceeds-parent-na",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 729,
+      "text": "A chain is rejected with `scope_exceeds_parent`, naming the offending dimension (for example `resource`), if any child is broader than its parent on any dimension.",
+      "tests": [
+        "tests/test_delegation_verify.py::test_leaf_broader_than_grant_is_rejected",
+        "tests/test_policy_limits.py::test_numeric_policy_direction_is_exact_past_2_to_the_53"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ],
+      "knownFailure": "the shared core compares policy integers above 2**53 as doubles"
+    },
+    {
+      "id": "spec-743-delegation-links-must-not-broaden-the-parent-s-a",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 743,
+      "text": "Delegation links MUST NOT broaden the parent's authority on any dimension.",
+      "tests": [
+        "tests/claims/test_claims_verify.py::test_a_grant_is_never_widened",
+        "tests/test_policy_limits.py::test_numeric_policy_direction_is_exact_past_2_to_the_53"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ],
+      "knownFailure": "the shared core compares policy integers above 2**53 as doubles"
+    },
+    {
+      "id": "spec-934-a-guard-with-no-escrow-key-refuses-every-call-on",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 934,
+      "text": "A guard with no escrow key refuses every call on such a tier.",
+      "tests": [
+        "tests/test_guard_engine.py::test_a_tier_with_an_intent_seal_age_needs_a_fresh_escrowed_seal",
+        "packages/sdk-ts/tests/hardening-r2.test.ts::the intent seal on a tier that asks for one"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "spec-1156-made-before-the-last-boundary-is-rejected-with-t",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 1156,
+      "text": "made before the last boundary is rejected with the stable reason string",
+      "tests": [
+        "tests/test_intent_recheck.py::TestIntentFreshnessMatrix::test_stale_seal_in_gap_rejects",
+        "tests/test_guard_engine.py::test_a_tier_with_an_intent_seal_age_needs_a_fresh_escrowed_seal"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-1158-older-than-the-max-age-is-rejected-with-intent-s",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 1158,
+      "text": "older than the max age is rejected with `intent_seal_expired:sealed_at=<t>,max_age=<n>s`;",
+      "tests": [
+        "tests/test_intent_recheck.py::TestIntentFreshnessMatrix::test_expired_within_window_rejects",
+        "tests/test_guard_engine.py::test_a_tier_with_an_intent_seal_age_needs_a_fresh_escrowed_seal"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-1159-a-sensitive-action-carrying-no-seal-timestamp-is",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 1159,
+      "text": "a sensitive action carrying no seal timestamp is rejected with",
+      "tests": [
+        "tests/test_intent_recheck.py::TestIntentFreshnessMatrix::test_sensitive_tier_without_seal_is_missing",
+        "tests/test_guard_engine.py::test_a_tier_with_an_intent_seal_age_needs_a_fresh_escrowed_seal"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-1242-attacker-replays-a-previously-issued-credential",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 1242,
+      "text": "Attacker replays a previously-issued credential against a different resource. | The REQUIRED `intent.resource` field binds the credential to a specific resource (Section 5.4.1).",
+      "tests": [
+        "tests/claims/test_claims_verify.py::test_the_credential_must_name_exactly_the_call"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
+      "id": "spec-1273-attacker-uses-a-credential-issued-for-one-resour",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 1273,
+      "text": "Attacker uses a credential issued for one resource to access a related, more-privileged resource (confused deputy). | Resource binding via the REQUIRED `intent.resource` field (Section 5.4.1).",
+      "tests": [
+        "tests/claims/test_claims_verify.py::test_the_credential_must_name_exactly_the_call"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
+      "id": "spec-1316-each-proof-in-the-set-must-have-exactly-the-expe",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 1316,
+      "text": "Each proof in the set MUST have exactly the expected `type` and `cryptosuite`.",
+      "tests": [
+        "tests/claims/test_claims_verify.py::test_post_quantum_proof_set_rules"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
+      "id": "spec-1334-as-classical-only-signatures-reach-end-of-life-u",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 1334,
+      "text": "**As classical-only signatures reach end-of-life under those policies:** a dual-proof or pure-PQ profile is expected to be REQUIRED (MUST) for new deployments.",
+      "tests": [
+        "tests/test_pq_verify.py::test_classical_credential_refused_when_post_quantum_is_required"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-1538-a-conforming-vouch-protocol-implementation-must",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 1538,
+      "text": "A conforming Vouch Protocol implementation MUST satisfy one of three levels.",
+      "tests": [
+        "tests/test_conformance.py::test_all_levels_pass"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-1544-an-l1-conforming-implementation-must",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 1544,
+      "text": "An L1-conforming implementation MUST:",
+      "tests": [
+        "tests/test_conformance.py::test_each_check_passes"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-1561-an-l2-conforming-implementation-must-satisfy-all",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 1561,
+      "text": "An L2-conforming implementation MUST satisfy all L1 requirements, plus:",
+      "tests": [
+        "tests/test_conformance.py::test_each_check_passes"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-1574-an-l3-conforming-implementation-must-satisfy-all",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 1574,
+      "text": "An L3-conforming implementation MUST satisfy all L2 requirements, plus:",
+      "tests": [
+        "tests/test_conformance.py::test_each_check_passes"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-1625-issuer-must-equal-credentialsubject-id-and-both",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 1625,
+      "text": "`issuer` MUST equal `credentialSubject.id`, and both MUST be the root DID.",
+      "tests": [
+        "tests/test_root_of_trust.py::test_root_credential_self_consistency_checked"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-1650-issuer-must-be-the-root-did",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 1650,
+      "text": "`issuer` MUST be the root DID.",
+      "tests": [
+        "tests/test_root_of_trust.py::test_fake_root_rejected",
+        "tests/test_root_of_trust.py::test_wrong_pinned_root_rejected"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-1651-credentialsubject-id-must-be-the-did-of-the-reco",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 1651,
+      "text": "`credentialSubject.id` MUST be the DID of the recognized issuer.",
+      "tests": [
+        "tests/test_root_of_trust.py::test_identity_from_unrecognized_issuer_rejected"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-1652-credentialsubject-recognizedactions-must-be-an-a",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 1652,
+      "text": "`credentialSubject.recognizedActions` MUST be an array of action identifiers the issuer is permitted to perform.",
+      "tests": [
+        "tests/test_root_of_trust.py::test_recognized_actions_as_string_does_not_substring_match"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-1676-issuer-must-be-the-did-of-a-recognized-issuer",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 1676,
+      "text": "`issuer` MUST be the DID of a recognized issuer.",
+      "tests": [
+        "tests/test_root_of_trust.py::test_identity_from_unrecognized_issuer_rejected"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-1677-credentialsubject-id-must-be-the-did-of-the-agen",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 1677,
+      "text": "`credentialSubject.id` MUST be the DID of the agent or robot the credential describes, and MUST NOT equal `issuer`.",
+      "tests": [
+        "tests/test_root_of_trust.py::test_an_identity_the_issuer_gave_itself_is_rejected",
+        "tests/test_root_of_trust.py::test_action_from_different_agent_rejected"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ],
+      "knownFailure": "the shared core does not yet refuse an identity its issuer gave itself"
+    },
+    {
+      "id": "spec-1699-the-recognized-issuer-credential-s-issuer-must-e",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 1699,
+      "text": "The Recognized Issuer Credential's `issuer` MUST equal the pinned trusted root DID.",
+      "tests": [
+        "tests/test_root_of_trust.py::test_wrong_pinned_root_rejected"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-1700-the-required-action-issueagentidentity-by-defaul",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 1700,
+      "text": "The required action, `issueAgentIdentity` by default, MUST appear in `credentialSubject.recognizedActions`, which MUST be an array.",
+      "tests": [
+        "tests/test_root_of_trust.py::test_issuer_not_recognized_for_action",
+        "tests/test_root_of_trust.py::test_recognized_actions_as_string_does_not_substring_match"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-1702-the-agent-identity-credential-s-issuer-must-equa",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 1702,
+      "text": "The Agent Identity Credential's `issuer` MUST equal the `credentialSubject.id` of the Recognized Issuer Credential.",
+      "tests": [
+        "tests/test_root_of_trust.py::test_identity_from_unrecognized_issuer_rejected",
+        "tests/test_root_of_trust.py::test_cross_issuer_key_confusion_rejected"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-1800-test-vectors-are-published-in-the-companion-repo",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 1800,
+      "text": "Test vectors are published in the companion repository at `https://github.com/vouch-protocol/vouch/tree/main/test-vectors/` and are REQUIRED for conformance testing.",
+      "tests": [
+        "tests/test_conformance.py::test_packaged_jcs_vectors_match_the_shared_vectors",
+        "tests/test_jcs_interop.py::test_jcs_interop_vector"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-1818-implementations-claiming-conformance-must-pass-a",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 1818,
+      "text": "Implementations claiming conformance MUST pass all test vectors in this revision.",
+      "tests": [
+        "tests/test_conformance.py::test_all_levels_pass"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-1818-cross-implementation-interoperability-testing-is",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 1818,
+      "text": "Cross-implementation interoperability testing is REQUIRED before an implementation may be listed in the Implementer Interest section.",
+      "tests": [
+        "tests/claims/test_claims_signing.py::test_a_credential_signed_in_one_language_verifies_in_every_other",
+        "tests/claims/test_claims_verify.py::test_refusal_texts_match_word_for_word"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
     }
   ]
 }

@@ -17,9 +17,13 @@
  * same. The version this package names (SIDECAR_VERSION) is never downloaded
  * without a pinned hash. Any other version, chosen with VOUCH_SIDECAR_VERSION
  * and not pinned here, must match SHA256SUMS, and a warning says the pin is
- * not there. A binary that fails the check is deleted and never run. A cached
- * binary of a pinned version is hashed again before it is used; one that does
- * not match the pin is deleted. Set
+ * not there. A binary that fails the check is deleted and never run. Every
+ * redirect is checked, and an https download is never followed to plain http.
+ * A cached binary is hashed again before it is used, against the pin, or, for
+ * a version with no pin, against the SHA256SUMS hash recorded next to it when
+ * it was downloaded; one that does not match is deleted. ~/.vouch,
+ * ~/.vouch/bin and the cached binary must be this user's own: a symbolic link,
+ * or anything other users can change, is never used. Set
  * VOUCH_SIDECAR_NO_DOWNLOAD=1 to turn the download off; the command then says
  * how to get a binary and exits with status 127.
  *
@@ -40,6 +44,7 @@ import * as net from 'net';
 import * as os from 'os';
 import * as path from 'path';
 
+import { othersCanWrite } from '../file-mode';
 import pinnedHashesFile from './sidecar-hashes.json';
 
 export const BINARY_ENV = 'VOUCH_SIDECAR_BIN';
@@ -67,6 +72,8 @@ const TIMEOUT_MS = 60_000;
 const VERSION_RE = /^[0-9]+\.[0-9]+\.[0-9]+$/;
 const SUM_LINE_RE = /^([0-9a-fA-F]{64}) [ *](\S+)$/;
 const DIGEST_RE = /^[0-9a-f]{64}$/;
+/** Next to a cached binary of a version with no pin: the SHA-256 it was checked against when downloaded. */
+const DIGEST_SUFFIX = '.sha256';
 
 export const INSTALL_HELP =
   'vouch-sidecar-ts runs the Go sidecar binary (vouch-sidecar), and none was found.\n' +
@@ -217,6 +224,67 @@ function cachedPath(env: NodeJS.ProcessEnv, v: string, osTag: string): string {
   return path.join(cacheDir(env), `${BINARY_NAME}-${v}${exeSuffix(osTag)}`);
 }
 
+/**
+ * Why `file` may not hold or be a binary this launcher runs, or undefined. It
+ * must be a real directory (or regular file), not a symbolic link, and no user
+ * other than its owner (this user or root) may change it.
+ */
+function unsafe(file: string, wantDir: boolean): string | undefined {
+  let st: fs.Stats;
+  try {
+    st = fs.lstatSync(file);
+  } catch (error) {
+    return `${file} cannot be read: ${error instanceof Error ? error.message : String(error)}`;
+  }
+  if (st.isSymbolicLink()) return `${file} is a symbolic link`;
+  if (wantDir && !st.isDirectory()) return `${file} is not a directory`;
+  if (!wantDir && !st.isFile()) return `${file} is not a regular file`;
+  if (othersCanWrite(st)) return `${file} can be changed by other users`;
+  return undefined;
+}
+
+/** Why the download cache (~/.vouch and ~/.vouch/bin) may not be used, or undefined. */
+function unsafeCache(env: NodeJS.ProcessEnv): string | undefined {
+  const folder = cacheDir(env);
+  for (const dir of [path.dirname(folder), folder]) {
+    const problem = unsafe(dir, true);
+    if (problem !== undefined) return problem;
+  }
+  return undefined;
+}
+
+/** Create the download cache, private to this user, and check it. */
+function prepareCache(env: NodeJS.ProcessEnv): string {
+  const folder = cacheDir(env);
+  const top = path.dirname(folder);
+  fs.mkdirSync(path.dirname(top), { recursive: true });
+  for (const dir of [top, folder]) {
+    try {
+      fs.mkdirSync(dir, { mode: 0o700 });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    }
+  }
+  const problem = unsafeCache(env);
+  if (problem !== undefined) {
+    throw new DownloadRefusedError(`refused to download into ${folder}: ${problem}. Nothing was installed.`);
+  }
+  return folder;
+}
+
+/** The SHA-256 recorded for a cached binary, or undefined when there is no usable record. */
+function readRecord(record: string): string | undefined {
+  if (unsafe(record, false) !== undefined) return undefined;
+  let text: string;
+  try {
+    text = fs.readFileSync(record, 'ascii').slice(0, 200);
+  } catch {
+    return undefined;
+  }
+  const digest = text.endsWith('\n') ? text.slice(0, -1) : text;
+  return DIGEST_RE.test(digest) ? digest : undefined;
+}
+
 function loopback(host: string): boolean {
   const bare = host.replace(/^\[|\]$/g, '');
   if (bare === 'localhost') return true;
@@ -249,14 +317,15 @@ function releasesUrl(env: NodeJS.ProcessEnv): string {
 }
 
 /** Fetch url into sink, refusing more than limit bytes, any answer but 200 and
- * a redirect to anything but https. */
+ * a redirect to anything but https (an https URL is never followed to plain http). */
 function fetchInto(url: string, limit: number, sink: (chunk: Buffer) => void, hops = 0): Promise<void> {
   return new Promise((resolve, reject) => {
     if (!allowed(url)) {
       reject(new DownloadRefusedError(`${url} is not https`));
       return;
     }
-    const get = url.startsWith('https:') ? https.get : http.get;
+    const secure = new URL(url).protocol === 'https:';
+    const get = secure ? https.get : http.get;
     const request = get(url, { timeout: TIMEOUT_MS, headers: { 'User-Agent': 'vouch-sidecar-ts' } }, (response) => {
       const status = response.statusCode ?? 0;
       if (status >= 300 && status < 400 && response.headers.location) {
@@ -265,8 +334,15 @@ function fetchInto(url: string, limit: number, sink: (chunk: Buffer) => void, ho
           reject(new DownloadRefusedError(`${url} redirected too many times`));
           return;
         }
-        const next = new URL(response.headers.location, url).toString();
-        if (!allowed(next)) {
+        let next: string;
+        try {
+          next = new URL(response.headers.location, url).toString();
+        } catch {
+          reject(new DownloadRefusedError(`${url} redirected to a location that is not a URL`));
+          return;
+        }
+        // Never from https to plain http, not even to this machine.
+        if (!allowed(next) || (secure && new URL(next).protocol !== 'https:')) {
           reject(new DownloadRefusedError(`${url} redirected to ${next}, which is not https`));
           return;
         }
@@ -452,8 +528,7 @@ export async function downloadSidecarBinary(
   }
 
   log(`vouch-sidecar-ts: downloading ${asset} (sidecar-v${v})`);
-  const folder = cacheDir(env);
-  fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
+  const folder = prepareCache(env);
   const final = cachedPath(env, v, osTag);
   const partial = path.join(folder, `.${asset}.${randomBytes(8).toString('hex')}.part`);
   const fd = fs.openSync(partial, 'wx', 0o600);
@@ -475,7 +550,23 @@ export async function downloadSidecarBinary(
           `but ${source} says ${expected}. Nothing was installed.`
       );
     }
-    fs.chmodSync(partial, 0o755);
+    fs.chmodSync(partial, 0o700);
+    if (pinnedAssets === undefined) {
+      // A version with no pin keeps the hash it was checked against, so the
+      // cached binary is checked again before every run.
+      const recordPart = path.join(folder, `.digest.${randomBytes(8).toString('hex')}.part`);
+      try {
+        fs.writeFileSync(recordPart, `${expected}\n`, { mode: 0o600, flag: 'wx' });
+        fs.renameSync(recordPart, final + DIGEST_SUFFIX);
+      } catch (error) {
+        try {
+          fs.unlinkSync(recordPart);
+        } catch {
+          // Already gone.
+        }
+        throw error;
+      }
+    }
     fs.renameSync(partial, final);
     installed = true;
   } finally {
@@ -492,11 +583,13 @@ export async function downloadSidecarBinary(
 }
 
 /**
- * The cached binary for this version, when it may be run. A cached binary of
- * a pinned version is hashed again and must match the pin; one that does not
- * is deleted. A cached binary of this package's own version with no pin is
- * never run. A cached binary of another version with no pin was checked
- * against SHA256SUMS when it was downloaded and is used as it is.
+ * The cached binary for this version, when it may be run. The cache folders
+ * and the binary must be this user's own: no symbolic link, and nothing other
+ * users can change. A cached binary of a pinned version is hashed again and
+ * must match the pin; one that does not is deleted. A cached binary of this
+ * package's own version with no pin is never run. A cached binary of another
+ * version with no pin is hashed again and must match the SHA256SUMS hash
+ * recorded when it was downloaded; one with no record is never run.
  */
 function checkedCache(env: NodeJS.ProcessEnv, opts: FindOptions): string | undefined {
   let v: string;
@@ -511,10 +604,28 @@ function checkedCache(env: NodeJS.ProcessEnv, opts: FindOptions): string | undef
     throw error;
   }
   const cached = cachedPath(env, v, tag.split('-')[0]);
+  const log = opts.log ?? ((line: string) => process.stderr.write(`${line}\n`));
+  let present = true;
+  try {
+    fs.lstatSync(cached);
+  } catch {
+    present = false;
+  }
+  if (!present) return undefined;
+  const problem = unsafeCache(env) ?? unsafe(cached, false);
+  if (problem !== undefined) {
+    log(`vouch-sidecar-ts: not running the cached binary: ${problem}`);
+    return undefined;
+  }
   if (!executable(cached)) return undefined;
-  if (pinnedAssets === undefined) return v === SIDECAR_VERSION ? undefined : cached;
-  const asset = assetName(tag);
-  const pinned = Object.prototype.hasOwnProperty.call(pinnedAssets, asset) ? pinnedAssets[asset] : undefined;
+  let pinned: string | undefined;
+  if (pinnedAssets === undefined) {
+    if (v === SIDECAR_VERSION) return undefined;
+    pinned = readRecord(cached + DIGEST_SUFFIX);
+  } else {
+    const asset = assetName(tag);
+    pinned = Object.prototype.hasOwnProperty.call(pinnedAssets, asset) ? pinnedAssets[asset] : undefined;
+  }
   let ok = false;
   try {
     ok = pinned !== undefined && sameDigest(fileSha256(cached), pinned);
@@ -522,12 +633,14 @@ function checkedCache(env: NodeJS.ProcessEnv, opts: FindOptions): string | undef
     return undefined;
   }
   if (ok) return cached;
-  const log = opts.log ?? ((line: string) => process.stderr.write(`${line}\n`));
-  log(`vouch-sidecar-ts: the cached ${cached} does not match the hash pinned in this package; deleted it`);
-  try {
-    fs.unlinkSync(cached);
-  } catch {
-    // Already gone.
+  const against = pinnedAssets !== undefined ? 'pinned in this package' : 'it was checked against';
+  log(`vouch-sidecar-ts: the cached ${cached} does not match the hash ${against}; deleted it`);
+  for (const file of [cached, cached + DIGEST_SUFFIX]) {
+    try {
+      fs.unlinkSync(file);
+    } catch {
+      // Already gone.
+    }
   }
   return undefined;
 }

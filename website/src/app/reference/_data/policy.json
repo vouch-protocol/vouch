@@ -1105,8 +1105,8 @@
       "allowed": "A length of time: digits and one unit, s, m, h or d, such as \"90s\", \"5m\", \"1h\" or \"30d\". Bare numbers are refused. null means none",
       "defaults": {
         "routine": null,
-        "sensitive": "5m",
-        "critical": "1m"
+        "sensitive": null,
+        "critical": null
       },
       "example": "2m",
       "snippet": {

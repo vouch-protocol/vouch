@@ -8,7 +8,11 @@ Three checks, each switched on by the tier in ``policy.freshness``:
 - its decayed trust must reach the tier's ``trustThreshold`` (when a voucher
   is required or present);
 - the authority state check (``authority``), only where the guard was given
-  an :class:`AuthoritySource`.
+  an :class:`AuthoritySource`;
+- the intent seal check, on a tier whose policy sets ``intentSealMaxAge``:
+  the credential's escrow receipt must verify under the guard's escrow key,
+  and its ``depositedAt`` must be after the last pulse (when the guard knows
+  it) and no older than the tier allows (Section 11.9).
 
 Each check returns None or ``(reason, operator note)``; the note goes to the
 log line only. The checks run in the Rust core (``vouch._core``, the same
@@ -28,12 +32,15 @@ __all__ = [
     "REASON_NO_SESSION",
     "REASON_LOW_TRUST",
     "REASON_AUTHORITY",
+    "REASON_INTENT",
     "freshness_refusal",
+    "intent_refusal",
 ]
 
 REASON_NO_SESSION = "no live session"
 REASON_LOW_TRUST = "trust below threshold"
 REASON_AUTHORITY = "authority not fresh"
+REASON_INTENT = "intent not fresh"
 
 
 @dataclass(frozen=True)
@@ -106,6 +113,54 @@ def freshness_refusal(
     return _authority_refusal(
         tier_name, tier, voucher, issuer, issuer_key, passport, authority_source, now, clock_skew
     )
+
+
+#: The consequence tier number a freshness tier's seal check reports
+#: (Section 11.9: high is 3, critical is 4).
+_SEAL_TIER = {"routine": 0, "sensitive": 3, "critical": 4}
+
+#: "No pulse boundary known": every seal is after it, so only the receipt and
+#: the tier's ``intentSealMaxAge`` decide.
+_NO_PULSE = "1970-01-01T00:00:00Z"
+
+
+def intent_refusal(
+    *,
+    tier_name: str,
+    tier: Any,
+    credential: Dict[str, Any],
+    escrow_key: Any,
+    last_pulse: Optional[str],
+    now: datetime,
+    clock_skew: int,
+) -> Refusal:
+    """The intent seal check, for a tier whose policy sets
+    ``intentSealMaxAge``: None when the seal is fresh enough, else
+    ``("intent not fresh", reason)`` with the core's intent recheck reason
+    (``intent_seal_missing``, ``intent_seal_stale``, ``intent_seal_expired``,
+    ``escrow_receipt_invalid`` and the others of Section 11.9). The seal time
+    is the escrow receipt's ``depositedAt``, verified under ``escrow_key``;
+    without that key no receipt verifies, so the call is refused."""
+    max_age = getattr(tier, "intent_seal_max_age", None)
+    if max_age is None:
+        return None
+    from vouch.heartbeat.intent import FreshnessRequirement, verify_intent_freshness
+
+    requirement = FreshnessRequirement(require_fresh_seal=True, max_age_seconds=int(max_age))
+    try:
+        reason = verify_intent_freshness(
+            credential,
+            _SEAL_TIER.get(tier_name, 4),
+            last_pulse or _NO_PULSE,
+            requirement,
+            # No key verifies nothing: the core refuses every receipt.
+            escrow_public_key=escrow_key if escrow_key is not None else b"",
+            now=now,
+            clock_skew_seconds=clock_skew,
+        )
+    except Exception as exc:  # noqa: BLE001 - a seal that cannot be checked is not fresh
+        return REASON_INTENT, f"intent_recheck_error:{type(exc).__name__}"
+    return None if reason is None else (REASON_INTENT, _note(reason))
 
 
 def _key_text(key: Any) -> Optional[str]:

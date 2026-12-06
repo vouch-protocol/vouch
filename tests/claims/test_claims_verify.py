@@ -61,6 +61,39 @@ def test_resource_must_be_a_non_empty_string(xresults):
         assert_refused(xresults, cid, "intent.resource is missing or is not a non-empty string")
 
 
+def test_every_required_member_must_be_there(xresults):
+    for cid in (
+        "verify.issuer_missing",
+        "verify.valid_from_missing",
+        "verify.valid_until_missing",
+        "verify.subject_missing",
+        "verify.intent_missing",
+        "verify.proof_value_missing",
+        "verify.proof_value_not_multibase",
+    ):
+        assert_refused(xresults, cid)
+
+
+# These members are REQUIRED by Section 5 but the verifiers in the shared core
+# still accept a signed credential without them. The test is strict, so it
+# fails as soon as the core refuses them: then remove the mark and the
+# knownFailure in claims.json.
+@pytest.mark.xfail(
+    strict=True,
+    reason="the shared core does not yet require the Vouch Protocol context, "
+    "credentialSubject.id, intent.action, intent.target and proof.created",
+)
+def test_the_vouch_context_subject_id_action_target_and_proof_time_are_required(xresults):
+    for cid in (
+        "verify.vouch_context_missing",
+        "verify.subject_id_missing",
+        "verify.action_missing",
+        "verify.target_missing",
+        "verify.proof_created_missing",
+    ):
+        assert_refused(xresults, cid)
+
+
 def test_the_credential_must_name_exactly_the_call(xresults):
     assert_refused(
         xresults, "verify.expected_resource_differs", "intent.resource is not the expected resource"

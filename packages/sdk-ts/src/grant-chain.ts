@@ -116,7 +116,8 @@ function rule<T>(fn: string, args: Obj): T {
 
 /** The list form of a chain argument; refused when it is not plain JSON. */
 function plainList(values: readonly unknown[], what: string): unknown[] {
-  const list = plain([...values]);
+  // A missing (undefined) grant is no object: the core refuses it as one.
+  const list = plain(values.map((v) => (v === undefined ? null : v)));
   if (list === undefined) throw new Error(`Delegation refused: the ${what} is not plain JSON`);
   return list as unknown[];
 }
@@ -265,7 +266,11 @@ export function presentedChainProblem(presented: Iterable<unknown>): [number, st
   const list = [...presented];
   const values = list.map(plain);
   const broken = values.findIndex((v, i) => v === undefined && list[i] !== undefined);
-  if (broken < 0) return rule<[number, string] | null>('presentedChainProblem', { credentials: values });
+  if (broken < 0) {
+    // A missing (undefined) credential is no object: the core refuses it as one.
+    const credentials = values.map((v) => (v === undefined ? null : v));
+    return rule<[number, string] | null>('presentedChainProblem', { credentials });
+  }
   // A credential with no JCS form (JSON never carries one; only an object
   // built in memory can): what comes before it is checked as usual, and the
   // first credential bound to it, or the credential itself after the first,

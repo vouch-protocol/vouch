@@ -9,8 +9,11 @@ A security claim is a sentence that promises a refusal or a rule:
   the other sections (not "Removed" or "Upgrading to 4.0") that says what is
   refused, rejected, denied or never done;
 * in the specification (docs/specs/w3c-cg-report.md): every sentence with a
-  MUST about verifying, refusing, rejecting, failing or accepting, and every
-  sentence that says something "is refused", "are refused" or "refuses".
+  MUST or MUST NOT, every REQUIRED field (a table row or a sentence), every
+  sentence that says something "is refused", "are refused" or "refuses", and
+  every sentence that says something "is rejected with" or "are rejected
+  with" a reason. The BCP 14 key-word paragraph is left out: it names the
+  key words and makes no claim.
 
 tests/claims/claims.json lists each claim with the tests that check it. This
 script fails when a claim has no entry, when an entry names a claim that is
@@ -37,9 +40,10 @@ CHANGELOG = "CHANGELOG.md"
 SPEC = "docs/specs/w3c-cg-report.md"
 
 CHANGELOG_WORDS = re.compile(r"\b(refus\w*|reject\w*|never|fails? closed|deleted|denies)\b", re.I)
-SPEC_MUST = re.compile(r"\bMUST\b")
-SPEC_TOPIC = re.compile(r"(refus|reject|fail|verif|accept)", re.I)
-SPEC_REFUSED = re.compile(r"\b(is|are) refused\b|\brefuses\b")
+SPEC_NORMATIVE = re.compile(r"\bMUST\b|\bREQUIRED\b")
+SPEC_REFUSED = re.compile(r"\b(is|are) refused\b|\brefuses\b|\b(is|are) rejected with\b")
+# The BCP 14 paragraph names the key words; it makes no claim.
+SPEC_KEY_WORDS = re.compile(r'"MUST", "MUST NOT", "REQUIRED"')
 SKIPPED_SECTIONS = ("Removed", "Upgrading to 4.0")
 FIRST_RELEASE = (4, 0, 0)
 
@@ -91,7 +95,9 @@ def spec_claims(root: Path = ROOT) -> List[Dict[str, object]]:
     out: List[Dict[str, object]] = []
     for n, line in enumerate((root / SPEC).read_text(encoding="utf-8").splitlines(), 1):
         for s in sentences(line.lstrip("-|0123456789. ")):
-            if (SPEC_MUST.search(s) and SPEC_TOPIC.search(s)) or SPEC_REFUSED.search(s):
+            if SPEC_KEY_WORDS.search(s):
+                continue
+            if SPEC_NORMATIVE.search(s) or SPEC_REFUSED.search(s):
                 out.append({"source": SPEC, "line": n, "text": s})
     return out
 
