@@ -24,8 +24,8 @@ let package = Package(
         // no local Mac. To rebuild locally, swap back to a `path:` binaryTarget.
         .binaryTarget(
             name: "vouch_coreFFI",
-            url: "https://github.com/vouch-protocol/vouch/releases/download/swift-v4.2.0/vouch_coreFFI.xcframework.zip",
-            checksum: "11675cba03a2ed68be985e6123eafeb9ea8ec236529a4340d73c5c12a9e2d492"
+            url: "https://github.com/vouch-protocol/vouch/releases/download/swift-v4.3.0/vouch_coreFFI.xcframework.zip",
+            checksum: "4811a53db1f9e3e7a352ed82b627dc350f9ec88a2cf69b33b1cc618dc0e4217b"
         ),
         .target(
             name: "VouchCore",
