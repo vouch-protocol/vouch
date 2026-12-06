@@ -619,6 +619,12 @@ A body brings new questions, and the robotics profile (\`vouch.profiles.robotics
         ],
       },
       {
+        q: 'Can I use Vouch Protocol in self-driving cars?',
+        a: `Yes. A self-driving car, robotaxi, truck or delivery vehicle is a robot on the road, and the robotics profile covers it. Twelve guides walk through it with code that runs: vehicle identity, software updates, the operating domain, remote operation, perception and localization, car-to-car messages and platooning, depots and charging, the event recorder, revocation in a tunnel with no signal, wear and resale, passenger consent, and the in-car assistant.
+
+Start with the [autonomous vehicles guide](https://github.com/vouch-protocol/vouch/blob/main/docs/guides/autonomous-vehicles/README.md).`,
+      },
+      {
         q: 'What can it do for a robot?',
         a: `The capabilities fall into five groups:
 

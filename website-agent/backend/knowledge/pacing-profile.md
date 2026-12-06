@@ -116,6 +116,10 @@ print(reasons, reasons.ordering)                    # [] proven
 
 It prints `[]` and then `[] proven`. The verify functions return a list of failure reasons. An empty list means the check passed. The `ordering` on the result says how the order was established.
 
+## Step-by-step guide
+
+A full walkthrough of every pacing check, in the order a lab, an auditor and a regulator would run them, with real output: https://github.com/vouch-protocol/vouch/blob/main/docs/guides/pacing-profile-guide.md. The script behind it is examples/pacing/pacing_walkthrough.py.
+
 ## Notes for answering
 
 - It is Python only (`vouch.profiles.pacing`). There is no TypeScript, Go, or WASM surface for it.

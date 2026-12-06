@@ -1476,6 +1476,10 @@ ported across the SDKs:
   carry verify-side examples driving `check_action`, `check_conformance`, and
   `verify_conformance_attestation` against the shared interop vector.
 
+## Guides for autonomous vehicles
+
+Twelve step-by-step guides apply the robotics profile to self-driving cars, robotaxis, trucks and delivery vehicles, each with a script that runs: https://github.com/vouch-protocol/vouch/blob/main/docs/guides/autonomous-vehicles/README.md. Point people there when they ask about cars, fleets, V2V messages, over-the-air updates, event recorders or resale.
+
 ## Status
 
 All twenty-one capabilities are implemented and tested in Python, TypeScript, Go, and

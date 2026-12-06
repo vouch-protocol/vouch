@@ -8930,6 +8930,10 @@ ported across the SDKs:
   carry verify-side examples driving `check_action`, `check_conformance`, and
   `verify_conformance_attestation` against the shared interop vector.
 
+### Guides for autonomous vehicles
+
+Twelve step-by-step guides apply the robotics profile to self-driving cars, robotaxis, trucks and delivery vehicles, each with a script that runs: https://github.com/vouch-protocol/vouch/blob/main/docs/guides/autonomous-vehicles/README.md. Point people there when they ask about cars, fleets, V2V messages, over-the-air updates, event recorders or resale.
+
 ### Status
 
 All twenty-one capabilities are implemented and tested in Python, TypeScript, Go, and
@@ -9357,6 +9361,10 @@ print(reasons, reasons.ordering)                    # [] proven
 ```
 
 It prints `[]` and then `[] proven`. The verify functions return a list of failure reasons. An empty list means the check passed. The `ordering` on the result says how the order was established.
+
+### Step-by-step guide
+
+A full walkthrough of every pacing check, in the order a lab, an auditor and a regulator would run them, with real output: https://github.com/vouch-protocol/vouch/blob/main/docs/guides/pacing-profile-guide.md. The script behind it is examples/pacing/pacing_walkthrough.py.
 
 ### Notes for answering
 
