@@ -177,19 +177,18 @@ export function resolveLanguage(language?: string, code = ''): string | null {
   return named ?? guess(code);
 }
 
-/** Split code into coloured spans. Unknown languages come back as plain text. */
-export function highlight(code: string, language?: string): React.ReactNode {
+/** Break code into pieces, each with its colour kind (or null for plain text). */
+export function tokenize(code: string, language?: string): Array<{ kind: Kind | null; text: string }> {
   const lang = resolveLanguage(language, code);
   const rules = lang ? RULES[lang] : undefined;
-  if (!rules) return code;
+  if (!rules) return [{ kind: null, text: code }];
 
-  const out: React.ReactNode[] = [];
+  const out: Array<{ kind: Kind | null; text: string }> = [];
   let plain = '';
   let i = 0;
-  let key = 0;
   const flush = () => {
     if (plain) {
-      out.push(plain);
+      out.push({ kind: null, text: plain });
       plain = '';
     }
   };
@@ -201,11 +200,7 @@ export function highlight(code: string, language?: string): React.ReactNode {
       const kind = typeof rule.kind === 'function' ? rule.kind(m, code) : rule.kind;
       if (!kind) continue;
       flush();
-      out.push(
-        <span key={key++} className={`tok-${kind}`}>
-          {m[0]}
-        </span>
-      );
+      out.push({ kind, text: m[0] });
       i += m[0].length;
       continue outer;
     }
@@ -220,4 +215,46 @@ export function highlight(code: string, language?: string): React.ReactNode {
   }
   flush();
   return out;
+}
+
+/** Split code into coloured spans. Unknown languages come back as plain text. */
+export function highlight(code: string, language?: string): React.ReactNode {
+  return tokenize(code, language).map((t, key) =>
+    t.kind ? (
+      <span key={key} className={`tok-${t.kind}`}>
+        {t.text}
+      </span>
+    ) : (
+      t.text
+    )
+  );
+}
+
+const escapeHtml = (text: string) =>
+  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+const unescapeHtml = (html: string) =>
+  html
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&#0?39;/g, "'")
+    .replace(/&amp;/g, '&');
+
+/**
+ * Colour the code blocks inside an HTML string, for pages whose body is HTML
+ * (the blog). Handles `<pre><code>` with an optional `class="language-x"`.
+ */
+export function highlightHtml(html: string): string {
+  return html.replace(
+    /<pre>\s*<code(?:\s+class="language-([\w-]+)")?>([\s\S]*?)<\/code>\s*<\/pre>/g,
+    (_whole, lang: string | undefined, inner: string) => {
+      if (/<[a-z]/i.test(inner)) return _whole; // already marked up
+      const code = unescapeHtml(inner);
+      const body = tokenize(code, lang)
+        .map((t) => (t.kind ? `<span class="tok-${t.kind}">${escapeHtml(t.text)}</span>` : escapeHtml(t.text)))
+        .join('');
+      return `<pre><code>${body}</code></pre>`;
+    }
+  );
 }

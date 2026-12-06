@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { BLOG_POSTS } from '../blog-data';
+import { highlightHtml } from '@/components/highlight';
 
 type Params = { slug: string };
 
@@ -49,7 +50,7 @@ export default async function BlogPostPage({ params }: { params: Promise<Params>
                 <div className="container-wide py-16">
                     <div
                         className="vouch-blog-body max-w-prose-wide mx-auto"
-                        dangerouslySetInnerHTML={{ __html: post.body }}
+                        dangerouslySetInnerHTML={{ __html: highlightHtml(post.body) }}
                     />
                 </div>
             </section>
