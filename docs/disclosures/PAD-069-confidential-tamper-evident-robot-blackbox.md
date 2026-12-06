@@ -67,7 +67,7 @@ entry, or reliance on a trusted external logging service.
 
 A `BlackBoxLog` holds a 32-byte key. Each `append(event, payload)`:
 
-```
+```text
 entry = {
   "version", "seq", "timestamp", "event",
   "ciphertext": multibase( nonce || AES-256-GCM(payload) ),

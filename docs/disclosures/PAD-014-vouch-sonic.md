@@ -92,7 +92,7 @@ The system exploits three fundamental properties of human auditory perception:
 **1. Simultaneous Masking (Frequency Domain)**
 When a strong tone is present at frequency f₀, nearby frequencies within the critical band are masked. The encoder identifies "spectral valleys" where watermark energy can be hidden behind dominant audio content.
 
-```
+```text
 Masking Threshold Calculation:
  T(f) = P(f₀) - spread_function(|f - f₀|)
 
@@ -153,7 +153,7 @@ To achieve robustness against signal degradation, the payload is spread across t
 
 The decoder is designed to recover provenance from degraded signals:
 
-```
+```text
 ┌──────────────────────────────────────────────────────────────┐
 │          DECODER PIPELINE             │
 ├──────────────────────────────────────────────────────────────┤
@@ -197,7 +197,7 @@ To handle time-scale modifications, the encoder includes synchronization markers
 4. **Realignment:** Extraction parameters are adjusted to match the transformed audio.
 
 **Chirp Formula:**
-```
+```text
 f(t) = f_start + (f_end - f_start) * t / duration
 ```
 

@@ -114,7 +114,7 @@ This token is a portable, cryptographically signed proof that the voice was veri
 
 Instead of storing a single voiceprint, the system collects multiple enrollment samples and averages their feature vectors:
 
-```
+```text
 Sample 1 -> extract features -> [f1_1, f1_2, ..., f1_n]
 Sample 2 -> extract features -> [f2_1, f2_2, ..., f2_n]
 Sample 3 -> extract features -> [f3_1, f3_2, ..., f3_n]
@@ -136,7 +136,7 @@ The centroid is recomputed after each new enrollment sample, stored separately f
 
 Verification compares the test feature vector against the stored centroid:
 
-```
+```text
 similarity = dot(test, centroid) / (||test|| * ||centroid|| + epsilon)
 match = similarity >= 0.85
 confidence = round(similarity * 100)
@@ -175,7 +175,7 @@ The `embeddingType` field in the enrollment record ensures verification always u
 
 The centroid vector is hashed into a 32-character hex string:
 
-```
+```text
 voiceprint_hash = SHA-256(
  round(centroid[0] * 10000) + ":" +
  round(centroid[1] * 10000) + ":" +
@@ -246,7 +246,7 @@ Traditional speaker verification (i-vectors, x-vectors, ECAPA-TDNN) focuses on t
 
 ### 5.2 Redis Storage Schema
 
-```
+```text
 voiceid:{did}       -> Hash: {did, displayName, voiceprintHash,
                    enrolledAt, updatedAt, sampleCount,
                    embeddingType}

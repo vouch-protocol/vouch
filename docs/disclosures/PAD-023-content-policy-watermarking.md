@@ -61,7 +61,7 @@ Content usage policies are currently stored in metadata layers that are routinel
 
 Consider the lifecycle of a musician's song with a "No AI Training" restriction:
 
-```
+```text
 Step 1: Musician records song.
     Rights: "No AI Training, No Voice Cloning, Commercial License Required"
     C2PA metadata: ✓ Present
@@ -257,7 +257,7 @@ The CBOR encoding fits comfortably within the payload capacity established by PA
 
 The policy payload is integrated into PAD-014's existing watermark structure:
 
-```
+```text
 PAD-014 Watermark Payload (Original):
 ┌──────────────────────────────────────────────┐
 │ Version (1B) │ Type (1B) │ DID (32B)     │
@@ -295,7 +295,7 @@ The embedded policy enables a new class of content protection: **self-enforcing 
 
 #### 3.2.1 Compliant Decoder Workflow
 
-```
+```text
 ┌──────────────────────────────────────────────────────┐
 │         COMPLIANT DECODER           │
 ├──────────────────────────────────────────────────────┤
@@ -441,7 +441,7 @@ The forensic report establishes a chain of evidence that is significantly strong
 
 For maximum compatibility, the system embeds content usage policies in both strippable metadata and non-strippable watermarks simultaneously.
 
-```
+```text
 ┌─────────────────────────────────────────────────────────┐
 │         DUAL-CHANNEL POLICY           │
 ├─────────────────────────────────────────────────────────┤
@@ -591,7 +591,7 @@ def evaluate_policy_with_expiry(
 
 When derivative works are created from watermarked audio, the original creator's policy and identity persist in the derivative. This creates an attribution chain that survives any number of transformations.
 
-```
+```text
 Original Song (Artist A):
  Watermark: DID_A, policy: {derivatives: allow_with_attribution, ai_training: deny}
    |
@@ -800,7 +800,7 @@ The watermark embeds the creator's DID in every copy of the audio. Creators shou
 
 ### 7.3 Integration with Vouch Protocol Ecosystem
 
-```
+```text
 ┌──────────────────────────────────────────────────────────┐
 │        VOUCH PROTOCOL ECOSYSTEM          │
 ├──────────────────────────────────────────────────────────┤

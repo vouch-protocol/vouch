@@ -78,7 +78,7 @@ The system consists of four components:
 
 When an incoming call is received:
 
-```
+```text
 Step 1: DID Check
  └─ Does the caller present a valid Vouch-Token (signed JWT with DID)?
    ├─ Yes → Extract DID, proceed to Step 2
@@ -173,7 +173,7 @@ Real-time analysis of the call audio for:
 
 ### 5.3 Data Model
 
-```
+```text
 Key: eldear:{senior_did}:circle — Set of trusted contact DIDs
 Key: eldear:{senior_did}:contact:{contact_did} — Hash (display_name, relationship, enrolled_at)
 Key: eldear:{senior_did}:guardians — Set of guardian DIDs

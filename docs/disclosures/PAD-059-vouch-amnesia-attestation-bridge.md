@@ -91,7 +91,7 @@ The dual-proof post-quantum profile (Ed25519 alongside ML-DSA-44, expressed as t
 
 ### 3.1 The bridge architecture
 
-```
+```text
    Developer machine
    ─────────────────────────────────────────────────────────────
    <r>...</r>  ──▶  .vouch/ledger/rule_*.json    (PAD-048)

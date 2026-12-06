@@ -100,7 +100,7 @@ To ensure imperceptibility, the encoder leverages the human auditory system's li
 4. **Critical Band Analysis:** The encoder performs real-time FFT to identify spectral valleys where data can be hidden without perceptual impact.
 
 **Adaptive Algorithm:**
-```
+```text
 for each audio_frame:
   spectrum = FFT(audio_frame)
   masking_threshold = calculate_psychoacoustic_mask(spectrum)
@@ -128,7 +128,7 @@ The decoder performs real-time extraction and verification:
 Enables identity verification between two devices without network connectivity:
 
 **Protocol Flow:**
-```
+```text
 Device A (Prover)          Device B (Verifier)
    |                   |
    |<---- Ultrasonic Challenge Beacon ----|
@@ -163,7 +163,7 @@ Proves real-time presence versus playback of a pre-recorded session:
 
 ### 4.1 Signal Processing Pipeline
 
-```
+```text
 ┌─────────────────────────────────────────────────────────────────┐
 │           ENCODER PIPELINE              │
 ├─────────────────────────────────────────────────────────────────┤

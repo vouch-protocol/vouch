@@ -108,7 +108,7 @@ provably, with each party's own key."
 
 ### 3.1 Architecture
 
-```
+```text
 +---------------------------+        +-----------------------------+
 | AI coding assistant       |        | Human editor / typing       |
 | (Edit / Write / MultiEdit)|        | (changes on disk)           |

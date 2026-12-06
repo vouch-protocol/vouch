@@ -69,7 +69,7 @@ The combination is novel. Each component has weak analogues elsewhere (event sou
 
 The system defines a small grammar of inline rule tags that may appear in either user input or developer-authored source comments. The canonical tag is:
 
-```
+```text
 <r [scope=...] [expires=...] [severity=...]> rule body </r>
 ```
 
@@ -85,7 +85,7 @@ A matching close tag delimits the rule body. Multiple rules in a single utteranc
 
 A one-time directive in the assistant's per-project workspace instruction file (for example `CLAUDE.md`, `.cursor/rules`, `aider.conf.yml`, or equivalent) maps the tag to a tool action:
 
-```
+```text
 When you encounter a <r>...</r> tag in user input or in source comments,
 extract the tag body and any attributes. Immediately call the file-write
 tool to create a NEW file at:
@@ -123,7 +123,7 @@ The ledger directory `.vouch/ledger/` has the following constraints, enforced by
 
 The Compactor is a small native process (Python, Go, or Node), running on the developer's machine, in a trust domain distinct from the LLM. It does not read or write the LLM's context. It does not call the LLM's API. It performs a single deterministic function:
 
-```
+```text
 Compactor loop (runs every N seconds, or on inotify/FSEvents trigger):
 
  1. List all *.json files in .vouch/ledger/.
@@ -193,7 +193,7 @@ The binding is conceptually identical across mechanisms.
 
 ### 5.2 Ledger filesystem layout
 
-```
+```text
 <workspace-root>/
  .vouch/
   ledger/
@@ -213,7 +213,7 @@ The `.vouch/` directory should be added to `.gitignore` by default; the consolid
 
 ### 5.3 Compactor algorithm (reference)
 
-```
+```python
 def compact(ledger_dir, policy_path, archive_dir):
   files = sorted(glob(f"{ledger_dir}/rule_*.json"), key=parse_ts)
   rules = []

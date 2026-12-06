@@ -119,7 +119,7 @@ Every `T` seconds (where `T < TTL`), the agent constructs and submits a heartbea
 
 The hash-linking creates a **tamper-evident, append-only log** of the agent's entire operational history:
 
-```
+```text
 Voucher_0 ← Voucher_1 ← Voucher_2 ← ... ← Voucher_n
   |       |       |         |
   v       v       v         v
@@ -137,7 +137,7 @@ The Validator does not merely check agent liveness—it evaluates the agent's **
 
 #### 3.2.1 Validation Pipeline
 
-```
+```text
 Heartbeat Request
    |
    v
@@ -216,7 +216,7 @@ Instead of a binary valid/expired state, Session Vouchers carry a **continuous t
 
 #### 3.3.1 Decay Function
 
-```
+```text
 trust(t) = e^(-lambda * (t - t_issued))
 
 Where:
@@ -293,7 +293,7 @@ To eliminate single points of failure and compromise, renewal requires independe
 
 #### 3.4.1 Validator Federation Architecture
 
-```
+```text
           Heartbeat Request
              |
       +-------------+-------------+
@@ -372,7 +372,7 @@ With each heartbeat, the agent performs two operations:
 1. **Reveals** the previous interval's canary secret (proving it is the same continuous agent).
 2. **Commits** to a new canary secret for the current interval.
 
-```
+```text
 Interval n:   Agent publishes C_n = H(secret_n)   and reveals secret_{n-1}
 Interval n+1:  Agent publishes C_{n+1} = H(secret_{n+1}) and reveals secret_n
 Interval n+2:  Agent publishes C_{n+2} = H(secret_{n+2}) and reveals secret_{n+1}
@@ -530,12 +530,12 @@ This prevents a compromised Validator from using the agents it controls as attac
 Verifiers (APIs, other agents, services) update their authorization logic:
 
 **Previous (standard model):**
-```
+```text
 Is the signature valid? AND Is the DID not in the revocation list?
 ```
 
 **Heartbeat Protocol:**
-```
+```text
 Is the signature valid?
  AND Do M-of-N Validator signatures verify?
  AND Is trust(now) >= threshold_for_this_operation?

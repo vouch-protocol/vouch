@@ -28,7 +28,7 @@ Current cryptographic consent mechanisms are fundamentally broken:
 
 ### Real-World Exploits
 
-```
+```text
 Attack Vector: "UI Redressing"
 1. Malicious website shows: "Sign: 'Hello World'"
 2. Actual payload sent to signer: "Transfer $10,000 to attacker"
@@ -47,7 +47,7 @@ We disclose the **"Context-Adaptive Consent Layer"** which functions as a semant
 
 ### Architecture
 
-```
+```text
 ┌─────────────────────────────────────────────────────────────────────────┐
 │                    SEMANTIC CONSENT LAYER                                │
 ├─────────────────────────────────────────────────────────────────────────┤

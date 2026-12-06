@@ -55,7 +55,7 @@ No existing system allows an agent to bootstrap trust on a new platform using re
 
 If an agent presents the same reputation credential to multiple services, those services can collude to track the agent across platforms:
 
-```
+```text
 Service A: "Agent X has reputation score 9.5"
 Service B: "Agent X has reputation score 9.5"
 Collusion: "Agent X uses both Service A and Service B"
@@ -96,7 +96,7 @@ Each agent maintains a single reputation accumulator - a cryptographic data stru
 
 The accumulator is based on Pedersen commitments over an elliptic curve:
 
-```
+```text
 Accumulator State = Commit(r₁) · Commit(r₂) · ... · Commit(rₙ)
 
 Where:
@@ -149,7 +149,7 @@ Service providers issue endorsements that the agent can incorporate into its acc
 
 **Endorsement Protocol:**
 
-```
+```text
 Agent            Service Provider
  |                |
  |-- 1. Request endorsement ----->|
@@ -209,7 +209,7 @@ The agent generates zero-knowledge proofs that its accumulated reputation satisf
 
 **Proof Generation:**
 
-```
+```text
 Input:
  - Agent's accumulator state (commitments + blinding factors)
  - Threshold predicate (e.g., "safety ≥ 10,000")
@@ -253,7 +253,7 @@ Verification:
 
 Each time the agent presents a reputation proof to a new service, it generates a **fresh pseudonym** using a new blinding factor:
 
-```
+```text
 Pseudonym_i = DID_commitment · r_i · H
 
 Where:
@@ -280,7 +280,7 @@ The accumulator is cryptographically bound to the agent's DID, preventing accumu
 
 Reputation proofs include a freshness certificate derived from PAD-016's heartbeat protocol:
 
-```
+```text
 Freshness Certificate:
  - heartbeat_timestamp: Latest heartbeat renewal time
  - heartbeat_signature: PAD-016 heartbeat service's Ed25519 signature
@@ -338,7 +338,7 @@ Key differentiators:
 
 ### 5.3 Data Model
 
-```
+```text
 Key: reputation:{did}:accumulator - Hash (dimension → commitment)
 Key: reputation:{did}:endorsements - Sorted Set (score = epoch, value = endorsement_id)
 Key: reputation:endorsement:{id} - Hash (issuer, dimensions, signature, binding_nonce)
@@ -349,7 +349,7 @@ Key: reputation:{did}:freshness - Hash (heartbeat_ref, heartbeat_sig, timestamp)
 
 When an agent first connects to a new service:
 
-```
+```text
 Agent             New Service
  |                |
  |-- 1. Present ZK reputation --->|

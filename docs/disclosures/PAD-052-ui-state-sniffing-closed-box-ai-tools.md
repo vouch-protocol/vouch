@@ -161,7 +161,7 @@ Differentiating claims:
 
 A small abstraction layer hides the OS-specific notification APIs behind a uniform `Watcher.subscribe(path_pattern, callback)` interface. Implementations:
 
-```
+```text
 watcher/
   linux.go    (uses fsnotify, which wraps inotify)
   macos.go    (uses fsevents)

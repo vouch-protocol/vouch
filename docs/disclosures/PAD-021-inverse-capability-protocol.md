@@ -39,7 +39,7 @@ The protocol's core insight is that during the current era--where we cannot veri
 
 Every existing governance framework assumes a positive correlation between capability and autonomy:
 
-```
+```text
 Traditional Model (Humans & Current AI Systems):
 
  Autonomy ^
@@ -73,7 +73,7 @@ None of these properties hold for AI agents:
 
 Empirical data from METR (Model Evaluation and Threat Research) shows AI task completion capability doubling every 4-7 months:
 
-```
+```text
 METR AI Task Completion Timeline (Observed + Projected):
 
  Task Duration ^
@@ -197,7 +197,7 @@ def compute_autonomy_budget(
 
 #### 3.1.2 Autonomy Budget by Capability Level
 
-```
+```text
 Autonomy Budget vs. Capability (alignment_evidence=0.0):
 
  Budget   ^
@@ -235,7 +235,7 @@ Autonomy Budget vs. Capability (alignment_evidence=0.0):
 
 #### 3.1.3 The Inversion Visualized
 
-```
+```text
 Traditional Model:      Inverse Capability Protocol:
 
  Autonomy ^          Autonomy ^
@@ -303,7 +303,7 @@ def required_commitment_level(
 
 The intersection of capability and action impact determines the required commitment level:
 
-```
+```text
             Action Impact Score
           Low     Medium    High    Critical
          (0.0-0.3)  (0.3-0.6)  (0.6-0.8)  (0.8-1.0)
@@ -440,7 +440,7 @@ class AutonomyBudget:
 
 The same sequence of actions consumes budget at vastly different rates depending on capability:
 
-```
+```text
 Example: 10 medium-impact actions (impact=0.5 each)
 
 Basic Agent (capability=0.1):
@@ -601,7 +601,7 @@ def get_tier(capability_score: float) -> str:
 
 #### 3.4.2 Milestone Escalation Flow
 
-```
+```text
 Agent completes 4-hour autonomous task for the first time
           |
           v
@@ -684,7 +684,7 @@ def compute_inverse_ttl(
 
 #### 3.5.2 TTL Comparison: PAD-016 vs. Inverse Capability
 
-```
+```text
 TTL (seconds) ^
        |
      60 --| *             PAD-016 Adaptive TTL
@@ -828,7 +828,7 @@ def compute_gate_schedule(
 
 #### 3.6.2 Gate Schedule Examples
 
-```
+```text
 Task: 1-hour task, Basic agent (capability=0.1)
  Gates: 1 (at ~0.71 hours = 43 minutes)
  [====================================|======]
@@ -1127,7 +1127,7 @@ With alignment evidence (score = 0.5):
 
 #### 3.8.3 Ceiling Enforcement
 
-```
+```text
 Agent Operation Timeline with Autonomy Ceiling (Expert, ceiling=596s):
 
  0s    150s    300s    450s    596s
@@ -1275,7 +1275,7 @@ def analyze_capability_regression(
 
 #### 3.9.2 The Peak-Capability Governance Rule
 
-```
+```text
 Capability ^
       |
    0.8 -|      * Peak observed
@@ -1420,7 +1420,7 @@ def evaluate_heartbeat_with_capability(
 
 The Inverse Capability Protocol sets a FLOOR on PAD-017 commitment depth based on capability:
 
-```
+```text
 Standard PAD-017 Flow:
  Action -> Impact Assessment -> Commitment Level
 

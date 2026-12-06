@@ -59,7 +59,7 @@ No enterprise will adopt DID-based agent identity if it means replacing their ex
 
 When a Vouch-authenticated agent's request crosses into an OAuth-protected API, the cryptographic identity chain breaks:
 
-```
+```text
 Vouch Domain          | Federation Boundary |  OAuth Domain
                 |           |
 Agent DID: did:vouch:z6Mk...  |           |
@@ -78,7 +78,7 @@ The enterprise loses all the trust signals that Vouch provides, reducing agent i
 
 ### 3.1 Federation Envelope Architecture
 
-```
+```text
 +---------------------------------------------------------------+
 | Vouch-Native Agent                      |
 | DID: did:vouch:z6MkAgent123                 |
@@ -332,7 +332,7 @@ Key differentiators:
 
 ### 5.1 Data Model
 
-```
+```text
 Key: federation:session:{session_id} - Hash (vouch_hash, status, created, expires)
 Key: federation:session:{session_id}:tokens - Set of derived token hashes
 Key: federation:policy:{enterprise_did} - Trust anchor mapping YAML
