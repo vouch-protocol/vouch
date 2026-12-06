@@ -389,7 +389,11 @@ func TestReadOnlyEndpoints(t *testing.T) {
 	// Nothing the server returns may carry private key material.
 	for _, path := range []string{"/health", "/did", "/pubkey", "/.well-known/did.json"} {
 		body := do(t, h, http.MethodGet, path, "").Body.String()
-		if strings.Contains(body, `"d"`) || strings.Contains(strings.ToLower(body), "seed") {
+		// Look for key names, never bare substrings: a long random public key
+		// can spell "seed" by chance.
+		lower := strings.ToLower(body)
+		if strings.Contains(body, `"d"`) || strings.Contains(lower, `"seed"`) ||
+			strings.Contains(lower, `"privatekey`) || strings.Contains(lower, `"secretkey`) {
 			t.Fatalf("%s leaks key material: %s", path, body)
 		}
 	}
