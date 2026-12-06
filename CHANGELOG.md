@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Key material passed through the C ABI, UniFFI and the Python extension (key generation, SLH-DSA public keys, authority-state signing and threshold signing shares) is wiped after use.
+
 ### Security-relevant behaviour
 
 - The Python and TypeScript guards read `network.fetchHosts` exactly. A subdomain of a listed host, or the same host on another port, is outside the list, and a status list is fetched only from a listed host and port.
@@ -25,8 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An explicitly empty list of trusted roots (`trusted_roots=[]`, `trustedRoots: []`, `WithTrustedRoots()` in Go) trusts no starting point, so an unchained credential is refused.
 - A session-voucher quorum larger than the number of named validators is refused, and a voucher proof whose `expires` has passed, or whose times do not read, is refused.
 - An agent identity credential whose subject is its own issuer is refused, and the builders will not make one.
-- Credential text with a repeated JSON key is refused on every verify entry point (WASM, UniFFI, the C ABI and fleet chains). The WASM authority freshness check refuses a policy flag that is not true or false.
-- Key material passed through the C ABI, UniFFI and the Python extension (key generation, SLH-DSA public keys, authority-state signing and threshold signing shares) is wiped after use.
+- Credential text with a repeated JSON key is refused when it is verified. The authority freshness check refuses a policy flag that is not true or false.
 - The Go guard and verifier: a key resolver that fails refuses the DID, a pinned Ed25519 key that does not decode stops the guard from starting, the issuer's key is looked up only after its chain verified, the default trust thresholds are 0.5, 0.75 and 0.9 for the three tiers, and a `clockSkew` or `statusMaxAge` of zero stays zero. The Go guard enforces `intentSealMaxAge` the same way as the Python and TypeScript guards.
 - The Go sidecar remembers a first-use approval separately for credentials and for grants, and always asks before it signs content.
 
