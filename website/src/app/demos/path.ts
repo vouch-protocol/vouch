@@ -54,27 +54,27 @@ export const PATH: Part[] = [
       {
         title: 'Stop an agent the moment its authority changes',
         line: 'Suspend an agent and its old vouchers stop working at once.',
-        href: '#authority-freshness',
+        href: '/demos/authority-freshness/',
       },
       {
         title: 'Make every action say why',
         line: 'The agent states its reason before it acts, and can’t change it afterwards.',
-        href: '#reasoned-action',
+        href: '/demos/reasoned-action/',
       },
       {
         title: 'Make irreversible actions wait for a veto',
         line: 'A risky action waits for a short window, and you can stop it.',
-        href: '#deliberation',
+        href: '/demos/deliberation/',
       },
       {
         title: 'Keep a rule binding two hops down',
         line: 'A limit set at the top still holds for an agent two steps down the chain.',
-        href: '#caveats',
+        href: '/demos/envelope/',
       },
       {
         title: 'Recheck intent at the moment of action',
         line: 'An agent can’t seal its intent early and use that seal much later.',
-        href: '#intent-recheck',
+        href: '/demos/intent-recheck/',
       },
     ],
   },
@@ -85,12 +85,12 @@ export const PATH: Part[] = [
       {
         title: 'A log nobody can rewrite',
         line: 'Every action goes on a log that can’t be hidden or edited later.',
-        href: '#transparency',
+        href: '/demos/transparency-log/',
       },
       {
         title: 'Prove where an output came from',
         line: 'Show that an output came from this model, on this input.',
-        href: '#provenance',
+        href: '/demos/provenance/',
       },
       {
         title: 'Mark AI-made content',

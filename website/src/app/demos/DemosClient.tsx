@@ -34,7 +34,7 @@ function useReducedMotion() {
 
 type DelibState = 'idle' | 'running' | 'executed' | 'blocked';
 
-function Deliberation() {
+export function Deliberation() {
   const reduced = useReducedMotion();
   const WINDOW_MS = 7000;
   const [state, setState] = useState<DelibState>('idle');
@@ -142,7 +142,7 @@ function Deliberation() {
 /* Section III - The Envelope (vouch.profiles.reasoning.caveats)                          */
 /* ------------------------------------------------------------------ */
 
-function Envelope() {
+export function Envelope() {
   const [amount, setAmount] = useState(120);
   const [hour, setHour] = useState(11);
   const [shipped, setShipped] = useState(true);
@@ -221,7 +221,7 @@ function Envelope() {
 /* Section I - Reasoned Action (vouch.profiles.reasoning)                       */
 /* ------------------------------------------------------------------ */
 
-function ReasonedAction() {
+export function ReasonedAction() {
   const [mode, setMode] = useState<'honest' | 'fabricate' | 'rewrite'>('honest');
   const verdicts = {
     honest: { ok: true, reason: 'every reason resolves and hashes match', label: 'ACCEPTED' },
@@ -263,7 +263,7 @@ function ReasonedAction() {
 /* Section IV - Inference provenance (vouch.profiles.media.provenance)                */
 /* ------------------------------------------------------------------ */
 
-function Provenance() {
+export function Provenance() {
   const [mode, setMode] = useState<'sound' | 'substitute' | 'swap'>('sound');
   const verdicts = {
     sound: { ok: true, reason: 'context reproduces and the replay byte-matches', label: 'MATCH' },
@@ -306,7 +306,7 @@ function Provenance() {
 /* Section V - Action transparency (vouch.accountability.transparency)                */
 /* ------------------------------------------------------------------ */
 
-function Transparency() {
+export function Transparency() {
   const [mode, setMode] = useState<'sound' | 'omit' | 'rewrite'>('sound');
   const verdicts = {
     sound: { ok: true, reason: 'inclusion proof holds and the new tree head extends the old', label: 'VERIFIED' },
@@ -351,7 +351,7 @@ function Transparency() {
 /* Section VI - Authority freshness (vouch.status.authority)                  */
 /* ------------------------------------------------------------------ */
 
-function AuthorityFreshness() {
+export function AuthorityFreshness() {
   const [fired, setFired] = useState(false);
   const [tier, setTier] = useState<'sensitive' | 'critical'>('sensitive');
 
@@ -438,7 +438,7 @@ function AuthorityFreshness() {
 /* Section VII - Intent recheck (vouch.profiles.reasoning)                      */
 /* ------------------------------------------------------------------ */
 
-function IntentRecheck() {
+export function IntentRecheck() {
   // A heartbeat pulse at 10:00:00, one-minute interval. A high-consequence tier
   // requires a seal made after the last pulse boundary and within 300s. The
   // verdict below is the real intent-recheck policy computation over timestamps;
@@ -501,95 +501,3 @@ function IntentRecheck() {
   );
 }
 
-/* ------------------------------------------------------------------ */
-
-export default function DemosClient() {
-  return (
-    <>
-      <section id="acting-alone" className="border-b border-rule bg-burgundy/[0.03] scroll-mt-24">
-        <div className="container-wide py-12">
-          <div className="eyebrow mb-3">Part 2</div>
-          <h2 className="font-serif font-semibold text-ink tracking-tight text-[1.6rem] mb-3">When agents act on their own</h2>
-          <p className="text-ink-soft leading-relaxed max-w-prose">An agent that runs for hours needs more than a signature. These demos show how trust stays current, how an agent explains itself, and how you keep a veto.</p>
-        </div>
-      </section>
-      <section id="authority-freshness" className="border-b border-rule scroll-mt-24">
-        <div className="container-wide py-16">
-          <div className="section-heading">
-            <span className="num">Step 6</span>
-            <h2>Stop an agent the moment its authority changes</h2>
-          </div>
-          <p className="eyebrow mb-6">Suspend an agent and its old vouchers stop working at once</p>
-          <AuthorityFreshness />
-        </div>
-      </section>
-      <section id="reasoned-action" className="border-b border-rule scroll-mt-24">
-        <div className="container-wide py-16">
-          <div className="section-heading">
-            <span className="num">Step 7</span>
-            <h2>Make every action say why</h2>
-          </div>
-          <p className="eyebrow mb-6">The agent states its reason, and can&apos;t change it afterwards</p>
-          <ReasonedAction />
-        </div>
-      </section>
-      <section id="deliberation" className="border-b border-rule scroll-mt-24">
-        <div className="container-wide py-16">
-          <div className="section-heading">
-            <span className="num">Step 8</span>
-            <h2>Make irreversible actions wait for a veto</h2>
-          </div>
-          <p className="eyebrow mb-6">A risky action waits, and you can stop it</p>
-          <Deliberation />
-        </div>
-      </section>
-      <section id="caveats" className="border-b border-rule scroll-mt-24">
-        <div className="container-wide py-16">
-          <div className="section-heading">
-            <span className="num">Step 9</span>
-            <h2>Keep a rule binding two hops down</h2>
-          </div>
-          <p className="eyebrow mb-6">A rule the CEO sets still binds an agent two hops down</p>
-          <Envelope />
-        </div>
-      </section>
-      <section id="intent-recheck" className="border-b border-rule scroll-mt-24">
-        <div className="container-wide py-16">
-          <div className="section-heading">
-            <span className="num">Step 10</span>
-            <h2>Recheck intent at the moment of action</h2>
-          </div>
-          <p className="eyebrow mb-6">Timing the gap between heartbeats doesn&apos;t help an attacker</p>
-          <IntentRecheck />
-        </div>
-      </section>
-      <section id="proving" className="border-b border-rule bg-burgundy/[0.03] scroll-mt-24">
-        <div className="container-wide py-12">
-          <div className="eyebrow mb-3">Part 3</div>
-          <h2 className="font-serif font-semibold text-ink tracking-tight text-[1.6rem] mb-3">Proving what happened</h2>
-          <p className="text-ink-soft leading-relaxed max-w-prose">When something goes wrong, you want a record nobody could quietly change. These demos show how.</p>
-        </div>
-      </section>
-      <section id="transparency" className="border-b border-rule scroll-mt-24">
-        <div className="container-wide py-16">
-          <div className="section-heading">
-            <span className="num">Step 11</span>
-            <h2>A log nobody can rewrite</h2>
-          </div>
-          <p className="eyebrow mb-6">An action can&apos;t be hidden or edited later</p>
-          <Transparency />
-        </div>
-      </section>
-      <section id="provenance" className="scroll-mt-24">
-        <div className="container-wide py-16">
-          <div className="section-heading">
-            <span className="num">Step 12</span>
-            <h2>Prove where an output came from</h2>
-          </div>
-          <p className="eyebrow mb-6">This output came from this model, on this input</p>
-          <Provenance />
-        </div>
-      </section>
-    </>
-  );
-}

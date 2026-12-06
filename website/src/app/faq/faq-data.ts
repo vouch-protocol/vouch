@@ -185,7 +185,7 @@ Each grant is signed, and each one can only narrow what it was given. The travel
 A grant can also carry live conditions, such as "business hours only". Every agent further down inherits them and can't drop them.`,
         helpLinks: [
           { label: 'Permission chains', href: '/help/#delegation-chains' },
-          { label: 'See it: the delegation envelope', href: '/demos/#caveats' },
+          { label: 'See it: the delegation envelope', href: '/demos/envelope/' },
         ],
       },
       {
@@ -501,7 +501,7 @@ You choose how strict to be for each action, in the \`freshness\` part of the po
 - \`critical\` also asks for a live co-signed reading at the moment of the action.`,
         helpLinks: [
           { label: 'Authority freshness', href: '/help/#authority-freshness' },
-          { label: 'See it: authority freshness', href: '/demos/#authority-freshness' },
+          { label: 'See it: authority freshness', href: '/demos/authority-freshness/' },
         ],
       },
       {

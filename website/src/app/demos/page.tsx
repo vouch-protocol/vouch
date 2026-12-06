@@ -1,6 +1,5 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import DemosClient from './DemosClient';
 import { PATH } from './path';
 
 export const metadata: Metadata = {
@@ -60,7 +59,7 @@ export default function DemosPage() {
                           <span className="block text-ink-soft leading-relaxed mt-1">{step.line}</span>
                         </span>
                         <span aria-hidden="true" className="text-burgundy self-center transition-transform group-hover:translate-x-1">
-                          {step.href.startsWith('#') ? '↓' : '→'}
+                          →
                         </span>
                       </Link>
                     </li>
@@ -71,8 +70,6 @@ export default function DemosPage() {
           ))}
         </div>
       </section>
-
-      <DemosClient />
 
       <section className="border-t border-rule">
         <div className="container-wide py-16">
