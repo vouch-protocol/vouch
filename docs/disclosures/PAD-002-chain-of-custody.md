@@ -30,7 +30,7 @@ We disclose a protocol mechanism where every delegation step requires a signed "
 
 The protocol enforces a recursive "Russian Doll" structure. To validate a request from `Agent_C`, the Verifier must validate:
 
-```
+```text
 Sign(User -> Agent_A) AND Sign(Agent_A -> Agent_B) AND Sign(Agent_B -> Agent_C)
 ```
 
@@ -38,7 +38,7 @@ If any link in the chain fails to validate, or if the *Intent Payload* at any st
 
 ### 3.2 Visual Flow
 
-```
+```text
 User Alice --delegates--> Agent A --delegates--> Agent B --calls--> Database
   │             │           │
   └─ "Analyze my data"   └─ "Query tables"   └─ "SELECT * FROM users"

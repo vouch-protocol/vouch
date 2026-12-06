@@ -66,7 +66,7 @@ The combination, source comment + passive watcher + intentional LLM passivity + 
 
 The system supports the same `<r>...</r>` tag form as PAD-048, embedded inside any single-line or block comment recognized by the file's language. Examples across common languages:
 
-```
+```python
 # Python
 def compute_proprietary_score(data):
     # <r scope=function severity=block>Body must not appear in any external output</r>
@@ -105,7 +105,7 @@ The daemon is deliberately small (under 500 lines in any host language) and cont
 
 The preferred extraction strategy uses a real parser for the file's language, so that a tag inside a function comment correctly inherits the function's scope:
 
-```
+```text
 # Python: tree-sitter-python or libcst
 # JavaScript: tree-sitter-javascript or @babel/parser
 # Go: golang.org/x/tools/go/ast
@@ -161,7 +161,7 @@ Differentiating claims:
 
 The canonical tag form is `<r>...</r>`. The system also accepts equivalent forms for environments where angle brackets in comments are awkward:
 
-```
+```python
 @vouch-rule[scope=function,severity=block] Body must not appear in any external output
 [[vouch:rule scope=class]] Class implementation is proprietary
 ```
@@ -193,7 +193,7 @@ def on_save(filepath):
 
 For each supported language, the extractor is a small adapter (under 100 lines) on top of the language's AST parser:
 
-```
+```text
 extractors/
   python.py      (libcst)
   typescript.ts  (typescript compiler API)

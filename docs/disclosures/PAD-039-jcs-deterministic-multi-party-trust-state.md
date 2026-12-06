@@ -78,7 +78,7 @@ throughput verifiers.
 
 Every verifier in the protocol implements the same five-step pipeline:
 
-```
+```text
 1. Receive credential (JSON, any whitespace)
 2. JCS-canonicalize (RFC 8785) -> byte-identical canonical form
 3. Hash (SHA-256) -> byte-identical digest

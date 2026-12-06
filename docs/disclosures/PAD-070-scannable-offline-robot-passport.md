@@ -67,7 +67,7 @@ carries the robot DID, make, model, owner, `authorizedActions`, `status`
 (active/suspended/decommissioned), and optional certification, signed
 eddsa-jcs-2022 by the robot or an authority. `encode_passport(...)` serializes it:
 
-```
+```text
 vouch-passport:u<base64url( JCS(passport credential) )>
 ```
 

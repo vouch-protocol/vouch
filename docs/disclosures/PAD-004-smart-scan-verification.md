@@ -35,7 +35,7 @@ We disclose a client-side verification system (implemented as a Browser Extensio
 
 ### Mechanism
 
-```
+```text
 ┌─────────────────────────────────────────────────────────────┐
 │                    SMART SCAN FLOW                          │
 ├─────────────────────────────────────────────────────────────┤

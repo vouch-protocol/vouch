@@ -98,7 +98,7 @@ The disclosed method combines three elements:
 
 ### 3.1 Architecture
 
-```
+```text
 +-----------------+        +----------------------+        +----------+
 |   LLM process   |        |   Identity Sidecar   |        |  Verifier|
 |                 |  intent|                      |  cred  |          |

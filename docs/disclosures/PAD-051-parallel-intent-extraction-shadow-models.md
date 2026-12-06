@@ -62,7 +62,7 @@ The combination, local SLM + transparent proxy + strict translator role + ledger
 
 A small local HTTP proxy listens on `127.0.0.1:<port>` and forwards traffic to the configured LLM API endpoint (Anthropic Messages API, OpenAI Chat Completions API, etc.). The user configures their assistant client to point at the local proxy:
 
-```
+```text
 ANTHROPIC_API_URL=http://127.0.0.1:11434/v1
 ```
 
@@ -76,7 +76,7 @@ For each outbound request, the proxy makes a copy of the prompt content (the dev
 
 The SLM runs locally via `ollama`, `llamafile`, or similar local-inference runtime. Recommended models in the 1B to 3B parameter range (Phi-3-mini, Llama-3.2-3B, Qwen2.5-3B, Gemma-2-2B) are sufficient for the narrow task. The SLM is invoked with a fixed extraction prompt:
 
-```
+```text
 You are a constraint-extraction assistant. Read the following developer
 prompt and extract any operational rules, security constraints, or
 policy declarations the developer is stating. Return strict JSON only,
@@ -138,7 +138,7 @@ Differentiating claims:
 
 ### 5.1 Proxy reference architecture
 
-```
+```text
 Developer types in:    [Cursor / Claude Code / Aider / etc.]
                                        |
                                        v

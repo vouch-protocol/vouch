@@ -139,7 +139,7 @@ Content embedded with valid watermarks and provenance credentials linked to cana
 
 **Trap Watermark Embedding:**
 
-```
+```text
 1. Generate trap content (stock photo, ambient audio, sample document)
 2. Sign with canary DID's Ed25519 key (valid C2PA manifest or Vouch Sonic watermark)
 3. Register watermark metadata in Vouch registry (linked to canary DID)
@@ -286,7 +286,7 @@ Key differentiators:
 
 Canary DIDs are stored in the same registry as real DIDs, with a private `is_canary` flag invisible to external queries:
 
-```
+```text
 Key: did:{canary_did} - Standard DID document (externally indistinguishable)
 Key: canary:registry:{canary_did} - Hash (canary_id, alert_config, deployment_info) [PRIVATE]
 Key: canary:alerts:{canary_did} - Sorted Set (score = timestamp, value = alert event JSON)
@@ -297,7 +297,7 @@ Key: canary:adversary:{fingerprint_id} - Hash (adversary profile JSON)
 
 The Vouch Protocol verification endpoint is instrumented to check every incoming DID against the canary registry before normal verification processing:
 
-```
+```text
 POST /api/v1/verify
  |
  v
@@ -318,7 +318,7 @@ The critical design choice: **canary verification returns a normal response**, n
 
 ### 5.3 Trap Content Lifecycle
 
-```
+```text
 Phase 1: CREATION
  - Generate trap content (royalty-free media)
  - Sign with canary DID (C2PA or Vouch Sonic)

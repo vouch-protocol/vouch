@@ -59,7 +59,7 @@ Modern AI agent frameworks actively encourage dynamic tool discovery:
 
 In multi-agent systems, delegation creates a capability amplification risk:
 
-```
+```text
 Principal Alice: capabilities = {A, B, C, D, E}
   |
   └── delegates to Agent-1: capabilities = {A, B, C}
@@ -76,7 +76,7 @@ Without cryptographic enforcement of capability inheritance, a sub-agent can cla
 
 Even when capabilities are legitimately granted, an agent that retains every capability it has ever been authorized for accumulates an expanding attack surface over time:
 
-```
+```text
 Day 1:  Agent authorized for {read_logs}
 Day 7:  Agent authorized for {read_logs, write_config}
 Day 30: Agent authorized for {read_logs, write_config, deploy_code}
@@ -176,7 +176,7 @@ Every agent operating under the Vouch Protocol carries a **Capability Manifest**
 
 The manifest is signed by the **issuing principal's** Ed25519 key, not the agent's key. This is the critical design choice:
 
-```
+```text
 Principal's Ed25519 Private Key --signs--> Manifest
 Agent's Ed25519 Private Key  --CANNOT sign--> Manifest (not the manifest signing key)
 ```
@@ -255,7 +255,7 @@ def verify_manifest_integrity(manifest: dict, principal_public_key: Ed25519Publi
 
 #### 3.1.3 Manifest Architecture Diagram
 
-```
+```text
 +------------------------------------------------------------------+
 |           PRINCIPAL (Human/Org)             |
 | Ed25519 Private Key: [HELD SECURELY, NEVER SHARED WITH AGENT]  |
@@ -294,7 +294,7 @@ An agent CANNOT add capabilities to its own manifest. New capabilities must arri
 
 #### 3.2.1 Capability Addition Flow
 
-```
+```text
 Agent           Principal          Manifest Registry
  |              |               |
  |-- 1. REQUEST_CAPABILITY ->|               |
@@ -386,7 +386,7 @@ The "ratchet" in "Ratchet Lock Protocol" refers to the one-way nature of authori
 
 #### 3.3.1 Ratchet Detection Architecture
 
-```
+```text
 +-----------------------------------------------------------------------+
 |            AGENT RUNTIME                  |
 |                                    |
@@ -702,7 +702,7 @@ Capabilities are not permanent grants. Every capability in the manifest carries 
 
 #### 3.4.1 Decay Model
 
-```
+```text
 Capability Effective Status Over Time
 
  Granted           Last Used    Decay TTL
@@ -831,7 +831,7 @@ When an agent delegates to sub-agents via PAD-002, the capability set can only *
 
 #### 3.5.1 Inheritance Diagram
 
-```
+```text
 Principal Alice
  Manifest: {database:read, database:write, email:send, filesystem:read, code:execute}
     |
@@ -978,7 +978,7 @@ When an agent discovers a new tool at runtime -- through MCP server introspectio
 
 #### 3.6.1 Discovery Quarantine Flow
 
-```
+```text
 Agent discovers new tool via MCP / plugin / API introspection
   |
   v
@@ -1222,7 +1222,7 @@ The formal, auditable process by which an agent may REQUEST new capabilities. Th
 
 #### 3.7.2 Escalation Decision Flow
 
-```
+```text
 Agent submits CAPABILITY_ESCALATION_REQUEST
   |
   v
@@ -1403,7 +1403,7 @@ Each capability in the manifest carries a **behavioral fingerprint** -- a descri
 
 #### 3.8.1 The Authorized Misuse Problem
 
-```
+```text
 SCENARIO: Agent has filesystem:read for log analysis
 
 LEGITIMATE USE:             EXFILTRATION VIA AUTHORIZED CAPABILITY:
@@ -1714,7 +1714,7 @@ Surgical removal of specific capabilities from an agent's manifest without revok
 
 #### 3.9.1 Revocation Architecture
 
-```
+```text
 BEFORE REVOCATION:
  Agent Manifest: {database:read, email:send, filesystem:read}
  Agent Identity: VALID
@@ -2052,7 +2052,7 @@ A financial analysis agent receives capabilities `{market_data:read, portfolio:a
 
 A research orchestrator agent delegates to specialized sub-agents:
 
-```
+```text
 Orchestrator: {web:search, database:read, filesystem:write:/results/**, email:send}
   |
   +-- Search-Agent:  {web:search}          (subset)
@@ -2143,7 +2143,7 @@ An agent operating a cloud infrastructure platform exhibits anomalous `network:c
 
 The Ratchet Lock Protocol is designed to work in conjunction with the broader Vouch Protocol ecosystem:
 
-```
+```text
 +-------------------------------------------------------------------+
 |          DEFENSE IN DEPTH LAYERS             |
 |                                  |

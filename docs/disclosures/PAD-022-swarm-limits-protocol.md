@@ -54,7 +54,7 @@ This creates a critical failure mode: **an organization can comply perfectly wit
 
 Individual safety properties do not compose linearly at scale:
 
-```
+```text
 Single agent:   1 agent x 100 API calls/min = 100 calls/min    (safe)
 Small team:    10 agents x 100 API calls/min = 1,000 calls/min   (manageable)
 Department:  1,000 agents x 100 API calls/min = 100,000 calls/min  (stressful)
@@ -82,7 +82,7 @@ When large populations of agents operate concurrently, **emergent behaviors aris
 
 Without population-level governance, an operator can circumvent any per-identity limit by distributing agents across multiple identities:
 
-```
+```text
 Organization "Acme Corp" (identity limit: 1,000 agents)
   |
   +-- Acme Corp DID:    1,000 agents (at limit)
@@ -98,7 +98,7 @@ No individual identity violates its cap. But the operator controls 50,000 agents
 
 A population of 10,000 agents organized as independent flat peers has very different systemic risk properties than 10,000 agents organized in a deep hierarchy where a single compromised root node can issue instructions to all descendants:
 
-```
+```text
 Flat (low systemic risk):     Hierarchical (high systemic risk):
 
  A B C D E F G H           ROOT
@@ -160,7 +160,7 @@ The core mechanism is that every active agent must hold a **Population Slot Toke
 
 #### 3.1.2 Slot Issuance Protocol
 
-```
+```text
 Organization        Population Validator       Agent
    |               |              |
    |-- 1. Request slot ---------->|              |
@@ -347,7 +347,7 @@ Per-agent resource limits are necessary but insufficient. The protocol enforces 
 
 #### 3.2.2 Aggregate Budget Enforcement
 
-```
+```text
           Per-Agent Limits        Aggregate Limits
           (PAD-016 scope)        (Swarm Limits scope)
              |               |
@@ -475,7 +475,7 @@ class AggregateBudgetTracker:
 
 A critical innovation is the **per-target aggregate limit**: even if the organization is within its total API call budget, it cannot direct more than a configurable fraction of those calls at any single target. This prevents "focus attacks" where a population of agents collectively overwhelms a single API, database, or service:
 
-```
+```text
 Without per-target limits:     With per-target limits:
 
  1000 agents             1000 agents
@@ -491,7 +491,7 @@ Statistical detection of swarm-level patterns that **individual agent monitoring
 
 #### 3.3.1 Swarm Behavior Detection Architecture
 
-```
+```text
           Individual Agent Heartbeats (PAD-016)
                | | | | |
                v v v v v
@@ -854,7 +854,7 @@ def _hash_heartbeat(heartbeat: dict) -> str:
 
 The swarm heartbeat creates a continuous, hash-linked chain of population attestations:
 
-```
+```text
 Swarm HB_0 <-- Swarm HB_1 <-- Swarm HB_2 <-- ... <-- Swarm HB_n
  |847 agents| |849 agents| |848 agents|      |851 agents|
  |HHI=0.08 | |HHI=0.09 | |HHI=0.07 |      |HHI=0.31 | <-- ALERT!
@@ -869,7 +869,7 @@ Preventing operators from circumventing population caps by distributing agents a
 
 #### 3.5.1 Anti-Sybil Detection Architecture
 
-```
+```text
   Identity A (1000 agents)   Identity B (1000 agents)   Identity C (1000 agents)
      |              |              |
      v              v              v
@@ -1123,7 +1123,7 @@ Rules governing how agents within a population can be organized -- constraining 
 
 #### 3.6.2 Topology Types and Risk Profiles
 
-```
+```text
 FLAT (lowest systemic risk):
 +---------+---------+---------+---------+
 | Agent 1 | Agent 2 | Agent 3 | Agent N |
@@ -1291,7 +1291,7 @@ Preventing **monoculture risk** by requiring that large agent populations includ
 
 #### 3.7.1 The Monoculture Problem
 
-```
+```text
 Monoculture population (DANGEROUS):
 
  [Model-A, Config-1] x 1000 agents
@@ -1449,7 +1449,7 @@ Mechanisms for force-reducing an agent population under crisis conditions when t
 
 #### 3.8.1 Reduction Protocol Architecture
 
-```
+```json
 [EMERGENCY TRIGGER]
   |
   v
@@ -1647,7 +1647,7 @@ Detecting coordinated behavior across agents belonging to different organization
 
 #### 3.9.1 Cross-Organization Monitoring Architecture
 
-```
+```text
   Org A Swarm Heartbeats  Org B Swarm Heartbeats  Org C Swarm Heartbeats
        |            |            |
        v            v            v
@@ -1947,7 +1947,7 @@ A research institution progressively scales its agent population from 10 to 10,0
 
 The per-agent heartbeat (PAD-016) is the foundational building block for population governance. Each agent's heartbeat now includes a `population_slot_token` field, and the Heartbeat Validator rejects heartbeats from agents without valid slot tokens:
 
-```
+```text
 PAD-016 Per-Agent Heartbeat        PAD-022 Population Governance
 +---------------------------+       +---------------------------+
 | agent_did         |       | organization_did     |
@@ -1963,7 +1963,7 @@ PAD-016 Per-Agent Heartbeat        PAD-022 Population Governance
 
 The Glass Channel's transparent agent-to-agent communication logs provide the raw data for topology governance. Communication adjacency graphs are reconstructed from Glass Channel audit logs, and topology compliance is verified against the constraints in the Population Slot Token:
 
-```
+```text
 Glass Channel Audit Logs --> Communication Graph --> Topology Compliance Check
 ```
 
@@ -1971,7 +1971,7 @@ Glass Channel Audit Logs --> Communication Graph --> Topology Compliance Check
 
 Each agent's capability manifest (PAD-020) informs the population's aggregate capability surface. The sum of capabilities across the population is computed and compared against population-level capability budgets:
 
-```
+```text
 Agent_1 capabilities + Agent_2 capabilities + ... + Agent_N capabilities
   = Population Aggregate Capability Surface
   -> Must be within population capability budget
@@ -1981,7 +1981,7 @@ Agent_1 capabilities + Agent_2 capabilities + ... + Agent_N capabilities
 
 PAD-021's principle that more capable agents receive tighter governance is extended to the population level: organizations deploying higher-capability agents receive lower population caps, ensuring that the product of per-agent capability and population count does not exceed a governance ceiling.
 
-```
+```text
 Population Governance Ceiling = Max(capability_score * population_count)
 
 If capability_score increases -> population_cap must decrease

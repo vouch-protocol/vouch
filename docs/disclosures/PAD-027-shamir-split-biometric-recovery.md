@@ -248,7 +248,7 @@ No existing system, product, or publication combines all five elements.
 
 Each encrypted share is encoded as:
 
-```
+```text
 VOUCH-SHARE:<index>:<hexdata>
 ```
 
@@ -257,7 +257,7 @@ Where:
 - `<hexdata>` is the hexadecimal encoding of: `salt (16 bytes) || iv (12 bytes) || tag (16 bytes) || ciphertext (variable)`.
 
 Example:
-```
+```text
 VOUCH-SHARE:3:a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6...
 ```
 

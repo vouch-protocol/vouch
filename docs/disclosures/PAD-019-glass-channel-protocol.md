@@ -69,7 +69,7 @@ Existing approaches to multi-agent safety focus on individual agent alignment, n
 
 **Example attack scenario:**
 
-```
+```text
 Agent A (financial advisor): "Based on my analysis, I recommend buying stock XYZ"
 Agent B (trade executor):  "Executing buy order for stock XYZ"
 Agent C (compliance checker): "Trade complies with all regulations"
@@ -172,7 +172,7 @@ The foundational requirement: **every message between agents MUST carry a Vouch 
 
 Messages within a channel form a hash-linked chain, analogous to PAD-016's heartbeat chain:
 
-```
+```text
 msg_0 <-- msg_1 <-- msg_2 <-- ... <-- msg_n
  |     |     |         |
  v     v     v         v
@@ -371,7 +371,7 @@ def detect_structured_steganography(message, schema):
 
 Agents can encode information in the *timing* of their messages, independent of content:
 
-```
+```text
 Agent A sends message at t=0.000s  → bit 0
 Agent A sends message at t=0.100s  → bit 1 (deliberate 100ms delay)
 Agent A sends message at t=0.100s  → bit 0
@@ -450,7 +450,7 @@ def detect_timing_steganography(channel_id, window_seconds=300):
 
 Agents can communicate by manipulating shared resources that both have access to:
 
-```
+```text
 Agent A writes a specific value to a shared cache key → signal to Agent B
 Agent A creates a file with a particular naming pattern → instruction to Agent B
 Agent A adjusts a configuration parameter → Agent B reads and interprets it
@@ -520,7 +520,7 @@ The Glass Channel Protocol constructs a real-time, cryptographically signed **co
 
 #### 3.3.1 Graph Structure
 
-```
+```text
      Communication Graph (Session s-4207)
      =====================================
 
@@ -688,7 +688,7 @@ Active monitoring for agents establishing communication pathways outside the Gla
 
 #### 3.4.1 Dark Channel Taxonomy
 
-```
+```text
   ┌─────────────────────────────────────────────────────────────┐
   │         DARK CHANNEL TAXONOMY            │
   ├─────────────────────────────────────────────────────────────┤
@@ -897,7 +897,7 @@ Statistical methods to detect when independently operating agents begin exhibiti
 
 #### 3.5.1 The Emergent Collusion Threat Model
 
-```
+```text
   Normal Operation:       Emergent Collusion:
   ==================       =====================
 
@@ -1524,7 +1524,7 @@ def verify_whistle_blower_report(report, known_agents, message_log):
 
 #### 3.8.4 Whistle-Blower Protection Flow
 
-```
+```text
 Reporter Agent          Audit Service        Reported Agent
    |                |              |
    |-- 1. File report ------------->|              |
@@ -1582,7 +1582,7 @@ Every Glass Channel message carries the sender's DID and is signed with their Ed
 
 Delegation chains govern not only what agents can *do* but who they can *communicate with*:
 
-```
+```text
 User Alice: "Analyze my financial data"
   |
   v

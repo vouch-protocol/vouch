@@ -161,7 +161,7 @@ The reasoning trace is structured as a Merkle tree, not a flat text blob, enabli
 
 #### 3.2.1 Tree Structure
 
-```
+```text
                     Root Hash
                    /          \
             H(L+R)              H(L+R)
@@ -417,7 +417,7 @@ For Level 4 (critical) actions, multiple independent agents must independently a
 
 #### 3.6.1 Consensus Protocol
 
-```
+```text
                     Action Request
                           |
             +-------------+-------------+
@@ -519,7 +519,7 @@ Reasoning commitments are deposited with an independent escrow before action exe
 
 #### 3.7.1 Protocol Flow
 
-```
+```text
 Agent                    Escrow Service              Verifier/API
   |                           |                          |
   |-- 1. Commit reasoning --->|                          |
@@ -687,7 +687,7 @@ The reasoning Merkle root is included in the Vouch Token alongside the action pa
 
 Evidence anchors reference delegation chain entries, creating a verifiable link between authorized intent and actual reasoning:
 
-```
+```text
 User Alice: "Clean up temp files"
     |
     v

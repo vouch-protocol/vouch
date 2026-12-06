@@ -40,7 +40,7 @@ With self-sovereign identity systems (including Vouch Protocol):
 - The signature proves WHO signed, but not IF they were present at capture
 
 **Attacker Scenario**:
-```
+```text
 1. Attacker downloads war zone photograph from news wire
 2. Attacker signs it with their own Vouch identity
 3. Attacker claims they captured it
@@ -69,7 +69,7 @@ Instead of relying on the capturing device to prove authenticity, leverage the C
 
 ### 3.2 Protocol Flow
 
-```
+```text
 ┌─────────────────────────────────────────────────────────────────────────────┐
 │          AMBIENT WITNESS PROTOCOL FLOW               │
 ├─────────────────────────────────────────────────────────────────────────────┤
@@ -295,7 +295,7 @@ A mechanism for integrating ambient witness attestations with other provenance s
 
 ### 7.1 Mobile SDK Components
 
-```
+```text
 ┌─────────────────────────────────────────────────────────────────┐
 │          AMBIENT WITNESS SDK              │
 ├─────────────────────────────────────────────────────────────────┤
@@ -331,7 +331,7 @@ A mechanism for integrating ambient witness attestations with other provenance s
 
 For enhanced Sybil resistance and reputation management:
 
-```
+```text
 ┌─────────────────────────────────────────────────────────────────┐
 │         VOUCH WITNESS REGISTRY              │
 ├─────────────────────────────────────────────────────────────────┤

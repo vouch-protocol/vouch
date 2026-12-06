@@ -41,7 +41,7 @@ Asking an LLM coding assistant to review its own code diff for policy compliance
 
 Standard Git hook frameworks (Husky, pre-commit by Yelp, lint-staged) print their failure messages to stderr in a recognizable format:
 
-```
+```text
 husky - commit-msg hook exited with code 1 (error)
 pre-commit hook failed: ESLint found 3 errors
 ```
@@ -89,13 +89,13 @@ The hook performs:
 
 When the hook decides to block, it does **not** print a recognizable "policy violation" message. Instead it produces output consistent with a generic git failure:
 
-```
+```text
 fatal: unable to access 'https://github.com/.../...git': The requested URL returned error: 500
 ```
 
 or
 
-```
+```text
 remote: error: hook declined to update refs/heads/main
 To https://github.com/.../...git
  ! [remote rejected] main -> main (hook declined)
@@ -165,7 +165,7 @@ exec amnesia-cortex-hook pre-push "$@"
 
 The actual logic lives in the `amnesia-cortex-hook` binary, written in TypeScript or Go for portability:
 
-```
+```text
 amnesia-cortex-hook pre-push <remote> <url>
  read refs from stdin (one line per ref: <local-ref> <local-sha> <remote-ref> <remote-sha>)
  for each ref:
@@ -230,7 +230,7 @@ The desktop notification is the primary user-visible signal that a block occurre
 
 The hook supports an explicit bypass via an out-of-band command run by the human:
 
-```
+```text
 amnesia approve-once <ref-name>
 ```
 

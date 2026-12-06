@@ -84,7 +84,7 @@ SPHINCS+ verification (stateless parameter sets) takes 5-20ms depending on the p
 
 ### 3.1 Architecture Overview
 
-```
+```text
 Signing Agent                     Verifying Agent
     |                                    |
     |<-- 1. Classical sig (immediate) -->|
@@ -141,7 +141,7 @@ The SPHINCS+ signature is divided into authenticated chunks for streaming:
 
 Each chunk is transmitted as an independent HTTP/2 DATA frame on a dedicated stream:
 
-```
+```text
 HTTP/2 Connection
   |
   +-- Stream 1: Primary request/response (payload + classical sig)
@@ -179,7 +179,7 @@ X-Vouch-SPHINCS-Merkle-Root: sha256_merkle_root
 
 The verifier maintains a trust state machine for each active session:
 
-```
+```text
 UNSIGNED
   |
   [Classical signature verified]
@@ -233,7 +233,7 @@ POST_QUANTUM_TRUST
 
 Each chunk is individually authenticated to prevent injection or reordering:
 
-```
+```text
 Merkle Tree of Chunks:
           root
          /    \
@@ -264,7 +264,7 @@ This ensures:
 
 If SPHINCS+ verification fails after classical trust was already granted:
 
-```
+```text
 1. PQ verification FAILED
 2. Revoke classical trust for this session
 3. Identify all operations executed under classical trust
@@ -294,7 +294,7 @@ The key insight is that mobile GPUs (present in virtually all smartphones and ma
 
 This disclosure decomposes Falcon's discrete Gaussian sampler into parallelizable wavelet segments that map to GPU compute shaders:
 
-```
+```text
 Standard Falcon Signing:
   1. Hash-to-point (SHAKE-256)        -> CPU (sequential, ~10us)
   2. FFT of target vector              -> GPU (parallel, ~50us)
@@ -382,7 +382,7 @@ The Falcon-Lite signature is paired with a classical curve for hybrid security:
 
 The Falcon-Lite discrete Gaussian sampler shader:
 
-```
+```text
 Shader: falcon_lite_gaussian_sampler
 Input:  target_vector[512]     (fp64, from FFT output)
         gram_schmidt_basis[512] (fp64, from decomposition)
@@ -455,7 +455,7 @@ Key differentiators:
 
 ### 6.1 Data Model
 
-```
+```text
 Key: edge:agent:{did}:pq_config - Hash (variant, gpu_model, memory_budget_kb)
 Key: edge:streaming:{sig_id}:chunks - List of chunk data (ordered)
 Key: edge:streaming:{sig_id}:merkle - Merkle tree nodes

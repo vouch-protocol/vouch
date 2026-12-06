@@ -36,7 +36,7 @@ The protocol introduces five interlocking mechanisms:
 
 As agent ecosystems scale to millions of agents, a fundamental infrastructure gap emerges: **how does an enterprise or an agent find the right agent for a specific task?**
 
-```
+```text
 Enterprise has a task:
   "I need an agent to analyze 500 medical images for anomalies,
    HIPAA-compliant, 99.9% accuracy, under $0.10 per image"
@@ -153,7 +153,7 @@ Each agent publishes a signed capability manifest:
 
 A hierarchical capability namespace:
 
-```
+```text
 vouch:cap
   :nlp
     :translation
@@ -195,7 +195,7 @@ vouch:cap
 
 Agents publish manifests to a DHT (Kademlia-based):
 
-```
+```text
 Publication:
   1. Agent computes manifest_hash = SHA-256(manifest)
   2. For each capability in manifest:
@@ -228,7 +228,7 @@ Discovery Query:
 
 Discovery results are ranked by a composite score:
 
-```
+```text
 discovery_score(agent) =
     w_rep * reputation_score(agent)           // PAD-036 reputation (0-100)
   + w_att * attestation_depth(agent, cap)     // Number and quality of attestations
@@ -250,7 +250,7 @@ Default weights:
 
 Before trusting an agent's capability claim, challengers can request a demonstration:
 
-```
+```text
 Challenge Protocol:
   1. Challenger submits:
      {
@@ -343,7 +343,7 @@ Key differentiators:
 
 ### 5.1 Data Model
 
-```
+```text
 Key: discovery:manifest:{manifest_hash} - Full capability manifest JSON
 Key: discovery:agent:{did}:manifest_hash - Current manifest hash for agent
 Key: discovery:cap:{taxonomy_hash}:agents - Set of (agent_did, manifest_hash) pairs
