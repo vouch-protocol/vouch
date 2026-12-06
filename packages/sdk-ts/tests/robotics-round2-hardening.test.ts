@@ -28,7 +28,7 @@ import {
 import * as dtn from '../src/robotics/dtn';
 import { TrustPolicy, buildAccept, buildHello, verifyAccept } from '../src/robotics/handshake';
 import { buildDelegationLease, leasePermits, verifyDelegationLease } from '../src/robotics/lease';
-import { buildDecommission, buildOwnershipTransfer, verifyCustodyChain, verifyDecommission } from '../src/robotics/lifecycle';
+import { buildCustodyHead, buildDecommission, buildOwnershipTransfer, verifyCustodyChain, verifyDecommission } from '../src/robotics/lifecycle';
 import { buildActionApproval, verifyActionAuthorization } from '../src/robotics/physical_quorum';
 import { collectVerified, pinned, strictInt, verifyRoboticsCredential } from '../src/robotics/verify';
 
@@ -183,9 +183,27 @@ describe('M1: chains need their origin', () => {
     const t = await buildOwnershipTransfer(m.signer, { robotDid: ROBOT, toOwner: m.did });
     expect(verifyCustodyChain([t], null, { robotDid: ROBOT }).ok).toBe(false);
     expect(verifyCustodyChain([t], null, { robotDid: ROBOT, originOwner: 'did:web:owner' }).ok).toBe(false);
-    const r = verifyCustodyChain([t], null, { robotDid: ROBOT, originOwner: m.did });
+    // The links alone verify for a did:key owner with no key source, but name no current owner.
+    const r = verifyCustodyChain([t], null, { robotDid: ROBOT, originOwner: m.did, historyOnly: true });
     expect(r.ok).toBe(true);
-    expect(r.currentOwner).toBe(m.did);
+    expect(r.currentOwner).toBeUndefined();
+    expect(r.lastOwner).toBe(m.did);
+    // Without the robot's head the current owner is unconfirmed.
+    expect(verifyCustodyChain([t], null, { robotDid: ROBOT, originOwner: m.did }).ok).toBe(false);
+  });
+
+  it('confirms the current owner with the head of a did:key robot, needing no key source', async () => {
+    const owner = dk();
+    const robot = dk();
+    const t = await buildOwnershipTransfer(owner.signer, { robotDid: robot.did, toOwner: owner.did });
+    const head = await buildCustodyHead(robot.signer, {
+      robotDid: robot.did,
+      owner: owner.did,
+      headTransferId: t.id as string,
+    });
+    const r = verifyCustodyChain([t], null, { robotDid: robot.did, originOwner: owner.did, custodyHead: head });
+    expect(r.ok).toBe(true);
+    expect(r.currentOwner).toBe(owner.did);
   });
 
   it('refuses custody and control chains with no origin', async () => {
@@ -355,5 +373,42 @@ describe('W5 L5: a conformance report about one robot', () => {
     const s = dk();
     const att = await buildConformanceAttestation(s.signer, { robotDid: 'did:x:other', report: mine });
     expect(verifyConformanceAttestation(att, { [s.did]: s.pub }).ok).toBe(false);
+  });
+});
+
+describe('geoscoped grants end in time', () => {
+  const region = { type: 'sphere', centerM: [0, 0, 0], radiusM: 50 };
+
+  it('refuses to build a grant with no validSeconds', async () => {
+    const m = dk();
+    for (const bad of [undefined, 0, -5, 1.5, Number.NaN]) {
+      await expect(
+        dtn.buildGeoscopedGrant(m.signer, { holderDid: ROBOT, grantId: 'g', region, validSeconds: bad as any })
+      ).rejects.toThrow();
+    }
+  });
+
+  it('builds a grant with an expiry and refuses it afterwards', async () => {
+    const m = dk();
+    const from = new Date('2026-01-01T00:00:00Z');
+    const g = await dtn.buildGeoscopedGrant(m.signer, {
+      holderDid: ROBOT,
+      grantId: 'g',
+      region,
+      validSeconds: 3600,
+      validFrom: from,
+    });
+    expect(g.validUntil).toBe('2026-01-01T01:00:00Z');
+    const keys = { [m.did]: m.pub };
+    expect(dtn.verifyGeoscopedGrant(g, keys, undefined, new Date('2026-01-01T00:30:00Z'))).toBeDefined();
+    expect(dtn.verifyGeoscopedGrant(g, keys, undefined, new Date('2026-01-01T02:00:00Z'))).toBeUndefined();
+  });
+
+  it('refuses a grant that carries no validUntil', async () => {
+    const m = dk();
+    const g = await dtn.buildGeoscopedGrant(m.signer, { holderDid: ROBOT, grantId: 'g', region, validSeconds: 3600 });
+    const { validUntil: _u, proof: _p, ...rest } = g as Obj;
+    const open = await resign(rest, m.signer);
+    expect(dtn.verifyGeoscopedGrant(open, { [m.did]: m.pub })).toBeUndefined();
   });
 });

@@ -113,6 +113,28 @@ final class VouchRoboticsTests: XCTestCase {
         XCTAssertNotEqual(subject, "null")
     }
 
+    func testWearChainNeedsAFreshWholeHistory() throws {
+        // The vector's chain starts the history and is fresh at wear_now. The core
+        // refuses it once the newest reading is over a day old, and refuses a
+        // history cut at the start.
+        let v = try vector()
+        let chain = v["wear_chain"] as! [Any]
+        let key = try jwkPublicKey(v["robot_public_key_jwk"]!).base64EncodedString()
+        func request(_ links: [Any], _ now: Any) throws -> String {
+            try jsonString([
+                "params": ["attestations": links, "robotDid": "did:web:robot.example.com"],
+                "publicKey": key,
+                "now": now,
+            ])
+        }
+        let whole = try VouchRobotics.call(name: "verify_wear_chain", requestJson: request(chain, v["wear_now"]!))
+        XCTAssertTrue(whole.contains("\"ok\":true"), whole)
+        let stale = try VouchRobotics.call(name: "verify_wear_chain", requestJson: request(chain, "2026-03-01T00:00:00Z"))
+        XCTAssertTrue(stale.contains("\"ok\":false"), stale)
+        let cut = try VouchRobotics.call(name: "verify_wear_chain", requestJson: request(Array(chain.dropFirst()), v["wear_now"]!))
+        XCTAssertTrue(cut.contains("\"ok\":false"), cut)
+    }
+
     func testAttenuateForWearReproducesExpectedScope() throws {
         let v = try vector()
         let params = try jsonString([

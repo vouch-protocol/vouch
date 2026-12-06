@@ -296,7 +296,8 @@ public class VouchRoboticsVectorTests
                     ("now", now))))!.AsObject();
             case "ownership_chain":
                 return Parse(VouchRobotics.VerifyCustodyChain(P(("transfers", c["transfers"]), ("publicKeys", c["keys"]),
-                    ("robotDid", c["robotDid"]), ("originOwner", c["originOwner"]), ("now", now))))!.AsObject();
+                    ("robotDid", c["robotDid"]), ("originOwner", c["originOwner"]), ("custodyHead", c["custodyHead"]),
+                    ("historyOnly", c["historyOnly"]), ("now", now))))!.AsObject();
             case "key_rotation":
             {
                 string r = VouchRobotics.VerifyKeyRotation(c["credential"]!.ToJsonString(), B64UrlToB64(c["trustedKey"]!.GetValue<string>()),

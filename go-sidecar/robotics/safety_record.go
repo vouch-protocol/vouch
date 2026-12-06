@@ -196,8 +196,10 @@ func BuildSafetyRecord(s *signer.Signer, opts BuildSafetyRecordOptions) (map[str
 // VerifySafetyRecordOptions configures VerifySafetyRecord. Entries, when
 // non-nil, must link, end at the summary's logHead with exactly totalEvents
 // entries, and reproduce the summary's counts. RobotDID, when not "", pins the
-// subject. A non-nil TrustedIssuers requires the issuer to be in it. A zero Now
-// uses the host clock.
+// subject. A non-nil TrustedIssuers requires the issuer to be in it. A summary
+// is its issuer's own count, so without Entries to recount it the record is
+// accepted only when TrustedIssuers names its issuer. A zero Now uses the host
+// clock.
 type VerifySafetyRecordOptions struct {
 	Entries        []map[string]any
 	RobotDID       string

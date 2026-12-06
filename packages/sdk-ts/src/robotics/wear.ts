@@ -53,6 +53,8 @@ export interface BuildWearAttestationOptions {
   attestedAt?: Date;
   validSeconds?: number;
   validFrom?: Date;
+  /** A verifier's challenge to echo, so a reading made for one buyer can't be shown to another. */
+  challenge?: string;
 }
 
 /** Build a signed WearAttestation (checked and laid out by the core). */
@@ -73,6 +75,7 @@ export async function buildWearAttestation(
         attestedAt: isoSeconds(opts.attestedAt ?? issued),
         validFrom: isoSeconds(issued),
         validUntil: untilOf(issued, opts.validSeconds),
+        challenge: opts.challenge,
       }),
     },
     wrapAs(RoboticsError)
@@ -104,18 +107,35 @@ export function verifyWearAttestation(
  * at the moment the next was made), all about one robot, each naming the
  * previous proof and dated no earlier. Returns the latest subject. The rules
  * run in the core.
+ *
+ * The history can't be cut short. The first reading must start it (no
+ * `prevProof`), or link to `fromProof` when the earlier part is already held.
+ * The newest reading must be no older than `maxAgeSeconds` (one day by
+ * default) and, when `challenge` is given, carry it.
  */
 export function verifyWearChain(
   attestations: Array<Record<string, unknown>>,
   keys: Keys,
-  opts: { now?: Date | string } = {}
+  opts: {
+    now?: Date | string;
+    maxAgeSeconds?: number;
+    fromProof?: string;
+    challenge?: string;
+  } = {}
 ): { ok: boolean; latest?: Record<string, unknown> } {
   if (!Array.isArray(attestations) || attestations.length === 0) return { ok: false };
   const k = keyArgs(attestations[0], keys);
   if (!k) return { ok: false };
   try {
     const r = rcall<{ ok: boolean; latest: Record<string, unknown> | null }>('verify_wear_chain', {
-      params: defined({ attestations, robotDid: k.issuerDid, now: nowArg(opts.now) }),
+      params: defined({
+        attestations,
+        robotDid: k.issuerDid,
+        now: nowArg(opts.now),
+        maxAgeSeconds: opts.maxAgeSeconds,
+        fromProof: opts.fromProof,
+        challenge: opts.challenge,
+      }),
       publicKey: k.publicKey,
     });
     return r.ok && r.latest ? { ok: true, latest: r.latest } : { ok: false };

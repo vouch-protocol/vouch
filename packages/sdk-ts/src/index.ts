@@ -517,6 +517,7 @@ export {
   DECOMMISSION_TYPE,
   buildOwnershipTransfer,
   verifyOwnershipTransfer,
+  buildCustodyHead,
   verifyCustodyChain,
   buildKeyRotation,
   verifyKeyRotation,
@@ -526,6 +527,7 @@ export {
 } from './robotics/lifecycle';
 export type {
   BuildOwnershipTransferOptions,
+  BuildCustodyHeadOptions,
   VerifyCustodyChainOptions,
   BuildKeyRotationOptions,
   BuildDecommissionOptions,

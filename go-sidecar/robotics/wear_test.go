@@ -28,6 +28,7 @@ func newWearAttestation(t *testing.T, robot *signer.Signer, level float64, prev 
 		Metrics:    map[string]any{"actuatorWear": level, "cycleCount": 120000},
 		PrevProof:  prev,
 		AttestedAt: wearT0,
+		ValidFrom:  wearT0,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -51,7 +52,11 @@ func TestWearInteropVector(t *testing.T) {
 	}
 
 	pub := ed25519FromJWK(t, v["robot_public_key_jwk"].(map[string]any))
-	chainOK, latest := VerifyWearChain(chain, AnyDID(pub), time.Time{})
+	wearNow, ok := TimeOf(v["wear_now"].(string))
+	if !ok {
+		t.Fatal("vector has a bad wear_now")
+	}
+	chainOK, latest := VerifyWearChain(chain, AnyDID(pub), VerifyWearChainOptions{Now: wearNow})
 	if !chainOK {
 		t.Fatal("expected the Python-minted wear chain to verify in Go")
 	}
@@ -137,12 +142,13 @@ func TestWearChainLinksByProof(t *testing.T) {
 		WearLevel:  0.3,
 		PrevProof:  proof,
 		AttestedAt: wearT1,
+		ValidFrom:  wearT1,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	ok, latest := VerifyWearChain([]map[string]any{a, b}, AnyDID(robot.PublicKeyEd25519()), time.Time{})
+	ok, latest := VerifyWearChain([]map[string]any{a, b}, AnyDID(robot.PublicKeyEd25519()), VerifyWearChainOptions{Now: wearT1})
 	if !ok {
 		t.Fatal("expected the wear chain to verify")
 	}
@@ -159,12 +165,13 @@ func TestWearChainBrokenLinkRejected(t *testing.T) {
 		WearLevel:  0.3,
 		PrevProof:  "uWRONG",
 		AttestedAt: wearT1,
+		ValidFrom:  wearT1,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if ok, _ := VerifyWearChain([]map[string]any{a, b}, AnyDID(robot.PublicKeyEd25519()), time.Time{}); ok {
+	if ok, _ := VerifyWearChain([]map[string]any{a, b}, AnyDID(robot.PublicKeyEd25519()), VerifyWearChainOptions{Now: wearT1}); ok {
 		t.Fatal("expected a broken chain link to be rejected")
 	}
 }
@@ -220,5 +227,73 @@ func TestAttenuateForWearFullStillAttenuates(t *testing.T) {
 func TestAttenuateForWearOutOfRangeRejected(t *testing.T) {
 	if _, err := AttenuateForWear(wearScope, 1.5); err == nil {
 		t.Fatal("expected an out-of-range wear level to be rejected")
+	}
+}
+
+// wearHistory builds three linked readings: a and b at wearT0, c at wearT1
+// (carrying challenge when given).
+func wearHistory(t *testing.T, robot *signer.Signer, challenge string) (a, b, c map[string]any) {
+	t.Helper()
+	proofOf := func(m map[string]any) string { return m["proof"].(map[string]any)["proofValue"].(string) }
+	build := func(level float64, prev string, at time.Time, ch string) map[string]any {
+		cred, err := BuildWearAttestation(robot, BuildWearAttestationOptions{
+			RobotDID: robot.DID(), WearLevel: level, PrevProof: prev, AttestedAt: at, ValidFrom: at, Challenge: ch,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cred
+	}
+	a = build(0.1, "", wearT0, "")
+	b = build(0.2, proofOf(a), wearT0, "")
+	c = build(0.3, proofOf(b), wearT1, challenge)
+	return a, b, c
+}
+
+func TestWearChainWholeAtBothEnds(t *testing.T) {
+	robot := newRobot(t, "did:web:robot-a.example.com")
+	keys := AnyDID(robot.PublicKeyEd25519())
+	a, b, c := wearHistory(t, robot, "")
+	opts := VerifyWearChainOptions{Now: wearT1}
+
+	if ok, _ := VerifyWearChain([]map[string]any{a, b, c}, keys, opts); !ok {
+		t.Fatal("expected the full history to verify")
+	}
+	// Cut at the start: the first reading is not the start of the history.
+	if ok, _ := VerifyWearChain([]map[string]any{b, c}, keys, opts); ok {
+		t.Fatal("expected a history missing its start to be refused")
+	}
+	// A cut-down history is fine when it links to the part already held.
+	from := a["proof"].(map[string]any)["proofValue"].(string)
+	if ok, _ := VerifyWearChain([]map[string]any{b, c}, keys, VerifyWearChainOptions{Now: wearT1, FromProof: from}); !ok {
+		t.Fatal("expected a history linking to FromProof to verify")
+	}
+	// Cut at the end: the newest reading is too old.
+	if ok, _ := VerifyWearChain([]map[string]any{a, b}, keys, opts); ok {
+		t.Fatal("expected a history missing its newest readings to be refused")
+	}
+	// A reading older than MaxAgeSeconds is refused until the caller widens it.
+	later := wearT1.Add(72 * time.Hour)
+	if ok, _ := VerifyWearChain([]map[string]any{a, b, c}, keys, VerifyWearChainOptions{Now: later}); ok {
+		t.Fatal("expected a stale newest reading to be refused")
+	}
+	if ok, _ := VerifyWearChain([]map[string]any{a, b, c}, keys, VerifyWearChainOptions{Now: later, MaxAgeSeconds: 5 * 86400}); !ok {
+		t.Fatal("expected a wider MaxAgeSeconds to accept it")
+	}
+}
+
+func TestWearChainChallenge(t *testing.T) {
+	robot := newRobot(t, "did:web:robot-a.example.com")
+	keys := AnyDID(robot.PublicKeyEd25519())
+	a, b, c := wearHistory(t, robot, "buyer-1")
+	if ok, _ := VerifyWearChain([]map[string]any{a, b, c}, keys, VerifyWearChainOptions{Now: wearT1, Challenge: "buyer-1"}); !ok {
+		t.Fatal("expected the matching challenge to verify")
+	}
+	if ok, _ := VerifyWearChain([]map[string]any{a, b, c}, keys, VerifyWearChainOptions{Now: wearT1, Challenge: "buyer-2"}); ok {
+		t.Fatal("expected a challenge mismatch to be refused")
+	}
+	a2, b2, c2 := wearHistory(t, robot, "")
+	if ok, _ := VerifyWearChain([]map[string]any{a2, b2, c2}, keys, VerifyWearChainOptions{Now: wearT1, Challenge: "buyer-1"}); ok {
+		t.Fatal("expected a reading with no challenge to be refused when one is asked for")
 	}
 }

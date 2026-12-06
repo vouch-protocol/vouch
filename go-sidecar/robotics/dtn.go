@@ -451,24 +451,34 @@ func RegionAttenuates(parent, child map[string]any) (bool, error) {
 	return ok, nil
 }
 
-// BuildGeoscopedGrantOptions configures BuildGeoscopedGrant.
+// BuildGeoscopedGrantOptions configures BuildGeoscopedGrant. ValidSeconds is
+// required: authority tied to a place also ends in time. A zero ValidFrom uses
+// now.
 type BuildGeoscopedGrantOptions struct {
 	HolderDID     string
 	GrantID       string
 	Region        map[string]any
+	ValidSeconds  int
 	PhysicalScope map[string]any
 	ParentGrantID string
+	ValidFrom     time.Time
 }
 
-// BuildGeoscopedGrant builds a signed EphemerisScopedGrantCredential.
+// BuildGeoscopedGrant builds a signed EphemerisScopedGrantCredential valid for
+// ValidSeconds from ValidFrom. A non-positive ValidSeconds is refused.
 func BuildGeoscopedGrant(s *signer.Signer, opts BuildGeoscopedGrantOptions) (map[string]any, error) {
+	if opts.ValidSeconds <= 0 {
+		return nil, errors.New("robotics: valid_seconds must be a positive whole number of seconds")
+	}
 	return build(s, "build_geoscoped_grant", withParams(map[string]any{
 		"issuerDid": s.DID(), "holderDid": opts.HolderDID, "grantId": opts.GrantID, "region": jsonOrEmpty(opts.Region),
 		"physicalScope": jsonOrEmpty(opts.PhysicalScope), "parentGrantId": optStr(opts.ParentGrantID),
+		"validSeconds": opts.ValidSeconds, "created": optTime(opts.ValidFrom),
 	}))
 }
 
-// VerifyGeoscopedGrant verifies the proof and (when parentRegion != nil) attenuation.
+// VerifyGeoscopedGrant verifies the proof, the validity window (a grant with no
+// validUntil is refused) and (when parentRegion != nil) attenuation.
 func VerifyGeoscopedGrant(cred map[string]any, keys Keys, parentRegion map[string]any, now time.Time) map[string]any {
 	out, err := rcallObject("verify_geoscoped_grant", map[string]any{"now": nowArg(now), "params": map[string]any{
 		"credential": jsonOrEmpty(cred), "publicKeys": keyMap(keys, cred), "parentRegion": jsonOrEmpty(parentRegion),

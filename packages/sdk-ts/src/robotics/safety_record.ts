@@ -197,7 +197,7 @@ export interface VerifySafetyRecordOptions {
   entries?: Array<Record<string, unknown>>;
   /** The record must be about this robot. */
   robotDid?: string;
-  /** The issuer must be in this set. */
+  /** The issuer must be in this set. Without `entries` the record is accepted only when this names its issuer. */
   trustedIssuers?: Set<string>;
   now?: Date | string;
 }

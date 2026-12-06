@@ -197,7 +197,15 @@ describe('robot safety record', () => {
       summary: log.summarize(),
     });
     expect(cred.type as string[]).toContain(SAFETY_RECORD_TYPE);
-    expect(verifySafetyRecord(cred, kd(cred, robotPub)).ok).toBe(true);
+    // A summary is its issuer's own count: with no entries it needs a trusted issuer.
+    expect(verifySafetyRecord(cred, kd(cred, robotPub)).ok).toBe(false);
+    expect(
+      verifySafetyRecord(cred, kd(cred, robotPub), { trustedIssuers: new Set(['did:web:robot.example.com']) }).ok
+    ).toBe(true);
+    expect(verifySafetyRecord(cred, kd(cred, robotPub), { entries: log.entries() }).ok).toBe(true);
+    expect(
+      verifySafetyRecord(cred, kd(cred, robotPub), { trustedIssuers: new Set(['did:web:other.example.com']) }).ok
+    ).toBe(false);
   });
 
   it('rejects a tampered safety-record credential', async () => {

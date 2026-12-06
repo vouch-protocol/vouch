@@ -398,6 +398,15 @@ func optTime(t time.Time) any {
 	return iso(t)
 }
 
+// optPositiveInt keeps a positive number and sends anything else as JSON null
+// (absent), so the core's default applies.
+func optPositiveInt(n int) any {
+	if n <= 0 {
+		return nil
+	}
+	return n
+}
+
 // windowArgs fills validFrom (from, or now when zero) and validUntil
 // (validSeconds after it, when positive) after checking the lifetime.
 func windowArgs(p map[string]any, from time.Time, validSeconds int, fromKey string) (time.Time, error) {

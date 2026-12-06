@@ -70,7 +70,8 @@ class VouchRoboticsBindingTest {
             case "ownership_chain":
                 return (Map<String, Object>) Json.parse(VouchRobotics.verifyCustodyChain(Json.write(m(
                     "transfers", c.get("transfers"), "publicKeys", c.get("keys"), "robotDid", c.get("robotDid"),
-                    "originOwner", c.get("originOwner"), "now", now))));
+                    "originOwner", c.get("originOwner"), "custodyHead", c.get("custodyHead"),
+                    "historyOnly", c.get("historyOnly"), "now", now))));
             case "authority":
                 return authority(c, now, trusted);
             case "blackbox_head": {

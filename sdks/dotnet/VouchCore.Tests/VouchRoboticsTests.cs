@@ -128,6 +128,29 @@ public class VouchRoboticsInteropTests
     }
 
     [Fact]
+    public void WearChainNeedsAFreshWholeHistory()
+    {
+        // The vector's chain starts the history and is fresh at wear_now. The core
+        // refuses it once the newest reading is over a day old, and refuses a
+        // history cut at the start.
+        string key = KeyB64(Vector.GetProperty("robot_public_key_jwk"));
+        string wearNow = Vector.GetProperty("wear_now").GetString()!;
+        string chain = Vector.GetProperty("wear_chain").GetRawText();
+        string Req(string links, string now) =>
+            "{\"params\":{\"attestations\":" + links + ",\"robotDid\":\"did:web:robot.example.com\"}," +
+            "\"publicKey\":\"" + key + "\",\"now\":\"" + now + "\"}";
+        bool Ok(string result) => JsonDocument.Parse(result).RootElement.GetProperty("ok").GetBoolean();
+
+        Assert.True(Ok(VouchRobotics.Call("verify_wear_chain", Req(chain, wearNow))));
+        Assert.False(Ok(VouchRobotics.Call("verify_wear_chain", Req(chain, "2026-03-01T00:00:00Z"))));
+
+        var links = new System.Collections.Generic.List<string>();
+        foreach (var link in Vector.GetProperty("wear_chain").EnumerateArray()) links.Add(link.GetRawText());
+        string cut = "[" + string.Join(",", links.GetRange(1, links.Count - 1)) + "]";
+        Assert.False(Ok(VouchRobotics.Call("verify_wear_chain", Req(cut, wearNow))));
+    }
+
+    [Fact]
     public void ReproducesExpectedAttenuatedScope()
     {
         string paramsJson = JsonSerializer.Serialize(new

@@ -59,7 +59,7 @@ const SCOPE: Record<string, unknown> = {
 describe('wear attestation (cross-language interop)', () => {
   it('verifies the Python-signed wear chain under the robot key', () => {
     const robotKey = publicKeyFromJwk(VECTOR.robot_public_key_jwk);
-    const res = verifyWearChain(VECTOR.wear_chain, anyDid(robotKey));
+    const res = verifyWearChain(VECTOR.wear_chain, anyDid(robotKey), { now: VECTOR.wear_now });
     expect(res.ok).toBe(true);
     expect(res.latest?.wearLevel).toBe(0.3);
   });
@@ -82,6 +82,7 @@ describe('wear attestation round-trip', () => {
       metrics: { actuatorWear: level, cycleCount: 120000 },
       prevProof: prev,
       attestedAt: T0,
+      validFrom: T0,
     });
   }
 
@@ -124,14 +125,16 @@ describe('wear chain', () => {
       robotDid: robot.did,
       wearLevel: 0.1,
       attestedAt: T0,
+      validFrom: T0,
     });
     const b = await buildWearAttestation(robot.signer, {
       robotDid: robot.did,
       wearLevel: 0.3,
       prevProof: (a.proof as Record<string, unknown>).proofValue as string,
       attestedAt: T1,
+      validFrom: T1,
     });
-    const res = verifyWearChain([a, b], anyDid(robot.pub));
+    const res = verifyWearChain([a, b], anyDid(robot.pub), { now: T1 });
     expect(res.ok).toBe(true);
     expect(res.latest?.wearLevel).toBe(0.3);
   });
@@ -142,14 +145,16 @@ describe('wear chain', () => {
       robotDid: robot.did,
       wearLevel: 0.1,
       attestedAt: T0,
+      validFrom: T0,
     });
     const b = await buildWearAttestation(robot.signer, {
       robotDid: robot.did,
       wearLevel: 0.3,
       prevProof: 'uWRONG',
       attestedAt: T1,
+      validFrom: T1,
     });
-    const res = verifyWearChain([a, b], anyDid(robot.pub));
+    const res = verifyWearChain([a, b], anyDid(robot.pub), { now: T1 });
     expect(res.ok).toBe(false);
   });
 });
@@ -178,5 +183,72 @@ describe('auto-attenuation for wear', () => {
 
   it('rejects an out-of-range wear level', () => {
     expect(() => attenuateForWear(SCOPE, 1.5)).toThrow(RoboticsError);
+  });
+});
+
+describe('wear chain, whole at both ends', () => {
+  async function three(robot: { signer: Signer; did: string }, challenge?: string) {
+    const a = await buildWearAttestation(robot.signer, { robotDid: robot.did, wearLevel: 0.1, attestedAt: T0, validFrom: T0 });
+    const b = await buildWearAttestation(robot.signer, {
+      robotDid: robot.did,
+      wearLevel: 0.2,
+      prevProof: (a.proof as Record<string, unknown>).proofValue as string,
+      attestedAt: T0,
+      validFrom: T0,
+    });
+    const c = await buildWearAttestation(robot.signer, {
+      robotDid: robot.did,
+      wearLevel: 0.3,
+      prevProof: (b.proof as Record<string, unknown>).proofValue as string,
+      attestedAt: T1,
+      validFrom: T1,
+      challenge,
+    });
+    return [a, b, c];
+  }
+
+  it('accepts the full history', async () => {
+    const robot = await newRobot();
+    const [a, b, c] = await three(robot);
+    expect(verifyWearChain([a, b, c], anyDid(robot.pub), { now: T1 }).ok).toBe(true);
+  });
+
+  it('refuses a history whose first reading is not the start', async () => {
+    const robot = await newRobot();
+    const [, b, c] = await three(robot);
+    expect(verifyWearChain([b, c], anyDid(robot.pub), { now: T1 }).ok).toBe(false);
+  });
+
+  it('accepts a cut-down history that links to fromProof', async () => {
+    const robot = await newRobot();
+    const [a, b, c] = await three(robot);
+    const from = (a.proof as Record<string, unknown>).proofValue as string;
+    expect(verifyWearChain([b, c], anyDid(robot.pub), { now: T1, fromProof: from }).ok).toBe(true);
+  });
+
+  it('refuses a history with the newest readings cut off', async () => {
+    const robot = await newRobot();
+    const [a, b] = await three(robot);
+    expect(verifyWearChain([a, b], anyDid(robot.pub), { now: T1 }).ok).toBe(false);
+  });
+
+  it('refuses a newest reading older than maxAgeSeconds', async () => {
+    const robot = await newRobot();
+    const [a, b, c] = await three(robot);
+    const later = new Date(T1.getTime() + 3 * 86400 * 1000);
+    expect(verifyWearChain([a, b, c], anyDid(robot.pub), { now: later }).ok).toBe(false);
+    expect(
+      verifyWearChain([a, b, c], anyDid(robot.pub), { now: later, maxAgeSeconds: 5 * 86400 }).ok
+    ).toBe(true);
+  });
+
+  it('requires the verifier challenge on the newest reading', async () => {
+    const robot = await newRobot();
+    const [a, b, c] = await three(robot, 'buyer-1');
+    const keys = anyDid(robot.pub);
+    expect(verifyWearChain([a, b, c], keys, { now: T1, challenge: 'buyer-1' }).ok).toBe(true);
+    expect(verifyWearChain([a, b, c], keys, { now: T1, challenge: 'buyer-2' }).ok).toBe(false);
+    const [a2, b2, c2] = await three(robot);
+    expect(verifyWearChain([a2, b2, c2], keys, { now: T1, challenge: 'buyer-1' }).ok).toBe(false);
   });
 });
