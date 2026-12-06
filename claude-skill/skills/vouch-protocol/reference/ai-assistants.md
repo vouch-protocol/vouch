@@ -52,7 +52,7 @@ with Vouch Protocol" or "verify a Vouch Protocol credential".
 
 ### What's in the skill
 
-Thirty-four reference files, one per topic. They cover the SDKs (`python-sdk.md`,
+Thirty-five reference files, one per topic. They cover the SDKs (`python-sdk.md`,
 `typescript-sdk.md`, `go-sidecar.md`, `language-sdks.md`), the core protocol
 (`credential-format.md`, `delegation.md`, `revocation.md`, `post-quantum.md`,
 `root-of-trust.md`, `did-webvh.md`, `threshold-signing.md`,

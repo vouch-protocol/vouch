@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import type { Metadata } from 'next';
 import CodeBlock from '@/components/CodeBlock';
+import { highlight } from '@/components/highlight';
 
 export const metadata: Metadata = {
     title: 'Conformance Levels',
@@ -149,8 +150,7 @@ export default function ConformancePage() {
                     <p className="text-ink leading-relaxed mb-4">
                         Deployments SHOULD publish a machine-readable conformance declaration at a stable URL:
                     </p>
-                    <pre className="font-mono text-[0.82rem] leading-relaxed">
-{`{
+                    <pre className="font-mono text-[0.82rem] leading-relaxed">{highlight(`{
   "@context": ["https://vouch-protocol.com/contexts/conformance/v1"],
   "type": "VouchConformanceDeclaration",
   "deployment": "did:web:example.com",
@@ -159,8 +159,7 @@ export default function ConformancePage() {
   "validated": "2026-12-04T00:00:00Z",
   "testVectorsPassing": ["jcs", "eddsa-jcs-2022", "bitstring-status-list",
                          "delegation-chain", "proof-set", "http-resource"]
-}`}
-                    </pre>
+}`, 'json')}</pre>
                 </section>
 
                 <section className="mt-12 border-t border-rule pt-12">
@@ -179,8 +178,8 @@ export default function ConformancePage() {
                         The Python package carries a self-test that checks the SDK against L1 to L3 and prints the
                         highest level it fully passes. It runs anywhere after an install:
                     </p>
-                    <pre className="bg-ink text-parchment font-mono text-[0.78rem] leading-relaxed p-5 overflow-x-auto max-w-3xl mb-6">{`pip install vouch-protocol
-python -m vouch.tools.conformance`}</pre>
+                    <pre className="bg-ink text-parchment font-mono text-[0.78rem] leading-relaxed p-5 overflow-x-auto max-w-3xl mb-6">{highlight(`pip install vouch-protocol
+python -m vouch.tools.conformance`, 'bash')}</pre>
                     <div className="flex flex-wrap gap-4">
                         <Link
                             href="https://github.com/vouch-protocol/vouch/tree/main/test-vectors"
@@ -310,14 +309,14 @@ python -m vouch.tools.conformance`}</pre>
                         every challenge correctly in that session. The repository and commit it names are as the
                         client reported them; the service does not check them independently.
                     </p>
-                    <pre className="bg-ink text-parchment font-mono text-[0.78rem] leading-relaxed p-5 overflow-x-auto max-w-3xl">{`# .github/workflows/conformance.yml
+                    <pre className="bg-ink text-parchment font-mono text-[0.78rem] leading-relaxed p-5 overflow-x-auto max-w-3xl">{highlight(`# .github/workflows/conformance.yml
 jobs:
   conformance:
     runs-on: ubuntu-latest
     steps:
       - uses: vouch-protocol/vouch/conformance-action@main
         id: vouch
-      - run: echo "Level \${{ steps.vouch.outputs.level }} - \${{ steps.vouch.outputs.badge_url }}"`}</pre>
+      - run: echo "Level \${{ steps.vouch.outputs.level }} - \${{ steps.vouch.outputs.badge_url }}"`, 'yaml')}</pre>
                     <div className="grid md:grid-cols-3 gap-6 mt-8 max-w-3xl">
                         <div>
                             <p className="eyebrow-faint mb-2">i.</p>
