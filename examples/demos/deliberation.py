@@ -1,0 +1,52 @@
+"""Before an agent wires $5,000, it announces what it wants to do and waits
+out a 15-minute window. A controller can veto it in that time, and the agent
+cannot cut the wait short."""
+
+from datetime import datetime, timedelta, timezone
+
+from vouch import Signer, generate_identity
+from vouch.profiles.reasoning.deliberation import (
+    CLASS_IRREVERSIBLE_FINANCIAL,
+    check_execution,
+    commit_intent,
+    execute,
+    veto_intent,
+)
+
+agent_kp = generate_identity(domain="agent.example.com")
+agent = Signer(private_key=agent_kp.private_key_jwk, did=agent_kp.did)
+boss_kp = generate_identity(domain="controller.example.com")
+controller = Signer(private_key=boss_kp.private_key_jwk, did=boss_kp.did)
+veto_keys = {controller.get_did(): boss_kp.public_key_jwk}
+
+# 1. The agent commits its intent: wire $5,000, wait 15 minutes, the controller may veto.
+start = datetime.now(timezone.utc)
+intent = commit_intent(
+    agent,
+    intent={"action": "transfer_funds", "target": "acct:vendor-1", "resource": "usd:5000"},
+    reversibility_class=CLASS_IRREVERSIBLE_FINANCIAL,
+    min_seconds=900,
+    veto_authorities=[controller.get_did()],
+    opens_at=start,
+)
+
+
+def try_execute(label, minutes, vetoes, expect_ok):
+    """The agent tries to execute after some minutes. The verifier decides."""
+    attempt = execute(agent, intent_credential=intent, closed_at=start + timedelta(minutes=minutes))
+    why = check_execution(
+        attempt, intent, agent_kp.public_key_jwk, vetoes=vetoes, veto_public_keys=veto_keys
+    )
+    assert (why is None) == expect_ok, why
+    print(f"{label}: {'accepted' if why is None else 'refused (' + why + ')'}")
+
+
+# 2. The agent tries to go early, 30 seconds in.
+try_execute("execute after 30 seconds", 0.5, [], expect_ok=False)
+
+# 3. The window runs out with no veto, so the transfer goes through.
+try_execute("execute after 15 minutes, no veto", 15, [], expect_ok=True)
+
+# 4. Instead, the controller signs a veto during the window. Now it is blocked for good.
+veto = veto_intent(controller, intent_credential=intent, reason="over unattended threshold")
+try_execute("execute after the controller's veto", 20, [veto], expect_ok=False)

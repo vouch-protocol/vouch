@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 
 import IdentityDemos from './IdentityDemos';
 import DemoNav from '../DemoNav';
+import TryIt from '../TryIt';
 
 export const metadata: Metadata = {
   title: 'Identity interactive demos',
@@ -49,6 +50,7 @@ export default function IdentityDemosPage() {
           </div>
         </div>
       </section>
+      <TryIt slug="identity" />
       <DemoNav current="/demos/identity/" />
     </>
   );

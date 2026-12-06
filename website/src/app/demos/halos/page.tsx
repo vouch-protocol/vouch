@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 
 import HalosDemos from './HalosDemos';
 import DemoNav from '../DemoNav';
+import TryIt from '../TryIt';
 
 export const metadata: Metadata = {
   title: 'Halos safety-evidence interactive demo',
@@ -51,6 +52,7 @@ export default function HalosDemosPage() {
           </div>
         </div>
       </section>
+      <TryIt slug="halos" />
       <DemoNav current="/demos/halos/" />
     </>
   );
