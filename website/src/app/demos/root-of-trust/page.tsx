@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 
 import RootOfTrustDemos from './RootOfTrustDemos';
 import DemoNav from '../DemoNav';
+import TryIt from '../TryIt';
 
 export const metadata: Metadata = {
   title: 'Root of Trust interactive demo',
@@ -48,6 +49,7 @@ export default function RootOfTrustDemosPage() {
           </div>
         </div>
       </section>
+      <TryIt slug="root-of-trust" />
       <DemoNav current="/demos/root-of-trust/" />
     </>
   );

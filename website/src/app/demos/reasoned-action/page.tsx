@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 
 import { ReasonedAction } from '../DemosClient';
 import DemoNav from '../DemoNav';
+import TryIt from '../TryIt';
 
 export const metadata: Metadata = {
   title: 'Reasoned action demo',
@@ -29,6 +30,7 @@ export default function Page() {
         </div>
       </section>
 
+      <TryIt slug="reasoned-action" />
       <DemoNav current="/demos/reasoned-action/" />
     </>
   );
