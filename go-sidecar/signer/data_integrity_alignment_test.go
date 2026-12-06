@@ -8,6 +8,7 @@ import (
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"testing"
 )
 
@@ -145,14 +146,48 @@ func TestProofConfigurationBindsContext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cred["@context"] = []any{"https://example.com/attacker/v1"}
-
-	ok, err := VerifyDataIntegrityProof(cred, s.PublicKeyEd25519())
+	proof := cred["proof"].(map[string]any)
+	if fmt.Sprint(proof["@context"]) != fmt.Sprint(cred["@context"]) {
+		t.Fatalf("the proof carries no copy of the document's @context: %v", proof["@context"])
+	}
+	swapped := map[string]any{}
+	for k, v := range cred {
+		swapped[k] = v
+	}
+	swapped["@context"] = []any{"https://example.com/attacker/v1"}
+	// The proof's @context is no longer where the document's starts: refused.
+	if ok, _ := VerifyDataIntegrityProof(swapped, s.PublicKeyEd25519()); ok {
+		t.Fatal("swapping @context must invalidate the proof")
+	}
+	// Without the proof's copy, the document's @context is what was signed.
+	older := map[string]any{}
+	for k, v := range proof {
+		if k != "@context" {
+			older[k] = v
+		}
+	}
+	swapped["proof"] = older
+	ok, err := VerifyDataIntegrityProof(swapped, s.PublicKeyEd25519())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if ok {
 		t.Fatal("swapping @context must invalidate the proof")
+	}
+	// Swapping both is still caught by the signature.
+	both := map[string]any{}
+	for k, v := range proof {
+		both[k] = v
+	}
+	both["@context"] = swapped["@context"]
+	swapped["proof"] = both
+	if ok, _ := VerifyDataIntegrityProof(swapped, s.PublicKeyEd25519()); ok {
+		t.Fatal("swapping both @context values must invalidate the proof")
+	}
+	// The earlier form (no proof @context) of the untouched credential verifies.
+	cred["proof"] = older
+	if ok, err := VerifyDataIntegrityProof(cred, s.PublicKeyEd25519()); err != nil || !ok {
+		t.Fatalf("a proof without @context must still verify: %v %v", ok, err)
 	}
 }
 

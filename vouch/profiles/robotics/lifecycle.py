@@ -119,39 +119,94 @@ def verify_ownership_transfer(
     return True, subject
 
 
+def build_custody_head(
+    robot_signer: Any,
+    *,
+    robot_did: str,
+    owner: str,
+    head_transfer_id: Optional[str] = None,
+    challenge: Optional[str] = None,
+    attested_at: Optional[datetime] = None,
+) -> Dict[str, Any]:
+    """
+    Build a ``RobotCustodyHead``: the robot signs who owns it now and which
+    transfer it follows.
+
+    The robot signs this when it accepts a transfer, and again whenever a
+    verifier asks (pass the verifier's ``challenge`` so the answer can't be
+    replayed). A former owner no longer holds the robot, so it can't get a
+    fresh head that names itself after a sale.
+
+    Args:
+        robot_signer: The robot's own signer.
+        robot_did: The robot's DID.
+        owner: The ``toOwner`` of the newest transfer the robot accepted, or
+            the origin owner before any transfer.
+        head_transfer_id: The ``id`` of that newest transfer (None before any).
+        challenge: A verifier's challenge to echo.
+        attested_at: When the statement is made (defaults to now).
+
+    Returns:
+        The signed credential.
+    """
+    if not robot_did or not owner:
+        raise RoboticsError("robot_did and owner are required")
+    params: Dict[str, Any] = {
+        "robotDid": robot_did,
+        "owner": owner,
+        "headTransferId": head_transfer_id,
+        "challenge": challenge,
+    }
+    if attested_at is not None:
+        params["attestedAt"] = _iso(attested_at)
+    return _core.call(
+        "build_custody_head", {"robotSeed": _core.seed_of(robot_signer), "params": params}
+    )
+
+
 def verify_custody_chain(
     transfers: List[Dict[str, Any]],
     public_keys: Dict[str, Any],
     *,
     robot_did: str,
     origin_owner: Optional[str] = None,
+    custody_head: Optional[Dict[str, Any]] = None,
+    challenge: Optional[str] = None,
+    max_age_seconds: Optional[int] = None,
+    history_only: bool = False,
     now: Now = None,
 ) -> "tuple[bool, Optional[str]]":
     """
-    Verify an ordered list of transfer credentials forms a valid chain of custody.
+    Verify a chain of custody and who owns the robot now.
 
-    Every link must be for ``robot_did``, verify under the owner who signed it
-    (keys from ``public_keys``, a map keyed by owner DID), name the previous
-    link's ``id`` as its ``prevTransferId``, and be dated no earlier than the
-    previous link. Each toOwner must be the next link's fromOwner, and the
-    first fromOwner must be ``origin_owner``.
+    The links: every transfer must be for ``robot_did``, verify under the
+    owner who signed it (keys from ``public_keys``, a map keyed by DID), name
+    the previous transfer's ``id`` as its ``prevTransferId``, and be dated no
+    earlier than the previous one. Each toOwner must be the next transfer's
+    fromOwner, and the first fromOwner must be ``origin_owner`` (required:
+    anyone can sign a first transfer of any robot from themselves).
 
-    ``origin_owner`` is required: a chain with no known starting owner proves
-    nothing, since anyone can sign a first transfer of any robot from
-    themselves to themselves. Without it the result is (False, None).
+    The end: a chain cut short still links, so the robot's own
+    ``custody_head`` (see :func:`build_custody_head`) must confirm it. The head
+    must verify under the robot's key (from ``public_keys``, or a did:key
+    robot's own), name the last transfer and its toOwner, be no older than
+    ``max_age_seconds`` (one day by default) and, when ``challenge`` is given,
+    carry it.
 
-    Each link's issuer is pinned (``origin_owner``, then each toOwner), so a
-    did:key owner verifies under its own key even when ``public_keys`` has no
-    entry for it.
+    ``history_only=True`` checks the links alone, for an audit of past sales.
+    The result then names no current owner.
 
     Returns:
-        (ok, current_owner).
+        (ok, current_owner). With ``history_only``, (ok, None).
     """
     if not isinstance(robot_did, str) or not robot_did or not isinstance(transfers, list):
         return False, None
     if not isinstance(origin_owner, str) or not origin_owner:
         return False, None
-    keys = _core.key_map(public_keys, _core.issuers_of(transfers))
+    if custody_head is not None and not isinstance(custody_head, dict):
+        return False, None
+    signed = list(transfers) + ([custody_head] if custody_head is not None else [])
+    keys = _core.key_map(public_keys, _core.issuers_of(signed))
     res = _core.check(
         "verify_custody_chain",
         {
@@ -160,6 +215,10 @@ def verify_custody_chain(
                 "publicKeys": keys,
                 "originOwner": origin_owner,
                 "robotDid": robot_did,
+                "custodyHead": custody_head,
+                "challenge": challenge,
+                "maxAgeSeconds": max_age_seconds,
+                "historyOnly": bool(history_only),
             }
         },
         now,
@@ -385,6 +444,7 @@ __all__ = [
     "DECOMMISSION_TYPE",
     "build_ownership_transfer",
     "verify_ownership_transfer",
+    "build_custody_head",
     "verify_custody_chain",
     "build_key_rotation",
     "verify_key_rotation",

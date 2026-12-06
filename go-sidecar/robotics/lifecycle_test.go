@@ -3,6 +3,7 @@ package robotics
 import (
 	"crypto/ed25519"
 	"testing"
+	"time"
 )
 
 // TestLifecycleInteropVectors is the cross-language interop proof: Go verifies
@@ -82,6 +83,7 @@ func TestCustodyChainAcceptAndBrokenLink(t *testing.T) {
 	a := newRobot(t, "did:web:owner-a.example.com")
 	b := newRobot(t, "did:web:owner-b.example.com")
 	robot := "did:web:robot.example.com"
+	robotSigner := newRobot(t, robot)
 
 	t1, err := BuildOwnershipTransfer(a, BuildOwnershipTransferOptions{RobotDID: robot, ToOwner: b.DID()})
 	if err != nil {
@@ -99,13 +101,71 @@ func TestCustodyChainAcceptAndBrokenLink(t *testing.T) {
 	keys := map[string]ed25519.PublicKey{
 		a.DID(): a.PublicKeyEd25519(),
 		b.DID(): b.PublicKeyEd25519(),
+		robot:   robotSigner.PublicKeyEd25519(),
 	}
-	ok, current := VerifyCustodyChain([]map[string]any{t1, t2}, keys, VerifyCustodyChainOptions{OriginOwner: a.DID(), RobotDID: robot})
+	head, err := BuildCustodyHead(robotSigner, BuildCustodyHeadOptions{
+		RobotDID: robot, Owner: "did:web:owner-c.example.com", HeadTransferID: t2["id"].(string),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ok, res := VerifyCustodyChain([]map[string]any{t1, t2}, keys, VerifyCustodyChainOptions{OriginOwner: a.DID(), RobotDID: robot, CustodyHead: head})
 	if !ok {
 		t.Fatal("expected a well-formed custody chain to verify")
 	}
-	if current != "did:web:owner-c.example.com" {
-		t.Fatalf("unexpected current owner: %v", current)
+	if res.CurrentOwner != "did:web:owner-c.example.com" || res.LastOwner != res.CurrentOwner {
+		t.Fatalf("unexpected owners: %+v", res)
+	}
+
+	// With no head the current owner is unconfirmed: refused, unless only the
+	// history is asked for, which names no current owner.
+	if ok, _ := VerifyCustodyChain([]map[string]any{t1, t2}, keys, VerifyCustodyChainOptions{OriginOwner: a.DID(), RobotDID: robot}); ok {
+		t.Fatal("a chain with no custody head verified")
+	}
+	ok, res = VerifyCustodyChain([]map[string]any{t1, t2}, keys, VerifyCustodyChainOptions{OriginOwner: a.DID(), RobotDID: robot, HistoryOnly: true})
+	if !ok || res.CurrentOwner != "" || res.LastOwner != "did:web:owner-c.example.com" {
+		t.Fatalf("history-only result wrong: %v %+v", ok, res)
+	}
+
+	// A former owner presenting the chain cut before the sale: the robot's real
+	// head names a later transfer, so it does not match.
+	if ok, _ := VerifyCustodyChain([]map[string]any{t1}, keys, VerifyCustodyChainOptions{OriginOwner: a.DID(), RobotDID: robot, CustodyHead: head}); ok {
+		t.Fatal("a cut chain verified against the robot's real head")
+	}
+
+	// A head the robot did not sign (the former owner signs one naming itself).
+	forged, err := BuildCustodyHead(b, BuildCustodyHeadOptions{RobotDID: robot, Owner: b.DID(), HeadTransferID: t1["id"].(string)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := VerifyCustodyChain([]map[string]any{t1}, keys, VerifyCustodyChainOptions{OriginOwner: a.DID(), RobotDID: robot, CustodyHead: forged}); ok {
+		t.Fatal("a head not signed by the robot verified")
+	}
+
+	// Challenge and age.
+	chal, err := BuildCustodyHead(robotSigner, BuildCustodyHeadOptions{
+		RobotDID: robot, Owner: "did:web:owner-c.example.com", HeadTransferID: t2["id"].(string), Challenge: "buyer-1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := VerifyCustodyChainOptions{OriginOwner: a.DID(), RobotDID: robot, CustodyHead: chal}
+	base.Challenge = "buyer-1"
+	if ok, _ := VerifyCustodyChain([]map[string]any{t1, t2}, keys, base); !ok {
+		t.Fatal("the matching challenge did not verify")
+	}
+	base.Challenge = "buyer-2"
+	if ok, _ := VerifyCustodyChain([]map[string]any{t1, t2}, keys, base); ok {
+		t.Fatal("a challenge mismatch verified")
+	}
+	base.Challenge = ""
+	base.Now = time.Now().Add(72 * time.Hour)
+	if ok, _ := VerifyCustodyChain([]map[string]any{t1, t2}, keys, base); ok {
+		t.Fatal("a stale head verified")
+	}
+	base.MaxAgeSeconds = 5 * 86400
+	if ok, _ := VerifyCustodyChain([]map[string]any{t1, t2}, keys, base); !ok {
+		t.Fatal("a wider MaxAgeSeconds did not accept the head")
 	}
 
 	// Broken link: the second transfer's fromOwner (b) does not match the first

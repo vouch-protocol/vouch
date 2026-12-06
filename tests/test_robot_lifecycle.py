@@ -3,11 +3,14 @@ Tests for the robot lifecycle: ownership transfer (chain of custody), key
 rotation (key history), and decommissioning.
 """
 
+from datetime import datetime, timedelta, timezone
+
 import pytest
 
 from vouch import Signer, generate_identity
 from vouch.profiles.robotics import (
     build_decommission,
+    build_custody_head,
     build_key_rotation,
     build_ownership_transfer,
     verify_custody_chain,
@@ -65,11 +68,81 @@ class TestOwnershipTransfer:
             b, robot_did=ROBOT, to_owner="did:web:owner-c.example.com", prev_transfer_id=t1["id"]
         )
         keys = {a.get_did(): kpa.public_key_jwk, b.get_did(): kpb.public_key_jwk}
+        # The links alone name no current owner, and are refused unless asked for.
+        ok, _ = verify_custody_chain([t1, t2], keys, robot_did=ROBOT, origin_owner=a.get_did())
+        assert ok is False
         ok, current = verify_custody_chain(
-            [t1, t2], keys, robot_did=ROBOT, origin_owner=a.get_did()
+            [t1, t2], keys, robot_did=ROBOT, origin_owner=a.get_did(), history_only=True
+        )
+        assert ok is True and current is None
+        # The robot's own head confirms who owns it now.
+        kpr, robot = _party("robot.example.com")
+        keys[ROBOT] = kpr.public_key_jwk
+        head = build_custody_head(
+            robot, robot_did=ROBOT, owner="did:web:owner-c.example.com", head_transfer_id=t2["id"]
+        )
+        ok, current = verify_custody_chain(
+            [t1, t2], keys, robot_did=ROBOT, origin_owner=a.get_did(), custody_head=head
         )
         assert ok is True
         assert current == "did:web:owner-c.example.com"
+
+    def test_former_owner_cannot_cut_the_chain(self):
+        kpa, a = _party("owner-a.example.com")
+        kpb, b = _party("owner-b.example.com")
+        kpr, robot = _party("robot.example.com")
+        t1 = build_ownership_transfer(a, robot_did=ROBOT, to_owner=b.get_did())
+        t2 = build_ownership_transfer(
+            b, robot_did=ROBOT, to_owner="did:web:owner-c.example.com", prev_transfer_id=t1["id"]
+        )
+        keys = {a.get_did(): kpa.public_key_jwk, b.get_did(): kpb.public_key_jwk}
+        keys[ROBOT] = kpr.public_key_jwk
+        # B sold to C, then shows only t1 with an old head naming itself.
+        old = build_custody_head(
+            robot,
+            robot_did=ROBOT,
+            owner=b.get_did(),
+            head_transfer_id=t1["id"],
+            attested_at=datetime.now(timezone.utc) - timedelta(days=30),
+        )
+        ok, _ = verify_custody_chain(
+            [t1], keys, robot_did=ROBOT, origin_owner=a.get_did(), custody_head=old
+        )
+        assert ok is False
+        # The robot's current head names t2, so it can't vouch for the cut chain.
+        now_head = build_custody_head(
+            robot, robot_did=ROBOT, owner="did:web:owner-c.example.com", head_transfer_id=t2["id"]
+        )
+        ok, _ = verify_custody_chain(
+            [t1], keys, robot_did=ROBOT, origin_owner=a.get_did(), custody_head=now_head
+        )
+        assert ok is False
+        # A head signed by B instead of the robot is refused.
+        forged = build_custody_head(
+            b, robot_did=ROBOT, owner=b.get_did(), head_transfer_id=t1["id"]
+        )
+        ok, _ = verify_custody_chain(
+            [t1], keys, robot_did=ROBOT, origin_owner=a.get_did(), custody_head=forged
+        )
+        assert ok is False
+        # A challenge must match.
+        fresh = build_custody_head(
+            robot,
+            robot_did=ROBOT,
+            owner="did:web:owner-c.example.com",
+            head_transfer_id=t2["id"],
+            challenge="buyer-1",
+        )
+        for ch, want in (("buyer-1", True), ("buyer-2", False)):
+            ok, _ = verify_custody_chain(
+                [t1, t2],
+                keys,
+                robot_did=ROBOT,
+                origin_owner=a.get_did(),
+                custody_head=fresh,
+                challenge=ch,
+            )
+            assert ok is want
 
     def test_custody_chain_broken_link(self):
         kpa, a = _party("owner-a.example.com")

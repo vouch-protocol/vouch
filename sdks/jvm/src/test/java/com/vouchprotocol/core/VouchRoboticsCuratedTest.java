@@ -129,6 +129,33 @@ class VouchRoboticsCuratedTest {
     }
 
     @Test
+    void verifyWearChainNeedsAFreshWholeHistory() {
+        // The vector's chain starts the history and is fresh at wear_now. The core
+        // refuses it once the newest reading is more than a day old, and refuses
+        // a history cut at the start.
+        String key = stdB64(obj("robot_public_key_jwk"));
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("attestations", arr("wear_chain"));
+        params.put("robotDid", "did:web:robot.example.com");
+        Map<String, Object> req = new LinkedHashMap<>();
+        req.put("params", params);
+        req.put("publicKey", key);
+        req.put("now", VECTOR.get("wear_now"));
+        Map<String, Object> ok = Json.parseObject(VouchRobotics.call("verify_wear_chain", Json.write(req)));
+        assertEquals(Boolean.TRUE, ok.get("ok"), "the whole fresh history should verify: " + ok);
+
+        req.put("now", "2026-03-01T00:00:00Z");
+        Map<String, Object> stale = Json.parseObject(VouchRobotics.call("verify_wear_chain", Json.write(req)));
+        assertEquals(Boolean.FALSE, stale.get("ok"), "a newest reading over a day old should be refused: " + stale);
+
+        List<Object> chain = arr("wear_chain");
+        params.put("attestations", chain.subList(1, chain.size()));
+        req.put("now", VECTOR.get("wear_now"));
+        Map<String, Object> cut = Json.parseObject(VouchRobotics.call("verify_wear_chain", Json.write(req)));
+        assertEquals(Boolean.FALSE, cut.get("ok"), "a history cut at the start should be refused: " + cut);
+    }
+
+    @Test
     void attenuateForWearReproducesExpectedScope() {
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("scope", obj("wear_input_scope"));

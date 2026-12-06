@@ -107,9 +107,13 @@ func TestR2ChainsNeedOrigin(t *testing.T) {
 	if ok, _ := VerifyCustodyChain([]map[string]any{tr}, nil, VerifyCustodyChainOptions{RobotDID: robot, Now: bindNow}); ok {
 		t.Fatal("ownership chain with no origin verified")
 	}
-	ok, owner := VerifyCustodyChain([]map[string]any{tr}, nil, VerifyCustodyChainOptions{RobotDID: robot, OriginOwner: m.DID(), Now: bindNow})
-	if !ok || owner != m.DID() {
+	// Links alone verify for a did:key owner with no key map, but name no current owner.
+	ok, res := VerifyCustodyChain([]map[string]any{tr}, nil, VerifyCustodyChainOptions{RobotDID: robot, OriginOwner: m.DID(), HistoryOnly: true, Now: bindNow})
+	if !ok || res.CurrentOwner != "" || res.LastOwner != m.DID() {
 		t.Fatal("the pinned origin owner did not verify with no key map")
+	}
+	if ok, _ := VerifyCustodyChain([]map[string]any{tr}, nil, VerifyCustodyChainOptions{RobotDID: robot, OriginOwner: m.DID(), Now: bindNow}); ok {
+		t.Fatal("a chain with no robot head confirmed a current owner")
 	}
 	h, err := BuildControlHandoff(m, BuildControlHandoffOptions{RobotDID: robot, FromController: "did:web:auto", Mode: "teleoperated", HandoffAt: bindNow})
 	if err != nil {
@@ -331,5 +335,38 @@ func TestR2CollectiveActionNamedCoordinator(t *testing.T) {
 	}
 	if ok, _ := VerifyCollectiveActionFor(act, Keys{}, nil, c.DID(), bindNow); !ok {
 		t.Fatal("a named did:key coordinator did not verify")
+	}
+}
+
+// Geoscoped grants end in time: validSeconds is required, and a grant with no
+// validUntil is refused.
+func TestGeoscopedGrantNeedsExpiry(t *testing.T) {
+	m := didKeySigner(t, 0x63)
+	region := map[string]any{"type": "sphere", "centerM": []any{0.0, 0.0, 0.0}, "radiusM": 50.0}
+	for _, bad := range []int{0, -5} {
+		if _, err := BuildGeoscopedGrant(m, BuildGeoscopedGrantOptions{HolderDID: "did:web:rover", GrantID: "g", Region: region, ValidSeconds: bad}); err == nil {
+			t.Fatalf("a grant with validSeconds %d was built", bad)
+		}
+	}
+	from := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	g, err := BuildGeoscopedGrant(m, BuildGeoscopedGrantOptions{HolderDID: "did:web:rover", GrantID: "g", Region: region, ValidSeconds: 3600, ValidFrom: from})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g["validUntil"] != "2026-01-01T01:00:00Z" {
+		t.Fatalf("unexpected validUntil: %v", g["validUntil"])
+	}
+	keys := KeyFor(m.DID(), m.PublicKeyEd25519())
+	if VerifyGeoscopedGrant(g, keys, nil, from.Add(30*time.Minute)) == nil {
+		t.Fatal("a live grant was refused")
+	}
+	if VerifyGeoscopedGrant(g, keys, nil, from.Add(2*time.Hour)) != nil {
+		t.Fatal("an expired grant verified")
+	}
+	open := jsonRoundTrip(t, g)
+	delete(open, "validUntil")
+	open = r2resign(t, m, open)
+	if VerifyGeoscopedGrant(open, keys, nil, from.Add(30*time.Minute)) != nil {
+		t.Fatal("a grant with no validUntil verified")
 	}
 }

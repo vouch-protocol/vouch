@@ -97,6 +97,11 @@ def main():
             holder_did="did:web:rover",
             grant_id="g1",
             region={"type": "sphere", "centerM": [0.0, 0.0, 0.0], "radiusM": 50.0},
+            # Long enough that the vector stays valid wherever it is checked.
+            valid_seconds=10 * 365 * 24 * 3600,
+            valid_from=__import__("datetime").datetime(
+                2026, 7, 19, 12, 0, 0, tzinfo=__import__("datetime").timezone.utc
+            ),
         ),
         {"kind": "geoscope", "position": [10.0, 10.0, 0.0]},
     )

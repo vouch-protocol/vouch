@@ -138,9 +138,10 @@ func (s *Signer) SignJSON(opts SignOptions) ([]byte, error) {
 }
 
 // VerificationMethodID returns the Ed25519 verification method this signer
-// names in its proofs (the DID's #key-1).
+// names in its proofs: did:key:<mb>#<mb> for a did:key, the DID's #key-1 for
+// any other DID.
 func (s *Signer) VerificationMethodID() string {
-	return s.did + "#key-1"
+	return SignerVerificationMethod(s.did)
 }
 
 // PublicKeyMultikey returns the signer's Ed25519 public key as a Multikey.

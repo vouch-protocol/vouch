@@ -13,7 +13,8 @@
       "help": "Enable verbose output",
       "required": false,
       "repeatable": false,
-      "takesValue": false
+      "takesValue": false,
+      "useWhen": "Use it when a command fails and the message is not enough: it turns on debug logging, so you can see which step went wrong before you ask for help."
     },
     {
       "name": "--version",
@@ -24,7 +25,8 @@
       "help": "Print the installed vouch-protocol version and exit",
       "required": false,
       "repeatable": false,
-      "takesValue": false
+      "takesValue": false,
+      "useWhen": "Use it when you report a problem or check a build machine: it prints the installed vouch-protocol version and does nothing else."
     }
   ],
   "commands": [
@@ -32,7 +34,7 @@
       "path": "init",
       "summary": "Generate a new agent identity (a did:key, or a did:web with --domain)",
       "description": "",
-      "usage": "vouch init [-h] [--domain DOMAIN] [--webvh DOMAIN] [--env] [--add-post-quantum-key] [--slh-dsa] [--did DID] [--yes]",
+      "usage": "vouch init [-h] [--domain DOMAIN] [--webvh DOMAIN] [--env] [--add-post-quantum-key] [--slh-dsa] [--did DID] [--yes] [--no-passphrase]",
       "group": false,
       "source": "python",
       "options": [
@@ -45,7 +47,8 @@
           "help": "Make a did:web identity for this domain (its DID document is then hosted at https://<domain>/.well-known/did.json). Without it the identity is a did:key, which needs nothing hosted",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when other people need to check your agent from your own website, for example agents.acme.com. You make a did:web identity, then host the DID document it names at /.well-known/did.json. Without the flag you get a did:key, which needs nothing hosted."
         },
         {
           "name": "--webvh DOMAIN",
@@ -56,7 +59,8 @@
           "help": "Make a did:webvh identity hosted on DOMAIN (yourdomain.com, yourdomain.com:8443 or yourdomain.com/a/path); `vouch did-log` writes the log to host",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when you want a did:web style identity that keeps a history of its own key changes. Run 'vouch did-log' afterwards and host the log it writes next to the identity."
         },
         {
           "name": "--env",
@@ -67,7 +71,8 @@
           "help": "Print your saved identity's DID and key as environment variables (creating and saving the identity first if there is none)",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it when a program wants the identity as environment variables: a container or a CI job that reads VOUCH_DID and VOUCH_KEY. It makes and saves an identity first if you have none. The output holds your private key, so keep it out of logs."
         },
         {
           "name": "--add-post-quantum-key",
@@ -78,7 +83,8 @@
           "help": "Add the post-quantum key to the identity already saved for --domain (or --did, or the only saved identity), and nothing else",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it when an identity you already made should also sign with a post-quantum key, for example before you serve its DID document with --post-quantum. It adds that key and changes nothing else."
         },
         {
           "name": "--slh-dsa",
@@ -89,7 +95,8 @@
           "help": "With --add-post-quantum-key: also add an SLH-DSA key (SLH-DSA-SHA2-128s, the hash-based signature of FIPS 205) in the #key-3 slot, next to the ML-DSA-44 key. Post-quantum credentials then carry a third proof, about 10 KB larger",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it with --add-post-quantum-key when you want a third, hash-based signature next to the ML-DSA-44 one. Credentials signed with post-quantum proofs then carry three proofs and are about 10 KB larger; ordinary signing is unchanged."
         },
         {
           "name": "--did DID",
@@ -100,7 +107,8 @@
           "help": "With --add-post-quantum-key: the saved identity to add the key to. With --env: the saved identity to print. Any DID method",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when you have saved more than one identity and need to say which one: to add the post-quantum key to it, or to print it with --env."
         },
         {
           "name": "--yes, -y",
@@ -109,10 +117,23 @@
             "-y"
           ],
           "positional": false,
-          "help": "Non-interactive: save the identity without prompting for a passphrase",
+          "help": "Non-interactive: ask no questions. The key is encrypted with VOUCH_KEY_PASSPHRASE when it is set, else saved without a passphrase",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it when nobody is at the keyboard: a CI job, a Dockerfile, a setup script. It asks no questions. Set VOUCH_KEY_PASSPHRASE first and the key is saved encrypted; without it the key is saved in plain text, readable only by you."
+        },
+        {
+          "name": "--no-passphrase",
+          "flags": [
+            "--no-passphrase"
+          ],
+          "positional": false,
+          "help": "Save the key without a passphrase and without asking (plain text, readable only by you). Without this flag, --yes saves the key encrypted when VOUCH_KEY_PASSPHRASE is set",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false,
+          "useWhen": "Use it on a throwaway machine, such as a test container, where a passphrase only gets in the way. The key is saved in plain text, readable only by you, even when VOUCH_KEY_PASSPHRASE is set."
         }
       ],
       "examples": [
@@ -150,7 +171,8 @@
           "help": "The saved identity to print, which must be saved (default: VOUCH_DID, or the only saved identity)",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when you have saved several identities and want to confirm that one of them is really on this machine. It must be saved here, or the command fails."
         }
       ],
       "examples": [
@@ -178,7 +200,8 @@
           "help": "The saved identity (default: VOUCH_DID, or the only saved identity)",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when you have saved several identities and need the DID document for one of them. Without it the command uses VOUCH_DID, or the only saved identity."
         },
         {
           "name": "--post-quantum",
@@ -189,7 +212,8 @@
           "help": "Also list the post-quantum key (#key-2). Verifiers then require a post-quantum proof on everything the DID signs, so use it when you sign with both proofs (for example a sidecar whose policy file sets signing.hybrid)",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it when you sign with both a classical and a post-quantum proof, for example a sidecar whose policy sets signing.hybrid. Verifiers then require both proofs on everything this DID signs, so list the key only when you really sign with it."
         },
         {
           "name": "--out FILE",
@@ -200,7 +224,8 @@
           "help": "Write to FILE instead of printing",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when you are about to upload the file: write did.json here, then put it at /.well-known/did.json on your domain. Without it the document is printed."
         }
       ],
       "examples": [
@@ -233,7 +258,8 @@
           "help": "The did:webvh identity (needed when more than one is saved)",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when you have more than one did:webvh identity saved and the command cannot tell which log you want."
         },
         {
           "name": "--out FILE",
@@ -244,7 +270,8 @@
           "help": "Write to FILE (for example did.jsonl) instead of printing",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when you are about to host the log: write did.jsonl here, then upload it next to your DID. Without it the log is printed."
         }
       ],
       "examples": [
@@ -281,7 +308,8 @@
           "help": "Parse message as JSON",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it when the action needs more than a name. Pass a whole intent, such as {\"action\": \"read\", \"target\": \"calendar\", \"resource\": \"calendar:today\"}. Anything you leave out gets a default."
         },
         {
           "name": "--key KEY",
@@ -292,7 +320,8 @@
           "help": "Where the signing key is, in the VOUCH_KEY forms: a key file path, keyring:<did>, or ephemeral[:<domain>]. The key itself is never taken on the command line (default: VOUCH_KEY, else the saved identity)",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when the key is not the one 'vouch init' saved: a key file on a build server, or one in the system keyring. Give it as a file path, keyring:<did> or ephemeral. The key itself never goes on the command line."
         },
         {
           "name": "--did DID",
@@ -303,7 +332,8 @@
           "help": "Agent DID",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when you have saved several identities and want to sign as one of them, for example the agent identity and not your personal one."
         },
         {
           "name": "--valid-for DURATION",
@@ -314,7 +344,8 @@
           "help": "How long the credential stays valid, for example 30s, 10m or 2h (default: 5m)",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when the default five minutes is wrong for the job. Ask for 30s on a single API call, or 2h for a batch that runs a while. A shorter credential is worth less to anyone who steals it."
         },
         {
           "name": "--header",
@@ -325,7 +356,8 @@
           "help": "Output with Vouch-Credential header prefix",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it when you are sending the credential in an HTTP request. It prints the line with the Vouch-Credential: prefix, ready to paste into a curl call. It cannot be used when signing a grant under --parent, which outputs a list."
         },
         {
           "name": "--parent FILE",
@@ -336,7 +368,8 @@
           "help": "Sign under a grant: a grant file, or a grant chain file (a JSON list, root first). When the intent names a delegatee, the output is the grant chain to hand them",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when your agent acts under a grant someone gave it. Point at that grant file, or at a grant chain file, and the credential carries it. When the intent names a delegatee, the output is the grant chain to hand on."
         }
       ],
       "examples": [
@@ -374,7 +407,8 @@
           "help": "The delegatee's DID",
           "required": true,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it to name who receives the grant: the DID of the sub-agent or the tool you are handing a task to."
         },
         {
           "name": "--action ACTION",
@@ -385,7 +419,8 @@
           "help": "The action, or a comma-separated list of actions",
           "required": true,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it to limit what the grant allows. Give one action, such as read, or a comma-separated list. The delegatee can do nothing outside it."
         },
         {
           "name": "--resource RESOURCE",
@@ -396,7 +431,8 @@
           "help": "The resource the grant covers, and anything under it at a / (reports covers reports/q3). It is a plain prefix, not a pattern",
           "required": true,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it to limit where the grant applies. reports covers reports and anything under reports/, such as reports/q3. It is a plain prefix, so reports does not cover reports-archive."
         },
         {
           "name": "--target TARGET",
@@ -407,7 +443,8 @@
           "help": "The target (optional for a grant)",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when the grant is for one named service, such as an API host. You can leave it off when the action and resource already say enough."
         },
         {
           "name": "--parent FILE",
@@ -418,7 +455,8 @@
           "help": "Pass on part of a grant you hold: your grant file, or your grant chain file. The output is then the grant chain to hand the delegatee",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when you hold a grant yourself and want to pass part of it on. Give your grant file or grant chain file. The output is the whole chain to hand the delegatee, and it can only be narrower than yours."
         },
         {
           "name": "--valid-for DURATION",
@@ -429,7 +467,8 @@
           "help": "How long the grant stays valid, for example 30m or 8h (default: 1h)",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it to keep a grant short. The default is one hour: ask for 30m for a quick task, or 8h for a work day. When it ends the delegatee has to ask again."
         },
         {
           "name": "--out FILE",
@@ -440,7 +479,8 @@
           "help": "Write to FILE instead of printing",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when you hand the grant over as a file, to a sub-agent's container or a teammate. Without it the grant is printed."
         },
         {
           "name": "--key KEY",
@@ -451,7 +491,8 @@
           "help": "Where the signing key is, in the VOUCH_KEY forms: a key file path, keyring:<did>, or ephemeral[:<domain>]. The key itself is never taken on the command line (default: VOUCH_KEY, else the saved identity)",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when the key is not the one 'vouch init' saved: a key file on a build server, or one in the system keyring. Give it as a file path, keyring:<did> or ephemeral. The key itself never goes on the command line."
         },
         {
           "name": "--did DID",
@@ -462,7 +503,8 @@
           "help": "Your DID",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when you have saved several identities and want the grant to come from one of them."
         }
       ],
       "examples": [
@@ -499,7 +541,8 @@
           "help": "Public key (Multikey or JWK JSON) for signature verification",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when you already have the signer's public key and want to check against that key, not the one the credential points to. For example a key you got from the signer in person."
         },
         {
           "name": "--trust DID_OR_DOMAIN",
@@ -510,7 +553,8 @@
           "help": "A trusted starting point for a delegation chain (repeatable). Without it, trust.roots of the policy is used: --policy, VOUCH_POLICY, ./vouch-policy.json, else $VOUCH_DIR/policy.json (which 'vouch trust' writes)",
           "required": false,
           "repeatable": true,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when you check a delegated credential and need to say whose grants you accept as the starting point, for example your company's own DID. Repeat it for several. Without it, the roots in your policy are used."
         },
         {
           "name": "--policy FILE",
@@ -521,7 +565,8 @@
           "help": "The policy file to read trust.roots from",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when the roots you trust live in a policy file other than the default one, for example a policy shared by your team."
         },
         {
           "name": "--did-log FILE",
@@ -532,7 +577,8 @@
           "help": "A did:webvh log file (did.jsonl) to read instead of fetching it, for example before it is hosted (repeatable). The log is still checked",
           "required": false,
           "repeatable": true,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when you check a did:webvh identity that is not hosted yet, or while offline: read the log from a file instead of fetching it. The log is still checked."
         },
         {
           "name": "--json",
@@ -543,7 +589,8 @@
           "help": "Output as JSON",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it when a script reads the answer: a CI step or a gateway. You get JSON to parse, not text to read."
         }
       ],
       "examples": [
@@ -590,7 +637,8 @@
           "help": "An audit trail (JSONL); repeatable",
           "required": false,
           "repeatable": true,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when you want an agent's story from its audit log. Give the JSONL trail and its entries join the timeline. Repeat it for several logs."
         },
         {
           "name": "--audit-head FILE",
@@ -601,7 +649,8 @@
           "help": "A signed head of an audit trail (JSON); the n-th goes with the n-th --audit-trail. Without one, audit entries are shown unverifiable: a hash chain alone does not say who wrote it",
           "required": false,
           "repeatable": true,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when you want audit entries shown as verified. A signed head says who wrote the trail; a hash chain alone does not. The n-th head goes with the n-th --audit-trail."
         },
         {
           "name": "--audit-head-key KEY",
@@ -612,7 +661,8 @@
           "help": "The public key (Multikey or JWK) the audit heads are checked with",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when you have the public key of whoever signed the audit heads, and want the heads checked against exactly that key."
         },
         {
           "name": "--audit-head-signer DID",
@@ -623,7 +673,8 @@
           "help": "A DID you trust to sign audit heads, its key given with --key; repeatable. A head the agent signed itself never counts",
           "required": false,
           "repeatable": true,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when a person or service you trust signs the heads of the audit trail. Name its DID, and give its key with --key. A head the agent signed itself never counts."
         },
         {
           "name": "--flight-recorder FILE",
@@ -634,7 +685,8 @@
           "help": "A flight recorder log; repeatable",
           "required": false,
           "repeatable": true,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when the agent kept a flight recorder log, for example a robot that records what it did. Add the file to the timeline. Repeat for several."
         },
         {
           "name": "--transparency FILE",
@@ -645,7 +697,8 @@
           "help": "Transparency log receipts ({entry, index, proof, sth} per line or in a list); repeatable",
           "required": false,
           "repeatable": true,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when you hold transparency log receipts and want each event shown with its proof that it was logged. Repeat for several files."
         },
         {
           "name": "--grants PATH",
@@ -656,7 +709,8 @@
           "help": "A grant file or a folder of them; repeatable",
           "required": false,
           "repeatable": true,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when you want to see who delegated what in the story. Point at a grant file, or a folder of them. Repeat for more."
         },
         {
           "name": "--validator-dir DIR",
@@ -667,7 +721,8 @@
           "help": "A heartbeat validator data directory; repeatable",
           "required": false,
           "repeatable": true,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when you run a heartbeat validator and want its record in the story. Point at its data directory. Repeat for several validators."
         },
         {
           "name": "--vouchers PATH",
@@ -678,7 +733,8 @@
           "help": "A session voucher file or folder; repeatable",
           "required": false,
           "repeatable": true,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when you want to see which sessions a validator vouched for. Point at a voucher file, or a folder of them. Repeat for more."
         },
         {
           "name": "--key DID=KEY",
@@ -689,7 +745,8 @@
           "help": "The public key (Multikey or JWK) of a signer that is not a did:key; repeatable. DID=mldsa44:MULTIKEY gives a signer's ML-DSA-44 key (from its DID document), so its post-quantum proofs are checked and its records without one fail",
           "required": false,
           "repeatable": true,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it to give the key of any signer you want counted: a grant from anyone other than the agent, a validator's vouchers, or a signer that is not a did:key. Give DID=KEY. DID=mldsa44:MULTIKEY adds its post-quantum key, and its records without one then fail."
         },
         {
           "name": "--log-key KEY",
@@ -700,7 +757,8 @@
           "help": "The transparency log's public key",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when you give --transparency receipts and have the log's public key. The receipts are then checked against it."
         },
         {
           "name": "--json",
@@ -711,7 +769,8 @@
           "help": "Output as JSON",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it when a tool reads the history: a report generator or an incident script. You get JSON, not text."
         }
       ],
       "examples": [
@@ -825,7 +884,8 @@
           "help": "Also print the policy as it was read, as JSON",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it when a policy behaves oddly and you want to see what was actually read. It also prints the policy as JSON, after the checks."
         }
       ],
       "examples": [
@@ -868,7 +928,8 @@
           "required": false,
           "repeatable": false,
           "takesValue": true,
-          "default": "my-service"
+          "default": "my-service",
+          "useWhen": "Use it when the policy is for one named service, for example api.acme.com. It goes into the starter rules, so you do not edit it in by hand."
         },
         {
           "name": "--force",
@@ -879,7 +940,8 @@
           "help": "Replace an existing file",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it when you want to start over. It replaces the file that is already there, so any edits you made to it are lost."
         }
       ],
       "examples": [
@@ -917,7 +979,8 @@
           "help": "Skip commit trailer hook installation",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it when you want signed commits but no extra line added to your commit messages. The commit hook that adds the trailer is then not installed."
         },
         {
           "name": "--no-badge",
@@ -928,7 +991,8 @@
           "help": "Skip README badge injection prompt",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it when you do not want your README touched. The step that offers to add a Vouch Protocol badge is skipped."
         }
       ],
       "examples": [
@@ -983,7 +1047,8 @@
           "required": false,
           "repeatable": false,
           "takesValue": true,
-          "default": 10
+          "default": 10,
+          "useWhen": "Use it to check more or fewer commits than the last ten: 100 before a release, or 1 for the commit you just made."
         },
         {
           "name": "--strict",
@@ -994,7 +1059,8 @@
           "help": "Fail if any commit verification fails",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it in CI. The command then fails when any checked commit does not verify, so a bad commit stops the build."
         }
       ],
       "examples": [
@@ -1047,7 +1113,8 @@
           "help": "Output path for signed image",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when you want the signed copy at a path you choose, such as an upload folder. Without it the copy sits next to the original with _signed in its name."
         },
         {
           "name": "-n, --name NAME",
@@ -1059,7 +1126,8 @@
           "help": "Display name for signer",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when people viewing the image should see who made it. It sets the signer's display name."
         },
         {
           "name": "-e, --email EMAIL",
@@ -1071,7 +1139,8 @@
           "help": "Email address for signer",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when viewers should be able to reach the creator. It adds an email address to the signer details."
         },
         {
           "name": "--did DID",
@@ -1082,7 +1151,8 @@
           "help": "DID for signer identity",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when you have saved several identities and want the image signed by one of them, for example the studio account and not your own."
         },
         {
           "name": "--key KEY",
@@ -1093,7 +1163,8 @@
           "help": "Where the signing key is, in the VOUCH_KEY forms: a key file path, keyring:<did>, or ephemeral[:<domain>]. The key itself is never taken on the command line (default: VOUCH_KEY, else the saved identity)",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when the key is not the one 'vouch init' saved: a key file on a build server, or one in the system keyring. Give it as a file path, keyring:<did> or ephemeral. The key itself never goes on the command line."
         },
         {
           "name": "--title TITLE",
@@ -1104,7 +1175,8 @@
           "help": "Title for the image",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it to give the image a title inside the signed record, for example the name of a campaign photo."
         },
         {
           "name": "--pro",
@@ -1115,7 +1187,8 @@
           "help": "Set the credential's type label to PRO (FREE otherwise); a plain marker",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it when you want the credential labelled PRO instead of FREE. It is only a label in the record and unlocks nothing."
         },
         {
           "name": "--c2pa",
@@ -1126,7 +1199,8 @@
           "help": "Use C2PA industry standard (requires certificates)",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it to try the industry C2PA format alongside the Vouch Protocol signature. It signs with a throwaway test certificate, so C2PA tools show the manifest but not a trusted signer. Needs the c2pa extra: pip install \"vouch-protocol[media]\"."
         },
         {
           "name": "--save-test-ca FILE",
@@ -1137,7 +1211,8 @@
           "help": "With --c2pa: write the throwaway test CA certificate to FILE, for local verification with --trust-anchors",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it with --c2pa when you try C2PA signing on your own machine. It saves the throwaway test CA certificate, which you then pass to 'vouch media verify --c2pa --trust-anchors'. Trust it for local testing only."
         }
       ],
       "examples": [
@@ -1165,7 +1240,8 @@
           "help": "address to listen on (VOUCH_MEDIA_HOST, default 127.0.0.1)",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when other machines must reach the media server, for example 0.0.0.0 inside a container. Set VOUCH_MEDIA_TOKEN first (at least 32 characters): beyond this machine the server starts only with a token. The default, 127.0.0.1, answers only this machine."
         },
         {
           "name": "--port PORT",
@@ -1176,7 +1252,8 @@
           "help": "port (VOUCH_MEDIA_PORT, default 21001)",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when 21001 is taken, or when your deployment expects a fixed port."
         },
         {
           "name": "--policy POLICY",
@@ -1187,7 +1264,8 @@
           "help": "policy file (else VOUCH_POLICY, else ./vouch-policy.json if present)",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when the server should follow a policy file kept somewhere else than ./vouch-policy.json."
         },
         {
           "name": "--trust-anchors PEM",
@@ -1198,7 +1276,8 @@
           "help": "CA certificates trusted for C2PA verification (with c2pa 0.29 and later a manifest from any CA not in it is invalid: use the C2PA trust list PEM)",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when the server verifies C2PA images. Give the CA certificates you trust, such as the C2PA trust list. With c2pa 0.29 and later, a manifest from a CA that is not in the file is invalid."
         },
         {
           "name": "--max-body-bytes MAX_BODY_BYTES",
@@ -1209,7 +1288,8 @@
           "help": "largest request body (default 33554432)",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it to change the largest upload the server accepts. Raise it for large photos, or lower it to protect a small machine. The default is 32 MiB."
         }
       ],
       "examples": [
@@ -1246,7 +1326,8 @@
           "help": "Output as JSON",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it when a script reads the result, for example an upload pipeline that rejects unsigned images."
         },
         {
           "name": "--c2pa",
@@ -1257,7 +1338,8 @@
           "help": "Verify the C2PA manifest instead of the Vouch Protocol signature",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it when the image carries a C2PA manifest, from a camera or an editing tool, and not a Vouch Protocol record."
         },
         {
           "name": "--trust-anchors FILE",
@@ -1268,7 +1350,8 @@
           "help": "With --c2pa: PEM file of CA certificates to trust, such as the test CA from 'vouch media sign --c2pa --save-test-ca' (local testing only)",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it with --c2pa to say which CAs you trust. For local testing, pass the test CA that 'vouch media sign --c2pa --save-test-ca' wrote. Do not use a test CA for real checks."
         },
         {
           "name": "--min-version {3.0,3.1,3.2}",
@@ -1284,7 +1367,8 @@
             "3.0",
             "3.1",
             "3.2"
-          ]
+          ],
+          "useWhen": "Use it when you want to refuse old records. 3.2 accepts only records that cover the whole file. Older formats verify with a warning by default."
         }
       ],
       "examples": [
@@ -1314,7 +1398,7 @@
       "path": "root init",
       "summary": "Create a root identity and write its Root of Trust credential",
       "description": "",
-      "usage": "vouch root init [-h] [--name NAME] [--scope SCOPE [SCOPE ...]] [--domain DOMAIN] [--out OUT] [--reference] [--yes]",
+      "usage": "vouch root init [-h] [--name NAME] [--scope SCOPE [SCOPE ...]] [--domain DOMAIN] [--out OUT] [--reference] [--yes] [--no-passphrase]",
       "group": false,
       "source": "python",
       "options": [
@@ -1328,7 +1412,8 @@
           "required": false,
           "repeatable": false,
           "takesValue": true,
-          "default": "Vouch Machine Identity Root"
+          "default": "Vouch Machine Identity Root",
+          "useWhen": "Use it to give the root a name people recognise, such as the name of your company or lab. It is shown wherever the root is shown."
         },
         {
           "name": "--scope SCOPE [SCOPE ...]",
@@ -1339,7 +1424,8 @@
           "help": "What the root anchors (default: ai-agent robot)",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it to say what the root vouches for, for example ai-agent, robot, or both (the default). The values are labels your verifiers read; any word is accepted."
         },
         {
           "name": "--domain DOMAIN",
@@ -1350,7 +1436,8 @@
           "help": "Create a did:web root for this domain instead of a did:key root",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when the root should be tied to your own domain, as a did:web, so people can fetch its DID document from your site. Without it the root is a did:key."
         },
         {
           "name": "--out OUT",
@@ -1361,7 +1448,8 @@
           "help": "Path to write the Root of Trust credential (default: root-of-trust.json)",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it to choose where the Root of Trust credential is written. The default is root-of-trust.json in the current folder."
         },
         {
           "name": "--reference",
@@ -1372,7 +1460,8 @@
           "help": "Print a notice that this is a self-hosted reference root for testing",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it when you set up a root for testing and want that said on screen. It prints a notice that this is a self-hosted reference root, and that verifiers must pin its DID out of band."
         },
         {
           "name": "--yes, -y",
@@ -1381,10 +1470,23 @@
             "-y"
           ],
           "positional": false,
-          "help": "Non-interactive: save the root without prompting for a passphrase",
+          "help": "Non-interactive: ask no questions. The key is encrypted with VOUCH_KEY_PASSPHRASE when it is set, else saved without a passphrase",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it when nobody is at the keyboard: a CI job or a setup script. It asks no questions. Set VOUCH_KEY_PASSPHRASE first and the key is saved encrypted; without it the key is saved in plain text, readable only by you."
+        },
+        {
+          "name": "--no-passphrase",
+          "flags": [
+            "--no-passphrase"
+          ],
+          "positional": false,
+          "help": "Save the key without a passphrase and without asking (plain text, readable only by you). Without this flag, --yes saves the key encrypted when VOUCH_KEY_PASSPHRASE is set",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false,
+          "useWhen": "Use it on a throwaway machine, such as a test container. The key is saved in plain text, readable only by you, even when VOUCH_KEY_PASSPHRASE is set."
         }
       ],
       "examples": [
@@ -1412,7 +1514,8 @@
           "help": "DID of the issuer to recognize",
           "required": true,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it to name the issuer the root now recognizes, for example the DID of the team that enrols your agents."
         },
         {
           "name": "--actions ACTIONS",
@@ -1423,7 +1526,8 @@
           "help": "Comma-separated actions to grant (default: issueAgentIdentity)",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it to limit what the issuer is recognized for. The default is issueAgentIdentity. Give a comma-separated list for more."
         },
         {
           "name": "--root-did ROOT_DID",
@@ -1434,7 +1538,8 @@
           "help": "DID of the root to sign with (default: the stored root)",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when more than one identity is saved, for example your own did:key next to the root: it names which one signs the recognition. With a single saved identity you can leave it off."
         },
         {
           "name": "--out OUT",
@@ -1445,7 +1550,8 @@
           "help": "Path to write the recognition credential (default: recognition.json)",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it to choose where the recognition credential is written. The default is recognition.json."
         }
       ],
       "examples": [
@@ -1473,7 +1579,8 @@
           "help": "DID of the agent being identified",
           "required": true,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it to name the agent you are vouching for: its DID goes into the identity credential."
         },
         {
           "name": "--attr KEY=VALUE",
@@ -1484,7 +1591,8 @@
           "help": "Identity attribute to bind (repeatable), e.g. --attr owner=Acme",
           "required": false,
           "repeatable": true,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it to bind facts to the agent, such as owner=Acme or team=payments. Repeat it for several. Verifiers see them as signed claims."
         },
         {
           "name": "--issuer-did ISSUER_DID",
@@ -1492,10 +1600,11 @@
             "--issuer-did"
           ],
           "positional": false,
-          "help": "DID of the recognized issuer to sign with (default: the stored issuer)",
+          "help": "DID of the recognized issuer to sign with (default: the only saved identity)",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when more than one identity is saved, for example your own did:key next to the issuer: it names which one signs. With a single saved identity you can leave it off."
         },
         {
           "name": "--out OUT",
@@ -1506,7 +1615,8 @@
           "help": "Path to write the identity credential (default: identity.json)",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it to choose where the identity credential is written. The default is identity.json."
         }
       ],
       "examples": [
@@ -1534,7 +1644,8 @@
           "help": "Path to the agent identity credential JSON",
           "required": true,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it to point at the agent identity credential you were given, and want checked."
         },
         {
           "name": "--recognition RECOGNITION",
@@ -1545,7 +1656,8 @@
           "help": "Path to the recognized-issuer credential JSON",
           "required": true,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it to point at the credential that shows the issuer is recognized by a root. Without the link from root to issuer, the identity cannot be traced back."
         },
         {
           "name": "--root ROOT",
@@ -1556,7 +1668,8 @@
           "help": "The root DID the verifier pins as its trust anchor",
           "required": true,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it to say which root you trust. Pin the root DID you got from its owner by another route, because the chain is only as good as that pin."
         },
         {
           "name": "--action ACTION",
@@ -1567,7 +1680,8 @@
           "help": "Optional path to an agent action credential to bind to the identity",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when you also want to check that a particular action credential was made by this identity. Give its file."
         },
         {
           "name": "--root-cred ROOT_CRED",
@@ -1578,7 +1692,8 @@
           "help": "Optional path to the Root of Trust credential to check for self-consistency",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when you have the Root of Trust credential and want it checked for consistency along with the rest."
         },
         {
           "name": "--action-required ACTION_REQUIRED",
@@ -1590,7 +1705,8 @@
           "required": false,
           "repeatable": false,
           "takesValue": true,
-          "default": "issueAgentIdentity"
+          "default": "issueAgentIdentity",
+          "useWhen": "Use it when the issuer must be recognized for something other than issueAgentIdentity, which is the default."
         }
       ],
       "examples": [
@@ -1615,7 +1731,7 @@
       "path": "agent enroll",
       "summary": "Attest an agent and write a portable identity bundle",
       "description": "Local self-host path: the operator holds the recognized issuer key, attests an agent identity, and writes a portable bundle a verifier can check against a pinned root. A hosted issuer service, where a provider signs attestations for you, is a separate path.",
-      "usage": "vouch agent enroll [-h] [--agent-did AGENT_DID] [--issuer-did ISSUER_DID] [--attr KEY=VALUE] --recognition RECOGNITION [--action ACTION] [--out OUT] [--yes]",
+      "usage": "vouch agent enroll [-h] [--agent-did AGENT_DID] [--issuer-did ISSUER_DID] [--attr KEY=VALUE] --recognition RECOGNITION [--action ACTION] [--out OUT] [--yes] [--no-passphrase]",
       "group": false,
       "source": "python",
       "options": [
@@ -1628,7 +1744,8 @@
           "help": "DID of the agent to attest (default: generate a fresh did:key agent identity)",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when the agent already has its identity and you attest that one. Without it a new did:key agent identity is made for you."
         },
         {
           "name": "--issuer-did ISSUER_DID",
@@ -1639,7 +1756,8 @@
           "help": "DID of the recognized issuer to sign with (default: the stored issuer)",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when more than one identity is saved, for example your own did:key next to the issuer: it names which one signs. With a single saved identity you can leave it off."
         },
         {
           "name": "--attr KEY=VALUE",
@@ -1650,7 +1768,8 @@
           "help": "Identity attribute to bind (repeatable), e.g. --attr owner=Acme",
           "required": false,
           "repeatable": true,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it to bind facts to the agent, such as owner=Acme or env=production. Repeat it for several."
         },
         {
           "name": "--recognition RECOGNITION",
@@ -1661,7 +1780,8 @@
           "help": "Path to the recognized-issuer credential proving the issuer is recognized by a root",
           "required": true,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it to include the credential that shows a root recognizes your issuer. It travels in the bundle, so a verifier needs nothing more."
         },
         {
           "name": "--action ACTION",
@@ -1672,7 +1792,8 @@
           "help": "Optional path to an agent action credential to include in the bundle",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when the bundle should also carry an action credential, for example the agent's first signed task. Give its file."
         },
         {
           "name": "--out OUT",
@@ -1683,7 +1804,8 @@
           "help": "Path to write the identity bundle (default: identity-bundle.json)",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it to choose where the identity bundle is written. The default is identity-bundle.json."
         },
         {
           "name": "--yes, -y",
@@ -1692,10 +1814,23 @@
             "-y"
           ],
           "positional": false,
-          "help": "Non-interactive: save a generated agent key without prompting for a passphrase",
+          "help": "Non-interactive: ask no questions. A generated agent key is encrypted with VOUCH_KEY_PASSPHRASE when it is set, else saved without a passphrase",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it when nobody is at the keyboard, for example a provisioning script. It asks no questions. Set VOUCH_KEY_PASSPHRASE first and a newly generated agent key is saved encrypted; without it the key is saved in plain text, readable only by you."
+        },
+        {
+          "name": "--no-passphrase",
+          "flags": [
+            "--no-passphrase"
+          ],
+          "positional": false,
+          "help": "Save a generated agent key without a passphrase and without asking (plain text, readable only by you). Without this flag, --yes saves it encrypted when VOUCH_KEY_PASSPHRASE is set",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false,
+          "useWhen": "Use it when a newly generated agent key should be saved without a passphrase on purpose, for example in a throwaway test, at a terminal too. The key is saved in plain text, readable only by you."
         }
       ],
       "examples": [
@@ -1723,7 +1858,8 @@
           "help": "Path to the identity bundle JSON",
           "required": true,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it to point at the identity bundle an agent handed you, such as the one 'vouch agent enroll' wrote."
         },
         {
           "name": "--policy FILE",
@@ -1734,7 +1870,8 @@
           "help": "The policy file to read trust.roots from",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when your trusted roots live in a policy file other than the default one."
         },
         {
           "name": "--root ROOT",
@@ -1745,7 +1882,8 @@
           "help": "The root DID the verifier pins (default: trust.roots of the policy)",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when you want to pin one root DID right on the command line, for a quick check. Without it the roots in your policy are used."
         },
         {
           "name": "--action-required ACTION_REQUIRED",
@@ -1757,7 +1895,8 @@
           "required": false,
           "repeatable": false,
           "takesValue": true,
-          "default": "issueAgentIdentity"
+          "default": "issueAgentIdentity",
+          "useWhen": "Use it when the issuer must be recognized for something other than issueAgentIdentity, which is the default."
         }
       ],
       "examples": [
@@ -1795,7 +1934,8 @@
           "help": "Output findings as JSON",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it when a tool reads the findings: a dashboard or a ticket-creating script. You get JSON, not text."
         },
         {
           "name": "--exit-nonzero-on {critical,high,medium,low}",
@@ -1813,7 +1953,8 @@
             "high",
             "medium",
             "low"
-          ]
+          ],
+          "useWhen": "Use it in CI to decide what breaks the build. The default fails only on critical findings. Pick high to be stricter, or low to fail on anything."
         }
       ],
       "examples": [
@@ -1865,7 +2006,8 @@
           "help": "The file's text after the edit",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when a script has the file's new text in a variable and wants to record the edit without a temporary file. For a large file, use --after-file."
         },
         {
           "name": "--after-file AFTER_FILE",
@@ -1876,7 +2018,8 @@
           "help": "Read the text after the edit from this file",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when the new text is already in a file, which is the usual case for a large edit."
         },
         {
           "name": "--before BEFORE",
@@ -1887,7 +2030,8 @@
           "help": "The file's text before the edit",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when you have the old text in a variable. Together with the new text it tells the record which lines changed."
         },
         {
           "name": "--before-file BEFORE_FILE",
@@ -1898,7 +2042,8 @@
           "help": "Read the text before the edit from this file",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when the old text is in a file, for example a copy you saved before the AI tool ran."
         },
         {
           "name": "--model MODEL",
@@ -1909,7 +2054,8 @@
           "help": "The AI model that made the edit, for the record",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it to write down which AI model made the edit, such as the name your coding assistant reports. It shows up when you ask who wrote a line."
         },
         {
           "name": "--session SESSION",
@@ -1920,7 +2066,8 @@
           "help": "The attribution session name (default: VOUCH_ATTRIBUTION_SESSION, else current)",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when you track several pieces of work apart, for example one session per branch. Without it the session is VOUCH_ATTRIBUTION_SESSION, else current."
         }
       ],
       "examples": [
@@ -1948,7 +2095,8 @@
           "help": "The attribution session name (default: VOUCH_ATTRIBUTION_SESSION, else current)",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when your editor or coding assistant should log into a named session, such as one per branch. Without it the session is VOUCH_ATTRIBUTION_SESSION, else current."
         },
         {
           "name": "--pre",
@@ -1959,7 +2107,8 @@
           "help": "The event is a PreToolUse event",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it when you wire the hook to run before a tool does. It takes a snapshot of the files first, so the edit that follows can be compared against it."
         }
       ],
       "examples": [
@@ -1988,7 +2137,8 @@
           "required": false,
           "repeatable": false,
           "takesValue": true,
-          "default": "working-tree"
+          "default": "working-tree",
+          "useWhen": "Use it when you finalize after committing, to tie the manifest to that commit. Without it the manifest describes the working tree."
         },
         {
           "name": "--out OUT",
@@ -1999,7 +2149,8 @@
           "help": "Where to write the manifest (default: the session's manifest.json)",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when the manifest should land where your build or review tool looks for it. By default it is written to the session's own folder."
         },
         {
           "name": "--session SESSION",
@@ -2010,7 +2161,8 @@
           "help": "The attribution session name (default: VOUCH_ATTRIBUTION_SESSION, else current)",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when you worked in a named session. Without it the session is VOUCH_ATTRIBUTION_SESSION, else current."
         }
       ],
       "examples": [
@@ -2047,7 +2199,8 @@
           "help": "A signed manifest to read (default: the session's manifest.json)",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when you got a signed manifest from somewhere else, such as a pull request, and want to see who wrote each line in it."
         },
         {
           "name": "--session SESSION",
@@ -2058,7 +2211,8 @@
           "help": "The attribution session name (default: VOUCH_ATTRIBUTION_SESSION, else current)",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it to read a named session's manifest. Without it the session is VOUCH_ATTRIBUTION_SESSION, else current."
         }
       ],
       "examples": [
@@ -2086,7 +2240,8 @@
           "help": "The manifest to verify (default: the session's manifest.json)",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when the manifest you want checked is a file from someone else, such as one attached to a pull request."
         },
         {
           "name": "--human-key HUMAN_KEY",
@@ -2097,7 +2252,8 @@
           "help": "Human public key JWK file",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when you have the human's public key file and want the human signature checked against exactly that key."
         },
         {
           "name": "--ai-key AI_KEY",
@@ -2108,7 +2264,8 @@
           "help": "The AI session's key: its did:key, or a public key JWK file (default: the key this machine kept for the session)",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when you got the AI session's did:key, or its public key file, from outside the manifest. That is how you check the AI part on a machine that did not make the edits."
         },
         {
           "name": "--check-files",
@@ -2119,7 +2276,8 @@
           "help": "Compare hashes to files on disk",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it when you hold the files too, for example the checkout of a pull request. It compares their hashes to the manifest, so a file changed after signing is caught."
         },
         {
           "name": "--session SESSION",
@@ -2130,7 +2288,8 @@
           "help": "The attribution session name (default: VOUCH_ATTRIBUTION_SESSION, else current)",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it to check a named session. Without it the session is VOUCH_ATTRIBUTION_SESSION, else current."
         }
       ],
       "examples": [
@@ -2167,7 +2326,8 @@
           "help": "Comma-separated capability/scope tokens to analyze instead of a file",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when you have no credential file yet and want a quick answer for a set of capabilities, such as read:email,browse:web,send:email."
         },
         {
           "name": "--json",
@@ -2178,7 +2338,8 @@
           "help": "Output the result as JSON",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it when a tool reads the result, for example a review bot that comments on a pull request."
         }
       ],
       "examples": [
@@ -2220,7 +2381,8 @@
           "help": "Output the report as JSON",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it when a script reads the report, for example a monthly check across all your domains."
         },
         {
           "name": "--badge FILE",
@@ -2231,7 +2393,8 @@
           "help": "Write an embeddable SVG badge to FILE",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when you want to show the grade on your site or README. It writes an SVG badge you can embed."
         },
         {
           "name": "--timeout TIMEOUT",
@@ -2243,7 +2406,8 @@
           "required": false,
           "repeatable": false,
           "takesValue": true,
-          "default": 5
+          "default": 5,
+          "useWhen": "Use it when the domain is slow or far away and the default five seconds is too short. Raise it to 15 or 30."
         }
       ],
       "examples": [
@@ -2277,7 +2441,8 @@
           "required": false,
           "repeatable": false,
           "takesValue": true,
-          "default": "."
+          "default": ".",
+          "useWhen": "Use it when the agent should work in a folder other than the one you are in, such as a project checkout. It gets full access there, and the fence keeps it away from the rest."
         },
         {
           "name": "--ro PATH",
@@ -2288,7 +2453,8 @@
           "help": "Extra path the agent may read",
           "required": false,
           "repeatable": true,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when the agent must read something outside the workspace, such as a shared dataset. It can read the path but not change it."
         },
         {
           "name": "--rx PATH",
@@ -2299,7 +2465,8 @@
           "help": "Extra path the agent may read and execute (an interpreter or toolchain)",
           "required": false,
           "repeatable": true,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when the agent needs a program that lives outside the workspace, such as a Python virtual environment or a toolchain. It can read and run it."
         },
         {
           "name": "--rw PATH",
@@ -2310,7 +2477,8 @@
           "help": "Extra path the agent may read and change",
           "required": false,
           "repeatable": true,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when the agent must write somewhere outside the workspace, such as an output folder. Give only the folder it needs."
         },
         {
           "name": "--protect PATH",
@@ -2321,7 +2489,8 @@
           "help": "Extra path that must stay outside the fence",
           "required": false,
           "repeatable": true,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it to keep one spot outside the fence even when the workspace would include it, for example ~/.ssh or a .env file inside the project."
         },
         {
           "name": "--drop-env NAME",
@@ -2332,7 +2501,8 @@
           "help": "Extra environment variable to remove from the agent's environment",
           "required": false,
           "repeatable": true,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it to hide a secret the agent should not see, such as AWS_SECRET_ACCESS_KEY. The variable is removed from the agent's environment. Repeat for several."
         },
         {
           "name": "--no-system-paths",
@@ -2343,7 +2513,8 @@
           "help": "Leave the system runtime folders out of the fence",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it when you want a tighter fence and list every folder the agent may touch yourself. The system runtime folders are left out, so add what it needs with --rx."
         },
         {
           "name": "--allow-unfenced",
@@ -2354,7 +2525,8 @@
           "help": "Run the command even when this machine cannot enforce the fence",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it when you must run on a machine whose kernel cannot enforce the fence, such as an old Linux. The command runs without the fence, so only use it for an agent you already trust."
         },
         {
           "name": "--allow-local-services",
@@ -2365,7 +2537,8 @@
           "help": "Let the agent reach local services over Unix sockets (session bus, SSH or GPG agent, Docker) and keep SSH_AUTH_SOCK, DBUS_SESSION_BUS_ADDRESS and GPG_AGENT_INFO; such services can act outside the fence for it",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it when the agent needs a local service such as Docker or the SSH agent. Those services can act outside the fence on the agent's behalf, so allow them only when you must."
         },
         {
           "name": "--report FILE",
@@ -2376,7 +2549,8 @@
           "help": "Write a JSON record of the fence that was applied (outside the fence)",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when you want a record of the fence that was applied, for an audit or a bug report. The record is written outside the fence, where the agent cannot change it."
         },
         {
           "name": "--plan",
@@ -2387,7 +2561,8 @@
           "help": "Print the fence that would be applied, then exit without running",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it before you run an agent for real. It prints the fence that would be applied and then exits without running anything."
         },
         {
           "name": "--grant FILE",
@@ -2398,7 +2573,8 @@
           "help": "Signed grant (or grant chain, root first) whose kernelScope the kernel enforces on the agent's whole process tree",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when a signed grant should decide what the agent may do. The kernel enforces the grant's kernelScope on the agent and everything it starts. Give a grant chain with the root grant first."
         },
         {
           "name": "--grant-issuer DID",
@@ -2409,7 +2585,8 @@
           "help": "The DID that must have issued the root grant; needed with --grant unless --grant-any-issuer is given",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it with --grant to say who must have issued the root grant, for example your company's DID. It stops anyone else's grant from being accepted."
         },
         {
           "name": "--grant-any-issuer",
@@ -2420,7 +2597,8 @@
           "help": "With --grant, accept a root grant from any issuer and a grant file the agent could change (for a grant you signed for this run alone); the report says issuerPinned: false",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it for a grant you signed yourself for this one run. It accepts a root grant from any issuer and a grant file the agent could change, and the report shows issuerPinned: false. Do not use it for grants from other people."
         },
         {
           "name": "--audit FILE",
@@ -2431,7 +2609,8 @@
           "help": "Write every kernel allow and deny decision as JSON lines (outside the fence)",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when you want to see what the kernel allowed and refused, for example to find out why an agent failed. Every decision is written as one JSON line, outside the fence."
         },
         {
           "name": "--kernel-optional",
@@ -2442,7 +2621,8 @@
           "help": "With --grant, run even when the kernel cannot enforce all of the grant (by default vouch run then refuses to start)",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it with --grant when you accept running with less than the whole grant enforced. By default 'vouch run' refuses to start when the kernel cannot enforce all of it."
         },
         {
           "name": "--grant-offline",
@@ -2453,7 +2633,8 @@
           "help": "Do not check the grant's revocation status (for a machine with no network)",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it on a machine with no network, such as an air-gapped lab. The grant's revocation status is not checked, so a revoked grant would still be accepted."
         },
         {
           "name": "--allow-privileged-agent",
@@ -2464,7 +2645,8 @@
           "help": "With --grant, run even as administrator or with capabilities; kernel rules cannot hold back such an agent",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it with --grant when the agent runs as administrator or with capabilities. Kernel rules cannot hold back such an agent, so use it only when you accept that."
         },
         {
           "name": "--grant-without-landlock",
@@ -2475,7 +2657,8 @@
           "help": "With --grant and --allow-unfenced, run even where Landlock is unavailable; without the BPF security programs nothing then keeps the agent out of the user's other processes",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it with --grant and --allow-unfenced on a kernel without Landlock. Without the BPF security programs, nothing then keeps the agent out of your other processes."
         },
         {
           "name": "--ebpf-helper CMD",
@@ -2486,7 +2669,8 @@
           "help": "Command for the vouch-ebpf helper (default: $VOUCH_EBPF_HELPER, then vouch-ebpf on PATH)",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when the vouch-ebpf helper is not on your PATH, or you want to try a build of it from another folder. It can also come from VOUCH_EBPF_HELPER."
         },
         {
           "name": "-- COMMAND ...",
@@ -2528,7 +2712,8 @@
           "help": "The policy file (default: VOUCH_POLICY, else your own policy, $VOUCH_DIR/policy.json; a vouch-policy.json in the working folder is never read).",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when the signing rules sit in a file other than your own policy, for example one per project. A vouch-policy.json in the working folder is never read, so a project cannot change what you sign by dropping a file in."
         },
         {
           "name": "--allow-caller-time",
@@ -2539,7 +2724,8 @@
           "help": "Let a tool caller's now_iso stand even when it is far from this server's clock.",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it when the tool caller supplies the time on purpose, such as a replay or a test with a fixed clock. A time far from this server's clock is then accepted, so leave it off in production."
         },
         {
           "name": "--traceback",
@@ -2550,7 +2736,8 @@
           "help": "Show the full traceback when the server cannot start.",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it when the server will not start and the short message is not enough. It prints the full traceback."
         },
         {
           "name": "--aat-chain PATH",
@@ -2561,7 +2748,8 @@
           "help": "Path to an AAT delegation chain. Rules are then sourced from the chain's leaf.",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when the signer should follow a delegation chain, so the rules come from the chain's last grant. Give the path to the chain."
         },
         {
           "name": "--aat-holder-key PATH",
@@ -2572,7 +2760,8 @@
           "help": "Path to the PEM holder key matching the AAT leaf, used to mint proof-of-possession locally.",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it with --aat-chain. It is the PEM key that matches the chain's last grant, used to prove possession when signing."
         },
         {
           "name": "--aat-root-key PATH",
@@ -2583,7 +2772,8 @@
           "help": "Path to the PEM root public key the AAT chain must start at. Without it the AAT gate denies.",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it with --aat-chain to say which root the chain must start at. Without it the check refuses everything."
         }
       ],
       "examples": [
@@ -2611,7 +2801,8 @@
           "help": "Agent DID (default VOUCH_DID). Optional when the keystore holds exactly one identity",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when the key store holds several identities and the sidecar must sign as one of them. It can also come from VOUCH_DID. With one identity you can leave it off."
         },
         {
           "name": "-host string",
@@ -2623,7 +2814,8 @@
           "required": false,
           "repeatable": false,
           "takesValue": true,
-          "default": "127.0.0.1"
+          "default": "127.0.0.1",
+          "useWhen": "Use it when other containers or machines must reach the sidecar, for example 0.0.0.0 in a pod. Set VOUCH_SIDECAR_TOKEN first: beyond this machine the sidecar starts only with a token, and callers send it. Leave the default when only programs on this machine call it."
         },
         {
           "name": "-port int",
@@ -2635,7 +2827,8 @@
           "required": false,
           "repeatable": false,
           "takesValue": true,
-          "default": "8877"
+          "default": "8877",
+          "useWhen": "Use it when the default port is taken, or when you run several sidecars on one machine."
         },
         {
           "name": "-key file",
@@ -2646,7 +2839,8 @@
           "help": "Where the signing key is, in place of the keystore (or VOUCH_KEY): a key file, keyring:<did>, kms:aws:<key>, kms:gcp:<key version>, or ephemeral[:<domain>]",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when the key is not in the key store: a key file mounted into a container, the system keyring, a cloud key in AWS or GCP (kms:aws:<key> or kms:gcp:<key version>), or ephemeral for a test run."
         },
         {
           "name": "-otel-endpoint string",
@@ -2657,7 +2851,8 @@
           "help": "OpenTelemetry collector address for traces, for example http://localhost:4318",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when you collect traces, for example from an OpenTelemetry collector at http://localhost:4318. It also reads OTEL_EXPORTER_OTLP_ENDPOINT."
         },
         {
           "name": "-verbose",
@@ -2668,7 +2863,8 @@
           "help": "Log every request and the startup details",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it when you set up or debug: it logs every request and the startup details. Switch it off again in production, since the log gets long."
         },
         {
           "name": "-s, -sensitive",
@@ -2680,7 +2876,8 @@
           "help": "Sensitive mode. Not available in this release: the sidecar does not start with it",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Leave it off. This release refuses to start with it and prints why."
         },
         {
           "name": "-policy file",
@@ -2691,7 +2888,8 @@
           "help": "The policy file (or VOUCH_POLICY, else ./vouch-policy.json; 'vouch policy init' writes one). Required. Its rules say what this sidecar signs; its signing section sets the validity window, the post-quantum proof and consent; its network section the browser origins and host names",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it to say which rules this sidecar signs under. It is required: run 'vouch policy init' to make a starter file, then point here. Edit the file to change what the sidecar signs."
         }
       ],
       "examples": [
@@ -2743,7 +2941,8 @@
           "help": "The identity `vouch init` saved for DID",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when you need the identity 'vouch init' saved as a plain key file, for example to give a sidecar in a container a key to mount."
         },
         {
           "name": "--from-keyring DID",
@@ -2754,7 +2953,8 @@
           "help": "The identity an older release saved in the operating system's keyring for DID",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when an older release saved your key in the operating system's keyring and you are moving to key files."
         },
         {
           "name": "--from-bridge-keyring",
@@ -2765,7 +2965,8 @@
           "help": "The key the old signing daemon (vouch-bridge) kept in the keyring",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it when you used the old signing daemon, vouch-bridge, and want its key as a key file."
         },
         {
           "name": "--did DID",
@@ -2776,7 +2977,8 @@
           "help": "The DID the key belongs to (needed for a bare JWK; checked otherwise)",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when you convert a bare JWK, which does not say whose it is. The DID is checked against the key in the other cases."
         },
         {
           "name": "--out PATH",
@@ -2787,7 +2989,8 @@
           "help": "Write the key file here (never overwrites)",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it to choose where the key file is written. It never overwrites a file that is already there."
         },
         {
           "name": "--to-keyring",
@@ -2798,7 +3001,8 @@
           "help": "Save the key file in the operating system's keyring under its DID, for vouch sidecar --key keyring:<did> (needs the keyring package)",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it when you want the key in the system keyring, so the sidecar can use --key keyring:<did> and no key file lies around. It needs the keyring package."
         }
       ],
       "examples": [
@@ -2826,7 +3030,8 @@
           "help": "The validator's own DID, from the keystore. Optional when the keystore holds exactly one identity",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when the key store holds several identities and the validator must run as one of them. With one identity you can leave it off."
         },
         {
           "name": "--key KEY",
@@ -2837,7 +3042,8 @@
           "help": "Path to the validator's key file, in place of the keystore",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when the validator's key is a file, for example one mounted into a container, and not in the key store."
         },
         {
           "name": "--dev",
@@ -2848,7 +3054,8 @@
           "help": "Use a random validator key for this run only. Needs --did, for example --dev --did did:web:localhost",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it for a quick local try-out. It uses a random key that is gone when the run ends, so vouchers it made cannot be checked later. It needs --did, for example --dev --did did:web:localhost."
         },
         {
           "name": "--create-identity",
@@ -2859,7 +3066,8 @@
           "help": "When the keystore is empty, make a did:key identity there and keep it. Locked with VOUCH_KEY_PASSPHRASE when that is set",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it on a fresh machine where the key store is empty, such as a new server. It makes a did:key identity and keeps it, locked with VOUCH_KEY_PASSPHRASE when that is set."
         },
         {
           "name": "--policy FILE",
@@ -2870,7 +3078,8 @@
           "help": "The policy file (default: VOUCH_POLICY, else ./vouch-policy.json). Its heartbeat.validator section says which agents are accepted, how often they beat, how long vouchers last and whether heartbeats must name this validator; network.allowedHosts says which Host names it answers to",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it to say which agents the validator accepts, how often they must beat and how long vouchers last. It reads the heartbeat.validator section and network.allowedHosts."
         },
         {
           "name": "--host HOST",
@@ -2882,7 +3091,8 @@
           "required": false,
           "repeatable": false,
           "takesValue": true,
-          "default": "127.0.0.1"
+          "default": "127.0.0.1",
+          "useWhen": "Use it when agents on other machines must reach the validator: set 0.0.0.0. It speaks plain HTTP, so put a TLS proxy in front of it for any network use."
         },
         {
           "name": "--port PORT",
@@ -2894,7 +3104,8 @@
           "required": false,
           "repeatable": false,
           "takesValue": true,
-          "default": 8088
+          "default": 8088,
+          "useWhen": "Use it when the default port is taken, or when you run several validators on one machine."
         },
         {
           "name": "--trusted-authority TRUSTED_AUTHORITIES",
@@ -2905,7 +3116,8 @@
           "help": "An authority whose AuthorityState this validator takes, as DID=KEY (a Multikey), or a did:key DID alone (repeat for several). A state counts only when it verifies under the key of the DID it names as its issuer; its digest, epoch, status and issuer then go into the voucher. Give every quorum member the same list",
           "required": false,
           "repeatable": true,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when an authority publishes the state of your agents and the validator should follow it. Give DID=KEY, or a did:key DID alone. Repeat for several, and give every member of a quorum the same list."
         },
         {
           "name": "--max-authority-state-seconds MAX_AUTHORITY_STATE_SECONDS",
@@ -2917,7 +3129,8 @@
           "required": false,
           "repeatable": false,
           "takesValue": true,
-          "default": 3600
+          "default": 3600,
+          "useWhen": "Use it to cap how long an authority state can be valid. Lower it when you want stale states refused sooner."
         },
         {
           "name": "--session-lineage {off,report,enforce}",
@@ -2934,7 +3147,8 @@
             "off",
             "report",
             "enforce"
-          ]
+          ],
+          "useWhen": "Use it to catch a copied agent. With report, problems are recorded and reported. With enforce, a session that does not follow the agent's last one is refused. Start with report, and move to enforce once the output is quiet."
         },
         {
           "name": "--lapse-requires-reset",
@@ -2945,7 +3159,8 @@
           "help": "Refuse a new session that follows a lapsed one until POST /reset clears the lapsed session (off by default: a lapse is no sign of a copy)",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it when a lapsed session should stay closed until you decide otherwise: a new session that follows it is refused until POST /reset clears it. It is off by default, because a lapse is no sign of a copy."
         },
         {
           "name": "--data-dir DATA_DIR",
@@ -2956,7 +3171,8 @@
           "help": "Folder where revocations made with POST /revoke, session lineage (chain heads and freezes) and authority records are kept, so a restart keeps them (default: ~/.vouch/validator). Each validator needs its own, and replicas do not share revocations: a folder another running validator holds, one other users can change, or one this user cannot write to is refused. Keep it on a local disk (or set VOUCH_VALIDATOR_DATA_DIR)",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when the default ~/.vouch/validator is wrong for your machine, for example a mounted volume that survives restarts. Give each validator its own folder on a local disk: replicas do not share revocations."
         }
       ],
       "examples": [
@@ -2989,7 +3205,8 @@
           "help": "Issuer domain to preset, skips that prompt",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it when you already know your domain, such as agents.acme.com. The wizard skips that question."
         },
         {
           "name": "--tier TIER",
@@ -3000,7 +3217,8 @@
           "help": "Sidecar tier to preset",
           "required": false,
           "repeatable": false,
-          "takesValue": true
+          "takesValue": true,
+          "useWhen": "Use it to answer the sidecar tier question ahead of time, so a scripted run does not stop to ask."
         },
         {
           "name": "--lang {python,typescript,go}",
@@ -3016,7 +3234,8 @@
             "python",
             "typescript",
             "go"
-          ]
+          ],
+          "useWhen": "Use it to pick the language of the generated tool wiring and verifier in advance, to match your project."
         },
         {
           "name": "--out-dir OUT_DIR",
@@ -3028,7 +3247,8 @@
           "required": false,
           "repeatable": false,
           "takesValue": true,
-          "default": "."
+          "default": ".",
+          "useWhen": "Use it when the generated files should go to a folder such as your project's config directory. By default they are written to the current folder."
         },
         {
           "name": "--resume",
@@ -3039,7 +3259,8 @@
           "help": "Resume a previously interrupted run",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it after an interruption, such as a closed terminal. It picks up where you stopped, with your earlier answers."
         },
         {
           "name": "--reset",
@@ -3050,7 +3271,8 @@
           "help": "Discard saved state and start over",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it when you want to start again from the first question. It throws away the saved state of the earlier run."
         },
         {
           "name": "--non-interactive",
@@ -3061,7 +3283,8 @@
           "help": "Do not prompt, use presets and defaults only",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it in a script. The wizard asks nothing and takes your presets and the defaults for the rest."
         },
         {
           "name": "--quick",
@@ -3072,7 +3295,8 @@
           "help": "Zero-question setup: accept every recommended default and generate a working config in one command",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it to see a working setup in one command. It asks nothing and always starts fresh. If you give no --domain, it uses the placeholder agent.example, which you replace later."
         },
         {
           "name": "--dry-run",
@@ -3083,7 +3307,8 @@
           "help": "Show what would be written without creating files",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it to see what the wizard would do before it writes anything. Nothing is written to disk."
         },
         {
           "name": "--post-quantum",
@@ -3094,7 +3319,8 @@
           "help": "Sign with both proofs: did.json lists the post-quantum key (#key-2) and vouch-policy.json sets signing.hybrid",
           "required": false,
           "repeatable": false,
-          "takesValue": false
+          "takesValue": false,
+          "useWhen": "Use it when you want to sign with both proofs from the start. did.json lists the post-quantum key and vouch-policy.json sets signing.hybrid."
         }
       ],
       "examples": [

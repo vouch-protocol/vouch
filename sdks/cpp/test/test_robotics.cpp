@@ -475,6 +475,32 @@ static void edge_and_binding_checks() {
     }
   }
   check(ran == 2 && agreed == ran, "black-box heads verify at the given moment");
+
+  // Ownership chains: the robot's custody head confirms the current owner, and
+  // without one only an explicit history-only check passes (no current owner).
+  ran = 0;
+  agreed = 0;
+  for (const std::string& c : array_elements(field(binding, "cases"))) {
+    if (top_field(c, "kind") != "\"ownership_chain\"") continue;
+    std::string params = "{\"transfers\":" + top_field(c, "transfers") +
+                         ",\"publicKeys\":" + top_field(c, "keys") +
+                         ",\"robotDid\":" + top_field(c, "robotDid") +
+                         ",\"originOwner\":" + top_field(c, "originOwner") +
+                         ",\"custodyHead\":" + top_field(c, "custodyHead") +
+                         ",\"historyOnly\":" + top_field(c, "historyOnly") +
+                         ",\"now\":" + top_field(c, "now") + "}";
+    std::string got = r::verify_custody_chain(params);
+    std::string expect = top_field(c, "expect");
+    ran++;
+    if (top_field(got, "ok") == top_field(expect, "ok") &&
+        top_field(got, "currentOwner") == top_field(expect, "currentOwner") &&
+        top_field(got, "lastOwner") == top_field(expect, "lastOwner")) {
+      agreed++;
+    } else {
+      std::printf("  ownership mismatch: %s -> %s\n", top_field(c, "name").c_str(), got.c_str());
+    }
+  }
+  check(ran >= 3 && agreed == ran, "ownership chains need the robot's custody head");
 }
 
 // ---- segment vector --------------------------------------------------------
@@ -839,6 +865,31 @@ int main() {
         vouch::robotics::verify_wear_attestation(latest, robot_pub, "did:web:robot.example.com");
     check(subject != "null" && subject.find("\"wearLevel\"") != std::string::npos,
           "wear attestation verified (subject non-null)");
+
+    // The whole history verifies at the vector's moment (the newest reading must
+    // be fresh), and is refused once that reading is old or the start is cut.
+    std::string now = field(v, "wear_now");
+    std::string req = "{\"params\":{\"attestations\":" + chain +
+                      ",\"robotDid\":\"did:web:robot.example.com\"},\"publicKey\":\"" + robot_pub +
+                      "\",\"now\":" + now + "}";
+    std::string whole = vouch::robotics::call("verify_wear_chain", req);
+    check(top_field(whole, "ok") == "true", "wear chain verified at wear_now");
+    std::string stale = "{\"params\":{\"attestations\":" + chain +
+                        ",\"robotDid\":\"did:web:robot.example.com\"},\"publicKey\":\"" + robot_pub +
+                        "\",\"now\":\"2026-03-01T00:00:00Z\"}";
+    check(top_field(vouch::robotics::call("verify_wear_chain", stale), "ok") == "false",
+          "a stale wear chain is refused");
+    std::vector<std::string> links = array_elements(chain);
+    if (links.size() > 1) {
+      std::string cut = "[";
+      for (size_t i = 1; i < links.size(); i++) cut += (i > 1 ? "," : "") + links[i];
+      cut += "]";
+      std::string cut_req = "{\"params\":{\"attestations\":" + cut +
+                            ",\"robotDid\":\"did:web:robot.example.com\"},\"publicKey\":\"" + robot_pub +
+                            "\",\"now\":" + now + "}";
+      check(top_field(vouch::robotics::call("verify_wear_chain", cut_req), "ok") == "false",
+            "a wear chain cut at the start is refused");
+    }
   }
 
   // attenuate_for_wear: narrowing the input scope for the wear level reproduces

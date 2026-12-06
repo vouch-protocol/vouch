@@ -59,8 +59,12 @@ def identity(domain):
 
 
 def leaf_key(record):
-    """The record's signed form (canonical JSON with its proof) in multibase: how evidence is filed."""
-    digest = hashlib.sha256(canonicalize(record)).digest()
+    """The record's signed form (canonical JSON with its proof, a proof
+    @context equal to the document's left out) in multibase: how evidence is
+    filed."""
+    from vouch.profiles.pacing import ordering
+
+    digest = hashlib.sha256(canonicalize(ordering.signed_form(record))).digest()
     return "u" + base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
 
 

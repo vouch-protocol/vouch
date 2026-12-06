@@ -391,11 +391,26 @@ export function regionAttenuates(parent: Obj, child: Obj): boolean {
   return dcall<boolean>('region_attenuates', { parent, child });
 }
 
-/** Build and sign a geoscoped_grant credential (laid out and checked by the core). */
+/**
+ * Build and sign a geoscoped_grant credential (laid out and checked by the core).
+ * Authority tied to a place also ends in time, so `validSeconds` (a positive
+ * whole number, counted from `validFrom`, default now) is required.
+ */
 export async function buildGeoscopedGrant(
   signer: Signer,
-  opts: { holderDid: string; grantId: string; region: Obj; physicalScope?: Obj; parentGrantId?: string }
+  opts: {
+    holderDid: string;
+    grantId: string;
+    region: Obj;
+    validSeconds: number;
+    physicalScope?: Obj;
+    parentGrantId?: string;
+    validFrom?: Date;
+  }
 ): Promise<Obj> {
+  if (!Number.isInteger(opts.validSeconds) || opts.validSeconds <= 0) {
+    throw new RoboticsError('validSeconds must be a positive whole number of seconds');
+  }
   return dbuild('build_geoscoped_grant', signer, {
     issuerDid: signer.getDid(),
     holderDid: opts.holderDid,
@@ -403,10 +418,12 @@ export async function buildGeoscopedGrant(
     region: opts.region,
     physicalScope: opts.physicalScope,
     parentGrantId: opts.parentGrantId,
+    validSeconds: opts.validSeconds,
+    created: opts.validFrom ? isoSeconds(opts.validFrom) : undefined,
   });
 }
 
-/** Verify an ephemeris-scoped grant (and, with `parentRegion`, that its region narrows it). The rules run in the core. */
+/** Verify an ephemeris-scoped grant (a grant with no validUntil is refused; and, with `parentRegion`, that its region narrows it). The rules run in the core. */
 export function verifyGeoscopedGrant(credential: Obj, keys: Keys, parentRegion?: Obj, now?: Date | string): Obj | undefined {
   return dverify('geoscoped_grant', credential, keys, { parentRegion }, now);
 }

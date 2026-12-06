@@ -1388,9 +1388,11 @@ pub fn verify_ownership_transfer(
     )?))
 }
 /// Verify a chain of custody. `params_json` is `{transfers: [...], publicKeys:
-/// {did: keyB64url, ...}, robotDid, originOwner?, now?}` where each `publicKeys`
-/// value is the owner's Ed25519 public key as a base64url-no-pad string.
-/// Returns `{ok, currentOwner}`.
+/// {did: keyB64url, ...}, robotDid, originOwner?, custodyHead?, historyOnly?,
+/// maxAgeSeconds?, challenge?, now?}` where each `publicKeys` value is an
+/// Ed25519 public key as a base64url-no-pad string (the owners', and the
+/// robot's unless it is a did:key). Returns `{ok, currentOwner, lastOwner}`:
+/// `currentOwner` is set only when the robot's `custodyHead` confirmed it.
 pub fn verify_custody_chain(params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
     let transfers: Vec<Value> = garr(&p, "transfers")?;
@@ -1398,9 +1400,51 @@ pub fn verify_custody_chain(params_json: &str, host_now: &str) -> Result<String>
     let origin = gos(&p, "originOwner")?;
     let robot = gs(&p, "robotDid")?;
     let now = now_or(&p, host_now)?;
-    let (ok, current) =
-        r::verify_custody_chain(&transfers, &keys, &robot, origin.as_deref(), &now)?;
-    Ok(json!({"ok": ok, "currentOwner": current}).to_string())
+    let head = present(&p, "custodyHead");
+    let challenge = gos(&p, "challenge")?;
+    let history_only = match p.get("historyOnly") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(b)) => *b,
+        Some(_) => return Err(wrong_type("historyOnly", "true or false")),
+    };
+    let max_age =
+        match p.get("maxAgeSeconds") {
+            None | Some(Value::Null) => None,
+            Some(v) => Some(v.as_i64().filter(|n| *n > 0).ok_or_else(|| {
+                wrong_type("maxAgeSeconds", "a positive whole number of seconds")
+            })?),
+        };
+    let check = r::CustodyCheck {
+        head,
+        history_only,
+        max_age_seconds: max_age,
+        challenge: challenge.as_deref(),
+    };
+    let res = r::verify_custody_chain(&transfers, &keys, &robot, origin.as_deref(), &now, &check)?;
+    Ok(json!({
+        "ok": res.ok,
+        "currentOwner": res.current_owner,
+        "lastOwner": res.last_owner,
+    })
+    .to_string())
+}
+
+/// Build a robot's custody head. `params_json` is `{robotDid, owner,
+/// headTransferId?, attestedAt?, challenge?}`; `attestedAt` defaults to now.
+pub fn build_custody_head(robot_seed: &[u8], params_json: &str, host_now: &str) -> Result<String> {
+    let p = parse(params_json)?;
+    let attested = match gos(&p, "attestedAt")? {
+        Some(t) => t,
+        None => host_now.to_string(),
+    };
+    let params = r::BuildCustodyHead {
+        robot_did: gs(&p, "robotDid")?,
+        owner: gs(&p, "owner")?,
+        head_transfer_id: gos(&p, "headTransferId")?,
+        attested_at: attested,
+        challenge: gos(&p, "challenge")?,
+    };
+    Ok(r::build_custody_head(robot_seed, &params)?.to_string())
 }
 pub fn build_key_rotation(old_key_seed: &[u8], params_json: &str) -> Result<String> {
     let p = parse(params_json)?;
@@ -2015,6 +2059,7 @@ pub fn build_wear_attestation(robot_seed: &[u8], params_json: &str) -> Result<St
         attested_at: gos(&p, "attestedAt")?,
         valid_from: gs(&p, "validFrom")?,
         valid_until: gos(&p, "validUntil")?,
+        challenge: gos(&p, "challenge")?,
     };
     Ok(r::build_wear_attestation(robot_seed, &params)?.to_string())
 }
@@ -2035,7 +2080,7 @@ pub fn verify_wear_attestation(
 }
 
 /// Verify an ordered wear history. `params_json` is `{attestations: [...],
-/// robotDid?, now?}` (the key is trusted for `robotDid`; without it, only for a
+/// robotDid?, maxAgeSeconds?, fromProof?, challenge?, now?}` (the key is trusted for `robotDid`; without it, only for a
 /// did:key robot).
 /// Returns `{ok, latest}` where `latest`, when `ok`, is the latest
 /// credentialSubject.
@@ -2044,8 +2089,26 @@ pub fn verify_wear_chain(params_json: &str, public_key: &[u8], host_now: &str) -
     let attestations: Vec<Value> = garr(&p, "attestations")?;
     let robot = gos(&p, "robotDid")?;
     let now = now_or(&p, host_now)?;
-    let latest =
-        r::verify_wear_chain(&attestations, keys_self(public_key, robot.as_deref()), &now)?;
+    let from_proof = gos(&p, "fromProof")?;
+    let challenge = gos(&p, "challenge")?;
+    let max_age =
+        match p.get("maxAgeSeconds") {
+            None | Some(Value::Null) => None,
+            Some(v) => Some(v.as_i64().filter(|n| *n > 0).ok_or_else(|| {
+                wrong_type("maxAgeSeconds", "a positive whole number of seconds")
+            })?),
+        };
+    let check = r::WearChainCheck {
+        max_age_seconds: max_age,
+        from_proof: from_proof.as_deref(),
+        challenge: challenge.as_deref(),
+    };
+    let latest = r::verify_wear_chain(
+        &attestations,
+        keys_self(public_key, robot.as_deref()),
+        &now,
+        &check,
+    )?;
     Ok(json!({"ok": latest.is_some(), "latest": latest}).to_string())
 }
 
@@ -3266,9 +3329,24 @@ pub fn region_attenuates(params_json: &str, _host_now: &str) -> Result<String> {
     )?))
 }
 
-/// `{issuerDid, holderDid, grantId, region, physicalScope?, parentGrantId?, created?}`.
+/// `{issuerDid, holderDid, grantId, region, physicalScope?, parentGrantId?,
+/// created?, validSeconds}`. `validSeconds` is required: the grant ends that
+/// many seconds after `created`.
 pub fn build_geoscoped_grant(seed: &[u8], params_json: &str, host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
+    let created = created_or(&p, host_now)?;
+    let seconds = p
+        .get("validSeconds")
+        .and_then(|v| v.as_i64())
+        .filter(|n| *n > 0)
+        .ok_or_else(|| wrong_type("validSeconds", "a positive whole number of seconds"))?;
+    let start = crate::time::iso_to_epoch_seconds(&created)
+        .map_err(|_| wrong_type("created", "an RFC 3339 time"))?;
+    let until = crate::time::epoch_seconds_to_iso(
+        start
+            .checked_add(seconds)
+            .ok_or_else(|| wrong_type("validSeconds", "a number of seconds that fits"))?,
+    );
     Ok(dtn::build_geoscoped_grant(
         seed,
         &rs(&p, "issuerDid")?,
@@ -3277,7 +3355,8 @@ pub fn build_geoscoped_grant(seed: &[u8], params_json: &str, host_now: &str) -> 
         &rval(&p, "region")?,
         present(&p, "physicalScope"),
         gos(&p, "parentGrantId")?.as_deref(),
-        &created_or(&p, host_now)?,
+        &created,
+        &until,
     )?
     .to_string())
 }

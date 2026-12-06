@@ -33,9 +33,9 @@
               "type": "DataIntegrityProof",
               "cryptosuite": "eddsa-jcs-2022",
               "created": "2026-12-03T06:00:00Z",
-              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
               "proofPurpose": "assertionMethod",
-              "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
             }
           },
           {
@@ -59,9 +59,9 @@
               "type": "DataIntegrityProof",
               "cryptosuite": "eddsa-jcs-2022",
               "created": "2026-12-03T06:00:00Z",
-              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
               "proofPurpose": "assertionMethod",
-              "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+              "proofValue": "z4djEoPfe3CN4jvvVkdJH8CbKHe5LixdLPwWJ5ivQZeKJuhJZGZV2RtUA2yikzwTf3AQEwJ2YM2eeeENRxrtZ6ZPW"
             }
           }
         ]
@@ -94,9 +94,9 @@
               "type": "DataIntegrityProof",
               "cryptosuite": "eddsa-jcs-2022",
               "created": "2026-12-03T06:00:00Z",
-              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
               "proofPurpose": "assertionMethod",
-              "proofValue": "z4xNS4xm4oKgHkNQeyQWwWL1XXvGUYke3gkHCPvrADu7qTthHh3bWhJSuUGEtKmnbxXVx6hVQGBmeuHcmg3MYSzjm"
+              "proofValue": "z4rrjQxKBsxsMbuuzrmeKopsF7UiVv19P1wtZeHAu7XdTbYHTSFmfTg4jDUnsTmq9mjXBCtQTW8p8ZvFGNc53eoSw"
             }
           },
           {
@@ -118,9 +118,9 @@
               "type": "DataIntegrityProof",
               "cryptosuite": "eddsa-jcs-2022",
               "created": "2026-12-03T06:00:00Z",
-              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
               "proofPurpose": "assertionMethod",
-              "proofValue": "z3PdbcQjwo3APUAsbvYTJKv3pZPBv22skH2aee8hpkuooFkov9cntmNfpAJiFjX9q9ncYi9Zaqco3eu4f5xo69uan"
+              "proofValue": "z5HBZacbf41kqHiA5mZwzngmM15wy52Vn9APCnRhiVHPRgsTyWyYWQcVqDiR2KsCgUpRWva1BHHavDNZ9EKZEozY"
             }
           }
         ]
@@ -155,9 +155,9 @@
               "type": "DataIntegrityProof",
               "cryptosuite": "eddsa-jcs-2022",
               "created": "2026-12-03T06:00:00Z",
-              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
               "proofPurpose": "assertionMethod",
-              "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
             }
           },
           {
@@ -181,9 +181,9 @@
               "type": "DataIntegrityProof",
               "cryptosuite": "eddsa-jcs-2022",
               "created": "2026-12-03T06:00:59Z",
-              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
               "proofPurpose": "assertionMethod",
-              "proofValue": "z58nTLJcMdTmdfZCnXTpWit48438NuLxwNdbEgFyH5MVNDUX2KCXWGSd2HJ4yBFmapN3og7gNRtpzC97idi1PvwGZ"
+              "proofValue": "z25k3aqAmzJUucXPdvLVuKsJgD2iEsp1gXqaXmWcy3B5nmH7XRcmnGmq8PKVzoDFL4z1xHaNDPAnmPGcQWjvxPCx3"
             }
           }
         ]
@@ -218,9 +218,9 @@
               "type": "DataIntegrityProof",
               "cryptosuite": "eddsa-jcs-2022",
               "created": "2026-12-03T06:00:00Z",
-              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
               "proofPurpose": "assertionMethod",
-              "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
             }
           },
           {
@@ -245,9 +245,9 @@
               "type": "DataIntegrityProof",
               "cryptosuite": "eddsa-jcs-2022",
               "created": "2026-12-03T06:00:00Z",
-              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
               "proofPurpose": "assertionMethod",
-              "proofValue": "z5eKVa1oK9egFBKtr9q7mEHRThWtcKpAuH92dDGzfq6V4X8hTpkQ1ASibNbDYbinhB8Tt4fLbkfMdQWTqqdc36rBX"
+              "proofValue": "z3dBmjAzt5xuNq8P3Kmh1uyD9hMWgp2wHY8AKApLZZ5C3pBm84fwodRKd58TqqpFjYGMtZDCX9whURcaHuwnXvFZC"
             }
           }
         ]
@@ -282,9 +282,9 @@
               "type": "DataIntegrityProof",
               "cryptosuite": "eddsa-jcs-2022",
               "created": "2026-12-03T06:00:00Z",
-              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
               "proofPurpose": "assertionMethod",
-              "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
             }
           },
           {
@@ -308,9 +308,9 @@
               "type": "DataIntegrityProof",
               "cryptosuite": "eddsa-jcs-2022",
               "created": "2026-12-03T06:00:05Z",
-              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
               "proofPurpose": "assertionMethod",
-              "proofValue": "z541kai1TDyD49w5avMEG6oAi5wXYEp9LszKijvxu9ASDzAeDzFjc7V5JrEt6TfLxzJJL5ojWvSrnDxte1qRpVoAy"
+              "proofValue": "z3uhrqm1X1QeGqo4y1QcynPppB14hCaujSsjdCcggm1LYsf1dhvE4o94pAwSM9t9ctsfZx39hx1rybgLd2YUByQQF"
             }
           }
         ]
@@ -345,9 +345,9 @@
               "type": "DataIntegrityProof",
               "cryptosuite": "eddsa-jcs-2022",
               "created": "2026-12-03T06:00:00Z",
-              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
               "proofPurpose": "assertionMethod",
-              "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
             }
           },
           {
@@ -371,9 +371,9 @@
               "type": "DataIntegrityProof",
               "cryptosuite": "eddsa-jcs-2022",
               "created": "2026-12-03T06:00:00Z",
-              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
               "proofPurpose": "assertionMethod",
-              "proofValue": "z5VqufmmEaPCSzdLxSbMUkaFKM1Bu9fMfG7WxsoGfRdbDUswJruHeh5heWXfiKWhWtaAKx3JC86NSHQvZozMjVtEr"
+              "proofValue": "z2g16D5yyF7ZMQckUged4x7GAjwChsKLxXg6sRdT27QddMw7rT7N7WyVK4zfUUq5uFrtnFAm7ytoWe45RhFdSQaAo"
             }
           }
         ]
@@ -408,9 +408,9 @@
               "type": "DataIntegrityProof",
               "cryptosuite": "eddsa-jcs-2022",
               "created": "2026-12-03T06:00:00Z",
-              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
               "proofPurpose": "assertionMethod",
-              "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
             }
           },
           {
@@ -434,9 +434,9 @@
               "type": "DataIntegrityProof",
               "cryptosuite": "eddsa-jcs-2022",
               "created": "2026-12-03T06:00:00Z",
-              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
               "proofPurpose": "assertionMethod",
-              "proofValue": "z2WPrBtyCf7KukUFRahG5XaRY7qxcbVKYeHMLLQy3CSczfxbmy4zz4vzPzvxH87m1EFgt8qNRcdbHeYtsBAz6Zih5"
+              "proofValue": "z2XgweyVmSFYeWMdZch4i6XxYmP9pkjSWbZkq3sQpcs1Q3rHTjrGZzunhNprskgCcBiyu89vdrC4RNte1FTLaNUGV"
             }
           }
         ]
@@ -471,9 +471,9 @@
               "type": "DataIntegrityProof",
               "cryptosuite": "eddsa-jcs-2022",
               "created": "2026-12-03T06:00:00Z",
-              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
               "proofPurpose": "assertionMethod",
-              "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
             }
           },
           {
@@ -494,9 +494,9 @@
               "type": "DataIntegrityProof",
               "cryptosuite": "eddsa-jcs-2022",
               "created": "2026-12-03T06:00:00Z",
-              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
               "proofPurpose": "assertionMethod",
-              "proofValue": "z2NSqCkYcLdM34vNJAU9Vfe2wNRj6iRnrFsmoxJTycUMf3pSNc4sz8LNNqvp2dj3WLCmjpwMFmw7riE9kK7UXRRCm"
+              "proofValue": "z52cn4a9XVdYFxPDwCajA1V8PuRZEiRV3qh3pHN9gpr8wDZ2Wr7R8E9ocbunLrGUSuh7c84QAMCd5FyPqcKpGbwyX"
             }
           }
         ]
@@ -531,9 +531,9 @@
               "type": "DataIntegrityProof",
               "cryptosuite": "eddsa-jcs-2022",
               "created": "2026-12-03T06:00:00Z",
-              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+              "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
               "proofPurpose": "assertionMethod",
-              "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+              "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
             }
           },
           {
@@ -557,9 +557,9 @@
               "type": "DataIntegrityProof",
               "cryptosuite": "eddsa-jcs-2022",
               "created": "2026-12-03T06:00:00Z",
-              "verificationMethod": "did:key:z6MksFqxoSPy4qGetNEgGCxXhN7ThKqAqQXEKU3Eq8NGWmxd#key-1",
+              "verificationMethod": "did:key:z6MksFqxoSPy4qGetNEgGCxXhN7ThKqAqQXEKU3Eq8NGWmxd#z6MksFqxoSPy4qGetNEgGCxXhN7ThKqAqQXEKU3Eq8NGWmxd",
               "proofPurpose": "assertionMethod",
-              "proofValue": "zJCrVDvh1VGcaHdVsDgDYzBSFuwZeU9R81TERNeQW6UL7v4gdVezYa9GbpBZDe2UunbN5iocKKKhy2P6nEkYMGQA"
+              "proofValue": "z4yV68UPCpbcLw8iVwJWDZvyeqx6k9B4cCnT7SmrbvJwGALEwBJda4AD9dSM98jGWja3fNPaDfgtGp2fbwNkj39g1"
             }
           }
         ]
@@ -598,9 +598,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -624,9 +624,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+                "proofValue": "z4djEoPfe3CN4jvvVkdJH8CbKHe5LixdLPwWJ5ivQZeKJuhJZGZV2RtUA2yikzwTf3AQEwJ2YM2eeeENRxrtZ6ZPW"
               }
             }
           ]
@@ -656,9 +656,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -682,9 +682,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+                "proofValue": "z4djEoPfe3CN4jvvVkdJH8CbKHe5LixdLPwWJ5ivQZeKJuhJZGZV2RtUA2yikzwTf3AQEwJ2YM2eeeENRxrtZ6ZPW"
               }
             }
           ]
@@ -714,9 +714,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -740,9 +740,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+                "proofValue": "z4djEoPfe3CN4jvvVkdJH8CbKHe5LixdLPwWJ5ivQZeKJuhJZGZV2RtUA2yikzwTf3AQEwJ2YM2eeeENRxrtZ6ZPW"
               }
             }
           ]
@@ -772,9 +772,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -798,9 +798,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+                "proofValue": "z4djEoPfe3CN4jvvVkdJH8CbKHe5LixdLPwWJ5ivQZeKJuhJZGZV2RtUA2yikzwTf3AQEwJ2YM2eeeENRxrtZ6ZPW"
               }
             }
           ]
@@ -830,9 +830,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -856,9 +856,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+                "proofValue": "z4djEoPfe3CN4jvvVkdJH8CbKHe5LixdLPwWJ5ivQZeKJuhJZGZV2RtUA2yikzwTf3AQEwJ2YM2eeeENRxrtZ6ZPW"
               }
             }
           ]
@@ -888,9 +888,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -914,9 +914,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+                "proofValue": "z4djEoPfe3CN4jvvVkdJH8CbKHe5LixdLPwWJ5ivQZeKJuhJZGZV2RtUA2yikzwTf3AQEwJ2YM2eeeENRxrtZ6ZPW"
               }
             }
           ]
@@ -946,9 +946,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -972,9 +972,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+                "proofValue": "z4djEoPfe3CN4jvvVkdJH8CbKHe5LixdLPwWJ5ivQZeKJuhJZGZV2RtUA2yikzwTf3AQEwJ2YM2eeeENRxrtZ6ZPW"
               }
             }
           ]
@@ -1004,9 +1004,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -1030,9 +1030,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+                "proofValue": "z4djEoPfe3CN4jvvVkdJH8CbKHe5LixdLPwWJ5ivQZeKJuhJZGZV2RtUA2yikzwTf3AQEwJ2YM2eeeENRxrtZ6ZPW"
               }
             }
           ]
@@ -1062,9 +1062,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -1088,9 +1088,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+                "proofValue": "z4djEoPfe3CN4jvvVkdJH8CbKHe5LixdLPwWJ5ivQZeKJuhJZGZV2RtUA2yikzwTf3AQEwJ2YM2eeeENRxrtZ6ZPW"
               }
             }
           ]
@@ -1120,9 +1120,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -1146,9 +1146,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+                "proofValue": "z4djEoPfe3CN4jvvVkdJH8CbKHe5LixdLPwWJ5ivQZeKJuhJZGZV2RtUA2yikzwTf3AQEwJ2YM2eeeENRxrtZ6ZPW"
               }
             }
           ]
@@ -1178,9 +1178,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -1204,9 +1204,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+                "proofValue": "z4djEoPfe3CN4jvvVkdJH8CbKHe5LixdLPwWJ5ivQZeKJuhJZGZV2RtUA2yikzwTf3AQEwJ2YM2eeeENRxrtZ6ZPW"
               }
             }
           ]
@@ -1236,9 +1236,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -1262,9 +1262,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+                "proofValue": "z4djEoPfe3CN4jvvVkdJH8CbKHe5LixdLPwWJ5ivQZeKJuhJZGZV2RtUA2yikzwTf3AQEwJ2YM2eeeENRxrtZ6ZPW"
               }
             }
           ]
@@ -1294,9 +1294,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -1320,9 +1320,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+                "proofValue": "z4djEoPfe3CN4jvvVkdJH8CbKHe5LixdLPwWJ5ivQZeKJuhJZGZV2RtUA2yikzwTf3AQEwJ2YM2eeeENRxrtZ6ZPW"
               }
             }
           ]
@@ -1352,9 +1352,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -1378,9 +1378,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+                "proofValue": "z4djEoPfe3CN4jvvVkdJH8CbKHe5LixdLPwWJ5ivQZeKJuhJZGZV2RtUA2yikzwTf3AQEwJ2YM2eeeENRxrtZ6ZPW"
               }
             }
           ]
@@ -1410,9 +1410,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -1436,9 +1436,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+                "proofValue": "z4djEoPfe3CN4jvvVkdJH8CbKHe5LixdLPwWJ5ivQZeKJuhJZGZV2RtUA2yikzwTf3AQEwJ2YM2eeeENRxrtZ6ZPW"
               }
             }
           ]
@@ -1468,9 +1468,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -1494,9 +1494,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+                "proofValue": "z4djEoPfe3CN4jvvVkdJH8CbKHe5LixdLPwWJ5ivQZeKJuhJZGZV2RtUA2yikzwTf3AQEwJ2YM2eeeENRxrtZ6ZPW"
               }
             }
           ]
@@ -1526,9 +1526,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -1552,9 +1552,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+                "proofValue": "z4djEoPfe3CN4jvvVkdJH8CbKHe5LixdLPwWJ5ivQZeKJuhJZGZV2RtUA2yikzwTf3AQEwJ2YM2eeeENRxrtZ6ZPW"
               }
             }
           ]
@@ -1590,9 +1590,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -1616,9 +1616,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:59Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z58nTLJcMdTmdfZCnXTpWit48438NuLxwNdbEgFyH5MVNDUX2KCXWGSd2HJ4yBFmapN3og7gNRtpzC97idi1PvwGZ"
+                "proofValue": "z25k3aqAmzJUucXPdvLVuKsJgD2iEsp1gXqaXmWcy3B5nmH7XRcmnGmq8PKVzoDFL4z1xHaNDPAnmPGcQWjvxPCx3"
               }
             }
           ]
@@ -1648,9 +1648,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -1674,9 +1674,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:59Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z58nTLJcMdTmdfZCnXTpWit48438NuLxwNdbEgFyH5MVNDUX2KCXWGSd2HJ4yBFmapN3og7gNRtpzC97idi1PvwGZ"
+                "proofValue": "z25k3aqAmzJUucXPdvLVuKsJgD2iEsp1gXqaXmWcy3B5nmH7XRcmnGmq8PKVzoDFL4z1xHaNDPAnmPGcQWjvxPCx3"
               }
             }
           ]
@@ -1706,9 +1706,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -1732,9 +1732,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:59Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z58nTLJcMdTmdfZCnXTpWit48438NuLxwNdbEgFyH5MVNDUX2KCXWGSd2HJ4yBFmapN3og7gNRtpzC97idi1PvwGZ"
+                "proofValue": "z25k3aqAmzJUucXPdvLVuKsJgD2iEsp1gXqaXmWcy3B5nmH7XRcmnGmq8PKVzoDFL4z1xHaNDPAnmPGcQWjvxPCx3"
               }
             }
           ]
@@ -1764,9 +1764,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -1790,9 +1790,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+                "proofValue": "z4djEoPfe3CN4jvvVkdJH8CbKHe5LixdLPwWJ5ivQZeKJuhJZGZV2RtUA2yikzwTf3AQEwJ2YM2eeeENRxrtZ6ZPW"
               }
             }
           ]
@@ -1828,9 +1828,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -1854,9 +1854,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:59Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z58nTLJcMdTmdfZCnXTpWit48438NuLxwNdbEgFyH5MVNDUX2KCXWGSd2HJ4yBFmapN3og7gNRtpzC97idi1PvwGZ"
+                "proofValue": "z25k3aqAmzJUucXPdvLVuKsJgD2iEsp1gXqaXmWcy3B5nmH7XRcmnGmq8PKVzoDFL4z1xHaNDPAnmPGcQWjvxPCx3"
               }
             }
           ]
@@ -1886,9 +1886,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -1912,9 +1912,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:59Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z58nTLJcMdTmdfZCnXTpWit48438NuLxwNdbEgFyH5MVNDUX2KCXWGSd2HJ4yBFmapN3og7gNRtpzC97idi1PvwGZ"
+                "proofValue": "z25k3aqAmzJUucXPdvLVuKsJgD2iEsp1gXqaXmWcy3B5nmH7XRcmnGmq8PKVzoDFL4z1xHaNDPAnmPGcQWjvxPCx3"
               }
             }
           ]
@@ -1944,9 +1944,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -1970,9 +1970,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:59Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z58nTLJcMdTmdfZCnXTpWit48438NuLxwNdbEgFyH5MVNDUX2KCXWGSd2HJ4yBFmapN3og7gNRtpzC97idi1PvwGZ"
+                "proofValue": "z25k3aqAmzJUucXPdvLVuKsJgD2iEsp1gXqaXmWcy3B5nmH7XRcmnGmq8PKVzoDFL4z1xHaNDPAnmPGcQWjvxPCx3"
               }
             }
           ]
@@ -2002,9 +2002,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -2028,9 +2028,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:59Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z58nTLJcMdTmdfZCnXTpWit48438NuLxwNdbEgFyH5MVNDUX2KCXWGSd2HJ4yBFmapN3og7gNRtpzC97idi1PvwGZ"
+                "proofValue": "z25k3aqAmzJUucXPdvLVuKsJgD2iEsp1gXqaXmWcy3B5nmH7XRcmnGmq8PKVzoDFL4z1xHaNDPAnmPGcQWjvxPCx3"
               }
             }
           ]
@@ -2060,9 +2060,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -2086,9 +2086,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:59Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z58nTLJcMdTmdfZCnXTpWit48438NuLxwNdbEgFyH5MVNDUX2KCXWGSd2HJ4yBFmapN3og7gNRtpzC97idi1PvwGZ"
+                "proofValue": "z25k3aqAmzJUucXPdvLVuKsJgD2iEsp1gXqaXmWcy3B5nmH7XRcmnGmq8PKVzoDFL4z1xHaNDPAnmPGcQWjvxPCx3"
               }
             }
           ]
@@ -2118,9 +2118,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -2144,9 +2144,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:59Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z58nTLJcMdTmdfZCnXTpWit48438NuLxwNdbEgFyH5MVNDUX2KCXWGSd2HJ4yBFmapN3og7gNRtpzC97idi1PvwGZ"
+                "proofValue": "z25k3aqAmzJUucXPdvLVuKsJgD2iEsp1gXqaXmWcy3B5nmH7XRcmnGmq8PKVzoDFL4z1xHaNDPAnmPGcQWjvxPCx3"
               }
             }
           ]
@@ -2176,9 +2176,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -2202,9 +2202,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:59Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z58nTLJcMdTmdfZCnXTpWit48438NuLxwNdbEgFyH5MVNDUX2KCXWGSd2HJ4yBFmapN3og7gNRtpzC97idi1PvwGZ"
+                "proofValue": "z25k3aqAmzJUucXPdvLVuKsJgD2iEsp1gXqaXmWcy3B5nmH7XRcmnGmq8PKVzoDFL4z1xHaNDPAnmPGcQWjvxPCx3"
               }
             }
           ]
@@ -2234,9 +2234,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -2260,9 +2260,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:59Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z58nTLJcMdTmdfZCnXTpWit48438NuLxwNdbEgFyH5MVNDUX2KCXWGSd2HJ4yBFmapN3og7gNRtpzC97idi1PvwGZ"
+                "proofValue": "z25k3aqAmzJUucXPdvLVuKsJgD2iEsp1gXqaXmWcy3B5nmH7XRcmnGmq8PKVzoDFL4z1xHaNDPAnmPGcQWjvxPCx3"
               }
             }
           ]
@@ -2292,9 +2292,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -2318,9 +2318,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:59Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z58nTLJcMdTmdfZCnXTpWit48438NuLxwNdbEgFyH5MVNDUX2KCXWGSd2HJ4yBFmapN3og7gNRtpzC97idi1PvwGZ"
+                "proofValue": "z25k3aqAmzJUucXPdvLVuKsJgD2iEsp1gXqaXmWcy3B5nmH7XRcmnGmq8PKVzoDFL4z1xHaNDPAnmPGcQWjvxPCx3"
               }
             }
           ]
@@ -2350,9 +2350,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -2376,9 +2376,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:59Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z58nTLJcMdTmdfZCnXTpWit48438NuLxwNdbEgFyH5MVNDUX2KCXWGSd2HJ4yBFmapN3og7gNRtpzC97idi1PvwGZ"
+                "proofValue": "z25k3aqAmzJUucXPdvLVuKsJgD2iEsp1gXqaXmWcy3B5nmH7XRcmnGmq8PKVzoDFL4z1xHaNDPAnmPGcQWjvxPCx3"
               }
             }
           ]
@@ -2408,9 +2408,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -2434,9 +2434,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:59Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z58nTLJcMdTmdfZCnXTpWit48438NuLxwNdbEgFyH5MVNDUX2KCXWGSd2HJ4yBFmapN3og7gNRtpzC97idi1PvwGZ"
+                "proofValue": "z25k3aqAmzJUucXPdvLVuKsJgD2iEsp1gXqaXmWcy3B5nmH7XRcmnGmq8PKVzoDFL4z1xHaNDPAnmPGcQWjvxPCx3"
               }
             }
           ]
@@ -2466,9 +2466,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -2492,9 +2492,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:59Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z58nTLJcMdTmdfZCnXTpWit48438NuLxwNdbEgFyH5MVNDUX2KCXWGSd2HJ4yBFmapN3og7gNRtpzC97idi1PvwGZ"
+                "proofValue": "z25k3aqAmzJUucXPdvLVuKsJgD2iEsp1gXqaXmWcy3B5nmH7XRcmnGmq8PKVzoDFL4z1xHaNDPAnmPGcQWjvxPCx3"
               }
             }
           ]
@@ -2524,9 +2524,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -2550,9 +2550,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:59Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z58nTLJcMdTmdfZCnXTpWit48438NuLxwNdbEgFyH5MVNDUX2KCXWGSd2HJ4yBFmapN3og7gNRtpzC97idi1PvwGZ"
+                "proofValue": "z25k3aqAmzJUucXPdvLVuKsJgD2iEsp1gXqaXmWcy3B5nmH7XRcmnGmq8PKVzoDFL4z1xHaNDPAnmPGcQWjvxPCx3"
               }
             }
           ]
@@ -2582,9 +2582,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -2608,9 +2608,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:59Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z58nTLJcMdTmdfZCnXTpWit48438NuLxwNdbEgFyH5MVNDUX2KCXWGSd2HJ4yBFmapN3og7gNRtpzC97idi1PvwGZ"
+                "proofValue": "z25k3aqAmzJUucXPdvLVuKsJgD2iEsp1gXqaXmWcy3B5nmH7XRcmnGmq8PKVzoDFL4z1xHaNDPAnmPGcQWjvxPCx3"
               }
             }
           ]
@@ -2640,9 +2640,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -2666,9 +2666,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:59Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z58nTLJcMdTmdfZCnXTpWit48438NuLxwNdbEgFyH5MVNDUX2KCXWGSd2HJ4yBFmapN3og7gNRtpzC97idi1PvwGZ"
+                "proofValue": "z25k3aqAmzJUucXPdvLVuKsJgD2iEsp1gXqaXmWcy3B5nmH7XRcmnGmq8PKVzoDFL4z1xHaNDPAnmPGcQWjvxPCx3"
               }
             }
           ]
@@ -2698,9 +2698,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -2724,9 +2724,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:59Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z58nTLJcMdTmdfZCnXTpWit48438NuLxwNdbEgFyH5MVNDUX2KCXWGSd2HJ4yBFmapN3og7gNRtpzC97idi1PvwGZ"
+                "proofValue": "z25k3aqAmzJUucXPdvLVuKsJgD2iEsp1gXqaXmWcy3B5nmH7XRcmnGmq8PKVzoDFL4z1xHaNDPAnmPGcQWjvxPCx3"
               }
             }
           ]
@@ -2756,9 +2756,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -2782,9 +2782,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+                "proofValue": "z4djEoPfe3CN4jvvVkdJH8CbKHe5LixdLPwWJ5ivQZeKJuhJZGZV2RtUA2yikzwTf3AQEwJ2YM2eeeENRxrtZ6ZPW"
               }
             }
           ]
@@ -2820,9 +2820,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -2846,9 +2846,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+                "proofValue": "z4djEoPfe3CN4jvvVkdJH8CbKHe5LixdLPwWJ5ivQZeKJuhJZGZV2RtUA2yikzwTf3AQEwJ2YM2eeeENRxrtZ6ZPW"
               }
             }
           ]
@@ -2878,9 +2878,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -2904,9 +2904,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+                "proofValue": "z4djEoPfe3CN4jvvVkdJH8CbKHe5LixdLPwWJ5ivQZeKJuhJZGZV2RtUA2yikzwTf3AQEwJ2YM2eeeENRxrtZ6ZPW"
               }
             }
           ]
@@ -2936,9 +2936,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -2962,9 +2962,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+                "proofValue": "z4djEoPfe3CN4jvvVkdJH8CbKHe5LixdLPwWJ5ivQZeKJuhJZGZV2RtUA2yikzwTf3AQEwJ2YM2eeeENRxrtZ6ZPW"
               }
             }
           ]
@@ -2994,9 +2994,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -3020,9 +3020,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+                "proofValue": "z4djEoPfe3CN4jvvVkdJH8CbKHe5LixdLPwWJ5ivQZeKJuhJZGZV2RtUA2yikzwTf3AQEwJ2YM2eeeENRxrtZ6ZPW"
               }
             }
           ]
@@ -3052,9 +3052,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -3078,9 +3078,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+                "proofValue": "z4djEoPfe3CN4jvvVkdJH8CbKHe5LixdLPwWJ5ivQZeKJuhJZGZV2RtUA2yikzwTf3AQEwJ2YM2eeeENRxrtZ6ZPW"
               }
             }
           ]
@@ -3110,9 +3110,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -3136,9 +3136,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+                "proofValue": "z4djEoPfe3CN4jvvVkdJH8CbKHe5LixdLPwWJ5ivQZeKJuhJZGZV2RtUA2yikzwTf3AQEwJ2YM2eeeENRxrtZ6ZPW"
               }
             }
           ]
@@ -3168,9 +3168,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -3194,9 +3194,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+                "proofValue": "z4djEoPfe3CN4jvvVkdJH8CbKHe5LixdLPwWJ5ivQZeKJuhJZGZV2RtUA2yikzwTf3AQEwJ2YM2eeeENRxrtZ6ZPW"
               }
             }
           ]
@@ -3226,9 +3226,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -3252,9 +3252,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+                "proofValue": "z4djEoPfe3CN4jvvVkdJH8CbKHe5LixdLPwWJ5ivQZeKJuhJZGZV2RtUA2yikzwTf3AQEwJ2YM2eeeENRxrtZ6ZPW"
               }
             }
           ]
@@ -3284,9 +3284,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -3310,9 +3310,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+                "proofValue": "z4djEoPfe3CN4jvvVkdJH8CbKHe5LixdLPwWJ5ivQZeKJuhJZGZV2RtUA2yikzwTf3AQEwJ2YM2eeeENRxrtZ6ZPW"
               }
             }
           ]
@@ -3342,9 +3342,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -3368,9 +3368,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+                "proofValue": "z4djEoPfe3CN4jvvVkdJH8CbKHe5LixdLPwWJ5ivQZeKJuhJZGZV2RtUA2yikzwTf3AQEwJ2YM2eeeENRxrtZ6ZPW"
               }
             }
           ]
@@ -3400,9 +3400,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -3426,9 +3426,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+                "proofValue": "z4djEoPfe3CN4jvvVkdJH8CbKHe5LixdLPwWJ5ivQZeKJuhJZGZV2RtUA2yikzwTf3AQEwJ2YM2eeeENRxrtZ6ZPW"
               }
             }
           ]
@@ -3458,9 +3458,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -3484,9 +3484,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+                "proofValue": "z4djEoPfe3CN4jvvVkdJH8CbKHe5LixdLPwWJ5ivQZeKJuhJZGZV2RtUA2yikzwTf3AQEwJ2YM2eeeENRxrtZ6ZPW"
               }
             }
           ]
@@ -3516,9 +3516,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -3542,9 +3542,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+                "proofValue": "z4djEoPfe3CN4jvvVkdJH8CbKHe5LixdLPwWJ5ivQZeKJuhJZGZV2RtUA2yikzwTf3AQEwJ2YM2eeeENRxrtZ6ZPW"
               }
             }
           ]
@@ -3574,9 +3574,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -3600,9 +3600,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+                "proofValue": "z4djEoPfe3CN4jvvVkdJH8CbKHe5LixdLPwWJ5ivQZeKJuhJZGZV2RtUA2yikzwTf3AQEwJ2YM2eeeENRxrtZ6ZPW"
               }
             }
           ]
@@ -3632,9 +3632,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -3658,9 +3658,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+                "proofValue": "z4djEoPfe3CN4jvvVkdJH8CbKHe5LixdLPwWJ5ivQZeKJuhJZGZV2RtUA2yikzwTf3AQEwJ2YM2eeeENRxrtZ6ZPW"
               }
             }
           ]
@@ -3690,9 +3690,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -3716,9 +3716,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+                "proofValue": "z4djEoPfe3CN4jvvVkdJH8CbKHe5LixdLPwWJ5ivQZeKJuhJZGZV2RtUA2yikzwTf3AQEwJ2YM2eeeENRxrtZ6ZPW"
               }
             }
           ]
@@ -3748,9 +3748,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -3774,9 +3774,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+                "proofValue": "z4djEoPfe3CN4jvvVkdJH8CbKHe5LixdLPwWJ5ivQZeKJuhJZGZV2RtUA2yikzwTf3AQEwJ2YM2eeeENRxrtZ6ZPW"
               }
             }
           ]
@@ -3806,9 +3806,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -3832,9 +3832,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+                "proofValue": "z4djEoPfe3CN4jvvVkdJH8CbKHe5LixdLPwWJ5ivQZeKJuhJZGZV2RtUA2yikzwTf3AQEwJ2YM2eeeENRxrtZ6ZPW"
               }
             }
           ]
@@ -3864,9 +3864,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -3890,9 +3890,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+                "proofValue": "z4djEoPfe3CN4jvvVkdJH8CbKHe5LixdLPwWJ5ivQZeKJuhJZGZV2RtUA2yikzwTf3AQEwJ2YM2eeeENRxrtZ6ZPW"
               }
             }
           ]
@@ -3922,9 +3922,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z4szyfXt8P6iy7xF2m3yWkhPWDSoU5cnq5xXSQTYQRoQj2q1K4amNs8zgvzu9MZ16n6TNKDAfckLBBrUa52THPmyx"
+                "proofValue": "zT3jisjpyeZd8qheYC5oTdfZj3bLopdWeN3R6JZ6VbZsteiwnxwgSeTwhDEvrgBLq8j85FSBzXgypcNvntQg9FWo"
               }
             },
             {
@@ -3948,9 +3948,9 @@
                 "type": "DataIntegrityProof",
                 "cryptosuite": "eddsa-jcs-2022",
                 "created": "2026-12-03T06:00:00Z",
-                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#key-1",
+                "verificationMethod": "did:key:z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF#z6MkigjnFK3pgYLdERx3po9zWJnxzm1baNgR6hknPyPxxUwF",
                 "proofPurpose": "assertionMethod",
-                "proofValue": "z3v7vgmFMfsUFHwBHcmFwKvJjr4ePjY9ToUc2wDSLbbPduCoCHjFDiLkNRfYwQ1gzBYqn47ucRjNChK9yJt5cqjCo"
+                "proofValue": "z4djEoPfe3CN4jvvVkdJH8CbKHe5LixdLPwWJ5ivQZeKJuhJZGZV2RtUA2yikzwTf3AQEwJ2YM2eeeENRxrtZ6ZPW"
               }
             }
           ]

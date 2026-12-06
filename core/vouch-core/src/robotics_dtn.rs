@@ -42,7 +42,7 @@ pub const CONSEQUENCE_CRITICAL: &str = "critical";
 pub const SPEED_OF_LIGHT_MPS: f64 = 299_792_458.0;
 
 fn vm(did: &str) -> String {
-    format!("{did}#key-1")
+    crate::verification_method::ed25519_method(did)
 }
 
 fn tier_or_critical(tier: &str) -> &str {
@@ -813,10 +813,22 @@ pub fn build_geoscoped_grant(
     physical_scope: Option<&Value>,
     parent_grant_id: Option<&str>,
     created: &str,
+    valid_until: &str,
 ) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); region, physical_scope);
     if grant_id.is_empty() {
         return Err(CoreError::Json("grant_id is required".into()));
+    }
+    match (
+        rv::time_ns(Some(&json!(created))),
+        rv::time_ns(Some(&json!(valid_until))),
+    ) {
+        (Some(from), Some(until)) if until > from => {}
+        _ => {
+            return Err(CoreError::Json(
+                "a geoscoped grant needs a validUntil after its start".into(),
+            ))
+        }
     }
     // Validate the region shape.
     region_contains(region, [0.0, 0.0, 0.0])?;
@@ -839,6 +851,8 @@ pub fn build_geoscoped_grant(
         json!(["VerifiableCredential", GEOSCOPED_GRANT_TYPE]),
     );
     cred.insert("issuer".into(), json!(issuer_did));
+    cred.insert("validFrom".into(), json!(created));
+    cred.insert("validUntil".into(), json!(valid_until));
     cred.insert("credentialSubject".into(), Value::Object(subject));
 
     let opts = BuildProofOptions::new(vm(issuer_did), created);
@@ -854,7 +868,15 @@ pub fn verify_geoscoped_grant(
     now_iso: &str,
 ) -> Result<Option<Value>> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential, parent_region);
-    let _bound = match bound_typed(credential, public_key, GEOSCOPED_GRANT_TYPE, now_iso)? {
+    // Authority tied to a place must also end in time: a grant without a
+    // validUntil is refused.
+    let _bound = match bound_typed_window(
+        credential,
+        public_key,
+        GEOSCOPED_GRANT_TYPE,
+        now_iso,
+        Window::Required,
+    )? {
         Some(v) => v,
         None => return Ok(None),
     };
@@ -3379,6 +3401,24 @@ fn sign_subject(
 
 /// Verify a DTN credential through the shared issuer-binding helper with an
 /// optional window (each present bound enforced) at `now_iso`.
+fn bound_typed_window(
+    credential: &Value,
+    keys: Keys<'_>,
+    cred_type: &str,
+    now_iso: &str,
+    window: Window,
+) -> Result<Option<rv::Verified>> {
+    let now = rv::require_now(now_iso)?;
+    Ok(rv::verify_robotics_credential(
+        credential,
+        keys,
+        Some(cred_type),
+        now,
+        VerifyOptions::window(window),
+    )
+    .ok())
+}
+
 fn bound_typed(
     credential: &Value,
     keys: Keys<'_>,
@@ -3811,7 +3851,8 @@ mod tests {
             &region,
             None,
             None,
-            "2026-07-19T12:00:00Z",
+            "2025-12-31T12:00:00Z",
+            "2026-01-02T00:00:00Z",
         )
         .unwrap();
         let sub = verify_geoscoped_grant(&grant, kd(&grant, &pk), None, TNOW)

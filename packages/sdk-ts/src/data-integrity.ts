@@ -34,6 +34,8 @@ export const CRYPTOSUITE_ID = 'eddsa-jcs-2022';
 export const PROOF_TYPE = 'DataIntegrityProof';
 
 export interface DataIntegrityProof {
+  /** A copy of the document's `@context`, as eddsa-jcs-2022 describes. */
+  '@context'?: unknown;
   type: string;
   cryptosuite: string;
   created: string;
@@ -43,10 +45,55 @@ export interface DataIntegrityProof {
 }
 
 /**
+ * The verificationMethod an Ed25519 proof by `did` names. A did:key names its
+ * key the way the did:key method does, with the key value as the fragment
+ * (`did:key:<mb>#<mb>`); any other DID names `<did>#key-1`.
+ *
+ * @example
+ * ```ts
+ * import { signerVerificationMethod } from '@vouch-protocol-official/sdk';
+ *
+ * signerVerificationMethod('did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK');
+ * // 'did:key:z6MkhaXg...doK#z6MkhaXg...doK'
+ * signerVerificationMethod('did:web:agent.example.com'); // 'did:web:agent.example.com#key-1'
+ * ```
+ */
+export function signerVerificationMethod(did: string): string {
+  return proofCall<{ verificationMethod: string }>({ op: 'signerMethod', did }).verificationMethod;
+}
+
+/**
+ * True when `proof`'s verificationMethod names a key of `issuer`. An Ed25519
+ * proof by a did:key issuer names exactly `<did>#<mb>` (the key value) or
+ * `<did>#key-1`. Any other DID, and every post-quantum proof, needs the part
+ * before `#` to be the issuer.
+ *
+ * @example
+ * ```ts
+ * import { proofNamesIssuer } from '@vouch-protocol-official/sdk';
+ *
+ * const did = 'did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK';
+ * proofNamesIssuer({ cryptosuite: 'eddsa-jcs-2022', verificationMethod: `${did}#key-1` }, did); // true
+ * proofNamesIssuer({ cryptosuite: 'eddsa-jcs-2022', verificationMethod: `${did}#primary` }, did); // false
+ * ```
+ */
+export function proofNamesIssuer(proof: unknown, issuer: unknown): boolean {
+  if (proof === null || typeof proof !== 'object' || Array.isArray(proof) || typeof issuer !== 'string') {
+    return false;
+  }
+  const p = proof as Record<string, unknown>;
+  const named: Record<string, string> = {};
+  for (const k of ['cryptosuite', 'verificationMethod']) {
+    if (typeof p[k] === 'string') named[k] = p[k] as string;
+  }
+  return proofCall<{ names: boolean }>({ op: 'proofNamesIssuer', proof: named, issuer }).names === true;
+}
+
+/**
  * Compute the 64-byte W3C Data Integrity signing input for a JCS cryptosuite:
  * SHA-256 of the canonical proof configuration, joined with SHA-256 of the
  * canonical unsecured document. This is the value that gets signed. A proof
- * `@context` that is not the document's is refused.
+ * `@context` the document's `@context` does not start with is refused.
  */
 export function hashData(
   credential: Record<string, unknown>,

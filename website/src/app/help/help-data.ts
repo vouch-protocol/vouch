@@ -637,6 +637,18 @@ Randomness, the system clock, reading gzip status lists and transcendental math 
 
 All three are well-established DID methods. Vouch Protocol supports them natively.
 
+## How a proof names its key
+
+Every proof names the key that signed it in \`verificationMethod\`.
+
+- **did:key** credentials name their key the way the did:key method does: the key value is the fragment, so \`did:key:z6Mk...\` signs as \`did:key:z6Mk...#z6Mk...\`. Verifiers also accept \`#key-1\`, the name credentials signed before 4.3.0 used. Any other name for a did:key's Ed25519 proof is refused.
+- **did:web** and **did:webvh** name the \`#key-1\` entry of their DID document.
+- Post-quantum proofs name \`#key-2\` (ML-DSA-44) and \`#key-3\` (SLH-DSA), for every DID method.
+
+Key files keep their format; only the name in the proof follows these rules.
+
+Proofs also carry the document's \`@context\`, as eddsa-jcs-2022 describes. The signer copies the credential's \`@context\` into each proof. Proofs signed before 4.3.0 have no copy and keep verifying.
+
 ## Key storage
 
 \`vouch init\` saves the identity as a file in \`~/.vouch/keys\`, locked with a passphrase when you give one. The \`vouch\` commands, \`vouch.sign_tools\`, and the sidecar all read that folder. In Python, \`Agent()\` keeps a new identity in memory unless a store is set; \`agent.save()\` writes it to the same \`~/.vouch/keys\` folder, so the CLI and the sidecars find it, and \`agent.save(password=...)\` locks it. For server deployments, use the cloud key helpers at \`vouch/keys/kms.py\`:
@@ -1056,6 +1068,7 @@ The credential's \`proof\` field is an array of two Data Integrity proofs:
 {
   "proof": [
     {
+      "@context": ["https://www.w3.org/ns/credentials/v2", "https://vouch-protocol.com/contexts/v1"],
       "type": "DataIntegrityProof",
       "cryptosuite": "eddsa-jcs-2022",
       "verificationMethod": "did:web:agent.example.com#key-1",
@@ -1063,6 +1076,7 @@ The credential's \`proof\` field is an array of two Data Integrity proofs:
       "proofValue": "z<base58btc(ed25519_sig)>"
     },
     {
+      "@context": ["https://www.w3.org/ns/credentials/v2", "https://vouch-protocol.com/contexts/v1"],
       "type": "DataIntegrityProof",
       "cryptosuite": "mldsa44-jcs-2024",
       "verificationMethod": "did:web:agent.example.com#key-2",
@@ -3277,6 +3291,56 @@ The DID is still only a claim, so read the attribute as "a credential claiming t
 - \`vouch_verification_duration_seconds\` p99 exceeding your SLO (typical: 50ms with caching)
 - \`vouch_replays_blocked_total\` going up: someone is sending a credential again
 - \`vouch_rate_limit_exceeded_total\` going up: a caller is past its limit, or something is looping
+`,
+      },
+      {
+        id: 'versions-and-upgrades',
+        title: 'Versions and upgrades',
+        summary:
+          'What each of the three version numbers means, what to read before an upgrade, and how to pin.',
+        aliases: ['versions', 'semver', 'upgrading'],
+        body: `
+## Three numbers, read from the right
+
+Every Vouch Protocol package has a version like \`4.3.0\`.
+
+| Change | Example | What it means for you |
+| --- | --- | --- |
+| Last number | 4.3.0 to 4.3.1 | Bug fixes only. Same features, same output. Take it at once. |
+| Middle number | 4.2 to 4.3 | Something new: a flag, a check, or a change in what signatures look like. It can also tighten a security check on purpose. Read the release notes first. |
+| First number | 4 to 5 | The everyday parts changed shape: how you sign, verify or name keys. Plan the upgrade and test it. |
+
+## What to read before a middle-number upgrade
+
+The release notes have two lists to check:
+
+- **Changed**: calls that take a new setting. In 4.3, \`build_geoscoped_grant\` needs \`valid_seconds\`, and \`verify_custody_chain\` needs the robot's custody head (or \`history_only=True\`).
+- **Security-relevant behaviour**: records that are now refused because they were made the weaker way. In 4.3: a geofenced grant with no end time, a wear history whose newest reading is stale, a chain of custody the robot has not confirmed, and a safety summary without its ledger from an issuer you did not name.
+
+Ordinary credentials, delegation grants and the rest of the protocol work as before.
+
+## Why 4.3 and not 5.0 or 4.2.4
+
+In 4.3 a did:key signer names its key the way the did:key method does, and every proof carries a copy of the document's \`@context\`. That lets other projects' verifiers check Vouch Protocol credentials. Signed output changed, so it is not a bug-fix release (4.2.4). Signing, verifying and naming keys work the same way, so it is not a 5.0 either.
+
+## Each package has its own number
+
+The Python package, the Rust core, the .NET, JVM and Swift wrappers, the TypeScript SDK, the WebAssembly build and the Go sidecar each carry their own version. A release moves all of them together on the middle number. For example, 4.3 shipped as Python 4.3.0, TypeScript SDK 5.3.0 and sidecar 0.7.0.
+
+## How to pin
+
+Pin to the middle number and let bug fixes in:
+
+\`\`\`bash
+pip install "vouch-protocol~=4.3.0"
+npm install @vouch-protocol-official/sdk@~5.3.0
+\`\`\`
+
+\`~=4.3.0\` (pip) accepts 4.3.1, 4.3.2 and later 4.3 releases. \`~5.3.0\` (npm) accepts 5.3.1, 5.3.2 and later 5.3 releases. Both wait for you to choose the next middle number.
+
+## Upgrade verifiers first
+
+Upgrade the services that check credentials before the ones that sign. In 4.3, an ordinary credential from a new signer still verifies on a 4.2 verifier, but pacing records and escrow receipts from a 4.3 signer need a 4.3 verifier.
 `,
       },
     ],
@@ -5725,14 +5789,16 @@ The passport carries a status: active, suspended or decommissioned. A suspended 
 Three signed records cover a robot's life after the factory:
 
 - \`build_ownership_transfer\`: the current owner hands the robot to a new owner. Transfers link up into a chain that \`verify_custody_chain\` walks.
+- \`build_custody_head\`: the robot signs which transfer it now follows and who owns it. \`verify_custody_chain\` names a current owner only when this head confirms the end of the chain.
 - \`build_key_rotation\`: the robot's current key names its successor. The rotations form a key history (\`verify_key_history\`).
 - \`build_decommission\`: the robot is retired, and a verifier should stop trusting it.
 
 \`\`\`python
 from vouch.keys import generate_identity
 from vouch.signer import Signer
-from vouch.profiles.robotics import (build_ownership_transfer, build_key_rotation,
-                                     build_decommission, verify_custody_chain)
+from vouch.profiles.robotics import (build_ownership_transfer, build_custody_head,
+                                     build_key_rotation, build_decommission,
+                                     verify_custody_chain)
 
 seller = Signer.from_keypair(generate_identity(domain="seller.example.com"))
 transfer = build_ownership_transfer(seller, robot_did=robot_did, to_owner="did:web:buyer.example.com")
@@ -5742,12 +5808,17 @@ rotation = build_key_rotation(robot, robot_did=robot_did, new_key_multibase=new_
 retired = build_decommission(seller, robot_did=robot_did, reason="end of service life",
                              final_disposition="recycled")
 
+# The robot confirms the end of the chain, with the verifier's challenge.
+head = build_custody_head(robot, robot_did=robot_did, owner="did:web:buyer.example.com",
+                          head_transfer_id=transfer["id"], challenge="check-381")
+
 # The verifier names where the chain starts: the owner the robot began with.
-ok, owner = verify_custody_chain([transfer], {seller.did: seller.get_public_key_multikey()},
-                                 robot_did=robot_did, origin_owner=seller.did)
+keys = {seller.did: seller.get_public_key_multikey(), **robot_key}
+ok, owner = verify_custody_chain([transfer], keys, robot_did=robot_did, origin_owner=seller.did,
+                                 custody_head=head, challenge="check-381")
 \`\`\`
 
-A transfer counts only when the current owner signed it, so nobody else can hand the robot on. A key change counts only when the old key signed it, so the history has no gaps.
+A transfer counts only when the current owner signed it, so nobody else can hand the robot on. A former owner can't show the chain cut at its own purchase either: the robot's fresh head names the newest sale. To audit past sales alone, pass \`history_only=True\`; the result then names no current owner. A key change counts only when the old key signed it, so the history has no gaps.
 
 ## One mind, many bodies {#robotics-embodiment}
 
@@ -5857,15 +5928,15 @@ live = liveness.is_live(hb)                            # fresh AND within the li
 
 Motors wear, joints loosen and sensors drift. A robot can sign its own wear level over time and work inside tighter limits as it ages.
 
-\`build_wear_attestation\` signs a wear level from 0 (as new) to 1 (fully worn), with optional measurements. Each record links to the one before, so \`verify_wear_chain\` reads a history nobody can quietly edit. \`attenuate_for_wear\` scales the force and speed caps down by the wear level, and the result is a valid narrowing of the original limits.
+\`build_wear_attestation\` signs a wear level from 0 (as new) to 1 (fully worn), with optional measurements. Each record links to the one before, so \`verify_wear_chain\` reads a history nobody can quietly edit or cut short: the first record must start it, and the newest must be fresh (a day by default, \`max_age_seconds\`). Ask the robot for a reading with your own \`challenge\` before you rely on it. \`attenuate_for_wear\` scales the force and speed caps down by the wear level, and the result is a valid narrowing of the original limits.
 
 \`\`\`python
 from vouch.profiles.robotics import build_wear_attestation, verify_wear_chain, attenuate_for_wear
 
 w1 = build_wear_attestation(robot, robot_did=robot_did, wear_level=0.1)
 w2 = build_wear_attestation(robot, robot_did=robot_did, wear_level=0.3,
-                            prev_proof=w1["proof"]["proofValue"])
-ok, latest = verify_wear_chain([w1, w2], robot_key)
+                            prev_proof=w1["proof"]["proofValue"], challenge="check-512")
+ok, latest = verify_wear_chain([w1, w2], robot_key, challenge="check-512")
 narrowed = attenuate_for_wear(scope, latest["wearLevel"])   # caps scaled to 0.7
 \`\`\`
 
@@ -6131,7 +6202,11 @@ log = safety_record.SafetyEventLog()
 log.append("near_miss", severity="low", details={"zone": "cell-3"})
 log.append("envelope_breach", severity="high")
 rec = safety_record.build_safety_record(inspector, robot_did=robot_did, summary=log.summarize())
-ok, subject = safety_record.verify_safety_record(rec, {inspector.did: inspector.get_public_key_multikey()})
+inspector_key = {inspector.did: inspector.get_public_key_multikey()}
+# Recount the summary from the ledger...
+ok, subject = safety_record.verify_safety_record(rec, inspector_key, entries=log.entries())
+# ...or accept the summary alone from an issuer you trust.
+ok, subject = safety_record.verify_safety_record(rec, inspector_key, trusted_issuers={inspector.did})
 \`\`\`
 
 \`verify_safety_log\` finds any changed or removed entry. The record is tied to the ledger's latest hash, so a summary that leaves out an incident no longer matches the ledger.

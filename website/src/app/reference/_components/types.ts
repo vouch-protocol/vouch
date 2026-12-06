@@ -36,6 +36,7 @@ export interface CliOption {
     flags: string[];
     positional: boolean;
     help: string;
+    useWhen?: string;
     required: boolean;
     repeatable: boolean;
     takesValue: boolean;

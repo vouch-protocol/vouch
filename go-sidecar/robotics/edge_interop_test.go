@@ -397,8 +397,13 @@ func edgeBuild(fn string, s *signer.Signer, p ep) (map[string]any, error) {
 			ClaimedPosition: p.v3("claimedPosition"), MeasuredRangeM: p.f("measuredRangeM"), ToleranceM: p.f("toleranceM"),
 			ClaimedVelocity: p.ov3("claimedVelocity")})
 	case "build_geoscoped_grant":
+		var from time.Time
+		if created := p.s("created"); created != "" {
+			from, _ = TimeOf(created)
+		}
 		return BuildGeoscopedGrant(s, BuildGeoscopedGrantOptions{HolderDID: p.s("holderDid"), GrantID: p.s("grantId"),
-			Region: p.obj("region"), PhysicalScope: p.obj("physicalScope"), ParentGrantID: p.s("parentGrantId")})
+			Region: p.obj("region"), ValidSeconds: int(p.i("validSeconds")), ValidFrom: from,
+			PhysicalScope: p.obj("physicalScope"), ParentGrantID: p.s("parentGrantId")})
 	case "build_range_observation":
 		return BuildRangeObservation(s, p.s("targetDid"), p.v3("observerPosition"), p.f("measuredRangeM"), p.s("nonce"), p.i("epoch"))
 	case "build_proof_of_location":

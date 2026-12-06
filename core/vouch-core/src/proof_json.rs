@@ -251,17 +251,18 @@ pub fn unsecured_document(document: &Value) -> Result<Value> {
     Ok(Value::Object(doc))
 }
 
-/// A proof carrying an `@context` that is not the document's is refused.
+/// A proof carrying an `@context` that the document's `@context` does not
+/// start with (every value, in the same order) is refused.
 fn check_proof_context(document: &Value, proof: &Map<String, Value>) -> Result<()> {
-    // A document with no @context reads as null, as the reference's
-    // `document.get("@context")` does.
-    match proof.get("@context") {
-        Some(ctx) if document.get("@context").unwrap_or(&Value::Null) != ctx => Err(value_error(
-            "the proof's @context is not the document's @context",
-        )),
-        _ => Ok(()),
+    if data_integrity::proof_context_matches(document, proof) {
+        Ok(())
+    } else {
+        Err(value_error(PROOF_CONTEXT_REFUSED))
     }
 }
+
+/// The refusal for a proof `@context` the document's does not start with.
+pub const PROOF_CONTEXT_REFUSED: &str = "the proof's @context is not the document's @context";
 
 /// The 64-byte Data Integrity signing input of `document` under the unsigned
 /// `proof` (its proofValue, if any, left out).
@@ -905,6 +906,11 @@ fn proof_field(request: &Value) -> Result<&Map<String, Value>> {
 /// * `mldsa44PublicFromSecret` `{secretKey}` -> `{publicKey}` (null when the
 ///   bytes are no secret key).
 /// * `pairedMethods` `{verificationMethod}` -> `{mldsa44, slhdsa128}`.
+/// * `signerMethod` `{did}` -> `{verificationMethod}`: the Ed25519 method a
+///   signer names (`did:key:<mb>#<mb>` for a did:key, `<did>#key-1` else).
+/// * `proofNamesIssuer` `{proof, issuer}` -> `{names}`: whether the proof's
+///   verificationMethod names a key of the issuer
+///   ([`crate::verification_method::proof_method_names`]).
 /// * `secretMultikeyEncode` `{algorithm, secretKey}` ->
 ///   `{secretKeyMultibase}`; `secretMultikeyDecode` `{secretKeyMultibase}` ->
 ///   `{algorithm, secretKey}` (the key file's secret-key form; the request
@@ -958,12 +964,13 @@ pub fn rules_json(request: &Value) -> Result<Value> {
                 None | Some(Value::Null) => "assertionMethod",
                 Some(_) => text_field(request, "proofPurpose")?,
             };
-            let proof = unsigned_proof(
+            let mut proof = unsigned_proof(
                 suite,
                 text_field(request, "created")?,
                 text_field(request, "verificationMethod")?,
                 purpose,
             );
+            data_integrity::add_document_context(&unsecured_document(document())?, &mut proof);
             let signing_input = hash_data(document(), &proof)?;
             Ok(json!({"proof": proof, "signingInput": STANDARD.encode(signing_input)}))
         }
@@ -1108,6 +1115,18 @@ pub fn rules_json(request: &Value) -> Result<Value> {
                 "mldsa44": crate::did_document::publishes_mldsa44_assertion_key(document(), did),
                 "slhdsa128": crate::did_document::publishes_slhdsa128_assertion_key(document(), did),
             }))
+        }
+        "signerMethod" => Ok(json!({
+            "verificationMethod": crate::verification_method::ed25519_method(text_field(request, "did")?)
+        })),
+        "proofNamesIssuer" => {
+            let names = match (request.get("proof"), request.get("issuer")) {
+                (Some(Value::Object(p)), Some(Value::String(issuer))) => {
+                    crate::verification_method::proof_method_names(p, issuer)
+                }
+                _ => false,
+            };
+            Ok(json!({ "names": names }))
         }
         "secretMultikeyEncode" => {
             let secret = zeroize::Zeroizing::new(bytes_field(request, "secretKey")?);
@@ -1374,10 +1393,10 @@ mod tests {
         proof["@context"] = Value::Null;
         let mut signed = doc.clone();
         signed["proof"] = proof;
+        // A null proof @context names no context the document starts with.
         let got = rules_json(&json!({"op": "verify", "document": signed,
-                                     "publicKey": STANDARD.encode(kp.public_key())}))
-        .unwrap();
-        assert_eq!(got["valid"], json!(false));
+                                     "publicKey": STANDARD.encode(kp.public_key())}));
+        assert_eq!(got, Err(CoreError::Json(PROOF_CONTEXT_REFUSED.into())));
     }
 
     #[test]

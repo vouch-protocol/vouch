@@ -17,6 +17,7 @@ import {
   generateIdentity,
   buildOwnershipTransfer,
   verifyOwnershipTransfer,
+  buildCustodyHead,
   verifyCustodyChain,
   buildKeyRotation,
   verifyKeyRotation,
@@ -111,28 +112,104 @@ describe('ownership transfer round-trip', () => {
 });
 
 describe('custody chain', () => {
-  it('accepts an ordered chain of custody', async () => {
-    const ownerA = await newSigner('did:web:owner-a.example.com');
-    const ownerB = await newSigner('did:web:owner-b.example.com');
-    const t1 = await buildOwnershipTransfer(ownerA.signer, {
-      robotDid: ROBOT,
-      toOwner: 'did:web:owner-b.example.com',
-    });
+  const A = 'did:web:owner-a.example.com';
+  const B = 'did:web:owner-b.example.com';
+  const C = 'did:web:owner-c.example.com';
+
+  async function sold() {
+    const ownerA = await newSigner(A);
+    const ownerB = await newSigner(B);
+    const robot = await newSigner(ROBOT);
+    const t1 = await buildOwnershipTransfer(ownerA.signer, { robotDid: ROBOT, toOwner: B });
     const t2 = await buildOwnershipTransfer(ownerB.signer, {
       robotDid: ROBOT,
-      toOwner: 'did:web:owner-c.example.com',
+      toOwner: C,
       prevTransferId: t1.id as string,
     });
     const publicKeys: Record<string, crypto.KeyObject> = {
-      'did:web:owner-a.example.com': ownerA.pub,
-      'did:web:owner-b.example.com': ownerB.pub,
+      [A]: ownerA.pub,
+      [B]: ownerB.pub,
+      [ROBOT]: robot.pub,
     };
+    return { ownerA, ownerB, robot, t1, t2, publicKeys };
+  }
+
+  it('accepts an ordered chain of custody confirmed by the robot head', async () => {
+    const { robot, t1, t2, publicKeys } = await sold();
+    const head = await buildCustodyHead(robot.signer, {
+      robotDid: ROBOT,
+      owner: C,
+      headTransferId: t2.id as string,
+    });
     const res = verifyCustodyChain([t1, t2], publicKeys, {
       robotDid: ROBOT,
-      originOwner: 'did:web:owner-a.example.com',
+      originOwner: A,
+      custodyHead: head,
     });
     expect(res.ok).toBe(true);
-    expect(res.currentOwner).toBe('did:web:owner-c.example.com');
+    expect(res.currentOwner).toBe(C);
+    expect(res.lastOwner).toBe(C);
+  });
+
+  it('refuses a chain with no head, unless only the history is asked for', async () => {
+    const { t1, t2, publicKeys } = await sold();
+    expect(verifyCustodyChain([t1, t2], publicKeys, { robotDid: ROBOT, originOwner: A }).ok).toBe(false);
+    const res = verifyCustodyChain([t1, t2], publicKeys, {
+      robotDid: ROBOT,
+      originOwner: A,
+      historyOnly: true,
+    });
+    expect(res.ok).toBe(true);
+    expect(res.currentOwner).toBeUndefined();
+    expect(res.lastOwner).toBe(C);
+  });
+
+  it('refuses a former owner presenting a chain cut before the sale', async () => {
+    const { robot, t1, publicKeys } = await sold();
+    // The robot's real head names owner C, so a chain that stops at B does not match it.
+    const head = await buildCustodyHead(robot.signer, { robotDid: ROBOT, owner: C, headTransferId: 'urn:uuid:later' });
+    const res = verifyCustodyChain([t1], publicKeys, { robotDid: ROBOT, originOwner: A, custodyHead: head });
+    expect(res.ok).toBe(false);
+  });
+
+  it('refuses a head that names the cut chain but was not made by the robot', async () => {
+    const { ownerB, t1, publicKeys } = await sold();
+    // Owner B signs a head naming itself: it holds no robot key.
+    const forged = await buildCustodyHead(ownerB.signer, {
+      robotDid: ROBOT,
+      owner: B,
+      headTransferId: t1.id as string,
+    });
+    const res = verifyCustodyChain([t1], publicKeys, { robotDid: ROBOT, originOwner: A, custodyHead: forged });
+    expect(res.ok).toBe(false);
+  });
+
+  it('refuses a head signed by another key under the robot DID', async () => {
+    const { t1, t2, publicKeys } = await sold();
+    const stranger = await newSigner(ROBOT);
+    const head = await buildCustodyHead(stranger.signer, {
+      robotDid: ROBOT,
+      owner: C,
+      headTransferId: t2.id as string,
+    });
+    const res = verifyCustodyChain([t1, t2], publicKeys, { robotDid: ROBOT, originOwner: A, custodyHead: head });
+    expect(res.ok).toBe(false);
+  });
+
+  it('refuses a stale head and a head with the wrong challenge', async () => {
+    const { robot, t1, t2, publicKeys } = await sold();
+    const head = await buildCustodyHead(robot.signer, {
+      robotDid: ROBOT,
+      owner: C,
+      headTransferId: t2.id as string,
+      challenge: 'buyer-1',
+    });
+    const base = { robotDid: ROBOT, originOwner: A, custodyHead: head };
+    expect(verifyCustodyChain([t1, t2], publicKeys, { ...base, challenge: 'buyer-1' }).ok).toBe(true);
+    expect(verifyCustodyChain([t1, t2], publicKeys, { ...base, challenge: 'buyer-2' }).ok).toBe(false);
+    const later = new Date(Date.now() + 3 * 86400 * 1000);
+    expect(verifyCustodyChain([t1, t2], publicKeys, { ...base, now: later }).ok).toBe(false);
+    expect(verifyCustodyChain([t1, t2], publicKeys, { ...base, now: later, maxAgeSeconds: 5 * 86400 }).ok).toBe(true);
   });
 
   it('rejects a broken chain where a link does not connect', async () => {

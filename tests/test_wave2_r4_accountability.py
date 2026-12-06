@@ -81,9 +81,20 @@ def identity(domain):
 
 
 def second_form(credential):
-    """The same signed credential with the document's @context copied into its proof."""
+    """The same signed credential in its other form: without the copy of the
+    document's @context its proof carries, or with it when it has none."""
     other = copy.deepcopy(credential)
-    other["proof"]["@context"] = other["@context"]
+    if "@context" in other["proof"]:
+        del other["proof"]["@context"]
+    else:
+        other["proof"]["@context"] = other["@context"]
+    return other
+
+
+def odd_context(credential):
+    """The same signed credential with a proof @context that is not the document's."""
+    other = copy.deepcopy(credential)
+    other["proof"]["@context"] = ["https://other.example"]
     return other
 
 
@@ -131,13 +142,22 @@ def test_the_content_digest_is_the_document_half_of_the_signing_input():
     assert data_integrity.hash_data(record, unsigned)[32:] == data_integrity.content_digest(record)
 
 
-def test_pacing_records_with_a_proof_context_are_refused():
+def test_pacing_records_take_only_a_copy_of_their_context_in_the_proof():
     keypair, signer = identity("issuer.example.com")
     record = common_mod.base_credential(signer, "VouchExampleRecord", {"id": "x"})
+    # The signer writes the copy; the form without it (signed before proofs
+    # carried it) verifies too.
+    assert record["proof"]["@context"] == record["@context"]
     assert common_mod.verify_credential(record, keypair.public_key_jwk, "VouchExampleRecord")
-    assert not common_mod.verify_credential(
+    assert common_mod.verify_credential(
         second_form(record), keypair.public_key_jwk, "VouchExampleRecord"
     )
+    assert not common_mod.verify_credential(
+        odd_context(record), keypair.public_key_jwk, "VouchExampleRecord"
+    )
+    prefix = copy.deepcopy(record)
+    prefix["proof"]["@context"] = record["@context"][:1]
+    assert not common_mod.verify_credential(prefix, keypair.public_key_jwk, "VouchExampleRecord")
 
 
 def test_both_forms_of_a_record_share_one_key_and_the_first_index_counts():
@@ -321,7 +341,11 @@ def test_an_escrow_receipt_counts_once_in_any_form():
     escrow_key = escrow_kp.public_key_jwk
     ok, _ = verify_escrow_receipt(receipt, escrow_key)
     assert ok
-    assert verify_escrow_receipt(second_form(receipt), escrow_key) == (False, None)
+    # Both forms of one receipt verify; a proof @context that is not the
+    # receipt's own is refused.
+    assert receipt["proof"]["@context"] == receipt["@context"]
+    assert verify_escrow_receipt(second_form(receipt), escrow_key)[0]
+    assert verify_escrow_receipt(odd_context(receipt), escrow_key) == (False, None)
     # The escrow signs the same receipt again later: same content, so the same receipt.
     resigned = dict(receipt)
     resigned["proof"] = data_integrity.build_proof(

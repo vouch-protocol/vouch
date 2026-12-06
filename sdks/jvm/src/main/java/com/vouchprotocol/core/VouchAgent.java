@@ -93,7 +93,7 @@ public final class VouchAgent {
         String credentialId = "urn:uuid:" + UUID.randomUUID();
         String unsigned = VouchCredentials.build(
                 did, action, target, resource, validFrom, validUntil, credentialId);
-        return Vouch.sign(unsigned, seedB64, did + "#key-1", validFrom);
+        return Vouch.sign(unsigned, seedB64, signerMethod(did), validFrom);
     }
 
     /**
@@ -191,6 +191,22 @@ public final class VouchAgent {
     }
 
     // -- internal helpers -----------------------------------------------------
+
+    /**
+     * The verificationMethod an Ed25519 proof by {@code did} names: a did:key
+     * names its key the way the did:key method does, with the key value as the
+     * fragment ({@code did:key:<mb>#<mb>}); any other DID names {@code <did>#key-1}.
+     */
+    public static String signerMethod(String did) {
+        String prefix = "did:key:";
+        if (did.startsWith(prefix)) {
+            String mb = did.substring(prefix.length());
+            if (!mb.isEmpty() && mb.indexOf('#') < 0) {
+                return did + "#" + mb;
+            }
+        }
+        return did + "#key-1";
+    }
 
     static String iso(Instant instant) {
         return instant.truncatedTo(ChronoUnit.SECONDS).toString().replace("Z", "") + "Z";

@@ -2,7 +2,8 @@
 
 Builds the real ``vouch`` parser (by running ``vouch.cli.main`` until the
 moment it parses, then stopping), walks every command and flag, and adds the
-worked examples from ``vouch/cli/_examples.py``. The two commands that hand
+worked examples from ``vouch/cli/_examples.py`` and the "use it when" notes
+from ``vouch/cli/_use_when.py``. The two commands that hand
 over to another program get their flags from that program: ``vouch
 mcp-signer`` from the MCP signer server's parser, ``vouch media serve`` from
 the media server's, and ``vouch sidecar`` from the Go sidecar's flag
@@ -315,6 +316,14 @@ def sidecar_flags() -> List[Dict[str, Any]]:
 
 def build() -> Dict[str, Any]:
     from vouch.cli._examples import EXAMPLES
+    from vouch.cli._use_when import USE_WHEN
+
+    def with_notes(path: str, options: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        notes = USE_WHEN.get(path, {})
+        for option in options:
+            if option["name"] in notes:
+                option["useWhen"] = notes[option["name"]]
+        return options
 
     root = vouch_parser()
     handover = {"mcp-signer": mcp_signer_parser(), "media serve": media_serve_parser()}
@@ -331,6 +340,7 @@ def build() -> Dict[str, Any]:
         usage = _usage(real if real is not None else parser, "vouch " + path)
         if path == "sidecar":
             usage = "vouch sidecar [flags]"
+        options = with_notes(path, options)
         if path:
             commands.append(
                 {
@@ -354,7 +364,7 @@ def build() -> Dict[str, Any]:
         "program": "vouch",
         "description": root.description or "",
         "usage": _usage(root),
-        "globalOptions": _options(root),
+        "globalOptions": with_notes("", _options(root)),
         "commands": commands,
     }
 

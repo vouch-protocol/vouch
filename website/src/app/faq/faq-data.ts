@@ -135,6 +135,23 @@ The proof is the signature, kept next to the JSON as a separate object. You can 
 Before signing, the JSON is written in one fixed form (JCS, RFC 8785): keys sorted, numbers formatted one way, no stray spaces. So the same data always gives the same bytes, and a credential signed in Python checks in TypeScript or Go with no conversion.`,
       },
       {
+        q: 'How does a did:key credential name its key?',
+        a: `The same way the did:key method does. A did:key holds one key, and the key value is also the key's name. So a proof signed by \`did:key:z6Mk...\` names its key as \`did:key:z6Mk...#z6Mk...\`, the key value after the \`#\`.
+
+did:web and did:webvh identities name the \`#key-1\` entry of their own DID document, as before. Post-quantum keys keep \`#key-2\` (ML-DSA-44) and \`#key-3\` (SLH-DSA).
+
+Credentials signed before 4.3.0 named a did:key as \`#key-1\`. They still verify. Any other name for a did:key's Ed25519 proof, like another key's value or a made-up label, is refused.`,
+        helpLinks: [{ label: 'DIDs and keys', href: '/help/#did-management' }],
+        meta: 'Specification 5.5 and 6.1.2. Shipped in 4.3.0.',
+      },
+      {
+        q: 'Why does the proof carry its own @context?',
+        a: `Proofs carry the document's \`@context\` as eddsa-jcs-2022 describes. When Vouch Protocol signs a credential, it copies the credential's \`@context\` into the proof, so the proof is complete on its own. Every proof gets it, including each proof in a post-quantum proof set.
+
+The signature is the same with or without the copy, so proofs signed before 4.3.0, which have none, keep verifying. A proof whose \`@context\` the credential's own does not start with is refused.`,
+        meta: 'Specification 5.5 and 7.1. Shipped in 4.3.0.',
+      },
+      {
         q: 'What is the sidecar, and why keep the key away from the agent?',
         a: `An agent driven by a language model can be tricked by a prompt. If the private key sits anywhere the model can reach, a clever prompt can leak it.
 
@@ -602,6 +619,12 @@ A body brings new questions, and the robotics profile (\`vouch.profiles.robotics
         ],
       },
       {
+        q: 'Can I use Vouch Protocol in self-driving cars?',
+        a: `Yes. A self-driving car, robotaxi, truck or delivery vehicle is a robot on the road, and the robotics profile covers it. Twelve guides walk through it with code that runs: vehicle identity, software updates, the operating domain, remote operation, perception and localization, car-to-car messages and platooning, depots and charging, the event recorder, revocation in a tunnel with no signal, wear and resale, passenger consent, and the in-car assistant.
+
+Start with the [autonomous vehicles guide](https://github.com/vouch-protocol/vouch/blob/main/docs/guides/autonomous-vehicles/README.md).`,
+      },
+      {
         q: 'What can it do for a robot?',
         a: `The capabilities fall into five groups:
 
@@ -788,6 +811,33 @@ The verifier needs the ML-DSA-44 public key too, from the issuer's DID document 
     audience: 'Running it',
     title: 'Deployment, keys and operations',
     items: [
+      {
+        q: "Does Vouch Protocol help with India's DPDP Act?",
+        a: `Yes, with the parts that are about proof. When an AI agent touches personal data, the Digital Personal Data Protection Act, 2023 and the DPDP Rules, 2025 ask you to show who accessed it, on whose authority, and to keep logs for a year. The security safeguards, breach reporting and one-year logs apply from 13 May 2027.
+
+Vouch Protocol gives you:
+
+- **Security safeguards (section 8(5), Rule 6):** every agent action signed, guards that refuse calls outside an agent's grant, and signed audit trails for the logs and review the Rules ask for.
+- **One-year logs (Rules 6(1)(e) and 8(3)):** hash-linked trails with signed heads, so a year-old log shows it was not edited.
+- **Breach reports (section 8(6), Rule 7):** revocation to stop an agent, and signed history for the 72-hour report to the Board.
+- **Processors (section 8(1)):** delegation grants that state what each processor's agent may do, and until when.
+- **Consent (section 6):** a consent as a purpose-limited grant, and withdrawal as a revocation every verifier sees.
+
+Choosing the lawful ground, the notice, encrypting the data itself, erasure, children's consent and grievances stay with your organisation. The full mapping is on the [compliance page](/compliance/). Have your counsel review it before you rely on it.`,
+      },
+      {
+        q: 'What do the version numbers mean, and is an upgrade safe?',
+        a: `Every Vouch Protocol package uses three numbers, like 4.3.0. Read them from the right:
+
+- **The last number** (4.3.**0** to 4.3.**1**) means bug fixes only. Same features, same output. Upgrade without thinking about it.
+- **The middle number** (4.**2** to 4.**3**) means something new arrived: a new flag, a new check, or a change in what signatures look like. It can also tighten a security check on purpose, so a record made the old, weaker way is refused. The release notes list every such change under "Security-relevant behaviour", and every call that needs a new setting under "Changed". Read them before you upgrade.
+- **The first number** (**4** to **5**) means the everyday parts changed shape: how you sign, verify or name keys. Plan the upgrade.
+
+Each package has its own number. The Python package, the TypeScript SDK and the Go sidecar move together on the middle number, so a 4.3 release can ship as Python 4.3.0, TypeScript SDK 5.3.0 and sidecar 0.7.0.
+
+An example: 4.3 changed the name a did:key signer gives its key, and every proof now carries a copy of the document's \`@context\`. Ordinary credentials signed before 4.3 still verify. It also made four robotics checks stricter: a geofenced grant needs an end time, a wear history needs a fresh newest reading, a current owner needs the robot's own confirmation, and a safety summary without its ledger needs a trusted issuer. Signing and verifying work the same way, so it is a 4.3. Signed output changed, so it is not a 4.2.4.`,
+        helpLinks: [{ label: 'Versions and upgrades', href: '/help/#versions-and-upgrades' }],
+      },
       {
         q: 'How do I run the sidecar in production?',
         a: `Get the binary, write a policy file, and start it:

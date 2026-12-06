@@ -60,7 +60,10 @@ fn sign(
         cred.insert("validUntil".into(), json!(vu));
     }
     cred.insert("credentialSubject".into(), subject);
-    let opts = BuildProofOptions::new(format!("{issuer}#key-1"), valid_from);
+    let opts = BuildProofOptions::new(
+        crate::verification_method::ed25519_method(issuer),
+        valid_from,
+    );
     data_integrity::sign(&Value::Object(cred), seed, &opts)
 }
 
@@ -786,7 +789,10 @@ pub fn build_control_handoff(receiver_seed: &[u8], p: &BuildControlHandoff) -> R
         cred.insert("validUntil".into(), json!(vu));
     }
     cred.insert("credentialSubject".into(), subject);
-    let opts = BuildProofOptions::new(format!("{}#key-1", p.to_controller), &p.valid_from);
+    let opts = BuildProofOptions::new(
+        crate::verification_method::ed25519_method(&p.to_controller),
+        &p.valid_from,
+    );
     data_integrity::sign(&Value::Object(cred), receiver_seed, &opts)
 }
 

@@ -74,8 +74,8 @@ pub struct IssueRequest {
     pub credential_id: Option<String>,
     /// A W3C `credentialStatus` entry, covered by the proof.
     pub credential_status: Option<Value>,
-    /// The Ed25519 verificationMethod (default: the issuer DID plus
-    /// "#key-1").
+    /// The Ed25519 verificationMethod (default: `did:key:<mb>#<mb>` for a
+    /// did:key issuer, the issuer DID plus "#key-1" for any other).
     pub verification_method: Option<String>,
 }
 
@@ -371,7 +371,7 @@ pub fn verification_method(req: &IssueRequest) -> String {
     crate::nesting::deep_guard!(String::new(); req);
     req.verification_method
         .clone()
-        .unwrap_or_else(|| format!("{}#key-1", req.issuer_did))
+        .unwrap_or_else(|| crate::verification_method::ed25519_method(&req.issuer_did))
 }
 
 /// The verificationMethod at another key slot of the DID an Ed25519
@@ -499,6 +499,7 @@ pub fn prepare_signing(req: &IssueRequest) -> Result<Value> {
     proof.insert("created".into(), json!(created(req)?));
     proof.insert("verificationMethod".into(), json!(verification_method(req)));
     proof.insert("proofPurpose".into(), json!("assertionMethod"));
+    data_integrity::add_document_context(&unsigned, &mut proof);
     let input = data_integrity::hash_data(&unsigned, &proof)?;
     Ok(json!({
         "credential": unsigned,

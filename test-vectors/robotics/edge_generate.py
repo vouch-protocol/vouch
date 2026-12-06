@@ -273,9 +273,20 @@ def main():
         "geoscoped grant",
         "build_geoscoped_grant",
         a,
-        {"issuerDid": a.did, "holderDid": "did:web:rover", "grantId": "g1", "region": sphere},
+        {
+            "issuerDid": a.did,
+            "holderDid": "did:web:rover",
+            "grantId": "g1",
+            "region": sphere,
+            "validSeconds": 3600,
+        },
         geoscope.build_geoscoped_grant(
-            a.signer, holder_did="did:web:rover", grant_id="g1", region=sphere
+            a.signer,
+            holder_did="did:web:rover",
+            grant_id="g1",
+            region=sphere,
+            valid_seconds=3600,
+            valid_from=T0,
         ),
     )
     g_subject = verdict(geoscope.verify_geoscoped_grant(grant, xs(km(a)), now=NOW_DT))

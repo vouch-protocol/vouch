@@ -41,6 +41,18 @@ namespace detail {
 // taken by reference so it is read after the call that sets it: in
 // take(vouch_fn(..., &err), err) the order the two arguments are evaluated in
 // is unspecified, and a copy could be made before the call fills it in.
+// The verificationMethod an Ed25519 proof by `did` names: a did:key names its
+// key the way the did:key method does, with the key value as the fragment
+// (did:key:<mb>#<mb>); any other DID names <did>#key-1.
+inline std::string signer_method(const std::string& did) {
+  const std::string prefix = "did:key:";
+  if (did.compare(0, prefix.size(), prefix) == 0) {
+    std::string mb = did.substr(prefix.size());
+    if (!mb.empty() && mb.find('#') == std::string::npos) return did + "#" + mb;
+  }
+  return did + "#key-1";
+}
+
 inline std::string take(char* result, char*& err) {
   if (result == nullptr) {
     std::string msg = err ? std::string(err) : std::string("unknown error");
@@ -352,7 +364,7 @@ class Agent {
     std::string credential_id = "urn:uuid:" + new_uuid();
     std::string unsigned_cred =
         build_credential(did_, action, target, resource, valid_from, valid_until, credential_id);
-    std::string vm = did_ + "#key-1";
+    std::string vm = detail::signer_method(did_);
     char* err = nullptr;
     return detail::take(
         vouch_sign(unsigned_cred.c_str(), seed_b64_.c_str(), vm.c_str(),

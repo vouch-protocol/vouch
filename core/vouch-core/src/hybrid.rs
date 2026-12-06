@@ -291,6 +291,7 @@ pub fn build_proof_set(
     // is specified separately and keeps base58btc ("z").
     if let Some(ml) = mldsa {
         let mut proof = unsigned_proof(MLDSA44_CRYPTOSUITE_ID, ml.verification_method, created);
+        data_integrity::add_document_context(&base, &mut proof);
         let sig = ml.key.sign(&data_integrity::hash_data(&base, &proof)?)?;
         proof.insert(
             "proofValue".into(),
@@ -300,6 +301,7 @@ pub fn build_proof_set(
     }
     if let Some(slh) = slhdsa {
         let mut proof = unsigned_proof(SLHDSA128_CRYPTOSUITE_ID, slh.verification_method, created);
+        data_integrity::add_document_context(&base, &mut proof);
         let sig = slh.key.sign(&data_integrity::hash_data(&base, &proof)?)?;
         proof.insert(
             "proofValue".into(),
@@ -708,6 +710,41 @@ mod tests {
         signed["credentialSubject"]["intent"]["action"] = json!("delete");
         let ed_pub = ed25519_public_from_seed(&seed).unwrap();
         assert!(!verify_dual(&signed, &ed_pub, &ml.public_key()).unwrap());
+    }
+
+    /// A did:key signer's proof set: the Ed25519 member names the key by its
+    /// value, the ML-DSA-44 member keeps `#key-2`, and every member carries
+    /// the document's @context. Tampering any member's @context fails the set.
+    #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
+    fn did_key_proof_set_carries_context_in_every_member() {
+        let seed = [4u8; 32];
+        let ml = MlDsa44KeyPair::generate().unwrap();
+        let did = crate::keys::Ed25519KeyPair::from_seed(&seed).did_key();
+        let mut doc = cred();
+        doc["issuer"] = json!(did);
+        let ed_vm = crate::verification_method::ed25519_method(&did);
+        let (ml_vm, _) = crate::proof_json::paired_methods(&ed_vm);
+        assert_eq!(ml_vm, format!("{did}#key-2"));
+        let signed = sign_dual(&doc, &seed, &ml, &ed_vm, &ml_vm, "2026-04-26T10:00:00Z").unwrap();
+        let proofs = signed["proof"].as_array().unwrap();
+        assert_eq!(proofs[0]["verificationMethod"], json!(ed_vm));
+        for p in proofs {
+            assert_eq!(p["@context"], doc["@context"]);
+        }
+        let ed_pub = ed25519_public_from_seed(&seed).unwrap();
+        assert!(verify_dual(&signed, &ed_pub, &ml.public_key()).unwrap());
+        for i in 0..2 {
+            let mut bad = signed.clone();
+            bad["proof"][i]["@context"] = json!(["https://other.example"]);
+            assert!(!verify_dual(&bad, &ed_pub, &ml.public_key()).unwrap_or(false));
+        }
+        // Without any proof @context (the earlier form) the set verifies.
+        let mut older = signed.clone();
+        for p in older["proof"].as_array_mut().unwrap() {
+            p.as_object_mut().unwrap().remove("@context");
+        }
+        assert!(verify_dual(&older, &ed_pub, &ml.public_key()).unwrap());
     }
 
     /// A failing proof cannot be masked by appending a second, valid proof of

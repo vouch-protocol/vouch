@@ -58,7 +58,6 @@ from vouch.profiles.robotics import (
     verify_passport,
 )
 from vouch.profiles.robotics.revocation import attach_credential_status
-from vouch.profiles.robotics._signing import attach_proof
 from vouch.status.list import (
     CONSEQUENCE_CRITICAL,
     CONSEQUENCE_ROUTINE,
@@ -184,25 +183,17 @@ def main() -> None:
     # rather than fetch a live one. Nothing is revoked in this snapshot.
     status_list = StatusList(status_list_id="https://control.example.org/status/1")
     lease_status_index = status_list.allocate_index()
-    snapshot = attach_proof(
-        build_status_list_credential(
-            issuer_did=authority.get_did(),
-            status_list=status_list,
-            credential_id="https://control.example.org/status/1",
-            valid_from=now - timedelta(minutes=20),  # last contact was 20 min ago
-        ),
-        authority,
+    snapshot = authority.sign_status_list(
+        status_list,
+        credential_id="https://control.example.org/status/1",
+        valid_from=now - timedelta(minutes=20),  # last contact was 20 min ago
     )
     # The snapshot the authority signed five days earlier, kept to show what an
     # old view looks like in the field.
-    stale_snapshot = attach_proof(
-        build_status_list_credential(
-            issuer_did=authority.get_did(),
-            status_list=status_list,
-            credential_id="https://control.example.org/status/1",
-            valid_from=now - timedelta(days=5),
-        ),
-        authority,
+    stale_snapshot = authority.sign_status_list(
+        status_list,
+        credential_id="https://control.example.org/status/1",
+        valid_from=now - timedelta(days=5),
     )
     # Bind the lease to that status list so it can be revoked surgically later.
     lease = attach_credential_status(

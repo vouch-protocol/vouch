@@ -4,7 +4,7 @@ import type { Metadata } from 'next';
 export const metadata: Metadata = {
     title: 'Regulatory Compliance',
     description:
-        'Vouch Protocol mappings against GDPR, EU AI Act, NIST SP 800-63, and HIPAA. How the protocol maps to specific regulatory requirements.',
+        'Vouch Protocol mappings against India\'s DPDP Act, GDPR, the EU AI Act, NIST SP 800-63 and HIPAA. How the protocol maps to specific regulatory requirements.',
 };
 
 type Framework = {
@@ -20,6 +20,28 @@ type Framework = {
 };
 
 const FRAMEWORKS: Framework[] = [
+    {
+        slug: 'dpdpa',
+        name: 'DPDP Act',
+        jurisdiction: 'India',
+        status: 'Draft',
+        minLevel: 'L2',
+        summary: 'Digital Personal Data Protection Act, 2023 and the DPDP Rules, 2025 (security safeguards, breach reporting and one-year logs apply from 13 May 2027). Vouch Protocol gives the signed evidence for security safeguards, breach reports, processor control and consent records.',
+        helps: [
+            's.8(5) and Rule 6 Reasonable security safeguards (guards, sidecar, signed logs)',
+            'Rules 6(1)(e) and 8(3) One-year logs that show they were not edited',
+            's.8(6) and Rule 7 Breach intimation, with the 72-hour report to the Board',
+            's.8(1)-(2) Fiduciary control over processors (delegation grants)',
+            's.6 and Rule 4 Consent and withdrawal as signed grants and revocation',
+            's.10 and Rule 13 Evidence for the independent auditor and the yearly DPIA',
+        ],
+        notAddressed: [
+            'Lawful ground and notice (ss.4, 5 and 7, Rule 3)',
+            'Encrypting or masking the data itself (Rule 6(1)(a))',
+            'Erasure, children, grievances and cross-border transfer (ss.8(7), 9, 13 and 16)',
+        ],
+        docHref: 'https://github.com/vouch-protocol/vouch/blob/main/docs/compliance/dpdpa.md',
+    },
     {
         slug: 'gdpr',
         name: 'GDPR',
@@ -120,17 +142,6 @@ const FRAMEWORKS: Framework[] = [
         status: 'Planned',
         minLevel: 'L2',
         summary: 'Information Security Management System standard. Mapping in preparation.',
-        helps: [],
-        notAddressed: [],
-        docHref: '',
-    },
-    {
-        slug: 'dpdpa',
-        name: 'DPDPA',
-        jurisdiction: 'India',
-        status: 'Planned',
-        minLevel: 'L2',
-        summary: 'Digital Personal Data Protection Act 2023. Mapping in preparation.',
         helps: [],
         notAddressed: [],
         docHref: '',

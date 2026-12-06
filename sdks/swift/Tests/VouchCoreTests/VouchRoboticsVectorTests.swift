@@ -338,7 +338,8 @@ final class VouchRoboticsVectorTests: XCTestCase {
                 "taskId": c["taskId"], "originActor": c["originActor"], "requireRelease": c["requireRelease"], "now": now])))
         case "ownership_chain":
             return try VJ.parse(VouchRobotics.verifyCustodyChain(paramsJson: p(["transfers": c["transfers"], "publicKeys": c["keys"],
-                "robotDid": c["robotDid"], "originOwner": c["originOwner"], "now": now])))
+                "robotDid": c["robotDid"], "originOwner": c["originOwner"], "custodyHead": c["custodyHead"],
+                "historyOnly": c["historyOnly"], "now": now])))
         case "key_rotation":
             let r = try VouchRobotics.verifyKeyRotation(credentialJson: c["credential"]!.text, oldPublicKey: b64url(c["trustedKey"]!.string!),
                 robotDid: c["robotDid"]?.string, nowIso: now.string)

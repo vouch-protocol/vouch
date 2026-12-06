@@ -319,7 +319,7 @@ func protocolTime(t time.Time) string { return t.UTC().Format("2006-01-02T15:04:
 
 // IssueBinding signs a binding between did and the SPIFFE ID of facts. An
 // SVID outside its window is refused. verificationMethod is the agent's key
-// (for example did + "#key-1").
+// (for example signer.SignerVerificationMethod(did)).
 func IssueBinding(did, verificationMethod string, key ed25519.PrivateKey, facts SVIDFacts, opts IssueOptions) (map[string]any, error) {
 	now := opts.Now
 	if now.IsZero() {
@@ -342,7 +342,9 @@ func IssueBindingForID(did, verificationMethod string, key ed25519.PrivateKey, s
 	if err != nil {
 		return nil, err
 	}
-	if !strings.HasPrefix(did, "did:") || strings.SplitN(verificationMethod, "#", 2)[0] != did {
+	if !strings.HasPrefix(did, "did:") || !signer.ProofNamesIssuer(map[string]any{
+		"cryptosuite": signer.CryptosuiteEddsaJcs2022, "verificationMethod": verificationMethod,
+	}, did) {
 		return nil, fmt.Errorf("the verification method must be one of the DID's own")
 	}
 	lifetime := opts.Lifetime
@@ -394,7 +396,7 @@ func IssueBindingForID(did, verificationMethod string, key ed25519.PrivateKey, s
 }
 
 func proofMap(p signer.DataIntegrityProof) map[string]any {
-	return map[string]any{
+	m := map[string]any{
 		"type":               p.Type,
 		"cryptosuite":        p.Cryptosuite,
 		"created":            p.Created,
@@ -402,6 +404,10 @@ func proofMap(p signer.DataIntegrityProof) map[string]any {
 		"proofPurpose":       p.ProofPurpose,
 		"proofValue":         p.ProofValue,
 	}
+	if p.Context != nil {
+		m["@context"] = p.Context
+	}
+	return m
 }
 
 // VerifyOptions sets how a binding is verified.
@@ -519,8 +525,7 @@ func bindingFields(b map[string]any) (did, spiffeID string, from, until time.Tim
 		return "", "", from, until, ReasonBindingMalformed
 	}
 	proof, _ := b["proof"].(map[string]any)
-	vm, _ := proof["verificationMethod"].(string)
-	if proof == nil || proof["proofPurpose"] != "assertionMethod" || strings.SplitN(vm, "#", 2)[0] != issuer {
+	if proof == nil || proof["proofPurpose"] != "assertionMethod" || !signer.ProofNamesIssuer(proof, issuer) {
 		return "", "", from, until, ReasonBindingMalformed
 	}
 	return issuer, id.String(), from, until, ""

@@ -78,21 +78,69 @@ def content_digest(credential: Dict[str, Any]) -> bytes:
     return unb64(proof_rules("contentDigest", document=unsecured_document(credential))["digest"])
 
 
+def _context_values(context: Any) -> Any:
+    """The values of an ``@context``: an array's members, any other value as
+    one value. None for a context that names nothing (null or an empty array)."""
+    if context is None or context == []:
+        return None
+    return list(context) if isinstance(context, list) else [context]
+
+
+def proof_context_matches(document: Dict[str, Any], unsigned_proof: Dict[str, Any]) -> bool:
+    """True when the proof carries no ``@context``, or when the document's
+    ``@context`` starts with every value of the proof's, in the same order
+    (the eddsa-jcs-2022 rule)."""
+    if "@context" not in unsigned_proof:
+        return True
+    want = _context_values(unsigned_proof["@context"])
+    have = _context_values(document.get("@context"))
+    return want is not None and have is not None and have[: len(want)] == want
+
+
 def proof_configuration(document: Dict[str, Any], unsigned_proof: Dict[str, Any]) -> Dict[str, Any]:
-    """Build the proof configuration: the unsigned proof carrying the document's
-    `@context`, per the Data Integrity proof configuration algorithm.
+    """Build the proof configuration, per the Data Integrity proof
+    configuration algorithm: the unsigned proof with its own ``@context`` when
+    it carries one, otherwise the document's.
 
     Raises:
-      ValueError: the proof carries an `@context` of its own that is not the
-        document's. It would not be covered by the signature (the document's
-        context is what gets signed), so it is refused rather than ignored.
+      ValueError: the proof carries an ``@context`` the document's ``@context``
+        does not start with (every value, in the same order).
     """
-    if "@context" in unsigned_proof and unsigned_proof["@context"] != document.get("@context"):
+    if not proof_context_matches(document, unsigned_proof):
         raise ValueError("the proof's @context is not the document's @context")
     config = {k: v for k, v in unsigned_proof.items() if k != "proofValue"}
-    if "@context" in document:
+    if "@context" not in config and "@context" in document:
         config["@context"] = document["@context"]
     return config
+
+
+def signer_verification_method(did: str) -> str:
+    """The verificationMethod an Ed25519 proof by ``did`` names.
+
+    A did:key names its key the way the did:key method does, with the key
+    value as the fragment (``did:key:<mb>#<mb>``). Any other DID names the
+    ``#key-1`` entry of its DID document.
+    """
+    return proof_rules("signerMethod", did=did)["verificationMethod"]
+
+
+def proof_names_issuer(proof: Any, issuer: Any) -> bool:
+    """True when ``proof``'s verificationMethod names a key of ``issuer``.
+
+    An Ed25519 proof by a did:key issuer names exactly ``<did>#<mb>`` (the
+    key value) or ``<did>#key-1``. Any other DID, and every post-quantum
+    proof, needs the part before ``#`` to be the issuer.
+    """
+    if not isinstance(proof, dict) or not isinstance(issuer, str):
+        return False
+    # Only the two members the rule reads go to the core.
+    named = {
+        k: proof[k] for k in ("cryptosuite", "verificationMethod") if isinstance(proof.get(k), str)
+    }
+    try:
+        return bool(proof_rules("proofNamesIssuer", proof=named, issuer=issuer)["names"])
+    except (TypeError, ValueError):
+        return False
 
 
 def decode_proof_value(proof_value: Any) -> bytes:

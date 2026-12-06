@@ -134,9 +134,15 @@ function run(c: Obj): Obj {
       const r = verifyCustodyChain(c.transfers, keyMap(c.keys), {
         robotDid: c.robotDid,
         originOwner: c.originOwner ?? undefined,
+        custodyHead: c.custodyHead ?? undefined,
+        historyOnly: c.historyOnly ?? undefined,
         now,
       });
-      return { ok: r.ok, currentOwner: r.ok ? r.currentOwner ?? null : null };
+      return {
+        ok: r.ok,
+        currentOwner: r.ok ? r.currentOwner ?? null : null,
+        lastOwner: r.ok ? r.lastOwner ?? null : null,
+      };
     }
     case 'key_rotation':
       return { ok: verifyKeyRotation(c.credential, raw(c.trustedKey), { robotDid: c.robotDid ?? undefined, now }).ok };

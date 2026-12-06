@@ -89,7 +89,23 @@ func TestSafetyRecordBuildVerifyRoundTrip(t *testing.T) {
 	if !hasType(cred["type"], SafetyRecordType) {
 		t.Fatal("missing RobotSafetyRecordCredential type")
 	}
-	ok, subject := VerifySafetyRecord(cred, kd(cred, s.PublicKeyEd25519()), VerifySafetyRecordOptions{})
+	// A summary is its issuer's own count: with no entries it needs a trusted issuer.
+	if ok, _ := VerifySafetyRecord(cred, kd(cred, s.PublicKeyEd25519()), VerifySafetyRecordOptions{}); ok {
+		t.Fatal("a summary with no entries and no trusted issuer verified")
+	}
+	if ok, _ := VerifySafetyRecord(cred, kd(cred, s.PublicKeyEd25519()), VerifySafetyRecordOptions{
+		TrustedIssuers: map[string]bool{"did:web:other.example.com": true},
+	}); ok {
+		t.Fatal("a summary from an untrusted issuer verified")
+	}
+	if ok, _ := VerifySafetyRecord(cred, kd(cred, s.PublicKeyEd25519()), VerifySafetyRecordOptions{
+		Entries: log.Entries(),
+	}); !ok {
+		t.Fatal("a summary recounted from its entries failed to verify")
+	}
+	ok, subject := VerifySafetyRecord(cred, kd(cred, s.PublicKeyEd25519()), VerifySafetyRecordOptions{
+		TrustedIssuers: map[string]bool{s.DID(): true},
+	})
 	if !ok {
 		t.Fatal("safety-record round-trip verify failed")
 	}

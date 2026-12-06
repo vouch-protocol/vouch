@@ -249,6 +249,7 @@ from vouch.profiles.robotics.lifecycle import (
     build_decommission,
     build_key_rotation,
     build_ownership_transfer,
+    build_custody_head,
     verify_custody_chain,
     verify_decommission,
     verify_key_history,
@@ -564,6 +565,7 @@ __all__ = [
     # lifecycle (ownership transfer, key rotation, decommissioning)
     "build_ownership_transfer",
     "verify_ownership_transfer",
+    "build_custody_head",
     "verify_custody_chain",
     "build_key_rotation",
     "verify_key_rotation",

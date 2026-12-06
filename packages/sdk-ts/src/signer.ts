@@ -19,7 +19,7 @@ import { mldsa44KeysMatch } from './mldsa44-check';
 import * as jose from 'jose';
 
 import { core, coreMessage, toJsonText } from './core';
-import { buildProof } from './data-integrity';
+import { buildProof, signerVerificationMethod } from './data-integrity';
 import {
   buildProofSet,
   generateMLDSA44KeyPair,
@@ -277,10 +277,12 @@ export class Signer {
   }
 
   /**
-   * Canonical verification method ID for this signer (Specification §5.5).
+   * The verification method ID this signer's Ed25519 proofs name
+   * (Specification §5.5): `did:key:<mb>#<mb>` for a did:key, with the key
+   * value as the fragment; `<did>#key-1` for any other DID.
    */
   verificationMethodId(): string {
-    return `${this.did}#key-1`;
+    return signerVerificationMethod(this.did);
   }
 
   /**
@@ -323,7 +325,7 @@ export class Signer {
    * the post-quantum proofs by name, as `postQuantumSuites` does for
    * signHybrid.
    *
-   * The verification methods default to the signer's #key-1 (Ed25519) and the
+   * The verification methods default to the signer's Ed25519 method and the
    * parallel #key-2 slot (ML-DSA-44); pass them explicitly to bind the proofs
    * to a different subject, for example a robot credential whose issuer is not
    * the signer's DID.

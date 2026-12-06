@@ -106,7 +106,8 @@ async function build(fn: string, s: Signer, p: Obj): Promise<Obj> {
       });
     case 'build_geoscoped_grant':
       return dtn.buildGeoscopedGrant(s, {
-        holderDid: p.holderDid, grantId: p.grantId, region: p.region, physicalScope: opt(p.physicalScope),
+        holderDid: p.holderDid, grantId: p.grantId, region: p.region, validSeconds: p.validSeconds,
+        validFrom: p.created ? new Date(p.created) : undefined, physicalScope: opt(p.physicalScope),
         parentGrantId: opt(p.parentGrantId),
       });
     case 'build_range_observation':

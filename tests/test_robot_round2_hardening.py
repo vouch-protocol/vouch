@@ -380,8 +380,10 @@ def test_m1_ownership_chain_needs_origin():
         verify_custody_chain([t], None, robot_did=ROBOT, origin_owner="did:web:owner")[0] is False
     )
     # the real first owner, pinned, verifies without a key map
-    ok, owner = verify_custody_chain([t], None, robot_did=ROBOT, origin_owner=mallory.did)
-    assert ok is True and owner == mallory.did
+    ok, owner = verify_custody_chain(
+        [t], None, robot_did=ROBOT, origin_owner=mallory.did, history_only=True
+    )
+    assert ok is True and owner is None
 
 
 def test_m1_custody_and_control_chains_need_origin():

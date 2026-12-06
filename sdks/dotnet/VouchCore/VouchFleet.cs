@@ -41,7 +41,7 @@ public static class VouchFleet
         string credentialId = "urn:uuid:" + Guid.NewGuid();
         string unsigned = VouchCredentials.Build(
             root.Did, action, target, resource, deviceDid, validFrom, validUntil, credentialId);
-        return Vouch.Sign(unsigned, root.SeedB64, root.Did + "#key-1", validFrom);
+        return Vouch.Sign(unsigned, root.SeedB64, VouchAgent.SignerMethod(root.Did), validFrom);
     }
 
     /// <summary>Reports whether an identifier (a device DID or a credential id) has been revoked.</summary>

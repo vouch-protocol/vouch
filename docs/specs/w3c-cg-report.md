@@ -292,6 +292,10 @@ A Vouch Credential is a W3C Verifiable Credential [VC-DATA-MODEL-2.0] secured by
     }
   },
   "proof": {
+    "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+    ],
     "type": "DataIntegrityProof",
     "cryptosuite": "eddsa-jcs-2022",
     "created": "2026-04-26T10:00:00Z",
@@ -353,10 +357,11 @@ The `proof` object MUST conform to [VC-DATA-INTEGRITY] using the `eddsa-jcs-2022
 
 | Field | Required | Description |
 |---|---|---|
+| `@context` | OPTIONAL | A copy of the credential's `@context`, as [VC-DI-EDDSA] describes. A signer writes it whenever the credential has an `@context`. When a proof carries it, the credential's `@context` MUST start with every value of the proof's `@context`, in the same order, or the verifier MUST refuse the proof; the proof configuration is then hashed with the proof's `@context`. A proof without it remains valid and is hashed with the credential's `@context`, as before. |
 | `type` | REQUIRED | MUST be `"DataIntegrityProof"` |
 | `cryptosuite` | REQUIRED | MUST be `"eddsa-jcs-2022"` for the classical proof. For the dual-proof post-quantum profile (Section 13), a second proof object in the same `proof` array uses `"mldsa44-jcs-2024"`. The earlier composite identifier `"hybrid-eddsa-mldsa44-jcs-2026"` is refused by the reference implementation as of release 4.0. |
 | `created` | REQUIRED | Protocol time (Section 8.2) |
-| `verificationMethod` | REQUIRED | DID URL of a verification method of the issuer (e.g., `did:web:agent.example.com#key-1`). The DID before `#` MUST equal `issuer`. |
+| `verificationMethod` | REQUIRED | DID URL of a verification method of the issuer (e.g., `did:web:agent.example.com#key-1`). The DID before `#` MUST equal `issuer`. A `did:key` issuer names its key the way the `did:key` method does, with the key value as the fragment: `did:key:<multibase>#<multibase>`. For an `eddsa-jcs-2022` proof by a `did:key` issuer, a verifier MUST accept exactly two names, that one and the earlier `did:key:<multibase>#key-1`, and MUST refuse any other fragment (another key's value, any other label) and a method with no fragment. Post-quantum proofs keep `#key-2` (ML-DSA-44) and `#key-3` (SLH-DSA) for every DID method, `did:key` included. |
 | `proofPurpose` | REQUIRED | MUST be `"assertionMethod"` |
 | `proofValue` | REQUIRED | Multibase-encoded signature. For `eddsa-jcs-2022`: `z` followed by base58btc that decodes to exactly 64 bytes. For `mldsa44-jcs-2024`: `u` followed by base64url without padding, in its one canonical form, that decodes to exactly 2,420 bytes. |
 
@@ -433,6 +438,7 @@ The `did:key` method encodes the public key directly in the identifier.
 
 - **Format**: `did:key:<multibase-encoded-public-key>`
 - **Resolution**: The public key is derived directly from the identifier.
+- **Verification method**: The key is named with its value as the fragment, `did:key:<multibase>#<multibase>`, as in the DID document the `did:key` method gives. Verifiers also accept the earlier `#key-1` name from a `did:key` signer (Section 5.5).
 - **Advantages**: Self-contained; no external resolution required.
 - **Limitations**: No key rotation without changing the DID.
 
@@ -548,7 +554,7 @@ Implementations MUST generate Ed25519 keys using a cryptographically secure rand
 To issue a Vouch Credential, the signer:
 
 1. Constructs the credential object with all REQUIRED fields (Section 5), without `proof`.
-2. Constructs the proof configuration: every proof property EXCEPT `proofValue`, together with the credential's `@context`.
+2. Constructs the proof options, and when the credential has an `@context`, adds a copy of it to them as `@context`. The proof configuration is every proof property EXCEPT `proofValue`, so it carries that `@context`, and so does the attached proof.
 3. Canonicalizes the proof configuration and the credential, each with JSON Canonicalization Scheme (JCS) [RFC 8785].
 4. Computes the SHA-256 digest of each and concatenates them, the proof configuration's digest first: 64 bytes in all.
 5. Signs those 64 bytes using the Ed25519 private key.
@@ -571,7 +577,7 @@ Algorithm negotiation in the wire format is not supported. The cryptosuite is un
 To verify a Vouch Credential, the verifier:
 
 1. Parses the credential JSON and checks its shape (Section 5): the `@context`, the types, an `issuer` that is a DID, a supported `vouchVersion`, an `intent.resource` that is a non-empty string, and `validFrom` and `validUntil` as protocol times with `validFrom` no later than `validUntil`.
-2. Checks every proof's `type`, `cryptosuite`, `proofPurpose`, `verificationMethod` and `proofValue` form (Section 5.5).
+2. Checks every proof's `type`, `cryptosuite`, `proofPurpose`, `verificationMethod`, `proofValue` form and, when present, its `@context` (Section 5.5).
 3. If the credential carries a delegation chain, applies the chain's size guard and requires trusted starting points before any signature is checked (Section 9.3).
 4. Obtains the issuer's public key: a key the relying party supplies, the key a `did:key` issuer encodes, or the key of the `did:web` verification method the proof names (Section 8.3). If no key can be obtained, verification fails. Anyone can make a `did:key` in a moment, so when the relying party supplies no key source, a `did:key` issuer is accepted only when the relying party named that DID (as a trusted issuer or root, or with its key); the reference verifiers refuse any other `did:key` issuer with the reason that it was not pinned or listed.
 5. Recomputes the signing input of Section 7.1 (the SHA-256 of the canonical proof configuration followed by the SHA-256 of the canonical credential without `proof`) and verifies the Ed25519 signature against the public key. A public key that is not canonical or has small order, and a signature whose `R` is not canonical or has small order or whose `S` is not below the group order, are refused. Under the dual-proof profile, the proofs the verifier's mode requires MUST all verify (Section 13.2).

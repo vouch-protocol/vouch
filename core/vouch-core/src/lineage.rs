@@ -384,7 +384,7 @@ pub fn verify_equivocation_proof(proof: &Value, public_key: &[u8]) -> Equivocati
         let method_ok = sig
             .get("verificationMethod")
             .and_then(Value::as_str)
-            .is_some_and(|m| m.split('#').next() == Some(agent));
+            .is_some_and(|m| crate::verification_method::ed25519_method_names(m, agent));
         if !method_ok || sig.get("proofPurpose").and_then(Value::as_str) != Some("assertionMethod")
         {
             return no("proof_signature_invalid");

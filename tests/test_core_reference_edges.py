@@ -220,12 +220,14 @@ def test_proof_suites_reads_the_proof_alone(extra):
     assert data_integrity_hybrid.proof_suites(signed) == ["eddsa-jcs-2022"]
 
 
-def test_a_document_without_context_and_a_null_proof_context_verifies_as_signed():
+def test_a_null_proof_context_is_refused_as_naming_no_context():
     key = Ed25519PrivateKey.generate()
     doc = {"a": 1}
     proof = data_integrity.build_proof(doc, key, "did:example:1#key-1")
+    assert "@context" not in proof
     signed = dict(doc, proof=dict(proof, **{"@context": None}))
-    assert data_integrity.verify_proof(signed, key.public_key()) is False
+    with pytest.raises(ValueError, match="the proof's @context is not the document's @context"):
+        data_integrity.verify_proof(signed, key.public_key())
 
 
 def test_a_lone_surrogate_in_base58_is_quoted_as_written():

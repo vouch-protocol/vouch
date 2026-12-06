@@ -199,10 +199,12 @@ func runBindingCase(t *testing.T, c map[string]any) map[string]any {
 		return map[string]any{"ok": ok, "currentHolder": nilIfEmpty(holder)}
 	case "ownership_chain":
 		origin, _ := c["originOwner"].(string)
-		ok, owner := VerifyCustodyChain(bindingList(c["transfers"]), bindingKeyMap(t, c["keys"]), VerifyCustodyChainOptions{
-			RobotDID: c["robotDid"].(string), OriginOwner: origin, Now: now,
+		head, _ := c["custodyHead"].(map[string]any)
+		historyOnly, _ := c["historyOnly"].(bool)
+		ok, res := VerifyCustodyChain(bindingList(c["transfers"]), bindingKeyMap(t, c["keys"]), VerifyCustodyChainOptions{
+			RobotDID: c["robotDid"].(string), OriginOwner: origin, CustodyHead: head, HistoryOnly: historyOnly, Now: now,
 		})
-		return map[string]any{"ok": ok, "currentOwner": nilIfEmpty(owner)}
+		return map[string]any{"ok": ok, "currentOwner": nilIfEmpty(res.CurrentOwner), "lastOwner": nilIfEmpty(res.LastOwner)}
 	case "key_rotation":
 		robot, _ := c["robotDid"].(string)
 		ok, _ := VerifyKeyRotation(c["credential"].(map[string]any), BareKey(bindingRaw(t, c["trustedKey"])), robot, now)

@@ -35,7 +35,7 @@ public enum VouchFleet {
             issuerDid: root.did, action: action, target: target, resource: resource,
             delegatee: deviceDid, validFrom: validFrom, validUntil: validUntil, credentialId: credentialId
         )
-        return try Vouch.sign(unsigned, seed: root.seedData, verificationMethod: "\(root.did)#key-1", created: validFrom)
+        return try Vouch.sign(unsigned, seed: root.seedData, verificationMethod: VouchAgent.signerMethod(root.did), created: validFrom)
     }
 
     /// Reports whether an identifier (a device DID or a credential id) has been revoked.

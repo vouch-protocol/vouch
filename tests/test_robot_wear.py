@@ -1,7 +1,7 @@
 """Tests for robot wear and degradation attestation."""
 
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from vouch import Signer, generate_identity
 from vouch.profiles.robotics import (
@@ -81,9 +81,54 @@ class TestWearChain(unittest.TestCase):
             prev_proof=a["proof"]["proofValue"],
             attested_at=T1,
         )
-        ok, latest = verify_wear_chain([a, b], {kp.did: kp.public_key_jwk})
+        # The newest reading (June) is months old today: refused by default.
+        ok, _ = verify_wear_chain([a, b], {kp.did: kp.public_key_jwk})
+        self.assertFalse(ok)
+        recorded = 10 * 365 * 24 * 3600
+        ok, latest = verify_wear_chain(
+            [a, b], {kp.did: kp.public_key_jwk}, max_age_seconds=recorded
+        )
         self.assertTrue(ok)
         self.assertEqual(latest["wearLevel"], 0.3)
+
+    def test_history_cut_short_is_refused(self):
+        kp, robot = _robot()
+        did = kp.did
+        now = datetime.now(timezone.utc)
+        a = build_wear_attestation(
+            robot,
+            robot_did=did,
+            wear_level=0.1,
+            attested_at=now - timedelta(days=90),
+            valid_from=now - timedelta(days=90),
+        )
+        b = build_wear_attestation(
+            robot,
+            robot_did=did,
+            wear_level=0.3,
+            prev_proof=a["proof"]["proofValue"],
+            attested_at=now - timedelta(days=30),
+            valid_from=now - timedelta(days=30),
+        )
+        c = build_wear_attestation(
+            robot,
+            robot_did=did,
+            wear_level=0.6,
+            prev_proof=b["proof"]["proofValue"],
+            attested_at=now - timedelta(hours=1),
+            valid_from=now - timedelta(hours=1),
+            challenge="buyer-7",
+        )
+        keys = {kp.did: kp.public_key_jwk}
+        self.assertTrue(verify_wear_chain([a, b, c], keys)[0])
+        # The seller drops the newest, highest reading.
+        self.assertFalse(verify_wear_chain([a, b], keys)[0])
+        # Or the oldest one.
+        self.assertFalse(verify_wear_chain([b, c], keys)[0])
+        self.assertTrue(verify_wear_chain([b, c], keys, from_proof=a["proof"]["proofValue"])[0])
+        # The buyer's challenge must be on the newest reading.
+        self.assertTrue(verify_wear_chain([a, b, c], keys, challenge="buyer-7")[0])
+        self.assertFalse(verify_wear_chain([a, b, c], keys, challenge="buyer-8")[0])
 
     def test_broken_link_rejected(self):
         kp, robot = _robot()

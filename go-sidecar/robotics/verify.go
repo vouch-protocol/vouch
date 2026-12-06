@@ -298,8 +298,7 @@ func ProofUnboundReason(proof any, issuer string) string {
 	if p["proofPurpose"] != AssertionMethod {
 		return "proofPurpose is not assertionMethod"
 	}
-	vm, ok := p["verificationMethod"].(string)
-	if !ok || strings.SplitN(vm, "#", 2)[0] != issuer {
+	if _, ok := p["verificationMethod"].(string); !ok || !signer.ProofNamesIssuer(p, issuer) {
 		return "proof verificationMethod is not a key of the issuer"
 	}
 	return ""

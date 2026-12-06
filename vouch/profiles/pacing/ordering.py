@@ -322,8 +322,9 @@ def signed_form(record: Any) -> Any:
 
     A Data Integrity proof may carry the document's ``@context`` or leave it out
     without changing what was signed, so the two forms are one signed record.
-    This returns the form without it (a copy; the input is not changed), which
-    is the form pacing verifiers accept. A proof ``@context`` that differs from
+    Signers write the copy; records signed before proofs carried it have none.
+    This returns the form without it (a copy; the input is not changed), the
+    one form a record's position is keyed by. A proof ``@context`` that differs from
     the document's is kept, so such a record still fails to verify. Anything
     that is not a JSON object is returned as it is.
     """

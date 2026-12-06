@@ -102,8 +102,8 @@ func TestFlatVectorLayout(t *testing.T) {
 		t.Fatalf("keys %v, want %v", keys, want)
 	}
 	// Long chains are described generatively; the concrete cases stay small.
-	if size := len(flatVectorBytes(t)); size >= 400*1024 {
-		t.Fatalf("flat.json is %d bytes, not under 400 KiB", size)
+	if size := len(flatVectorBytes(t)); size >= 450*1024 {
+		t.Fatalf("flat.json is %d bytes, not under 450 KiB", size)
 	}
 }
 

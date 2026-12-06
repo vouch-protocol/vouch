@@ -20,6 +20,7 @@ depends on the full deployment, not just the protocol layer.
 
 | File | Framework | Status |
 |---|---|---|
+| `dpdpa.md` | India's Digital Personal Data Protection Act 2023 and DPDP Rules 2025 | Draft |
 | `gdpr.md` | EU General Data Protection Regulation | Skeleton |
 | `eu-ai-act.md` | EU AI Act (Regulation 2024/1689) | Skeleton |
 | `nist-800-63.md` | NIST SP 800-63 Digital Identity Guidelines (IAL/AAL/FAL) | Skeleton |
@@ -27,7 +28,6 @@ depends on the full deployment, not just the protocol layer.
 | `soc-2.md` | AICPA SOC 2 Trust Services Criteria | Planned |
 | `iso-27001.md` | ISO/IEC 27001 Information Security Management | Planned |
 | `pci-dss.md` | PCI Data Security Standard v4.0 | Planned |
-| `dpdpa.md` | India Digital Personal Data Protection Act 2023 | Planned |
 
 ## How to use these documents
 

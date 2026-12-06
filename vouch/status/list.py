@@ -30,6 +30,7 @@ from typing import Any, Callable, Dict, List, Optional, Union
 
 from vouch import timefmt
 from vouch._lifetime import check_valid_seconds
+from vouch.crypto import data_integrity
 
 
 # BitstringStatusList §4.2: minimum bitstring length is 131,072 bits (16 KiB).
@@ -728,7 +729,7 @@ def _list_keys(
     missing = False
     for proof in needed["proofs"]:
         vm = proof["verificationMethod"]
-        if vm.split("#", 1)[0] != issuer:
+        if not data_integrity.proof_names_issuer(proof, issuer):
             continue  # the core refuses it as not the issuer's
         suite = proof["cryptosuite"]
         try:

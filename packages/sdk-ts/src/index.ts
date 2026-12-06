@@ -318,6 +318,8 @@ export {
   verifyProof,
   hashData,
   legacyProofDigest,
+  signerVerificationMethod,
+  proofNamesIssuer,
   CRYPTOSUITE_ID as DATA_INTEGRITY_CRYPTOSUITE,
   PROOF_TYPE as DATA_INTEGRITY_PROOF_TYPE,
 } from './data-integrity';
@@ -515,6 +517,7 @@ export {
   DECOMMISSION_TYPE,
   buildOwnershipTransfer,
   verifyOwnershipTransfer,
+  buildCustodyHead,
   verifyCustodyChain,
   buildKeyRotation,
   verifyKeyRotation,
@@ -524,6 +527,7 @@ export {
 } from './robotics/lifecycle';
 export type {
   BuildOwnershipTransferOptions,
+  BuildCustodyHeadOptions,
   VerifyCustodyChainOptions,
   BuildKeyRotationOptions,
   BuildDecommissionOptions,

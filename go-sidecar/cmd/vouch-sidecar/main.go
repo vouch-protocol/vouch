@@ -85,7 +85,7 @@ import (
 // Credentials with Data Integrity proofs: one eddsa-jcs-2022 proof, or a
 // post-quantum proof set (eddsa-jcs-2022 with mldsa44-jcs-2024 and, when the
 // identity holds that key, slhdsa128-jcs-2024).
-const Version = "0.6.0"
+const Version = "0.7.0"
 
 const (
 	didEnv          = "VOUCH_DID"

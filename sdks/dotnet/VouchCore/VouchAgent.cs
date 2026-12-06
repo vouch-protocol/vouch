@@ -71,7 +71,7 @@ public sealed class VouchAgent
         string credentialId = "urn:uuid:" + Guid.NewGuid();
         string unsigned = VouchCredentials.Build(
             _did, action, target, resource, validFrom, validUntil, credentialId);
-        return Vouch.Sign(unsigned, _seedB64, _did + "#key-1", validFrom);
+        return Vouch.Sign(unsigned, _seedB64, SignerMethod(_did), validFrom);
     }
 
     /// <summary>
@@ -179,6 +179,22 @@ public sealed class VouchAgent
         {
             return null;
         }
+    }
+
+    /// <summary>
+    /// The verificationMethod an Ed25519 proof by <paramref name="did"/> names: a
+    /// did:key names its key the way the did:key method does, with the key value
+    /// as the fragment; any other DID names its #key-1.
+    /// </summary>
+    public static string SignerMethod(string did)
+    {
+        const string prefix = "did:key:";
+        if (did.StartsWith(prefix, StringComparison.Ordinal))
+        {
+            string mb = did.Substring(prefix.Length);
+            if (mb.Length > 0 && mb.IndexOf('#') < 0) return did + "#" + mb;
+        }
+        return did + "#key-1";
     }
 
     internal static string Iso(DateTimeOffset t)

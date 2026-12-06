@@ -38,6 +38,10 @@ const CREDENTIAL_EXAMPLE = `{
   }
  },
  "proof": {
+  "@context": [
+   "https://www.w3.org/ns/credentials/v2",
+   "https://vouch-protocol.com/contexts/v1"
+  ],
   "type": "DataIntegrityProof",
   "cryptosuite": "eddsa-jcs-2022",
   "created": "2026-04-26T10:00:00Z",

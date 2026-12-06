@@ -5,6 +5,36 @@ All notable changes to Vouch Protocol will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.3.0] - 2026-12-06
+
+### Changed
+
+- did:key credentials name their key the way the did:key method does. A proof signed by a did:key identity names its key as `did:key:<key>#<key>`, with the key value as the fragment, in every SDK (Python, TypeScript, Go, .NET, JVM, Swift and the Rust core). did:web and did:webvh signers keep `#key-1`, and post-quantum proofs keep `#key-2` (ML-DSA-44) and `#key-3` (SLH-DSA). Key files keep their format.
+- Proofs carry the document's `@context` as eddsa-jcs-2022 describes. Every Data Integrity proof Vouch Protocol signs (eddsa-jcs-2022, mldsa44-jcs-2024 and slhdsa128-jcs-2024, each member of a proof set included) holds a copy of the credential's `@context`. The signature is the same with or without it, and proofs signed before this release keep verifying.
+- An escrow receipt and a pacing record may carry a proof `@context` that is an exact copy of their own.
+- New helpers name a signer's key and check a proof's key name in one place: `signerMethod` and `proofNamesIssuer` in the core's proof rules, `data_integrity.signer_verification_method` and `data_integrity.proof_names_issuer` in Python, `signerVerificationMethod` and `proofNamesIssuer` in TypeScript, `signer.SignerVerificationMethod` and `signer.ProofNamesIssuer` in Go.
+- Robotics: a robot signs a custody head (`build_custody_head`) naming the sale it now follows and its owner. `verify_custody_chain` names a current owner only when that head confirms the end of the chain; `history_only=True` checks past sales alone. A wear reading and a custody head can echo a verifier's challenge, and `verify_wear_chain` takes `max_age_seconds`, `from_proof` and `challenge`.
+- Robotics: `build_geoscoped_grant` takes a required `valid_seconds`, so every grant tied to a place also ends in time.
+- `vouch init --yes` (and any run without a terminal) encrypts the new key with `VOUCH_KEY_PASSPHRASE` when it is set, so an unattended setup can save the key locked. `--no-passphrase` saves it without a passphrase and without asking, at a terminal too. The same holds for `vouch root init` and `vouch agent enroll`.
+- `vouch agent enroll` chooses its issuer and reads the recognition before it makes a new agent key, so a failed enrollment leaves no key behind. When several identities are saved, `vouch root recognize`, `vouch root issue-identity` and `vouch agent enroll` name the flag that picks one (`--root-did` or `--issuer-did`).
+
+### Added
+
+- Every `vouch` command-line flag has a note on when to use it, with a real case. The notes show on the command-line reference page and in the knowledge base (`cli-flags.md`).
+- Versions and upgrades: the FAQ, the Help guides, the Support page and the assistants explain what each of the three version numbers means and how to pin.
+- A step-by-step guide to the Pacing Profile (`docs/guides/pacing-profile-guide.md`) with a walkthrough script that runs every check (`examples/pacing/pacing_walkthrough.py`).
+- A draft mapping to India's Digital Personal Data Protection Act, 2023 and the DPDP Rules, 2025 (`docs/compliance/dpdpa.md`), first on the compliance page.
+- Twelve guides for autonomous vehicles (`docs/guides/autonomous-vehicles/`), from vehicle identity and software updates to event recorders, resale and the in-car assistant, each with a script that runs (`examples/autonomous_vehicles/`).
+
+### Security-relevant behaviour
+
+- An Ed25519 proof by a did:key issuer is accepted only when it names `did:key:<key>#<key>` or the earlier `did:key:<key>#key-1`. A proof that names another key's value, any other label, or no fragment is refused.
+- A wear history is accepted only when it is whole at both ends: its first reading starts the history (or links to the proof the verifier names), and its newest reading is no older than a day by default and carries the verifier's challenge when one is given.
+- A chain of custody names a current owner only when the robot's own custody head, signed by the robot, names the last transfer and its new owner and is fresh. Without a head, the chain is refused unless only the history was asked for.
+- A geoscoped grant without a `validUntil` is refused.
+- A safety record checked without its ledger is accepted only when the verifier names its issuer as trusted.
+- A proof that carries an `@context` is accepted only when the document's `@context` starts with every value of the proof's, in the same order; any other proof `@context` is refused. The proof configuration is then hashed with the proof's `@context`.
+
 ## [4.2.3] - 2026-12-05
 
 ### Changed

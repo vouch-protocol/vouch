@@ -26,7 +26,7 @@ import {
   verifyDelegationChain,
 } from '../src';
 import { encodedSize } from '../src/attenuation';
-import { buildProof } from '../src/data-integrity';
+import { buildProof, signerVerificationMethod } from '../src/data-integrity';
 
 type Obj = Record<string, unknown>;
 
@@ -110,7 +110,7 @@ function build(p: Party, intent: Obj, cid: string, opts: { chain?: Obj[]; digest
     validFrom: T0,
     parentGrantDigest: opts.digest,
   }) as unknown as Obj;
-  cred.proof = buildProof(cred, { privateKey: p.key, verificationMethod: `${p.did}#key-1`, created: T0 });
+  cred.proof = buildProof(cred, { privateKey: p.key, verificationMethod: signerVerificationMethod(p.did), created: T0 });
   return cred;
 }
 
@@ -206,7 +206,7 @@ describe('flat delegation-chain vectors', () => {
       new Set(['description', 'spec', 'version', 'generator', 'digests', 'cases', 'generated', 'fleet'])
     );
     // Long chains are described generatively; the concrete cases stay small.
-    expect(fs.statSync(FILE).size).toBeLessThan(400 * 1024);
+    expect(fs.statSync(FILE).size).toBeLessThan(450 * 1024);
     expect(FLAT.digests.length).toBeGreaterThanOrEqual(4);
     expect(FLAT.cases.length).toBeGreaterThanOrEqual(32);
     expect(FLAT.generated.length).toBeGreaterThanOrEqual(3);

@@ -36,7 +36,13 @@ The agent signs a small credential with its own key. I call it a binding. It say
     "spiffeId": "spiffe://example.org/ns/prod/sa/agent",
     "trustDomain": "example.org"
   },
-  "proof": { "type": "DataIntegrityProof", "cryptosuite": "eddsa-jcs-2022", "...": "..." }
+  "proof": {
+    "@context": ["https://www.w3.org/ns/credentials/v2", "https://vouch-protocol.com/contexts/v1"],
+    "type": "DataIntegrityProof",
+    "cryptosuite": "eddsa-jcs-2022",
+    "verificationMethod": "did:key:z6Mk...#z6Mk...",
+    "...": "..."
+  }
 }
 ```
 
@@ -103,7 +109,7 @@ By default the guard uses only the bindings you loaded. If you want callers to s
 
 ```go
 facts, err := spiffe.FetchX509(ctx, "", time.Now())
-binding, err := spiffe.IssueBinding(did, did+"#key-1", key, facts, spiffe.IssueOptions{})
+binding, err := spiffe.IssueBinding(did, signer.SignerVerificationMethod(did), key, facts, spiffe.IssueOptions{})
 
 check, err := spiffe.NewBindings(bindings, spiffe.BindingsOptions{TrustDomains: []string{"example.org"}})
 guard, err := policy.Guard(signer.WithGuardPeerCheck(check))
@@ -166,9 +172,9 @@ const decision = await checkRequest(guard, request, {
 The TypeScript SDK has the bridge too, and it adds no dependency. It does not fetch an SVID from the Workload API, because the SPIFFE project does not maintain a Node.js library for that. Your mesh or SPIRE agent hands the workload its certificate, and Node.js checks it as part of TLS.
 
 ```ts
-import { Agent, Guard, SpiffeBindings, issueBinding } from '@vouch-protocol-official/sdk';
+import { Agent, Guard, SpiffeBindings, issueBinding, signerVerificationMethod } from '@vouch-protocol-official/sdk';
 
-const binding = issueBinding({ did, verificationMethod: `${did}#key-1`, privateKey }, 'spiffe://example.org/ns/prod/sa/agent');
+const binding = issueBinding({ did, verificationMethod: signerVerificationMethod(did), privateKey }, 'spiffe://example.org/ns/prod/sa/agent');
 const bindings = new SpiffeBindings([binding], { trustDomains: ['example.org'] });
 const guard = new Guard(policy, { spiffe: bindings });
 ```

@@ -6,6 +6,7 @@ Tests for the disconnected-edge robotics primitives:
 """
 
 import math
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -196,6 +197,7 @@ class TestGeoscopedGrant:
         signer, kp = verifier
         grant = build_geoscoped_grant(
             signer,
+            valid_seconds=3600,
             holder_did="did:web:rover.example",
             grant_id="grant-1",
             region={"type": "sphere", "centerM": [0, 0, 0], "radiusM": 50.0},
@@ -211,6 +213,7 @@ class TestGeoscopedGrant:
         # a valid sub-grant region fully inside the parent
         child = build_geoscoped_grant(
             signer,
+            valid_seconds=3600,
             holder_did="did:web:rover",
             grant_id="g2",
             region={"type": "sphere", "centerM": [10, 0, 0], "radiusM": 20.0},
@@ -224,6 +227,7 @@ class TestGeoscopedGrant:
         # a sub-grant that pokes outside the parent is rejected
         wide = build_geoscoped_grant(
             signer,
+            valid_seconds=3600,
             holder_did="did:web:rover",
             grant_id="g3",
             region={"type": "sphere", "centerM": [90, 0, 0], "radiusM": 30.0},
@@ -234,10 +238,32 @@ class TestGeoscopedGrant:
         )
         assert not ok
 
+    def test_needs_an_expiry(self, verifier):
+        signer, kp = verifier
+        region = {"type": "sphere", "centerM": [0, 0, 0], "radiusM": 50.0}
+        for bad in (0, -5, True, 1.5, None):
+            with pytest.raises(RoboticsError):
+                build_geoscoped_grant(
+                    signer,
+                    holder_did="did:web:rover",
+                    grant_id="g",
+                    region=region,
+                    valid_seconds=bad,
+                )
+        grant = build_geoscoped_grant(
+            signer, holder_did="did:web:rover", grant_id="g", region=region, valid_seconds=60
+        )
+        ok, _ = verify_geoscoped_grant(grant, {kp.did: kp.public_key_jwk})
+        assert ok
+        later = datetime.now(timezone.utc) + timedelta(seconds=120)
+        ok, _ = verify_geoscoped_grant(grant, {kp.did: kp.public_key_jwk}, now=later)
+        assert not ok
+
     def test_rejects_wrong_key(self, verifier):
         signer, _ = verifier
         grant = build_geoscoped_grant(
             signer,
+            valid_seconds=3600,
             holder_did="did:web:rover",
             grant_id="g",
             region={"type": "altitudeBand", "minM": 0.0, "maxM": 100.0},

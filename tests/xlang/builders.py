@@ -60,7 +60,9 @@ class Party:
 
     @property
     def vm(self) -> str:
-        return f"{self.did}#key-1"
+        from vouch.crypto import data_integrity
+
+        return data_integrity.signer_verification_method(self.did)
 
     @property
     def pub_b64(self) -> str:

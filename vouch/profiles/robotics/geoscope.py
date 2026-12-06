@@ -25,7 +25,7 @@ using a consistent frame across the grant and the navigation solution.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from vouch.profiles.robotics.identity import RoboticsError
@@ -77,17 +77,23 @@ def build_geoscoped_grant(
     holder_did: str,
     grant_id: str,
     region: Dict[str, Any],
+    valid_seconds: int,
     physical_scope: Optional[Dict[str, Any]] = None,
     parent_grant_id: Optional[str] = None,
+    valid_from: Optional[datetime] = None,
 ) -> Dict[str, Any]:
     """
     Build a signed EphemerisScopedGrantCredential granting `holder_did` authority
-    valid only while its navigation state satisfies `region`, optionally bounded
-    by a `physical_scope` (same shape as a lease scope). Set `parent_grant_id`
-    when sub-granting.
+    valid only while its navigation state satisfies `region`, and only for
+    `valid_seconds` from `valid_from` (default now). Authority tied to a place
+    also ends in time, so `valid_seconds` is required. Optionally bounded by a
+    `physical_scope` (same shape as a lease scope). Set `parent_grant_id` when
+    sub-granting.
     """
     if not grant_id:
         raise RoboticsError("grant_id is required")
+    if isinstance(valid_seconds, bool) or not isinstance(valid_seconds, int) or valid_seconds <= 0:
+        raise RoboticsError("valid_seconds must be a positive whole number of seconds")
     # Validate the region shape up front (raises on malformed input).
     region_contains(region, [0.0, 0.0, 0.0])
     if physical_scope is not None and not isinstance(physical_scope, dict):
@@ -103,6 +109,8 @@ def build_geoscoped_grant(
                 "region": region,
                 "physicalScope": physical_scope,
                 "parentGrantId": parent_grant_id,
+                "validSeconds": valid_seconds,
+                **({"created": _iso(valid_from)} if valid_from is not None else {}),
             },
         },
     )
@@ -118,7 +126,8 @@ def verify_geoscoped_grant(
     """
     Verify an EphemerisScopedGrantCredential offline: the issuer's proof, bound
     to the issuer (``public_key`` is a ``{did: key}`` map, a resolver, or the bare
-    key of a did:key issuer), any validity window at ``now``, and
+    key of a did:key issuer), its validity window at ``now`` (a grant with no
+    ``validUntil`` is refused), and
     (when `parent_region` is supplied) that this grant's region attenuates the
     parent. Does NOT evaluate holder position; call `geoscope_permits` at each
     action. Returns (ok, credentialSubject). No network call.
@@ -152,6 +161,10 @@ def geoscope_permits(subject: Dict[str, Any], position: Vec3) -> bool:
         )
         is True
     )
+
+
+def _iso(dt: datetime) -> str:
+    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 __all__ = [

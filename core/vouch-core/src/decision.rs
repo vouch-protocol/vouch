@@ -468,10 +468,7 @@ fn proof_problem(proof: &Value, issuer: &str, now: i128, skew: i128) -> Option<&
     if p.get("proofPurpose").and_then(Value::as_str) != Some(ASSERTION) {
         return Some("a proof's purpose is not assertionMethod");
     }
-    let bound = p
-        .get("verificationMethod")
-        .and_then(Value::as_str)
-        .is_some_and(|vm| vm.split('#').next() == Some(issuer));
+    let bound = crate::verification_method::proof_method_names(p, issuer);
     if !bound {
         return Some("a proof's verificationMethod does not belong to the issuer");
     }
@@ -1021,8 +1018,10 @@ fn list_keys(
     };
     let (ed_vm, ml_vm) = list_proof_methods(list);
     // Only a method of the issuer's own DID resolves.
-    let own = |vm: Option<String>| vm.filter(|v| v.split('#').next() == Some(issuer));
-    let ed = own(ed_vm)
+    let own =
+        |vm: Option<String>| vm.filter(|v| crate::verification_method::method_did(v) == issuer);
+    let ed = ed_vm
+        .filter(|v| crate::verification_method::ed25519_method_names(v, issuer))
         .and_then(|vm| resolve_ed(&vm))
         .and_then(|k| strict_ed25519(&k));
     let ml = own(ml_vm)

@@ -125,37 +125,131 @@ export function verifyOwnershipTransfer(
   return subject ? { ok: true, subject } : { ok: false };
 }
 
+export interface BuildCustodyHeadOptions {
+  robotDid: string;
+  /** The `toOwner` of the newest transfer the robot accepted, or the origin owner before any transfer. */
+  owner: string;
+  /** The `id` of that newest transfer (none before any). */
+  headTransferId?: string;
+  /** A verifier's challenge to echo, so the answer can't be replayed. */
+  challenge?: string;
+  attestedAt?: Date;
+}
+
+/**
+ * Build a RobotCustodyHead: the robot signs who owns it now and which transfer
+ * it follows. Signed by the robot. A former owner no longer holds the robot, so
+ * it can't get a fresh head that names itself after a sale. Laid out by the core.
+ *
+ * @example
+ * ```ts
+ * import { Signer, generateIdentity, buildOwnershipTransfer, buildCustodyHead, verifyCustodyChain } from '@vouch-protocol-official/sdk';
+ *
+ * const car = Signer.fromKeypair(await generateIdentity('car-17.fleet.example'));
+ * const fleet = Signer.fromKeypair(await generateIdentity('fleet.example'));
+ * const buyer = Signer.fromKeypair(await generateIdentity('buyer.example'));
+ * const sale = await buildOwnershipTransfer(fleet, { robotDid: car.getDid(), toOwner: buyer.getDid() });
+ * const head = await buildCustodyHead(car, {
+ *   robotDid: car.getDid(),
+ *   owner: buyer.getDid(),
+ *   headTransferId: sale.id as string,
+ *   challenge: 'check-381',
+ * });
+ * const keys = { [fleet.getDid()]: await fleet.getPublicKeyMultikey(), [car.getDid()]: await car.getPublicKeyMultikey() };
+ * const res = verifyCustodyChain([sale], keys, {
+ *   robotDid: car.getDid(),
+ *   originOwner: fleet.getDid(),
+ *   custodyHead: head,
+ *   challenge: 'check-381',
+ * });
+ * if (!res.ok || res.currentOwner !== buyer.getDid()) throw new Error('custody not confirmed');
+ * ```
+ */
+export async function buildCustodyHead(
+  robotSigner: Signer,
+  opts: BuildCustodyHeadOptions
+): Promise<Record<string, unknown>> {
+  if (!nonEmpty(opts.robotDid) || !nonEmpty(opts.owner)) {
+    throw new RoboticsError('robotDid and owner are required');
+  }
+  return signedBuild(
+    'build_custody_head',
+    robotSigner,
+    {
+      params: defined({
+        robotDid: opts.robotDid,
+        owner: opts.owner,
+        headTransferId: opts.headTransferId,
+        challenge: opts.challenge,
+        attestedAt: opts.attestedAt ? isoSeconds(opts.attestedAt) : undefined,
+      }),
+    },
+    wrapAs(RoboticsError)
+  );
+}
+
 export interface VerifyCustodyChainOptions {
   /** Required: the chain must be for this robot. */
   robotDid: string;
   /** Required: the first owner. Without it the chain proves nothing. */
   originOwner?: string;
+  /**
+   * The robot's own signed head. It must name the last transfer and its
+   * `toOwner`, verify under the robot's key (in `publicKeys`, or a did:key
+   * robot's own), and be fresh. Without it the result is not ok, unless
+   * `historyOnly` is set.
+   */
+  custodyHead?: Record<string, unknown>;
+  /** A challenge the head must carry. */
+  challenge?: string;
+  /** How old the head may be (one day by default). */
+  maxAgeSeconds?: number;
+  /** Check the links alone, for an audit of past sales. No current owner is named. */
+  historyOnly?: boolean;
   now?: Date | string;
 }
 
 /**
  * Verify a robot's chain of custody from `originOwner`: each transfer verifies,
  * is signed by the owner before it, names the previous transfer and is dated
- * no earlier. Returns the current owner. The rules run in the core.
+ * no earlier. The robot's `custodyHead` must confirm the end of the chain.
+ * Returns `currentOwner` (set only when the head confirmed it) and `lastOwner`
+ * (the last link's `toOwner`). The rules run in the core.
  */
 export function verifyCustodyChain(
   transfers: Array<Record<string, unknown>>,
   publicKeys: Keys,
   opts: VerifyCustodyChainOptions
-): { ok: boolean; currentOwner?: string } {
+): { ok: boolean; currentOwner?: string; lastOwner?: string } {
   if (!opts || !nonEmpty(opts.robotDid) || !Array.isArray(transfers)) return { ok: false };
   if (!nonEmpty(opts.originOwner)) return { ok: false };
+  if (opts.custodyHead !== undefined && (typeof opts.custodyHead !== 'object' || opts.custodyHead === null)) {
+    return { ok: false };
+  }
   try {
-    const r = rcall<{ ok: boolean; currentOwner: string | null }>('verify_custody_chain', {
-      params: defined({
-        transfers,
-        publicKeys: keyMap(publicKeys, transfers, [opts.originOwner]),
-        robotDid: opts.robotDid,
-        originOwner: opts.originOwner,
-        now: nowArg(opts.now),
-      }),
-    });
-    return r.ok ? { ok: true, currentOwner: r.currentOwner ?? undefined } : { ok: false };
+    const signed = opts.custodyHead ? [...transfers, opts.custodyHead] : transfers;
+    const r = rcall<{ ok: boolean; currentOwner: string | null; lastOwner: string | null }>(
+      'verify_custody_chain',
+      {
+        params: defined({
+          transfers,
+          publicKeys: keyMap(publicKeys, signed, [opts.originOwner]),
+          robotDid: opts.robotDid,
+          originOwner: opts.originOwner,
+          custodyHead: opts.custodyHead,
+          challenge: opts.challenge,
+          maxAgeSeconds: opts.maxAgeSeconds,
+          historyOnly: opts.historyOnly,
+          now: nowArg(opts.now),
+        }),
+      }
+    );
+    if (!r.ok) return { ok: false };
+    return {
+      ok: true,
+      currentOwner: r.currentOwner ?? undefined,
+      lastOwner: r.lastOwner ?? undefined,
+    };
   } catch {
     return { ok: false };
   }

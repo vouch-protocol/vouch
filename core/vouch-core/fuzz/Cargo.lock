@@ -1472,7 +1472,7 @@ dependencies = [
 
 [[package]]
 name = "vouch-core"
-version = "4.2.0"
+version = "4.3.0"
 dependencies = [
  "aes-gcm",
  "base64",
@@ -1504,7 +1504,7 @@ dependencies = [
 
 [[package]]
 name = "vouch-core-uniffi"
-version = "4.2.0"
+version = "4.3.0"
 dependencies = [
  "base64",
  "serde_json",

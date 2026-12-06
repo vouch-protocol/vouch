@@ -47,7 +47,7 @@ export const BINARY_NAME = 'vouch-sidecar';
 export const NOT_FOUND_STATUS = 127;
 
 /** The sidecar release this package downloads (the `sidecar-v<version>` tag). */
-export const SIDECAR_VERSION = '0.6.0';
+export const SIDECAR_VERSION = '0.7.0';
 /** Download a different sidecar release. */
 export const VERSION_ENV = 'VOUCH_SIDECAR_VERSION';
 /** Where the releases are, for a mirror: https only (plain http only on this machine). */

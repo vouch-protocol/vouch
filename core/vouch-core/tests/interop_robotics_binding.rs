@@ -289,15 +289,22 @@ fn run(case: &Value) -> Value {
                 .into_iter()
                 .map(|(did, public_key)| r::OwnerKey { did, public_key })
                 .collect();
-            let (ok, owner) = r::verify_custody_chain(
+            let head = case.get("custodyHead").filter(|h| !h.is_null());
+            let check = r::CustodyCheck {
+                head,
+                history_only: case["historyOnly"].as_bool().unwrap_or(false),
+                ..Default::default()
+            };
+            let res = r::verify_custody_chain(
                 &list(&case["transfers"]),
                 &keys,
                 case["robotDid"].as_str().unwrap(),
                 case["originOwner"].as_str(),
                 now,
+                &check,
             )
             .unwrap();
-            json!({"ok": ok, "currentOwner": owner})
+            json!({"ok": res.ok, "currentOwner": res.current_owner, "lastOwner": res.last_owner})
         }
         "key_rotation" => {
             let trusted = raw(&case["trustedKey"]);

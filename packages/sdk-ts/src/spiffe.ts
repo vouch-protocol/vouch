@@ -21,7 +21,7 @@
  * ```ts
  * import { SpiffeBindings, issueBinding, peerSpiffeIdFromSocket } from '@vouch-protocol-official/sdk';
  *
- * const binding = issueBinding({ did, verificationMethod: `${did}#key-1`, privateKey }, 'spiffe://example.org/ns/prod/sa/agent');
+ * const binding = issueBinding({ did, verificationMethod: signerVerificationMethod(did), privateKey }, 'spiffe://example.org/ns/prod/sa/agent');
  * const bindings = new SpiffeBindings([binding], { trustDomains: ['example.org'] });
  * // per request, on a tls server with requestCert: true and the bundle as `ca`
  * const peer = peerSpiffeIdFromSocket(req.socket, { bundles: { 'example.org': [bundlePem] } });
@@ -859,12 +859,12 @@ export interface VerifyBindingOptions {
  * @example
  * ```ts
  * import * as crypto from 'node:crypto';
- * import { issueBinding, verifyBinding } from '@vouch-protocol-official/sdk';
+ * import { issueBinding, signerVerificationMethod, verifyBinding } from '@vouch-protocol-official/sdk';
  *
  * const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
  * const did = 'did:web:agent.example.org';
  * const binding = issueBinding(
- *   { did, verificationMethod: `${did}#key-1`, privateKey },
+ *   { did, verificationMethod: signerVerificationMethod(did), privateKey },
  *   'spiffe://example.org/agents/billing',
  * );
  * const check = verifyBinding(binding, { publicKey, trustDomains: ['example.org'] });
@@ -941,12 +941,12 @@ interface Kept {
  * @example
  * ```ts
  * import * as crypto from 'node:crypto';
- * import { issueBinding, SpiffeBindings } from '@vouch-protocol-official/sdk';
+ * import { issueBinding, signerVerificationMethod, SpiffeBindings } from '@vouch-protocol-official/sdk';
  *
  * const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
  * const did = 'did:web:agent.example.org';
  * const binding = issueBinding(
- *   { did, verificationMethod: `${did}#key-1`, privateKey },
+ *   { did, verificationMethod: signerVerificationMethod(did), privateKey },
  *   'spiffe://example.org/agents/billing',
  * );
  * const bindings = new SpiffeBindings([binding], {

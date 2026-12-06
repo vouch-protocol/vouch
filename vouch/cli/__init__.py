@@ -507,6 +507,26 @@ def _quiet_plaintext_log() -> Iterator[None]:
         target.removeFilter(notice)
 
 
+def _unattended_passphrase(args: argparse.Namespace) -> Optional[str]:
+    """The passphrase for a new identity saved without questions (--yes, or no
+    terminal): VOUCH_KEY_PASSPHRASE when it is set, so an unattended run can
+    still save the key encrypted; None (plain text, owner-only file) with
+    --no-passphrase or when it is not set."""
+    if getattr(args, "no_passphrase", False):
+        return None
+    return passphrase_from_env()
+
+
+def _asks_for_passphrase(args: argparse.Namespace) -> bool:
+    """Whether to ask for a passphrase at the terminal: not with --yes or
+    --no-passphrase, and never without a terminal, so nothing hangs."""
+    return not (
+        getattr(args, "yes", False)
+        or getattr(args, "no_passphrase", False)
+        or not sys.stdin.isatty()
+    )
+
+
 def _save_new_identity(
     km: KeyManager, keys: KeyPair, args: argparse.Namespace, out
 ) -> Tuple[bool, bool]:
@@ -517,10 +537,10 @@ def _save_new_identity(
     Raises:
       IdentityExistsError: another program saved this identity a moment ago.
     """
-    # Non-interactive when --yes is passed or stdin is not a TTY (CI, pipes),
-    # so `vouch init` never hangs waiting for a passphrase.
-    passphrase = None
-    if not (getattr(args, "yes", False) or not sys.stdin.isatty()):
+    # No questions with --yes, --no-passphrase or no terminal (CI, pipes), so
+    # `vouch init` never hangs; VOUCH_KEY_PASSPHRASE still encrypts the key.
+    passphrase = _unattended_passphrase(args)
+    if _asks_for_passphrase(args):
         print("\n🔐 Secure Storage", file=out)
         try:
             passphrase = getpass.getpass(
@@ -744,9 +764,8 @@ def _init_webvh(args: argparse.Namespace) -> int:
     did, log = did_webvh.create_log(keys, domain, path)
     keys.did = did
 
-    non_interactive = args.yes or not sys.stdin.isatty()
-    if non_interactive:
-        passphrase = None
+    if not _asks_for_passphrase(args):
+        passphrase = _unattended_passphrase(args)
     else:
         print("\n🔐 Secure Storage")
         passphrase = getpass.getpass(
@@ -1002,6 +1021,7 @@ def _saved_identity_did(
     km: KeyManager,
     did: Optional[str],
     none_message: str = "Error: No identity found. Run 'vouch init' to create one.",
+    flag: str = "--did",
 ) -> Optional[str]:
     """The saved identity a command works on: ``did`` (or VOUCH_DID) when it
     is saved, else the only identity in the keystore. None when there is none
@@ -1019,7 +1039,7 @@ def _saved_identity_did(
         return None
     if len(saved) > 1:
         print(
-            "Error: several identities are saved; choose one with --did or VOUCH_DID:",
+            f"Error: several identities are saved; choose one with {flag} or VOUCH_DID:",
             file=sys.stderr,
         )
         for each in saved:
@@ -2209,7 +2229,7 @@ def cmd_did_document(args: argparse.Namespace) -> int:
 # ---------------------------------------------------------------------------
 
 
-def _load_stored_signer(target_did):
+def _load_stored_signer(target_did, flag: str = "--did"):
     """Load a stored identity as a Signer, asking for a passphrase if needed.
 
     The same keystore selection as ``vouch sign``: ``target_did`` (or
@@ -2226,6 +2246,7 @@ def _load_stored_signer(target_did):
         km,
         target_did,
         none_message="Error: No identity found. Run 'vouch root init' to create a root first.",
+        flag=flag,
     )
     if did is None:
         return None
@@ -2276,9 +2297,8 @@ def cmd_root_init(args: argparse.Namespace) -> int:
 
     # Non-interactive when --yes is passed or stdin is not a TTY (CI, pipes), so
     # the command never hangs waiting for a passphrase.
-    non_interactive = getattr(args, "yes", False) or not sys.stdin.isatty()
-    if non_interactive:
-        passphrase = None
+    if not _asks_for_passphrase(args):
+        passphrase = _unattended_passphrase(args)
     else:
         print("\nSecure storage")
         try:
@@ -2338,7 +2358,7 @@ def cmd_root_recognize(args: argparse.Namespace) -> int:
         print("Error: --issuer DID is required", file=sys.stderr)
         return 1
 
-    signer = _load_stored_signer(args.root_did)
+    signer = _load_stored_signer(args.root_did, flag="--root-did")
     if signer is None:
         return 1
 
@@ -2390,7 +2410,7 @@ def cmd_root_issue_identity(args: argparse.Namespace) -> int:
         print("Error: at least one --attr KEY=VALUE is required", file=sys.stderr)
         return 1
 
-    signer = _load_stored_signer(args.issuer_did)
+    signer = _load_stored_signer(args.issuer_did, flag="--issuer-did")
     if signer is None:
         return 1
 
@@ -2485,8 +2505,44 @@ def cmd_agent_enroll(args: argparse.Namespace) -> int:
         generate_did_key_identity,
     )
 
-    # 1. Determine the agent DID. If none was supplied, mint a fresh did:key
-    #    agent identity, save it to the keystore, and print its DID.
+    # 1. Parse the identity attributes to bind (owner, model, and so on).
+    attributes = {}
+    for item in args.attr or []:
+        if "=" not in item:
+            print(f"Error: --attr must be KEY=VALUE, got {item!r}", file=sys.stderr)
+            return 1
+        key, value = item.split("=", 1)
+        key = key.strip()
+        if not key:
+            print(f"Error: --attr key is empty in {item!r}", file=sys.stderr)
+            return 1
+        attributes[key] = value
+    if not attributes:
+        print("Error: at least one --attr KEY=VALUE is required", file=sys.stderr)
+        return 1
+
+    # 2. Load the recognized issuer signer. This is a parameter (the operator's
+    #    own issuer key from the keystore), never a fixed authority.
+    signer = _load_stored_signer(args.issuer_did, flag="--issuer-did")
+    if signer is None:
+        return 1
+
+    # 3. Load the recognition that proves this issuer is recognized by a root,
+    #    so the bundle is verifiable against that root.
+    recognition = _read_json_file(args.recognition)
+    if recognition is None:
+        return 1
+
+    action_credential = None
+    if args.action:
+        action_credential = _read_json_file(args.action)
+        if action_credential is None:
+            return 1
+
+    # 4. Determine the agent DID. If none was supplied, mint a fresh did:key
+    #    agent identity, save it to the keystore, and print its DID. This comes
+    #    last, so a failed enrollment never leaves a new key behind (and the
+    #    issuer is chosen before the new key adds a second saved identity).
     agent_did = args.agent_did
     if not agent_did:
         try:
@@ -2496,9 +2552,8 @@ def cmd_agent_enroll(args: argparse.Namespace) -> int:
             return 1
 
         km = KeyManager()
-        non_interactive = getattr(args, "yes", False) or not sys.stdin.isatty()
-        if non_interactive:
-            passphrase = None
+        if not _asks_for_passphrase(args):
+            passphrase = _unattended_passphrase(args)
         else:
             try:
                 passphrase = getpass.getpass(
@@ -2523,40 +2578,6 @@ def cmd_agent_enroll(args: argparse.Namespace) -> int:
         print(f"Generated agent identity: {agent_did}")
         if not passphrase:
             print("Warning: agent key saved in plain text. Use a passphrase to encrypt it.")
-
-    # 2. Parse the identity attributes to bind (owner, model, and so on).
-    attributes = {}
-    for item in args.attr or []:
-        if "=" not in item:
-            print(f"Error: --attr must be KEY=VALUE, got {item!r}", file=sys.stderr)
-            return 1
-        key, value = item.split("=", 1)
-        key = key.strip()
-        if not key:
-            print(f"Error: --attr key is empty in {item!r}", file=sys.stderr)
-            return 1
-        attributes[key] = value
-    if not attributes:
-        print("Error: at least one --attr KEY=VALUE is required", file=sys.stderr)
-        return 1
-
-    # 3. Load the recognized issuer signer. This is a parameter (the operator's
-    #    own issuer key from the keystore), never a fixed authority.
-    signer = _load_stored_signer(args.issuer_did)
-    if signer is None:
-        return 1
-
-    # 4. Load the recognition that proves this issuer is recognized by a root,
-    #    so the bundle is verifiable against that root.
-    recognition = _read_json_file(args.recognition)
-    if recognition is None:
-        return 1
-
-    action_credential = None
-    if args.action:
-        action_credential = _read_json_file(args.action)
-        if action_credential is None:
-            return 1
 
     # 5. Attest the agent identity and package the bundle.
     try:
@@ -4011,7 +4032,16 @@ def main(argv: "list[str] | None" = None) -> int:
         "--yes",
         "-y",
         action="store_true",
-        help="Non-interactive: save the identity without prompting for a passphrase",
+        help="Non-interactive: ask no questions. The key is encrypted with VOUCH_KEY_PASSPHRASE when it is set, else saved without a passphrase",
+    )
+    p_init.add_argument(
+        "--no-passphrase",
+        action="store_true",
+        help=(
+            "Save the key without a passphrase and without asking (plain text, readable only "
+            "by you). Without this flag, --yes saves the key encrypted when VOUCH_KEY_PASSPHRASE "
+            "is set"
+        ),
     )
 
     # whoami: the DID the CLI signs as
@@ -4388,7 +4418,16 @@ def main(argv: "list[str] | None" = None) -> int:
         "--yes",
         "-y",
         action="store_true",
-        help="Non-interactive: save the root without prompting for a passphrase",
+        help="Non-interactive: ask no questions. The key is encrypted with VOUCH_KEY_PASSPHRASE when it is set, else saved without a passphrase",
+    )
+    p_root_init.add_argument(
+        "--no-passphrase",
+        action="store_true",
+        help=(
+            "Save the key without a passphrase and without asking (plain text, readable only "
+            "by you). Without this flag, --yes saves the key encrypted when VOUCH_KEY_PASSPHRASE "
+            "is set"
+        ),
     )
 
     # root recognize
@@ -4423,7 +4462,7 @@ def main(argv: "list[str] | None" = None) -> int:
     p_root_issue.add_argument(
         "--issuer-did",
         dest="issuer_did",
-        help="DID of the recognized issuer to sign with (default: the stored issuer)",
+        help="DID of the recognized issuer to sign with (default: the only saved identity)",
     )
     p_root_issue.add_argument(
         "--out", help="Path to write the identity credential (default: identity.json)"
@@ -4508,7 +4547,19 @@ def main(argv: "list[str] | None" = None) -> int:
         "--yes",
         "-y",
         action="store_true",
-        help="Non-interactive: save a generated agent key without prompting for a passphrase",
+        help=(
+            "Non-interactive: ask no questions. A generated agent key is encrypted with "
+            "VOUCH_KEY_PASSPHRASE when it is set, else saved without a passphrase"
+        ),
+    )
+    p_agent_enroll.add_argument(
+        "--no-passphrase",
+        action="store_true",
+        help=(
+            "Save a generated agent key without a passphrase and without asking (plain text, "
+            "readable only by you). Without this flag, --yes saves it encrypted when "
+            "VOUCH_KEY_PASSPHRASE is set"
+        ),
     )
 
     # agent verify

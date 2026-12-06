@@ -42,7 +42,8 @@ var deratedCaps = []string{"maxForceN", "maxSpeedMps", "maxSpeedNearHumansMps"}
 // uses the issue time; a zero ValidFrom uses now; a zero ValidSeconds omits
 // validUntil. Metrics and PrevProof are optional. When PrevProof is the proof
 // value of the previous attestation, the new attestation links to it, forming a
-// tamper-evident wear history.
+// tamper-evident wear history. Challenge echoes a verifier's challenge, so a
+// reading made for one buyer can't be shown to another later.
 type BuildWearAttestationOptions struct {
 	RobotDID     string
 	WearLevel    float64
@@ -51,6 +52,7 @@ type BuildWearAttestationOptions struct {
 	AttestedAt   time.Time
 	ValidSeconds int
 	ValidFrom    time.Time
+	Challenge    string // "" omits the field
 }
 
 // BuildWearAttestation builds a signed RobotWearAttestation: the robot attests
@@ -63,6 +65,7 @@ func BuildWearAttestation(robotSigner *signer.Signer, opts BuildWearAttestationO
 	p := map[string]any{
 		"robotDid": opts.RobotDID, "wearLevel": opts.WearLevel, "metrics": jsonOrEmpty(opts.Metrics),
 		"prevProof": optStr(opts.PrevProof), "attestedAt": optTime(opts.AttestedAt),
+		"challenge": optStr(opts.Challenge),
 	}
 	if _, err := windowArgs(p, opts.ValidFrom, opts.ValidSeconds, "validFrom"); err != nil {
 		return nil, err
@@ -82,12 +85,28 @@ func VerifyWearAttestation(cred map[string]any, keys Keys, now time.Time) (bool,
 	return verifiedSubject("verify_wear_attestation", with(req, "credential", jsonOrEmpty(cred), "now", nowArg(now)), cred)
 }
 
-// VerifyWearChain verifies an ordered wear history: each attestation verifies
-// under the same robot, each one after the first links to the previous by its
-// proof value, and they are in time order. Each earlier attestation must still
-// have been valid when the next was made, and the last at now (zero = host
-// clock). Returns (ok, latestSubject).
-func VerifyWearChain(attestations []map[string]any, keys Keys, now time.Time) (bool, map[string]any) {
+// VerifyWearChainOptions configures VerifyWearChain. A zero Now uses the host
+// clock. A zero MaxAgeSeconds uses the core's default of one day. An empty
+// FromProof requires the first reading to start the history; an empty Challenge
+// asks for no challenge.
+type VerifyWearChainOptions struct {
+	Now           time.Time
+	MaxAgeSeconds int
+	FromProof     string
+	Challenge     string
+}
+
+// VerifyWearChain verifies an ordered wear history, whole at both ends. Each
+// attestation verifies under the same robot, each one after the first links to
+// the previous by its proof value, and they are in time order. Each earlier
+// attestation must still have been valid when the next was made, and the last
+// at Now.
+//
+// The history can't be cut short. The first reading must start it (no
+// prevProof), or link to FromProof when the earlier part is already held. The
+// newest reading must be no older than MaxAgeSeconds (one day by default) and,
+// when Challenge is given, carry it. Returns (ok, latestSubject).
+func VerifyWearChain(attestations []map[string]any, keys Keys, opts VerifyWearChainOptions) (bool, map[string]any) {
 	if len(attestations) == 0 {
 		return false, nil
 	}
@@ -95,11 +114,16 @@ func VerifyWearChain(attestations []map[string]any, keys Keys, now time.Time) (b
 	if !ok {
 		return false, nil
 	}
-	params := map[string]any{"attestations": anyMaps(attestations)}
+	params := map[string]any{
+		"attestations":  anyMaps(attestations),
+		"maxAgeSeconds": optPositiveInt(opts.MaxAgeSeconds),
+		"fromProof":     optStr(opts.FromProof),
+		"challenge":     optStr(opts.Challenge),
+	}
 	if did, ok := req["issuerDid"]; ok {
 		params["robotDid"] = did
 	}
-	res, err := rcallObject("verify_wear_chain", map[string]any{"params": params, "publicKey": req["publicKey"], "now": nowArg(now)})
+	res, err := rcallObject("verify_wear_chain", map[string]any{"params": params, "publicKey": req["publicKey"], "now": nowArg(opts.Now)})
 	if err != nil || res["ok"] != true {
 		return false, nil
 	}

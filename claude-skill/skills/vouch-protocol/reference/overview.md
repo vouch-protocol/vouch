@@ -136,6 +136,24 @@ refused. The HTTP guard adapters can read the caller's SPIFFE ID from the
 verified TLS client certificate (Python, TypeScript and Go). See python-sdk.md,
 typescript-sdk.md and go-sidecar.md.
 
+## Compliance mappings
+
+Draft mappings from regulations to Vouch Protocol mechanisms live in
+`docs/compliance/` and on the website's compliance page. India's Digital
+Personal Data Protection Act, 2023 and the DPDP Rules, 2025 come first
+(`docs/compliance/dpdpa.md`): signed actions, guards and signed audit trails for
+the security safeguards of section 8(5) and Rule 6; hash-linked trails with
+signed heads for the one-year logs of Rules 6(1)(e) and 8(3); revocation and
+signed history for breach intimation (section 8(6), Rule 7, a detailed report to
+the Board within 72 hours); delegation grants for control over processors
+(section 8(1)); and purpose-limited grants plus revocation for consent and its
+withdrawal (section 6). Rules 3, 5 to 16, 22 and 23 apply from 13 May 2027, and
+Rule 4 (Consent Managers) from 13 November 2026. Lawful ground, notice,
+encrypting the data itself, erasure, children's consent, grievances and
+cross-border transfer stay with the deployment. The mappings are drafts for
+counsel to review, never a compliance guarantee. GDPR, the EU AI Act, NIST SP
+800-63 and HIPAA mappings sit beside it.
+
 ## Repository
 
 https://github.com/vouch-protocol/vouch

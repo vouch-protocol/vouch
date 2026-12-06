@@ -433,7 +433,9 @@ catches any altered or reordered entry. `summarize_entries` builds a summary ove
 a stretch of the ledger, counts by event type and by severity, the period
 covered, and the ledger head hash that anchors the summary to the chain.
 `build_safety_record` signs that summary into a portable credential and
-`verify_safety_record` checks it. The summary reports plain counts.
+`verify_safety_record` checks it. The summary reports plain counts. A summary is
+its issuer's own count: pass `entries=` to recount it from the ledger, or accept
+it alone only from an issuer you name in `trusted_issuers`.
 
 The API: `SafetyEventLog` (append, entries, head), `verify_safety_log`,
 `summarize_entries`, `build_safety_record`, and `verify_safety_record`.
@@ -622,7 +624,11 @@ history, and retirement are all verifiable from the artifacts themselves.
 
 How it works: ownership transfer is a `RobotOwnershipTransferCredential` the
 current owner signs to a new owner, and linking each transfer to the previous one
-forms a chain of custody that `verify_custody_chain` walks end to end. Key
+forms a chain of custody that `verify_custody_chain` walks end to end. The robot
+signs a `RobotCustodyHead` (`build_custody_head`) naming the transfer it now follows
+and its owner, and `verify_custody_chain` names a current owner only when a fresh
+head (optionally carrying the verifier's challenge) confirms the end of the chain;
+`history_only=True` checks past sales alone and names no current owner. Key
 rotation is a `RobotKeyRotationCredential` in which the robot's current key
 authorizes a new key, forming a key history that `verify_key_history` walks, used
 for a routine rotation or after a key compromise. Decommission is a
@@ -630,18 +636,25 @@ for a routine rotation or after a key compromise. Decommission is a
 after which a verifier should refuse to trust it.
 
 The API: `build_ownership_transfer`, `verify_ownership_transfer`,
-`verify_custody_chain`, `build_key_rotation`, `verify_key_rotation`,
+`build_custody_head`, `verify_custody_chain`, `build_key_rotation`, `verify_key_rotation`,
 `verify_key_history`, `build_decommission`, and `verify_decommission`.
 
 Worked example (Python):
 
 ```python
-from vouch.profiles.robotics import build_ownership_transfer, verify_custody_chain
+from vouch.profiles.robotics import (
+    build_custody_head, build_ownership_transfer, verify_custody_chain,
+)
 
 transfer = build_ownership_transfer(owner, robot_did=robot_did, to_owner=new_owner.did)
+# The robot confirms which sale it follows, echoing the verifier's challenge.
+head = build_custody_head(robot, robot_did=robot_did, owner=new_owner.did,
+                          head_transfer_id=transfer["id"], challenge="check-381")
 ok, current_owner = verify_custody_chain(
-    [transfer], {owner.did: owner.get_public_key_multikey()},
+    [transfer],
+    {owner.did: owner.get_public_key_multikey(), robot_did: robot.get_public_key_multikey()},
     robot_did=robot_did, origin_owner=owner.did,        # the owner the robot began with
+    custody_head=head, challenge="check-381",
 )
 assert ok and current_owner == new_owner.did
 ```
@@ -650,7 +663,8 @@ Security boundary: each transition verifies against the key that was authorized 
 make it, the current owner for a transfer, the current key for a rotation, so a
 forged transfer or an unauthorized key rotation fails. `verify_custody_chain` and
 `verify_key_history` fail on a broken link, so a chain cannot skip or reorder a
-transition. A verifier that sees a valid decommission refuses to trust the robot
+transition, and a chain cut before the newest sale fails against the robot's
+fresh custody head. A verifier that sees a valid decommission refuses to trust the robot
 thereafter. Verification fails closed on a wrong type or an invalid proof.
 
 ---
@@ -733,7 +747,7 @@ The problem it closes: a robot fielded today lives ten to twenty years, longer
 than classical Ed25519 is expected to stay safe, so a robot identity signed now
 could be forged once a quantum computer arrives. The proof set keeps the
 classical guarantee for verifiers that only understand Ed25519 today and adds a
-quantum-resistant guarantee that holds for the working life of the robot. This
+post-quantum proof designed to stay secure for the working life of the robot. This
 makes the post-quantum profile the recommended default for robot credentials.
 
 How it works: `sign_pq` attaches the proof set to a robot credential, so the
@@ -1046,7 +1060,10 @@ robot signs its normalized wear level and any detailed metrics, linking to the
 previous attestation by that attestation's proof, so the records form a
 hash-linked chain. `verify_wear_attestation` checks a single attestation's proof
 against the robot's identity, and `verify_wear_chain` walks the linked attestations
-so a rewritten or dropped record is detectable. `attenuate_for_wear` takes the
+so a rewritten or dropped record is detectable. The history must be whole at both
+ends: the first record starts it (or links to `from_proof`), and the newest is
+fresh (`max_age_seconds`, a day by default) and carries the verifier's `challenge`
+when one is given. `attenuate_for_wear` takes the
 original physical capability scope and the wear level and returns a scope whose
 numeric caps are scaled down by that level, and because it only lowers caps the
 result satisfies `attenuates(original, worn)`, so a worn robot runs inside a
@@ -1062,15 +1079,18 @@ from vouch.profiles.robotics import build_wear_attestation, verify_wear_chain, a
 
 w1 = build_wear_attestation(robot, robot_did=robot_did, wear_level=0.1)
 w2 = build_wear_attestation(robot, robot_did=robot_did, wear_level=0.4,
-                            prev_proof=w1["proof"]["proofValue"])    # hash-links to the one before
-ok, latest = verify_wear_chain([w1, w2], {robot.did: robot.get_public_key_multikey()})
+                            prev_proof=w1["proof"]["proofValue"],    # hash-links to the one before
+                            challenge="check-512")                   # made for this verifier
+ok, latest = verify_wear_chain([w1, w2], {robot.did: robot.get_public_key_multikey()},
+                               challenge="check-512")
 narrowed = attenuate_for_wear({"maxForceN": 100.0, "maxSpeedMps": 2.0}, latest["wearLevel"])
 print(ok, narrowed)
 ```
 
 Security boundary: `verify_wear_attestation` fails on a wrong type, an invalid
 proof, or an attestation that does not link to the previous one, and
-`verify_wear_chain` fails when a record in the history is rewritten or dropped, so
+`verify_wear_chain` fails when a record in the history is rewritten or dropped,
+including the newest one, so
 the wear history is tamper-evident and bound to the robot's identity.
 `attenuate_for_wear` only scales caps down, so its result is a valid attenuation of
 the original scope and a worn robot operates inside a tighter, verifiable envelope.
@@ -1475,6 +1495,10 @@ ported across the SDKs:
   ported to TypeScript, Go, and Rust, and the Swift, JVM, .NET, and C++ wrappers
   carry verify-side examples driving `check_action`, `check_conformance`, and
   `verify_conformance_attestation` against the shared interop vector.
+
+## Guides for autonomous vehicles
+
+Twelve step-by-step guides apply the robotics profile to self-driving cars, robotaxis, trucks and delivery vehicles, each with a script that runs: https://github.com/vouch-protocol/vouch/blob/main/docs/guides/autonomous-vehicles/README.md. Point people there when they ask about cars, fleets, V2V messages, over-the-air updates, event recorders or resale.
 
 ## Status
 
