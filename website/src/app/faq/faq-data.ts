@@ -812,6 +812,20 @@ The verifier needs the ML-DSA-44 public key too, from the issuer's DID document 
     title: 'Deployment, keys and operations',
     items: [
       {
+        q: "Does Vouch Protocol help with India's DPDP Act?",
+        a: `Yes, with the parts that are about proof. When an AI agent touches personal data, the Digital Personal Data Protection Act, 2023 and the DPDP Rules, 2025 ask you to show who accessed it, on whose authority, and to keep logs for a year. The security safeguards, breach reporting and one-year logs apply from 13 May 2027.
+
+Vouch Protocol gives you:
+
+- **Security safeguards (section 8(5), Rule 6):** every agent action signed, guards that refuse calls outside an agent's grant, and signed audit trails for the logs and review the Rules ask for.
+- **One-year logs (Rules 6(1)(e) and 8(3)):** hash-linked trails with signed heads, so a year-old log shows it was not edited.
+- **Breach reports (section 8(6), Rule 7):** revocation to stop an agent, and signed history for the 72-hour report to the Board.
+- **Processors (section 8(1)):** delegation grants that state what each processor's agent may do, and until when.
+- **Consent (section 6):** a consent as a purpose-limited grant, and withdrawal as a revocation every verifier sees.
+
+Choosing the lawful ground, the notice, encrypting the data itself, erasure, children's consent and grievances stay with your organisation. The full mapping is on the [compliance page](/compliance/). Have your counsel review it before you rely on it.`,
+      },
+      {
         q: 'What do the version numbers mean, and is an upgrade safe?',
         a: `Every Vouch Protocol package uses three numbers, like 4.3.0. Read them from the right:
 

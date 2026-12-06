@@ -10,6 +10,20 @@ Self-driving passenger cars, robotaxis, autonomous trucks and delivery vehicles 
 
 Vouch Protocol answers each of these with a signed record that anyone can check, offline, with the signer's public key. These guides walk through every vehicle use case the current code supports, with real Python you can run and the real output it prints.
 
+## Why sign a boundary the car already keeps
+
+A self-driving car already knows where it may drive. Its operator draws the zone in the car's own software, and the car stays inside it. So why add signatures?
+
+Because today that zone is the operator's own claim. Only the operator can say the car stayed inside, and it says so from its own logs. Vouch Protocol turns the zone into a credential, and that changes who can check it.
+
+- **The right party grants it.** A city, a port, a campus or a depot owner signs the permission to drive there, with an end time. The car shows that grant, so the authority comes from whoever has the right to give it.
+- **Anyone can check it, offline.** A traffic officer, an insurer, a depot gate or another fleet's car can verify the grant and the car's identity with a public key, with no access to the operator's systems and no need to trust its word.
+- **The authority can take it back.** When a road closes for an emergency, the grant can be revoked or simply expire, and the car can learn of it even with a weak signal ([Revocation while offline](09-offline-revocation.md)).
+- **It works across brands.** One format for every fleet, so a city can hand the same kind of grant to every operator and check them all the same way.
+- **The record holds up later.** After an incident, signed records show which grant was in force and what the car reported about its position, signed at the time. That evidence stands even when the parties disagree.
+
+The car's own driving and safety software stays in charge of keeping it inside the zone. Vouch Protocol adds the part anyone else can check.
+
 ## How to read these guides
 
 Each guide starts with a road scenario, defines its terms, shows who signs and who verifies, then walks through the code step by step and shows how a forgery is refused. Every code block is a slice of a runnable script in [`examples/autonomous_vehicles/`](../../../examples/autonomous_vehicles/), and the output shown is what that script printed. The code blocks of each guide, read top to bottom, also form a script that runs on its own. `tests/test_autonomous_vehicle_examples.py` runs every script and every guide.

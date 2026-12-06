@@ -747,7 +747,7 @@ The problem it closes: a robot fielded today lives ten to twenty years, longer
 than classical Ed25519 is expected to stay safe, so a robot identity signed now
 could be forged once a quantum computer arrives. The proof set keeps the
 classical guarantee for verifiers that only understand Ed25519 today and adds a
-quantum-resistant guarantee that holds for the working life of the robot. This
+post-quantum proof designed to stay secure for the working life of the robot. This
 makes the post-quantum profile the recommended default for robot credentials.
 
 How it works: `sign_pq` attaches the proof set to a robot credential, so the
