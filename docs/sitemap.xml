@@ -36,12 +36,19 @@
   <url><loc>https://vouch-protocol.org/cps/</loc></url>
   <url><loc>https://vouch-protocol.org/demo/</loc></url>
   <url><loc>https://vouch-protocol.org/demos/</loc></url>
+  <url><loc>https://vouch-protocol.org/demos/authority-freshness/</loc></url>
   <url><loc>https://vouch-protocol.org/demos/delegation/</loc></url>
+  <url><loc>https://vouch-protocol.org/demos/deliberation/</loc></url>
+  <url><loc>https://vouch-protocol.org/demos/envelope/</loc></url>
   <url><loc>https://vouch-protocol.org/demos/first-run/</loc></url>
   <url><loc>https://vouch-protocol.org/demos/halos/</loc></url>
   <url><loc>https://vouch-protocol.org/demos/identity/</loc></url>
+  <url><loc>https://vouch-protocol.org/demos/intent-recheck/</loc></url>
+  <url><loc>https://vouch-protocol.org/demos/provenance/</loc></url>
+  <url><loc>https://vouch-protocol.org/demos/reasoned-action/</loc></url>
   <url><loc>https://vouch-protocol.org/demos/robotics/</loc></url>
   <url><loc>https://vouch-protocol.org/demos/root-of-trust/</loc></url>
+  <url><loc>https://vouch-protocol.org/demos/transparency-log/</loc></url>
   <url><loc>https://vouch-protocol.org/demos/transparency/</loc></url>
   <url><loc>https://vouch-protocol.org/demos/validity/</loc></url>
   <url><loc>https://vouch-protocol.org/disclosures/</loc></url>
