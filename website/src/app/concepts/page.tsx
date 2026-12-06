@@ -18,9 +18,8 @@ export default function ConceptsPage() {
             The ideas behind Vouch Protocol, one at a time.
           </h1>
           <p className="text-ink-soft text-[1.05rem] leading-relaxed max-w-prose mb-5">
-            Each page takes one question you would ask and answers it in depth. It starts from what you
-            probably already know, walks through what happens step by step, shows the attack it stops, and
-            ends with the question an operator at scale would ask.
+            Each page takes one question and answers it straight away. Then it shows what happens, the
+            attack it stops, an everyday picture, and what changes when a million agents show up.
           </p>
           <p className="text-ink-soft text-[1.05rem] leading-relaxed max-w-prose">
             Read them in order for the full picture, or jump to the one you need. For commands and code, the{' '}
