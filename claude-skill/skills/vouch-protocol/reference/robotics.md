@@ -1,54 +1,63 @@
 # Robotics: the complete guide to Vouch Protocol for robots and embodied agents
 
-Vouch Protocol gives robots and embodied agents the same identity, accountability, and
-continuous trust it gives software agents, and adds the pieces that only matter
-once an agent has a body and can cause physical harm. This guide teaches every
-robotics capability end to end: what it is, the problem it closes, how it works,
-the API, a worked example, and exactly what verification checks.
+Vouch Protocol gives robots the same signed identity, accountability and
+ongoing trust it gives software agents. It also adds the pieces that only
+matter once an agent has a body and can hurt someone.
+
+Use this guide when you build, run, inspect or insure a robot and need to prove
+who it is, what it ran, what it was allowed to do, and what it actually did.
+
+Each capability below covers the same things, in the same order: what it is,
+the problem it solves, how it works, the API, a worked example, and exactly
+what verification checks.
 
 ## The shared foundation
 
-Every robotics primitive is built on the same machinery as the rest of Vouch Protocol, so
-there is nothing new to trust at the cryptographic layer:
+Every robotics piece is built on the same machinery as the rest of Vouch
+Protocol. So there's nothing new to trust at the cryptography level:
 
 - Credentials are W3C Verifiable Credentials with an `eddsa-jcs-2022` Data
-  Integrity proof (Ed25519 signature over the RFC 8785 JCS canonical bytes,
-  SHA-256 digest, `proofValue` as multibase base58btc).
-- Binary values that are not keys (attestations, config hashes, ciphertext,
-  entry hashes) use multibase base64url, a leading `u` then base64url-no-pad.
-- The same credential verifies in every language. The logic lives once in the
-  Rust core (`core/vouch-core`, module `robotics`) and is exposed to Swift,
-  Kotlin/JVM, .NET, C/C++, and the browser through the UniFFI and WASM wrappers;
-  Python, TypeScript, and Go each carry a byte-identical reference
-  implementation (`vouch.profiles.robotics`, `packages/sdk-ts/src/robotics`,
-  `go-sidecar/robotics`). A robotics credential signed in any one of them
-  verifies in all the others, proven by the shared interop vector in
-  `test-vectors/robotics/vector.json`.
+  Integrity proof. That's an Ed25519 signature over the RFC 8785 JCS canonical
+  bytes, a SHA-256 digest, and `proofValue` as multibase base58btc.
+- Binary values that aren't keys (attestations, config hashes, ciphertext,
+  entry hashes) use multibase base64url: a leading `u`, then base64url-no-pad.
+- The same credential verifies in every language:
+  - The logic lives once in the Rust core (`core/vouch-core`, module
+    `robotics`). It reaches Swift, Kotlin/JVM, .NET, C/C++ and the browser
+    through the UniFFI and WASM wrappers.
+  - Python, TypeScript and Go each carry a byte-identical reference
+    implementation (`vouch.profiles.robotics`, `packages/sdk-ts/src/robotics`,
+    `go-sidecar/robotics`).
+  - A robotics credential signed in any one of them verifies in all the
+    others. The shared interop vector in `test-vectors/robotics/vector.json`
+    proves it.
 
 These are open formats plus reference implementations. Hosted black-box storage
 and fleet-scale kill-switch infrastructure are left to whoever deploys them.
 
-A design rule runs through the whole module: the core is hardware-agnostic and
-deterministic. It never reaches for a clock, a random number, or a TPM on its
-own. Timestamps, nonces, session ids, and hardware attestations are passed in by
-the caller, so output is reproducible and a real deployment can route signing to
-a secure element while a test routes it to a software key.
+One design rule runs through the whole module: the core doesn't care what
+hardware it runs on, and it always gives the same output for the same input.
+It never reaches for a clock, a random number or a TPM by itself. The caller
+passes in timestamps, nonces, session ids and hardware attestations. So output
+can be reproduced, and a real deployment can send signing to a secure element
+while a test sends it to a software key.
 
 ## What every robotics verifier asks for
 
-A robotics verifier never guesses who signed. Each one needs one of these, and
-refuses without it:
+A robotics verifier never guesses who signed. Each one needs the inputs below,
+and refuses without them:
 
-- A key source. Pass a key map (`{DID: key}`), a set of trusted issuers, or pin
-  the issuer's key. With none of these, a `did:key` issuer verifies only when you
-  pin it or the verifier's trusted-issuer set names it. A trusted-issuer set is a
-  set or list of DIDs, never a single string.
-- An origin for any chain of ownership, custody or control. The chain is checked
-  from the party you name (`origin_owner=`, `origin_actor=`, `origin_body=`), so
-  a valid-looking chain that starts somewhere else is refused.
-- A time. Verifiers that decide whether something is current take `now=`, which
-  the delayed-network verifiers (disconnected edge) need too. `lease_permits`
-  checks the lease again each time it is asked, not only the first time.
+- **A key source.** Pass a key map (`{DID: key}`), a set of trusted issuers, or
+  pin the issuer's key. With none of these, a `did:key` issuer verifies only
+  when you pin it or the verifier's trusted-issuer set names it. A
+  trusted-issuer set is a set or list of DIDs, never a single string.
+- **An origin** for any chain of ownership, custody or control. The chain is
+  checked from the party you name (`origin_owner=`, `origin_actor=`,
+  `origin_body=`). So a chain that looks valid but starts somewhere else is
+  refused.
+- **A time.** Verifiers that decide whether something is current take `now=`.
+  The delayed-network verifiers (disconnected edge) need it too.
+  `lease_permits` checks the lease again each time it's asked, every time.
 - `verify_accept` (the handshake) needs the ACCEPT's `issuedAt`, no more than 300
   seconds old, and a session of at most 3600 seconds.
 - `check_conformance(credentials, profile_id, robot_did=...)` takes the robot
@@ -66,28 +75,35 @@ In the worked examples below, a name such as `robot`, `operator`, `owner`,
 
 `vouch.profiles.robotics.identity`
 
-What it is: a `RobotIdentityCredential` that binds a robot's software identity
-key to a physical hardware root of trust (a TPM, a secure enclave, or an on-board
-secure element), alongside its make, model, serial, owner, and lifecycle history.
+What it is: a `RobotIdentityCredential` that ties a robot's software identity
+key to a physical hardware root of trust: a TPM, a secure enclave or an
+on-board secure element. It also records the robot's make, model, serial,
+owner and lifecycle history. Use it so a robot can prove which machine it is.
 
-The problem it closes: a software-only identity can be copied to another machine.
-If a robot's DID and key live in a config file, a cloned robot is
-indistinguishable from the original. Hardware rooting makes the identity
-non-transferable: it is provably tied to one piece of silicon.
+The problem it solves: a software-only identity can be copied to another
+machine. If a robot's DID and key live in a config file, a cloned robot looks
+exactly like the original. Rooting the identity in hardware means it can't be
+moved: it's provably tied to one piece of silicon.
 
-How it works: the robot self-issues the credential with its own Ed25519 key. The
-hardware root signs a binding, the JCS canonical bytes of
-`{"key": <robot key multibase>, "robotDid": <robot DID>}`, and that signature is
-embedded as `credentialSubject.hardwareRoot.attestation` next to the hardware
-root's own public key. Verification therefore checks two independent signatures:
-the credential proof (the robot key signed the document) and the hardware
-attestation (the hardware root signed the binding tying that key to that DID).
+How it works:
 
-The API: `mint_robot_identity` and `verify_robot_identity`, plus the
-`robot_identity_binding` helper that returns the exact bytes a TPM-backed root
-must sign (so a hardware backend can sign them externally). The reference SDKs add
-a `SoftwareRootOfTrust` for development and a `HardwareRootOfTrust` interface a
-real backend implements.
+1. The robot issues the credential to itself, with its own Ed25519 key.
+2. The hardware root signs a binding: the JCS canonical bytes of
+   `{"key": <robot key multibase>, "robotDid": <robot DID>}`.
+3. That signature goes into `credentialSubject.hardwareRoot.attestation`, next
+   to the hardware root's own public key.
+
+So verification checks two separate signatures:
+
+- the credential proof (the robot key signed the document), and
+- the hardware attestation (the hardware root signed the binding that ties that
+  key to that DID).
+
+The API: `mint_robot_identity` and `verify_robot_identity`. There's also the
+`robot_identity_binding` helper, which returns the exact bytes a TPM-backed root
+must sign, so a hardware backend can sign them outside the SDK. The reference
+SDKs add a `SoftwareRootOfTrust` for development, and a `HardwareRootOfTrust`
+interface that a real backend implements.
 
 Worked example (Python):
 
@@ -108,11 +124,16 @@ ok, subject = identity.verify_robot_identity(cred, keys)
 assert ok and subject["make"] == "Acme Robotics"
 ```
 
-Security boundary: verification fails closed if the type is wrong, the credential
-proof is invalid, the hardware public key is missing or not Ed25519, or the
-attestation does not verify against the binding. An attacker who
-swaps in their own hardware key and re-signs the credential still fails, because
-the attestation no longer matches the `{key, robotDid}` binding.
+Security boundary: verification fails closed (refuses) if any of these is true:
+
+- the type is wrong,
+- the credential proof is invalid,
+- the hardware public key is missing or isn't Ed25519, or
+- the attestation doesn't verify against the binding.
+
+Say an attacker swaps in their own hardware key and re-signs the credential. It
+still fails, because the attestation no longer matches the `{key, robotDid}`
+binding.
 
 ---
 
@@ -120,24 +141,28 @@ the attestation no longer matches the `{key, robotDid}` binding.
 
 `vouch.profiles.robotics.provenance`
 
-What it is: a signed `ModelProvenanceAttestation` recording the
-vision-language-action model name, the weights hash, the safety policy, and a
-hash of the running configuration.
+What it is: a signed `ModelProvenanceAttestation`. It records the
+vision-language-action (VLA) model name, the weights hash, the safety policy and
+a hash of the running configuration. Use it to prove what software a robot was
+running.
 
-The problem it closes: "what software and safety policy was this robot running
+The problem it solves: "what software and safety policy was this robot running
 when the incident happened?" Without a signed record, the answer is whatever the
-logs say after the fact. Provenance makes it cryptographic and tamper-evident,
-and it survives over-the-air updates.
+logs say after the fact. Provenance makes it signed and tamper-evident (any
+change shows), and it survives over-the-air (OTA) updates.
 
-How it works: the attestation carries a `vla` block with `modelName`,
-`weightsHash`, `safetyPolicy`, an optional `version`, and a `configHash`. The
-config hash is the multibase SHA-256 of the JCS-canonical config object, so any
-verifier reproduces it from the same config and detects drift. On an OTA update
-the robot re-signs a new attestation with a `supersedes` link to the previous
-one, forming a chain you can walk to answer "what was running at time T."
+How it works:
 
-The API: `build_provenance_attestation`, `verify_provenance_attestation`, and
-`config_hash`. Passing the config to the verifier additionally checks that the
+- The attestation carries a `vla` block with `modelName`, `weightsHash`,
+  `safetyPolicy`, an optional `version`, and a `configHash`.
+- The config hash is the multibase SHA-256 of the JCS-canonical config object.
+  So any verifier can reproduce it from the same config, and spot drift.
+- On an OTA update, the robot signs a new attestation with a `supersedes` link
+  to the previous one. That forms a chain you can walk to answer "what was
+  running at time T?".
+
+The API: `build_provenance_attestation`, `verify_provenance_attestation` and
+`config_hash`. If you pass the config to the verifier, it also checks that the
 recorded `configHash` reproduces.
 
 Worked example (TypeScript):
@@ -152,10 +177,10 @@ const att = await buildProvenanceAttestation(signer, {
 const { ok, subject } = verifyProvenanceAttestation(att, publicKey, config);
 ```
 
-Security boundary: verification fails on a wrong type, an invalid proof, or, when
-a config is supplied, a `configHash` that does not match. A robot running a
-different config than the one attested is detectable by anyone holding the
-expected config.
+Security boundary: verification fails on a wrong type, an invalid proof, or,
+when a config is supplied, a `configHash` that doesn't match. Anyone holding the
+expected config can spot a robot running a different config from the one it
+attested.
 
 ---
 
@@ -163,26 +188,31 @@ expected config.
 
 `vouch.profiles.robotics.capability`
 
-What it is: a `PhysicalCapabilityScope` credential carrying physical limits, max
-force, max speed, a tighter speed cap near humans, allowed zones, and shift
-windows, that a controller checks before every actuation.
+What it is: a `PhysicalCapabilityScope` credential that carries physical
+limits: max force, max speed, a tighter speed cap near humans, allowed zones and
+shift windows. A controller checks it before every movement (actuation). Use it
+to set how hard, how fast and where a robot may move.
 
-The problem it closes: a permission like "operate the arm" says nothing about how
-hard or how fast. Physical scope makes the bound cryptographically enforceable
-and, crucially, makes delegated authority shrink-only so a sub-task can never
-quietly grant itself more force or a wider zone than its parent.
+The problem it solves: a permission like "operate the arm" says nothing about
+how hard or how fast. Physical scope makes those limits signed and enforced. It
+also makes handed-down authority shrink-only. So a sub-task can never quietly
+give itself more force, or a wider zone, than its parent.
 
-How it works: the scope is a JSON object inside the credential subject. A
-controller calls the check function with a proposed action and gets back whether
-it is allowed plus a reason for each violated dimension. Delegation is governed
-by an attenuation rule: a child scope is valid only if every numeric cap is less
-than or equal to the parent, every allowed zone is a subset, and every shift
-window fits inside some parent window.
+How it works:
+
+- The scope is a JSON object inside the credential subject.
+- A controller calls the check function with a proposed action. It gets back
+  whether the action is allowed, plus a reason for each limit it breaks.
+- Delegation follows an attenuation rule (attenuation means "can only narrow").
+  A child scope is valid only if:
+  - every numeric cap is less than or equal to the parent's,
+  - every allowed zone is a subset of the parent's, and
+  - every shift window fits inside some parent window.
 
 The API: `build_physical_scope_credential`, `check_physical_action` (returns ok
-plus reasons), and `attenuates(parent, child)` (the narrow-only guard). The check
-and attenuation functions accept both native and JSON-decoded scope shapes, so a
-scope issued in one language enforces identically in another.
+plus reasons) and `attenuates(parent, child)` (the narrow-only guard). The check
+and attenuation functions accept both native and JSON-decoded scope shapes. So
+a scope issued in one language is enforced the same way in another.
 
 Worked example (Go):
 
@@ -194,10 +224,11 @@ res := robotics.CheckPhysicalAction(scope, robotics.PhysicalAction{
 // res.OK == false, res.Reasons == ["near_humans speed_exceeded: 1.5 m/s > 0.5 m/s"]
 ```
 
-Security boundary: the runtime check rejects an action that exceeds any granted
-dimension (an absent dimension is unconstrained by design). The attenuation check
-is the privilege-escalation guard: a child that raises a cap, drops a cap the
-parent set, adds a zone outside the parent set, or widens a window is rejected.
+Security boundary: the runtime check rejects an action that goes over any
+granted limit. A limit that isn't set is left open, by design. The attenuation
+check stops a child from gaining power. A child is rejected if it raises a cap,
+drops a cap the parent set, adds a zone outside the parent's set, or widens a
+window.
 
 ---
 
@@ -205,33 +236,45 @@ parent set, adds a zone outside the parent set, or widens a window is rejected.
 
 `vouch.profiles.robotics.handshake`
 
-What it is: a three-message exchange (HELLO, ACCEPT, CONFIRM) by which two robots
-in different trust domains authenticate each other and agree a bounded
-cooperation session.
+What it is: a three-message exchange (HELLO, ACCEPT, CONFIRM). Two robots from
+different organisations use it to check each other's identity and agree on a
+limited cooperation session. Use it when robots from different fleets meet and
+must work together.
 
-The problem it closes: when robots from different fleets meet and must cooperate,
-each needs to know the other is who it claims and agree on a safe, limited set of
-shared actions, without a central authority brokering it.
+The problem it solves: when robots from different fleets meet, each needs to
+know the other is who it claims to be. They also need to agree on a safe,
+limited set of shared actions, with no central authority in the middle.
 
-How it works: the initiator signs a HELLO proposing a scope and a fresh nonce.
-The responder verifies the HELLO signature, checks the initiator's `did:web`
-domain against its trust policy, and signs an ACCEPT whose `boundedScope` is the
-intersection of the proposed scope and what the responder offers, never the
-union. The initiator verifies the ACCEPT, confirms the nonce echoes its HELLO,
-and signs a CONFIRM closing the session. Each message is an `eddsa-jcs-2022`
-signed object, so authentication reuses the shared verifier.
+How it works:
+
+1. The initiator signs a HELLO that proposes a scope and a fresh nonce (a
+   one-time random value).
+2. The responder checks the HELLO signature, and checks the initiator's
+   `did:web` domain against its trust policy.
+3. The responder signs an ACCEPT. Its `boundedScope` is the overlap
+   (intersection) of the proposed scope and what the responder offers, never
+   the union.
+4. The initiator checks the ACCEPT, and confirms the nonce matches its HELLO.
+5. The initiator signs a CONFIRM, which closes the session.
+
+Each message is an `eddsa-jcs-2022` signed object, so checking identity reuses
+the shared verifier.
 
 The API: `build_hello`, `build_accept`, `verify_accept`, `build_confirm`,
 `verify_confirm`, plus `TrustPolicy` (allow by domain, or accept unknowns
 explicitly) and `BoundedSession`.
 
-A trust policy names a `did:web` by its domain, and a domain on its own trusts
-that one DID only. `"partner.example.com"` trusts `did:web:partner.example.com`
-and nothing under it. To trust a DID with a path, name it with the path, joined
-by a colon: `"partner.example.com:team"` trusts `did:web:partner.example.com:team`.
-A `did:webvh` DID is trusted under the same name. A HELLO names the responder it
-is for (`peer_did`). An ACCEPT must carry an `issuedAt` no more than 300 seconds
-old, and the session it grants lasts at most 3600 seconds.
+Trust policy rules:
+
+- A trust policy names a `did:web` by its domain. A domain on its own trusts
+  that one DID only. `"partner.example.com"` trusts
+  `did:web:partner.example.com` and nothing under it.
+- To trust a DID with a path, name it with the path, joined by a colon:
+  `"partner.example.com:team"` trusts `did:web:partner.example.com:team`.
+- A `did:webvh` DID is trusted under the same name.
+- A HELLO names the responder it's for (`peer_did`).
+- An ACCEPT must carry an `issuedAt` no more than 300 seconds old, and the
+  session it grants lasts at most 3600 seconds.
 
 Worked example (Python):
 
@@ -254,11 +297,14 @@ confirm = handshake.build_confirm(a, session=session)
 print(handshake.verify_confirm(confirm, a_keys, accept=accept))   # True
 ```
 
-Security boundary: the responder signs an acceptance only if the HELLO signature
-verifies and the initiator's domain passes the policy. The session scope is the
-intersection of both offers, so neither side can widen the other's grant. The
-nonce binds the acceptance to its HELLO, and a tampered message fails signature
-verification.
+Security boundary:
+
+- The responder signs an acceptance only if the HELLO signature verifies and the
+  initiator's domain passes the policy.
+- The session scope is the overlap of both offers, so neither side can widen the
+  other's grant.
+- The nonce ties the acceptance to its HELLO.
+- A tampered message fails signature verification.
 
 ---
 
@@ -266,22 +312,30 @@ verification.
 
 `vouch.profiles.robotics.blackbox`
 
-Two related capabilities ship together.
+Two related capabilities ship together: a flight recorder, and a signed
+emergency stop.
 
-The black box is an append-only, AES-256-GCM-encrypted, hash-linked flight
-recorder. Each entry encrypts its payload under a 32-byte key; the encrypted blob
-is `nonce(12) || ciphertext || tag(16)`, the same layout in every language. Each
-entry also carries a `seq`, a `prevHash` linking to the previous entry, and an
-`entryHash` over its own JCS-canonical body. The result has two independent
-properties: the chain is tamper-evident without the key (any altered field breaks
-its `entryHash`, any reordering breaks `prevHash`), and the payloads open only
-with the key. An auditor can prove nothing was changed without being able to read
-the contents; the key holder can read them.
+**The black box** is a flight recorder you can only add to. It's encrypted with
+AES-256-GCM, and each entry is linked to the one before by a hash.
 
-The kill switch is a verifiable emergency stop. A `KillSwitchCredential` proves
-who issued the stop, over what scope, and why. With an attested-authority
-allowlist, verification rejects any issuer that is not on the list, so a rogue
-actor cannot forge a legitimate-looking stop.
+- Each entry encrypts its payload under a 32-byte key. The encrypted blob is
+  `nonce(12) || ciphertext || tag(16)`, the same layout in every language.
+- Each entry also carries a `seq`, a `prevHash` linking to the previous entry,
+  and an `entryHash` over its own JCS-canonical body.
+
+That gives two separate properties:
+
+- The chain shows tampering without the key. Any changed field breaks its
+  `entryHash`, and any reordering breaks `prevHash`.
+- The payloads open only with the key.
+
+So an auditor can prove nothing was changed, without being able to read the
+contents. The key holder can read them.
+
+**The kill switch** is an emergency stop you can verify. A
+`KillSwitchCredential` proves who issued the stop, over what scope, and why.
+With an attested-authority allowlist, verification rejects any issuer that isn't
+on the list. So a rogue actor can't forge a stop that looks legitimate.
 
 The API: `BlackBoxLog` (append, open, head, entries), `open_entry`,
 `verify_blackbox_chain`, `genesis_prev_hash`, plus
@@ -308,10 +362,13 @@ ok, subject = blackbox.verify_killswitch_credential(
 assert ok
 ```
 
-Security boundary: chain verification fails on a seq gap, a broken `prevHash`
-link, or a recomputed `entryHash` that does not match (tampering). Decryption
-fails under the wrong key. The kill switch fails on a wrong type, an invalid
-proof, or, with an allowlist, an issuer that is not an attested authority.
+Security boundary:
+
+- Chain verification fails on a seq gap, a broken `prevHash` link, or a
+  recomputed `entryHash` that doesn't match (tampering).
+- Decryption fails under the wrong key.
+- The kill switch fails on a wrong type, an invalid proof, or, with an
+  allowlist, an issuer that isn't an attested authority.
 
 ---
 
@@ -319,29 +376,36 @@ proof, or, with an allowlist, an issuer that is not an attested authority.
 
 `vouch.profiles.robotics.passport`
 
-What it is: a compact, signed `RobotPassport` encoded into a `vouch-passport:`
-URI for a QR code or NFC tag, so anyone can check a robot's owner, authorized
-actions, certification, and current standing offline, with no network call.
+What it is: a small, signed `RobotPassport`, encoded into a `vouch-passport:`
+URI for a QR code or NFC tag. Anyone can scan it to check a robot's owner,
+allowed actions, certification and current standing, offline, with no network
+call. Think of a passport photo page you can check without phoning the embassy.
 
-The problem it closes: a person standing in front of a robot needs to know it is
-legitimate and what it is allowed to do, often with no connectivity. The passport
-puts a verifiable summary on the robot itself.
+The problem it solves: a person standing in front of a robot needs to know it's
+legitimate and what it's allowed to do, often with no connection. The passport
+puts a summary you can verify on the robot itself.
 
-How it works: the passport credential carries the robot's identity summary and a
-`status` (active, suspended, or decommissioned). `encode_passport` serializes the
-JCS-canonical credential into a deterministic multibase payload behind the
-`vouch-passport:` scheme, so a scanner verifies the signature locally. The
-encoding is deterministic, so a passport encoded in any language decodes and
-verifies in the others.
+How it works:
+
+- The passport credential carries the robot's identity summary and a `status`
+  (active, suspended or decommissioned).
+- `encode_passport` turns the JCS-canonical credential into a multibase payload
+  behind the `vouch-passport:` scheme. So a scanner checks the signature
+  locally.
+- The encoding always gives the same output for the same input. So a passport
+  encoded in any language decodes and verifies in the others.
 
 The API: `build_passport`, `encode_passport`, `decode_passport`,
 `verify_passport`, `verify_passport_uri`.
 
-Security boundary: verification is fully offline (the verifier supplies the
-issuer key). An expired passport fails. A suspended or decommissioned passport
-still verifies but the status is surfaced, so a scanner refuses cooperation rather
-than treating it as silently inactive. A tampered passport or a wrong type is
-rejected.
+Security boundary:
+
+- Verification is fully offline. The verifier supplies the issuer key.
+- An expired passport fails.
+- A suspended or decommissioned passport still verifies, but its status is
+  shown. So a scanner refuses to cooperate, instead of quietly treating it as
+  inactive.
+- A tampered passport, or a wrong type, is rejected.
 
 ---
 
@@ -349,34 +413,45 @@ rejected.
 
 `vouch.profiles.robotics.liveness`
 
-What it is: a `RobotHeartbeatCredential` that a robot periodically self-signs,
-carrying a "motion digest", aggregates of what it physically did over the
-interval (peak force in newtons, peak speed in m/s, peak speed while a human was
-near, and a count of zone breaches), plus whether it stayed inside the physical
-envelope its `PhysicalCapabilityScope` permits.
+What it is: a `RobotHeartbeatCredential` that a robot signs about itself at
+regular intervals. Use it to keep proving a robot is still behaving, long after
+it was first trusted.
 
-The problem it closes: a static credential says a robot was trusted at issue
-time, but a physical machine can drift, get damaged, or be tampered with between
-heartbeats. This inverts "trusted until revoked" to "untrusted until renewed": a
-verifier treats the robot as trusted only while a fresh AND in-envelope heartbeat
-exists. It is the physical analogue of the agent Heartbeat Protocol and
-behavioral attestation.
+Each heartbeat carries a "motion digest": a summary of what the robot physically
+did over the interval. That's peak force in newtons, peak speed in m/s, peak
+speed while a human was near, and a count of zone breaches. It also says
+whether the robot stayed inside the physical envelope (the limits) its
+`PhysicalCapabilityScope` allows.
 
-How it works: a `MotionCollector` records force, speed, near-human state, and
-zone per sample over the interval and produces the digest, checked against the
-robot's scope. The robot signs the digest into a heartbeat credential. A verifier
-calls `is_live`, which combines freshness (the heartbeat is recent enough) with
-conformance (the digest stayed inside the envelope). A heartbeat that is fresh but
-out of envelope does not count as live.
+The problem it solves: a static credential says a robot was trusted when it was
+issued. But a physical machine can drift, get damaged or be tampered with
+between heartbeats.
+
+This flips "trusted until revoked" to "untrusted until renewed". A verifier
+treats the robot as trusted only while a fresh AND in-envelope heartbeat exists.
+It's the physical version of the agent Heartbeat Protocol and behavioral
+attestation.
+
+How it works:
+
+1. A `MotionCollector` records force, speed, near-human state and zone for each
+   sample over the interval. It produces the digest, which is checked against
+   the robot's scope.
+2. The robot signs the digest into a heartbeat credential.
+3. A verifier calls `is_live`. It combines freshness (the heartbeat is recent
+   enough) with conformance (the digest stayed inside the envelope).
+
+A heartbeat that's fresh but out of envelope doesn't count as live.
 
 The API: `MotionCollector` (records per-sample force/speed/near_humans/zone and
 produces the digest), `build_robot_heartbeat`, `verify_robot_heartbeat`, `is_live`
 (freshness plus conformance), and `validate_motion_digest`.
 
-Security boundary: `is_live` fails if the heartbeat is stale or if the motion
-digest fell outside the permitted envelope, so a robot that exceeded its force,
-speed, near-human speed, or zone limits is not treated as live even with a
-freshly signed heartbeat. Verification fails on a wrong type or an invalid proof.
+Security boundary: `is_live` fails if the heartbeat is stale, or if the motion
+digest fell outside the permitted envelope. So a robot that went over its force,
+speed, near-human speed or zone limits isn't treated as live, even with a
+freshly signed heartbeat. Verification fails on a wrong type or an invalid
+proof.
 
 ---
 
@@ -384,31 +459,41 @@ freshly signed heartbeat. Verification fails on a wrong type or an invalid proof
 
 `vouch.profiles.robotics.revocation`
 
-What it is: two levels of revocation for robots. Surgical per-credential
-revocation attaches a `BitstringStatusList` `credentialStatus` entry to any robot
-identity, provenance, or capability credential. Whole-DID revocation kills a
-compromised key or a captured robot across all of its credentials at once.
+What it is: two levels of revocation (taking back trust) for robots. Use it
+when one robot credential must stop working, or a whole robot must stop being
+trusted.
 
-The problem it closes: a single robot credential may need to be pulled (a stale
-provenance attestation, a revoked capability) without touching the rest, while a
-compromised key or a physically captured robot needs every credential under that
-DID invalidated at once.
+- **Per-credential revocation** attaches a `BitstringStatusList`
+  `credentialStatus` entry to any robot identity, provenance or capability
+  credential.
+- **Whole-DID revocation** cancels a stolen key or a captured robot across all
+  of its credentials at once.
 
-How it works: per-credential revocation reuses `vouch.status.list`. Attach a
-status entry with `attach_credential_status` and check it with
-`check_credential_status`. Whole-DID revocation reuses the existing
-`vouch.status.registry.RevocationRegistry`: a robot DID is an ordinary DID, so the
-`.well-known` distribution path works unchanged. The registry is re-exported from
-`vouch.profiles.robotics` for convenience.
+The problem it solves: sometimes one robot credential must be pulled (a stale
+provenance attestation, a revoked capability) without touching the rest. But a
+stolen key, or a robot someone has physically captured, needs every credential
+under that DID cancelled at once.
+
+How it works:
+
+- Per-credential revocation reuses `vouch.status.list`. Attach a status entry
+  with `attach_credential_status`, and check it with `check_credential_status`.
+- Whole-DID revocation reuses the existing
+  `vouch.status.registry.RevocationRegistry`. A robot DID is an ordinary DID,
+  so the `.well-known` publishing path works unchanged. The registry is
+  re-exported from `vouch.profiles.robotics` for convenience.
 
 The API: `attach_credential_status` and `check_credential_status` (per-credential,
 over `vouch.status.list`), plus `RevocationRegistry` (whole-DID, re-exported from
 `vouch.status.registry`).
 
-Security boundary: a verifier that checks `credentialStatus` rejects a credential
-whose bit is set. A verifier that checks the revocation registry rejects every
-credential under a revoked DID. The two levels are independent, so a deployment
-can run both.
+Security boundary:
+
+- A verifier that checks `credentialStatus` rejects a credential whose bit is
+  set.
+- A verifier that checks the revocation registry rejects every credential under
+  a revoked DID.
+- The two levels are independent, so a deployment can run both.
 
 ---
 
@@ -416,34 +501,46 @@ can run both.
 
 `vouch.profiles.robotics.safety_record`
 
-What it is: an append-only, hash-linked, plaintext incident and near-miss ledger
-(`SafetyEventLog`) of safety-relevant events (incident, near_miss,
-manual_override, kill_switch, envelope_breach, maintenance), each with a severity
-(info, low, medium, high, critical). A portable `RobotSafetyRecordCredential`
-summarizes a stretch of the ledger into one signed artifact.
+What it is: a ledger of incidents and near-misses (`SafetyEventLog`) that you
+can only add to. Entries are hash-linked and stored in plain text. Use it to
+give a robot a safety history that travels with it.
 
-The problem it closes: a robot's safety history lives in scattered logs that do
-not travel and cannot be trusted by an outside party. This gives the robot a
-tamper-evident ledger plus a signed summary that travels with it across owners,
-insurers, and regulators.
+- Event types: incident, near_miss, manual_override, kill_switch,
+  envelope_breach, maintenance.
+- Severities: info, low, medium, high, critical.
+- A portable `RobotSafetyRecordCredential` sums up a stretch of the ledger in
+  one signed artifact.
 
-How it works: the ledger is plaintext (unlike the encrypted black box) but uses
-the same hash-linked chain semantics, so it is tamper-evident: `verify_safety_log`
-catches any altered or reordered entry. `summarize_entries` builds a summary over
-a stretch of the ledger, counts by event type and by severity, the period
-covered, and the ledger head hash that anchors the summary to the chain.
-`build_safety_record` signs that summary into a portable credential and
-`verify_safety_record` checks it. The summary reports plain counts. A summary is
-its issuer's own count: pass `entries=` to recount it from the ledger, or accept
-it alone only from an issuer you name in `trusted_issuers`.
+The problem it solves: a robot's safety history lives in scattered logs that
+don't travel, and that an outside party can't trust. This gives the robot a
+tamper-evident ledger, plus a signed summary that travels with it across
+owners, insurers and regulators.
+
+How it works:
+
+1. The ledger is plain text (unlike the encrypted black box), but it uses the
+   same hash-linked chain rules. So tampering shows: `verify_safety_log`
+   catches any changed or reordered entry.
+2. `summarize_entries` builds a summary over a stretch of the ledger: counts by
+   event type and by severity, the period covered, and the ledger head hash
+   that anchors the summary to the chain.
+3. `build_safety_record` signs that summary into a portable credential, and
+   `verify_safety_record` checks it.
+
+The summary reports plain counts, and it's its issuer's own count. Pass
+`entries=` to recount it from the ledger, or accept it alone only from an
+issuer you name in `trusted_issuers`.
 
 The API: `SafetyEventLog` (append, entries, head), `verify_safety_log`,
 `summarize_entries`, `build_safety_record`, and `verify_safety_record`.
 
-Security boundary: log verification fails on any altered or reordered entry. The
-safety-record credential fails on a wrong type or an invalid proof, and its head
-hash ties the signed counts to a specific ledger state, so a summary cannot quietly
-claim a cleaner history than the ledger it anchors to.
+Security boundary:
+
+- Log verification fails on any changed or reordered entry.
+- The safety-record credential fails on a wrong type or an invalid proof.
+- Its head hash ties the signed counts to one specific ledger state. So a
+  summary can't quietly claim a cleaner history than the ledger it's anchored
+  to.
 
 ---
 
@@ -451,28 +548,41 @@ claim a cleaner history than the ledger it anchors to.
 
 `vouch.profiles.robotics.perception`
 
-What it is: a signed record of the provenance of each captured sensor frame,
-created at capture. Each record binds the frame's hash (multibase SHA-256), the
-sensor id, the modality (camera, lidar, radar, depth, audio, thermal), the
-capture time, and the robot's DID. The records are hash-linked into an
-append-only `PerceptionLog`, so the sequence of what the robot perceived is
-tamper-evident. The frames themselves are not stored, only their hashes.
+What it is: a signed record of where each sensor frame came from, made at the
+moment of capture. Use it to prove what a robot actually saw.
 
-The problem it closes: "what did the robot actually see, and in what order, when
-it acted?" Raw sensor logs can be edited, reordered, or substituted after the
-fact, and a frame can be swapped for one the robot never captured. Perception
-provenance makes the captured stream cryptographic: every frame is bound to a
-hash at capture, the order is fixed by the hash-link, and a verifier holding a
-frame can confirm it is the one the robot recorded.
+Each record ties together:
 
-How it works: `hash_frame` computes the multibase SHA-256 of the raw frame
-bytes. Each entry binds that hash to the sensor id, modality, capture time, and
-robot DID, and links to the previous entry, so `verify_perception_log` catches
-any altered or reordered entry. A `PerceptionProvenanceCredential`
-(`build_perception_attestation`) attests a single frame, or a segment of the
-stream via the log head, and `verify_perception_attestation` checks it. A
-verifier that also holds the frame recomputes its hash to confirm it matches the
-attested one.
+- the frame's hash (multibase SHA-256),
+- the sensor id,
+- the modality (camera, lidar, radar, depth, audio, thermal),
+- the capture time, and
+- the robot's DID.
+
+The records are hash-linked into a `PerceptionLog` you can only add to. So the
+order of what the robot perceived is tamper-evident. The frames themselves
+aren't stored, only their hashes.
+
+The problem it solves: "what did the robot actually see, and in what order,
+when it acted?" Raw sensor logs can be edited, reordered or replaced after the
+fact. A frame can be swapped for one the robot never captured. Perception
+provenance fixes this:
+
+- every frame is tied to a hash at capture,
+- the hash-link fixes the order, and
+- a verifier holding a frame can confirm it's the one the robot recorded.
+
+How it works:
+
+1. `hash_frame` computes the multibase SHA-256 of the raw frame bytes.
+2. Each entry ties that hash to the sensor id, modality, capture time and robot
+   DID, and links to the previous entry. So `verify_perception_log` catches any
+   changed or reordered entry.
+3. A `PerceptionProvenanceCredential` (`build_perception_attestation`) attests
+   a single frame, or a stretch of the stream through the log head.
+   `verify_perception_attestation` checks it.
+4. A verifier that also holds the frame recomputes its hash, to confirm it
+   matches the attested one.
 
 The API: `hash_frame`, `PerceptionLog` (append, entries, head),
 `verify_perception_log`, `build_perception_attestation`,
@@ -496,11 +606,14 @@ ok, subject = perception.verify_perception_attestation(
 assert ok
 ```
 
-Security boundary: log verification fails on any altered or reordered entry. The
-attestation fails on a wrong type or an invalid proof. A verifier holding the
-frame and recomputing its hash detects a substituted frame, since the recomputed
-hash no longer matches the attested one. Only hashes are recorded, so the log
-proves what was perceived without retaining the frames themselves.
+Security boundary:
+
+- Log verification fails on any changed or reordered entry.
+- The attestation fails on a wrong type or an invalid proof.
+- A verifier holding the frame and recomputing its hash catches a swapped
+  frame, because the recomputed hash no longer matches the attested one.
+- Only hashes are recorded. So the log proves what was perceived without
+  keeping the frames themselves.
 
 ---
 
@@ -508,29 +621,37 @@ proves what was perceived without retaining the frames themselves.
 
 `vouch.profiles.robotics.lease`
 
-What it is: a short-lived, scope-bounded grant of authority that a robot can
-verify and act on entirely offline, with no network call. An authority issues a
-`DelegationLeaseCredential` bounding the robot's physical capability scope
-(including allowed zones) for a fixed window. The robot verifies the signature,
-that the window is current, and that a proposed action fits the scope.
+What it is: a short-lived grant of authority, with set limits, that a robot can
+check and act on fully offline, with no network call. Think of a day pass for a
+building: it lets you into certain rooms, until a certain time.
 
-The problem it closes: a robot often has to act where there is no connectivity
-and no time to call home, yet handing it a long-lived broad grant is exactly the
-authority you do not want a captured or malfunctioning machine to hold. A
-delegation lease gives it just enough authority, for just long enough, and lets
-it prove that authority on its own.
+An authority issues a `DelegationLeaseCredential`. It limits the robot's
+physical capability scope (including allowed zones) for a fixed window. The
+robot checks the signature, that the window is current, and that a proposed
+action fits the scope.
 
-How it works: the lease credential carries a physical capability scope and a
-validity window. The robot checks three things locally: the issuer signature
-verifies, the current time falls inside the window, and the proposed action fits
-within the scope (the same shrink-only physical scope check from capability 3).
-Leases nest: each sub-grant attenuates the one above it, it never widens it,
-which forms the open cross-vendor chain (a vendor leases to an integrator, the
-integrator to an operator, the operator to the robot). Because every check is
-local, the whole chain verifies with no network call.
+The problem it solves: a robot often has to act where there's no connection,
+and no time to call home. But a broad grant that lasts a long time is exactly
+the power you don't want a captured or faulty machine to hold. A delegation
+lease gives it just enough authority, for just long enough, and lets it prove
+that authority on its own.
 
-The API: `build_delegation_lease`, `verify_delegation_lease`, and `lease_permits`
-(does a proposed action fall inside a current, valid lease).
+How it works:
+
+- The lease credential carries a physical capability scope and a validity
+  window.
+- The robot checks three things locally:
+  1. the issuer signature verifies,
+  2. the current time falls inside the window, and
+  3. the proposed action fits within the scope (the same shrink-only physical
+     scope check from capability 3).
+- Leases nest. Each sub-grant can only narrow the one above it, never widen it.
+  That forms the open cross-vendor chain: a vendor leases to an integrator, the
+  integrator to an operator, the operator to the robot.
+- Every check is local, so the whole chain verifies with no network call.
+
+The API: `build_delegation_lease`, `verify_delegation_lease` and `lease_permits`
+(does a proposed action fall inside a current, valid lease?).
 
 Worked example (Python):
 
@@ -549,11 +670,16 @@ allowed = lease_permits(subject, PhysicalAction(force_n=10.0, zone="dock-a"), le
 assert ok and allowed
 ```
 
-Security boundary: verification fails closed on a wrong type, an invalid
-signature, a window that has not started or has expired, or a sub-lease that
-widens any cap, adds a zone, or extends the window beyond its parent. A proposed
-action outside the leased scope is refused locally, so a robot cannot act beyond
-the authority it can prove, even with no connectivity.
+Security boundary: verification fails closed on any of these:
+
+- a wrong type,
+- an invalid signature,
+- a window that hasn't started or has expired, or
+- a sub-lease that widens any cap, adds a zone, or stretches the window past
+  its parent's.
+
+A proposed action outside the leased scope is refused locally. So a robot can't
+act beyond the authority it can prove, even with no connection.
 
 ---
 
@@ -561,24 +687,29 @@ the authority it can prove, even with no connectivity.
 
 `vouch.profiles.robotics.physical_quorum`
 
-What it is: a cryptographic two-person rule. A high-consequence physical action
-is authorized only when at least M of an attested set of N approvers have each
-signed an approval over the same action. The verifier counts distinct valid
-approvers.
+What it is: a signed two-person rule. A high-stakes physical action is allowed
+only when at least M of a known set of N approvers have each signed an approval
+of the same action. Think of a bank safe that needs two staff members to open
+it. The verifier counts distinct valid approvers.
 
-The problem it closes: some physical actions are consequential enough that no
-single signer should be able to trigger them alone. A quorum makes the
-"two-person rule" cryptographic: the authorization is only valid when enough
-independent, attested approvers have each signed the very same action, so one
-compromised key is not sufficient.
+The problem it solves: some physical actions matter enough that no single signer
+should be able to trigger them alone. A quorum makes the "two-person rule"
+signed and checkable. The action is allowed only when enough separate, known
+approvers have each signed the very same action. So one stolen key isn't
+enough.
 
-How it works: each approver signs an `ActionApproval` over the action
-description. The verifier is given the action, the approval set, the attested
-approver set (N), and the threshold (M). It checks every approval signature,
-counts only distinct valid approvers drawn from the attested set, and authorizes
-the action only when that count reaches M. Approvals over a different action, by
-a signer outside the attested set, or duplicated from one approver, do not count
-toward the threshold.
+How it works:
+
+1. Each approver signs an `ActionApproval` over the action description.
+2. The verifier is given the action, the approvals, the attested approver set
+   (N) and the threshold (M).
+3. It checks every approval signature, and counts only distinct valid approvers
+   from the attested set.
+4. It allows the action only when that count reaches M.
+
+These don't count toward the threshold: approvals of a different action,
+approvals by a signer outside the attested set, and duplicates from one
+approver.
 
 The API: `build_action_approval` (one approver signs the action) and
 `verify_action_authorization` (counts distinct valid approvers against M of N).
@@ -598,11 +729,11 @@ authorized, who = verify_action_authorization(
 assert authorized, who
 ```
 
-Security boundary: authorization fails closed unless at least M distinct approvers
-from the attested set have each signed the same action. An approval over a
-different action, a signature from outside the attested set, an invalid proof, or
-the same approver counted twice does not advance the count, so no single key and
-no replayed approval can reach the threshold alone.
+Security boundary: authorization fails closed unless at least M distinct
+approvers from the attested set have each signed the same action. These don't
+move the count forward: an approval of a different action, a signature from
+outside the attested set, an invalid proof, or the same approver counted twice.
+So no single key, and no replayed approval, can reach the threshold alone.
 
 ---
 
@@ -610,34 +741,41 @@ no replayed approval can reach the threshold alone.
 
 `vouch.profiles.robotics.lifecycle`
 
-What it is: the cryptographically accountable transitions a robot goes through
-over its working life, ownership transfer, key rotation, and decommissioning,
-each one a signed credential that a verifier can check. A robot outlives its
-first owner, so each transition is made provable rather than assumed.
+What it is: the big changes in a robot's working life, each one a signed
+credential a verifier can check: ownership transfer, key rotation and
+decommissioning. A robot outlives its first owner, so each change is made
+provable instead of assumed. Think of a car's logbook, where every sale is
+signed by the seller.
 
-The problem it closes: a robot changes hands, rotates its key after a routine
-schedule or a compromise, and is eventually retired, and each of those events
-changes who should be trusted to act for it. Without signed transitions the
-current owner, the current key, and the retired status are whatever a database
-says. Lifecycle makes each transition a credential, so chain of custody, key
-history, and retirement are all verifiable from the artifacts themselves.
+The problem it solves: a robot changes hands, changes its key (on a schedule or
+after a theft), and is finally retired. Each of those changes who should be
+trusted to act for it. Without signed changes, the current owner, the current
+key and the retired status are whatever a database says. Lifecycle makes each
+change a credential. So the chain of owners, the key history and retirement can
+all be checked from the credentials themselves.
 
-How it works: ownership transfer is a `RobotOwnershipTransferCredential` the
-current owner signs to a new owner, and linking each transfer to the previous one
-forms a chain of custody that `verify_custody_chain` walks end to end. The robot
-signs a `RobotCustodyHead` (`build_custody_head`) naming the transfer it now follows
-and its owner, and `verify_custody_chain` names a current owner only when a fresh
-head (optionally carrying the verifier's challenge) confirms the end of the chain;
-`history_only=True` checks past sales alone and names no current owner. Key
-rotation is a `RobotKeyRotationCredential` in which the robot's current key
-authorizes a new key, forming a key history that `verify_key_history` walks, used
-for a routine rotation or after a key compromise. Decommission is a
-`RobotDecommissionCredential` an owner or authority signs to retire the robot,
-after which a verifier should refuse to trust it.
+How it works:
+
+- **Ownership transfer.** A `RobotOwnershipTransferCredential` is signed by the
+  current owner, to a new owner. Linking each transfer to the one before forms
+  a chain of custody, which `verify_custody_chain` walks end to end.
+- **Custody head.** The robot signs a `RobotCustodyHead` (`build_custody_head`)
+  naming the transfer it now follows and its owner. `verify_custody_chain`
+  names a current owner only when a fresh head confirms the end of the chain.
+  The head can carry the verifier's challenge. `history_only=True` checks past
+  sales alone and names no current owner.
+- **Key rotation.** A `RobotKeyRotationCredential` is one where the robot's
+  current key authorizes a new key. These form a key history that
+  `verify_key_history` walks. It's used for a routine rotation, or after a key
+  is stolen.
+- **Decommission.** A `RobotDecommissionCredential` is signed by an owner or
+  authority to retire the robot. After that, a verifier should refuse to trust
+  it.
 
 The API: `build_ownership_transfer`, `verify_ownership_transfer`,
-`build_custody_head`, `verify_custody_chain`, `build_key_rotation`, `verify_key_rotation`,
-`verify_key_history`, `build_decommission`, and `verify_decommission`.
+`build_custody_head`, `verify_custody_chain`, `build_key_rotation`,
+`verify_key_rotation`, `verify_key_history`, `build_decommission` and
+`verify_decommission`.
 
 Worked example (Python):
 
@@ -659,13 +797,18 @@ ok, current_owner = verify_custody_chain(
 assert ok and current_owner == new_owner.did
 ```
 
-Security boundary: each transition verifies against the key that was authorized to
-make it, the current owner for a transfer, the current key for a rotation, so a
-forged transfer or an unauthorized key rotation fails. `verify_custody_chain` and
-`verify_key_history` fail on a broken link, so a chain cannot skip or reorder a
-transition, and a chain cut before the newest sale fails against the robot's
-fresh custody head. A verifier that sees a valid decommission refuses to trust the robot
-thereafter. Verification fails closed on a wrong type or an invalid proof.
+Security boundary:
+
+- Each change verifies against the key that was allowed to make it: the current
+  owner for a transfer, the current key for a rotation. So a forged transfer or
+  an unauthorized key rotation fails.
+- `verify_custody_chain` and `verify_key_history` fail on a broken link. So a
+  chain can't skip or reorder a change.
+- A chain cut off before the newest sale fails against the robot's fresh
+  custody head.
+- A verifier that sees a valid decommission refuses to trust the robot from
+  then on.
+- Verification fails closed on a wrong type or an invalid proof.
 
 ---
 
@@ -673,41 +816,53 @@ thereafter. Verification fails closed on a wrong type or an invalid proof.
 
 `vouch.profiles.robotics.conformance`
 
-What it is: a machine-checkable mapping from a robot's Vouch Protocol credentials to the
-clauses of a public safety or AI regulation, called a conformance profile.
-Built-in reference profiles cover ISO 10218-1/-2 (industrial robots), ISO/TS
-15066 (collaborative operation, power and force limiting), the EU Machinery
-Regulation 2023/1230, the EU AI Act high-risk requirements, and UL 3300 (service
-and mobile robots). `check_conformance` runs a profile against a set of
-credentials and returns a deterministic report; an issuer can sign a
+What it is: a mapping, which a machine can check, from a robot's Vouch
+Protocol credentials to the clauses of a public safety or AI regulation. It's
+called a conformance profile. Use it to show which rules a robot's credentials
+meet.
+
+Built-in reference profiles cover:
+
+- ISO 10218-1/-2 (industrial robots),
+- ISO/TS 15066 (collaborative operation, power and force limiting),
+- the EU Machinery Regulation 2023/1230,
+- the EU AI Act high-risk requirements, and
+- UL 3300 (service and mobile robots).
+
+`check_conformance` runs a profile against a set of credentials and returns a
+report that's always the same for the same input. An issuer can sign a
 point-in-time conformance attestation over that report.
 
-The problem it closes: a robot may carry a hardware-rooted identity, a physical
-scope, a safety record, and the rest, but "does this satisfy ISO 10218-1 or the
-EU Machinery Regulation?" is still answered by hand, in a document, against
-evidence nobody can independently recheck. A conformance profile turns that
-mapping into something a verifier runs: each regulatory requirement is linked to
-the credentials that satisfy it, and the answer is reproducible from the same
-inputs.
+The problem it solves: a robot may carry a hardware-rooted identity, a physical
+scope, a safety record and the rest. But "does this meet ISO 10218-1 or the EU
+Machinery Regulation?" is still answered by hand, in a document, against
+evidence nobody can recheck. A conformance profile turns that mapping into
+something a verifier runs. Each requirement is linked to the credentials that
+meet it, and the same inputs always give the same answer.
 
-How it works: a profile is an ordered list of requirements, each naming the
-clause it maps to and the credential evidence it needs.
-`check_conformance(credentials, profile_id)` walks the profile and, for each
-requirement, decides whether the presented credentials satisfy it, citing the
-clause. The report is deterministic: the same credentials and the same profile
-produce the same report, and `report_digest` gives its multibase SHA-256 so it
-can be referenced by hash. An issuer, the robot, its owner, or an assessing
-authority, calls `build_conformance_attestation` to sign a point-in-time
-`RobotConformanceAttestation` that embeds the report and binds it by digest;
-`verify_conformance_attestation` checks the signature and that the embedded
-report reproduces its bound digest. The profiles are a reference crosswalk that
-makes conformance verifiable in the open. They are not legal advice, and a
-deployment confirms each mapping against the current text of the regulation it
-cites.
+How it works:
+
+1. A profile is an ordered list of requirements. Each names the clause it maps
+   to and the credential evidence it needs.
+2. `check_conformance(credentials, profile_id)` walks the profile. For each
+   requirement, it decides whether the credentials shown meet it, and cites the
+   clause.
+3. The report is deterministic: the same credentials and the same profile give
+   the same report. `report_digest` gives its multibase SHA-256, so it can be
+   referenced by hash.
+4. An issuer (the robot, its owner or an assessing authority) calls
+   `build_conformance_attestation`. That signs a point-in-time
+   `RobotConformanceAttestation` that embeds the report and binds it by digest.
+5. `verify_conformance_attestation` checks the signature, and checks that the
+   embedded report reproduces its bound digest.
+
+The profiles are a reference crosswalk that makes conformance checkable in the
+open. They aren't legal advice. A deployment confirms each mapping against the
+current text of the regulation it cites.
 
 The API: `PROFILES` (the built-in reference profiles), `profile` (fetch one by
 id), `check_conformance` (credentials plus a profile id to a deterministic
-report), `report_digest`, `build_conformance_attestation`, and
+report), `report_digest`, `build_conformance_attestation` and
 `verify_conformance_attestation`. Credential type: `RobotConformanceAttestation`.
 
 Worked example (Python):
@@ -722,15 +877,17 @@ print(report["conforms"], report["satisfiedCount"], "/", report["totalCount"])
 attestation = build_conformance_attestation(operator, robot_did=robot_did, report=report)
 ```
 
-Security boundary: the report is deterministic, so anyone with the same
-credentials and profile recomputes the same result and cannot be shown a
-different answer. The attestation binds its report by digest, so the report
-cannot be swapped after signing without breaking verification, and
-`verify_conformance_attestation` fails closed on a wrong type, an invalid proof,
-or a report that does not reproduce its bound digest. The profiles are a
-reference crosswalk, not a legal ruling: a passing report attests that the cited
-credentials satisfy the mapped clauses as the profile defines them, which a
-deployment confirms against the regulation text.
+Security boundary:
+
+- The report is deterministic. So anyone with the same credentials and profile
+  gets the same result, and can't be shown a different answer.
+- The attestation binds its report by digest. So the report can't be swapped
+  after signing without breaking verification.
+- `verify_conformance_attestation` fails closed on a wrong type, an invalid
+  proof, or a report that doesn't reproduce its bound digest.
+- The profiles are a reference crosswalk, not a legal ruling. A passing report
+  says the cited credentials meet the mapped clauses as the profile defines
+  them. A deployment confirms that against the regulation text.
 
 ---
 
@@ -738,39 +895,49 @@ deployment confirms against the regulation text.
 
 `vouch.profiles.robotics.pq`
 
-What it is: a post-quantum signing path for robot credentials. The credential
-carries a Data Integrity proof set, an `eddsa-jcs-2022` proof and an
-`mldsa44-jcs-2024` proof over the same document, and each proof verifies on its
-own.
+What it is: a post-quantum (PQ) signing path for robot credentials, meaning
+signatures built to survive quantum computers. The credential carries a Data
+Integrity proof set: an `eddsa-jcs-2022` proof and an `mldsa44-jcs-2024` proof
+over the same document. Each proof verifies on its own.
 
-The problem it closes: a robot fielded today lives ten to twenty years, longer
-than classical Ed25519 is expected to stay safe, so a robot identity signed now
-could be forged once a quantum computer arrives. The proof set keeps the
-classical guarantee for verifiers that only understand Ed25519 today and adds a
-post-quantum proof designed to stay secure for the working life of the robot. This
-makes the post-quantum profile the recommended default for robot credentials.
+The problem it solves: a robot put in service today lives ten to twenty years.
+That's longer than classical Ed25519 is expected to stay safe. So a robot
+identity signed now could be forged once a quantum computer arrives.
 
-How it works: `sign_pq` attaches the proof set to a robot credential, so the
-credential carries both proofs. Verification is backward compatible:
-`verify_robot_credential` verifies a robot credential whether it carries a
-classical proof or the proof set, auto-detected from the credential, so a fleet
-can move to PQ gradually without breaking the classical credentials already in
-the field. `verify_pq` verifies the proof set directly and needs the ML-DSA-44
-public key, passed as raw bytes or a multikey. `is_pq` reports whether a
-credential carries a post-quantum proof. `migrate_to_pq` re-signs a fielded
-robot's classical credential under PQ, so a deployment can upgrade credentials
-already in the field with a software re-sign rather than reissuing from scratch.
+The proof set keeps the classical guarantee for verifiers that only understand
+Ed25519 today. It adds a post-quantum proof designed to stay secure for the
+robot's working life. That makes the post-quantum profile the recommended
+default for robot credentials.
+
+How it works:
+
+- `sign_pq` attaches the proof set to a robot credential, so the credential
+  carries both proofs.
+- Verification works with older credentials too. `verify_robot_credential`
+  verifies a robot credential whether it carries a classical proof or the proof
+  set, and detects which by itself. So a fleet can move to PQ step by step,
+  without breaking the classical credentials already in the field.
+- `verify_pq` verifies the proof set directly. It needs the ML-DSA-44 public
+  key, passed as raw bytes or a multikey.
+- `is_pq` reports whether a credential carries a post-quantum proof.
+- `migrate_to_pq` re-signs a robot's existing classical credential under PQ.
+  So a deployment can upgrade credentials already in the field with a software
+  re-sign, instead of reissuing from scratch.
 
 The API: `sign_pq`, `is_pq`, `verify_pq`, `verify_robot_credential`,
 `migrate_to_pq`, and `HYBRID_CRYPTOSUITE`.
 
-Security boundary: `verify_pq` fails closed on a wrong type, a missing or wrong
-ML-DSA-44 public key, or either proof failing to verify, so a post-quantum
-credential is accepted only when both the classical and the post-quantum proof
-are valid. `verify_robot_credential` accepts a classical-only credential as
-before and a post-quantum credential when both proofs verify, so migrating a
-fleet to PQ never invalidates the classical credentials still in the field.
-This is the open layer; managed PQ key custody and fleet-wide PQ migration orchestration are commercial.
+Security boundary:
+
+- `verify_pq` fails closed on a wrong type, a missing or wrong ML-DSA-44 public
+  key, or either proof failing to verify. So a post-quantum credential is
+  accepted only when both the classical and the post-quantum proof are valid.
+- `verify_robot_credential` accepts a classical-only credential as before, and
+  a post-quantum credential when both proofs verify. So moving a fleet to PQ
+  never breaks the classical credentials still in the field.
+
+This is the open layer. Managed PQ key custody and fleet-wide PQ migration
+orchestration are commercial.
 
 ---
 
@@ -778,37 +945,49 @@ This is the open layer; managed PQ key custody and fleet-wide PQ migration orche
 
 `vouch.profiles.robotics.embodiment`
 
-What it is: a way for one AI agent, a mind, to run on one robot body today and a
-different body tomorrow while staying the same accountable identity. The agent is
-a policy that holds its own persistent Vouch Protocol identity. An
-`AgentEmbodimentCredential` binds that agent identity to a specific body (a
-hardware-rooted robot identity) and that body's hardware root for a period, and
-the agent signs the binding with its own key. Linking each embodiment to the one
-before it (`fromBody`) forms a continuity chain.
+What it is: a way for one AI agent (the "mind") to run on one robot body today
+and a different body tomorrow, while staying the same accountable identity.
+Think of a pilot moving from one plane to another: the planes change, the
+pilot's licence stays the same.
 
-The problem it closes: a fleet often runs one policy across many bodies over
-time, a body is retired for maintenance and the mind moves to another, or a
-long-lived agent outlives the machine it started on. Without a continuity record,
-"is this the same accountable agent that acted last week, now in a different
-body?" is answered by a database, and there is no way to prove the mind was not
-quietly forked into two bodies acting at once. This makes the continuity of the
-agent across bodies cryptographic: each move is a signed re-binding to a new
-body's hardware root, and the chain proves one mind persisted rather than several
-copies.
+- The agent is a policy that holds its own long-lasting Vouch Protocol
+  identity.
+- An `AgentEmbodimentCredential` ties that agent identity to a specific body (a
+  hardware-rooted robot identity) and that body's hardware root, for a period.
+- The agent signs that binding with its own key.
+- Linking each embodiment to the one before it (`fromBody`) forms a continuity
+  chain.
 
-How it works: `build_embodiment` produces an `AgentEmbodimentCredential` in which
-the agent's persistent key signs a binding of the agent identity to a body's
-hardware-rooted robot identity, the body's hardware root, and a validity window,
-with a `fromBody` link to the previous embodiment. `verify_embodiment` checks one
-credential. `verify_continuity_chain` walks the linked chain end to end,
-confirming each link is signed by the same persistent agent key and re-binds to
-each body's hardware root, so the same accountable agent is shown to have
-persisted across bodies. `check_no_fork` confirms the agent was never actively
-embodied in two bodies at once, that no two embodiments have overlapping active
-windows on different bodies. This is the inverse of the ownership custody chain in
-lifecycle (13): there one body passes between owners, and the body is the
-constant; here one mind passes between bodies, and the agent identity is the
-constant that signs every link.
+The problem it solves: a fleet often runs one policy across many bodies over
+time. A body is taken out for maintenance and the mind moves to another. Or a
+long-lived agent outlives the machine it started on.
+
+Without a continuity record, "is this the same accountable agent that acted last
+week, now in a different body?" is answered by a database. And there's no way
+to prove the mind wasn't quietly copied into two bodies acting at once.
+
+This makes the agent's continuity across bodies provable. Each move is a signed
+re-binding to a new body's hardware root. The chain proves one mind carried on,
+not several copies.
+
+How it works:
+
+1. `build_embodiment` produces an `AgentEmbodimentCredential`. In it, the
+   agent's long-lasting key signs a binding of the agent identity to a body's
+   hardware-rooted robot identity, the body's hardware root and a validity
+   window. It has a `fromBody` link to the previous embodiment.
+2. `verify_embodiment` checks one credential.
+3. `verify_continuity_chain` walks the linked chain end to end. It confirms
+   each link is signed by the same long-lasting agent key and re-binds to each
+   body's hardware root. That shows the same accountable agent carried on
+   across bodies.
+4. `check_no_fork` confirms the agent was never active in two bodies at once:
+   no two embodiments have overlapping active windows on different bodies.
+
+This is the mirror image of the ownership custody chain in lifecycle (13).
+There, one body passes between owners, and the body stays the same. Here, one
+mind passes between bodies, and the agent identity stays the same and signs
+every link.
 
 The API: `build_embodiment`, `verify_embodiment`, `verify_continuity_chain`, and
 `check_no_fork`. Credential type: `AgentEmbodimentCredential`.
@@ -830,14 +1009,17 @@ no_fork, clash = check_no_fork([a, b])
 assert ok and current_body == "body-b" and no_fork
 ```
 
-Security boundary: verification fails closed on a wrong type, an invalid proof, or
-a link signed by a different key than the persistent agent identity, so a chain
-cannot splice in an embodiment signed by anyone but the agent itself.
-`verify_continuity_chain` fails on a broken `fromBody` link, so the chain cannot
-skip or reorder a body. `check_no_fork` fails when two embodiments claim
-overlapping active windows on different bodies, so a forked mind acting in two
-bodies at once is detectable. This is the open layer; managed key custody and
-fleet migration are commercial.
+Security boundary:
+
+- Verification fails closed on a wrong type, an invalid proof, or a link signed
+  by a different key than the long-lasting agent identity. So a chain can't
+  splice in an embodiment signed by anyone but the agent itself.
+- `verify_continuity_chain` fails on a broken `fromBody` link. So the chain
+  can't skip or reorder a body.
+- `check_no_fork` fails when two embodiments claim overlapping active windows
+  on different bodies. So a copied mind acting in two bodies at once is caught.
+
+This is the open layer. Managed key custody and fleet migration are commercial.
 
 ---
 
@@ -845,33 +1027,44 @@ fleet migration are commercial.
 
 `vouch.profiles.robotics.custody`
 
-What it is: a record of who physically held a task or object as it passes across
-a chain of actors, human and robot. A person picks an item, hands it to a robot,
-that robot hands it to another robot. Each handoff is a
-`CustodyHandoffCredential` recording that a receiving actor accepted custody of a
-task or object from a releasing actor, signed by the receiver, the party taking
-responsibility for it next.
+What it is: a record of who physically held a task or object as it passes
+along a chain of people and robots. Think of a courier's signed delivery slip,
+signed again at every hand-over.
 
-The problem it closes: when a physical task moves through several hands and
-something goes wrong, damage, loss, a substituted item, "who had it when?" is
-answered by paperwork that does not travel and cannot be trusted by an outside
-party. Custody handoff makes the chain of physical possession cryptographic: each
-transfer is a signed acceptance by the actor who took the thing, so a physical
-incident traces to the exact hop and the exact actor responsible at that moment.
+For example, a person picks an item and hands it to a robot, and that robot
+hands it to another robot. Each handoff is a `CustodyHandoffCredential`. It
+records that a receiving actor accepted custody of a task or object from a
+releasing actor. It's signed by the receiver, the party taking responsibility
+for it next.
 
-How it works: `build_handoff` produces a `CustodyHandoffCredential` in which the
-receiver signs an acceptance of custody from a releasing actor (`fromActor`) to
-itself (`toActor`), at a stated time, optionally recording a condition attested
-at the moment of transfer. Linking each handoff so that each `toActor` becomes
-the next `fromActor` forms a custody chain. `verify_handoff_chain` walks that
-chain end to end to establish who held the task or object across every hop, and
-`holder_at` returns who held it at a given time. When a condition is attested at
-each handoff, `locate_condition_change` compares successive conditions and
-localizes a physical state change (damage, loss) to the specific hop whose holder
-was responsible for it. This is the physical counterpart of the accountability
-chains elsewhere in the module: the ownership custody chain in lifecycle (13)
-tracks who owns a body over its life, while custody handoff tracks who is holding
-a task or object right now as it moves.
+The problem it solves: when a physical task passes through several hands and
+something goes wrong (damage, loss, a swapped item), "who had it when?" is
+answered by paperwork. That paperwork doesn't travel, and an outside party
+can't trust it.
+
+Custody handoff makes the chain of physical possession provable. Each transfer
+is a signed acceptance by the actor who took the thing. So a physical incident
+traces to the exact hop, and the exact actor responsible at that moment.
+
+How it works:
+
+1. `build_handoff` produces a `CustodyHandoffCredential`. In it, the receiver
+   signs an acceptance of custody from a releasing actor (`fromActor`) to
+   itself (`toActor`), at a stated time. It can also record the condition of
+   the item at the moment of transfer.
+2. Link each handoff so that each `toActor` becomes the next `fromActor`. That
+   forms a custody chain.
+3. `verify_handoff_chain` walks that chain end to end, to establish who held
+   the task or object at every hop.
+4. `holder_at` returns who held it at a given time.
+5. When a condition is recorded at each handoff, `locate_condition_change`
+   compares conditions one after another. It pins a physical change (damage,
+   loss) to the hop whose holder was responsible for it.
+
+This is the physical counterpart of the other accountability chains in the
+module. The ownership custody chain in lifecycle (13) tracks who owns a body
+over its life. Custody handoff tracks who's holding a task or object right now,
+as it moves.
 
 The API: `build_handoff`, `verify_handoff`, `verify_handoff_chain`, `holder_at`,
 and `locate_condition_change`. Credential type: `CustodyHandoffCredential`.
@@ -894,14 +1087,19 @@ change = locate_condition_change([h1, h2])      # the holder responsible for the
 print(ok, holder, change)
 ```
 
-Security boundary: each handoff verifies against the receiver's key, the party
-that accepted custody, so a handoff cannot be forged by anyone but the actor
-taking responsibility. `verify_handoff_chain` fails on a broken link, so the
-chain cannot skip or reorder a hop, and `holder_at` resolves the responsible
-actor for any moment the chain covers. `locate_condition_change` pins a state
-change to the hop whose holder was accountable for it. Verification fails closed
-on a wrong type or an invalid proof. This is the open layer; managed logistics
-custody orchestration and fleet tracking are commercial.
+Security boundary:
+
+- Each handoff verifies against the receiver's key, the party that accepted
+  custody. So nobody but the actor taking responsibility can forge a handoff.
+- `verify_handoff_chain` fails on a broken link. So the chain can't skip or
+  reorder a hop.
+- `holder_at` finds the responsible actor for any moment the chain covers.
+- `locate_condition_change` pins a change to the hop whose holder was
+  accountable for it.
+- Verification fails closed on a wrong type or an invalid proof.
+
+This is the open layer. Managed logistics custody orchestration and fleet
+tracking are commercial.
 
 ---
 
@@ -909,38 +1107,52 @@ custody orchestration and fleet tracking are commercial.
 
 `vouch.profiles.robotics.access`
 
-What it is: a way for a robot to open a door, call an elevator, dock at a
-charger, or run a machine on authority an infrastructure operator granted it in
-advance, checked at the resource with no network call. An infrastructure operator
-(a warehouse, a hospital, a building) issues an operator-signed
-`InfrastructureAccessGrant` naming a resource, the operations it permits, an
-optional zone, and a time window. When the robot wants to act, it presents a
-robot-signed `InfrastructureAccessRequest` for one operation on that resource, and
-the resource authorizes it offline.
+What it is: a way for a robot to open a door, call a lift, dock at a charger or
+run a machine, on authority an operator gave it in advance. The resource checks
+it with no network call. Think of a hotel key card that works on your room and
+the gym, and only during your stay.
 
-The problem it closes: a robot moving through a building needs to use fixed
-infrastructure it does not own, and the resource has to decide, on its own,
-whether this robot may perform this operation right now. Answering that with a
-central access server means a network round trip on every door and every charger,
-and a shared secret or a badge clone leaves no attributable record of who did
-what. Robot-to-infrastructure bounded access makes the grant and the request
-cryptographic: the resource checks operator and robot signatures locally, and the
-grant plus the request is a tamper-evident record that attributes the action to
-the exact robot and the exact grant that authorized it.
+- An infrastructure operator (a warehouse, a hospital, a building) issues an
+  operator-signed `InfrastructureAccessGrant`. It names a resource, the
+  operations it permits, an optional zone and a time window.
+- When the robot wants to act, it presents a robot-signed
+  `InfrastructureAccessRequest` for one operation on that resource.
+- The resource authorizes it offline.
 
-How it works: `build_access_grant` produces an `InfrastructureAccessGrant` in
-which the operator signs a resource identifier, the permitted operations, an
-optional zone, and a validity window. `build_access_request` produces a
-robot-signed `InfrastructureAccessRequest` naming one operation on one resource at
-a stated time. `authorize_access` runs the offline decision at the resource: the
-grant must be valid and operator-signed, the request valid and robot-signed, the
-requested operation must be one the grant permits, and the moment must fall inside
-the window, so a resource authorizes only what its operator allowed. An operator
-can issue a sub-grant that narrows an existing grant, and `attenuates_grant`
-confirms a sub-grant only ever shrinks the operations, zone, or window it
-inherits, never widens them, so authority attenuates down a chain the same way the
-delegation lease (11) and the physical capability scope (3) attenuate.
-`verify_access_grant` checks a grant on its own.
+The problem it solves: a robot moving through a building needs to use fixed
+equipment it doesn't own. The resource has to decide, by itself, whether this
+robot may do this operation right now.
+
+A central access server would mean a network round trip on every door and every
+charger. A shared secret or a cloned badge leaves no record of who did what.
+
+Robot-to-infrastructure bounded access makes the grant and the request signed.
+The resource checks operator and robot signatures locally. The grant plus the
+request form a tamper-evident record that ties the action to the exact robot
+and the exact grant that allowed it.
+
+How it works:
+
+1. `build_access_grant` produces an `InfrastructureAccessGrant`. The operator
+   signs a resource identifier, the permitted operations, an optional zone and
+   a validity window.
+2. `build_access_request` produces a robot-signed
+   `InfrastructureAccessRequest`, naming one operation on one resource at a
+   stated time.
+3. `authorize_access` makes the offline decision at the resource. All of these
+   must hold:
+   - the grant is valid and operator-signed,
+   - the request is valid and robot-signed,
+   - the requested operation is one the grant permits, and
+   - the moment falls inside the window.
+
+   So a resource allows only what its operator allowed.
+
+An operator can issue a sub-grant that narrows an existing grant.
+`attenuates_grant` confirms a sub-grant only ever shrinks the operations, zone
+or window it inherits, and never widens them. So authority can only narrow down
+a chain, the same way as the delegation lease (11) and the physical capability
+scope (3). `verify_access_grant` checks a grant on its own.
 
 The API: `build_access_grant`, `verify_access_grant`, `build_access_request`,
 `authorize_access`, and `attenuates_grant`. Credential types:
@@ -960,15 +1172,20 @@ result = authorize_access(grant, request, {operator.did: operator.get_public_key
 assert result.ok
 ```
 
-Security boundary: `authorize_access` fails closed on a wrong type, an invalid
-operator or robot proof, an operation the grant does not permit, or a moment
-outside the window, so a resource authorizes only an operation an operator signed
-for and only while the grant is live. `attenuates_grant` fails when a sub-grant
-adds an operation, widens the zone, or extends the window beyond what it inherits,
-so a narrowed grant can never regain authority it was meant to drop. The grant and
-the request together attribute every authorized action to the requesting robot and
-the authorizing grant. This is the open layer; managed access orchestration and
-fleet-wide grant issuance are commercial.
+Security boundary:
+
+- `authorize_access` fails closed on a wrong type, an invalid operator or robot
+  proof, an operation the grant doesn't permit, or a moment outside the window.
+  So a resource allows only an operation an operator signed for, and only while
+  the grant is live.
+- `attenuates_grant` fails when a sub-grant adds an operation, widens the zone,
+  or stretches the window past what it inherits. So a narrowed grant can never
+  win back authority it was meant to drop.
+- The grant and the request together tie every allowed action to the robot that
+  asked and the grant that allowed it.
+
+This is the open layer. Managed access orchestration and fleet-wide grant
+issuance are commercial.
 
 ---
 
@@ -976,33 +1193,48 @@ fleet-wide grant issuance are commercial.
 
 `vouch.profiles.robotics.fusion`
 
-What it is: a signed record of the provenance of a fused world model, created
-when a robot combines many sensor frames into one output it acts on. Perception
-provenance (10) signs individual frames; a robot fuses many of those frames
-(camera, lidar, radar) into one world model, an object set, an occupancy grid, or
-a pose, and acts on that. A `FusedPerceptionAttestation` binds the fused output's
-hash to an ordered list of the input frame hashes, a digest over those inputs, and
-a fusion method identifier, signed by the robot.
+What it is: a signed record of where a fused world model came from. It's made
+when a robot combines many sensor frames into one output it acts on. Use it to
+prove the robot's picture of the world was built from what it really sensed.
 
-The problem it closes: "did the robot fuse exactly the frames it recorded into
+Perception provenance (10) signs single frames. A robot then fuses many of those
+frames (camera, lidar, radar) into one world model, such as an object set, an
+occupancy grid or a pose, and acts on that.
+
+A `FusedPerceptionAttestation` is signed by the robot. It ties the fused
+output's hash to:
+
+- an ordered list of the input frame hashes,
+- a digest over those inputs, and
+- a fusion method identifier.
+
+The problem it solves: "did the robot fuse exactly the frames it recorded into
 exactly the output it acted on?" A fused world model is what a robot actually
-plans and moves on, but the fusion step sits between the signed frames and the
-action, so a manipulated fusion result, or a dropped or substituted input, would
-otherwise leave no trace. Fused-sensor provenance makes the fusion step
-cryptographic: the attestation commits to exactly those inputs and that output, and
-each input can be checked against the robot's signed perception log to confirm
-every fused input traces to a frame the robot actually recorded.
+plans and moves on. But the fusion step sits between the signed frames and the
+action. So a tampered fusion result, or a dropped or swapped input, would
+otherwise leave no trace.
 
-How it works: `hash_fused_output` computes the multibase SHA-256 of the raw fused
-output bytes, and `fusion_inputs_digest` computes a digest over the ordered input
-frame hashes. `build_fused_attestation` produces a `FusedPerceptionAttestation` in
-which the robot signs the fused output hash, the ordered input hashes, that input
-digest, and a fusion method identifier. `verify_fused_attestation` reproduces the
-input digest and, with the raw output, its hash, so the attestation commits to
-exactly those inputs and that output. `verify_fusion_inputs` checks each input
-hash against the robot's signed perception log, so every fused input traces to a
-frame the robot actually recorded, and a manipulated fusion result or a dropped or
-substituted input is detectable.
+Fused-sensor provenance makes the fusion step provable. The attestation commits
+to exactly those inputs and that output. And each input can be checked against
+the robot's signed perception log, to confirm every fused input traces to a
+frame the robot actually recorded.
+
+How it works:
+
+1. `hash_fused_output` computes the multibase SHA-256 of the raw fused output
+   bytes.
+2. `fusion_inputs_digest` computes a digest over the ordered input frame
+   hashes.
+3. `build_fused_attestation` produces a `FusedPerceptionAttestation`. The robot
+   signs the fused output hash, the ordered input hashes, that input digest and
+   a fusion method identifier.
+4. `verify_fused_attestation` reproduces the input digest and, given the raw
+   output, its hash. So the attestation commits to exactly those inputs and
+   that output.
+5. `verify_fusion_inputs` checks each input hash against the robot's signed
+   perception log. So every fused input traces to a frame the robot actually
+   recorded, and a tampered fusion result or a dropped or swapped input is
+   caught.
 
 The API: `hash_fused_output`, `fusion_inputs_digest`, `build_fused_attestation`,
 `verify_fused_attestation`, and `verify_fusion_inputs`. Credential type:
@@ -1024,14 +1256,18 @@ ok, subject = verify_fused_attestation(att, {robot.did: robot.get_public_key_mul
 assert ok
 ```
 
-Security boundary: `verify_fused_attestation` reproduces the input digest and the
-output hash, so it fails on a wrong type, an invalid proof, an altered output, or a
-changed or reordered input list, and the attestation therefore commits to exactly
-the inputs and the output it was signed over. `verify_fusion_inputs` fails when a
-fused input has no matching entry in the robot's signed perception log, so a
-dropped or substituted input is detectable and every fused input traces to a frame
-the robot actually recorded. Hardware sensor attestation and managed sensor-fusion
-orchestration are commercial.
+Security boundary:
+
+- `verify_fused_attestation` reproduces the input digest and the output hash. So
+  it fails on a wrong type, an invalid proof, a changed output, or a changed or
+  reordered input list. The attestation therefore commits to exactly the inputs
+  and the output it was signed over.
+- `verify_fusion_inputs` fails when a fused input has no matching entry in the
+  robot's signed perception log. So a dropped or swapped input is caught, and
+  every fused input traces to a frame the robot actually recorded.
+
+Hardware sensor attestation and managed sensor-fusion orchestration are
+commercial.
 
 ---
 
@@ -1039,35 +1275,44 @@ orchestration are commercial.
 
 `vouch.profiles.robotics.wear`
 
-What it is: a signed record in which a robot attests its own degradation as a
-normalized wear level (0 for as-new, 1 for fully worn), with optional detailed
-metrics (actuator wear, calibration drift, cycle count, fault rate), bound to its
-identity and hash-linked to the previous attestation by its proof so the wear
-history is tamper-evident over time. A deterministic rule, `attenuate_for_wear`,
-derives a physical capability scope whose numeric caps are scaled down by the wear
-level, and the result is a valid attenuation (3) of the original scope.
+What it is: a signed record in which a robot states how worn it is. Use it so
+a robot's limits shrink as it ages. Think of an older car with worn brakes
+being given a lower speed limit.
 
-The problem it closes: "does a robot still operate inside the envelope its
-condition warrants, not the one it shipped with?" A robot's actuators, sensors, and
-calibration drift as it ages, but a static factory limit does not move, so a worn
-robot keeps its original authority even as its safe operating margin shrinks. Wear
-and degradation attestation makes the robot's own condition a signed, tamper-evident
-input to its authority: the wear history cannot be silently rewritten, and the
-narrowed scope is provably a subset of the original.
+- Wear is a number from 0 (as new) to 1 (fully worn).
+- Optional detail: actuator wear, calibration drift, cycle count, fault rate.
+- Each record is tied to the robot's identity, and hash-linked to the previous
+  record by its proof. So the wear history shows any tampering over time.
+- A fixed rule, `attenuate_for_wear`, derives a physical capability scope whose
+  numeric caps are scaled down by the wear level. The result is a valid
+  attenuation (3) of the original scope.
 
-How it works: `build_wear_attestation` produces a wear attestation in which the
-robot signs its normalized wear level and any detailed metrics, linking to the
-previous attestation by that attestation's proof, so the records form a
-hash-linked chain. `verify_wear_attestation` checks a single attestation's proof
-against the robot's identity, and `verify_wear_chain` walks the linked attestations
-so a rewritten or dropped record is detectable. The history must be whole at both
-ends: the first record starts it (or links to `from_proof`), and the newest is
-fresh (`max_age_seconds`, a day by default) and carries the verifier's `challenge`
-when one is given. `attenuate_for_wear` takes the
-original physical capability scope and the wear level and returns a scope whose
-numeric caps are scaled down by that level, and because it only lowers caps the
-result satisfies `attenuates(original, worn)`, so a worn robot runs inside a
-tighter, verifiable envelope derived from its own signed condition.
+The problem it solves: "does a robot still work inside the limits its condition
+calls for, rather than the ones it shipped with?" A robot's actuators, sensors
+and calibration drift as it ages. But a fixed factory limit doesn't move. So a
+worn robot keeps its original authority, even as its safe margin shrinks.
+
+Wear and degradation attestation makes the robot's own condition a signed,
+tamper-evident input to its authority. The wear history can't be quietly
+rewritten, and the narrowed scope is provably a subset of the original.
+
+How it works:
+
+1. `build_wear_attestation` produces a wear attestation. The robot signs its
+   wear level and any detailed metrics, and links to the previous attestation
+   by that attestation's proof. So the records form a hash-linked chain.
+2. `verify_wear_attestation` checks a single attestation's proof against the
+   robot's identity.
+3. `verify_wear_chain` walks the linked attestations, so a rewritten or dropped
+   record is caught. The history must be whole at both ends:
+   - the first record starts it (or links to `from_proof`), and
+   - the newest is fresh (`max_age_seconds`, a day by default) and carries the
+     verifier's `challenge` when one is given.
+4. `attenuate_for_wear` takes the original physical capability scope and the
+   wear level, and returns a scope whose numeric caps are scaled down by that
+   level. It only lowers caps, so the result satisfies
+   `attenuates(original, worn)`. So a worn robot runs inside tighter, checkable
+   limits that come from its own signed condition.
 
 The API: `build_wear_attestation`, `verify_wear_attestation`, `verify_wear_chain`,
 and `attenuate_for_wear`. Credential type: `WearAttestation`.
@@ -1087,14 +1332,18 @@ narrowed = attenuate_for_wear({"maxForceN": 100.0, "maxSpeedMps": 2.0}, latest["
 print(ok, narrowed)
 ```
 
-Security boundary: `verify_wear_attestation` fails on a wrong type, an invalid
-proof, or an attestation that does not link to the previous one, and
-`verify_wear_chain` fails when a record in the history is rewritten or dropped,
-including the newest one, so
-the wear history is tamper-evident and bound to the robot's identity.
-`attenuate_for_wear` only scales caps down, so its result is a valid attenuation of
-the original scope and a worn robot operates inside a tighter, verifiable envelope.
-Firmware-level enforcement of the narrowed envelope and managed
+Security boundary:
+
+- `verify_wear_attestation` fails on a wrong type, an invalid proof, or an
+  attestation that doesn't link to the previous one.
+- `verify_wear_chain` fails when a record in the history is rewritten or
+  dropped, including the newest one. So the wear history is tamper-evident and
+  tied to the robot's identity.
+- `attenuate_for_wear` only scales caps down. So its result is a valid
+  attenuation of the original scope, and a worn robot works inside tighter,
+  checkable limits.
+
+Firmware-level enforcement of the narrowed limits and managed
 predictive-maintenance modeling are commercial.
 
 ---
@@ -1103,41 +1352,53 @@ predictive-maintenance modeling are commercial.
 
 `vouch.profiles.robotics.consent`
 
-What it is: a robot working in a shared or public space captures people
-incidentally, and this records, at capture time, the basis on which a capture was
-permitted, bound to the specific capture (by its hash, reusing the perception
-capture hash) and to the robot's identity, holding only hashes and never an image
-or a bystander's identifying data. A bystander (or their device) can sign a
-`BystanderConsentToken` bound to that one capture hash and the robot, so the
-consent verifies only against the capture it was given for and cannot be replayed
-to a different recording. A `BystanderConsentEvidence` credential is signed by the
-robot, binding the capture to a consent basis (explicit consent, posted notice,
-legitimate interest, or a redaction that was applied) and, for explicit consent,
-to the tokens that cover it, referenced by their proof value so no identifying data
-is embedded.
+What it is: a robot working in a shared or public space captures people by
+accident. This records, at the moment of capture, why that capture was
+allowed. Use it to show consent later without keeping anyone's images.
 
-The problem it closes: "on what basis did a robot capture the people around it,
-and can that be shown after the fact without keeping anyone's biometrics?" A robot
-in a shared space records people it never enrolled, and a plain log either keeps
-identifying data it should not hold or proves nothing about why the capture was
-allowed. Bystander-consent evidence makes the permission basis a signed artifact
-bound to the exact capture and the robot: consent is provable, tied to one
-recording, and stored as hashes and a basis rather than images or identities.
+- The record is tied to the specific capture (by its hash, reusing the
+  perception capture hash) and to the robot's identity.
+- It holds only hashes, never an image or a bystander's identifying data.
+- A bystander (or their device) can sign a `BystanderConsentToken` tied to that
+  one capture hash and the robot. So the consent verifies only against the
+  capture it was given for, and can't be reused for a different recording.
+- The robot signs a `BystanderConsentEvidence` credential. It ties the capture
+  to a consent basis: explicit consent, posted notice, legitimate interest, or a
+  redaction that was applied. For explicit consent, it also ties the capture to
+  the tokens that cover it. These are referenced by their proof value, so no
+  identifying data is embedded.
 
-How it works: `hash_capture` computes the capture hash (the same hash the
-perception log uses). `build_consent_token` lets a bystander sign a
-`BystanderConsentToken` over that capture hash and the robot's DID, so the token is
-bound to one capture and one robot, and `verify_consent_token` checks the
-bystander's proof, the binding, and the window, so a token cannot be replayed to a
-different recording. `build_consent_evidence` lets the robot sign a
-`BystanderConsentEvidence` credential binding the capture hash to a basis from
-`CONSENT_BASES`, and for explicit consent it commits to the covering tokens by
-their proof value, never embedding identifying data. `verify_consent_evidence`
-checks the robot's proof and the accepted basis, reproduces the capture hash when
-the capture is supplied, and, when tokens and bystander keys are supplied, confirms
-every token verifies, is bound to this capture and this robot, and matches a
-committed reference, so an explicit-consent evidence is backed by real tokens for
-exactly that capture.
+The problem it solves: "on what basis did a robot capture the people around it,
+and can that be shown later without keeping anyone's biometrics?" A robot in a
+shared space records people it never enrolled. A plain log either keeps
+identifying data it shouldn't hold, or proves nothing about why the capture was
+allowed.
+
+Bystander-consent evidence makes the permission basis a signed record tied to
+the exact capture and the robot. Consent is provable, tied to one recording, and
+stored as hashes and a basis instead of images or identities.
+
+How it works:
+
+1. `hash_capture` computes the capture hash (the same hash the perception log
+   uses).
+2. `build_consent_token` lets a bystander sign a `BystanderConsentToken` over
+   that capture hash and the robot's DID. So the token is tied to one capture
+   and one robot.
+3. `verify_consent_token` checks the bystander's proof, the binding and the
+   window. So a token can't be reused for a different recording.
+4. `build_consent_evidence` lets the robot sign a `BystanderConsentEvidence`
+   credential that ties the capture hash to a basis from `CONSENT_BASES`. For
+   explicit consent, it commits to the covering tokens by their proof value,
+   and never embeds identifying data.
+5. `verify_consent_evidence` checks the robot's proof and the accepted basis.
+   - It reproduces the capture hash when the capture is supplied.
+   - When tokens and bystander keys are supplied, it confirms every token
+     verifies, is tied to this capture and this robot, and matches a committed
+     reference.
+
+   So explicit-consent evidence is backed by real tokens for exactly that
+   capture.
 
 The API: `hash_capture`, `build_consent_token`, `verify_consent_token`,
 `build_consent_evidence`, and `verify_consent_evidence`. Credential types:
@@ -1162,67 +1423,89 @@ ok, subject = verify_consent_evidence(
 assert ok
 ```
 
-Security boundary: `verify_consent_token` fails on a wrong type, an invalid proof,
-a token bound to a different capture or robot, or an expired token, and
-`verify_consent_evidence` fails on a wrong type, an invalid proof, an unaccepted
-basis, a capture whose hash does not match, an explicit-consent evidence with no
-tokens, or any supplied token that does not verify or does not match a committed
-reference, so consent is bound to one capture, tied to the robot's identity, and
-cannot be replayed. Only hashes and a basis are stored, never an image or a
-bystander's identifying data, so the evidence is verifiable without retaining
-anyone's biometrics. On-device biometric detection and redaction, and managed
-consent-registry orchestration, are commercial.
+Security boundary:
+
+- `verify_consent_token` fails on a wrong type, an invalid proof, a token tied
+  to a different capture or robot, or an expired token.
+- `verify_consent_evidence` fails on a wrong type, an invalid proof, a basis it
+  doesn't accept, a capture whose hash doesn't match, explicit-consent evidence
+  with no tokens, or any supplied token that doesn't verify or doesn't match a
+  committed reference.
+- So consent is tied to one capture and to the robot's identity, and can't be
+  replayed.
+- Only hashes and a basis are stored, never an image or a bystander's
+  identifying data. So the evidence can be checked without keeping anyone's
+  biometrics.
+
+On-device biometric detection and redaction, and managed consent-registry
+orchestration, are commercial.
 
 ---
 
 ## How they compose
 
-A real deployment chains them: a robot has a hardware-rooted identity (1),
-carries a signed record of the exact model and policy it runs (2), enforces
-physical limits before every move (3), negotiates bounded cooperation with robots
-it meets (4), records an encrypted tamper-evident log and honors a verifiable
-kill switch (5), presents a scannable passport anyone can check offline (6), keeps
-proving it is live and in-envelope with self-signed heartbeats (7), can have any
-one credential or its whole DID revoked (8), carries a tamper-evident safety
-record that travels with it (9), signs the provenance of every sensor frame
-it captures (10), acts on a short-lived offline delegation lease that attenuates
-down a cross-vendor chain (11), gates its highest-consequence actions behind
-a physical quorum (12), carries cryptographically accountable lifecycle
-transitions as it changes owners, rotates keys, and is retired (13), maps its
-credentials to the clauses of a public safety or AI regulation with a signed
-conformance report (14), can sign those robot credentials with a post-quantum
-proof set so an identity issued today still holds once quantum computers arrive
-(15), and carries the same agent identity from one body to the next along a
-signed continuity chain that proves one mind persisted across bodies without ever
-running in two at once (16), records a signed custody chain as a physical task
-or object passes from hand to hand so an incident traces to the exact hop and
-actor who held it (17), and acts on operator-signed grants to open a door or dock
-at a charger, authorized offline at the resource with an attributable record of
-which robot did what (18), and signs the provenance of a fused world model so the
-frames it combined and the output it acted on are exactly what it committed to,
-each fused input tracing back to a frame it recorded (19), and attests its own
-wear as a signed, hash-linked history from which a tighter physical capability
-scope is derived, so a worn robot operates inside a narrower verifiable envelope
-than the one it shipped with (20), and records, at capture time, the basis on
-which it captured the people around it, binding that basis to the exact capture and
-to its own identity while holding only hashes so consent is provable without
-retaining anyone's biometrics (21). Every artifact is the same Verifiable
-Credential format, so one verifier and one trust model cover all twenty-one.
+A real deployment uses them together. A robot:
+
+1. has a hardware-rooted identity (1),
+2. carries a signed record of the exact model and policy it runs (2),
+3. enforces physical limits before every move (3),
+4. agrees limited cooperation with robots it meets (4),
+5. keeps an encrypted, tamper-evident log, and obeys a kill switch you can
+   verify (5),
+6. shows a scannable passport anyone can check offline (6),
+7. keeps proving it's live and inside its limits with heartbeats it signs
+   itself (7),
+8. can have any one credential, or its whole DID, revoked (8),
+9. carries a tamper-evident safety record that travels with it (9),
+10. signs where every sensor frame it captures came from (10),
+11. acts on a short-lived offline delegation lease that can only narrow down a
+    cross-vendor chain (11),
+12. puts its highest-stakes actions behind a physical quorum (12),
+13. carries signed lifecycle changes as it changes owners, rotates keys and is
+    retired (13),
+14. maps its credentials to the clauses of a public safety or AI regulation,
+    with a signed conformance report (14),
+15. can sign those robot credentials with a post-quantum proof set, so an
+    identity issued today still holds once quantum computers arrive (15),
+16. carries the same agent identity from one body to the next, along a signed
+    continuity chain that proves one mind carried on across bodies without ever
+    running in two at once (16),
+17. records a signed custody chain as a physical task or object passes from hand
+    to hand, so an incident traces to the exact hop and actor who held it (17),
+18. acts on operator-signed grants to open a door or dock at a charger,
+    authorized offline at the resource, with a record of which robot did what
+    (18),
+19. signs where a fused world model came from, so the frames it combined and the
+    output it acted on are exactly what it committed to, with each fused input
+    tracing back to a frame it recorded (19),
+20. states its own wear as a signed, hash-linked history, from which a tighter
+    physical capability scope is derived, so a worn robot works inside narrower
+    checkable limits than the ones it shipped with (20), and
+21. records, at capture time, the basis on which it captured the people around
+    it, tying that basis to the exact capture and its own identity while holding
+    only hashes, so consent is provable without keeping anyone's biometrics
+    (21).
+
+Every one of these is the same Verifiable Credential format. So one verifier
+and one trust model cover all twenty-one.
 
 ## Long logs and the input limits
 
-One check of a black-box, safety or perception log, or of an embodiment
-history, reads up to 64 MiB and 1,000,000 items. Every other robotics input
-keeps 1 MiB and 10,000 items. An operator raises the log limits in
-`vouch-policy.json`:
+Use this section when a robot's logs grow large.
+
+- One check of a black-box, safety or perception log, or of an embodiment
+  history, reads up to 64 MiB and 1,000,000 items.
+- Every other robotics input keeps 1 MiB and 10,000 items.
+
+An operator raises the log limits in `vouch-policy.json`:
 
 ```json
 { "version": 1, "robotics": { "maxInputBytes": 268435456, "maxItems": 5000000 } }
 ```
 
 The ceiling is 1 GiB and 50,000,000 items (256 MiB in WebAssembly). A longer
-log is checked in segments, with bounded memory and the same answer as the
-whole-log check:
+log is checked in segments. That uses a fixed amount of memory and gives the
+same answer as checking the whole log at once:
 
 ```python
 from vouch.profiles.robotics.segments import verify_log_stream, check_no_fork_stream
@@ -1230,30 +1513,41 @@ from vouch.profiles.robotics.segments import verify_log_stream, check_no_fork_st
 ok, reason = verify_log_stream("blackbox.jsonl")       # one JSON entry per line
 ```
 
-TypeScript has `verifyLogStream` and `checkNoForkStream`, Go
-`VerifyLogStream` and `CheckNoForkStream`. The state between segments is
-plain JSON; pass a 32-byte `state_key` when it is stored, and a state that was
-changed meanwhile is refused.
+- TypeScript has `verifyLogStream` and `checkNoForkStream`.
+- Go has `VerifyLogStream` and `CheckNoForkStream`.
+- The state between segments is plain JSON. Pass a 32-byte `state_key` when
+  it's stored. A state that was changed in the meantime is refused.
 
 ## Group checks take signed credentials
 
-The threshold checks (count consistency, confirmed location, cross-checked
-perception, node standing, quarantine, custody chain, conditional revocation)
-take the signed credentials, keys and trust settings, and the Rust core
-verifies each credential before it counts it. With member credentials and no
-trusted issuers set they trust nobody: standing is 0 and nothing counts
-toward a quarantine.
+The threshold checks are the ones that count credentials from a group:
+count consistency, confirmed location, cross-checked perception, node standing,
+quarantine, custody chain and conditional revocation.
+
+- They take the signed credentials, keys and trust settings.
+- The Rust core verifies each credential before it counts it.
+- With member credentials and no trusted issuers set, they trust nobody:
+  standing is 0, and nothing counts toward a quarantine.
 
 ## One core entry point
 
-Every robotics check and builder is one JSON call on the Rust core: C ABI
-`vouch_robotics_call` (and `vouch_robotics_call_limited`), WASM `roboticsCall`,
-Python `vouch._core.robotics`, Go `core.Robotics`, and `Call` / `CallLimited`
-in .NET, JVM, C++ and Swift. For a signer the core does not hold, such as a
-cloud KMS key, `prepare:<builder>` returns the unsigned credential and the
-bytes to sign, and `finish` attaches the signature after checking it.
+Every robotics check and builder is one JSON call on the Rust core:
+
+- C ABI: `vouch_robotics_call` (and `vouch_robotics_call_limited`)
+- WASM: `roboticsCall`
+- Python: `vouch._core.robotics`
+- Go: `core.Robotics`
+- .NET, JVM, C++ and Swift: `Call` / `CallLimited`
+
+For a signer the core doesn't hold, such as a cloud KMS key:
+
+1. `prepare:<builder>` returns the unsigned credential and the bytes to sign.
+2. You sign those bytes with your own signer.
+3. `finish` attaches the signature, after checking it.
 
 ## Quick answers
+
+Short answers to common questions, with the capability number to read.
 
 - Can a robot prove which hardware it is? Yes, hardware-rooted identity (1).
 - Can I prove what model and safety policy ran, even after an OTA update? Yes,
@@ -1268,8 +1562,8 @@ bytes to sign, and `finish` attaches the signature after checking it.
   encrypted black box (5).
 - Can someone scan a robot to check it is legitimate, offline? Yes, the scannable
   passport (6).
-- Can a robot keep proving it is still trustworthy while running, beyond its
-  issue time? Yes, the liveness heartbeat, fresh plus in-envelope (7).
+- Can a robot keep proving it's still trustworthy while running, long after
+  it was issued? Yes, the liveness heartbeat, fresh plus in-envelope (7).
 - Can I revoke one robot credential, or kill a compromised or captured robot
   outright? Yes, per-credential status plus whole-DID revocation (8).
 - Can a robot carry a tamper-evident safety record across owners, insurers, and
@@ -1365,30 +1659,43 @@ bytes to sign, and `finish` attaches the signature after checking it.
 
 ## The ROS 2 action gate (`vouch_ros2`)
 
-`integrations/ros2` is a ROS 2 node that sits between a planner and a robot's
-actuators. Only actions it allows reach the actuator topic. It runs on ROS 2
-Jazzy (Ubuntu 24.04) and Humble (Ubuntu 22.04), and a CI job builds and tests
-it in the official `ros:jazzy` and `ros:humble` containers on every change.
-Install `vouch-protocol` from PyPI into the Python ROS uses, copy the package
-into a colcon workspace, and `colcon build --packages-select vouch_ros2`. The
-package is installed from the repository; it is not on the ROS index.
+`integrations/ros2` is a ROS 2 node that sits between a planner (the software
+that decides what to do) and a robot's actuators (the motors). Only actions it
+allows reach the actuator topic. Use it to put Vouch Protocol checks in front of
+a ROS 2 robot.
 
-For each proposed action the gate does three things, in order:
+It runs on ROS 2 Jazzy (Ubuntu 24.04) and Humble (Ubuntu 22.04). A CI job builds
+and tests it in the official `ros:jazzy` and `ros:humble` containers on every
+change.
 
-1. **Checks the request is signed.** A request is a Vouch Protocol credential
-   with intent action `actuate`, the robot's DID as the target, the gate's
-   resource (`request.resource`, default `ros2:actuator/action`), and the
-   physical action under `physicalAction`. It must come from a planner in
-   `request.trusted_planners_json`, or under a grant from an operator in
-   `request.trusted_operators_json`. A tampered, expired, replayed,
-   untrusted or wrong-robot request is denied, and so is one valid for longer
-   than `request.max_valid_seconds` (60). `request.require_signature` is true
-   by default, and the node refuses to start with nobody to trust.
+To install it:
+
+1. Install `vouch-protocol` from PyPI into the Python that ROS uses.
+2. Copy the package into a colcon workspace.
+3. Run `colcon build --packages-select vouch_ros2`.
+
+The package is installed from the repository. It isn't on the ROS index.
+
+For each proposed action, the gate does three things, in order:
+
+1. **Checks the request is signed.**
+   - A request is a Vouch Protocol credential with intent action `actuate`, the
+     robot's DID as the target, the gate's resource (`request.resource`,
+     default `ros2:actuator/action`), and the physical action under
+     `physicalAction`.
+   - It must come from a planner in `request.trusted_planners_json`, or under a
+     grant from an operator in `request.trusted_operators_json`.
+   - A tampered, expired, replayed, untrusted or wrong-robot request is denied.
+     So is one valid for longer than `request.max_valid_seconds` (60).
+   - `request.require_signature` is true by default, and the node refuses to
+     start with nobody to trust.
 2. **Checks the action fits the robot's physical scope** with
    `check_physical_action` (force, speed, speed near people, zones, shift
-   windows). A field a scope limits must be present: no `speed_mps` under a
-   speed cap is `field_missing: speed_mps`. The time a shift window is checked
-   at comes from the robot's own clock, never from the request.
+   windows).
+   - A field a scope limits must be present: no `speed_mps` under a speed cap
+     is `field_missing: speed_mps`.
+   - The time a shift window is checked at comes from the robot's own clock,
+     never from the request.
 3. **Records the decision** in the encrypted, hash-linked black box.
 
 Planners sign requests with `sign_action_request`:
@@ -1406,43 +1713,59 @@ request = sign_action_request(
 publisher.publish(String(data=json.dumps(request)))
 ```
 
-**Operator grants.** Listing every planner on every robot does not scale. An
-operator (a fleet owner or site supervisor) signs a grant with
-`sign_operator_grant(operator, planner_did=..., robot_did=..., physical_scope=...,
-allowed_tasks=..., valid_seconds=...)`, and the planner signs each request
-under it with `sign_action_request(..., parent=grant)`. The robot lists only
-the operator. The gate checks the chain with the same `vouch.verify` every SDK
-uses, from the operator down, then adds its own rules: a grant's
-`physicalScope` and `allowedTasks` may only narrow the robot's scope and each
-grant above it; a grant may last at most `request.max_grant_valid_seconds`
-(one day by default); and a grant with a `credentialStatus` is checked against
-its status list (synced copies in `request.status_list_dir` first, then HTTPS
-when `request.fetch_status_lists` is true). A robot that cannot reach the list
-goes on, and the black box records that. Each failure has one fixed reason:
-`grant_operator_not_trusted`, `grant_chain_malformed`,
-`grant_lifetime_too_long`, `grant_expired`, `grant_not_for_this_robot`,
-`grant_chain_invalid`, `grant_scope_malformed`, `grant_widens_scope`,
-`grant_revoked`, `grant_status_invalid` and `outside_grant`.
+**Operator grants.** Listing every planner on every robot doesn't scale. So an
+operator (a fleet owner or site supervisor) can vouch for planners instead:
 
-**What the actuators get.** An allowed action goes out with only the fields the
-gate checked or set at the top level, in `snake_case` (`action_id`, `task`,
-`force_n`, `speed_mps`, `near_humans`, `zone`, `time_hm`), plus the `vouch*`
-keys the gate adds (`vouchEntryHash`, `vouchPlanner`, `vouchRequestId`, and
-`vouchOperator` under a grant). Every other key the planner sent goes,
-unchanged, under one `extra` object, and a planner's own `vouch*` key is
-dropped. Actuators must read limits only from the top-level fields: nothing
-under `extra` was checked.
+1. The operator signs a grant with
+   `sign_operator_grant(operator, planner_did=..., robot_did=..., physical_scope=..., allowed_tasks=..., valid_seconds=...)`.
+2. The planner signs each request under it with
+   `sign_action_request(..., parent=grant)`.
+3. The robot lists only the operator.
+
+The gate checks the chain with the same `vouch.verify` every SDK uses, from the
+operator down. Then it adds its own rules:
+
+- A grant's `physicalScope` and `allowedTasks` may only narrow the robot's
+  scope, and each grant above it.
+- A grant may last at most `request.max_grant_valid_seconds` (one day by
+  default).
+- A grant with a `credentialStatus` is checked against its status list: synced
+  copies in `request.status_list_dir` first, then HTTPS when
+  `request.fetch_status_lists` is true. A robot that can't reach the list goes
+  on, and the black box records that.
+
+Each failure has one fixed reason: `grant_operator_not_trusted`,
+`grant_chain_malformed`, `grant_lifetime_too_long`, `grant_expired`,
+`grant_not_for_this_robot`, `grant_chain_invalid`, `grant_scope_malformed`,
+`grant_widens_scope`, `grant_revoked`, `grant_status_invalid` and
+`outside_grant`.
+
+**What the actuators get.** An allowed action goes out like this:
+
+- At the top level: only the fields the gate checked or set, in `snake_case`
+  (`action_id`, `task`, `force_n`, `speed_mps`, `near_humans`, `zone`,
+  `time_hm`).
+- Plus the `vouch*` keys the gate adds (`vouchEntryHash`, `vouchPlanner`,
+  `vouchRequestId`, and `vouchOperator` under a grant).
+- Every other key the planner sent goes, unchanged, under one `extra` object.
+- A planner's own `vouch*` key is dropped.
+
+Actuators must read limits only from the top-level fields. Nothing under
+`extra` was checked.
 
 **Replays across restarts.** The gate remembers each accepted request in a
-file (`request.replay_store_path`, else `<blackbox.log_path>.replay`, else a
-file under `$ROS_HOME/vouch_ros2/` for a robot with a fixed DID), so a restart
-does not let a captured request in again. The file holds only live entries,
-is locked to one gate, and a symbolic link is refused. A robot with a
-throwaway identity refuses any request signed before it started
-(`request_predates_gate_start`).
+file, so a restart doesn't let a captured request in again. The file is
+`request.replay_store_path`, else `<blackbox.log_path>.replay`, else a file
+under `$ROS_HOME/vouch_ros2/` for a robot with a fixed DID.
 
-**Checking a black box afterwards.** `blackbox.log_path` holds one chain
-across restarts. Check the whole file, of any size, in constant memory:
+- The file holds only live entries.
+- It's locked to one gate.
+- A symbolic link is refused.
+- A robot with a throwaway identity refuses any request signed before it
+  started (`request_predates_gate_start`).
+
+**Checking a black box afterwards.** `blackbox.log_path` holds one chain across
+restarts. Check the whole file, of any size, in constant memory:
 
 ```python
 from vouch_ros2.core import verify_blackbox_file
@@ -1452,18 +1775,24 @@ ok, problem, entries, head = verify_blackbox_file("/var/log/robot/blackbox.jsonl
 
 `vouch_gate_selftest keygen` and `vouch_gate_selftest run` send thirteen test
 requests (valid, tampered, out of scope, expired, replayed, untrusted, and the
-grant cases) and exit 0 when each comes out as expected. `vouch_ros2.core`
-needs no ROS, so the same gate (`core_from_params`, `gate.evaluate`) can sit in
-front of any control stack. The full guide is `integrations/ros2/README.md`.
+grant cases). They exit 0 when each comes out as expected.
+
+`vouch_ros2.core` needs no ROS. So the same gate (`core_from_params`,
+`gate.evaluate`) can sit in front of any control stack. The full guide is
+`integrations/ros2/README.md`.
 
 ## Raspberry Pi
 
-There are ready-made `vouch-protocol` wheels for both kinds of Raspberry Pi OS,
-so a Pi needs no compiler. 64-bit Raspberry Pi OS (Pi 3, 4, 5, Zero 2 W) gets
-the Linux aarch64 wheel. 32-bit Raspberry Pi OS (Pi 2, 3, 4, 5, Zero 2 W) gets
-the Linux armv7 wheel, and pip finds 32-bit builds of the dependencies on
-piwheels, which Raspberry Pi OS already uses. Install into a virtual
-environment and upgrade pip first, so it knows the newest wheel names:
+There are ready-made `vouch-protocol` wheels (prebuilt packages) for both kinds
+of Raspberry Pi OS. So a Pi needs no compiler.
+
+- 64-bit Raspberry Pi OS (Pi 3, 4, 5, Zero 2 W) gets the Linux aarch64 wheel.
+- 32-bit Raspberry Pi OS (Pi 2, 3, 4, 5, Zero 2 W) gets the Linux armv7 wheel.
+  pip finds 32-bit builds of the dependencies on piwheels, which Raspberry Pi
+  OS already uses.
+
+Install into a virtual environment, and upgrade pip first so it knows the
+newest wheel names:
 
 ```bash
 python3 -m venv ~/vouch-env
@@ -1471,59 +1800,80 @@ python3 -m venv ~/vouch-env
 ~/vouch-env/bin/pip install vouch-protocol
 ```
 
-The original Pi Zero, Pi Zero W and Pi 1 (ARMv6) have no ready-made wheel. The
-Raspberry Pi Pico is a microcontroller and does not run PyPI packages, but it can
+The original Pi Zero, Pi Zero W and Pi 1 (ARMv6) have no ready-made wheel.
+
+The Raspberry Pi Pico is a microcontroller and doesn't run PyPI packages. It can
 run the Rust core built without the standard library. See `microcontrollers.md`.
 
 ## Worked accountability flows
 
-Two runnable examples compose the capabilities above into end-to-end flows and are
-ported across the SDKs:
+Two runnable examples put the capabilities above together into full flows.
+Both are ported across the SDKs.
 
-- The regulatory evidence pack (`examples/robotics_ai_act_evidence_pack.py`) builds
-  the six-credential evidence set, shows the gaps the base credentials leave open
-  (ISO/TS 15066 continuous monitoring and UL 3300 sensing integrity), closes them
-  with a heartbeat motion digest and perception provenance, prints a per-profile
-  CONFORMS/GAPS summary across all five profiles, and signs one verifiable
-  conformance attestation per profile. Full producer-and-verify ports run in
-  TypeScript (`packages/sdk-ts/examples/`), Go (`go-sidecar/examples/`), and the
-  Rust core (`core/vouch-core/examples/`), reproducing the same report digests byte
-  for byte.
-- The VLA accountability loop (`examples/robotics_vla_accountability_loop.py`) runs
-  provenance-on-load, the pre-actuation scope gate, and the tamper-evident black box
-  as one control loop around a vision-language-action planner. The same loop is
-  ported to TypeScript, Go, and Rust, and the Swift, JVM, .NET, and C++ wrappers
-  carry verify-side examples driving `check_action`, `check_conformance`, and
-  `verify_conformance_attestation` against the shared interop vector.
+**The regulatory evidence pack** (`examples/robotics_ai_act_evidence_pack.py`):
+
+1. builds the six-credential evidence set,
+2. shows the gaps the base credentials leave open (ISO/TS 15066 continuous
+   monitoring and UL 3300 sensing integrity),
+3. closes them with a heartbeat motion digest and perception provenance,
+4. prints a CONFORMS/GAPS summary for each of the five profiles, and
+5. signs one verifiable conformance attestation per profile.
+
+Full producer-and-verify ports run in TypeScript (`packages/sdk-ts/examples/`),
+Go (`go-sidecar/examples/`) and the Rust core (`core/vouch-core/examples/`).
+They reproduce the same report digests byte for byte.
+
+**The VLA accountability loop** (`examples/robotics_vla_accountability_loop.py`)
+runs three checks as one control loop around a vision-language-action planner:
+provenance-on-load, the scope gate before each movement, and the tamper-evident
+black box. The same loop is ported to TypeScript, Go and Rust. The Swift, JVM,
+.NET and C++ wrappers carry verify-side examples that drive `check_action`,
+`check_conformance` and `verify_conformance_attestation` against the shared
+interop vector.
 
 ## Guides for autonomous vehicles
 
-Twelve step-by-step guides apply the robotics profile to self-driving cars, robotaxis, trucks and delivery vehicles, each with a script that runs: https://github.com/vouch-protocol/vouch/blob/main/docs/guides/autonomous-vehicles/README.md. Point people there when they ask about cars, fleets, V2V messages, over-the-air updates, event recorders or resale.
+Twelve step-by-step guides apply the robotics profile to self-driving cars, robotaxis, trucks and delivery vehicles. Each has a script that runs: https://github.com/vouch-protocol/vouch/blob/main/docs/guides/autonomous-vehicles/README.md.
+
+Point people there when they ask about cars, fleets, V2V messages, over-the-air updates, event recorders or resale.
 
 ## Status
 
-All twenty-one capabilities are implemented and tested in Python, TypeScript, Go, and
-the Rust core, with the Rust core flowing to the Swift, Kotlin/JVM, .NET, C/C++,
-and WebAssembly wrappers. A runnable demo lives in `examples/robotics_demo.py`,
-the canonical write-up in `docs/robotics.md`, and a shared interop vector pins the
-hardware-root binding and the config hash. The liveness heartbeat builds on the
-agent Heartbeat Protocol, the revocation paths reuse `vouch.status.list` and
-`vouch.status.registry`, the safety record reuses the black-box chain semantics,
-perception provenance reuses the same hash-linked log semantics, and the
-conformance profiles map robotics credentials to the clauses of public safety and
-AI regulations as an open reference crosswalk.
+All twenty-one capabilities are implemented and tested in Python, TypeScript,
+Go and the Rust core. The Rust core flows on to the Swift, Kotlin/JVM, .NET,
+C/C++ and WebAssembly wrappers.
+
+Where to look:
+
+- A runnable demo: `examples/robotics_demo.py`.
+- The canonical write-up: `docs/robotics.md`.
+- A shared interop vector pins the hardware-root binding and the config hash.
+
+What reuses what:
+
+- The liveness heartbeat builds on the agent Heartbeat Protocol.
+- The revocation paths reuse `vouch.status.list` and `vouch.status.registry`.
+- The safety record reuses the black-box chain rules.
+- Perception provenance reuses the same hash-linked log rules.
+- The conformance profiles map robotics credentials to the clauses of public
+  safety and AI regulations, as an open reference crosswalk.
+
 The novel methods are published as open defensive disclosures: PAD-064
 (hardware-rooted identity), PAD-067 (robot-to-robot handshake), PAD-069
-(confidential tamper-evident black box), and PAD-070 (scannable offline passport).
+(confidential tamper-evident black box) and PAD-070 (scannable offline
+passport).
 
 ## From the wrapper SDKs (C, C++, .NET, JVM, Swift)
 
-The reference SDKs (Python, TypeScript, Go, and the Rust core) carry the full
-robotics surface. The C, C++, .NET, JVM (Java and Kotlin), and Swift wrappers
-expose a curated consumer surface over the same core, the same way they expose the
-agent operations: a `VouchRobotics` class in .NET, JVM, and Swift, and a
-`vouch::robotics` namespace in C++. The curated surface is what an application
-verifies and integrates with:
+The reference SDKs (Python, TypeScript, Go and the Rust core) carry every
+robotics function. The C, C++, .NET, JVM (Java and Kotlin) and Swift wrappers
+offer a chosen subset over the same core, the same way they offer the agent
+operations:
+
+- a `VouchRobotics` class in .NET, JVM and Swift, and
+- a `vouch::robotics` namespace in C++.
+
+That subset is what an application verifies and integrates with:
 
 - `verify_robot_credential`: verify a robot credential whether it carries a
   classical proof or a post-quantum proof set, auto-detected from the credential.
@@ -1543,11 +1893,14 @@ verifies and integrates with:
 - `verify_safety_evidence` for Halos safety-evidence.
 - `verify_handoff_chain` for a physical custody chain.
 
-Output is byte-identical to the reference SDKs, so a robot credential produced in
-one language verifies in every other. The producer-side operations (handshakes,
-the black box, physical quorum, the liveness heartbeat) stay in the reference SDKs;
-a wrapper application that needs one of those calls a reference SDK or a service
-built on it. Example, verifying a robot credential from .NET:
+Output is byte-identical to the reference SDKs. So a robot credential produced
+in one language verifies in every other.
+
+The producer-side operations (handshakes, the black box, physical quorum, the
+liveness heartbeat) stay in the reference SDKs. A wrapper application that needs
+one of those calls a reference SDK, or a service built on it.
+
+Example, verifying a robot credential from .NET:
 
 ```csharp
 using VouchProtocol.Core;

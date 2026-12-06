@@ -1,44 +1,53 @@
 # Threshold Signing Reference
 
-FROST(Ed25519) threshold signing: split a signing key among several
-custodians so that any threshold of them can produce a signature together,
-without the full private key ever existing whole at any point, not even
-during signing. The resulting signature is a standard Ed25519 signature, so
-it verifies exactly like any other Vouch Protocol credential; no new proof type.
+Threshold signing splits one signing key among several people (custodians).
+Any agreed number of them, the threshold, can sign together. Fewer than that
+can't sign at all.
 
-In Python it lives in `vouch.identity.threshold`. This is available in every SDK: Python, TypeScript, Go, JVM, .NET, C, and
-Swift. All seven bind the same audited Rust core (the `frost-ed25519` crate
-from the Zcash Foundation, RFC 9591), so every language produces
-byte-identical results from one implementation, not a separately reviewed
-reimplementation per language.
+You'd use it when one signature should need several people to agree. Think of
+a bank vault that needs two of three managers to turn their keys at once.
+
+The scheme is FROST(Ed25519). The full private key never exists whole, at any
+point, not even during signing. The result is a standard Ed25519 signature. So
+it verifies exactly like any other Vouch Protocol credential, and there's no
+new proof type.
+
+In Python it lives in `vouch.identity.threshold`. It's available in every SDK:
+Python, TypeScript, Go, JVM, .NET, C and Swift. All seven bind the same audited
+Rust core: the `frost-ed25519` crate from the Zcash Foundation (RFC 9591). So
+every language produces byte-identical results from one implementation, instead
+of each language having its own separately reviewed copy.
 
 ## When to use it
 
-- A decision needs more than one custodian's agreement before it can be
-  signed (a board, an on-call rotation, a set of co-founders), and you want
-  that enforced by the key itself, not by policy someone could bypass.
-- You want to remove any single point of compromise: no one custodian,
-  including a coordinator, ever holds a complete key.
-- You are signing repeatedly (a live service, a validator), which is what
-  distinguishes this from root-identity recovery (see the Cross-Device
-  Identity reference): recovery reconstructs a key once, for a deliberate
-  restore; threshold signing never reconstructs it at all.
+- **A decision needs several people to agree before it's signed.** For example
+  a board, an on-call rotation or a set of co-founders. The key itself enforces
+  this, so it can't be bypassed the way a policy rule could.
+- **You want no single point of compromise.** No one custodian ever holds a
+  complete key, and that includes the coordinator.
+- **You sign again and again**, as a live service or a validator does. This is
+  what sets it apart from root-identity recovery (see the Cross-Device Identity
+  reference). Recovery rebuilds a key once, for a deliberate restore. Threshold
+  signing never rebuilds it at all.
 
 ## The model
 
-- Generate: a dealer mints `max_signers` key shares and a group public key,
-  such that any `min_signers` of the shares can sign together. This mints a
-  fresh threshold-native identity; it does not convert an existing
-  single-key Ed25519 identity into one (a standard Ed25519 seed is not
-  directly usable as a FROST share, so treat a threshold identity as its own
-  identity from the start).
-- Commit (round 1): each participating signer generates single-use nonces
-  (kept secret, never sent) and a public commitment (safe to share).
-- Sign share (round 2): each signer, given the message and every
-  participant's commitment, produces a signature share from its own key
-  share and nonces.
-- Aggregate: a coordinator combines the signature shares into one final,
-  standard Ed25519 signature, over the same group public key.
+The ceremony runs in four steps:
+
+1. **Generate.** A dealer mints `max_signers` key shares and one group public
+   key. Any `min_signers` of the shares can sign together. This creates a fresh
+   identity that is threshold from the start. It doesn't convert an existing
+   single-key Ed25519 identity: a standard Ed25519 seed can't be used directly
+   as a FROST share. So treat a threshold identity as its own identity from day
+   one.
+2. **Commit (round 1).** Each signer taking part makes single-use nonces (random
+   values it keeps secret and never sends) and a public commitment (safe to
+   share).
+3. **Sign share (round 2).** Each signer gets the message and every
+   participant's commitment. It produces a signature share from its own key
+   share and nonces.
+4. **Aggregate.** A coordinator combines the signature shares into one final,
+   standard Ed25519 signature, over the same group public key.
 
 ## Generate a threshold identity
 
@@ -52,11 +61,13 @@ generated = threshold.generate_key(min_signers=2, max_signers=3)
 
 ## Sign with a threshold of custodians
 
-`ThresholdSigner` runs the full commit / sign-share / aggregate ceremony in
-one call for a coordinator that holds enough shares to sign (a service with
-several custodian shares mounted, or a test harness). A true multi-device
-ceremony instead calls `commit` / `sign_share` / `aggregate` directly on
-each device, passing commitments and shares over the network.
+`ThresholdSigner` runs the whole commit, sign-share and aggregate ceremony in
+one call. It's for a coordinator that holds enough shares to sign, such as a
+service with several custodian shares mounted, or a test harness.
+
+A real multi-device ceremony works differently. Each device calls `commit`,
+`sign_share` and `aggregate` directly, and passes commitments and shares over
+the network.
 
 ```python
 from vouch import Signer
@@ -74,15 +85,15 @@ signer = Signer.from_backend(
 credential = signer.sign(action="read", target="t", resource="https://x/y")
 ```
 
-`Signer.from_backend`'s callback signs a digest and returns a signature; a
-`ThresholdSigner` slots in directly, so the rest of the Signer, and every
-verifier, is unaware a threshold ceremony produced the signature.
+The callback in `Signer.from_backend` signs a digest and returns a signature.
+A `ThresholdSigner` fits straight in. So the rest of the Signer, and every
+verifier, never knows a threshold ceremony made the signature.
 
 ## Verify
 
-Nothing changes on the verifying side. The aggregated signature is a
-standard Ed25519 signature over `group_public_key`, so any Vouch Protocol verifier
-checks it exactly like a single-key credential:
+Nothing changes for the verifier. The combined signature is a standard Ed25519
+signature over `group_public_key`. So any Vouch Protocol verifier checks it
+exactly like a single-key credential:
 
 ```python
 from vouch import Verifier
@@ -93,18 +104,18 @@ assert valid
 
 ## Security notes
 
-- `generate_key` mints a fresh identity; it cannot convert an existing
-  single-key Ed25519 identity, because that identity's private scalar is
-  not generally a canonical element of the group order FROST's scalar field
-  uses. Enroll a threshold identity as a device or root the same way any
-  other Vouch Protocol identity is enrolled.
+- `generate_key` mints a fresh identity. It can't convert an existing
+  single-key Ed25519 identity. That identity's private scalar is not generally
+  a canonical element of the group order that FROST's scalar field uses. Enroll
+  a threshold identity as a device or root the same way you enroll any other
+  Vouch Protocol identity.
 - Nonces from `commit` are single-use. Reusing them for more than one
   `sign_share` call leaks the signer's key share.
-- Aggregation self-verifies: the core checks the combined signature against
-  the group public key before returning it, and refuses to return an
-  invalid signature.
-- There is deliberately no "reconstruct" function anywhere in this surface.
-  Nothing here takes key shares and returns a seed or a private scalar.
+- Aggregation checks itself. The core checks the combined signature against the
+  group public key before returning it, and refuses to return an invalid
+  signature.
+- On purpose, there's no "reconstruct" function anywhere in this API. Nothing
+  here takes key shares and returns a seed or a private scalar.
 
 ## API summary
 
@@ -117,7 +128,6 @@ assert valid
 - `ThresholdSigner(shares, group_public_key)` with `.sign(digest)`, for
   plugging into `Signer.from_backend`
 
-Every SDK exposes the same four-step ceremony and the same convenience
-signer, spelled in that language's own casing (for example
-`ThresholdGenerateKey` in Go, `thresholdGenerateKey` in TypeScript and
-Swift).
+Every SDK has the same four-step ceremony and the same convenience signer,
+spelled in that language's own casing. For example `ThresholdGenerateKey` in
+Go, and `thresholdGenerateKey` in TypeScript and Swift.

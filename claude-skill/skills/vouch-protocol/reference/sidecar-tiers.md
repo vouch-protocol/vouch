@@ -1,13 +1,10 @@
 # Sidecar: one program for every language
 
-The Vouch Protocol sidecar is the separate process that holds an agent's signing
-key. The LLM-running process calls it over HTTP for signatures. Because the key
-lives in a different process from the LLM, prompt injection cannot exfiltrate
-what is not there.
+The Vouch Protocol sidecar is a separate program that holds an agent's signing key. Use it whenever an AI model drives your agent.
 
-There is one sidecar: the Go binary `vouch-sidecar`. Python and TypeScript do
-not carry their own copies. They find that binary and start it, and each has a
-small client that asks it to sign.
+The process running the model asks the sidecar for signatures over HTTP. It never holds the key itself. So a prompt injection (text that tricks the model into doing something else) can't steal the key, because the key isn't there.
+
+There is one sidecar: the Go binary `vouch-sidecar`. Python and TypeScript don't carry their own copies. They find that binary and start it, and each has a small client that asks it to sign.
 
 ## What you use from each language
 
@@ -17,42 +14,48 @@ small client that asks it to sign.
 | Python | `vouch sidecar` (finds and starts the binary) | `vouch.servers.sidecar.SidecarClient` |
 | TypeScript | `npx vouch-sidecar-ts` (finds and starts the binary) | `SidecarClient` from `@vouch-protocol-official/sdk` |
 
-The launchers look at `VOUCH_SIDECAR_BIN` first, then `vouch-sidecar` on the
-PATH. Get the binary from a `sidecar-v*` release on GitHub (one per platform,
-with a `SHA256SUMS` file to check it against), the container image, or build it
-from source with `go-sidecar/build-native.sh`. `vouch sidecar` downloads the
-release binary for you when it finds none, and checks it before running it.
+The launchers look for the binary in this order:
+
+1. `VOUCH_SIDECAR_BIN`.
+2. `vouch-sidecar` on the PATH.
+
+You can get the binary three ways:
+
+- From a `sidecar-v*` release on GitHub. There's one per platform, with a `SHA256SUMS` file to check it against.
+- From the container image.
+- By building it from source with `go-sidecar/build-native.sh`.
+
+If `vouch sidecar` finds no binary, it downloads the release binary for you and checks it before running it.
 
 ## Why one sidecar
 
-The sidecar is security-critical. The smaller and more auditable its code
-surface, the better it does its job. The Go binary is a few thousand lines of
-audited code with no runtime dependencies, so every language gets the same small
-program. That also means every language gets the same answer to the same
-signing request, with nothing to drift between runtimes. If your auditor will ask
-about the sidecar, this is the one to point at.
+The sidecar guards the key, so it's the part that matters most for security. The less code it has, the easier it is to check.
+
+The Go binary is a few thousand lines of audited code with no runtime dependencies. Every language uses this same small program.
+
+That also means every language gets the same answer to the same signing request. Nothing can drift between runtimes. If your auditor asks about the sidecar, this is the one to point at.
 
 ## What it reads
 
-The sidecar needs one policy file, `vouch-policy.json` (`--policy`, else
-`VOUCH_POLICY`, else `./vouch-policy.json`), and does not start without it:
+The sidecar needs one policy file, `vouch-policy.json`, and won't start without it. It finds the file from `--policy`, else `VOUCH_POLICY`, else `./vouch-policy.json`.
+
+The file has three parts the sidecar uses:
 
 - `rules` say what the sidecar may sign for its own DID.
-- `signing` sets how long a credential lasts (`defaultValidity`, `maxValidity`),
-  whether it signs with the post-quantum proof set (`hybrid`), and browser
-  consent (`consent`: `never`, `first-use`, `always`).
-- `network` says which browser origins (`allowedOrigins`, including
-  `chrome-extension://...` and `moz-extension://...`) and host names
-  (`allowedHosts`) it answers.
+- `signing` sets:
+  - how long a credential lasts (`defaultValidity`, `maxValidity`),
+  - whether it signs with the post-quantum proof set (`hybrid`),
+  - browser consent (`consent`: `never`, `first-use`, `always`).
+- `network` says which browser origins (`allowedOrigins`, including `chrome-extension://...` and `moz-extension://...`) and host names (`allowedHosts`) it answers.
 
-The key comes from `VOUCH_KEY` or `--key` (a key file, `keyring:<did>`,
-`kms:aws:<key>`, `kms:gcp:<key version>`, or `ephemeral` for a throwaway key), or
-from the identity `vouch init` saved. `-s` / `--sensitive` stops the start in
-this release.
+The key comes from one of these:
 
-Heartbeat session validation lives outside the sidecar, in its own service,
-`vouch validator`. Cloud keys come through `VOUCH_KEY=kms:aws:<key>` or
-`kms:gcp:<key version>`.
+- `VOUCH_KEY` or `--key`: a key file, `keyring:<did>`, `kms:aws:<key>`, `kms:gcp:<key version>`, or `ephemeral` for a throwaway key.
+- The identity `vouch init` saved.
+
+`-s` / `--sensitive` stops the start in this release.
+
+Checking heartbeat sessions isn't the sidecar's job. That lives in its own service, `vouch validator`. Cloud keys come through `VOUCH_KEY=kms:aws:<key>` or `kms:gcp:<key version>`.
 
 ## The HTTP API
 
@@ -60,18 +63,13 @@ Heartbeat session validation lives outside the sidecar, in its own service,
 - `GET  /did` - the sidecar's DID
 - `GET  /pubkey` - the public keys as Multikeys
 - `GET  /.well-known/did.json` - the DID document
-- `POST /sign` - sign an intent, return a Verifiable Credential. It takes
-  `intent` and may add `validSeconds` (a whole number above zero),
-  `reputationScore`, `credentialStatus` and `parentCredential` (a grant or grant
-  chain, root first). A field it does not know is a 400 that names it
+- `POST /sign` - sign an intent and return a Verifiable Credential. It takes `intent` and may add `validSeconds` (a whole number above zero), `reputationScore`, `credentialStatus` and `parentCredential` (a grant or grant chain, root first). A field it doesn't know is a 400 that names it
 - `POST /sign/hybrid` - the same, with the post-quantum proof set
-- `POST /sign/content` - sign page content for the browser extension (only with
-  `signing.consent` on)
+- `POST /sign/content` - sign page content for the browser extension (only with `signing.consent` on)
 
 ## Switching where the sidecar runs
 
-An agent that talks to a sidecar on your laptop can talk to one in production
-with one env-var change:
+An agent that talks to a sidecar on your laptop can talk to one in production with one environment variable change:
 
 **macOS / Linux**
 
@@ -85,7 +83,9 @@ export VOUCH_SIDECAR_URL=http://localhost:8877
 $env:VOUCH_SIDECAR_URL = "http://localhost:8877"
 ```
 
-The agent code does not change. The DID changes (production agents use a real
-did:web rooted on your domain), and the key material changes (production loads
-from KMS). Off the loopback address, set `VOUCH_SIDECAR_TOKEN` and send it as
-`Authorization: Bearer <token>`.
+The agent code doesn't change. Two things do:
+
+- The DID. Production agents use a real did:web rooted on your domain.
+- The key. Production loads it from KMS (a cloud key service).
+
+When the sidecar isn't on the loopback address (your own machine), set `VOUCH_SIDECAR_TOKEN` and send it as `Authorization: Bearer <token>`.
