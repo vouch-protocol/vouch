@@ -1537,6 +1537,12 @@ assert valid
 \`\`\`
 
 When custodians sit on separate devices and never share one process, each device calls \`threshold.commit\`, \`threshold.sign_share\` and \`threshold.aggregate\` itself. They pass commitments and shares over the network, in place of one \`ThresholdSigner\` holding every share.
+
+## Try it yourself {#try-identity}
+
+The [cross-device identity demo](/demos/identity/) shows this step by step in your browser. To do the same on your own machine, install with \`pip install vouch-protocol\`, then save this as a file and run it with Python. It's [examples/demos/identity.py](https://github.com/vouch-protocol/vouch/blob/main/examples/demos/identity.py), which runs on every change to the repo.
+
+{{demo-snippet:identity}}
 `,
       },
       {
@@ -1673,6 +1679,12 @@ vouch agent verify --bundle identity-bundle.json --root did:key:z6MkRoot...
 \`\`\`
 
 In code, \`build_identity_bundle\` packs the pieces and \`verify_bundle\` checks them. One check confirms the agent identity against the pinned root, and any action in the bundle too.
+
+## Try it yourself {#try-root-of-trust}
+
+The [root of trust demo](/demos/root-of-trust/) shows this step by step in your browser. To do the same on your own machine, install with \`pip install vouch-protocol\`, then run these commands in a terminal. It's [examples/demos/root-of-trust.sh](https://github.com/vouch-protocol/vouch/blob/main/examples/demos/root-of-trust.sh), which runs on every change to the repo.
+
+{{demo-snippet:root-of-trust}}
 `,
       },
     ],
@@ -1964,6 +1976,12 @@ print(ok)   # True
 \`\`\`
 
 Passing the map as \`trusted_roots=keys\` works too, if it lists every DID in the chain, the signer included. But then every DID in the map is also a trusted starting point. So the \`key_resolver\` form above, with \`trusted_roots\` naming only the root, is the tighter choice.
+
+## Try it yourself {#try-delegation}
+
+The [delegation chain demo](/demos/delegation/) shows this step by step in your browser. To do the same on your own machine, install with \`pip install vouch-protocol\`, then run these commands in a terminal. It's [examples/demos/delegation.sh](https://github.com/vouch-protocol/vouch/blob/main/examples/demos/delegation.sh), which runs on every change to the repo.
+
+{{demo-snippet:delegation}}
 `,
       },
       {
@@ -2072,6 +2090,12 @@ A service also reads these environment variables:
 - Media server: \`VOUCH_MEDIA_HOST\`, \`VOUCH_MEDIA_PORT\`, \`VOUCH_MEDIA_TOKEN\`
 
 The one setting that names a signing key is \`VOUCH_KEY\` (see Managing DIDs and Keys).
+
+## Try it yourself {#try-validity}
+
+The [credential validity demo](/demos/validity/) shows this step by step in your browser. To do the same on your own machine, install with \`pip install vouch-protocol\`, then save this as a file and run it with Python. It's [examples/demos/validity.py](https://github.com/vouch-protocol/vouch/blob/main/examples/demos/validity.py), which runs on every change to the repo.
+
+{{demo-snippet:validity}}
 `,
       },
       {
@@ -2471,6 +2495,12 @@ good, reason = verify_justification(just, subject, resolver=lookup)
 
 See \`examples/reasoned_action_demo.py\` and the [reasoned-action demo](/demos/reasoned-action/).
 
+### Try it yourself
+
+The [reasoned action demo](/demos/reasoned-action/) shows this step by step in your browser. To do the same on your own machine, install with \`pip install vouch-protocol\`, then save this as a file and run it with Python. It's [examples/demos/reasoned-action.py](https://github.com/vouch-protocol/vouch/blob/main/examples/demos/reasoned-action.py), which runs on every change to the repo.
+
+{{demo-snippet:reasoned-action}}
+
 ## Proof of Deliberation
 
 \`vouch.profiles.reasoning.deliberation\` puts a pause before actions that can't be undone. Think of a cooling-off period on a big purchase.
@@ -2480,6 +2510,12 @@ See \`examples/reasoned_action_demo.py\` and the [reasoned-action demo](/demos/r
 3. If nobody vetoes, a verifier accepts the credential that carries out the action.
 
 The agent can't shorten the window (\`challenge_window_not_elapsed\`) or clear its own veto (\`vetoed\`). Actions that can be undone run with no delay. See \`examples/deliberation_demo.py\` and the [deliberation demo](/demos/deliberation/).
+
+### Try it yourself
+
+The [deliberation demo](/demos/deliberation/) shows this step by step in your browser. To do the same on your own machine, install with \`pip install vouch-protocol\`, then save this as a file and run it with Python. It's [examples/demos/deliberation.py](https://github.com/vouch-protocol/vouch/blob/main/examples/demos/deliberation.py), which runs on every change to the repo.
+
+{{demo-snippet:deliberation}}
 
 ## Executable Caveats
 
@@ -2491,6 +2527,12 @@ The agent can't shorten the window (\`challenge_window_not_elapsed\`) or clear i
 
 See \`examples/caveats_demo.py\` and the [caveats demo](/demos/envelope/).
 
+### Try it yourself
+
+The [envelope demo](/demos/envelope/) shows this step by step in your browser. To do the same on your own machine, install with \`pip install vouch-protocol\`, then save this as a file and run it with Python. It's [examples/demos/envelope.py](https://github.com/vouch-protocol/vouch/blob/main/examples/demos/envelope.py), which runs on every change to the repo.
+
+{{demo-snippet:envelope}}
+
 ## Inference Provenance
 
 \`vouch.profiles.media.provenance\` records how an output was made. It ties the output to:
@@ -2501,6 +2543,12 @@ See \`examples/caveats_demo.py\` and the [caveats demo](/demos/envelope/).
 
 An auditor can then check it. They fetch the sources again and rebuild the context fingerprint (\`context_root_mismatch\` if the context was swapped). They run the model again with the same seed and compare the output byte for byte (\`output_mismatch\`, \`weights_mismatch\`). See \`examples/provenance_demo.py\` and the [provenance demo](/demos/provenance/).
 
+### Try it yourself
+
+The [provenance demo](/demos/provenance/) shows this step by step in your browser. To do the same on your own machine, install with \`pip install vouch-protocol\`, then save this as a file and run it with Python. It's [examples/demos/provenance.py](https://github.com/vouch-protocol/vouch/blob/main/examples/demos/provenance.py), which runs on every change to the repo.
+
+{{demo-snippet:provenance}}
+
 ## Action Transparency
 
 \`vouch.accountability.transparency\` sends important actions to a public log you can only add to (an RFC 6962 Merkle log). The log signs its size and a fingerprint of its contents, called a Signed Tree Head.
@@ -2509,6 +2557,12 @@ An auditor can then check it. They fetch the sources again and rebuild the conte
 - A monitor asks for proof that the newer log still starts with everything the older one had (\`consistency_failed\`, \`tree_shrank\` if not).
 
 So the log can't leave out or rewrite an action. See \`examples/transparency_demo.py\`.
+
+### Try it yourself
+
+The [transparency log demo](/demos/transparency-log/) shows this step by step in your browser. To do the same on your own machine, install with \`pip install vouch-protocol\`, then save this as a file and run it with Python. It's [examples/demos/transparency-log.py](https://github.com/vouch-protocol/vouch/blob/main/examples/demos/transparency-log.py), which runs on every change to the repo.
+
+{{demo-snippet:transparency-log}}
 
 ## How they compose
 
@@ -2578,6 +2632,12 @@ It pairs with authority freshness. Authority freshness asks: is the permission s
 ### Availability
 
 Event-triggered intent recheck is in the Python SDK, the Go sidecar and the core (Rust and WASM), with shared test vectors so every language agrees. In Go, \`VerifyIntentFreshness\` takes the escrow key, the verifier's time and the allowed clock difference. The MCP server's \`check_intent_freshness\` tool runs the same check.
+
+### Try it yourself
+
+The [intent recheck demo](/demos/intent-recheck/) shows this step by step in your browser. To do the same on your own machine, install with \`pip install vouch-protocol\`, then save this as a file and run it with Python. It's [examples/demos/intent-recheck.py](https://github.com/vouch-protocol/vouch/blob/main/examples/demos/intent-recheck.py), which runs on every change to the repo.
+
+{{demo-snippet:intent-recheck}}
 `,
       },
     ],
@@ -2833,6 +2893,12 @@ Three standalone services work from any language, with no framework and no SDK:
 - **\`vouch-mcp-signer\`** (\`pip install vouch-mcp-signer\`, or \`pip install "vouch-protocol[mcp-signer]"\`): an MCP server that any MCP client (Claude Desktop, Cursor, any agent) can call. It signs and checks credentials, scans for leaked keys, decodes DIDs, hands out permission, gates actions, checks trust, discloses AI origin and scores reputation. \`vouch mcp-signer\` starts the same server.
 - **\`vouch media serve\`**: an HTTP server for media provenance (where a picture or sound came from). It does C2PA image signing, QR badge overlays and audio watermarking. It listens on \`127.0.0.1:21001\` and signs with the key \`VOUCH_KEY\` names. Any other address needs a token (\`VOUCH_MEDIA_TOKEN\`).
 - **\`vouch-sidecar\`**: the Go signing program that makes credentials over localhost for any language, and keeps the key out of the model's process. The same sidecar serves the browser extension.
+
+## Try it yourself {#try-transparency}
+
+The [AI transparency marking demo](/demos/transparency/) shows this step by step in your browser. To do the same on your own machine, install with \`pip install vouch-protocol\`, then save this as a file and run it with Python. It's [examples/demos/transparency.py](https://github.com/vouch-protocol/vouch/blob/main/examples/demos/transparency.py), which runs on every change to the repo.
+
+{{demo-snippet:transparency}}
 `,
       },
       {
@@ -5244,6 +5310,12 @@ The live co-sign builder and verifier ship in the Python SDK.
 - Moving money, a commitment you can't undo, a physical move: \`critical\`. Make sure your quorum is actually reachable wherever you enforce it.
 
 See [the Authority Freshness design note](https://github.com/vouch-protocol/vouch/blob/main/docs/authority-freshness.md) for the full write-up, and try it as the verifier in the [authority freshness demo](/demos/authority-freshness/).
+
+## Try it yourself {#try-authority-freshness}
+
+The [authority freshness demo](/demos/authority-freshness/) shows this step by step in your browser. To do the same on your own machine, install with \`pip install vouch-protocol\`, then save this as a file and run it with Python. It's [examples/demos/authority-freshness.py](https://github.com/vouch-protocol/vouch/blob/main/examples/demos/authority-freshness.py), which runs on every change to the repo.
+
+{{demo-snippet:authority-freshness}}
 `,
       },
     ],
@@ -7317,6 +7389,12 @@ ok, subject = verify_safety_evidence(ev, robot_key, entries=rec.entries())
 
 Given the entries, the check confirms the chain is whole, its length matches the sealed count, and its last hash matches the sealed one. A record that was edited, cut short, added to or reordered is refused. The entries stay encrypted the whole time.
 
+
+### Try it yourself
+
+The [Halos safety-evidence demo](/demos/halos/) shows this step by step in your browser. To do the same on your own machine, install with \`pip install vouch-protocol\`, then save this as a file and run it with Python. It's [examples/demos/halos.py](https://github.com/vouch-protocol/vouch/blob/main/examples/demos/halos.py), which runs on every change to the repo.
+
+{{demo-snippet:halos}}
 ## Checking against safety regulations {#robotics-conformance}
 
 Regulators and buyers ask whether a robot meets ISO 10218, ISO/TS 15066, the EU Machinery Regulation, the EU AI Act or UL 3300. Usually that answer lives in documents no machine can check.
@@ -7459,6 +7537,12 @@ result = authorize_access(grant, request, {operator.did: operator.get_public_key
 
 The signed grant and request together are a record of who opened what. \`attenuates_grant\` checks that a grant handed down only narrows what it came from.
 
+
+### Try it yourself
+
+The [robotics demo](/demos/robotics/) shows this step by step in your browser. To do the same on your own machine, install with \`pip install vouch-protocol\`, then save this as a file and run it with Python. It's [examples/demos/robotics.py](https://github.com/vouch-protocol/vouch/blob/main/examples/demos/robotics.py), which runs on every change to the repo.
+
+{{demo-snippet:robotics}}
 ## Handoffs between people and robots {#robotics-custody}
 
 A person picks an item, hands it to a robot, and that robot hands it to another. If the item arrives damaged, which hop was it?

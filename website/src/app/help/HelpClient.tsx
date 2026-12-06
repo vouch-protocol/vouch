@@ -5,6 +5,18 @@ import Link from 'next/link';
 import type { HelpSection } from './help-data';
 import CodeBlock from '@/components/CodeBlock';
 import OSCodeBlock from '@/components/OSCodeBlock';
+import { SNIPPETS } from '../demos/snippets';
+
+/**
+ * A line `{{demo-snippet:<slug>}}` becomes the tested example from
+ * examples/demos/<slug>, the same code the demo page shows.
+ */
+function expandSnippets(body: string): string {
+    return body.replace(/^\{\{demo-snippet:([a-z0-9-]+)\}\}$/gm, (line, slug: string) => {
+        const snippet = SNIPPETS[slug];
+        return snippet ? '```' + snippet.language + '\n' + snippet.code + '\n```' : line;
+    });
+}
 
 /**
  * Render markdown-lite content: paragraphs, **bold**, `code`, code fences,
@@ -15,7 +27,7 @@ import OSCodeBlock from '@/components/OSCodeBlock';
  * piece is rendered as a heading / list / table / paragraph.
  */
 function renderBody(body: string): React.ReactNode {
-    const trimmed = body.trim();
+    const trimmed = expandSnippets(body).trim();
     const segments: Array<
         | { kind: 'code'; content: string; lang?: string }
         | { kind: 'text'; content: string }
