@@ -82,7 +82,7 @@ With did:web, the name is tied to a domain. To sign as \`did:web:acme.com\`, you
 
 So the name tells you who stands behind the agent: whoever controls that domain. You still decide whether acme.com may call you. Knowing who someone is and letting them in are two separate steps.
 
-did:webvh adds the history. A verifier can see every key the DID has had, in order, and a log that is later rolled back or forked is refused.
+did:webvh adds the history. A verifier can see every key the DID has had, in order, and a verifier that has seen a later version of the log refuses one that was rolled back or forked.
 
 ## An everyday picture
 
@@ -155,7 +155,7 @@ A signature is about the bytes. Three questions sit next to it, and each has its
 
 - **Should I listen to this signer?** That is trust. See [Trust](/concepts/trust/).
 - **Is this signer allowed to do this?** That is your rules and the grants it carries. See [Delegation and grants](/concepts/delegation/).
-- **Have I seen this credential before?** That is replay protection. The verifier remembers each credential it accepts until it expires, and a second try is refused with "credential already used".
+- **Have I seen this credential before?** That is replay protection. A guard remembers each credential it accepts until it expires, and a second try is refused with "credential already used". \`vouch.verify\` does the same ("this credential was already used") for credentials valid for up to 12 hours. It does not track longer-lived ones, so keep lifetimes short, or check through a guard.
 
 ## The attack, in two sentences
 
@@ -177,7 +177,7 @@ It does not prove the writer may spend from the account the letter mentions. And
 
 "Every call gets a fresh credential. Is that slow?"
 
-Signing with Ed25519 takes well under a millisecond on a laptop. Credentials are meant to be short-lived: \`vouch sign\` makes one valid for 5 minutes unless you pass \`--valid-for\`, and a verifier caps lifetimes at \`credential.maxLifetime\`, 1 hour by default and never more than 12 hours.
+Signing with Ed25519 takes well under a millisecond on a laptop. Credentials are meant to be short-lived: \`vouch sign\` makes one valid for 5 minutes unless you pass \`--valid-for\`, and a guard, or \`vouch.verify\` given a \`policy=\`, caps lifetimes at \`credential.maxLifetime\`, 1 hour by default and never more than 12 hours. A plain \`vouch.verify\` call with no policy checks the credential's own window only.
 
 The part to plan is the verifier's memory of used credentials. Your options:
 
@@ -236,7 +236,7 @@ A signature is like a signed letter: it proves who wrote it, not that the writer
 
 There are two places, for two kinds of verifier.
 
-**On your own machine, for the \`vouch\` command.** \`vouch trust acme.com\` saves a trusted root in your personal policy, \`$VOUCH_DIR/policy.json\` (that is \`~/.vouch/policy.json\` unless you set \`VOUCH_DIR\`), under \`trust.roots\`. \`vouch trust\` with no name lists what you trust, and \`vouch untrust\` removes one. A bare domain is short for its did:web, so \`acme.com\` means \`did:web:acme.com\`. \`vouch verify\` reads this list, and it also accepts your own saved identities. Only the command-line tools read this file.
+**On your own machine, for the \`vouch\` command.** \`vouch trust acme.com\` saves a trusted root in your personal policy, \`$VOUCH_DIR/policy.json\` (that is \`~/.vouch/policy.json\` unless you set \`VOUCH_DIR\`), under \`trust.roots\`. \`vouch trust\` with no name lists what you trust, and \`vouch untrust\` removes one. A bare domain is short for its did:web, so \`acme.com\` means \`did:web:acme.com\`. \`vouch verify\` reads this list when no project policy is found first (\`--policy\`, then \`VOUCH_POLICY\`, then \`./vouch-policy.json\`), and it also accepts your own saved identities. Only the command-line tools read this file.
 
 **In a service, for guards.** A service says whom it trusts in its own \`vouch-policy.json\`, in the \`trust\` section:
 
@@ -248,7 +248,7 @@ There are two places, for two kinds of verifier.
 
 A guard refuses to start until one of these is set, with "the guard needs to know who may call it".
 
-In code, \`vouch.verify\` reads only what you hand it: \`trusted_roots=\`, \`public_key=\` or \`policy=\`. A library never reads your personal list, so a service always names its trust in its own policy file.
+In code, \`vouch.verify\` reads only what you hand it: \`trusted_roots=\`, \`public_key=\` or \`policy=\`. Given nothing, it still accepts a did:web or did:webvh issuer whose key resolves from its domain, and refuses a did:key nobody named. So a service that should accept only certain signers names them, in its own policy file or with \`trusted_roots=\`. A library never reads your personal list.
 
 ## The million-agents question
 
@@ -295,7 +295,7 @@ This path answers: "what is this agent allowed to do, and who allowed it?"
 2. Each agent runs \`vouch init\` on its own machine and sends you its DID. \`vouch whoami\` prints it.
 3. The organisation hands each agent a grant: \`vouch delegate --to <agent DID> --action submit_claim --resource orders --valid-for 8h --out grant.json\`.
 4. The agent signs its actions under that grant with \`vouch sign ... --parent grant.json\`.
-5. A verifier trusts one name: \`vouch trust acme.com\` on the command line, or \`trust.roots\` in a service's policy file.
+5. A verifier trusts one name: \`vouch trust acme.com\` on the command line for an organisation with a did:web, or \`vouch trust did:key:z6Mk...\` with its exact DID for a did:key, or \`trust.roots\` in a service's policy file.
 
 Guards check the grant chain on every call, so this is the path that decides what an agent may do at your service. [Delegation and grants](/concepts/delegation/) covers it in depth.
 
@@ -493,7 +493,7 @@ No. One status list holds at least 131,072 entries in a small compressed file. T
 
 What to plan:
 
-- **Save the allocation cursor.** The list hands out an index per credential. Save its state after every change, or a restart hands out used indexes again. \`FilesystemStatusListStore\` does this on one machine. Several issuers can keep the same state in Redis, Postgres or S3.
+- **Save the allocation cursor.** The list hands out an index per credential. Save its state after every change, or a restart hands out used indexes again. \`FilesystemStatusListStore\` does this on one machine. For several issuers, save the same state to a shared store of your own with \`to_state_dict\` and \`from_state_dict\`.
 - **Publish it properly.** Sign the list with the same issuer that signs the credentials, and serve it at a stable HTTPS address with no redirect.
 - **Start a new list** as one fills up.
 
@@ -503,7 +503,7 @@ The catch: the cache time is your revocation delay. Your other lever is short li
 
 "I revoked it, so it stopped everywhere that same second."
 
-A verifier sees the revocation the next time it fetches the list, within about five minutes by default. For an agent that must stop at once, the authority behind it can bump its authority state, and guards refuse its vouchers immediately. See [Heartbeats and live trust](/concepts/heartbeats/).
+A verifier sees the revocation the next time it fetches the list, within about five minutes by default. For an agent that must stop at once, the authority behind it can bump its authority state, and guards refuse its vouchers immediately for actions on the \`sensitive\` and \`critical\` tiers. The default \`routine\` tier relies on the voucher running out. See [Heartbeats and live trust](/concepts/heartbeats/).
 `,
     related: [
       { label: 'Help: revoking one credential', href: '/help/#credential-status' },
@@ -526,9 +526,9 @@ A verifier sees the revocation the next time it fetches the list, within about f
     body: `
 ## What the key file is
 
-\`vouch init\` saves your identity as a file in \`$VOUCH_DIR/keys\` (that is \`~/.vouch/keys\` unless you set \`VOUCH_DIR\`). The file holds your private key, plus the post-quantum key next to it. It is created readable by you alone (mode 0600).
+\`vouch init\` saves your identity as a file in \`$VOUCH_DIR/keys\` (that is \`~/.vouch/keys\` unless you set \`VOUCH_DIR\`). The file holds your private key, plus the post-quantum key next to it. It is created readable by you alone (mode 0600). When the key is saved without a passphrase, \`vouch init\` also writes a key file to \`$VOUCH_DIR/keyfiles/\` for tools that take a path in \`VOUCH_KEY\`. That copy is plain text too, so protect both folders. A locked identity gets no such copy.
 
-The \`vouch\` commands, \`vouch.sign_tools\` and the sidecar all read that folder. With several identities saved, pick one with \`--did\` or \`VOUCH_DID\`.
+The \`vouch\` commands and \`vouch.sign_tools\` read that folder. The Go sidecar reads \`~/.vouch/keys\`. With several identities saved, pick one with \`--did\` or \`VOUCH_DID\`.
 
 ## Why we lock it
 
@@ -545,7 +545,7 @@ A passphrase locks the file. Your passphrase is stretched into an encryption key
 
 ## Opening a locked key later
 
-At a terminal, you are asked for the passphrase. With no terminal, set \`VOUCH_KEY_PASSPHRASE\` to it. Without either, the command stops and tells you so: "the identity is locked with a passphrase. Set VOUCH_KEY_PASSPHRASE to it, or run this in a terminal to be asked for it."
+At a terminal, you are asked for the passphrase. With no terminal, set \`VOUCH_KEY_PASSPHRASE\` to it. Without either, the command stops and tells you so: the identity (it names the DID) is locked with a passphrase, so set VOUCH_KEY_PASSPHRASE to it or run the command in a terminal.
 
 ## When each fits
 
@@ -558,7 +558,7 @@ At a terminal, you are asked for the passphrase. With no terminal, set \`VOUCH_K
 
 ## The attack
 
-Someone copies \`~/.vouch/keys\` from an old backup.
+Someone copies \`~/.vouch\` from an old backup.
 
 If the file was saved in plain text, they can sign as your agent from anywhere until you revoke the key. If it was locked, they hold scrambled bytes and nothing else.
 
@@ -614,7 +614,7 @@ A credential signed at 9am cannot know any of this. Something has to keep asking
 3. The validator answers with a short-lived session voucher (2 minutes by default): "this agent was alive and in sequence a moment ago".
 4. A guard asks for a current voucher next to the credential, in the \`Vouch-Session-Voucher\` header.
 
-If the agent stops sending, its voucher runs out and no new one comes. Trust ends on its own, with nothing to clean up. A session that misses more than \`maxMissed\` heartbeats (2 by default) lapses, and stays refused until an operator resets it.
+If the agent stops sending, its voucher runs out and no new one comes. Trust ends on its own, with nothing to clean up. A session that misses more than \`maxMissed\` heartbeats (2 by default) lapses, and that session stays refused. The agent can open a new session unless the validator runs with \`--lapse-requires-reset\`, in which case an operator resets it first.
 
 Trust in a voucher also fades as it ages, so a voucher issued a second ago counts for more than one about to expire.
 
@@ -700,16 +700,19 @@ Between a caller and the thing it wants to use, in the tool server itself. There
 - the Hasura auth webhook
 - OpenAI tool calls and A2A agent cards
 - plain functions, with \`vouch.guard.require\`
-- the MCP signer, the validator and the sidecar
 
-They all read the same \`vouch-policy.json\`, so a rule means the same thing everywhere.
+The MCP signer, the validator and the Go sidecar read the same \`vouch-policy.json\` for their own checks (the sidecar's guard is written in Go), so a rule means the same thing everywhere.
 
 ## What it checks, in order
 
-1. **The signature is good.** See [Signing and verifying](/concepts/signing/).
-2. **The issuer is trusted,** by the \`trust\` part of the policy. See [Trust](/concepts/trust/).
-3. **It covers this exact call:** the same action, target and resource. For HTTP, the resource is \`METHOD <url>\`, and a POST, PUT or PATCH credential covers the body too.
+1. **The issuer is one you trust,** by the \`trust\` part of the policy, checked before anything is fetched. See [Trust](/concepts/trust/).
+2. **It covers this exact call:** the same action, target and resource. For HTTP, the resource is \`METHOD <url>\`, and a POST, PUT or PATCH credential covers the body too.
+3. **Its lifetime and any delegation chain fit the policy.**
 4. **Your rules let this DID do it.**
+5. **The signature is good,** the issuer is bound to it, and nothing in it is revoked. See [Signing and verifying](/concepts/signing/).
+6. **It has not been used before.** The credential is marked used last, so a refused call does not use it up.
+
+Cheap checks come first, so a credential from an issuer you do not trust is refused as \`untrusted issuer\` before any key is fetched.
 
 Around those four, a guard also makes sure the credential is short-lived (1 hour at most by default) and works once. A credential is marked used only after every other check passed, so a refused call does not use it up. Give the guard a revocation registry and it checks that too.
 
@@ -793,7 +796,7 @@ Change or remove an entry in the middle, and the chain breaks at that point.
 
 ## Catching a cut tail: the signed head
 
-A chain that was cut short still checks out on its own. So the writer signs a head: the entry count and the last hash (\`signed_head\`). Keep it somewhere the writer cannot rewrite.
+A chain that was cut short still checks out on its own. So whoever keeps the trail signs a head: the entry count and the last hash (\`signed_head\`). For an agent's own actions, that should be the service or auditor that keeps the log, never the agent itself. Keep the head somewhere the writer cannot rewrite.
 
 \`verify_against_head\` then reports \`truncated\` when entries are missing from the end, or \`head_mismatch\` when the log and the head disagree.
 
