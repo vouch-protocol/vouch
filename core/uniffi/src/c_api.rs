@@ -774,7 +774,8 @@ pub extern "C" fn vouch_slhdsa128_generate(
     // The answer holds the secret key: written into an exact buffer, every
     // copy wiped.
     guard_secret(err_out, move || {
-        let request = json_text(&cstr_in(request_json)?)?;
+        let request =
+            serde_json::from_str(&cstr_in(request_json)?).map_err(|e| format!("json: {e}"))?;
         vouch_core::slh::generate_json(&request)
             .map(vouch_core::jcs::secret_json_text)
             .map_err(|e| e.to_string())
@@ -5228,7 +5229,8 @@ pub extern "C" fn vouch_verify_decision(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let request: serde_json::Value = json_text(&cstr_in(request_json)?)?;
+        let request: serde_json::Value =
+            serde_json::from_str(&cstr_in(request_json)?).map_err(|e| format!("json: {e}"))?;
         vouch_core::decision::decide_json(&request)
             .map(|v| v.to_string())
             .map_err(|e| e.to_string())
@@ -5250,7 +5252,8 @@ pub extern "C" fn vouch_verify_inputs_needed(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let request: serde_json::Value = json_text(&cstr_in(request_json)?)?;
+        let request: serde_json::Value =
+            serde_json::from_str(&cstr_in(request_json)?).map_err(|e| format!("json: {e}"))?;
         vouch_core::decision::fetch_plan_json(&request)
             .map(|v| v.to_string())
             .map_err(|e| e.to_string())
@@ -5267,7 +5270,8 @@ pub extern "C" fn vouch_replay_identity(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let request: serde_json::Value = json_text(&cstr_in(request_json)?)?;
+        let request: serde_json::Value =
+            serde_json::from_str(&cstr_in(request_json)?).map_err(|e| format!("json: {e}"))?;
         vouch_core::decision::replay_identity_json(&request)
             .map(|v| v.to_string())
             .map_err(|e| e.to_string())
@@ -5310,7 +5314,8 @@ fn json_entry(
     f: fn(&serde_json::Value) -> vouch_core::error::Result<serde_json::Value>,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let request: serde_json::Value = json_text(&cstr_in(request_json)?)?;
+        let request: serde_json::Value =
+            serde_json::from_str(&cstr_in(request_json)?).map_err(|e| format!("json: {e}"))?;
         f(&request)
             .map(|v| v.to_string())
             .map_err(|e| e.to_string())
@@ -5683,7 +5688,8 @@ pub extern "C" fn vouch_voucher_authority_problem(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let subject: serde_json::Value = json_text(&cstr_in(subject_json)?)?;
+        let subject: serde_json::Value =
+            serde_json::from_str(&cstr_in(subject_json)?).map_err(|e| format!("json: {e}"))?;
         Ok(serde_json::json!({
             "problem": vouch_core::authority_state::voucher_authority_problem(&subject)
         })

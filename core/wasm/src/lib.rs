@@ -68,9 +68,14 @@ fn now_or_host(now_iso: Option<String>) -> String {
     now_iso.unwrap_or_else(host_now_iso)
 }
 
-/// JSON text from JavaScript, read strictly: a key named twice in one object
-/// is refused (readers disagree on which copy wins), as are NaN and Infinity.
 fn parse(s: &str) -> Result<Value, JsError> {
+    serde_json::from_str(s).map_err(|e| JsError::new(&format!("json: {e}")))
+}
+
+/// A credential's JSON text, read strictly: a key named twice in one object
+/// is refused (readers disagree on which copy wins), so the verifier and
+/// whoever reads the credential after it see the same values.
+fn parse_credential(s: &str) -> Result<Value, JsError> {
     vouch_core::authority_state::parse_json_no_duplicates(s)
         .map_err(|e| JsError::new(&format!("json: {e}")))
 }
@@ -194,8 +199,9 @@ pub fn build_proof(
     created: &str,
 ) -> Result<String, JsError> {
     let opts = data_integrity::BuildProofOptions::new(verification_method, created);
-    let proof = data_integrity::build_proof(&parse(credential_json)?, &b64d(seed_b64)?, &opts)
-        .map_err(jerr)?;
+    let proof =
+        data_integrity::build_proof(&parse_credential(credential_json)?, &b64d(seed_b64)?, &opts)
+            .map_err(jerr)?;
     Ok(proof.to_string())
 }
 
@@ -207,14 +213,15 @@ pub fn sign(
     created: &str,
 ) -> Result<String, JsError> {
     let opts = data_integrity::BuildProofOptions::new(verification_method, created);
-    let signed =
-        data_integrity::sign(&parse(credential_json)?, &b64d(seed_b64)?, &opts).map_err(jerr)?;
+    let signed = data_integrity::sign(&parse_credential(credential_json)?, &b64d(seed_b64)?, &opts)
+        .map_err(jerr)?;
     Ok(signed.to_string())
 }
 
 #[wasm_bindgen(js_name = verifyProof)]
 pub fn verify_proof(credential_json: &str, public_b64: &str) -> Result<bool, JsError> {
-    data_integrity::verify_proof(&parse(credential_json)?, &b64d(public_b64)?).map_err(jerr)
+    data_integrity::verify_proof(&parse_credential(credential_json)?, &b64d(public_b64)?)
+        .map_err(jerr)
 }
 
 // --------------------------------------------------------------------------
@@ -265,7 +272,7 @@ fn verify_keys_verdict(
         ..Default::default()
     };
     let (r, reason) = credentials::verify_with_keys(
-        &parse(credential_json)?,
+        &parse_credential(credential_json)?,
         &b64d(public_b64)?,
         ml.as_deref(),
         now_iso,
@@ -600,7 +607,7 @@ pub fn sign_dual(
     let ml = pq::MlDsa44KeyPair::from_bytes(&b64d(mldsa_secret_b64)?, &b64d(mldsa_public_b64)?)
         .map_err(jerr)?;
     let signed = hybrid::sign_dual(
-        &parse(credential_json)?,
+        &parse_credential(credential_json)?,
         &b64d(ed25519_seed_b64)?,
         &ml,
         ed25519_vm,
@@ -618,7 +625,7 @@ pub fn verify_dual(
     mldsa_public_b64: &str,
 ) -> Result<bool, JsError> {
     hybrid::verify_dual(
-        &parse(credential_json)?,
+        &parse_credential(credential_json)?,
         &b64d(ed25519_public_b64)?,
         &b64d(mldsa_public_b64)?,
     )
@@ -639,7 +646,7 @@ pub fn verify_proof_set(
     let ml = mldsa_public_b64.as_deref().map(b64d).transpose()?;
     let slh = slhdsa_public_b64.as_deref().map(b64d).transpose()?;
     hybrid::verify_set(
-        &parse(credential_json)?,
+        &parse_credential(credential_json)?,
         &b64d(ed25519_public_b64)?,
         ml.as_deref(),
         slh.as_deref(),
@@ -741,7 +748,7 @@ pub fn check_credential_status(
         None => None,
     };
     let r = status_list::check_credential_status(
-        &parse(credential_json)?,
+        &parse_credential(credential_json)?,
         lists,
         ed.as_deref(),
         ml.as_deref(),
@@ -825,7 +832,7 @@ pub fn verify_authority_state(
 ) -> Result<String, JsError> {
     authority_state::check_epoch_literal(credential_json).map_err(jerr)?;
     let r = authority_state::verify(
-        &parse(credential_json)?,
+        &parse_credential(credential_json)?,
         &b64d(public_b64)?,
         now_iso,
         skew_arg(&clock_skew_seconds)?,
@@ -841,7 +848,8 @@ pub fn verify_authority_state(
 #[wasm_bindgen(js_name = readAuthorityEpoch)]
 pub fn read_authority_epoch(credential_json: &str) -> Result<f64, JsError> {
     authority_state::check_epoch_literal(credential_json).map_err(jerr)?;
-    let epoch = authority_state::read_authority_epoch(&parse(credential_json)?).map_err(jerr)?;
+    let epoch =
+        authority_state::read_authority_epoch(&parse_credential(credential_json)?).map_err(jerr)?;
     // 0..2^53-1, so the conversion to a JavaScript number is exact.
     Ok(epoch as f64)
 }
@@ -849,7 +857,7 @@ pub fn read_authority_epoch(credential_json: &str) -> Result<f64, JsError> {
 /// Read credentialSubject.status without verifying the proof.
 #[wasm_bindgen(js_name = readAuthorityStatus)]
 pub fn read_authority_status(credential_json: &str) -> Result<String, JsError> {
-    authority_state::read_authority_status(&parse(credential_json)?).map_err(jerr)
+    authority_state::read_authority_status(&parse_credential(credential_json)?).map_err(jerr)
 }
 
 /// Evaluate the Authority Freshness gate for an action. Pass null/undefined for
@@ -2318,7 +2326,7 @@ pub fn reasoning_check_reasoned_action(
         None => None,
     };
     Ok(reasoning::check_reasoned_action(
-        &parse(credential_json)?,
+        &parse_credential(credential_json)?,
         &b64d(public_b64)?,
         escrow_key.as_deref(),
         require_escrow,
@@ -2344,7 +2352,7 @@ pub fn reasoning_check_reasoned_action_at(
         None => None,
     };
     reasoning::check_reasoned_action_at(
-        &parse(credential_json)?,
+        &parse_credential(credential_json)?,
         &b64d(public_b64)?,
         escrow_key.as_deref(),
         require_escrow,
@@ -2384,7 +2392,7 @@ pub fn reasoning_verify_intent_freshness(
     last_pulse: &str,
 ) -> Result<Option<String>, JsError> {
     reasoning::verify_intent_freshness(
-        &parse(credential_json)?,
+        &parse_credential(credential_json)?,
         tier as i64,
         last_pulse,
         reasoning::default_requirement(tier as i64),
@@ -2411,7 +2419,7 @@ pub fn reasoning_recheck_intent_freshness(
         None => None,
     };
     reasoning::recheck_intent_freshness(
-        &parse(credential_json)?,
+        &parse_credential(credential_json)?,
         tier as i64,
         last_pulse,
         reasoning::default_requirement(tier as i64),
@@ -3198,7 +3206,7 @@ pub fn verify_with_root_keys(
         ..Default::default()
     };
     let (r, reason) = credentials::verify_with_keys(
-        &parse(credential_json)?,
+        &parse_credential(credential_json)?,
         &b64d(public_b64)?,
         None,
         now_iso,

@@ -509,8 +509,10 @@ fn subject_keys(voucher: Option<&Value>, subject_key: Option<&[u8]>) -> Vec<Vec<
 }
 
 /// True when a proof's own times hold at `at_us`: a `created` or `expires`
-/// that is present must be a protocol time, the proof must not be created
-/// later than now (plus skew), and it must not have expired.
+/// that is present must be a protocol time, a proof must not expire before
+/// it is created, and it must not have expired (beyond the skew). A voucher
+/// is checked against its own validity window for when it starts, so its
+/// proof's `created` is not compared with now.
 fn proof_times_ok(p: &Map<String, Value>, at_us: i128, skew_ns: i128) -> bool {
     let time = |key: &str| -> core::result::Result<Option<i128>, ()> {
         match p.get(key) {
@@ -522,7 +524,12 @@ fn proof_times_ok(p: &Map<String, Value>, at_us: i128, skew_ns: i128) -> bool {
     let (Ok(created), Ok(expires)) = (time("created"), time("expires")) else {
         return false;
     };
-    window_state_ns(at_us.saturating_mul(1000), created, expires, skew_ns) == WindowState::Ok
+    if let (Some(c), Some(e)) = (created, expires) {
+        if c > e {
+            return false;
+        }
+    }
+    window_state_ns(at_us.saturating_mul(1000), None, expires, skew_ns) == WindowState::Ok
 }
 
 /// True when one of `proofs` is an assertionMethod proof by one of the
@@ -1737,24 +1744,7 @@ mod tests {
         )
         .unwrap()
         .is_err());
-        // A proof created later than now, or with a created that is not a time.
-        let ahead = at("2025-12-31T23:59:00Z");
-        let unsigned_early = {
-            let mut u = unsigned.clone();
-            u["validFrom"] = json!("2025-12-31T23:58:00Z");
-            u
-        };
-        let future = data_integrity::sign(
-            &unsigned_early,
-            &vs,
-            &BuildProofOptions::new(format!("{v}#key-1"), "2026-01-01T00:00:00Z"),
-        )
-        .unwrap();
-        assert!(
-            verify_session_voucher(&future, Some(&key), ahead, 0, false, None)
-                .unwrap()
-                .is_err()
-        );
+        // A proof whose created is not a time.
         let mut bad_created = doc.clone();
         bad_created["proof"]["created"] = json!("not-a-time");
         assert!(

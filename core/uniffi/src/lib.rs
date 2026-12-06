@@ -30,10 +30,14 @@ impl From<vouch_core::CoreError> for CoreError {
     }
 }
 
-/// JSON text from the foreign side, read strictly: a key named twice in one
-/// object is refused (readers disagree on which copy wins), as are NaN and
-/// Infinity.
 fn parse(s: &str) -> Result<Value, CoreError> {
+    serde_json::from_str(s).map_err(|e| CoreError::Core(format!("json: {e}")))
+}
+
+/// A credential's JSON text, read strictly: a key named twice in one object
+/// is refused (readers disagree on which copy wins), so the verifier and
+/// whoever reads the credential after it see the same values.
+fn parse_credential(s: &str) -> Result<Value, CoreError> {
     vouch_core::authority_state::parse_json_no_duplicates(s)
         .map_err(|e| CoreError::Core(format!("json: {e}")))
 }
@@ -101,7 +105,7 @@ fn verify_inner(
         ..Default::default()
     };
     let (r, reason) = credentials::verify_with_keys(
-        &parse(credential_json)?,
+        &parse_credential(credential_json)?,
         ed25519_public_key,
         mldsa44_public_key,
         now_iso,
@@ -171,7 +175,10 @@ pub fn build_proof(
 ) -> Result<String, CoreError> {
     let seed = zeroize::Zeroizing::new(seed);
     let opts = data_integrity::BuildProofOptions::new(verification_method, created);
-    Ok(data_integrity::build_proof(&parse(&credential_json)?, &seed, &opts)?.to_string())
+    Ok(
+        data_integrity::build_proof(&parse_credential(&credential_json)?, &seed, &opts)?
+            .to_string(),
+    )
 }
 
 pub fn sign(
@@ -182,12 +189,12 @@ pub fn sign(
 ) -> Result<String, CoreError> {
     let seed = zeroize::Zeroizing::new(seed);
     let opts = data_integrity::BuildProofOptions::new(verification_method, created);
-    Ok(data_integrity::sign(&parse(&credential_json)?, &seed, &opts)?.to_string())
+    Ok(data_integrity::sign(&parse_credential(&credential_json)?, &seed, &opts)?.to_string())
 }
 
 pub fn verify_proof(credential_json: String, public_key: Vec<u8>) -> Result<bool, CoreError> {
     Ok(data_integrity::verify_proof(
-        &parse(&credential_json)?,
+        &parse_credential(&credential_json)?,
         &public_key,
     )?)
 }
@@ -807,7 +814,7 @@ pub fn sign_dual(
     let mldsa_secret = zeroize::Zeroizing::new(mldsa_secret);
     let ml = pq::MlDsa44KeyPair::from_bytes(&mldsa_secret, &mldsa_public)?;
     Ok(hybrid::sign_dual(
-        &parse(&credential_json)?,
+        &parse_credential(&credential_json)?,
         &ed25519_seed,
         &ml,
         &ed25519_vm,
@@ -823,7 +830,7 @@ pub fn verify_dual(
     mldsa_public: Vec<u8>,
 ) -> Result<bool, CoreError> {
     Ok(hybrid::verify_dual(
-        &parse(&credential_json)?,
+        &parse_credential(&credential_json)?,
         &ed25519_public,
         &mldsa_public,
     )?)
@@ -875,7 +882,7 @@ pub fn verify_proof_set(
     slhdsa_public: Option<Vec<u8>>,
 ) -> Result<bool, CoreError> {
     Ok(hybrid::verify_set(
-        &parse(&credential_json)?,
+        &parse_credential(&credential_json)?,
         &ed25519_public,
         mldsa_public.as_deref(),
         slhdsa_public.as_deref(),
@@ -912,7 +919,7 @@ pub fn check_credential_status(
         .as_object()
         .ok_or_else(|| CoreError::Core("status lists must be a JSON object".into()))?;
     let r = status_list::check_credential_status(
-        &parse(&credential_json)?,
+        &parse_credential(&credential_json)?,
         lists,
         issuer_public_key.as_deref(),
         issuer_mldsa44_public_key.as_deref(),
