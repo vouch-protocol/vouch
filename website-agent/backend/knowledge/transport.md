@@ -1,102 +1,143 @@
 # Identity-Native Transport Reference
 
-Vouch Protocol addresses a peer by its DID, not its IP or domain. The transport
-layer (`vouch.profiles.transport`) routes a message to an identity and stays agnostic
-about how the bytes get there. It ships its own identity-first resolver that
-works today over commodity HTTPS, builds on UDNA (Universal DID-Native
-Addressing) as a general identity-native substrate when one is present, and
-falls back to standard DNS and HTTPS for any `did:web` peer.
+The transport layer lets you send a message to an agent using only its DID
+(its public identity), instead of its IP address or domain.
+
+You'd use it when the agent you want to reach has no fixed address. Think of
+calling a person's phone number instead of their desk phone: wherever they
+are, the call finds them.
+
+The transport layer is `vouch.profiles.transport`. It routes a message to an
+identity and doesn't care how the bytes get there. It works in this order:
+
+- It ships its own identity-first resolver, which works today over ordinary
+  HTTPS.
+- When UDNA (Universal DID-Native Addressing, a general identity-native
+  network layer) is present, it builds on that.
+- For any `did:web` peer, it falls back to standard DNS and HTTPS.
 
 This is optional. The identity-first path is opt-in, and the HTTP fallback
-means an agent is always reachable. Vouch Protocol develops the resolver in the open
-and tracks the W3C UDNA Community Group so the two interoperate as UDNA's
-baseline lands.
+means an agent is always reachable. Vouch Protocol develops the resolver in
+the open and tracks the W3C UDNA Community Group, so the two interoperate as
+UDNA's baseline lands.
 
 ## Why it exists
 
-Agents are ephemeral, spawn sub-agents, and move across hosts and clouds.
-They rarely hold a stable domain or IP, but they always hold a key, so a
-DID is the only stable handle. Identity-first routing matches how agents
-actually run. Vouch Protocol already makes a DID accountable (identity, reputation,
-liability); the transport layer answers how to reach it.
+Agents come and go, start sub-agents, and move across hosts and clouds. They
+rarely hold a stable domain or IP. But they always hold a key, so a DID is the
+only handle that stays the same.
+
+Routing by identity matches how agents actually run. Vouch Protocol already
+makes a DID accountable (identity, reputation, liability). The transport layer
+answers how to reach it.
 
 ## How it routes
 
-`TransportManager` holds an ordered list of transports and tries them in
-preference order:
+`TransportManager` holds an ordered list of transports and tries them in order
+of preference:
 
-1. Identity-first routing (resolve the DID to the agent's current endpoint)
-   when the peer has published a route.
-2. `HttpTransport` (did:web, DNS, HTTPS) as the universal fallback.
+1. Identity-first routing, when the peer has published a route. This resolves
+   the DID to the agent's current endpoint.
+2. `HttpTransport` (did:web, DNS, HTTPS), the fallback that works for everyone.
 
-A transport that cannot reach a peer raises `TransportUnavailable`, and the
+If a transport can't reach a peer, it raises `TransportUnavailable`, and the
 manager moves to the next one. `DeliveryResult.attempts` records the path
 taken, for example `["udna", "http"]`.
 
 ## Reaching an agent by DID, today
 
-`did:web` answers "where is this domain." It cannot answer the question an
-agent actually has, "where is this identity right now," without a domain and
-DNS. The rendezvous resolver answers it directly, and it ships now:
+`did:web` answers "where is this domain?". An agent's real question is "where
+is this identity right now?", and `did:web` can't answer that without a domain
+and DNS. The rendezvous resolver answers it directly, and it ships now.
 
-- An agent binds its DID to a current endpoint, signs that binding with the
-  DID's own key (a `RouteRecord`), and publishes it.
-- A sender that knows only the DID resolves it to the live endpoint and
-  verifies that the agent itself asserted the route.
-- The routing key on the wire is `sha256(did)`, so a lookup never leaks the
-  DID itself.
+A rendezvous is a meeting point: a server where agents post where they can be
+found. It works like this:
 
-Two backends ship behind the same record format and the same verification: an
-in-memory resolver for tests and single-process use, and a deployable HTTPS
-rendezvous (`RendezvousService` / `build_rendezvous_app` on the server,
-`HttpRendezvousResolver` / `HttpRendezvousChannel` on the client) that runs the
-whole path over plain HTTPS with no DNS binding the agent to a location.
+1. An agent binds its DID to its current endpoint. It signs that binding with
+   the DID's own key (a `RouteRecord`) and publishes it.
+2. A sender that knows only the DID resolves it to the live endpoint. The
+   sender checks that the agent itself signed the route.
+3. The lookup key on the wire is `sha256(did)`, so a lookup never reveals the
+   DID itself.
 
-The rendezvous is untrusted. It stores and serves signed records but never has
-to be believed: the client re-verifies every record's signature locally and
-checks the record's DID against the one it asked for. A malicious or
-compromised rendezvous can withhold a record, but it cannot forge a route or
-substitute another identity's, because it does not hold the agent's key. A
-rendezvous keeps a record only when its signed sequence number (`seq`) is newer
-than the one it holds for that DID and facet, and caps a record's lifetime at
-24 hours, so re-posting an old record changes nothing. The client also refuses a
-record for another facet, one with no sequence number, and one older than the
-newest it has accepted for that DID and facet (it remembers up to 10,000 pairs,
-set with `max_remembered`). The server reads at most 16 KiB per record, answering
-413 beyond that, and holds at most 100,000 records, answering 503 for a new one
-when full. Each source address (an IPv6 client counts by its /64) may add at
-most 30 new records a minute, answering 429 beyond that, and updates to a record
-the rendezvous already holds do not count. When a record is dropped, its
-sequence number is kept as a floor until no older record can still be live, so
-an old record cannot be posted again. The client caps how much of a reply it
-reads (16 KiB). Expired records are dropped, and `purge_expired()` drops them on
-demand. Outbound requests go to
-the address that was checked, so a name that resolves differently a second
-time cannot redirect them. Swapping the single rendezvous for a real overlay (libp2p, or
-UDNA's DHT when its baseline lands) reuses this record format and verification
-unchanged and plugs in behind the same channel seam.
+Two backends ship. Both use the same record format and the same checks:
+
+- **In-memory resolver:** for tests and single-process use.
+- **HTTPS rendezvous you can deploy:** `RendezvousService` /
+  `build_rendezvous_app` on the server, and `HttpRendezvousResolver` /
+  `HttpRendezvousChannel` on the client. It runs the whole path over plain
+  HTTPS, with no DNS tying the agent to a location.
+
+### Why the rendezvous doesn't need to be trusted
+
+The rendezvous stores and serves signed records, but you never have to believe
+it. The client re-checks every record's signature locally, and checks that the
+record's DID is the one it asked for.
+
+A malicious or hacked rendezvous can hide a record. It can't forge a route or
+swap in another identity's route, because it doesn't hold the agent's key.
+
+### Limits the rendezvous and client enforce
+
+On the server:
+
+- It keeps a record only when its signed sequence number (`seq`) is newer than
+  the one it already holds for that DID and facet. It caps a record's lifetime
+  at 24 hours. So re-posting an old record changes nothing.
+- It reads at most 16 KiB per record and answers 413 beyond that.
+- It holds at most 100,000 records and answers 503 for a new one when full.
+- Each source address may add at most 30 new records a minute and gets 429
+  beyond that. An IPv6 client counts by its /64. Updates to a record the
+  rendezvous already holds don't count.
+- When a record is dropped, its sequence number is kept as a floor until no
+  older record can still be live. So an old record can't be posted again.
+- Expired records are dropped, and `purge_expired()` drops them on demand.
+
+On the client:
+
+- It refuses a record for another facet, a record with no sequence number, and
+  a record older than the newest it has accepted for that DID and facet. It
+  remembers up to 10,000 such pairs, set with `max_remembered`.
+- It reads at most 16 KiB of a reply.
+- Outbound requests go to the address that was checked. So a name that
+  resolves differently a second time can't redirect them.
+
+Swapping the single rendezvous for a real overlay network (libp2p, or UDNA's
+DHT when its baseline lands) reuses this record format and these checks
+unchanged. It plugs in behind the same channel interface.
 
 ## What "route by DID" means
 
-The DID Document (the json with the DID and public key) is a key store, not
-a routing target. Its job is to give you the public key so you can verify
-signatures. Location comes from elsewhere. In `did:web`, the location is a
-`serviceEndpoint` you fetch over DNS and HTTPS. In identity-first routing, the
-agent publishes a signed route record under its DID and a resolver maps the DID
-to the agent's current endpoint, so there is no domain to seize and no DNS to
-poison. The key is the constant; the location is dynamic and self-published.
+The DID Document (the JSON with the DID and public key) is a key store, not a
+routing target. Its job is to give you the public key so you can check
+signatures. The location comes from somewhere else:
+
+- In `did:web`, the location is a `serviceEndpoint` you fetch over DNS and
+  HTTPS.
+- In identity-first routing, the agent publishes a signed route record under
+  its DID, and a resolver maps the DID to the agent's current endpoint. So
+  there's no domain to seize and no DNS to poison.
+
+The key stays constant. The location changes, and the agent publishes it
+itself.
 
 ## Payload preservation
 
-The message is a `VouchEnvelope` that carries three things unchanged: the
-signed Vouch Protocol credential (with its Data Integrity proof), liability
-attestations, and provenance metadata. A JCS-canonical SHA-256 content
-digest is checked on receipt. It is an unkeyed hash that detects accidental
-corruption (a flipped bit, a truncated copy). What authenticates the
-payload is the Data Integrity proof inside it, which the receiver verifies
-with `vouch.Verifier`; the `from` field is only a label until that check ties
-it to the credential's issuer. Switching transports never re-signs or strips
-the payload.
+The message travels as a `VouchEnvelope`. It carries three things unchanged:
+
+- the signed Vouch Protocol credential, with its Data Integrity proof,
+- liability attestations, and
+- provenance metadata.
+
+On receipt, a JCS-canonical SHA-256 content digest is checked. This is an
+unkeyed hash, so it only catches accidental damage, like a flipped bit or a
+cut-off copy.
+
+What actually proves the payload is genuine is the Data Integrity proof inside
+it. The receiver checks that with `vouch.Verifier`. The `from` field is only a
+label until that check ties it to the credential's issuer.
+
+Switching transports never re-signs or strips the payload.
 
 ## Quick start
 
@@ -141,20 +182,20 @@ channel = HttpRendezvousChannel(resolver)
 reply = await channel.exchange(f"udna://{agent_did}/vouch.message", frame)
 ```
 
-The UDNA SDK is an optional extra (`pip install "vouch-protocol[transport]"`). Without
-it, the SDK-backed path stays dormant and dispatch falls through to HTTP or the
-rendezvous, so the code above runs unchanged.
+The UDNA SDK is an optional extra (`pip install "vouch-protocol[transport]"`).
+Without it, the SDK-backed path stays off, and dispatch falls through to HTTP
+or the rendezvous. So the code above runs unchanged.
 
 ## Security note
 
-The reference UDNA SDK (`udna_sdk` v1.0.x) authenticates the peer during
-its handshake but does not provide channel confidentiality: its session key
-is derived from public values, so the channel should not be treated as
-private yet. Vouch Protocol does not rely on it. Envelope payloads are signed
-credentials, so their integrity and authenticity hold end to end no matter
-which transport carries them. For confidential payloads, encrypt at the
-application layer before sealing, or use a transport with real channel
-encryption.
+The reference UDNA SDK (`udna_sdk` v1.0.x) checks the peer's identity during
+its handshake. It doesn't keep the channel confidential: its session key is
+derived from public values. So don't treat that channel as private yet.
+
+Vouch Protocol doesn't rely on it. Envelope payloads are signed credentials, so
+they stay intact and provably genuine end to end, whichever transport carries
+them. For confidential payloads, encrypt at the application layer before
+sealing, or use a transport with real channel encryption.
 
 ## See also
 

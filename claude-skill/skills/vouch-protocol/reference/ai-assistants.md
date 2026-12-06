@@ -1,24 +1,28 @@
 # AI Assistants: Claude Skill, OpenAI GPT, Gemini Gem, Vouch Assistant
 
-Vouch Protocol ships four AI surfaces that help developers integrate the protocol.
-They share one canonical knowledge base, so answers are consistent
-across them.
+Vouch Protocol has four AI assistants that help developers add the protocol
+to their code. Pick the one that lives where you already work.
+
+All four read the same knowledge base, so they give the same answers.
 
 ## Comparison at a glance
 
 | Tool | Where it runs | Best for | Limitations |
 |---|---|---|---|
 | Claude Skill | Claude Code (CLI) | Hands-on integration: edits files, runs commands, audits your repo. | CLI-only today. |
-| Vouch Assistant | Vouch website + mobile app | Quick Q&A in the browser; signs real Vouch credentials live. | No access to your local code. |
+| Vouch Assistant | Vouch website + mobile app | Quick Q&A in the browser; signs real Vouch Protocol credentials live. | No access to your local code. |
 | OpenAI Custom GPT | ChatGPT (Plus / Team / Enterprise) | Familiar UI for ChatGPT users. Optional Actions integration calls the hosted assistant to sign. | Requires a paid ChatGPT plan. |
 | Gemini Gem | Gemini (Free / Advanced / Workspace) | Google Workspace tools (Docs, Sheets, Gmail, Search). | No programmatic Actions. |
 
 ## Claude Skill
 
-A drop-in skill for Claude Code that teaches Claude the Vouch Protocol SDK
-shapes, DID conventions, cryptosuite identifiers, and integration
-patterns. The skill is a directory of Markdown reference files;
-Claude reads the matching file before answering Vouch Protocol questions.
+The Claude Skill teaches Claude Code how to use Vouch Protocol. Use it when
+you want Claude to work on your code directly: edit files, run commands and
+check your repo.
+
+It covers the SDKs, how DIDs are named, the cryptosuite names and the common
+integration patterns. The skill is a folder of Markdown reference files.
+Claude reads the matching file before it answers a Vouch Protocol question.
 
 ### Install
 
@@ -36,19 +40,19 @@ New-Item -ItemType Directory -Force "$env:USERPROFILE\.claude\skills"
 Copy-Item -Recurse "$env:USERPROFILE\vouch-protocol\claude-skill" "$env:USERPROFILE\.claude\skills\vouch-protocol"
 ```
 
-Restart Claude Code and run `/skills` to confirm. You should see
+Then restart Claude Code and run `/skills` to check. You should see
 `vouch-protocol` listed.
 
 ### How it triggers
 
-Phrases that load the skill: `vouch-protocol`, `did:web`, `eddsa-jcs-2022`,
+The skill loads when you mention any of these: `vouch-protocol`, `did:web`, `eddsa-jcs-2022`,
 `mldsa44-jcs-2024`, `BitstringStatusList`, `SessionVoucher`,
 `Heartbeat Protocol`, and natural-language variants like "sign a credential
 with Vouch Protocol" or "verify a Vouch Protocol credential".
 
 ### What's in the skill
 
-Thirty-one reference files, one per topic: the SDKs (`python-sdk.md`,
+Thirty-four reference files, one per topic. They cover the SDKs (`python-sdk.md`,
 `typescript-sdk.md`, `go-sidecar.md`, `language-sdks.md`), the core protocol
 (`credential-format.md`, `delegation.md`, `revocation.md`, `post-quantum.md`,
 `root-of-trust.md`, `did-webvh.md`, `threshold-signing.md`,
@@ -77,21 +81,23 @@ cd $env:USERPROFILE\.claude\skills\vouch-protocol
 git pull
 ```
 
-The skill versions with the protocol. Pull whenever Vouch Protocol releases
-a new cryptosuite or SDK shape.
+The skill changes along with the protocol. Pull again whenever Vouch Protocol
+releases a new cryptosuite or SDK shape.
 
 ### Claude Desktop / web app
 
-Skills are a Claude Code (CLI) feature. On the Desktop or web app,
-paste the contents of `SKILL.md` and the relevant `reference/*.md`
-files into your project's Custom Instructions or system prompt.
+Skills are a Claude Code (CLI) feature. On the Desktop or web app, do this
+instead: paste the contents of `SKILL.md` and the `reference/*.md` files you
+need into your project's Custom Instructions or system prompt.
 
 ## OpenAI Custom GPT
 
-We publish the GPT's configuration in the `openai-gpt/` directory of
-the repo. You build your own GPT by pasting the instructions and
-uploading the knowledge files. We do not host a shared GPT, so anyone
-who needs one builds and owns their own.
+The Custom GPT brings Vouch Protocol into ChatGPT. Use it if your team already
+works in ChatGPT.
+
+The GPT's settings live in the `openai-gpt/` folder of the repo. You build your
+own GPT by pasting the instructions and uploading the knowledge files. We don't
+host a shared GPT, so anyone who needs one builds and owns their own.
 
 ### Build steps
 
@@ -109,20 +115,22 @@ who needs one builds and owns their own.
 
 ### Why publish the config instead of a shared GPT
 
-Custom GPTs are tied to an OpenAI account, change owner with
-acquisitions, and cannot be forked. Publishing the source-of-truth in
-the repo lets each team build a version it controls, audits, and updates.
+A Custom GPT is tied to one OpenAI account. It changes owner when a company is
+bought, and nobody can fork it. With the source in the repo, each team builds a
+version it controls, checks and updates itself.
 
 ### Requires
 
-ChatGPT Plus, Team, or Enterprise. The Vouch Protocol content also works as
-plain instructions in a free ChatGPT session, you just lose the
-Knowledge file feature.
+ChatGPT Plus, Team or Enterprise. The Vouch Protocol content also works as
+plain instructions in a free ChatGPT session. You just lose the Knowledge file
+feature.
 
 ## Gemini Gem
 
-A Gem (Google's Custom GPT equivalent) configured for Vouch Protocol. It uses
-Google Workspace tools when relevant: Docs, Sheets, Gmail, Calendar,
+The Gemini Gem brings Vouch Protocol into Gemini. A Gem is Google's version of
+a Custom GPT. Use it if your team works in Google Workspace.
+
+It uses Google Workspace tools when they help: Docs, Sheets, Gmail, Calendar,
 Search.
 
 ### Build steps
@@ -146,17 +154,21 @@ Search.
 
 ### What the Gem does that the GPT cannot
 
-Native Google Workspace tools. The Gem can draft a Google Doc with a
-quickstart, summarize a Sheet of credentials, or compose a Gmail draft,
-within the Gemini surface. The GPT relies on Actions for any external
-write.
+It uses Google Workspace tools directly. Inside Gemini, the Gem can draft a
+Google Doc with a quickstart, summarize a Sheet of credentials, or write a
+Gmail draft. The GPT needs Actions for anything it writes outside ChatGPT.
 
-The Gem confirms before any Workspace write. It will draft, show you
-the draft, then ask before creating or sending.
+The Gem asks before it writes anything in Workspace:
+
+1. It drafts.
+2. It shows you the draft.
+3. It asks before creating or sending.
 
 ## Gemini CLI and Antigravity CLI
 
-The `gemini-extension/` folder installs in both Google terminal agents and connects them to `vouch-mcp-signer`, the Vouch Protocol MCP server. The signing key stays in the server's process, so the model only sees signed credentials.
+Use this to let Google's two terminal agents sign with Vouch Protocol. The `gemini-extension/` folder installs in both and connects them to `vouch-mcp-signer`, the Vouch Protocol MCP server (a small program the agent calls for signing).
+
+The signing key stays in the server's process, so the model only ever sees signed credentials.
 
 ```bash
 pip install vouch-mcp-signer   # the MCP server
@@ -165,18 +177,27 @@ vouch policy init              # ./vouch-policy.json: what this agent may sign
 gemini extensions install https://github.com/vouch-protocol/vouch --path gemini-extension
 ```
 
-For the Antigravity CLI, install the same folder as a plugin: `agy plugin install <path to gemini-extension>`, then `agy plugin enable vouch`. It brings an always-on rule and three skills: `vouch-sign`, `vouch-identity` and `vouch-session`. At install, both ask for `VOUCH_KEY` and `VOUCH_KEY_PASSPHRASE` (kept in the keychain), `VOUCH_DID`, `VOUCH_POLICY` and `VOUCH_DIR`.
+For the Antigravity CLI, install the same folder as a plugin:
+
+1. `agy plugin install <path to gemini-extension>`
+2. `agy plugin enable vouch`
+
+It brings an always-on rule and three skills: `vouch-sign`, `vouch-identity` and `vouch-session`.
+
+At install, both ask for `VOUCH_KEY` and `VOUCH_KEY_PASSPHRASE` (kept in the keychain), `VOUCH_DID`, `VOUCH_POLICY` and `VOUCH_DIR`.
 
 ## Vouch Assistant (the chat on the website)
 
-The chat helper on vouch-protocol.org and the mobile app. Answers
-questions about Vouch Protocol and signs real Vouch Protocol credentials when you ask
-it to. It is open source under `website-agent/` in the repo.
+The Vouch Assistant is the chat helper on vouch-protocol.org and in the mobile
+app. Use it for quick questions in the browser. It answers questions about
+Vouch Protocol and signs real Vouch Protocol credentials when you ask it to.
+
+It's open source, under `website-agent/` in the repo.
 
 ### Built from
 
 - LLM: Anthropic by default (configurable: OpenAI, Gemini)
-- RAG: in-process TF-IDF index over the canonical docs
+- RAG (looking up docs before answering): an in-process TF-IDF index over the canonical docs
 - Web framework: FastAPI streamed via Server-Sent Events
 - Signing: the Vouch Protocol Python SDK behind a small dev sidecar
 - Frontend: a React chat component mounted in the Next.js site
@@ -194,20 +215,26 @@ it to. It is open source under `website-agent/` in the repo.
 
 ### Its DID and A2A endpoint
 
-The assistant's DID is `did:web:agent.vouch-protocol.com`. It resolves to
-`https://agent.vouch-protocol.com/.well-known/did.json`, which the assistant
-serves itself from the signing sidecar's key. To check a credential it signed,
-call `vouch.verify(credential)`. The issuer key resolves from that DID.
+The assistant's DID (its public identity) is `did:web:agent.vouch-protocol.com`.
+It resolves to `https://agent.vouch-protocol.com/.well-known/did.json`. The
+assistant serves that file itself, from the signing sidecar's key.
 
-Other agents can talk to it over A2A. `POST /a2a` takes a JSON-RPC 2.0
-`message/send` request with text parts. It answers through the same retrieval
-and model path as the chat, with the same 4000-character limit. The reply
-carries its signed Vouch Protocol credential in `metadata.vouchCredential`. No actions
-are reachable through this endpoint.
+To check a credential it signed, call `vouch.verify(credential)`. The issuer
+key resolves from that DID.
 
-Its A2A agent card is at `/.well-known/agent-card.json`. The card is signed
-with `vouch.integrations.a2a.sign_agent_card` when the sidecar starts, is valid
-for 90 days, and lists `https://agent.vouch-protocol.com/a2a` as its URL.
+Other agents can talk to it over A2A (the agent-to-agent protocol):
+
+- `POST /a2a` takes a JSON-RPC 2.0 `message/send` request with text parts.
+- It answers through the same retrieval and model path as the chat, with the
+  same 4000-character limit.
+- The reply carries its signed Vouch Protocol credential in
+  `metadata.vouchCredential`.
+- No actions are reachable through this endpoint.
+
+Its A2A agent card (a public description of the agent) is at
+`/.well-known/agent-card.json`. The card is signed with
+`vouch.integrations.a2a.sign_agent_card` when the sidecar starts. It's valid
+for 90 days and lists `https://agent.vouch-protocol.com/a2a` as its URL.
 
 ### Privacy and safety
 
@@ -215,28 +242,29 @@ for 90 days, and lists `https://agent.vouch-protocol.com/a2a` as its URL.
 - It refuses to operate on pasted private keys, JWKs, or mnemonics, and
   advises you to rotate the corresponding key.
 - The signing key never enters the LLM process. It lives in the sidecar.
-  Even if a prompt-injection attack convinces the LLM to leak the key,
-  there is no key in the LLM process to leak.
+  Say a prompt-injection attack talks the LLM into leaking the key. There's
+  no key in the LLM process to leak.
 - The assistant only signs intents in a small allow-list, so the LLM
   cannot mint arbitrary credentials.
 
 ### Run it yourself locally
 
-Three processes:
+You run three processes:
+
 1. Sidecar: `python -m vouch_agent.dev_sidecar --did did:web:agent.example.com --port 8877`
 2. Backend: `uvicorn vouch_agent.main:app --host 127.0.0.1 --port 8000`
 3. Frontend: copy the React widget into your Next.js site, or use the
    standalone harness under `website-agent/standalone/` on port 3200.
 
-Set `VOUCH_LLM_PROVIDER` to `anthropic`, `openai`, or `gemini`, and the
+Set `VOUCH_LLM_PROVIDER` to `anthropic`, `openai` or `gemini`, and set the
 matching API key.
 
 ## Which one should I use?
 
 - You're integrating Vouch Protocol into your code right now -> **Claude Skill**
-- You want to try Vouch in your browser, fast -> **Vouch Assistant**
+- You want to try Vouch Protocol in your browser, fast -> **Vouch Assistant**
 - Your team lives in ChatGPT -> **OpenAI Custom GPT**
 - Your team lives in Google Workspace -> **Gemini Gem**
 
-All four route to the same documentation, so answers are consistent.
-Pick the one that fits your daily tool.
+All four read the same documentation, so the answers match. Pick the one that
+fits the tool you use every day.

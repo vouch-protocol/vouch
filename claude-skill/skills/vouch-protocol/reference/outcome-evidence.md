@@ -1,44 +1,62 @@
 # Outcome Evidence Reference
 
-Vouch Protocol proves who acted and under what authority. Outcome evidence proves a
-different thing: that an agent's verdict, prediction, or recommendation was fixed
-in a digest the committer cannot change, and settled by a party the committer does
-not control. With a timestamp anchor the verifier has checked, it was also fixed
-before its result was known. It ships in the Python SDK as `vouch.accountability.outcomes`.
+Outcome evidence lets an agent lock in a verdict, prediction or recommendation
+before the result is known, and have someone else settle it later.
+
+You'd use it when you want a track record nobody can rewrite after the fact.
+Think of writing your prediction on paper, sealing it in an envelope, and
+letting a referee open it once the game is over.
+
+Vouch Protocol already proves who acted and under what authority. Outcome
+evidence proves something else:
+
+- the claim was fixed in a digest (a fingerprint of the data) that the
+  committer can't change, and
+- it was settled by a party the committer doesn't control.
+- With a timestamp anchor the verifier has checked, it also proves the claim
+  was fixed before its result was known.
+
+It ships in the Python SDK as `vouch.accountability.outcomes`.
 
 ## Two credential types
 
-- **OutcomeCommitmentCredential**: a claim committed and signed before the
-  outcome is known. The subject carries a salted SHA-256 digest of the
-  JCS-canonical claim, so the claim can stay private until settlement yet is
-  provably fixed at commit time.
-- **OutcomeAttestationCredential**: signed by a settler, who may differ from the
-  committer. It reveals the claim and salt, lets anyone recompute the committed
-  digest, and binds the observed outcome back to the commitment.
+- **OutcomeCommitmentCredential**: the sealed envelope. It's a claim committed
+  and signed before the outcome is known. The subject carries a salted SHA-256
+  digest of the JCS-canonical claim (the claim written in one fixed byte form).
+  So the claim can stay private until settlement, yet it's provably fixed at
+  commit time.
+- **OutcomeAttestationCredential**: the opened envelope. It's signed by a
+  settler, who may be someone other than the committer. It reveals the claim
+  and salt, so anyone can recompute the committed digest. It also binds the
+  observed outcome back to the commitment.
 
-Both are ordinary `eddsa-jcs-2022` Verifiable Credentials, so they verify across
-the language SDKs.
+Both are ordinary `eddsa-jcs-2022` Verifiable Credentials, so they verify
+across the language SDKs.
 
 ## What the record shows
 
-- Fixed claim: the digest covers the claim, so the claim cannot change after
-  commit time. In private mode the salt lets you publish only the digest, so the
-  verdict cannot be read or front-run before settlement.
-- Time: the signed `validFrom` is set by the committer, so on its own it is the
-  committer's statement. Ordering before the outcome holds when the commitment
-  carries a third-party timestamp anchor (`timestamp_anchor(...)`) that the
-  verifier has checked, and the anchor's stamped time is before the settlement
-  time. Without a checked anchor, the record shows the claim is fixed, and the
-  time is the committer's word.
-- Neutral settler: the settlement is signed by whoever observed the result and
-  binds to the committed digest, not to trust in the committer.
-- Verification rejects any settlement timestamped before its commitment.
-- Completeness: a committer can make many private commitments. A track record
-  is complete when its ledger publishes every commitment, losses as well as
-  wins. Weigh a record by whether its ledger does that
+- **The claim is fixed.** The digest covers the claim, so the claim can't
+  change after commit time. In private mode the salt lets you publish only the
+  digest. So nobody can read the verdict, or trade ahead of it, before
+  settlement.
+- **Time.** The committer sets the signed `validFrom`. On its own, that's only
+  the committer's word. The claim is proven to come before the outcome when
+  the commitment carries a third-party timestamp anchor
+  (`timestamp_anchor(...)`) that the verifier has checked, and the anchor's
+  stamped time is before the settlement time. Without a checked anchor, the
+  record shows the claim is fixed, and the time is the committer's word.
+- **A neutral settler.** The settlement is signed by whoever observed the
+  result, and it binds to the committed digest. It doesn't rely on trusting
+  the committer.
+- **Order is enforced.** Verification rejects any settlement timestamped before
+  its commitment.
+- **Completeness.** A committer can make many private commitments. A track
+  record is complete when its ledger publishes every commitment, losses as
+  well as wins. Weigh a record by whether its ledger does that
   (`accountability_pointer(publishes_losses=...)`).
-- A public claim is shown in the clear, so its commitment is unsalted. A
-  commitment with a public claim and a salted digest is refused.
+- **Public claims aren't salted.** A public claim is shown in the clear, so its
+  commitment is unsalted. A commitment with a public claim and a salted digest
+  is refused.
 
 ## Commit a verdict before the outcome
 
@@ -64,8 +82,8 @@ ok, subject, reasons = verify_commitment_reasons(commitment, agent.get_public_ke
 # ok is True and reasons is []
 ```
 
-Keep `secret` (the claim and salt). It is required to settle a private
-commitment later.
+Keep `secret` (the claim and salt). You need it to settle a private commitment
+later.
 
 ## Settle the outcome later
 
@@ -93,11 +111,15 @@ ok, subject, reasons = verify_attestation_reasons(
 ```
 
 A third-party verifier passes `commitment=` and `committer_public_key=`. With
-them, verification compares the digest, the subject, the cited credential id,
-issuer and commit time against the commitment you hold, checks the commitment's
-own proof, and rejects a settlement dated before its commitment. Without them,
-it checks the settler's proof and that the revealed claim matches the digest the
-attestation cites.
+them, verification:
+
+1. compares the digest, the subject, the cited credential id, the issuer and
+   the commit time against the commitment you hold,
+2. checks the commitment's own proof, and
+3. rejects a settlement dated before its commitment.
+
+Without them, it checks the settler's proof, and checks that the revealed claim
+matches the digest the attestation cites.
 
 `verify_commitment` and `verify_attestation` return `(ok, subject)`. The
 `_reasons` versions also return the reasons, such as `proof_invalid`,
@@ -106,6 +128,8 @@ A wrong settler key gives `proof_invalid`. Malformed signed input gives a
 reason, never an exception.
 
 ## Reference a record from another credential
+
+You can point at a settled record from inside another credential:
 
 ```python
 from vouch.accountability.outcomes import accountability_pointer
@@ -120,10 +144,10 @@ pointer = accountability_pointer(
 
 ## How it relates to the reputation engine
 
-`vouch.profiles.reputation` keeps a score that the operator updates. Outcome evidence is
-the tamper-evident record underneath such a score: a per-verdict artifact the
-subject cannot edit. Feed settled attestations into the reputation engine rather
-than trusting a self-reported number.
+`vouch.profiles.reputation` keeps a score that the operator updates. Outcome
+evidence is the tamper-evident record underneath such a score: one record per
+verdict that the subject can't edit. Feed settled attestations into the
+reputation engine instead of trusting a number the agent reports about itself.
 
 ## Runnable demo and disclosure
 

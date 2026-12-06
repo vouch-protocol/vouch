@@ -1,9 +1,13 @@
 # Release History
 
-What changed in Vouch Protocol, newest first. Each entry is one version of this
-knowledge set (the version the assistants show as "Version: v4.x"). Earlier
-releases are described in the CHANGELOG in the repository. A setting or name
-that a release removed is gone: do not suggest it.
+This page lists what changed in Vouch Protocol, newest first. Use it to answer
+"what's new" and "when did this change" questions.
+
+Each entry is one version of this knowledge set (the version the assistants show
+as "Version: v4.x"). Earlier releases are described in the CHANGELOG in the
+repository.
+
+A setting or name that a release removed is gone. Don't suggest it.
 
 ## Version numbers
 
@@ -20,36 +24,44 @@ right:
 - First number (4 to 5): the everyday parts changed shape (how you sign, verify
   or name keys). Plan the upgrade.
 
-Each package keeps its own number, and a release moves them together on the
-middle number: 4.3 shipped as Python 4.3.0, TypeScript SDK 5.3.0 and sidecar
-0.7.0. Why 4.3: a did:key signer now names its key the way the did:key method
-does, and every proof carries a copy of the document's `@context` (signed output
-changed, so not 4.2.4; signing and verifying work the same way, so not 5.0).
-4.3 also tightens four robotics checks: geoscoped grants need `valid_seconds`,
-wear histories need a fresh newest reading, `verify_custody_chain` needs the
-robot's custody head (or `history_only=True`), and a safety summary without its
-ledger needs a trusted issuer. Recommend pinning to the middle number:
-`pip install "vouch-protocol~=4.3.0"` (accepts 4.3.x),
-`npm install @vouch-protocol-official/sdk@~5.3.0` (accepts 5.3.x). Upgrade
-verifiers before signers: pacing records and escrow receipts from a 4.3 signer
-need a 4.3 verifier.
+Each package keeps its own number. A release moves them together on the middle
+number: 4.3 shipped as Python 4.3.0, TypeScript SDK 5.3.0 and sidecar 0.7.0.
+
+Why 4.3? A did:key signer now names its key the way the did:key method does, and
+every proof carries a copy of the document's `@context`. Signed output changed, so
+it isn't 4.2.4. Signing and verifying work the same way, so it isn't 5.0.
+
+4.3 also tightens four robotics checks:
+
+- geoscoped grants need `valid_seconds`
+- wear histories need a fresh newest reading
+- `verify_custody_chain` needs the robot's custody head (or `history_only=True`)
+- a safety summary without its ledger needs a trusted issuer
+
+Recommend pinning to the middle number:
+
+- `pip install "vouch-protocol~=4.3.0"` (accepts 4.3.x)
+- `npm install @vouch-protocol-official/sdk@~5.3.0` (accepts 5.3.x)
+
+Upgrade verifiers before signers. Pacing records and escrow receipts from a 4.3
+signer need a 4.3 verifier.
 
 ## v4.5
 
 This version covers Vouch Protocol 4.2.
 
 - Kernel enforcement from a grant: `vouch run --grant FILE --grant-issuer DID`
-  has the Linux kernel hold the agent to the files, connections, pings
-  (`icmp` entries) and packets the signed grant lists, and refuse signals and
-  tracing of processes outside the agent's tree. The `vouch-ebpf` helper does
-  the work. A grant file the agent can write is refused, and `--audit FILE`
-  records each decision.
+  has the Linux kernel hold the agent to what the signed grant lists: files,
+  connections, pings (`icmp` entries) and packets. It also refuses signals and
+  tracing of processes outside the agent's tree. The `vouch-ebpf` helper does the
+  work. A grant file the agent can write is refused, and `--audit FILE` records
+  each decision.
 - Microcontrollers: `vouch-core` builds without the standard library for the
   Raspberry Pi Pico and the ESP32-C3. It verifies credentials, canonicalizes
   JSON, checks grant chains and robot commands, and gives the same answers as
   the default build.
-- Guard adapters can read the mTLS peer's SPIFFE ID from the TLS connection,
-  given the trust bundle of each trust domain you accept (Python
+- Guard adapters can read the mTLS peer's SPIFFE ID from the TLS connection.
+  They need the trust bundle of each trust domain you accept (Python
   `PeerCertificate`, TypeScript `peerCertificate`, Go `spiffe.NewPeerReader`).
   TypeScript gets the SPIFFE bridge too.
 - The remaining protocol rules run on the shared Rust core in Python,
@@ -62,21 +74,23 @@ This version covers Vouch Protocol 4.2.
 ## v4.4
 
 - Signed tool calls in Microsoft Agent Framework, Pydantic AI, AWS Strands
-  Agents, LlamaIndex and the Claude Agent SDK. Install the extras
-  `agent-framework`, `pydantic-ai`, `strands`, `llama-index` or
-  `claude-agent-sdk`, then use `sign_tools`, or the framework-wide
-  `signing_middleware`, `sign_toolset` or `signing_hook`. In TypeScript, Mastra
-  tools are signed with `signMastraTools`. These wrappers never run a tool
-  unsigned: a call that cannot be signed answers the model with the refusal.
+  Agents, LlamaIndex and the Claude Agent SDK.
+  - Install the extras `agent-framework`, `pydantic-ai`, `strands`,
+    `llama-index` or `claude-agent-sdk`.
+  - Then use `sign_tools`, or the framework-wide `signing_middleware`,
+    `sign_toolset` or `signing_hook`.
+  - In TypeScript, Mastra tools are signed with `signMastraTools`.
+  - These wrappers never run a tool unsigned. A call that can't be signed answers
+    the model with the refusal.
 - The ROS 2 action gate (`vouch_ros2`). It checks signed action requests from
-  trusted planners, or under an operator's grant, and passes only checked
-  fields to the actuators (the rest arrive under `extra`). It remembers accepted
+  trusted planners, or under an operator's grant. It passes only checked fields
+  to the actuators (the rest arrive under `extra`). It remembers accepted
   requests across restarts, and `verify_blackbox_file` checks its black box.
 - Ready-made armv7 wheels for 32-bit Raspberry Pi OS, next to the aarch64 ones.
 - The SPIFFE bridge (`vouch.identity.spiffe`, the `spiffe` extra, the Go
   `spiffe` package) ties an agent DID to its workload's SPIFFE ID.
 - OpenTelemetry spans (`vouch.telemetry.enable`, `enableTelemetry`). A span
-  leaves out arguments, keys and refused issuers unless they are named with
+  leaves out arguments, keys and refused issuers, unless they're named with
   `record_refused_issuers`.
 - `vouch history <did>` shows one agent's checked timeline from local records.
 
@@ -86,19 +100,19 @@ This version covers Vouch Protocol 4.2.
   with one robotics entry point (`roboticsCall`, `vouch_robotics_call`).
 - Long robot logs are checked in segments (`verify_log_stream`,
   `verifyLogStream`, `VerifyLogStream`), within the policy's `robotics` limits:
-  `robotics.maxInputBytes` and `robotics.maxItems`, 64 MiB and 1,000,000 items
-  by default, up to 1 GiB and 50,000,000.
-- Group checks among robots take signed credentials and trust nobody without a
+  `robotics.maxInputBytes` and `robotics.maxItems`. The defaults are 64 MiB and
+  1,000,000 items, up to 1 GiB and 50,000,000.
+- Group checks among robots take signed credentials, and trust nobody without a
   trusted issuer set.
 - A proof set can carry a third proof, `slhdsa128-jcs-2024` (SLH-DSA, FIPS 205),
   added with `vouch init --add-post-quantum-key --slh-dsa`.
   `credential.requireSuites` in the policy names the proofs a verifier requires.
   The composite proof stays refused, and the proof-set calls refuse anything
-  that is not a proof set.
-- A verifier given no key source accepts a did:key issuer only once it is named:
-  `trusted_roots=[did]` (TypeScript `trustedRoots`, Go `WithTrustedRoots`), its
-  key, or a policy that names it. `vouch verify` accepts your own saved
-  identities and takes `--trust` or `--key`.
+  that isn't a proof set.
+- A verifier given no key source accepts a did:key issuer only once it's named.
+  You name it with `trusted_roots=[did]` (TypeScript `trustedRoots`, Go
+  `WithTrustedRoots`), its key, or a policy that names it. `vouch verify` accepts
+  your own saved identities and takes `--trust` or `--key`.
 - Spend caps in every signing wrapper: `amount=` on the wrappers and
   `max_spend` on the grant.
 - `signAiSdkTools` for the Vercel AI SDK.
@@ -110,10 +124,12 @@ This version covers Vouch Protocol 4.2.
 
 ## v4.2
 
-- The specification is v1.7. The delegation rules have no fixed depth limit,
-  did:webvh is in Section 6.1.3, the MCP signer (24 tools) and the one Go
-  sidecar are described in Sections 10.4 to 10.6, and Section 10.7 covers the
-  policy file and guard rules.
+- The specification is v1.7.
+  - The delegation rules have no fixed depth limit.
+  - did:webvh is in Section 6.1.3.
+  - The MCP signer (24 tools) and the one Go sidecar are described in Sections
+    10.4 to 10.6.
+  - Section 10.7 covers the policy file and guard rules.
 - The knowledge file holds every reference file of the Claude skill, which is
   the master copy.
 - A credential travels in the `Vouch-Credential` header, and the guards read no
@@ -124,11 +140,12 @@ This version covers Vouch Protocol 4.2.
 ## v4.1
 
 - The Python SDK, the TypeScript SDK and the Go sidecar run the protocol's rules
-  on the same Rust core as every other SDK. Python uses an extension built into
-  the package (one ready-made wheel per platform; a source build or an editable
-  install needs Rust). TypeScript uses `@vouch-protocol-official/core-wasm`,
-  which installs with the SDK (in a browser or edge runtime, call
-  `initCore(bytes)` once). Go uses cgo.
+  on the same Rust core as every other SDK.
+  - Python uses an extension built into the package (one ready-made wheel per
+    platform; a source build or an editable install needs Rust).
+  - TypeScript uses `@vouch-protocol-official/core-wasm`, which installs with the
+    SDK (in a browser or edge runtime, call `initCore(bytes)` once).
+  - Go uses cgo.
 - New in TypeScript: `verifySessionVoucher`, `evaluateTrust` and `initCore`. The
   TypeScript guard checks session vouchers and authority state for the tiers
   that ask for them.

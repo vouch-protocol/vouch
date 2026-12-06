@@ -1,19 +1,33 @@
 # Accountable Autonomy Reference
 
-Identity and delegation prove who acted and under what authority. They do not,
-on their own, bound what an already-authorized agent may do, slow down an
-irreversible action, prove why the agent acted, or make the record public. The
-accountable-autonomy runtime adds five Python SDK modules that do, each an
-ordinary `eddsa-jcs-2022` Verifiable Credential so it verifies across the
-language SDKs.
+Identity and delegation prove who acted and under what authority. On their own,
+they don't:
+
+- limit what an agent that's already authorized may do
+- slow down an action that can't be undone
+- prove why the agent acted
+- make the record public
+
+The accountable-autonomy runtime adds five Python SDK modules that do. Each one
+produces an ordinary `eddsa-jcs-2022` Verifiable Credential, so it verifies
+across the language SDKs.
 
 ## Reasoned Action Proofs (`vouch.profiles.reasoning`)
 
-The agent states *why* before it acts, ties each reason to a real artifact by its
-hash, and escrows the justification before executing. An auditor can then prove
-the reasoning was neither fabricated (each anchor must resolve and hash-match) nor
-rewritten after the fact (the justification must recompute to the committed
-digest), and that it was committed before execution.
+Use this when you want an agent to say why before it acts, in a way an auditor
+can check later.
+
+1. The agent states its reason.
+2. It ties each reason to a real artifact (a message, a file, a record) by its
+   hash.
+3. It escrows the justification (hands a copy to a third party) before it acts.
+
+An auditor can then prove three things:
+
+- the reasoning wasn't made up: each anchor must resolve and its hash must match
+- it wasn't rewritten later: the justification must recompute to the committed
+  digest
+- it was committed before the action ran
 
 ```python
 from vouch import Signer, generate_identity
@@ -35,12 +49,20 @@ Structured reasons: `justification_digest_mismatch`, `evidence_unresolved`,
 
 ## Proof of Deliberation (`vouch.profiles.reasoning.deliberation`)
 
-A reversible action runs instantly. An irreversible one (wire funds, delete
-without backup, publish, actuate) must commit and broadcast a signed intent with
-a challenge window and a set of authorized objectors, wait out the window, and
-survive any veto before a verifier accepts the execute credential. The agent
-cannot shorten the window (the verifier checks the elapse) and cannot clear its
-own veto (the veto authority is a separate DID).
+Use this to make an agent pause before an action it can't take back.
+
+A reversible action runs at once. An irreversible one (wire funds, delete
+without backup, publish, actuate) has to go through these steps before a
+verifier accepts the execute credential:
+
+1. Commit and broadcast a signed intent, with a challenge window and a set of
+   people or services allowed to object.
+2. Wait out the window.
+3. Survive any veto.
+
+The agent can't shorten the window, because the verifier checks that the time
+has passed. And it can't clear its own veto, because the veto authority is a
+separate DID.
 
 ```python
 from vouch.profiles.reasoning.deliberation import (
@@ -59,13 +81,20 @@ Structured reasons: `challenge_window_not_elapsed`, `vetoed`, `intent_mismatch`,
 
 ## Executable Caveats (`vouch.profiles.reasoning.caveats`)
 
-Delegation narrows static fields (action, target, resource, time, rate). Caveats
-add live conditions ("only for shipped orders", "under the lifetime spend",
-"business hours") attached to a delegation link. Caveats accumulate down the
-chain, no descendant can drop an ancestor's caveat (the verifier requires the
-chain to root at the grantor), and every verifier must evaluate every accumulated
-caveat. A standard caveat library evaluates identically across languages; a
-custom module-hash caveat is the escape hatch.
+Use this when a grant needs live conditions, beyond fixed limits.
+
+Delegation narrows fixed fields: action, target, resource, time, rate. Caveats add
+conditions checked at the moment of the action, such as "only for shipped
+orders", "under the lifetime spend" or "business hours". They're attached to a
+delegation link.
+
+- Caveats add up down the chain.
+- No later link can drop an earlier link's caveat. The verifier requires the
+  chain to start at the grantor.
+- Every verifier must check every caveat collected along the chain.
+
+A standard caveat library gives the same answer in every language. A custom
+module-hash caveat is the escape hatch for anything else.
 
 ```python
 from vouch import Signer
@@ -84,20 +113,29 @@ reason = verify_capability([link1, link2], keys.get, context, root_issuer=ceo.ge
 # None (allowed); with "action": "charge" -> "outside_capability:action"
 ```
 
-Each link carries a validity window (`valid_seconds`, one hour by default), and a
-child link is kept inside its parent's window. `verify_capability` checks that each link
-was issued by the delegatee its parent names, that its attenuation stays within what its
-ancestors granted (a dimension a link leaves out is inherited, and one written as `null`
-is refused), and that it is current. It accepts a `revoked=` oracle (a set of ids or a
-callable) for link ids and DIDs.
+Each link carries a validity window (`valid_seconds`, one hour by default). A
+child link is kept inside its parent's window.
 
-It also checks the action itself. The context must name every `action`, `target`
-and `resource` the chain constrains (`context_missing:<dimension>` otherwise), and
-each one must sit inside the chain's effective attenuation. The chain needs a
-trusted starting point, `root_issuer=` or `trusted_roots=`, and its first link
-must be issued by it. A descendant's caveat is kept even when it reuses an ancestor's id or
-has no id, so every accumulated caveat is evaluated. A malformed link or caveat is
-refused with a reason, never an exception.
+`verify_capability` checks that each link:
+
+- was issued by the delegatee its parent names
+- stays within what earlier links granted (its attenuation). A dimension a link
+  leaves out is inherited. One written as `null` is refused.
+- is current
+
+It accepts a `revoked=` oracle (a set of ids or a callable) for link ids and
+DIDs.
+
+It also checks the action itself:
+
+- The context must name every `action`, `target` and `resource` the chain limits
+  (`context_missing:<dimension>` otherwise).
+- Each one must sit inside the chain's effective attenuation.
+- The chain needs a trusted starting point, `root_issuer=` or `trusted_roots=`,
+  and its first link must be issued by it.
+- A later link's caveat is kept even when it reuses an earlier caveat's id or has
+  no id, so every collected caveat is checked.
+- A malformed link or caveat is refused with a reason, never an exception.
 
 Structured reasons: `caveat_denied:<id>`, `outside_capability:<dimension>`,
 `context_missing:<dimension>`, `caveat_malformed`, `capability_malformed`, `unrooted_capability`, `broken_chain`,
@@ -105,10 +143,21 @@ Structured reasons: `caveat_denied:<id>`, `outside_capability:<dimension>`,
 
 ## Inference Provenance (`vouch.profiles.media.provenance`)
 
-Binds an output to a fingerprint of the model weights and a Merkle root over the
-context it was grounded in, plus the sampler settings. An auditor can re-fetch
-the sources to reproduce the context root (catching a fabricated or substituted
-context) and re-run the model on the same seed to byte-compare the output.
+Use this to record exactly how a model produced an output, so an auditor can
+reproduce it.
+
+It ties an output to three things:
+
+- a fingerprint of the model weights
+- a Merkle root (one hash that stands for a whole list) over the context the
+  answer was based on
+- the sampler settings
+
+An auditor can then:
+
+- re-fetch the sources and rebuild the context root. This catches made-up or
+  swapped context.
+- re-run the model on the same seed and compare the output byte for byte.
 
 ```python
 from vouch.profiles.media.provenance import (
@@ -127,12 +176,19 @@ Structured reasons: `context_root_mismatch`, `output_mismatch`, `weights_mismatc
 
 ## Action Transparency (`vouch.accountability.transparency`)
 
-Consequential actions are submitted to an append-only RFC 6962 Merkle log that
-signs its size and root as a Signed Tree Head. A verifier can demand an inclusion
-proof that an action is in the log; a monitor can demand a consistency proof that
-an older tree head is a strict prefix of a newer one, so the log cannot silently
-omit an action or rewrite history, and comparing tree heads across observers
-catches a split view.
+Use this to put important actions on a public record that can't be quietly
+edited.
+
+Actions go into an append-only RFC 6962 Merkle log. The log signs its size and
+root as a Signed Tree Head (a signed snapshot of the whole log).
+
+- A verifier can ask for an inclusion proof: proof that an action is in the log.
+- A monitor can ask for a consistency proof: proof that an older tree head is a
+  strict prefix of a newer one.
+
+So the log can't silently leave out an action or rewrite history. And comparing
+tree heads across observers catches a log that shows different people different
+versions.
 
 ```python
 from vouch.accountability.transparency import TransparencyLog, sign_tree_head, check_inclusion, check_consistency
@@ -151,28 +207,37 @@ Structured reasons: `inclusion_failed`, `consistency_failed`, `tree_shrank`,
 
 ## How they compose
 
-None of these verify an agent's mind. Together they make harm irrational and
-unhidable even for a misaligned agent: it must state a reason on the record
-(reasoning), wait out a window a human can veto (deliberation), stay inside an
-authority that cannot be broadened (caveats), against a decision that is
-reproducible (provenance), in front of a public append-only log (transparency).
+None of these read an agent's mind. Together they make harm pointless and
+impossible to hide, even for an agent that's gone wrong. It must:
+
+1. state a reason on the record (reasoning)
+2. wait out a window a human can veto (deliberation)
+3. stay inside an authority that can't be widened (caveats)
+4. against a decision that can be reproduced (provenance)
+5. in front of a public append-only log (transparency)
 
 ## Event-Triggered Intent Recheck (`vouch.profiles.reasoning` / `vouch.heartbeat.intent`)
 
-A heartbeat proves an agent is still running. It does not prove the agent still
-means to do what it is about to do. A session renews on a fixed interval, so
-there is a window between two heartbeats where nothing is re-checked, and someone
-who knows the interval could line up a sensitive action to land in that gap,
-riding on an intent that was locked in earlier. Event-triggered intent recheck
-(the secondary seal) closes this: when a sensitive action is about to run, the
-agent locks its current intent again at that moment and signs it, rather than
-leaning on the last heartbeat's assurance.
+Use this for sensitive actions, so the agent confirms its intent at the moment it
+acts.
 
-The agent's own `sealedAt` is only its word, so at the high and critical tiers
-(3 and 4 on the 0 to 4 scale) the seal must be witnessed: an escrow receipt,
-signed by an escrow the verifier trusts, that names the agent and the committed
-digest. The seal time is the receipt's verified `depositedAt`. A verifier
-checks, in order:
+**The problem.** A heartbeat proves an agent is still running. It doesn't prove
+the agent still means to do what it's about to do. A session renews on a fixed
+interval, so there's a gap between two heartbeats where nothing is re-checked.
+Someone who knows the interval could time a sensitive action to land in that gap,
+riding on an intent that was locked in earlier.
+
+**The fix.** Event-triggered intent recheck (the secondary seal) closes the gap.
+When a sensitive action is about to run, the agent locks its current intent again
+at that moment and signs it. It doesn't lean on the last heartbeat.
+
+**Why a witness is needed.** The agent's own `sealedAt` is only its word. So at
+the high and critical tiers (3 and 4 on the 0 to 4 scale), the seal must be
+witnessed. The witness is an escrow receipt, signed by an escrow the verifier
+trusts, that names the agent and the committed digest. The seal time is the
+receipt's verified `depositedAt`.
+
+A verifier checks, in order:
 
 1. There is an escrow receipt (`intent_seal_missing:tier=<n>` if not), it
    verifies with the escrow's key (`escrow_receipt_invalid`), and it names the
@@ -211,16 +276,24 @@ reason = verify_intent_freshness(cred, TIER_HIGH, last_pulse,
 # reason is None when fresh, else a stable reason such as "intent_seal_missing:tier=3"
 ```
 
-`now=` and `clock_skew_seconds=` (0 to 120) set the verifier's clock. This
-checks the escrow receipt; `vouch.profiles.reasoning.check_reasoned_action` checks the
-agent's own proof. Routine, low-consequence actions are unaffected. The
-recheck reuses `eddsa-jcs-2022` signing and composes with the Reasoned Action
-Proofs and the Heartbeat Protocol, adding no new cryptography. It is the
-adversarial mirror of authority freshness: authority freshness asks whether the
-grant is still current, the secondary seal asks whether the intent is still
+`now=` and `clock_skew_seconds=` (0 to 120) set the verifier's clock.
+
+This checks the escrow receipt. `vouch.profiles.reasoning.check_reasoned_action`
+checks the agent's own proof.
+
+Routine, low-consequence actions aren't affected. The recheck reuses
+`eddsa-jcs-2022` signing and works with the Reasoned Action Proofs and the
+Heartbeat Protocol. It adds no new cryptography.
+
+It's the mirror image of authority freshness. Authority freshness asks whether
+the grant is still current. The secondary seal asks whether the intent is still
 current.
 
-It ships in the Python SDK, the Go sidecar (`VerifyIntentFreshness`, which
-takes the escrow key, the verifier's time and the skew), and the core (Rust and
-WASM), with shared cross-language interop vectors. The MCP server's
-`check_intent_freshness` tool runs the same check.
+It ships in:
+
+- the Python SDK
+- the Go sidecar (`VerifyIntentFreshness`, which takes the escrow key, the
+  verifier's time and the skew)
+- the core (Rust and WASM), with shared cross-language interop vectors
+
+The MCP server's `check_intent_freshness` tool runs the same check.

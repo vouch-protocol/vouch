@@ -1,16 +1,30 @@
 # Revocation Reference
 
-Two complementary mechanisms, used together in most production
-deployments.
+Revocation is how you take back trust you handed out. Use it when a key is
+stolen, a device is lost, an agent is retired, or one credential should stop
+working.
+
+Think of a building pass. You can cancel one visitor's day pass, or you can
+cancel everything a lost master key ever opened.
+
+Vouch Protocol has two ways to do this, and most production setups use both:
+
+- **DID-level revocation** cancels a whole identity, and every credential it
+  ever issued.
+- **Credential-level revocation** (BitstringStatusList) cancels one credential
+  and leaves the rest alone.
 
 ## Start here: revocation offline (nothing hosted)
 
-Two ways to take back what you handed out, both shown here with in-memory
-did:key identities and nothing hosted.
+Here are both ways to take back what you handed out. Both use in-memory
+did:key identities, with nothing hosted.
 
-A lost device. The root enrolls each device, and a `DeviceRegistry` remembers
-the ones you revoke. `verify_delegated_chain` then refuses every chain issued
-by or delegated to a revoked device:
+**A lost device.** It works like this:
+
+1. The root (your main identity) enrolls each device.
+2. A `DeviceRegistry` remembers the devices you revoke.
+3. `verify_delegated_chain` then refuses every chain issued by, or delegated
+   to, a revoked device.
 
 ```python
 from vouch import Agent
@@ -43,10 +57,13 @@ result = phone_charges(42)
 print(result.ok, result.reason)   # False, and the reason names the revoked device
 ```
 
-One credential. The issuer gives the credential a slot in a status list, and
-to revoke it, sets that slot and signs the list again. `status_fetch=` hands
-the verifier the list; here a dict stands in for the web server that serves
-it:
+**One credential.** It works like this:
+
+1. The issuer gives the credential a slot in a status list (a published list
+   with one slot per credential).
+2. To revoke it, the issuer sets that slot and signs the list again.
+3. `status_fetch=` hands the verifier the list. Here a dict stands in for the
+   web server that serves it.
 
 ```python
 import vouch
@@ -83,8 +100,8 @@ print(outcome[0], outcome.reason)   # False revoked
 
 ## DID-level revocation: kill an entire identity
 
-When a private key is compromised or an agent is decommissioned, revoke
-the whole DID. Every credential issued under that DID becomes invalid.
+Revoke the whole DID when a private key is stolen or an agent is retired.
+Every credential issued under that DID stops being valid.
 
 ```python
 import redis.asyncio as redis
@@ -105,16 +122,21 @@ if await registry.is_revoked(agent_did):
     ...  # refuse the call
 ```
 
-`is_revoked` checks the registry's own store and, for a did:web DID, the list
-its domain publishes at `/.well-known/did-revocations.json` (fetched through
-the safe fetcher and cached for 300 seconds, `remote_cache_ttl=`). It fails
-closed: when the store or the published list cannot answer, it raises
-`vouch.status.registry.RevocationUnavailable`, and the caller refuses. A failure is
-never cached.
+`is_revoked` checks two places:
 
-A guard runs this check for you. Give the registry to the guard and it asks
-about the credential's issuer and every DID in its chain before it marks the
-credential used:
+- the registry's own store, and
+- for a did:web DID, the list its domain publishes at
+  `/.well-known/did-revocations.json`. This is fetched through the safe fetcher
+  and cached for 300 seconds (`remote_cache_ttl=`).
+
+It fails closed, which means "when in doubt, refuse". When the store or the
+published list can't answer, it raises
+`vouch.status.registry.RevocationUnavailable`, and the caller refuses. A failure
+is never cached.
+
+A guard (the check that sits in front of your service) runs this for you. Give
+the registry to the guard. It then asks about the credential's issuer, and every
+DID in its chain, before it marks the credential used:
 
 ```python
 from vouch import Guard
@@ -122,28 +144,33 @@ from vouch import Guard
 guard = Guard(policy, revocation_registry=registry)   # policy: a Policy from load_policy()
 ```
 
-A revoked DID refuses with `credential revoked`. A registry that cannot answer
-refuses with `revocation status unavailable`.
+- A revoked DID is refused with `credential revoked`.
+- A registry that can't answer is refused with `revocation status unavailable`.
 
-Backends: `MemoryRevocationStore`, `RedisRevocationStore`, plus an
-abstract `RevocationStoreInterface` for custom backends.
+Backends (where the list is stored): `MemoryRevocationStore`,
+`RedisRevocationStore`, plus an abstract `RevocationStoreInterface` for custom
+backends.
 
-The reference validator server (`vouch.servers.validator.server`) exposes
-`POST /revoke`, and accepts it only from an authorized caller. Configure
-`revoke_token` (sent as `Authorization: Bearer <token>`) or a
-`revoke_authorizer` callable. With neither set, revocation over HTTP is
-off and the endpoint answers 403. When you run the service with `vouch validator`,
-set `VOUCH_VALIDATOR_REVOKE_TOKEN` to turn it on.
+The reference validator server (`vouch.servers.validator.server`) offers
+`POST /revoke`, and accepts it only from an authorized caller:
+
+- Configure `revoke_token` (sent as `Authorization: Bearer <token>`) or a
+  `revoke_authorizer` callable.
+- With neither set, revocation over HTTP is off, and the endpoint answers 403.
+- When you run the service with `vouch validator`, set
+  `VOUCH_VALIDATOR_REVOKE_TOKEN` to turn it on.
 
 ## Credential-level revocation: BitstringStatusList
 
-When you need to retract one specific credential without invalidating
-the rest of the agent's history, use BitstringStatusList. Compressed
-bitstring at a stable URL, one bit per credential.
+Use BitstringStatusList when you need to take back one specific credential,
+and keep the rest of the agent's history valid.
+
+It's a compressed string of bits at a stable URL, with one bit per credential.
+A bit set to 1 means that credential is revoked.
 
 ### Issuer side
 
-Maintain a single `StatusList` per status purpose (revocation, or optionally suspension):
+Keep a single `StatusList` per status purpose (revocation, or optionally suspension):
 
 ```python
 from vouch import generate_identity, Signer, StatusList
@@ -189,14 +216,23 @@ published = signer.sign_status_list(status_list)
 # (typically PUT to your CDN / S3 / GitHub Pages)
 ```
 
-`sign_status_list` also takes `valid_seconds` (30 days by default),
-`valid_from`, `credential_id` (the list's URL by default) and
-`post_quantum=True` for a proof set. For a did:key issuer, a credential with a single classical proof then reads `status_unavailable`, so use `post_quantum=True` only when the issuer signs its credentials with both proofs. `vouch.verify` and
-`check_credential_status` accept the result.
+`sign_status_list` also takes:
+
+- `valid_seconds` (30 days by default),
+- `valid_from`,
+- `credential_id` (the list's URL by default), and
+- `post_quantum=True` for a proof set.
+
+Be careful with `post_quantum=True`. For a did:key issuer, a credential with a
+single classical proof then reads `status_unavailable`. So use
+`post_quantum=True` only when the issuer signs its credentials with both
+proofs.
+
+`vouch.verify` and `check_credential_status` accept the result.
 
 ### Verifier side
 
-Verifiers check `credentialStatus` by default. Nothing extra to call:
+Verifiers check `credentialStatus` by default. There's nothing extra to call:
 
 ```python
 import vouch
@@ -204,33 +240,49 @@ import vouch
 ok, passport = vouch.verify(signed_credential)
 ```
 
-For each status entry the verifier fetches the status list (https only, no
-redirects, a size cap and a deadline), checks the list's proof with an
-`assertionMethod` key of the credential's issuer, checks that the list's
-issuer is the credential's issuer and that the list is current, applies the
-strict BitstringStatusList profile, and then reads the bit. A set bit refuses
-the credential with `revoked` or `suspended`. Anything that cannot be fetched
-or checked refuses it with `status_unavailable`. Delegation grants that carry
-`credentialStatus` are checked the same way.
+For each status entry, the verifier:
 
-A guard makes this check for every credential it accepts, and its refusals read
+1. fetches the status list (https only, no redirects, a size cap and a
+   deadline),
+2. checks the list's proof with an `assertionMethod` key of the credential's
+   issuer,
+3. checks that the list's issuer is the credential's issuer, and that the list
+   is current,
+4. applies the strict BitstringStatusList profile, and
+5. reads the bit.
+
+The result:
+
+- A set bit refuses the credential with `revoked` or `suspended`.
+- Anything that can't be fetched or checked refuses it with
+  `status_unavailable`.
+- Delegation grants that carry `credentialStatus` are checked the same way.
+
+A guard makes this check for every credential it accepts. Its refusals read
 `credential revoked`, `credential suspended` and `revocation status unavailable`.
 
-`check_status=False` turns this off, which means a revoked credential still
-verifies. `status_fetch=` lets you supply your own `url -> list` fetcher.
+Settings:
 
-Fetched lists are cached by `StatusListFetcher` for 300 seconds
-(`cache_ttl_seconds`), and never past the list's own `validUntil`. To fetch a
-fresh copy, call `fetcher.get(url, force_refresh=True)`. A custom verifier
-built on the lower-level pieces calls `vouch.status.list.check_credential_status`,
-which runs the whole check; `verify_status` alone only reads the bit.
+- `check_status=False` turns this off. That means a revoked credential still
+  verifies.
+- `status_fetch=` lets you supply your own `url -> list` fetcher.
+
+Caching:
+
+- `StatusListFetcher` caches fetched lists for 300 seconds
+  (`cache_ttl_seconds`), and never past the list's own `validUntil`.
+- To fetch a fresh copy, call `fetcher.get(url, force_refresh=True)`.
+- A custom verifier built on the lower-level pieces calls
+  `vouch.status.list.check_credential_status`, which runs the whole check.
+  `verify_status` alone only reads the bit.
 
 ## Persistence (issuer)
 
-The bitstring AND the allocation cursor (`nextIndex`) need to survive
-issuer restarts. Cursor is NOT recoverable from the encoded bitstring
-alone; without it, an issuer restart would re-allocate already-used
-indices.
+The issuer must save two things so they survive a restart: the bitstring AND
+the allocation cursor (`nextIndex`, the next free slot).
+
+The cursor can NOT be worked out from the encoded bitstring alone. Without it,
+a restarted issuer would hand out slots that are already in use.
 
 ```python
 state = status_list.to_state_dict()
@@ -248,24 +300,28 @@ state = status_list.to_state_dict()
 status_list = StatusList.from_state_dict(state)
 ```
 
-`FilesystemStatusListStore` is a reference store with atomic temp-file +
-rename writes. Production deployments substitute Redis (`SET status:1
-<state-json>`), Postgres (single row, `UPDATE` under `SELECT FOR UPDATE`),
-or S3 (with ETag-based optimistic concurrency).
+`FilesystemStatusListStore` is a reference store. It writes safely by writing
+a temp file and then renaming it.
+
+In production, swap in one of these:
+
+- Redis (`SET status:1 <state-json>`),
+- Postgres (single row, `UPDATE` under `SELECT FOR UPDATE`), or
+- S3 (with ETag-based optimistic concurrency).
 
 ## Sizing
 
-BitstringStatusList §4.2 minimum bitstring length: 131,072 bits
-(16 KiB uncompressed; ~50 bytes compressed when empty). That holds
-131,072 credentials per status list.
+The minimum bitstring length in BitstringStatusList §4.2 is 131,072 bits
+(16 KiB uncompressed, ~50 bytes compressed when empty). So one status list
+holds 131,072 credentials.
 
-For larger issuers, allocate a new status list as you approach
-exhaustion. The `credentialStatus.statusListCredential` URL on each
-credential identifies which list it belongs to.
+Bigger issuers start a new status list as the current one fills up. The
+`credentialStatus.statusListCredential` URL on each credential says which list
+it belongs to.
 
-Practical sizing: at 5-minute credential validity, one list covers about
-a year of issuance at 0.4 credentials/minute, or one day at ~91/minute.
-Plan list rotation accordingly.
+In practice, at 5-minute credential validity, one list covers about a year of
+issuing at 0.4 credentials/minute, or one day at ~91/minute. Plan when to start
+new lists with that in mind.
 
 ## Cross-language
 
@@ -276,13 +332,18 @@ All three SDKs ship BitstringStatusList:
 - Go: `go-sidecar/signer/status_list.go`
 
 A cross-language test vector lives at
-`test-vectors/bitstring-status-list/vector.json`. Every SDK writes the
-encoded list through the Rust core, which compresses it exactly as zlib does
-at its highest level, so Python, TypeScript and Go produce byte-identical
-`encodedList` text. A verifier needs only the decompressed bitstring to
-match, so a list from any other conformant writer reads the same.
+`test-vectors/bitstring-status-list/vector.json`.
+
+Every SDK writes the encoded list through the Rust core. The core compresses it
+exactly as zlib does at its highest level. So Python, TypeScript and Go produce
+byte-identical `encodedList` text.
+
+A verifier only needs the decompressed bitstring to match. So a list from any
+other conformant writer reads the same.
 
 ## Composition: when to use which
+
+Pick the tool by what went wrong:
 
 | Scenario | Use | Reason |
 |---|---|---|
@@ -293,25 +354,29 @@ match, so a list from any other conformant writer reads the same.
 | Suspending an agent temporarily | BitstringStatusList suspension | Reinstate later by clearing the bit |
 | Regulatory hold on a specific credential | BitstringStatusList | Per-credential granularity |
 
-Most production deployments run both: DID registry for blanket kill
-switches, BitstringStatusList for surgical per-credential operations.
+Most production setups run both. The DID registry is the off switch for a
+whole identity. BitstringStatusList handles one credential at a time.
 
 ## The status list rules run on the core
 
-Reading a status list (which keys to ask for, the list's checks, the bit and
-the decoding) runs on the Rust core in every SDK: C ABI
-`vouch_status_list_rules`, WASM `statusListRules`. A fetched list is cached
-only after it passed those checks, so a bad list is never served from the
-cache. Writing a status list runs on the core too: Python, TypeScript and Go
-all produce the same `encodedList` text for the same list, byte for byte.
+Every SDK reads a status list on the shared Rust core. That covers which keys
+to ask for, the list's checks, the bit and the decoding. The entry points are
+C ABI `vouch_status_list_rules` and WASM `statusListRules`.
+
+A fetched list is cached only after it passed those checks. So a bad list is
+never served from the cache.
+
+Writing a status list runs on the core too. Python, TypeScript and Go all
+produce the same `encodedList` text for the same list, byte for byte.
 
 ## Cache TTL tuning
 
-The fetcher's default TTL is 300 seconds (5 minutes). This means a
-revocation event takes up to 5 minutes to reach a verifier that already has
-the list cached.
+The fetcher's default TTL (how long a cached copy is kept) is 300 seconds
+(5 minutes). So a revocation can take up to 5 minutes to reach a verifier that
+already has the list cached.
 
-For a tighter bound, shorten the TTL and hand the fetcher to the verifier:
+To make that window shorter, shorten the TTL and hand the fetcher to the
+verifier:
 
 ```python
 from vouch.net.fetch import StatusListFetcher
@@ -320,21 +385,25 @@ fetcher = StatusListFetcher(cache_ttl_seconds=60)
 ok, passport = vouch.verify(signed_credential, status_fetch=fetcher.get)
 ```
 
-For multi-instance verifier fleets, wrap the fetcher with a shared
-cache (Redis) so an invalidation in one verifier becomes visible to
-all of them immediately.
+If you run many verifier instances, wrap the fetcher with a shared cache
+(Redis). Then when one verifier drops a stale copy, all of them see it at
+once.
 
 ## Try revocation for real: the test registry
 
 Vouch Protocol runs a test revocation registry at
-https://revocation.vouch-protocol.com. It is a test registry: its lists cover
-only the test identities on that host and never any real credential. Point
-people there when they want to see revocation work end to end.
+https://revocation.vouch-protocol.com. Point people there when they want to see
+revocation work end to end.
+
+It's a test registry. Its lists cover only the test identities on that host,
+and never any real credential.
 
 Never trust that host, or any DID on it, by domain. Anyone can mint a
-credential its issuer signs, so no org or domain trust rule should cover
+credential its issuer signs. So no org or domain trust rule should cover
 vouch-protocol.com subdomains. Tell people to trust a key they have pinned,
 never a host name.
+
+What's on it:
 
 - Index: `/` for people, `/index.json` for programs.
 - Issuer: `did:web:revocation.vouch-protocol.com` (`/.well-known/did.json`).
@@ -343,15 +412,18 @@ never a host name.
 - Live status list `/status/live/<Monday>` (weeks start on Monday, UTC): holds
   the credentials minted that week. Signed again on every revocation and at
   least every 12 hours, valid 24 hours.
-- DID-level list `/.well-known/did-revocations.json`: the agent
-  `did:web:revocation.vouch-protocol.com:agents:revoked` is revoked,
-  `...:agents:scheduled` is revoked from 2030-01-01, and `...:agents:good` is
-  not listed. These three are the only agents on the host: their keys come
-  from the registry's own secret, and nobody can add one.
-- Samples (`/samples/<name>.json`, valid one year): `credential-good` verifies,
-  `credential-revoked` is refused with `revoked`, and `agent-good`,
-  `agent-revoked` and `agent-scheduled` all have good signatures, so the
-  DID-level check is what tells them apart.
+- DID-level list `/.well-known/did-revocations.json`:
+  - the agent `did:web:revocation.vouch-protocol.com:agents:revoked` is revoked,
+  - `...:agents:scheduled` is revoked from 2030-01-01, and
+  - `...:agents:good` is not listed.
+
+  These three are the only agents on the host. Their keys come from the
+  registry's own secret, and nobody can add one.
+- Samples (`/samples/<name>.json`, valid one year):
+  - `credential-good` verifies.
+  - `credential-revoked` is refused with `revoked`.
+  - `agent-good`, `agent-revoked` and `agent-scheduled` all have good
+    signatures, so the DID-level check is what tells them apart.
 
 From the command line:
 
@@ -360,51 +432,63 @@ curl -sO https://revocation.vouch-protocol.com/samples/credential-revoked.json
 vouch verify credential-revoked.json   # INVALID, reason: revoked
 ```
 
-Mint and revoke your own: `POST /api/credentials` returns a 72-hour
-credential, its `statusListIndex` on this week's live list, a `revokeToken`,
-and a `revoke` object with the URL and body to send back. Posting that body to
-`/api/credentials/revoke` sets the bit and signs the list again at once.
-Tokens are shown once and kept only as a hash. Each address may make 20
-mints and 60 revocations an hour, and a whole IPv6 /64 counts as one address.
-Across everyone, at most 500 credentials are minted an hour. Bodies are at
-most 4 KiB.
+To mint and revoke your own:
+
+1. `POST /api/credentials`. It returns a 72-hour credential, its
+   `statusListIndex` on this week's live list, a `revokeToken`, and a `revoke`
+   object with the URL and body to send back.
+2. Post that body to `/api/credentials/revoke`. It sets the bit and signs the
+   list again at once.
+
+Limits:
+
+- Tokens are shown once, and kept only as a hash.
+- Each address may make 20 mints and 60 revocations an hour. A whole IPv6 /64
+  counts as one address.
+- Across everyone, at most 500 credentials are minted an hour.
+- Bodies are at most 4 KiB.
 
 To verify again right after a revoke in Python, skip the 5-minute list cache:
 `status_fetch=lambda url: fetcher.get(url, force_refresh=True)`.
 
-The hands-on walk-through is `examples/04_enterprise/04_revocation_registry.py`
-(add `--offline` to run it against a stand-in on your own machine). The
-registry itself is `revocation-registry-worker/` in the repository.
+The hands-on walk-through is `examples/04_enterprise/04_revocation_registry.py`.
+Add `--offline` to run it against a stand-in on your own machine. The registry
+itself is `revocation-registry-worker/` in the repository.
 
 ## Common errors
 
 - **`revoked`** (or **`suspended`**): working as intended. The issuer set
-  the bit, and the verifier saw it. If unexpected, check the issuer's status
-  list state and force-refresh the fetcher.
-- **`status_unavailable`**: the status could not be established, so the
-  credential is refused. The list could not be fetched, is unsigned or signed
-  by someone other than the credential's issuer, is outside its validity
-  window, breaks the strict profile (for example a `statusPurpose` that does
-  not match the list's, or a `statusListIndex` that is not a plain number in
-  a string), or the entry is of a type the verifier cannot check.
-- **`revocation_unavailable`**: a DID revocation registry could not answer
-  (a guard given `revocation_registry=`, or the validator service). The call
-  is refused.
-- **Issuer re-allocates the same index after restart**: the issuer
-  didn't persist `nextIndex`. Restore from `to_state_dict` / `from_state_dict`
-  pattern or use `FilesystemStatusListStore`.
+  the bit, and the verifier saw it. If you didn't expect it, check the issuer's
+  status list state and force-refresh the fetcher.
+- **`status_unavailable`**: the status couldn't be established, so the
+  credential is refused. One of these happened:
+  - the list couldn't be fetched,
+  - it's unsigned, or signed by someone other than the credential's issuer,
+  - it's outside its validity window,
+  - it breaks the strict profile, for example a `statusPurpose` that doesn't
+    match the list's, or a `statusListIndex` that isn't a plain number in a
+    string, or
+  - the entry is of a type the verifier can't check.
+- **`revocation_unavailable`**: a DID revocation registry couldn't answer (a
+  guard given `revocation_registry=`, or the validator service). The call is
+  refused.
+- **Issuer re-allocates the same index after restart**: the issuer didn't save
+  `nextIndex`. Use the `to_state_dict` / `from_state_dict` pattern, or use
+  `FilesystemStatusListStore`.
 
 ## Bounded-staleness revocation for disconnected verifiers
 
-The mechanisms above assume the verifier can reach a current status list. A
-verifier at the disconnected edge (in space, underground, under water) cannot: it
-holds a snapshot synced at last contact, so a credential revoked after that sync
-still looks valid. Revocation there is a *freshness* problem, not a *signature*
-problem.
+Use this when a verifier can't reach the internet to get a current list.
 
-`vouch.status.list.evaluate_freshness` closes this by weighing the age of the
-snapshot against the consequence of the action, and failing closed when the view
-is too old.
+Everything above assumes the verifier can reach a current status list. A
+verifier at the disconnected edge (in space, underground, under water) can't.
+It holds a snapshot synced at last contact. So a credential revoked after that
+sync still looks valid. Out there, revocation is a *freshness* problem, not a
+*signature* problem.
+
+`vouch.status.list.evaluate_freshness` handles this. It weighs how old the
+snapshot is against how serious the action is, and refuses when the view is too
+old.
 
 ```python
 from vouch.status.list import evaluate_freshness, CONSEQUENCE_CRITICAL
@@ -414,14 +498,23 @@ if verdict.allow and not revoked_bit:
     ...  # authorize
 ```
 
-Consequence tiers carry default staleness budgets (overridable per deployment):
-`routine` = 30 days, `sensitive` = 24 hours, `critical` = 1 hour. The gate fails
-closed on every ambiguous state: an unknown tier is treated as `critical`; a
-snapshot past its own `validUntil` or with a malformed `validFrom` is treated as
-absent; an absent snapshot allows only `routine`. A *known* revocation (the bit is
-set) always denies, independent of freshness.
+Each consequence tier has a default staleness budget: how old the snapshot may
+be. Each deployment can override these.
 
-Full design, including a complementary presenter-side proof-of-freshness
-(a relay-issued `FreshnessToken` bound to a monotonic DTN epoch), is in
-`docs/dtn-bounded-staleness-revocation.md`. See also the `disconnected-edge`
-reference and `examples/disconnected_exchange_demo.py`.
+- `routine` = 30 days
+- `sensitive` = 24 hours
+- `critical` = 1 hour
+
+The gate refuses whenever things are unclear:
+
+- An unknown tier is treated as `critical`.
+- A snapshot past its own `validUntil`, or with a malformed `validFrom`, is
+  treated as absent.
+- An absent snapshot allows only `routine`.
+- A *known* revocation (the bit is set) always denies, however fresh the
+  snapshot is.
+
+The full design is in `docs/dtn-bounded-staleness-revocation.md`. It includes a
+matching proof-of-freshness on the presenter's side: a relay-issued
+`FreshnessToken` bound to a monotonic DTN epoch. See also the
+`disconnected-edge` reference and `examples/disconnected_exchange_demo.py`.
