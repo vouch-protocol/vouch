@@ -208,9 +208,10 @@ principal's side.</p>
 <p>The proof must use <code>proofPurpose: assertionMethod</code> with a key of the
 receipt issuer's DID and verify under <code>escrow_public_key</code>. The subject
 must name the <code>agent</code> and carry the <code>committedDigest</code> and a
-<code>depositedAt</code> in the strict protocol time grammar. A proof that carries
-an <code>@context</code> is refused: an escrow never writes one, and with one the
-same signed receipt would have a second form with different bytes.</p>
+<code>depositedAt</code> in the strict protocol time grammar. A proof <code>@context</code>
+must be an exact copy of the receipt's own (the form an escrow writes);
+any other proof <code>@context</code> is refused. A receipt signed before proofs
+carried it has none and is checked as before.</p>
 </div>
 
 

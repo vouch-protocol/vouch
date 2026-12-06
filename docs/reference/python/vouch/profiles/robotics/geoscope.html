@@ -142,16 +142,18 @@ valid attenuation and returns False.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">build_geoscoped_grant</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">holder_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">grant_id</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">region</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">physical_scope</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">parent_grant_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">build_geoscoped_grant</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">holder_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">grant_id</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">region</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">physical_scope</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">parent_grant_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">valid_from</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#build_geoscoped_grant"></a>
     
             <div class="docstring"><p>Build a signed EphemerisScopedGrantCredential granting <code>holder_did</code> authority
-valid only while its navigation state satisfies <code>region</code>, optionally bounded
-by a <code>physical_scope</code> (same shape as a lease scope). Set <code>parent_grant_id</code>
-when sub-granting.</p>
+valid only while its navigation state satisfies <code>region</code>, and only for
+<code>valid_seconds</code> from <code>valid_from</code> (default now). Authority tied to a place
+also ends in time, so <code>valid_seconds</code> is required. Optionally bounded by a
+<code>physical_scope</code> (same shape as a lease scope). Set <code>parent_grant_id</code> when
+sub-granting.</p>
 </div>
 
 
@@ -168,7 +170,8 @@ when sub-granting.</p>
     
             <div class="docstring"><p>Verify an EphemerisScopedGrantCredential offline: the issuer's proof, bound
 to the issuer (<code>public_key</code> is a <code>{did: key}</code> map, a resolver, or the bare
-key of a did:key issuer), any validity window at <code>now</code>, and
+key of a did:key issuer), its validity window at <code>now</code> (a grant with no
+<code>validUntil</code> is refused), and
 (when <code>parent_region</code> is supplied) that this grant's region attenuates the
 parent. Does NOT evaluate holder position; call <code><a href="#geoscope_permits">geoscope_permits</a></code> at each
 action. Returns (ok, credentialSubject). No network call.</p>

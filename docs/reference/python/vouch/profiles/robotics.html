@@ -959,6 +959,9 @@
                     <a class="function" href="#verify_ownership_transfer">verify_ownership_transfer</a>
             </li>
             <li>
+                    <a class="function" href="#build_custody_head">build_custody_head</a>
+            </li>
+            <li>
                     <a class="function" href="#verify_custody_chain">verify_custody_chain</a>
             </li>
             <li>
@@ -4097,16 +4100,18 @@ returned shift is negative when receding.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">build_geoscoped_grant</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">holder_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">grant_id</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">region</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">physical_scope</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">parent_grant_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">build_geoscoped_grant</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">holder_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">grant_id</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">region</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">physical_scope</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">parent_grant_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">valid_from</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#build_geoscoped_grant"></a>
     
             <div class="docstring"><p>Build a signed EphemerisScopedGrantCredential granting <code>holder_did</code> authority
-valid only while its navigation state satisfies <code>region</code>, optionally bounded
-by a <code>physical_scope</code> (same shape as a lease scope). Set <code>parent_grant_id</code>
-when sub-granting.</p>
+valid only while its navigation state satisfies <code>region</code>, and only for
+<code>valid_seconds</code> from <code>valid_from</code> (default now). Authority tied to a place
+also ends in time, so <code>valid_seconds</code> is required. Optionally bounded by a
+<code>physical_scope</code> (same shape as a lease scope). Set <code>parent_grant_id</code> when
+sub-granting.</p>
 </div>
 
 
@@ -4123,7 +4128,8 @@ when sub-granting.</p>
     
             <div class="docstring"><p>Verify an EphemerisScopedGrantCredential offline: the issuer's proof, bound
 to the issuer (<code>public_key</code> is a <code>{did: key}</code> map, a resolver, or the bare
-key of a did:key issuer), any validity window at <code>now</code>, and
+key of a did:key issuer), its validity window at <code>now</code> (a grant with no
+<code>validUntil</code> is refused), and
 (when <code>parent_region</code> is supplied) that this grant's region attenuates the
 parent. Does NOT evaluate holder position; call <code><a href="#geoscope_permits">geoscope_permits</a></code> at each
 action. Returns (ok, credentialSubject). No network call.</p>
@@ -6431,36 +6437,78 @@ names it.</li>
 
 
                 </section>
+                <section id="build_custody_head">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">build_custody_head</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">robot_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">robot_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">owner</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">head_transfer_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">challenge</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">attested_at</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#build_custody_head"></a>
+    
+            <div class="docstring"><p>Build a <code>RobotCustodyHead</code>: the robot signs who owns it now and which
+transfer it follows.</p>
+
+<p>The robot signs this when it accepts a transfer, and again whenever a
+verifier asks (pass the verifier's <code>challenge</code> so the answer can't be
+replayed). A former owner no longer holds the robot, so it can't get a
+fresh head that names itself after a sale.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>robot_signer:</strong>  The robot's own signer.</li>
+<li><strong>robot_did:</strong>  The robot's DID.</li>
+<li><strong>owner:</strong>  The <code>toOwner</code> of the newest transfer the robot accepted, or
+the origin owner before any transfer.</li>
+<li><strong>head_transfer_id:</strong>  The <code>id</code> of that newest transfer (None before any).</li>
+<li><strong>challenge:</strong>  A verifier's challenge to echo.</li>
+<li><strong>attested_at:</strong>  When the statement is made (defaults to now).</li>
+</ul>
+
+<h6 id="returns">Returns:</h6>
+
+<blockquote>
+  <p>The signed credential.</p>
+</blockquote>
+</div>
+
+
+                </section>
                 <section id="verify_custody_chain">
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify_custody_chain</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">transfers</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>,</span><span class="param">	<span class="n">public_keys</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">robot_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">origin_owner</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="nb">tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">typing</span><span class="o">.</span><span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span>:</span></span>
+        <span class="name">verify_custody_chain</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">transfers</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>,</span><span class="param">	<span class="n">public_keys</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">robot_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">origin_owner</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">custody_head</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">challenge</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">max_age_seconds</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">history_only</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="nb">tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">typing</span><span class="o">.</span><span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#verify_custody_chain"></a>
     
-            <div class="docstring"><p>Verify an ordered list of transfer credentials forms a valid chain of custody.</p>
+            <div class="docstring"><p>Verify a chain of custody and who owns the robot now.</p>
 
-<p>Every link must be for <code>robot_did</code>, verify under the owner who signed it
-(keys from <code>public_keys</code>, a map keyed by owner DID), name the previous
-link's <code>id</code> as its <code>prevTransferId</code>, and be dated no earlier than the
-previous link. Each toOwner must be the next link's fromOwner, and the
-first fromOwner must be <code>origin_owner</code>.</p>
+<p>The links: every transfer must be for <code>robot_did</code>, verify under the
+owner who signed it (keys from <code>public_keys</code>, a map keyed by DID), name
+the previous transfer's <code>id</code> as its <code>prevTransferId</code>, and be dated no
+earlier than the previous one. Each toOwner must be the next transfer's
+fromOwner, and the first fromOwner must be <code>origin_owner</code> (required:
+anyone can sign a first transfer of any robot from themselves).</p>
 
-<p><code>origin_owner</code> is required: a chain with no known starting owner proves
-nothing, since anyone can sign a first transfer of any robot from
-themselves to themselves. Without it the result is (False, None).</p>
+<p>The end: a chain cut short still links, so the robot's own
+<code>custody_head</code> (see <code><a href="#build_custody_head">build_custody_head()</a></code>) must confirm it. The head
+must verify under the robot's key (from <code>public_keys</code>, or a did:key
+robot's own), name the last transfer and its toOwner, be no older than
+<code>max_age_seconds</code> (one day by default) and, when <code>challenge</code> is given,
+carry it.</p>
 
-<p>Each link's issuer is pinned (<code>origin_owner</code>, then each toOwner), so a
-did:key owner verifies under its own key even when <code>public_keys</code> has no
-entry for it.</p>
+<p><code>history_only=True</code> checks the links alone, for an audit of past sales.
+The result then names no current owner.</p>
 
 <h6 id="returns">Returns:</h6>
 
 <blockquote>
-  <p>(ok, current_owner).</p>
+  <p>(ok, current_owner). With <code>history_only</code>, (ok, None).</p>
 </blockquote>
 </div>
 
@@ -7680,7 +7728,7 @@ log against the robot's signed head first; this only compares the two.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">build_wear_attestation</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">robot_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">wear_level</span><span class="p">:</span> <span class="nb">float</span>,</span><span class="param">	<span class="n">metrics</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">prev_proof</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">attested_at</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">valid_from</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">build_wear_attestation</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">robot_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">wear_level</span><span class="p">:</span> <span class="nb">float</span>,</span><span class="param">	<span class="n">metrics</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">prev_proof</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">attested_at</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">valid_from</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">challenge</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -7689,7 +7737,9 @@ log against the robot's signed head first; this only compares the two.</p>
             <div class="docstring"><p>Build a signed RobotWearAttestation: the robot attests its own degradation as a
 normalized <code>wear_level</code> in [0, 1], optionally with detailed <code>metrics</code>. When
 <code>prev_proof</code> is the proof value of the previous attestation, the new attestation
-links to it, forming a tamper-evident wear history. Signed by the robot.</p>
+links to it, forming a tamper-evident wear history. Signed by the robot.
+<code>challenge</code> echoes a verifier's challenge, so a reading made for one buyer
+can't be shown to another later.</p>
 </div>
 
 
@@ -7724,19 +7774,26 @@ resolver, or the bare key of a did:key robot), the validity window at
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify_wear_chain</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">attestations</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">robot_did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="nb">tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">typing</span><span class="o">.</span><span class="n">Optional</span><span class="p">[</span><span class="n">typing</span><span class="o">.</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">typing</span><span class="o">.</span><span class="n">Any</span><span class="p">]]]</span>:</span></span>
+        <span class="name">verify_wear_chain</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">attestations</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>,</span><span class="param">	<span class="n">public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">robot_did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">max_age_seconds</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">from_proof</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">challenge</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="nb">tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">typing</span><span class="o">.</span><span class="n">Optional</span><span class="p">[</span><span class="n">typing</span><span class="o">.</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">typing</span><span class="o">.</span><span class="n">Any</span><span class="p">]]]</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#verify_wear_chain"></a>
     
-            <div class="docstring"><p>Verify an ordered wear history.</p>
+            <div class="docstring"><p>Verify an ordered wear history, whole at both ends.</p>
 
 <p>Each attestation must verify under the same robot, each one after the
 first must link to the previous by its proof value, and they must be in
 time order. Each earlier attestation must still have been valid when the
 next was made, and the last at <code>now</code>. <code>robot_did</code> pins the robot
 (with <code>public_key</code> None, a did:key robot verifies only when named).</p>
+
+<p>The history can't be cut short. The first reading must start it (no
+<code>prevProof</code>), or link to <code>from_proof</code> when you already hold the
+earlier part. The newest reading must be no older than
+<code>max_age_seconds</code> (one day by default) and, when <code>challenge</code> is given,
+carry it. Ask the robot for a fresh reading, with your challenge, before
+you rely on its wear level.</p>
 
 <h6 id="returns">Returns:</h6>
 
@@ -9092,6 +9149,9 @@ When <code>entries</code> are given, the ledger must link correctly, end at the
 summary's <code>logHead</code> with exactly <code>totalEvents</code> entries, and reproduce
 the summary's counts. When given, the record must be about <code>robot_did</code>
 and the issuer must be in <code>trusted_issuers</code>.</p>
+
+<p>A summary is its issuer's own count. Without <code>entries</code> to recount it, the
+record is accepted only when <code>trusted_issuers</code> names its issuer.</p>
 
 <h6 id="returns">Returns:</h6>
 

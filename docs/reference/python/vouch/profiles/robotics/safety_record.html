@@ -338,6 +338,9 @@ summary's <code>logHead</code> with exactly <code>totalEvents</code> entries, an
 the summary's counts. When given, the record must be about <code>robot_did</code>
 and the issuer must be in <code>trusted_issuers</code>.</p>
 
+<p>A summary is its issuer's own count. Without <code>entries</code> to recount it, the
+record is accepted only when <code>trusted_issuers</code> names its issuer.</p>
+
 <h6 id="returns">Returns:</h6>
 
 <blockquote>

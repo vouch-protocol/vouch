@@ -516,7 +516,7 @@ method in the DID Document for hybrid verification.</p>
     <a class="headerlink" href="#Signer.mldsa44_verification_method_id"></a>
     
             <div class="docstring"><p>Return the verification method ID of this signer's ML-DSA-44 key,
-the #key-2 slot alongside the Ed25519 #key-1 entry.</p>
+the #key-2 slot of the same DID as the Ed25519 key.</p>
 </div>
 
 
@@ -584,7 +584,7 @@ base64url).</p>
     <a class="headerlink" href="#Signer.slhdsa128_verification_method_id"></a>
     
             <div class="docstring"><p>Return the verification method ID of this signer's SLH-DSA key,
-the #key-3 slot alongside the Ed25519 #key-1 entry.</p>
+the #key-3 slot of the same DID as the Ed25519 key.</p>
 </div>
 
 
@@ -733,7 +733,11 @@ per Specification §4.3.</p>
     </div>
     <a class="headerlink" href="#Signer.verification_method_id"></a>
     
-            <div class="docstring"><p>Return the canonical verification method ID for this signer.</p>
+            <div class="docstring"><p>Return the verification method ID this signer's Ed25519 proofs name.</p>
+
+<p>A did:key names its key the way the did:key method does, with the key
+value as the fragment (<code>did:key:&lt;mb&gt;#&lt;mb&gt;</code>); any other DID names
+<code>&lt;did&gt;#key-1</code>.</p>
 </div>
 
 

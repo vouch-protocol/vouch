@@ -47,7 +47,16 @@
                     <a class="function" href="#content_digest">content_digest</a>
             </li>
             <li>
+                    <a class="function" href="#proof_context_matches">proof_context_matches</a>
+            </li>
+            <li>
                     <a class="function" href="#proof_configuration">proof_configuration</a>
+            </li>
+            <li>
+                    <a class="function" href="#signer_verification_method">signer_verification_method</a>
+            </li>
+            <li>
+                    <a class="function" href="#proof_names_issuer">proof_names_issuer</a>
             </li>
             <li>
                     <a class="function" href="#decode_proof_value">decode_proof_value</a>
@@ -200,6 +209,23 @@ were logged still uses the bytes themselves.</p>
 
 
                 </section>
+                <section id="proof_context_matches">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">proof_context_matches</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">document</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>, </span><span class="param"><span class="n">unsigned_proof</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#proof_context_matches"></a>
+    
+            <div class="docstring"><p>True when the proof carries no <code>@context</code>, or when the document's
+<code>@context</code> starts with every value of the proof's, in the same order
+(the eddsa-jcs-2022 rule).</p>
+</div>
+
+
+                </section>
                 <section id="proof_configuration">
                     <div class="attr function">
             
@@ -210,16 +236,54 @@ were logged still uses the bytes themselves.</p>
     </div>
     <a class="headerlink" href="#proof_configuration"></a>
     
-            <div class="docstring"><p>Build the proof configuration: the unsigned proof carrying the document's
-<code>@context</code>, per the Data Integrity proof configuration algorithm.</p>
+            <div class="docstring"><p>Build the proof configuration, per the Data Integrity proof
+configuration algorithm: the unsigned proof with its own <code>@context</code> when
+it carries one, otherwise the document's.</p>
 
 <h6 id="raises">Raises:</h6>
 
 <ul>
-<li><strong>ValueError:</strong>  the proof carries an <code>@context</code> of its own that is not the
-document's. It would not be covered by the signature (the document's
-context is what gets signed), so it is refused rather than ignored.</li>
+<li><strong>ValueError:</strong>  the proof carries an <code>@context</code> the document's <code>@context</code>
+does not start with (every value, in the same order).</li>
 </ul>
+</div>
+
+
+                </section>
+                <section id="signer_verification_method">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">signer_verification_method</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">did</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#signer_verification_method"></a>
+    
+            <div class="docstring"><p>The verificationMethod an Ed25519 proof by <code>did</code> names.</p>
+
+<p>A did:key names its key the way the did:key method does, with the key
+value as the fragment (<code>did:key:&lt;mb&gt;#&lt;mb&gt;</code>). Any other DID names the
+<code>#key-1</code> entry of its DID document.</p>
+</div>
+
+
+                </section>
+                <section id="proof_names_issuer">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">proof_names_issuer</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">proof</span><span class="p">:</span> <span class="n">Any</span>, </span><span class="param"><span class="n">issuer</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#proof_names_issuer"></a>
+    
+            <div class="docstring"><p>True when <code>proof</code>'s verificationMethod names a key of <code>issuer</code>.</p>
+
+<p>An Ed25519 proof by a did:key issuer names exactly <code>&lt;did&gt;#&lt;mb&gt;</code> (the
+key value) or <code>&lt;did&gt;#key-1</code>. Any other DID, and every post-quantum
+proof, needs the part before <code>#</code> to be the issuer.</p>
 </div>
 
 
