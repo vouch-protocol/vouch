@@ -54,3 +54,14 @@ def test_example_runs(name, tmp_path):
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.stdout.strip(), "the example printed nothing"
+
+
+def test_help_guides_name_real_examples():
+    """Every {{demo-snippet:<slug>}} in the Help guides has an example behind it."""
+    import re
+
+    help_data = (ROOT / "website" / "src" / "app" / "help" / "help-data.ts").read_text()
+    slugs = re.findall(r"^\{\{demo-snippet:([a-z0-9-]+)\}\}$", help_data, flags=re.M)
+    assert slugs, "no demo snippets found in the Help guides"
+    known = {Path(name).stem for name in SCRIPTS}
+    assert set(slugs) <= known, sorted(set(slugs) - known)
