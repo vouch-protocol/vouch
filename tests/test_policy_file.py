@@ -670,7 +670,7 @@ def test_intent_seal_null_means_no_requirement():
         base(freshness={"tiers": {"critical": {"intentSealMaxAge": None}}}), env={}
     )
     assert p.freshness.tier("critical").intent_seal_max_age is None
-    assert p.freshness.tier("sensitive").intent_seal_max_age == 300
+    assert p.freshness.tier("sensitive").intent_seal_max_age is None
 
 
 # ---------------------------------------------------------------------------

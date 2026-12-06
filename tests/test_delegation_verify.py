@@ -216,6 +216,27 @@ def test_swapped_parent_proof_binding_is_rejected(parties, chain):
     )
 
 
+# Section 9.2 makes parentProofValue REQUIRED on every link; the shared core
+# still accepts a link without it. Strict, so it fails once the core refuses
+# it: then remove the mark and the knownFailure in tests/claims/claims.json.
+@pytest.mark.xfail(
+    strict=True, reason="the shared core does not yet require parentProofValue on a link"
+)
+def test_a_link_without_parent_proof_value_is_rejected(parties, chain):
+    b = parties["b"]
+    links = copy.deepcopy(chain["leaf"]["credentialSubject"]["delegationChain"])
+    for link in links:
+        del link["parentProofValue"]
+    forged = b.sign(
+        intent={"action": "read", "target": "calendar", "resource": CAL},
+        delegation_chain=links,
+    )
+    assert verify_delegation_chain(forged, trusted_roots=[parties["root"].did]) is not None
+    assert (
+        Verifier.verify(forged, public_key=_key(b), trusted_roots=[parties["root"].did])[0] is False
+    )
+
+
 def test_legacy_link_without_parent_credential_is_rejected(parties, chain):
     b = parties["b"]
     links = copy.deepcopy(chain["leaf"]["credentialSubject"]["delegationChain"])

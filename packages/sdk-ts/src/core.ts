@@ -205,11 +205,15 @@ function wellFormed(text: string): boolean {
 /**
  * A value as JSON text for the core, refused (TypeError or RangeError) when
  * it has no JSON form the other languages can read: a number that is not
- * finite, text that is not valid Unicode, a bigint, a function, a symbol, or
- * nothing at all.
+ * finite, text that is not valid Unicode, a bigint, a function, a symbol,
+ * undefined in a list, or nothing at all. JSON.stringify would write an
+ * undefined list item as null, so the core would see another value than the
+ * one given; it is refused, as the JCS writer refuses it. An undefined member
+ * of an object is left out, as JCS leaves it out.
  */
 export function toJsonText(value: unknown): string {
-  const text = JSON.stringify(value, (_key, v: unknown) => {
+  const text = JSON.stringify(value, function (this: unknown, _key: string, v: unknown) {
+    if (v === undefined && Array.isArray(this)) throw new TypeError('undefined in a list has no JSON form');
     if (typeof v === 'number' && !Number.isFinite(v)) throw new RangeError('a number is not finite');
     if (typeof v === 'string' && !wellFormed(v)) throw new RangeError('the text is not valid Unicode');
     if (typeof v === 'bigint' || typeof v === 'function' || typeof v === 'symbol') {

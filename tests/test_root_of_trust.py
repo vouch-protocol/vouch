@@ -401,3 +401,17 @@ def test_register_recognized_issuer(chain):
     did = register_recognized_issuer(reg, chain["recognition"])
     assert did == chain["issuer"].did
     assert chain["issuer"].did in reg.trusted
+
+
+# Section 15 says an Agent Identity Credential's subject MUST NOT be its
+# issuer; the shared core does not check it yet. Strict, so it fails once the
+# core refuses it: then remove the mark and the knownFailure in
+# tests/claims/claims.json.
+@pytest.mark.xfail(
+    strict=True, reason="the shared core does not yet refuse an identity its issuer gave itself"
+)
+def test_an_identity_the_issuer_gave_itself_is_rejected(chain):
+    issuer = chain["issuer"]
+    identity = build_agent_identity(issuer, subject_did=issuer.did, attributes={"owner": "Acme"})
+    result = verify_identity_chain(identity, chain["recognition"], trusted_root=chain["root"].did)
+    assert not result.ok

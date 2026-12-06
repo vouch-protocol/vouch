@@ -31,9 +31,13 @@ executable:
   here, the binary must match ``SHA256SUMS`` from the same release, and a
   warning says the pin is not there.
 
-A binary that fails the check is deleted and never run. A cached binary of a
-pinned version is hashed again before every run; one that does not match the
-pin is deleted. Set
+A binary that fails the check is deleted and never run. Every redirect is
+checked, and an https download is never followed to plain http. A cached
+binary is hashed again before every run, against the pin, or, for a version
+with no pin, against the ``SHA256SUMS`` hash recorded next to it when it was
+downloaded; one that does not match is deleted. ``~/.vouch``, ``~/.vouch/bin``
+and the cached binary must be this user's own: a symbolic link, or anything
+other users can change, is never used. Set
 ``VOUCH_SIDECAR_NO_DOWNLOAD=1`` to turn the download off; the command then says
 how to get a binary and exits with status 127.
 
@@ -52,6 +56,7 @@ import os
 import platform
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -90,9 +95,14 @@ _MAX_BINARY_BYTES = 256 * 1024 * 1024
 _MAX_CHECKSUMS_BYTES = 64 * 1024
 _TIMEOUT_SECONDS = 60
 _MAX_REDIRECTS = 5
-_VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
-_SUM_LINE_RE = re.compile(r"^([0-9a-fA-F]{64}) [ *](\S+)$")
-_DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
+# Each pattern must match the whole text (fullmatch): "$" would also let a
+# trailing newline through.
+_VERSION_RE = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
+_SUM_LINE_RE = re.compile(r"([0-9a-fA-F]{64}) [ *](\S+)")
+_DIGEST_RE = re.compile(r"[0-9a-f]{64}")
+#: Next to a cached binary of a version with no pin: the SHA-256 it was
+#: checked against when it was downloaded.
+_DIGEST_SUFFIX = ".sha256"
 
 INSTALL_HELP = (
     "vouch sidecar runs the Go sidecar binary (vouch-sidecar), and none was found.\n"
@@ -217,13 +227,73 @@ def _version(env: Mapping[str, str]) -> str:
     version = env.get(VERSION_ENV) or SIDECAR_VERSION
     if version.startswith("v"):
         version = version[1:]
-    if not _VERSION_RE.match(version):
+    if not _VERSION_RE.fullmatch(version):
         raise DownloadRefused(f"{VERSION_ENV} is {version!r}, which is not a version like 1.2.3")
     return version
 
 
 def _cached_path(env: Mapping[str, str], version: str, os_name: str) -> str:
     return os.path.join(cache_dir(env), f"{BINARY_NAME}-{version}{_exe_suffix(os_name)}")
+
+
+def _unsafe(path: str, want_dir: bool) -> Optional[str]:
+    """Why ``path`` may not hold or be a binary this command runs, or None.
+
+    It must be a real directory (or regular file), not a symbolic link, and
+    no user other than its owner (this user or root) may change it."""
+    from vouch.policy._file import _others_can_write
+
+    try:
+        st = os.lstat(path)
+    except OSError as e:
+        return f"{path} cannot be read: {e}"
+    if stat.S_ISLNK(st.st_mode):
+        return f"{path} is a symbolic link"
+    if want_dir and not stat.S_ISDIR(st.st_mode):
+        return f"{path} is not a directory"
+    if not want_dir and not stat.S_ISREG(st.st_mode):
+        return f"{path} is not a regular file"
+    if _others_can_write(st):
+        return f"{path} can be changed by other users"
+    return None
+
+
+def _unsafe_cache(env: Mapping[str, str]) -> Optional[str]:
+    """Why the download cache (``~/.vouch`` and ``~/.vouch/bin``) may not be
+    used, or None."""
+    folder = cache_dir(env)
+    for path in (os.path.dirname(folder), folder):
+        problem = _unsafe(path, want_dir=True)
+        if problem is not None:
+            return problem
+    return None
+
+
+def _prepare_cache(env: Mapping[str, str]) -> str:
+    """Create the download cache, private to this user, and check it.
+
+    Raises:
+      DownloadRefused: it is a symbolic link, or other users can change it.
+    """
+    folder = cache_dir(env)
+    top = os.path.dirname(folder)
+    try:
+        os.makedirs(os.path.dirname(top), exist_ok=True)
+    except OSError as e:
+        raise DownloadRefused(f"{os.path.dirname(top)} could not be created: {e}") from e
+    for path in (top, folder):
+        try:
+            os.mkdir(path, 0o700)
+        except FileExistsError:
+            pass
+        except OSError as e:
+            raise DownloadRefused(f"{path} could not be created: {e}") from e
+    problem = _unsafe_cache(env)
+    if problem is not None:
+        raise DownloadRefused(
+            f"refused to download into {folder}: {problem}. Nothing was installed."
+        )
+    return folder
 
 
 def _loopback(host: str) -> bool:
@@ -253,13 +323,22 @@ def _releases_url(env: Mapping[str, str]) -> str:
     return base
 
 
+def _allowed_redirect(previous: str, newurl: str) -> bool:
+    """A redirect the download may follow: to a URL it may use, and never
+    from https to plain http (not even to this machine)."""
+    if not _allowed(newurl):
+        return False
+    was_https = urllib.parse.urlsplit(previous).scheme == "https"
+    return not was_https or urllib.parse.urlsplit(newurl).scheme == "https"
+
+
 class _CheckedRedirects(urllib.request.HTTPRedirectHandler):
     """Follows a redirect only to a URL the download may use, checked at every hop."""
 
     max_redirections = _MAX_REDIRECTS
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
-        if not _allowed(newurl):
+        if not _allowed_redirect(req.full_url, newurl):
             raise DownloadRefused(f"{req.full_url} redirected to {newurl}, which is not https")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
@@ -269,12 +348,13 @@ _OPENER = urllib.request.build_opener(_CheckedRedirects)
 
 def _fetch(url: str, limit: int, sink: Callable[[bytes], None]) -> None:
     """Fetch url into sink, refusing more than limit bytes and a redirect to
-    anything but https (at every hop)."""
+    anything but https (at every hop; an https URL is never followed to plain
+    http)."""
     if not _allowed(url):
         raise DownloadRefused(f"{url} is not https")
     try:
         with _OPENER.open(url, timeout=_TIMEOUT_SECONDS) as response:
-            if not _allowed(response.geturl()):
+            if not _allowed_redirect(url, response.geturl()):
                 raise DownloadRefused(
                     f"{url} redirected to {response.geturl()}, which is not https"
                 )
@@ -303,7 +383,7 @@ def parse_checksums(text: str) -> Dict[str, str]:
     for number, line in enumerate(text.splitlines(), 1):
         if not line.strip():
             continue
-        match = _SUM_LINE_RE.match(line)
+        match = _SUM_LINE_RE.fullmatch(line)
         if not match:
             raise DownloadRefused(f"{CHECKSUMS_NAME} line {number} is not '<sha256>  <file>'")
         digest, name = match.group(1).lower(), match.group(2)
@@ -333,12 +413,12 @@ def load_pinned_hashes(path: Optional[str] = None) -> Dict[str, Dict[str, str]]:
         raise DownloadRefused(f"the pinned sidecar hashes ({path}) are not a JSON object")
     pins: Dict[str, Dict[str, str]] = {}
     for version, assets in data.items():
-        if not _VERSION_RE.match(version) or not isinstance(assets, dict):
+        if not _VERSION_RE.fullmatch(version) or not isinstance(assets, dict):
             raise DownloadRefused(
                 f"the pinned sidecar hashes ({path}) have a bad entry {version!r}"
             )
         for name, digest in assets.items():
-            if not isinstance(digest, str) or not _DIGEST_RE.match(digest):
+            if not isinstance(digest, str) or not _DIGEST_RE.fullmatch(digest):
                 raise DownloadRefused(
                     f"the pinned sidecar hashes ({path}) have a bad hash for {version} {name}"
                 )
@@ -414,9 +494,9 @@ def download_binary(
         expected, source = pinned, f"the pinned hash and {CHECKSUMS_NAME}"
 
     print(f"vouch sidecar: downloading {asset} (sidecar-v{version})", file=sys.stderr)
-    folder = cache_dir(env)
-    os.makedirs(folder, mode=0o700, exist_ok=True)
+    folder = _prepare_cache(env)
     final = _cached_path(env, version, os_name)
+    record = final + _DIGEST_SUFFIX
     fd, partial = tempfile.mkstemp(prefix=f".{asset}.", suffix=".part", dir=folder)
     installed = False
     try:
@@ -434,7 +514,11 @@ def download_binary(
                 f"refused {asset} of sidecar-v{version}: its SHA-256 is {got}, "
                 f"but {source} says {expected}. Nothing was installed."
             )
-        os.chmod(partial, 0o755)
+        os.chmod(partial, 0o700)
+        if pinned_assets is None:
+            # A version with no pin keeps the hash it was checked against,
+            # so the cached binary is checked again before every run.
+            _write_record(folder, record, expected)
         os.replace(partial, final)
         installed = True
     finally:
@@ -445,6 +529,34 @@ def download_binary(
                 pass
     print(f"vouch sidecar: SHA-256 matches {source}, installed {final}", file=sys.stderr)
     return final
+
+
+def _write_record(folder: str, record: str, digest: str) -> None:
+    fd, partial = tempfile.mkstemp(prefix=".digest.", suffix=".part", dir=folder)
+    try:
+        with os.fdopen(fd, "w", encoding="ascii") as out:
+            out.write(digest + "\n")
+        os.replace(partial, record)
+    except BaseException:
+        try:
+            os.unlink(partial)
+        except FileNotFoundError:
+            pass
+        raise
+
+
+def _read_record(record: str) -> Optional[str]:
+    """The SHA-256 recorded for a cached binary, or None when there is no
+    usable record."""
+    if _unsafe(record, want_dir=False) is not None:
+        return None
+    try:
+        with open(record, "r", encoding="ascii") as f:
+            text = f.read(200)
+    except (OSError, UnicodeDecodeError):
+        return None
+    digest = text[:-1] if text.endswith("\n") else text
+    return digest if _DIGEST_RE.fullmatch(digest) else None
 
 
 def _file_sha256(path: str) -> str:
@@ -460,11 +572,13 @@ def _checked_cache(
 ) -> Optional[str]:
     """The cached binary for this version, when it may be run.
 
-    A cached binary of a pinned version is hashed again and must match the
-    pin; one that does not is deleted. A cached binary of this package's own
-    version with no pin is never run. A cached binary of another version with
-    no pin was checked against ``SHA256SUMS`` when it was downloaded and is
-    used as it is.
+    The cache folders and the binary must be this user's own: no symbolic
+    link, and nothing other users can change. A cached binary of a pinned
+    version is hashed again and must match the pin; one that does not is
+    deleted. A cached binary of this package's own version with no pin is
+    never run. A cached binary of another version with no pin is hashed again
+    and must match the ``SHA256SUMS`` hash recorded when it was downloaded;
+    one with no record is never run.
     """
     try:
         version = _version(env)
@@ -472,6 +586,12 @@ def _checked_cache(
     except DownloadRefused:
         return None
     cached = _cached_path(env, version, tag.split("-", 1)[0])
+    if not os.path.lexists(cached):
+        return None
+    problem = _unsafe_cache(env) or _unsafe(cached, want_dir=False)
+    if problem is not None:
+        print(f"vouch sidecar: not running the cached binary: {problem}", file=sys.stderr)
+        return None
     if not _executable(cached):
         return None
     try:
@@ -479,23 +599,27 @@ def _checked_cache(
     except DownloadRefused:
         return None
     if pinned_assets is None:
-        return None if version == SIDECAR_VERSION else cached
-    pinned = pinned_assets.get(asset_name(tag))
+        if version == SIDECAR_VERSION:
+            return None
+        pinned = _read_record(cached + _DIGEST_SUFFIX)
+    else:
+        pinned = pinned_assets.get(asset_name(tag))
     try:
         ok = pinned is not None and hmac.compare_digest(_file_sha256(cached), pinned)
     except OSError:
         return None
     if ok:
         return cached
+    against = "pinned in this package" if pinned_assets is not None else "it was checked against"
     print(
-        f"vouch sidecar: the cached {cached} does not match the hash pinned in this "
-        "package; deleted it",
+        f"vouch sidecar: the cached {cached} does not match the hash {against}; deleted it",
         file=sys.stderr,
     )
-    try:
-        os.unlink(cached)
-    except FileNotFoundError:
-        pass
+    for path in (cached, cached + _DIGEST_SUFFIX):
+        try:
+            os.unlink(path)
+        except FileNotFoundError:
+            pass
     return None
 
 

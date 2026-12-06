@@ -5,9 +5,12 @@
  */
 
 import * as crypto from 'crypto';
+import * as fs from 'fs';
+import * as path from 'path';
 
 import {
   Guard,
+  MemoryReplayStore,
   Signer,
   StatusList,
   buildStatusListCredential,
@@ -105,6 +108,56 @@ describe('a status list with no validFrom', () => {
       expect(cred.credentialStatus).toBeDefined();
       const d = await g.check(JSON.stringify(cred), { action: 'read', resource: 'db/x' } as never);
       expect(d.allowed, String(drop)).toBe(!drop);
+    }
+  });
+});
+
+describe('the intent seal on a tier that asks for one', () => {
+  // Made by the Python suite (tests/test_guard_engine.py::_sealed_call).
+  const fx = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'intent-seal.json'), 'utf8'));
+  const call = { action: 'read_events', resource: 'calendar/work', tier: 'critical' };
+  const check = (name: string, seal: string | null, opts: Record<string, unknown> = {}) => {
+    const tiers = { critical: seal === null ? {} : { intentSealMaxAge: seal } };
+    const pol = policyFromObject(
+      {
+        version: 1,
+        target: 'calendar',
+        trust: { issuers: [fx.agent] },
+        checks: { revocation: false },
+        freshness: { tiers },
+        rules: [{ did: '*', allow: [{ action: '*', target: '*', resource: '**' }] }],
+      },
+      { env: {} },
+    );
+    const g = new Guard(pol, { log: false, now: () => new Date(fx.now), replayStore: new MemoryReplayStore(), ...opts });
+    return g.check(JSON.stringify(fx.credentials[name]), call as never);
+  };
+
+  it('asks nothing when the tier sets no seal age', async () => {
+    expect((await check('unsealed', null)).allowed).toBe(true);
+  });
+
+  it.each([
+    ['unsealed', { escrowKey: 'KEY' }, 'intent_seal_missing'],
+    ['fresh', {}, 'escrow_receipt_invalid'],
+    ['stale', { escrowKey: 'KEY' }, 'intent_seal_expired'],
+    ['fresh', { escrowKey: 'KEY', lastPulse: () => '2026-12-01T11:59:55Z' }, 'intent_seal_stale'],
+  ])('refuses %s (%#)', async (name, opts, note) => {
+    const options = { ...opts } as Record<string, unknown>;
+    if (options.escrowKey === 'KEY') options.escrowKey = fx.escrowKey;
+    const d = await check(name as string, '60s', options);
+    expect([d.allowed, d.reason]).toEqual([false, 'intent not fresh']);
+    expect(d.note?.startsWith(note as string)).toBe(true);
+  });
+
+  it('accepts a fresh seal the escrow witnessed', async () => {
+    expect((await check('fresh', '60s', { escrowKey: fx.escrowKey })).allowed).toBe(true);
+  });
+
+  it('no tier asks for a seal unless the policy says so', () => {
+    const pol = policyFromObject({ version: 1, trust: { allowAnyIssuer: true } }, { env: {} });
+    for (const name of ['routine', 'sensitive', 'critical']) {
+      expect(pol.freshness.tiers.get(name)?.intentSealMaxAge).toBeUndefined();
     }
   });
 });

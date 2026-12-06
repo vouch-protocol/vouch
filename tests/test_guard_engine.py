@@ -595,6 +595,187 @@ def test_fetch_hosts_refuse_a_did_web_elsewhere_before_fetching(monkeypatch):
     assert decision.reason == "credential did not verify"
 
 
+def _did_web_document(did, signer):
+    from vouch.did import web as did_web
+
+    return did_web.DIDDocument.from_json(
+        {
+            "@context": ["https://www.w3.org/ns/did/v1", "https://w3id.org/security/multikey/v1"],
+            "id": did,
+            "verificationMethod": [
+                {
+                    "id": did + "#key-1",
+                    "type": "Multikey",
+                    "controller": did,
+                    "publicKeyMultibase": signer.get_public_key_multikey(),
+                }
+            ],
+            "assertionMethod": [did + "#key-1"],
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    "domain", ["attacker.acme.com", "acme.com%3A8443", "deep.attacker.acme.com"]
+)
+def test_fetch_hosts_names_hosts_exactly_not_their_parent_domain(monkeypatch, domain):
+    from vouch.did import web as did_web
+
+    def no_fetch(*a, **k):
+        raise AssertionError("fetched a host outside fetchHosts")
+
+    monkeypatch.setattr(did_web, "resolve_did_web_sync", no_fetch)
+    g = guard({"allowAnyIssuer": True}, network={"fetchHosts": ["acme.com"]})
+    _, signer = identity(domain)
+    decision = g.check(signed(signer), call())
+    assert (decision.reason, decision.note) == (
+        "credential did not verify",
+        "host not in fetchHosts",
+    )
+
+
+def test_fetch_hosts_accepts_a_listed_subdomain_and_a_listed_port(monkeypatch):
+    from vouch.did import web as did_web
+
+    signers = {}
+    monkeypatch.setattr(
+        did_web,
+        "resolve_did_web_sync",
+        lambda did, *a, **k: _did_web_document(did, signers[did]),
+    )
+    for domain, listed in (
+        ("auth.acme.com", "auth.acme.com"),
+        ("acme.com%3A8443", "acme.com:8443"),
+    ):
+        did, signer = identity(domain)
+        signers[did] = signer
+        g = guard({"allowAnyIssuer": True}, network={"fetchHosts": [listed]})
+        assert g.check(signed(signer), call()).allowed, domain
+
+
+def test_a_status_list_on_an_unlisted_port_is_not_fetched():
+    asked = []
+
+    def fetch(url):
+        asked.append(url)
+        return {}
+
+    g = guard(
+        {"allowAnyIssuer": True},
+        status_fetch=fetch,
+        network={"fetchHosts": ["status.acme.com"]},
+    )
+    fetcher = g._status_fetcher("routine")
+    for url in ("https://status.acme.com:8443/list", "https://x.status.acme.com/list"):
+        with pytest.raises(ValueError, match="fetchHosts"):
+            fetcher(url)
+    assert asked == []
+
+
+def _sealed_call(signer, executed, deposited_at, escrow):
+    """A call credential carrying its justification block and, with
+    ``deposited_at``, the escrow's receipt for it."""
+    from vouch.profiles.reasoning import (
+        build_justification,
+        justification_digest,
+        sign_reasoned_action,
+    )
+    from vouch.crypto import data_integrity
+
+    intent = {"action": "read_events", "target": TARGET, "resource": "calendar/work"}
+    justification = build_justification(
+        intent, [{"type": "note", "text": "the user asked"}], commitment_level=4
+    )
+    receipt = None
+    if deposited_at is not None:
+        receipt = escrow.deposit(
+            agent_did=signer.get_did(),
+            committed_digest=justification_digest(justification),
+            deposited_at=deposited_at,
+        )
+    reasoned = sign_reasoned_action(
+        signer,
+        intent=intent,
+        justification=justification,
+        escrow_receipt=receipt,
+        valid_from=executed,
+        sealed_at=deposited_at,
+    )
+    credential = signer.sign(intent, valid_from=executed, valid_seconds=300)
+    body = {k: v for k, v in credential.items() if k != "proof"}
+    body["credentialSubject"]["justification"] = reasoned["credentialSubject"]["justification"]
+    body["proof"] = data_integrity.build_proof(
+        body, signer._raw_priv, signer.verification_method_id()
+    )
+    return body
+
+
+def test_a_tier_with_an_intent_seal_age_needs_a_fresh_escrowed_seal():
+    from datetime import datetime, timedelta, timezone
+
+    from vouch.profiles.reasoning import LocalEscrow
+
+    did, signer = identity()
+    _, escrow_signer = identity()
+    escrow = LocalEscrow(escrow_signer)
+    escrow_key = escrow_signer.get_public_key_multikey()
+    executed = datetime.now(timezone.utc).replace(microsecond=0)
+
+    def checked(cred, seal="60s", **options):
+        tiers = {"critical": {} if seal is None else {"intentSealMaxAge": seal}}
+        g = Guard(
+            policy(
+                {"issuers": [did]},
+                [allow_all()],
+                checks={"revocation": False},
+                freshness={"tiers": tiers},
+            ),
+            replay_store=MemoryNonceTracker(),
+            clock=lambda: executed + timedelta(seconds=1),
+            **options,
+        )
+        return g.check(cred, call(tier="critical"))
+
+    fresh = executed - timedelta(seconds=10)
+    stale = executed - timedelta(seconds=120)
+    # No seal age on the tier: nothing is asked.
+    assert checked(_sealed_call(signer, executed, None, escrow), seal=None).allowed
+    cases = [
+        (
+            _sealed_call(signer, executed, None, escrow),
+            {"escrow_key": escrow_key},
+            "intent_seal_missing",
+        ),
+        (_sealed_call(signer, executed, fresh, escrow), {}, "escrow_receipt_invalid"),
+        (
+            _sealed_call(signer, executed, stale, escrow),
+            {"escrow_key": escrow_key},
+            "intent_seal_expired",
+        ),
+        (
+            _sealed_call(signer, executed, fresh, escrow),
+            {
+                "escrow_key": escrow_key,
+                "last_pulse": lambda issuer: (executed - timedelta(seconds=5)).strftime(
+                    "%Y-%m-%dT%H:%M:%SZ"
+                ),
+            },
+            "intent_seal_stale",
+        ),
+    ]
+    for cred, options, note in cases:
+        d = checked(cred, **options)
+        assert (d.allowed, d.reason) == (False, "intent not fresh"), (note, d)
+        assert d.note.startswith(note), (note, d.note)
+    assert checked(_sealed_call(signer, executed, fresh, escrow), escrow_key=escrow_key).allowed
+
+
+def test_no_tier_asks_for_an_intent_seal_unless_the_policy_says_so():
+    p = policy({"allowAnyIssuer": True}, [allow_all()])
+    for name in ("routine", "sensitive", "critical"):
+        assert p.freshness.tier(name).intent_seal_max_age is None
+
+
 def test_an_internal_failure_is_a_fixed_refusal_with_only_the_type_logged(monkeypatch, caplog):
     did, signer = identity()
     g = guard({"issuers": [did]})

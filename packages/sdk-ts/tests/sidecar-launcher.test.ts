@@ -13,6 +13,7 @@ import { spawn, spawnSync } from 'child_process';
 import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as http from 'http';
+import * as https from 'https';
 import type { AddressInfo } from 'net';
 import * as os from 'os';
 import * as path from 'path';
@@ -138,6 +139,28 @@ function cache(home: string): string {
   return path.join(home, '.vouch', 'bin');
 }
 
+/** Record a fake cached binary's SHA-256, as a download of a version with no pin does. */
+function record(file: string): string {
+  fs.writeFileSync(`${file}.sha256`, `${digest(fs.readFileSync(file))}\n`, { mode: 0o600 });
+  return file;
+}
+
+/** A self-signed certificate for 127.0.0.1, made with the openssl command, or undefined without it. */
+function selfSigned(): { key: string; cert: string } | undefined {
+  const dir = tmp('vsl-tls-');
+  const made = spawnSync(
+    'openssl',
+    [
+      'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes',
+      '-keyout', path.join(dir, 'key.pem'), '-out', path.join(dir, 'cert.pem'), '-days', '1',
+      '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1',
+    ],
+    { stdio: 'ignore' }
+  );
+  if (made.status !== 0) return undefined;
+  return { key: fs.readFileSync(path.join(dir, 'key.pem'), 'utf8'), cert: fs.readFileSync(path.join(dir, 'cert.pem'), 'utf8') };
+}
+
 function nothingInstalled(home: string): boolean {
   return !fs.existsSync(cache(home)) || fs.readdirSync(cache(home)).length === 0;
 }
@@ -172,7 +195,7 @@ describe.skipIf(process.platform === 'win32')('vouch-sidecar-ts launcher', () =>
 
   it('keeps one cached binary per version', () => {
     const home = tmp('vsl-ver-');
-    fakeBinary(cache(home), 'exit 0', 'vouch-sidecar-0.0.1');
+    record(fakeBinary(cache(home), 'exit 0', 'vouch-sidecar-0.0.1'));
     expect(() => findSidecarBinary({ PATH: '', HOME: home })).toThrow(BinaryNotFoundError);
     expect(findSidecarBinary({ PATH: '', HOME: home, [VERSION_ENV]: '0.0.1' })).toMatch(/vouch-sidecar-0\.0\.1$/);
   });
@@ -321,6 +344,42 @@ describe.skipIf(process.platform === 'win32')('vouch-sidecar-ts launcher', () =>
     expect(nothingInstalled(other)).toBe(true);
   });
 
+  it('never follows an https URL to plain http, not even on this machine', async (ctx) => {
+    const tls = selfSigned();
+    if (tls === undefined) ctx.skip();
+    const local = await releaseServer(release());
+    const tag = `/sidecar-v${SIDECAR_VERSION}`;
+    const server = https.createServer(tls!, (req, res) => {
+      res.writeHead(302, { Location: `${local.base}${req.url}` }).end();
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const saved = https.globalAgent.options.ca;
+    https.globalAgent.options.ca = tls!.cert;
+    try {
+      const port = (server.address() as AddressInfo).port;
+      for (const base of [`https://127.0.0.1:${port}`, `HTTPS://127.0.0.1:${port}`]) {
+        const home = tmp('vsl-downgrade-');
+        await expect(downloadSidecarBinary(downloadEnv(home, base), linux())).rejects.toThrow(
+          `redirected to ${local.base}${tag}/SHA256SUMS, which is not https`
+        );
+        expect(nothingInstalled(home)).toBe(true);
+      }
+      expect(local.asked).toEqual([]);
+    } finally {
+      https.globalAgent.options.ca = saved;
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it('refuses a redirect to a location that is not a URL', async () => {
+    const home = tmp('vsl-badloc-');
+    const tag = `/sidecar-v${SIDECAR_VERSION}`;
+    const server = await releaseServer({ [`${tag}/SHA256SUMS`]: { redirect: 'http://[::1' } });
+    await expect(downloadSidecarBinary(downloadEnv(home, server.base), linux())).rejects.toThrow(DownloadRefusedError);
+    expect(nothingInstalled(home)).toBe(true);
+  });
+
   it.each(['../../etc', '1.2', 'latest', '1.2.3/../x'])('refuses the version %s before any request', async (v) => {
     const home = tmp('vsl-badver-');
     const server = await releaseServer(release());
@@ -426,6 +485,65 @@ describe.skipIf(process.platform === 'win32')('vouch-sidecar-ts launcher', () =>
     expect(await findOrDownloadSidecarBinary(downloadEnv(home, again.base), linux())).toBe(file);
     expect(again.asked).toHaveLength(2);
     expect(fs.readFileSync(file)).toEqual(FAKE_BINARY);
+  });
+
+  it('never runs a cached binary that is a symbolic link', () => {
+    const home = tmp('vsl-link-');
+    const payload = fakeBinary(path.join(home, 'elsewhere'), 'exit 0', 'payload');
+    fs.mkdirSync(cache(home), { recursive: true });
+    const link = path.join(cache(home), 'vouch-sidecar-0.8.0');
+    fs.symlinkSync(payload, link);
+    record(link);
+    const lines: string[] = [];
+    expect(() =>
+      findSidecarBinary({ PATH: '', HOME: home, [VERSION_ENV]: '0.8.0' }, { ...linux(NO_PINS), log: (l) => lines.push(l) })
+    ).toThrow(BinaryNotFoundError);
+    expect(lines.join('\n')).toContain('is a symbolic link');
+  });
+
+  it('runs a cached binary of an unpinned version only while it matches its recorded hash', () => {
+    const home = tmp('vsl-record-');
+    const env = { PATH: '', HOME: home, [VERSION_ENV]: '0.8.0' };
+    const file = fakeBinary(cache(home), 'exit 0', 'vouch-sidecar-0.8.0');
+    expect(() => findSidecarBinary(env, linux(NO_PINS))).toThrow(BinaryNotFoundError);
+    record(fakeBinary(cache(home), 'exit 0', 'vouch-sidecar-0.8.0'));
+    expect(findSidecarBinary(env, linux(NO_PINS))).toBe(file);
+    fs.appendFileSync(file, '# changed after download\n');
+    expect(() => findSidecarBinary(env, linux(NO_PINS))).toThrow(BinaryNotFoundError);
+    expect(fs.existsSync(file)).toBe(false);
+  });
+
+  it.each(['top', 'bin', 'binary'])('never uses a cache other users can change (%s)', (which) => {
+    const home = tmp('vsl-perm-');
+    const file = record(fakeBinary(cache(home), 'exit 0', 'vouch-sidecar-0.8.0'));
+    const target = { top: path.dirname(cache(home)), bin: cache(home), binary: file }[which]!;
+    fs.chmodSync(target, fs.statSync(target).mode | 0o002);
+    const lines: string[] = [];
+    expect(() =>
+      findSidecarBinary({ PATH: '', HOME: home, [VERSION_ENV]: '0.8.0' }, { ...linux(NO_PINS), log: (l) => lines.push(l) })
+    ).toThrow(BinaryNotFoundError);
+    expect(lines.join('\n')).toContain('can be changed by other users');
+  });
+
+  it('refuses to download into a cache that is a symbolic link', async () => {
+    const home = tmp('vsl-linkdir-');
+    const shared = path.join(home, 'shared');
+    fs.mkdirSync(shared);
+    fs.mkdirSync(path.join(home, '.vouch'));
+    fs.symlinkSync(shared, cache(home));
+    const server = await releaseServer(release());
+    await expect(downloadSidecarBinary(downloadEnv(home, server.base), linux())).rejects.toThrow(/is a symbolic link/);
+    expect(fs.readdirSync(shared)).toEqual([]);
+  });
+
+  it('records the hash of an unpinned download and installs it for its owner only', async () => {
+    const home = tmp('vsl-recorded-');
+    const server = await releaseServer(release({ version: '9.9.8' }));
+    const env = downloadEnv(home, server.base, { [VERSION_ENV]: '9.9.8' });
+    const file = await downloadSidecarBinary(env, linux(NO_PINS));
+    expect(fs.readFileSync(`${file}.sha256`, 'utf8')).toBe(`${digest(FAKE_BINARY)}\n`);
+    expect(fs.statSync(file).mode & 0o777).toBe(0o700);
+    expect(findSidecarBinary(env, linux(NO_PINS))).toBe(file);
   });
 
   it('holds a cached override binary to a pin added later', async () => {

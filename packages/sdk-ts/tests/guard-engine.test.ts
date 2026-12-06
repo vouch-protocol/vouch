@@ -78,7 +78,8 @@ describe('building a guard', () => {
   test('the vocabulary is the Python one', () => {
     expect(REASONS).toContain('credential does not match request');
     expect(REASONS).toContain('no live session');
-    expect(REASONS.length).toBe(22);
+    expect(REASONS).toContain('intent not fresh');
+    expect(REASONS.length).toBe(23);
   });
 });
 
@@ -172,6 +173,34 @@ describe('the decision', () => {
       resource: 'reports/q3',
     });
     expect(d.detail).toBe('validity window is longer than this server accepts');
+  });
+});
+
+describe('network.fetchHosts', () => {
+  const call = { action: 'read', resource: 'reports/q3' };
+  const fenced = (hosts: string[]) =>
+    guard({ allowAnyIssuer: true }, { network: { fetchHosts: hosts, didResolution: false } });
+
+  test.each(['attacker.acme.com', 'acme.com%3A8443', 'deep.attacker.acme.com'])(
+    'names hosts exactly, so %s is outside ["acme.com"]',
+    async (domain) => {
+      const agent = await Agent.create(domain, { persist: false });
+      const d = await fenced(['acme.com']).check(await agent.sign(intent()), call);
+      expect(d.allowed).toBe(false);
+      expect(d.note).toBe('host not in fetchHosts');
+    },
+  );
+
+  test('a listed subdomain and a listed port are inside', async () => {
+    for (const [domain, listed] of [
+      ['auth.acme.com', 'auth.acme.com'],
+      ['acme.com%3A8443', 'acme.com:8443'],
+    ]) {
+      const agent = await Agent.create(domain, { persist: false });
+      const d = await fenced([listed]).check(await agent.sign(intent()), call);
+      // Offline here, so it does not verify; it is not stopped by fetchHosts.
+      expect(d.note).not.toBe('host not in fetchHosts');
+    }
   });
 });
 
