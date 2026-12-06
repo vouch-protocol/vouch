@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+Agents often reach each other over whichever network path happens to work, and each path usually brings its own security story. Here the trust lives in the message instead. The sender builds one sealed envelope holding the signed credential, the liability attestations (who is answerable) and the origin trail, plus a fingerprint of all of it. A dispatcher tries a list of transports in order and hands each one the exact same bytes. If a path cannot reach the peer, it moves on, but if the message looks tampered with, it stops at once and never shops the message around. So the receiver checks the message the same way whichever path delivered it, and nobody in the middle can drop the accountability parts.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for moving a trust-bearing message between autonomous agents over more

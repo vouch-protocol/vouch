@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+Some rules belong to one specific function or file, and stating them in chat means explaining where they apply and hoping the AI assistant remembers. In this method the developer writes the rule as a tagged comment right next to the code it governs. The AI assistant is deliberately not asked to obey it and treats it like any other comment. A small separate program watches the project folder, reads each saved file's code structure, finds the tagged comments, works out which function, class or file each rule covers, and writes the rule to the policy ledger from PAD-048. Editing or deleting the comment updates or removes the rule on the next save. The rule lives with the code it protects and is enforced by plain programs the AI cannot sway.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for declaring operational policy rules directly inside source code, by embedding a structured rule tag (for example `// <r> Block public egress for this function </r>`) within a comment on the targeted line, function, class, or file. The rule is **intentionally not enforced by the Large Language Model (LLM) that may be reading or editing the file**. Instead, an entirely separate file-system watcher process, running in a distinct trust domain, detects the file save event, parses the source either via Abstract Syntax Tree (AST) extraction or by regular-expression scan, lifts the rule body into the structured policy artifact (`.vouchpolicy` or the per-rule ledger of PAD-048), and propagates the rule to deterministic enforcement layers (PAD-050, PAD-052).

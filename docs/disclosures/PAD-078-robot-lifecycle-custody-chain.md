@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+A robot can be sold, repurposed and finally scrapped over ten years or more, and today nobody can prove who owns it now, which keys it has used, or that it was retired. This method uses three signed credentials tied to the robot's hardware-rooted identity. Each ownership transfer is signed by the current owner and links to the previous transfer, so a verifier can walk the chain from the maker to today's owner. Each key change is signed by the old key and names the new one, so trust in an old key carries forward to the current one. A signed decommission record, optionally limited to a trusted authority, tells every verifier to stop trusting the robot. One verifier can then answer ownership, current key and retirement together.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for making a robot's whole life cryptographically accountable through three

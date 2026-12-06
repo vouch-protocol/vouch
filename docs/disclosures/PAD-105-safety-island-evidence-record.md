@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+A safety certification says a robot's design is safe, but it does not record what one particular robot actually did in service. With this method, the robot writes every event from its safety system, such as safety monitors, the isolated safety computer, emergency stops and operator actions, into an encrypted log where each entry is linked to the one before. The robot then signs a seal over the log's latest link and its entry count, tied to its own identity and to the certified safety setup it ran on, such as the compute module and the safety software version. A verifier can confirm the log was not changed, cut short or added to, and came from that robot on that setup. It can do all this without the key to read the entries. So a certifier, insurer or investigator can trust the record without seeing what is inside it.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method by which a robot turns the event stream produced by its functional-safety

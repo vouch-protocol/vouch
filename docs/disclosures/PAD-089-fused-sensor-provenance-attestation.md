@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+Signing each camera or lidar frame shows what each sensor saw, but a robot acts on the fused picture built from many frames, and nothing ties that picture back to its inputs. With this method, the robot signs a fused-perception attestation. It holds a fingerprint of the fused output, the ordered list of input frame fingerprints, one combined fingerprint over those inputs, and the name of the fusion method used. A verifier recomputes the combined fingerprint, and checks the output fingerprint too if it has the raw output. Adding, dropping or reordering a single input frame breaks the check. So the world model a robot acted on can be traced to the exact frames and the method that made it.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for making a robot's fused world model accountable to the sensor frames

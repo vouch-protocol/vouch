@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+An autonomous robot often hands control to a remote human operator for a hard case and then takes it back. When something goes wrong, the first question is who or what was driving, and today the answer is an unsigned log. With this method, each time control changes hands, the party taking control signs a handoff credential. It names the robot, who released control, who took it, and the mode: autonomous, teleoperated, or shared. A verifier links the handoffs into one chain that mixes AI policies and human operators, and can say who was in control at any given moment. So an incident points to whoever, or whatever, was driving at that time.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for making the transfer of control of a robot between an autonomous policy

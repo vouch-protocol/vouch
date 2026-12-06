@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+A node can claim any position it likes, and a single observer's measurement can be fooled by a well-placed spoofer. Satellite navigation may also be jammed, faked or missing. With this method, several independent nodes each measure their distance to the target and sign that measurement together with their own attested position, a shared nonce and an epoch. A combiner checks that all the measured distances agree with one single position and then issues a signed proof-of-location credential. Anyone can later recheck the signatures and the position fit offline, with no live positioning service. Faking a location means getting enough observers to collude at once, because one bad observer is outvoted.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method by which several independent verifiers, each measuring its own range to a

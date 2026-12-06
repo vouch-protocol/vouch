@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+When rivals each want to know something about the other, nobody wants to share first, because the first to share gives the others an edge. With this method, a signed round description fixes the participants, what will be measured, the comparison to run, and a closing point given as a position in a shared append-only log. Each participant puts a hidden commitment to its value into the log before that point. Once the log passes it, the round closes for everyone at the same moment, and only then do participants reveal, with each reveal checked against its earlier commitment. Anyone named who did not commit gets a dated, signed record of that, and committing without revealing is recorded as a separate state. Participants can also commit to differences from a shared reference, or publish a proof instead of a value, so the round can show who stands where without anyone revealing actual numbers.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 Two parties each need to know something about the other and neither will go first, because

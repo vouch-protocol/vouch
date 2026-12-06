@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+When a swarm of robots does something physical together, responsibility tends to spread across the whole group. With this method, the coordinator signs an attestation naming the swarm, the action, and the robots that took part. A verifier can check each named participant against a swarm membership (PAD-099) signed by the same coordinator for the same swarm. Any participant without a valid membership is listed by name. Because the same coordinator signs both the memberships and the action, one accountable authority stands behind the group and what it did. So a collective action ties back to specific, admitted robots.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for attributing a physical action taken by a swarm of robots to the specific

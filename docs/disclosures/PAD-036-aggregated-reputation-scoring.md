@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+When a business meets an unknown AI agent, it has no reliable way to know whether that agent usually gets things right, and the agent's own claims mean little. In this method each system an agent works on issues a signed receipt saying what actually happened, with fingerprints of the system's state before and after. A trust registry accepts a receipt only if the system's signature checks out and it matches a real, earlier signed request from that agent. Receipts from well-verified organizations count far more than those from unknown ones, which makes faking systems to boost a score not worth it. Scores rise slowly with success, fall sharply after serious failures and give less weight to old receipts. A business can then ask for an agent's signed score, broken down into accuracy, safety, speed and data handling, before letting it in.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A system and method for constructing a centralized, enterprise-queryable trust registry that dynamically calculates quantifiable reputation scores for autonomous AI agents by aggregating and cryptographically verifying third-party **Verifiable State Receipts (VSRs)**: signed attestations from target systems that confirm the outcome of agent-executed actions.

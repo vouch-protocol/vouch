@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+When a private key for a decentralized identity is accidentally committed to a code repository, ordinary secret scanners often miss it, and even when it is found, the manual clean-up takes hours or days while the key can be misused. In this method a scanner tuned to Vouch Protocol key formats, such as private key files, seed settings and identity documents that wrongly contain private keys, runs on each push or code review. A match starts an automatic six-step pipeline. It marks the identity compromised, creates a new key that is never weaker than the old one, adds the new key to the identity document before removing the old one after a short grace period, and issues a migration credential signed by both the old key and the new key to show the same owner made the change. It then notifies known verifiers and flags credentials signed with the leaked key, either as revoked or as "rotated, check with care". The whole chain can finish within about a minute, can move a classic key straight to a hybrid post-quantum one in the same step, and resumes safely if any step fails.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method that closes the loop between generic secret-scanning

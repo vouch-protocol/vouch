@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+Today, checking who an AI agent is usually means looking it up in a registry, which needs a connection, fails when the registry is down, and tells the registry who is talking to whom. In this method the agent carries a passport: a small signed credential naming the agent, the operator responsible for it, what it is allowed to do, any certification, and whether it is active, suspended or retired, valid for a short time. The full passport travels inside each interaction, in the HTTP request body or a header, in a tool call's metadata, or in a message between agents. The receiver checks the signature against an issuer key it already has, along with the dates, the status and the allowed actions, with no network call at all. If the receiver does not know the issuer, the same message can also carry the credentials that link that issuer back to a root key it trusts, so the whole chain checks out offline. Larger post-quantum passports go in the body rather than a header.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for a software agent to present a "passport": a compact signed Verifiable

@@ -11,6 +11,12 @@
 
 ---
 
+## In plain words
+
+Once a signed video is re-encoded, resized or trimmed, its exact fingerprint changes and a normal lookup can no longer find who signed it. This method fingerprints a video by how it looks. At signing time it takes 8 frames spaced evenly through the video and turns each into a 64-bit perceptual hash, a fingerprint that barely changes when the picture is compressed or resized. The frame hashes are joined into one fingerprint and stored with the signing record: who signed it, when, and their usage rules. Anyone who finds a copy fingerprints it the same way and searches for close matches, counting middle frames more heavily since edits usually cut the start or end. The original signer and their terms can then be found again even after the video has been altered and shared.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A system and method for computing a **temporal perceptual fingerprint** of video content that enables reverse search against a provenance database, linking any encountered copy of a video back to its original cryptographic signing record. Unlike image perceptual hashing (pHash, dHash, aHash), which fingerprints a single frame and discards all temporal information, and unlike proprietary video content identification systems (YouTube Content ID, Audible Magic), which are closed platforms designed for copyright enforcement rather than content provenance, this method creates a **multi-frame perceptual fingerprint specifically designed for provenance verification** -- connecting found video content back to its original signer's decentralized identifier (DID), signing timestamp, and content protection rules.

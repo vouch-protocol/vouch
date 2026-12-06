@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+Delay-tolerant networks move data as bundles that hop from relay to relay and may arrive days later. Their custody hand-offs make sure the bytes get through, but say nothing about who sent the bundle or under what authority. With this method, the sender signs its Vouch Protocol credential and intent over the bundle, and adds freshness evidence such as a freshness token (PAD-107) or a proof that it is not revoked (PAD-120). Each relay that takes custody signs a record naming the bundle, the previous holder, itself and the epoch. On arrival, the recipient checks the sender's credential, judges the freshness evidence by how serious the action is (PAD-106), and walks the custody records. So a bundle that passed through untrusted relays still shows, offline, who sent it, under what authority, and who carried it.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 Delay-tolerant networks move data as store-carry-forward *bundles* (Bundle Protocol,

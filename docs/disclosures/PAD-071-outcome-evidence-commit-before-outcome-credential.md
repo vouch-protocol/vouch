@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+An AI agent's track record is easy to fake if it can write its own score, pick which predictions to show, or claim it called something after the fact. With this method, the agent locks in its verdict or prediction before the result is known by signing a fingerprint of it, called a hash. A random value, called a salt, is mixed in so nobody can read the prediction early. Once the outcome is known, a separate party who saw the result signs a settlement that reveals the prediction and checks it against the locked fingerprint. A settlement dated before the lock is rejected, and an optional third-party timestamp makes the lock time stronger. So a track record becomes a set of signed records that cannot be backdated or quietly trimmed.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for recording an autonomous agent's track record as tamper-evident

@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+An agent can be fully authorized and still do something terrible that cannot be undone, like wiring money or deleting data, and logs only tell you afterwards. This method adds a pause before such actions. First, the agent signs and broadcasts an Intent Credential that names the exact action, how reversible it is, a waiting window, and who may object. During the window, any named objector can sign a Veto Credential, which blocks the action outright. After the window, the agent signs an Execute Credential, and a verifier accepts it only if the action matches the intent exactly, the window has provably passed (by a signed timestamp or a delay proof), and no veto exists. Reversible actions skip the wait, and how reversible an action is comes from the verifier's policy and the delegation chain, never from the agent itself.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for gating an autonomous agent's consequential and irreversible

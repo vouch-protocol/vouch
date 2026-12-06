@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+A robot in a field or a deep warehouse often has no network at the moment it must decide whether it is allowed to act. This method gives it a lease: a short-lived signed grant it carries with it. The lease spells out a physical envelope, such as maximum force, maximum speed, a tighter limit near people, allowed zones and shift times, plus a validity window. Before acting, the robot checks the lease signature against a cached issuer key and checks that the planned action fits inside the envelope, with no network call. A lease can be passed on as a sub-lease, but each hop can only make the envelope smaller, and a verifier can confirm that. So authority can move down a chain of vendors without ever growing.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for a delegation lease: a short-lived, self-contained grant of physical

@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+An operator's safety thresholds usually sit in a document on a website, and that document can be edited quietly. With this method, the thresholds are written as a structured policy and each one is locked in with its own hidden commitment before any measurement is made. The full set, with a count, goes into an append-only log, and its place in the log, not anyone's clock, proves the thresholds came before the results. To show one comparison, the operator opens just that one threshold, while the rest stay closed and the count shows how many exist. Changing a threshold is allowed, but only as a new log entry that points back to the old one, so a threshold weakened after a result shows up as a dated change made after that result. Other rules, such as the human-distance limit or the oversight ratio, can point to this commitment so the limits they enforce are the ones that were fixed in advance.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 An operator's published safety thresholds are a document on a website. A document on a

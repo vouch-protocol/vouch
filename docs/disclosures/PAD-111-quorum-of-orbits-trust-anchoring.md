@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+A spacecraft or moving node may reach only one relay during a short pass, and if it trusts that relay blindly, one captured relay can add a false revocation, hide a real one, or lie about how current things are. With this method, a change to the node's trust state, such as a trusted issuer added or removed, a revocation update or a newer freshness epoch, is applied only when enough relays confirm the same change. Those relays must come from different failure domains, meaning different orbits, different operators or different authorities. So several relays in one orbit or run by one company count as one. Every change carries an epoch counter that only goes up, and the node refuses anything older than what it already has, so nobody can roll it back to an earlier, looser state. Confirmations can be collected over several passes until there are enough.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method by which a moving node in a delay-tolerant network updates its local trust

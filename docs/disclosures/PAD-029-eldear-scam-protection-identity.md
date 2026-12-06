@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+Scammers now clone a grandchild's voice from a short social media clip and call an elderly person asking for money, and caller ID is easy to fake. This method puts a three-layer shield between the older person and incoming calls. A family member, the guardian, enrols a trusted circle of contacts, each with a cryptographic identity and a voiceprint. On each call the shield checks the caller's signed identity, whether that identity is in the circle, and whether the live voice matches the voiceprint, while also listening for signs of AI-made speech. The older person sees only a simple green, yellow or red signal, and on a yellow or red call the guardians get an alert and can step in. The voice and deepfake checks run on the phone, so the shield still works with poor internet.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A system and method for protecting senior citizens and other vulnerable populations from voice-based scams, impersonation attacks, and AI-generated deepfake calls by combining three independent verification layers in a single communication shield:

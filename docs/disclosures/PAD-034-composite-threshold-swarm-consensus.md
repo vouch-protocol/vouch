@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+When many AI agents must sign off on one action together, giving each its own post-quantum signature quickly gets huge: 100 agents would add about 250 KB. In this method the agents begin by exchanging signed commitments to the action, so nothing goes ahead without real agreement. Each agent then signs with BLS, a classic signature type whose signatures add up into one 96-byte signature, and a bitmap records exactly who signed. A leader picked by a verifiable random draw, which nobody can predict or rig, adds one post-quantum ML-DSA signature over the action, the combined signature and the bitmap. The result stays about 3 KB whether the swarm has 10 agents or 10,000. A new leader is drawn each round, with backups if the leader does not respond.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A system and method for enabling autonomous multi-agent swarms to co-sign collective actions with both classical and post-quantum cryptographic assurance, while reducing the total cryptographic overhead from O(n) individual hybrid signatures to a constant-size composite token regardless of swarm size. The protocol solves the **exponential payload bloat problem** that makes naive post-quantum multi-party signing unviable over standard web protocols.

@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+When a robot hands an object to a person, a human hand is inside the robot's working space, and that is the riskiest moment. Today there is no signed record of how hard or how fast the robot was moving right then. With this method, the robot signs a handover credential naming the object, the recipient, and its force and speed at the moment of release. When the near-human safety limits are supplied, it also records whether the release stayed inside them. A verifier recomputes that verdict from the recorded force and speed, so a handover cannot be signed off as safe when its own numbers say otherwise. If someone is hurt during a handover, the question of whether the robot was within its safety limits has a signed answer.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for making a robot's physical handover of an object to a person accountable at the

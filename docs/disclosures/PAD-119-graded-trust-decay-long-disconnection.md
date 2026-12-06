@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+Over a deep-space trip lasting months, a few hard steps in trust can be too blunt. With this method, a credential or policy declares a smooth decay curve, for example a half-life, measured in network epochs since the last trusted contact. At decision time, the verifier works out how much trust weight is left and allows the action only if that weight is high enough for how serious the action is. So serious actions stop being allowed earlier than routine ones as trust fades. A renewal during contact resets the weight. Every verifier gets the same number from the same inputs, and the weight and threshold are recorded with the decision so it can be audited later.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 Bounded-staleness (PAD-106) and connectivity-scaled autonomy (PAD-117) use stepped

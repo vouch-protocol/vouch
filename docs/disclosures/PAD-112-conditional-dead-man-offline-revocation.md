@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+If a node is lost or captured while out of contact, its owner may never get a channel to revoke it, so its credential stays valid. With this method, the authority signs a conditional revocation while it still has contact. It says the node's credential is revoked unless a renewal arrives by a named network epoch. The node and the peers it works with carry this signed instruction. If the deadline epoch passes with no renewal, the node treats itself as revoked and every peer holding the instruction refuses it too, so a captured node cannot simply ignore its own dead-man switch. A normal renewal during contact cancels the pending revocation and sets the next deadline, which can be shorter for riskier nodes.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method by which an authority, while in contact, hands a node a *pre-signed

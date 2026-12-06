@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+After a robot is deployed and updated over the air, there is usually no reliable way to know which AI model, weights and safety settings it was actually running at a given moment. In this method the robot carries a signed record naming the model, a hash of its weights, the active safety policy, the version, and a hash of its runtime configuration. The configuration hash is taken over the configuration written in one exact standard form, so anyone in any language can recompute it and confirm the configuration matches. Every over-the-air update issues a new signed record that points to the one it replaces. Following those links answers "what was this robot running at that time?" for any past moment, which matters when investigating an incident or answering a regulator.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for attesting, in a signed and verifiable record, exactly which

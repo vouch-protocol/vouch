@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+AI agents that look things up before answering can still make things up, cite selectively, or pretend they read sources they did not, and nobody can tell from the answer alone. In this method, before the model writes anything, the agent's sidecar fingerprints each retrieved document and combines the fingerprints into one Merkle root, a single hash that stands for the whole set, then signs that root. After the model answers, the sidecar signs a second credential that ties the answer's hash to that root, with a proof for each cited source showing it was really in the set, and names the exact model by its weight fingerprint. A verifier can check the signatures and citations at once, re-fetch the sources to confirm the root matches, and if needed have a person or another model check each claim against its sources. This does not stop hallucination, but it makes it provable, because the agent cannot later swap in different sources to fit its answer.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for an AI agent to produce a cryptographic proof that its

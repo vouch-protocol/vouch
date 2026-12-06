@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+Businesses already run login systems such as OAuth, SAML, OpenID Connect, API keys and client certificates, and they will not rip them out to adopt a new kind of agent identity. This method puts a translator in between. It checks an agent's signed Vouch Protocol token and its reputation, applies the business's own written rules, such as "agents with a high reputation tier and a short delegation chain get read access", and issues a short-lived token in the format the business already uses. The agent's identity, signature, delegation chain and reputation ride along inside that token as extra fields, so old systems can ignore them and newer ones can check them. It also works the other way: a login from an old system can be wrapped so agents using Vouch Protocol can work with it, under an identity derived from that system's issuer. Every translated token is tied to the original session, so when the agent's credential is revoked, every token made from it is revoked too, and each translation leaves a signed audit record.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A system and method for enabling seamless, bidirectional credential translation between the Vouch Protocol's DID-based agent identity system and legacy enterprise authentication protocols (OAuth 2.0, OpenID Connect, SAML 2.0, API Keys, mTLS certificates, and Verifiable Credentials). The protocol solves the **enterprise adoption barrier**: organizations with existing authentication infrastructure cannot adopt agent identity protocols that require wholesale replacement of their auth stack.

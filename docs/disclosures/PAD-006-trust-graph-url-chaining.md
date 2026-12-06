@@ -8,6 +8,12 @@
 
 ---
 
+## In plain words
+
+Checking that a person really speaks for an organization, say "Alice, a photographer at a newspaper", usually needs special apps, pre-loaded trust lists or a live connection to the issuer. This method packs the whole chain of trust behind one link, which can be printed as a QR code. Opening the link returns three signed credentials in a row. The first says the organization is known, the second says the organization vouches for Alice and has not expired, and the third says Alice's key signed this content. The checker verifies each link and that each one names the next, then shows "Alice at the newspaper". An ordinary browser or phone can do this, and a cached chain can be checked offline.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## Abstract
 
 This disclosure describes a method for encoding and resolving a hierarchical Chain of Trust through a single URL, enabling verification of organizational credentials without requiring pre-downloaded registries or custom applications.

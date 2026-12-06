@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+Many offline trust checks depend on the current time, but a node that has been out of contact for months may have a clock that is badly wrong. With this method, the node signs a time-quality attestation, tied to its identity and hardware root. It names its clock source, such as satellite-disciplined, chip-scale atomic, or a free-running oscillator, how long since the clock was last corrected, and a bound on how far off it might be. A verifier allows a time-based decision only if that possible error is small enough for how serious the action is. If not, it refuses serious actions or falls back to checks that do not need real time, such as network epochs (PAD-107) and staleness limits (PAD-106). Because the attestation is tied to hardware, a node cannot cheaply claim a better clock than it has.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 Offline trust decisions that depend on time — credential windows, staleness budgets

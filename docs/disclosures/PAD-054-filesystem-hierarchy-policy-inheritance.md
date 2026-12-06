@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+A big repository often holds parts with very different needs, such as an open-source library, a strict payments service and throwaway experiments, and one policy file is either too strict or too loose. In this method any folder can have its own policy file. To find the rules for a file, the system walks up from that file's folder to the project root, collecting each policy file on the way. Rules from higher folders apply below by default, a closer rule wins when it targets exactly the same thing, and the stricter rule wins when rules only overlap. A folder can also say "inherit nothing" to cut itself off, which suits third-party code. At push time each changed file is checked against the rules for its own location, and every override is logged.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for distributing operational policy across a developer's workspace by placing `.vouchpolicy` (and the per-rule ledger directory `.vouch/ledger/`) in any directory at any depth within the project tree, with cascade semantics that mirror the well-understood inheritance behavior of `.gitignore` and `.editorconfig`, but with explicit support for **rule union**, **scope-aware override**, and **inheritance blocking** directives. The method enables monorepos and nested-project layouts to express policy that varies by sub-project ("the `internal/` directory has stricter pushrules than `public/`"), while still allowing workspace-wide rules ("never push AWS keys, anywhere") to apply uniformly.

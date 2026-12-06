@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+An autonomous robot is certified for a specific operating domain, meaning the zones, speeds, weather and hours it is rated for, but that domain usually lives in configuration or paperwork. With this method, the operator signs an operating-domain credential listing the allowed zones, a maximum speed, condition limits such as maximum wind speed and minimum visibility, and time windows. The robot then signs attestations over set time intervals, reporting what it actually observed and whether it stayed inside the domain. A verifier reruns the check over the robot's own reported numbers. If the numbers say out of domain, the robot cannot sign a claim that it stayed in. So an operator, insurer or regulator gets a portable, signed record of whether the robot stayed where it was certified to be.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for binding an autonomous robot to the operational design domain it is certified

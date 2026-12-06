@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+A robot built today may still be working in fifteen or twenty years, longer than today's classical signatures are expected to stay safe against quantum computers. So this method signs robot credentials by default with two signatures side by side: a classical Ed25519 one and a post-quantum ML-DSA-44 one. A hybrid credential passes only when both signatures check out. One verify step reads which kind of proof a credential has and checks a classical or a hybrid credential accordingly, so old and new credentials work side by side. Robots already in the field can have their classical credentials re-signed under a post-quantum key in software. So a fleet moves over gradually, without a hard cutover that breaks what is already deployed.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for keeping a long-lived robot's credentials unforgeable across its service

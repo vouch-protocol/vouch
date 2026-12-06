@@ -11,6 +11,12 @@
 
 ---
 
+## In plain words
+
+Most credentials stay valid until someone revokes them, and an AI agent can do a lot of damage in the minutes that takes. Here an agent starts out untrusted and must renew its credential every few seconds, like a heartbeat, with each renewal linked to the last and carrying a summary of what the agent did. Several independent validators, each checking one thing such as policy, behaviour or budget, must sign the renewal, and they refuse if the agent strayed from its task. Trust fades smoothly over time, so a slightly old credential can pass for a low-risk read but not for a payment. Each heartbeat also reveals a secret promised in the last one, so anyone can spot a dead or swapped agent, and well-behaved agents earn longer gaps between heartbeats. If renewals stop for any reason, the agent simply loses its authority.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A system and method for governing the operational authority of autonomous AI agents through **continuous, behavior-attested credential renewal** rather than static, long-lived credentials. The protocol inverts the standard PKI trust model from "Trusted until Revoked" to **"Untrusted until Renewed"**, establishing a fail-closed security posture where the default state of every agent is unauthorized.

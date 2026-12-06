@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+Telling an AI assistant in its prompt "you may only do these few things" does not hold up, because a prompt injection, a hidden instruction slipped in through a web page or tool output, can override it. Keeping the signing key out of the model's reach, as in PAD-003, stops key theft, but the model can still ask the key holder to sign anything. In this method the separate sidecar that holds the key also holds a fixed allow-list of action types, set by the operator in its configuration and never shown to the model. Each request to sign is checked against that list, including patterns for its target and resource, by plain code with no AI judgment, and anything not on the list is refused before any signing happens, with a short error that does not reveal the list. So even a fully hijacked model cannot obtain a signed credential for an action outside the list. Abuse within an allowed action still needs other guards, such as rate limits, tight patterns and human confirmation.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for constraining the actions that a conversational AI

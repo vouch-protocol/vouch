@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+Typing special tags around every rule is easy to forget, and asking the main AI assistant to spot rules in ordinary chat uses its attention and fades over a long session. In this method a small local proxy sits between the coding assistant and its AI service and passes every request through unchanged. In parallel it hands a copy of each prompt to a small language model running on the developer's own machine. That small model has one job: turn any rule the developer stated in plain words, such as "keep the algorithm name out of any push", into a structured rule entry with a confidence score. Confident results go straight into the policy ledger, while unsure or high-stakes ones can be shown to the developer to confirm. The main assistant never sees any of this and spends no extra tokens, and the prompts never leave the machine.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for extracting operational policy declarations from natural-language prompts directed at a primary LLM coding assistant, by deploying a lightweight, local Small Language Model (SLM) that runs in parallel with the primary assistant. The SLM monitors the outbound prompt stream via a transparent local API proxy, performs Natural Language Processing (NLP) constraint extraction on the prompt text, translates extracted constraints into structured policy entries, and writes them to the ledger of PAD-048 entirely **out-of-band** with respect to the primary assistant.

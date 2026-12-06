@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+A string of position claims can each look fine on its own and still describe something impossible, like a vehicle appearing far away moments after it was measured close by. With this method, each node's signed state carries its position, velocity, time, and a motion envelope that is part of its signed identity. For a car or drone, the envelope is a top speed and acceleration. For a spacecraft, it is its orbit plus a maximum fuel budget for changing course. When a new claim arrives, the verifier works out where the node could possibly have got to since its last signed state and rejects any claim outside that range. The check runs offline and comes before the measurement-based checks, so impossible claims are thrown out early.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method by which a verifier rejects a node's claimed position or velocity when it is

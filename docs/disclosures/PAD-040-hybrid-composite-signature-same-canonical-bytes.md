@@ -16,6 +16,12 @@
 
 ---
 
+## In plain words
+
+During the move to post-quantum signatures, some verifiers will only know the classic Ed25519 algorithm, some only the new ML-DSA-44, and some will want both. Many hybrid designs sign different versions of the data for each algorithm, so a verifier that knows only one cannot easily check its half. In this method both signatures cover exactly the same bytes, the credential put into one exact form with the JSON Canonicalization Scheme. The two signatures can be packed into one proof value, as originally published, or, as now preferred, carried as two separate standard proofs on the same credential. A verifier can check only the classic signature, only the post-quantum one, or both, based on its own policy. The same credential works for every verifier, so a deployment can move to post-quantum without re-issuing anything.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for constructing hybrid classical/post-quantum digital signatures

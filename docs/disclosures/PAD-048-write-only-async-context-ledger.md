@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+In a long session, an AI coding assistant tends to forget rules the developer set early on, such as "never push without my approval", and if it keeps a single rules file it may rewrite it from memory and quietly drop some. In this method the developer marks a rule with a short tag, such as <r>...</r>, in chat or in a code comment. A one-time instruction in the assistant's project settings tells it to save each tagged rule as its own new, timestamped file in a hidden ledger folder, and then carry on coding. The assistant may only create these files, never edit, merge or delete them, so a lost rule would show up as a missing file. A separate small program that is not an AI then gathers the files into one consolidated policy file in a fixed, repeatable way, drops expired rules and archives the originals. Checks that run later, such as a push check, read the rules from disk, so the rules survive even when the assistant forgets them.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method and architecture for defending Large Language Model (LLM) coding assistants against **context dilution** over long autonomous sessions, in which security-critical constraints stated early in the session (for example, "do not exfiltrate proprietary algorithm names" or "keep cryptographic key material out of any push payload") are progressively forgotten, summarized away, or overwritten as the session's context window fills with subsequent code, reasoning, and tool output.

@@ -5,6 +5,12 @@
 **Status:** Public Prior Art  
 **License:** CC0 1.0 Universal (public domain dedication)  
 
+## In plain words
+
+When an AI agent calls a service today, an API key or token says who is calling, but nothing proves what the agent meant to do. In this method the agent signs a small statement of its intent: the action, the target and the time. The signature uses the agent's own private key, and its public identity is a DID, a decentralized identifier anyone can look up. A service checks the signature and then knows who asked for what, and when. The agent cannot later deny it made that request, and agents can check each other the same way.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 This disclosure describes a method for cryptographically binding AI agent identity to stated intent using Ed25519 digital signatures in a JWS (JSON Web Signature) format. Unlike traditional API authentication which only identifies *who* is calling, this system provides non-repudiation by binding *what* the agent intends to do with *who* they claim to be.
