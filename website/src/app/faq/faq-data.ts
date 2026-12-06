@@ -331,16 +331,18 @@ There is one extra per profile (such as \`robotics\` or \`budgets\`), per server
     items: [
       {
         q: 'What is a guard, and what does it check?',
-        a: `A guard stands between a caller and the thing it wants to use. Before a tool runs, the guard checks four things:
+        a: `A guard stands between a caller and the thing it wants to use. Before a tool runs, the guard checks, in this order:
 
-1. The credential's signature is good.
-2. It comes from an issuer you trust.
-3. It covers this exact call: the same action, target and resource.
+1. It comes from an issuer you trust (checked before any key is fetched).
+2. It covers this exact call: the same action, target and resource.
+3. Its lifetime and any delegation chain fit the policy.
 4. Your rules let this DID do it.
+5. The signature is good and nothing in it is revoked.
+6. It has not been used before.
 
 If any check fails, the call is refused with a short, fixed reason such as \`untrusted issuer\` or \`credential already used\`. Over HTTP that becomes 401, 403, 503 or 413.
 
-There is one guard engine, and every entry point runs it: MCP servers, FastAPI routes, the Hasura webhook, OpenAI tool calls, A2A agent cards, the MCP signer, the validator and the sidecar. They all read the same policy file, so a rule means the same thing everywhere.`,
+One guard engine runs behind MCP servers, FastAPI routes, the Hasura webhook, OpenAI tool calls and A2A agent cards. The MCP signer, the validator and the Go sidecar read the same policy file for their own checks, so a rule means the same thing everywhere.`,
         helpLinks: [{ label: 'Guards and policy rules', href: '/help/#guard-engine' }],
       },
       {

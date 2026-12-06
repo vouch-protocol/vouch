@@ -4,10 +4,11 @@ import Link from 'next/link';
 export const metadata: Metadata = {
   title: 'Docs',
   description:
-    'Every Vouch Protocol guide, reference and resource in one place: help and guides, the developer reference, tools, FAQ, onboarding, conformance, compliance, prior art disclosures, the Agent Trust Index, the Vouch Assistant and support.',
+    'Every Vouch Protocol guide, reference and resource in one place: concepts explained, help and guides, the developer reference, tools, FAQ, onboarding, conformance, compliance, prior art disclosures, the Agent Trust Index, the Vouch Assistant and support.',
 };
 
 const CARDS: Array<{ title: string; line: string; href: string }> = [
+  { title: 'Concepts explained', line: 'The core ideas, one page each, explained in depth.', href: '/concepts/' },
   { title: 'Help & Guides', line: 'Step-by-step guides with code you can run.', href: '/help/' },
   { title: 'Developer reference', line: 'Every policy key, command, refusal and API.', href: '/reference/' },
   { title: 'Tools', line: 'Everything we have built, with install commands.', href: '/tools/' },

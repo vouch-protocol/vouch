@@ -127,6 +127,29 @@ export default function SupportPage() {
         </div>
       </section>
 
+      {/* Concepts explained: the in-depth "why" pages, featured above the channels */}
+      <section className="border-b border-rule">
+        <div className="container-wide py-12">
+          <Link
+            href="/concepts/"
+            className="group block border border-rule border-l-4 border-l-burgundy bg-parchment-warm px-6 py-7 md:px-8 no-underline hover:border-burgundy transition-colors"
+          >
+            <div className="eyebrow mb-2">For understanding how it works</div>
+            <div className="flex items-baseline justify-between gap-4">
+              <h2 className="font-serif font-semibold text-ink text-[1.6rem] tracking-tight">Concepts explained</h2>
+              <span aria-hidden="true" className="text-burgundy text-[1.3rem] transition-transform group-hover:translate-x-1">
+                &rarr;
+              </span>
+            </div>
+            <p className="text-ink-soft leading-relaxed mt-3 max-w-prose">
+              Why does a verifier have to trust a DID when the signature already checks out? What does a
+              passphrase protect? Why do some credentials carry two signatures? Twelve core ideas, one page
+              each, explained step by step in plain words, with the attack each one stops.
+            </p>
+          </Link>
+        </div>
+      </section>
+
       {/* Start here */}
       <section className="border-b border-rule">
         <div className="container-wide py-16">
