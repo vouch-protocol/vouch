@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 
 import FirstRunDemo from './FirstRunDemo';
+import DemoNav from '../DemoNav';
 
 export const metadata: Metadata = {
   title: 'Your first signed agent action',
@@ -70,6 +71,7 @@ export default function FirstRunDemoPage() {
           </div>
         </div>
       </section>
+      <DemoNav current="/demos/first-run/" />
     </>
   );
 }

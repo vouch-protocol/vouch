@@ -1,0 +1,126 @@
+/**
+ * The order a first-time visitor should walk the demos in. The demos index
+ * lists it, and each demo page links to the step before and after it.
+ */
+
+export interface Step {
+  title: string;
+  line: string;
+  href: string;
+}
+
+export interface Part {
+  label: string;
+  title: string;
+  steps: Step[];
+}
+
+export const PATH: Part[] = [
+  {
+    label: 'Part 1',
+    title: 'Start here: the basics',
+    steps: [
+      {
+        title: 'Sign your first agent action',
+        line: 'Give an agent an identity, sign a payment, and watch a verifier refuse it until it trusts that agent. Then tamper with it and watch that get refused too.',
+        href: '/demos/first-run/',
+      },
+      {
+        title: 'Decide how long a credential lasts',
+        line: 'Ask for a duration, see the default and the ceiling, and watch a credential stop working when its time is up.',
+        href: '/demos/validity/',
+      },
+      {
+        title: 'Pass on part of your permission',
+        line: 'Alice grants an assistant a slice of what she may do. The assistant passes on a smaller slice, and every try to go further is refused.',
+        href: '/demos/delegation/',
+      },
+      {
+        title: 'Show who stands behind an agent',
+        line: 'An organisation vouches for an agent through a chain a verifier can check by pinning one name.',
+        href: '/demos/root-of-trust/',
+      },
+      {
+        title: 'Keep an identity safe across devices',
+        line: 'Revoke a lost device, rebuild an identity from shares, and sign without the full key ever existing in one place.',
+        href: '/demos/identity/',
+      },
+    ],
+  },
+  {
+    label: 'Part 2',
+    title: 'When agents act on their own',
+    steps: [
+      {
+        title: 'Stop an agent the moment its authority changes',
+        line: 'Suspend an agent and its old vouchers stop working at once.',
+        href: '#authority-freshness',
+      },
+      {
+        title: 'Make every action say why',
+        line: 'The agent states its reason before it acts, and can’t change it afterwards.',
+        href: '#reasoned-action',
+      },
+      {
+        title: 'Make irreversible actions wait for a veto',
+        line: 'A risky action waits for a short window, and you can stop it.',
+        href: '#deliberation',
+      },
+      {
+        title: 'Keep a rule binding two hops down',
+        line: 'A limit set at the top still holds for an agent two steps down the chain.',
+        href: '#caveats',
+      },
+      {
+        title: 'Recheck intent at the moment of action',
+        line: 'An agent can’t seal its intent early and use that seal much later.',
+        href: '#intent-recheck',
+      },
+    ],
+  },
+  {
+    label: 'Part 3',
+    title: 'Proving what happened',
+    steps: [
+      {
+        title: 'A log nobody can rewrite',
+        line: 'Every action goes on a log that can’t be hidden or edited later.',
+        href: '#transparency',
+      },
+      {
+        title: 'Prove where an output came from',
+        line: 'Show that an output came from this model, on this input.',
+        href: '#provenance',
+      },
+      {
+        title: 'Mark AI-made content',
+        line: 'Sign a disclosure that a piece of text was made by AI, and watch it fail when one character changes.',
+        href: '/demos/transparency/',
+      },
+    ],
+  },
+  {
+    label: 'Part 4',
+    title: 'Robots',
+    steps: [
+      {
+        title: 'Robots that check before they act',
+        line: 'A door that checks a robot’s grant offline, a worn robot that slows itself down, consent from bystanders, and more.',
+        href: '/demos/robotics/',
+      },
+      {
+        title: 'A robot’s safety black box',
+        line: 'Record a robot’s safety events, seal them, and watch a tampered record get refused.',
+        href: '/demos/halos/',
+      },
+    ],
+  },
+];
+
+/** Every step in order, numbered from 1. */
+export const STEPS: (Step & { n: number })[] = PATH.flatMap((p) => p.steps).map((s, i) => ({ ...s, n: i + 1 }));
+
+/** The full link for a step, so in-page anchors work from other pages. */
+export function stepHref(step: Step): string {
+  return step.href.startsWith('#') ? `/demos/${step.href}` : step.href;
+}
