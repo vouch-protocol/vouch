@@ -223,11 +223,13 @@ fn cmp_int_float(i: i128, f: f64) -> core::cmp::Ordering {
     if f < -LIMIT {
         return Ordering::Greater;
     }
-    let whole = f.trunc();
-    let t = whole as i128; // exact: |whole| < 2^127 and whole is integral
+    // `as` truncates toward zero; |f| < 2^127, so the cast is exact.
+    let t = f as i128;
     match i.cmp(&t) {
         Ordering::Equal => {
-            let frac = f - whole;
+            // t as f64 is exact: below 2^53 every integer is, and at or above
+            // it f is itself a whole number equal to t.
+            let frac = f - t as f64;
             if frac > 0.0 {
                 Ordering::Less
             } else if frac < 0.0 {

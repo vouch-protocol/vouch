@@ -4441,7 +4441,7 @@ mod tests {
         let leaf_did = leaf.did_key();
         let grant = vouch_core::data_integrity::sign(
             &serde_json::json!({
-                "@context": ["https://www.w3.org/ns/credentials/v2"],
+                "@context": ["https://www.w3.org/ns/credentials/v2", "https://vouch-protocol.com/contexts/v1"],
                 "type": ["VerifiableCredential", "VouchCredential"],
                 "issuer": did,
                 "validFrom": "2026-04-26T09:00:00Z",
@@ -4459,7 +4459,7 @@ mod tests {
         .unwrap();
         let leaf_cred = vouch_core::data_integrity::sign(
             &serde_json::json!({
-                "@context": ["https://www.w3.org/ns/credentials/v2"],
+                "@context": ["https://www.w3.org/ns/credentials/v2", "https://vouch-protocol.com/contexts/v1"],
                 "type": ["VerifiableCredential", "VouchCredential"],
                 "issuer": leaf_did,
                 "validFrom": "2026-04-26T10:00:00Z",
@@ -4467,7 +4467,9 @@ mod tests {
                 "credentialSubject": {"id": leaf_did, "vouchVersion": "1.0",
                     "intent": {"action": "read", "target": "t", "resource": "https://x/a/b"},
                     "delegationChain": [
-                        {"issuer": did, "subject": leaf_did, "parentCredential": grant}]}
+                        {"issuer": did, "subject": leaf_did,
+                         "parentProofValue": grant["proof"]["proofValue"].as_str().unwrap()[..64],
+                         "parentCredential": grant}]}
             }),
             &leaf_seed,
             &vouch_core::data_integrity::BuildProofOptions::new(
