@@ -959,9 +959,15 @@ func TestPresentedChainProblemEdges(t *testing.T) {
 	if i, code := presentedChainProblem([]map[string]any{f.g1, f.leaf, f.g2}); i != 1 || code != ReasonParentMismatch {
 		t.Fatalf("got (%d, %q)", i, code)
 	}
-	// Credentials with neither binding are read as before.
-	plain := mustSign(t, p.b, SignOptions{Intent: readIntent(nil)})
-	if i, code := presentedChainProblem([]map[string]any{f.g1, plain, plain}); i != -1 || code != "" {
+	// Credentials with neither binding are read as before. Each comes from
+	// a different principal, so the chain revisits none.
+	plainB := mustSign(t, p.b, SignOptions{Intent: readIntent(nil)})
+	plainC := mustSign(t, p.c, SignOptions{Intent: readIntent(nil)})
+	if i, code := presentedChainProblem([]map[string]any{f.g1, plainB, plainC}); i != -1 || code != "" {
+		t.Fatalf("got (%d, %q)", i, code)
+	}
+	// The same principal twice is a cycle, reported where it comes back.
+	if i, code := presentedChainProblem([]map[string]any{f.g1, plainB, plainB}); i != 2 || code != "delegation_cycle" {
 		t.Fatalf("got (%d, %q)", i, code)
 	}
 }

@@ -361,15 +361,15 @@ ok('verifyDidWebvhLog: limits cannot be raised past their caps',
 // the trusted roots.
 const leafDid = core.didKeyFromEd25519(pub);
 const webvhGrant = JSON.parse(core.sign(JSON.stringify({
-  '@context': ['https://www.w3.org/ns/credentials/v2'], type: ['VerifiableCredential', 'VouchCredential'],
+  '@context': ['https://www.w3.org/ns/credentials/v2', 'https://vouch-protocol.com/contexts/v1'], type: ['VerifiableCredential', 'VouchCredential'],
   issuer: webvhCreate.did, validFrom: '2026-04-26T09:00:00Z', validUntil: '2026-04-26T12:00:00Z',
   credentialSubject: { id: webvhCreate.did, vouchVersion: '1.0', intent: { action: 'read', target: 't', resource: 'https://x/a', delegatee: leafDid } },
 }), seed100, `${webvhCreate.did}#key-1`, '2026-04-26T09:00:00Z'));
 const chainedLeaf = core.sign(JSON.stringify({
-  '@context': ['https://www.w3.org/ns/credentials/v2'], type: ['VerifiableCredential', 'VouchCredential'],
+  '@context': ['https://www.w3.org/ns/credentials/v2', 'https://vouch-protocol.com/contexts/v1'], type: ['VerifiableCredential', 'VouchCredential'],
   issuer: leafDid, validFrom: '2026-04-26T10:00:00Z', validUntil: '2026-04-26T10:05:00Z',
   credentialSubject: { id: leafDid, vouchVersion: '1.0', intent: { action: 'read', target: 't', resource: 'https://x/a/b' },
-    delegationChain: [{ issuer: webvhCreate.did, subject: leafDid, parentCredential: webvhGrant }] },
+    delegationChain: [{ issuer: webvhCreate.did, subject: leafDid, parentProofValue: webvhGrant.proof.proofValue.slice(0, 64), parentCredential: webvhGrant }] },
 }), seed, `${leafDid}#${leafDid.slice('did:key:'.length)}`, '2026-04-26T10:00:00Z');
 const general = (extra) => JSON.parse(core.verifyCredentialRequest(JSON.stringify({
   credential: JSON.parse(chainedLeaf), publicKey: pub, now: '2026-04-26T10:01:00Z', clockSkewSeconds: 30, ...extra,

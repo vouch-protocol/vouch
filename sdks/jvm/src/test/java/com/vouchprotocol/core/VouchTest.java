@@ -21,7 +21,7 @@ import org.junit.jupiter.api.Test;
 class VouchTest {
 
     private static final String CRED =
-            "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],"
+            "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],"
             + "\"type\":[\"VerifiableCredential\",\"VouchCredential\"],"
             + "\"issuer\":\"did:web:a\",\"validFrom\":\"2026-04-26T10:00:00Z\","
             + "\"validUntil\":\"2026-04-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:a\","
@@ -253,7 +253,7 @@ class VouchTest {
     }
 
     private static final String CHAINED =
-            "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],"
+            "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],"
             + "\"type\":[\"VerifiableCredential\",\"VouchCredential\"],"
             + "\"issuer\":\"did:web:a\",\"validFrom\":\"2026-04-26T10:00:00Z\","
             + "\"validUntil\":\"2026-04-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:a\","
@@ -489,18 +489,19 @@ class VouchTest {
         String log = Files.readString(Path.of("../../test-vectors/did-webvh/example.jsonl"));
         String leaf = Vouch.generateEd25519();
         String leafDid = field(leaf, "did_key");
-        String grant = Vouch.sign("{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],"
+        String grant = Vouch.sign("{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],"
                 + "\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"" + EXAMPLE_DID + "\","
                 + "\"validFrom\":\"2026-04-26T09:00:00Z\",\"validUntil\":\"2026-04-26T12:00:00Z\","
                 + "\"credentialSubject\":{\"id\":\"" + EXAMPLE_DID + "\",\"vouchVersion\":\"1.0\",\"intent\":{"
                 + "\"action\":\"read\",\"target\":\"t\",\"resource\":\"https://x/a\",\"delegatee\":\"" + leafDid + "\"}}}",
                 SEED_100, EXAMPLE_DID + "#key-1", "2026-04-26T09:00:00Z");
-        String cred = Vouch.sign("{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],"
+        String cred = Vouch.sign("{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],"
                 + "\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"" + leafDid + "\","
                 + "\"validFrom\":\"2026-04-26T10:00:00Z\",\"validUntil\":\"2026-04-26T10:05:00Z\","
                 + "\"credentialSubject\":{\"id\":\"" + leafDid + "\",\"vouchVersion\":\"1.0\",\"intent\":{"
                 + "\"action\":\"read\",\"target\":\"t\",\"resource\":\"https://x/a/b\"},"
                 + "\"delegationChain\":[{\"issuer\":\"" + EXAMPLE_DID + "\",\"subject\":\"" + leafDid + "\","
+                + "\"parentProofValue\":\"" + field(grant, "proofValue").substring(0, 64) + "\","
                 + "\"parentCredential\":" + grant + "}]}}",
                 field(leaf, "seed_b64"), leafDid + "#" + leafDid.substring("did:key:".length()), "2026-04-26T10:00:00Z");
         String base = "{\"credential\":" + cred + ",\"publicKey\":\"" + field(leaf, "public_b64")

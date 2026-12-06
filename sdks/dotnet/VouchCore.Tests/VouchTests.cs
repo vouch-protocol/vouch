@@ -12,7 +12,7 @@ namespace VouchProtocol.Core.Tests;
 public class VouchTests
 {
     private const string Cred =
-        "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"]," +
+        "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"]," +
         "\"type\":[\"VerifiableCredential\",\"VouchCredential\"]," +
         "\"issuer\":\"did:web:a\",\"validFrom\":\"2026-04-26T10:00:00Z\"," +
         "\"validUntil\":\"2026-04-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:a\"," +
@@ -218,7 +218,7 @@ public class VouchTests
     }
 
     private const string Chained =
-        "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"]," +
+        "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"]," +
         "\"type\":[\"VerifiableCredential\",\"VouchCredential\"]," +
         "\"issuer\":\"did:web:a\",\"validFrom\":\"2026-04-26T10:00:00Z\"," +
         "\"validUntil\":\"2026-04-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:a\"," +

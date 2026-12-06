@@ -53,7 +53,7 @@ public final class VouchSmoke {
         String pub = field(kp, "public_b64");
         ok("keygen did:key", field(kp, "did_key").startsWith("did:key:z6Mk"));
 
-        String cred = "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\"],"
+        String cred = "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],"
                 + "\"type\":[\"VerifiableCredential\",\"VouchCredential\"],"
                 + "\"issuer\":\"did:web:a\",\"validFrom\":\"2026-04-26T10:00:00Z\","
                 + "\"validUntil\":\"2026-04-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:a\","
