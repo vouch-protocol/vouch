@@ -4649,8 +4649,7 @@
         "python",
         "rust",
         "typescript"
-      ],
-      "knownFailure": "the shared core does not yet require the Vouch Protocol context URL"
+      ]
     },
     {
       "id": "spec-321-issuer-required-did-the-did-of-the-issuing-agent",
@@ -4763,8 +4762,7 @@
         "python",
         "rust",
         "typescript"
-      ],
-      "knownFailure": "the shared core does not yet require credentialSubject.id"
+      ]
     },
     {
       "id": "spec-335-vouchversion-required-string-protocol-version",
@@ -4820,8 +4818,7 @@
         "python",
         "rust",
         "typescript"
-      ],
-      "knownFailure": "the shared core does not yet require intent.action"
+      ]
     },
     {
       "id": "spec-347-target-required-the-semantic-target-of-the-actio",
@@ -4835,8 +4832,7 @@
         "python",
         "rust",
         "typescript"
-      ],
-      "knownFailure": "the shared core does not yet require intent.target"
+      ]
     },
     {
       "id": "spec-348-resource-required-a-non-empty-string-naming-the",
@@ -4935,8 +4931,7 @@
         "python",
         "rust",
         "typescript"
-      ],
-      "knownFailure": "the shared core does not yet require proof.created"
+      ]
     },
     {
       "id": "spec-364-verificationmethod-required-did-url-of-a-verific",
@@ -5243,8 +5238,7 @@
       "languages": [
         "python",
         "rust"
-      ],
-      "knownFailure": "the shared core does not yet require parentProofValue on a link"
+      ]
     },
     {
       "id": "spec-675-its-window-is-clamped-to-the-parent-s-and-its-ca",
@@ -5353,8 +5347,7 @@
       "languages": [
         "python",
         "rust"
-      ],
-      "knownFailure": "the shared core's fleet rule does not yet stop at a replica grant"
+      ]
     },
     {
       "id": "spec-705-one-that-carries-a-non-empty-delegationchain-ins",
@@ -5396,8 +5389,7 @@
       "languages": [
         "python",
         "rust"
-      ],
-      "knownFailure": "the shared core compares policy integers above 2**53 as doubles"
+      ]
     },
     {
       "id": "spec-743-delegation-links-must-not-broaden-the-parent-s-a",
@@ -5412,8 +5404,7 @@
         "python",
         "rust",
         "typescript"
-      ],
-      "knownFailure": "the shared core compares policy integers above 2**53 as doubles"
+      ]
     },
     {
       "id": "spec-934-a-guard-with-no-escrow-key-refuses-every-call-on",
@@ -5656,8 +5647,7 @@
       "languages": [
         "python",
         "rust"
-      ],
-      "knownFailure": "the shared core does not yet refuse an identity its issuer gave itself"
+      ]
     },
     {
       "id": "spec-1699-the-recognized-issuer-credential-s-issuer-must-e",
@@ -5740,6 +5730,227 @@
         "python",
         "rust",
         "typescript"
+      ]
+    },
+    {
+      "id": "cl-20-a-credential-must-carry-everything-the-specific",
+      "source": "CHANGELOG.md",
+      "line": 20,
+      "text": "A credential must carry everything the specification marks as required: the Vouch Protocol context in `@context`, a DID in `credentialSubject.id`, `intent.action`, `intent.target` (a grant may leave the target out) and `proof.created`.",
+      "tests": [
+        "tests/claims/test_claims_verify.py::test_the_vouch_context_subject_id_action_target_and_proof_time_are_required"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go"
+      ]
+    },
+    {
+      "id": "cl-20-every-signer-vouch-protocol-ships-already-write",
+      "source": "CHANGELOG.md",
+      "line": 20,
+      "text": "Every signer Vouch Protocol ships already writes them.",
+      "tests": [
+        "tests/test_tightened_checks.py::test_every_shipped_signer_writes_the_required_fields"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-21-a-delegation-link-must-carry-parentproofvalue-a",
+      "source": "CHANGELOG.md",
+      "line": 21,
+      "text": "A delegation link must carry `parentProofValue`; a link without it is refused as `malformed_delegation`.",
+      "tests": [
+        "tests/test_delegation_verify.py::test_a_link_without_parent_proof_value_is_rejected"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go"
+      ]
+    },
+    {
+      "id": "cl-21-a-chain-that-comes-back-to-a-signer-it-already",
+      "source": "CHANGELOG.md",
+      "line": 21,
+      "text": "A chain that comes back to a signer it already passed through is refused as `delegation_cycle`.",
+      "tests": [
+        "tests/test_tightened_checks.py::test_a_chain_that_comes_back_to_a_signer_is_refused"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go"
+      ]
+    },
+    {
+      "id": "cl-22-a-presented-fleet-chain-that-continues-past-a-r",
+      "source": "CHANGELOG.md",
+      "line": 22,
+      "text": "A presented fleet chain that continues past a replica grant is refused as `replica_chain_too_long`.",
+      "tests": [
+        "tests/test_wave2_r6_lineage_fixes.py::test_a_fleet_chain_past_a_replica_grant_is_refused"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go"
+      ]
+    },
+    {
+      "id": "cl-23-policy-limits-and-spend-caps-compare-numbers-ex",
+      "source": "CHANGELOG.md",
+      "line": 23,
+      "text": "Policy limits and spend caps compare numbers exactly, whole numbers past 2^53 included, and a negative spend amount is refused.",
+      "tests": [
+        "tests/test_policy_limits.py::test_numeric_policy_direction_is_exact_past_2_to_the_53",
+        "tests/test_tightened_checks.py::test_a_spend_outside_the_cap_is_refused"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go"
+      ]
+    },
+    {
+      "id": "cl-24-requiresuites-applies-to-the-credential-itself",
+      "source": "CHANGELOG.md",
+      "line": 24,
+      "text": "`requireSuites` applies to the credential itself as well as to every grant, and a status list must carry exactly the suites the verifier requires, SLH-DSA included.",
+      "tests": [
+        "tests/test_tightened_checks.py::test_require_suites_applies_to_the_credential_itself",
+        "tests/test_verifier_hardening_41.py::test_require_suites_refuses_a_classical_grant",
+        "tests/test_tightened_checks.py::test_a_status_list_must_carry_every_required_suite_slh_dsa_included"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go"
+      ]
+    },
+    {
+      "id": "cl-24-a-grant-issuer-s-status-list-must-carry-the-pos",
+      "source": "CHANGELOG.md",
+      "line": 24,
+      "text": "A grant issuer's status list must carry the post-quantum proofs that issuer's known keys call for, keys published in its DID document included.",
+      "tests": [
+        "tests/test_tightened_checks.py::test_a_grant_issuers_published_post_quantum_key_is_required_on_its_lists"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go"
+      ]
+    },
+    {
+      "id": "cl-25-an-explicitly-empty-list-of-trusted-roots-trust",
+      "source": "CHANGELOG.md",
+      "line": 25,
+      "text": "An explicitly empty list of trusted roots (`trusted_roots=[]`, `trustedRoots: []`, `WithTrustedRoots()` in Go) trusts no starting point, so an unchained credential is refused.",
+      "tests": [
+        "tests/test_tightened_checks.py::test_an_empty_trusted_root_list_trusts_no_starting_point",
+        "go-sidecar/signer::TestAnEmptyTrustedRootsListRefusesAnUnchainedIssuer",
+        "go-sidecar/signer::TestAnEmptyTrustedRootsListIsSentAsAnEmptyList"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "go"
+      ]
+    },
+    {
+      "id": "cl-26-a-session-voucher-quorum-larger-than-the-number",
+      "source": "CHANGELOG.md",
+      "line": 26,
+      "text": "A session-voucher quorum larger than the number of named validators is refused, and a voucher proof whose `expires` has passed, or whose times do not read, is refused.",
+      "tests": [
+        "tests/test_tightened_checks.py::test_a_quorum_larger_than_the_named_validators_is_refused",
+        "tests/test_tightened_checks.py::test_a_voucher_proof_past_its_expiry_or_with_unreadable_times_is_refused"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go"
+      ]
+    },
+    {
+      "id": "cl-27-an-agent-identity-credential-whose-subject-is-i",
+      "source": "CHANGELOG.md",
+      "line": 27,
+      "text": "An agent identity credential whose subject is its own issuer is refused, and the builders will not make one.",
+      "tests": [
+        "tests/test_root_of_trust.py::test_an_identity_the_issuer_gave_itself_is_rejected"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go"
+      ]
+    },
+    {
+      "id": "cl-29-key-material-passed-through-the-c-abi-uniffi-an",
+      "source": "CHANGELOG.md",
+      "line": 29,
+      "text": "Key material passed through the C ABI, UniFFI and the Python extension (key generation, SLH-DSA public keys, authority-state signing and threshold signing shares) is wiped after use.",
+      "tests": [
+        "tests/test_tightened_checks.py::test_secret_bearing_calls_return_only_what_they_are_asked_for"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "cl-30-the-go-guard-and-verifier-a-key-resolver-that-f",
+      "source": "CHANGELOG.md",
+      "line": 30,
+      "text": "The Go guard and verifier: a key resolver that fails refuses the DID, a pinned Ed25519 key that does not decode stops the guard from starting, the issuer's key is looked up only after its chain verified, the default trust thresholds are 0.5, 0.75 and 0.9 for the three tiers, and a `clockSkew` or `statusMaxAge` of zero stays zero.",
+      "tests": [
+        "go-sidecar/signer::TestAFailingKeyResolverRefusesADidKeyIssuer",
+        "go-sidecar/signer::TestAGuardWithAnUndecodablePinnedEd25519KeyIsRefused",
+        "go-sidecar/signer::TestTheGuardDoesNotLookUpAnIssuerBeforeItsChain",
+        "go-sidecar/signer::TestAnUnwrittenTrustThresholdTakesTheTierDefault",
+        "go-sidecar/signer::TestAGuardKeepsAZeroClockSkew",
+        "go-sidecar/signer::TestAGuardTierKeepsAZeroStatusMaxAge"
+      ],
+      "languages": [
+        "go"
+      ]
+    },
+    {
+      "id": "cl-30-the-go-guard-enforces-intentsealmaxage-the-same",
+      "source": "CHANGELOG.md",
+      "line": 30,
+      "text": "The Go guard enforces `intentSealMaxAge` the same way as the Python and TypeScript guards.",
+      "tests": [
+        "go-sidecar/signer::TestATierIntentSealMaxAgeIsEnforced"
+      ],
+      "languages": [
+        "go"
+      ]
+    },
+    {
+      "id": "cl-31-the-go-sidecar-remembers-a-first-use-approval-s",
+      "source": "CHANGELOG.md",
+      "line": 31,
+      "text": "The Go sidecar remembers a first-use approval separately for credentials and for grants, and always asks before it signs content.",
+      "tests": [
+        "go-sidecar/cmd/vouch-sidecar::TestFirstUseApprovalDoesNotCoverContentOrGrants"
+      ],
+      "languages": [
+        "go"
       ]
     }
   ]

@@ -74,10 +74,8 @@ def test_every_required_member_must_be_there(xresults):
         assert_refused(xresults, cid)
 
 
-# These members are REQUIRED by Section 5 but the verifiers in the shared core
-# still accept a signed credential without them. The test is strict, so it
-# fails as soon as the core refuses them: then remove the mark and the
-# knownFailure in claims.json.
+# These members are REQUIRED by Section 5: a signed credential without any
+# one of them is refused.
 def test_the_vouch_context_subject_id_action_target_and_proof_time_are_required(xresults):
     for cid in (
         "verify.vouch_context_missing",

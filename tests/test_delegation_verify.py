@@ -216,9 +216,7 @@ def test_swapped_parent_proof_binding_is_rejected(parties, chain):
     )
 
 
-# Section 9.2 makes parentProofValue REQUIRED on every link; the shared core
-# still accepts a link without it. Strict, so it fails once the core refuses
-# it: then remove the mark and the knownFailure in tests/claims/claims.json.
+# Section 9.2 makes parentProofValue REQUIRED on every link.
 def test_a_link_without_parent_proof_value_is_rejected(parties, chain):
     b = parties["b"]
     links = copy.deepcopy(chain["leaf"]["credentialSubject"]["delegationChain"])

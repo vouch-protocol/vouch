@@ -610,10 +610,7 @@ def test_the_replica_vector_matches():
             check_grant_chain(case["grants"], case["intent"])
 
 
-# A fleet chain presented one by one must stop at a replica grant too; the
-# shared core's presented-chain rule does not check it yet. Strict, so it
-# fails once the core refuses it: then remove the mark and the knownFailure in
-# tests/claims/claims.json.
+# A fleet chain presented one by one must stop at a replica grant too.
 def test_a_fleet_chain_past_a_replica_grant_is_refused():
     import importlib
 
