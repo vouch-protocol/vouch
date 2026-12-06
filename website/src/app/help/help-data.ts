@@ -3852,9 +3852,11 @@ The DID is still only a claim. So read the attribute as "a credential claiming t
         id: 'versions-and-upgrades',
         title: 'Versions and upgrades',
         summary:
-          'What each of the three version numbers means, what to read before an upgrade, and how to pin.',
+          'What the three version numbers mean, and how to upgrade safely.',
         aliases: ['versions', 'semver', 'upgrading'],
         body: `
+This guide helps you read a version number and decide how careful to be with an upgrade. Read it before you move to a new release, or when you set up version pins.
+
 ## Three numbers, read from the right
 
 Every Vouch Protocol package has a version like \`4.3.0\`.
@@ -3876,7 +3878,9 @@ Ordinary credentials, delegation grants and the rest of the protocol work as bef
 
 ## Why 4.3 and not 5.0 or 4.2.4
 
-In 4.3 a did:key signer names its key the way the did:key method does, and every proof carries a copy of the document's \`@context\`. That lets other projects' verifiers check Vouch Protocol credentials. Signed output changed, so it is not a bug-fix release (4.2.4). Signing, verifying and naming keys work the same way, so it is not a 5.0 either.
+In 4.3 a did:key signer names its key the way the did:key method does, and every proof carries a copy of the document's \`@context\`. That lets other projects' verifiers check Vouch Protocol credentials.
+
+Signed output changed, so it isn't a bug-fix release (4.2.4). Signing, verifying and naming keys work the same way, so it isn't a 5.0 either.
 
 ## Each package has its own number
 
@@ -3905,29 +3909,39 @@ Upgrade the services that check credentials before the ones that sign. In 4.3, a
     title: 'Revocation and live trust',
     aliases: ['state-verifiability'],
     description:
-      'Cancel one credential or a whole agent, try it against a live test registry, and keep trust live with heartbeats that lapse when an agent goes quiet or its authority changes.',
+      'Take back one credential or a whole agent, and try it on a live test registry. Then keep trust fresh with heartbeats, which stop working when an agent goes quiet or loses its authority.',
     articles: [
       {
         id: 'credential-status',
         title: 'Revoking one credential',
         summary:
-          'Revoke or suspend a single credential with a status list, then watch a verifier refuse it on a live test registry.',
+          'Cancel or pause one credential and leave the rest alone, then try it on a live test registry.',
         body: `
+This guide helps you take back one credential your agent signed, while everything else it signed stays good. Use it when a single action was a mistake, or needs to be paused for a while.
+
 ## What this gives you
 
-BitstringStatusList (\`vc-bitstring-status-list\`) lets an issuer revoke or suspend an **individual** credential without invalidating other credentials issued by the same DID. It's the right tool when one specific action needs to be retracted but the rest of the agent's history should remain valid.
+Think of a shop that cancels one gift card. The other cards it sold still work.
 
-Vouch Protocol ships a cross-language reference implementation:
+A status list does the same for credentials. It's a long row of on/off slots that the issuer publishes. Each credential points at one slot. Turn the slot on, and verifiers refuse that one credential. The standard is called BitstringStatusList (\`vc-bitstring-status-list\`).
+
+You can **revoke** a credential (cancel it for good) or **suspend** it (pause it). Other credentials from the same DID aren't touched.
+
+Vouch Protocol ships it in three languages:
 
 - Python: \`vouch.status.list\` (with \`vouch.net.fetch\` for fetching a list)
 - TypeScript: \`@vouch-protocol-official/sdk\` exports \`StatusList\`, \`buildStatusListCredential\`, \`buildStatusListEntry\`, \`verifyStatus\`
 - Go: \`go-sidecar/signer\` exports \`StatusList\`, \`BuildStatusListCredential\`, \`BuildStatusListEntry\`, \`VerifyStatus\`
 
-All three share a single canonical encoding (gzip + base64url multibase, 131,072-bit minimum bitstring) and a cross-language test vector at \`test-vectors/bitstring-status-list/\`.
+All three write the list the same way, and share one test file at \`test-vectors/bitstring-status-list/\`.
 
 ## Issuer flow
 
-The issuer maintains one or more \`StatusList\` instances (one per status purpose; typically one for revocation and optionally one for suspension). Each new credential is assigned the next available bit index in the list. To revoke a credential, the issuer flips its bit, re-signs the \`BitstringStatusListCredential\`, and republishes it at its stable URL.
+The issuer keeps one \`StatusList\` per purpose: usually one for revoking, and maybe one for suspending.
+
+1. Each new credential gets the next free slot (its index) in the list.
+2. To revoke it, the issuer turns that slot on.
+3. The issuer signs the list again (a \`BitstringStatusListCredential\`) and publishes it at the same URL as before.
 
 \`\`\`python
 from vouch import Signer, StatusList, generate_identity
@@ -3965,13 +3979,20 @@ store.save(status_list)
 published = signer.sign_status_list(status_list)
 \`\`\`
 
-\`sign_status_list\` also takes \`valid_seconds\` (30 days by default), \`valid_from\`, \`credential_id\` (the list's URL by default) and \`post_quantum=True\` for a proof set. For a did:key issuer, a credential with a single classical proof then reads \`status_unavailable\`, so use \`post_quantum=True\` only when the issuer signs its credentials with both proofs. \`vouch.verify\` and \`check_credential_status\` accept the result.
+\`sign_status_list\` takes a few options:
 
-The list must be signed by the same issuer as the credentials, for \`assertionMethod\`. Verifiers refuse an unsigned list.
+- \`valid_seconds\`: how long the signed list is good for (30 days by default).
+- \`valid_from\`: when it starts.
+- \`credential_id\`: the list's own id (its URL by default).
+- \`post_quantum=True\`: sign the list with both proofs. For a did:key issuer, a credential with only one classical proof then reads \`status_unavailable\`. So use it only when the issuer signs its credentials with both proofs too.
+
+\`vouch.verify\` and \`check_credential_status\` accept the result.
+
+The list must be signed by the same issuer as the credentials, with an \`assertionMethod\` key. Verifiers refuse an unsigned list.
 
 ## Verifier flow
 
-Verifiers check \`credentialStatus\` by default, so there is nothing extra to call:
+Verifiers check \`credentialStatus\` by default. There's nothing extra to call:
 
 \`\`\`python
 import vouch
@@ -3979,15 +4000,28 @@ import vouch
 ok, passport = vouch.verify(signed_credential)
 \`\`\`
 
-For each status entry, the verifier fetches the list (https only, no redirects, a size cap and a deadline), checks its proof with an \`assertionMethod\` key of the credential's issuer, checks that its issuer is the credential's issuer and that it is current, applies the strict profile, and reads the bit. A set bit refuses the credential with \`revoked\` or \`suspended\`; a list that cannot be fetched or checked refuses it with \`status_unavailable\`. \`check_status=False\` turns the check off.
+For each status entry, the verifier:
 
-Lists are cached for 300 seconds (\`StatusListFetcher(cache_ttl_seconds=...)\`, passed as \`status_fetch=fetcher.get\`), never past the list's own \`validUntil\`. \`fetcher.get(url, force_refresh=True)\` fetches a fresh copy.
+1. Fetches the list: https only, no redirects, with a size cap and a deadline.
+2. Checks the list's proof with an \`assertionMethod\` key of the credential's issuer.
+3. Checks that the list's issuer is the credential's issuer, and that the list is current.
+4. Applies the strict profile.
+5. Reads the slot.
 
-## Why persistence matters
+If the slot is on, the credential is refused with \`revoked\` or \`suspended\`. If the list can't be fetched or checked, it's refused with \`status_unavailable\`. \`check_status=False\` turns the check off.
 
-\`StatusList\` keeps two pieces of state: the bitstring (which bits are set) and the allocation cursor (\`next_index\`, the next unused index). The bitstring is recoverable from the published \`encodedList\`, but the cursor is NOT. Without persisting the cursor, an issuer restart would re-allocate already-used indices and silently overwrite prior revocations.
+Lists are cached for 300 seconds, and never past the list's own \`validUntil\`. To change that, use \`StatusListFetcher(cache_ttl_seconds=...)\` and pass it as \`status_fetch=fetcher.get\`. \`fetcher.get(url, force_refresh=True)\` fetches a fresh copy.
 
-\`to_state_dict()\` returns a JSON-serializable dict carrying both:
+## Why you must save the list
+
+\`StatusList\` remembers two things:
+
+- **The slots**: which ones are on.
+- **The next free slot** (\`next_index\`).
+
+You can rebuild the slots from the published \`encodedList\`. You can't rebuild the next free slot. If the issuer restarts without saving it, it hands out slots that are already in use, and quietly undoes earlier revocations.
+
+\`to_state_dict()\` gives you both, as JSON you can save:
 
 \`\`\`json
 {
@@ -4000,11 +4034,15 @@ Lists are cached for 300 seconds (\`StatusListFetcher(cache_ttl_seconds=...)\`, 
 }
 \`\`\`
 
-\`FilesystemStatusListStore\` is a reference store with atomic writes (temp file + rename). For production, swap in Redis (\`SET status:1 <state-json>\`), Postgres (one row, \`UPDATE\` under \`SELECT FOR UPDATE\`), or S3 (with ETag-based optimistic concurrency). The state-dict API is backend-agnostic.
+\`FilesystemStatusListStore\` saves it to a file safely: it writes a temp file, then renames it. In production you can keep the same JSON anywhere:
+
+- Redis: \`SET status:1 <state-json>\`
+- Postgres: one row, \`UPDATE\` under \`SELECT FOR UPDATE\`
+- S3: with ETag checks, so two writers can't overwrite each other
 
 ## TypeScript and Go
 
-The TypeScript and Go APIs mirror Python. Examples:
+The TypeScript and Go calls match Python:
 
 \`\`\`typescript
 import {
@@ -4040,34 +4078,38 @@ entry, _ := signer.BuildStatusListEntry(signer.BuildStatusListEntryOptions{
 // Pass via SignOptions.CredentialStatus to Signer.Sign.
 \`\`\`
 
-TypeScript and Go callers fetch the published status credential using their platform's HTTP client (\`fetch()\` / \`net/http.Get()\`) and call \`verifyStatus\` / \`VerifyStatus\` with the result.
+In TypeScript and Go, you fetch the published list yourself with your usual HTTP client (\`fetch()\` / \`net/http.Get()\`). Then pass it to \`verifyStatus\` / \`VerifyStatus\`.
 
-## Cross-language interop
+## Same list in every language
 
-Every SDK writes the encoded list through the Rust core, which compresses it exactly as zlib does at its highest level, so Python, TypeScript and Go produce byte-identical \`encodedList\` text. BitstringStatusList §4.2 asks only that the **decompressed** bitstring match, so a list from any other conformant writer reads the same. The canonical test vector at \`test-vectors/bitstring-status-list/vector.json\` is exercised by all three test suites.
+Every SDK writes the list through the shared Rust core. So Python, TypeScript and Go produce exactly the same \`encodedList\` text.
+
+The standard (BitstringStatusList §4.2) only asks that the unpacked slots match. So a list from any other writer that follows the standard reads the same too. All three test suites run the shared test file \`test-vectors/bitstring-status-list/vector.json\`.
 
 ## Sizing
 
-The protocol minimum bitstring length is 131,072 bits (16 KiB uncompressed; ~50 bytes compressed when empty). That holds 131,072 credentials per status list. For larger issuers, allocate a new status list as you approach exhaustion; the \`credentialStatus.statusListCredential\` URL on each credential identifies which list it belongs to.
+One list holds 131,072 slots, so 131,072 credentials. That's the smallest size the standard allows, and an empty one is tiny once packed.
 
-## Composition with DID-level revocation
+If you issue more, start a new list before this one fills up. Each credential's \`credentialStatus.statusListCredential\` URL says which list it belongs to.
 
-BitstringStatusList and the DID-level revocation registry (\`vouch.status.registry\`) compose cleanly:
+## Using it with whole-agent revocation
 
-- **DID-level**: "this entire identity is compromised, kill everything." One operation, instant blanket effect.
-- **Credential-level (BitstringStatusList)**: "this specific action was retracted, but the rest of this identity's history remains valid." Surgical.
+There are two ways to take something back, and they work well together:
 
-A verifier that runs both consults the DID registry first (cheap), then the status list (HTTP fetch, cached). If either returns "revoked," the credential is rejected with a specific reason code.
+- **Whole agent** (the DID revocation registry, \`vouch.status.registry\`): "this identity is compromised, cancel everything it signed." One step, and it covers everything.
+- **One credential** (the status list): "this one action is taken back, the rest still stands."
+
+A verifier that runs both checks the DID registry first, because it's cheap. Then it checks the status list (fetched over HTTP and cached). If either says revoked, the credential is refused with a reason that says which.
 
 ## Try revocation for real {#try-revocation}
 
 ### What it is
 
-Vouch Protocol runs a test revocation registry at [revocation.vouch-protocol.com](https://revocation.vouch-protocol.com). It is a test registry: its lists cover only the test identities on that host and never any real credential.
+Vouch Protocol runs a test revocation registry at [revocation.vouch-protocol.com](https://revocation.vouch-protocol.com). It's for testing only. Its lists cover the test identities on that host, never a real credential.
 
-Anyone can get a credential its issuer signs. So never trust that host, or any DID on it, by domain: no org or domain trust rule should cover vouch-protocol.com subdomains. Trust a key you have pinned, never a host name.
+Anyone can get a credential that host signs. So never trust that host, or any DID on it, by its domain name. No org or domain trust rule should cover vouch-protocol.com subdomains. Trust a key you have pinned, never a host name.
 
-Reading about revocation only goes so far. Here you can fetch a credential that is revoked, run your own verifier on it, and watch it refuse. Then mint a credential of your own, revoke it, and check it again.
+Here you can fetch a revoked credential, run your own verifier on it, and watch it refuse. Then make a credential of your own, revoke it, and check it again.
 
 The front page lists everything on the host, and [/index.json](https://revocation.vouch-protocol.com/index.json) is the same list for programs.
 
@@ -4081,7 +4123,9 @@ curl -sO https://revocation.vouch-protocol.com/samples/credential-revoked.json
 vouch verify credential-revoked.json
 \`\`\`
 
-The first \`vouch verify\` prints VALID. The second prints INVALID with the reason \`revoked\`. Both checks are real: the verifier fetches the issuer's DID document, fetches the status list, checks its signature, and reads the bit.
+The first \`vouch verify\` prints VALID. The second prints INVALID with the reason \`revoked\`.
+
+Both checks are real. The verifier fetches the issuer's DID document and the status list, checks the list's signature, and reads the slot.
 
 ### Try it in Python
 
@@ -4102,21 +4146,36 @@ agent = "did:web:revocation.vouch-protocol.com:agents:revoked"
 print(asyncio.run(HTTPRevocationStore().is_revoked(agent)))  # True
 \`\`\`
 
-For the full walk-through, run \`python examples/04_enterprise/04_revocation_registry.py\` from the repository. It verifies the samples, checks the test agents, then mints a live credential, verifies it, revokes it, and verifies it again. Add \`--offline\` and the same steps run against a stand-in on your own machine.
+For the full walk-through, run \`python examples/04_enterprise/04_revocation_registry.py\` from the repository. It:
+
+1. Verifies the samples.
+2. Checks the test agents.
+3. Makes a live credential and verifies it.
+4. Revokes it and verifies it again.
+
+Add \`--offline\` and the same steps run against a stand-in on your own machine.
 
 ### Mint and revoke your own
 
-\`POST /api/credentials\` returns a credential valid for 72 hours, the index it holds on this week's live status list, and a \`revokeToken\`. The answer also carries a \`revoke\` object with the URL and body to send back:
+\`POST /api/credentials\` gives you back three things:
+
+- a credential, good for 72 hours
+- its slot on this week's live status list
+- a \`revokeToken\`
+
+The answer also has a \`revoke\` object with the URL and body to send back:
 
 \`\`\`bash
 curl -s -X POST https://revocation.vouch-protocol.com/api/credentials
 \`\`\`
 
-Post that body to \`/api/credentials/revoke\` and the registry sets the bit and signs the list again at once. Verify the credential again and it comes back \`revoked\`. The token is shown only once, and the registry keeps only its hash, so only you can revoke your credential.
+Post that body to \`/api/credentials/revoke\`. The registry turns the slot on and signs the list again at once. Verify the credential again and it comes back \`revoked\`.
+
+The token is shown only once, and the registry keeps only its hash. So only you can revoke your credential.
 
 ### Test agents and the DID-level list
 
-DID-level revocation switches off a whole identity. The host publishes its list at \`/.well-known/did-revocations.json\`, and three test agents sign the samples \`agent-good\`, \`agent-revoked\` and \`agent-scheduled\`:
+DID-level revocation switches off a whole identity. The host publishes its list at \`/.well-known/did-revocations.json\`. Three test agents sign the samples \`agent-good\`, \`agent-revoked\` and \`agent-scheduled\`:
 
 | Agent | On the DID-level list |
 |---|---|
@@ -4138,33 +4197,36 @@ These three are the only agents on the host. Their keys come from the registry's
 | \`/.well-known/did-revocations.json\` | The DID-level revocation list |
 | \`/samples/index.json\` | The ready-made samples and what a verifier should see for each |
 
-Each address may mint 20 credentials and make 60 revocations an hour, and a whole IPv6 /64 counts as one address. Across everyone, at most 500 credentials are minted an hour. Bodies are at most 4 KiB.
+Limits:
+
+- Each address may make 20 credentials and 60 revocations an hour. A whole IPv6 /64 counts as one address.
+- Across everyone, at most 500 credentials are made an hour.
+- Request bodies are at most 4 KiB.
 `,
       },
       {
         id: 'revocation',
         title: 'Revoking a whole agent',
         summary:
-          'When a key is compromised or an agent is decommissioned: invalidate every credential it ever signed in one operation.',
+          'Cancel everything an agent ever signed in one step, when its key leaks or it is retired.',
         body: `
+This guide helps you switch off a whole agent at once. Use it when its key may have leaked, or when you retire it.
+
 ## When to use DID-level revocation
 
-DID-level revocation invalidates **all** credentials ever issued under a given DID. Use it when:
+DID-level revocation cancels **every** credential ever signed under one DID. Think of cancelling a lost bank card: every payment it tries after that is refused. Use it when:
 
-- A signing key is suspected compromised
-- An agent is being decommissioned
-- An organizational principal needs to break the entire chain of credentials it ever authorized
+- A signing key may have leaked
+- An agent is being retired
+- An organisation needs to cancel every credential it ever authorised
 
-For revoking individual credentials without affecting the rest of an agent's history, use BitstringStatusList instead (see [Credential Status](#credential-status)). The two mechanisms compose: many production deployments run both.
+To cancel one credential and keep the rest, use a status list instead (see [Credential Status](#credential-status)). The two work together, and many services run both.
 
 ## Start here: revocation offline (nothing hosted)
 
-Two ways to take back what you handed out, both shown here with in-memory
-did:key identities and nothing hosted.
+Here are two ways to take back what you handed out. Both use in-memory did:key identities, with nothing hosted.
 
-A lost device. The root enrolls each device, and a \`DeviceRegistry\` remembers
-the ones you revoke. \`verify_delegated_chain\` then refuses every chain issued
-by or delegated to a revoked device:
+**A lost device.** The root enrolls each device. A \`DeviceRegistry\` remembers the ones you revoke. \`verify_delegated_chain\` then refuses every chain issued by, or delegated to, a revoked device:
 
 \`\`\`python
 from vouch import Agent
@@ -4197,10 +4259,7 @@ result = phone_charges(42)
 print(result.ok, result.reason)   # False, and the reason names the revoked device
 \`\`\`
 
-One credential. The issuer gives the credential a slot in a status list, and
-to revoke it, sets that slot and signs the list again. \`status_fetch=\` hands
-the verifier the list; here a dict stands in for the web server that serves
-it:
+**One credential.** The issuer gives the credential a slot in a status list. To revoke it, the issuer turns that slot on and signs the list again. \`status_fetch=\` hands the verifier the list. Here a dict stands in for the web server that serves it:
 
 \`\`\`python
 import vouch
@@ -4237,7 +4296,7 @@ print(outcome[0], outcome.reason)   # False revoked
 
 ## Backends
 
-Memory and Redis ship today (Redis needs \`pip install "vouch-protocol[redis]"\`). The \`RevocationStoreInterface\` is abstract so custom backends (HTTP remote registries, distributed key-value stores) are straightforward.
+The registry can keep its list in memory or in Redis (Redis needs \`pip install "vouch-protocol[redis]"\`). To keep it somewhere else, such as a remote HTTP registry or a shared key-value store, write your own class on \`RevocationStoreInterface\`.
 
 \`\`\`python
 import redis.asyncio as redis
@@ -4260,18 +4319,31 @@ is_revoked = await registry.is_revoked("did:web:compromised-agent.example.com")
 
 ## How it is checked
 
-\`is_revoked\` checks the registry's own store and, for a did:web DID, the list its domain publishes at \`/.well-known/did-revocations.json\` (fetched safely and cached for 300 seconds, \`remote_cache_ttl=\`). It fails closed: when the store or the published list cannot answer, it raises \`RevocationUnavailable\`, and nothing is cached.
+\`is_revoked\` checks two places:
 
-A guard runs the same check on every incoming call when you hand it the registry: \`Guard(policy, revocation_registry=registry)\`. It refuses with \`credential revoked\`, or \`revocation status unavailable\` when the registry cannot answer. Blocking a DID in a guard is revocation, so this is the way to block one. The validator service refuses the same way.
+1. The registry's own store.
+2. For a did:web DID, the list its domain publishes at \`/.well-known/did-revocations.json\`. It's fetched safely and cached for 300 seconds (\`remote_cache_ttl=\`).
+
+If either can't answer, it raises \`RevocationUnavailable\` and caches nothing. In other words, when in doubt it says no.
+
+Hand the registry to a guard and it runs the same check on every incoming call: \`Guard(policy, revocation_registry=registry)\`. It refuses with \`credential revoked\`, or with \`revocation status unavailable\` when the registry can't answer.
+
+To block a DID in a guard, revoke it. That's the way to do it. The validator service refuses the same way.
 `,
       },
       {
         id: 'state-verifiability-quickstart',
         title: 'Heartbeat quickstart',
         summary:
-          'Run a heartbeat loop in one process, then against a validator service, and gate actions on the voucher you get back.',
+          'Prove an agent is still alive and on track, and only let it act while that proof is fresh.',
         body: `
-The State Verifiability runtime ships in the Python SDK today. This quickstart wires together trust entropy, behavioral attestation, canary commitments and validator quorum. A heartbeat is the agent's own signed report. It proves liveness and sequence.
+This guide helps you keep trust in an agent live while it works. Use it when a credential signed this morning isn't enough, and you want proof the agent is still running, in order, right now.
+
+A **heartbeat** is a short signed report the agent sends every minute or so. It says "I'm still here, and here's what I did since last time." A **validator** checks each heartbeat and hands back a **voucher**: a signed note that the agent checked out a moment ago. Trust in the voucher fades over time, so the agent has to keep sending heartbeats to keep acting.
+
+Think of a night guard who clocks in at each post on a round. Miss a post, and the next shift wants to know why.
+
+This runs in the Python SDK.
 
 ## Install
 
@@ -4313,17 +4385,37 @@ verify_session_voucher(voucher, validator_key.did)   # (True, 'voucher_ok')
 compute_trust_at(voucher)                            # about 0.99 just after issue
 \`\`\`
 
-\`validator.validate\` returns an unsigned SessionVoucher. The validator signs it with \`sign_session_voucher\`, and \`vouch validator\` does that for you. The checks it makes: the schema, the agent's signature, the audience, the request time, the action Merkle root against the leaf hashes, the behavioral digest structure, the canary chain and interval-index order. A session that misses more than \`max_missed_intervals\` lapses, and a broken canary chain latches the session. Either way the session stays refused until an operator resets it (\`validator.reset_session(did, session_id)\`, or \`POST /reset\` on \`vouch validator\`), however long the agent keeps resending. The one exception is an agent the operator has not listed: its latch is let go a day after it happened, or sooner when such latches fill their share of the room.
+\`validator.validate\` returns an unsigned SessionVoucher. The validator signs it with \`sign_session_voucher\`. \`vouch validator\` does that for you.
 
-A lapse is caught only while the validator still keeps the session. A session that stays quiet past the idle time (10 intervals, 10 minutes with the defaults) ends instead: the validator drops it, and the agent's next heartbeat starts a new session with a fresh chain.
+The validator checks:
 
-A verifier refuses a self-issued voucher: the voucher's issuer must differ from its subject, and its proof must not verify under the agent's own key, whatever DID the proof names. A guard compares the key the caller's credential verifies under; \`verify_session_voucher\` takes it as \`subject_public_key\` (a did:key subject's key is read from its DID).
+- the shape of the request (its schema)
+- the agent's signature
+- that the heartbeat is meant for this validator (the audience)
+- the request time
+- the list of actions, against a short fingerprint of them (the action Merkle root and leaf hashes)
+- the shape of the behaviour summary
+- the canary chain: each heartbeat reveals a secret the one before it promised, so heartbeats can't be skipped or forged out of order
+- that interval numbers go up in order
 
-A guard reads the voucher from the call (\`Call(session_voucher=...)\`) and checks it against the validators your policy trusts (\`heartbeat.trustedValidators\`, with \`heartbeat.quorum\` for how many must agree). A freshness tier with \`requireSession\` set refuses a call that carries no voucher: \`no live session\`. A voucher whose trust has decayed below the tier's \`trustThreshold\` is refused with \`trust below threshold\`. The next sections show it in code.
+**When a session stops.** A session that misses more than \`max_missed_intervals\` lapses. A broken canary chain locks the session (it "latches"). Either way the session stays refused until an operator resets it, however long the agent keeps resending. Reset it with \`validator.reset_session(did, session_id)\`, or \`POST /reset\` on \`vouch validator\`.
+
+The one exception is an agent the operator hasn't listed. Its latch is let go a day after it happened, or sooner when such latches fill their share of the room.
+
+A lapse is caught only while the validator still keeps the session. A session that stays quiet past the idle time (10 intervals, 10 minutes with the defaults) ends instead. The validator drops it, and the agent's next heartbeat starts a new session with a fresh chain.
+
+**An agent can't vouch for itself.** A verifier refuses a voucher whose issuer is its own subject. It also refuses one whose proof verifies under the agent's own key, whatever DID the proof names. A guard compares the key the caller's credential verifies under. \`verify_session_voucher\` takes that key as \`subject_public_key\` (for a did:key subject, the key is read from its DID).
+
+**Gating calls on a voucher.** A guard reads the voucher from the call (\`Call(session_voucher=...)\`). It checks it against the validators your policy trusts: \`heartbeat.trustedValidators\`, with \`heartbeat.quorum\` for how many must agree.
+
+- A freshness tier with \`requireSession\` set refuses a call with no voucher: \`no live session\`.
+- A voucher whose trust has faded below the tier's \`trustThreshold\` is refused: \`trust below threshold\`.
+
+The next sections show it in code.
 
 ## Check a voucher, then gate on trust
 
-Verify the voucher with the validator's key before you use its trust value. The key can be the validator's did:key DID, as above. Then compare the decayed trust with a threshold.
+Check the voucher with the validator's key before you use its trust value. The key can be the validator's did:key DID, as above. Then compare the faded trust with a threshold.
 
 \`\`\`python
 from vouch.heartbeat.voucher import verify_session_voucher
@@ -4350,17 +4442,37 @@ def trust_level(voucher, validator_did):
 trust_level(voucher, validator_key.did)   # 'high' just after issue
 \`\`\`
 
-Each SessionVoucher carries \`initialTrust\` and \`decayLambda\`. The effective trust at time \`t\` is:
+Each SessionVoucher carries a starting trust (\`initialTrust\`) and a fade rate (\`decayLambda\`). The trust at time \`t\` is:
 
 \`\`\`
 trust(t) = initialTrust * exp(-decayLambda * (now - issuedAt_seconds))
 \`\`\`
 
-A voucher clears a threshold for \`ln(initial_trust / threshold) / decay_lambda\` seconds after it is issued. With the defaults (\`initial_trust\` 1.0, \`decay_lambda\` 0.01) that is 10.5 seconds at 0.9, 28.8 seconds at 0.75 and 69.3 seconds at 0.5. Gate an action on the voucher's age at the moment of the action. For the higher thresholds, shorten the heartbeat interval or lower \`decay_lambda\` (\`HeartbeatValidator(decay_lambda=0.002)\` gives about 144 seconds at 0.75 and 53 seconds at 0.9). \`vouch validator\` runs with the defaults and has no decay flag.
+A voucher stays above a threshold for \`ln(initial_trust / threshold) / decay_lambda\` seconds after it's issued. With the defaults (\`initial_trust\` 1.0, \`decay_lambda\` 0.01):
+
+| Threshold | Seconds above it |
+|---|---|
+| 0.9 | 10.5 |
+| 0.75 | 28.8 |
+| 0.5 | 69.3 |
+
+Gate an action on the voucher's age at the moment of the action.
+
+For the higher thresholds, shorten the heartbeat interval or lower \`decay_lambda\`. \`HeartbeatValidator(decay_lambda=0.002)\` gives about 144 seconds at 0.75 and 53 seconds at 0.9. \`vouch validator\` runs with the defaults and has no decay flag.
 
 ## Submit each heartbeat over HTTP
 
-The agent posts \`request.to_dict()\` to \`POST /heartbeat\`. The answer is \`{"ok": true, "session_voucher": {...}, "reasons": []}\`. A heartbeat the validator refuses gets a 4xx answer with the reasons in the same shape (422 refused, 400 unreadable, 403 revoked agent or a Host it does not serve, 415 not \`application/json\`, 503 revocation could not be checked). So \`raise_for_status()\` raises, and the scheduler resends. It still reads the reasons in a refusal it gets that way (httpx and requests keep the answer on the error).
+The agent posts \`request.to_dict()\` to \`POST /heartbeat\`. The answer is \`{"ok": true, "session_voucher": {...}, "reasons": []}\`.
+
+A refused heartbeat gets a 4xx answer, with the reasons in the same shape:
+
+- 422: refused
+- 400: unreadable
+- 403: a revoked agent, or a Host it doesn't serve
+- 415: not \`application/json\`
+- 503: revocation couldn't be checked
+
+So \`raise_for_status()\` raises, and the scheduler resends. It still reads the reasons in the refusal (httpx and requests keep the answer on the error).
 
 \`\`\`python
 import asyncio
@@ -4391,29 +4503,65 @@ async def main():
 asyncio.run(main())
 \`\`\`
 
-The scheduler keeps the voucher from the latest accepted heartbeat in \`scheduler.latest_voucher\`. It advances the canary chain, includes the Merkle root of the actions since the last heartbeat with their leaf hashes, and the session's \`signer\` signs each request.
+The scheduler keeps the voucher from the latest accepted heartbeat in \`scheduler.latest_voucher\`. On each tick it:
 
-The scheduler also names the validator for you. When the session has no \`audience\`, it checks the first voucher it gets back: the voucher must name this agent, and its proof must verify under the key of the one validator that issued it. Then it names that validator in every heartbeat after it (\`learn_audience=False\` turns this off). A did:key validator is named after its first answer, because its key comes from its DID. A \`did:web\` validator is named only when you pass \`voucher_key_resolver=\`, a function from the validator's DID to its key. Without it, set \`audience\` yourself. If that validator later refuses a heartbeat with \`audience_mismatch\`, the scheduler drops the name and sends the same heartbeat again at the next tick, signed with no audience, so the canary chain stays whole. A validator refuses a heartbeat that does not name it (\`heartbeat.validator.requireAudience\` in the policy file is on by default), so a copy of a heartbeat meant for one validator buys nothing from another. For a quorum, set \`audience\` to the list of validators yourself.
+1. Moves the canary chain one step on.
+2. Adds the actions since the last heartbeat (their Merkle root and leaf hashes).
+3. Has the session's \`signer\` sign the request.
+
+**It also names the validator for you.** When the session has no \`audience\`, the scheduler checks the first voucher it gets back. The voucher must name this agent, and its proof must verify under the key of the one validator that issued it. From then on, every heartbeat names that validator. \`learn_audience=False\` turns this off.
+
+- A did:key validator is named after its first answer, because its key comes from its DID.
+- A \`did:web\` validator is named only when you pass \`voucher_key_resolver=\`, a function from the validator's DID to its key. Without it, set \`audience\` yourself.
+- For a quorum, set \`audience\` to the list of validators yourself.
+
+If that validator later refuses a heartbeat with \`audience_mismatch\`, the scheduler drops the name. It sends the same heartbeat again at the next tick, signed with no audience, so the canary chain stays whole.
+
+Why name the validator at all? A validator refuses a heartbeat that doesn't name it (\`heartbeat.validator.requireAudience\` in the policy file is on by default). So a copy of a heartbeat meant for one validator gets nothing from another.
 
 ## If a heartbeat is lost
 
-Send each built heartbeat before building the next one. If a send fails, or the answer is lost, send \`session.retry_request()\` instead of a new heartbeat. It resends the same heartbeat with a fresh time, and the canary chain stays intact. The validator answers a resend with the voucher dated from the first acceptance. It answers each resend once: an exact copy of a resend is a replay and is refused. A new heartbeat is never dated before the one sent last. The scheduler does this for you: after a failed send it resends the same heartbeat at the next tick. Resend at the next tick yourself too, not in a tight loop. Each resend is dated at least a second after the one before, so quick resends date the heartbeat ahead of the clock, and a quorum member refuses a heartbeat dated more than 2 seconds ahead of its own. If signing fails (a remote signer that times out), the chain stays where it was, and the next tick builds the same interval again. If a heartbeat was built and never sent, the next one still works: it carries the reveals of the heartbeats before it, and the validator counts the skipped interval as missed.
+Send each heartbeat before you build the next one.
+
+If a send fails, or the answer is lost, send \`session.retry_request()\` instead of a new heartbeat. It resends the same heartbeat with a fresh time, so the canary chain stays whole. The scheduler does this for you: after a failed send, it resends the same heartbeat at the next tick.
+
+A few rules about resends:
+
+- The validator answers a resend with the voucher dated from the first time it accepted the heartbeat.
+- It answers each resend once. An exact copy of a resend is a replay, and is refused.
+- A new heartbeat is never dated before the one sent last.
+- Resend at the next tick, not in a tight loop. Each resend is dated at least a second after the one before. So quick resends push the date ahead of the clock, and a quorum member refuses a heartbeat dated more than 2 seconds ahead of its own clock.
+
+If signing fails (say a remote signer times out), the chain stays where it was, and the next tick builds the same interval again.
+
+If a heartbeat was built and never sent, the next one still works. It carries the reveals of the heartbeats before it, and the validator counts the skipped interval as missed.
 
 ## Authority state in a voucher
 
-A voucher records authority state only from a signed AuthorityState the validator checked itself. The agent's authority issues the state about the agent. The agent carries it beside each heartbeat (\`HeartbeatSession(authority_state=...)\`), and the heartbeat signs its digest, so the state cannot be swapped on the way.
+An agent's authority is whoever stands behind it, say the company that runs it. That authority can sign an **AuthorityState**: a short note saying whether the agent is active right now, with a number (the epoch) that goes up each time it changes.
 
-The validator trusts a list of authorities, each a DID bound to one key (\`trusted_authorities=\` in Python, \`--trusted-authority DID=KEY\` on \`vouch validator\`). A state counts only when it verifies under the key of the DID it names as its issuer. Then the voucher carries \`authorityStateDigest\`, \`authorityEpoch\`, \`authorityStatus\` and \`authorityIssuer\`, all four, and it ends no later than the state does.
+A voucher records authority state only from a signed AuthorityState the validator checked itself. The agent carries the state beside each heartbeat (\`HeartbeatSession(authority_state=...)\`). The heartbeat signs a fingerprint of it, so the state can't be swapped on the way.
 
-The validator keeps the highest epoch it verified for each issuer and agent, also while the agent is quiet. It refuses an older state (\`authority_state_stale\`). Once it has seen a state for an agent, it refuses a heartbeat that carries none, or an expired one (\`authority_state_missing\`). Anyone can hand it a newer state with \`POST /authority-state\`, and a held state that is not active refuses the agent's vouchers. \`POST /reset\` with \`{"did": ..., "authority_issuer": "*"}\` (or one issuer's DID) clears the records, and the validator logs it.
+The validator trusts a list of authorities, each a DID tied to one key (\`trusted_authorities=\` in Python, \`--trusted-authority DID=KEY\` on \`vouch validator\`). A state counts only when it verifies under the key of the DID it names as its issuer. Then the voucher carries all four of \`authorityStateDigest\`, \`authorityEpoch\`, \`authorityStatus\` and \`authorityIssuer\`, and it ends no later than the state does.
 
-A heartbeat may still carry \`authorityEpoch\`, the agent's own claim. It never goes into a voucher, and a voucher that carries \`authorityEpoch\` alone (written by an older validator) counts as carrying no epoch.
+The validator remembers the highest epoch it verified for each issuer and agent, even while the agent is quiet.
 
-A verifier checks the state attached to the call itself: its guard's authority source returns \`AuthorityFacts(state=state, trusted_authorities=[...])\` (see Authority Freshness). It never takes an epoch from a voucher. The guard refuses with \`authority not fresh\` and a note such as \`authority_state_missing\`, \`authority_state_digest_mismatch\` (the state is not the one the voucher records) or \`authority_issuer_untrusted\`.
+- It refuses an older state: \`authority_state_stale\`.
+- Once it has seen a state for an agent, it refuses a heartbeat with none, or with an expired one: \`authority_state_missing\`.
+- Anyone can hand it a newer state with \`POST /authority-state\`. If the state it holds isn't active, the agent's vouchers are refused.
+- \`POST /reset\` with \`{"did": ..., "authority_issuer": "*"}\` (or one issuer's DID) clears the records, and the validator logs it.
+
+A heartbeat may still carry \`authorityEpoch\` as the agent's own claim. That never goes into a voucher. A voucher that carries \`authorityEpoch\` alone (written by an older validator) counts as carrying no epoch.
+
+A verifier checks the state attached to the call itself. Its guard's authority source returns \`AuthorityFacts(state=state, trusted_authorities=[...])\` (see Authority Freshness). It never takes an epoch from a voucher. The guard refuses with \`authority not fresh\` and a note, for example:
+
+- \`authority_state_missing\`
+- \`authority_state_digest_mismatch\` (the state isn't the one the voucher records)
+- \`authority_issuer_untrusted\`
 
 ## Run a validator service
 
-You do not have to write the web handler yourself. \`vouch validator\` runs one validator as a service (it needs \`pip install "vouch-protocol[validator]"\`). Its settings live in the policy file, in the \`heartbeat.validator\` section. Save this as \`vouch-policy.json\`:
+You don't have to write the web handler yourself. \`vouch validator\` runs one validator as a service (it needs \`pip install "vouch-protocol[validator]"\`). Its settings live in the policy file, in the \`heartbeat.validator\` section. Save this as \`vouch-policy.json\`:
 
 \`\`\`json
 {
@@ -4430,7 +4578,7 @@ Then start it (it finds \`./vouch-policy.json\` on its own, or pass \`--policy F
 vouch validator --create-identity
 \`\`\`
 
-The agent does the calling: at every interval it sends a signed heartbeat (\`POST /heartbeat\`), and the validator answers with a short-lived SessionVoucher signed by the validator's own key. Validators do not poll agents.
+The agent does the calling. At every interval it sends a signed heartbeat (\`POST /heartbeat\`). The validator answers with a short-lived SessionVoucher, signed with its own key. Validators don't poll agents.
 
 These are the command-line flags:
 
@@ -4443,7 +4591,7 @@ These are the command-line flags:
 | \`--dev\` | off | Uses a throwaway key. Needs \`--did\`, as in \`--dev --did did:web:localhost\` |
 | \`--host\` | 127.0.0.1 | Address to listen on. Also \`VOUCH_VALIDATOR_HOST\`. On this machine only, the validator answers requests whose Host names this machine |
 | \`--port\` | 8088 | HTTP listen port. Also \`VOUCH_VALIDATOR_PORT\` |
-| \`--data-dir <DIR>\` | \`~/.vouch/validator\` | Where revocations, session lineage (chain heads, freezes and their proofs) and authority records are saved. Each validator needs its own: a folder another running validator holds, one other users can change or that belongs to another user, or one the validator cannot write to is refused at start. Keep it on a local disk: the folder lock does not hold on a network share, and a folder that cannot be locked at all is refused with its own reason. The owner and permission checks run on POSIX systems (Linux, macOS) only. Also \`VOUCH_VALIDATOR_DATA_DIR\` |
+| \`--data-dir <DIR>\` | \`~/.vouch/validator\` | Where revocations, session lineage (chain heads, freezes and their proofs) and authority records are saved. Each validator needs its own folder. At start it refuses a folder another running validator holds, one other users can change or that belongs to another user, and one it can't write to. Keep it on a local disk: the folder lock doesn't hold on a network share, and a folder that can't be locked at all is refused with its own reason. The owner and permission checks run on POSIX systems (Linux, macOS) only. Also \`VOUCH_VALIDATOR_DATA_DIR\` |
 | \`--trusted-authority <DID=KEY>\` | none | An authority whose AuthorityState the validator takes, as DID=Multikey, or a did:key DID alone. Repeat for each. Give every quorum member the same list |
 | \`--max-authority-state-seconds\` | 3600 | The longest lifetime of an AuthorityState the validator takes |
 | \`--session-lineage\` | report | \`off\`, \`report\` or \`enforce\` (see Session lineage below). \`report\` records and reports, refusing nothing |
@@ -4465,66 +4613,65 @@ The policy file's \`heartbeat.validator\` section holds the rest:
 
 The policy's \`network.allowedHosts\` lists the Host names the validator serves, for example the public name a TLS proxy passes on.
 
-A locked identity opens only with \`VOUCH_KEY_PASSPHRASE\`. The validator never
-prompts for a passphrase.
+A locked identity opens only with \`VOUCH_KEY_PASSPHRASE\`. The validator never asks for a passphrase.
 
-The validator speaks plain HTTP. Put a TLS proxy in front of it for any network
-use, and name the proxy's public host in \`network.allowedHosts\`.
+The validator speaks plain HTTP. For any network use, put a TLS proxy in front of it, and name the proxy's public host in \`network.allowedHosts\`.
 
-Other endpoints: \`GET /sessions/{did}/{session_id}\`,
-\`GET /vouchers/{did}/{session_id}\`, \`GET /healthz\` (it names the validator's
-own DID and shows \`max_missed\` and \`session_lineage\`), \`GET /lineage/{did}\`
-(the agent's chain head here, for an agent that lost its lineage file),
-\`GET /equivocations/{did}\` (the proofs that froze an agent: they publish two
-signed heartbeats of the agent) and \`POST /authority-state\` (a newer
-AuthorityState from anyone, 8 KiB at most, rate limited). \`POST /revoke\` works only when \`VOUCH_VALIDATOR_REVOKE_TOKEN\` is set,
-and the caller sends \`Authorization: Bearer <token>\`. A revocation that holds
-but could not be saved in the data directory answers 503 with
-\`revoked_not_saved\`: fix the folder and revoke again. \`POST /reset\` takes the
-same token and \`{"did": ..., "session_id": ...}\`, and clears that session, a
-lapse or a broken chain included; the agent's next heartbeat starts a fresh
-chain. With \`{"did": ..., "new_key": <Multikey>}\` it records a key rotation
-after a freeze: openings signed with the new key start a new chain, and the
-old key stays frozen. Once a voucher has expired, the session has lapsed, its canary chain
-broke or the DID was revoked, \`GET /sessions/...\` reports \`has_active_voucher\`
-as false (with \`lapsed\` or \`canary_broken\`), and \`GET /vouchers/...\` answers
-404. The two GET endpoints need no credential, so keep the validator on a
-network you trust if session status is sensitive.
+### Other endpoints
 
-The validator keeps its limits small. Request bodies can be up to 1 MiB, with at
-most 10,000 action leaf hashes. Each agent can hold at most 100 sessions. An
-idle session is kept for at least 10 intervals, and long enough that an old
-heartbeat cannot be replayed into it, then forgotten (10 minutes with the
-defaults). A lapsed or broken session is never forgotten that way. For a listed
-agent it waits for \`POST /reset\`. For an agent that is not listed it is let go a
-day after it latched, or sooner when such latches fill their share (below).
+| Endpoint | What it does |
+|---|---|
+| \`GET /sessions/{did}/{session_id}\` | The state of one session |
+| \`GET /vouchers/{did}/{session_id}\` | The session's current voucher |
+| \`GET /healthz\` | Names the validator's own DID, and shows \`max_missed\` and \`session_lineage\` |
+| \`GET /lineage/{did}\` | The agent's chain head here, for an agent that lost its lineage file |
+| \`GET /equivocations/{did}\` | The proofs that froze an agent: they publish two signed heartbeats of the agent |
+| \`POST /authority-state\` | A newer AuthorityState, from anyone. 8 KiB at most, rate limited |
+| \`POST /revoke\` | Revokes an agent. Works only when \`VOUCH_VALIDATOR_REVOKE_TOKEN\` is set, and the caller sends \`Authorization: Bearer <token>\` |
+| \`POST /reset\` | Same token. Clears a session or records a new key (below) |
 
-An open validator (\`acceptAnyDidKey\`) shares its room. Each did:key agent
-that is not listed may hold 10 sessions, and when the validator is full, a new
-session takes the place of the oldest quiet session of an unlisted agent (one
-quiet long enough to lapse). Lapsed or broken sessions of unlisted agents may
-take at most a quarter of the room: when that share is full, the oldest of them
-is let go first. A listed agent's latch is never let go that way, so letting
-sessions lapse cannot fill the validator. Listed agents are never locked out.
-Anyone who makes enough did:keys can still crowd out other unlisted agents by
-keeping their sessions busy, for as long as they keep at it. Name your agents
-in \`heartbeat.validator.agents\` wherever you can.
+A revocation that holds but couldn't be saved in the data directory answers 503 with \`revoked_not_saved\`. Fix the folder and revoke again.
+
+\`POST /reset\` with \`{"did": ..., "session_id": ...}\` clears that session, including a lapse or a broken chain. The agent's next heartbeat starts a fresh chain.
+
+\`POST /reset\` with \`{"did": ..., "new_key": <Multikey>}\` records a key change after a freeze. Openings signed with the new key start a new chain, and the old key stays frozen.
+
+A session stops being active once its voucher has expired, it has lapsed, its canary chain broke, or the DID was revoked. Then \`GET /sessions/...\` reports \`has_active_voucher\` as false (with \`lapsed\` or \`canary_broken\`), and \`GET /vouchers/...\` answers 404.
+
+The two GET endpoints need no credential. If session status is sensitive, keep the validator on a network you trust.
+
+### Limits
+
+The validator keeps its limits small:
+
+- Request bodies up to 1 MiB, with at most 10,000 action leaf hashes.
+- At most 100 sessions per agent.
+- An idle session is kept for at least 10 intervals, and long enough that an old heartbeat can't be replayed into it. Then it's forgotten (10 minutes with the defaults).
+
+A lapsed or broken session is never forgotten that way. For a listed agent, it waits for \`POST /reset\`. For an agent that isn't listed, it's let go a day after it latched, or sooner when such latches fill their share (below).
+
+### Sharing room on an open validator
+
+An open validator (\`acceptAnyDidKey\`) shares its room between agents:
+
+- Each did:key agent that isn't listed may hold 10 sessions.
+- When the validator is full, a new session takes the place of the oldest quiet session of an unlisted agent (one quiet long enough to lapse).
+- Lapsed or broken sessions of unlisted agents may take at most a quarter of the room. When that share is full, the oldest of them is let go first.
+- A listed agent's latch is never let go that way, so letting sessions lapse can't fill the validator. Listed agents are never locked out.
+
+Someone who makes enough did:keys can still crowd out other unlisted agents by keeping their sessions busy, for as long as they keep at it. So name your agents in \`heartbeat.validator.agents\` wherever you can.
 
 ### What a restart does
 
-Sessions are kept in memory. After a restart the validator has no session
-state, so the next heartbeat from each agent is accepted as the start of a
-fresh session and its canary chain begins again from that heartbeat.
-Revocations made with \`POST /revoke\` are saved in the data directory
-(\`revocations.json\`) and are enforced again after a restart. Each validator
-keeps its own sessions and its own revocations. Replicas do not share them, so
-send a revocation to every replica. Give each validator its own data directory:
-one that another running validator holds is refused at start.
+Sessions are kept in memory. After a restart the validator has no session state. So the next heartbeat from each agent starts a fresh session, and its canary chain begins again from there.
+
+Revocations made with \`POST /revoke\` are saved in the data directory (\`revocations.json\`), and still apply after a restart.
+
+Each validator keeps its own sessions and its own revocations. Replicas don't share them, so send a revocation to every replica. Give each validator its own data directory: one that another running validator holds is refused at start.
 
 ### Local trial
 
-Give the validator and the agent separate home folders, so they do not share
-one keystore:
+Give the validator and the agent separate home folders, so they don't share one keystore:
 
 \`\`\`bash
 pip install "vouch-protocol[validator]"
@@ -4534,16 +4681,15 @@ echo '{"version": 1, "heartbeat": {"validator": {"acceptAnyDidKey": true}}}' > v
 HOME=~/trial/validator vouch validator --create-identity
 \`\`\`
 
-Run the agent from the HTTP snippet above in a second terminal, with
-\`HOME=~/trial/agent python agent.py\`. That agent makes a did:key identity in
-code, so nothing is hosted. A did:key agent works with no DID document. A
-\`did:web:localhost\` agent never resolves on one machine, so use did:key for a
-trial. \`acceptAnyDidKey\` lets any did:key agent in. To accept one agent
-only, list its did:key in \`heartbeat.validator.agents\` instead. \`--dev\` runs with a throwaway validator
-key and needs a DID: \`vouch validator --dev --did did:web:localhost\`.
+Run the agent from the HTTP snippet above in a second terminal, with \`HOME=~/trial/agent python agent.py\`.
 
-There is a container image, \`ghcr.io/vouch-protocol/heartbeat\`. It keeps
-its key in \`/data\` and runs as a non-root user. Mount your policy file beside it:
+That agent makes a did:key identity in code, so nothing is hosted. A did:key agent works with no DID document. A \`did:web:localhost\` agent never resolves on one machine, so use did:key for a trial.
+
+\`acceptAnyDidKey\` lets any did:key agent in. To accept one agent only, list its did:key in \`heartbeat.validator.agents\` instead.
+
+\`--dev\` runs with a throwaway validator key and needs a DID: \`vouch validator --dev --did did:web:localhost\`.
+
+There's a container image, \`ghcr.io/vouch-protocol/heartbeat\`. It keeps its key in \`/data\` and runs as a non-root user. Mount your policy file beside it:
 
 \`\`\`bash
 docker run -p 8088:8088 -v vouch-heartbeat:/data \\
@@ -4552,25 +4698,19 @@ docker run -p 8088:8088 -v vouch-heartbeat:/data \\
   --host 0.0.0.0 --create-identity --policy /data/vouch-policy.json
 \`\`\`
 
-The \`vouch-heartbeat.yaml\` that \`vouch onboard\` writes is a Kubernetes Service
-and StatefulSet: one validator per pod, each with its own key on its own volume
-and its own address (\`vouch-heartbeat-0.vouch-heartbeat:8088\`, and so on). For
-the Regulated tier it runs three validators, and each returns its own voucher. A
-verifier can require current vouchers from at least 2 of the 3, checking each one
-with \`vouch.heartbeat.voucher.verify_session_voucher\` and that validator's key. Each
-validator's DID is on its \`GET /healthz\`, and for a did:key validator the DID is
-the key, so \`verify_session_voucher(voucher, validator_did)\` is enough. One
-voucher that several validators co-signed is checked with
-\`verify_session_voucher_quorum\` (see Validator Quorum below). Started in quorum
-mode (\`heartbeat.validator.quorumMembers\` naming all three), the three issue the same
-voucher, so the copies they sign combine into one quorum check.
+\`vouch onboard\` writes a \`vouch-heartbeat.yaml\`. It's a Kubernetes Service and StatefulSet: one validator per pod, each with its own key on its own volume and its own address (\`vouch-heartbeat-0.vouch-heartbeat:8088\`, and so on).
+
+For the Regulated tier it runs three validators, and each returns its own voucher. A verifier can require current vouchers from at least 2 of the 3. It checks each one with \`vouch.heartbeat.voucher.verify_session_voucher\` and that validator's key.
+
+Each validator's DID is on its \`GET /healthz\`. For a did:key validator the DID is the key, so \`verify_session_voucher(voucher, validator_did)\` is enough.
+
+One voucher that several validators co-signed is checked with \`verify_session_voucher_quorum\` (see Validator Quorum below). Started in quorum mode (\`heartbeat.validator.quorumMembers\` naming all three), the three issue the same voucher. So the copies they sign combine into one quorum check.
 
 ## Validator Quorum (M-of-N)
 
-A single validator is a single point of failure. A regulated deployment uses
-several validators with different responsibilities. Each approving validator
-signs the voucher with its own key, and the verifier counts a validator only
-when its own proof verifies.
+With one validator, if it goes down or goes wrong, everything rides on it. So a regulated setup uses several validators, each checking something different. Think of a bank vault that needs two of three keyholders to open.
+
+Each validator that approves signs the voucher with its own key. The verifier counts a validator only when its own proof checks out.
 
 \`\`\`python
 from vouch import Signer, HeartbeatSession, HeartbeatValidator
@@ -4608,22 +4748,21 @@ expected = [k.did for k in keys.values()]            # the validators you trust:
 verify_session_voucher_quorum(voucher, expected, 2)  # (True, 'voucher_ok')
 \`\`\`
 
-\`verify_session_voucher_quorum(voucher, validators, threshold)\` returns
-\`(True, 'voucher_ok')\` when at least \`threshold\` of the expected validators
-signed. With fewer it returns \`voucher_quorum_not_met:1<2\`. One key counts for
-one validator only. A guard makes the same check from the policy: list the validators in
-\`heartbeat.trustedValidators\` and set \`heartbeat.quorum\` to the number that must agree.
+\`verify_session_voucher_quorum(voucher, validators, threshold)\` returns \`(True, 'voucher_ok')\` when at least \`threshold\` of the expected validators signed. With fewer, it returns \`voucher_quorum_not_met:1<2\`. One key counts for one validator only.
+
+A guard makes the same check from the policy. List the validators in \`heartbeat.trustedValidators\`, and set \`heartbeat.quorum\` to the number that must agree.
 
 ### Validators run apart (quorum mode)
 
-\`HeartbeatQuorum\` runs every validator in one process. When each validator
-runs on its own, under its own operator and key, use quorum mode. Give every
-validator the same list of quorum members and the same settings. Each one then
-builds the very same voucher for a heartbeat on its own: the \`id\` comes from
-the heartbeat's content and the member list, \`validFrom\` is the heartbeat's
-\`issued_at\`, and the issuer is the whole list. Each signs its copy with its own
-key, and the verifier combines the copies. Nothing passes between the
-validators.
+\`HeartbeatQuorum\` runs every validator in one process. When each validator runs on its own, under its own operator and key, use quorum mode.
+
+Give every validator the same list of quorum members and the same settings. Each one then builds exactly the same voucher for a heartbeat, on its own:
+
+- the \`id\` comes from the heartbeat's content and the member list
+- \`validFrom\` is the heartbeat's \`issued_at\`
+- the issuer is the whole list
+
+Each signs its copy with its own key, and the verifier combines the copies. Nothing passes between the validators.
 
 \`\`\`python
 from vouch import Signer, HeartbeatSession, HeartbeatValidator
@@ -4644,23 +4783,17 @@ copies = [sign_session_voucher(va.validate(heartbeat).session_voucher, a),
 verify_session_voucher_quorum(copies, members, 2)   # (True, 'voucher_ok'): 2 of 3
 \`\`\`
 
-With \`vouch validator\`, give each one a policy whose \`heartbeat.validator.quorumMembers\` names every member, and the same \`interval\`, \`maxMissed\` and \`voucherValidity\`. Its
-\`GET /healthz\` lists the members. Copies that differ (validators set up
-differently, or one that saw the first send of a heartbeat and another that
-only saw a resend) are refused with \`voucher_copies_differ\`; the next heartbeat
-agrees again. Each member refuses a heartbeat dated more than 2 seconds after
-its own clock, or more than 15 seconds before it, because the heartbeat's time
-becomes the voucher's start (a resend carries a fresh time). Keep
-the clocks of the agents and the validators in sync. Upgrade every member of a
-quorum together, so they all read a heartbeat the same way.
+With \`vouch validator\`, give each one a policy whose \`heartbeat.validator.quorumMembers\` names every member. Give them all the same \`interval\`, \`maxMissed\` and \`voucherValidity\`. Each one's \`GET /healthz\` lists the members.
 
-The agent sends every heartbeat to every member. With the scheduler, the
-callback does the sending and returns one answer per member, in the same
-order every time, with an exception standing for a member it could not reach.
-Return a refusal's body too (a 4xx answer with \`"ok": false\`), so the
-scheduler sees its reasons, and raise on any other error answer. An answer
-counts as an acceptance only when it carries a voucher, and anything else
-(an error page, say) counts as no answer from that member:
+Copies that differ are refused with \`voucher_copies_differ\`. That happens when validators are set up differently, or when one saw the first send of a heartbeat and another only saw a resend. The next heartbeat agrees again.
+
+Keep the clocks of the agents and the validators in sync. The heartbeat's time becomes the voucher's start (a resend carries a fresh time). So each member refuses a heartbeat dated more than 2 seconds after its own clock, or more than 15 seconds before it.
+
+Upgrade every member of a quorum together, so they all read a heartbeat the same way.
+
+**Sending to every member.** The agent sends every heartbeat to every member. With the scheduler, your callback does the sending. It returns one answer per member, in the same order every time, with an exception standing in for a member it couldn't reach.
+
+Return a refusal's body too (a 4xx answer with \`"ok": false\`), so the scheduler sees its reasons. Raise on any other error answer. An answer counts as an acceptance only when it carries a voucher. Anything else (an error page, say) counts as no answer from that member:
 
 \`\`\`python
 URLS = ["https://a.example", "https://b.example", "https://c.example"]
@@ -4676,41 +4809,32 @@ async def submit(request):
         return await asyncio.gather(*(one(u) for u in URLS), return_exceptions=True)
 \`\`\`
 
-The scheduler moves on to a new heartbeat when at least one member accepted,
-and resends only when none did. Set \`quorum_threshold\` to the number of
-copies your verifiers ask for (the default is a majority, 2 of 3): when fewer
-members accept a heartbeat, \`beat_once\` raises \`HeartbeatQuorumNotMet\`. A
-member that missed a heartbeat takes the next one, with the earlier reveals
-it carries (see Canary Commitments). When a member answers that the session
-lapsed, the scheduler starts a new session, and its next heartbeat opens it
-at every member. It does the same when one member has refused more than
-\`max_missed_intervals\` heartbeats in a row (default 2). Out-of-order and
-broken-chain answers do not count toward that.
+**What the scheduler does with the answers.**
 
-A broken chain is different. It means a second copy of the agent's key is
-sending heartbeats in this session, so the scheduler never hides it behind a
-new session. When a member's answer shows a heartbeat signed with the
-agent's key that the agent never signed, it raises \`HeartbeatChainBroken\`
-(and calls \`on_failure\`) at once. A broken-chain answer it cannot check that
-way raises a plain \`HeartbeatError\` naming the member, when the same member
-says so on two heartbeats in a row, or at once when the members still
-accepting are fewer than \`quorum_threshold\`. A member that answers
-\`stale_interval_index\` on two heartbeats in a row holds a later heartbeat of
-this session than the one sent: another copy of the key is ahead of this
-one, or this copy was restored from an older snapshot. That is reported the
-same way. A member that gave no answer in between keeps what it said last.
-Find out which copy is genuine before you start a new session.
-\`restart_on_broken_chain=True\` starts a new session instead, if you want
-that. \`scheduler.latest_vouchers\` holds the copies from the latest accepted
-heartbeat, ready for \`verify_session_voucher_quorum\`.
+- It moves on to a new heartbeat when at least one member accepted, and resends only when none did.
+- Set \`quorum_threshold\` to the number of copies your verifiers ask for (the default is a majority, 2 of 3). When fewer members accept a heartbeat, \`beat_once\` raises \`HeartbeatQuorumNotMet\`.
+- A member that missed a heartbeat takes the next one, using the earlier reveals it carries (see Canary Commitments).
+- When a member answers that the session lapsed, the scheduler starts a new session, and its next heartbeat opens it at every member.
+- It does the same when one member has refused more than \`max_missed_intervals\` heartbeats in a row (default 2). Out-of-order and broken-chain answers don't count toward that.
 
-Trust parameter aggregation across approving validators (configurable):
+**A broken chain is different.** It means a second copy of the agent's key is sending heartbeats in this session. So the scheduler never hides it behind a new session.
 
-- \`initial_trust\`: minimum (most cautious, default)
-- \`decay_lambda\`: maximum (fastest decay, default)
-- \`scope\`: intersection (only allow capabilities ALL approvers grant)
+- When a member's answer shows a heartbeat signed with the agent's key that the agent never signed, it raises \`HeartbeatChainBroken\` (and calls \`on_failure\`) at once.
+- A broken-chain answer it can't check that way raises a plain \`HeartbeatError\` naming the member. It does that when the same member says so on two heartbeats in a row, or at once when the members still accepting are fewer than \`quorum_threshold\`.
+- A member that answers \`stale_interval_index\` on two heartbeats in a row holds a later heartbeat of this session than the one sent. Either another copy of the key is ahead of this one, or this copy was restored from an older snapshot. That's reported the same way.
+- A member that gave no answer in between keeps what it said last.
 
-Custom aggregation via \`QuorumPolicy\`:
+Find out which copy is genuine before you start a new session. If you'd rather start a new session anyway, set \`restart_on_broken_chain=True\`.
+
+\`scheduler.latest_vouchers\` holds the copies from the latest accepted heartbeat, ready for \`verify_session_voucher_quorum\`.
+
+**Combining the validators' trust values.** By default the quorum takes the most careful answer:
+
+- \`initial_trust\`: the lowest of the approvers' values
+- \`decay_lambda\`: the highest, so trust fades fastest
+- \`scope\`: only what ALL approvers allow
+
+You can change how they're combined with \`QuorumPolicy\`:
 
 \`\`\`python
 from vouch.heartbeat.quorum import QuorumPolicy
@@ -4722,7 +4846,7 @@ policy = QuorumPolicy(initial_trust_aggregator=avg)
 quorum = HeartbeatQuorum(validators=[...], threshold=2, policy=policy)
 \`\`\`
 
-Weighted voting:
+You can also give some validators more say than others (weighted voting):
 
 \`\`\`python
 v1 = QuorumValidator(validator=senior, weight=2.0)
@@ -4733,111 +4857,100 @@ quorum = HeartbeatQuorum(validators=[v1, v2], threshold=2)
 
 ## Session lineage: one live session per agent
 
-Each new session names the one it follows. The first heartbeat of a session
-(its opening) carries \`"predecessor": {"session": "<previous session id>"}\`
-inside the signed body. \`start_new_session\` sets it for you. An agent's very
-first session names \`"genesis"\`, and only an agent whose lineage store was
-made together with its key (\`AgentLineageStore(did, create=True)\`) sends
-that. A session with no lineage store names nothing. A validator keeps one
-chain head per agent: the session it opened last.
+This part stops two copies of one agent from running at once under the same key. Think of a ticket that's stamped each time it's used: if two people show up with the same ticket, the stamps give it away.
+
+Each new session names the one it follows:
+
+- The first heartbeat of a session (its **opening**) carries \`"predecessor": {"session": "<previous session id>"}\` inside the signed body. \`start_new_session\` sets it for you.
+- An agent's very first session names \`"genesis"\`. Only an agent whose lineage store was made together with its key (\`AgentLineageStore(did, create=True)\`) sends that.
+- A session with no lineage store names nothing.
+
+A validator keeps one **chain head** per agent: the session it opened last. Here's how it treats a new opening:
 
 - A validator that has never seen the agent takes any predecessor.
 - Sending an opening again is a resend, never a conflict.
-- A new session that names the head supersedes it: the old session is refused
-  from then on (\`session_superseded\`). The scheduler reports that
-  (\`HeartbeatSessionSuperseded\`) and opens a new session naming its own last
-  one.
-- A lapsed head may be followed, since a lapse is no sign of a copy
-  (\`--lapse-requires-reset\` asks for an operator's reset first).
-- A session that names something else, \`"genesis"\` included, is refused
-  (\`predecessor_mismatch\`), unless it carries the earlier openings
-  (\`lineage\`, up to 4) that link the head to it. A session that names nothing
-  is refused in enforce mode (\`lineage_required\`). Both answers carry the head
-  (\`lineage_head\`: its session and its signed opening). The scheduler sends
-  the earlier openings along, on every resend too, so a validator that missed
-  some sessions catches up.
+- A new session that names the head replaces it. The old session is refused from then on (\`session_superseded\`). The scheduler reports that (\`HeartbeatSessionSuperseded\`) and opens a new session naming its own last one.
+- A lapsed head may be followed, since a lapse is no sign of a copy. \`--lapse-requires-reset\` asks for an operator's reset first.
+- A session that names something else, \`"genesis"\` included, is refused (\`predecessor_mismatch\`). The exception is when it carries the earlier openings (\`lineage\`, up to 4) that link the head to it.
+- A session that names nothing is refused in enforce mode (\`lineage_required\`).
 
-Two openings signed with the agent's key that name the same session, in two
-different sessions, prove the key is held twice. The validator freezes the
-agent for that key (\`agent_frozen\`) and shows both openings as a proof. Anyone
-can check it with \`vouch.heartbeat.lineage.verify_equivocation_proof(proof, public_key)\`,
-and a guard whose authority source returns \`AuthorityFacts(equivocations=[proof])\` refuses that agent. Two
-heartbeats of one session never count: the next interval, a copy without its
-audience and a resend are all fine. Two openings that both name \`"genesis"\`
-never count either, because that is what an honest agent sends when it starts
-again without its lineage file. A freeze never runs out. Rotate the key, and
-have the operator name the new one with \`POST /reset\`. Every frozen key stays
-frozen, and a reset that names one is refused (\`new_key_is_frozen\`). The
-scheduler checks a freeze before it acts on it (\`HeartbeatAgentFrozen.verdict\`):
-\`key_copy_proven\`, \`lineage_bug\` (both openings are its own),
-\`key_copy_or_lineage_lost\` (the proof holds, but the agent keeps no record of
-the openings it signed: a copied key, or a lost lineage file) or \`unproven\`.
+Both refusals carry the head (\`lineage_head\`: its session and its signed opening). The scheduler sends the earlier openings along, on every resend too, so a validator that missed some sessions catches up.
 
-Keep the lineage folder (\`lineage/\` in the key store) with the key, on a disk
-that outlives restarts, and pass \`lineage_store=AgentLineageStore(did)\`. The
-opening is written there before it is sent, an unconfirmed one is sent again
-after a restart, and only one process may hold the lineage of a DID. An agent
-that loses its file is not frozen for it. Its next session names nothing, the
-validator answers with its head, and the scheduler opens a session that
-follows that head. (\`session.follow(session_id)\` with the head from
-\`GET /lineage/{did}\` does the same by hand.) When the head's opening is signed
-with the agent's key but is not one the agent signed, the scheduler raises
-\`HeartbeatKeyCopySuspected\` instead: another holder of the key got to that
-validator first, so rotate the key.
+### When a key is held twice
 
-\`vouch validator --session-lineage\` is \`report\` by default in this release:
-it records heads and reports what it would refuse (\`warnings\` in the answer),
-and refuses nothing. Switch to \`enforce\` once your agents keep a lineage
-store. Each running copy of an agent needs a DID of its own:
-\`vouch.delegation.replica.issue_replica_identity(parent, ...)\` makes one with a grant it
-cannot hand on. A quorum catches a key held twice only when its threshold is
-more than half of its members.
+Two openings signed with the agent's key that name the same session, in two different sessions, prove the key is held twice. The validator freezes the agent for that key (\`agent_frozen\`), and shows both openings as proof.
+
+- Anyone can check the proof with \`vouch.heartbeat.lineage.verify_equivocation_proof(proof, public_key)\`.
+- A guard whose authority source returns \`AuthorityFacts(equivocations=[proof])\` refuses that agent.
+
+Some things never count as proof:
+
+- Two heartbeats of one session. The next interval, a copy without its audience and a resend are all fine.
+- Two openings that both name \`"genesis"\`. That's what an honest agent sends when it starts again without its lineage file.
+
+A freeze never runs out. Rotate the key, and have the operator name the new one with \`POST /reset\`. Every frozen key stays frozen, and a reset that names one is refused (\`new_key_is_frozen\`).
+
+The scheduler checks a freeze before it acts on it (\`HeartbeatAgentFrozen.verdict\`):
+
+- \`key_copy_proven\`
+- \`lineage_bug\`: both openings are its own
+- \`key_copy_or_lineage_lost\`: the proof holds, but the agent keeps no record of the openings it signed. Either a copied key, or a lost lineage file.
+- \`unproven\`
+
+### Keeping the lineage file
+
+Keep the lineage folder (\`lineage/\` in the key store) with the key, on a disk that survives restarts. Pass \`lineage_store=AgentLineageStore(did)\`.
+
+- The opening is written there before it's sent.
+- An unconfirmed opening is sent again after a restart.
+- Only one process may hold the lineage of a DID.
+
+An agent that loses its file isn't frozen for it. Its next session names nothing, the validator answers with its head, and the scheduler opens a session that follows that head. (\`session.follow(session_id)\` with the head from \`GET /lineage/{did}\` does the same by hand.)
+
+If the head's opening is signed with the agent's key but isn't one the agent signed, the scheduler raises \`HeartbeatKeyCopySuspected\` instead. Another holder of the key got to that validator first, so rotate the key.
+
+### Report or enforce
+
+\`vouch validator --session-lineage\` is \`report\` by default in this release. It records heads and reports what it would refuse (\`warnings\` in the answer), and refuses nothing. Switch to \`enforce\` once your agents keep a lineage store.
+
+Each running copy of an agent needs a DID of its own. \`vouch.delegation.replica.issue_replica_identity(parent, ...)\` makes one, with a grant it can't hand on.
+
+A quorum catches a key held twice only when its threshold is more than half of its members.
 
 ## Canary commitments: catch a broken chain
 
-Commit/reveal chain. Every heartbeat commits to a fresh secret hash. The
-next heartbeat reveals the prior secret. A heartbeat that does not reveal
-the secret committed in the last accepted one is refused, and the chain
-stays broken until the session is reset (\`CanaryVerifier.reset\`, or
-\`reset_session\` on the validator). A later heartbeat with the right
-reveal does not repair it.
+Every heartbeat promises a fresh secret by sending its hash (a commitment). The next heartbeat reveals that secret, and anyone can hash it to check it matches.
 
-The chain is kept per session. A heartbeat that never arrives is caught by
-the validator's missed-interval limit (\`heartbeat.validator.maxMissed\`), which lapses the
-session. A heartbeat that arrives with the wrong reveal is caught by the
-chain.
+A heartbeat that doesn't reveal the secret promised in the last accepted one is refused. The chain then stays broken until the session is reset (\`CanaryVerifier.reset\`, or \`reset_session\` on the validator). A later heartbeat with the right reveal doesn't repair it.
 
-Each heartbeat also repeats the reveals of the two heartbeats before it
-(\`canaryEarlierReveals\`; \`HeartbeatSession(earlier_reveals=...)\` sets how
-many, up to 16). They were already in earlier heartbeats, so this gives
-nothing new away. A validator that missed a heartbeat, because it was down
-or the send to it failed, checks the chain with them at the next heartbeat
-and counts the skipped intervals as missed. Missing more than \`heartbeat.validator.maxMissed\` still lapses
-the session.
+The chain is kept per session. Two different problems are caught two different ways:
 
-Set \`earlier_reveals\` at least as high as the validator's \`heartbeat.validator.maxMissed\`
-(its \`GET /healthz\` shows it as \`max_missed\`). If a validator missed more
-heartbeats than the agent sends earlier reveals, it cannot check the chain,
-so it lapses the session (\`missed_heartbeats_unverifiable\`).
+- A heartbeat that never arrives is caught by the validator's missed-interval limit (\`heartbeat.validator.maxMissed\`), which lapses the session.
+- A heartbeat that arrives with the wrong reveal is caught by the chain.
 
-Two different heartbeats for one interval break the chain too. An agent
-resends a heartbeat with the same content. The scheduler may sign a resend
-again without its audience, and that still counts as the same heartbeat.
-So a second heartbeat with other content for the interval a validator
-accepted last means two chains in one session: a second copy of the agent's
-key is sending heartbeats. A heartbeat for an older interval that is dated
-after the newest one the validator accepted breaks the chain as well. An
-agent never dates a heartbeat before one it already sent, and only a holder
-of its key can date one, so this catches a copy that fell behind, such as a
-machine restored from an older snapshot. Any other older heartbeat, a replay
-included, is refused only as out of order (\`stale_interval_index\`).
+### Earlier reveals
 
-A validator that holds a chain broken answers with the heartbeats that broke
-it (\`evidence\`: the one it accepted last and the one that conflicted with
-it, each kept when it is 4 KiB or less). The scheduler checks them. It raises
-\`HeartbeatChainBroken\` only when one of them verifies under the agent's own
-key and is a heartbeat the agent never signed. An answer it cannot check
-that way raises a plain \`HeartbeatError\` that names the validator.
+Each heartbeat also repeats the reveals of the two heartbeats before it (\`canaryEarlierReveals\`). \`HeartbeatSession(earlier_reveals=...)\` sets how many, up to 16. They were already sent in earlier heartbeats, so this gives nothing new away.
+
+A validator that missed a heartbeat, because it was down or the send to it failed, checks the chain with them at the next heartbeat. It counts the skipped intervals as missed. Missing more than \`heartbeat.validator.maxMissed\` still lapses the session.
+
+Set \`earlier_reveals\` at least as high as the validator's \`heartbeat.validator.maxMissed\` (its \`GET /healthz\` shows it as \`max_missed\`). If a validator missed more heartbeats than the agent sends earlier reveals, it can't check the chain, so it lapses the session (\`missed_heartbeats_unverifiable\`).
+
+### Two heartbeats for one interval
+
+Two different heartbeats for one interval break the chain too.
+
+An honest agent resends a heartbeat with the same content. The scheduler may sign a resend again without its audience, and that still counts as the same heartbeat. So a second heartbeat with different content, for the interval a validator accepted last, means two chains in one session. A second copy of the agent's key is sending heartbeats.
+
+A heartbeat for an older interval, dated after the newest one the validator accepted, breaks the chain as well. An agent never dates a heartbeat before one it already sent, and only a holder of its key can date one. So this catches a copy that fell behind, such as a machine restored from an older snapshot.
+
+Any other older heartbeat, a replay included, is refused only as out of order (\`stale_interval_index\`).
+
+### Evidence
+
+A validator holding a broken chain answers with the heartbeats that broke it (\`evidence\`: the one it accepted last and the one that conflicted with it, each kept when it's 4 KiB or less).
+
+The scheduler checks them. It raises \`HeartbeatChainBroken\` only when one of them verifies under the agent's own key and is a heartbeat the agent never signed. An answer it can't check that way raises a plain \`HeartbeatError\` that names the validator.
 
 \`\`\`python
 from vouch.heartbeat.canary import CanaryChain, CanaryVerifier
@@ -4857,39 +4970,45 @@ verifier.observe(fourth.commitment, fourth.reveal)  # False: it reveals a secret
 verifier.observe(fourth.commitment, fourth.reveal)  # False: the chain stays broken
 \`\`\`
 
-Secrets are 32 random bytes. Commitments are SHA-256 of the secret,
-multibase base64url encoded. A validator keeps one short string per
-session. With the default in-memory store, a validator restart starts
-every chain again from the agent's next heartbeat.
+Each secret is a fresh random value, and the commitment is its hash. A validator keeps one short string per session. With the default in-memory store, a validator restart starts every chain again from the agent's next heartbeat.
 
-## What's not in this quickstart
+## Going further
 
-- TypeScript and Go ports of the runtime modules: data formats are cross-language; the orchestration is Python-only today.
-- Persistence beyond \`MemoryHeartbeatStore\`: a store of your own implements \`HeartbeatStoreInterface\` (\`get\`, \`put\`, \`delete\`, \`known_sessions\`).
-- Custom drift scorers beyond \`mean_drift_scorer\`, \`max_drift_scorer\`, \`ewma_drift_scorer\`: subclass \`BehavioralCollector\` to add your own.
+- The heartbeat data formats are the same in every language. The scheduler and validator shown here run in Python.
+- Sessions are kept in \`MemoryHeartbeatStore\` by default. To keep them elsewhere, write a store on \`HeartbeatStoreInterface\` (\`get\`, \`put\`, \`delete\`, \`known_sessions\`).
+- Behaviour drift is scored with \`mean_drift_scorer\`, \`max_drift_scorer\` or \`ewma_drift_scorer\`. Subclass \`BehavioralCollector\` to add your own.
 - Heartbeats, SessionVouchers and AuthorityState credentials carry an Ed25519 proof.
-- The \`heartbeat\` section of the policy file also sets how a client beats (\`heartbeat.client.validator\`, \`interval\`).
+- The \`heartbeat\` section of the policy file also sets how a client sends heartbeats (\`heartbeat.client.validator\`, \`interval\`).
 
-See [PAD-016](https://github.com/vouch-protocol/vouch/blob/main/docs/disclosures/PAD-016-dynamic-credential-renewal.md) for the full Heartbeat Protocol disclosure and [PAD-022](https://github.com/vouch-protocol/vouch/blob/main/docs/disclosures/PAD-022-swarm-limits-protocol.md) for the rate-limiting companion.
+For the full design, see [PAD-016](https://github.com/vouch-protocol/vouch/blob/main/docs/disclosures/PAD-016-dynamic-credential-renewal.md) for the Heartbeat Protocol and [PAD-022](https://github.com/vouch-protocol/vouch/blob/main/docs/disclosures/PAD-022-swarm-limits-protocol.md) for the rate-limiting companion.
 `,
       },
       {
         id: 'authority-freshness',
         title: 'Authority freshness',
         summary:
-          'Refuse a still-time-valid voucher the moment the authority behind it changes state, and pick the tier that fits the action.',
+          'Refuse an action the moment the authority behind an agent changes its mind, even if the voucher is still fresh.',
         body: `
-Time-decay trust answers one question: how long ago was this voucher issued. Authority Freshness adds the other two: what state is the authority in right now, and how much does this particular action cost if you get it wrong.
+This guide helps you stop an agent the instant whoever stands behind it suspends it. Use it for actions where a few seconds of delay could cost real money or cause real harm.
+
+Fading trust answers one question: how long ago was this voucher issued? Authority Freshness adds two more:
+
+- What state is the authority in right now?
+- How much does this action cost if you get it wrong?
 
 \`\`\`
 freshness(action) = f(elapsed time, authority state version, consequence)
 \`\`\`
 
-The case it is built for is a treasury or trading agent. Its mandate is suspended for fraud one second after a perfectly valid SessionVoucher was minted. The time-decay trust on that voucher is still nowhere near the threshold, so on elapsed time alone the transfer goes through. Authority Freshness collapses the acceptable window to now.
+Here's the case it's built for. A treasury agent's mandate is suspended for fraud, one second after it got a perfectly good voucher. Trust on that voucher has barely faded. So if you only look at time, the transfer goes through.
+
+Authority Freshness shrinks that window to now. Think of a bank card: a card that's still in date is refused the moment the bank blocks it.
 
 ## Step 1 - The authority publishes its state
 
-The authority signs an \`AuthorityState\` credential holding a counter that only ever goes up, plus its current status. Every authority-relevant transition (a fraud signal, a suspended mandate, an exposure breach, an incident) bumps the counter and republishes.
+The authority signs an \`AuthorityState\` credential. It holds the current status, plus a counter (the epoch) that only ever goes up.
+
+Every change that matters bumps the counter, and the authority publishes the new state. For example: a fraud signal, a suspended mandate, an exposure limit broken, or an incident.
 
 \`\`\`python
 from vouch import Signer
@@ -4907,13 +5026,17 @@ state = sign_authority_state(
 # state is signed and ready to publish.
 \`\`\`
 
-If the authority's key lives outside the process, in a secure element, a sidecar, a cloud KMS, or a quorum, pass a backend \`Signer\` here and the same call works. To build the credential and attach the proof yourself, \`build_authority_state\` returns the unsigned credential for \`data_integrity.build_proof\`.
+If the authority's key lives outside the process (a secure element, a sidecar, a cloud KMS, or a quorum), pass a backend \`Signer\` here and the same call works. To build the credential and attach the proof yourself, \`build_authority_state\` returns the unsigned credential for \`data_integrity.build_proof\`.
 
-\`active\` is the only status under which an action that calls for state freshness may proceed. It is a plain VC Data Model 2.0 credential signed with \`eddsa-jcs-2022\`, so it canonicalizes to identical bytes in every SDK.
+\`active\` is the only status that lets an action needing state freshness go ahead.
 
-## Step 2 - The verifier verifies the published state
+The state is a plain VC Data Model 2.0 credential signed with \`eddsa-jcs-2022\`. So every SDK turns it into exactly the same bytes.
 
-The voucher records the state the validator verified (see Authority state in a voucher). The verifier gets the authority's current counter and status from the signed state it has verified itself, and keeps the highest counter per authority. Name the authorities you trust, each a DID bound to one key: a state counts only when it verifies under the key of the DID it names as its issuer, for the assertion purpose:
+## Step 2 - The verifier checks the published state
+
+The voucher records the state the validator checked (see Authority state in a voucher). The verifier gets the authority's current counter and status from a signed state it has checked itself. It keeps the highest counter it has seen per authority.
+
+Name the authorities you trust, each a DID tied to one key. A state counts only when it verifies under the key of the DID it names as its issuer, for the assertion purpose:
 
 \`\`\`python
 from vouch.status.authority import verify_authority_state
@@ -4926,15 +5049,22 @@ if ok:
 
 ## Step 3 - Gate the action on its consequence tier
 
-The tiers are the same \`routine\`, \`sensitive\`, \`critical\` vocabulary Vouch Protocol already uses for bounded-staleness revocation, so a deployment carries one consequence vocabulary rather than two.
+A tier says how much an action matters. The tiers are \`routine\`, \`sensitive\` and \`critical\`, the same words Vouch Protocol uses for how stale a revocation check may be. So you only learn one set of words.
 
 | Tier | What it does |
 |------|--------------|
-| \`routine\` | Time-decay only. Authority Freshness adds nothing. |
-| \`sensitive\` | Refuse a voucher minted under a counter lower than the highest one seen. Enforced locally. |
-| \`critical\` | The same counter rule, plus a live M-of-N co-sign read at action time. |
+| \`routine\` | Fading trust only. Authority Freshness adds nothing. |
+| \`sensitive\` | Refuse a voucher made under a counter lower than the highest one seen. Checked locally. |
+| \`critical\` | The same counter rule, plus a live M-of-N co-sign read at the moment of the action. |
 
-The gate is part of the guard engine. The tier is a section of the policy file (\`freshness.tiers\`), and the call names the tier it is made under. Each tier sets a trust threshold, whether a live session is required and what the authority check demands (\`authority.enforceEpoch\`, \`authority.requireLiveCosign\`). The validators you trust go in \`heartbeat.trustedValidators\`. What the verifier knows about the authority right now comes from an authority source you give the guard: a function that returns \`AuthorityFacts\`. You get a single decision back:
+The gate is part of the guard engine. Here's how it fits together:
+
+- The tiers live in the policy file (\`freshness.tiers\`), and each call names the tier it's made under.
+- Each tier sets a trust threshold, whether a live session is required, and what the authority check demands (\`authority.enforceEpoch\`, \`authority.requireLiveCosign\`).
+- The validators you trust go in \`heartbeat.trustedValidators\`.
+- What the verifier knows about the authority right now comes from an authority source you give the guard: a function that returns \`AuthorityFacts\`.
+
+You get one decision back:
 
 \`\`\`python
 from vouch import Agent, Signer, Guard, Call, HeartbeatSession, HeartbeatValidator
@@ -4983,15 +5113,24 @@ decision.reason    # "authority not fresh"
 decision.note      # "authority_epoch_stale:seen=6,voucher=5"
 \`\`\`
 
-When the verified status is not \`active\`, the check fails with \`authority_status_not_active:status=suspended\` (or the status the authority published). Give the guard \`current_status\` and \`last_seen_epoch\` from the verified state whenever you rely on authority freshness. To work from the state attached to the call instead, return \`AuthorityFacts(state=state, trusted_authorities=[authority.did])\`: the state must verify under a trusted authority and its digest must match the voucher's \`authorityStateDigest\`.
+When the checked status isn't \`active\`, the check fails with \`authority_status_not_active:status=suspended\` (or whatever status the authority published).
+
+Whenever you rely on authority freshness, give the guard \`current_status\` and \`last_seen_epoch\` from the checked state.
+
+To work from the state attached to the call instead, return \`AuthorityFacts(state=state, trusted_authorities=[authority.did])\`. The state must verify under a trusted authority, and its fingerprint must match the voucher's \`authorityStateDigest\`.
 
 The same credential passes a guard once. A second check of it is refused with \`credential already used\`. Sign a fresh credential for each call.
 
-\`routine\` is the default tier. The guard also verifies the voucher's proof, validity window, and subject before it uses the trust value. The threshold follows the tier unless the policy changes it: 0.5 for \`routine\`, 0.75 for \`sensitive\`, 0.9 for \`critical\`. Without an attached state, the voucher's counter counts only when the voucher records a verified state (all four authority fields); an \`authorityEpoch\` alone is an agent's own claim and counts as no counter.
+A few more details:
+
+- \`routine\` is the default tier.
+- The guard also checks the voucher's proof, validity window and subject before it uses the trust value.
+- The threshold follows the tier unless the policy changes it: 0.5 for \`routine\`, 0.75 for \`sensitive\`, 0.9 for \`critical\`.
+- Without an attached state, the voucher's counter counts only when the voucher records a checked state (all four authority fields). An \`authorityEpoch\` alone is the agent's own claim, and counts as no counter.
 
 To require a live session on a tier, set it in the policy: \`"freshness": {"tiers": {"sensitive": {"requireSession": true}}}\`. A call that carries no voucher is then refused with \`no live session\`.
 
-If you want the gate on its own, without identity and trust folded in, call it directly:
+To use the gate on its own, without the identity and trust checks, call it directly:
 
 \`\`\`python
 from vouch.status.authority import evaluate_authority_freshness
@@ -5005,18 +5144,26 @@ v.allow   # False
 v.reason  # "authority_epoch_stale:seen=6,voucher=5"
 \`\`\`
 
-An unknown tier coerces to \`critical\`, and a missing counter on either side fails closed with \`authority_epoch_unknown:voucher=?,seen=9\`. Epochs are whole numbers from 0 to 2^53 - 1. A guard refuses a voucher epoch outside that range with \`authority_epoch_unknown\`, and the functions that evaluate freshness directly refuse it with an error: \`ValueError\` in Python, \`RangeError\` in TypeScript, an error return in Go and a \`Result\` in Rust. The reason codes are byte-identical across every binding, so an audit log reads the same whichever SDK wrote it, and they are pinned by the shared interop vector in \`test-vectors/authority-state/\`.
+An unknown tier is treated as \`critical\`. A missing counter on either side is refused: \`authority_epoch_unknown:voucher=?,seen=9\`.
+
+Epochs are whole numbers from 0 to 2^53 - 1. A guard refuses a voucher epoch outside that range with \`authority_epoch_unknown\`. The functions that evaluate freshness directly refuse it with an error: \`ValueError\` in Python, \`RangeError\` in TypeScript, an error return in Go, and a \`Result\` in Rust.
+
+The reason codes are exactly the same in every language, so an audit log reads the same whichever SDK wrote it. The shared test file in \`test-vectors/authority-state/\` pins them.
 
 ## Local check vs. live check
 
-Be clear with yourself about which of your actions needs a network call:
+Know which of your actions needs a network call:
 
-- \`routine\` and \`sensitive\` are enforced **locally**. Comparing the two counters is comparing two integers the verifier already holds. Nothing is fetched at action time, which is what makes the tier usable on a disconnected verifier.
-- \`critical\` is the honest limit of a local check. When the acceptable window is near zero, a cached counter is not good enough, because the authority could have changed state between the last refresh and this action. So the verifier trusts no cached counter and demands a live co-sign from an M-of-N quorum, produced at action time and bound to the action by a nonce.
+- \`routine\` and \`sensitive\` are checked **locally**. The verifier compares two numbers it already holds. Nothing is fetched at the moment of the action, so these tiers work on a verifier with no network.
+- \`critical\` goes further. When the safe window is close to zero, a cached counter isn't good enough: the authority could have changed state since the last refresh. So the verifier trusts no cached counter. It asks an M-of-N quorum for a live co-sign, made at the moment of the action and tied to it by a nonce (a one-time random challenge).
 
 ## Step 4 - The live co-sign for critical actions
 
-The verifier challenges with a nonce, the quorum signs the authority's current state, and the verifier checks it and feeds the result into the gate. The quorum has to be reachable and willing to sign at that instant, which is what actually reads the authority's state at the moment of the action.
+1. The verifier sends a nonce.
+2. The quorum signs the authority's current state together with that nonce.
+3. The verifier checks the signature and feeds the result into the gate.
+
+The quorum has to be reachable and willing to sign at that instant. That's what makes it a true reading of the authority's state at the moment of the action.
 
 \`\`\`python
 import uuid
@@ -5067,17 +5214,34 @@ print(decision.allowed, decision.reason)   # True None
 
 An ordinary Ed25519 key stands in for the quorum's group key here. In production, wire a \`vouch.identity.threshold\` signer's \`sign\` into \`build_live_authority_cosign\`.
 
-The aggregated co-sign is an ordinary Ed25519 signature, so the verifying side needs no threshold-signing code of its own. \`verify_live_authority_cosign\` rejects a replayed nonce, a co-sign older than \`max_age_seconds\` (30 by default), a future-dated one, and any status other than \`active\`.
+The combined co-sign is an ordinary Ed25519 signature. So the verifying side needs no threshold-signing code of its own.
+
+\`verify_live_authority_cosign\` refuses:
+
+- a replayed nonce
+- a co-sign older than \`max_age_seconds\` (30 by default)
+- a co-sign dated in the future
+- any status other than \`active\`
 
 ## Across the SDKs
 
-The \`AuthorityState\` credential, the counter rule, and the tier evaluation ship in the Rust core and in the Python, TypeScript, Go, and WASM bindings, all signed with \`eddsa-jcs-2022\` and all pinned by one shared interop vector. In every binding, verify binds the proof to the issuer and the assertion purpose, and epochs are whole numbers from 0 to 2^53 - 1. Go's \`EvaluateAuthorityFreshness\` takes the current status as a \`*string\` (nil when unknown), and the WASM \`evaluateAuthorityFreshness\` throws on an epoch outside that range. The names follow each language's conventions: \`build_authority_state\` and \`evaluate_authority_freshness\` in Python and Rust, \`buildAuthorityState\` and \`evaluateAuthorityFreshness\` in TypeScript, \`BuildAuthorityState\` and \`EvaluateAuthorityFreshness\` in Go. The live co-sign builder and verifier ship in the Python SDK.
+The \`AuthorityState\` credential, the counter rule and the tier check ship in the Rust core, and in the Python, TypeScript, Go and WASM bindings. All are signed with \`eddsa-jcs-2022\` and pinned by one shared test file.
+
+In every binding, verify ties the proof to the issuer and the assertion purpose, and epochs are whole numbers from 0 to 2^53 - 1. Go's \`EvaluateAuthorityFreshness\` takes the current status as a \`*string\` (nil when unknown). The WASM \`evaluateAuthorityFreshness\` throws on an epoch outside that range.
+
+The names follow each language's habits:
+
+- Python and Rust: \`build_authority_state\` and \`evaluate_authority_freshness\`
+- TypeScript: \`buildAuthorityState\` and \`evaluateAuthorityFreshness\`
+- Go: \`BuildAuthorityState\` and \`EvaluateAuthorityFreshness\`
+
+The live co-sign builder and verifier ship in the Python SDK.
 
 ## Choosing a tier
 
 - Read-only queries, status checks, telemetry: \`routine\`.
-- Anything that writes, spends inside a budget, or touches regulated data: \`sensitive\`. It costs you one integer comparison.
-- Moving funds, an irreversible external commitment, a physical maneuver: \`critical\`, and make sure your quorum is actually reachable on the path where you enforce it.
+- Anything that writes, spends inside a budget, or touches regulated data: \`sensitive\`. It costs you one number comparison.
+- Moving money, a commitment you can't undo, a physical move: \`critical\`. Make sure your quorum is actually reachable wherever you enforce it.
 
 See [the Authority Freshness design note](https://github.com/vouch-protocol/vouch/blob/main/docs/authority-freshness.md) for the full write-up, and try it as the verifier in the [authority freshness demo](/demos/#authority-freshness).
 `,
@@ -5089,18 +5253,19 @@ See [the Authority Freshness design note](https://github.com/vouch-protocol/vouc
     title: 'Records and reputation',
     aliases: ['budgets-limits-audit', 'pacing-profile'],
     description:
-      'Keep a log nobody can quietly edit, prove a track record that was fixed before the results came in, and score reputation from signed receipts anyone can check.',
+      'Keep a log nobody can quietly edit. Prove a track record that was locked in before the results came in. Score reputation from signed receipts anyone can check.',
     articles: [
       {
         id: 'audit-trails',
         title: 'Audit trails',
         summary:
-          'Keep a hash-chained log, export it with a proof, and detect a cut tail with a signed head.',
+          'Keep a log nobody can quietly edit, and spot it when someone cuts entries off the end.',
         body: `
-Install with \`pip install vouch-protocol\`. An audit trail is an append-only log in which each entry holds the hash of the entry before it.
+This guide helps you keep a record of what your agents did that nobody can quietly change later. Use it when you may one day need to show exactly what happened, to an auditor or to yourself.
 
-An audit trail is an append-only log. Each entry holds the hash of the entry
-before it, so a changed or removed entry in the middle breaks the chain.
+An audit trail is a log you only ever add to. Each entry holds a fingerprint (hash) of the entry before it. So if someone changes or removes an entry in the middle, the chain breaks. Think of pages in a bound notebook: tear one out and the gap shows.
+
+Install with \`pip install vouch-protocol\`.
 
 \`\`\`python
 import os, tempfile
@@ -5136,51 +5301,33 @@ print(verify_against_head(load_trail(path).entries, head, key))             # (F
 
 What to know:
 
-- Opening a path that already holds a trail verifies it and carries on from its
-  head. A file that does not verify raises \`ValueError\`.
-- Before each append the writer checks whether the file changed since its
-  last write (its inode, size, times and last line), and reads it again only
-  when it did. It adopts entries another writer added, and it refuses with
-  \`ValueError\`, writing nothing, when the file was cut short, rewritten or
-  forked behind its back.
-- The path must name a regular file. A symbolic link at the path, or another
-  file swapped in after the trail was opened, is refused with \`ValueError\`.
-  On POSIX the file must also have exactly one hard link and belong to the
-  user running the writer, checked at open and at every append. Only the last
-  part of the path is checked: a symbolic link in a parent folder is
-  followed, so keep the trail in a folder only its writer can change.
-- Every line must be exactly the line the writer writes for its entry. A line
-  with an extra key, a key given twice or any other change of form is refused
-  with \`ValueError\` (\`entry_malformed\`), even when the hash chain would still
-  verify.
-- A crash in the middle of a write can leave a torn last line, and the file
-  then no longer opens. \`truncate_torn_tail(path)\` cuts that line off and
-  returns how many bytes it removed. It never runs by itself.
-- A shorter chain still verifies on its own, so the log by itself cannot show
-  that entries were cut from its end. A signed head can. \`signed_head\` signs
-  the entry count and the head hash. Keep it somewhere the writer cannot
-  rewrite. \`verify_against_head\` then reports \`truncated\` or \`head_mismatch\`.
-  Pass \`head=\` and \`head_public_key=\` to \`AuditTrail(path, ...)\` to check on
-  open.
-- New files are owner-only (mode 0600). Appends take a file lock and each entry
-  is flushed to disk.
-- \`signed_export\` binds the whole trail to one proof. \`verify_export\` returns
-  \`(ok, reasons)\`, with reasons such as \`chain_broken_at_seq:2\`, \`head_mismatch\`
-  or \`entry_malformed:1\`. The key can be a Multikey string, a JWK or a key object.
-- A human-oversight attestation (\`build_human_oversight_attestation\`) records
-  that its signer named a reviewer and a decision. It does not by itself show
-  that the named person reviewed the action.
+- **Reopening.** Opening a path that already holds a trail checks it and carries on from its last entry. A file that doesn't check out raises \`ValueError\`.
+- **Other writers.** Before each append, the writer checks whether the file changed since its last write (its inode, size, times and last line). It reads it again only when it did. It takes on entries another writer added. If the file was cut short, rewritten or forked behind its back, it refuses with \`ValueError\` and writes nothing.
+- **The file itself.** The path must name a regular file. A symbolic link at the path, or another file swapped in after the trail was opened, is refused with \`ValueError\`. On POSIX the file must also have exactly one hard link and belong to the user running the writer. That's checked at open and at every append.
+- **Parent folders.** Only the last part of the path is checked. A symbolic link in a parent folder is followed, so keep the trail in a folder only its writer can change.
+- **Exact lines.** Every line must be exactly the line the writer writes for its entry. A line with an extra key, a key given twice, or any other change of form is refused with \`ValueError\` (\`entry_malformed\`), even when the hash chain would still check out.
+- **After a crash.** A crash in the middle of a write can leave a torn last line, and then the file no longer opens. \`truncate_torn_tail(path)\` cuts that line off and returns how many bytes it removed. It never runs by itself.
+- **Cut from the end.** A shorter chain still checks out on its own, so the log alone can't show that entries were cut from its end. A signed head can. \`signed_head\` signs the entry count and the last entry's hash. Keep it somewhere the writer can't rewrite. \`verify_against_head\` then reports \`truncated\` or \`head_mismatch\`. To check on open, pass \`head=\` and \`head_public_key=\` to \`AuditTrail(path, ...)\`.
+- **Safe writes.** New files are owner-only (mode 0600). Appends take a file lock, and each entry is flushed to disk.
+- **Export.** \`signed_export\` covers the whole trail with one proof. \`verify_export\` returns \`(ok, reasons)\`, with reasons such as \`chain_broken_at_seq:2\`, \`head_mismatch\` or \`entry_malformed:1\`. The key can be a Multikey string, a JWK or a key object.
+- **Human review.** A human-oversight attestation (\`build_human_oversight_attestation\`) records that its signer named a reviewer and a decision. On its own, it doesn't show that the named person reviewed the action.
 `,
       },
       {
         id: 'agent-history',
         title: 'One agent\'s history',
         summary:
-          'Put everything your machine keeps about one agent into one timeline with vouch history, with every record checked.',
+          'See everything one agent did in a single timeline, with every record checked.',
         body: `
-Something went wrong, and you need to know what one agent did.
+This guide helps you piece together what one agent did. Use it when something went wrong and you need the full story.
 
-The records are there, but they are spread out. The audit trail has its tool calls. The flight recorder has its log. A transparency log has its receipts. The grants it gave and got are in files. A heartbeat validator holds its sessions, any revocation, and any proof that its key was copied.
+The records are there, but they're spread out:
+
+- The audit trail has its tool calls.
+- The flight recorder has its log.
+- A transparency log has its receipts.
+- The grants it gave and got are in files.
+- A heartbeat validator holds its sessions, any revocation, and any proof that its key was copied.
 
 \`vouch history\` reads them all for one agent DID, checks every record, and lays them out in one timeline.
 
@@ -5194,32 +5341,40 @@ vouch history did:key:z6Mk... \\
   --vouchers vouchers.json
 \`\`\`
 
-Every source is optional, and each can be given more than once. With no source named, it reads the flight recorder log and the validator's data folder from their default places, when they exist. Add \`--json\` for JSON instead of a table.
+Every source is optional, and each can be given more than once. With no source named, it reads the flight recorder log and the validator's data folder from their usual places, when they exist. Add \`--json\` for JSON instead of a table.
 
 ## What counts as checked
 
-A record is marked ok only when it checks out against something you vouch for. Anyone can make a did:key and sign with it, and anyone can write a fresh hash chain, so a DID or a chain on its own proves nothing about who wrote a record.
+A record is marked ok only when it checks out against something you vouch for.
 
-- Pass the key of each grant issuer, validator or other signer you trust with \`--key DID=KEY\` (a Multikey or a JWK). A grant or voucher from a signer you did not name is shown as unchecked.
-- The agent's own did:key is checked from the DID itself: only the agent holds that key.
-- For a signer that signs with a post-quantum proof set, also pass its ML-DSA-44 key with \`--key DID=mldsa44:MULTIKEY\` (the \`publicKeyMultibase\` of that key in its DID document). History cannot know a post-quantum proof was expected without it: a proof set is then shown as unchecked, and one cut down to its Ed25519 proof looks like an ordinary signed record. With the key, the whole proof set is checked, and a grant, log entry or session opening from that signer with no ML-DSA-44 proof fails with \`post_quantum_proof_missing\`.
-- For an audit trail, pass the signed head its keeper made with \`--audit-head\`, and the keeper's key with \`--audit-head-key\` (or the keeper's DID with \`--audit-head-signer\` and its key with \`--key\`). The n-th \`--audit-head\` goes with the n-th \`--audit-trail\`. A head the agent signed itself never counts.
-- Pass the transparency log's key with \`--log-key\`.
+Why? Anyone can make a did:key and sign with it, and anyone can write a fresh hash chain. So a DID or a chain on its own proves nothing about who wrote a record.
+
+- **Signers you trust.** Pass the key of each grant issuer, validator or other signer you trust with \`--key DID=KEY\` (a Multikey or a JWK). A grant or voucher from a signer you didn't name is shown as unchecked.
+- **The agent itself.** The agent's own did:key is checked from the DID itself, because only the agent holds that key.
+- **Post-quantum signers.** For a signer that signs with a post-quantum proof set, also pass its ML-DSA-44 key with \`--key DID=mldsa44:MULTIKEY\` (the \`publicKeyMultibase\` of that key in its DID document). Without it, history can't know a post-quantum proof was expected. A proof set is then shown as unchecked, and one cut down to its Ed25519 proof looks like an ordinary signed record. With the key, the whole proof set is checked. A grant, log entry or session opening from that signer with no ML-DSA-44 proof fails with \`post_quantum_proof_missing\`.
+- **Audit trails.** Pass the signed head its keeper made with \`--audit-head\`, and the keeper's key with \`--audit-head-key\` (or the keeper's DID with \`--audit-head-signer\` and its key with \`--key\`). The n-th \`--audit-head\` goes with the n-th \`--audit-trail\`. A head the agent signed itself never counts.
+- **Transparency logs.** Pass the log's key with \`--log-key\`.
 
 ## Reading the result
 
 Every record gets one of four marks:
 
 - **ok**: its check passed.
-- **FAILED**, with a reason: its check ran and failed. Such a record is shown, never hidden, because an edited or forged record is exactly what you are looking for.
-- **unchecked**, with a reason: nothing here can vouch for it, usually because no key was given for its signer, or no signed head covers an audit entry.
-- **unsigned**: the format has no signature or hash to check, such as a flight recorder line, so it is shown as written.
+- **FAILED**, with a reason: its check ran and failed. Such a record is shown, never hidden, because an edited or forged record is exactly what you're looking for.
+- **unchecked**, with a reason: nothing here can vouch for it. Usually no key was given for its signer, or no signed head covers an audit entry.
+- **unsigned**: the format has no signature or hash to check, such as a flight recorder line. It's shown as written.
 
-In an audit trail, an edited entry fails with \`hash_mismatch\`, and every entry after it is marked \`after_broken_link\`. A deleted entry shows up as \`sequence_broken\`, a trail cut short as \`truncated\`, and a rewritten end as \`head_mismatch\`. A line that cannot be read at all is shown as a failed record too, because dropping it could hide the record you need.
+In an audit trail:
 
-An old voucher or grant is history, so its expiry is not a failure. Only its signature is checked.
+- An edited entry fails with \`hash_mismatch\`, and every entry after it is marked \`after_broken_link\`.
+- A deleted entry shows up as \`sequence_broken\`.
+- A trail cut short shows up as \`truncated\`.
+- A rewritten end shows up as \`head_mismatch\`.
+- A line that can't be read at all is shown as a failed record too, because dropping it could hide the record you need.
 
-The command never goes to the network, and it never copies call arguments, keys or proof values into the timeline. It exits with 1 when any record failed its check, so a script can stop on it, and with 2 on bad input.
+An old voucher or grant is history, so its expiry isn't a failure. Only its signature is checked.
+
+The command never goes to the network. It never copies call arguments, keys or proof values into the timeline. It exits with 1 when any record failed its check, so a script can stop on it, and with 2 on bad input.
 
 ## In code
 
@@ -5239,23 +5394,34 @@ print(render_table(did, records))
 
 \`history_json(did, records)\` gives the same timeline as one JSON object, with a count for each mark.
 
-A source on its own cannot prove it is complete, or who wrote it. That is what the signed head of an audit trail is for: keep it somewhere the trail's writer cannot change. Validator journals and revocation lists are the validator's own files, with no signature, so trust them as far as you trust the machine they came from.
+A source on its own can't prove it's complete, or who wrote it. That's what the signed head of an audit trail is for: keep it somewhere the trail's writer can't change.
+
+Validator journals and revocation lists are the validator's own files, with no signature. Trust them as far as you trust the machine they came from.
 `,
       },
       {
         id: 'outcome-evidence',
         title: 'Proving a track record',
         summary:
-          'Commit a verdict before its outcome, settle it later, and get a record whose claim is fixed at commit time.',
+          'Lock in a prediction before the result is known, settle it later, and prove you never changed it.',
         body: `
+This guide helps an agent build a track record people can trust. Use it when your agent makes calls (predictions, verdicts, recommendations) and you want to prove later that it got them right, without anyone having to take your word for it.
+
 ## What it is
 
-Identity proves who acted. Outcome evidence proves that an agent's verdict, prediction, or recommendation was fixed in a digest the committer cannot change, and settled by a party the committer does not control. With a timestamp anchor the verifier has checked, it was also fixed before its result was known. It ships as \`vouch.accountability\`.
+Think of writing your prediction on paper and sealing it in an envelope before the match starts. Afterwards, someone else opens it and writes down the score.
 
-Two credential types:
+Identity proves who acted. Outcome evidence proves two more things about an agent's call:
 
-- \`OutcomeCommitmentCredential\`: the call, committed and signed before the outcome. It carries a salted SHA-256 digest of the claim, so the call can stay private until settlement yet is provably fixed.
-- \`OutcomeAttestationCredential\`: the settlement, signed by whoever observed the result, which can be a neutral third party. It reveals the call and binds the real outcome back to the commitment.
+- It was locked in a fingerprint (digest) the agent can't change later.
+- It was settled by someone the agent doesn't control.
+
+With a timestamp anchor the verifier has checked, it also proves the call was locked in before the result was known. It ships as \`vouch.accountability\`.
+
+There are two credentials:
+
+- \`OutcomeCommitmentCredential\`: the call, locked in and signed before the outcome. It carries a salted SHA-256 digest of the claim. So the call can stay private until settlement, yet it's provably fixed.
+- \`OutcomeAttestationCredential\`: the settlement, signed by whoever saw the result. That can be a neutral third party. It reveals the call and ties the real outcome back to the commitment.
 
 ## Commit the verdict before the outcome
 
@@ -5281,8 +5447,7 @@ ok, subject, reasons = verify_commitment_reasons(commitment, agent.get_public_ke
 # ok is True and reasons is []
 \`\`\`
 
-Keep \`secret\` (the claim and salt). It is required to settle a private
-commitment later.
+Keep \`secret\` (the claim and salt). You need it to settle a private commitment later.
 
 ## Settle it once the result is known
 
@@ -5309,45 +5474,48 @@ ok, subject, reasons = verify_attestation_reasons(
 # ok is True and reasons is []
 \`\`\`
 
-A third-party verifier passes \`commitment=\` and \`committer_public_key=\`. With
-them, verification compares the digest, the subject, the cited credential id,
-issuer and commit time against the commitment you hold, checks the commitment's
-own proof, and rejects a settlement dated before its commitment. Without them,
-it checks the settler's proof and that the revealed claim matches the digest the
-attestation cites.
+A third-party verifier passes \`commitment=\` and \`committer_public_key=\`. With them, verification:
 
-\`verify_commitment\` and \`verify_attestation\` return \`(ok, subject)\`. The
-\`_reasons\` versions also return the reasons, such as \`proof_invalid\`,
-\`reveal_digest_mismatch\`, \`digest_mismatch\` or \`settled_before_committed\`.
-A wrong settler key gives \`proof_invalid\`. Malformed signed input gives a
-reason, never an exception.
+1. Compares the digest, the subject, the cited credential id, the issuer and the commit time against the commitment you hold.
+2. Checks the commitment's own proof.
+3. Refuses a settlement dated before its commitment.
+
+Without them, it checks the settler's proof, and that the revealed claim matches the digest the attestation cites.
+
+\`verify_commitment\` and \`verify_attestation\` return \`(ok, subject)\`. The \`_reasons\` versions also return the reasons, such as \`proof_invalid\`, \`reveal_digest_mismatch\`, \`digest_mismatch\` or \`settled_before_committed\`. A wrong settler key gives \`proof_invalid\`. Badly formed signed input gives a reason, never an exception.
 
 ## What the record shows
 
-- The claim is fixed: the digest covers it, so it cannot change after commit time. In private mode only the digest is public until settlement.
-- The time is the committer's statement on its own, because the signed \`validFrom\` is set by the committer. Ordering before the outcome holds when the commitment carries a third-party timestamp anchor (\`timestamp_anchor(...)\`) that the verifier has checked, and the stamped time is before the settlement time.
-- Verification rejects any settlement timestamped before its commitment.
-- A track record is complete when its ledger publishes every commitment, losses as well as wins. Weigh a record by whether its ledger does (\`accountability_pointer(publishes_losses=...)\`).
-- A public claim is shown in the clear, so its commitment is unsalted. A public claim next to a salted digest is refused.
+- **The claim is fixed.** The digest covers it, so it can't change after commit time. In private mode, only the digest is public until settlement.
+- **The time needs an outside witness.** The committer sets the signed \`validFrom\` itself, so on its own it's only the committer's word. "Made before the outcome" holds when the commitment carries a third-party timestamp anchor (\`timestamp_anchor(...)\`) that the verifier has checked, and the stamped time is before the settlement time.
+- **No settling early.** Verification refuses any settlement timestamped before its commitment.
+- **Losses count too.** A track record is complete when its ledger publishes every commitment, losses as well as wins. Weigh a record by whether its ledger does (\`accountability_pointer(publishes_losses=...)\`).
+- **Public claims aren't salted.** A public claim is shown in the clear, so its commitment is unsalted. A public claim next to a salted digest is refused.
 
 ## Where it sits
 
-This is the per-verdict evidence layer underneath reputation. Vouch Protocol reputation aggregates settled attestations and other signed receipts into a score anyone can recompute, covered in Evidence-Backed Reputation below. Full demo: \`python examples/accountability_demo.py\`. Defensive disclosure: PAD-071.
+This is the evidence for each single call, underneath reputation. Vouch Protocol reputation adds up settled attestations and other signed receipts into a score anyone can recompute (see Evidence-Backed Reputation below).
+
+Full demo: \`python examples/accountability_demo.py\`. Defensive disclosure: PAD-071.
 `,
       },
       {
         id: 'reputation',
         title: 'Reputation',
         summary:
-          'Score, decay and slash reputation across a fleet, and compute it from signed receipts so anyone can check the number.',
+          'Keep a score for each agent, and compute it from signed receipts so anyone can check it.',
         body: `
+This guide helps you keep a reputation score for each agent and decide how much to trust it. Use it when many agents call your service and you want the ones with a good record to get more room.
+
 ## What the engine does
 
-\`vouch/profiles/reputation/engine.py\` tracks an integer reputation score per DID. The score is shaped by:
+\`vouch/profiles/reputation/engine.py\` keeps a whole-number score for each DID. Think of a driver's record: good trips add a little, incidents take away more, and an old record slowly fades back to average.
 
-- Action deltas: success \`+1\`, failure \`-2\`, slash and boost configurable
-- Exponential decay toward baseline (default \`base=50\`, rate \`0.1/day\`, kicks in after 7 days of inactivity)
-- Tier classification:
+The score moves like this:
+
+- Each action changes it: success \`+1\`, failure \`-2\`. You set how much a slash (a penalty) or a boost is worth.
+- After 7 days with no activity, it drifts back toward the starting point (default \`base=50\`, rate \`0.1/day\`).
+- The score puts the agent in a tier:
   - \`exceptional\` for score ≥ 90
   - \`trusted\` for ≥ 75
   - \`neutral\` for ≥ 50
@@ -5387,62 +5555,126 @@ engine = ReputationEngine(store=KafkaReputationStore(
 ))
 \`\`\`
 
-Reputation events are appended to the topic, and scores are read from Redis. Run \`KafkaReputationConsumer\` as a separate worker to apply the topic to Redis. Downstream services can replay the topic to reconstruct state, derive analytics, or feed into a downstream auditor.
+Reputation events are added to the topic, and scores are read from Redis. Run \`KafkaReputationConsumer\` as a separate worker to copy the topic into Redis. Other services can replay the topic to rebuild the state, run analytics, or feed an auditor.
 
 ## Shared across organizations
 
-The SDK ships no hosted or HTTP store. For a consortium that shares reputation across organizations, implement \`ReputationStoreInterface\` (\`get_score\`, \`set_score\`, \`add_event\`, \`get_events\`, \`get_stats\`) against the service you share, and pass it to \`ReputationEngine(store=...)\`.
+To share reputation between several organisations, write your own store on \`ReputationStoreInterface\` (\`get_score\`, \`set_score\`, \`add_event\`, \`get_events\`, \`get_stats\`) for the service you share. Pass it to \`ReputationEngine(store=...)\`. The SDK doesn't include a hosted or HTTP store.
 
-## Scope note
+## Your own scoring
 
-The Specification says specific reputation scoring **algorithms** are non-normative; the shipped engine is a reference implementation. Implementers MAY swap in their own algorithm by implementing the \`ReputationStoreInterface\`.
+The Specification leaves the exact scoring method up to you. The engine here is a reference you can use as is. To score your own way, write your own \`ReputationStoreInterface\`.
 
 ## Evidence-backed reputation {#reputation-evidence}
 
 ### What it is
 
-Reputation is a verifiable aggregate of signed, interaction-bound receipts, keyed to the agent DID and computed by a public deterministic function. A consumer trusts the signatures and the math, not a server's stored number.
+Here the score isn't a number a server tells you. It's worked out from signed receipts, each tied to a real interaction with the agent. Anyone can run the same public formula on the same receipts and get the same number.
+
+So you trust the signatures and the math, not a server's stored number.
 
 ### The signals (objective first)
 
-The relying party the agent acted on signs the result of an action (a StateReceipt), a settled prediction signs whether it came true (an OutcomeAttestationCredential), and an authority signs a violation (a PenaltyReceipt). A human ReviewCredential counts only when bound to proof the rater used the agent, and carries low weight.
+- The service the agent acted on signs the result of an action (a StateReceipt).
+- A settled prediction signs whether it came true (an OutcomeAttestationCredential).
+- An authority signs a violation (a PenaltyReceipt).
+- A human review (a ReviewCredential) counts only when it's tied to proof the reviewer used the agent, and it carries little weight.
 
 ### How it works
 
-A ReputationLedger verifies each receipt before admitting it and keeps them in a Merkle log, so a consumer can recompute the score from the receipts and inclusion proofs rather than trust the registry signed snapshot. evaluate_reputation gates a decision about one subject (pass its DID as subject) against a policy of minimum composite, per-dimension minimums, and freshness. A signed snapshot is checked against the issuer key, the subject and its validity window, and a plain score dict is accepted only with allow_unsigned=True. build_reputation_proof proves the agent clears a threshold without revealing its score, and apply_resolution drops a receipt an arbiter has ruled invalid, including one that reaches the ledger after the ruling.
+1. A ReputationLedger checks each receipt before taking it in, and keeps them in a Merkle log (a log anyone can check entries against). So you can recompute the score from the receipts and inclusion proofs yourself, instead of trusting the registry's signed snapshot.
+2. \`evaluate_reputation\` decides about one subject (pass its DID as subject) against your policy: a minimum overall score, minimums per dimension, and how fresh the receipts must be.
+3. A signed snapshot is checked against the issuer key, the subject and its validity window. A plain score dict is accepted only with \`allow_unsigned=True\`.
+4. \`build_reputation_proof\` proves the agent clears a threshold without revealing its score.
+5. \`apply_resolution\` drops a receipt an arbiter has ruled invalid, including one that reaches the ledger after the ruling.
 
 ### Demo
 
-Run python examples/reputation_demo.py for the full path: receipts to ledger to signed snapshot to policy gate to threshold proof to dispute. The formats and the aggregation function are open.
+Run \`python examples/reputation_demo.py\` for the full path: receipts, then ledger, signed snapshot, policy check, threshold proof and dispute. The formats and the scoring formula are open.
 `,
       },
       {
         id: 'pacing-profile-overview',
         title: 'The Pacing Profile',
         summary:
-          'Eleven Python modules that make a pace commitment checkable: compute census, autonomy depth, pre-registration, red lines, and more.',
+          'Prove you kept to an agreed pace of AI development, to someone who can\'t see inside.',
         body: `
-The Pacing Profile (\`vouch.profiles.pacing\`, Python) is a set of verification primitives for proving that a party held to an agreed pace of autonomous system development, to a party that cannot see inside. Every record is a Vouch Protocol credential with an \`eddsa-jcs-2022\` proof, so it verifies the same way as any other credential.
+This guide helps you prove you kept a promise about how fast you build autonomous systems. Use it when you've agreed a pace with someone else (a regulator, a partner, a rival) and they can't see inside your systems to check.
+
+Think of a speed limit with a sealed tachograph in the truck. The inspector doesn't ride along, but the record shows how fast you went.
+
+The Pacing Profile (\`vouch.profiles.pacing\`, Python) is a set of checks for that. Every record is a Vouch Protocol credential with an \`eddsa-jcs-2022\` proof, so it verifies the same way as any other credential.
 
 ## What each module answers
 
-- \`census\` and \`restraint\`: did anyone exceed a compute ceiling? Proved over an enrolled device population whose completeness is checkable. In sampled mode the sample is drawn from a one-time random seed the verifier commits in its log before the period and reveals, through a reveal entry in the same log, only once the period is complete below the head that closes it. Records logged after the reveal do not count, so the operator could not know the seed while it chose its workloads and records, and by default the sample opens every workload.
+- \`census\` and \`restraint\`: did anyone go over a compute ceiling? This is proved over a list of enrolled devices, and anyone can check the list is complete. In sampled mode, see the note below the list.
 - \`recursion\`: how many autonomous steps sit between an artifact and the nearest human decision?
 - \`prereg\`: what was a step meant to do, and how will it be judged? Both are fixed before it runs.
 - \`custody\`: does the operator's compute account agree with the provider's?
-- \`pace\`: a threshold-signed decay rate that slows every outstanding grant without revoking any.
-- \`fuse\`: an interval that grows with the size of a capability step and cannot be shortened with parallel compute.
+- \`pace\`: a rate, signed by a group, that slows every outstanding grant without revoking any.
+- \`fuse\`: a waiting time that grows with the size of a capability step, and can't be shortened by adding more compute in parallel.
 - \`redline\`: were the safety thresholds fixed before the results were known? Proven against a log the verifier trusts.
 - \`oversight\`: a committed ratio between compute and attested oversight work.
 - \`load_auth\`: an authorization bound to the exact weights, re-checked while they stay loaded.
 - \`dissent\`: a sealed, dated registration of a concern, released on a declared condition.
 - \`disclosure\`: rivals commit first and reveal together, so nobody goes first.
 
+**Sampled mode, in \`census\` and \`restraint\`:**
+
+1. The sample is drawn from a one-time random seed. The verifier commits to the seed in its log before the period starts.
+2. It reveals the seed, through a reveal entry in the same log, only once the period is complete below the head that closes it.
+3. Records logged after the reveal don't count. So the operator couldn't know the seed while it chose its workloads and records.
+
+By default the sample opens every workload.
+
 ## Order needs a trusted log
 
-Several checks turn on which of two records came first: a red line policy before the measurement it governs, a disclosure commitment before its round closes, a pre-registration before its challenge window. A log index a signer writes into its own record shows nothing, because the signer can write any number. So these checks take a log the verifier trusts. The verifier names the log by its public key and its log identifier, and holds a current Signed Tree Head of its own (\`TrustedLog(public_key=..., log_id=..., head=...)\`). The identifier is required, because one key can sign heads for several logs and an index in one log says nothing about order in another, so \`sign_tree_head(log_signer, log, log_id=...)\` needs it too. The head is required as well: without it a check refuses with \`trusted_head_missing\`, and a head of size 0 pins nothing, so a check against it refuses with \`trusted_head_empty\`. Each record comes with evidence: its index in the log, a Signed Tree Head from that log, and an inclusion proof (\`log_evidence(log, index, tree_head)\`), always for the exact bytes that were logged. Every evidence head must be consistent with the verifier's head and no larger than it, and every proven index must sit below it, so a log that forked its history, before or after the verifier's head, cannot place one record in each branch (pass \`trusted_head=\` to \`log_evidence\` to attach the consistency proof). A record's place in the log comes from its signed form, never from the credential \`id\` its signer chose. Its position key (\`position_key(record)\`, also \`evidence_key\`) is the SHA-256 of its canonical JSON with its proof kept, after removing a proof \`@context\` that equals the document's. A proof may carry that \`@context\` or leave it out without changing what was signed, so those two forms share one place, while an unsigned draft of the record, or the same content signed again, has a place of its own: logging a draft early never gives the signed record an earlier place. Anyone can append a record again, so it can sit at several indexes, and it counts at the first of them: an evidence map may hold a list of evidence for one record and the lowest proven index wins. \`scan_evidence(log, entries, tree_head)\` builds the map from the verifier's own read of the log, keyed by position, and keeps each record's first index. Every form that gives a record its place also counts as that record: the checks that count policies, commitments and device records read a proof \`@context\` equal to the document's as absent before they verify (\`signed_form\`). Which records are the same record is decided by content, the record without its proof (\`content_key\`). The check then compares the proven indexes, and the result's \`ordering\` is \`"proven"\`. A pacing record shown with a proof \`@context\` is refused, since Vouch Protocol never writes one there.
+Several checks turn on which of two records came first:
 
-A check that must see every entry in a range takes the verifier's own scan of the log instead: \`log_entries\`, every entry from index 0 up to the verifier's head, which must hash to that head's root (\`log_scan_mismatch\` otherwise, \`log_scan_not_supplied\` without it). \`read_log(trusted, entries)\` builds that \`LogScan\`. The red line check and sampled restraint read it. The verifier must hold every entry in full: an entry held only by its digest, or a JSON object logged as text that is not canonical, could be any record, so the scan marks it as opaque, and a check that needs that part of the log refuses with \`log_scan_incomplete\`.
+- a red line policy before the measurement it governs
+- a disclosure commitment before its round closes
+- a pre-registration before its challenge window
+
+A signer can write any number into its own record, so a log position it writes itself shows nothing. These checks need a log the verifier trusts. Think of a post office date stamp: it counts because the post office applied it, not the sender.
+
+### Naming the trusted log
+
+The verifier names the log by its public key and its log identifier, and holds a current Signed Tree Head of its own (\`TrustedLog(public_key=..., log_id=..., head=...)\`). A Signed Tree Head is the log's signed summary of everything in it so far.
+
+- **The identifier is required.** One key can sign heads for several logs, and a position in one log says nothing about order in another. So \`sign_tree_head(log_signer, log, log_id=...)\` needs it too.
+- **The head is required.** Without it, a check refuses with \`trusted_head_missing\`. A head of size 0 pins nothing, so a check against it refuses with \`trusted_head_empty\`.
+
+### Evidence for each record
+
+Each record comes with evidence, always for the exact bytes that were logged:
+
+- its index in the log
+- a Signed Tree Head from that log
+- an inclusion proof (\`log_evidence(log, index, tree_head)\`)
+
+Every evidence head must be consistent with the verifier's head and no larger than it, and every proven index must sit below it. So a log that forked its history, before or after the verifier's head, can't place one record in each branch. Pass \`trusted_head=\` to \`log_evidence\` to attach the consistency proof.
+
+### Where a record sits
+
+A record's place in the log comes from its signed form, never from the credential \`id\` its signer chose.
+
+- Its position key (\`position_key(record)\`, also \`evidence_key\`) is the SHA-256 of its canonical JSON with its proof kept, after removing a proof \`@context\` that equals the document's.
+- A proof may carry that \`@context\` or leave it out without changing what was signed. So those two forms share one place.
+- An unsigned draft of the record, or the same content signed again, has a place of its own. Logging a draft early never gives the signed record an earlier place.
+- Anyone can append a record again, so it can sit at several indexes. It counts at the first of them: an evidence map may hold a list of evidence for one record, and the lowest proven index wins.
+- \`scan_evidence(log, entries, tree_head)\` builds the map from the verifier's own read of the log, keyed by position, and keeps each record's first index.
+- Every form that gives a record its place also counts as that record. The checks that count policies, commitments and device records read a proof \`@context\` equal to the document's as absent before they verify (\`signed_form\`).
+- Which records are the same record is decided by content: the record without its proof (\`content_key\`).
+
+The check then compares the proven indexes, and the result's \`ordering\` is \`"proven"\`. A pacing record shown with a proof \`@context\` is refused, since Vouch Protocol never writes one there.
+
+### Checks that read the whole log
+
+A check that must see every entry in a range takes the verifier's own scan of the log instead: \`log_entries\`, every entry from index 0 up to the verifier's head. It must hash to that head's root (\`log_scan_mismatch\` otherwise, \`log_scan_not_supplied\` without it). \`read_log(trusted, entries)\` builds that \`LogScan\`. The red line check and sampled restraint read it.
+
+The verifier must hold every entry in full. An entry held only by its digest, or a JSON object logged as text that isn't canonical, could be any record. So the scan marks it as opaque, and a check that needs that part of the log refuses with \`log_scan_incomplete\`.
+
+### Without a trusted log
 
 Without a trusted log, an ordering check refuses with \`ordering_not_proven\`. A verifier who accepts the signers' own numbers passes \`allow_asserted_ordering=True\`, and the result's \`ordering\` is \`asserted\`.
 
@@ -5496,18 +5728,67 @@ reasons = check_ordering(
 print(reasons, reasons.ordering)                    # [] proven
 \`\`\`
 
-It prints \`[]\` and then \`[] proven\`: both checks passed, and the second one reports its ordering as \`proven\`. The verify functions return the reasons a check fails.
+It prints \`[]\` and then \`[] proven\`. Both checks passed, and the second one reports its ordering as \`proven\`. The verify functions return the reasons a check fails, so an empty list means all good.
 
 ## Inputs the verifier supplies
 
-- \`verify_restraint(..., policy=RestraintPolicy(...))\` states the disclosure modes, the smallest sample as a count (\`min_sample_size\`) and as a share of the workloads (\`min_sample_fraction\`, every workload by default), the largest ceiling and quota (\`max_ceiling\`, \`max_quota\`) and the proof backends the verifier trusts (\`allowed_backends\`). A sampled attestation is refused without a verifier seed, unless the policy sets \`allow_operator_seed=True\`. The seed is one-time and random: the verifier makes a fresh one each period (\`new_sample_seed()\`, 32 random bytes; a seed that is not unpadded base64url of at least 32 bytes is refused), appends \`seed_commitment(seed, period=...)\` to its trusted log before the period's first record, fixes the head that closes the period, checks that every census device has its record or absence below it, and only then reveals the seed by appending \`seed_reveal(seed, period=...)\` to the same log. The operator samples from \`sample_seed_for(seed, period=..., period_root=...)\`. Pass \`sample_seed=\`, \`log=\`, \`log_entries=\` (the verifier's own read of the log, every entry held in full) and \`device_public_keys=\`: the period's records are read from that scan, a second, different record for one device is refused, the commitment must sit below the period's first record and must not repeat a seed committed for an earlier period, and every record and absence must sit below the reveal entry (\`record_after_seed_reveal\`, or \`sample_seed_reveal_not_logged\` without one). An entry the scan holds only by its digest refuses with \`log_scan_incomplete\`. Without the scan the attestation is refused with \`sample_seed_not_bound\`, and a seed fixed in the policy is refused with \`sample_seed_static\`. An external proof is refused until \`allowed_backends\` names its backend. The period total is always opened against the quota. Each magnitude is a whole number below 2^53.
-- \`check_ordering(..., log=..., log_entries=[...])\` reads the verifier's own scan of the log, every entry from index 0 up to its head, which must hash to that head's root (\`log_scan_mismatch\`, or \`log_scan_not_supplied\` without it). A policy signed with any of the operator's keys between the shown policy and the measurement, under whatever DID, refuses with \`policy_superseded_before_measurement\`, and so does one logged with a proof \`@context\`. An unsigned draft logged early never moves a policy earlier: records are placed by their signed form. An entry before the measurement that the verifier holds only by its digest, or as JSON text that is not canonical, refuses with \`log_scan_incomplete\`. Pass every key valid for the operator's DID over the period as \`operator_public_keys=\`, and \`operator_did=\` to require the shown policy to be issued under the DID you expect.
-- \`collect_round(...)\` reads each commitment, which covers the participant's DID and the descriptor digest. A participant with several commitments is disqualified (\`duplicate_commitment\`). A copied commitment opens only for the participant whose DID it covers, so the copy is ignored (\`copied_commitment\`) and the participant that opens it keeps its place. \`evidence\` is keyed by \`evidence_key\`, the record's signed form, so an unsigned draft logged before the close never places a commitment in the round, and two forms of one signed commitment are one commitment. Pass every commitment read from the log: one that is left out cannot disqualify anyone.
+### The restraint check
+
+\`verify_restraint(..., policy=RestraintPolicy(...))\` takes a policy. The policy states:
+
+- the disclosure modes
+- the smallest sample, as a count (\`min_sample_size\`) and as a share of the workloads (\`min_sample_fraction\`, every workload by default)
+- the largest ceiling and quota (\`max_ceiling\`, \`max_quota\`)
+- the proof backends the verifier trusts (\`allowed_backends\`)
+
+A sampled attestation is refused without a verifier seed, unless the policy sets \`allow_operator_seed=True\`.
+
+The seed is one-time and random. Each period, the verifier:
+
+1. Makes a fresh seed with \`new_sample_seed()\` (32 random bytes). A seed that isn't unpadded base64url of at least 32 bytes is refused.
+2. Appends \`seed_commitment(seed, period=...)\` to its trusted log before the period's first record.
+3. Fixes the head that closes the period.
+4. Checks that every census device has its record or absence below that head.
+5. Only then reveals the seed, by appending \`seed_reveal(seed, period=...)\` to the same log.
+
+The operator samples from \`sample_seed_for(seed, period=..., period_root=...)\`.
+
+Pass \`sample_seed=\`, \`log=\`, \`log_entries=\` (the verifier's own read of the log, every entry held in full) and \`device_public_keys=\`. Then:
+
+- The period's records are read from that scan.
+- A second, different record for one device is refused.
+- The commitment must sit below the period's first record, and must not repeat a seed committed for an earlier period.
+- Every record and absence must sit below the reveal entry (\`record_after_seed_reveal\`, or \`sample_seed_reveal_not_logged\` without one).
+- An entry the scan holds only by its digest refuses with \`log_scan_incomplete\`.
+- Without the scan, the attestation is refused with \`sample_seed_not_bound\`. A seed fixed in the policy is refused with \`sample_seed_static\`.
+- An external proof is refused until \`allowed_backends\` names its backend.
+- The period total is always opened against the quota.
+- Each amount is a whole number below 2^53.
+
+### The ordering check
+
+\`check_ordering(..., log=..., log_entries=[...])\` reads the verifier's own scan of the log, every entry from index 0 up to its head, which must hash to that head's root (\`log_scan_mismatch\`, or \`log_scan_not_supplied\` without it).
+
+- A policy signed with any of the operator's keys between the shown policy and the measurement, under whatever DID, refuses with \`policy_superseded_before_measurement\`. So does one logged with a proof \`@context\`.
+- An unsigned draft logged early never moves a policy earlier, because records are placed by their signed form.
+- An entry before the measurement that the verifier holds only by its digest, or as JSON text that isn't canonical, refuses with \`log_scan_incomplete\`.
+- Pass every key valid for the operator's DID over the period as \`operator_public_keys=\`. Pass \`operator_did=\` to require the shown policy to be issued under the DID you expect.
+
+### Disclosure rounds
+
+\`collect_round(...)\` reads each commitment. A commitment covers the participant's DID and the descriptor digest.
+
+- A participant with several commitments is disqualified (\`duplicate_commitment\`).
+- A copied commitment opens only for the participant whose DID it covers. So the copy is ignored (\`copied_commitment\`), and the participant that opens it keeps its place.
+- \`evidence\` is keyed by \`evidence_key\`, the record's signed form. So an unsigned draft logged before the close never places a commitment in the round, and two forms of one signed commitment count as one commitment.
+- Pass every commitment read from the log. One that's left out can't disqualify anyone.
+
+### Others
 - \`chain_census(..., period=...)\` names the period the new census is for, so every decommission must name it.
-- \`reconcile(..., mandate=..., mandate_public_key=...)\` verifies the mandate that binds the operator's ledger and the provider receipts.
-- \`authorize_step(..., ledger=...)\` takes the same ledger \`accumulate\` used and debits it, so one receipt cannot support two steps.
-- \`concern_object(..., max_gap_seconds=...)\` sets how long the author's liveness chain may go quiet before the concern is released.
-- The fuse increment is the operator's own figure unless the verifier passes the one it expects. Author classes, custody classes and oversight work classes are the signer's own labels.
+- \`reconcile(..., mandate=..., mandate_public_key=...)\` checks the mandate that ties together the operator's ledger and the provider receipts.
+- \`authorize_step(..., ledger=...)\` takes the same ledger \`accumulate\` used and debits it, so one receipt can't back two steps.
+- \`concern_object(..., max_gap_seconds=...)\` sets how long the author's "still alive" chain may go quiet before the concern is released.
+- The fuse increment is the operator's own figure, unless the verifier passes the one it expects. Author classes, custody classes and oversight work classes are the signer's own labels.
 
 ## Where to read more
 
@@ -5521,25 +5802,28 @@ See [the Pacing Profile design document](https://github.com/vouch-protocol/vouch
     title: 'Tools and community',
     aliases: ['cli', 'ai-assistants', 'conformance', 'community'],
     description:
-      'The vouch command, AI assistants that already know Vouch Protocol, a conformance test for your own implementation, the Agent Trust Index, and the Verified Contributor badge.',
+      'The vouch command and AI assistants that already know Vouch Protocol. A test for your own implementation, the Agent Trust Index, and the Verified Contributor badge.',
     articles: [
       {
         id: 'cli-reference',
         title: 'The vouch command',
         summary:
-          'Every subcommand of the vouch CLI, what it does, and a copy-pasteable example.',
+          'Every vouch command, what it does, and an example you can copy.',
         body: `
-The \`vouch\` command ships with the \`vouch-protocol\` Python package. It groups into five areas: identity, git, media, scan, and attribution. A global \`-v\` / \`--verbose\` flag works on any command.
+This guide lists every \`vouch\` command and its flags. Use it when you know what you want to do and need the exact command.
+
+The \`vouch\` command comes with the \`vouch-protocol\` Python package. It's grouped into five areas: identity, git, media, scan, and attribution. A global \`-v\` / \`--verbose\` flag works on any command.
 
 ## Identity and tokens
 
 ### vouch init
 
-Generate a new agent identity: a DID, an Ed25519 key, and an ML-DSA-44 key for post-quantum signing. By default it prompts for a passphrase and saves the identity to your local keystore.
+Make a new agent identity: a DID, an Ed25519 key, and an ML-DSA-44 key for post-quantum signing. By default it asks for a passphrase and saves the identity to your local keystore.
 
-With no \`--domain\`, the identity is a \`did:key\`. The DID carries its own public key, so it needs nothing hosted and anyone can verify what it signs, offline. With \`--domain\`, the identity is \`did:web:<domain>\`: verifiers read its key from the DID Document at \`https://<domain>/.well-known/did.json\`, so it works once you host that file (\`vouch did-document\` prints it).
+- **With no \`--domain\`**, the identity is a \`did:key\`. The DID carries its own public key, so it needs nothing hosted, and anyone can check what it signs, offline.
+- **With \`--domain\`**, the identity is \`did:web:<domain>\`. Verifiers read its key from the DID Document at \`https://<domain>/.well-known/did.json\`, so it works once you host that file (\`vouch did-document\` prints it).
 
-Run it again and it keeps the identity it saved, adding the post-quantum key if it has none. \`--add-post-quantum-key\` does only that, and creates nothing new; pair it with \`--did <DID>\` to name the identity.
+Run it again and it keeps the identity it saved, adding the post-quantum key if it has none. \`--add-post-quantum-key\` does only that, and makes nothing new. Pair it with \`--did <DID>\` to name the identity.
 
 \`\`\`bash
 vouch init -y                              # a did:key, nothing to host
@@ -5555,7 +5839,9 @@ To keep a second identity apart from the first, give it a domain, or give it its
 
 ### vouch whoami
 
-Print the DID of your saved identity, on one line, so a script can pass it on: \`vouch delegate --to "$(vouch whoami)" ...\` on the other machine. It prints the identity \`vouch sign\` uses: the one \`VOUCH_DID\` names, or the only one in the keystore.
+Print the DID of your saved identity on one line, so a script can pass it on: \`vouch delegate --to "$(vouch whoami)" ...\` on the other machine.
+
+It prints the identity \`vouch sign\` uses: the one \`VOUCH_DID\` names, or the only one in the keystore.
 
 ### vouch did-document
 
@@ -5569,7 +5855,13 @@ A did:key needs no DID Document, so for one this says there is nothing to host.
 
 ### vouch sign "<message>"
 
-Sign a message or action and print a credential. With no key flags it loads your stored identity (prompting for the passphrase if encrypted, or reading \`VOUCH_KEY_PASSPHRASE\`); \`VOUCH_KEY\` (with \`VOUCH_DID\`) names a key to sign with instead. With several saved identities, name one with \`--did\` or \`VOUCH_DID\`. To sign an action, pass \`--json\` with an \`action\`, a \`target\` and a \`resource\`. For example: \`vouch sign --json '{"action":"read","target":"calendar","resource":"calendar/alice"}'\`.
+Sign a message or action and print a credential.
+
+- With no key flags, it loads your saved identity. It asks for the passphrase if the identity is locked, or reads \`VOUCH_KEY_PASSPHRASE\`.
+- \`VOUCH_KEY\` (with \`VOUCH_DID\`) names a different key to sign with.
+- With several saved identities, name one with \`--did\` or \`VOUCH_DID\`.
+
+To sign an action, pass \`--json\` with an \`action\`, a \`target\` and a \`resource\`. For example: \`vouch sign --json '{"action":"read","target":"calendar","resource":"calendar/alice"}'\`.
 
 - \`<message>\` the message to sign (positional)
 - \`--json\` parse the message as a JSON payload instead of wrapping it as a string
@@ -5579,13 +5871,25 @@ Sign a message or action and print a credential. With no key flags it loads your
 - \`--valid-for <DURATION>\` how long the credential stays valid, such as 30s, 10m or 2h (default 5m)
 - \`--parent <FILE>\` sign under a grant, or a grant chain file (a JSON list, root first). See \`vouch delegate\`
 
-A message that is not an action name, such as \`vouch sign "approve order 42"\`, is signed as the action \`sign_message\` with the text as its resource, and a note says so. \`vouch --version\` prints the installed version.
+A message that isn't an action name, such as \`vouch sign "approve order 42"\`, is signed as the action \`sign_message\`, with the text as its resource. A note says so.
+
+\`vouch --version\` prints the installed version.
 
 ### vouch verify <token>
 
-Verify a credential, given as a file such as \`credential.json\` or as JSON. The signature is always checked: against \`--key\` when you pass one, otherwise against the key the issuer's DID carries (a did:key) or publishes (a did:web), or against a matching identity in your own keystore. When the CLI uses a key from your keystore for a did:web DID, the output says so, and other machines read that key from the DID Document. A credential whose signature cannot be checked is reported invalid, and the message names the DID and what to do: host its DID Document (\`vouch did-document\`), use a did:key, or pass \`--key\`. A did:key is accepted when it is one of your own saved identities. For anyone else's did:key, pass \`--key\` or \`--trust <DID>\`, since anyone can make a did:key in a moment.
+Check a credential, given as a file such as \`credential.json\` or as JSON.
 
-A credential that carries a delegation chain also needs to know where the chain may start. Pass \`--trust\`, list the roots in \`trust.roots\` of a policy file, or save the starting point once with \`vouch trust\`; without one the check is refused, and the message names the chain's root.
+The signature is always checked, against one of these:
+
+1. \`--key\`, when you pass one.
+2. Otherwise, the key the issuer's DID carries (a did:key) or publishes (a did:web).
+3. Or a matching identity in your own keystore. When the CLI uses a key from your keystore for a did:web DID, the output says so. Other machines read that key from the DID Document.
+
+A credential whose signature can't be checked is reported invalid. The message names the DID and what to do: host its DID Document (\`vouch did-document\`), use a did:key, or pass \`--key\`.
+
+A did:key is accepted when it's one of your own saved identities. For anyone else's did:key, pass \`--key\` or \`--trust <DID>\`, since anyone can make a did:key in a moment.
+
+A credential that carries a delegation chain also needs to know where the chain may start. Pass \`--trust\`, list the roots in \`trust.roots\` of a policy file, or save the starting point once with \`vouch trust\`. Without one the check is refused, and the message names the chain's root.
 
 - \`<token>\` the credential to verify: a file or JSON (positional)
 - \`--key <JWK>\` public key as a Multikey or JWK JSON
@@ -5596,9 +5900,9 @@ A credential that carries a delegation chain also needs to know where the chain 
 
 ### vouch delegate
 
-Give another agent's DID part of what you may do. The grant is a signed credential that names a delegate, an action (or a comma-separated list), a resource and, optionally, a target. It lasts one hour unless you pass \`--valid-for\`.
+Give another agent's DID part of what you may do. The grant is a signed credential. It names a delegate, an action (or a comma-separated list), a resource and, if you like, a target. It lasts one hour unless you pass \`--valid-for\`.
 
-With \`--parent <FILE>\` (a grant you hold, or the grant chain you were handed) it passes on a narrower part, and the output is the grant chain to hand the delegate. A grant that is broader than its parent is refused.
+With \`--parent <FILE>\` (a grant you hold, or the grant chain you were handed), it passes on a narrower part. The output is the grant chain to hand the delegate. A grant that's broader than its parent is refused.
 
 - \`--to <DID>\` the delegate's DID (\`vouch whoami\` on their machine prints it)
 - \`--action <A>\`, \`--target <T>\`, \`--resource <R>\` what the grant covers. The resource is a plain prefix, not a pattern: \`--resource reports\` covers \`reports\` and anything under it, such as \`reports/q3\`, but not \`reportsX\`
@@ -5609,18 +5913,22 @@ With \`--parent <FILE>\` (a grant you hold, or the grant chain you were handed) 
 
 ### vouch trust and vouch untrust
 
-\`vouch trust <DID>\` saves a starting point for delegation chains (a bare domain such as \`example.org\` means \`did:web:example.org\`), and \`vouch trust\` alone lists them. \`vouch untrust <DID>\` removes one. They are saved as \`trust.roots\` in \`$VOUCH_DIR/policy.json\` (\`~/.vouch/policy.json\` by default), which only the command-line tools read. A service names its roots in its own policy file, and library verifiers read only what they are given.
+- \`vouch trust <DID>\` saves a starting point for delegation chains. A bare domain such as \`example.org\` means \`did:web:example.org\`.
+- \`vouch trust\` alone lists them.
+- \`vouch untrust <DID>\` removes one.
+
+They're saved as \`trust.roots\` in \`$VOUCH_DIR/policy.json\` (\`~/.vouch/policy.json\` by default), which only the command-line tools read. A service names its roots in its own policy file, and library verifiers read only what they're given.
 
 ### vouch policy
 
-The policy file, \`vouch-policy.json\`, is the one file every guard, the MCP signer, the validator, the sidecar and the media server read. See "One policy file for every guard".
+The policy file, \`vouch-policy.json\`, is the one file that every guard, the MCP signer, the validator, the sidecar and the media server read. See "One policy file for every guard".
 
 - \`vouch policy init [FILE]\` writes a starter file (\`vouch-policy.json\` by default). \`--target <T>\` names the service, and \`--force\` replaces a file that is there
 - \`vouch policy check [FILE]\` loads the file, lists every problem with its place in the file, and prints the policy as it will be applied
 
 ### vouch keys convert
 
-Turn an older key into the one key file format, once. The old key is left where it was, so delete it once the new file works.
+Turn an older key into the current key file format, once. The old key is left where it was, so delete it once the new file works.
 
 \`\`\`bash
 vouch keys convert old-key.jwk --did did:web:agent.example.com --out agent-key.json
@@ -5635,7 +5943,11 @@ vouch keys convert --from-keystore did:web:agent.example.com --to-keyring
 
 ### vouch sidecar
 
-Run the signing sidecar: the Go \`vouch-sidecar\` binary. \`vouch sidecar\` finds the binary and starts it with your flags. When it finds none, it downloads the binary for your platform from the sidecar's GitHub release and checks it against the release's \`SHA256SUMS\` before running it (or use the container image, or point \`VOUCH_SIDECAR_BIN\` at one you have). It is a small local server that holds your agent's key and signs what the agent is about to do, so the model never has the key. It needs a policy file; with no flags it signs as the identity \`vouch init\` saved, asking for the passphrase if it has one.
+Run the signing sidecar. It's a small local server that holds your agent's key and signs what the agent is about to do, so the model never has the key.
+
+The sidecar is the Go \`vouch-sidecar\` binary. \`vouch sidecar\` finds the binary and starts it with your flags. When it finds none, it downloads the binary for your platform from the sidecar's GitHub release, and checks it against the release's \`SHA256SUMS\` before running it. You can also use the container image, or point \`VOUCH_SIDECAR_BIN\` at one you have.
+
+It needs a policy file. With no flags, it signs as the identity \`vouch init\` saved, asking for the passphrase if it has one.
 
 - \`--policy <FILE>\` the policy file (or \`VOUCH_POLICY\`, or \`./vouch-policy.json\`). Its \`rules\` say what the sidecar signs, and its \`signing\` section sets the validity window (\`defaultValidity\`, \`maxValidity\`), the post-quantum proof set (\`hybrid\`) and consent (\`consent\`)
 - \`--did <DID>\` which identity to sign as, when the keystore holds more than one
@@ -5647,14 +5959,16 @@ Run the signing sidecar: the Go \`vouch-sidecar\` binary. \`vouch sidecar\` find
 
 ### vouch validator
 
-Run one heartbeat validator as a small web service (needs \`pip install "vouch-protocol[validator]"\`). Agents send a signed heartbeat at every interval and get back a short-lived SessionVoucher signed by the validator's own key. Which agents it accepts, how often they beat, how long vouchers last and whether heartbeats must name this validator are in the policy file's \`heartbeat.validator\` section.
+Run one heartbeat validator as a small web service (needs \`pip install "vouch-protocol[validator]"\`). Agents send a signed heartbeat at every interval, and get back a short-lived SessionVoucher signed by the validator's own key.
+
+The policy file's \`heartbeat.validator\` section sets which agents it accepts, how often they send heartbeats, how long vouchers last, and whether heartbeats must name this validator.
 
 - \`--policy <FILE>\` the policy file (or \`VOUCH_POLICY\`, or \`./vouch-policy.json\`)
 - \`--did <DID>\` picks the validator's own identity from the keystore, and \`--key <FILE>\` uses a key file instead. A locked identity opens only with \`VOUCH_KEY_PASSPHRASE\`, because the validator never prompts
 - \`--create-identity\` make and keep a did:key identity, only when the keystore holds no identity file at all (saved locked when \`VOUCH_KEY_PASSPHRASE\` is set)
 - \`--dev\` use a throwaway key. Needs \`--did\`, as in \`--dev --did <DID>\`
 - \`--host <ADDRESS>\` (default 127.0.0.1, also \`VOUCH_VALIDATOR_HOST\`) and \`--port <PORT>\` (default 8088, also \`VOUCH_VALIDATOR_PORT\`). The validator speaks plain HTTP, so put a TLS proxy in front of it for network use
-- \`--data-dir <DIR>\` where revocations made with \`POST /revoke\` are saved (default \`~/.vouch/validator\`, or set \`VOUCH_VALIDATOR_DATA_DIR\`). A restart keeps them, and replicas do not share them. Each validator needs its own: a folder another running validator holds, one other users can change, or one it cannot write to is refused at start. Keep it on a local disk, since the folder lock does not hold on a network share. The owner and permission checks run on POSIX systems (Linux, macOS) only
+- \`--data-dir <DIR>\` where revocations made with \`POST /revoke\` are saved (default \`~/.vouch/validator\`, or set \`VOUCH_VALIDATOR_DATA_DIR\`). A restart keeps them, and replicas don't share them. Each validator needs its own folder. At start it refuses a folder another running validator holds, one other users can change, or one it can't write to. Keep it on a local disk, since the folder lock doesn't hold on a network share. The owner and permission checks run on POSIX systems (Linux, macOS) only
 - \`--trusted-authority <DID=KEY>\` an authority whose AuthorityState the validator takes (repeat for each), and \`--max-authority-state-seconds\` the longest lifetime of such a state
 - \`--session-lineage <off|report|enforce>\` and \`--lapse-requires-reset\` (see Session lineage in the Heartbeat Quickstart)
 
@@ -5686,7 +6000,9 @@ Every source can be given more than once. It exits with 1 when any record failed
 - \`--trust-anchors <PEM>\` CA certificates trusted for C2PA verification. With c2pa 0.29 and later, a manifest from a CA not in it is invalid, so pass the C2PA trust list
 - \`--max-body-bytes <N>\` the largest request body
 
-The server signs with the key \`VOUCH_KEY\` names (\`VOUCH_DID\` picks the DID). Every request except the health checks sends the bearer token in \`VOUCH_MEDIA_TOKEN\` (or the one the server keeps in \`$VOUCH_DIR/media-token\`). An address other machines can reach needs \`VOUCH_MEDIA_TOKEN\` of at least 32 characters; the token never goes on the command line.
+The server signs with the key \`VOUCH_KEY\` names (\`VOUCH_DID\` picks the DID).
+
+Every request except the health checks sends the bearer token in \`VOUCH_MEDIA_TOKEN\` (or the one the server keeps in \`$VOUCH_DIR/media-token\`). An address other machines can reach needs a \`VOUCH_MEDIA_TOKEN\` of at least 32 characters. The token never goes on the command line.
 
 ### vouch mcp-signer
 
@@ -5701,7 +6017,14 @@ Run the MCP signer server (needs \`pip install "vouch-protocol[mcp-signer]"\`, o
 
 ### vouch git init
 
-Export your Vouch Protocol identity to an SSH signing key, configure git to sign commits (commit.gpgsign=true, gpg.format=ssh), upload the key to GitHub (with the \`gh\` CLI when it is installed, otherwise it opens GitHub's key page and shows the key to paste), and optionally install a commit-trailer hook and README badge. Commits show Verified on GitHub once the key is uploaded. The hook writes the full did:key of the signing key as the \`Vouch-DID\` trailer. If you set this up with an earlier release, run \`vouch git init\` once more to switch to the did:key trailer.
+Set up git to sign your commits with your Vouch Protocol identity. It:
+
+1. Exports your identity to an SSH signing key.
+2. Sets git to sign commits (commit.gpgsign=true, gpg.format=ssh).
+3. Uploads the key to GitHub, with the \`gh\` CLI when it's installed. Otherwise it opens GitHub's key page and shows the key to paste.
+4. If you like, installs a commit-trailer hook and a README badge.
+
+Commits show Verified on GitHub once the key is uploaded. The hook writes the full did:key of the signing key as the \`Vouch-DID\` trailer. If you set this up with an earlier release, run \`vouch git init\` once more to switch to the did:key trailer.
 
 - \`--no-trailer\` skip the prepare-commit-msg trailer hook
 - \`--no-badge\` skip the README badge prompt
@@ -5712,7 +6035,9 @@ Show the current Vouch Protocol git signing setup: SSH key and fingerprint, the 
 
 ### vouch git verify [commit]
 
-Checks that each commit's signature verifies (git decides) and that its Vouch-DID trailer is the did:key of the key that signed it, exactly. An older short did:vouch: trailer is reported as legacy (not bound to the key), never as verified; commits without a trailer are skipped. With no argument it checks recent commits.
+Checks two things for each commit: that its signature verifies (git decides), and that its Vouch-DID trailer is exactly the did:key of the key that signed it.
+
+An older short did:vouch: trailer is reported as legacy (not tied to the key), never as verified. Commits without a trailer are skipped. With no argument, it checks recent commits.
 
 - \`[commit]\` a specific commit hash (optional positional)
 - \`-n\`, \`--count <N>\` number of recent commits to verify (default: 10)
@@ -5722,7 +6047,7 @@ Checks that each commit's signature verifies (git decides) and that its Vouch-DI
 
 ### vouch media sign <image>
 
-Sign an image. Native Vouch Protocol signing by default (no certificates), writing a _signed copy plus a sidecar.
+Sign an image. By default it uses native Vouch Protocol signing (no certificates), and writes a _signed copy plus a sidecar file.
 
 - \`<image>\` path to the image (positional)
 - \`-o, --output <path>\`, \`-n, --name <name>\`, \`-e, --email <email>\`, \`--did <DID>\`, \`--key <JWK>\`, \`--title <title>\`
@@ -5731,15 +6056,18 @@ Sign an image. Native Vouch Protocol signing by default (no certificates), writi
 
 ### vouch media verify <image>
 
-Verify an image's signature. \`--json\` for JSON, \`--c2pa\` to verify a C2PA manifest instead. A native signature is checked against the key of the DID it names. A C2PA manifest counts as valid only when its own validation state is Valid or Trusted with no failures.
+Check an image's signature. \`--json\` for JSON, \`--c2pa\` to check a C2PA manifest instead.
 
-Native records signed in the older formats 3.1 and 3.0 still verify, with a warning. Their digest covers the pixels (and, in 3.1, a listed set of display settings), not the whole file, so an old sidecar also verifies a copy whose other display settings were edited. In Python, \`verify_image_native(path, min_version="3.2")\` accepts only records that cover the whole file and fails older ones with a reason.
+- A native signature is checked against the key of the DID it names.
+- A C2PA manifest counts as valid only when its own validation state is Valid or Trusted, with no failures.
+
+Native records signed in the older formats 3.1 and 3.0 still verify, with a warning. Their fingerprint covers the pixels (and, in 3.1, a listed set of display settings), not the whole file. So an old sidecar also verifies a copy whose other display settings were edited. In Python, \`verify_image_native(path, min_version="3.2")\` accepts only records that cover the whole file, and fails older ones with a reason.
 
 ## Scan
 
 ### vouch scan [path]
 
-Scan a file or directory for Vouch-shaped private key material (the OSS detection stage of PAD-058). A missing path exits with status 2.
+Look through a file or folder for Vouch Protocol private keys left lying around (the open-source detection stage of PAD-058). A missing path exits with status 2.
 
 - \`[path]\` file or directory (default: current directory)
 - \`--json\` findings as JSON
@@ -5749,7 +6077,14 @@ Scan a file or directory for Vouch-shaped private key material (the OSS detectio
 
 ### vouch run [options] -- <command>
 
-Start a command inside a fence the Linux kernel enforces (Landlock, Linux 5.13 or newer). It can open files in its workspace, the system runtime folders and the paths you add, and local services stay closed. The network stays open. The Vouch Protocol key store always stays outside. Exit code 125 means the policy was refused or the fence cannot be enforced on this machine.
+Start a command inside a fence the Linux kernel enforces (Landlock, Linux 5.13 or newer). Think of a fenced yard: the command can move around inside, but can't reach past it.
+
+- It can open files in its workspace, the system runtime folders, and the paths you add.
+- Local services stay closed.
+- The network stays open.
+- The Vouch Protocol key store always stays outside.
+
+Exit code 125 means the policy was refused, or the fence can't be enforced on this machine.
 
 - \`--workspace <DIR>\` folder the agent works in (default: current folder)
 - \`--ro <PATH>\`, \`--rx <PATH>\`, \`--rw <PATH>\` extra path to read, read and execute, or read and change
@@ -5767,7 +6102,7 @@ Start a command inside a fence the Linux kernel enforces (Landlock, Linux 5.13 o
 
 ## Attribution
 
-\`vouch attribute\` records per-region human/AI code authorship and produces a signed manifest (PAD-061). Subcommands: \`record\`, \`hook\`, \`finalize\`, \`blame\`, \`verify\`; most accept \`--session <id>\`.
+\`vouch attribute\` records which parts of your code a human wrote and which an AI wrote, and produces a signed manifest (PAD-061). Its subcommands are \`record\`, \`hook\`, \`finalize\`, \`blame\` and \`verify\`. Most accept \`--session <id>\`.
 
 - \`vouch attribute record <path>\` record a single AI edit
 - \`vouch attribute hook\` read a Claude Code PostToolUse event from stdin and record the edit
@@ -5777,7 +6112,7 @@ Start a command inside a fence the Linux kernel enforces (Landlock, Linux 5.13 o
 
 ## Helper binaries
 
-Separate executables, run directly (not as vouch subcommands):
+These are separate programs you run directly (not as vouch subcommands):
 
 - \`vouch-mcp-signer\` Model Context Protocol server, exposes Vouch Protocol signing and verification to MCP-aware agents (the same as \`vouch mcp-signer\`)
 - \`vouch-sidecar\` the Go Identity Sidecar, the one sidecar. Download it from a \`sidecar-v*\` release on GitHub, run the container image, or build it from source with \`go-sidecar/build-native.sh\`. The browser extension and the SDK clients talk to it on port 8877
@@ -5787,8 +6122,10 @@ Separate executables, run directly (not as vouch subcommands):
         id: 'assistants',
         title: 'AI assistants',
         summary:
-          'A Claude skill, a custom GPT, a Gemini Gem and the chat assistant on this site, all built from the same knowledge base.',
+          'Get help with Vouch Protocol from Claude, ChatGPT, Gemini or the chat on this site.',
         body: `
+This guide helps you set up an AI assistant that already knows Vouch Protocol. Use it when you'd rather ask questions or get code written than read the docs.
+
 Four assistants already know Vouch Protocol. They share one knowledge base, so they give the same answers. Pick the one that lives where you already work:
 
 - **Claude skill**: for Claude Code. It reads your repo, edits files and runs commands, so it suits hands-on integration work.
@@ -5807,7 +6144,7 @@ Add the Vouch Protocol marketplace once, then install the plugin:
 /plugin install vouch-protocol@vouch
 \`\`\`
 
-Run \`/plugin\` to confirm it is enabled. The skill loads automatically when you mention Vouch Protocol topics, so there is nothing else to do.
+Run \`/plugin\` to check it's enabled. The skill loads by itself when you mention Vouch Protocol topics, so there's nothing else to do.
 
 ### Install (manual)
 
@@ -5831,7 +6168,11 @@ The skill loads when your prompt mentions \`vouch-protocol\`, \`did:web\`, \`edd
 
 ### What's inside
 
-The plugin lives at \`claude-skill/\`: \`SKILL.md\` (the skill) under \`skills/vouch-protocol/\`, a \`.claude-plugin/plugin.json\` manifest, and a \`reference/\` folder covering the language SDKs, the credential format, delegation, post-quantum, revocation, state verifiability, integrations, and troubleshooting.
+The plugin lives at \`claude-skill/\`. It holds:
+
+- \`SKILL.md\` (the skill), under \`skills/vouch-protocol/\`
+- a \`.claude-plugin/plugin.json\` manifest
+- a \`reference/\` folder covering the language SDKs, the credential format, delegation, post-quantum, revocation, state verifiability, integrations, and troubleshooting
 
 ### Updating
 
@@ -5841,19 +6182,19 @@ If you installed from the marketplace:
 /plugin marketplace update vouch
 \`\`\`
 
-If you installed manually, pull the repo and re-copy the folder. The skill versions with the protocol, so update whenever Vouch Protocol ships a new cryptosuite or SDK shape.
+If you installed by hand, pull the repo and copy the folder again. The skill changes with the protocol, so update it whenever Vouch Protocol ships a new cryptosuite or changes an SDK.
 
 ### Customising for your team
 
-Fork the \`claude-skill/\` folder and edit references to add your DID prefix, your verifier hostname, your team's action vocabulary. Update \`SKILL.md\`'s description so it triggers on your terminology too.
+Fork the \`claude-skill/\` folder and edit the references to add your DID prefix, your verifier hostname and your team's action names. Update the description in \`SKILL.md\` so it also loads on your team's words.
 
 ### What if I use Claude Desktop or the web app
 
-Skills are a Claude Code (CLI) feature. On Desktop or the web app, paste the contents of \`SKILL.md\` and the relevant \`reference/*.md\` files into your project's Custom Instructions.
+Skills are a Claude Code (CLI) feature. On Desktop or the web app, paste the contents of \`SKILL.md\` and the \`reference/*.md\` files you need into your project's Custom Instructions.
 
 ## Building the OpenAI custom GPT {#openai-gpt-build}
 
-We do not host a shared Custom GPT. Build your own from the configuration in \`openai-gpt/\` in the repo.
+Build your own custom GPT from the configuration in \`openai-gpt/\` in the repo. It takes a few minutes.
 
 ### Build steps
 
@@ -5871,17 +6212,17 @@ We do not host a shared Custom GPT. Build your own from the configuration in \`o
 
 ### Why we publish the config instead of a shared GPT
 
-Custom GPTs are tied to one OpenAI account, change owner with acquisitions, and cannot be forked. Publishing the source of truth in the repo lets your team build a version it controls, audits, and updates.
+A custom GPT belongs to one OpenAI account, and it can't be forked. With the source in the repo, your team builds a copy it owns, can check, and can update.
 
 ### Updating
 
-When Vouch Protocol ships a new SDK shape or cryptosuite, pull the latest \`openai-gpt/\` from the repo. In the GPT editor, replace the knowledge files (the builder deduplicates by filename) and bump the version note in the Instructions.
+When Vouch Protocol changes an SDK or ships a new cryptosuite, pull the latest \`openai-gpt/\` from the repo. In the GPT editor, replace the knowledge files (the builder matches them by filename), and bump the version note in the Instructions.
 
 ## Creating the Gemini Gem {#gemini-gem-create}
 
 ### Build steps
 
-Gemini Advanced or Google AI Pro for the full ten-file corpus; the free tier supports a smaller attachment.
+You need Gemini Advanced or Google AI Pro for all ten knowledge files. The free tier takes fewer files.
 
 1. Open https://gemini.google.com/gems/create.
 2. Click New Gem.
@@ -5893,14 +6234,14 @@ Gemini Advanced or Google AI Pro for the full ten-file corpus; the free tier sup
 
 ### Workspace integration
 
-Because Gems live inside Gemini, they automatically have access to Google Workspace tools. The Vouch Protocol Gem is instructed to:
+Gems live inside Gemini, so they can use Google Workspace tools. The Vouch Protocol Gem is told to:
 
 - Confirm before creating any Doc, Sheet, or email.
 - Use Google Search when you ask about current GitHub state.
 
 ### Free tier vs Advanced
 
-Free tier: trim the corpus to four files (\`overview.md\`, \`quickstart.md\`, \`credential-format.md\`, \`troubleshooting.md\`). Gemini Advanced and Workspace plans support the full ten-file corpus and long context.
+On the free tier, upload four files: \`overview.md\`, \`quickstart.md\`, \`credential-format.md\` and \`troubleshooting.md\`. Gemini Advanced and Workspace plans take all ten files and longer conversations.
 
 ### Sharing inside your Workspace org
 
@@ -5908,7 +6249,7 @@ In the Gem's Save dialog, choose "Visible to anyone in [your org]". Workspace ad
 
 ## Gemini CLI and Antigravity CLI {#gemini-cli}
 
-The \`gemini-extension/\` folder installs in both Google terminal agents and connects them to \`vouch-mcp-signer\`, the Vouch Protocol MCP server. The signing key stays in the server's process, so the model only sees signed credentials.
+The \`gemini-extension/\` folder installs in both Google terminal agents. It connects them to \`vouch-mcp-signer\`, the Vouch Protocol MCP server. The signing key stays in the server's process, so the model only ever sees signed credentials.
 
 \`\`\`bash
 pip install vouch-mcp-signer   # the MCP server
@@ -5917,11 +6258,13 @@ vouch policy init              # ./vouch-policy.json: what this agent may sign
 gemini extensions install https://github.com/vouch-protocol/vouch --path gemini-extension
 \`\`\`
 
-For the Antigravity CLI, install the same folder as a plugin: \`agy plugin install <path to gemini-extension>\`, then \`agy plugin enable vouch\`. It brings an always-on rule and three skills: \`vouch-sign\`, \`vouch-identity\` and \`vouch-session\`. At install, both ask for \`VOUCH_KEY\` and \`VOUCH_KEY_PASSPHRASE\` (kept in the keychain), \`VOUCH_DID\`, \`VOUCH_POLICY\` and \`VOUCH_DIR\`.
+For the Antigravity CLI, install the same folder as a plugin: \`agy plugin install <path to gemini-extension>\`, then \`agy plugin enable vouch\`.
+
+It brings an always-on rule and three skills: \`vouch-sign\`, \`vouch-identity\` and \`vouch-session\`. At install, both ask for \`VOUCH_KEY\` and \`VOUCH_KEY_PASSPHRASE\` (kept in the keychain), \`VOUCH_DID\`, \`VOUCH_POLICY\` and \`VOUCH_DIR\`.
 
 ## Running the Vouch Assistant yourself {#assistant-local}
 
-The chat helper on vouch-protocol.org is open source under \`website-agent/\` in the repo. You can self-host it.
+The chat helper on vouch-protocol.org is open source, under \`website-agent/\` in the repo. You can run your own copy.
 
 ### Three processes, three terminals
 
@@ -5949,11 +6292,11 @@ npm install
 npm run dev    # http://localhost:3200
 \`\`\`
 
-Open **http://localhost:3200**. The status strip shows backend OK, sidecar OK, and the number of knowledge chunks indexed.
+Open **http://localhost:3200**. The status strip shows backend OK, sidecar OK, and how many pieces of the knowledge base it has loaded.
 
 ### Pick an LLM provider
 
-The backend supports three:
+The backend works with three:
 
 \`\`\`bash
 # Anthropic (default)
@@ -5983,50 +6326,52 @@ $env:VOUCH_LLM_PROVIDER = "gemini"
 $env:GEMINI_API_KEY = "..."
 \`\`\`
 
-Or set them in \`website-agent/.env\` (auto-loaded on backend start).
+Or set them in \`website-agent/.env\`, which the backend reads when it starts.
 
 ### The hosted assistant's DID, A2A endpoint and agent card
 
-The hosted Vouch Protocol Assistant uses the DID \`did:web:agent.vouch-protocol.com\`. It resolves to \`https://agent.vouch-protocol.com/.well-known/did.json\`, which the assistant serves itself from its sidecar's key. Verify a credential it signed with \`vouch.verify(credential)\`.
+The hosted Vouch Protocol Assistant uses the DID \`did:web:agent.vouch-protocol.com\`. It resolves to \`https://agent.vouch-protocol.com/.well-known/did.json\`, which the assistant serves itself from its sidecar's key. Check a credential it signed with \`vouch.verify(credential)\`.
 
-Other agents can reach it over A2A:
+Other agents can reach it over A2A (agent-to-agent messages):
 
-- \`POST /a2a\` takes a JSON-RPC 2.0 \`message/send\` request with text parts. It answers through the same retrieval and model path as the chat, with the same 4000-character limit. The reply's signed Vouch Protocol credential is in \`metadata.vouchCredential\`. No actions are reachable here.
-- \`GET /.well-known/agent-card.json\` returns the signed A2A agent card. It is signed with \`vouch.integrations.a2a.sign_agent_card\` at sidecar startup, is valid for 90 days, and lists \`https://agent.vouch-protocol.com/a2a\` as its URL.
+- \`POST /a2a\` takes a JSON-RPC 2.0 \`message/send\` request with text parts. It answers the same way the chat does, with the same 4000-character limit. The reply's signed Vouch Protocol credential is in \`metadata.vouchCredential\`. It only answers questions here: no actions can be run through it.
+- \`GET /.well-known/agent-card.json\` returns the signed A2A agent card. It's signed with \`vouch.integrations.a2a.sign_agent_card\` when the sidecar starts, is valid for 90 days, and lists \`https://agent.vouch-protocol.com/a2a\` as its URL.
 
-If you self-host, set \`VOUCH_A2A_URL\` to your own A2A endpoint. The DID resolves once your hostname reaches the app over HTTPS, so it needs a DNS record and a TLS certificate.
+If you run your own, set \`VOUCH_A2A_URL\` to your own A2A endpoint. The DID resolves once your hostname reaches the app over HTTPS, so it needs a DNS record and a TLS certificate.
 
 ### Production deployment
 
-For production, replace the dev sidecar with the Go sidecar (\`vouch-sidecar\`) backed by KMS, and run the agent backend behind a reverse proxy with TLS. The backend is self-contained; everything else (LLM provider, sidecar URL, CORS allow-list) is environment-driven.
+For production, swap the dev sidecar for the Go sidecar (\`vouch-sidecar\`) backed by KMS. Run the agent backend behind a reverse proxy with TLS. The backend stands on its own: everything else (LLM provider, sidecar URL, CORS allow-list) is set with environment variables.
 `,
       },
       {
         id: 'test-your-implementation',
         title: 'Testing conformance',
         summary:
-          'Run the reference conformance runner against your implementation and read the highest level it passes.',
+          'Run the conformance test and see which level your implementation reaches.',
         body: `
+This guide helps you check that an implementation follows Vouch Protocol correctly. Use it when you've built or changed one, and want to know it works with everyone else's.
+
 ## What conformance checks
 
-Conformance grades an implementation in three cumulative levels. A level is achieved only when every check at that level and all lower levels passes.
+There are three levels, and each builds on the one below. You reach a level only when every check at that level, and at all the levels below it, passes. Think of belt grades: you can't skip one.
 
-- **L1 Credential**: RFC 8785 JCS canonicalization, \`eddsa-jcs-2022\` sign and verify, the validity window (an expired or not-yet-valid credential is rejected), and replay resistance (one credential presented twice to a verifier is accepted once).
-- **L2 Structural-Security**: everything in L1, plus BitstringStatusList revocation, delegation narrowing on every dimension, the Identity Sidecar allow and deny behaviour, and a hash-linked audit trail.
+- **L1 Credential**: the basics. Turning JSON into the same bytes every time (RFC 8785 JCS), \`eddsa-jcs-2022\` sign and verify, the validity window (an expired or not-yet-valid credential is refused), and replay protection (one credential shown twice to a verifier is accepted once).
+- **L2 Structural-Security**: everything in L1, plus BitstringStatusList revocation, grants that only ever narrow when passed on, the Identity Sidecar's allow and deny behaviour, and a hash-linked audit trail.
 - **L3 State Verifiable plus Post-Quantum**: everything in L2, plus the post-quantum proof set (an \`eddsa-jcs-2022\` proof and an \`mldsa44-jcs-2024\` proof over the same document), the Heartbeat renewal chain, and an M-of-N validator quorum.
 
 Robotics is a separate profile, Robotics Conformant, not part of L1 to L3.
 
 ## Run the self-test
 
-The runner ships in the package, so it works anywhere after an install:
+The test runner comes with the package, so it works anywhere once you've installed it:
 
 \`\`\`bash
 pip install vouch-protocol
 python -m vouch.tools.conformance
 \`\`\`
 
-It runs the checks in-process against the SDK and prints a per-check pass or fail, then the highest fully-passing level:
+It runs the checks against the SDK, prints pass or fail for each one, then the highest level that fully passes:
 
 \`\`\`
 L1
@@ -6038,18 +6383,32 @@ Highest fully-passing level: L3
 
 ## The verified badge (coming)
 
-The self-test proves conformance to yourself. A hosted verifier is coming that issues fresh random challenges, re-checks every response server-side with the canonical core, and mints a signed \`VouchConformanceCredential\` unique to your implementation. Because it recomputes every expected answer, a pass cannot be faked by replaying the public test vectors, and anyone can re-verify Vouch Protocol's signature and re-run the challenges. Until it is live, the [conformance page](/conformance) carries a self-declaration and shows what a verified pass earns.
+The self-test proves conformance to you. The hosted verifier proves it to everyone else:
+
+1. It sends your implementation fresh random challenges.
+2. It checks every answer on its own server, with the Vouch Protocol core.
+3. It issues a signed \`VouchConformanceCredential\` for your implementation.
+
+It works out every expected answer itself, so a pass can't be faked by replaying the public test files. Anyone can check Vouch Protocol's signature on the result and run the challenges again.
+
+Until the hosted verifier is live, the [conformance page](/conformance) carries a self-declaration and shows what a verified pass earns.
 `,
       },
       {
         id: 'agent-trust-index',
         title: 'The Agent Trust Index',
         summary:
-          'An open benchmark that scans public AI agents and scores whether each one can prove its identity. The first sweep found 98.7 percent cannot.',
+          'A public score of which AI agents can prove who they are. In the first scan, 98.7 percent could not.',
         body: `
+This guide explains the Agent Trust Index and how its scores work. Read it when you want to know how your own agent would score, or what the numbers mean.
+
 ## What it is
 
-The Agent Trust Index is an open benchmark. It scans public AI agents and scores a single question for each: can this agent prove who it is? Not whether it is good, safe, or useful, just whether it has a cryptographic identity (a \`did:web\`) that resolves to a document carrying a real public key. It measures adoption of provable identity in the wild, not a self-declared registry field.
+The Agent Trust Index is an open benchmark. It scans public AI agents and asks one question of each: can this agent prove who it is?
+
+It doesn't judge whether an agent is good, safe or useful. It only checks whether the agent has a cryptographic identity (a \`did:web\`) that resolves to a document with a real public key. Think of checking for an ID card, not judging character.
+
+It measures provable identity out in the world. A box ticked in a registry doesn't count.
 
 ## The first sweep
 
@@ -6060,21 +6419,28 @@ The first sweep drew its agents from the public Model Context Protocol registry 
 - **98.7 percent** cannot prove who they are at all
 - **69** of those 157 also carry a usable public key, a full **grade A**
 
-The handful that can prove themselves are mostly finance and oracle agents, which fits: the agents that handle money are the first to bother with identity.
+The few that can prove themselves are mostly finance and oracle agents. That fits: agents that handle money are the ones that bother with identity early.
 
 ## How scoring works
 
-Each agent is scored out of 100: **60 points** for a resolvable identity, **40 points** for that identity carrying a usable public key. A is 90 or above, then B, C, D, and F below 40. An agent with nothing scores zero. The 88 agents that resolve a DID but carry no usable key land around a C.
+Each agent is scored out of 100:
+
+- **60 points** for an identity that resolves.
+- **40 points** for that identity carrying a usable public key.
+
+A is 90 or above, then B, C, D, and F below 40. An agent with nothing scores zero. The 88 agents that resolve a DID but carry no usable key land around a C.
 
 ## How the extra signals are checked
 
-\`vouch grade <domain>\` and the web grader also report post-quantum, revocation, and agent-card signals. Each is reported only when the evidence checks out, with a reason beside it (CLI text, and \`--json\` under \`signals.reasons\`).
+\`vouch grade <domain>\` and the web grader also report three extra signals: post-quantum, revocation and agent card. Each is reported only when the evidence checks out, with a reason beside it (in the CLI text, and under \`signals.reasons\` with \`--json\`).
 
 - **Post-quantum**: a well-formed ML-DSA-44 public key (1312 bytes) controlled by the DID and listed in \`assertionMethod\`.
 - **Revocation**: a \`BitstringStatusList\` service whose https endpoint returns a \`BitstringStatusListCredential\` issued by the same DID, inside its validity period, with a decodable \`encodedList\` and an \`eddsa-jcs-2022\` proof that verifies against an \`assertionMethod\` key.
 - **Agent card**: \`verified\` when the card's \`vouchCredential\` is issued by the domain's DID, bound to the card URL, and verifies; \`declared\` when the card only names a DID; \`no\` otherwise.
 
-The score stays 60 for the DID and 40 for the key. Fix lines say what was found. Fetches are https only, to public addresses, with redirects re-checked and size and time limits.
+These signals don't change the score: it stays 60 for the DID and 40 for the key. Fix lines say what was found.
+
+Every fetch is https only, to public addresses, with redirects checked again and limits on size and time.
 
 The full method is published at [/agent-trust-index/methodology](/agent-trust-index/methodology/). The data is real and the scan is reproducible.
 `,
@@ -6083,11 +6449,13 @@ The full method is published at [/agent-trust-index/methodology](/agent-trust-in
         id: 'verified-contributor',
         title: 'The Verified Contributor badge',
         summary:
-          'Land a merged pull request and receive a real, signed Verified Contributor credential, published to a certificate page and the contributors list.',
+          'Get a pull request merged and receive a real, signed credential that says you contributed.',
         body: `
+This guide explains the badge you get for contributing to Vouch Protocol, and how anyone can check it. Read it once your first pull request is merged, or before you start one.
+
 ## What it is
 
-When you land a merged pull request on the [repository](https://github.com/vouch-protocol/vouch), an automated workflow mints a **Vouch Verified Contributor** credential for you. It is a real Verifiable Credential, not a decorative image: the project signs it with its own protocol.
+When a pull request of yours is merged on the [repository](https://github.com/vouch-protocol/vouch), an automated workflow issues you a **Vouch Verified Contributor** credential. It's a real Verifiable Credential, signed by the project with its own protocol. It isn't a decorative image.
 
 ## What you receive
 
@@ -6097,13 +6465,13 @@ When you land a merged pull request on the [repository](https://github.com/vouch
 
 ## The credential
 
-- Signed with the \`eddsa-jcs-2022\` cryptosuite, the same default format every Vouch Protocol SDK produces.
-- Issued by \`did:web:vouch-protocol.com:contributors\`, chained back to the project root identity \`did:web:vouch-protocol.com\`.
-- The subject is the author of the merged commits, so credit stays correct even when a maintainer relays a contribution for someone else.
+- It's signed with the \`eddsa-jcs-2022\` cryptosuite, the same default format every Vouch Protocol SDK produces.
+- It's issued by \`did:web:vouch-protocol.com:contributors\`, which links back to the project's root identity \`did:web:vouch-protocol.com\`.
+- It names the author of the merged commits. So credit stays with the right person, even when a maintainer passes on a contribution for someone else.
 
 ## Verify it
 
-Because it is a normal Vouch Protocol credential, anyone can verify it with the SDK or the hosted verifier:
+It's a normal Vouch Protocol credential, so anyone can check it with the SDK or the hosted verifier:
 
 \`\`\`python
 import vouch
@@ -6113,9 +6481,9 @@ is_valid, passport = vouch.verify(credential)
 print(is_valid, passport.sub if is_valid else None)
 \`\`\`
 
-Badges issued after the project root's grants are re-minted carry a chain back to the root, and verify with \`vouch.verify(credential, trusted_roots=["vouch-protocol.com"])\`. Until then, badges are issued without the chain and verify against the contributor issuer's DID, as above.
+Badges issued after the project root's grants are re-minted carry a chain back to the root. They verify with \`vouch.verify(credential, trusted_roots=["vouch-protocol.com"])\`. Until then, badges are issued without the chain, and verify against the contributor issuer's DID, as above.
 
-Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can never be used twice; long-lived ones such as badges are meant to be shown many times. The contributor credential is long-lived, so it verifies every time it is shown.
+Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can't be used twice. Long-lived ones, such as badges, are meant to be shown many times. The contributor credential is long-lived, so it verifies every time it's shown.
 
 ## Getting started
 
@@ -6130,19 +6498,21 @@ New to the project? Pick up a [good first issue](https://github.com/vouch-protoc
     domain: 'robotics',
     aliases: ['robotics-capabilities'],
     description:
-      'Robots are AI agents with bodies. Give a robot an identity tied to its hardware, put real numbers on what it may do, keep evidence nobody can edit, work across fleets, and keep trust working with no connection home.',
+      'Robots are AI agents with bodies. Give a robot an identity tied to its hardware, and put real numbers on what it may do. Keep evidence nobody can edit, work across fleets, and keep trust working with no connection home.',
     articles: [
       {
         id: 'robotics-getting-started',
         title: 'Getting started with robots',
         summary:
-          'What Vouch Protocol does for a robot, and your first robot identity in Python, TypeScript, Go or another language.',
+          'What Vouch Protocol does for a robot, and how to give your first robot an identity.',
         body: `
+This guide helps you take your first step with a robot: giving it an identity that can't be copied to another machine. Start here before the other robotics guides.
+
 A robot is an AI agent with a body. So everything Vouch Protocol does for software agents still applies: a DID, signed actions, delegation, revocation and heartbeats.
 
 A body brings new questions. Is this the same machine it says it is? How hard may it push, and how fast may it move? What did its camera really see? Who stopped it, and why?
 
-The robotics profile answers each of those with a signed credential. A credential here is a small JSON document with a signature that anyone can check, offline, in any language. The same credential signed in Python checks in TypeScript, Go and every other SDK, byte for byte.
+The robotics profile answers each of those with a signed credential. A credential here is a small JSON document with a signature that anyone can check, offline, in any language. A credential signed in Python checks in TypeScript, Go and every other SDK, byte for byte.
 
 The guides in this part group the capabilities by the job they do:
 
@@ -6183,7 +6553,11 @@ assert ok and subject["make"] == "Acme Robotics"
 
 The check covers two signatures: the robot's own, and the chip's. Copy the identity to other hardware and the chip's signature no longer matches.
 
-The verifier has to know which key belongs to which robot. Pass a map from DID to key, as above. A bare key works only for a did:key robot, because a did:key carries its key inside its name. A did:key with no key passed verifies only when you pin it (\`robot_did=robot.did\`) or when the verifier's set of trusted issuers names it, so a freshly made did:key can never vouch for itself. A set of trusted issuers is a set or list of DIDs, never one string.
+The verifier has to know which key belongs to which robot. Pass a map from DID to key, as above.
+
+- A bare key works only for a did:key robot, because a did:key carries its key inside its name.
+- A did:key with no key passed verifies only when you pin it (\`robot_did=robot.did\`), or when the verifier's set of trusted issuers names it. So a freshly made did:key can never vouch for itself.
+- A set of trusted issuers is a set or list of DIDs, never one string.
 
 The other robotics guides use \`robot\`, \`robot_did\` and \`robot_key\` from this example.
 
@@ -6213,9 +6587,9 @@ Function names are camelCase. Everything else matches Python and Go byte for byt
 
 ## Go {#robotics-quickstart-go}
 
-To run the sidecar, use the ready-made binary. \`vouch sidecar\` (Python) and \`vouch-sidecar-ts\` (TypeScript) download the \`vouch-sidecar\` binary for your platform, check its SHA-256 against the hash pinned in the package, and start it. You can also download the binary from a \`sidecar-v*\` release on GitHub and check it against that release's \`SHA256SUMS\`.
+To run the sidecar, use the ready-made binary. \`vouch sidecar\` (Python) and \`vouch-sidecar-ts\` (TypeScript) download the \`vouch-sidecar\` binary for your platform, check its SHA-256 against the hash pinned in the package, and start it. You can also download the binary from a \`sidecar-v*\` release on GitHub, and check it against that release's \`SHA256SUMS\`.
 
-To call the robotics package from your own Go program, build the Go module from a clone. It runs the Rust core through cgo, so the build needs Rust and a C compiler:
+To call the robotics package from your own Go program, build the Go module from a clone. It runs the Rust core through cgo (Go's way of calling C code), so the build needs Rust and a C compiler:
 
 \`\`\`bash
 git clone https://github.com/vouch-protocol/vouch
@@ -6236,11 +6610,17 @@ keys := robotics.Keys{Map: map[string]ed25519.PublicKey{robotDID: robotSigner.Pu
 ok, subject := robotics.VerifyRobotIdentity(cred, keys, robotics.VerifyRobotIdentityOptions{})
 \`\`\`
 
-Go uses PascalCase names and an options struct. \`Keys\` holds where the key comes from: a map of DID to key, a resolver function, or a bare key, which is accepted only for a did:key robot.
+Go uses PascalCase names and an options struct. \`Keys\` says where the key comes from: a map of DID to key, a resolver function, or a bare key (accepted only for a did:key robot).
 
 ## Browser, Swift, Kotlin, .NET, C and C++ {#robotics-quickstart-languages}
 
-The robotics capabilities live once in the Rust core. The WebAssembly build and the native wrappers call that same code. Their functions take JSON in and give JSON out: keys cross as bytes, everything else as a JSON string, and binary fields (the hardware attestation, the config hash) as multibase strings.
+The robotics code lives once, in the Rust core. The WebAssembly build and the native wrappers call that same code.
+
+Their functions take JSON in and give JSON out:
+
+- Keys go in as bytes.
+- Binary fields (the hardware attestation, the config hash) go in as multibase strings.
+- Everything else goes in as a JSON string.
 
 \`\`\`js
 import init, { roboticsMintIdentity, roboticsVerifyIdentity } from '@vouch-protocol-official/core-wasm';
@@ -6259,7 +6639,14 @@ Swift, Kotlin and Java, .NET, C and C++ get the same functions with the same nam
 
 ## What the wrapper SDKs cover {#robotics-wrapper-sdks}
 
-The .NET, JVM, Swift and C++ SDKs also have a short, friendly robotics surface for apps that check robot credentials: \`verify_robot_credential\` (a classical proof or the post-quantum proof set, detected for you), \`mint_identity\` and \`verify_identity\`, \`check_conformance\` with \`build_conformance_attestation\` and \`verify_conformance_attestation\`, \`verify_passport\`, \`check_action\` and \`sign_pq\`. In .NET, the JVM and Swift it is a \`VouchRobotics\` class. In C++ it is the \`vouch::robotics\` namespace.
+The .NET, JVM, Swift and C++ SDKs also have a short, easy set of robotics calls, for apps that check robot credentials:
+
+- \`verify_robot_credential\` (a classical proof or the post-quantum proof set, detected for you)
+- \`mint_identity\` and \`verify_identity\`
+- \`check_conformance\`, with \`build_conformance_attestation\` and \`verify_conformance_attestation\`
+- \`verify_passport\`, \`check_action\` and \`sign_pq\`
+
+In .NET, the JVM and Swift, it's a \`VouchRobotics\` class. In C++, it's the \`vouch::robotics\` namespace.
 
 \`\`\`csharp
 using VouchProtocol.Core;
@@ -6268,15 +6655,17 @@ bool ok = VouchRobotics.VerifyRobotCredential(credentialJson, ed25519PublicB64);
 string report = VouchRobotics.CheckConformance(credentialsJson, "eu-ai-act-high-risk");
 \`\`\`
 
-The output is byte-identical to the reference SDKs. The robot-side jobs (the handshake, the black box, the physical quorum and the heartbeat) run in Python, TypeScript, Go and the Rust core.
+The output is exactly the same, byte for byte, as the reference SDKs. The jobs that run on the robot itself (the handshake, the black box, the physical quorum and the heartbeat) run in Python, TypeScript, Go and the Rust core.
 `,
       },
       {
         id: 'robotics-identity-and-bodies',
         title: 'Identity, bodies and ownership',
         summary:
-          'Tie a robot to its hardware, prove which model and settings it ran, give it a scannable passport, and follow it through owners, key changes, new bodies and retirement.',
+          'Prove which robot this is, what software it ran, and who owns it, from the factory to the scrapyard.',
         body: `
+This guide helps you prove the facts of a robot's life: which machine it is, what software ran it, and who owns it now. Use it when a robot changes hands, gets updated, or is involved in an incident.
+
 A robot lives for years. It gets software updates, changes hands, and one day it is scrapped. Each section below makes one part of that life provable.
 
 The examples use \`robot\`, \`robot_did\` and \`robot_key\` from the getting-started guide.
@@ -6301,13 +6690,20 @@ cred = identity.mint_robot_identity(robot, root,
 ok, subject = identity.verify_robot_identity(cred, robot_key)
 \`\`\`
 
-The check refuses a wrong credential type, a bad signature, a missing or non-Ed25519 chip key, and a chip signature that does not match. Someone who swaps in their own chip key and signs the credential again still fails, because the chip's signature no longer matches the key and DID.
+The check refuses:
+
+- a wrong credential type
+- a bad signature
+- a missing chip key, or one that isn't Ed25519
+- a chip signature that doesn't match
+
+Someone who swaps in their own chip key and signs the credential again still fails, because the chip's signature no longer matches the key and DID.
 
 ## Which model and settings it ran {#robotics-provenance}
 
 After an incident, the first question is: what software was in control? Logs can be edited. A \`ModelProvenanceAttestation\` makes the answer a signed record.
 
-It names the model, a hash of its weights, the safety policy, and a hash of the running settings (\`configHash\`). The config hash is the SHA-256 of the settings written in one fixed JSON form, so anyone who holds the settings can work it out again and compare.
+It names the model, a fingerprint (hash) of its weights, the safety policy, and a fingerprint of the running settings (\`configHash\`). The config hash is the SHA-256 of the settings, written in one fixed JSON form. So anyone who holds the settings can work it out again and compare.
 
 \`\`\`python
 from vouch.profiles.robotics import provenance
@@ -6373,13 +6769,20 @@ ok, owner = verify_custody_chain([transfer], keys, robot_did=robot_did, origin_o
                                  custody_head=head, challenge="check-381")
 \`\`\`
 
-A transfer counts only when the current owner signed it, so nobody else can hand the robot on. A former owner can't show the chain cut at its own purchase either: the robot's fresh head names the newest sale. To audit past sales alone, pass \`history_only=True\`; the result then names no current owner. A key change counts only when the old key signed it, so the history has no gaps.
+A few rules keep the chain honest:
+
+- A transfer counts only when the current owner signed it, so nobody else can hand the robot on.
+- A former owner can't show the chain cut short at its own purchase. The robot's fresh head names the newest sale.
+- To audit past sales alone, pass \`history_only=True\`. The result then names no current owner.
+- A key change counts only when the old key signed it, so the history has no gaps.
 
 ## One mind, many bodies {#robotics-embodiment}
 
 An AI agent with its own Vouch Protocol identity can drive one robot body today and another tomorrow. Two questions follow. Is the agent on body B the same one that was on body A? And is it ever on two bodies at once?
 
-\`build_embodiment\` records "this agent, on this body, from this time", signed by the agent's own key. Each record names the body the agent left (\`from_body\`). \`verify_continuity_chain\` checks every link was signed by the same agent key and returns the current body. \`check_no_fork\` checks that no two records put the agent on two bodies at the same time.
+- \`build_embodiment\` records "this agent, on this body, from this time", signed by the agent's own key. Each record names the body the agent left (\`from_body\`).
+- \`verify_continuity_chain\` checks every link was signed by the same agent key, and returns the current body.
+- \`check_no_fork\` checks that no two records put the agent on two bodies at the same time.
 
 \`\`\`python
 from datetime import datetime, timedelta, timezone
@@ -6408,7 +6811,10 @@ It mirrors the ownership chain. There, one body passes between owners. Here, one
 
 A robot fielded today may run for ten or twenty years. That is longer than today's Ed25519 signatures are expected to stay safe once large quantum computers exist.
 
-\`sign_pq\` adds the post-quantum proof set to a robot credential: an \`eddsa-jcs-2022\` proof and an \`mldsa44-jcs-2024\` proof over the same document, each checkable on its own. ML-DSA-44 is the post-quantum signature from NIST FIPS 204. \`verify_robot_credential\` checks a robot credential whether it carries one classical proof or the proof set, so a fleet can move over one robot at a time. \`migrate_to_pq\` signs an existing classical credential again with the post-quantum key.
+\`sign_pq\` adds the post-quantum proof set to a robot credential: an \`eddsa-jcs-2022\` proof and an \`mldsa44-jcs-2024\` proof over the same document, each checkable on its own. ML-DSA-44 is the post-quantum signature from NIST FIPS 204.
+
+- \`verify_robot_credential\` checks a robot credential whether it carries one classical proof or the proof set. So a fleet can move over one robot at a time.
+- \`migrate_to_pq\` signs an existing classical credential again with the post-quantum key.
 
 \`\`\`python
 from vouch.profiles.robotics import sign_pq, verify_robot_credential, mint_robot_identity, SoftwareRootOfTrust
@@ -6426,8 +6832,10 @@ A post-quantum credential passes only when both proofs pass, and the verifier ne
         id: 'robotics-safe-actions',
         title: 'Limits, stops and live trust',
         summary:
-          'Physical limits checked before every move, limits that tighten as parts wear, a verifiable emergency stop, a two-person rule, a guard around an AI planner, and trust that fades when a robot goes quiet.',
+          'Put real numbers on how hard and how fast a robot may move, and stop it when you need to.',
         body: `
+This guide helps you keep a robot's movements inside safe limits, and stop it when something goes wrong. Use it before a robot works near people or does anything that can't be undone.
+
 A permission like "operate the arm" says nothing about how hard or how fast. This guide covers the credentials that put real numbers on what a robot may do, and the ways to stop it.
 
 The examples use \`robot\`, \`robot_did\` and \`robot_key\` from the getting-started guide, plus an \`authority\` signer for the operator who sets the rules:
@@ -6458,13 +6866,21 @@ res = check_physical_action(scope, PhysicalAction(speed_mps=1.5, near_humans=Tru
 # res.ok is False: 1.5 m/s is over the 0.5 m/s cap near people
 \`\`\`
 
-A limit that is not set is not checked, by design. When authority is handed down, \`attenuates(parent, child)\` makes sure it only shrinks: a child that raises a cap, drops a cap, adds a zone or widens a time window is refused.
+A limit that isn't set isn't checked, by design.
+
+When authority is handed down, \`attenuates(parent, child)\` makes sure it only shrinks. A child that raises a cap, drops a cap, adds a zone or widens a time window is refused.
 
 ## Trust that fades when a robot goes quiet {#robotics-liveness}
 
 An identity or limits credential stays valid until someone revokes it. A robot that drifts, gets tampered with or goes dark should lose trust on its own. The robot heartbeat does that.
 
-Every interval, the robot signs a \`RobotHeartbeatCredential\` with a short summary of what it physically did. A \`MotionCollector\` records each commanded move and checks it against the signed limits. Its digest holds the peak force, the peak speed, the peak speed near people, any zone breaches, and one flag: \`withinEnvelope\`.
+Every interval, the robot signs a \`RobotHeartbeatCredential\` with a short summary of what it physically did. A \`MotionCollector\` records each commanded move and checks it against the signed limits. Its summary holds:
+
+- the peak force
+- the peak speed
+- the peak speed near people
+- any zone breaches
+- one flag, \`withinEnvelope\`: did it stay inside its limits?
 
 \`\`\`python
 from vouch.profiles.robotics import liveness
@@ -6483,7 +6899,10 @@ live = liveness.is_live(hb)                            # fresh AND within the li
 
 Motors wear, joints loosen and sensors drift. A robot can sign its own wear level over time and work inside tighter limits as it ages.
 
-\`build_wear_attestation\` signs a wear level from 0 (as new) to 1 (fully worn), with optional measurements. Each record links to the one before, so \`verify_wear_chain\` reads a history nobody can quietly edit or cut short: the first record must start it, and the newest must be fresh (a day by default, \`max_age_seconds\`). Ask the robot for a reading with your own \`challenge\` before you rely on it. \`attenuate_for_wear\` scales the force and speed caps down by the wear level, and the result is a valid narrowing of the original limits.
+1. \`build_wear_attestation\` signs a wear level from 0 (as new) to 1 (fully worn), with optional measurements.
+2. Each record links to the one before. So \`verify_wear_chain\` reads a history nobody can quietly edit or cut short. The first record must start it, and the newest must be fresh (a day by default, \`max_age_seconds\`).
+3. Ask the robot for a reading with your own \`challenge\` before you rely on it.
+4. \`attenuate_for_wear\` scales the force and speed caps down by the wear level. The result is a valid narrowing of the original limits.
 
 \`\`\`python
 from vouch.profiles.robotics import build_wear_attestation, verify_wear_chain, attenuate_for_wear
@@ -6514,7 +6933,7 @@ The kill switch stops one robot on the spot. To take away a credential for every
 
 Some actions are serious enough that no single person should order them alone: large force near a person, or a move that cannot be undone. A physical quorum asks for several approvals first.
 
-Each approver signs a \`PhysicalActionApprovalCredential\` for the same action and robot. \`verify_action_authorization\` counts the distinct approvers from the approved set, and says yes only when enough of them agreed.
+Think of a bank vault that needs two keyholders. Each approver signs a \`PhysicalActionApprovalCredential\` for the same action and robot. \`verify_action_authorization\` counts the different approvers from the approved set, and says yes only when enough of them agreed.
 
 \`\`\`python
 from vouch.keys import generate_identity
@@ -6528,7 +6947,7 @@ authorized, who = verify_action_authorization(approvals, action_id="weld-7", rob
     approver_keys=approver_keys, threshold=2)
 \`\`\`
 
-One approver signing twice still counts once. Approvals for another action or robot, from outside the set, too old, badly signed, or marked "reject" are all ignored.
+One approver signing twice still counts once. These approvals are all ignored: ones for another action or robot, from outside the set, too old, badly signed, or marked "reject".
 
 ## Keeping an AI planner inside the limits {#robotics-vla-loop}
 
@@ -6555,28 +6974,34 @@ box.append("actuation_allowed" if result.ok else "actuation_denied", {"reasons":
 chain_ok, error = verify_blackbox_chain(box.entries())
 \`\`\`
 
-The gate needs nothing from the model. A denied move never reaches the motors. The full loop runs in \`examples/robotics_vla_accountability_loop.py\`, with TypeScript, Go and Rust versions, and the \`check_action\` gate is in every wrapper SDK. On ROS 2, the \`vouch_ros2\` package runs this loop as a node, with signed requests on top (see The ROS 2 action gate).
+The gate needs nothing from the model. A denied move never reaches the motors.
+
+The full loop runs in \`examples/robotics_vla_accountability_loop.py\`, with TypeScript, Go and Rust versions. The \`check_action\` gate is in every wrapper SDK. On ROS 2, the \`vouch_ros2\` package runs this loop as a node, with signed requests on top (see The ROS 2 action gate).
 `,
       },
       {
         id: 'robotics-ros2',
         title: 'The ROS 2 action gate',
         summary:
-          'A ROS 2 node between the planner and the actuators: signed requests from trusted planners or under an operator\'s grant, the robot\'s limits, and a black box you can check afterwards.',
+          'A ROS 2 node that lets only signed, safe actions reach the motors, and records every decision.',
         body: `
-\`vouch_ros2\` is a ROS 2 node that sits between a planner and a robot's actuators. The planner proposes an action. The gate decides whether it may move the robot. Only actions the gate allows reach the actuator topic.
+This guide helps you put a checkpoint between your robot's planner and its motors on ROS 2. Use it when you want every move signed, inside the robot's limits, and on record.
+
+Think of a guard at a gate who checks each work order before the truck goes through.
+
+\`vouch_ros2\` is a ROS 2 node that sits between a planner and a robot's actuators (the motors and grippers). The planner proposes an action. The gate decides whether it may move the robot. Only actions the gate allows reach the actuator topic.
 
 For each proposed action, it does this, in order:
 
-1. **Checks the request is signed.** Each action arrives as a signed request: a Vouch Protocol credential from a planner the robot trusts, or from a planner holding a grant from an operator the robot trusts. A request changed after signing, signed by a key the robot does not trust, expired, valid for too long, signed for a different robot, or already seen is denied.
+1. **Checks the request is signed.** Each action arrives as a signed request: a Vouch Protocol credential from a planner the robot trusts, or from a planner holding a grant from an operator the robot trusts. The gate denies a request that was changed after signing, signed by a key the robot doesn't trust, expired, valid for too long, signed for a different robot, or already seen.
 2. **Checks the action fits the robot's limits.** Force, speed, speed near people, allowed zones and shift hours, checked with \`check_physical_action\`.
-3. **Records the decision.** Every decision, allowed or denied, goes into an encrypted, hash-linked black box. Anyone can check the chain was not edited. Only the key holder can read the entries.
+3. **Records the decision.** Every decision, allowed or denied, goes into an encrypted, hash-linked black box. Anyone can check the chain wasn't edited. Only the key holder can read the entries.
 
-It runs on ROS 2 Jazzy (Ubuntu 24.04) and Humble (Ubuntu 22.04). Every change to the package is built and tested in the official \`ros:jazzy\` and \`ros:humble\` containers: \`colcon build\`, \`colcon test\`, then the gate started with \`ros2 launch\` and driven by a test planner in another process.
+It runs on ROS 2 Jazzy (Ubuntu 24.04) and Humble (Ubuntu 22.04). Every change to the package is built and tested in the official \`ros:jazzy\` and \`ros:humble\` containers: \`colcon build\`, \`colcon test\`, then the gate is started with \`ros2 launch\` and driven by a test planner in another process.
 
 ## Install and try it {#robotics-ros2-install}
 
-The gate needs \`vouch-protocol\` in the Python ROS uses. It comes from PyPI, and the package itself is copied from the repository into a colcon workspace:
+The gate needs \`vouch-protocol\` in the Python that ROS uses. That comes from PyPI. The package itself is copied from the repository into a colcon workspace:
 
 \`\`\`bash
 source /opt/ros/jazzy/setup.bash
@@ -6586,7 +7011,7 @@ cd ~/robot_ws && rosdep install --from-paths src --ignore-src -y
 colcon build --packages-select vouch_ros2 && source install/setup.bash
 \`\`\`
 
-The package ships the self-test planner the CI job uses:
+The package comes with the self-test planner that the CI job uses:
 
 \`\`\`bash
 # Terminal 1: make test keys, then start the gate trusting them.
@@ -6606,7 +7031,13 @@ It exits 0 when every request came out as expected.
 
 ## Signing requests from your planner {#robotics-ros2-requests}
 
-A request is a Vouch Protocol credential. Its intent says \`actuate\`, names the robot's DID as the target and the gate's resource, and carries the action under \`physicalAction\`. \`sign_action_request\` builds one:
+A request is a Vouch Protocol credential. Its intent:
+
+- says \`actuate\`
+- names the robot's DID as the target, and the gate's resource
+- carries the action under \`physicalAction\`
+
+\`sign_action_request\` builds one:
 
 \`\`\`python
 import json
@@ -6622,13 +7053,15 @@ request = sign_action_request(
 publisher.publish(String(data=json.dumps(request)))
 \`\`\`
 
-List the planners the robot trusts in \`request.trusted_planners_json\`, a JSON object from each planner DID to its public key (a did:key can have an empty value). The gate refuses to start while it requires signatures (\`request.require_signature\`, on by default) and trusts nobody.
+List the planners the robot trusts in \`request.trusted_planners_json\`: a JSON object from each planner DID to its public key (a did:key can have an empty value). The gate refuses to start while it requires signatures (\`request.require_signature\`, on by default) and trusts nobody.
 
-A field is optional only when no limit applies to it. Under a speed cap, an action with no \`speed_mps\` is refused with \`field_missing: speed_mps\`: an action that says nothing about its speed is not slow, it is unchecked. The time a shift window is checked at comes from the robot's own clock, never from the request.
+A field is optional only when no limit applies to it. Under a speed cap, an action with no \`speed_mps\` is refused with \`field_missing: speed_mps\`. An action that says nothing about its speed isn't slow. It's unchecked.
+
+The time a shift window is checked against comes from the robot's own clock, never from the request.
 
 ## Letting a planner in through an operator's grant {#robotics-ros2-grants}
 
-Listing every planner on every robot does not scale. An operator, such as a fleet owner or site supervisor, can give a planner a grant instead, and the robot only has to trust the operator.
+Listing every planner on every robot gets out of hand fast. Instead, an operator, such as a fleet owner or site supervisor, can give a planner a grant. Then the robot only has to trust the operator.
 
 It works like a signed work order: "this planner may drive this robot, at most this fast, in these zones, until this time". The planner signs each request under it:
 
@@ -6649,17 +7082,22 @@ request = sign_action_request(planner, robot_did="did:web:robot-7.example.com",
                               parent=grant)
 \`\`\`
 
-On the robot, list the operator in \`request.trusted_operators_json\`. The gate checks the grant chain with the same Vouch Protocol code every SDK uses, from the operator down, and then adds three rules:
+On the robot, list the operator in \`request.trusted_operators_json\`. The gate checks the grant chain from the operator down, with the same Vouch Protocol code every SDK uses. Then it adds three rules:
 
 - **A grant can only narrow the robot.** Its \`physicalScope\` and \`allowedTasks\` may only tighten the robot's own scope and each grant above it. The action must fit all of them.
 - **Grants are short.** A grant valid for longer than \`request.max_grant_valid_seconds\` (one day by default) is refused.
-- **Revoked grants are refused when the robot can see the list.** A grant with a \`credentialStatus\` is checked against its status list: synced copies in \`request.status_list_dir\` first, then HTTPS when \`request.fetch_status_lists\` is on. A robot that cannot reach the list goes on, and the grant's short life limits how long a revoked planner can keep driving. The black box records which it was.
+- **Revoked grants are refused when the robot can see the list.** A grant with a \`credentialStatus\` is checked against its status list: synced copies in \`request.status_list_dir\` first, then HTTPS when \`request.fetch_status_lists\` is on. A robot that can't reach the list carries on, and the grant's short life limits how long a revoked planner can keep driving. The black box records which it was.
 
 Each grant failure has one fixed reason on the denial topic: \`grant_operator_not_trusted\`, \`grant_chain_malformed\`, \`grant_lifetime_too_long\`, \`grant_expired\`, \`grant_not_for_this_robot\`, \`grant_chain_invalid\`, \`grant_scope_malformed\`, \`grant_widens_scope\`, \`grant_revoked\`, \`grant_status_invalid\` or \`outside_grant\`.
 
 ## What the actuators get {#robotics-ros2-payload}
 
-An allowed action goes out on the actuator topic holding only what the gate checked or set at the top level: \`action_id\`, \`task\`, \`force_n\`, \`speed_mps\`, \`near_humans\`, \`zone\` and \`time_hm\`, each once, in \`snake_case\`, plus the \`vouch*\` keys the gate adds. Every other key the planner sent goes, unchanged, under one \`extra\` object. A planner's own key that starts with \`vouch\` is dropped.
+An allowed action goes out on the actuator topic. At the top level it holds only what the gate checked or set:
+
+- \`action_id\`, \`task\`, \`force_n\`, \`speed_mps\`, \`near_humans\`, \`zone\` and \`time_hm\`, each once, in \`snake_case\`
+- the \`vouch*\` keys the gate adds
+
+Every other key the planner sent goes, unchanged, under one \`extra\` object. A planner's own key that starts with \`vouch\` is dropped.
 
 \`\`\`json
 {
@@ -6675,15 +7113,25 @@ An allowed action goes out on the actuator topic holding only what the gate chec
 }
 \`\`\`
 
-**Actuators must read limits only from the top-level fields.** Nothing under \`extra\` was checked. A planner can put \`SPEED_MPS\` or \`limits.speed_mps\` there, and the gate does not read any of it. A denied action goes to the denial topic with its reasons and reaches no actuator.
+**Actuators must read limits only from the top-level fields.** Nothing under \`extra\` was checked. A planner can put \`SPEED_MPS\` or \`limits.speed_mps\` there, and the gate doesn't read any of it.
+
+A denied action goes to the denial topic with its reasons, and reaches no actuator.
 
 ## Replays across restarts {#robotics-ros2-replay}
 
-The gate remembers each request it accepted in a small file, so a restart does not let a captured request in again. The file is \`request.replay_store_path\`, or \`<blackbox.log_path>.replay\`, or, for a robot with a fixed \`identity.did\`, a file under \`$ROS_HOME/vouch_ros2/\`. It holds only live entries, only one gate can use it at a time, and a store path that is a symbolic link is refused. A robot with a throwaway identity refuses any request signed before it started (\`request_predates_gate_start\`).
+The gate remembers each request it accepted in a small file. So a restart doesn't let a captured request in again.
+
+The file is \`request.replay_store_path\`, or \`<blackbox.log_path>.replay\`, or, for a robot with a fixed \`identity.did\`, a file under \`$ROS_HOME/vouch_ros2/\`.
+
+- It holds only live entries.
+- Only one gate can use it at a time.
+- A store path that's a symbolic link is refused.
+
+A robot with a throwaway identity refuses any request signed before it started (\`request_predates_gate_start\`).
 
 ## Checking a black box afterwards {#robotics-ros2-blackbox}
 
-\`blackbox.log_path\` is JSONL, one entry per line, and holds one chain across restarts. Check the whole file, of any size, in constant memory, without the encryption key:
+\`blackbox.log_path\` is JSONL, one entry per line, and holds one chain across restarts. You can check the whole file, of any size, using little memory, without the encryption key:
 
 \`\`\`python
 from vouch_ros2.core import verify_blackbox_file
@@ -6691,22 +7139,24 @@ from vouch_ros2.core import verify_blackbox_file
 ok, problem, entries, head = verify_blackbox_file("/var/log/robot/blackbox.jsonl")
 \`\`\`
 
-Nothing in \`vouch_ros2.core\` needs ROS, so the same gate can sit in front of any control stack (\`core_from_params\`, then \`gate.evaluate(request_json)\`). Every parameter is in the package's README and \`config/gate_params.yaml\`.
+Nothing in \`vouch_ros2.core\` needs ROS. So the same gate can sit in front of any control system (\`core_from_params\`, then \`gate.evaluate(request_json)\`). Every parameter is in the package's README and \`config/gate_params.yaml\`.
 `,
       },
       {
         id: 'robotics-evidence',
         title: 'Evidence, logs and regulations',
         summary:
-          'An encrypted black box anyone can audit, a safety record that travels with the robot, signed sensor frames and fused results, bystander consent, certified safety stacks, and evidence packs mapped to safety regulations.',
+          'Keep records of what a robot did and saw that nobody can quietly edit, and check them against safety rules.',
         body: `
+This guide helps you keep proof of what a robot did and saw. Use it when you'll need to show an insurer, a regulator or a court exactly what happened.
+
 After something goes wrong, people argue about what happened. This guide covers the records that settle it: what the robot did, what it saw, and how that lines up with the rules it has to meet.
 
 The examples use \`robot\`, \`robot_did\` and \`robot_key\` from the getting-started guide.
 
 ## The black box {#robotics-blackbox}
 
-The black box is a flight recorder for a robot. Each entry is encrypted (AES-256-GCM under a 32-byte key) and holds the hash of the entry before it. Change one entry, drop one, or swap two, and the chain breaks.
+The black box is a flight recorder for a robot. Each entry is encrypted, and holds the fingerprint (hash) of the entry before it. Change one entry, drop one, or swap two, and the chain breaks.
 
 The useful part: anyone can check the chain without the key. An auditor can prove nothing was changed, without being able to read what the robot recorded.
 
@@ -6721,7 +7171,7 @@ ok, error = blackbox.verify_blackbox_chain(log.entries())   # no key needed
 payload = blackbox.open_entry(entry, key)                    # needs the key
 \`\`\`
 
-The check refuses a gap in the numbering, a broken link, or an entry whose hash does not match. The wrong key cannot open an entry.
+The check refuses a gap in the numbering, a broken link, or an entry whose hash doesn't match. The wrong key can't open an entry.
 
 ### Long logs
 
@@ -6731,7 +7181,7 @@ One check reads up to 64 MiB and 1,000,000 entries. Raise that in \`vouch-policy
 { "version": 1, "robotics": { "maxInputBytes": 268435456, "maxItems": 5000000 } }
 \`\`\`
 
-The ceiling is 1 GiB and 50,000,000 entries (256 MiB in the browser build). Past that, check the log in segments. The core checks one piece at a time and hands back a small state for the next piece, so memory stays bounded and the answer is the same as for the whole log:
+The most you can set is 1 GiB and 50,000,000 entries (256 MiB in the browser build). Past that, check the log in pieces. The core checks one piece at a time and hands back a small state for the next piece. So memory stays small, and the answer is the same as for the whole log:
 
 \`\`\`python
 from vouch.profiles.robotics.segments import verify_log_stream
@@ -6739,13 +7189,17 @@ from vouch.profiles.robotics.segments import verify_log_stream
 ok, reason = verify_log_stream("blackbox.jsonl")   # one JSON entry per line
 \`\`\`
 
-TypeScript has \`verifyLogStream\` and Go \`VerifyLogStream\`. The same works for the safety and perception logs, and \`check_no_fork_stream\` checks a long embodiment history. Give the segment checker a 32-byte \`state_key\` when you store the state between pieces, and a state that was changed while it was stored is refused.
+TypeScript has \`verifyLogStream\` and Go has \`VerifyLogStream\`. The same works for the safety and perception logs, and \`check_no_fork_stream\` checks a long embodiment history.
+
+If you store the state between pieces, give the checker a 32-byte \`state_key\`. Then a state that was changed while it was stored is refused.
 
 ## A safety record that travels with the robot {#robotics-safety-record}
 
 A robot's safety history usually lives in scattered logs the owner can edit. Insurers, regulators and the next owner need something they can trust without taking anyone's word.
 
-A \`SafetyEventLog\` is an append-only ledger of safety events: incidents, near misses, manual overrides, kill-switch triggers, limit breaches and maintenance. Each event has a severity and links to the one before. \`build_safety_record\` turns a stretch of the ledger into a \`RobotSafetyRecordCredential\`: counts by type and by severity, the period, and the ledger's latest hash.
+A \`SafetyEventLog\` is a ledger of safety events that you only ever add to: incidents, near misses, manual overrides, kill-switch triggers, limit breaches and maintenance. Each event has a severity, and links to the one before.
+
+\`build_safety_record\` turns a stretch of the ledger into a \`RobotSafetyRecordCredential\`. It holds counts by type and by severity, the period, and the ledger's latest hash.
 
 \`\`\`python
 from vouch.keys import generate_identity
@@ -6764,13 +7218,17 @@ ok, subject = safety_record.verify_safety_record(rec, inspector_key, entries=log
 ok, subject = safety_record.verify_safety_record(rec, inspector_key, trusted_issuers={inspector.did})
 \`\`\`
 
-\`verify_safety_log\` finds any changed or removed entry. The record is tied to the ledger's latest hash, so a summary that leaves out an incident no longer matches the ledger.
+\`verify_safety_log\` finds any changed or removed entry. The record is tied to the ledger's latest hash. So a summary that leaves out an incident no longer matches the ledger.
 
 ## What the sensors saw {#robotics-perception}
 
-A robot acts on what its sensors report, and that is exactly what gets spoofed or disputed later. Perception provenance has the robot sign each frame's fingerprint at the moment of capture.
+A robot acts on what its sensors report, and that's exactly what gets faked or disputed later. So the robot signs each frame's fingerprint at the moment of capture.
 
-\`hash_frame\` takes the SHA-256 of a raw frame. A \`PerceptionLog\` links each frame record to the one before, like the black box. \`build_perception_attestation\` signs one frame's record, and can carry the log's latest hash to cover a whole stretch. Only hashes are stored, never the frames.
+- \`hash_frame\` takes the SHA-256 of a raw frame.
+- A \`PerceptionLog\` links each frame record to the one before, like the black box.
+- \`build_perception_attestation\` signs one frame's record. It can carry the log's latest hash to cover a whole stretch.
+
+Only hashes are stored, never the frames.
 
 \`\`\`python
 from vouch.profiles.robotics import perception
@@ -6785,13 +7243,15 @@ att = perception.build_perception_attestation(robot, robot_did=robot_did,
 ok, subject = perception.verify_perception_attestation(att, robot_key, frame=frame_bytes)
 \`\`\`
 
-A swapped or edited frame no longer matches its signed hash, and \`verify_perception_log\` finds a changed or missing frame in the chain. The modality is one of camera, lidar, radar, depth, thermal or audio.
+A swapped or edited frame no longer matches its signed hash. \`verify_perception_log\` finds a changed or missing frame in the chain. The modality (the kind of sensor) is one of camera, lidar, radar, depth, thermal or audio.
 
 ## Fused sensor data {#robotics-fusion}
 
 A robot rarely acts on one frame. It fuses camera, lidar and radar into one picture of the world (a set of objects, an occupancy grid, a position) and acts on that.
 
-\`build_fused_attestation\` signs the fused result together with the list of input frame hashes and the fusion method. \`verify_fused_attestation\` checks the signature and that the inputs and the output match. \`verify_fusion_inputs\` checks every input against the robot's signed perception log and returns any frame that was never recorded.
+- \`build_fused_attestation\` signs the fused result, together with the list of input frame hashes and the fusion method.
+- \`verify_fused_attestation\` checks the signature, and that the inputs and the output match.
+- \`verify_fusion_inputs\` checks every input against the robot's signed perception log, and returns any frame that was never recorded.
 
 \`\`\`python
 from vouch.profiles.robotics import (build_fused_attestation, verify_fused_attestation,
@@ -6814,7 +7274,9 @@ inputs_ok, missing = verify_fusion_inputs(att, plog.entries())
 
 A robot in a shared space films people by accident. It should be able to show why a capture was allowed, without storing anything that identifies anyone.
 
-\`build_consent_evidence\` has the robot tie the hash of one capture to a reason: \`explicit-consent\`, \`posted-notice\`, \`legitimate-interest\` or \`redacted\`. For explicit consent, a bystander signs a consent token with \`build_consent_token\`, over the hash of that one capture and that one robot. So the token cannot be reused for other footage.
+\`build_consent_evidence\` has the robot tie the hash of one capture to a reason: \`explicit-consent\`, \`posted-notice\`, \`legitimate-interest\` or \`redacted\`.
+
+For explicit consent, a bystander signs a consent token with \`build_consent_token\`, over the hash of that one capture and that one robot. So the token can't be reused for other footage.
 
 \`\`\`python
 from vouch.keys import generate_identity
@@ -6834,9 +7296,11 @@ ok, subject = verify_consent_evidence(ev, robot_key, capture=frame, consent_toke
 
 ## Certified safety stacks such as NVIDIA Halos {#robotics-halos}
 
-A certified functional-safety stack such as NVIDIA Halos shows a design is safe. It does not say what one robot actually did in service. This records that, and ties it to the robot and to the certified setup it ran on.
+A certified safety stack such as NVIDIA Halos shows a design is safe. What one robot actually did in service is a separate record. This keeps that record, and ties it to the robot and to the certified setup it ran on.
 
-\`SafetyEventRecorder\` writes each safety event into the encrypted black box, tagged by where it came from: the safety monitor, the event integrator, the decision maker, the sensor pipeline, emergency stops and operator actions. \`build_safety_evidence\` has the robot sign a \`HalosSafetyEvidenceCredential\` that seals the black box's latest hash and entry count, along with the certified stack (the compute module, the safety operating system version and the safety applications).
+\`SafetyEventRecorder\` writes each safety event into the encrypted black box. Each event is tagged by where it came from: the safety monitor, the event integrator, the decision maker, the sensor pipeline, emergency stops and operator actions.
+
+\`build_safety_evidence\` has the robot sign a \`HalosSafetyEvidenceCredential\`. It seals the black box's latest hash and entry count, along with the certified stack (the compute module, the safety operating system version and the safety applications).
 
 \`\`\`python
 import os
@@ -6851,13 +7315,16 @@ ev = build_safety_evidence(robot,
 ok, subject = verify_safety_evidence(ev, robot_key, entries=rec.entries())
 \`\`\`
 
-Given the entries, the check confirms the chain is whole, its length matches the sealed count and its last hash matches the sealed one. A record that was edited, cut short, added to or reordered is refused. The entries stay encrypted the whole time.
+Given the entries, the check confirms the chain is whole, its length matches the sealed count, and its last hash matches the sealed one. A record that was edited, cut short, added to or reordered is refused. The entries stay encrypted the whole time.
 
 ## Checking against safety regulations {#robotics-conformance}
 
-Regulators and buyers ask whether a robot meets ISO 10218, ISO/TS 15066, the EU Machinery Regulation, the EU AI Act or UL 3300. Today that answer lives in documents no machine can check.
+Regulators and buyers ask whether a robot meets ISO 10218, ISO/TS 15066, the EU Machinery Regulation, the EU AI Act or UL 3300. Usually that answer lives in documents no machine can check.
 
-A conformance profile maps a regulation's clauses to the Vouch Protocol credentials that cover them. \`check_conformance(credentials, profile_id)\` goes clause by clause and says which ones the robot's credentials satisfy, citing each clause. An assessor then signs an attestation over that report.
+A conformance profile maps a regulation's clauses to the Vouch Protocol credentials that cover them. Think of a checklist where every tick points at a signed record.
+
+1. \`check_conformance(credentials, profile_id)\` goes clause by clause, and says which ones the robot's credentials satisfy, citing each clause.
+2. An assessor then signs an attestation over that report.
 
 The built-in profiles are \`iso-10218\`, \`iso-ts-15066\`, \`eu-machinery-2023-1230\`, \`eu-ai-act-high-risk\` and \`ul-3300\`.
 
@@ -6878,11 +7345,17 @@ print(report["citations"])   # how well-sourced each clause reference is
 attestation = build_conformance_attestation(assessor, robot_did=robot_did, report=report)
 \`\`\`
 
-Each requirement says how well-sourced its clause reference is, and the report adds them up under \`citations\`: \`verified-primary\` (read from the official text), \`unverified-secondary\` (the clause number comes from secondary sources) or \`descriptive\` (a topic name, with no clause number to look up). The summary travels inside the signed attestation.
+Each requirement says how well-sourced its clause reference is, and the report adds them up under \`citations\`:
+
+- \`verified-primary\`: read from the official text
+- \`unverified-secondary\`: the clause number comes from secondary sources
+- \`descriptive\`: a topic name, with no clause number to look up
+
+The summary travels inside the signed attestation.
 
 "CONFORMS" means the credentials cover the clauses the profile maps. That is a narrower statement than legal compliance, and the profiles are a reference mapping, not legal advice. Confirm each mapping against the current regulation for your market. \`docs/robotics-conformance-crosswalk.md\` notes the open questions clause by clause.
 
-The report is the same in every language for the same credentials. The attestation carries the report and a digest of it, so \`verify_conformance_attestation\` refuses a report changed after signing.
+The report is the same in every language for the same credentials. The attestation carries the report and a fingerprint of it, so \`verify_conformance_attestation\` refuses a report changed after signing.
 
 ## A full evidence pack {#robotics-evidence-pack}
 
@@ -6905,22 +7378,26 @@ for pid in ["eu-ai-act-high-risk", "iso-10218", "iso-ts-15066", "eu-machinery-20
     print(pid, report["conforms"], ok)
 \`\`\`
 
-Each clause comes back satisfied, or with the exact gap named. The flow runs in Python, TypeScript, Go and Rust with identical report digests, and the Swift, JVM, .NET and C++ SDKs check packs too. \`examples/robotics_ai_act_evidence_pack.py\` runs every step, end to end.
+Each clause comes back satisfied, or with exactly what's missing named. The flow runs in Python, TypeScript, Go and Rust with identical report fingerprints, and the Swift, JVM, .NET and C++ SDKs check packs too. \`examples/robotics_ai_act_evidence_pack.py\` runs every step, end to end.
 `,
       },
       {
         id: 'robotics-fleets',
         title: 'Fleets, partners and buildings',
         summary:
-          'Robots from different companies agreeing a safe joint task, door and elevator access with no shared secret, handoffs between people and robots, and revoking one credential or a whole robot.',
+          'Let robots from different companies work together, open doors, hand off work, and be switched off when needed.',
         body: `
-Robots rarely work alone. They meet robots from other fleets, open doors in buildings they do not own, and pass work to people and back. This guide covers the credentials for those moments.
+This guide helps robots work safely with others: other companies' robots, buildings, and people. Use it when your robots leave their own little world.
+
+Robots rarely work alone. They meet robots from other fleets, open doors in buildings they don't own, and pass work to people and back. This guide covers the credentials for those moments.
 
 The examples use \`robot\`, \`robot_did\` and \`robot_key\` from the getting-started guide.
 
 ## Meeting a robot from another fleet {#robotics-handshake}
 
-Two robots from different companies meet and need to work together. Each must know the other is who it says it is, and both must agree on a small, safe set of joint actions. There is no central broker.
+Two robots from different companies meet and need to work together. Each must know the other is who it says it is, and both must agree on a small, safe set of joint actions. There's no middleman to ask.
+
+Think of two contractors on a job site who show their badges and agree who does what before they start.
 
 The handshake is three signed messages:
 
@@ -6946,19 +7423,25 @@ ok, session = handshake.verify_accept(accept, b_keys, hello=hello, expected_nonc
 # session.scope == ["carry", "scan"]  (the overlap)
 \`\`\`
 
-A trust policy names a did:web by its domain, and a bare domain trusts that one DID only. \`"partner.example.com"\` trusts \`did:web:partner.example.com\` and nothing under it. To trust a DID with a path, add the path after a colon: \`"partner.example.com:team"\`. A did:webvh DID is trusted under the same name.
+A trust policy names a did:web by its domain, and a bare domain trusts that one DID only.
 
-A HELLO names the robot it is for (\`peer_did\`). A HELLO addressed to nobody is accepted only when the side that checks the ACCEPT also holds a \`TrustPolicy\` that trusts the responder. An ACCEPT must be no more than 300 seconds old, and the session it grants lasts at most 3600 seconds.
+- \`"partner.example.com"\` trusts \`did:web:partner.example.com\` and nothing under it.
+- To trust a DID with a path, add the path after a colon: \`"partner.example.com:team"\`.
+- A did:webvh DID is trusted under the same name.
+
+A HELLO names the robot it's for (\`peer_did\`). A HELLO addressed to nobody is accepted only when the side that checks the ACCEPT also holds a \`TrustPolicy\` that trusts the responder.
+
+An ACCEPT must be no more than 300 seconds old, and the session it grants lasts at most 3600 seconds.
 
 ## Doors, elevators and chargers {#robotics-access}
 
-Physical access today is a shared badge, key or code. It cannot be limited to one robot, one door and one time window, and it leaves no record of which robot used it.
+Physical access is usually a shared badge, key or code. It can't be limited to one robot, one door and one time window, and it leaves no record of which robot used it.
 
 An access grant fixes that:
 
 1. The building operator signs an \`InfrastructureAccessGrant\` with \`build_access_grant\`: this robot, this resource, these operations, this zone, for this long.
 2. The robot signs an \`InfrastructureAccessRequest\` for one operation with \`build_access_request\`.
-3. The door (or elevator, or charger) runs \`authorize_access\` on the spot, offline. It opens only when both signatures check, the grant is current, both name the same robot and resource, and the operation is allowed.
+3. The door (or elevator, or charger) runs \`authorize_access\` on the spot, offline. It opens only when both signatures check out, the grant is current, both name the same robot and resource, and the operation is allowed.
 
 \`\`\`python
 from vouch.keys import generate_identity
@@ -6980,7 +7463,12 @@ The signed grant and request together are a record of who opened what. \`attenua
 
 A person picks an item, hands it to a robot, and that robot hands it to another. If the item arrives damaged, which hop was it?
 
-Each handoff is two signatures. The actor letting go signs a release (\`build_release\`). The actor taking over signs the handoff (\`build_handoff\`), with the release inside it, so whoever takes responsibility signs for it. Each receiver becomes the next one to let go. A condition, such as "intact", can be noted at each step.
+Each handoff is two signatures, like signing for a parcel:
+
+1. The one letting go signs a release (\`build_release\`).
+2. The one taking over signs the handoff (\`build_handoff\`), with the release inside it. So whoever takes responsibility signs for it.
+
+Each receiver becomes the next one to let go. A condition, such as "intact", can be noted at each step.
 
 \`\`\`python
 from vouch.keys import generate_identity
@@ -7002,13 +7490,15 @@ ok, current_holder = verify_handoff_chain([h1, h2], keys, task_id="tote-42", ori
 change = locate_condition_change([h1, h2])   # the item changed while robot A held it
 \`\`\`
 
-\`verify_handoff_chain\` needs the task and the actor it started with. \`holder_at\` says who held the item at a given time, and \`locate_condition_change\` names the hop where its condition changed.
+- \`verify_handoff_chain\` needs the task and the actor it started with.
+- \`holder_at\` says who held the item at a given time.
+- \`locate_condition_change\` names the hop where its condition changed.
 
 ## Revoking a credential or a whole robot {#robotics-revocation}
 
-The kill switch stops one robot on the spot. A leaked key or a grant that should never have been issued needs to be cancelled for every verifier. Robots get the same two levels of revocation as every Vouch Protocol agent.
+The kill switch stops one robot on the spot. A leaked key, or a grant that should never have been issued, needs to be cancelled for every verifier. Robots get the same two levels of revocation as every Vouch Protocol agent.
 
-- **One credential**: \`attach_credential_status\` adds a status entry to a robot credential and signs it again. The entry points at one bit in a published status list. Set that bit and the credential is revoked. \`check_credential_status\` reads it.
+- **One credential**: \`attach_credential_status\` adds a status entry to a robot credential and signs it again. The entry points at one slot in a published status list. Turn that slot on and the credential is revoked. \`check_credential_status\` reads it.
 - **The whole robot**: for a stolen key or a captured robot, the \`RevocationRegistry\` revokes the robot's DID, and every credential under it stops working.
 
 \`\`\`python
@@ -7022,16 +7512,20 @@ reg = revocation.RevocationRegistry(check_remote=False)
 await reg.revoke(robot_did, reason="hardware captured")               # the whole robot
 \`\`\`
 
-\`check_credential_status\` says "revoked" only when the status entry matches the list and the bit is set. Check the status list's own signature first. A robot DID is an ordinary DID, so the registry works for robots exactly as it does for software agents.
+\`check_credential_status\` says "revoked" only when the status entry matches the list and the slot is on. Check the status list's own signature first.
+
+A robot DID is an ordinary DID, so the registry works for robots exactly as it does for software agents.
 `,
       },
       {
         id: 'robotics-disconnected-ops',
         title: 'Working without a connection',
         summary:
-          'Authority a robot can check with no network, and revocation that stays honest about how old its information is, from a warehouse aisle to orbit.',
+          'Let a robot check its authority with no network at all, from a warehouse aisle to orbit.',
         body: `
-A robot down a mine, under water, in a tunnel or in orbit cannot call home before it acts. A round trip may be impossible, or simply too slow for a decision that has to happen now.
+This guide helps a robot keep working safely when it can't reach home. Use it for robots in mines, at sea, underground or in space, or anywhere the network drops out.
+
+A robot down a mine, under water, in a tunnel or in orbit can't call home before it acts. A round trip may be impossible, or simply too slow for a decision that has to happen now.
 
 Vouch Protocol credentials check offline against keys the robot already holds. So two robots can recognise each other and pass authority between them with no connection home. The same tools serve a warehouse aisle and a satellite.
 
@@ -7039,7 +7533,9 @@ The examples use \`robot\`, \`robot_did\` and \`robot_key\` from the getting-sta
 
 ## A lease the robot checks offline {#robotics-lease}
 
-A \`DelegationLeaseCredential\` is a short-lived grant the robot can check entirely on its own. It bounds what the robot may physically do (force, speed, speed near people, zones) for a fixed window, and it carries everything needed to check it.
+A \`DelegationLeaseCredential\` is a short-lived grant the robot can check entirely on its own. Think of a day pass: it says what you may do and until when, and the guard can check it without phoning anyone.
+
+It limits what the robot may physically do (force, speed, speed near people, zones) for a fixed window, and it carries everything needed to check it.
 
 \`\`\`python
 from vouch.keys import generate_identity
@@ -7056,7 +7552,9 @@ allowed = lease_permits(subject, PhysicalAction(force_n=10.0, zone="cell-3"), le
     public_key=authority_keys)
 \`\`\`
 
-An expired lease, or one that is not valid yet, fails. Leases can nest, and each one can only narrow the one above it. A sub-lease that adds force, a zone or time is refused.
+An expired lease, or one that isn't valid yet, fails.
+
+Leases can nest, and each one can only narrow the one above it. A sub-lease that adds force, a zone or time is refused.
 
 ## Trust at the disconnected edge, including space {#robotics-disconnected}
 
@@ -7066,11 +7564,13 @@ Here is what runs offline, using pieces from the other robotics guides:
 - **Carrying authority**: a lease (above) and a scannable passport let a robot prove what it may do while out of contact.
 - **Proving what it saw**: signed perception records tie each frame to the robot's key.
 
-One thing still has to happen before the robot leaves: it needs the keys it will trust, loaded during a contact window. There is no trust without some starting point, and those keys are that starting point. What Vouch Protocol removes is the round trip at the moment of decision.
+One thing still has to happen before the robot leaves: it needs the keys it will trust, loaded while it has a connection. There's no trust without some starting point, and those keys are that starting point. What Vouch Protocol removes is the round trip at the moment of decision.
 
-The hard part is revocation. A disconnected robot holds a copy of the status list from its last contact, and it does not know how old that copy is in practice. A credential revoked after that contact still looks fine.
+The hard part is revocation. A disconnected robot holds a copy of the status list from its last contact. A credential revoked after that contact still looks fine.
 
-\`vouch.status.list.evaluate_freshness\` handles this. It weighs the age of the copy against how serious the action is, and says no when the copy is too old. The robot uses its own clock (\`now=\`), never a time the credential claims.
+\`vouch.status.list.evaluate_freshness\` handles this. It weighs the age of the copy against how serious the action is, and says no when the copy is too old. Like milk in the fridge: fine for cooking after a few days, not for a baby's bottle.
+
+The robot uses its own clock (\`now=\`), never a time the credential claims.
 
 \`\`\`python
 from datetime import datetime, timezone
@@ -7091,7 +7591,12 @@ The default limits, which a deployment can change:
 | sensitive | 24 hours | a data handoff |
 | critical | 1 hour | a physical maneuver |
 
-It says no whenever things are unclear. An unknown tier counts as critical. A copy past its own end date, or with a broken start date, counts as missing, and with no copy only routine actions go ahead. A known revocation always says no.
+It says no whenever things are unclear:
+
+- An unknown tier counts as critical.
+- A copy past its own end date, or with a broken start date, counts as missing.
+- With no copy, only routine actions go ahead.
+- A known revocation always says no.
 
 To see it work, run \`examples/disconnected_exchange_demo.py\`. It completes an offline exchange over a simulated slow link with networking switched off, so nothing can call home. The design is written up in \`docs/dtn-bounded-staleness-revocation.md\`.
 
@@ -7109,7 +7614,15 @@ These modules go further, for spacecraft and other long-distance links. Each one
 - \`vouch.profiles.robotics.perception_consensus\`: sensor agreement that tolerates faulty nodes, and standing earned through mutual checks
 - \`vouch.profiles.robotics.bundle\`: credentials tied to Delay-Tolerant Networking bundles and their custody
 
-Real hardware plugs in through \`vouch.profiles.robotics.hardware\`. It defines the sensor interfaces (\`NavigationSource\`, \`RangeSensor\`, \`DopplerSensor\`, \`PointingSource\`, \`ClockSource\`, \`EpochSource\`, \`IntegrityMonitor\`), simulated versions of each, and adapters that feed live readings to the same checks. See \`examples/hardware_seam_demo.py\` and the driver skeleton in \`examples/hardware_drivers/\`. The kinematic check does real two-body orbit propagation (\`vouch.profiles.robotics.orbital\`), and the carried proof of validity uses a sparse Merkle accumulator (\`vouch.profiles.robotics.accumulator\`).
+Real hardware plugs in through \`vouch.profiles.robotics.hardware\`. It has:
+
+- the sensor interfaces: \`NavigationSource\`, \`RangeSensor\`, \`DopplerSensor\`, \`PointingSource\`, \`ClockSource\`, \`EpochSource\`, \`IntegrityMonitor\`
+- a simulated version of each
+- adapters that feed live readings to the same checks
+
+See \`examples/hardware_seam_demo.py\` and the driver skeleton in \`examples/hardware_drivers/\`.
+
+The movement check works out real orbits (two-body orbit propagation, in \`vouch.profiles.robotics.orbital\`). The carried proof of validity uses a sparse Merkle accumulator (\`vouch.profiles.robotics.accumulator\`).
 `,
       },
     ],
