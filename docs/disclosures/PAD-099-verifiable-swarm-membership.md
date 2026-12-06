@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+Robots increasingly work as a group, but nothing says in a checkable way which robots belong to the group or who let them in. If any robot can claim to be part of a swarm, nobody can tie a group action to the robots that were allowed to take part. With this method, a coordinator signs a membership credential admitting a specific robot to a named swarm, optionally with a role. A verifier checks the coordinator's signature and that the membership is for the swarm in question. The member is a normal Vouch Protocol robot identity, so swarm membership fits with the robot's hardware-rooted identity and the rest of its credentials.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for making membership in a multi-robot swarm verifiable. A swarm membership

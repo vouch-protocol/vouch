@@ -11,6 +11,12 @@
 
 ---
 
+## In plain words
+
+A musician can mark a song "no AI training", but that note lives in the file's metadata, which platforms strip when they convert the audio. This method puts the creator's usage rules inside the inaudible audio watermark from PAD-014, alongside the creator's identity and signature. The rules use short standard codes for things like AI training, voice cloning, remixes and commercial use, each set to deny, allow, allow with credit, non-commercial only, licence needed or contact the creator, with an optional end date. The rules are covered by the signature, so changing "deny" to "allow" breaks it, and any compatible decoder can read them from the sound itself with no network. A sampled clip keeps its original creator's rules. If the audio turns up in a training set or a voice clone, the signed rule is evidence the creator said no.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A system and method for embedding **machine-readable content usage policies** directly into the audio waveform using psychoacoustic steganography, extending the Vouch Sonic protocol (PAD-014) from identity provenance to rights governance. Unlike metadata-based rights management systems (C2PA, ID3, XMP) that are stripped during transcoding, format conversion, or platform processing, the embedded policies survive every transformation that the audio content itself survives--including lossy compression, format conversion, analog re-recording, and streaming delivery.

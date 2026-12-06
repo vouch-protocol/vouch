@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+Provenance systems can reject a forged or stripped credential, but they learn nothing about who did it or how. This method sets traps. It creates canary identities, fully valid identities with real keys and signed sample content that look exactly like real ones, and uses them to sign trap media released where copying or stripping is suspected, alongside fake bait keys. No honest user has any reason to touch a canary, so any check against one is a real warning sign. The verifier quietly logs the request and returns a normal-looking answer, so the attacker cannot tell it was a trap. Alerts from many canaries are pooled to profile attackers and their tools, and used canaries are replaced.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A system and method for embedding deliberately constructed **canary identities**, **trap credentials**, and **honeypot watermarks** into content provenance ecosystems to detect, attribute, and characterize adversarial actors who attempt to forge, strip, clone, or replay provenance credentials. Unlike traditional provenance systems that are purely defensive (sign content, detect tampering, reject invalid credentials), this protocol creates an **offensive detection layer** that converts adversarial behavior into actionable intelligence.

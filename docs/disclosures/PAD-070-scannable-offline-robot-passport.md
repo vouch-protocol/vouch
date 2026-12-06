@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+If you meet a robot in a hospital corridor or a warehouse, you have no quick way to check whose it is, what it is allowed to do, and whether it is still in good standing. A QR code that points to a website fails when there is no signal, and a printed label is easy to copy. This method puts the robot's whole signed credential inside the QR code or NFC tag itself: owner, allowed physical actions, certification, and a status of active, suspended or decommissioned. A phone scans the code and checks the signature on the spot, using only the issuer's public key it already has, with no network call. So anyone nearby can check a robot even in a basement with no connection.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for a robot "passport": a compact signed Verifiable Credential conveying

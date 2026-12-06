@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+An emergency stop for a robot is usually an anonymous signal, so an attacker could halt a fleet, and after an incident nobody can prove who pressed stop or why. In this method a stop command is a signed credential that names the target, which can be one robot, a fleet or a zone, the reason, and the authority issuing it, optionally narrowed to a smaller scope. The robot or its controller acts on the stop only if the signature checks out and the issuer is on the robot's list of approved stop authorities, so a forged or unauthorized stop is ignored. Anyone can still check a stop credential afterwards and confirm that a named authority really issued it. Who may trigger a stop and who may verify one are kept as two separate questions.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for issuing and enforcing an emergency-stop ("kill-switch") command to a

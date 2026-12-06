@@ -11,6 +11,12 @@
 
 ---
 
+## In plain words
+
+Audit logs record who an AI agent is and what it did, but not why, and an agent's written reasoning may be made up after the fact. In this method the agent writes its reasoning as separate claims, each pointing to real evidence such as the user's message or a policy rule. The claims are hashed into a tree, so single steps can be shown to an auditor while the rest stays private, and nothing can be added or removed unnoticed. How much proof is needed depends on how much harm the action could do, from nothing for a weather lookup up to several independent agents agreeing on a large payment. Before acting, the agent can lodge its sealed reasoning with an independent escrow, proving the reasoning came before the result. Further tests check whether the reasoning really supports and drives the action, which makes deception much harder to hide, though not impossible.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A system and method for cryptographically binding an AI agent's internal reasoning process to its external actions, creating a tamper-evident "flight recorder" that captures not just *what* an agent did and *who* authorized it, but *why* it decided to act. The protocol addresses the fundamental gap in current audit systems: the absence of verifiable causal linkage between an agent's decision process and its observable behavior.

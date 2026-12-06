@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+Robots need to open doors, call elevators, use chargers and run machines, and today that access is usually a shared badge, a key or a fixed code. None of those can be limited to one robot, one resource and one time window. With this method, the operator of the building or machine signs an access grant naming the robot, the resource, the allowed operations, an optional zone and a time window. The door or machine checks the grant itself, offline: right signature, still in its window, the robot asking is the robot named, and the operation is allowed. A grant can be handed on in a narrower form, but never a wider one. So access works on a factory floor or in a basement with no live server.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for giving a robot bounded, revocable, offline-verifiable access to a

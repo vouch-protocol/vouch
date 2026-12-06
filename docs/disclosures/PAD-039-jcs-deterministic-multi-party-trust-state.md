@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+When several independent checkers, written in different programming languages, look at the same AI agent credential, small differences in how each lays out the data can make them disagree. This method removes that risk. Every checker starts by rewriting the credential into one exact byte-for-byte form using the JSON Canonicalization Scheme, a standard set of rules for ordering and formatting JSON. It then hashes those bytes and checks the signature with the algorithm named inside the key itself. A shared, published set of test examples acts as the contract: any checker that passes them all agrees with every other checker that does. A group of validators running different code then reaches the same decision every time, and any disagreement points to a faulty checker or changed input.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for computing trust-state decisions over autonomous AI agent

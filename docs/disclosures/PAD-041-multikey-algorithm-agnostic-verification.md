@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+To check a signature, a verifier must know which algorithm made it, and today that usually comes from a header in the message, a fixed setting or a per-issuer list. That makes switching algorithms slow, and a header an attacker can edit invites tricks. In this method the public key itself says which algorithm it is for: in the Multikey format, the opening two bytes after the prefix name the algorithm, such as Ed25519 or ML-DSA-44. The verifier reads those bytes, picks the algorithm and checks the signature, with no header and no negotiation. To move to a new algorithm, an issuer publishes a new key in its identity document and points new credentials at it. Verifiers that support it accept at once, others refuse safely, and older credentials keep working.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for resolving the verification algorithm of a Decentralized

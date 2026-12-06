@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+A robot's signed handover (PAD-101) says it released an object, but on its own the person can still say they never got it. With this method, the person who receives the object signs an acknowledgement. The acknowledgement names the object and points to that one handover by its signature value. A verifier accepts it only against the handover it points to, so a receipt cannot be reused for a different release. The robot's signed release and the person's signed receipt together make a two-sided record that neither side can later deny.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for making a robot-to-human handover mutual by letting the recipient sign an

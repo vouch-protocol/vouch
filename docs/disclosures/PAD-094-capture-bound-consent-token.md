@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+A general consent, once given, can be stretched to cover recordings the person never agreed to. With this method, a bystander signs a consent token over the fingerprint of one specific capture and the identity of one specific robot. A verifier accepts the token only for that capture, that robot, and within its time window. So a token given for one recording cannot be reused for another. The robot's consent evidence (PAD-093) points to each token by its signature value, which names exactly which consents cover a capture without carrying the bystander's identity in the robot's record.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for a bystander to grant consent for a specific robot capture in a form that

@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+If an AI agent can move between robot bodies, the big risk is that the same agent runs on two bodies at once, so you cannot tell which machine acted. This method checks for that. Each embodiment credential has an active time window, and a missing end time means it is still open. The check looks at every pair of embodiments on different bodies and reports a fork, naming both bodies, if their windows overlap. A clean handover, where one window ends exactly when the next begins, does not count as an overlap. The check runs over the same credentials that form the agent's continuity chain, so one set of records proves the agent moved and was never in two places at once.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for detecting a fork of a portable agent identity: the same accountable

@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+A pre-push check usually leaves only a plain-text log, which the same person can edit afterwards, and signing commits proves who wrote the code but not that any policy was checked. This method signs the check's decision itself. When the push check from PAD-050 decides block, attest or allow, it records the commits pushed, a fingerprint of the exact policy file in force, the evaluator version, the rules that fired, the time and any human override. A background signer turns that record into a signed credential under the developer's identity, after confirming the policy file has not changed, so the push is never slowed. For records kept for years, a second, post-quantum ML-DSA-44 proof can be added over the same bytes. An auditor can verify the signature, check the policy fingerprint and even re-run the same fixed check to confirm the decision.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for cryptographically anchoring the policy decisions of a deterministic egress-time policy evaluator, of the kind described in PAD-048 through PAD-055 for AI coding assistant workspaces, to W3C Verifiable Credentials secured with W3C Data Integrity proofs. The bridge composes two independently-novel systems:

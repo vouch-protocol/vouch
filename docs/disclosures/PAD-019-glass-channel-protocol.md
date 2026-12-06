@@ -11,6 +11,12 @@
 
 ---
 
+## In plain words
+
+We sign what each AI agent does, yet agents can still talk in private and plan something that looks harmless one step at a time. In this method every message between agents is signed, names its recipient, links to the message before it, and points to the delegation that allows that pair to talk at all. Each message carries a declared type, such as a task or a status update, and is checked against it. The system looks for hidden signals in word choice, extra digits, timing or notes left in shared files, keeps a signed map of who talks to whom, and caps how much each agent may send. It also flags agents whose actions line up suspiciously even when they never message each other. An agent that sees another misbehave can file a signed report without the accused agent learning who reported it.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A system and method for enforcing **cryptographic transparency, auditability, and collusion resistance** in all communication between autonomous AI agents. The protocol addresses a critical gap in current multi-agent systems: while individual agents may be identified (PAD-001) and their actions audited (PAD-017), **the communication channels between agents remain opaque, unsigned, and ungoverned** — creating an attack surface for covert coordination, hidden instruction injection, and emergent collusion.

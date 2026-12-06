@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+A robot's limits on force and speed usually live in its controller settings, not in anything that can be signed, handed on and checked like a permission. In this method the robot's physical limits are written into a signed credential: maximum force, maximum speed, a lower maximum speed when people are nearby, the zones it may work in, and its allowed shift hours. Before each movement, the controller checks the planned force, speed, whether a person is near, the zone and the time against those limits, and refuses the movement if any limit is broken. When the robot's authority is passed on, for example to a sub-task, a remote operator or another robot, the new limits are accepted only if they are tighter or equal on every point: lower or equal caps, a subset of the zones, and shift windows that fit inside the original ones. Physical limits then follow the same "can only narrow, never widen" rule as digital permissions.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for extending the capability-attenuation model of delegated authority

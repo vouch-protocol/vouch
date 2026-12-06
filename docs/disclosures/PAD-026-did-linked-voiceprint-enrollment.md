@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+AI can now clone a voice from a few minutes of audio, and there is no common way for a person to prove "this is my voice". In this method the user's device turns a short voice recording into a list of numbers that describes the voice, called a feature vector, and throws the recording away. At least three samples are averaged into one more stable voiceprint, and that voiceprint is tied to the user's decentralized identifier, a DID controlled by their own key. To verify, a new sample is turned into numbers the same way and compared with the voiceprint by how closely the two point in the same direction, with 0.85 as the default pass mark. A pass produces a signed token saying this voice was verified for this DID, which others can check. Users can later switch from simple sound measurements to a more accurate machine-learning model by re-enrolling, and can delete their voiceprint at any time.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A system and method for enrolling and verifying voice ownership using mathematical feature vectors cryptographically bound to a Decentralized Identifier (DID). The system extracts a fixed-dimensional feature vector from voice audio, never stores the raw audio recording, and binds the resulting voiceprint to an Ed25519-backed DID.

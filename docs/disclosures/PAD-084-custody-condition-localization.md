@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+When an item arrives damaged or short after passing through several hands, it is hard to say which hand it happened in. A custody chain shows who held the item, but not when it changed. With this method, each receiver records the item's condition as it accepts it, such as a status, a count or the hash of an inspection, inside the same signed handoff. A verifier walks the chain and finds the first handoff where the recorded condition differs from the one before. The actor responsible is the one who was holding the item in between, which is the receiver of the previous handoff. So damage or loss points to one hop, not the whole route.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for pinpointing which actor was responsible for a physical change to a task

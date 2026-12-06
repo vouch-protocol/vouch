@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+A badge that says "this system works with Vouch Protocol" usually rests on the issuer's word or a one-time manual review, so nothing in it proves the system really works. With this method, the issuer first sends the candidate a fresh random challenge. The candidate must answer from its own live endpoint, signing with the key tied to its decentralized identifier (a DID, a public name that points to its keys). The challenge may also ask for a real protocol object of the kind the badge is about. The issuer checks the answer and only then issues the badge, with the challenge and a fingerprint of the answer inside it. Anyone can later re-check that proof against the holder's own keys, without trusting the issuer.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A recognition credential, for example a badge attesting that an independent

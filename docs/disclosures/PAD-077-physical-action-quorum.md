@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+Some robot actions, like applying large force near a person or making an irreversible move, are too serious for one party to approve alone. This method is a cryptographic two-person rule, generalised to M of N. Each approver signs an approval that names the exact action and the exact robot. The verifier counts approvals from a known list of approvers and allows the action only when at least M different people have approved that same action on that same robot. Approvals for another action or robot, rejections, bad signatures and outsiders are ignored, and one person signing twice counts once. This gate sits in front of the robot's physical limits and kill switch.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for a cryptographic two-person rule, generalized to M of N, that gates a

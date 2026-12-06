@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+When an AI agent with a long, clean record joins a new platform, it starts from zero trust, and showing its history would reveal where it has been. In this method each platform the agent works with gives it signed endorsements after each period of work, covering things like actions completed and safety violations, bad results included. The agent folds these into one private running total that hides the individual entries, and it can keep only one such total per identity. To a new platform it then proves a statement like "at least 10,000 actions and zero safety violations" with a zero-knowledge proof, which shows the statement is true without showing the numbers, the history or the platforms involved. Each new platform sees a fresh pseudonym, so platforms cannot compare notes to track the agent, and each proof must carry a recent heartbeat so old reputation from an agent that has since gone wrong cannot be reused. The agent can then skip the probation period and earn trust on the new platform faster.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A system and method for enabling AI agents to prove quantitative reputation claims to new service providers without revealing their identity, action history, or the services they previously interacted with. The protocol addresses the **cold-start trust problem** in multi-platform agent ecosystems: when an agent with an established track record on Platform A first connects to Platform B, it currently begins with zero reputation - despite potentially thousands of verified, safe, and successful interactions elsewhere.

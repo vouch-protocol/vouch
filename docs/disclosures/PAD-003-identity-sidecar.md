@@ -6,6 +6,12 @@
 **Status:** Public Prior Art  
 **License:** CC0 1.0 Universal (public domain dedication)  
 
+## In plain words
+
+Putting a private key inside an AI model's prompt or environment is risky, because the model can leak it or be tricked into misusing it. This method splits the agent in two. The model does the thinking and holds no secrets. A small separate program, the sidecar, holds the keys. When the model wants to act, it asks the sidecar to sign a specific request, the sidecar checks it against fixed rules such as "amount under $1000", and only then signs. The model attaches that signature to its call, so the key never enters the model's context and every action leaves a signed record.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 This disclosure places into the public domain a security architecture for Large Language Models (LLMs) known as the "Identity Sidecar." This pattern solves the critical security risk of entrusting non-deterministic, hallucinatory models with long-lived private keys. Instead, the cryptographic identity is isolated in a deterministic "Sidecar" process (e.g., an MCP Server) that performs Just-In-Time (JIT) signing only when explicitly requested and validated against a local policy.

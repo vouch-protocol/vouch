@@ -11,6 +11,12 @@
 
 ---
 
+## In plain words
+
+We usually give more freedom to whoever proves more capable, but a highly capable AI agent can do far more damage, and we still cannot verify that it shares our goals. This method turns that rule around: the more capable an agent proves to be, the tighter its oversight. Independent assessors measure capability with signed results, and a higher score means shorter renewal intervals, deeper reasoning requirements, fewer unsupervised actions and more frequent human checkpoints. Crossing a capability level for the first time tightens everything at once and needs a human to acknowledge it, and there is a hard cap on how long any agent may run without a human check. If a score drops, oversight stays set by the highest score, since the drop may be deliberate underperformance. As real evidence of the agent's alignment builds up, these limits can be eased step by step.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A system and method for governing autonomous AI agents in which **operational autonomy is inversely correlated with demonstrated capability**--the more powerful an agent proves itself to be, the tighter its governance constraints become. This directly contradicts every existing trust model (human security clearances, progressive trust, reputation systems), all of which grant more autonomy to more capable or trusted entities.

@@ -13,6 +13,12 @@ Verifiable Evidence
 
 ---
 
+## In plain words
+
+An agent that sends heartbeats stays trusted while it keeps checking in, but a copy of its key on a second machine can start a fresh session of its own and look just as healthy. With this method, the first heartbeat of every session names the session before it, inside the part the agent signs. Think of a night watchman's logbook: two signed entries that both say "following shift 41" but name different shifts mean two people are signing as him. Two such openings under the same key are a proof anyone can check with the agent's public key alone, and the validator freezes that agent and key until the key is replaced. Resends and later heartbeats in one session never count, so an honest agent is not frozen by mistake. Separately, the agent's standing comes only from a credential its authority signed, which the heartbeat refers to by its fingerprint, so the agent never vouches for itself.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 An AI agent that sends heartbeats stays trusted only while it keeps checking in. That part

@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+A node can hold a perfectly valid credential while it has been out of touch, and so unaccountable, for months. Clocks on such a node may have drifted, so "checked in within the last hour" is hard to measure. With this method, a trusted relay gives the node a short-lived freshness token during a contact window, carrying a network epoch, which is a counter that relays push forward and that never goes backwards. A disconnected verifier accepts the node only if the token is valid and its epoch is close enough to the verifier's own latest epoch, and how close depends on how serious the action is. This works together with the check on the verifier's own revocation copy (PAD-106), and a known revocation still always refuses. So the presenter, too, has to prove recent contact, and no wall clock is needed.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method by which a disconnected verifier requires the *presenter* of a credential

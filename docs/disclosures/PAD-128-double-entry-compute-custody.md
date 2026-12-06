@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+Every account of how much compute an operator used is written by the operator itself, so this method adds a second book kept by someone else. A job is admitted only under a signed compute mandate that names the operator, the period and how much it may use. The provider that admits the job signs a receipt for it and puts the receipt in an append-only log. At the end of the period, the operator's ledger and the provider's receipts are compared. Every mismatch comes out as a typed record naming both entries and both signers: work declared but not backed, work allocated but not declared, amounts that differ, or totals over the limit. Amounts can stay hidden as commitments, and a provider can also publish totals for an operator that has not joined.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 Every account of how much compute an operator used is written by the operator. This method

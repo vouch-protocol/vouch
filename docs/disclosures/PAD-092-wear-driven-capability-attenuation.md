@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+A robot's physical limits are usually fixed when it ships, even though a worn robot is not safe at its original force and speed. This method derives tighter limits from the robot's signed wear level (PAD-091). Each number limit, such as maximum force, maximum speed and maximum speed near people, is scaled down in step with the wear, while allowed zones and shift times stay the same. Because limits only go down, the new envelope always passes the same narrowing check the rest of the system uses for delegated limits. The rule is a fixed calculation, so a verifier can redo it from the wear level and the original limits and confirm the robot is staying inside the tighter envelope.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for automatically tightening a robot's physical limits as it wears. From a

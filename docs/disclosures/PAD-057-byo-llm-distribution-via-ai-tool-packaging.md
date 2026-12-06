@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+An open protocol project with no revenue cannot afford to run its own AI helper for developers, because every question costs money and the bill grows with adoption. This method turns that around. The project writes its knowledge once, as a set of documents covering formats, SDK usage, common mistakes and integration patterns. It packages those same documents as a Claude skill, an OpenAI custom GPT and a Gemini gem, each with the instructions that tool expects. Developers install the package for the AI tool they already pay for, so their own subscription does the work and the project pays nothing per question at any scale. The same package can also review a developer's repository for places the protocol would help, all inside the developer's own tool.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for an open cryptographic protocol vendor to distribute

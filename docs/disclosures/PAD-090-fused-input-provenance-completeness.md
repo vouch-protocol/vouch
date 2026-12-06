@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+A fused-perception attestation (PAD-089) locks in the list of input frames it claims to use, but a signed list does not prove those frames were ever really captured. A made-up or swapped input could be listed and signed. This method checks every listed input against the robot's own signed perception log, which is a hash-linked record of the frames the robot actually captured. Any input that does not appear in the log is returned by name, so the problem is pinned down instead of showing up as a bare pass or fail. Together with the signed input fingerprint, this shows both that the input list was not changed and that every input really came from the robot's own sensors.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for confirming that a robot's fused perception output was built only from

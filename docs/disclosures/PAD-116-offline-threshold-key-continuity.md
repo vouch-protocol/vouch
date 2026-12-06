@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+A long or deep-space mission will need to change a key at some point, because it is ageing, may be compromised, or its hardware must be swapped, and the home authority may be out of reach for years. A node that simply makes itself a new key cannot be tied back to the mission, and a compromised node could use that to start fresh. With this method, before contact is lost, the authority signs a pre-delegation that lets M of N named mission members rotate or re-issue this one credential together. The new credential is signed by enough of those members and carries a link back to the one it replaces. A verifier checks the pre-delegation, the count of distinct signers, and the link, so it knows the rotation was authorized and the same mission identity carried on. The rotation can only keep or shrink the mission's existing authority, never add to it.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method by which a group of attested peer nodes can rotate or re-issue a mission

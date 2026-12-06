@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+A robot's flight recorder must be private, because it holds sensitive data, and also provably unaltered after an incident, yet encrypting a log usually means you need the key just to check it. In this method each new log entry's contents are encrypted with AES-256-GCM, and the entry also records its number, time, event label and the fingerprint of the entry before it. Each entry's own fingerprint is computed over that encrypted form. Anyone can then walk the chain and confirm that nothing was changed, reordered or removed without ever holding the key, while only a key holder can open and read the contents. Signing just the latest fingerprint ties the whole log, however long, to the robot's identity and a point in time with one signature. An investigator or regulator can then confirm the log is intact without being shown what is inside.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for a robot black-box (flight recorder) in which each event entry's

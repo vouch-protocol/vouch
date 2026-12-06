@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+In a warehouse or a clinic, an item may pass from a person to a robot to another robot and back to a person. When something goes wrong, nobody can point at the exact hand-off and say who had it. With this method, each time an actor accepts a task or object, it signs a handoff credential naming the item, who released it and who received it. The receiver signs, because the receiver is the one taking responsibility, and an actor can be a person or a robot. A verifier links the handoffs into a chain, checking that each receiver is the next releaser, and can ask who held the item at any given moment. So a loss or damage traces to one specific hop and one specific actor.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for making the physical handoff of a task or object accountable across a

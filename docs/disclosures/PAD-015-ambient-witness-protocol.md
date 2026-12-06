@@ -11,6 +11,12 @@
 
 ---
 
+## In plain words
+
+Anyone can sign a photo they downloaded and claim they took it, and few cameras can sign images in hardware. This method lets nearby phones act as witnesses. When the photographer takes a picture, their phone broadcasts over Bluetooth a sealed commitment to the time, place and device. Nearby phones that have opted in reply with signed notes saying they saw that broadcast at that moment, sharing only a fingerprint of their own location. The photographer's phone collects these notes, reveals the sealed details and stores the bundle with the photo. A verifier checks every signature and scores trust by how many witnesses there were, how independent they look, and whether their timing and signal strengths fit.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A novel decentralized protocol for establishing cryptographic proof that a media capture event occurred at a specific time and location, without requiring hardware-level attestation from cameras or recording devices. The "Ambient Witness Protocol" (AWP) leverages Bluetooth Low Energy (BLE) broadcasting from the capturing device to solicit signed attestations from nearby devices owned by independent third parties.

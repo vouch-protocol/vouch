@@ -13,6 +13,12 @@ Verifiable Evidence
 
 ---
 
+## In plain words
+
+An AI agent's credential is usually checked at a checkpoint in front of each tool, but an agent that can run code can simply go around it. The one place no program can go around is the kernel, the core of the operating system that every file, connection and program launch passes through. This disclosure carries the credential down to the kernel with four methods that share one design. First, a fixed published procedure turns the credential into kernel rules, so anyone holding the credential can recompute the rules' fingerprint and check the operator's signed record. Second, some files and connections stay locked until a one-use pass, tied to a signed request, is used up in the same kernel step that lets the operation through. Third, each sub-agent sits under its parent in the kernel's tree of process groups, so it never gets more than its parent and one write cuts off a whole branch. Fourth, a breaker refuses whichever operation would complete the risky trio of private data, untrusted content and a way to send data out.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 An AI agent is a program. Its credentials say what it may do, and a checkpoint in front of

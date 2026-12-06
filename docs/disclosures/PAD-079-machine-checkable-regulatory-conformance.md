@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+Today, the question "does this robot meet ISO 10218 or the EU Machinery Regulation?" is answered by hand, and nobody else can easily recheck the answer. This method turns each regulation clause into a rule a computer can run against the robot's own credentials. A profile lists the requirements, each naming a clause and the credential and fields that satisfy it. A checker runs the profile and gives the same per-clause report in any language, along with a fingerprint of that report. An assessor then signs a dated attestation that carries the report and its fingerprint, so a passing result cannot be edited later. The reference profiles are a starting crosswalk, and a deployment confirms each mapping against the current regulation text.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for making regulatory conformance of a robot verifiable in the open. A

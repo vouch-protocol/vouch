@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+Checking revocation offline normally means the verifier holds a copy of the whole revocation list, which is large and must be kept up to date. Often it is the presenter, not the verifier, that last had contact with the authority. With this method, while in contact, the authority gives each non-revoked node a small signed proof that its credential was not on the revoked list as of a named epoch. The node carries the proof and shows it with its credential. The verifier checks it against the authority's small public summary value, called an accumulator, and judges how old the epoch is using the staleness rules of PAD-106. A newer proof replaces an older one, and the summary value can be spread through the distinct-domain quorum of PAD-111, so the verifier itself holds no list at all.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 Bounded-staleness revocation (PAD-106) has the *verifier* judge the age of a status-list

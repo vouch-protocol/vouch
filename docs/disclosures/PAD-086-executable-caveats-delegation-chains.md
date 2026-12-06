@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+A delegated permission today can only be narrowed along fixed lines, like which action, which target, how much and until when. Real permissions often have conditions, such as "only during a declared incident" or "never two payments to the same payee within an hour". This method lets each link in a delegation chain carry caveats, which are small programs, such as WebAssembly modules, that look at a proposed action and answer allow or deny. Caveats are part of the signed link and pile up down the chain, so a later holder can add caveats but never remove one. Every verifier must run every caveat and refuse the action if any says deny. The programs have no clock, no randomness and no network, and run on a fixed fuel budget, so every verifier gets the same answer and a hostile caveat cannot tie a verifier up.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for attaching **deterministic executable caveats** to the links of an

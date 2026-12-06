@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+Some post-quantum signatures are too big to send in one go, up to about 50 KB, and others need more memory than a small device has. This disclosure covers two methods. In one, the sender sends a small classic signature at once and streams the large SPHINCS+ signature behind it in signed, numbered chunks tied together by a hash tree. The receiver may start low-risk work on the classic signature alone, allows high-risk work only after the full post-quantum check passes, and undoes what it can if that check fails. In the other, a slimmed-down Falcon signature moves its heaviest maths onto the device's graphics chip, cutting main memory needed from about 82 KB to about 14 KB. Paired with a classic signature, it comes to about 730 bytes.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A suite of transport-layer and hardware-optimized methods for deploying post-quantum signatures on resource-constrained AI agents and latency-sensitive web protocols. The disclosure addresses two distinct but complementary problems: massive signature sizes that exceed single-transmission capacity (SPHINCS+ at 7,856-49,856 bytes), and high memory requirements that prevent post-quantum key generation on edge devices (ML-DSA requiring 150KB+ working memory for NTT operations). The system introduces two novel protocol variants:

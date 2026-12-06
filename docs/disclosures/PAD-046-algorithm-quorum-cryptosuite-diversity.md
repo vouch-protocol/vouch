@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+Signature algorithms that everyone trusted have been broken before, and if an agent's identity rests on one or two algorithms, one break can take it down. In this method the agent publishes keys from several different families of algorithm, such as elliptic-curve, lattice-based and hash-based, which rest on unrelated maths so a break in one does not carry over to the others. Each credential carries signatures from several of these families, all over the same exact bytes, packed with a small label and length for each so a verifier can skip any it does not know. The rule is "M of N": for example, any 2 of 3 signatures from different families must check out. A verifier may also set a stricter rule of its own, such as always requiring a hash-based signature. If one family is later broken, existing credentials still stand on the others, and the issuer simply swaps in a new family for future credentials.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for defending an AI agent's cryptographic identity against

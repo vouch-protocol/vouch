@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+A robot can leave its certified operating domain in several ways: too fast, in the wrong zone, in bad weather, or at the wrong time of day. This method is one fixed check that compares the robot's top speed, the zones it visited, the conditions it saw and the time it operated against its signed operating-domain credential. A condition named as a maximum is an upper limit and one named as a minimum is a lower limit, so "wind no higher than" and "visibility no lower than" both work. A part of the domain that is left out is not limited. The check returns a verdict and a reason for each part that failed. Because it is a fixed calculation, any verifier can redo it and confirm a robot's own in-domain claim.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A method for deciding, deterministically and reproducibly, whether a robot's observed

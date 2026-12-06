@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+A rate limit you can pay your way around gets weaker as you get richer. A sequential delay function cannot be bought out of, because it has to be computed one step after another, and more machines do not make it faster. With this method, the size of a capability jump, measured against an earlier reference point on a test plan fixed in advance, sets how long that delay must run before the new system can be advanced or deployed. Bigger jumps mean longer delays, by a published rule whose settings are also fixed in advance. The delay is seeded from the current state of a shared append-only log, after the step's own registration is in it, so nobody can start early and all parties share one clock that none of them controls. The credential that allows the next step carries the delay proof, and wider deployment can be unlocked in stages as more delay evidence builds up.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 Every rate limit that can be bought out of gets cheaper as the party subject to it grows

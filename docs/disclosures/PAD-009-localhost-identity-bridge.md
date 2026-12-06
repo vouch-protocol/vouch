@@ -8,6 +8,12 @@
 
 ---
 
+## In plain words
+
+Today a key made in a browser extension cannot be used by Git or an editor, and keys kept in browser storage or plain files can be stolen. This method runs one small background program on the user's own computer, called the bridge. It keeps the private key in the operating system's protected key store, such as the macOS Keychain or the Windows Credential Locker. Browsers, editors, command-line tools and AI tools send what they want signed to the bridge at a fixed local address, port 7823. The bridge shows the user a consent prompt, signs inside the key store and returns only the signature. One identity then works across every app on the machine, the key never leaves the key store, and each request is logged with the app that asked.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## Abstract
 
 A system for centralizing cryptographic identity management on a user's local machine, distinct from browser-based wallets or cloud providers. The system comprises a background daemon ("Bridge") that secures private keys within the Operating System's native hardware enclave (e.g., Keychain, TPM, Windows Credential Locker) and exposes a standardized signing interface via a local HTTP server (e.g., `localhost:7823`). This allows heterogeneous applications—such as web browsers, Integrated Development Environments (IDEs), and Command Line Interfaces (CLIs)—to request cryptographic signatures from a single, unified identity source without direct access to the private key material.

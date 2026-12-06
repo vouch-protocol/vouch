@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+If you lose the device that holds both your signing key and your enrolled voiceprint, you lose both, and you have to record several new voice samples to enrol again. This method packs the private key and the voiceprint into one small bundle. It then splits the bundle with Shamir secret sharing, a way of cutting a secret into pieces where any few pieces rebuild it and fewer reveal nothing at all, by default 5 pieces with any 3 needed. Each piece is also locked with a passphrase that never leaves the user's device. The pieces can go to the server, to trusted people, onto a USB stick or onto a printed QR code. To recover, the user gathers three pieces, enters the passphrase, and gets back both the key and the voiceprint at once, checked against the expected identity and voiceprint fingerprint, with no new voice recordings needed.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A system and method for bundling a user's Ed25519 private key and voice biometric centroid (feature vector) into a single identity bundle, then splitting that bundle using Shamir Secret Sharing (SSS) so that recovery of a threshold number of shares reconstructs both the cryptographic signing key and the enrolled voiceprint in a single operation. The identity bundle is a JSON envelope containing the private key in hexadecimal form, the voice centroid vector, the embedding type, the enrollment sample count, and a voiceprint hash. This bundle is serialized to bytes and split into N shares (default 5) with a reconstruction threshold of K shares (default 3). Each share is individually encrypted with AES-256-GCM using a passphrase-derived key (PBKDF2, 100,000 iterations) before storage or distribution.

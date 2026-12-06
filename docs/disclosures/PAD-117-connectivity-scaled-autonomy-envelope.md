@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+A node with a fixed grant keeps its full powers no matter how long it has been since anyone could correct or revoke it, even though the risk keeps growing. With this method, the authority hands the node a signed schedule of tighter and tighter envelopes, each tied to how long it has been since the last trusted contact, counted in network epochs. Before each action, the node picks the envelope that matches its current time out of contact and allows only actions that fit it. As time passes it steps down, for example to lower force and speed, fewer zones, and in the end only reversible or safe-hold actions. When contact returns, the full envelope comes back. Each step only ever narrows authority, and the same staleness measure also drives the revocation check in PAD-106.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 Bounded-staleness revocation (PAD-106) scales the acceptability of a *revocation view*

@@ -12,6 +12,12 @@
 
 ---
 
+## In plain words
+
+A signing key in a spacecraft or near a radiation source can be silently corrupted when radiation or a memory fault flips bits, with no attacker involved. The node may then keep signing with a key that is no longer the one it was given. With this method, the node keeps a signed, linked record of the risk events it detects, such as radiation dose, single-event upsets and memory faults, tied to its identity and hardware root. A fixed rule maps the running total to authority: past a first level, the node withholds serious or irreversible actions. Past a second level, it treats its key as suspect and has it re-attested against the hardware root, or re-issued offline by its peers (PAD-116). An auditor can later read the record to confirm the node stayed within what its key health allowed.
+
+*Added on December 7, 2026 to make this disclosure easier to read. The disclosure below is unchanged and keeps its original publication date.*
+
 ## 1. Abstract
 
 A signing key held in hardware that is exposed to radiation or fault conditions — a
