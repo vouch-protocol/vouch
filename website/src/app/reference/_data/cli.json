@@ -32,7 +32,7 @@
       "path": "init",
       "summary": "Generate a new agent identity (a did:key, or a did:web with --domain)",
       "description": "",
-      "usage": "vouch init [-h] [--domain DOMAIN] [--webvh DOMAIN] [--env] [--add-post-quantum-key] [--slh-dsa] [--did DID] [--yes]",
+      "usage": "vouch init [-h] [--domain DOMAIN] [--webvh DOMAIN] [--env] [--add-post-quantum-key] [--slh-dsa] [--did DID] [--yes] [--no-passphrase]",
       "group": false,
       "source": "python",
       "options": [
@@ -109,7 +109,18 @@
             "-y"
           ],
           "positional": false,
-          "help": "Non-interactive: save the identity without prompting for a passphrase",
+          "help": "Non-interactive: ask no questions. The key is encrypted with VOUCH_KEY_PASSPHRASE when it is set, else saved without a passphrase",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false
+        },
+        {
+          "name": "--no-passphrase",
+          "flags": [
+            "--no-passphrase"
+          ],
+          "positional": false,
+          "help": "Save the key without a passphrase and without asking (plain text, readable only by you). Without this flag, --yes saves the key encrypted when VOUCH_KEY_PASSPHRASE is set",
           "required": false,
           "repeatable": false,
           "takesValue": false
@@ -1314,7 +1325,7 @@
       "path": "root init",
       "summary": "Create a root identity and write its Root of Trust credential",
       "description": "",
-      "usage": "vouch root init [-h] [--name NAME] [--scope SCOPE [SCOPE ...]] [--domain DOMAIN] [--out OUT] [--reference] [--yes]",
+      "usage": "vouch root init [-h] [--name NAME] [--scope SCOPE [SCOPE ...]] [--domain DOMAIN] [--out OUT] [--reference] [--yes] [--no-passphrase]",
       "group": false,
       "source": "python",
       "options": [
@@ -1381,7 +1392,18 @@
             "-y"
           ],
           "positional": false,
-          "help": "Non-interactive: save the root without prompting for a passphrase",
+          "help": "Non-interactive: ask no questions. The key is encrypted with VOUCH_KEY_PASSPHRASE when it is set, else saved without a passphrase",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false
+        },
+        {
+          "name": "--no-passphrase",
+          "flags": [
+            "--no-passphrase"
+          ],
+          "positional": false,
+          "help": "Save the key without a passphrase and without asking (plain text, readable only by you). Without this flag, --yes saves the key encrypted when VOUCH_KEY_PASSPHRASE is set",
           "required": false,
           "repeatable": false,
           "takesValue": false

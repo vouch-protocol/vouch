@@ -51,6 +51,8 @@ export interface DataIntegrityProof {
  *
  * @example
  * ```ts
+ * import { signerVerificationMethod } from '@vouch-protocol-official/sdk';
+ *
  * signerVerificationMethod('did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK');
  * // 'did:key:z6MkhaXg...doK#z6MkhaXg...doK'
  * signerVerificationMethod('did:web:agent.example.com'); // 'did:web:agent.example.com#key-1'
@@ -68,6 +70,8 @@ export function signerVerificationMethod(did: string): string {
  *
  * @example
  * ```ts
+ * import { proofNamesIssuer } from '@vouch-protocol-official/sdk';
+ *
  * const did = 'did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK';
  * proofNamesIssuer({ cryptosuite: 'eddsa-jcs-2022', verificationMethod: `${did}#key-1` }, did); // true
  * proofNamesIssuer({ cryptosuite: 'eddsa-jcs-2022', verificationMethod: `${did}#primary` }, did); // false

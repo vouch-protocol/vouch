@@ -859,7 +859,7 @@ export interface VerifyBindingOptions {
  * @example
  * ```ts
  * import * as crypto from 'node:crypto';
- * import { issueBinding, verifyBinding } from '@vouch-protocol-official/sdk';
+ * import { issueBinding, signerVerificationMethod, verifyBinding } from '@vouch-protocol-official/sdk';
  *
  * const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
  * const did = 'did:web:agent.example.org';
@@ -941,7 +941,7 @@ interface Kept {
  * @example
  * ```ts
  * import * as crypto from 'node:crypto';
- * import { issueBinding, SpiffeBindings } from '@vouch-protocol-official/sdk';
+ * import { issueBinding, signerVerificationMethod, SpiffeBindings } from '@vouch-protocol-official/sdk';
  *
  * const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
  * const did = 'did:web:agent.example.org';
