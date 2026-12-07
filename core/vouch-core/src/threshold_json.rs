@@ -26,7 +26,7 @@ fn unb64(s: &str) -> Result<Vec<u8>> {
 }
 
 fn parse(s: &str) -> Result<Value> {
-    serde_json::from_str(s).map_err(|e| CoreError::Json(format!("json: {e}")))
+    crate::authority_state::parse_json_no_duplicates(s)
 }
 
 fn gs(v: &Value, k: &str) -> Result<String> {

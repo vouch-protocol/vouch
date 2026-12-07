@@ -252,7 +252,7 @@ pub fn public_key_json_text(mut request: String) -> Result<Value> {
         request.zeroize();
         return Err(e);
     }
-    let parsed = serde_json::from_str::<Value>(&request);
+    let parsed = crate::authority_state::parse_json_no_duplicates(&request);
     request.zeroize();
     let mut parsed = parsed.map_err(|e| refused(format!("the request is not JSON: {e}")))?;
     let out = public_key_json(&parsed);
@@ -282,7 +282,7 @@ pub fn sign_json_text(mut request: String) -> Result<Value> {
         request.zeroize();
         return Err(e);
     }
-    let parsed = serde_json::from_str::<Value>(&request);
+    let parsed = crate::authority_state::parse_json_no_duplicates(&request);
     request.zeroize();
     let mut parsed = parsed.map_err(|e| refused(format!("the request is not JSON: {e}")))?;
     let out = sign_json(&parsed);

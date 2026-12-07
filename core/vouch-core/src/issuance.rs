@@ -262,7 +262,11 @@ pub fn links_from_parent(parent: &Value, intent: &Value, signer_did: &str) -> Re
         let holders = links
             .iter()
             .filter_map(|l| l.get("subject").and_then(Value::as_str));
-        if root.into_iter().chain(holders).any(|p| p == next) {
+        if root
+            .into_iter()
+            .chain(holders)
+            .any(|p| grant_chain::same_principal(p, next))
+        {
             return Err(refused(format!(
                 "Delegation refused: the grant hands authority back to {}, who is already in \
                  the chain ({})",
@@ -333,13 +337,24 @@ pub fn prepare_credential(req: &IssueRequest) -> Result<Value> {
     }
 
     validate_intent(&req.intent)?;
-    if req.intent.get("delegatee").and_then(Value::as_str) == Some(req.issuer_did.as_str()) {
+    let delegatee = req.intent.get("delegatee").and_then(Value::as_str);
+    if delegatee.is_some_and(|d| grant_chain::same_principal(d, &req.issuer_did)) {
         return Err(refused(format!(
             "Delegation refused: a grant cannot name its own issuer as the delegatee ({})",
             grant_chain::REASON_DELEGATION_CYCLE
         )));
     }
     let chain = chain.filter(truthy_chain);
+    // A chain the caller hands over directly is held to the same rule: no
+    // principal twice, this credential's delegatee included.
+    if let Some(links) = chain.as_ref().and_then(Value::as_array) {
+        if grant_chain::chain_loops(links, delegatee) {
+            return Err(refused(format!(
+                "Delegation refused: the delegation chain names one principal twice ({})",
+                grant_chain::REASON_DELEGATION_CYCLE
+            )));
+        }
+    }
     if parent_digest.is_some() && chain.is_some() {
         return Err(refused(
             "a credential carries parentGrantDigest or a delegationChain, never both",
@@ -705,7 +720,7 @@ pub fn issue_json_text(mut request: String) -> Result<Value> {
         request.zeroize();
         return Err(e);
     }
-    let parsed = serde_json::from_str::<Value>(&request);
+    let parsed = crate::authority_state::parse_json_no_duplicates(&request);
     request.zeroize();
     let mut parsed = parsed.map_err(|e| refused(format!("the request is not JSON: {e}")))?;
     let out = issue_json(&parsed);

@@ -434,9 +434,10 @@ fn issuer_id(v: Option<&Value>) -> Option<&str> {
 /// post-quantum keys known for the issuer). When it asks for anything
 /// post-quantum, a list with the Ed25519 proof alone is refused, every suite
 /// it names must be in the set, and every member must verify with its key,
-/// so a forged Ed25519 signature cannot serve a clean list. When nothing
-/// post-quantum is required, each post-quantum member is checked when its
-/// key is known, and the Ed25519 member always.
+/// so a forged Ed25519 signature cannot serve a clean list. Required or not,
+/// every proof present must verify with its key, as a credential's proof set
+/// does: a post-quantum proof whose key is not known (its method is not
+/// listed under the issuer's assertionMethod) fails the list.
 #[allow(clippy::too_many_arguments)]
 fn list_proof_ok(
     list: &Value,
@@ -504,16 +505,11 @@ fn list_proof_ok(
             "status list proof does not carry the post-quantum proof the verifier requires",
         );
     }
-    let verdict = if required.any() {
-        crate::hybrid::verify_set(list, ed25519_key, mldsa44_key, slhdsa128_key)
-    } else {
-        // Post-quantum not required: the Ed25519 member must verify, and
-        // each post-quantum member whose key is known (given, or published
-        // by the issuer), ML-DSA-44 and SLH-DSA alike, as for a grant. A
-        // host that knows a post-quantum key hands it over, which makes that
-        // proof required too.
-        crate::hybrid::verify_set_known_keys(list, ed25519_key, mldsa44_key, slhdsa128_key)
-    };
+    // The rule a credential's proof set follows: every proof present names
+    // a key of the issuer's (listed under assertionMethod, so the host has
+    // its key) and verifies with it. A post-quantum proof whose key is not
+    // known fails the list, required or not.
+    let verdict = crate::hybrid::verify_set(list, ed25519_key, mldsa44_key, slhdsa128_key);
     match verdict {
         Ok(true) => Ok(()),
         _ => Err("status list signature does not verify"),
@@ -965,6 +961,8 @@ pub fn rules_json(request: &Value) -> Result<Value> {
             {
                 return refuse("status list validity window is malformed");
             }
+            // A post-quantum key the host hands over makes that suite's
+            // proof required, as "validate" does.
             let checked = list_proof_ok(
                 list,
                 issuer,
@@ -973,7 +971,11 @@ pub fn rules_json(request: &Value) -> Result<Value> {
                 slh.as_deref(),
                 now,
                 skew,
-                crate::hybrid::Required::default(),
+                crate::hybrid::Required {
+                    post_quantum: false,
+                    mldsa44: ml.is_some(),
+                    slhdsa128: slh.is_some(),
+                },
             );
             Ok(match checked {
                 Ok(()) => json!({"ok": true, "reason": null}),

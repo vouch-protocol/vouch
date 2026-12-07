@@ -250,21 +250,67 @@ fn grant_issuer_keys(
         .and_then(|m| m.get(issuer))
         .filter(|k| !k.is_empty())
         .cloned();
+    let has_document = issuer.starts_with("did:web:") || crate::did_webvh::is_did_webvh(issuer);
+    let fetched = opts
+        .grant_documents
+        .filter(|_| has_document)
+        .and_then(|docs| docs.get(issuer));
+    let methods = crate::credentials::proof_methods(grant);
     if let Some(ed25519) = resolve_chain_key(issuer, grant_keys) {
+        // A pinned Ed25519 key settles the Ed25519 key only. The post-quantum
+        // keys the issuer's DID document or log publishes are still read and
+        // their proofs still required, when the document or log is here.
+        let state = match fetched {
+            Some(document) => Some(document.clone()),
+            None if crate::did_webvh::is_did_webvh(issuer) => match opts.grant_logs {
+                Some(logs) => match logs.resolve(issuer) {
+                    None => None,
+                    Some(Ok(resolved)) => Some(resolved.document),
+                    // A log handed over that does not verify: the issuer's
+                    // keys cannot be read, so the grant is refused.
+                    Some(Err(_)) => return None,
+                },
+                None => None,
+            },
+            None => None,
+        };
+        let Some(state) = state else {
+            return Some(GrantIssuerKeys {
+                ed25519,
+                mldsa44: given_mldsa,
+                slhdsa128: given_slhdsa,
+                requires: given_requires,
+            });
+        };
+        // A document that is not the issuer's own says nothing about its
+        // keys: refused rather than read as publishing none.
+        if state.get("id").and_then(Value::as_str) != Some(issuer) {
+            return None;
+        }
+        let keys = crate::did_document::proof_keys_for(
+            &state,
+            issuer,
+            crate::did_document::ProofMethodRefs {
+                ed25519: None,
+                mldsa44: methods.mldsa44.as_deref(),
+                slhdsa128: methods.slhdsa128.as_deref(),
+            },
+        );
+        let published = keys.required();
         return Some(GrantIssuerKeys {
             ed25519,
-            mldsa44: given_mldsa,
-            slhdsa128: given_slhdsa,
-            requires: given_requires,
+            mldsa44: given_mldsa.or(keys.mldsa44),
+            slhdsa128: given_slhdsa.or(keys.slhdsa128),
+            requires: hybrid::Required {
+                post_quantum: false,
+                mldsa44: published.mldsa44 || given_requires.mldsa44,
+                slhdsa128: published.slhdsa128 || given_requires.slhdsa128,
+            },
         });
     }
     if grant_keys.contains_key(issuer) {
         return None;
     }
-    let fetched = opts
-        .grant_documents
-        .filter(|_| issuer.starts_with("did:web:") || crate::did_webvh::is_did_webvh(issuer))
-        .and_then(|docs| docs.get(issuer));
     let state = match fetched {
         Some(document) => document.clone(),
         None if crate::did_webvh::is_did_webvh(issuer) => {
@@ -272,7 +318,6 @@ fn grant_issuer_keys(
         }
         None => return None,
     };
-    let methods = crate::credentials::proof_methods(grant);
     let keys = crate::did_document::proof_keys_for(
         &state,
         issuer,
@@ -294,6 +339,17 @@ fn grant_issuer_keys(
         slhdsa128: given_slhdsa.or(keys.slhdsa128),
         requires,
     })
+}
+
+/// The Ed25519 key a grant's signature is checked with, as the chain check
+/// resolves it (see [`verify_delegation_chain_with`]), or None.
+pub(crate) fn grant_ed25519_key(
+    issuer: &str,
+    grant: &Value,
+    grant_keys: &BTreeMap<String, Vec<u8>>,
+    opts: &ChainOptions,
+) -> Option<Vec<u8>> {
+    grant_issuer_keys(issuer, grant, grant_keys, opts).map(|k| k.ed25519)
 }
 
 /// The proof value a link binds to its parent: the eddsa-jcs-2022 member of a
@@ -634,7 +690,9 @@ pub fn chain_links_problem(
     if last_subject.map(String::from) != issuer_did(credential) {
         return Some("delegation_subject_issuer_mismatch".into());
     }
-    if grant_chain::chain_revisits_principal(chain) {
+    if grant_chain::grants_to_itself(credential)
+        || grant_chain::chain_loops(chain, grant_chain::delegatee_of(credential))
+    {
         return Some(grant_chain::REASON_DELEGATION_CYCLE.into());
     }
     let root = chain[0]

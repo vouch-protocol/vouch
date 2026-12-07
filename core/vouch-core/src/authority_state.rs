@@ -1130,8 +1130,7 @@ pub fn rules_json(req: &Value) -> Result<Value> {
             .to_string()
     };
     let parse = |t: &str| -> Result<Value> {
-        crate::nesting::check_text(t.as_bytes())?;
-        serde_json::from_str(t).map_err(|e| CoreError::Json(e.to_string()))
+        parse_json_no_duplicates(t)
     };
     match req.get("fn").and_then(Value::as_str).unwrap_or("") {
         "build" => {

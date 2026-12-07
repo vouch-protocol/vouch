@@ -843,9 +843,10 @@ pub fn validate_chain(
     // Every principal appears once: the root issuer and each link's subject
     // are all different DIDs, so the chain never delegates back to someone
     // already in it.
-    let mut seen: Vec<&str> = vec![link_str(&chain[0], "issuer").unwrap_or("")];
+    let id = |s: Option<&str>| crate::grant_chain::principal_id(s.unwrap_or(""));
+    let mut seen: Vec<String> = vec![id(link_str(&chain[0], "issuer"))];
     for (i, link) in chain.iter().enumerate() {
-        let subject = link_str(link, "subject").unwrap_or("");
+        let subject = id(link_str(link, "subject"));
         if seen.contains(&subject) {
             return Err(DelegationReject::DelegationCycle { link_index: i });
         }

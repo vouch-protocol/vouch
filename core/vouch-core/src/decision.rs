@@ -1358,7 +1358,7 @@ fn chain_prefilter(cred: &Value, chain: &[Value], root_dids: &[String]) -> Optio
     if chain[chain.len() - 1]["subject"].as_str() != issuer_did(cred) {
         return Some("delegation_subject_issuer_mismatch");
     }
-    if grant_chain::chain_revisits_principal(chain) {
+    if grant_chain::chain_loops(chain, grant_chain::delegatee_of(cred)) {
         return Some(grant_chain::REASON_DELEGATION_CYCLE);
     }
     let root = chain[0]["issuer"].as_str().unwrap_or_default();
@@ -1419,6 +1419,11 @@ fn precheck(input: &DecisionInput) -> Result<core::result::Result<Precheck<'_>, 
         input.credential_role,
     ) {
         return Ok(Err(problem));
+    }
+    // A credential that names its own issuer as the delegatee is a loop of
+    // one, in any role.
+    if grant_chain::grants_to_itself(cred) {
+        return Ok(Err(grant_chain::REASON_DELEGATION_CYCLE.into()));
     }
     let issuer = issuer_did(cred).unwrap_or_default().to_string();
     if let Some(allowed) = &input.allowed_issuers {
@@ -1505,6 +1510,9 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
     // before the credential issuer's own key is looked up (as the reference
     // verifier does).
     let mut grants: Vec<&Value> = Vec::new();
+    // Each principal of the chain with the Ed25519 key its signature was
+    // checked with: two different principals with one key are one signer.
+    let mut principal_keys: Vec<(String, Option<Vec<u8>>)> = Vec::new();
     if let Some(chain) = chain {
         let grant_keys: BTreeMap<String, Vec<u8>> = source
             .keys
@@ -1550,6 +1558,13 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
             return Ok(Decision::refuse(reason));
         }
         grants = chain.iter().map(|l| &l["parentCredential"]).collect();
+        for grant in &grants {
+            let did = issuer_did(grant).unwrap_or_default();
+            principal_keys.push((
+                did.to_string(),
+                crate::delegation::grant_ed25519_key(did, grant, &grant_keys, &opts),
+            ));
+        }
     }
 
     // The issuer's keys.
@@ -1572,21 +1587,28 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
                 ));
             }
             // A post-quantum key the caller's lookup answered for the issuer
-            // still counts: handing over the Ed25519 key does not turn the
+            // still counts, and so does one the issuer's DID document
+            // publishes: handing over the Ed25519 key does not turn the
             // post-quantum requirement off.
+            if has_did_document(&issuer) {
+                if let Some(doc) = input.documents.get(&issuer) {
+                    if doc.get("id").and_then(Value::as_str) != Some(issuer.as_str()) {
+                        return Ok(Decision::refuse(REASON_NO_KEY));
+                    }
+                }
+            }
+            let (ml_vm, slh_vm) = if proofs.kind != "single" {
+                (proofs.ml_vm(), proofs.slh_vm())
+            } else {
+                (None, None)
+            };
+            let published = source.keys(&issuer, None, ml_vm.as_deref(), slh_vm.as_deref());
             SignerKeys {
                 ed25519: Some(pinned),
-                mldsa44: input
-                    .mldsa44_keys
-                    .get(&issuer)
-                    .filter(|k| !k.is_empty())
-                    .cloned(),
-                slhdsa128: input
-                    .slhdsa128_keys
-                    .get(&issuer)
-                    .filter(|k| !k.is_empty())
-                    .cloned(),
-                ..Default::default()
+                mldsa44: published.mldsa44,
+                slhdsa128: published.slhdsa128,
+                publishes_mldsa44: published.publishes_mldsa44,
+                publishes_slhdsa128: published.publishes_slhdsa128,
             }
         }
         None => {
@@ -1650,6 +1672,17 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
                  document. A did:key identifier encodes only the Ed25519 key."
             )))
         }
+    }
+    principal_keys.push((issuer.clone(), keys.ed25519.clone()));
+    if let Some(delegatee) = grant_chain::delegatee_of(cred) {
+        let key = match source.keys.get(delegatee) {
+            Some(KeyEntry::Ed25519(k)) => strict_ed25519(k),
+            _ => did_key_key(delegatee),
+        };
+        principal_keys.push((delegatee.to_string(), key));
+    }
+    if grant_chain::principals_share_key(&principal_keys) {
+        return Ok(Decision::refuse(grant_chain::REASON_DELEGATION_CYCLE));
     }
 
     // The credential's own status, then every grant's, each against a list
@@ -1800,17 +1833,17 @@ pub fn fetch_plan(input: &DecisionInput, phase: FetchPhase) -> Result<FetchPlan>
                     return Ok(plan);
                 }
             };
-            let known = effective_keys(input);
             let mut seen = alloc::collections::BTreeSet::new();
+            // A pinned Ed25519 key settles only the Ed25519 key: the DID
+            // document (or log) of a pinned did:web or did:webvh DID is
+            // fetched too, for the post-quantum keys it publishes.
             let mut wanted: Vec<&str> = Vec::new();
-            if input.public_key.is_none() {
-                wanted.extend(issuer_did(&input.credential));
-            }
+            wanted.extend(issuer_did(&input.credential));
             for link in chain.into_iter().flatten() {
                 wanted.extend(link.get("issuer").and_then(Value::as_str));
             }
             for did in wanted {
-                if has_did_document(did) && !known.contains_key(did) {
+                if has_did_document(did) {
                     push_unique(
                         &mut plan.dids,
                         &mut seen,
