@@ -909,8 +909,13 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 					}
 				}
 			}
+			// The DID document is read even for a DID whose Ed25519 key was
+			// pinned or handed over: the post-quantum keys it publishes are
+			// required of that DID's proofs, so pinning one key never hides
+			// another.
 			_, keyed := resolved[did]
-			if _, done := docs[did]; !done && !keyed && !(issuerOnly && explicit) && containsDID(plan.DIDs, did) && documents.resolves(did) {
+			pinned := keyed || (issuerOnly && explicit)
+			if _, done := docs[did]; !done && (pinned || containsDID(plan.DIDs, did)) && documents.resolves(did) {
 				if doc := documents.document(did); doc != nil {
 					docs[did] = doc
 				}

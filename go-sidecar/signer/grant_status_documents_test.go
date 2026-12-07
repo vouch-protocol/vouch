@@ -2,6 +2,7 @@ package signer
 
 import (
 	"crypto/ed25519"
+	"strings"
 	"testing"
 
 	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
@@ -95,9 +96,9 @@ func TestAPinnedGrantIssuerStillHasItsPublishedKeysRequiredOnItsLists(t *testing
 	}
 }
 
-// Without a status entry to decide, a pinned grant issuer's document is not
-// fetched: the pinned key alone checks its grant.
-func TestAPinnedGrantIssuerIsNotFetchedWithoutStatus(t *testing.T) {
+// A pinned grant issuer's DID document is read even with no status to
+// decide, so the post-quantum key it publishes is required on the grant.
+func TestAPinnedGrantIssuerHasItsDocumentRead(t *testing.T) {
 	root := newWebvhIssuer(t, true)
 	holder := didKeySigner(t)
 	grant, err := root.signer.SignHybrid(SignOptions{Intent: grantTo(holder.DID(), nil), ValidSeconds: 3600})
@@ -110,9 +111,97 @@ func TestAPinnedGrantIssuerIsNotFetchedWithoutStatus(t *testing.T) {
 	if !ok || err != nil {
 		t.Fatalf("verify = %v (%q), %v", ok, reason, err)
 	}
-	if *root.calls != 0 {
-		t.Fatalf("fetched %d times", *root.calls)
+	if *root.calls == 0 {
+		t.Fatal("the pinned grant issuer's DID document was never read")
 	}
+}
+
+// A grant from a pinned issuer whose DID document publishes an ML-DSA-44 key
+// must carry a good ML-DSA-44 proof: an Ed25519-only grant, or one whose
+// ML-DSA-44 proof was altered, is refused.
+func TestAPinnedGrantIssuerMustCarryItsPublishedPostQuantumProof(t *testing.T) {
+	root := newWebvhIssuer(t, true)
+	holder := didKeySigner(t)
+	edOnly, err := root.signer.Sign(SignOptions{Intent: grantTo(holder.DID(), nil), ValidSeconds: 3600})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hybrid, err := root.signer.SignHybrid(SignOptions{Intent: grantTo(holder.DID(), nil), ValidSeconds: 3600})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tampered := tamperPostQuantumProof(t, hybrid)
+	pinned := map[string]ed25519.PublicKey{root.signer.DID(): root.signer.PublicKeyEd25519()}
+	for name, grant := range map[string]map[string]any{"Ed25519 only": edOnly, "altered ML-DSA-44 proof": tampered} {
+		cred := mustSign(t, holder, SignOptions{Intent: readIntent(nil), ParentCredential: grant, ValidSeconds: 300})
+		ok, _, reason, err := VerifyWithReason(cred, WithTrustedRootKeys(pinned), WithDIDLogFetcher(root.fetch), WithoutReplayStore())
+		if ok {
+			t.Errorf("%s: accepted (%q, %v)", name, reason, err)
+		}
+	}
+}
+
+// A credential whose issuer's Ed25519 key is pinned with WithPublicKey is
+// still held to the post-quantum key the issuer's DID document publishes.
+func TestAPinnedIssuerMustCarryItsPublishedPostQuantumProof(t *testing.T) {
+	issuer := newWebvhIssuer(t, true)
+	edOnly, err := issuer.signer.Sign(SignOptions{Intent: readIntent(nil), ValidSeconds: 300})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hybrid, err := issuer.signer.SignHybrid(SignOptions{Intent: readIntent(nil), ValidSeconds: 300})
+	if err != nil {
+		t.Fatal(err)
+	}
+	verify := func(cred map[string]any) (bool, string) {
+		ok, _, reason, err := VerifyWithReason(cred,
+			WithPublicKey(issuer.signer.PublicKeyEd25519()),
+			WithDIDLogFetcher(issuer.fetch),
+			WithoutReplayStore())
+		if err != nil {
+			reason += " (" + err.Error() + ")"
+		}
+		return ok, reason
+	}
+	if ok, reason := verify(hybrid); !ok {
+		t.Fatalf("hybrid credential refused: %q", reason)
+	}
+	if *issuer.calls == 0 {
+		t.Fatal("the pinned issuer's DID document was never read")
+	}
+	if ok, _ := verify(edOnly); ok {
+		t.Fatal("an Ed25519-only credential was accepted though the issuer publishes an ML-DSA-44 key")
+	}
+	if ok, _ := verify(tamperPostQuantumProof(t, hybrid)); ok {
+		t.Fatal("an altered ML-DSA-44 proof was accepted")
+	}
+}
+
+// tamperPostQuantumProof returns a copy of cred whose ML-DSA-44 proof value
+// is altered (its signature no longer verifies).
+func tamperPostQuantumProof(t *testing.T, cred map[string]any) map[string]any {
+	t.Helper()
+	out := deepCopy(t, cred)
+	proofs, _ := out["proof"].([]any)
+	changed := false
+	for _, p := range proofs {
+		proof, _ := p.(map[string]any)
+		suite, _ := proof["cryptosuite"].(string)
+		if strings.HasPrefix(suite, "mldsa44") {
+			value, _ := proof["proofValue"].(string)
+			last := value[len(value)-2]
+			swap := byte('2')
+			if last == swap {
+				swap = '3'
+			}
+			proof["proofValue"] = value[:len(value)-2] + string(swap) + value[len(value)-1:]
+			changed = true
+		}
+	}
+	if !changed {
+		t.Fatal("no ML-DSA-44 proof to alter")
+	}
+	return out
 }
 
 // A grant issuer whose Ed25519 key alone is pinned has its lists checked
