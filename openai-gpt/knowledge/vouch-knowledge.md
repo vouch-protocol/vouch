@@ -994,7 +994,7 @@ action = sub_signer.sign(
 
 A sub-grant handed on alone is refused at signing: "this grant names a parent grant; pass the whole grant chain (a list, root first)". A single root grant (the first grant in a chain) can still be passed alone.
 
-You can check a sub-grant on its own, with `vouch verify` or `vouch.verify`:
+You can check a sub-grant on its own, with `vouch verify --as-grant` or `vouch.verify(..., as_grant=True)` (`asGrant: true` in TypeScript, `WithGrantRole()` in Go). A grant may leave its target out, so you say you are checking a grant; without the flag it is checked as a credential presented to act on, which must name its target:
 
 - It passes its signature and window checks.
 - Its `parentGrantDigest` is returned in the passport as `parent_grant_digest`.
@@ -1168,7 +1168,7 @@ A caller can set its own budget too, such as `max_depth=`.
 
 - **`delegation_link_tampered`**: a link's `parentProofValue` doesn't match its signed grant. Usually the chain was put back together out of order.
 - **`delegation_parent_mismatch`**: a grant isn't bound to the grant before it. Either its `parentGrantDigest` doesn't match, or the first grant isn't a root grant, or an older nested grant embeds a chain that differs from the links before it. Hand the delegatee the grant chain that was built with the grant.
-- **`delegation_cycle`**: the chain comes back to a signer it already passed through (A to B and back to A). Each signer may appear in a chain once.
+- **`delegation_cycle`**: the chain comes back to a signer it already passed through (A to B and back to A). Each signer may appear in a chain once. Signers also refuse to issue a grant that would make such a loop, including a grant to themselves.
 - **`malformed_delegation`**: a link has no `parentProofValue`, or a binding field has the wrong type. That's a `parentGrantDigest` that isn't a string, a `delegationChain` that isn't a list, a digest together with a non-empty `delegationChain`, or a grant that can't be put in JCS form.
 - **`scope_exceeds_parent:<dimension>`**: a child link tried to go beyond its parent on action, target, resource, time, rate, or policy.
 - **`delegation_subject_mismatch`**: the grant names a different delegate than the link's subject. Issue grants with `to=<delegate DID>`.
@@ -7989,6 +7989,7 @@ Verification works across both.
   problem
 - DID not resolvable: see "No key to check the signature with" above
 - Key file unreadable: check permissions and ownership
+- "The key file can be read by other users, so it is not used": on Linux and macOS a private key file must be readable only by its owner. Run `chmod 600` on it (or set `defaultMode: 0400` on a Kubernetes Secret)
 - Identity file reported as damaged: restore the file from a backup. The Python,
   Go and TypeScript readers all refuse the same files, and the message says why:
   - "its 'encrypted' member is not true or false"
@@ -13694,7 +13695,7 @@ the intent sealed again after the last heartbeat pulse."""
 from datetime import datetime, timedelta, timezone
 
 from vouch import Signer, generate_identity
-from vouch.heartbeat.intent import TIER_HIGH, verify_intent_freshness
+from vouch.heartbeat.intent import TIER_HIGH, reference_requirement, verify_intent_freshness
 from vouch.profiles.reasoning import (
     LocalEscrow,
     build_justification,
@@ -13720,7 +13721,12 @@ last_pulse = (now - timedelta(seconds=20)).strftime("%Y-%m-%dT%H:%M:%SZ")
 def check(label, action, expect_ok):
     """The verifier: the seal must come after the last pulse and be under 300 seconds old."""
     why = verify_intent_freshness(
-        action, TIER_HIGH, last_pulse, escrow_public_key=escrow_kp.public_key_jwk, now=now
+        action,
+        TIER_HIGH,
+        last_pulse,
+        reference_requirement(TIER_HIGH),
+        escrow_public_key=escrow_kp.public_key_jwk,
+        now=now,
     )
     assert (why is None) == expect_ok, why
     print(f"{label}: {'verified' if why is None else 'refused (' + why + ')'}")

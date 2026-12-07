@@ -201,22 +201,23 @@ describe('grant issuers are looked up from the trusted root down', () => {
     };
     const intent = { action: 'read', target: 'did:web:t.example', resource: 'https://a.example/x' };
     const grant0 = {
-      '@context': ['https://www.w3.org/ns/credentials/v2'],
+      '@context': ['https://www.w3.org/ns/credentials/v2', 'https://vouch-protocol.com/contexts/v1'],
       type: ['VerifiableCredential', 'VouchCredential'],
       issuer: root.did,
       validFrom: '2026-01-01T00:00:00Z',
       validUntil: '2099-01-01T00:00:00Z',
-      credentialSubject: { id: middle, intent },
+      credentialSubject: { id: root.did, vouchVersion: '1.0', intent: { ...intent, delegatee: middle } },
       proof: junkProof,
     };
-    const link0 = { issuer: root.did, subject: middle, parentCredential: grant0 };
+    const window = { validFrom: grant0.validFrom, validUntil: grant0.validUntil };
+    const link0 = { issuer: root.did, subject: middle, intent, ...window, parentCredential: grant0 };
     const grant1 = {
       ...grant0,
       issuer: middle,
-      credentialSubject: { id: agent.did, intent, delegationChain: [link0] },
+      credentialSubject: { id: middle, vouchVersion: '1.0', intent: { ...intent, delegatee: agent.did }, delegationChain: [link0] },
       proof: { ...junkProof, verificationMethod: `${middle}#k` },
     };
-    const link1 = { issuer: middle, subject: agent.did, parentCredential: grant1 };
+    const link1 = { issuer: middle, subject: agent.did, intent, ...window, parentCredential: grant1 };
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const cred = await sign(agent, { intent, delegationChain: [link0, link1], validSeconds: 300 } as any);
     const asked: string[] = [];

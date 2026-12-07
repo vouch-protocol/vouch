@@ -10,10 +10,20 @@ A security claim is a sentence that promises a refusal or a rule:
   refused, rejected, denied or never done;
 * in the specification (docs/specs/w3c-cg-report.md): every sentence with a
   MUST or MUST NOT, every REQUIRED field (a table row or a sentence), every
-  sentence that says something "is refused", "are refused" or "refuses", and
-  every sentence that says something "is rejected with" or "are rejected
-  with" a reason. The BCP 14 key-word paragraph is left out: it names the
-  key words and makes no claim.
+  sentence that says something "is refused", "are refused", "stays refused"
+  or "refuses", or that refused requests are rate limited, and every
+  sentence that says something "is rejected with" or "are rejected with" a
+  reason. The BCP 14 key-word paragraph is left out: it names the key words
+  and makes no claim.
+
+A paragraph or list item wrapped over several lines is joined before it is
+split into sentences, so a rule is never cut at a line break, and a table row
+is one claim with all its cells. Fenced code is left out.
+
+Each test is named by its declaration: ``path.py::test_name`` or
+``path.py::Class::test_name`` (the class it sits in), ``path.test.ts::title``
+(the title of an ``it(`` or ``test(``, comments left out),
+``path.rs::fn_name`` (a ``#[test]`` function) or ``go/dir::TestName``.
 
 tests/claims/claims.json lists each claim with the tests that check it. This
 script fails when a claim has no entry, when an entry names a claim that is
@@ -41,7 +51,10 @@ SPEC = "docs/specs/w3c-cg-report.md"
 
 CHANGELOG_WORDS = re.compile(r"\b(refus\w*|reject\w*|never|fails? closed|deleted|denies)\b", re.I)
 SPEC_NORMATIVE = re.compile(r"\bMUST\b|\bREQUIRED\b")
-SPEC_REFUSED = re.compile(r"\b(is|are) refused\b|\brefuses\b|\b(is|are) rejected with\b")
+SPEC_REFUSED = re.compile(
+    r"\b(is|are|stays?|remains?) refused\b|\brefuses?\b|\b(is|are) rejected with\b"
+    r"|\brefused (pushes|requests|calls)\b|\b(is|are) rate limited\b"
+)
 # The BCP 14 paragraph names the key words; it makes no claim.
 SPEC_KEY_WORDS = re.compile(r'"MUST", "MUST NOT", "REQUIRED"')
 SKIPPED_SECTIONS = ("Removed", "Upgrading to 4.0")
@@ -52,10 +65,82 @@ def normalize(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z`(])")
+
+
 def sentences(text: str) -> List[str]:
     text = normalize(text)
-    parts = re.split(r"(?<=[.!?])\s+(?=[A-Z`(])", text)
+    parts = _SENTENCE_END.split(text)
     return [p.strip() for p in parts if p.strip()]
+
+
+_LIST_ITEM = re.compile(r"^(\s*)(?:[-*+]|\d+\.)\s+")
+_FENCE = re.compile(r"^\s*(```|~~~)")
+
+
+def blocks(lines: List[str]) -> List[Tuple[str, List[Tuple[int, str]]]]:
+    """The markdown blocks of ``lines``, each with the numbered lines it
+    joins: a paragraph or a list item, wrapped over several lines, is one
+    block (a list marker is left off its first line), and each table row is
+    one block. Headings, blank lines and fenced code end a block; code is
+    left out."""
+    out: List[Tuple[str, List[Tuple[int, str]]]] = []
+    current: List[Tuple[int, str]] = []
+
+    def close() -> None:
+        nonlocal current
+        if current:
+            out.append(("text", current))
+        current = []
+
+    fenced = False
+    for n, line in enumerate(lines, 1):
+        if _FENCE.match(line):
+            close()
+            fenced = not fenced
+            continue
+        if fenced:
+            continue
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            close()
+            continue
+        if stripped.startswith("|"):
+            close()
+            cells = [c.strip() for c in stripped.strip("|").split("|")]
+            if all(re.fullmatch(r":?-{3,}:?", c) for c in cells if c):
+                continue  # the separator under a table's header
+            out.append(("row", [(n, " | ".join(c for c in cells if c))]))
+            continue
+        item = _LIST_ITEM.match(line)
+        if item:
+            close()
+            current = [(n, line[item.end() :].strip())]
+            continue
+        current.append((n, stripped))
+    close()
+    return out
+
+
+def block_sentences(block: List[Tuple[int, str]]) -> List[Tuple[int, str]]:
+    """The sentences of a joined block, each with the line it starts on."""
+    text = ""
+    starts: List[Tuple[int, int]] = []
+    for n, part in block:
+        if text:
+            text += " "
+        starts.append((len(text), n))
+        text += normalize(part)
+    out: List[Tuple[int, str]] = []
+    pos = 0
+    for piece in _SENTENCE_END.split(text):
+        at = text.index(piece, pos)
+        pos = at + len(piece)
+        if not piece.strip():
+            continue
+        line = max(n for offset, n in starts if offset <= at)
+        out.append((line, piece.strip()))
+    return out
 
 
 def _release(heading: str) -> Optional[Tuple[int, ...]]:
@@ -66,35 +151,57 @@ def _release(heading: str) -> Optional[Tuple[int, ...]]:
 
 
 def changelog_claims(root: Path = ROOT) -> List[Dict[str, object]]:
+    """Every claim of the list items in scope, each item joined over the
+    lines it wraps onto."""
     out: List[Dict[str, object]] = []
     lines = (root / CHANGELOG).read_text(encoding="utf-8").splitlines()
     in_scope = False
     section = ""
+    item: List[Tuple[int, str]] = []
+
+    def flush() -> None:
+        nonlocal item
+        if item and in_scope and section not in SKIPPED_SECTIONS:
+            for n, s in block_sentences(item):
+                if section == "Security-relevant behaviour" or CHANGELOG_WORDS.search(s):
+                    out.append({"source": CHANGELOG, "line": n, "text": s})
+        item = []
+
     for n, line in enumerate(lines, 1):
-        if line.startswith("## "):
-            version = _release(line)
-            in_scope = version is not None and version >= FIRST_RELEASE
-            section = ""
+        if line.startswith("#"):
+            flush()
+            if line.startswith("## "):
+                version = _release(line)
+                in_scope = version is not None and version >= FIRST_RELEASE
+                section = ""
+            elif line.startswith("### "):
+                section = line[4:].strip()
             continue
-        if not in_scope:
-            continue
-        if line.startswith("### "):
-            section = line[4:].strip()
-            continue
-        if line.startswith("#### "):
-            continue
-        if section in SKIPPED_SECTIONS or not line.startswith("- "):
-            continue
-        for s in sentences(line[2:]):
-            if section == "Security-relevant behaviour" or CHANGELOG_WORDS.search(s):
-                out.append({"source": CHANGELOG, "line": n, "text": s})
+        marker = _LIST_ITEM.match(line)
+        if marker:
+            flush()
+            item = [(n, line[marker.end() :].strip())]
+        elif item and line.strip():
+            item.append((n, line.strip()))
+        else:
+            flush()
+    flush()
     return out
 
 
 def spec_claims(root: Path = ROOT) -> List[Dict[str, object]]:
+    """Every claim of the specification. A paragraph or list item is joined
+    over the lines it wraps onto before it is split into sentences, so a rule
+    stays whole; a table row is one claim, all its cells together."""
     out: List[Dict[str, object]] = []
-    for n, line in enumerate((root / SPEC).read_text(encoding="utf-8").splitlines(), 1):
-        for s in sentences(line.lstrip("-|0123456789. ")):
+    lines = (root / SPEC).read_text(encoding="utf-8").splitlines()
+    for kind, block in blocks(lines):
+        if kind == "row":
+            n, text = block[0]
+            found = [(n, text)]
+        else:
+            found = block_sentences(block)
+        for n, s in found:
             if SPEC_KEY_WORDS.search(s):
                 continue
             if SPEC_NORMATIVE.search(s) or SPEC_REFUSED.search(s):
@@ -111,20 +218,100 @@ def all_claims(root: Path = ROOT) -> List[Dict[str, object]]:
 # ---------------------------------------------------------------------------
 
 
+# A string literal: '...', "..." or `...` (no ${} inside), with escapes.
+_TS_STRING = r"""(?:'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\$]|\\.)*`)"""
+# A test declaration: it(...), test(...), it.fails(...), test.skip(...), and
+# the conditional form (cond ? it : it.skip)(...), with its title first.
+_TS_TEST = re.compile(r"(?:\b(?:it|test)(?:\.\w+)*|\))\s*\(\s*(" + _TS_STRING + r")")
+
+
+def _ts_string_value(literal: str) -> str:
+    body = literal[1:-1]
+    return re.sub(r"\\(.)", lambda m: {"n": "\n", "t": "\t"}.get(m.group(1), m.group(1)), body)
+
+
+def _ts_without_comments(text: str) -> str:
+    """``text`` with its // and /* */ comments blanked out, string literals
+    kept as they are (a URL in a string is not a comment)."""
+    out: List[str] = []
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if c in "'\"`":
+            j = i + 1
+            while j < n and text[j] != c:
+                j += 2 if text[j] == "\\" else 1
+            out.append(text[i : j + 1])
+            i = j + 1
+        elif text.startswith("//", i):
+            j = text.find("\n", i)
+            i = n if j < 0 else j
+        elif text.startswith("/*", i):
+            j = text.find("*/", i + 2)
+            i = n if j < 0 else j + 2
+            out.append(" ")
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
+def _ts_test_titles(text: str) -> List[str]:
+    """The titles of the tests a .ts file declares (comments left out)."""
+    return [_ts_string_value(m.group(1)) for m in _TS_TEST.finditer(_ts_without_comments(text))]
+
+
+def _py_test_exists(text: str, name: str) -> bool:
+    """``name`` is ``function`` or ``Class::method`` (any depth of classes),
+    defined at that place in the module."""
+    import ast
+
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return False
+    parts = name.split("[")[0].split("::")
+    scope: List[ast.stmt] = list(tree.body)
+    for i, part in enumerate(parts):
+        last = i == len(parts) - 1
+        kinds: Tuple[type, ...] = (
+            (ast.FunctionDef, ast.AsyncFunctionDef) if last else (ast.ClassDef,)
+        )
+        node = next((n for n in scope if isinstance(n, kinds) and n.name == part), None)
+        if node is None:
+            return False
+        scope = list(node.body)
+    return True
+
+
+def _rust_test_exists(text: str, name: str) -> bool:
+    """A ``#[test]`` (or ``#[tokio::test]``) function named ``name``; any
+    other attributes may sit between the attribute and the function."""
+    fn = name.split("::")[-1]
+    pattern = (
+        r"#\[(?:\w+::)?test\]\s*(?:#\[[^\]]*\]\s*|//[^\n]*\n\s*)*"
+        r"(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+" + re.escape(fn) + r"\s*\("
+    )
+    return re.search(pattern, text) is not None
+
+
 def test_exists(ref: str, root: Path = ROOT) -> bool:
-    """``path.py::name``, ``go/dir::TestName`` or ``path.test.ts::title``."""
+    """``path.py::name`` or ``path.py::Class::method``, ``go/dir::TestName``,
+    ``path.test.ts::title`` (the title of an ``it(`` or ``test(``) or
+    ``path.rs::fn_name`` (a ``#[test]`` function)."""
     if "::" not in ref:
         return False
     path, name = ref.split("::", 1)
     target = root / path
-    if path.endswith(".py"):
+    if path.endswith((".py", ".ts", ".rs")):
         if not target.is_file():
             return False
         text = target.read_text(encoding="utf-8")
-        name = name.split("::")[-1].split("[")[0]
-        return re.search(rf"^\s*(async\s+)?def {re.escape(name)}\(", text, re.M) is not None
-    if path.endswith(".ts"):
-        return target.is_file() and name in target.read_text(encoding="utf-8")
+        if path.endswith(".py"):
+            return _py_test_exists(text, name)
+        if path.endswith(".ts"):
+            return name in _ts_test_titles(text)
+        return _rust_test_exists(text, name)
     if target.is_dir():
         for f in target.glob("*_test.go"):
             if re.search(rf"^func {re.escape(name)}\(", f.read_text(encoding="utf-8"), re.M):

@@ -258,7 +258,8 @@ class VouchTest {
             + "\"issuer\":\"did:web:a\",\"validFrom\":\"2026-04-26T10:00:00Z\","
             + "\"validUntil\":\"2026-04-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:a\","
             + "\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"t\",\"resource\":\"https://x/y\"},"
-            + "\"delegationChain\":[{\"issuer\":\"did:web:root\",\"subject\":\"did:web:a\"}]}}";
+            + "\"delegationChain\":[{\"issuer\":\"did:web:root\",\"subject\":\"did:web:a\","
+            + "\"intent\":{\"action\":\"read\",\"target\":\"t\",\"resource\":\"https://x/y\"},\"validFrom\":\"2026-04-26T09:00:00Z\",\"validUntil\":\"2026-04-26T12:00:00Z\"}]}}";
 
     @Test
     void verifyWithRootsNamesTheChainsStartingPoint() {
@@ -501,6 +502,8 @@ class VouchTest {
                 + "\"credentialSubject\":{\"id\":\"" + leafDid + "\",\"vouchVersion\":\"1.0\",\"intent\":{"
                 + "\"action\":\"read\",\"target\":\"t\",\"resource\":\"https://x/a/b\"},"
                 + "\"delegationChain\":[{\"issuer\":\"" + EXAMPLE_DID + "\",\"subject\":\"" + leafDid + "\","
+                + "\"intent\":{\"action\":\"read\",\"target\":\"t\",\"resource\":\"https://x/a\"},"
+                + "\"validFrom\":\"2026-04-26T09:00:00Z\",\"validUntil\":\"2026-04-26T12:00:00Z\","
                 + "\"parentProofValue\":\"" + field(grant, "proofValue").substring(0, 64) + "\","
                 + "\"parentCredential\":" + grant + "}]}}",
                 field(leaf, "seed_b64"), leafDid + "#" + leafDid.substring("did:key:".length()), "2026-04-26T10:00:00Z");

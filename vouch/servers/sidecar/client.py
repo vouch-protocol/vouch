@@ -50,11 +50,28 @@ class SidecarError(RuntimeError):
 
 
 def _saved_token() -> Optional[str]:
+    """The token the sidecar saved, or None when there is none.
+
+    The file is a secret: it is read only when it is the user's own and no
+    other user can read or change it (checked on the opened file).
+
+    Raises:
+      KeyFileError: the token file breaks that rule.
+    """
+    from vouch.keys.keyfile import KeyFileError, read_private_file
+
     path = os.path.join(os.path.expanduser("~"), ".vouch", "sidecar-token")
     try:
-        with open(path, encoding="utf-8") as f:
-            return f.read().strip() or None
+        raw = read_private_file(path, 4096)
+    except FileNotFoundError:
+        return None
+    except KeyFileError as e:
+        raise KeyFileError(f"~/.vouch/sidecar-token is not used: {e}") from None
     except OSError:
+        return None
+    try:
+        return raw[:4096].decode("utf-8").strip() or None
+    except UnicodeDecodeError:
         return None
 
 

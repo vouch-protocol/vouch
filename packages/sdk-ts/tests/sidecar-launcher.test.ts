@@ -513,10 +513,10 @@ describe.skipIf(process.platform === 'win32')('vouch-sidecar-ts launcher', () =>
     expect(fs.existsSync(file)).toBe(false);
   });
 
-  it.each(['top', 'bin', 'binary'])('never uses a cache other users can change (%s)', (which) => {
+  it.each(['home', 'top', 'bin', 'binary'])('never uses a cache other users can change (%s)', (which) => {
     const home = tmp('vsl-perm-');
     const file = record(fakeBinary(cache(home), 'exit 0', 'vouch-sidecar-0.8.0'));
-    const target = { top: path.dirname(cache(home)), bin: cache(home), binary: file }[which]!;
+    const target = { home, top: path.dirname(cache(home)), bin: cache(home), binary: file }[which]!;
     fs.chmodSync(target, fs.statSync(target).mode | 0o002);
     const lines: string[] = [];
     expect(() =>
@@ -531,6 +531,16 @@ describe.skipIf(process.platform === 'win32')('vouch-sidecar-ts launcher', () =>
     fs.mkdirSync(shared);
     fs.mkdirSync(path.join(home, '.vouch'));
     fs.symlinkSync(shared, cache(home));
+    const server = await releaseServer(release());
+    await expect(downloadSidecarBinary(downloadEnv(home, server.base), linux())).rejects.toThrow(/is a symbolic link/);
+    expect(fs.readdirSync(shared)).toEqual([]);
+  });
+
+  it('refuses a linked .vouch folder before anything is made through it', async () => {
+    const home = tmp('vsl-linktop-');
+    const shared = path.join(home, 'shared');
+    fs.mkdirSync(shared);
+    fs.symlinkSync(shared, path.dirname(cache(home)));
     const server = await releaseServer(release());
     await expect(downloadSidecarBinary(downloadEnv(home, server.base), linux())).rejects.toThrow(/is a symbolic link/);
     expect(fs.readdirSync(shared)).toEqual([]);

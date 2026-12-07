@@ -60,6 +60,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--trust DID_OR_DOMAIN`: Use it when you check a delegated credential and need to say whose grants you accept as the starting point, for example your company's own DID. Repeat it for several. Without it, the roots in your policy are used.
 - `--policy FILE`: Use it when the roots you trust live in a policy file other than the default one, for example a policy shared by your team.
 - `--did-log FILE`: Use it when you check a did:webvh identity that is not hosted yet, or while offline: read the log from a file instead of fetching it. The log is still checked.
+- `--as-grant`: Use it when the file is a grant you want to check on its own, for example a root grant you publish. A grant may leave its target out; without the flag it is checked as a credential presented to act on.
 - `--json`: Use it when a script reads the answer: a CI step or a gateway. You get JSON to parse, not text to read.
 
 ## vouch history

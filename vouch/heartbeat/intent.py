@@ -16,8 +16,9 @@ justification and escrow primitives, adding no new cryptography:
    current window or in the gap past it.
 2. **Intent-freshness policy** (:func:`default_requirement`, :class:`FreshnessRequirement`):
    a consequence-tier -> requirement map. A sensitive tier requires a seal made
-   after the last pulse boundary and within a configurable max age, not merely a
-   seal made before execution.
+   after the last pulse boundary, not merely a seal made before execution, and,
+   when the deployment sets one, within a max age (:func:`reference_requirement`
+   gives the reference values).
 3. **Verify rule** (:func:`verify_intent_freshness`, :func:`check_seal_freshness`):
    reject a stale seal with a stable, structured reason string, following the
    convention in :mod:`vouch.profiles.reasoning`.
@@ -151,14 +152,31 @@ def _check_tier(tier: Any) -> None:
 
 def default_requirement(tier: int) -> FreshnessRequirement:
     """
-    Reference intent-freshness policy: routine, low, and medium tiers inherit the
-    last pulse's assurance; high and critical tiers require a seal made after the
-    last pulse boundary, within a tightening max age. Deployments substitute their
-    own thresholds; these are reference values that match the Rust core.
+    The intent-freshness policy a verifier applies when its deployment sets
+    none, matching the Rust core: routine, low, and medium tiers inherit the
+    last pulse's assurance; high and critical tiers require a seal made after
+    the last pulse boundary. A max age is opt-in: none applies unless the
+    deployment sets one (for example :func:`reference_requirement`).
 
     Raises:
         ReasonedActionError: ``tier`` is not an integer (a bool or a string is
             refused rather than compared).
+    """
+    _check_tier(tier)
+    if tier >= TIER_HIGH:
+        return FreshnessRequirement(require_fresh_seal=True, max_age_seconds=None)
+    return REQUIREMENT_NONE
+
+
+def reference_requirement(tier: int) -> FreshnessRequirement:
+    """
+    Reference max ages a deployment may choose explicitly, matching the Rust
+    core; never applied unless asked for. The high tier allows a seal up to
+    300 seconds old and the critical tier up to 60 seconds, each made after
+    the last pulse boundary; lower tiers have no requirement.
+
+    Raises:
+        ReasonedActionError: ``tier`` is not an integer.
     """
     _check_tier(tier)
     if tier >= TIER_CRITICAL:
@@ -483,6 +501,7 @@ __all__ = [
     "FreshnessRequirement",
     "REQUIREMENT_NONE",
     "default_requirement",
+    "reference_requirement",
     "seal_timestamp",
     "check_seal_freshness",
     "verify_intent_freshness",

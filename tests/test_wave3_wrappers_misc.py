@@ -182,6 +182,44 @@ class TestAgentCard:
         again = check_agent_card(guard, card, single_use=True)
         assert (again.allowed, again.reason) == (False, "credential already used")
 
+    def test_a_single_use_card_is_held_to_the_single_use_lifetime_cap(self):
+        from vouch.guard.a2a import check_agent_card
+        from vouch.integrations.a2a import sign_agent_card
+
+        owner = _signer(did="did:web:agents.acme.com")
+        guard = _card_guard(owner)
+        week = sign_agent_card(owner, CARD, valid_seconds=7 * 86400)
+        assert check_agent_card(guard, week).allowed is True
+        refused = check_agent_card(guard, week, single_use=True)
+        assert refused.allowed is False
+        # It was refused before being marked used: the published check still passes.
+        assert check_agent_card(guard, week).allowed is True
+
+    def test_a_card_check_logs_one_final_decision(self, caplog):
+        import logging
+
+        from vouch.guard.a2a import check_agent_card
+        from vouch.integrations.a2a import sign_agent_card
+
+        owner = _signer(did="did:web:agents.acme.com")
+        guard = _card_guard(owner)
+        card = sign_agent_card(owner, CARD, valid_seconds=600)
+        edited = dict(card, description="edited after signing")
+
+        def lines(card_value):
+            caplog.clear()
+            with caplog.at_level(logging.INFO, logger="vouch.guard"):
+                decision = check_agent_card(guard, card_value, single_use=True)
+            records = [r for r in caplog.records if r.name == "vouch.guard"]
+            return decision, [r.getMessage().split()[0] for r in records]
+
+        decision, logged = lines(edited)
+        assert decision.allowed is False and logged == ["DENY"]
+        decision, logged = lines(card)
+        assert decision.allowed is True and logged == ["ALLOW"]
+        decision, logged = lines(card)
+        assert decision.allowed is False and logged == ["DENY"]
+
 
 # ---------------------------------------------------------------------------
 # ADK: sign a real intent, never break a plain tool

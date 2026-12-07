@@ -1550,7 +1550,9 @@
               "issuer": "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN",
               "subject": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK",
               "intent": {
-                "action": "read"
+                "action": "read",
+                "target": "calendar",
+                "resource": "https://calendar.example.com/team"
               },
               "validFrom": "2026-11-10T11:00:00Z",
               "validUntil": "2026-11-10T13:00:00Z",
@@ -1604,7 +1606,7 @@
           "created": "2026-11-10T11:00:00Z",
           "verificationMethod": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK#z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK",
           "proofPurpose": "assertionMethod",
-          "proofValue": "z25CCL5EEmfpVxvEQ98HgpQTRQCoSAKWKeZ6abHQhppfBHMLa4Z2HgRTZ1CRFrkVPMpJZT1VYu5h29yXJVZsGphDk"
+          "proofValue": "z4L1uFbYwS2rmc9sLGoZwJeUfc3unTVCz5UMS2JKZTdenXBD8ypM52udpZJoEbot7ySKyhzkL4grvBJfuUJZCEk7i"
         }
       },
       "expected": "scope_exceeds_parent:time"
@@ -3722,7 +3724,7 @@
           "proofValue": "z5JkS9RdtEbe4C6sfWU2SiXpE8x1y1REYydXpap7PZQZBzV7oXEbmUrHqUxAVyxoAJFJ39Qqypxwxe6h2nEWkvC3k"
         }
       },
-      "expected": "scope_exceeds_parent:action"
+      "expected": "malformed_delegation"
     },
     {
       "name": "null_target_on_intermediate_grant",
@@ -4138,7 +4140,7 @@
           "proofValue": "z313bPoHDQkdLtyFAiPAT5UncciDfkqa9dwXtGQ9yQuQzNLrkjVc6mbf8npeRXu6pjNvgWxyVUGAQjMRA9Hkezu88"
         }
       },
-      "expected": "scope_exceeds_parent:resource"
+      "expected": "malformed_delegation"
     },
     {
       "name": "null_rate_on_intermediate_grant",
@@ -5178,7 +5180,7 @@
     },
     {
       "name": "root_malformed_action_array",
-      "note": "the root grant signs action ['read', 1]",
+      "note": "the root grant signs action ['read', 1]: an action is a string or a list of strings",
       "now": "2026-11-10T12:00:00Z",
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
@@ -5271,11 +5273,11 @@
           "proofValue": "ztxAWLJKdjvnP6DUPWQi1EAJVPze96T1iKXhZ7XGRTRfwrQRMpSBGHPALD4bLu317k9Ak4hpfJVk3ttRLZL4uWUX"
         }
       },
-      "expected": "scope_exceeds_parent:action"
+      "expected": "malformed_delegation"
     },
     {
       "name": "root_resource_array",
-      "note": "the root grant signs resource [CAL]",
+      "note": "the root grant signs resource [CAL]: a resource is one string",
       "now": "2026-11-10T12:00:00Z",
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
@@ -5367,7 +5369,7 @@
           "proofValue": "z4bQJPvp6DpzPqA42cR29bQTzvgt3FPXp5yVdgHWTApMMwxPP5jh56PEz6FVHNApgkqWdJb3aTfUsge2JynHgBw1j"
         }
       },
-      "expected": "scope_exceeds_parent:resource"
+      "expected": "malformed_delegation"
     },
     {
       "name": "rate_unicode_digit_window",
@@ -11107,8 +11109,8 @@
       "expected": "delegation_signature_invalid"
     },
     {
-      "name": "grant_proof_set_ml_member_unchecked_without_its_key",
-      "note": "no ML-DSA-44 key is known and post-quantum is not required: the Ed25519 member decides",
+      "name": "grant_proof_set_ml_member_without_its_key_is_refused",
+      "note": "every proof on a grant verifies with a key the verifier knows: an ML-DSA-44 member whose key is not known refuses the grant",
       "now": "2026-11-10T12:00:00Z",
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
@@ -11204,7 +11206,7 @@
           "proofValue": "z67UExvdEXvCbXoS3xujA6BKVN1dCzsKBjq9P86bdRx9SQ3mfZoH3DxpH1UYPDhYmDjxtvZ567PAHvmCSprnVkd8F"
         }
       },
-      "expected": null
+      "expected": "delegation_signature_invalid"
     },
     {
       "name": "grant_issuer_array",
@@ -11656,7 +11658,7 @@
           "proofValue": "z9vTPs94GPezNCCoo7hJd5nyd5PU8HP5xQpu5C9g8FYXnGrvjXxcEDG5dM2HRsFxAs1jUKGFzSUsdu5F72FZapFQ"
         }
       },
-      "expected": "delegation_no_delegatee"
+      "expected": "malformed_delegation"
     },
     {
       "name": "grant_delegatee_list",
@@ -11748,7 +11750,7 @@
           "proofValue": "zSEKMubnTS56bJUcKHsDhCZCgd2PXELDbT7qFicC3dsrhEn7Luv8i9HkJPkKY4S1NqXVrmMugaRSK71oZCbSbRfs"
         }
       },
-      "expected": "delegation_no_delegatee"
+      "expected": "malformed_delegation"
     },
     {
       "name": "last_link_names_another_subject_key_unresolvable",
@@ -11782,8 +11784,35 @@
             {
               "issuer": "did:web:root.example",
               "subject": "did:web:someone-else.example",
+              "intent": {
+                "action": "read",
+                "target": "calendar",
+                "resource": "https://calendar.example.com/team"
+              },
+              "validFrom": "2026-11-10T00:00:00Z",
+              "validUntil": "2026-11-11T00:00:00Z",
               "parentCredential": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1"
+                ],
+                "type": [
+                  "VerifiableCredential",
+                  "VouchCredential"
+                ],
                 "issuer": "did:web:root.example",
+                "validFrom": "2026-11-10T00:00:00Z",
+                "validUntil": "2026-11-11T00:00:00Z",
+                "credentialSubject": {
+                  "id": "did:web:root.example",
+                  "vouchVersion": "1.0",
+                  "intent": {
+                    "action": "read",
+                    "target": "calendar",
+                    "resource": "https://calendar.example.com/team",
+                    "delegatee": "did:web:someone-else.example"
+                  }
+                },
                 "proof": {
                   "type": "DataIntegrityProof"
                 }
@@ -11801,7 +11830,7 @@
           "created": "2026-11-10T00:00:00Z",
           "verificationMethod": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK#z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK",
           "proofPurpose": "assertionMethod",
-          "proofValue": "z5DFSkMPXtEbZdZ2c9TaTWUwnqPothrqpcK7MnLEwQiPeHcR36KRV4L8BdxkQqoqjELmUVXZkxxs3X9XNofdCVMYT"
+          "proofValue": "z3aEubYmFaMoWcpQ5tr6QyBDkYgXa1aEqRKQLs3pBFcUzn9stSbBK4iqrFyTrrLpATN92sU4PDspdvXbixPP4Gwmj"
         }
       },
       "expected": "delegation_subject_issuer_mismatch"
@@ -11838,8 +11867,35 @@
             {
               "issuer": "did:web:root.example",
               "subject": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK",
+              "intent": {
+                "action": "read",
+                "target": "calendar",
+                "resource": "https://calendar.example.com/team"
+              },
+              "validFrom": "2026-11-10T00:00:00Z",
+              "validUntil": "2026-11-11T00:00:00Z",
               "parentCredential": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1"
+                ],
+                "type": [
+                  "VerifiableCredential",
+                  "VouchCredential"
+                ],
                 "issuer": "did:web:root.example",
+                "validFrom": "2026-11-10T00:00:00Z",
+                "validUntil": "2026-11-11T00:00:00Z",
+                "credentialSubject": {
+                  "id": "did:web:root.example",
+                  "vouchVersion": "1.0",
+                  "intent": {
+                    "action": "read",
+                    "target": "calendar",
+                    "resource": "https://calendar.example.com/team",
+                    "delegatee": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK"
+                  }
+                },
                 "proof": {
                   "type": "DataIntegrityProof"
                 }
@@ -11857,7 +11913,7 @@
           "created": "2026-11-10T00:00:00Z",
           "verificationMethod": "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK#z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK",
           "proofPurpose": "assertionMethod",
-          "proofValue": "z5MYkzpMountxKkQQmiVKtGuMsyEGdQtrNbReiJTr4R5htc4otsUB1nPgQ1fdCu5vbwDxQWB59cC1Qm2hFeh4L5gv"
+          "proofValue": "z4C7siSiw8SC7HZKN7nzaedEJrDSYZKg161NsxEWuG4UDHwSqQATF3hYWqPgtK6R1dDF6ae8LwA2CdMigCgpadtoY"
         }
       },
       "expected": "delegation_signature_invalid"

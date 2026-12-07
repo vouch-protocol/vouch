@@ -58,8 +58,19 @@ type StatusCheckOptions struct {
 	// IssuerKey is the credential issuer's Ed25519 key that signed the list.
 	// nil reads it from a did:key issuer; any other issuer then fails.
 	IssuerKey ed25519.PublicKey
-	// IssuerMLDSA44Key checks a list signed with a proof set.
+	// IssuerMLDSA44Key is the issuer's ML-DSA-44 key. When set, a list's
+	// mldsa44-jcs-2024 proof is checked with it.
 	IssuerMLDSA44Key *mldsa44.PublicKey
+	// IssuerSLHDSA128Key is the issuer's SLH-DSA-SHA2-128s key (32 bytes).
+	// When set, a list's slhdsa128-jcs-2024 proof is checked with it. A key
+	// of any other length refuses every list.
+	IssuerSLHDSA128Key []byte
+	// RequirePostQuantum refuses a list that carries no verified
+	// post-quantum proof.
+	RequirePostQuantum bool
+	// RequireSuites names cryptosuites every list must carry and verify,
+	// as the verifier's own requireSuites does for credentials.
+	RequireSuites []string
 	// Now is the verifier's time as a protocol time; "" means the current time.
 	Now string
 	// ClockSkewSeconds is the tolerance on the list's validity window, 0..120.
@@ -79,7 +90,9 @@ func statusUnavailable(detail string) StatusCheckResult {
 //     the list's validity window, and every proof on the list must be made
 //     for assertionMethod by a verification method of the issuer and verify
 //     with the issuer's key (one eddsa-jcs-2022 proof, or a proof set of one
-//     Ed25519 and one ML-DSA-44 proof).
+//     Ed25519 proof and its post-quantum proofs, each checked with the
+//     issuer's key for that suite). RequirePostQuantum and RequireSuites
+//     refuse a list without the proofs they name.
 //  4. The strict profile of VerifyStatus is applied and the bit read. A set
 //     revocation bit gives "revoked", a set suspension bit "suspended"; a
 //     message bit does not refuse.
@@ -163,7 +176,7 @@ func checkCredentialStatusAt(credential map[string]any, opts StatusCheckOptions,
 			if err != nil || fetched == nil {
 				return statusUnavailable("status list could not be fetched")
 			}
-			if detail := checkStatusList(fetched, issuer, key, opts.IssuerMLDSA44Key, now, opts.ClockSkewSeconds); detail != "" {
+			if detail := checkStatusList(fetched, issuer, key, opts, now); detail != "" {
 				return statusUnavailable(detail)
 			}
 			lists[url] = fetched
@@ -220,26 +233,34 @@ func checkStatusList(
 	lst map[string]any,
 	issuer string,
 	key ed25519.PublicKey,
-	mlKey *mldsa44.PublicKey,
+	opts StatusCheckOptions,
 	now time.Time,
-	skew int64,
 ) string {
 	if err := checkUTF8(lst); err != nil {
 		return "status list is malformed"
 	}
 	req := map[string]any{
 		"op": "validate", "list": lst, "issuer": issuer, "now": formatProtocolTime(now),
-		"clockSkewSeconds": skew,
+		"clockSkewSeconds": opts.ClockSkewSeconds, "requirePostQuantum": opts.RequirePostQuantum,
 	}
 	if key != nil {
 		req["ed25519Key"] = base64.StdEncoding.EncodeToString(key)
 	}
-	if mlKey != nil {
-		raw, err := mlKey.MarshalBinary()
+	if opts.IssuerMLDSA44Key != nil {
+		raw, err := opts.IssuerMLDSA44Key.MarshalBinary()
 		if err != nil {
 			return "no key to check the status list signature with"
 		}
 		req["mldsa44Key"] = base64.StdEncoding.EncodeToString(raw)
+	}
+	if opts.IssuerSLHDSA128Key != nil {
+		if len(opts.IssuerSLHDSA128Key) != 32 {
+			return "no key to check the status list signature with"
+		}
+		req["slhdsa128Key"] = base64.StdEncoding.EncodeToString(opts.IssuerSLHDSA128Key)
+	}
+	if len(opts.RequireSuites) > 0 {
+		req["requireSuites"] = append([]string(nil), opts.RequireSuites...)
 	}
 	out, err := core.StatusListRules(req)
 	if err != nil {

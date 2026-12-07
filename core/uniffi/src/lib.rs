@@ -30,8 +30,11 @@ impl From<vouch_core::CoreError> for CoreError {
     }
 }
 
+/// JSON text from the caller, read strictly: a key named twice in one object
+/// is refused (readers disagree on which copy wins), as are NaN and Infinity.
 fn parse(s: &str) -> Result<Value, CoreError> {
-    serde_json::from_str(s).map_err(|e| CoreError::Core(format!("json: {e}")))
+    vouch_core::authority_state::parse_json_no_duplicates(s)
+        .map_err(|e| CoreError::Core(format!("json: {e}")))
 }
 
 /// A credential's JSON text, read strictly: a key named twice in one object
@@ -120,7 +123,11 @@ pub fn version() -> String {
 }
 
 pub fn canonicalize(json: String) -> Result<String, CoreError> {
-    Ok(vouch_core::jcs::canonicalize_to_string(&parse(&json)?))
+    // JCS reads any JSON number (an integer past 64 bits as its nearest
+    // double), so canonicalization keeps the plain reader.
+    let value: Value =
+        serde_json::from_str(&json).map_err(|e| CoreError::Core(format!("json: {e}")))?;
+    Ok(vouch_core::jcs::canonicalize_to_string(&value))
 }
 
 pub fn generate_ed25519() -> Result<Ed25519KeyPair, CoreError> {
@@ -547,6 +554,7 @@ pub struct FleetOptions {
     pub require_resource: Option<String>,
     pub check_status: bool,
     pub status_lists_json: Option<String>,
+    pub max_depth: Option<u32>,
 }
 
 /// The outcome of [`verify_delegated_chain`]: `leaf_json` is the leaf
@@ -556,6 +564,7 @@ pub struct FleetResult {
     pub reason: Option<String>,
     pub leaf_json: Option<String>,
     pub root_did: Option<String>,
+    pub limit: Option<String>,
 }
 
 /// The shared body of the fleet entry points: caller mistakes (a clock skew
@@ -571,6 +580,7 @@ pub(crate) fn fleet_verify(
     require: [Option<&str>; 3],
     check_status: bool,
     status_lists: Option<&serde_json::Map<String, Value>>,
+    max_depth: Option<usize>,
 ) -> Result<vouch_core::fleet::FleetResult, CoreError> {
     vouch_core::time::check_clock_skew(clock_skew_seconds)?;
     vouch_core::time::parse_protocol_time_ns(now_iso)?;
@@ -590,6 +600,7 @@ pub(crate) fn fleet_verify(
             require_resource: require[2],
             check_status,
             status_lists,
+            max_depth,
         },
     ))
 }
@@ -631,12 +642,14 @@ pub fn verify_delegated_chain(
         ],
         options.check_status,
         lists.as_ref(),
+        options.max_depth.map(|d| d as usize),
     )?;
     Ok(FleetResult {
         ok: r.ok,
         reason: r.reason,
         leaf_json: r.leaf.map(|l| l.to_string()),
         root_did: r.root_did,
+        limit: r.limit.map(String::from),
     })
 }
 
@@ -2298,7 +2311,9 @@ pub fn robotics_call_limited(
     max_input_bytes: u64,
     max_items: u64,
 ) -> Result<String, CoreError> {
-    let mut request = request_json;
+    // The request can carry key material: it is wiped when dropped, on every
+    // path out of this function.
+    let request = zeroize::Zeroizing::new(request_json);
     let defaults = vouch_core::robotics_json::LogLimits::DEFAULT;
     let out = vouch_core::robotics_json::LogLimits::new(
         if max_input_bytes == 0 {
@@ -2315,8 +2330,6 @@ pub fn robotics_call_limited(
     .and_then(|limits| {
         vouch_core::robotics_call::call_limited(&name, &request, &host_now_iso(), limits)
     });
-    // Zero bytes keep the text UTF-8.
-    unsafe { request.as_bytes_mut() }.fill(0);
     Ok(out?)
 }
 pub fn robotics_build_handoff(

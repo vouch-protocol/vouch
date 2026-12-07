@@ -528,7 +528,7 @@ the intent sealed again after the last heartbeat pulse."""
 from datetime import datetime, timedelta, timezone
 
 from vouch import Signer, generate_identity
-from vouch.heartbeat.intent import TIER_HIGH, verify_intent_freshness
+from vouch.heartbeat.intent import TIER_HIGH, reference_requirement, verify_intent_freshness
 from vouch.profiles.reasoning import (
     LocalEscrow,
     build_justification,
@@ -554,7 +554,12 @@ last_pulse = (now - timedelta(seconds=20)).strftime("%Y-%m-%dT%H:%M:%SZ")
 def check(label, action, expect_ok):
     """The verifier: the seal must come after the last pulse and be under 300 seconds old."""
     why = verify_intent_freshness(
-        action, TIER_HIGH, last_pulse, escrow_public_key=escrow_kp.public_key_jwk, now=now
+        action,
+        TIER_HIGH,
+        last_pulse,
+        reference_requirement(TIER_HIGH),
+        escrow_public_key=escrow_kp.public_key_jwk,
+        now=now,
     )
     assert (why is None) == expect_ok, why
     print(f"{label}: {'verified' if why is None else 'refused (' + why + ')'}")

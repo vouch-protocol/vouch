@@ -519,11 +519,15 @@ def test_a_grant_issuer_that_is_an_array_is_refused():
     assert verify_delegation_chain(leaf, trusted_roots=[root.did]) != None  # noqa: E711
 
 
-def test_a_delegatee_that_is_not_a_string_has_no_delegatee():
+def test_a_delegatee_that_is_not_a_did_string_makes_the_grant_malformed():
     root, agent = _did_key_signer(), _did_key_signer()
-    grant = root.sign(intent=dict(INTENT, delegatee=[agent.did]), valid_seconds=3600)
+    with pytest.raises(ValueError):
+        root.sign(intent=dict(INTENT, delegatee=[agent.did]), valid_seconds=3600)
+    grant = root.sign(intent=dict(INTENT, delegatee=agent.did), valid_seconds=3600)
+    grant["credentialSubject"]["intent"]["delegatee"] = [agent.did]
+    grant = _resign(root, grant)
     leaf = agent.sign(intent=INTENT, delegation_chain=[_link(grant, agent.did)])
-    assert verify_delegation_chain(leaf, trusted_roots=[root.did]) == "delegation_no_delegatee"
+    assert verify_delegation_chain(leaf, trusted_roots=[root.did]) == "malformed_delegation"
 
 
 def test_a_valid_composite_grant_is_refused_even_when_its_mldsa_key_is_known():

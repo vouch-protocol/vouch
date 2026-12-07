@@ -175,6 +175,7 @@ def test_convert_an_identity_file_and_a_bare_jwk(keystore, tmp_path, capsys):
     # A bare JWK needs its DID.
     jwk = tmp_path / "agent.jwk"
     jwk.write_text(pair.private_key_jwk)
+    jwk.chmod(0o600)  # a private key file is the owner's alone
     assert cli.main(["keys", "convert", str(jwk), "--out", str(tmp_path / "k2.json")]) == 1
     assert (
         cli.main(["keys", "convert", str(jwk), "--did", DID, "--out", str(tmp_path / "k2.json")])

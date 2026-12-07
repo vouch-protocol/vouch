@@ -723,6 +723,8 @@ mod credentials_with_a_log {
     /// did:webvh root `root`, the grant signed as `signed_grant` gives it.
     fn chained(root: &str, signed_grant: Value, leaf: &(String, [u8; 32])) -> Value {
         let link = json!({"issuer": root, "subject": leaf.0,
+            "intent": signed_grant["credentialSubject"]["intent"], "validFrom": signed_grant["validFrom"],
+            "validUntil": signed_grant["validUntil"],
             "parentProofValue": proof_binding(&signed_grant), "parentCredential": signed_grant});
         let body = json!({
             "@context": ["https://www.w3.org/ns/credentials/v2", "https://vouch-protocol.com/contexts/v1"],
@@ -885,14 +887,15 @@ mod credentials_with_a_log {
         let skipped = verify(json!({"trustedRoots": [], "grantLogs": {root: log}}));
         assert_eq!(skipped["chainReason"], "untrusted_principal");
         assert_eq!(skipped["grantVersionIds"], json!({}));
-        // A caller's key for the DID comes before its log, as the reference's
-        // trusted keys come before resolution.
+        // A caller's key for the DID comes before its log for the Ed25519
+        // key, as the reference's trusted keys come before resolution. The
+        // log is still read for the post-quantum keys it publishes.
         let wrong =
             STANDARD.encode(vouch_core::keys::Ed25519KeyPair::from_seed(&seed(101)).public_key());
         let both = verify(json!({"trustedRoots": [root], "grantKeys": {root: wrong},
             "grantLogs": {root: log}}));
         assert_eq!(both["chainReason"], "delegation_signature_invalid");
-        assert_eq!(both["grantVersionIds"], json!({}));
+        assert!(both["grantVersionIds"].get(root).is_some(), "{both}");
         // The general request refuses what every request refuses.
         for (name, bad) in [
             ("publicKey", json!(null)),
@@ -980,6 +983,8 @@ mod credentials_with_a_log {
         assert_ne!(issuer, root);
         let grant = classical_grant(root, issuer);
         let link = json!({"issuer": root, "subject": issuer,
+            "intent": grant["credentialSubject"]["intent"], "validFrom": grant["validFrom"],
+            "validUntil": grant["validUntil"],
             "parentProofValue": proof_binding(&grant), "parentCredential": grant});
         let mut body = credential(issuer);
         body["validFrom"] = json!("2026-04-26T10:00:00Z");

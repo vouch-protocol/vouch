@@ -390,18 +390,43 @@ class Guard:
     def check(self, credential: Any, call: Call) -> Decision:
         """Decide one call. Never raises; emits exactly one log line (and,
         with vouch.telemetry on, one ``vouch.guard`` span)."""
+        return self._checked(credential, call)
+
+    def _checked(
+        self,
+        credential: Any,
+        call: Call,
+        *,
+        single_use: bool = False,
+        then: Optional[Callable[[Decision], Optional[Decision]]] = None,
+    ) -> Decision:
+        """:meth:`check`, for an adapter that has more to check.
+
+        ``then`` runs on the would-be ALLOW after every check of the guard
+        and before the credential is marked used; a decision it returns is
+        the answer instead. ``single_use`` marks a ``consume=False`` call's
+        credential used once ``then`` passed, and holds it to the single-use
+        lifetime cap. Either way one decision is logged: the final one.
+        """
         from vouch import telemetry
 
         if not telemetry.enabled():
-            return self._check(credential, call)
+            return self._check(credential, call, single_use=single_use, then=then)
         with telemetry.operation("vouch.guard", "guard", **_span_start(call)) as op:
-            decision = self._check(credential, call)
+            decision = self._check(credential, call, single_use=single_use, then=then)
             _span_decision(op, decision)
             return decision
 
-    def _check(self, credential: Any, call: Call) -> Decision:
+    def _check(
+        self,
+        credential: Any,
+        call: Call,
+        *,
+        single_use: bool = False,
+        then: Optional[Callable[[Decision], Optional[Decision]]] = None,
+    ) -> Decision:
         try:
-            decision = self._decide(credential, call)
+            decision = self._decide(credential, call, single_use=single_use, then=then)
         except Exception as exc:  # noqa: BLE001 - a guard failure is a refusal
             decision = _deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, note=type(exc).__name__)
         self._log(decision, call)
@@ -447,9 +472,18 @@ class Guard:
 
         return timefmt.resolve_now(self._clock() if self._clock is not None else None)
 
-    def _decide(self, raw: Any, call: Call) -> Decision:
+    def _decide(
+        self,
+        raw: Any,
+        call: Call,
+        *,
+        single_use: bool = False,
+        then: Optional[Callable[[Decision], Optional[Decision]]] = None,
+    ) -> Decision:
         p = self._policy
         target = call.target if call.target is not None else p.target
+        # A credential that is spent on use is held to the single-use cap.
+        spend = call.consume or single_use
 
         # 1. Read the credential.
         credential, problem = _parse_credential(raw, p.credential.max_bytes)
@@ -478,7 +512,7 @@ class Guard:
         # 4. Lifetime and chain, on the claimed values.
         if refusal is None:
             refusal = self._lifetime_refusal(
-                credential.get("validFrom"), credential.get("validUntil"), call, strict=False
+                credential.get("validFrom"), credential.get("validUntil"), spend, strict=False
             )
         if refusal is None:
             refusal = self._chain_refusal(claimed, _has_chain(credential))
@@ -520,7 +554,7 @@ class Guard:
         refusal = _intent_mismatch(passport.intent, call, target)
         if refusal is None:
             refusal = self._lifetime_refusal(
-                passport.valid_from, passport.valid_until, call, strict=True
+                passport.valid_from, passport.valid_until, spend, strict=True
             )
         if refusal is None:
             refusal = self._chain_refusal(passport.iss, bool(passport.delegation_chain))
@@ -591,14 +625,20 @@ class Guard:
             if problem4 is not None:
                 return _deny(REASON_UNTRUSTED_ISSUER, problem4, passport=passport, issuer=printable)
 
+        allowed = Decision(True, passport=passport, rule_id=rules.rule_id, issuer=printable)
+        if then is not None:
+            refusal = then(allowed)
+            if refusal is not None:
+                return refusal
+
         # 9. Mark it used, last.
-        if call.consume:
+        if spend:
             refusal = self._mark(credential, moment)
             if refusal is not None:
                 return _with(refusal, issuer=printable, passport=passport)
 
         # 10. Allow.
-        return Decision(True, passport=passport, rule_id=rules.rule_id, issuer=printable)
+        return allowed
 
     # -- the parts -----------------------------------------------------------
 
@@ -621,13 +661,13 @@ class Guard:
         return None
 
     def _lifetime_refusal(
-        self, valid_from: Any, valid_until: Any, call: Call, *, strict: bool
+        self, valid_from: Any, valid_until: Any, spend: bool, *, strict: bool
     ) -> Optional[Decision]:
         seconds = _window_seconds(valid_from, valid_until)
         if seconds is None:
             return _deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED) if strict else None
         cred = self._policy.credential
-        limit = cred.max_lifetime if call.consume else cred.max_presentation_lifetime
+        limit = cred.max_lifetime if spend else cred.max_presentation_lifetime
         if seconds > limit:
             return _deny(REASON_DID_NOT_VERIFY, DETAIL_LIFETIME)
         return None
@@ -659,8 +699,15 @@ class Guard:
         slh_keys = {did: key.slhdsa128 for did, key in pinned.items() if key.slhdsa128}
         documents = self._documents
         fetch = self._did_fetch
+        fetch_hosts = p.network.fetch_hosts
 
         def loader(did: str, timeout: float) -> Any:
+            # Every DID document fetch, a pinned DID's included, stays inside
+            # network.fetchHosts when the policy names any.
+            if fetch_hosts:
+                host = _did_web_host(did)
+                if host is None or not _host_listed(host, fetch_hosts):
+                    raise ValueError("the DID document host is not in network.fetchHosts")
             if fetch is not None:
                 from vouch.did.web import DIDDocument
 
@@ -731,6 +778,9 @@ class Guard:
                 from urllib.parse import urlsplit
 
                 parts = urlsplit(url)
+                # Only an https URL with no user name or password is fetched.
+                if parts.scheme.lower() != "https" or "@" in parts.netloc:
+                    raise ValueError("a status list URL is https with no user name or password")
                 host = (parts.hostname or "").lower()
                 if parts.port is not None:
                     host = f"{host}:{parts.port}"

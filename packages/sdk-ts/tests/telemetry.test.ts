@@ -233,9 +233,12 @@ describe('caller-chosen text on spans', () => {
     const agent = await Agent.create(undefined, { persist: false });
     const forged = 'read\nforged log line ' + 'A'.repeat(200);
     await agent.signer.sign({ intent: { action: forged, target: TARGET, resource: 'r' } as never });
-    await agent.signer.sign({
-      intent: { action: 'read', target: TARGET, resource: 'r', delegatee: 'did:x:\nforged' } as never,
-    });
+    // A delegatee that is not a plain DID is refused before anything is signed.
+    await expect(
+      agent.signer.sign({
+        intent: { action: 'read', target: TARGET, resource: 'r', delegatee: 'did:x:\nforged' } as never,
+      })
+    ).rejects.toThrow(/delegatee/);
     expect(everything()).not.toContain('forged');
     for (const s of exporter.getFinishedSpans()) {
       for (const v of Object.values(s.attributes)) {

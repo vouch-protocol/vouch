@@ -4,6 +4,7 @@
  */
 
 import * as crypto from 'crypto';
+import * as dns from 'dns';
 
 import {
   Agent,
@@ -18,6 +19,15 @@ import {
   splitSecret,
   verifyDelegatedChain,
 } from '../src';
+
+// The roots here are did:web names nobody publishes: their documents are
+// looked for (a pinned key does not stop that) and are not found, at once.
+beforeEach(() => {
+  vi.spyOn(dns.promises, 'lookup').mockRejectedValue(Object.assign(new Error('offline'), { code: 'ENOTFOUND' }));
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 async function rootAndDevice() {
   const root = await Agent.create('root.example', { persist: false });

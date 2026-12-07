@@ -2718,7 +2718,7 @@ pub fn verify_credential_json(request: &Value) -> Result<Value> {
 /// against the credential's `now`.
 ///
 /// Returns `{"proofValid", "timeValid", "chainValid", "valid",
-/// "chainReason", "issuerVersionId", "issuerLogError", "grantVersionIds",
+/// "chainReason", "chainLimit", "issuerVersionId", "issuerLogError", "grantVersionIds",
 /// "grantLogErrors"}`: `issuerVersionId` is the issuer log's latest
 /// versionId (remember it as the version seen) and `issuerLogError` is null,
 /// or `{"code", "text", "entry"}` when the log was refused (the proof is then
@@ -2775,6 +2775,11 @@ pub fn verify_credential_json_with_clock(request: &Value, clock: LogClock) -> Re
         "chainValid": r.chain_valid,
         "valid": r.is_valid(),
         "chainReason": outcome.chain_reason,
+        "chainLimit": crate::delegation::budget_limit(
+            credential,
+            outcome.chain_reason.as_deref(),
+            &chain,
+        ),
         "issuerVersionId": outcome.log.as_ref().ok(),
         "issuerLogError": outcome.log.as_ref().err().map(DidWebvhError::to_json),
         "grantVersionIds": grant_versions,

@@ -75,23 +75,78 @@ pub const REASON_REPLICA_CHAIN_TOO_LONG: &str = "replica_chain_too_long";
 /// a DID already in the chain).
 pub const REASON_DELEGATION_CYCLE: &str = "delegation_cycle";
 
+/// The form a principal is compared in. A DID URL names its DID (anything
+/// from the first `#` or `?` on is dropped), and the host of a did:web or
+/// did:webvh DID is compared without regard to case, as DNS compares it.
+pub fn principal_id(did: &str) -> String {
+    let did = did.split(['#', '?']).next().unwrap_or_default();
+    let lower_segment = |prefix: &str, skip: usize| -> Option<String> {
+        let rest = did.strip_prefix(prefix)?;
+        let mut parts: Vec<String> = rest.split(':').map(String::from).collect();
+        if let Some(host) = parts.get_mut(skip) {
+            *host = host.to_ascii_lowercase();
+        }
+        Some(format!("{prefix}{}", parts.join(":")))
+    };
+    lower_segment("did:web:", 0)
+        .or_else(|| lower_segment("did:webvh:", 1))
+        .unwrap_or_else(|| did.to_string())
+}
+
+/// True when `a` and `b` name the same principal ([`principal_id`]).
+pub fn same_principal(a: &str, b: &str) -> bool {
+    a == b || principal_id(a) == principal_id(b)
+}
+
 /// The index of the first DID in `principals` that an earlier one already
-/// named, or None.
+/// named ([`same_principal`]), or None.
 fn first_repeat<'a>(principals: impl Iterator<Item = &'a str>) -> Option<usize> {
-    let mut seen: Vec<&str> = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
     for (i, p) in principals.enumerate() {
-        if seen.contains(&p) {
+        let id = principal_id(p);
+        if seen.contains(&id) {
             return Some(i);
         }
-        seen.push(p);
+        seen.push(id);
     }
     None
+}
+
+/// The delegatee a credential's intent names, when it is text.
+pub fn delegatee_of(credential: &Value) -> Option<&str> {
+    crate::nesting::deep_guard!(None; credential);
+    credential
+        .get("credentialSubject")
+        .and_then(|s| s.get("intent"))
+        .and_then(|i| i.get("delegatee"))
+        .and_then(Value::as_str)
+}
+
+/// True when a credential's intent names its own issuer as the delegatee: a
+/// grant to itself, which is a loop of one.
+pub fn grants_to_itself(credential: &Value) -> bool {
+    crate::nesting::deep_guard!(true; credential);
+    match (
+        crate::credentials::issuer_did(credential),
+        delegatee_of(credential),
+    ) {
+        (Some(issuer), Some(delegatee)) => same_principal(issuer, delegatee),
+        _ => false,
+    }
 }
 
 /// True when an embedded delegation chain revisits a principal: the root
 /// issuer and every link's subject must all be different DIDs. Links whose
 /// issuer or subject is not text are left to the shape checks.
 pub fn chain_revisits_principal(chain: &[Value]) -> bool {
+    crate::nesting::deep_guard!(true; chain);
+    chain_loops(chain, None)
+}
+
+/// [`chain_revisits_principal`], with the delegatee of the credential that
+/// carries the chain counted too: a credential that hands authority on to
+/// a principal already in its chain closes a loop.
+pub fn chain_loops(chain: &[Value], delegatee: Option<&str>) -> bool {
     crate::nesting::deep_guard!(true; chain);
     let Some(root) = chain
         .first()
@@ -101,14 +156,45 @@ pub fn chain_revisits_principal(chain: &[Value]) -> bool {
         return false;
     };
     first_repeat(
-        core::iter::once(root).chain(
-            chain
-                .iter()
-                .filter_map(|l| l.get("subject").and_then(Value::as_str)),
-        ),
+        core::iter::once(root)
+            .chain(
+                chain
+                    .iter()
+                    .filter_map(|l| l.get("subject").and_then(Value::as_str)),
+            )
+            .chain(delegatee),
     )
     .is_some()
 }
+
+/// True when two different principals ([`principal_id`]) hold the same
+/// Ed25519 key: one signer under two names, so a chain through both comes
+/// back to where it started. A principal whose key is not known is skipped.
+pub fn principals_share_key(principals: &[(String, Option<Vec<u8>>)]) -> bool {
+    let mut seen: Vec<(String, &[u8])> = Vec::new();
+    for (did, key) in principals {
+        let Some(key) = key.as_deref().filter(|k| !k.is_empty()) else {
+            continue;
+        };
+        let id = principal_id(did);
+        if seen.iter().any(|(d, k)| *k == key && *d != id) {
+            return true;
+        }
+        seen.push((id, key));
+    }
+    false
+}
+
+/// True when a grant chain (root first) names one principal twice: the root
+/// issuer, then each grant's delegatee in turn.
+pub fn grants_loop(grants: &[Value]) -> bool {
+    crate::nesting::deep_guard!(true; grants);
+    let Some(root) = grants.first().and_then(crate::credentials::issuer_did) else {
+        return false;
+    };
+    first_repeat(core::iter::once(root).chain(grants.iter().filter_map(delegatee_of))).is_some()
+}
+
 /// The intent field that marks a replica grant.
 pub const REPLICA_OF: &str = "replicaOf";
 
@@ -352,7 +438,12 @@ fn replica_failure(chain: &[Value]) -> Option<(usize, &'static str)> {
 /// - credential i >= 1 carries a non-empty `delegationChain` (an older nested
 ///   sub-grant, or a credential that embeds its chain) whose last link's
 ///   `parentCredential` is not an object JCS-equal to credential i-1:
-///   `delegation_parent_mismatch`.
+///   `delegation_parent_mismatch`;
+/// - then, once every credential is bound: a replica grant that is not
+///   followed only by the replica's own action is `replica_chain_too_long`;
+///   two credentials with one issuer, or a chain that ends on a grant whose
+///   delegatee is an issuer already in it (its own issuer included), is
+///   `delegation_cycle`.
 ///
 /// A credential with neither binding is read as before (its place in the chain
 /// is checked by the issuer and delegatee walk). A fleet verifier runs this
@@ -410,15 +501,32 @@ pub fn presented_chain_problem(credentials: &[Value]) -> Option<(usize, &'static
     }
     // Every credential in the chain has a different issuer: a chain that
     // comes back to a principal already in it is refused.
-    let mut seen: Vec<&str> = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
     for (i, cred) in credentials.iter().enumerate() {
+        if grants_to_itself(cred) {
+            return Some((i, REASON_DELEGATION_CYCLE));
+        }
         let Some(did) = crate::decision::issuer_did(cred) else {
             continue;
         };
-        if seen.contains(&did) {
+        let id = principal_id(did);
+        if seen.contains(&id) {
             return Some((i, REASON_DELEGATION_CYCLE));
         }
-        seen.push(did);
+        seen.push(id);
+    }
+    // A chain that ends on a grant hands authority on to its delegatee, who
+    // must be someone new too: a grant back to an issuer already in the
+    // chain (or to its own issuer) is a cycle.
+    if let Some(last) = credentials.last() {
+        let delegatee = subject_of(last)
+            .and_then(|s| s.get("intent"))
+            .filter(|i| is_grant_intent(i))
+            .and_then(|i| i.get("delegatee"))
+            .and_then(Value::as_str);
+        if delegatee.is_some_and(|d| seen.contains(&principal_id(d))) {
+            return Some((n - 1, REASON_DELEGATION_CYCLE));
+        }
     }
     None
 }
@@ -848,6 +956,13 @@ pub fn check_grant_chain(grants: &[Value], intent: &Value) -> Result<Vec<Value>,
             )));
         }
     }
+    // No principal appears twice: the root issuer and every delegatee,
+    // the last grant's included, are all different.
+    if grants_loop(grants) {
+        return Err(refused(format!(
+            "Delegation refused: the grant chain names one principal twice ({REASON_DELEGATION_CYCLE})"
+        )));
+    }
     let links = chain_links(grants, intent)?;
     if let Some((index, reason)) = binding_failure(&links) {
         return Err(refused(format!(
@@ -1232,6 +1347,31 @@ mod tests {
             chain_binding_problem(&[link(&g[0]), link(&bare), link(&bad_type)]),
             mismatch
         );
+    }
+
+    #[test]
+    fn a_presented_chain_that_grants_back_into_itself_is_a_cycle() {
+        let g1 = grant("did:web:root", "did:web:a", json!({}));
+        let back = grant(
+            "did:web:a",
+            "did:web:root",
+            json!({ "parentGrantDigest": grant_digest(&g1).unwrap() }),
+        );
+        assert_eq!(
+            presented_chain_problem(&[g1.clone(), back]),
+            Some((1, REASON_DELEGATION_CYCLE))
+        );
+        let to_self = grant("did:web:root", "did:web:root", json!({}));
+        assert_eq!(
+            presented_chain_problem(&[to_self]),
+            Some((0, REASON_DELEGATION_CYCLE))
+        );
+        let onward = grant(
+            "did:web:a",
+            "did:web:b",
+            json!({ "parentGrantDigest": grant_digest(&g1).unwrap() }),
+        );
+        assert_eq!(presented_chain_problem(&[g1, onward]), None);
     }
 
     #[test]

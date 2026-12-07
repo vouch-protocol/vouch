@@ -519,7 +519,7 @@
       "path": "verify",
       "summary": "Verify a Vouch Protocol credential",
       "description": "",
-      "usage": "vouch verify [-h] [--key KEY] [--trust DID_OR_DOMAIN] [--policy FILE] [--did-log FILE] [--json] token",
+      "usage": "vouch verify [-h] [--key KEY] [--trust DID_OR_DOMAIN] [--policy FILE] [--did-log FILE] [--as-grant] [--json] token",
       "group": false,
       "source": "python",
       "options": [
@@ -579,6 +579,18 @@
           "repeatable": true,
           "takesValue": true,
           "useWhen": "Use it when you check a did:webvh identity that is not hosted yet, or while offline: read the log from a file instead of fetching it. The log is still checked."
+        },
+        {
+          "name": "--as-grant",
+          "flags": [
+            "--as-grant"
+          ],
+          "positional": false,
+          "help": "Check the credential as a delegation grant on its own, which may leave intent.target out (for example a root grant you publish)",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false,
+          "useWhen": "Use it when the file is a grant you want to check on its own, for example a root grant you publish. A grant may leave its target out; without the flag it is checked as a credential presented to act on."
         },
         {
           "name": "--json",

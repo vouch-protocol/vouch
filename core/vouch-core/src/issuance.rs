@@ -140,7 +140,9 @@ pub fn did_key_mismatch(did: &str, public_key: &[u8]) -> Option<String> {
 
 /// The reference's intent rule: an object; `action` and `resource` (and
 /// `target`, unless the intent is a grant that names a delegatee) present and
-/// neither null nor ""; and `resource` a string.
+/// neither null nor ""; `resource` a string; then the shapes of
+/// [`crate::credentials::intent_problem`] (action and target non-empty strings
+/// or non-empty lists of them, a delegatee that is a DID).
 pub fn validate_intent(intent: &Value) -> Result<()> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); intent);
     let Some(obj) = intent.as_object() else {
@@ -166,6 +168,13 @@ pub fn validate_intent(intent: &Value) -> Result<()> {
         return Err(refused(
             "intent.resource must be a non-empty string naming the resource",
         ));
+    }
+    // The shapes every verifier holds the intent to: action and target are
+    // non-empty strings or lists of them, and a delegatee is a DID.
+    if let Some(problem) =
+        crate::credentials::intent_problem(intent, crate::credentials::SubjectRole::Grant)
+    {
+        return Err(refused(problem));
     }
     Ok(())
 }
@@ -246,6 +255,26 @@ pub fn links_from_parent(parent: &Value, intent: &Value, signer_did: &str) -> Re
             py_repr_str(dimension.as_str())
         )));
     }
+    // A grant never hands authority back to someone already in the chain:
+    // the root issuer and every holder so far (this signer included).
+    if let Some(next) = intent.get("delegatee").and_then(Value::as_str) {
+        let root = links[0].get("issuer").and_then(Value::as_str);
+        let holders = links
+            .iter()
+            .filter_map(|l| l.get("subject").and_then(Value::as_str));
+        if root
+            .into_iter()
+            .chain(holders)
+            .any(|p| grant_chain::same_principal(p, next))
+        {
+            return Err(refused(format!(
+                "Delegation refused: the grant hands authority back to {}, who is already in \
+                 the chain ({})",
+                py_repr_str(next),
+                grant_chain::REASON_DELEGATION_CYCLE
+            )));
+        }
+    }
     Ok(links)
 }
 
@@ -308,7 +337,24 @@ pub fn prepare_credential(req: &IssueRequest) -> Result<Value> {
     }
 
     validate_intent(&req.intent)?;
+    let delegatee = req.intent.get("delegatee").and_then(Value::as_str);
+    if delegatee.is_some_and(|d| grant_chain::same_principal(d, &req.issuer_did)) {
+        return Err(refused(format!(
+            "Delegation refused: a grant cannot name its own issuer as the delegatee ({})",
+            grant_chain::REASON_DELEGATION_CYCLE
+        )));
+    }
     let chain = chain.filter(truthy_chain);
+    // A chain the caller hands over directly is held to the same rule: no
+    // principal twice, this credential's delegatee included.
+    if let Some(links) = chain.as_ref().and_then(Value::as_array) {
+        if grant_chain::chain_loops(links, delegatee) {
+            return Err(refused(format!(
+                "Delegation refused: the delegation chain names one principal twice ({})",
+                grant_chain::REASON_DELEGATION_CYCLE
+            )));
+        }
+    }
     if parent_digest.is_some() && chain.is_some() {
         return Err(refused(
             "a credential carries parentGrantDigest or a delegationChain, never both",
@@ -674,7 +720,7 @@ pub fn issue_json_text(mut request: String) -> Result<Value> {
         request.zeroize();
         return Err(e);
     }
-    let parsed = serde_json::from_str::<Value>(&request);
+    let parsed = crate::authority_state::parse_json_no_duplicates(&request);
     request.zeroize();
     let mut parsed = parsed.map_err(|e| refused(format!("the request is not JSON: {e}")))?;
     let out = issue_json(&parsed);

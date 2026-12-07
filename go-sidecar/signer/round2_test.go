@@ -106,8 +106,8 @@ func TestGrantProofRules(t *testing.T) {
 	}
 	if got := chainReason(swapped(func(c, _ map[string]any) {
 		c["credentialSubject"].(map[string]any)["intent"].(map[string]any)["delegatee"] = 7.0
-	}), root.DID()); got != "delegation_no_delegatee" {
-		t.Errorf("delegatee not a string: %q", got)
+	}), root.DID()); got != "malformed_delegation" {
+		t.Errorf("delegatee not a DID string: %q", got)
 	}
 }
 
@@ -230,8 +230,8 @@ func TestGrantPostQuantumMembers(t *testing.T) {
 		return nil, errors.New("unknown")
 	}
 	cfg := chainConfig{now: now, skew: 30, rootDIDs: []string{root.DID()}}
-	if got, _ := verifyDelegationChainCfg(cred, cfg); got != "" {
-		t.Fatalf("broken ML member, no ML key known (classical check): %q", got)
+	if got, _ := verifyDelegationChainCfg(cred, cfg); got != reasonSignatureInvalid {
+		t.Fatalf("broken ML member, no ML key known: %q", got)
 	}
 	cfg.mldsaResolver = known
 	if got, _ := verifyDelegationChainCfg(cred, cfg); got != reasonSignatureInvalid {

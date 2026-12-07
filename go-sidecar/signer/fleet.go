@@ -58,6 +58,9 @@ type FleetResult struct {
 	Leaf    *CredentialPassport
 	RootDID string
 	Reason  string
+	// Limit is the budget a ReasonBudgetExceeded refusal reached
+	// (LimitSize or LimitDepth); "" otherwise.
+	Limit string
 }
 
 // VerifyDelegatedChainOptions configures VerifyDelegatedChain.
@@ -112,6 +115,13 @@ type VerifyDelegatedChainOptions struct {
 
 	// WithoutReplay turns replay protection off for this call.
 	WithoutReplay bool
+
+	// MaxDepth, when set, is the most grants the chain may hold (every
+	// credential but the leaf). A longer chain is refused with
+	// ReasonBudgetExceeded and Limit LimitDepth before anything is verified.
+	// The encoded-size guard (MaxEncodedChainBytes, Limit LimitSize) always
+	// applies. A negative value refuses every chain.
+	MaxDepth *int
 }
 
 // VerifyDelegatedChain verifies a delegation chain from a trusted root down to
@@ -121,6 +131,10 @@ type VerifyDelegatedChainOptions struct {
 // and validity window are checked, each step must be authorized by the step
 // before it (the child's issuer is the parent's delegatee), no step may be
 // broader than the one before it, and the validity windows must nest.
+//
+// Before anything else, the chain must fit the verifier's budget: its
+// encoding at most MaxEncodedChainBytes, and with MaxDepth set, at most that
+// many grants (ReasonBudgetExceeded, with Limit naming the limit reached).
 //
 // Before any credential is verified, every credential must be a JSON object
 // ("credential {i} is not a JSON object") bound to the credential before it
@@ -150,6 +164,18 @@ func VerifyDelegatedChain(
 			return FleetResult{OK: false, Reason: fmt.Sprintf("credential %d: %s", index, ReasonMalformedDelegation)}
 		}
 		texts[index] = string(b)
+	}
+	// The budget comes first: nothing is checked, asked or fetched for a
+	// chain over it.
+	if opts.MaxDepth != nil && (*opts.MaxDepth < 0 || len(credentials)-1 > *opts.MaxDepth) {
+		return FleetResult{OK: false, Reason: ReasonBudgetExceeded, Limit: LimitDepth}
+	}
+	size := 2 + len(texts) - 1 // the brackets and the commas of the list
+	for _, text := range texts {
+		size += len(text)
+	}
+	if size > MaxEncodedChainBytes {
+		return FleetResult{OK: false, Reason: ReasonBudgetExceeded, Limit: LimitSize}
 	}
 	credentialsJSON, err := core.Marshal(texts)
 	if err != nil {
@@ -196,6 +222,9 @@ func VerifyDelegatedChain(
 		"revoked":          revoked,
 		"checkStatus":      !opts.WithoutStatusCheck,
 	}
+	if opts.MaxDepth != nil {
+		options["maxDepth"] = *opts.MaxDepth
+	}
 	if !opts.WithoutStatusCheck {
 		lists := map[string]any{}
 		if opts.StatusFetcher != nil {
@@ -230,6 +259,7 @@ func VerifyDelegatedChain(
 		Reason  *string        `json:"reason"`
 		Leaf    map[string]any `json:"leaf"`
 		RootDID *string        `json:"rootDid"`
+		Limit   string         `json:"limit"`
 	}
 	if err := json.Unmarshal(answer, &result); err != nil {
 		return FleetResult{OK: false, Reason: err.Error()}
@@ -243,7 +273,11 @@ func VerifyDelegatedChain(
 		if result.Reason != nil {
 			reason = *result.Reason
 		}
-		return FleetResult{OK: false, Leaf: leaf, Reason: reason}
+		limit := ""
+		if reason == ReasonBudgetExceeded {
+			limit = result.Limit
+		}
+		return FleetResult{OK: false, Leaf: leaf, Reason: reason, Limit: limit}
 	}
 
 	if !opts.WithoutReplay {

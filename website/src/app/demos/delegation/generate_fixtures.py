@@ -211,9 +211,10 @@ add(
 )
 
 # g) a grant that claims to be Alice's but is signed with Mallory's key. A
-# Signer refuses to sign as a did:key with another key, so Mallory signs the
-# grant as herself and then rewrites it to name Alice.
-forged_root = mallory.sign(
+# Signer refuses to sign as a did:key with another key, so Mallory builds the
+# grant in Alice's name and signs it with her own key.
+forged_root = vc.build_vouch_credential(
+    issuer_did=alice.did,
     intent={
         "action": ["read", "update", "delete"],
         "target": "calendar",
@@ -221,12 +222,14 @@ forged_root = mallory.sign(
         "delegatee": mallory.did,
         "policy": {"maxSpend": 1000},
     },
-    valid_from=T0,
     valid_seconds=3600,
+    valid_from=T0,
 )
-forged_root["issuer"] = alice.did
-forged_root["credentialSubject"]["id"] = alice.did
-forged_root["proof"]["verificationMethod"] = root_grant["proof"]["verificationMethod"]
+forged_root["proof"] = data_integrity.build_proof(
+    forged_root,
+    private_key=mallory._raw_priv,
+    verification_method=root_grant["proof"]["verificationMethod"],
+)
 forged_leaf = mallory.sign(
     intent={"action": "delete", "target": "calendar", "resource": CALENDAR},
     parent_credential=forged_root,
@@ -277,6 +280,41 @@ add(
     "DENIED",
     hand_built(sub_agent, read, moved),
     refusal=try_sign(sub_agent, read, [root_grant, other_sub]),
+)
+
+# i) the sub-agent hands the authority back to the assistant, which already
+# holds it higher up the chain. Every signature and scope checks out; the chain
+# visits the assistant twice, so it is refused as delegation_cycle.
+back = regrant({"delegatee": assistant.did})
+back_refusal = try_sign(sub_agent, back, grants)
+back_grant = vc.build_vouch_credential(
+    issuer_did=sub_agent.did,
+    intent=back,
+    valid_seconds=sub_agent.default_expiry,
+    valid_from=NOW,
+    parent_grant_digest=grant_digest(sub_grant),
+)
+back_grant["proof"] = data_integrity.build_proof(
+    back_grant,
+    private_key=sub_agent._raw_priv,
+    verification_method=sub_agent.verification_method_id(),
+)
+back_link = {
+    "issuer": sub_agent.did,
+    "subject": assistant.did,
+    "intent": dict(read),
+    "validFrom": back_grant["validFrom"],
+    "validUntil": back_grant["validUntil"],
+    "parentProofValue": back_grant["proof"]["proofValue"][:64],
+    "parentCredential": back_grant,
+}
+add(
+    "i",
+    "The sub-agent hands the grant back to the assistant",
+    assistant,
+    "DENIED",
+    hand_built(assistant, read, list(chain) + [back_link]),
+    refusal=None if back_refusal == "issued" else back_refusal,
 )
 
 fixtures = {

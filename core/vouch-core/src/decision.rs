@@ -183,6 +183,11 @@ pub struct DecisionInput {
     /// [`REASON_CHAIN_REQUIRED`]; a digest alone proves nothing, since it
     /// is not looked up here.
     pub grant_chain_checked_apart: bool,
+    /// The role the credential is checked in: the credential presented to
+    /// act on ([`crate::credentials::SubjectRole::Leaf`], the default), or a
+    /// grant checked on its own (a root grant a host publishes), which may
+    /// leave `intent.target` out. JSON: `"credentialRole": "grant"`.
+    pub credential_role: crate::credentials::SubjectRole,
 }
 
 impl DecisionInput {
@@ -213,6 +218,7 @@ impl DecisionInput {
             allowed_issuers: None,
             chain_required_outside_roots: false,
             grant_chain_checked_apart: false,
+            credential_role: crate::credentials::SubjectRole::Leaf,
         }
     }
 }
@@ -246,6 +252,10 @@ pub struct Decision {
     /// a host can check what the issuer's key also signs (a session voucher
     /// it must not have issued to itself, an equivocation proof).
     pub issuer_key: Option<Vec<u8>>,
+    /// The verifier budget limit the chain reached ("size" or "depth"),
+    /// only when `reason` is [`REASON_BUDGET`] (Specification 9.4: the
+    /// refusal names the specific limit).
+    pub limit: Option<&'static str>,
 }
 
 impl Decision {
@@ -256,8 +266,37 @@ impl Decision {
             passport: None,
             replay: None,
             issuer_key: None,
+            limit: None,
         }
     }
+
+    /// A refusal from the checks before any key; a budget refusal names the
+    /// limit the chain reached.
+    fn refuse_early(reason: String, input: &DecisionInput) -> Self {
+        let limit = if reason == REASON_BUDGET {
+            budget_limit(&input.credential, input.max_depth)
+        } else {
+            None
+        };
+        Self {
+            limit,
+            ..Self::refuse(reason)
+        }
+    }
+}
+
+/// The verifier budget limit a credential's delegation chain breaks ("depth"
+/// when the caller set `max_depth` and the chain has more links, "size" when
+/// its JCS form is over 1 MiB), or None.
+pub fn budget_limit(credential: &Value, max_depth: Option<usize>) -> Option<&'static str> {
+    crate::nesting::deep_guard!(None; credential);
+    let chain = credential
+        .get("credentialSubject")
+        .and_then(|s| s.get("delegationChain"))
+        .filter(|c| c.is_array())?;
+    crate::attenuation::chain_budget_exceeded(chain, max_depth)
+        .ok()
+        .flatten()
 }
 
 // ---------------------------------------------------------------------------
@@ -319,12 +358,31 @@ fn protocol_time(v: &Value) -> Option<i128> {
 }
 
 /// The first rule of a Vouch Credential's shape that `cred` breaks, in the
-/// reference's words, or None.
+/// reference's words, or None, for the credential presented to act on.
 pub fn structure_problem(
     credential: &Value,
     now: i128,
     skew: i128,
     expected_resource: Option<&str>,
+) -> Option<String> {
+    crate::nesting::deep_guard!(Some(crate::nesting::TOO_DEEP.into()); credential);
+    structure_problem_as(
+        credential,
+        now,
+        skew,
+        expected_resource,
+        crate::credentials::SubjectRole::Leaf,
+    )
+}
+
+/// [`structure_problem`] for a credential checked in `role` (a grant may
+/// leave `intent.target` out).
+pub fn structure_problem_as(
+    credential: &Value,
+    now: i128,
+    skew: i128,
+    expected_resource: Option<&str>,
+    role: crate::credentials::SubjectRole,
 ) -> Option<String> {
     crate::nesting::deep_guard!(Some(crate::nesting::TOO_DEEP.into()); credential);
     let Some(cred) = credential.as_object() else {
@@ -373,7 +431,7 @@ pub fn structure_problem(
         _ => return Some("intent.resource is missing or is not a non-empty string".into()),
     };
     if let Some(problem) =
-        crate::credentials::subject_fields_problem(&credential["credentialSubject"])
+        crate::credentials::subject_fields_problem_as(&credential["credentialSubject"], role)
     {
         return Some(problem.into());
     }
@@ -619,6 +677,8 @@ impl KeySource<'_> {
     /// caller's key for the DID (the only one used for it; for a did:key it
     /// must be the key the DID encodes); then the did:key itself; then the
     /// did:web or did:webvh document's assertionMethod keys the proof names.
+    /// The document's post-quantum keys are read even when the Ed25519 key
+    /// was pinned or comes from the did:key.
     fn keys(
         &self,
         did: &str,
@@ -641,6 +701,10 @@ impl KeySource<'_> {
         } else {
             None
         };
+        // A pinned Ed25519 key (or the did:key's own) settles the Ed25519
+        // key, but never hides the post-quantum keys the DID's document
+        // publishes: those are read from the document whenever it is there.
+        let mut pinned = false;
         if let Some(entry) = self.keys.get(did) {
             found.ed25519 = match entry {
                 KeyEntry::Ed25519(k) => match &own {
@@ -649,11 +713,10 @@ impl KeySource<'_> {
                 },
                 KeyEntry::Unusable => None,
             };
-            return found;
-        }
-        if let Some(k) = own {
+            pinned = true;
+        } else if let Some(k) = own {
             found.ed25519 = Some(k);
-            return found;
+            pinned = true;
         }
         if has_did_document(did) {
             let Some(doc) = self.documents.get(did) else {
@@ -663,7 +726,7 @@ impl KeySource<'_> {
                 return found;
             }
             found.publishes_mldsa44 = did_document::publishes_mldsa44_assertion_key(doc, did);
-            if let Some(vm) = ed_vm {
+            if let (Some(vm), false) = (ed_vm, pinned) {
                 found.ed25519 = did_document::assertion_key(doc, did, vm, did_document::ED25519)
                     .ok()
                     .and_then(|k| strict_ed25519(&k));
@@ -726,7 +789,7 @@ pub fn key_entry_from_json(v: &Value) -> KeyEntry {
         Value::String(s) if crate::nesting::check_text(s.as_bytes()).is_err() => {
             return KeyEntry::Unusable
         }
-        Value::String(s) => match serde_json::from_str::<Value>(s) {
+        Value::String(s) => match crate::authority_state::parse_json_no_duplicates(s) {
             Ok(Value::Object(o)) => o,
             _ => return KeyEntry::Unusable,
         },
@@ -1284,12 +1347,8 @@ fn chain_root(chain: &[Value]) -> Option<&str> {
 /// What the link fields alone say about a chain, before any key or document
 /// is looked up (the reference's `_chain_prefilter`).
 fn chain_prefilter(cred: &Value, chain: &[Value], root_dids: &[String]) -> Option<&'static str> {
-    for link in chain {
-        let ok = link.get("issuer").is_some_and(Value::is_string)
-            && link.get("subject").is_some_and(Value::is_string);
-        if !ok {
-            return Some(grant_chain::REASON_MALFORMED);
-        }
+    if !chain.iter().all(crate::delegation::link_fields_ok) {
+        return Some(grant_chain::REASON_MALFORMED);
     }
     for i in 1..chain.len() {
         if chain[i - 1]["subject"] != chain[i]["issuer"] {
@@ -1299,7 +1358,7 @@ fn chain_prefilter(cred: &Value, chain: &[Value], root_dids: &[String]) -> Optio
     if chain[chain.len() - 1]["subject"].as_str() != issuer_did(cred) {
         return Some("delegation_subject_issuer_mismatch");
     }
-    if grant_chain::chain_revisits_principal(chain) {
+    if grant_chain::chain_loops(chain, grant_chain::delegatee_of(cred)) {
         return Some(grant_chain::REASON_DELEGATION_CYCLE);
     }
     let root = chain[0]["issuer"].as_str().unwrap_or_default();
@@ -1352,8 +1411,19 @@ fn precheck(input: &DecisionInput) -> Result<core::result::Result<Precheck<'_>, 
         .as_ref()
         .map(|r| r.dids.clone())
         .unwrap_or_default();
-    if let Some(problem) = structure_problem(cred, now, skew, input.expected_resource.as_deref()) {
+    if let Some(problem) = structure_problem_as(
+        cred,
+        now,
+        skew,
+        input.expected_resource.as_deref(),
+        input.credential_role,
+    ) {
         return Ok(Err(problem));
+    }
+    // A credential that names its own issuer as the delegatee is a loop of
+    // one, in any role.
+    if grant_chain::grants_to_itself(cred) {
+        return Ok(Err(grant_chain::REASON_DELEGATION_CYCLE.into()));
     }
     let issuer = issuer_did(cred).unwrap_or_default().to_string();
     if let Some(allowed) = &input.allowed_issuers {
@@ -1424,7 +1494,7 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
     let input = &at_microseconds(input)?;
     let (proofs, chain, root_dids) = match precheck(input)? {
         Ok(pre) => pre,
-        Err(reason) => return Ok(Decision::refuse(reason)),
+        Err(reason) => return Ok(Decision::refuse_early(reason, input)),
     };
     let cred = &input.credential;
     let issuer = issuer_did(cred).unwrap_or_default().to_string();
@@ -1440,6 +1510,9 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
     // before the credential issuer's own key is looked up (as the reference
     // verifier does).
     let mut grants: Vec<&Value> = Vec::new();
+    // Each principal of the chain with the Ed25519 key its signature was
+    // checked with: two different principals with one key are one signer.
+    let mut principal_keys: Vec<(String, Option<Vec<u8>>)> = Vec::new();
     if let Some(chain) = chain {
         let grant_keys: BTreeMap<String, Vec<u8>> = source
             .keys
@@ -1485,6 +1558,13 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
             return Ok(Decision::refuse(reason));
         }
         grants = chain.iter().map(|l| &l["parentCredential"]).collect();
+        for grant in &grants {
+            let did = issuer_did(grant).unwrap_or_default();
+            principal_keys.push((
+                did.to_string(),
+                crate::delegation::grant_ed25519_key(did, grant, &grant_keys, &opts),
+            ));
+        }
     }
 
     // The issuer's keys.
@@ -1507,21 +1587,28 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
                 ));
             }
             // A post-quantum key the caller's lookup answered for the issuer
-            // still counts: handing over the Ed25519 key does not turn the
+            // still counts, and so does one the issuer's DID document
+            // publishes: handing over the Ed25519 key does not turn the
             // post-quantum requirement off.
+            if has_did_document(&issuer) {
+                if let Some(doc) = input.documents.get(&issuer) {
+                    if doc.get("id").and_then(Value::as_str) != Some(issuer.as_str()) {
+                        return Ok(Decision::refuse(REASON_NO_KEY));
+                    }
+                }
+            }
+            let (ml_vm, slh_vm) = if proofs.kind != "single" {
+                (proofs.ml_vm(), proofs.slh_vm())
+            } else {
+                (None, None)
+            };
+            let published = source.keys(&issuer, None, ml_vm.as_deref(), slh_vm.as_deref());
             SignerKeys {
                 ed25519: Some(pinned),
-                mldsa44: input
-                    .mldsa44_keys
-                    .get(&issuer)
-                    .filter(|k| !k.is_empty())
-                    .cloned(),
-                slhdsa128: input
-                    .slhdsa128_keys
-                    .get(&issuer)
-                    .filter(|k| !k.is_empty())
-                    .cloned(),
-                ..Default::default()
+                mldsa44: published.mldsa44,
+                slhdsa128: published.slhdsa128,
+                publishes_mldsa44: published.publishes_mldsa44,
+                publishes_slhdsa128: published.publishes_slhdsa128,
             }
         }
         None => {
@@ -1586,6 +1673,17 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
             )))
         }
     }
+    principal_keys.push((issuer.clone(), keys.ed25519.clone()));
+    if let Some(delegatee) = grant_chain::delegatee_of(cred) {
+        let key = match source.keys.get(delegatee) {
+            Some(KeyEntry::Ed25519(k)) => strict_ed25519(k),
+            _ => did_key_key(delegatee),
+        };
+        principal_keys.push((delegatee.to_string(), key));
+    }
+    if grant_chain::principals_share_key(&principal_keys) {
+        return Ok(Decision::refuse(grant_chain::REASON_DELEGATION_CYCLE));
+    }
 
     // The credential's own status, then every grant's, each against a list
     // signed by that credential's issuer.
@@ -1630,6 +1728,7 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
             input.max_replay_window_seconds,
         )?),
         issuer_key: keys.ed25519.clone(),
+        limit: None,
     })
 }
 
@@ -1734,17 +1833,17 @@ pub fn fetch_plan(input: &DecisionInput, phase: FetchPhase) -> Result<FetchPlan>
                     return Ok(plan);
                 }
             };
-            let known = effective_keys(input);
             let mut seen = alloc::collections::BTreeSet::new();
+            // A pinned Ed25519 key settles only the Ed25519 key: the DID
+            // document (or log) of a pinned did:web or did:webvh DID is
+            // fetched too, for the post-quantum keys it publishes.
             let mut wanted: Vec<&str> = Vec::new();
-            if input.public_key.is_none() {
-                wanted.extend(issuer_did(&input.credential));
-            }
+            wanted.extend(issuer_did(&input.credential));
             for link in chain.into_iter().flatten() {
                 wanted.extend(link.get("issuer").and_then(Value::as_str));
             }
             for did in wanted {
-                if has_did_document(did) && !known.contains_key(did) {
+                if has_did_document(did) {
                     push_unique(
                         &mut plan.dids,
                         &mut seen,
@@ -1797,7 +1896,7 @@ pub fn fetch_plan(input: &DecisionInput, phase: FetchPhase) -> Result<FetchPlan>
 // JSON in, JSON out (for the bindings)
 // ---------------------------------------------------------------------------
 
-const REQUEST_MEMBERS: [&str; 27] = [
+const REQUEST_MEMBERS: [&str; 28] = [
     "credential",
     "now",
     "clockSkewSeconds",
@@ -1825,7 +1924,18 @@ const REQUEST_MEMBERS: [&str; 27] = [
     "requireTrustedIssuer",
     "chainRequiredOutsideRoots",
     "grantChainCheckedApart",
+    "credentialRole",
 ];
+
+/// `credentialRole`: "leaf" (the default) or "grant".
+fn role_member(obj: &Map<String, Value>) -> Result<crate::credentials::SubjectRole> {
+    match obj.get("credentialRole") {
+        None => Ok(crate::credentials::SubjectRole::Leaf),
+        Some(Value::String(r)) if r == "leaf" => Ok(crate::credentials::SubjectRole::Leaf),
+        Some(Value::String(r)) if r == "grant" => Ok(crate::credentials::SubjectRole::Grant),
+        Some(_) => Err(bad("credentialRole must be \"leaf\" or \"grant\"")),
+    }
+}
 
 fn bad(msg: impl Into<String>) -> CoreError {
     CoreError::Json(msg.into())
@@ -1941,16 +2051,15 @@ pub fn trusted_roots_from_json(v: &Value) -> Result<Option<TrustedRoots>> {
 }
 
 /// The caller's trusted keys as the reference's `Verifier(trusted_roots=...)`
-/// reads them: each DID (or bare domain) normalized, each key a JWK in JSON
-/// text. An entry whose DID does not normalize, or whose key is not JWK text
-/// (a JSON object with a `kty`), is dropped, so the DID falls back to the
-/// other sources. A JWK that is not a usable Ed25519 key stays, as no key.
+/// reads them: each DID (or bare domain) normalized, each key a Multikey or a
+/// JWK. An entry whose name is neither a DID nor a domain refuses the request,
+/// so a typo in a configured map never turns into a silent fallback. A key
+/// that is not a usable Ed25519 key stays, as no key, and refuses that DID.
 fn trusted_key_map(obj: &Map<String, Value>) -> Result<BTreeMap<String, KeyEntry>> {
     let mut out = BTreeMap::new();
     for (did, v) in object_member(obj, "trustedKeys")?.into_iter().flatten() {
-        let Ok(did) = crate::did_web::normalize_root(did) else {
-            continue;
-        };
+        let did = crate::did_web::normalize_root(did)
+            .map_err(|_| bad("trustedKeys names an entry that is neither a DID nor a domain"))?;
         // Every value is the DID's only key: a Multikey, a JWK (object or
         // text), or anything else as an unusable key, which refuses the DID
         // instead of falling back to the key a did:key carries.
@@ -2002,11 +2111,14 @@ fn key_map(obj: &Map<String, Value>, name: &str) -> Result<BTreeMap<String, KeyE
 ///   `trustedKeys` DIDs are also the chain's trusted roots),
 ///   `chainRequiredOutsideRoots` (default true: with `trustedRoots` named,
 ///   a credential without a delegation chain is refused unless a root
-///   issued it; false for a host that applies its own chain rule).
+///   issued it; false for a host that applies its own chain rule),
+///   `credentialRole` ("leaf", the default, or "grant": a grant checked on
+///   its own, which may leave `intent.target` out).
 ///
 /// Returns `{"valid", "reason", "passport", "replay": {"key", "expiresAt",
-/// "singleUse"}, "didLogVersions", "didLogErrors"}`. Errors on a malformed
-/// request and as [`decide`] does.
+/// "singleUse"}, "didLogVersions", "didLogErrors"}`, plus `"limit"` ("size"
+/// or "depth") when the reason is `verifier_budget_exceeded`. Errors on a
+/// malformed request and as [`decide`] does.
 pub fn decide_json_with_clock(request: &Value, clock: crate::did_webvh::LogClock) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let obj = request
@@ -2018,7 +2130,7 @@ pub fn decide_json_with_clock(request: &Value, clock: crate::did_webvh::LogClock
         Some(set) => crate::did_webvh::grant_log_json(&set.outcomes()),
         None => (json!({}), json!({})),
     };
-    Ok(json!({
+    let mut out = json!({
         "valid": decision.valid,
         "reason": decision.reason,
         "passport": decision.passport,
@@ -2034,7 +2146,13 @@ pub fn decide_json_with_clock(request: &Value, clock: crate::did_webvh::LogClock
             .transpose()?,
         "didLogVersions": versions,
         "didLogErrors": errors,
-    }))
+    });
+    // A budget refusal names the limit reached, as the attenuation verdict
+    // does ({"code": "verifier_budget_exceeded", "limit": ..}).
+    if let Some(limit) = decision.limit {
+        out["limit"] = json!(limit);
+    }
+    Ok(out)
 }
 
 /// Read a decision request (see [`decide_json_with_clock`]); `extra` names
@@ -2209,6 +2327,7 @@ fn read_request(
     input.chain_required_outside_roots =
         input.trusted_roots.is_some() && bool_member(obj, "chainRequiredOutsideRoots", true)?;
     input.grant_chain_checked_apart = bool_member(obj, "grantChainCheckedApart", false)?;
+    input.credential_role = role_member(obj)?;
 
     if let Some(set) = &logs {
         for did in obj
@@ -2237,7 +2356,8 @@ pub fn decide_json(request: &Value) -> Result<Value> {
 /// [`fetch_plan`] as JSON: the request is a decision request (see
 /// [`decide_json_with_clock`]) plus `"phase"`: `"documents"` (the default)
 /// or `"statusLists"`. Returns `{"refusal", "dids", "statusLists",
-/// "truncated"}`.
+/// "truncated"}`, plus `"limit"` when the refusal is
+/// `verifier_budget_exceeded`.
 pub fn fetch_plan_json_with_clock(
     request: &Value,
     clock: crate::did_webvh::LogClock,
@@ -2253,12 +2373,18 @@ pub fn fetch_plan_json_with_clock(
     };
     let (input, _logs) = read_request(obj, clock, &["phase"])?;
     let plan = fetch_plan(&input, phase)?;
-    Ok(json!({
+    let mut out = json!({
         "refusal": plan.refusal,
         "dids": plan.dids,
         "statusLists": plan.status_lists,
         "truncated": plan.truncated,
-    }))
+    });
+    if plan.refusal.as_deref() == Some(REASON_BUDGET) {
+        if let Some(limit) = budget_limit(&input.credential, input.max_depth) {
+            out["limit"] = json!(limit);
+        }
+    }
+    Ok(out)
 }
 
 /// [`fetch_plan_json_with_clock`] with did:webvh logs checked against the
@@ -2300,7 +2426,8 @@ pub fn replay_identity_json(request: &Value) -> Result<Value> {
 
 /// A credential's shape, dates and proof fields, with no signature checked:
 /// `{"credential", "now", "clockSkewSeconds" (default 30),
-/// "expectedResource"}` to `{"problem"}` (null when nothing is wrong). This
+/// "expectedResource", "credentialRole" ("leaf" or "grant")}` to
+/// `{"problem"}` (null when nothing is wrong). This
 /// never says who made the credential; it is for rejecting junk early or
 /// showing a credential, never for trusting one.
 pub fn structure_only_json(request: &Value) -> Result<Value> {
@@ -2331,7 +2458,8 @@ pub fn structure_only_json(request: &Value) -> Result<Value> {
     if !credential.is_object() {
         return Ok(json!({"problem": "the credential is not a JSON object"}));
     }
-    if let Some(problem) = structure_problem(&credential, now, skew, expected) {
+    if let Some(problem) = structure_problem_as(&credential, now, skew, expected, role_member(obj)?)
+    {
         return Ok(json!({ "problem": problem }));
     }
     let issuer = issuer_did(&credential).unwrap_or_default().to_string();
@@ -2348,7 +2476,8 @@ pub fn structure_only_json(request: &Value) -> Result<Value> {
 /// `linksOnly: true` runs only the checks that need no key, and
 /// `throughLink: n` checks only the links before index n (for a host that
 /// looks grant issuers' keys up one at a time). The answer is
-/// `{"reason"}`, null when the chain is valid or absent. With no trusted
+/// `{"reason"}`, null when the chain is valid or absent (plus `"limit"`,
+/// "size" or "depth", when the reason is `verifier_budget_exceeded`). With no trusted
 /// roots a chain is "untrusted_principal". The credential's own signature,
 /// window and status are not checked.
 pub fn delegation_chain_json_with_clock(
@@ -2417,7 +2546,11 @@ pub fn delegation_chain_json_with_clock(
         crate::delegation::verify_delegation_chain_with
     };
     let reason = check(cred, &input.now, input.clock_skew_seconds, &opts);
-    Ok(json!({ "reason": reason }))
+    let mut out = json!({ "reason": reason });
+    if let Some(limit) = crate::delegation::budget_limit(cred, reason.as_deref(), &opts) {
+        out["limit"] = json!(limit);
+    }
+    Ok(out)
 }
 
 /// A trusted root as a DID (`{"root"}` to `{"did"}`): a full DID as it is,

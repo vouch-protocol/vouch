@@ -26,7 +26,7 @@ import re
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Any, Callable, Dict, List, Optional, Union
+from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 from vouch import timefmt
 from vouch._lifetime import check_valid_seconds
@@ -623,6 +623,42 @@ def _coerce_mldsa44(key: Any) -> Optional[bytes]:
     return None
 
 
+def _coerce_slhdsa128(key: Any) -> Optional[bytes]:
+    """An SLH-DSA-SHA2-128s public key: 32 raw bytes or a Multikey string."""
+    if isinstance(key, (bytes, bytearray)) and len(key) == 32:
+        return bytes(key)
+    if isinstance(key, str):
+        from vouch.crypto import multikey
+
+        try:
+            alg, decoded = multikey.decode(key)
+        except (ValueError, TypeError):
+            return None
+        if alg == multikey.SLHDSA128 and len(decoded) == 32:
+            return decoded
+    return None
+
+
+def _document_key(doc: Any, issuer: str, verification_method: str) -> Any:
+    """The key a list proof names in the issuer's DID document: an
+    Ed25519PublicKey, or a Multikey string for an ML-DSA-44 or SLH-DSA key.
+    None when the method is not one of the issuer's assertionMethod keys."""
+    from vouch.crypto import multikey
+
+    ed = doc.get_ed25519_public_key(verification_method)
+    if ed is not None:
+        return ed
+    for algorithm, encode in (
+        ("ML-DSA-44", multikey.encode_mldsa44_public),
+        (multikey.SLHDSA128, multikey.encode_slhdsa128_public),
+    ):
+        try:
+            return encode(doc.assertion_key(issuer, verification_method, algorithm))
+        except ValueError:
+            continue
+    return None
+
+
 def default_key_resolver(issuer: str, verification_method: str) -> Any:
     """Resolve the key a status list proof names, for a did:key, did:web or
     did:webvh issuer.
@@ -635,8 +671,9 @@ def default_key_resolver(issuer: str, verification_method: str) -> Any:
     document's assertionMethod keys.
 
     Returns:
-        The key (an Ed25519PublicKey for a did:key), or None when it cannot be
-        resolved.
+        The key (an Ed25519PublicKey; an ML-DSA-44 or SLH-DSA key from a DID
+        document comes back as its Multikey string), or None when it cannot
+        be resolved.
     """
     if issuer.startswith("did:key:"):
         from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
@@ -647,26 +684,51 @@ def default_key_resolver(issuer: str, verification_method: str) -> Any:
             return Ed25519PublicKey.from_public_bytes(ed25519_public_from_did_key(issuer))
         except (ValueError, TypeError):
             return None
-    if issuer.startswith("did:web:") or issuer.startswith("did:webvh:"):
-        from vouch.did import web as did_web, webvh as did_webvh
+    doc = _issuer_document(issuer)
+    if doc is None:
+        return None
+    try:
+        return _document_key(doc, issuer, verification_method)
+    except Exception:  # noqa: BLE001 - an unusable document means "no key"
+        return None
 
-        try:
-            if issuer.startswith("did:webvh:"):
-                # The latest state of the issuer's verified log.
-                doc = did_webvh._resolve_for_verifier(
-                    issuer, timeout=10.0, record=did_webvh.DEFAULT_RECORD
-                ).document
-            else:
-                doc = did_web.resolve_did_web_sync(issuer)
-        except Exception:  # noqa: BLE001 - unresolvable means "no key"
-            return None
-        if getattr(doc, "id", None) != issuer:
-            return None
-        try:
-            return doc.get_ed25519_public_key(verification_method)
-        except Exception:  # noqa: BLE001 - an unusable document means "no key"
-            return None
-    return None
+
+def _issuer_document(issuer: str) -> Any:
+    """The DID document of a did:web or did:webvh issuer (a did:webvh issuer's
+    from the latest state of its verified log), or None when it has none or
+    it cannot be read."""
+    if not (issuer.startswith("did:web:") or issuer.startswith("did:webvh:")):
+        return None
+    from vouch.did import web as did_web, webvh as did_webvh
+
+    try:
+        if issuer.startswith("did:webvh:"):
+            # The latest state of the issuer's verified log.
+            doc = did_webvh._resolve_for_verifier(
+                issuer, timeout=10.0, record=did_webvh.DEFAULT_RECORD
+            ).document
+        else:
+            doc = did_web.resolve_did_web_sync(issuer)
+    except Exception:  # noqa: BLE001 - unresolvable means "no document"
+        return None
+    return doc if getattr(doc, "id", None) == issuer else None
+
+
+def _published_requirements(
+    issuer: str, require_post_quantum: bool, require_suites: List[str]
+) -> Tuple[bool, List[str]]:
+    """The proofs a list must carry, with the post-quantum keys the issuer's
+    DID document publishes added: a published ML-DSA-44 key requires the
+    ML-DSA-44 proof, a published SLH-DSA key the SLH-DSA proof."""
+    from vouch.crypto import data_integrity_hybrid as hybrid
+
+    doc = _issuer_document(issuer)
+    if doc is None:
+        return require_post_quantum, require_suites
+    suites = list(require_suites)
+    if doc.publishes_slhdsa128_assertion_key(issuer) and hybrid.CRYPTOSUITE_SLHDSA128 not in suites:
+        suites.append(hybrid.CRYPTOSUITE_SLHDSA128)
+    return require_post_quantum or doc.publishes_mldsa44_assertion_key(issuer), suites
 
 
 def _resolve(key_resolver: KeyResolver, issuer: str, vm: str) -> Any:
@@ -682,41 +744,70 @@ def _check_list(
     key_resolver: KeyResolver,
     now: datetime,
     clock_skew_seconds: Union[int, float],
+    require_post_quantum: bool = False,
+    require_suites: Optional[List[str]] = None,
 ) -> None:
     """The core's checks of one fetched list (issuer, window, every proof,
     type, subject, purpose, size and encodedList), with the keys the resolver
     gives for the proofs' verification methods. Raises _Unavailable."""
     from vouch import _corecall
 
-    ed, ml, missing = _list_keys(lst, issuer, key_resolver)
+    keys = _list_keys(lst, issuer, key_resolver)
     request = {
         "op": "validate",
         "list": lst,
         "issuer": issuer,
         "now": _time_text(now),
         "clockSkewSeconds": clock_skew_seconds,
-        "ed25519Key": None if ed is None else base64.b64encode(ed).decode("ascii"),
-        "mldsa44Key": None if ml is None else base64.b64encode(ml).decode("ascii"),
+        **keys.request(),
     }
+    if require_post_quantum:
+        request["requirePostQuantum"] = True
+    if require_suites:
+        request["requireSuites"] = list(require_suites)
+    if keys.missing:
+        # Every proof on a list must verify with a key the issuer lists for
+        # its assertions: a proof whose key cannot be found is refused.
+        raise _Unavailable("no key to check the status list signature with")
     try:
         res = _corecall.call("status_list_rules", request)
     except (_corecall.CoreError, TypeError, ValueError, RecursionError) as exc:
         raise _Unavailable(_corecall.message(exc)) from None
     if res["ok"]:
         return
-    reason = res["reason"]
-    if missing and reason == "status list signature does not verify":
-        reason = "no key to check the status list signature with"
-    raise _Unavailable(reason)
+    raise _Unavailable(res["reason"])
 
 
-def _list_keys(
-    lst: Any, issuer: Optional[str], key_resolver: KeyResolver
-) -> "tuple[Optional[bytes], Optional[bytes], bool]":
-    """The issuer's keys for a list's proofs, from the resolver: (Ed25519,
-    ML-DSA-44, whether a key the list names could not be found). Raises
-    _Unavailable for a list that is not a JSON object."""
+@dataclass
+class _ListKeys:
+    """The issuer's keys for a list's proofs, one per suite, and whether a key
+    a proof names could not be found."""
+
+    ed25519: Optional[bytes] = None
+    mldsa44: Optional[bytes] = None
+    slhdsa128: Optional[bytes] = None
+    missing: bool = False
+
+    def request(self) -> Dict[str, Optional[str]]:
+        """The keys as the core's status list rules read them."""
+
+        def b64(raw: Optional[bytes]) -> Optional[str]:
+            return None if raw is None else base64.b64encode(raw).decode("ascii")
+
+        return {
+            "ed25519Key": b64(self.ed25519),
+            "mldsa44Key": b64(self.mldsa44),
+            "slhdsa128Key": b64(self.slhdsa128),
+        }
+
+
+def _list_keys(lst: Any, issuer: Optional[str], key_resolver: KeyResolver) -> _ListKeys:
+    """The issuer's keys for a list's proofs, from the resolver, each proof's
+    key read as the kind its cryptosuite needs (Ed25519, ML-DSA-44 or
+    SLH-DSA). Raises _Unavailable for a list that is not a JSON object."""
     from vouch import _corecall
+    from vouch.crypto import data_integrity_hybrid as hybrid
+    from vouch.crypto.ed25519_check import raw_public_key
 
     if not isinstance(lst, dict):
         raise _Unavailable("status list is not a JSON object")
@@ -724,9 +815,7 @@ def _list_keys(
         needed = _corecall.call("status_list_rules", {"op": "keysNeeded", "list": lst})
     except (_corecall.CoreError, TypeError, ValueError, RecursionError) as exc:
         raise _Unavailable("status list is not a JSON object") from exc
-    ed: Optional[bytes] = None
-    ml: Optional[bytes] = None
-    missing = False
+    found = _ListKeys()
     for proof in needed["proofs"]:
         vm = proof["verificationMethod"]
         if not data_integrity.proof_names_issuer(proof, issuer):
@@ -736,23 +825,26 @@ def _list_keys(
             key = key_resolver(issuer, vm)
         except Exception:  # noqa: BLE001 - a failed lookup is "no key"
             key = None
-        from vouch.crypto import data_integrity_hybrid as hybrid
-
-        if suite == hybrid.CRYPTOSUITE_MLDSA44:
+        if suite in (hybrid.CRYPTOSUITE_MLDSA44, hybrid.CRYPTOSUITE_MLDSA44_LEGACY):
             raw = _coerce_mldsa44(key)
             if raw is None:
-                missing = True
-            elif ml is None:
-                ml = raw
-        else:
+                found.missing = True
+            elif found.mldsa44 is None:
+                found.mldsa44 = raw
+        elif suite == hybrid.CRYPTOSUITE_SLHDSA128:
+            raw = _coerce_slhdsa128(key)
+            if raw is None:
+                found.missing = True
+            elif found.slhdsa128 is None:
+                found.slhdsa128 = raw
+        elif suite == hybrid.CRYPTOSUITE_EDDSA:
             pk = _coerce_ed25519(key)
             if pk is None:
-                missing = True
-            elif ed is None:
-                from vouch.crypto.ed25519_check import raw_public_key
-
-                ed = raw_public_key(pk)
-    return ed, ml, missing
+                found.missing = True
+            elif found.ed25519 is None:
+                found.ed25519 = raw_public_key(pk)
+        # Any other suite has no key here; the core refuses the list.
+    return found
 
 
 def _time_text(moment: datetime) -> str:
@@ -790,20 +882,17 @@ def verify_status_list_signature(
         return False
     issuer = _issuer_id(status_list_credential.get("issuer"))
     try:
-        ed, ml, missing = _list_keys(
-            status_list_credential, issuer, key_resolver or default_key_resolver
-        )
+        keys = _list_keys(status_list_credential, issuer, key_resolver or default_key_resolver)
     except _Unavailable:
         return False
-    if missing:
+    if keys.missing:
         return False  # a key the list's proofs name could not be found
     request = {
         "op": "signature",
         "list": status_list_credential,
         "now": _time_text(moment),
         "clockSkewSeconds": clock_skew_seconds,
-        "ed25519Key": None if ed is None else base64.b64encode(ed).decode("ascii"),
-        "mldsa44Key": None if ml is None else base64.b64encode(ml).decode("ascii"),
+        **keys.request(),
     }
     try:
         return _corecall.call("status_list_rules", request)["ok"] is True
@@ -836,6 +925,8 @@ def check_credential_status(
     *,
     clock_skew_seconds: Union[int, float] = 30,
     deadline: Optional[float] = None,
+    require_post_quantum: bool = False,
+    require_suites: Optional[List[str]] = None,
 ) -> StatusCheckResult:
     """Check every status entry a credential carries, failing closed.
 
@@ -873,6 +964,10 @@ def check_credential_status(
             be done (a verifier's fetch budget). Each fetch of the shared
             fetcher gets only the time left, and once it is spent no further
             list is fetched: the result is ``status_unavailable``.
+        require_post_quantum: Refuse a list without a verified ML-DSA-44
+            proof, as a verifier that requires post-quantum proofs does.
+        require_suites: Cryptosuites every list must carry a verified proof
+            of (for example ``["eddsa-jcs-2022", "slhdsa128-jcs-2024"]``).
 
     Returns:
         A :class:`StatusCheckResult`.
@@ -899,13 +994,23 @@ def check_credential_status(
         return StatusCheckResult(False, STATUS_UNAVAILABLE, "credential has no issuer")
 
     resolver = key_resolver or default_key_resolver
+    if require_suites is not None and (
+        isinstance(require_suites, str)
+        or not all(isinstance(suite, str) for suite in require_suites)
+    ):
+        raise TypeError("require_suites must be a list of cryptosuite names")
+    required = (require_post_quantum is True, list(require_suites or []))
+    if key_resolver is None:
+        # Keys come from the issuer's DID document, so the post-quantum keys
+        # it publishes are required on its lists.
+        required = _published_requirements(issuer, *required)
     if fetch is not None:
         get = fetch
     else:
 
         def _passes(lst: Dict[str, Any]) -> bool:
             try:
-                _check_list(lst, issuer, resolver, moment, clock_skew_seconds)
+                _check_list(lst, issuer, resolver, moment, clock_skew_seconds, *required)
             except _Unavailable:
                 return False
             return True
@@ -932,7 +1037,7 @@ def check_credential_status(
                     lists[url] = get(url)
                 except Exception as exc:  # noqa: BLE001 - any fetch failure fails closed
                     raise _Unavailable("status list could not be fetched") from exc
-                _check_list(lists[url], issuer, resolver, moment, clock_skew_seconds)
+                _check_list(lists[url], issuer, resolver, moment, clock_skew_seconds, *required)
             try:
                 is_set = verify_status(credential_status=entry, status_list_credential=lists[url])
             except StatusListError as exc:

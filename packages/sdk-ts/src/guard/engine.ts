@@ -43,7 +43,8 @@ import {
   type Policy,
 } from '../policy';
 import { type ReplayStore } from '../replay';
-import { safeFetchJson, type JsonFetcher } from '../safe-fetch';
+import { safeFetchBytes, safeFetchJson, type JsonFetcher } from '../safe-fetch';
+import { DID_WEBVH_ACCEPT, type DidLogFetcher } from '../did-webvh';
 import { type SpiffeBindings } from '../spiffe';
 import {
   ATTR_ACTION,
@@ -62,6 +63,9 @@ import { tryParseProtocolTimeNs } from '../timefmt';
 import { Verifier, defaultReplayStore, replayIdentity } from '../verifier';
 
 // -- the refusal vocabulary (shared with the Python engine) -------------------
+
+/** The most a did:webvh log may be, as the default log fetch allows (1 MiB). */
+const DID_WEBVH_MAX_LOG_BYTES = 1024 * 1024;
 
 export const REASON_NO_CREDENTIAL = 'no credential';
 export const REASON_UNTRUSTED_ISSUER = 'untrusted issuer';
@@ -673,7 +677,7 @@ export class Guard {
         requirePostQuantum: p.credential.requirePostQuantum,
         requireSuites: p.credential.requireSuites,
         allowDidResolution: p.network.didResolution,
-        fetchDidDocument: this.options.didFetch,
+        ...this.didFetchers(),
         checkStatus: p.checks.revocation,
         fetchStatusList: this.statusFetcher(tier),
         replayStore: false,
@@ -696,6 +700,34 @@ export class Guard {
     return [undefined, passport, result.issuerKey];
   }
 
+  /**
+   * The DID document and did:webvh log fetches for one check. With
+   * network.fetchHosts set, every one of them, a pinned DID's included,
+   * stays inside those hosts.
+   */
+  private didFetchers(): { fetchDidDocument?: JsonFetcher; fetchDidLog?: DidLogFetcher } {
+    const hosts = this.policy.network.fetchHosts;
+    const base = this.options.didFetch;
+    if (hosts.length === 0) return { fetchDidDocument: base };
+    const listed = (url: string) => {
+      const parsed = new URL(url);
+      const host = parsed.hostname.toLowerCase() + (parsed.port ? `:${parsed.port}` : '');
+      if (parsed.protocol !== 'https:' || parsed.username !== '' || parsed.password !== '' || !hostListed(host, hosts)) {
+        throw new Error('the DID document host is not in network.fetchHosts');
+      }
+    };
+    return {
+      fetchDidDocument: async (url: string) => {
+        listed(url);
+        return base ? base(url) : safeFetchJson(url, { strict: true });
+      },
+      fetchDidLog: async (url: string) => {
+        listed(url);
+        return safeFetchBytes(url, { maxBytes: DID_WEBVH_MAX_LOG_BYTES, accept: DID_WEBVH_ACCEPT });
+      },
+    };
+  }
+
   private statusFetcher(tier: string): JsonFetcher | undefined {
     const p = this.policy;
     const base = this.options.statusFetch;
@@ -705,6 +737,10 @@ export class Guard {
     return async (url: string) => {
       if (hosts.length > 0) {
         const parsed = new URL(url);
+        // Only an https URL with no user name or password is fetched.
+        if (parsed.protocol !== 'https:' || parsed.username !== '' || parsed.password !== '') {
+          throw new Error('a status list URL is https with no user name or password');
+        }
         const host = parsed.hostname.toLowerCase() + (parsed.port ? `:${parsed.port}` : '');
         if (!hostListed(host, hosts)) throw new Error('the status list host is not in network.fetchHosts');
       }

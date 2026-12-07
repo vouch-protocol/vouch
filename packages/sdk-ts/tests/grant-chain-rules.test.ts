@@ -736,7 +736,10 @@ describe('the grant chain helpers', () => {
       } else if (dimension === 'policy') {
         first = await raw(p.root, gi(p.a.did, { policy: ['not', 'an', 'object'] }));
       } else if (dimension === 'action') {
-        first = await raw(p.root, gi(p.a.did, { action: 7 }));
+        // The signer refuses this shape, so the action is changed after signing.
+        const signed = deep(await sign(p.root, gi(p.a.did))) as unknown as Obj;
+        (subjectOf(signed).intent as Obj).action = 7;
+        first = await resign(p.root, signed);
       } else if (dimension === 'resource') {
         const signed = deep(await sign(p.root, gi(p.a.did))) as unknown as Obj;
         (subjectOf(signed).intent as Obj).resource = 7;

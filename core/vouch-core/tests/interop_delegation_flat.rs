@@ -169,6 +169,7 @@ fn presented_chains_match_reference() {
                 require_resource: None,
                 check_status: true,
                 status_lists: None,
+                max_depth: None,
             },
         )
     };
@@ -224,6 +225,7 @@ fn presented_chains_match_reference() {
                 require_resource: None,
                 check_status: true,
                 status_lists: None,
+                max_depth: None,
             },
         );
         match expected {
@@ -264,6 +266,7 @@ fn presented_chains_match_reference() {
                         require_resource: None,
                         check_status: true,
                         status_lists: None,
+                        max_depth: None,
                     },
                 );
                 assert!(!refused.ok, "fleet {name} without roots");
@@ -560,4 +563,53 @@ fn grant_chain_hands_on_what_the_delegatee_signs_under() {
         ),
         Some("delegation_parent_mismatch".into())
     );
+}
+
+#[test]
+fn a_signer_refuses_a_grant_back_to_someone_in_the_chain() {
+    use vouch_core::issuance::{prepare_credential, IssueRequest};
+    let people: Vec<Identity> = (0..=3).map(identity).collect();
+    let cid = |j: usize| format!("urn:uuid:00000000-0000-4000-c004-{j:012}");
+    let g1 = credentials::sign_vouch_credential(
+        &options(&people[0], &grant_intent(&people[1].did), &cid(1), None),
+        &people[0].seed,
+        &proof_options(&people[0]),
+    )
+    .unwrap();
+    let g2 = issue_under(
+        &people[1],
+        &grant_intent(&people[2].did),
+        &cid(2),
+        std::slice::from_ref(&g1),
+    );
+    let handed = Value::Array(grant_chain(&g1, &g2).unwrap());
+    let request = |who: &Identity, intent: Value, parent: Option<Value>| IssueRequest {
+        issuer_did: who.did.clone(),
+        intent,
+        now: "2026-11-10T12:00:00Z".into(),
+        parent_credential: parent,
+        credential_id: Some(cid(9)),
+        ..Default::default()
+    };
+    let refusal = |r: &IssueRequest| prepare_credential(r).unwrap_err().to_string();
+    // Back to the root, back to an earlier holder, and to the signer itself.
+    for back in [&people[0].did, &people[1].did, &people[2].did] {
+        let msg = refusal(&request(
+            &people[2],
+            grant_intent(back),
+            Some(handed.clone()),
+        ));
+        assert!(msg.contains("delegation_cycle"), "{msg}");
+    }
+    // A root grant naming its own issuer is refused too.
+    let msg = refusal(&request(&people[0], grant_intent(&people[0].did), None));
+    assert!(msg.contains("delegation_cycle"), "{msg}");
+    // A grant onward to someone new is still issued, and so is the leaf.
+    assert!(prepare_credential(&request(
+        &people[2],
+        grant_intent(&people[3].did),
+        Some(handed.clone())
+    ))
+    .is_ok());
+    assert!(prepare_credential(&request(&people[2], leaf_intent(), Some(handed))).is_ok());
 }

@@ -118,6 +118,7 @@ def test_key_file_path_signs_as_the_did_it_names(home, keys):
 def test_bare_jwk_file_in_key_signs_with_did(home, keys):
     path = home / "agent.jwk"
     path.write_text(keys.private_key_jwk)
+    os.chmod(path, 0o600)
     done = _vouch(home, "sign", "read", "--key", str(path), "--did", keys.did)
     assert done.returncode == 0, done.stderr
     assert json.loads(done.stdout)["issuer"] == keys.did

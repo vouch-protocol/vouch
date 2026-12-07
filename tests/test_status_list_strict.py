@@ -322,16 +322,15 @@ def test_proof_set_with_both_keys_verifies():
         _cred(DID_WEB, 7), lambda u: signed, lambda i, m: keys.get(m), NOW
     )
     assert result.reason == STATUS_REVOKED
-    # Without the ML-DSA key, and nothing post-quantum required, the Ed25519
-    # member decides (a verifier that requires post-quantum proofs refuses
-    # such a list: tests/test_verifier_hardening_41.py).
+    # Every proof on a list must verify with a key of the issuer: without the
+    # ML-DSA key the list cannot be checked, whatever is required.
     result = check_credential_status(
         _cred(DID_WEB, 7),
         lambda u: signed,
         lambda i, m: PUB if m.endswith("#ed") else None,
         NOW,
     )
-    assert result.reason == STATUS_REVOKED
+    assert result.reason == STATUS_UNAVAILABLE
 
 
 # ---------------------------------------------------------------------------

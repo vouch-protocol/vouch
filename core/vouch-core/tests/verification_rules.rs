@@ -56,6 +56,13 @@ fn build(issuer: &str, intent: Value, chain: Option<Value>, status: Option<Value
     .unwrap()
 }
 
+/// A credential with `intent` as given, past the builder's own intent rule.
+fn build_unchecked(issuer: &str, intent: Value) -> Value {
+    let mut cred = build(issuer, leaf_intent(), None, None);
+    cred["credentialSubject"]["intent"] = intent;
+    cred
+}
+
 fn sign(body: &Value, by: &Party) -> Value {
     data_integrity::sign(body, &by.seed, &BuildProofOptions::new(vm(by), CREATED)).unwrap()
 }
@@ -88,6 +95,8 @@ fn binding(grant: &Value) -> String {
 
 fn link(issuer: &str, subject: &str, grant: &Value) -> Value {
     json!({"issuer": issuer, "subject": subject,
+           "intent": grant["credentialSubject"]["intent"],
+           "validFrom": grant["validFrom"], "validUntil": grant["validUntil"],
            "parentProofValue": binding(grant), "parentCredential": grant})
 }
 
@@ -178,9 +187,10 @@ fn every_required_credential_field_is_enforced() {
 }
 
 #[test]
-fn a_grant_may_leave_its_target_out() {
-    // Issuance lets a grant (an intent with a delegatee) omit target, so the
-    // verifier does too; an action never may.
+fn a_grant_may_leave_its_target_out_only_in_a_grant_role() {
+    // Issuance lets a grant (an intent with a delegatee) omit target. Checked
+    // as a grant it verifies; presented as the credential to act on it does
+    // not, and the refusal says why.
     let root = key_party(2);
     let mut body = build(&root.did, grant_intent(&key_party(3).did), None, None);
     body["credentialSubject"]["intent"]
@@ -188,9 +198,268 @@ fn a_grant_may_leave_its_target_out() {
         .unwrap()
         .remove("target");
     let grant = sign(&body, &root);
-    assert!(credentials::verify(&grant, &public(&root), NOW, 30)
-        .unwrap()
-        .is_valid());
+    let as_grant = ChainOptions {
+        credential_role: credentials::SubjectRole::Grant,
+        ..Default::default()
+    };
+    assert!(
+        credentials::verify_with_keys(&grant, &public(&root), None, NOW, 30, &as_grant)
+            .unwrap()
+            .0
+            .is_valid()
+    );
+    let leaf = credentials::verify(&grant, &public(&root), NOW, 30).unwrap_err();
+    assert!(
+        leaf.to_string().contains("intent.target is missing"),
+        "{leaf}"
+    );
+    // A host that checks a grant on its own says so.
+    let mut as_grant_input = DecisionInput::new(grant.clone(), NOW);
+    as_grant_input.credential_role = credentials::SubjectRole::Grant;
+    let checked = decision::decide(&as_grant_input).unwrap();
+    assert!(checked.valid, "{:?}", checked.reason);
+    let json_grant =
+        decision::decide_json(&json!({"credential": grant, "now": NOW, "credentialRole": "grant"}))
+            .unwrap();
+    assert_eq!(json_grant["valid"], json!(true), "{json_grant}");
+    assert!(decision::decide_json(
+        &json!({"credential": grant, "now": NOW, "credentialRole": "root"}),
+    )
+    .is_err());
+    let refused = decide_with(&grant, None);
+    assert!(!refused.valid);
+    assert!(
+        refused
+            .reason
+            .as_deref()
+            .is_some_and(|r| r.starts_with("intent.target is missing: a grant")),
+        "{:?}",
+        refused.reason
+    );
+
+    // Embedded as a delegation link's grant, the target-less grant is used
+    // as a grant and the chain verifies.
+    let agent = key_party(3);
+    let chained = sign(
+        &build(
+            &agent.did,
+            leaf_intent(),
+            Some(json!([link(&root.did, &agent.did, &grant)])),
+            None,
+        ),
+        &agent,
+    );
+    let decided = decide_with(&chained, Some(vec![root.did.clone()]));
+    assert!(decided.valid, "{:?}", decided.reason);
+}
+
+#[test]
+fn action_and_target_are_non_empty_strings_or_lists_and_a_delegatee_is_a_did() {
+    let agent = key_party(20);
+    let shaped = |field: &str, value: Value| {
+        let mut intent = leaf_intent();
+        intent[field] = value;
+        sign(&build_unchecked(&agent.did, intent), &agent)
+    };
+    for (field, value) in [
+        ("action", json!([])),
+        ("action", json!([""])),
+        ("action", json!(0)),
+        ("action", json!({})),
+        ("target", json!(false)),
+        ("target", json!([])),
+        ("target", json!(["t", ""])),
+        ("target", json!(7)),
+        ("delegatee", json!("x")),
+        ("delegatee", json!("did:")),
+        ("delegatee", json!("did:web:")),
+        ("delegatee", json!("did::x")),
+        ("delegatee", Value::Null),
+    ] {
+        let cred = shaped(field, value.clone());
+        let decided = decide_with(&cred, None);
+        assert!(!decided.valid, "{field} = {value}");
+        assert!(
+            credentials::verify(&cred, &public(&agent), NOW, 30).is_err(),
+            "{field} = {value}"
+        );
+    }
+    // A leaf that names a delegatee still needs its target.
+    let mut intent = leaf_intent();
+    intent.as_object_mut().unwrap().remove("target");
+    intent["delegatee"] = json!(key_party(21).did);
+    let refused = decide_with(&sign(&build_unchecked(&agent.did, intent), &agent), None);
+    assert!(!refused.valid);
+    // Lists of non-empty strings are fine.
+    let mut intent = leaf_intent();
+    intent["action"] = json!(["read", "list"]);
+    intent["target"] = json!(["t"]);
+    let ok = decide_with(
+        &sign(&build(&agent.did, intent.clone(), None, None), &agent),
+        None,
+    );
+    assert!(ok.valid, "{:?}", ok.reason);
+    // Issuance holds an intent to the same shapes.
+    intent["action"] = json!([]);
+    assert!(credentials::validate_intent(&intent).is_err());
+    let mut bad_delegatee = leaf_intent();
+    bad_delegatee["delegatee"] = json!("x");
+    assert!(credentials::validate_intent(&bad_delegatee).is_err());
+    assert!(vouch_core::issuance::validate_intent(&bad_delegatee).is_err());
+}
+
+#[test]
+fn an_embedded_grant_and_its_link_carry_every_required_field() {
+    let (root, agent) = (key_party(22), key_party(23));
+    let grant_body = build(&root.did, grant_intent(&agent.did), None, None);
+    let chained = |grant_body: &Value, edit_link: &dyn Fn(&mut Value)| {
+        let grant = sign(grant_body, &root);
+        let mut l = link(&root.did, &agent.did, &grant);
+        edit_link(&mut l);
+        sign(
+            &build(&agent.did, leaf_intent(), Some(json!([l])), None),
+            &agent,
+        )
+    };
+    let roots = Some(vec![root.did.clone()]);
+    let ok = decide_with(&chained(&grant_body, &|_| {}), roots.clone());
+    assert!(ok.valid, "{:?}", ok.reason);
+    // The signed grant: envelope, version, subject id, action, resource.
+    let edits: Vec<(&str, Box<dyn Fn(&mut Value)>)> = vec![
+        (
+            "no Vouch context",
+            Box::new(|g: &mut Value| {
+                g["@context"] = json!(["https://www.w3.org/ns/credentials/v2"])
+            }),
+        ),
+        (
+            "no type",
+            Box::new(|g: &mut Value| {
+                g.as_object_mut().unwrap().remove("type");
+            }),
+        ),
+        (
+            "no vouchVersion",
+            Box::new(|g: &mut Value| {
+                g["credentialSubject"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("vouchVersion");
+            }),
+        ),
+        (
+            "no subject id",
+            Box::new(|g: &mut Value| {
+                g["credentialSubject"].as_object_mut().unwrap().remove("id");
+            }),
+        ),
+        (
+            "no action",
+            Box::new(|g: &mut Value| {
+                g["credentialSubject"]["intent"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("action");
+            }),
+        ),
+        (
+            "no resource",
+            Box::new(|g: &mut Value| {
+                g["credentialSubject"]["intent"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("resource");
+            }),
+        ),
+    ];
+    for (what, edit) in &edits {
+        let mut body = grant_body.clone();
+        edit(&mut body);
+        let refused = decide_with(&chained(&body, &|_| {}), roots.clone());
+        assert_eq!(
+            refused.reason.as_deref(),
+            Some("malformed_delegation"),
+            "grant with {what}"
+        );
+    }
+    // The link: intent with its resource, validFrom and validUntil.
+    for field in ["intent", "validFrom", "validUntil"] {
+        let refused = decide_with(
+            &chained(&grant_body, &|l: &mut Value| {
+                l.as_object_mut().unwrap().remove(field);
+            }),
+            roots.clone(),
+        );
+        assert_eq!(
+            refused.reason.as_deref(),
+            Some("malformed_delegation"),
+            "{field}"
+        );
+    }
+    let refused = decide_with(
+        &chained(&grant_body, &|l: &mut Value| {
+            l["intent"].as_object_mut().unwrap().remove("resource");
+        }),
+        roots.clone(),
+    );
+    assert_eq!(refused.reason.as_deref(), Some("malformed_delegation"));
+    let refused = decide_with(
+        &chained(&grant_body, &|l: &mut Value| {
+            l["validUntil"] = json!("soon")
+        }),
+        roots,
+    );
+    assert_eq!(refused.reason.as_deref(), Some("malformed_delegation"));
+}
+
+#[test]
+fn a_budget_refusal_names_the_limit_reached() {
+    let (root, agent) = (key_party(24), key_party(25));
+    let grant = sign(
+        &build(&root.did, grant_intent(&agent.did), None, None),
+        &root,
+    );
+    let cred = sign(
+        &build(
+            &agent.did,
+            leaf_intent(),
+            Some(json!([link(&root.did, &agent.did, &grant)])),
+            None,
+        ),
+        &agent,
+    );
+    let answer = decision::decide_json(&json!({
+        "credential": cred, "now": NOW, "trustedRoots": [root.did], "maxDepth": 0,
+    }))
+    .unwrap();
+    assert_eq!(answer["reason"], json!(decision::REASON_BUDGET));
+    assert_eq!(answer["limit"], json!("depth"));
+    let fine = decision::decide_json(&json!({
+        "credential": cred, "now": NOW, "trustedRoots": [root.did],
+    }))
+    .unwrap();
+    assert_eq!(fine["valid"], json!(true), "{fine}");
+    assert!(fine.get("limit").is_none());
+    let mut big = cred.clone();
+    big["credentialSubject"]["delegationChain"][0]["pad"] =
+        json!("a".repeat(attenuation::MAX_CHAIN_BYTES));
+    let answer = decision::decide_json(&json!({
+        "credential": big, "now": NOW, "trustedRoots": [root.did],
+    }))
+    .unwrap();
+    assert_eq!(answer["reason"], json!(decision::REASON_BUDGET));
+    assert_eq!(answer["limit"], json!("size"));
+    let roots = vec![root.did.clone()];
+    let opts = ChainOptions {
+        trusted_roots: Some(&roots),
+        max_depth: Some(0),
+        ..Default::default()
+    };
+    let reason = delegation::verify_delegation_chain_with(&cred, NOW, 30, &opts);
+    assert_eq!(
+        delegation::budget_limit(&cred, reason.as_deref(), &opts),
+        Some("depth")
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -287,7 +556,11 @@ fn looping_chain() -> (Value, Vec<Value>, Value, String) {
         link(&a.did, &b.did, &g2),
         link(&b.did, &a.did, &g3),
     ]);
-    let leaf = sign(&build(&a.did, leaf_intent(), Some(chain), None), &a);
+    // Built by hand: no builder signs under a chain that loops.
+    let leaf = sign(
+        &build_unchecked_with_chain(&a.did, leaf_intent(), chain),
+        &a,
+    );
     let mut presented = leaf.clone();
     presented["credentialSubject"]
         .as_object_mut()
@@ -338,6 +611,7 @@ fn a_chain_that_revisits_a_principal_is_refused() {
             require_resource: None,
             check_status: false,
             status_lists: None,
+            max_depth: None,
         },
     );
     assert!(!result.ok);
@@ -638,28 +912,633 @@ fn a_grant_issuer_that_publishes_a_post_quantum_key_needs_it_on_its_lists() {
     );
     let chain = json!([link(&root.ed.did, &agent.did, &grant)]);
     let leaf = sign(&build(&agent.did, leaf_intent(), Some(chain), None), &agent);
-    let decide_list = |list: Value| {
+    for pinned in [false, true] {
+        // With the root's Ed25519 key pinned, its document's post-quantum keys
+        // are still read and still required.
+        let keys: BTreeMap<String, KeyEntry> = if pinned {
+            [(root.ed.did.clone(), KeyEntry::Ed25519(public(&root.ed)))]
+                .into_iter()
+                .collect()
+        } else {
+            BTreeMap::new()
+        };
+        let decide_list = |list: Value| {
+            let mut input = DecisionInput::new(leaf.clone(), NOW);
+            input.documents.insert(root.ed.did.clone(), root.document());
+            input.trusted_roots = Some(TrustedRoots {
+                dids: vec![root.ed.did.clone()],
+                keys: keys.clone(),
+            });
+            input.status_lists.insert(STATUS_URL.into(), list);
+            decision::decide(&input).unwrap()
+        };
+        let body = unsigned_list(&root.ed.did, false);
+        // A clean list signed with both of the root's published keys.
+        let dual = decide_list(root.sign_with(&body, true, false));
+        assert!(dual.valid, "{:?}", dual.reason);
+        // The same clean list signed with Ed25519 alone does not decide it.
+        let ed_only = decide_list(root.sign_with(&body, false, false));
+        assert!(!ed_only.valid);
+        assert_eq!(
+            ed_only.reason.as_deref(),
+            Some("delegation_status_unavailable")
+        );
+        // And the real, PQ-signed list that revokes the grant refuses it.
+        let revoked = decide_list(root.sign_with(&unsigned_list(&root.ed.did, true), true, false));
+        assert_eq!(revoked.reason.as_deref(), Some("delegation_revoked"));
+    }
+}
+
+// ---------------------------------------------------------------------------
+// JSON text read by the core: one name per member
+// ---------------------------------------------------------------------------
+
+fn names_the_duplicate<T: std::fmt::Debug>(r: vouch_core::error::Result<T>, what: &str) {
+    let e = r.expect_err(what).to_string();
+    assert!(e.contains("duplicate"), "{what}: {e}");
+}
+
+#[test]
+fn every_core_entry_point_refuses_a_member_named_twice() {
+    use vouch_core::{authority_state, issuance, recovery_json, robotics_call, robotics_prepare};
+    let doubled = r#"{"credentialSubject": {"authorityEpoch": 1, "authorityEpoch": 2}}"#;
+    for op in ["verify", "readEpoch", "readStatus"] {
+        names_the_duplicate(
+            authority_state::rules_json(&json!({
+                "fn": op, "credential": doubled, "publicKey": "", "now": NOW,
+            })),
+            op,
+        );
+    }
+    names_the_duplicate(
+        issuance::issue_json_text(r#"{"issuer": "did:web:a", "issuer": "did:web:b"}"#.into()),
+        "issue",
+    );
+    names_the_duplicate(
+        recovery_json::rules_json_text(r#"{"fn": "combineShares", "fn": "splitSecret"}"#.into()),
+        "recovery",
+    );
+    names_the_duplicate(
+        recovery_json::combine_shares(r#"[{"a": 1, "a": 2}]"#),
+        "shares",
+    );
+    let builder = robotics_call::SEED_FIELDS[0].0;
+    names_the_duplicate(
+        robotics_prepare::prepare(builder, r#"{"publicKey": "", "publicKey": ""}"#, NOW),
+        "robotics prepare",
+    );
+    names_the_duplicate(
+        robotics_prepare::finish(r#"{"signature": "", "signature": ""}"#),
+        "robotics finish",
+    );
+    names_the_duplicate(
+        vouch_core::threshold_json::commit(r#"{"identifier": "", "identifier": ""}"#),
+        "threshold",
+    );
+    names_the_duplicate(
+        vouch_core::slh::sign_json_text(r#"{"secretKey": "", "secretKey": ""}"#.into()),
+        "slh",
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Loops: a grant to its own issuer, and a principal named twice
+// ---------------------------------------------------------------------------
+
+fn decide_as(cred: &Value, roots: Vec<String>, grant: bool) -> decision::Decision {
+    let mut input = DecisionInput::new(cred.clone(), NOW);
+    input.trusted_roots = Some(TrustedRoots {
+        dids: roots,
+        keys: BTreeMap::new(),
+    });
+    if grant {
+        input.credential_role = credentials::SubjectRole::Grant;
+    }
+    decision::decide(&input).unwrap()
+}
+
+#[test]
+fn a_grant_to_its_own_issuer_is_refused_everywhere() {
+    let a = key_party(30);
+    // No builder makes one.
+    let opts = BuildCredentialOptions {
+        issuer_did: a.did.clone(),
+        credential_id: "urn:uuid:self".into(),
+        intent: grant_intent(&a.did),
+        valid_from: "2026-04-26T09:00:00Z".into(),
+        valid_until: "2026-04-26T12:00:00Z".into(),
+        reputation_score: None,
+        delegation_chain: None,
+        credential_status: None,
+    };
+    let refused = credentials::build_vouch_credential(&opts).unwrap_err();
+    assert!(
+        refused.to_string().contains("delegation_cycle"),
+        "{refused}"
+    );
+    assert!(credentials::build_sub_grant(&opts, "zQm").is_err());
+    let proof_opts = BuildProofOptions::new(vm(&a), CREATED);
+    assert!(credentials::sign_vouch_credential(&opts, &a.seed, &proof_opts).is_err());
+    assert!(credentials::sign_sub_grant(&opts, "zQm", &a.seed, &proof_opts).is_err());
+    // Built by hand and signed, every verifier refuses it, in either role.
+    let grant = sign(&build_unchecked(&a.did, grant_intent(&a.did)), &a);
+    for as_grant in [false, true] {
+        let d = decide_as(&grant, vec![a.did.clone()], as_grant);
+        assert_eq!(
+            d.reason.as_deref(),
+            Some(grant_chain::REASON_DELEGATION_CYCLE)
+        );
+    }
+    let mut targetless = grant_intent(&a.did);
+    targetless.as_object_mut().unwrap().remove("target");
+    let targetless = sign(&build_unchecked(&a.did, targetless), &a);
+    let d = decide_as(&targetless, vec![a.did.clone()], true);
+    assert_eq!(
+        d.reason.as_deref(),
+        Some(grant_chain::REASON_DELEGATION_CYCLE)
+    );
+    let direct =
+        credentials::verify_with_keys(&grant, &public(&a), None, NOW, 30, &ChainOptions::default());
+    assert!(direct.map_or(true, |(r, _)| !r.is_valid()));
+    // A did:web issuer whose delegatee differs from it only in the case of
+    // its host is the same principal.
+    let mut cased = grant_intent("did:web:Root.Example");
+    cased["target"] = json!("t");
+    let body = build_unchecked("did:web:root.example", cased);
+    assert!(grant_chain::grants_to_itself(&body));
+}
+
+#[test]
+fn a_grant_that_hands_authority_back_up_its_own_chain_is_refused() {
+    let (root, a) = (key_party(31), key_party(32));
+    let g1 = sign(&build(&root.did, grant_intent(&a.did), None, None), &root);
+    let back = sign(
+        &build_unchecked_with_chain(
+            &a.did,
+            grant_intent(&root.did),
+            json!([link(&root.did, &a.did, &g1)]),
+        ),
+        &a,
+    );
+    for as_grant in [false, true] {
+        let d = decide_as(&back, vec![root.did.clone()], as_grant);
+        assert_eq!(
+            d.reason.as_deref(),
+            Some(grant_chain::REASON_DELEGATION_CYCLE)
+        );
+    }
+    let roots = vec![root.did.clone()];
+    let opts = ChainOptions {
+        trusted_roots: Some(&roots),
+        ..Default::default()
+    };
+    assert_eq!(
+        delegation::verify_delegation_chain_with(&back, NOW, 30, &opts),
+        Some(grant_chain::REASON_DELEGATION_CYCLE.into())
+    );
+}
+
+/// A credential with `intent` and `chain` as given, past the builder's rules.
+fn build_unchecked_with_chain(issuer: &str, intent: Value, chain: Value) -> Value {
+    let mut cred = build_unchecked(issuer, intent);
+    cred["credentialSubject"]["delegationChain"] = chain;
+    cred
+}
+
+#[test]
+fn nothing_is_signed_under_a_chain_that_already_loops() {
+    use vouch_core::issuance::{self, IssueRequest};
+    let (_, grants, _, _) = looping_chain();
+    let a = key_party(8);
+    let c = key_party(33);
+    // The leaf a signs under [root -> a, a -> b, b -> a].
+    let leaf = IssueRequest {
+        issuer_did: a.did.clone(),
+        intent: leaf_intent(),
+        now: NOW.into(),
+        parent_credential: Some(json!(grants)),
+        ..Default::default()
+    };
+    let refused = issuance::prepare_credential(&leaf).unwrap_err();
+    assert!(
+        refused.to_string().contains("delegation_cycle"),
+        "{refused}"
+    );
+    // An onward grant to someone new under the same chain.
+    let onward = IssueRequest {
+        intent: grant_intent(&c.did),
+        ..leaf.clone()
+    };
+    let refused = issuance::prepare_credential(&onward).unwrap_err();
+    assert!(
+        refused.to_string().contains("delegation_cycle"),
+        "{refused}"
+    );
+    // Extending the chain by hand.
+    let refused = grant_chain::grant_chain(&json!(grants[..2]), &grants[2]).unwrap_err();
+    assert!(refused.0.contains("delegation_cycle"), "{}", refused.0);
+    let refused = grant_chain::check_grant_chain(&grants, &leaf_intent()).unwrap_err();
+    assert!(refused.0.contains("delegation_cycle"), "{}", refused.0);
+    // A looping chain handed over directly.
+    let (looped, _, _, _) = looping_chain();
+    let direct = IssueRequest {
+        issuer_did: a.did.clone(),
+        intent: leaf_intent(),
+        now: NOW.into(),
+        delegation_chain: Some(looped["credentialSubject"]["delegationChain"].clone()),
+        ..Default::default()
+    };
+    let refused = issuance::prepare_credential(&direct).unwrap_err();
+    assert!(
+        refused.to_string().contains("delegation_cycle"),
+        "{refused}"
+    );
+    // And the builder refuses one too.
+    let opts = BuildCredentialOptions {
+        issuer_did: a.did.clone(),
+        credential_id: "urn:uuid:loop".into(),
+        intent: leaf_intent(),
+        valid_from: "2026-04-26T09:00:00Z".into(),
+        valid_until: "2026-04-26T12:00:00Z".into(),
+        reputation_score: None,
+        delegation_chain: Some(looped["credentialSubject"]["delegationChain"].clone()),
+        credential_status: None,
+    };
+    assert!(credentials::build_vouch_credential(&opts).is_err());
+}
+
+// ---------------------------------------------------------------------------
+// DID syntax and principal equality
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_did_follows_the_did_syntax() {
+    for good in [
+        "did:web:agent.example",
+        "did:web:agent.example%3A8443:users:alice",
+        "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
+        "did:webvh:QmScid:agent.example",
+        "did:example:a_b-c.d",
+    ] {
+        assert!(credentials::is_did_text(good), "{good}");
+    }
+    for bad in [
+        "did:web:agent.example#frag",
+        "did:web:agent.example?x=1",
+        "did:web:agent.example/path",
+        "did:web:agent example",
+        "did:WEB:agent.example",
+        "did:web:",
+        "did:web:agent.example:",
+        "did:web:agent%zz",
+        "did::agent",
+        "did:web",
+    ] {
+        assert!(!credentials::is_did_text(bad), "{bad}");
+    }
+    let a = key_party(34);
+    let body = build(&a.did, leaf_intent(), None, None);
+    let mut c = body.clone();
+    c["credentialSubject"]["intent"] = grant_intent("did:web:agent.example#frag");
+    let signed = sign(&c, &a);
+    assert!(!decide_with(&signed, None).valid);
+}
+
+#[test]
+fn principals_are_compared_as_dids() {
+    assert!(grant_chain::same_principal(
+        "did:web:Agent.Example",
+        "did:web:agent.example"
+    ));
+    assert!(grant_chain::same_principal(
+        "did:webvh:QmScid:Agent.Example:u",
+        "did:webvh:QmScid:agent.example:u"
+    ));
+    assert!(!grant_chain::same_principal(
+        "did:web:agent.example:Alice",
+        "did:web:agent.example:alice"
+    ));
+    let run = |chain: Value| -> Value {
+        serde_json::from_str(&attenuation::validate_chain_json(
+            &json!({"chain": chain, "nowIso": "2026-04-26T10:00:00Z"}).to_string(),
+        ))
+        .unwrap()
+    };
+    let l = |i: &str, s: &str| json!({"issuer": i, "subject": s, "intent": {"action": "read"}});
+    let cased = run(json!([
+        l("did:web:root", "did:web:Agent.Example"),
+        l("did:web:Agent.Example", "did:web:agent.example")
+    ]));
+    assert_eq!(cased["code"], json!("delegation_cycle"), "{cased}");
+    let mk = key_party(35).did;
+    let fragments = run(json!([
+        l("did:web:root", &format!("{mk}#1")),
+        l(&format!("{mk}#1"), &format!("{mk}#2"))
+    ]));
+    assert_eq!(fragments["code"], json!("delegation_cycle"), "{fragments}");
+}
+
+/// A root that is did:web:root.example with key K, a grant to A, a grant
+/// from A to did:key:K (K's other name), and an action by did:key:K.
+fn one_key_two_names() -> (Value, Vec<Value>, Value, Party) {
+    let k = key_party(36);
+    let a = key_party(37);
+    let root = Party {
+        seed: k.seed,
+        did: "did:web:root.example".into(),
+    };
+    let g1 = sign(&build(&root.did, grant_intent(&a.did), None, None), &root);
+    let mut g2 = build(&a.did, grant_intent(&k.did), None, None);
+    g2["credentialSubject"][grant_chain::PARENT_GRANT_DIGEST] =
+        json!(grant_chain::grant_digest(&g1).unwrap());
+    let g2 = sign(&g2, &a);
+    let chain = json!([link(&root.did, &a.did, &g1), link(&a.did, &k.did, &g2)]);
+    let leaf = sign(&build(&k.did, leaf_intent(), Some(chain), None), &k);
+    let mut presented = build(&k.did, leaf_intent(), None, None);
+    presented["credentialSubject"][grant_chain::PARENT_GRANT_DIGEST] =
+        json!(grant_chain::grant_digest(&g2).unwrap());
+    let presented = sign(&presented, &k);
+    (leaf, vec![g1, g2], presented, root)
+}
+
+#[test]
+fn two_names_for_one_key_in_a_chain_are_a_loop() {
+    let (leaf, grants, presented, root) = one_key_two_names();
+    let mut input = DecisionInput::new(leaf.clone(), NOW);
+    input.trusted_roots = Some(TrustedRoots {
+        dids: vec![root.did.clone()],
+        keys: [(root.did.clone(), KeyEntry::Ed25519(public(&root)))]
+            .into_iter()
+            .collect(),
+    });
+    let d = decision::decide(&input).unwrap();
+    assert_eq!(
+        d.reason.as_deref(),
+        Some(grant_chain::REASON_DELEGATION_CYCLE)
+    );
+    let mut creds = grants;
+    creds.push(presented);
+    let trusted: BTreeMap<String, Vec<u8>> =
+        [(root.did.clone(), public(&root))].into_iter().collect();
+    let result = fleet::verify_delegated_chain(
+        &creds,
+        &fleet::FleetOptions {
+            trusted_roots: &trusted,
+            revoked: &[],
+            now_iso: NOW,
+            clock_skew_seconds: 30,
+            require_action: None,
+            require_target: None,
+            require_resource: None,
+            check_status: false,
+            status_lists: None,
+            max_depth: None,
+        },
+    );
+    assert_eq!(
+        result.reason.as_deref(),
+        Some("credential 2: delegation_cycle")
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Fleet chains keep the verifier's budget
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_fleet_chain_keeps_the_verifier_budget() {
+    let (root, a) = (key_party(38), key_party(39));
+    let g1 = sign(&build(&root.did, grant_intent(&a.did), None, None), &root);
+    let mut leaf = build(&a.did, leaf_intent(), None, None);
+    leaf["credentialSubject"][grant_chain::PARENT_GRANT_DIGEST] =
+        json!(grant_chain::grant_digest(&g1).unwrap());
+    let leaf = sign(&leaf, &a);
+    let trusted: BTreeMap<String, Vec<u8>> =
+        [(root.did.clone(), public(&root))].into_iter().collect();
+    let run = |creds: &[Value], max_depth: Option<usize>| {
+        fleet::verify_delegated_chain(
+            creds,
+            &fleet::FleetOptions {
+                trusted_roots: &trusted,
+                revoked: &[],
+                now_iso: NOW,
+                clock_skew_seconds: 30,
+                require_action: None,
+                require_target: None,
+                require_resource: None,
+                check_status: false,
+                status_lists: None,
+                max_depth,
+            },
+        )
+    };
+    let fine = run(&[g1.clone(), leaf.clone()], Some(1));
+    assert!(fine.ok, "{:?}", fine.reason);
+    assert_eq!(fine.limit, None);
+    let deep = run(&[g1.clone(), leaf.clone()], Some(0));
+    assert_eq!(deep.reason.as_deref(), Some(decision::REASON_BUDGET));
+    assert_eq!(deep.limit, Some("depth"));
+    assert_eq!(deep.to_json()["limit"], json!("depth"));
+    let mut big = g1.clone();
+    big["pad"] = json!("a".repeat(attenuation::MAX_CHAIN_BYTES));
+    let large = run(&[big, leaf], None);
+    assert_eq!(large.reason.as_deref(), Some(decision::REASON_BUDGET));
+    assert_eq!(large.limit, Some("size"));
+}
+
+// ---------------------------------------------------------------------------
+// Pinned keys and the post-quantum keys a DID document publishes
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_pinned_key_does_not_hide_published_post_quantum_keys_on_grants_and_leaves() {
+    let root = PqIssuer::new("did:web:root.example", 40);
+    let agent = key_party(41);
+    let pinned_roots = || TrustedRoots {
+        dids: vec![root.ed.did.clone()],
+        keys: [(root.ed.did.clone(), KeyEntry::Ed25519(public(&root.ed)))]
+            .into_iter()
+            .collect(),
+    };
+    let leaf_under = |grant: &Value| {
+        let chain = json!([link(&root.ed.did, &agent.did, grant)]);
+        sign(&build(&agent.did, leaf_intent(), Some(chain), None), &agent)
+    };
+    let decide_leaf = |leaf: &Value| {
         let mut input = DecisionInput::new(leaf.clone(), NOW);
         input.documents.insert(root.ed.did.clone(), root.document());
-        input.trusted_roots = Some(TrustedRoots {
-            dids: vec![root.ed.did.clone()],
-            keys: BTreeMap::new(),
-        });
+        input.trusted_roots = Some(pinned_roots());
+        decision::decide(&input).unwrap()
+    };
+    let body = build(&root.ed.did, grant_intent(&agent.did), None, None);
+    // A grant with both of the root's published proofs.
+    let dual = decide_leaf(&leaf_under(&root.sign_with(&body, true, false)));
+    assert!(dual.valid, "{:?}", dual.reason);
+    // The same grant with the Ed25519 proof alone.
+    let ed_only = decide_leaf(&leaf_under(&root.sign_with(&body, false, false)));
+    assert_eq!(
+        ed_only.reason.as_deref(),
+        Some("delegation_signature_invalid")
+    );
+    // A grant whose ML-DSA-44 proof was tampered with.
+    let mut tampered = root.sign_with(&body, true, false);
+    let pv = tampered["proof"][1]["proofValue"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let flipped = if pv.ends_with('A') { "B" } else { "A" };
+    tampered["proof"][1]["proofValue"] = json!(format!("{}{flipped}", &pv[..pv.len() - 1]));
+    let bad = decide_leaf(&leaf_under(&tampered));
+    assert_eq!(bad.reason.as_deref(), Some("delegation_signature_invalid"));
+
+    // A credential the root signs itself, its Ed25519 key handed over.
+    let decide_direct = |cred: &Value| {
+        let mut input = DecisionInput::new(cred.clone(), NOW);
+        input.documents.insert(root.ed.did.clone(), root.document());
+        input.public_key = Some(KeyEntry::Ed25519(public(&root.ed)));
+        decision::decide(&input).unwrap()
+    };
+    let own = build(&root.ed.did, leaf_intent(), None, None);
+    assert!(decide_direct(&root.sign_with(&own, true, false)).valid);
+    assert!(!decide_direct(&root.sign_with(&own, false, false)).valid);
+
+    // The fetch plan names a pinned did:web DID, so its document is read.
+    let mut input = DecisionInput::new(root.sign_with(&own, false, false), NOW);
+    input.public_key = Some(KeyEntry::Ed25519(public(&root.ed)));
+    let plan = decision::fetch_plan(&input, decision::FetchPhase::Documents).unwrap();
+    assert_eq!(plan.dids, vec![root.ed.did.clone()]);
+    let mut input = DecisionInput::new(leaf_under(&root.sign_with(&body, false, false)), NOW);
+    input.trusted_roots = Some(pinned_roots());
+    let plan = decision::fetch_plan(&input, decision::FetchPhase::Documents).unwrap();
+    assert_eq!(plan.dids, vec![root.ed.did.clone()]);
+}
+
+// ---------------------------------------------------------------------------
+// Status lists follow the credential proof-set rule
+// ---------------------------------------------------------------------------
+
+#[test]
+fn every_proof_on_a_status_list_names_a_listed_key_and_verifies() {
+    let issuer = PqIssuer::new("did:web:plain.example", 42);
+    // The issuer publishes its Ed25519 key alone.
+    let mut doc = issuer.document();
+    doc["verificationMethod"]
+        .as_array_mut()
+        .unwrap()
+        .truncate(1);
+    doc["assertionMethod"] = json!([format!("{}#key-1", issuer.ed.did)]);
+    let cred = sign(
+        &build(&issuer.ed.did, leaf_intent(), None, Some(status_entry())),
+        &issuer.ed,
+    );
+    let decide_list = |list: Value| {
+        let mut input = DecisionInput::new(cred.clone(), NOW);
+        input.documents.insert(issuer.ed.did.clone(), doc.clone());
         input.status_lists.insert(STATUS_URL.into(), list);
         decision::decide(&input).unwrap()
     };
-    let body = unsigned_list(&root.ed.did, false);
-    // A clean list signed with both of the root's published keys.
-    let dual = decide_list(root.sign_with(&body, true, false));
-    assert!(dual.valid, "{:?}", dual.reason);
-    // The same clean list signed with Ed25519 alone does not decide it.
-    let ed_only = decide_list(root.sign_with(&body, false, false));
-    assert!(!ed_only.valid);
-    assert_eq!(
-        ed_only.reason.as_deref(),
-        Some("delegation_status_unavailable")
+    let body = unsigned_list(&issuer.ed.did, false);
+    assert!(decide_list(sign(&body, &issuer.ed)).valid);
+    // An ML-DSA-44 proof naming a method the document does not list.
+    let unlisted = issuer.sign_with(&body, true, false);
+    let d = decide_list(unlisted.clone());
+    assert_eq!(d.reason.as_deref(), Some(status_list::STATUS_UNAVAILABLE));
+    // The same through the bindings' signature check, with no key for it.
+    let b64 = |k: &[u8]| {
+        use base64::Engine;
+        base64::engine::general_purpose::STANDARD.encode(k)
+    };
+    let answer = status_list::rules_json(&json!({
+        "op": "signature", "list": unlisted, "now": NOW,
+        "ed25519Key": b64(&public(&issuer.ed)),
+    }))
+    .unwrap();
+    assert_eq!(answer["ok"], json!(false), "{answer}");
+    // A post-quantum key handed over makes its proof required.
+    let ed_only = sign(&body, &issuer.ed);
+    let answer = status_list::rules_json(&json!({
+        "op": "signature", "list": ed_only, "now": NOW,
+        "ed25519Key": b64(&public(&issuer.ed)),
+        "mldsa44Key": b64(&issuer.ml.public_key()),
+    }))
+    .unwrap();
+    assert_eq!(answer["ok"], json!(false), "{answer}");
+    let answer = status_list::rules_json(&json!({
+        "op": "signature", "list": issuer.sign_with(&body, true, false), "now": NOW,
+        "ed25519Key": b64(&public(&issuer.ed)),
+        "mldsa44Key": b64(&issuer.ml.public_key()),
+    }))
+    .unwrap();
+    assert_eq!(answer["ok"], json!(true), "{answer}");
+}
+
+// ---------------------------------------------------------------------------
+// Every proof on a grant names a known key and verifies
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_grant_proof_whose_key_is_not_known_refuses_the_grant() {
+    let root_did = key_party(43).did;
+    let root = PqIssuer::new(&root_did, 43);
+    let agent = key_party(44);
+    let grant = root.sign_with(
+        &build(&root_did, grant_intent(&agent.did), None, None),
+        true,
+        false,
     );
-    // And the real, PQ-signed list that revokes the grant refuses it.
-    let revoked = decide_list(root.sign_with(&unsigned_list(&root.ed.did, true), true, false));
-    assert_eq!(revoked.reason.as_deref(), Some("delegation_revoked"));
+    let chain = json!([link(&root_did, &agent.did, &grant)]);
+    let leaf = sign(&build(&agent.did, leaf_intent(), Some(chain), None), &agent);
+    let decide_leaf = |ml: Option<Vec<u8>>| {
+        let mut input = DecisionInput::new(leaf.clone(), NOW);
+        input.trusted_roots = Some(TrustedRoots {
+            dids: vec![root_did.clone()],
+            keys: BTreeMap::new(),
+        });
+        if let Some(k) = ml {
+            input.mldsa44_keys.insert(root_did.clone(), k);
+        }
+        decision::decide(&input).unwrap()
+    };
+    // A did:key names no ML-DSA-44 key, so the #key-2 proof cannot be checked.
+    let refused = decide_leaf(None);
+    assert_eq!(
+        refused.reason.as_deref(),
+        Some("delegation_signature_invalid")
+    );
+    let roots = vec![root_did.clone()];
+    let opts = ChainOptions {
+        trusted_roots: Some(&roots),
+        ..Default::default()
+    };
+    assert_eq!(
+        delegation::verify_delegation_chain_with(&leaf, NOW, 30, &opts),
+        Some("delegation_signature_invalid".into())
+    );
+    // With the key handed over, the same grant verifies.
+    let accepted = decide_leaf(Some(root.ml.public_key().to_vec()));
+    assert!(accepted.valid, "{:?}", accepted.reason);
+
+    // Presented as a fleet chain, the grant is refused the same way.
+    let mut presented = build(&agent.did, leaf_intent(), None, None);
+    presented["credentialSubject"][grant_chain::PARENT_GRANT_DIGEST] =
+        json!(grant_chain::grant_digest(&grant).unwrap());
+    let presented = sign(&presented, &agent);
+    let trusted: BTreeMap<String, Vec<u8>> =
+        [(root_did.clone(), public(&root.ed))].into_iter().collect();
+    let result = fleet::verify_delegated_chain(
+        &[grant, presented],
+        &fleet::FleetOptions {
+            trusted_roots: &trusted,
+            revoked: &[],
+            now_iso: NOW,
+            clock_skew_seconds: 30,
+            require_action: None,
+            require_target: None,
+            require_resource: None,
+            check_status: false,
+            status_lists: None,
+            max_depth: None,
+        },
+    );
+    assert!(!result.ok);
 }

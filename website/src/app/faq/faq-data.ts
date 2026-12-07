@@ -1132,6 +1132,18 @@ A Vouch Protocol credential is a standard Verifiable Credential with one additio
 6. **Untrusted chain start**: the credential carries a delegation chain, and either no trusted root was given or the chain starts somewhere else. \`vouch trust <DID>\` saves a root for the command line.`,
       },
       {
+        q: 'Vouch Protocol says my key file can be read by other users. What do I do?',
+        a: `On Linux and macOS, a private key file must be readable only by its owner. If anyone else can read or change it, it is refused, in Python, TypeScript and Go alike.
+
+Fix it with one command:
+
+\`\`\`bash
+chmod 600 path/to/key.json
+\`\`\`
+
+On Kubernetes, set \`defaultMode: 0400\` on the Secret that holds the key. Windows is not affected.`,
+      },
+      {
         q: 'vouch.verify refuses my did:key credential. Why?',
         a: `Because you haven't said you trust that issuer yet.
 

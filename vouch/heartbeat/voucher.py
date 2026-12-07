@@ -101,7 +101,14 @@ def _ask(request: Dict[str, Any]) -> Tuple[bool, str]:
     try:
         answer = call("verify_session_voucher", request)
     except CoreError as e:
-        raise ValueError(message(e)) from None
+        text = message(e)
+        # The core's strict reader refuses the request text before any rule
+        # runs (a whole number outside the 64-bit range, say). The caller's
+        # own arguments are checked before this, so it is the voucher that
+        # does not read: a refusal, never an exception.
+        if text.startswith("json:"):
+            return False, "voucher_malformed:not plain JSON"
+        raise ValueError(text) from None
     except (TypeError, ValueError, RecursionError):
         return False, "voucher_malformed:not plain JSON"
     return bool(answer["ok"]), answer["reason"]

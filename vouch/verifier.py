@@ -162,6 +162,9 @@ class VerifyOutcome(tuple):
     It also carries ``issuer_key``: the issuer's Ed25519 key the signature
     was checked with (an ``Ed25519PublicKey``), when valid.
 
+    When the reason is ``verifier_budget_exceeded`` it carries ``limit``:
+    the budget limit reached (``"size"`` or ``"depth"``); otherwise None.
+
     Example:
       ```python
       import vouch
@@ -177,6 +180,7 @@ class VerifyOutcome(tuple):
 
     reason: Optional[str]
     issuer_key: Optional[Ed25519PublicKey]
+    limit: Optional[str]
 
     def __new__(
         cls,
@@ -184,10 +188,12 @@ class VerifyOutcome(tuple):
         passport: Optional["CredentialPassport"],
         reason: Optional[str] = None,
         issuer_key: Optional[Ed25519PublicKey] = None,
+        limit: Optional[str] = None,
     ) -> "VerifyOutcome":
         outcome = tuple.__new__(cls, (bool(valid), passport))
         outcome.reason = reason
         outcome.issuer_key = issuer_key
+        outcome.limit = limit
         return outcome
 
     @property
@@ -201,9 +207,17 @@ class VerifyOutcome(tuple):
         return self[1]
 
 
-def _refuse(reason: str) -> VerifyOutcome:
+def _refuse(reason: str, limit: Optional[str] = None) -> VerifyOutcome:
+    """A refusal; ``limit`` names the verifier budget limit reached (for
+    ``verifier_budget_exceeded``)."""
     logger.debug("Credential refused: %s", reason)
-    return VerifyOutcome(False, None, reason)
+    return VerifyOutcome(False, None, reason, limit=limit)
+
+
+def _refusal_of(answer: Dict[str, Any], reason: str) -> VerifyOutcome:
+    """The refusal a core answer gives, with the budget limit it names."""
+    limit = answer.get("limit")
+    return _refuse(reason, limit if isinstance(limit, str) else None)
 
 
 @dataclass
@@ -693,8 +707,7 @@ def _supply(source: "_KeySource", did: str, into: _Supplied, wanted: Iterable[st
         return  # a did:key that does not decode has no key
     if did in source._trusted:
         into.keys[did] = _key_text(source._trusted[did])
-        return
-    if source._resolver is not None:
+    elif source._resolver is not None:
         try:
             candidate = source._resolver(did)
         except Exception as e:  # noqa: BLE001 - an unresolvable key is a refusal
@@ -702,11 +715,20 @@ def _supply(source: "_KeySource", did: str, into: _Supplied, wanted: Iterable[st
             candidate = None
         if candidate is not None:
             into.keys[did] = _key_text(candidate)
-            return
-    if source._allow_resolution and did in wanted:
-        doc = source._document(did)
-        if doc is not None:
-            into.documents[did] = doc.raw if isinstance(doc, did_web.DIDDocument) else doc
+    # The DID document is read even when the Ed25519 key was pinned, so the
+    # post-quantum keys it publishes are still required.
+    _supply_document(source, did, into, wanted)
+
+
+def _supply_document(
+    source: "_KeySource", did: str, into: _Supplied, wanted: Iterable[str]
+) -> None:
+    """Fetch ``did``'s DID document when the core's fetch plan names it."""
+    if did in into.documents or not source._allow_resolution or did not in wanted:
+        return
+    doc = source._document(did)
+    if doc is not None:
+        into.documents[did] = doc.raw if isinstance(doc, did_web.DIDDocument) else doc
 
 
 def _needs_lookup(source: "_KeySource", did: str, into: _Supplied, wanted: Iterable[str]) -> bool:
@@ -715,9 +737,11 @@ def _needs_lookup(source: "_KeySource", did: str, into: _Supplied, wanted: Itera
         return False
     if source._ml_resolver is not None or source._slh_resolver is not None:
         return True
+    if source._allow_resolution and did in wanted:
+        return True  # its DID document is fetched, pinned or not
     if did in source._trusted:
         return False
-    return source._resolver is not None or (source._allow_resolution and did in wanted)
+    return source._resolver is not None
 
 
 def _matching_did_key(
@@ -823,13 +847,15 @@ def _parse_credential(credential: Any) -> Optional[Dict[str, Any]]:
         if credential is None:
             return None
     if isinstance(credential, (str, bytes, bytearray)):
-        from vouch.keys import _json_too_deep
+        from vouch.keys import _json_too_deep, _unique_members
         from vouch.net.ssrf import MAX_JSON_DEPTH
 
         if _json_too_deep(credential, MAX_JSON_DEPTH):
             return None
         try:
-            credential = json.loads(credential)
+            # Readers differ on which copy of a repeated member wins, so text
+            # that names a member twice is not a credential.
+            credential = json.loads(credential, object_pairs_hook=_unique_members)
         except (ValueError, RecursionError):
             return None
     return credential if isinstance(credential, dict) else None
@@ -1017,6 +1043,21 @@ async def _in_worker(call: Callable[[], VerifyOutcome]) -> VerifyOutcome:
 # ---------------------------------------------------------------------------
 
 
+def _trusted_root_key(key: str) -> jwk.JWK:
+    """A trusted root's key, given as JWK text or as an Ed25519 Multikey."""
+    if isinstance(key, str) and key.startswith("z"):
+        import base64
+
+        from vouch.crypto import multikey
+
+        algorithm, raw = multikey.decode(key)
+        if algorithm != "Ed25519":
+            raise ValueError("the Multikey is not an Ed25519 key")
+        x = base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+        return jwk.JWK(kty="OKP", crv="Ed25519", x=x)
+    return jwk.JWK.from_json(key)
+
+
 class Verifier:
     """
     Verifies Vouch Credentials using Ed25519 (and ML-DSA-44) public keys.
@@ -1110,7 +1151,9 @@ class Verifier:
             cache). The log is checked in full either way.
 
         Raises:
-          ValueError: the clock skew is outside 0 to 120 seconds.
+          ValueError: the clock skew is outside 0 to 120 seconds, or a
+            ``trusted_roots`` entry names no DID or carries a key that is
+            not a JWK.
           TypeError: ``did_webvh_record`` or ``did_log_fetcher`` is not usable.
         """
         from vouch.replay import MemoryNonceTracker
@@ -1133,13 +1176,22 @@ class Verifier:
         self._max_replay_window = check_replay_window(max_replay_window)
         self._fetch_budget = fetch_budget_seconds
         self._require_trusted_issuer = require_trusted_issuer
+        # Any map, even an empty one, limits the starting points to the
+        # roots it names; leaving trusted_roots unset is the only way to
+        # trust any issuer. An entry that does not read is an error, so a
+        # typo can never turn a configured map into "trust anyone".
+        self._roots_given = trusted_roots is not None
 
         if trusted_roots:
             for did, key_json in trusted_roots.items():
+                root = normalize_root(did)
                 try:
-                    self._trusted_roots[normalize_root(did)] = jwk.JWK.from_json(key_json)
+                    self._trusted_roots[root] = _trusted_root_key(key_json)
                 except Exception as e:
-                    logger.warning(f"Invalid trusted root key ({type(e).__name__})")
+                    raise ValueError(
+                        f"trusted root {root[:80]!r} has a key that is neither a JWK "
+                        f"nor an Ed25519 Multikey ({type(e).__name__})"
+                    ) from None
 
     def _get_public_key(self, did: str) -> Optional[jwk.JWK]:
         """Get public key from trusted roots or resolve from DID (legacy)."""
@@ -1275,6 +1327,7 @@ class Verifier:
         slhdsa128_public_key: Optional[Union[bytes, str]] = None,
         require_suites: Optional[Iterable[str]] = None,
         slhdsa128_key_resolver: Optional[Callable[[str], Any]] = None,
+        as_grant: bool = False,
     ) -> VerifyOutcome:
         """
         Verify a Verifiable Credential issued under Vouch Protocol v1.0.
@@ -1376,6 +1429,12 @@ class Verifier:
           require_pinned_did_key: A did:key issuer is accepted only when
             pinned or listed (step 4); default True. Pass False only when
             your own code decides which issuers to trust after this call.
+          as_grant: Check the credential as a delegation grant on its own
+            (for example a root grant a host publishes), which may leave
+            ``intent.target`` out. Default False: the credential is the one
+            presented to act on, and must name its target. Never decide this
+            from the credential itself; set it only where the caller knows
+            it holds a grant.
 
         Returns:
           A :class:`VerifyOutcome`: unpacks as `(is_valid, CredentialPassport
@@ -1417,6 +1476,7 @@ class Verifier:
             max_depth=max_depth,
             max_replay_window=max_replay_window,
             pin_did_key=require_pinned_did_key,
+            as_grant=as_grant,
         )
 
     @staticmethod
@@ -1549,7 +1609,7 @@ class Verifier:
         moment = timefmt.resolve_now(now)
         record = self._webvh_record_for(did_webvh_record)
         roots = trusted_roots
-        if roots is None and self._trusted_roots:
+        if roots is None and (self._roots_given or self._trusted_roots):
             roots = list(self._trusted_roots)
         if replay_store is False:
             store = None
@@ -1691,24 +1751,34 @@ def _chain_reason(
     supplied: _Supplied,
     wanted: Iterable[str],
 ) -> Optional[str]:
+    """:func:`_chain_answer`'s reason alone."""
+    answer = _chain_answer(request, signers, source, supplied, wanted)
+    return answer if isinstance(answer, str) else answer["reason"]
+
+
+def _chain_answer(
+    request: Dict[str, Any],
+    signers: List[str],
+    source: _KeySource,
+    supplied: _Supplied,
+    wanted: Iterable[str],
+) -> Union[str, Dict[str, Any]]:
     """Verify a delegation chain in the core, finding each grant issuer's
     keys from the trusted root down: before a grant issuer's resolver is
     asked or its DID document fetched, the core checks every grant above it
     (``throughLink``), so a DID that no verified grant named is never looked
-    up. None when the chain verifies."""
+    up. The core's answer (``reason`` None when the chain verifies), or
+    the text of a request it could not read."""
     wanted = set(wanted)
     for i, did in enumerate(signers):
         if i > 0 and _needs_lookup(source, did, supplied, wanted):
             probe = _ask(
                 "verify_delegation_chain_request", dict(supplied.into(request), throughLink=i)
             )
-            if isinstance(probe, str):
+            if isinstance(probe, str) or probe["reason"] is not None:
                 return probe
-            if probe["reason"] is not None:
-                return probe["reason"]
         _supply(source, did, supplied, wanted)
-    answer = _ask("verify_delegation_chain_request", supplied.into(request))
-    return answer if isinstance(answer, str) else answer["reason"]
+    return _ask("verify_delegation_chain_request", supplied.into(request))
 
 
 def _status_list_passes(
@@ -1717,11 +1787,15 @@ def _status_list_passes(
     allowed_issuers: Iterable[str],
     moment: datetime,
     skew: Union[int, float],
+    require_post_quantum: bool = False,
+    require_suites: Optional[List[str]] = None,
 ) -> bool:
     """Whether a freshly fetched status list passes the core's checks, so the
     shared fetcher may cache it: the list's issuer is the credential's issuer
     or one of its grant signers, and its window, every proof (with that
-    issuer's keys from this verification's key source) and its shape
+    issuer's keys from this verification's key source, each proof with a key
+    found for it), the proofs this verification requires (and those of the
+    post-quantum keys the issuer's DID document publishes) and its shape
     (type, subject, purpose, size, encodedList) check out."""
     from vouch.status.list import _issuer_id, _time_text
 
@@ -1732,35 +1806,67 @@ def _status_list_passes(
         return False
     try:
         needed = _corecall.call("status_list_rules", {"op": "keysNeeded", "list": lst})
-        ed_vm = ml_vm = None
+        ed_vm = ml_vm = slh_vm = None
         for proof in needed["proofs"]:
             vm = proof["verificationMethod"]
             if not data_integrity.proof_names_issuer(proof, issuer):
                 continue
-            if proof["cryptosuite"] == data_integrity_hybrid.CRYPTOSUITE_MLDSA44:
+            suite = proof["cryptosuite"]
+            if suite in _MLDSA:
                 ml_vm = ml_vm or vm
-            else:
+            elif suite == data_integrity_hybrid.CRYPTOSUITE_SLHDSA128:
+                slh_vm = slh_vm or vm
+            elif suite == data_integrity_hybrid.CRYPTOSUITE_EDDSA:
                 ed_vm = ed_vm or vm
-        found = source.keys(issuer, ed_vm, ml_vm)
+        found = source.keys(issuer, ed_vm, ml_vm, slh_vm)
+        if (
+            (ed_vm is not None and found.ed25519 is None)
+            or (ml_vm is not None and found.mldsa44 is None)
+            or (slh_vm is not None and found.slhdsa128 is None)
+        ):
+            return False  # a proof with no key to check it is refused
         ed = None
         if found.ed25519 is not None:
             ed = base64.b64encode(
                 found.ed25519.public_bytes(Encoding.Raw, PublicFormat.Raw)
             ).decode("ascii")
-        ml = None if found.mldsa44 is None else base64.b64encode(found.mldsa44).decode("ascii")
-        res = _corecall.call(
-            "status_list_rules",
-            {
-                "op": "validate",
-                "list": lst,
-                "issuer": issuer,
-                "now": _time_text(moment),
-                "clockSkewSeconds": skew,
-                "ed25519Key": ed,
-                "mldsa44Key": ml,
-            },
-        )
-    except (_corecall.CoreError, TypeError, ValueError, RecursionError):
+
+        def b64(raw: Optional[bytes]) -> Optional[str]:
+            return None if raw is None else base64.b64encode(raw).decode("ascii")
+
+        suites = list(require_suites or [])
+        pq = require_post_quantum or found.publishes_mldsa44
+        if found.publishes_slhdsa128 and data_integrity_hybrid.CRYPTOSUITE_SLHDSA128 not in suites:
+            suites.append(data_integrity_hybrid.CRYPTOSUITE_SLHDSA128)
+        if source._allow_resolution and _has_did_document(issuer):
+            # Read even when the Ed25519 key was pinned: the post-quantum keys
+            # the document publishes are required on the issuer's lists.
+            doc = source._document(issuer)
+            if isinstance(doc, dict):
+                doc = did_web.DIDDocument.from_json(doc)
+            if isinstance(doc, did_web.DIDDocument) and doc.id == issuer:
+                pq = pq or doc.publishes_mldsa44_assertion_key(issuer)
+                if (
+                    doc.publishes_slhdsa128_assertion_key(issuer)
+                    and data_integrity_hybrid.CRYPTOSUITE_SLHDSA128 not in suites
+                ):
+                    suites.append(data_integrity_hybrid.CRYPTOSUITE_SLHDSA128)
+        request: Dict[str, Any] = {
+            "op": "validate",
+            "list": lst,
+            "issuer": issuer,
+            "now": _time_text(moment),
+            "clockSkewSeconds": skew,
+            "ed25519Key": ed,
+            "mldsa44Key": b64(found.mldsa44),
+            "slhdsa128Key": b64(found.slhdsa128),
+        }
+        if pq:
+            request["requirePostQuantum"] = True
+        if suites:
+            request["requireSuites"] = suites
+        res = _corecall.call("status_list_rules", request)
+    except (_corecall.CoreError, TypeError, ValueError, KeyError, RecursionError):
         return False
     return bool(res["ok"])
 
@@ -1858,6 +1964,7 @@ def _verify_core(
     trusted_issuers: Optional[Mapping[str, Any]] = None,
     chain_outside_roots: bool = True,
     pin_did_key: bool = False,
+    as_grant: bool = False,
 ) -> VerifyOutcome:
     """One verification. Every rule runs in the Rust core (``vouch._core``,
     the decision in core/vouch-core/src/decision.rs, the same code every
@@ -1942,13 +2049,15 @@ def _verify_core(
     suites = _required_suites(require_suites)
     if suites:
         request["requireSuites"] = suites
+    if as_grant:
+        request["credentialRole"] = "grant"
 
     # 1. Everything that needs nothing fetched.
     plan = _ask("verify_inputs_needed", dict(request, phase="documents"))
     if isinstance(plan, str):
         return _refuse(plan)
     if plan["refusal"] is not None:
-        return _refuse(plan["refusal"])
+        return _refusal_of(plan, plan["refusal"])
     wanted = set(plan["dids"])
 
     # 2. The delegation chain, from its trusted root down, before the
@@ -1957,22 +2066,25 @@ def _verify_core(
     issuer = _issuer_did(cred) or ""
     signers = _signers(cred)
     if signers:
-        reason = _chain_reason(request, signers, source, supplied, wanted)
-        if reason is not None:
-            return _refuse(reason)
+        chain = _chain_answer(request, signers, source, supplied, wanted)
+        if isinstance(chain, str):
+            return _refuse(chain)
+        if chain["reason"] is not None:
+            return _refusal_of(chain, chain["reason"])
 
     # 3. The issuer's keys, then the decision without status.
     if not explicit:
         _supply(source, issuer, supplied, wanted)
     else:
         # A handed-over Ed25519 key does not turn off what the post-quantum
-        # lookups require of the issuer.
+        # lookups, or the issuer's DID document, require of the issuer.
         _supply_post_quantum(source, issuer, supplied)
+        _supply_document(source, issuer, supplied, wanted)
     decision = _ask("verify_decision", dict(supplied.into(request), checkStatus=False))
     if isinstance(decision, str):
         return _refuse(decision)
     if not decision["valid"]:
-        return _refuse(decision["reason"] or "the credential did not verify")
+        return _refusal_of(decision, decision["reason"] or "the credential did not verify")
     if (
         pin_did_key
         and issuer.startswith("did:key:")
@@ -1996,7 +2108,7 @@ def _verify_core(
         if isinstance(lists, str):
             return _refuse(lists)
         if lists["refusal"] is not None:
-            return _refuse(lists["refusal"])
+            return _refusal_of(lists, lists["refusal"])
         if lists["statusLists"]:
             fetched: Dict[str, Any] = {}
             for url in lists["statusLists"]:
@@ -2005,21 +2117,24 @@ def _verify_core(
                     status_fetch,
                     source,
                     validate=lambda lst: _status_list_passes(
-                        lst, source, [issuer] + signers, moment, skew
+                        lst,
+                        source,
+                        [issuer] + signers,
+                        moment,
+                        skew,
+                        require_post_quantum,
+                        suites,
                     ),
                 )
                 if status_list_credential is not None:
                     fetched[url] = status_list_credential
             # A list may be signed with another key of its issuer than the
-            # one the credential used: its DID document is needed too.
+            # one the credential used: its DID document is needed too. The
+            # document is fetched even when the Ed25519 key was pinned, so a
+            # post-quantum key it publishes is required on its lists.
             if source._allow_resolution:
                 for did in [issuer] + signers:
-                    if (
-                        _has_did_document(did)
-                        and did not in supplied.documents
-                        and (did not in supplied.keys or (explicit and did == issuer))
-                        and did not in source._trusted
-                    ):
+                    if _has_did_document(did) and did not in supplied.documents:
                         doc = source._document(did)
                         if doc is not None:
                             supplied.documents[did] = (
@@ -2029,7 +2144,7 @@ def _verify_core(
             if isinstance(decision, str):
                 return _refuse(decision)
             if not decision["valid"]:
-                return _refuse(decision["reason"] or "the credential did not verify")
+                return _refusal_of(decision, decision["reason"] or "the credential did not verify")
 
     # A credential given as text is read by the core alone: the passport
     # carries the core's reading of the intent and window, never this
@@ -2128,6 +2243,7 @@ def verify(
     slhdsa128_public_key: Optional[Union[bytes, str]] = None,
     require_suites: Optional[Iterable[str]] = None,
     slhdsa128_key_resolver: Optional[Callable[[str], Any]] = None,
+    as_grant: bool = False,
 ) -> VerifyOutcome:
     """Verify a Vouch Credential in one line.
 
@@ -2190,6 +2306,8 @@ def verify(
         is passed, or ``key_resolver`` or ``trusted_roots`` names it (default
         True). Anyone can make a did:key, so pass False only when your own
         code decides which issuers to trust after this call.
+      as_grant: check the credential as a delegation grant on its own (a
+        grant may leave ``intent.target`` out); see :meth:`Verifier.verify`.
 
     Returns:
       ``(is_valid, CredentialPassport | None)``, with ``.reason`` when not
@@ -2277,6 +2395,7 @@ def verify(
         slhdsa128_public_key=slhdsa128_public_key,
         require_suites=require_suites,
         slhdsa128_key_resolver=slhdsa128_key_resolver,
+        as_grant=as_grant,
     )
 
 

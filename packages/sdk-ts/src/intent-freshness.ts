@@ -14,8 +14,9 @@
  *    a fresh seal (high and critical) it carries an escrow receipt that
  *    verifies under the escrow's key and names this agent;
  * 2. the seal (the receipt's `depositedAt`) comes after the last heartbeat
- *    boundary and is recent enough for the tier, judged on the verifier's
- *    clock.
+ *    boundary and, when the caller sets `maxAgeSeconds`, is no older than
+ *    that, judged on the verifier's clock. A max age is opt-in;
+ *    `referenceIntentMaxAge` gives the reference values.
  */
 
 import { coreMessage, ruleCall } from './core';
@@ -38,6 +39,42 @@ export interface IntentFreshnessOptions {
   now?: Date;
   /** Clock skew allowed, whole seconds from 0 to 120 (default 30). */
   clockSkewSeconds?: number;
+  /**
+   * The oldest a seal may be, in whole seconds, for a tier that needs a fresh
+   * seal. Opt-in: without it no max age applies. `referenceIntentMaxAge`
+   * gives the reference values (300 seconds high, 60 seconds critical).
+   */
+  maxAgeSeconds?: number;
+}
+
+/**
+ * The reference max age for a tier, in seconds, the same values every SDK
+ * gives (300 high, 60 critical), or null for a tier that needs no fresh
+ * seal. Never applied unless passed as `maxAgeSeconds`.
+ *
+ * @example
+ * ```ts
+ * import { referenceIntentMaxAge } from '@vouch-protocol-official/sdk';
+ *
+ * // Pass one of these as maxAgeSeconds to checkIntentFreshness to apply it.
+ * console.log(referenceIntentMaxAge('high')); // 300
+ * console.log(referenceIntentMaxAge('critical')); // 60
+ * ```
+ */
+export function referenceIntentMaxAge(tier: IntentTier): number | null {
+  if (!Object.prototype.hasOwnProperty.call(INTENT_TIERS, tier)) {
+    throw new Error(`tier must be one of ${Object.keys(INTENT_TIERS).join(', ')}`);
+  }
+  let answer: { requireFreshSeal: boolean; maxAgeSeconds: number };
+  try {
+    answer = ruleCall<{ requireFreshSeal: boolean; maxAgeSeconds: number }>('reasoningRules', {
+      fn: 'referenceRequirement',
+      tier: INTENT_TIERS[tier],
+    });
+  } catch (error) {
+    throw new Error(coreMessage(error));
+  }
+  return answer.requireFreshSeal ? answer.maxAgeSeconds : null;
 }
 
 /**
@@ -81,6 +118,10 @@ export function checkIntentFreshness(credential: unknown, options: IntentFreshne
   const tier = INTENT_TIERS[tierName];
   if (typeof options.lastPulse !== 'string') throw new Error('lastPulse must be a time like YYYY-MM-DDTHH:MM:SSZ');
   const skew = options.clockSkewSeconds ?? 30;
+  const maxAge = options.maxAgeSeconds;
+  if (maxAge !== undefined && (typeof maxAge !== 'number' || !Number.isInteger(maxAge) || maxAge < 1)) {
+    throw new Error('maxAgeSeconds must be a positive whole number of seconds');
+  }
   const now = isoSeconds(options.now ?? new Date());
   const agent = Buffer.from(rawEd25519(options.agentPublicKey, 'agentPublicKey')).toString('base64');
   const escrow =
@@ -115,5 +156,8 @@ export function checkIntentFreshness(credential: unknown, options: IntentFreshne
     now,
     clockSkewSeconds: skew,
     escrowPublicKey: escrow,
+    ...(maxAge === undefined
+      ? {}
+      : { requirement: { requireFreshSeal: tier >= INTENT_TIERS.high, maxAgeSeconds: maxAge } }),
   });
 }

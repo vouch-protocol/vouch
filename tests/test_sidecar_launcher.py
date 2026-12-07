@@ -677,6 +677,17 @@ def test_a_download_into_a_linked_cache_is_refused(tmp_path):
     assert list(shared.iterdir()) == []
 
 
+def test_a_linked_vouch_folder_is_refused_before_anything_is_made_through_it(tmp_path):
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    (tmp_path / "home").mkdir()
+    _cache(tmp_path).parent.symlink_to(shared)
+    with _release_server(_release()) as (base, asked):
+        with pytest.raises(DownloadRefused, match="is a symbolic link"):
+            download_binary(_download_env(tmp_path, base), **LINUX)
+    assert list(shared.iterdir()) == []
+
+
 def test_a_download_of_an_unpinned_version_records_its_hash(tmp_path, capsys):
     files = _release(version="9.9.8")
     with _release_server(files) as (base, _):
@@ -884,3 +895,54 @@ def test_launcher_help_never_touches_the_network(monkeypatch, tmp_path):
     for name in (BINARY_ENV, VERSION_ENV, NO_DOWNLOAD_ENV, "GOBIN", "GOPATH"):
         monkeypatch.delenv(name, raising=False)
     assert launcher.main(["--help"]) == 0
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX permissions")
+def test_a_home_other_users_can_change_holds_no_cache(tmp_path, capsys):
+    env = {"PATH": "", "HOME": str(tmp_path / "home"), VERSION_ENV: "0.8.0"}
+    _record(_fake(_cache(tmp_path), name="vouch-sidecar-0.8.0"))
+    home = tmp_path / "home"
+    assert find_binary(env).endswith("vouch-sidecar-0.8.0")
+    os.chmod(home, os.stat(home).st_mode | stat.S_IWOTH)
+    with pytest.raises(BinaryNotFound):
+        find_binary(env)
+    assert "can be changed by other users" in capsys.readouterr().err
+    with _release_server(_release()) as (base, asked):
+        with pytest.raises(DownloadRefused, match="can be changed by other users"):
+            download_binary(_download_env(tmp_path, base), **LINUX)
+
+
+@pytest.mark.skipif(os.name != "posix", reason="exec through a descriptor")
+def test_the_cached_binary_run_is_the_file_that_was_hashed(tmp_path, monkeypatch):
+    env = {"PATH": "", "HOME": str(tmp_path / "home"), VERSION_ENV: "0.8.0"}
+    cached = _record(_fake(_cache(tmp_path), name="vouch-sidecar-0.8.0"))
+    monkeypatch.setattr(os, "environ", dict(env))
+    original = open(cached, "rb").read()
+    real_find = launcher.find_binary
+
+    def find_then_swap(*args, **kwargs):
+        # The file at the path is swapped right after the check: what runs
+        # is the descriptor the hash was read from, never the path.
+        found = real_find(*args, **kwargs)
+        os.unlink(found)
+        with open(found, "wb") as f:
+            f.write(b"#!/bin/sh\necho swapped\n")
+        return found
+
+    monkeypatch.setattr(launcher, "find_binary", find_then_swap)
+    ran = []
+
+    class Ran(Exception):
+        pass
+
+    def run(target, *rest):
+        ran.append(target)
+        raise Ran()
+
+    monkeypatch.setattr(os, "execve", run)
+    monkeypatch.setattr(os, "execv", run)
+    monkeypatch.setattr(os, "supports_fd", {os.execve})
+    with pytest.raises(Ran):
+        launcher.main(["--version"])
+    assert len(ran) == 1 and isinstance(ran[0], int)
+    assert os.pread(ran[0], len(original) + 1, 0) == original

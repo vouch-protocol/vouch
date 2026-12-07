@@ -23,7 +23,8 @@ import sys
 from datetime import datetime, timedelta, timezone
 
 from vouch import Signer, generate_identity, grant_chain
-from vouch.crypto import multikey
+from vouch import credential as vc
+from vouch.crypto import data_integrity, multikey
 from vouch.verifier import Verifier, verify_delegation_chain
 
 CALENDAR = "https://calendar.example.com/alice"
@@ -60,13 +61,19 @@ def report(case: str, expected: str, actual: str, detail: str) -> None:
 def verdict(credential, holder: Signer):
     """Verify the way a calendar API would: the holder's signature, its chain,
     and that the chain roots at Alice."""
-    ok, _ = Verifier.verify(
+    outcome = Verifier.verify(
         credential,
         public_key=holder.get_public_key_multikey(),
         trusted_roots=[alice.did],
         now=NOW,
     )
-    reason = verify_delegation_chain(credential, trusted_roots=[alice.did], now=NOW)
+    ok = outcome.valid
+    chain_reason = verify_delegation_chain(credential, trusted_roots=[alice.did], now=NOW)
+    # A refused chain is never allowed, and a refusal always has a reason:
+    # the chain's own, or the verifier's when the chain itself was fine.
+    assert chain_reason is None or not ok, f"allowed a chain refused for {chain_reason}"
+    reason = chain_reason or (None if ok else outcome.reason or "the credential did not verify")
+    assert ok == (reason is None), "the verdict and its reason disagree"
     return ("ALLOWED" if ok else "DENIED"), (reason or "chain verified to alice")
 
 
@@ -212,9 +219,10 @@ actual, why = verdict(hand_built(sub_agent, read_intent, chain, mutate=tamper), 
 report("f) tampered parent (alice's grant edited)", "DENIED", actual, why)
 
 # g) a grant that claims to be from Alice but was signed with Mallory's key.
-#    A Signer refuses to sign as a did:key with another key, so Mallory signs
-#    the grant as herself and then rewrites it to name Alice.
-forged_root = mallory.sign(
+#    A Signer refuses to sign as a did:key with another key, so Mallory builds
+#    the grant in Alice's name and signs it with her own key.
+forged_root = vc.build_vouch_credential(
+    issuer_did=alice.did,
     intent={
         "action": ["read", "update", "delete"],
         "target": "calendar",
@@ -222,12 +230,14 @@ forged_root = mallory.sign(
         "delegatee": mallory.did,
         "policy": {"maxSpend": 1000},
     },
-    valid_from=T0,
     valid_seconds=3600,
+    valid_from=T0,
 )
-forged_root["issuer"] = alice.did
-forged_root["credentialSubject"]["id"] = alice.did
-forged_root["proof"]["verificationMethod"] = root_grant["proof"]["verificationMethod"]
+forged_root["proof"] = data_integrity.build_proof(
+    forged_root,
+    private_key=mallory._raw_priv,
+    verification_method=root_grant["proof"]["verificationMethod"],
+)
 forged_leaf = mallory.sign(
     intent={"action": "delete", "target": "calendar", "resource": CALENDAR},
     parent_credential=forged_root,

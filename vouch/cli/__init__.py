@@ -14,6 +14,7 @@ import sys
 import json
 import os
 import re
+import stat
 import logging
 import subprocess
 import webbrowser
@@ -208,6 +209,13 @@ def _refresh_key_file(
         )
         return None, False
     wanted = keyfile.from_key_pair(km.load_identity(did, passphrase))
+    if os.name == "posix":
+        # This identity's own key file, loosened so others can read it (but
+        # not change it): make it private again before it is read, since a
+        # readable key file is refused.
+        st = os.stat(path)
+        if st.st_uid == os.getuid() and st.st_mode & 0o044 and not st.st_mode & 0o022:
+            os.chmod(path, stat.S_IMODE(st.st_mode) & 0o700)
     try:
         current = keyfile.load(path)
     except (keyfile.KeyFileError, OSError, ValueError) as e:
@@ -1645,7 +1653,10 @@ def cmd_verify(args: argparse.Namespace) -> int:
 
     try:
         try:
-            credential = json.loads(_read_credential_argument(args.token))
+            from vouch.keys import _load_json_text
+
+            # A member named twice is refused: readers differ on which copy wins.
+            credential = _load_json_text(_read_credential_argument(args.token), unique_members=True)
         except _CredentialFileError as e:
             print(f"Error: {e}", file=sys.stderr)
             return 1
@@ -1787,6 +1798,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
             trusted_roots=trusted_roots,
             replay_store=False,
             did_log_fetcher=did_log_fetcher if local_logs else None,
+            as_grant=bool(getattr(args, "as_grant", False)),
         )
         valid, passport = outcome
         issuer = _credential_issuer(credential)
@@ -4168,6 +4180,14 @@ def main(argv: "list[str] | None" = None) -> int:
         help=(
             "A did:webvh log file (did.jsonl) to read instead of fetching it, for example "
             "before it is hosted (repeatable). The log is still checked"
+        ),
+    )
+    p_verify.add_argument(
+        "--as-grant",
+        action="store_true",
+        help=(
+            "Check the credential as a delegation grant on its own, which may leave "
+            "intent.target out (for example a root grant you publish)"
         ),
     )
     p_verify.add_argument("--json", action="store_true", help="Output as JSON")

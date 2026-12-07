@@ -25,8 +25,9 @@ one of these:
 So a self-made did:key card for someone else's url is refused.
 
 A card is a published document many peers check, so it is not marked used
-(``single_use=True`` changes that). Its lifetime cap is
-``credential.maxPresentationLifetime``.
+and its lifetime cap is ``credential.maxPresentationLifetime``.
+``single_use=True`` marks it used once every check passed, and holds it to
+``credential.maxLifetime`` like any credential spent on use.
 
 For today's open behaviour, use ``trust.allowAnyIssuer`` and the rule
 ``{"did": "*", "allow": [{"action": "operate", "target": "*", "resource": "a2a:agent-card"}]}``.
@@ -52,7 +53,6 @@ from vouch.guard._engine import (
     Call,
     Decision,
     Guard,
-    _parse_credential,
 )
 
 __all__ = ["check_agent_card", "CARD_ACTION", "CARD_RESOURCE", "DETAIL_CARD_CHANGED"]
@@ -81,42 +81,16 @@ def check_agent_card(guard: Guard, card: Dict[str, Any], *, single_use: bool = F
         consume=False,
         log_resource=CARD_RESOURCE,
     )
-    raw = card.get(VOUCH_CARD_FIELD)
-    # The credential is checked without being used up: a card refused below
-    # must leave it unused. It is marked used only after every check passed.
-    decision = guard.check(raw, call)
-    if not decision.allowed:
-        return decision
-    refusal = _card_refusal(guard, card, decision)
-    if refusal is not None:
-        return refusal
-    if single_use:
-        refusal = _mark_used(guard, raw, call, decision)
-        if refusal is not None:
-            return refusal
-    return decision
-
-
-def _mark_used(guard: Guard, raw: Any, call: Call, decision: Decision) -> Optional[Decision]:
-    """Mark the accepted card credential used; a refusal when it was used
-    before or the replay store cannot answer."""
-    credential, problem = _parse_credential(raw, guard.policy.credential.max_bytes)
-    if credential is None:
-        refusal: Optional[Decision] = Decision(False, REASON_NO_CREDENTIAL, problem)
-    else:
-        refusal = guard._mark(credential, guard._now())
-    if refusal is None:
-        return None
-    refusal = Decision(
-        False,
-        refusal.reason,
-        refusal.detail,
-        passport=decision.passport,
-        issuer=decision.issuer,
-        note=refusal.note,
+    # The card checks run after the guard's own and before the credential
+    # is marked used, so a refused card leaves it unused, and the one log
+    # line is the final answer. A single-use card is held to the single-use
+    # lifetime cap (credential.maxLifetime).
+    return guard._checked(
+        card.get(VOUCH_CARD_FIELD),
+        call,
+        single_use=single_use,
+        then=lambda decision: _card_refusal(guard, card, decision),
     )
-    guard._log(refusal, call)
-    return refusal
 
 
 def _card_refusal(guard: Guard, card: Dict[str, Any], decision: Decision) -> Optional[Decision]:

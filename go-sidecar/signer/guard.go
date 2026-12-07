@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"net"
+	neturl "net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -182,12 +184,17 @@ type GuardPolicy struct {
 	RequirePostQuantum      bool
 	RequireSuites           []string // credential.requireSuites
 	MaxBytes                int64    // default 256 KiB
-	DefaultTier             string
-	Tiers                   map[string]GuardTier
-	TrustedValidators       []string
-	Quorum                  int64
-	Rules                   RuleCheck
-	Source                  string
+	// FetchHosts is network.fetchHosts: when it lists any host, a DID
+	// document is looked up, and a status list fetched, only from a listed
+	// host (lower case, with its port when it has one; a name with no port
+	// and the same name on port 443 are one host). Empty means no limit.
+	FetchHosts        []string
+	DefaultTier       string
+	Tiers             map[string]GuardTier
+	TrustedValidators []string
+	Quorum            int64
+	Rules             RuleCheck
+	Source            string
 }
 
 // GuardCall is one call, as the guard sees it.
@@ -351,6 +358,11 @@ func NewGuard(p GuardPolicy, opts ...GuardOption) (*Guard, error) {
 	if p.DefaultTier == "" {
 		p.DefaultTier = "routine"
 	}
+	hosts := make([]string, 0, len(p.FetchHosts))
+	for _, h := range p.FetchHosts {
+		hosts = append(hosts, strings.ToLower(h))
+	}
+	p.FetchHosts = hosts
 	for _, name := range []string{"routine", "sensitive", "critical"} {
 		tier, ok := p.Tiers[name]
 		if ok && tier.Authority != nil && (tier.Authority.EnforceEpoch || tier.Authority.RequireLiveCosign) {
@@ -447,6 +459,15 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 	if d, refused := g.claimRefusal(subject["intent"], credential["validFrom"], credential["validUntil"], claimed, hasDelegationChain(credential), call, target, false); refused {
 		d.Issuer = shown
 		return d
+	}
+	if len(p.FetchHosts) > 0 {
+		for _, host := range guardWebHosts(claimed, credential, p.Keys) {
+			if !hostListed(host, p.FetchHosts) {
+				d := guardDeny(GuardReasonDidNotVerify, GuardDetailFailed)
+				d.Issuer, d.Note = shown, "host not in fetchHosts"
+				return d
+			}
+		}
 	}
 
 	// 5. The rules on the claimed values. A credential they refuse is still
@@ -685,6 +706,9 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 				return key, nil
 			}
 			if g.resolver != nil {
+				if !g.mayFetchDID(did) {
+					return nil, errors.New("the DID's host is not in network.fetchHosts")
+				}
 				return g.resolver(did)
 			}
 			// Not known here: a did:key uses its own key, anything else
@@ -730,6 +754,15 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 		maxAge := time.Duration(*settings.StatusMaxAge) * time.Second
 		base := fetch
 		fetch = func(url string) (map[string]any, error) {
+			if !plainHTTPSURL(url) {
+				return nil, errors.New("the status list URL must be https with no user name or password")
+			}
+			if len(p.FetchHosts) > 0 {
+				host, ok := urlHost(url)
+				if !ok || !hostListed(host, p.FetchHosts) {
+					return nil, errors.New("the status list host is not in network.fetchHosts")
+				}
+			}
 			list, err := base(url)
 			if err != nil || list == nil {
 				return list, err
@@ -766,6 +799,108 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 		return &d, nil
 	}
 	return nil, passport
+}
+
+// mayFetchDID reports whether did's document may be looked up under
+// network.fetchHosts: always for a DID that is not did:web or did:webvh, and
+// for one of those only when its host is listed. A did:web or did:webvh DID
+// whose host cannot be read is not looked up.
+func (g *Guard) mayFetchDID(did string) bool {
+	hosts := g.policy.FetchHosts
+	if len(hosts) == 0 {
+		return true
+	}
+	if !strings.HasPrefix(did, "did:web:") && !strings.HasPrefix(did, "did:webvh:") {
+		return true
+	}
+	host, ok := didWebHost(did)
+	return ok && hostListed(host, hosts)
+}
+
+// didWebHost is the host a did:web document or did:webvh log is fetched
+// from: lower case, percent-decoded once, with its port when it has one.
+func didWebHost(did string) (string, bool) {
+	parts := strings.Split(did, ":")
+	var host string
+	switch {
+	case strings.HasPrefix(did, "did:webvh:") && len(parts) > 3:
+		host = parts[3]
+	case strings.HasPrefix(did, "did:web:") && len(parts) > 2:
+		host = parts[2]
+	default:
+		return "", false
+	}
+	decoded, err := neturl.PathUnescape(host)
+	if err != nil || decoded == "" {
+		return "", false
+	}
+	return strings.ToLower(decoded), true
+}
+
+// guardWebHosts is every did:web or did:webvh host a check of credential
+// may fetch from, once each: the claimed issuer's, and each delegation
+// link's issuer and subject. A pinned DID is never fetched.
+func guardWebHosts(claimed string, credential map[string]any, pinned map[string]GuardKey) []string {
+	dids := []any{claimed}
+	subject, _ := credential["credentialSubject"].(map[string]any)
+	chain, _ := subject["delegationChain"].([]any)
+	for _, l := range chain {
+		if link, ok := l.(map[string]any); ok {
+			dids = append(dids, link["issuer"], link["subject"])
+		}
+	}
+	var out []string
+	for _, d := range dids {
+		did, ok := d.(string)
+		if !ok {
+			continue
+		}
+		if _, isPinned := pinned[did]; isPinned {
+			continue
+		}
+		if host, ok := didWebHost(did); ok && !containsDID(out, host) {
+			out = append(out, host)
+		}
+	}
+	return out
+}
+
+// urlHost is a URL's host as network.fetchHosts lists hosts: lower case,
+// with its port when it has one.
+func urlHost(raw string) (string, bool) {
+	u, err := neturl.Parse(raw)
+	if err != nil || u.Hostname() == "" {
+		return "", false
+	}
+	host := strings.ToLower(u.Hostname())
+	if port := u.Port(); port != "" {
+		host = net.JoinHostPort(host, port)
+	}
+	return host, true
+}
+
+// plainHTTPSURL reports whether raw is an https URL with a host and no user
+// name or password.
+func plainHTTPSURL(raw string) bool {
+	u, err := neturl.Parse(raw)
+	if err != nil || !strings.EqualFold(u.Scheme, "https") || u.Hostname() == "" {
+		return false
+	}
+	// Any "@" in the authority, even with an empty name, sets User.
+	return u.User == nil && u.Opaque == ""
+}
+
+// hostListed reports whether host (lower case, with its port when it has
+// one) is in hosts exactly. A name with no port and the same name on port
+// 443 are one host; a subdomain or any other port is a different one.
+func hostListed(host string, hosts []string) bool {
+	if containsDID(hosts, host) {
+		return true
+	}
+	if name, port, err := net.SplitHostPort(host); err == nil {
+		return port == "443" && containsDID(hosts, name)
+	}
+	return containsDID(hosts, net.JoinHostPort(host, "443"))
 }
 
 func (g *Guard) chainRoots() []string {

@@ -1859,7 +1859,7 @@ Each step adds one grant, and every grant is tied to its exact parent.
 
 A sub-grant handed on alone is refused at signing with "this grant names a parent grant; pass the whole grant chain". Pass the chain instead.
 
-You can check a sub-grant on its own with \`vouch verify\`. It passes the signature and time checks, and its digest comes back as \`parent_grant_digest\`, with the note "This is a sub-grant: verify it with its grant chain." To know it was made under a trusted chain, check it with its chain: verify a credential signed under it, or present the chain as a fleet.
+You can check a sub-grant on its own with \`vouch verify --as-grant\` (a grant may leave its target out, and the flag says you are checking a grant, not a credential presented to act on). It passes the signature and time checks, and its digest comes back as \`parent_grant_digest\`, with the note "This is a sub-grant: verify it with its grant chain." To know it was made under a trusted chain, check it with its chain: verify a credential signed under it, or present the chain as a fleet.
 
 Here the sub-agent from the chain above (the one holding \`chain\`) passes part of its grant to a helper. In Python, the agent holding a grant (or a chain) passes it on with one call. An \`Agent\` does the same with \`agent.delegate(..., parent_credential=chain)\`:
 

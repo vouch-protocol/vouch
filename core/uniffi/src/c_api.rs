@@ -361,7 +361,8 @@ pub extern "C" fn vouch_verify_with_roots(
         let cred = cstr_in(credential_json)?;
         let pk = unb64(&cstr_in(public_b64)?)?;
         let now = cstr_in(now_iso)?;
-        let roots: Vec<String> = serde_json::from_str(&cstr_in(trusted_roots_json)?)
+        let roots: Vec<String> = json_text(&cstr_in(trusted_roots_json)?)
+            .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
             .map_err(|_| "trusted_roots_json must be a JSON array of strings".to_string())?;
         verify_json(&cred, &pk, &now, clock_skew_seconds, Some(&roots))
     })
@@ -403,7 +404,8 @@ pub extern "C" fn vouch_verify_with_keys(
             None => None,
         };
         let now = cstr_in(now_iso)?;
-        let roots: Vec<String> = serde_json::from_str(&cstr_in(trusted_roots_json)?)
+        let roots: Vec<String> = json_text(&cstr_in(trusted_roots_json)?)
+            .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
             .map_err(|_| "trusted_roots_json must be a JSON array of strings".to_string())?;
         verify_keys_json(
             &cred,
@@ -430,8 +432,10 @@ pub extern "C" fn vouch_verify_with_keys(
 /// "revoked": [revoked device DIDs and credential ids], "requireAction",
 /// "requireTarget", "requireResource": exact leaf intent fields,
 /// "checkStatus": true (default), "statusLists": {statusListCredential URL:
-/// the list fetched from it}}; an option that is present must be well formed.
-/// Returns JSON {"ok", "reason", "leaf", "rootDid"}. Before any credential is
+/// the list fetched from it}, "maxDepth": the most grants above the leaf};
+/// an option that is present must be well formed. Returns JSON {"ok",
+/// "reason", "leaf", "rootDid"}, plus "limit" ("size" or "depth") when the
+/// reason is verifier_budget_exceeded. Before any credential is
 /// verified, a text that is not a JSON object is refused ("credential {i} is
 /// not a JSON object"), then the binding rule runs (see
 /// vouch_presented_chain_problem). The core keeps no replay state: mark the
@@ -444,17 +448,20 @@ pub extern "C" fn vouch_verify_delegated_chain(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let creds: Vec<String> = serde_json::from_str(&cstr_in(credentials_json)?)
+        let creds: Vec<String> = json_text(&cstr_in(credentials_json)?)
+            .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
             .map_err(|_| "credentials_json must be a JSON array of strings".to_string())?;
-        let given: BTreeMap<String, String> = serde_json::from_str(&cstr_in(trusted_roots_json)?)
+        let given: BTreeMap<String, String> = json_text(&cstr_in(trusted_roots_json)?)
+            .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
             .map_err(|_| {
-            "trusted_roots_json must be a JSON object of root DID to base64 key".to_string()
-        })?;
+                "trusted_roots_json must be a JSON object of root DID to base64 key".to_string()
+            })?;
         let mut roots = BTreeMap::new();
         for (did, b64key) in given {
             roots.insert(did, unb64(&b64key)?);
         }
-        let opts: serde_json::Value = serde_json::from_str(&cstr_in(options_json)?)
+        let opts: serde_json::Value = json_text(&cstr_in(options_json)?)
+            .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
             .map_err(|_| "options_json must be a JSON object".to_string())?;
         let opts = opts
             .as_object()
@@ -494,6 +501,14 @@ pub extern "C" fn vouch_verify_delegated_chain(
             text("requireTarget")?,
             text("requireResource")?,
         );
+        let max_depth = match opts.get("maxDepth") {
+            None | Some(serde_json::Value::Null) => None,
+            Some(v) => Some(
+                v.as_u64()
+                    .and_then(|d| usize::try_from(d).ok())
+                    .ok_or_else(|| "options.maxDepth must be a whole number from 0".to_string())?,
+            ),
+        };
         let r = core::fleet_verify(
             &creds,
             &roots,
@@ -503,6 +518,7 @@ pub extern "C" fn vouch_verify_delegated_chain(
             [action.as_deref(), target.as_deref(), resource.as_deref()],
             check_status,
             lists,
+            max_depth,
         )
         .map_err(|e| e.to_string())?;
         Ok(r.to_json().to_string())
@@ -520,7 +536,8 @@ pub extern "C" fn vouch_fleet_revocation_candidates(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let creds: Vec<String> = serde_json::from_str(&cstr_in(credentials_json)?)
+        let creds: Vec<String> = json_text(&cstr_in(credentials_json)?)
+            .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
             .map_err(|_| "credentials_json must be a JSON array of strings".to_string())?;
         Ok(serde_json::json!(core::fleet_revocation_candidates(creds)).to_string())
     })
@@ -550,7 +567,8 @@ pub extern "C" fn vouch_verify_with_root_keys(
         let cred = cstr_in(credential_json)?;
         let pk = unb64(&cstr_in(public_b64)?)?;
         let now = cstr_in(now_iso)?;
-        let given: BTreeMap<String, String> = serde_json::from_str(&cstr_in(root_keys_json)?)
+        let given: BTreeMap<String, String> = json_text(&cstr_in(root_keys_json)?)
+            .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
             .map_err(|_| {
                 "root_keys_json must be a JSON object of root DID to base64 key".to_string()
             })?;
@@ -708,7 +726,8 @@ pub extern "C" fn vouch_presented_chain_problem(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let creds: Vec<String> = serde_json::from_str(&cstr_in(credentials_json)?)
+        let creds: Vec<String> = json_text(&cstr_in(credentials_json)?)
+            .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
             .map_err(|_| "credentials_json must be a JSON array of strings".to_string())?;
         Ok(core::presented_chain_problem(creds))
     })
@@ -774,8 +793,9 @@ pub extern "C" fn vouch_slhdsa128_generate(
     // The answer holds the secret key: written into an exact buffer, every
     // copy wiped.
     guard_secret(err_out, move || {
-        let request =
-            serde_json::from_str(&cstr_in(request_json)?).map_err(|e| format!("json: {e}"))?;
+        let request = json_text(&cstr_in(request_json)?)
+            .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
+            .map_err(|e| format!("json: {e}"))?;
         vouch_core::slh::generate_json(&request)
             .map(vouch_core::jcs::secret_json_text)
             .map_err(|e| e.to_string())
@@ -4469,6 +4489,8 @@ mod tests {
                     "intent": {"action": "read", "target": "t", "resource": "https://x/a/b"},
                     "delegationChain": [
                         {"issuer": did, "subject": leaf_did,
+                         "intent": grant["credentialSubject"]["intent"],
+                         "validFrom": grant["validFrom"], "validUntil": grant["validUntil"],
                          "parentProofValue": grant["proof"]["proofValue"].as_str().unwrap()[..64],
                          "parentCredential": grant}]}
             }),
@@ -4948,6 +4970,28 @@ mod tests {
             empty,
             serde_json::json!({"ok": false, "reason": "empty chain", "leaf": null, "rootDid": null})
         );
+        // A depth budget is checked before anything else, and the refusal
+        // names the limit reached.
+        let two = serde_json::to_string(&["{}", "{}"]).unwrap();
+        let deep: Value = serde_json::from_str(
+            &call3(
+                vouch_verify_delegated_chain,
+                &two,
+                "{}",
+                "{\"nowIso\": \"2026-11-10T12:00:00Z\", \"maxDepth\": 0}",
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(deep["reason"], "verifier_budget_exceeded");
+        assert_eq!(deep["limit"], "depth");
+        for bad in ["-1", "1.5", "\"2\""] {
+            let opts = format!("{{\"nowIso\": \"2026-11-10T12:00:00Z\", \"maxDepth\": {bad}}}");
+            assert!(
+                call3(vouch_verify_delegated_chain, &two, "{}", &opts).is_err(),
+                "{bad}"
+            );
+        }
     }
 
     fn call2(
@@ -5229,8 +5273,9 @@ pub extern "C" fn vouch_verify_decision(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let request: serde_json::Value =
-            serde_json::from_str(&cstr_in(request_json)?).map_err(|e| format!("json: {e}"))?;
+        let request: serde_json::Value = json_text(&cstr_in(request_json)?)
+            .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
+            .map_err(|e| format!("json: {e}"))?;
         vouch_core::decision::decide_json(&request)
             .map(|v| v.to_string())
             .map_err(|e| e.to_string())
@@ -5252,8 +5297,9 @@ pub extern "C" fn vouch_verify_inputs_needed(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let request: serde_json::Value =
-            serde_json::from_str(&cstr_in(request_json)?).map_err(|e| format!("json: {e}"))?;
+        let request: serde_json::Value = json_text(&cstr_in(request_json)?)
+            .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
+            .map_err(|e| format!("json: {e}"))?;
         vouch_core::decision::fetch_plan_json(&request)
             .map(|v| v.to_string())
             .map_err(|e| e.to_string())
@@ -5270,8 +5316,9 @@ pub extern "C" fn vouch_replay_identity(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let request: serde_json::Value =
-            serde_json::from_str(&cstr_in(request_json)?).map_err(|e| format!("json: {e}"))?;
+        let request: serde_json::Value = json_text(&cstr_in(request_json)?)
+            .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
+            .map_err(|e| format!("json: {e}"))?;
         vouch_core::decision::replay_identity_json(&request)
             .map(|v| v.to_string())
             .map_err(|e| e.to_string())
@@ -5314,8 +5361,9 @@ fn json_entry(
     f: fn(&serde_json::Value) -> vouch_core::error::Result<serde_json::Value>,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let request: serde_json::Value =
-            serde_json::from_str(&cstr_in(request_json)?).map_err(|e| format!("json: {e}"))?;
+        let request: serde_json::Value = json_text(&cstr_in(request_json)?)
+            .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
+            .map_err(|e| format!("json: {e}"))?;
         f(&request)
             .map(|v| v.to_string())
             .map_err(|e| e.to_string())
@@ -5688,8 +5736,9 @@ pub extern "C" fn vouch_voucher_authority_problem(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let subject: serde_json::Value =
-            serde_json::from_str(&cstr_in(subject_json)?).map_err(|e| format!("json: {e}"))?;
+        let subject: serde_json::Value = json_text(&cstr_in(subject_json)?)
+            .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
+            .map_err(|e| format!("json: {e}"))?;
         Ok(serde_json::json!({
             "problem": vouch_core::authority_state::voucher_authority_problem(&subject)
         })
@@ -6035,6 +6084,46 @@ mod decision_abi_tests {
         assert!(call(vouch_verify_decision, "{\"now\": 1}").is_err());
         assert!(call(vouch_issue_credential, "not json").is_err());
     }
+
+    #[test]
+    fn json_naming_a_member_twice_is_refused_at_every_entry() {
+        let chain = r#"{"chain": [{"issuer":"did:web:r","subject":"did:web:a",
+            "intent":{"action":"delete","action":"read"}}], "nowIso": "2026-04-26T10:00:00Z"}"#;
+        let verdict: serde_json::Value =
+            serde_json::from_str(&call(vouch_validate_delegation_chain, chain).unwrap()).unwrap();
+        assert_eq!(verdict["code"], "malformed_delegation", "{verdict}");
+        let twice = r#"{"credential": {"issuer": "did:web:a", "issuer": "did:web:b"},
+            "now": "2026-04-26T10:00:00Z", "now": "2026-04-26T10:00:00Z"}"#;
+        for f in [
+            vouch_verify_decision as extern "C" fn(*const c_char, *mut *mut c_char) -> *mut c_char,
+            vouch_verify_credential_request,
+            vouch_verify_with_did_webvh_log,
+            vouch_verify_did_webvh_log,
+        ] {
+            let e = call(f, twice).unwrap_err();
+            assert!(e.contains("duplicate"), "{e}");
+        }
+    }
+
+    #[test]
+    fn a_status_list_check_takes_required_suites() {
+        let answer: serde_json::Value = serde_json::from_str(
+            &call(
+                vouch_status_list_rules,
+                r#"{"op": "validate", "list": {}, "issuer": "did:web:a",
+                    "now": "2026-04-26T10:00:00Z", "requireSuites": ["slhdsa128-jcs-2024"]}"#,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(answer["ok"], false);
+        assert!(call(
+            vouch_status_list_rules,
+            r#"{"op": "validate", "list": {}, "issuer": "did:web:a",
+                "now": "2026-04-26T10:00:00Z", "requireSuites": ["rsa"]}"#,
+        )
+        .is_err());
+    }
 }
 
 #[cfg(test)]
@@ -6258,7 +6347,11 @@ mod wave4_abi_tests {
                 vouch_reasoning_rules,
                 &serde_json::json!({"fn": "recheckIntentFreshness", "credential": case["credential"],
                     "tier": case["tier"], "lastPulse": case["last_pulse"], "now": case["now"],
-                    "clockSkewSeconds": 30, "escrowPublicKey": escrow})
+                    "clockSkewSeconds": 30, "escrowPublicKey": escrow,
+                    // The vector's ages are the reference ones, opted into.
+                    "requirement": one(vouch_reasoning_rules, &serde_json::json!(
+                        {"fn": "referenceRequirement", "tier": case["tier"]}).to_string())
+                        .map(|t| json(&t)).unwrap()})
                 .to_string(),
             )
             .unwrap();

@@ -124,16 +124,23 @@ def test_forged_parent_is_rejected(parties):
     """A made-up parent with a fake proof: the verifier must refuse it."""
     mallory = parties["mallory"]
     fake_parent = {
+        "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1",
+        ],
+        "type": ["VerifiableCredential", "VouchCredential"],
         "issuer": parties["root"].did,
         "validFrom": "2020-01-01T00:00:00Z",
         "validUntil": "2099-01-01T00:00:00Z",
         "credentialSubject": {
+            "id": parties["root"].did,
+            "vouchVersion": "1.0",
             "intent": {
                 "action": "wire_funds",
                 "target": "bank",
                 "resource": "x",
                 "delegatee": mallory.did,
-            }
+            },
         },
         "proof": {
             "type": "DataIntegrityProof",
@@ -288,7 +295,9 @@ def test_grant_without_delegatee_is_rejected(parties):
     bearer = root.sign(intent={"action": "read", "target": "calendar", "resource": CAL})
     forged = a.sign(
         intent={"action": "read", "target": "calendar", "resource": CAL},
-        delegation_chain=[_link(bearer, a.did, {"action": "read"})],
+        delegation_chain=[
+            _link(bearer, a.did, {"action": "read", "target": "calendar", "resource": CAL})
+        ],
     )
     assert (
         verify_delegation_chain(forged, trusted_roots=[parties["root"].did])

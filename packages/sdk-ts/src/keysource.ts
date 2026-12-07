@@ -27,7 +27,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
-import { othersCanWrite } from './file-mode';
+import { PrivateFileError, linkOwnerProblem, privateFileProblem, readPrivateFile } from './file-mode';
 import { loadJsonText } from './keystore';
 import { mldsa44KeysMatch } from './mldsa44-check';
 import {
@@ -421,49 +421,35 @@ function fromKeyFileText(text: string, where: string): LoadedKey {
   return out;
 }
 
-/** What a key file other users can read is told (on stderr, once per file). */
-export const KEY_FILE_READABLE = 'the key file can be read by other users; make it private with chmod 600';
-/** Why a key file other users can change is refused. */
-export const KEY_FILE_WRITABLE =
-  'the key file can be changed by other users, so it is not used; make it private with chmod 600';
-
-const warnedReadable = new Set<string>();
+export { KEY_FILE_READABLE, KEY_FILE_WRITABLE } from './file-mode';
 
 /**
- * Check who else can reach a private key file (POSIX only). A file anyone may
- * change is refused (someone else could swap in their own key); one other
- * users may read is used, with a warning on stderr once per file. A link is
- * followed, as in a Kubernetes Secret volume (0400 or 0440 by default). The
+ * Check who else can reach a private key file (POSIX only). A key file holds
+ * its keys unencrypted, so it must be private to its owner (mode 0600 or
+ * 0400) and belong to the current user: any permission for the group or
+ * other users refuses it. The file is opened and checked on the open
+ * descriptor; a link at `file` must belong to the current user or root (a
+ * Kubernetes Secret volume: give the volume `defaultMode: 0400`). The
  * messages never name the path, since a mistyped VOUCH_KEY may be the key.
+ * Windows is not checked.
  *
- * @throws KeySourceError the file can be changed by other users.
+ * @throws KeySourceError the file breaks the rule.
  */
 export function checkKeyFileMode(file: string): void {
   if (process.platform === 'win32') return;
-  let mode: number;
+  const link = linkOwnerProblem(file);
+  if (link) throw new KeySourceError(`VOUCH_KEY: ${link}`);
+  let fd: number;
   try {
-    mode = fs.statSync(file).mode;
+    fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
   } catch {
     return; // the read that follows reports it
   }
-  let st: fs.Stats;
   try {
-    st = fs.statSync(file);
-  } catch {
-    return;
-  }
-  if (mode & 0o002 || othersCanWrite(st)) throw new KeySourceError(`VOUCH_KEY: ${KEY_FILE_WRITABLE}`);
-  if (mode & 0o044) {
-    let real = file;
-    try {
-      real = fs.realpathSync(file);
-    } catch {
-      // keep the name given
-    }
-    if (!warnedReadable.has(real)) {
-      warnedReadable.add(real);
-      process.stderr.write(`warning: ${KEY_FILE_READABLE}\n`);
-    }
+    const problem = privateFileProblem(fs.fstatSync(fd));
+    if (problem) throw new KeySourceError(`VOUCH_KEY: ${problem}`);
+  } finally {
+    fs.closeSync(fd);
   }
 }
 
@@ -481,20 +467,16 @@ export function loadPrivateKey(spec: KeySpec): LoadedKey {
     );
   }
   if (spec.kind !== 'file') throw new KeySourceError(`VOUCH_KEY=${spec.kind}: is not a key this reads directly`);
-  checkKeyFileMode(spec.value);
   let text: string;
   try {
-    const handle = fs.openSync(spec.value, 'r');
-    try {
-      const buffer = Buffer.alloc(MAX_KEY_FILE_BYTES + 1);
-      const size = fs.readSync(handle, buffer, 0, buffer.length, 0);
-      if (size > MAX_KEY_FILE_BYTES) throw new KeySourceError('VOUCH_KEY: the key file is too large');
-      text = buffer.subarray(0, size).toString('utf8');
-    } finally {
-      fs.closeSync(handle);
-    }
+    // Opened first, then checked on the open file: owner-only, a regular
+    // file, and a link only when the link is the user's own (or root's).
+    const raw = readPrivateFile(spec.value, MAX_KEY_FILE_BYTES);
+    if (raw.length > MAX_KEY_FILE_BYTES) throw new KeySourceError('VOUCH_KEY: the key file is too large');
+    text = raw.toString('utf8');
   } catch (error) {
     if (error instanceof KeySourceError) throw error;
+    if (error instanceof PrivateFileError) throw new KeySourceError(`VOUCH_KEY: ${error.message}`);
     // Fixed text: the path came from VOUCH_KEY, which may be the key itself.
     throw new KeySourceError(`VOUCH_KEY: cannot read the key file (${(error as NodeJS.ErrnoException).code ?? 'error'})`);
   }

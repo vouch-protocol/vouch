@@ -74,8 +74,7 @@ fn build_once(
             "this builder derives values from its key; it needs the seed",
         ));
     }
-    crate::nesting::check_text(swapped.as_bytes())?;
-    serde_json::from_str(&swapped).map_err(|e| CoreError::Json(format!("json: {e}")))
+    crate::authority_state::parse_json_no_duplicates(&swapped)
 }
 
 /// Remove the top-level proof's `proofValue`; the proof must be one
@@ -106,9 +105,7 @@ pub fn prepare(name: &str, request_json: &str, host_now: &str) -> Result<String>
         .find(|(n, _)| *n == name)
         .map(|(_, f)| *f)
         .ok_or_else(|| CoreError::Json(format!("{name:?} is not a robotics builder")))?;
-    crate::nesting::check_text(request_json.as_bytes())?;
-    let request: Value =
-        serde_json::from_str(request_json).map_err(|e| CoreError::Json(format!("json: {e}")))?;
+    let request: Value = crate::authority_state::parse_json_no_duplicates(request_json)?;
     let mut request = match request {
         Value::Object(o) => o,
         _ => return Err(err("the request must be a JSON object")),
@@ -153,9 +150,7 @@ pub fn prepare(name: &str, request_json: &str, host_now: &str) -> Result<String>
 /// must verify under `publicKey`, or the call fails. Answers the signed
 /// credential.
 pub fn finish(request_json: &str) -> Result<String> {
-    crate::nesting::check_text(request_json.as_bytes())?;
-    let request: Value =
-        serde_json::from_str(request_json).map_err(|e| CoreError::Json(format!("json: {e}")))?;
+    let request: Value = crate::authority_state::parse_json_no_duplicates(request_json)?;
     let b64 = |k: &str| -> Result<Vec<u8>> {
         match request.get(k) {
             Some(Value::String(s)) => STANDARD

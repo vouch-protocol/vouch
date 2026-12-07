@@ -223,7 +223,8 @@ public class VouchTests
         "\"issuer\":\"did:web:a\",\"validFrom\":\"2026-04-26T10:00:00Z\"," +
         "\"validUntil\":\"2026-04-26T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:web:a\"," +
         "\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"t\",\"resource\":\"https://x/y\"}," +
-        "\"delegationChain\":[{\"issuer\":\"did:web:root\",\"subject\":\"did:web:a\"}]}}";
+        "\"delegationChain\":[{\"issuer\":\"did:web:root\",\"subject\":\"did:web:a\"," +
+        "\"intent\":{\"action\":\"read\",\"target\":\"t\",\"resource\":\"https://x/y\"},\"validFrom\":\"2026-04-26T09:00:00Z\",\"validUntil\":\"2026-04-26T12:00:00Z\"}]}}";
 
     private static (string seed, string pub) NewKey()
     {

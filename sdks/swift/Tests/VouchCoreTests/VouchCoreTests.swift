@@ -236,7 +236,9 @@ final class VouchCoreTests: XCTestCase {
             "validFrom":"2026-04-26T10:00:00Z","validUntil":"2026-04-26T10:05:00Z",\
             "credentialSubject":{"id":"did:web:agent.example.com","vouchVersion":"1.0",\
             "intent":{"action":"read","target":"t","resource":"https://api/x"},\
-            "delegationChain":[{"issuer":"did:web:root","subject":"did:web:agent.example.com"}]}}
+            "delegationChain":[{"issuer":"did:web:root","subject":"did:web:agent.example.com",\
+            "intent":{"action":"read","target":"t","resource":"https://api/x"},\
+            "validFrom":"2026-04-26T09:00:00Z","validUntil":"2026-04-26T12:00:00Z"}]}}
             """
         let signed = try Vouch.sign(
             chained, seed: kp.seed, verificationMethod: "did:web:agent.example.com#key-1",

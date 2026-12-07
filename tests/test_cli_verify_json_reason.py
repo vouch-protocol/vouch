@@ -134,3 +134,29 @@ def test_a_file_with_bad_json_still_says_so(capsys, tmp_path):
     bad.write_text("not json")
     assert cli.main(["verify", str(bad)]) == 1
     assert "not valid JSON" in capsys.readouterr().err
+
+
+def test_a_grant_is_checked_as_a_grant_only_with_as_grant(capsys, tmp_path):
+    root = _did_key_signer()
+    agent = _did_key_signer()
+    grant = root.sign({"action": "read", "resource": "invoices", "delegatee": agent.did})
+    path = tmp_path / "grant.json"
+    path.write_text(json.dumps(grant))
+    code, out = _verify_json(["--trust", root.did, str(path)], capsys)
+    assert code == 1
+    assert out["valid"] is False
+    assert "intent.target is missing" in out["reason"]
+    code, out = _verify_json(["--trust", root.did, "--as-grant", str(path)], capsys)
+    assert code == 0
+    assert out["valid"] is True
+
+
+def test_a_credential_that_names_a_member_twice_is_refused(capsys):
+    credential = _signed()
+    text = json.dumps(credential, separators=(",", ":"))
+    assert cli.main(["verify", "--trust", credential["issuer"], text]) == 0
+    capsys.readouterr()
+    doubled = text.replace('"action":"pay"', '"action":"delete","action":"pay"', 1)
+    assert doubled != text
+    assert cli.main(["verify", "--trust", credential["issuer"], doubled]) == 1
+    assert "repeats a member name" in capsys.readouterr().err

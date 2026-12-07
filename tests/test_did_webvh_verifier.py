@@ -257,13 +257,16 @@ def test_a_delegation_chain_can_start_at_a_did_webvh_root(served):
 
 
 def test_a_did_webvh_issuer_can_be_pinned_by_a_trusted_root_key(served):
-    log = gen.basic()  # not published: the pinned key is used, nothing is fetched
+    # Not published: the pinned key checks the signature. The log is still
+    # looked for (a pinned key does not hide published post-quantum keys) and
+    # is not found, so the pinned key decides.
+    log = gen.basic()
     verifier = Verifier(
         trusted_roots={log.did: _public_jwk(100)}, require_trusted_issuer=True, replay_store=False
     )
     ok, _ = verifier.check_vouch_credential(_signer(log.did).sign(intent=INTENT))
     assert ok is True
-    assert served.fetched == []
+    assert [u for u in served.fetched if u.endswith("/did.jsonl")] == served.fetched
     other = Verifier(trusted_roots={"example.com": _public_jwk(100)}, require_trusted_issuer=True)
     ok, _ = other.check_vouch_credential(_signer(log.did).sign(intent=INTENT))
     assert ok is False

@@ -68,8 +68,11 @@ fn now_or_host(now_iso: Option<String>) -> String {
     now_iso.unwrap_or_else(host_now_iso)
 }
 
+/// JSON text from the caller, read strictly: a key named twice in one object
+/// is refused (readers disagree on which copy wins), as are NaN and Infinity.
 fn parse(s: &str) -> Result<Value, JsError> {
-    serde_json::from_str(s).map_err(|e| JsError::new(&format!("json: {e}")))
+    vouch_core::authority_state::parse_json_no_duplicates(s)
+        .map_err(|e| JsError::new(&format!("json: {e}")))
 }
 
 /// A credential's JSON text, read strictly: a key named twice in one object
@@ -126,7 +129,11 @@ fn bool_arg(v: &JsValue, name: &str) -> Result<bool, JsError> {
 /// RFC 8785 canonicalization of a JSON string.
 #[wasm_bindgen]
 pub fn canonicalize(json_str: &str) -> Result<String, JsError> {
-    Ok(vouch_core::jcs::canonicalize_to_string(&parse(json_str)?))
+    // JCS reads any JSON number (an integer past 64 bits as its nearest
+    // double), so canonicalization keeps the plain reader.
+    let value: Value =
+        serde_json::from_str(json_str).map_err(|e| JsError::new(&format!("json: {e}")))?;
+    Ok(vouch_core::jcs::canonicalize_to_string(&value))
 }
 
 // --------------------------------------------------------------------------
@@ -326,8 +333,11 @@ pub fn verify_with_roots(
     clock_skew_seconds: JsValue,
     trusted_roots_json: &str,
 ) -> Result<String, JsError> {
-    let roots: Vec<String> = serde_json::from_str(trusted_roots_json)
-        .map_err(|_| JsError::new("trustedRoots must be a JSON array of strings"))?;
+    let roots: Vec<String> =
+        vouch_core::authority_state::parse_json_no_duplicates(trusted_roots_json)
+            .map_err(|e| e.to_string())
+            .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
+            .map_err(|_| JsError::new("trustedRoots must be a JSON array of strings"))?;
     verify_verdict(
         credential_json,
         public_b64,
@@ -359,8 +369,11 @@ pub fn verify_with_keys(
     require_post_quantum: JsValue,
     slhdsa128_public_b64: Option<String>,
 ) -> Result<String, JsError> {
-    let roots: Vec<String> = serde_json::from_str(trusted_roots_json)
-        .map_err(|_| JsError::new("trustedRoots must be a JSON array of strings"))?;
+    let roots: Vec<String> =
+        vouch_core::authority_state::parse_json_no_duplicates(trusted_roots_json)
+            .map_err(|e| e.to_string())
+            .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
+            .map_err(|_| JsError::new("trustedRoots must be a JSON array of strings"))?;
     verify_keys_verdict(
         credential_json,
         ed25519_public_b64,
@@ -3164,7 +3177,9 @@ pub fn attenuation_rules(request_json: &str) -> Result<String, JsError> {
 // --------------------------------------------------------------------------
 
 fn text_list(json_text: &str, what: &str) -> Result<Vec<String>, JsError> {
-    serde_json::from_str(json_text)
+    vouch_core::authority_state::parse_json_no_duplicates(json_text)
+        .map_err(|e| e.to_string())
+        .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
         .map_err(|_| JsError::new(&format!("{what} must be a JSON array of strings")))
 }
 
@@ -3172,12 +3187,15 @@ fn key_map(
     json_text: &str,
     what: &str,
 ) -> Result<std::collections::BTreeMap<String, Vec<u8>>, JsError> {
-    let given: std::collections::BTreeMap<String, String> = serde_json::from_str(json_text)
-        .map_err(|_| {
-            JsError::new(&format!(
-                "{what} must be a JSON object of DID to base64 key"
-            ))
-        })?;
+    let given: std::collections::BTreeMap<String, String> =
+        vouch_core::authority_state::parse_json_no_duplicates(json_text)
+            .map_err(|e| e.to_string())
+            .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
+            .map_err(|_| {
+                JsError::new(&format!(
+                    "{what} must be a JSON object of DID to base64 key"
+                ))
+            })?;
     let mut out = std::collections::BTreeMap::new();
     for (did, key) in given {
         out.insert(did, b64d(&key)?);
@@ -3258,8 +3276,9 @@ pub fn fleet_revocation_candidates(credentials_json: &str) -> Result<String, JsE
 /// Verify a fleet chain (credential texts, root grant first, leaf last).
 /// `trustedRootsJson` is {root DID: base64 Ed25519 key}; `optionsJson` is
 /// {"nowIso" (required), "clockSkewSeconds", "revoked", "requireAction",
-/// "requireTarget", "requireResource", "checkStatus", "statusLists"}.
-/// Returns {"ok", "reason", "leaf", "rootDid"}.
+/// "requireTarget", "requireResource", "checkStatus", "statusLists",
+/// "maxDepth"}. Returns {"ok", "reason", "leaf", "rootDid"}, plus "limit"
+/// ("size" or "depth") when the reason is verifier_budget_exceeded.
 #[wasm_bindgen(js_name = verifyDelegatedChain)]
 pub fn verify_delegated_chain(
     credentials_json: &str,
@@ -3309,6 +3328,14 @@ pub fn verify_delegated_chain(
         text("requireTarget")?,
         text("requireResource")?,
     );
+    let max_depth = match opts.get("maxDepth") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(
+            v.as_u64()
+                .and_then(|d| usize::try_from(d).ok())
+                .ok_or_else(|| JsError::new("options.maxDepth must be a whole number from 0"))?,
+        ),
+    };
     let parsed: Vec<Value> = creds
         .iter()
         .map(|c| vouch_core::authority_state::parse_json_no_duplicates(c).unwrap_or(Value::Null))
@@ -3325,6 +3352,7 @@ pub fn verify_delegated_chain(
             require_resource: resource.as_deref(),
             check_status,
             status_lists: lists,
+            max_depth,
         },
     );
     Ok(r.to_json().to_string())

@@ -39,7 +39,7 @@ import {
   encodeMLDSA44Public,
   encodeSLHDSA128Public,
 } from './multikey';
-import { nestingTooDeep } from './pycompat';
+import { nestingTooDeep, parsePyJson } from './pycompat';
 import { MemoryReplayStore, type ReplayStore } from './replay';
 import type { JsonFetcher } from './safe-fetch';
 import { MAX_JSON_DEPTH, safeFetchBytes, safeFetchJson, DEFAULT_FETCH_MAX_BYTES } from './safe-fetch';
@@ -232,6 +232,14 @@ export interface VerifyOptions {
    * guard) turns it off.
    */
   chainRequiredOutsideRoots?: boolean;
+  /**
+   * Check the credential as a delegation grant on its own (for example a
+   * root grant a host publishes), which may leave `intent.target` out.
+   * Default false: the credential is the one presented to act on and must
+   * name its target. Set it only where the caller knows it holds a grant;
+   * never decide it from the credential itself.
+   */
+  asGrant?: boolean;
 }
 
 /** Default longest validity window accepted with a replay store: 12 hours. */
@@ -340,8 +348,12 @@ export async function rememberOnce(
   return markOnce(store, replay, Date.now());
 }
 
-function refuse(error: string): CredentialVerificationResult {
-  return { isValid: false, passport: null, error };
+function refuse(error: string, answer?: unknown): CredentialVerificationResult {
+  const out: CredentialVerificationResult = { isValid: false, passport: null, error };
+  // A budget refusal names the limit reached ("size" or "depth").
+  const limit = answer && typeof answer === 'object' ? (answer as { limit?: unknown }).limit : undefined;
+  if (typeof limit === 'string') out.limit = limit;
+  return out;
 }
 
 /**
@@ -628,12 +640,16 @@ class KeySource {
     return out;
   }
 
-  /** The documents of the DIDs the core asked for, that were found. */
-  async fetchDocuments(dids: string[], known: Record<string, unknown>): Promise<Record<string, Obj>> {
+  /**
+   * The documents of the DIDs the core asked for, that were found, leaving
+   * out those already in `have`. A DID whose Ed25519 key was pinned is
+   * fetched too: the post-quantum keys its document publishes stay required.
+   */
+  async fetchDocuments(dids: string[], have: Record<string, unknown>): Promise<Record<string, Obj>> {
     const out: Record<string, Obj> = {};
     if (!this.allowResolution) return out;
     for (const did of dids) {
-      if (did in known || !hasDidDocument(did)) continue;
+      if (did in have || !hasDidDocument(did)) continue;
       const doc = await this.document(did);
       if (doc) out[did] = doc;
     }
@@ -711,6 +727,9 @@ function parseCredential(credential: unknown): Obj | null {
   if (typeof credential === 'string') {
     if (nestingTooDeep(credential, MAX_JSON_DEPTH)) return null;
     try {
+      // Readers differ on which copy of a repeated member wins, so text that
+      // names a member twice is not a credential.
+      parsePyJson(credential, { uniqueMembers: true, maxDepth: MAX_JSON_DEPTH + 1 });
       return asObj(JSON.parse(credential));
     } catch {
       return null;
@@ -804,6 +823,8 @@ export interface StructureOnlyOptions {
  */
 export class Verifier {
   private trustedRootsRaw: Map<string, crypto.KeyObject>;
+  /** True when the config named trustedRoots, even as an empty map: an empty map trusts no starting point. */
+  private readonly trustedRootsGiven: boolean;
   private clockSkew: number;
   /** This verifier's did:webvh version record setting (undefined: the default record). */
   private readonly didWebvhRecord: VersionRecord | boolean | undefined;
@@ -829,6 +850,7 @@ export class Verifier {
    */
   constructor(config: VerifierConfig = {}) {
     this.trustedRootsRaw = new Map();
+    this.trustedRootsGiven = config.trustedRoots !== undefined && config.trustedRoots !== null;
     this.clockSkew = checkClockSkew(config.clockSkewSeconds ?? 30);
     webvhRecord(config.didWebvhRecord); // a bad choice fails here, not per credential
     this.didWebvhRecord = config.didWebvhRecord ?? undefined;
@@ -960,7 +982,9 @@ export class Verifier {
   ): Promise<CredentialVerificationResult> {
     const nowNs = resolveNowNs(options.now);
     let roots = options.trustedRoots;
-    if (roots === undefined && this.trustedRootsRaw.size > 0) roots = [...this.trustedRootsRaw.keys()];
+    if (roots === undefined && (this.trustedRootsGiven || this.trustedRootsRaw.size > 0)) {
+      roots = [...this.trustedRootsRaw.keys()];
+    }
     const choice = options.didWebvhRecord ?? this.didWebvhRecord;
     const webvh: WebvhSettings = {
       record: webvhRecord(choice),
@@ -1042,6 +1066,8 @@ function ask<T>(fn: (request: string) => string, request: Obj): T | string {
 
 interface ChainInputs {
   reason: string | null;
+  /** The core's answer behind `reason`, when it refused a grant above. */
+  answer?: unknown;
   /** The core could not read the request (`reason` is then its error verdict). */
   unreadable: boolean;
   supplied: Record<string, unknown>;
@@ -1086,13 +1112,13 @@ async function chainInputs(
         throughLink: i,
       });
       if (typeof probe === 'string') return { ...inputs, reason: probe, unreadable: true };
-      if (probe.reason !== null) return { ...inputs, reason: probe.reason };
+      if (probe.reason !== null) return { ...inputs, reason: probe.reason, answer: probe };
     }
     seen.add(did);
     Object.assign(inputs.supplied, await source.supplied([did]));
     Object.assign(inputs.mldsa44Keys, await source.mldsa44([did]));
     Object.assign(inputs.slhdsa128Keys, await source.slhdsa128([did]));
-    if (wantsDocument(did)) Object.assign(inputs.documents, await source.fetchDocuments([did], inputs.supplied));
+    if (wantsDocument(did)) Object.assign(inputs.documents, await source.fetchDocuments([did], inputs.documents));
   }
   return inputs;
 }
@@ -1165,11 +1191,12 @@ async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Pr
   if (options.requireSuites !== undefined && options.requireSuites.length > 0) {
     request.requireSuites = options.requireSuites;
   }
+  if (options.asGrant === true) request.credentialRole = 'grant';
 
   // 1. Everything that needs nothing fetched.
   const plan = ask<CorePlan>(core().verifyInputsNeeded, { ...request, phase: 'documents' });
   if (typeof plan === 'string') return refuse(plan);
-  if (plan.refusal !== null) return refuse(plan.refusal);
+  if (plan.refusal !== null) return refuse(plan.refusal, plan);
 
   // 2. The keys, from the trusted root down: first the grant issuers of the
   // delegation chain, and the chain is verified with them; only then the
@@ -1180,7 +1207,7 @@ async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Pr
     .map((link) => link.issuer)
     .filter((d): d is string => typeof d === 'string');
   const found = await chainInputs(request, signers, source, (did) => plan.dids.includes(did));
-  if (found.reason !== null) return refuse(found.reason);
+  if (found.reason !== null) return refuse(found.reason, found.answer);
   const { supplied, mldsa44Keys, slhdsa128Keys, documents } = found;
   if (signers.length > 0) {
     const chain = ask<{ reason: string | null }>(core().verifyDelegationChainRequest, {
@@ -1191,12 +1218,12 @@ async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Pr
       documents,
     });
     if (typeof chain === 'string') return refuse(chain);
-    if (chain.reason !== null) return refuse(chain.reason);
+    if (chain.reason !== null) return refuse(chain.reason, chain);
   }
   if (!explicit) Object.assign(supplied, await source.supplied([issuer].filter((d) => !(d in supplied))));
   Object.assign(mldsa44Keys, await source.mldsa44([issuer].filter((d) => !(d in mldsa44Keys))));
   Object.assign(slhdsa128Keys, await source.slhdsa128([issuer].filter((d) => !(d in slhdsa128Keys))));
-  Object.assign(documents, await source.fetchDocuments([issuer].filter((d) => plan.dids.includes(d)), supplied));
+  Object.assign(documents, await source.fetchDocuments([issuer].filter((d) => plan.dids.includes(d)), documents));
   request.resolvedKeys = supplied;
   request.mldsa44Keys = mldsa44Keys;
   request.slhdsa128Keys = slhdsa128Keys;
@@ -1206,7 +1233,7 @@ async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Pr
   // for a credential whose signatures and chain have verified.
   let decision = ask<CoreDecision>(core().verifyDecision, { ...request, checkStatus: false });
   if (typeof decision === 'string') return refuse(decision);
-  if (!decision.valid) return refuse(decision.reason ?? 'the credential did not verify');
+  if (!decision.valid) return refuse(decision.reason ?? 'the credential did not verify', decision);
   if (
     options.requirePinnedDidKey !== false &&
     issuer.startsWith('did:key:') &&
@@ -1223,7 +1250,7 @@ async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Pr
   if (request.checkStatus) {
     const lists = ask<CorePlan>(core().verifyInputsNeeded, { ...request, phase: 'statusLists' });
     if (typeof lists === 'string') return refuse(lists);
-    if (lists.refusal !== null) return refuse(lists.refusal);
+    if (lists.refusal !== null) return refuse(lists.refusal, lists);
     if (lists.statusLists.length > 0) {
       const fetchStatusList = ctx.budget.wrap(options.fetchStatusList, MAX_STATUS_LIST_BYTES);
       const statusLists: Record<string, unknown> = {};
@@ -1235,18 +1262,13 @@ async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Pr
         }
       }
       // A list may be signed with another key of its issuer than the one the
-      // credential used: the issuer's DID documents are then needed too, even
-      // when the credential's key was handed over.
-      Object.assign(
-        documents,
-        await source.fetchDocuments(
-          [issuer, ...signers].filter((did) => !(did in documents)),
-          explicit ? {} : supplied
-        )
-      );
+      // credential used: the issuer's DID documents are then needed too. A
+      // document is fetched even when the Ed25519 key was pinned or handed
+      // over, so a post-quantum key it publishes is required on its lists.
+      Object.assign(documents, await source.fetchDocuments([issuer, ...signers], documents));
       decision = ask<CoreDecision>(core().verifyDecision, { ...request, documents, statusLists });
       if (typeof decision === 'string') return refuse(decision);
-      if (!decision.valid) return refuse(decision.reason ?? 'the credential did not verify');
+      if (!decision.valid) return refuse(decision.reason ?? 'the credential did not verify', decision);
     }
   }
 

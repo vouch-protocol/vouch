@@ -116,7 +116,11 @@ fn skew_in(request: &serde_json::Value) -> Result<i64, String> {
 ///   form; it is answered without a signature check);
 /// - "pulseWindow" {lastPulse, intervalSeconds, execTime} to {inWindow,
 ///   inGap, secondsIntoWindow};
-/// - "defaultRequirement" {tier} to {requireFreshSeal, maxAgeSeconds};
+/// - "defaultRequirement" {tier} to {requireFreshSeal, maxAgeSeconds}: a fresh
+///   seal for the high and critical tiers, no max age (maxAgeSeconds is
+///   i64::MAX, no limit) unless the deployment sets one;
+/// - "referenceRequirement" {tier} to the same shape: the reference max ages
+///   (300 seconds high, 60 seconds critical), for a deployment that opts in;
 /// - "verifyIntentFreshness" {credential, tier, lastPulse} to {reason};
 /// - "recheckIntentFreshness" {credential, tier, lastPulse, now,
 ///   clockSkewSeconds, escrowPublicKey?, receiptUnreadable?} to {reason}
@@ -276,6 +280,12 @@ pub fn rules_at(request: &serde_json::Value, host_now: &str) -> Result<serde_jso
         }
         "defaultRequirement" => {
             let req = r::default_requirement(req_int(request, "tier")?);
+            Ok(
+                json!({"requireFreshSeal": req.require_fresh_seal, "maxAgeSeconds": req.max_age_seconds}),
+            )
+        }
+        "referenceRequirement" => {
+            let req = r::reference_requirement(req_int(request, "tier")?);
             Ok(
                 json!({"requireFreshSeal": req.require_fresh_seal, "maxAgeSeconds": req.max_age_seconds}),
             )

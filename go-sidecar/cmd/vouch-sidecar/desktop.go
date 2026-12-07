@@ -18,6 +18,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -93,16 +94,21 @@ func (c *consentPolicy) on() bool { return c != nil && c.mode != consentNever &&
 // approve asks before signing a request of this kind for origin, unless the
 // mode lets it through. Free text (consentForContent) is asked about every
 // time, in first-use mode too: its signature can say anything.
-func (c *consentPolicy) approve(ctx context.Context, kind, origin, question string) bool {
+//
+// In first-use mode a yes is remembered only when the caller calls signed,
+// once the signature has been made. A request that fails after the person
+// said yes leaves nothing behind, so the next request asks again.
+func (c *consentPolicy) approve(ctx context.Context, kind, origin, question string) (ok bool, signed func()) {
+	nothing := func() {}
 	if !c.on() {
-		return true
+		return true, nothing
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	remember := c.mode == consentFirstUse && kind != consentForContent
 	key := kind + "\x00" + origin
 	if remember && c.approved[key] {
-		return true
+		return true, nothing
 	}
 	ctx, cancel := context.WithTimeout(ctx, consentTimeout)
 	defer cancel()
@@ -118,13 +124,17 @@ func (c *consentPolicy) approve(ctx context.Context, kind, origin, question stri
 		question += "\n\nApproving lets this caller sign " + what + " without asking again until the sidecar stops."
 	}
 	yes := c.ask.Ask(ctx, "Vouch Protocol signature request", "From: "+who+"\n\n"+question)
-	if yes && remember {
+	if !yes || !remember {
+		return yes, nothing
+	}
+	return true, func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
 		if c.approved == nil {
 			c.approved = map[string]bool{}
 		}
 		c.approved[key] = true
 	}
-	return yes
 }
 
 // checkConsentMode checks signing.consent (the policy loader already allows
@@ -241,7 +251,7 @@ func (h *handler) signContent(w http.ResponseWriter, r *http.Request) {
 	if len(preview) > 300 {
 		preview = strings.ToValidUTF8(preview[:300], "") + "..."
 	}
-	if !h.cfg.consent.approve(r.Context(), consentForContent, origin, "Sign this text?\n\n"+preview+"\n\nSHA-256: "+contentHash) {
+	if ok, _ := h.cfg.consent.approve(r.Context(), consentForContent, origin, "Sign this text?\n\n"+preview+"\n\nSHA-256: "+contentHash); !ok {
 		h.refuse(w, r, http.StatusForbidden, "signature request denied by user")
 		return
 	}
@@ -296,14 +306,16 @@ func verifyContentSignature(content string, answer map[string]any) bool {
 // saving one (readable only by its owner) when there is none.
 func tokenFromFile(dir string) (string, string, error) {
 	path := filepath.Join(dir, tokenFileName)
-	if saved, err := os.ReadFile(path); err == nil {
+	saved, err := readTokenFile(path)
+	var private *privateFileError
+	switch {
+	case err == nil:
 		if token := strings.TrimSpace(string(saved)); token != "" {
-			if info, err := os.Stat(path); err == nil && info.Mode().Perm()&0o077 != 0 && runtime.GOOS != "windows" {
-				return "", "", fmt.Errorf("%s can be read by other users; make it private with chmod 600", path)
-			}
 			return token, path, nil
 		}
-	} else if !errors.Is(err, os.ErrNotExist) {
+	case errors.As(err, &private):
+		return "", "", tokenFileProblem(path, private)
+	case !errors.Is(err, os.ErrNotExist):
 		return "", "", fmt.Errorf("cannot read %s: %w", path, err)
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -323,6 +335,51 @@ func tokenFromFile(dir string) (string, string, error) {
 		return "", "", err
 	}
 	return token, path, nil
+}
+
+// maxTokenFileBytes bounds what is read from the token file.
+const maxTokenFileBytes = 4096
+
+// readTokenFile opens the token file (links on the way owned by this user
+// or root), without following a link or blocking, and checks the open file
+// before reading it: a regular file owned by this user that only its owner
+// can reach.
+func readTokenFile(path string) ([]byte, error) {
+	target, err := resolvePrivateLinks(path)
+	if err != nil {
+		return nil, err
+	}
+	file, err := os.OpenFile(target, os.O_RDONLY|noFollowFlags, 0)
+	if errors.Is(err, syscall.ELOOP) {
+		return nil, &privateFileError{problem: privateFileNotRegular}
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if err := checkOpenedPrivateFile(info); err != nil {
+		return nil, err
+	}
+	return io.ReadAll(io.LimitReader(file, maxTokenFileBytes))
+}
+
+// tokenFileProblem says why the token file at path is not used.
+func tokenFileProblem(path string, private *privateFileError) error {
+	switch private.problem {
+	case privateFileReadable:
+		return fmt.Errorf("%s can be read by other users; make it private with chmod 600", path)
+	case privateFileWritable:
+		return fmt.Errorf("%s can be changed by other users; make it private with chmod 600", path)
+	case privateFileNotOwned:
+		return fmt.Errorf("%s is owned by another user, so it is not used", path)
+	case privateFileLinkNotOwned:
+		return fmt.Errorf("the link %s is owned by another user, so it is not used", path)
+	}
+	return fmt.Errorf("%s is not a regular file, so it is not used", path)
 }
 
 // osAsker asks with the desktop's own dialog, or on the terminal when there
