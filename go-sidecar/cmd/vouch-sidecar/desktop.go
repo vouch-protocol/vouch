@@ -93,16 +93,21 @@ func (c *consentPolicy) on() bool { return c != nil && c.mode != consentNever &&
 // approve asks before signing a request of this kind for origin, unless the
 // mode lets it through. Free text (consentForContent) is asked about every
 // time, in first-use mode too: its signature can say anything.
-func (c *consentPolicy) approve(ctx context.Context, kind, origin, question string) bool {
+//
+// In first-use mode a yes is remembered only when the caller calls signed,
+// once the signature has been made. A request that fails after the person
+// said yes leaves nothing behind, so the next request asks again.
+func (c *consentPolicy) approve(ctx context.Context, kind, origin, question string) (ok bool, signed func()) {
+	nothing := func() {}
 	if !c.on() {
-		return true
+		return true, nothing
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	remember := c.mode == consentFirstUse && kind != consentForContent
 	key := kind + "\x00" + origin
 	if remember && c.approved[key] {
-		return true
+		return true, nothing
 	}
 	ctx, cancel := context.WithTimeout(ctx, consentTimeout)
 	defer cancel()
@@ -118,13 +123,17 @@ func (c *consentPolicy) approve(ctx context.Context, kind, origin, question stri
 		question += "\n\nApproving lets this caller sign " + what + " without asking again until the sidecar stops."
 	}
 	yes := c.ask.Ask(ctx, "Vouch Protocol signature request", "From: "+who+"\n\n"+question)
-	if yes && remember {
+	if !yes || !remember {
+		return yes, nothing
+	}
+	return true, func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
 		if c.approved == nil {
 			c.approved = map[string]bool{}
 		}
 		c.approved[key] = true
 	}
-	return yes
 }
 
 // checkConsentMode checks signing.consent (the policy loader already allows
@@ -241,7 +250,7 @@ func (h *handler) signContent(w http.ResponseWriter, r *http.Request) {
 	if len(preview) > 300 {
 		preview = strings.ToValidUTF8(preview[:300], "") + "..."
 	}
-	if !h.cfg.consent.approve(r.Context(), consentForContent, origin, "Sign this text?\n\n"+preview+"\n\nSHA-256: "+contentHash) {
+	if ok, _ := h.cfg.consent.approve(r.Context(), consentForContent, origin, "Sign this text?\n\n"+preview+"\n\nSHA-256: "+contentHash); !ok {
 		h.refuse(w, r, http.StatusForbidden, "signature request denied by user")
 		return
 	}

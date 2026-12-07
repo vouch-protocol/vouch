@@ -750,7 +750,19 @@ func (h *handler) signCredential(w http.ResponseWriter, r *http.Request, top map
 	if isGrant {
 		question, kind = grantQuestion(intent, validSeconds), consentForGrant
 	}
-	if !h.cfg.consent.approve(r.Context(), kind, r.Header.Get("Origin"), question) {
+	if h.cfg.consent.on() {
+		// Nobody is asked about a request the signer would refuse.
+		if err := h.signer.CheckSignOptions(opts); err != nil {
+			status := http.StatusBadRequest
+			if hasParent {
+				status = http.StatusForbidden
+			}
+			h.refuse(w, r, status, err.Error())
+			return
+		}
+	}
+	approved, signed := h.cfg.consent.approve(r.Context(), kind, r.Header.Get("Origin"), question)
+	if !approved {
 		h.refuse(w, r, http.StatusForbidden, "signature request denied by user")
 		return
 	}
@@ -780,6 +792,7 @@ func (h *handler) signCredential(w http.ResponseWriter, r *http.Request, top map
 		h.refuse(w, r, http.StatusInternalServerError, fmt.Sprintf("signing failed: %v", err))
 		return
 	}
+	signed()
 	info.credentialID, _ = cred["id"].(string)
 	info.validUntil, _ = cred["validUntil"].(string)
 	h.lastSigned.Store(time.Now().UnixNano())

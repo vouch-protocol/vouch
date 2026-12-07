@@ -101,6 +101,24 @@ func (s *Signer) Sign(opts SignOptions) (map[string]any, error) {
 	return issue(request, map[string][]byte{"ed25519Seed": seed})
 }
 
+// CheckSignOptions runs every check Sign runs on opts (the intent, the
+// delegatee, the parent grant or chain and the lifetime) without signing,
+// and returns the error Sign would give. A host that asks a person before
+// signing calls it first, so nobody is asked about a request that cannot be
+// signed. Sign can still refuse later, for example when a parent grant
+// expires while the person decides.
+func (s *Signer) CheckSignOptions(opts SignOptions) error {
+	request, err := s.issueRequest(opts)
+	if err != nil {
+		return err
+	}
+	request["prepare"] = true
+	if _, err := core.IssueCredential(request, nil); err != nil {
+		return coreError(err)
+	}
+	return nil
+}
+
 // signWithBackend asks the core for the credential and the signing input,
 // signs the input with the backend, and attaches the proof.
 func (s *Signer) signWithBackend(request map[string]any) (map[string]any, error) {
