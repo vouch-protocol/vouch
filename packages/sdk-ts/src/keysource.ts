@@ -421,50 +421,36 @@ function fromKeyFileText(text: string, where: string): LoadedKey {
   return out;
 }
 
-/** What a key file other users can read is told (on stderr, once per file). */
-export const KEY_FILE_READABLE = 'the key file can be read by other users; make it private with chmod 600';
+/** Why a key file other users can read is refused. */
+export const KEY_FILE_READABLE =
+  'the key file can be read by other users, so it is not used; make it private with chmod 600';
 /** Why a key file other users can change is refused. */
 export const KEY_FILE_WRITABLE =
   'the key file can be changed by other users, so it is not used; make it private with chmod 600';
 
-const warnedReadable = new Set<string>();
-
 /**
- * Check who else can reach a private key file (POSIX only). A file anyone may
- * change is refused (someone else could swap in their own key); one other
- * users may read is used, with a warning on stderr once per file. A link is
- * followed, as in a Kubernetes Secret volume (0400 or 0440 by default). The
- * messages never name the path, since a mistyped VOUCH_KEY may be the key.
+ * Check who else can reach a private key file (POSIX only). A key file holds
+ * its keys unencrypted, so it must be private to its owner (mode 0600 or
+ * 0400): any permission for the group or other users refuses it. A file they
+ * may change is refused because someone else could swap in their own key, and
+ * any other such bit because they may read it. A link is followed, as in a
+ * Kubernetes Secret volume (give the volume `defaultMode: 0400`). The messages
+ * never name the path, since a mistyped VOUCH_KEY may be the key. Windows is
+ * not checked.
  *
- * @throws KeySourceError the file can be changed by other users.
+ * @throws KeySourceError the file can be changed or read by other users.
  */
 export function checkKeyFileMode(file: string): void {
   if (process.platform === 'win32') return;
-  let mode: number;
-  try {
-    mode = fs.statSync(file).mode;
-  } catch {
-    return; // the read that follows reports it
-  }
   let st: fs.Stats;
   try {
     st = fs.statSync(file);
   } catch {
-    return;
+    return; // the read that follows reports it
   }
-  if (mode & 0o002 || othersCanWrite(st)) throw new KeySourceError(`VOUCH_KEY: ${KEY_FILE_WRITABLE}`);
-  if (mode & 0o044) {
-    let real = file;
-    try {
-      real = fs.realpathSync(file);
-    } catch {
-      // keep the name given
-    }
-    if (!warnedReadable.has(real)) {
-      warnedReadable.add(real);
-      process.stderr.write(`warning: ${KEY_FILE_READABLE}\n`);
-    }
-  }
+  if (!st.isFile()) return; // not a key file at all: the read that follows reports it
+  if (st.mode & 0o022 || othersCanWrite(st)) throw new KeySourceError(`VOUCH_KEY: ${KEY_FILE_WRITABLE}`);
+  if (st.mode & 0o077) throw new KeySourceError(`VOUCH_KEY: ${KEY_FILE_READABLE}`);
 }
 
 /**

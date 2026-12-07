@@ -296,27 +296,28 @@ def _mldsa44_pair(public: bytes, secret: bytes) -> bool:
     return _mldsa44_verify(ml_dsa_44, public, message, bytes(signature))
 
 
-#: What a key file that others can read is told (on stderr, once per file).
-KEY_FILE_READABLE = "the key file can be read by other users; make it private with chmod 600"
+#: Why a key file that other users can read is refused.
+KEY_FILE_READABLE = (
+    "the key file can be read by other users, so it is not used; make it private with chmod 600"
+)
 #: Why a key file that others can change is refused.
 KEY_FILE_WRITABLE = (
     "the key file can be changed by other users, so it is not used; make it private with chmod 600"
 )
 
-_warned_readable: set = set()
-
 
 def check_key_file_mode(path: str) -> None:
     """Check who else can reach a private key file (POSIX only).
 
-    A file anyone may change is refused: someone else could swap in their own
-    key. A file others may read is used, with a warning on stderr (once per
-    file). A link is followed, as in a Kubernetes Secret volume, whose files
-    are 0400 or 0440 by default. The messages never name the path, since a
-    mistyped ``VOUCH_KEY`` may hold the key itself.
+    A key file holds its keys unencrypted, so it must be readable by its owner
+    only (mode 0600 or 0400): any permission for the group or other users
+    refuses it. A file they may change is refused because someone else could
+    swap in their own key, and any other such bit because they may read it. A link is followed, as in a Kubernetes Secret volume (give the
+    volume ``defaultMode: 0400``). The messages never name the path, since a
+    mistyped ``VOUCH_KEY`` may hold the key itself. Windows is not checked.
 
     Raises:
-      KeyFileError: the file can be changed by other users.
+      KeyFileError: the file can be changed or read by other users.
     """
     if os.name != "posix":
         return
@@ -326,24 +327,23 @@ def check_key_file_mode(path: str) -> None:
         st = os.stat(path)
     except OSError:
         return  # the read that follows reports it
+    import stat
+
+    if not stat.S_ISREG(st.st_mode):
+        return  # not a key file at all: the read that follows reports it
     mode = st.st_mode
     # The policy file's rule: only the owner (or root) may change it; group
     # write is allowed only on the owner's own private group.
-    if mode & 0o002 or _others_can_write(st):
+    if mode & 0o022 or _others_can_write(st):
         raise KeyFileError(KEY_FILE_WRITABLE)
-    if mode & 0o044:
-        real = os.path.realpath(path)
-        if real not in _warned_readable:
-            _warned_readable.add(real)
-            import sys
-
-            print(f"warning: {KEY_FILE_READABLE}", file=sys.stderr)
+    if mode & 0o077:
+        raise KeyFileError(KEY_FILE_READABLE)
 
 
 def load(path: str) -> KeyFile:
     """Read a key file from disk (a link, as in a Kubernetes Secret volume, is
-    followed). A file other users can change is refused, and one they can
-    read is used with a warning (:func:`check_key_file_mode`)."""
+    followed). A file other users can change or read is refused
+    (:func:`check_key_file_mode`)."""
     from vouch.keys import IdentityDamagedError, _read_json_file
 
     check_key_file_mode(path)

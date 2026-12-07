@@ -165,6 +165,7 @@ def test_cli_sign_and_delegate_refuse_a_did_key_of_another_key(tmp_path, vouch_c
 
     other_key = home / "other.jwk"
     other_key.write_text(other.private_key_jwk)
+    os.chmod(other_key, 0o600)
     flags = ["--did", mine.did, "--key", str(other_key)]
     signed = _run(vouch_command, home, "sign", *flags, "--json", json.dumps(INTENT))
     assert signed.returncode == 1
