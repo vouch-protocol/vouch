@@ -11,6 +11,10 @@ import {
   buildStatusListCredential,
   buildStatusListEntry,
   buildVouchCredential,
+  chainLinks,
+  grantChain,
+  grantDigest,
+  verify,
   encodeEd25519Public,
   generateMLDSA44KeyPair,
 } from '../src';
@@ -160,5 +164,68 @@ describe('a pinned issuer that publishes a post-quantum key', () => {
       buildVouchCredential({ issuerDid: ROOT, intent: INTENT as never, validSeconds: 300 }) as never
     );
     expect((await run(hybrid)).isValid).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Delegation chains that come back to someone already in them
+// ---------------------------------------------------------------------------
+
+describe('a delegation chain that loops', () => {
+  function did(s: Signer): string {
+    return (s as unknown as { did: string }).did;
+  }
+  function grantIntent(delegatee: string): Obj {
+    return { ...INTENT, delegatee };
+  }
+  /** A credential built and signed without the signer's own checks. */
+  async function handSigned(s: Signer, intent: Obj, extra: Obj = {}): Promise<Obj> {
+    const cred = buildVouchCredential({
+      issuerDid: did(s),
+      intent: { ...intent, delegatee: 'did:web:stand-in.example' } as never,
+      validSeconds: 600,
+    }) as unknown as Obj;
+    const subject = cred.credentialSubject as Obj;
+    subject.intent = intent;
+    if (!('delegatee' in intent)) delete (subject.intent as Obj).delegatee;
+    Object.assign(subject, extra);
+    return s.attachProof(cred);
+  }
+
+  it('refuses a grant to its own issuer, built or verified', async () => {
+    const a = signer();
+    expect(() => buildVouchCredential({ issuerDid: did(a), intent: grantIntent(did(a)) as never })).toThrow(
+      /delegation_cycle/,
+    );
+    const self = await handSigned(a, grantIntent(did(a)));
+    for (const asGrant of [true, false]) {
+      const r = await verify(self, undefined, { trustedRoots: [did(a)], asGrant, replayStore: false } as never);
+      expect(r.isValid).toBe(false);
+      expect(r.error).toBe('delegation_cycle');
+    }
+  });
+
+  it('refuses a grant back to the root at the end of an embedded chain', async () => {
+    const root = signer();
+    const a = signer();
+    const g1 = await root.sign({ intent: grantIntent(did(a)) as never, validSeconds: 3600 });
+    const back = grantIntent(did(root));
+    const g2 = await handSigned(a, back, { delegationChain: chainLinks([g1 as unknown as Obj], back) });
+    const r = await verify(g2, undefined, { trustedRoots: [did(root)], asGrant: true, replayStore: false } as never);
+    expect(r.isValid).toBe(false);
+    expect(r.error).toBe('delegation_cycle');
+  });
+
+  it('refuses to sign under a parent chain that already loops', async () => {
+    const [root, a, b, c] = [signer(), signer(), signer(), signer()];
+    const g1 = await root.sign({ intent: grantIntent(did(a)) as never, validSeconds: 3600 });
+    const g2 = await a.sign({ intent: grantIntent(did(b)) as never, parentCredential: g1, validSeconds: 3600 });
+    const g3 = await handSigned(b, grantIntent(did(a)), { parentGrantDigest: grantDigest(g2 as never) });
+    for (const intent of [INTENT, grantIntent(did(c))]) {
+      await expect(a.sign({ intent: intent as never, parentCredential: [g1, g2, g3] as never })).rejects.toThrow(
+        /delegation_cycle/,
+      );
+    }
+    expect(() => grantChain([g1, g2] as never, g3 as never)).toThrow(/delegation_cycle/);
   });
 });

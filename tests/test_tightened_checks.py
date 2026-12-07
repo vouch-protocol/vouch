@@ -26,6 +26,7 @@ from vouch.credential import (
     sign_session_voucher,
 )
 from vouch.crypto import data_integrity, data_integrity_hybrid, multikey
+from vouch.delegation.grants import chain_links
 from vouch.did import web as did_web
 from vouch.heartbeat.voucher import verify_session_voucher
 from vouch.status import list as status_list_module
@@ -103,13 +104,101 @@ def test_a_chain_that_comes_back_to_a_signer_is_refused():
     g3["proof"] = data_integrity.build_proof(
         g3, private_key=b._raw_priv, verification_method=b.verification_method_id()
     )
-    leaf = a.sign(intent=INTENT, parent_credential=[g1, g2, g3])
+    # The signer refuses to sign under a parent chain that already loops, so
+    # the looped leaf is built by hand for the verifier.
+    with pytest.raises(ValueError, match="delegation_cycle"):
+        a.sign(intent=INTENT, parent_credential=[g1, g2, g3])
+    leaf = _hand_signed(a, INTENT, chain_links([g1, g2, g3], INTENT), g3)
     outcome = vouch.verify(leaf, trusted_roots=[root.did], replay_store=False)
     assert outcome.valid is False
     assert outcome.reason == "delegation_cycle"
     # The same delegate without the loop verifies.
     straight = b.sign(intent=INTENT, parent_credential=[g1, g2])
     assert vouch.verify(straight, trusted_roots=[root.did], replay_store=False).valid
+
+
+def _hand_signed(signer: vouch.Signer, intent, links, parent):
+    """A credential by ``signer`` carrying ``links`` as its delegation chain,
+    built and signed without the Signer's own checks."""
+    cred = build_vouch_credential(
+        issuer_did=signer.did,
+        intent=intent,
+        delegation_chain=links,
+        valid_from=datetime.strptime(parent["validFrom"], "%Y-%m-%dT%H:%M:%SZ").replace(
+            tzinfo=timezone.utc
+        ),
+        valid_seconds=60,
+    )
+    cred["proof"] = data_integrity.build_proof(
+        cred, private_key=signer._raw_priv, verification_method=signer.verification_method_id()
+    )
+    return cred
+
+
+def _hand_grant(signer: vouch.Signer, intent, parent=None):
+    """A grant by ``signer``, named to its parent by digest, built and signed
+    without the Signer's own checks."""
+    stand_in = dict(intent, delegatee="did:web:stand-in.example")
+    cred = build_vouch_credential(
+        issuer_did=signer.did,
+        intent=stand_in,
+        parent_grant_digest=vouch.grant_digest(parent) if parent is not None else None,
+        valid_from=None
+        if parent is None
+        else datetime.strptime(parent["validFrom"], "%Y-%m-%dT%H:%M:%SZ").replace(
+            tzinfo=timezone.utc
+        ),
+        valid_seconds=60,
+    )
+    # The delegatee is set after building, so the builder's own refusals
+    # do not stop the test from making the credential it needs.
+    cred["credentialSubject"]["intent"] = dict(intent)
+    cred["proof"] = data_integrity.build_proof(
+        cred, private_key=signer._raw_priv, verification_method=signer.verification_method_id()
+    )
+    return cred
+
+
+def test_a_grant_to_its_own_issuer_is_refused_when_verified():
+    a = _signer()
+    grant = _hand_grant(a, dict(INTENT, delegatee=a.did))
+    for as_grant in (True, False):
+        outcome = vouch.verify(grant, trusted_roots=[a.did], as_grant=as_grant, replay_store=False)
+        assert outcome.valid is False
+        assert outcome.reason == "delegation_cycle"
+
+
+def test_a_grant_to_its_own_issuer_is_refused_when_signed():
+    a = _signer()
+    with pytest.raises(ValueError, match="delegation_cycle"):
+        a.sign(intent=dict(INTENT, delegatee=a.did))
+    with pytest.raises(ValueError, match="delegation_cycle"):
+        build_vouch_credential(issuer_did=a.did, intent=dict(INTENT, delegatee=a.did))
+
+
+def test_a_grant_back_to_the_root_at_the_end_of_an_embedded_chain_is_refused():
+    root, a = _signer(), _signer()
+    g1 = root.sign(intent=dict(INTENT, delegatee=a.did))
+    back = dict(INTENT, delegatee=root.did)
+    g2 = _hand_signed(a, back, chain_links([g1], back), g1)
+    outcome = vouch.verify(g2, trusted_roots=[root.did], as_grant=True, replay_store=False)
+    assert outcome.valid is False
+    assert outcome.reason == "delegation_cycle"
+
+
+def test_a_loop_already_in_the_parent_chain_is_refused_at_signing():
+    root, a, b, c = _signer(), _signer(), _signer(), _signer()
+    g1 = root.sign(intent=dict(INTENT, delegatee=a.did))
+    g2 = a.sign(intent=dict(INTENT, delegatee=b.did), parent_credential=g1)
+    g3 = _hand_grant(b, dict(INTENT, delegatee=a.did), g2)
+    for intent in (INTENT, dict(INTENT, delegatee=c.did)):
+        with pytest.raises(ValueError, match="delegation_cycle"):
+            a.sign(intent=intent, parent_credential=[g1, g2, g3])
+    with pytest.raises(ValueError, match="delegation_cycle"):
+        vouch.grant_chain([g1, g2], g3)
+    # A loop handed over as the delegation chain itself is refused too.
+    with pytest.raises(ValueError, match="delegation_cycle"):
+        a.sign(intent=INTENT, delegation_chain=chain_links([g1, g2, g3], INTENT))
 
 
 # ---------------------------------------------------------------------------
