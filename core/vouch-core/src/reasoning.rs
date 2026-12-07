@@ -852,11 +852,26 @@ pub const TIER_MEDIUM: i64 = 2;
 pub const TIER_HIGH: i64 = 3;
 pub const TIER_CRITICAL: i64 = 4;
 
-/// Reference intent-freshness policy: routine/low/medium tiers inherit the last
-/// pulse's assurance; high and critical tiers require a seal sealed after the
-/// last pulse boundary, within a tightening max age. Deployments substitute their
-/// own thresholds; these are reference values.
+/// The intent-freshness policy a verifier applies when its deployment sets
+/// none: routine/low/medium tiers inherit the last pulse's assurance; high and
+/// critical tiers require a seal made after the last pulse boundary. A max
+/// age is opt-in: none applies unless the deployment sets one (for example
+/// [`reference_requirement`], or the guard policy's `intentSealMaxAge`).
 pub fn default_requirement(tier: i64) -> FreshnessRequirement {
+    if tier >= TIER_HIGH {
+        FreshnessRequirement {
+            require_fresh_seal: true,
+            ..FreshnessRequirement::NONE
+        }
+    } else {
+        FreshnessRequirement::NONE
+    }
+}
+
+/// Reference max ages a deployment may choose explicitly (never applied
+/// unless asked for): high tier 300 seconds, critical tier 60 seconds, each
+/// with a seal made after the last pulse boundary; lower tiers none.
+pub fn reference_requirement(tier: i64) -> FreshnessRequirement {
     match tier {
         t if t >= TIER_CRITICAL => FreshnessRequirement {
             require_fresh_seal: true,
@@ -1218,6 +1233,22 @@ mod tests {
     }
 
     #[test]
+    fn a_seal_max_age_applies_only_when_asked_for() {
+        assert_eq!(
+            default_requirement(TIER_ROUTINE),
+            FreshnessRequirement::NONE
+        );
+        for tier in [TIER_HIGH, TIER_CRITICAL] {
+            let d = default_requirement(tier);
+            assert!(d.require_fresh_seal);
+            assert_eq!(d.max_age_seconds, i64::MAX);
+            assert!(d.max_age.is_none());
+        }
+        assert_eq!(reference_requirement(TIER_HIGH).max_age_seconds, 300);
+        assert_eq!(reference_requirement(TIER_CRITICAL).max_age_seconds, 60);
+    }
+
+    #[test]
     fn justification_digest_is_multibase_b64url() {
         let d = justification_digest(&sample_justification()).unwrap();
         assert!(d.starts_with('u'));
@@ -1312,7 +1343,7 @@ mod tests {
             &cred,
             TIER_HIGH,
             "2026-08-02T10:00:00Z",
-            default_requirement(TIER_HIGH),
+            reference_requirement(TIER_HIGH),
             "2026-08-02T10:00:20Z",
             30,
             Some(&pubkey()),
@@ -1332,7 +1363,7 @@ mod tests {
             "2026-08-02T09:59:50Z",
             "2026-08-02T10:00:20Z",
             "2026-08-02T10:00:00Z",
-            default_requirement(TIER_HIGH),
+            reference_requirement(TIER_HIGH),
         )
         .unwrap();
         assert_eq!(
@@ -1347,7 +1378,7 @@ mod tests {
                 "2026-08-02T10:00:10Z",
                 "2026-08-02T10:00:20Z",
                 "2026-08-02T10:00:00Z",
-                default_requirement(TIER_HIGH),
+                reference_requirement(TIER_HIGH),
             )
             .unwrap(),
             None
@@ -1384,7 +1415,7 @@ mod tests {
             &cred,
             TIER_HIGH,
             "2026-08-02T10:05:00Z",
-            default_requirement(TIER_HIGH),
+            reference_requirement(TIER_HIGH),
         )
         .unwrap();
         assert_eq!(
@@ -1401,7 +1432,7 @@ mod tests {
             &cred,
             TIER_ROUTINE,
             "2026-08-02T10:00:00Z",
-            default_requirement(TIER_ROUTINE),
+            reference_requirement(TIER_ROUTINE),
         )
         .unwrap();
         assert_eq!(r, None);
@@ -1425,7 +1456,7 @@ mod tests {
             &cred,
             TIER_HIGH,
             "2026-08-02T10:00:00Z",
-            default_requirement(TIER_HIGH),
+            reference_requirement(TIER_HIGH),
         )
         .unwrap();
         assert_eq!(r, Some("intent_seal_missing:tier=3".into()));
@@ -1558,7 +1589,7 @@ mod tests {
             cred,
             TIER_CRITICAL,
             "2026-04-26T10:00:00Z",
-            default_requirement(TIER_CRITICAL),
+            reference_requirement(TIER_CRITICAL),
             now,
             30,
             Some(&escrow_pub()),
@@ -1609,7 +1640,7 @@ mod tests {
             &lying,
             TIER_CRITICAL,
             "2026-04-26T10:00:00Z",
-            default_requirement(TIER_CRITICAL),
+            reference_requirement(TIER_CRITICAL),
         )
         .unwrap();
         assert_eq!(old, Some(REASON_ESCROW_INVALID.into()));
@@ -1710,7 +1741,7 @@ mod tests {
             &good,
             TIER_CRITICAL,
             "2026-04-26T10:00:00Z",
-            default_requirement(TIER_CRITICAL),
+            reference_requirement(TIER_CRITICAL),
             "2026-04-26T10:03:00Z",
             30,
             Some(&pubkey()),
@@ -1721,7 +1752,7 @@ mod tests {
             &good,
             TIER_CRITICAL,
             "2026-04-26T10:00:00Z",
-            default_requirement(TIER_CRITICAL),
+            reference_requirement(TIER_CRITICAL),
             "2026-04-26T10:03:00Z",
             30,
             None,
@@ -1742,7 +1773,7 @@ mod tests {
             &good,
             TIER_CRITICAL,
             "2026-04-26T10:00:00Z",
-            default_requirement(TIER_CRITICAL),
+            reference_requirement(TIER_CRITICAL),
             "2026-04-26T10:03:00Z",
             121,
             Some(&escrow_pub()),
