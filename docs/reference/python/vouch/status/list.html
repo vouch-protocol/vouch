@@ -546,7 +546,7 @@ body or a fetch error message.</li>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">check_credential_status</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">fetch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">deadline</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#StatusCheckResult">StatusCheckResult</a></span>:</span></span>
+        <span class="name">check_credential_status</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">fetch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="mi">30</span>,</span><span class="param">	<span class="n">deadline</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">require_suites</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#StatusCheckResult">StatusCheckResult</a></span>:</span></span>
 
         
     </div>
@@ -592,6 +592,10 @@ time.</li>
 be done (a verifier's fetch budget). Each fetch of the shared
 fetcher gets only the time left, and once it is spent no further
 list is fetched: the result is <code>status_unavailable</code>.</li>
+<li><strong>require_post_quantum:</strong>  Refuse a list without a verified ML-DSA-44
+proof, as a verifier that requires post-quantum proofs does.</li>
+<li><strong>require_suites:</strong>  Cryptosuites every list must carry a verified proof
+of (for example <code>["eddsa-jcs-2022", "slhdsa128-jcs-2024"]</code>).</li>
 </ul>
 
 <h6 id="returns">Returns:</h6>
@@ -656,8 +660,9 @@ document's assertionMethod keys.</p>
 <h6 id="returns">Returns:</h6>
 
 <blockquote>
-  <p>The key (an Ed25519PublicKey for a did:key), or None when it cannot be
-  resolved.</p>
+  <p>The key (an Ed25519PublicKey; an ML-DSA-44 or SLH-DSA key from a DID
+  document comes back as its Multikey string), or None when it cannot
+  be resolved.</p>
 </blockquote>
 </div>
 

@@ -90,8 +90,9 @@ url sits under).</li>
 <p>So a self-made did:key card for someone else's url is refused.</p>
 
 <p>A card is a published document many peers check, so it is not marked used
-(<code>single_use=True</code> changes that). Its lifetime cap is
-<code>credential.maxPresentationLifetime</code>.</p>
+and its lifetime cap is <code>credential.maxPresentationLifetime</code>.
+<code>single_use=True</code> marks it used once every check passed, and holds it to
+<code>credential.maxLifetime</code> like any credential spent on use.</p>
 
 <p>For today's open behaviour, use <code>trust.allowAnyIssuer</code> and the rule
 <code>{"did": "*", "allow": [{"action": "operate", "target": "*", "resource": "a2a:agent-card"}]}</code>.

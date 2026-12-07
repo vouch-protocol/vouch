@@ -116,6 +116,9 @@
                     <a class="function" href="#default_requirement">default_requirement</a>
             </li>
             <li>
+                    <a class="function" href="#reference_requirement">reference_requirement</a>
+            </li>
+            <li>
                     <a class="function" href="#seal_timestamp">seal_timestamp</a>
             </li>
             <li>
@@ -159,8 +162,9 @@ boundary and an action's execution time, say whether the action falls inside the
 current window or in the gap past it.</li>
 <li><strong>Intent-freshness policy</strong> (<code><a href="#default_requirement">default_requirement()</a></code>, <code><a href="#FreshnessRequirement">FreshnessRequirement</a></code>):
 a consequence-tier -> requirement map. A sensitive tier requires a seal made
-after the last pulse boundary and within a configurable max age, not merely a
-seal made before execution.</li>
+after the last pulse boundary, not merely a seal made before execution, and,
+when the deployment sets one, within a max age (<code><a href="#reference_requirement">reference_requirement()</a></code>
+gives the reference values).</li>
 <li><strong>Verify rule</strong> (<code><a href="#verify_intent_freshness">verify_intent_freshness()</a></code>, <code><a href="#check_seal_freshness">check_seal_freshness()</a></code>):
 reject a stale seal with a stable, structured reason string, following the
 convention in <code><a href="../profiles/reasoning.html">vouch.profiles.reasoning</a></code>.</li>
@@ -529,16 +533,41 @@ at full (nanosecond) precision.</p>
     </div>
     <a class="headerlink" href="#default_requirement"></a>
     
-            <div class="docstring"><p>Reference intent-freshness policy: routine, low, and medium tiers inherit the
-last pulse's assurance; high and critical tiers require a seal made after the
-last pulse boundary, within a tightening max age. Deployments substitute their
-own thresholds; these are reference values that match the Rust core.</p>
+            <div class="docstring"><p>The intent-freshness policy a verifier applies when its deployment sets
+none, matching the Rust core: routine, low, and medium tiers inherit the
+last pulse's assurance; high and critical tiers require a seal made after
+the last pulse boundary. A max age is opt-in: none applies unless the
+deployment sets one (for example <code><a href="#reference_requirement">reference_requirement()</a></code>).</p>
 
 <h6 id="raises">Raises:</h6>
 
 <ul>
 <li><strong>ReasonedActionError:</strong>  <code>tier</code> is not an integer (a bool or a string is
 refused rather than compared).</li>
+</ul>
+</div>
+
+
+                </section>
+                <section id="reference_requirement">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">reference_requirement</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">tier</span><span class="p">:</span> <span class="nb">int</span></span><span class="return-annotation">) -> <span class="n"><a href="#FreshnessRequirement">FreshnessRequirement</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#reference_requirement"></a>
+    
+            <div class="docstring"><p>Reference max ages a deployment may choose explicitly, matching the Rust
+core; never applied unless asked for. The high tier allows a seal up to
+300 seconds old and the critical tier up to 60 seconds, each made after
+the last pulse boundary; lower tiers have no requirement.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ReasonedActionError:</strong>  <code>tier</code> is not an integer.</li>
 </ul>
 </div>
 

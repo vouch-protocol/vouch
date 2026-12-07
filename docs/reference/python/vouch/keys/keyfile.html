@@ -101,6 +101,21 @@
                     <a class="variable" href="#KEY_FILE_WRITABLE">KEY_FILE_WRITABLE</a>
             </li>
             <li>
+                    <a class="variable" href="#KEY_FILE_NOT_OWNED">KEY_FILE_NOT_OWNED</a>
+            </li>
+            <li>
+                    <a class="variable" href="#KEY_FILE_LINK_NOT_OWNED">KEY_FILE_LINK_NOT_OWNED</a>
+            </li>
+            <li>
+                    <a class="function" href="#check_private_stat">check_private_stat</a>
+            </li>
+            <li>
+                    <a class="function" href="#check_link_owner">check_link_owner</a>
+            </li>
+            <li>
+                    <a class="function" href="#read_private_file">read_private_file</a>
+            </li>
+            <li>
                     <a class="function" href="#check_key_file_mode">check_key_file_mode</a>
             </li>
             <li>
@@ -431,7 +446,7 @@ wrong slot, a second key of one type).</li>
                 <section id="KEY_FILE_READABLE">
                     <div class="attr variable">
             <span class="name">KEY_FILE_READABLE</span>        =
-<span class="default_value">&#39;the key file can be read by other users; make it private with chmod 600&#39;</span>
+<span class="default_value">&#39;the key file can be read by other users, so it is not used; make it private with chmod 600&#39;</span>
 
         
     </div>
@@ -452,6 +467,106 @@ wrong slot, a second key of one type).</li>
     
 
                 </section>
+                <section id="KEY_FILE_NOT_OWNED">
+                    <div class="attr variable">
+            <span class="name">KEY_FILE_NOT_OWNED</span>        =
+<span class="default_value">&#39;the key file belongs to another user, so it is not used; it must belong to you&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#KEY_FILE_NOT_OWNED"></a>
+    
+    
+
+                </section>
+                <section id="KEY_FILE_LINK_NOT_OWNED">
+                    <div class="attr variable">
+            <span class="name">KEY_FILE_LINK_NOT_OWNED</span>        =
+<span class="default_value">&#39;the key file is reached through a link that belongs to another user, so it is not used&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#KEY_FILE_LINK_NOT_OWNED"></a>
+    
+    
+
+                </section>
+                <section id="check_private_stat">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">check_private_stat</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">st</span><span class="p">:</span> <span class="n">os</span><span class="o">.</span><span class="n">stat_result</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#check_private_stat"></a>
+    
+            <div class="docstring"><p>The owner-only rule on an opened key file's <code>fstat</code>: a regular file,
+owned by the current user, with no permission at all for the group or
+other users (mode 0600 or 0400). POSIX only.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>KeyFileError:</strong>  the file breaks the rule.</li>
+</ul>
+</div>
+
+
+                </section>
+                <section id="check_link_owner">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">check_link_owner</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">path</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#check_link_owner"></a>
+    
+            <div class="docstring"><p>A key file named through a link: the link itself must belong to the
+current user or to root, so nobody else can point it at another file.
+POSIX only; nothing to check when <code>path</code> is not a link.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>KeyFileError:</strong>  another user owns the link.</li>
+</ul>
+</div>
+
+
+                </section>
+                <section id="read_private_file">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">read_private_file</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">path</span><span class="p">:</span> <span class="nb">str</span>, </span><span class="param"><span class="n">limit</span><span class="p">:</span> <span class="nb">int</span></span><span class="return-annotation">) -> <span class="nb">bytes</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#read_private_file"></a>
+    
+            <div class="docstring"><p>Read a private key file under the owner-only rule.</p>
+
+<p>The file is opened first (without blocking on a FIFO), and the rule is
+checked on that open descriptor, so it cannot be swapped in between. A
+link is followed, as in a Kubernetes Secret volume (give the volume
+<code>defaultMode: 0400</code>), when the link itself belongs to the current user
+or root. At most <code>limit + 1</code> bytes are read. The messages never name
+the path, since a mistyped <code>VOUCH_KEY</code> may hold the key itself. On
+Windows the file is read with no check.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>KeyFileError:</strong>  the file breaks the rule (<code><a href="#check_private_stat">check_private_stat()</a></code>).</li>
+<li><strong>OSError:</strong>  it cannot be opened or read.</li>
+</ul>
+</div>
+
+
+                </section>
                 <section id="check_key_file_mode">
                     <div class="attr function">
             
@@ -464,16 +579,16 @@ wrong slot, a second key of one type).</li>
     
             <div class="docstring"><p>Check who else can reach a private key file (POSIX only).</p>
 
-<p>A file anyone may change is refused: someone else could swap in their own
-key. A file others may read is used, with a warning on stderr (once per
-file). A link is followed, as in a Kubernetes Secret volume, whose files
-are 0400 or 0440 by default. The messages never name the path, since a
-mistyped <code>VOUCH_KEY</code> may hold the key itself.</p>
+<p>The file is opened and <code><a href="#check_private_stat">check_private_stat()</a></code> runs on the open
+descriptor; a link at <code>path</code> must belong to the current user or root.
+A reader that goes on to read the file uses <code><a href="#read_private_file">read_private_file()</a></code>,
+which checks the descriptor it reads from. Windows is not checked.</p>
 
 <h6 id="raises">Raises:</h6>
 
 <ul>
-<li><strong>KeyFileError:</strong>  the file can be changed by other users.</li>
+<li><strong>KeyFileError:</strong>  the file can be changed or read by other users, or
+belongs to another user.</li>
 </ul>
 </div>
 
@@ -490,8 +605,8 @@ mistyped <code>VOUCH_KEY</code> may hold the key itself.</p>
     <a class="headerlink" href="#load"></a>
     
             <div class="docstring"><p>Read a key file from disk (a link, as in a Kubernetes Secret volume, is
-followed). A file other users can change is refused, and one they can
-read is used with a warning (<code><a href="#check_key_file_mode">check_key_file_mode()</a></code>).</p>
+followed). A file other users can change or read, or that belongs to
+another user, is refused (<code><a href="#check_private_stat">check_private_stat()</a></code>).</p>
 </div>
 
 

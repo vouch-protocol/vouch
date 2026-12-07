@@ -162,6 +162,12 @@
 
             </li>
             <li>
+                    <a class="class" href="#IdentityExposedError">IdentityExposedError</a>
+                            <ul class="memberlist">
+                </ul>
+
+            </li>
+            <li>
                     <a class="class" href="#IdentityBusyError">IdentityBusyError</a>
                             <ul class="memberlist">
                 </ul>
@@ -729,6 +735,22 @@ slot.</p>
 
 
                 </section>
+                <section id="IdentityExposedError">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">IdentityExposedError</span><wbr>(<span class="base"><a href="#IdentityError">IdentityError</a></span>):
+
+        
+    </div>
+    <a class="headerlink" href="#IdentityExposedError"></a>
+    
+            <div class="docstring"><p>The identity file holds a private key that other users can read or
+change, or it belongs to another user. It is not used.</p>
+</div>
+
+
+                </section>
                 <section id="IdentityBusyError">
                     <div class="attr class">
             
@@ -781,7 +803,8 @@ names.</p>
 
 <ul>
 <li><strong>FileNotFoundError:</strong>  there is no file at <code>path</code>.</li>
-<li><strong>IdentityError:</strong>  locked without a password, wrong password, or damaged.</li>
+<li><strong>IdentityError:</strong>  locked without a password, wrong password, or damaged,
+or (IdentityExposedError) other users can read or change it.</li>
 </ul>
 </div>
 
