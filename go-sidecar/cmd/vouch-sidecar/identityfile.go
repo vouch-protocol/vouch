@@ -94,8 +94,10 @@ func plainError(err error) error {
 }
 
 // readIdentityFile reads a regular file (never through a link) of at most
-// 1 MiB that holds UTF-8 JSON text, an object, by identityFileRules.
-func readIdentityFile(path string) ([]byte, map[string]json.RawMessage, error) {
+// 1 MiB that holds UTF-8 JSON text, an object, by identityFileRules. When
+// private is set, the open file must also pass checkOpenedPrivateFile
+// before anything is read from it.
+func readIdentityFile(path string, private bool) ([]byte, map[string]json.RawMessage, error) {
 	info, err := os.Lstat(path)
 	if err != nil {
 		return nil, nil, err
@@ -127,6 +129,11 @@ func readIdentityFile(path string) ([]byte, map[string]json.RawMessage, error) {
 	}
 	if !os.SameFile(info, opened) {
 		return nil, nil, damaged("it was replaced while it was being read")
+	}
+	if private {
+		if err := checkOpenedPrivateFile(opened); err != nil {
+			return nil, nil, err
+		}
 	}
 	raw, err := io.ReadAll(io.LimitReader(file, maxIdentityFileBytes+1))
 	if err != nil {

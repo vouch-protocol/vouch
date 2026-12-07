@@ -380,14 +380,16 @@ func TestFirstUseApprovalDoesNotCoverContentOrGrants(t *testing.T) {
 	}
 	c := &consentPolicy{mode: consentFirstUse, ask: ask}
 	ctx := context.Background()
-	if !c.approve(ctx, consentForCredential, extOrigin, "q") || len(ask.asked) != 5 {
+	ok, signed := c.approve(ctx, consentForCredential, extOrigin, "q")
+	if !ok || len(ask.asked) != 5 {
 		t.Fatal("first credential question")
 	}
+	signed()
 	ask.answer = false
-	if c.approve(ctx, consentForGrant, extOrigin, "q") || len(ask.asked) != 6 {
+	if ok, _ := c.approve(ctx, consentForGrant, extOrigin, "q"); ok || len(ask.asked) != 6 {
 		t.Fatal("a grant rode on a credential approval")
 	}
-	if !c.approve(ctx, consentForCredential, extOrigin, "q") || len(ask.asked) != 6 {
+	if ok, _ := c.approve(ctx, consentForCredential, extOrigin, "q"); !ok || len(ask.asked) != 6 {
 		t.Fatal("the credential approval was not remembered")
 	}
 }

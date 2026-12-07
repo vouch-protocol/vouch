@@ -93,12 +93,23 @@ var (
 
 // MaxEncodedChainBytes is the resource guard on a delegation chain: a chain
 // whose JSON encoding is larger than this is refused before any signature is
-// checked (reason "verifier_budget_exceeded"). There is no fixed depth limit;
-// a chain is limited by scope narrowing, not by its number of links.
+// checked (reason "verifier_budget_exceeded", limit LimitSize). There is no
+// fixed depth limit; a caller may set one with WithMaxDepth (or
+// VerifyDelegatedChainOptions.MaxDepth).
 const MaxEncodedChainBytes = 1 << 20
 
-// ReasonBudgetExceeded is the chain reason for the encoded-size guard.
+// ReasonBudgetExceeded is the chain reason for the encoded-size guard and
+// the depth budget (WithMaxDepth).
 const ReasonBudgetExceeded = "verifier_budget_exceeded"
+
+// The limit a ReasonBudgetExceeded refusal reached (VerifyOutcome.Limit,
+// FleetResult.Limit).
+const (
+	// LimitSize is the encoded-size guard, MaxEncodedChainBytes.
+	LimitSize = "size"
+	// LimitDepth is the caller's depth budget (WithMaxDepth, MaxDepth).
+	LimitDepth = "depth"
+)
 
 // ReplayStore remembers credentials a verifier has already accepted.
 //
@@ -193,6 +204,8 @@ type verifyConfig struct {
 	webvhCache        *DIDWebVHStateCache
 	credentialText    []byte
 	asGrant           bool
+	maxDepth          *int
+	limitOut          *string
 	err               error
 }
 
@@ -478,6 +491,45 @@ func WithExpectedResource(resource string) VerifyOption {
 	}
 }
 
+// WithMaxDepth refuses a delegation chain with more than n links
+// (ReasonBudgetExceeded, Limit LimitDepth), before any of its signatures is
+// checked. Without it there is no depth budget; the encoded-size guard
+// always applies. A negative n is a caller error.
+func WithMaxDepth(n int) VerifyOption {
+	return func(c *verifyConfig) {
+		if n < 0 {
+			if c.err == nil {
+				c.err = errors.New("vouch: the depth budget must not be negative")
+			}
+			return
+		}
+		c.maxDepth = &n
+	}
+}
+
+// VerifyOutcome is a verification's full answer: whether the credential
+// verified, its passport, the refusal reason ("" when it verified), and for
+// a ReasonBudgetExceeded refusal the limit reached (LimitSize or
+// LimitDepth, "" otherwise).
+type VerifyOutcome struct {
+	Valid    bool
+	Passport *CredentialPassport
+	Reason   string
+	Limit    string
+}
+
+// VerifyWithOutcome is VerifyWithReason returning a VerifyOutcome, which
+// also names the budget limit a refusal reached. err is as for VerifyWith.
+func VerifyWithOutcome(credential map[string]any, opts ...VerifyOption) (VerifyOutcome, error) {
+	var limit string
+	all := append(append([]VerifyOption(nil), opts...), func(c *verifyConfig) { c.limitOut = &limit })
+	ok, passport, reason, err := VerifyWithReason(credential, all...)
+	if ok {
+		limit = ""
+	}
+	return VerifyOutcome{Valid: ok, Passport: passport, Reason: reason, Limit: limit}, err
+}
+
 // WithGrantRole checks the credential as a delegation grant on its own (for
 // example a root grant a host publishes), which may leave intent.target out.
 // Without it the credential is the one presented to act on and must name its
@@ -626,6 +678,7 @@ func optionalMLDSA44(keys []*mldsa44.PublicKey) *mldsa44.PublicKey {
 type coreDecision struct {
 	Valid    bool            `json:"valid"`
 	Reason   *string         `json:"reason"`
+	Limit    string          `json:"limit"`
 	Passport json.RawMessage `json:"passport"`
 	Replay   *struct {
 		Key       string  `json:"key"`
@@ -637,6 +690,7 @@ type coreDecision struct {
 // corePlan is what the core says to fetch (fetch_plan_json).
 type corePlan struct {
 	Refusal     *string  `json:"refusal"`
+	Limit       string   `json:"limit"`
 	DIDs        []string `json:"dids"`
 	StatusLists []string `json:"statusLists"`
 }
@@ -763,6 +817,9 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 	if cfg.asGrant {
 		request["credentialRole"] = "grant"
 	}
+	if cfg.maxDepth != nil {
+		request["maxDepth"] = *cfg.maxDepth
+	}
 	if cfg.mldsa44 != nil {
 		request["mldsa44PublicKey"] = mldsaText(cfg.mldsa44)
 	}
@@ -772,7 +829,10 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 	if cfg.didLogFetch != nil {
 		documents = newDIDDocumentSource(cfg.didLogFetch, cfg.webvhRecordInUse(), cfg.webvhCache)
 	}
-	verdict := func(reason string) (bool, *CredentialPassport, string, error) {
+	verdict := func(reason, limit string) (bool, *CredentialPassport, string, error) {
+		if cfg.limitOut != nil && reason == ReasonBudgetExceeded {
+			*cfg.limitOut = limit
+		}
 		switch {
 		// A did:webvh issuer resolved through the caller's fetcher whose
 		// document lists no such key is an invalid credential, not a
@@ -800,7 +860,7 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 	}
 	delete(request, "phase")
 	if plan.Refusal != nil {
-		return verdict(*plan.Refusal)
+		return verdict(*plan.Refusal, plan.Limit)
 	}
 
 	// 2. The keys, from the trusted root down: first the grant issuers of the
@@ -849,8 +909,13 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 					}
 				}
 			}
+			// The DID document is read even for a DID whose Ed25519 key was
+			// pinned or handed over: the post-quantum keys it publishes are
+			// required of that DID's proofs, so pinning one key never hides
+			// another.
 			_, keyed := resolved[did]
-			if _, done := docs[did]; !done && !keyed && !(issuerOnly && explicit) && containsDID(plan.DIDs, did) && documents.resolves(did) {
+			pinned := keyed || (issuerOnly && explicit)
+			if _, done := docs[did]; !done && (pinned || containsDID(plan.DIDs, did)) && documents.resolves(did) {
 				if doc := documents.document(did); doc != nil {
 					docs[did] = doc
 				}
@@ -868,6 +933,7 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 		if i > 0 {
 			var probe struct {
 				Reason *string `json:"reason"`
+				Limit  string  `json:"limit"`
 			}
 			request["throughLink"] = i
 			err := ask(core.VerifyDelegationChainRequest, request, &probe)
@@ -876,7 +942,7 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 				return failed(err)
 			}
 			if probe.Reason != nil {
-				return verdict(*probe.Reason)
+				return verdict(*probe.Reason, probe.Limit)
 			}
 		}
 		gather([]string{did}, false)
@@ -884,12 +950,13 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 	if len(signers) > 0 {
 		var chain struct {
 			Reason *string `json:"reason"`
+			Limit  string  `json:"limit"`
 		}
 		if err := ask(core.VerifyDelegationChainRequest, request, &chain); err != nil {
 			return failed(err)
 		}
 		if chain.Reason != nil {
-			return verdict(*chain.Reason)
+			return verdict(*chain.Reason, chain.Limit)
 		}
 	}
 	gather([]string{issuer}, true)
@@ -902,7 +969,7 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 		return failed(err)
 	}
 	if !decision.Valid {
-		return verdict(reasonText(decision.Reason))
+		return verdict(reasonText(decision.Reason), decision.Limit)
 	}
 	// A did:key carries its own key, so anyone can make one: it is accepted
 	// only when the caller pinned or listed it. Named trusted roots do not
@@ -912,7 +979,7 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 	if !cfg.noDidKeyPin && strings.HasPrefix(issuer, "did:key:") && !explicit &&
 		len(signers) == 0 && !containsDID(cfg.trustedRoots, issuer) &&
 		resolvedText(resolved[issuer]) == "" {
-		return verdict(ReasonUnpinnedDidKey)
+		return verdict(ReasonUnpinnedDidKey, "")
 	}
 	if cfg.statusFetch != nil {
 		request["checkStatus"] = true
@@ -923,7 +990,7 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 		}
 		delete(request, "phase")
 		if lists.Refusal != nil {
-			return verdict(*lists.Refusal)
+			return verdict(*lists.Refusal, lists.Limit)
 		}
 		statusLists := map[string]any{}
 		for _, url := range lists.StatusLists {
@@ -957,7 +1024,7 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 			return failed(err)
 		}
 		if !decision.Valid {
-			return verdict(reasonText(decision.Reason))
+			return verdict(reasonText(decision.Reason), decision.Limit)
 		}
 	}
 

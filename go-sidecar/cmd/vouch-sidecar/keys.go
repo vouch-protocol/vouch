@@ -13,14 +13,12 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 	"syscall"
 
 	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 
-	"github.com/vouch-protocol/vouch/go-sidecar/policy"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
 
@@ -274,9 +272,13 @@ func identityFromKeystore(dir, did, passphrase string, ask func(string) (string,
 	if _, err := os.Lstat(path); err != nil {
 		return identity{}, noKeyError(did)
 	}
-	_, top, err := readIdentityFile(path)
+	_, top, err := readIdentityFile(path, true)
 	if errors.Is(err, os.ErrNotExist) {
 		return identity{}, noKeyError(did)
+	}
+	var private *privateFileError
+	if errors.As(err, &private) {
+		return identity{}, fmt.Errorf("the keystore file for %s: %w", did, private)
 	}
 	if err != nil {
 		return identity{}, identityError(did, err)
@@ -501,7 +503,7 @@ func listKeystore(dir string) []string {
 		if strings.HasPrefix(filepath.Base(file), ".") {
 			continue
 		}
-		_, entry, err := readIdentityFile(file)
+		_, entry, err := readIdentityFile(file, false)
 		if err != nil {
 			continue
 		}
@@ -772,26 +774,32 @@ func openSealedRow(row keyRow, sealed cipher.AEAD, did, slot, alg, public string
 }
 
 // readKeyFile reads the file --key names. The path may be a link, as every
-// file in a Kubernetes Secret volume is: it is followed, and the file it leads
-// to gets the strict rules (a regular file of at most 1 MiB, opened without
-// blocking and checked to be the file that was resolved).
+// file in a Kubernetes Secret volume is: each link on the way must be owned
+// by this user or root, and the file it leads to gets the strict rules (a
+// regular file of at most 1 MiB, opened without following a link or
+// blocking, checked to be the file that was resolved, and owned by this user
+// with no permission for anyone else, checked on the open descriptor).
 func readKeyFile(path string) (map[string]json.RawMessage, error) {
 	// Trailing slashes go first, as the operating system's realpath drops
 	// them ("key.json/" is key.json).
 	if trimmed := strings.TrimRight(path, "/"); trimmed != "" {
 		path = trimmed
 	}
-	target, err := filepath.EvalSymlinks(path)
-	if err != nil && linkLoop(path) {
+	var private *privateFileError
+	target, err := resolvePrivateLinks(path)
+	if errors.As(err, &private) {
+		return nil, private
+	}
+	if err != nil && (errors.Is(err, syscall.ELOOP) || linkLoop(path)) {
 		return nil, keyFileError(damaged("it is not a regular file"))
 	}
 	if err == nil {
-		if modeErr := checkKeyFileMode(target); modeErr != nil {
-			return nil, modeErr
-		}
-		_, top, readErr := readIdentityFile(target)
+		_, top, readErr := readIdentityFile(target, true)
 		if readErr == nil {
 			return top, nil
+		}
+		if errors.As(readErr, &private) {
+			return nil, private
 		}
 		err = readErr
 	}
@@ -804,29 +812,6 @@ const (
 	keyFileReadable = "the key file can be read by other users, so it is not used; make it private with chmod 600"
 	keyFileWritable = "the key file can be changed by other users, so it is not used; make it private with chmod 600"
 )
-
-// checkKeyFileMode refuses a private key file that grants any permission to
-// its group or to other users: one they may change (someone else could swap
-// in their own key), and one they may read or otherwise reach. Only the
-// owner's own bits may be set (0600 or 0400). Not checked on Windows, where
-// the mode bits do not hold the access rules.
-func checkKeyFileMode(path string) error {
-	if runtime.GOOS == "windows" {
-		return nil
-	}
-	info, err := os.Stat(path)
-	if err != nil || !info.Mode().IsRegular() {
-		return nil // the read that follows reports it
-	}
-	perm := info.Mode().Perm()
-	if perm&0o022 != 0 || policy.OthersCanWrite(info) {
-		return errors.New(keyFileWritable)
-	}
-	if perm&0o077 != 0 {
-		return errors.New(keyFileReadable)
-	}
-	return nil
-}
 
 // linkLoop reports whether resolving path runs into a loop of links.
 func linkLoop(path string) bool {

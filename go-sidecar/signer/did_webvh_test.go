@@ -667,18 +667,20 @@ func TestVerifyWithDIDWebVHIssuer(t *testing.T) {
 		t.Fatalf("without a fetcher: %v", err)
 	}
 
-	// A key the caller supplies for the DID is the only one used: the log is
-	// not fetched, and a wrong supplied key is not replaced by the document's.
+	// A key the caller supplies for the DID is the only Ed25519 key used: a
+	// wrong supplied key is not replaced by the document's. The log is still
+	// read, for the post-quantum keys it publishes.
 	*w.calls = 0
 	other := newWebvhTestKey(t, 9)
 	ok, _, _ = VerifyWith(cred, WithDIDLogFetcher(w.fetch), WithoutReplayStore(),
 		WithChainKeys(map[string]ed25519.PublicKey{w.log.did: other.priv.Public().(ed25519.PublicKey)}))
-	if ok || *w.calls != 0 {
+	if ok {
 		t.Fatalf("a supplied key was replaced by the document: ok=%v calls=%d", ok, *w.calls)
 	}
+	*w.calls = 0
 	ok, _, _ = VerifyWith(cred, WithDIDLogFetcher(w.fetch), WithoutReplayStore(),
 		WithChainKeys(map[string]ed25519.PublicKey{w.log.did: w.signer.PublicKeyEd25519()}))
-	if !ok || *w.calls != 0 {
+	if !ok || *w.calls == 0 {
 		t.Fatalf("supplied key: ok=%v calls=%d", ok, *w.calls)
 	}
 

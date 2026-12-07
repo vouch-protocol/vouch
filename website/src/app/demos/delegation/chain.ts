@@ -1,21 +1,19 @@
 /*
  * Delegation chain verification for the demo, composed from the Vouch Protocol
- * WASM core. The core checks every grant's eddsa-jcs-2022 proof, resolves
- * did:key identities offline, verifies the leaf credential, and runs the
- * non-expansion rule (validateDelegationChain). The order of the checks and the
- * reason codes follow Specification 9.3 and test-vectors/delegation-chain.
+ * WASM core. A credential is allowed only when the core (verifyWithRoots) accepts
+ * it and the step-by-step mirror finds nothing wrong, so an older published core
+ * that lacks a rule still gives the right verdict. The
+ * step-by-step mirror below follows the core's chain rules in the core's order
+ * (Specification 9.3, test-vectors/delegation-chain) so the page can show which
+ * step failed. Where the mirror and the core disagree, the page shows the
+ * core's reason and does not point at a step.
  */
 
 export type Core = {
   ed25519FromDidKey: (did: string) => string;
   verifyProof: (credentialJson: string, publicB64: string) => boolean;
-  verify: (credentialJson: string, publicB64: string, nowIso: string, skewSeconds: number) => string;
-  /**
-   * verify with the chain's trusted starting points (a JSON array of DIDs).
-   * Newer cores refuse a chained credential in plain verify, since it names
-   * no trusted root; older cores (3.0.x) do not have this call.
-   */
-  verifyWithRoots?: (
+  /** verify with the chain's trusted starting points (a JSON array of DIDs). */
+  verifyWithRoots: (
     credentialJson: string,
     publicB64: string,
     nowIso: string,
@@ -29,6 +27,18 @@ export type Core = {
 type Json = any;
 
 const SKEW_SECONDS = 30;
+const VC_CONTEXT_V2 = 'https://www.w3.org/ns/credentials/v2';
+const VOUCH_CONTEXT_V1 = 'https://vouch-protocol.com/contexts/v1';
+const SUPPORTED_VOUCH_VERSIONS = ['1.0'];
+/** The verifier's resource guard: a delegation chain whose JCS form is larger is refused. */
+const MAX_CHAIN_BYTES = 1 << 20;
+const EDDSA = 'eddsa-jcs-2022';
+const SUITES: Record<string, 'eddsa' | 'mldsa44' | 'slhdsa128'> = {
+  'eddsa-jcs-2022': 'eddsa',
+  'mldsa44-jcs-2024': 'mldsa44',
+  'mldsa44-jcs-2026': 'mldsa44',
+  'slhdsa128-jcs-2024': 'slhdsa128',
+};
 
 /** RFC 8785 canonical JSON text for plain JSON (the form every grant digest is taken over). */
 export function jcs(value: Json): string {
@@ -57,6 +67,229 @@ export async function grantDigest(grant: Json): Promise<string> {
   return 'u' + btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
+/* ------------------------------------------------------------------ */
+/* Protocol time: YYYY-MM-DDTHH:MM:SS[.fraction](Z | +HH:MM | -HH:MM)    */
+/* ------------------------------------------------------------------ */
+
+const NS = BigInt(1_000_000_000);
+const MIN_NS = BigInt(-62_135_596_800) * NS;
+const MAX_NS = BigInt(253_402_300_799) * NS + BigInt(999_999_999);
+
+function daysInMonth(year: number, month: number): number {
+  if (month === 2) return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0) ? 29 : 28;
+  return [4, 6, 9, 11].includes(month) ? 30 : 31;
+}
+
+function daysFromCivil(year: number, month: number, day: number): number {
+  const y = month <= 2 ? year - 1 : year;
+  const era = Math.trunc((y >= 0 ? y : y - 399) / 400);
+  const yoe = y - era * 400;
+  const mp = month > 2 ? month - 3 : month + 9;
+  const doy = Math.trunc((153 * mp + 2) / 5) + day - 1;
+  const doe = yoe * 365 + Math.trunc(yoe / 4) - Math.trunc(yoe / 100) + doy;
+  return era * 146097 + doe - 719468;
+}
+
+/**
+ * A protocol time as exact nanoseconds since 1970, or null when the text does
+ * not follow the one grammar every SDK reads (upper-case T and Z, a real
+ * calendar day, no leap second, 1 to 9 fraction digits, an offset that is
+ * always written, and nothing else in the string).
+ */
+export function protocolTimeNs(value: unknown): bigint | null {
+  if (typeof value !== 'string' || value.length < 20 || value.length > 35) return null;
+  const s = value;
+  const digits = (i: number, len: number): number | null => {
+    let v = 0;
+    for (let k = i; k < i + len; k++) {
+      const c = s.charCodeAt(k);
+      if (c < 48 || c > 57) return null;
+      v = v * 10 + (c - 48);
+    }
+    return v;
+  };
+  if (s[4] !== '-' || s[7] !== '-' || s[10] !== 'T' || s[13] !== ':' || s[16] !== ':') return null;
+  const year = digits(0, 4);
+  const month = digits(5, 2);
+  const day = digits(8, 2);
+  const hour = digits(11, 2);
+  const minute = digits(14, 2);
+  const second = digits(17, 2);
+  if (year === null || month === null || day === null || hour === null || minute === null || second === null) {
+    return null;
+  }
+  if (year < 1 || month < 1 || month > 12 || day < 1 || day > daysInMonth(year, month)) return null;
+  if (hour > 23 || minute > 59 || second > 59) return null;
+  let j = 19;
+  let nanos = BigInt(0);
+  if (s[j] === '.') {
+    j += 1;
+    const start = j;
+    while (j < s.length && s.charCodeAt(j) >= 48 && s.charCodeAt(j) <= 57) j += 1;
+    const n = j - start;
+    if (n === 0 || n > 9) return null;
+    nanos = BigInt(s.slice(start, j).padEnd(9, '0'));
+  }
+  if (j >= s.length) return null;
+  let offset = 0;
+  if (s[j] === 'Z') {
+    if (j + 1 !== s.length) return null;
+  } else if (s[j] === '+' || s[j] === '-') {
+    if (j + 6 !== s.length || s[j + 3] !== ':') return null;
+    const oh = digits(j + 1, 2);
+    const om = digits(j + 4, 2);
+    if (oh === null || om === null || oh > 23 || om > 59) return null;
+    offset = (oh * 3600 + om * 60) * (s[j] === '+' ? 1 : -1);
+  } else {
+    return null;
+  }
+  const seconds = daysFromCivil(year, month, day) * 86400 + hour * 3600 + minute * 60 + second - offset;
+  const total = BigInt(seconds) * NS + nanos;
+  return total < MIN_NS || total > MAX_NS ? null : total;
+}
+
+type Window = 'ok' | 'expired' | 'not_yet_valid' | 'inverted';
+
+function windowState(now: bigint, from: bigint | null, until: bigint | null): Window {
+  const skew = BigInt(SKEW_SECONDS) * NS;
+  if (from !== null && until !== null && from > until) return 'inverted';
+  if (from !== null && from - now > skew) return 'not_yet_valid';
+  if (until !== null && now - until > skew) return 'expired';
+  return 'ok';
+}
+
+/* ------------------------------------------------------------------ */
+/* Credential shape                                                     */
+/* ------------------------------------------------------------------ */
+
+const isObject = (v: unknown): v is Record<string, Json> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+/** A DID: "did:", a method of lower-case letters and digits, ":", and a method-specific id with no "#", "?", "/" or space. */
+function isDid(v: unknown): v is string {
+  return typeof v === 'string' && /^did:[a-z0-9]+:(?:[A-Za-z0-9._:-]|%[0-9A-Fa-f]{2})+$/.test(v);
+}
+
+/** The credential's issuer: a string, and nothing else. */
+function issuerDid(credential: Json): string | null {
+  const issuer = credential?.issuer;
+  return typeof issuer === 'string' && issuer !== '' ? issuer : null;
+}
+
+/** A principal as the loop check compares it: a did:web or did:webvh host is case-insensitive. */
+function principal(did: string): string {
+  const parts = did.split(':');
+  if (parts[1] === 'web' && parts.length > 2) parts[2] = parts[2].toLowerCase();
+  else if (parts[1] === 'webvh' && parts.length > 3) parts[3] = parts[3].toLowerCase();
+  return parts.join(':');
+}
+
+const isScopeValue = (v: unknown) =>
+  (typeof v === 'string' && v !== '') ||
+  (Array.isArray(v) && v.length > 0 && v.every((x) => typeof x === 'string' && x !== ''));
+
+/**
+ * A grant is a Vouch Credential checked as a grant (Specification §5): the VC
+ * 2.0 and Vouch Protocol contexts, both types, a subject with a DID id and a
+ * supported vouchVersion, and an intent with an action, a DID delegatee, a
+ * target when it has one, and a resource.
+ */
+function grantEnvelopeOk(grant: Json): boolean {
+  const ctx = grant['@context'];
+  if (!Array.isArray(ctx) || ctx[0] !== VC_CONTEXT_V2 || !ctx.includes(VOUCH_CONTEXT_V1)) return false;
+  const type = grant.type;
+  if (!Array.isArray(type) || !type.includes('VerifiableCredential') || !type.includes('VouchCredential')) return false;
+  const subject = grant.credentialSubject;
+  if (!isObject(subject) || !isObject(subject.intent) || !isDid(subject.id)) return false;
+  const intent = subject.intent;
+  if (!isScopeValue(intent.action)) return false;
+  if ('delegatee' in intent && !isDid(intent.delegatee)) return false;
+  if (intent.target != null && !isScopeValue(intent.target)) return false;
+  if (intent.target == null && !('delegatee' in intent)) return false;
+  if (typeof intent.resource !== 'string' || intent.resource === '') return false;
+  return typeof subject.vouchVersion === 'string' && SUPPORTED_VOUCH_VERSIONS.includes(subject.vouchVersion);
+}
+
+function proofMembers(grant: Json): Json[] {
+  const raw = grant.proof;
+  return Array.isArray(raw) ? raw : [raw];
+}
+
+/**
+ * True when a proof's verificationMethod names a key of `issuer`: a did:key's
+ * Ed25519 proof names its key by value (did:key:<mb>#<mb>) or as #key-1, and
+ * any other proof names the issuer DID before the "#".
+ */
+function namesIssuerKey(proof: Json, issuer: string): boolean {
+  const vm = proof.verificationMethod;
+  if (typeof vm !== 'string' || vm === '') return false;
+  if (SUITES[proof.cryptosuite] === 'eddsa' && issuer.startsWith('did:key:')) {
+    const mb = issuer.slice('did:key:'.length);
+    return vm === `${issuer}#${mb}` || vm === `${issuer}#key-1`;
+  }
+  return vm.split('#')[0] === issuer;
+}
+
+/**
+ * Every proof member's own fields, before any key is looked up: type
+ * DataIntegrityProof, a known cryptosuite, proofPurpose assertionMethod, a
+ * method of the issuer, a proofValue, a created time, and an expires (when
+ * present) that has not passed. One proof must be eddsa-jcs-2022; a proof set
+ * holds one eddsa-jcs-2022 proof, at most one per suite, and a post-quantum one.
+ */
+function grantProofWellFormed(grant: Json, issuer: string, now: bigint): boolean {
+  const members = proofMembers(grant);
+  if (members.length === 0) return false;
+  for (const p of members) {
+    if (!isObject(p) || p.type !== 'DataIntegrityProof' || typeof p.cryptosuite !== 'string') return false;
+    if (!(p.cryptosuite in SUITES)) return false;
+    if (p.proofPurpose !== 'assertionMethod' || !namesIssuerKey(p, issuer)) return false;
+    if (typeof p.proofValue !== 'string' || p.proofValue === '') return false;
+    if (protocolTimeNs(p.created) === null) return false;
+    if ('expires' in p) {
+      const expires = protocolTimeNs(p.expires);
+      if (expires === null || windowState(now, null, expires) !== 'ok') return false;
+    }
+  }
+  if (!Array.isArray(grant.proof)) return SUITES[grant.proof.cryptosuite] === 'eddsa';
+  const suites = members.map((p) => SUITES[p.cryptosuite]);
+  return new Set(suites).size === suites.length && suites.includes('eddsa') && suites.some((s) => s !== 'eddsa');
+}
+
+/**
+ * Every proof on the grant must verify. The demo's grants come from did:key
+ * issuers, which publish no post-quantum key, so a post-quantum proof cannot be
+ * checked here and the grant is refused.
+ */
+function grantProofsVerify(core: Core, grant: Json, publicB64: string): boolean {
+  const rest = { ...grant };
+  delete rest.proof;
+  for (const proof of proofMembers(grant)) {
+    if (SUITES[proof.cryptosuite] !== 'eddsa') return false;
+    try {
+      if (!core.verifyProof(JSON.stringify({ ...rest, proof }), publicB64)) return false;
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
+function proofBinding(grant: Json): string {
+  const members = proofMembers(grant);
+  const classical = members.find((p) => p.cryptosuite === EDDSA);
+  const pick = classical ?? members.find((p) => p.proofValue);
+  return pick?.proofValue ?? '';
+}
+
+function didKeyPublic(core: Core, did: string): string | null {
+  if (!did.startsWith('did:key:')) return null;
+  try {
+    return core.ed25519FromDidKey(did);
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Every grant is tied to its exact parent, link by link, root first. The first
  * failing link decides: the types of the binding fields, then the root check on
@@ -67,7 +300,7 @@ async function bindingProblem(chain: Json[]): Promise<string | null> {
   for (let i = 0; i < chain.length; i++) {
     const grant = chain[i].parentCredential;
     const cs = grant.credentialSubject;
-    const subject: Json = cs && typeof cs === 'object' && !Array.isArray(cs) ? cs : {};
+    const subject: Json = isObject(cs) ? cs : {};
     const hasDigest = 'parentGrantDigest' in subject;
     if (hasDigest && typeof subject.parentGrantDigest !== 'string') return 'malformed_delegation';
     if ('delegationChain' in subject && !Array.isArray(subject.delegationChain)) return 'malformed_delegation';
@@ -89,70 +322,6 @@ async function bindingProblem(chain: Json[]): Promise<string | null> {
   return null;
 }
 
-function issuerDid(credential: Json): string | null {
-  let issuer = credential?.issuer;
-  if (Array.isArray(issuer)) issuer = issuer[0];
-  if (issuer && typeof issuer === 'object') issuer = issuer.id;
-  return typeof issuer === 'string' ? issuer : null;
-}
-
-function didKeyPublic(core: Core, did: string): string | null {
-  if (!did.startsWith('did:key:')) return null;
-  try {
-    return core.ed25519FromDidKey(did);
-  } catch {
-    return null;
-  }
-}
-
-function proofMembers(grant: Json): Json[] {
-  const raw = grant.proof;
-  return (Array.isArray(raw) ? raw : [raw]).filter((p) => p && typeof p === 'object');
-}
-
-/**
- * True when an Ed25519 proof's verificationMethod names a key of `issuer`: a
- * did:key names its key by its value (did:key:<mb>#<mb>) or by the earlier
- * #key-1, the rule the core applies; any other DID by its DID part.
- */
-function namesIssuerKey(vm: string, issuer: string): boolean {
-  if (issuer.startsWith('did:key:')) {
-    const mb = issuer.slice('did:key:'.length);
-    return vm === `${issuer}#${mb}` || vm === `${issuer}#key-1`;
-  }
-  return vm.split('#')[0] === issuer;
-}
-
-function grantProofValid(core: Core, grant: Json, issuer: string, publicB64: string): boolean {
-  for (const proof of proofMembers(grant)) {
-    if (proof.cryptosuite != null && proof.cryptosuite !== 'eddsa-jcs-2022') continue;
-    if (proof.proofPurpose !== 'assertionMethod') continue;
-    const vm = proof.verificationMethod;
-    if (typeof vm !== 'string' || !namesIssuerKey(vm, issuer)) continue;
-    const rest = { ...grant };
-    delete rest.proof;
-    try {
-      if (core.verifyProof(JSON.stringify({ ...rest, proof }), publicB64)) return true;
-    } catch {
-      continue;
-    }
-  }
-  return false;
-}
-
-function proofBinding(grant: Json): string {
-  const members = proofMembers(grant);
-  const classical = members.find((p) => p.cryptosuite === 'eddsa-jcs-2022');
-  const pick = classical ?? members.find((p) => p.proofValue);
-  return pick?.proofValue ?? '';
-}
-
-function parseTime(value: unknown): number | null {
-  if (typeof value !== 'string') return null;
-  const t = Date.parse(value);
-  return Number.isNaN(t) ? null : t;
-}
-
 function capabilityView(credential: Json): Json {
   const intent = credential?.credentialSubject?.intent ?? {};
   const view: Json = {
@@ -172,91 +341,102 @@ function capabilityView(credential: Json): Json {
   return view;
 }
 
-/** Returns null for a valid chain, otherwise a stable reason code. */
+function linkFieldsOk(link: Json): boolean {
+  return (
+    isObject(link) &&
+    typeof link.issuer === 'string' &&
+    typeof link.subject === 'string' &&
+    isObject(link.intent) &&
+    typeof link.intent.resource === 'string' &&
+    link.intent.resource !== '' &&
+    protocolTimeNs(link.validFrom) !== null &&
+    protocolTimeNs(link.validUntil) !== null
+  );
+}
+
+/** Returns null for a valid chain, otherwise a stable reason code, in the core's order. */
 export async function verifyDelegationChain(
   core: Core,
   credential: Json,
   trustedRoots: string[],
   nowIso: string,
 ): Promise<string | null> {
-  const subject = credential?.credentialSubject;
-  const chain = subject?.delegationChain;
+  if (!isObject(credential)) return 'malformed_delegation';
+  const subject = credential.credentialSubject;
+  const chain = isObject(subject) ? subject.delegationChain : undefined;
   // The credential's own binding fields: a digest is a string, and a digest never
   // comes with a non-empty delegationChain.
-  if (subject && typeof subject === 'object' && 'parentGrantDigest' in subject) {
+  if (isObject(subject) && 'parentGrantDigest' in subject) {
     if (typeof subject.parentGrantDigest !== 'string') return 'malformed_delegation';
     if (Array.isArray(chain) && chain.length > 0) return 'malformed_delegation';
   }
-  if (subject && typeof subject === 'object' && 'delegationChain' in subject && !Array.isArray(chain)) {
+  if (isObject(subject) && 'delegationChain' in subject && !Array.isArray(chain)) return 'malformed_delegation';
+  if (!Array.isArray(chain) || chain.length === 0) return null;
+
+  // The verifier's budget, before anything else is read.
+  let size: number;
+  try {
+    size = new TextEncoder().encode(jcs(chain)).length;
+  } catch {
     return 'malformed_delegation';
   }
-  if (!Array.isArray(chain) || chain.length === 0) return null;
-  const now = Date.parse(nowIso);
-  const grants: Json[] = [];
+  if (size > MAX_CHAIN_BYTES) return 'verifier_budget_exceeded';
+
+  const now = protocolTimeNs(nowIso);
+  if (now === null) return 'malformed_delegation';
 
   // From the link fields alone, before any key is looked up.
-  // Every link carries its required fields: issuer and subject, the resource it
-  // covers, and its validity window (Specification 9.2).
-  for (const link of chain) {
-    if (
-      !link ||
-      typeof link !== 'object' ||
-      typeof link.issuer !== 'string' ||
-      typeof link.subject !== 'string' ||
-      !link.intent ||
-      typeof link.intent !== 'object' ||
-      typeof link.intent.resource !== 'string' ||
-      link.intent.resource === '' ||
-      parseTime(link.validFrom) === null ||
-      parseTime(link.validUntil) === null
-    ) {
-      return 'malformed_delegation';
-    }
-  }
+  if (!chain.every(linkFieldsOk)) return 'malformed_delegation';
   for (let i = 1; i < chain.length; i++) {
     if (chain[i - 1].subject !== chain[i].issuer) return 'delegation_subject_issuer_mismatch';
   }
   if (chain[chain.length - 1].subject !== issuerDid(credential)) return 'delegation_subject_issuer_mismatch';
-  // Nobody appears twice: the root and each holder are all different, so the
-  // chain never hands authority back to someone already in it.
-  const principals = [chain[0].issuer, ...chain.map((link: Json) => link.subject)];
-  if (new Set(principals).size !== principals.length) return 'delegation_cycle';
+  // Nobody appears twice: the root, each holder, and whoever the credential
+  // itself hands authority to are all different, so the chain never hands
+  // authority back to someone already in it.
+  const principals: string[] = [chain[0].issuer, ...chain.map((link: Json) => link.subject)];
+  const ownDelegatee = isObject(subject.intent) ? subject.intent.delegatee : undefined;
+  if (typeof ownDelegatee === 'string') principals.push(ownDelegatee);
+  if (new Set(principals.map(principal)).size !== principals.length) return 'delegation_cycle';
   if (!trustedRoots.includes(chain[0].issuer)) return 'untrusted_principal';
   // Every grant is tied to its exact parent (only when each link carries its grant as an object).
-  if (chain.every((link: Json) => link.parentCredential && typeof link.parentCredential === 'object')) {
+  if (chain.every((link: Json) => isObject(link.parentCredential))) {
     const unbound = await bindingProblem(chain);
     if (unbound) return unbound;
   }
 
+  const grants: Json[] = [];
   for (const link of chain) {
     const grant = link.parentCredential;
-    if (!grant || typeof grant !== 'object' || !grant.proof) return 'delegation_link_unsigned';
-    const grantIssuer = issuerDid(grant);
-    if (grantIssuer === null || grantIssuer !== link.issuer) return 'delegation_link_issuer_mismatch';
-    const publicB64 = didKeyPublic(core, grantIssuer);
+    if (!isObject(grant) || !(isObject(grant.proof) || Array.isArray(grant.proof))) return 'delegation_link_unsigned';
+    if (issuerDid(grant) !== link.issuer) return 'delegation_link_issuer_mismatch';
+    if (!grantEnvelopeOk(grant)) return 'malformed_delegation';
+    if (!grantProofWellFormed(grant, link.issuer, now)) return 'delegation_signature_invalid';
+    const publicB64 = didKeyPublic(core, link.issuer);
     if (!publicB64) return 'delegation_issuer_key_unresolved';
-    if (!grantProofValid(core, grant, grantIssuer, publicB64)) return 'delegation_signature_invalid';
-    if (link.parentProofValue != null && link.parentProofValue !== proofBinding(grant).slice(0, 64)) {
-      return 'delegation_link_tampered';
-    }
-    const delegatee = grant.credentialSubject?.intent?.delegatee;
-    if (!delegatee) return 'delegation_no_delegatee';
+    if (!grantProofsVerify(core, grant, publicB64)) return 'delegation_signature_invalid';
+    // parentProofValue is required on every link.
+    if (typeof link.parentProofValue !== 'string') return 'malformed_delegation';
+    if (link.parentProofValue !== proofBinding(grant).slice(0, 64)) return 'delegation_link_tampered';
+    const delegatee = grant.credentialSubject.intent.delegatee;
+    if (typeof delegatee !== 'string' || delegatee === '') return 'delegation_no_delegatee';
     if (delegatee !== link.subject) return 'delegation_subject_mismatch';
-    const from = parseTime(grant.validFrom);
-    const until = parseTime(grant.validUntil);
+    const from = protocolTimeNs(grant.validFrom);
+    const until = protocolTimeNs(grant.validUntil);
     if (from === null || until === null) return 'malformed_delegation';
-    if ((now - until) / 1000 > SKEW_SECONDS) return 'delegation_expired';
-    if ((from - now) / 1000 > SKEW_SECONDS) return 'delegation_not_yet_valid';
+    const state = windowState(now, from, until);
+    if (state === 'inverted') return 'malformed_delegation';
+    if (state === 'expired') return 'delegation_expired';
+    if (state === 'not_yet_valid') return 'delegation_not_yet_valid';
     grants.push(grant);
   }
 
-
   // Non-expansion: every grant, then the credential itself, must stay inside its parent.
   const views = [...grants, credential].map(capabilityView);
-  // The last view is the action itself: it hands authority to nobody, so it
-  // names what it acts on in place of a delegate. Naming the holder again would
-  // read as the holder delegating to itself, which the chain rule refuses.
-  views[views.length - 1].subject = 'urn:vouch:action';
+  // An action hands authority to nobody, so it names what it acts on in place
+  // of a delegate. A credential that does name a delegate keeps it.
+  const last = views[views.length - 1];
+  if (typeof last.subject !== 'string') last.subject = 'urn:vouch:action';
   const verdict = JSON.parse(
     core.validateDelegationChain(JSON.stringify({ chain: views, nowIso, clockSkewSeconds: SKEW_SECONDS })),
   );
@@ -267,16 +447,19 @@ export async function verifyDelegationChain(
 }
 
 export type Verdict = {
+  /** Allowed only when the core accepts and the step-by-step mirror finds nothing wrong. */
   allowed: boolean;
-  /** Reason code from the chain check, or null when the chain verified. */
+  /** Reason code from the step-by-step mirror, or null when it found nothing wrong. */
   chainReason: string | null;
-  /** Whether the holder's own signature and validity window checked out. */
+  /** The core's own reason when it refused (its chain reason, or its error), else null. */
+  coreReason: string | null;
+  /** Whether the holder's own signature and validity window checked out, by the core. */
   holderValid: boolean;
   /** The core's own all-in-one verdict (proof, window, and embedded chain). */
   coreAccepts: boolean;
 };
 
-/** Verify the way a calendar API would: holder signature, chain, root. */
+/** Verify the way a calendar API would: the core decides; the mirror explains which step failed. */
 export async function verifyAction(
   core: Core,
   credential: Json,
@@ -286,24 +469,25 @@ export async function verifyAction(
   const chainReason = await verifyDelegationChain(core, credential, trustedRoots, nowIso);
   let holderValid = false;
   let coreAccepts = false;
-  const pub = didKeyPublic(core, issuerDid(credential) ?? '');
-  if (pub) {
+  let coreReason: string | null = null;
+  const issuer = issuerDid(credential);
+  const pub = issuer ? didKeyPublic(core, issuer) : null;
+  if (!pub) {
+    coreReason = 'no key to check the signature with';
+  } else {
     try {
-      const text = JSON.stringify(credential);
-      // A chained credential needs its trusted starting point: pass the roots
-      // when the loaded core can take them, else use plain verify.
       const r = JSON.parse(
-        typeof core.verifyWithRoots === 'function'
-          ? core.verifyWithRoots(text, pub, nowIso, SKEW_SECONDS, JSON.stringify(trustedRoots))
-          : core.verify(text, pub, nowIso, SKEW_SECONDS)
+        core.verifyWithRoots(JSON.stringify(credential), pub, nowIso, SKEW_SECONDS, JSON.stringify(trustedRoots)),
       );
       holderValid = r.proofValid === true && r.timeValid === true;
       coreAccepts = r.valid === true;
-    } catch {
-      holderValid = false;
+      if (!coreAccepts) coreReason = typeof r.chainReason === 'string' ? r.chainReason : null;
+    } catch (e) {
+      coreReason = e instanceof Error ? e.message : String(e);
     }
   }
-  return { allowed: chainReason === null && holderValid && coreAccepts, chainReason, holderValid, coreAccepts };
+  // Allowed only when both agree: an older core may lack a rule the mirror already holds.
+  return { allowed: coreAccepts && chainReason === null, chainReason, coreReason, holderValid, coreAccepts };
 }
 
 /** Edit the last grant in the chain after it was signed, to show the change is caught. */

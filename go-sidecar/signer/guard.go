@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"math"
+	"net"
 	neturl "net/url"
 	"strconv"
 	"strings"
@@ -753,6 +754,9 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 		maxAge := time.Duration(*settings.StatusMaxAge) * time.Second
 		base := fetch
 		fetch = func(url string) (map[string]any, error) {
+			if !plainHTTPSURL(url) {
+				return nil, errors.New("the status list URL must be https with no user name or password")
+			}
 			if len(p.FetchHosts) > 0 {
 				host, ok := urlHost(url)
 				if !ok || !hostListed(host, p.FetchHosts) {
@@ -870,9 +874,20 @@ func urlHost(raw string) (string, bool) {
 	}
 	host := strings.ToLower(u.Hostname())
 	if port := u.Port(); port != "" {
-		host += ":" + port
+		host = net.JoinHostPort(host, port)
 	}
 	return host, true
+}
+
+// plainHTTPSURL reports whether raw is an https URL with a host and no user
+// name or password.
+func plainHTTPSURL(raw string) bool {
+	u, err := neturl.Parse(raw)
+	if err != nil || !strings.EqualFold(u.Scheme, "https") || u.Hostname() == "" {
+		return false
+	}
+	// Any "@" in the authority, even with an empty name, sets User.
+	return u.User == nil && u.Opaque == ""
 }
 
 // hostListed reports whether host (lower case, with its port when it has
@@ -882,10 +897,10 @@ func hostListed(host string, hosts []string) bool {
 	if containsDID(hosts, host) {
 		return true
 	}
-	if strings.HasSuffix(host, ":443") {
-		return containsDID(hosts, strings.TrimSuffix(host, ":443"))
+	if name, port, err := net.SplitHostPort(host); err == nil {
+		return port == "443" && containsDID(hosts, name)
 	}
-	return containsDID(hosts, host+":443")
+	return containsDID(hosts, net.JoinHostPort(host, "443"))
 }
 
 func (g *Guard) chainRoots() []string {
