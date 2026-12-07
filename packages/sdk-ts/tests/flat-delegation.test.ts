@@ -11,6 +11,7 @@
  */
 
 import * as crypto from 'crypto';
+import * as dns from 'dns';
 
 import {
   Agent,
@@ -742,7 +743,7 @@ describe('fleet chains', () => {
     }) as unknown as Obj;
     (unsigned.credentialSubject as Obj).parentGrantDigest = grantDigest(grant as never);
     const evil = await evilSigner.attachProof(unsigned);
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+    const fetchSpy = vi.spyOn(dns.promises, 'lookup').mockImplementation(async () => {
       throw new Error('nothing may be fetched');
     });
     try {
@@ -751,9 +752,9 @@ describe('fleet chains', () => {
         allowDidResolution: true,
         replayStore: false,
       });
+      expect(fetchSpy).not.toHaveBeenCalled();
       expect(result.ok).toBe(false);
       expect(result.reason).toContain('is not the delegatee');
-      expect(fetchSpy).not.toHaveBeenCalled();
     } finally {
       fetchSpy.mockRestore();
     }

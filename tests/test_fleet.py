@@ -415,9 +415,9 @@ def test_a_fleet_link_to_an_issuer_never_delegated_to_fetches_nothing(monkeypatc
         allow_did_resolution=True,
         replay_store=False,
     )
+    assert fetched == []
     assert not result.ok
     assert "not the delegatee" in (result.reason or "")
-    assert fetched == []
 
 
 _INTENT = {"action": "read", "target": "t", "resource": "https://api.example/x"}

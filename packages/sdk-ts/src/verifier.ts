@@ -640,12 +640,16 @@ class KeySource {
     return out;
   }
 
-  /** The documents of the DIDs the core asked for, that were found. */
-  async fetchDocuments(dids: string[], known: Record<string, unknown>): Promise<Record<string, Obj>> {
+  /**
+   * The documents of the DIDs the core asked for, that were found, leaving
+   * out those already in `have`. A DID whose Ed25519 key was pinned is
+   * fetched too: the post-quantum keys its document publishes stay required.
+   */
+  async fetchDocuments(dids: string[], have: Record<string, unknown>): Promise<Record<string, Obj>> {
     const out: Record<string, Obj> = {};
     if (!this.allowResolution) return out;
     for (const did of dids) {
-      if (did in known || !hasDidDocument(did)) continue;
+      if (did in have || !hasDidDocument(did)) continue;
       const doc = await this.document(did);
       if (doc) out[did] = doc;
     }
@@ -1114,7 +1118,7 @@ async function chainInputs(
     Object.assign(inputs.supplied, await source.supplied([did]));
     Object.assign(inputs.mldsa44Keys, await source.mldsa44([did]));
     Object.assign(inputs.slhdsa128Keys, await source.slhdsa128([did]));
-    if (wantsDocument(did)) Object.assign(inputs.documents, await source.fetchDocuments([did], inputs.supplied));
+    if (wantsDocument(did)) Object.assign(inputs.documents, await source.fetchDocuments([did], inputs.documents));
   }
   return inputs;
 }
@@ -1219,7 +1223,7 @@ async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Pr
   if (!explicit) Object.assign(supplied, await source.supplied([issuer].filter((d) => !(d in supplied))));
   Object.assign(mldsa44Keys, await source.mldsa44([issuer].filter((d) => !(d in mldsa44Keys))));
   Object.assign(slhdsa128Keys, await source.slhdsa128([issuer].filter((d) => !(d in slhdsa128Keys))));
-  Object.assign(documents, await source.fetchDocuments([issuer].filter((d) => plan.dids.includes(d)), supplied));
+  Object.assign(documents, await source.fetchDocuments([issuer].filter((d) => plan.dids.includes(d)), documents));
   request.resolvedKeys = supplied;
   request.mldsa44Keys = mldsa44Keys;
   request.slhdsa128Keys = slhdsa128Keys;
@@ -1258,24 +1262,10 @@ async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Pr
         }
       }
       // A list may be signed with another key of its issuer than the one the
-      // credential used: the issuer's DID documents are then needed too, even
-      // when the credential's key was handed over. A grant issuer's document
-      // is fetched even when its Ed25519 key was pinned, so a post-quantum key
-      // it publishes is required on its lists.
-      Object.assign(
-        documents,
-        await source.fetchDocuments(
-          [issuer].filter((did) => !(did in documents)),
-          explicit ? {} : supplied
-        )
-      );
-      Object.assign(
-        documents,
-        await source.fetchDocuments(
-          signers.filter((did) => !(did in documents)),
-          {}
-        )
-      );
+      // credential used: the issuer's DID documents are then needed too. A
+      // document is fetched even when the Ed25519 key was pinned or handed
+      // over, so a post-quantum key it publishes is required on its lists.
+      Object.assign(documents, await source.fetchDocuments([issuer, ...signers], documents));
       decision = ask<CoreDecision>(core().verifyDecision, { ...request, documents, statusLists });
       if (typeof decision === 'string') return refuse(decision);
       if (!decision.valid) return refuse(decision.reason ?? 'the credential did not verify', decision);
