@@ -213,6 +213,19 @@ fn a_grant_may_leave_its_target_out_only_in_a_grant_role() {
         leaf.to_string().contains("intent.target is missing"),
         "{leaf}"
     );
+    // A host that checks a grant on its own says so.
+    let mut as_grant_input = DecisionInput::new(grant.clone(), NOW);
+    as_grant_input.credential_role = credentials::SubjectRole::Grant;
+    let checked = decision::decide(&as_grant_input).unwrap();
+    assert!(checked.valid, "{:?}", checked.reason);
+    let json_grant =
+        decision::decide_json(&json!({"credential": grant, "now": NOW, "credentialRole": "grant"}))
+            .unwrap();
+    assert_eq!(json_grant["valid"], json!(true), "{json_grant}");
+    assert!(decision::decide_json(
+        &json!({"credential": grant, "now": NOW, "credentialRole": "root"}),
+    )
+    .is_err());
     let refused = decide_with(&grant, None);
     assert!(!refused.valid);
     assert!(

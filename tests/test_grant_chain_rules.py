@@ -759,7 +759,10 @@ def test_a_malformed_first_grant_is_named_as_malformed(p, dimension):
     elif dimension == "policy":
         g1 = _raw(root, _gi(a.did, policy=["not", "an", "object"]))
     elif dimension == "action":
-        g1 = _raw(root, _gi(a.did, action=7))
+        # The signer refuses action 7, so it is written in after signing.
+        g1 = root.sign(intent=_gi(a.did))
+        g1["credentialSubject"]["intent"]["action"] = 7
+        g1 = _resign(root, g1)
     elif dimension == "resource":
         g1 = root.sign(intent=_gi(a.did))
         g1["credentialSubject"]["intent"]["resource"] = 7

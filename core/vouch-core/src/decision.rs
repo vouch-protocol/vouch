@@ -183,6 +183,11 @@ pub struct DecisionInput {
     /// [`REASON_CHAIN_REQUIRED`]; a digest alone proves nothing, since it
     /// is not looked up here.
     pub grant_chain_checked_apart: bool,
+    /// The role the credential is checked in: the credential presented to
+    /// act on ([`crate::credentials::SubjectRole::Leaf`], the default), or a
+    /// grant checked on its own (a root grant a host publishes), which may
+    /// leave `intent.target` out. JSON: `"credentialRole": "grant"`.
+    pub credential_role: crate::credentials::SubjectRole,
 }
 
 impl DecisionInput {
@@ -213,6 +218,7 @@ impl DecisionInput {
             allowed_issuers: None,
             chain_required_outside_roots: false,
             grant_chain_checked_apart: false,
+            credential_role: crate::credentials::SubjectRole::Leaf,
         }
     }
 }
@@ -352,12 +358,31 @@ fn protocol_time(v: &Value) -> Option<i128> {
 }
 
 /// The first rule of a Vouch Credential's shape that `cred` breaks, in the
-/// reference's words, or None.
+/// reference's words, or None, for the credential presented to act on.
 pub fn structure_problem(
     credential: &Value,
     now: i128,
     skew: i128,
     expected_resource: Option<&str>,
+) -> Option<String> {
+    crate::nesting::deep_guard!(Some(crate::nesting::TOO_DEEP.into()); credential);
+    structure_problem_as(
+        credential,
+        now,
+        skew,
+        expected_resource,
+        crate::credentials::SubjectRole::Leaf,
+    )
+}
+
+/// [`structure_problem`] for a credential checked in `role` (a grant may
+/// leave `intent.target` out).
+pub fn structure_problem_as(
+    credential: &Value,
+    now: i128,
+    skew: i128,
+    expected_resource: Option<&str>,
+    role: crate::credentials::SubjectRole,
 ) -> Option<String> {
     crate::nesting::deep_guard!(Some(crate::nesting::TOO_DEEP.into()); credential);
     let Some(cred) = credential.as_object() else {
@@ -406,7 +431,7 @@ pub fn structure_problem(
         _ => return Some("intent.resource is missing or is not a non-empty string".into()),
     };
     if let Some(problem) =
-        crate::credentials::subject_fields_problem(&credential["credentialSubject"])
+        crate::credentials::subject_fields_problem_as(&credential["credentialSubject"], role)
     {
         return Some(problem.into());
     }
@@ -1386,7 +1411,13 @@ fn precheck(input: &DecisionInput) -> Result<core::result::Result<Precheck<'_>, 
         .as_ref()
         .map(|r| r.dids.clone())
         .unwrap_or_default();
-    if let Some(problem) = structure_problem(cred, now, skew, input.expected_resource.as_deref()) {
+    if let Some(problem) = structure_problem_as(
+        cred,
+        now,
+        skew,
+        input.expected_resource.as_deref(),
+        input.credential_role,
+    ) {
         return Ok(Err(problem));
     }
     let issuer = issuer_did(cred).unwrap_or_default().to_string();
@@ -1832,7 +1863,7 @@ pub fn fetch_plan(input: &DecisionInput, phase: FetchPhase) -> Result<FetchPlan>
 // JSON in, JSON out (for the bindings)
 // ---------------------------------------------------------------------------
 
-const REQUEST_MEMBERS: [&str; 27] = [
+const REQUEST_MEMBERS: [&str; 28] = [
     "credential",
     "now",
     "clockSkewSeconds",
@@ -1860,7 +1891,18 @@ const REQUEST_MEMBERS: [&str; 27] = [
     "requireTrustedIssuer",
     "chainRequiredOutsideRoots",
     "grantChainCheckedApart",
+    "credentialRole",
 ];
+
+/// `credentialRole`: "leaf" (the default) or "grant".
+fn role_member(obj: &Map<String, Value>) -> Result<crate::credentials::SubjectRole> {
+    match obj.get("credentialRole") {
+        None => Ok(crate::credentials::SubjectRole::Leaf),
+        Some(Value::String(r)) if r == "leaf" => Ok(crate::credentials::SubjectRole::Leaf),
+        Some(Value::String(r)) if r == "grant" => Ok(crate::credentials::SubjectRole::Grant),
+        Some(_) => Err(bad("credentialRole must be \"leaf\" or \"grant\"")),
+    }
+}
 
 fn bad(msg: impl Into<String>) -> CoreError {
     CoreError::Json(msg.into())
@@ -2037,7 +2079,9 @@ fn key_map(obj: &Map<String, Value>, name: &str) -> Result<BTreeMap<String, KeyE
 ///   `trustedKeys` DIDs are also the chain's trusted roots),
 ///   `chainRequiredOutsideRoots` (default true: with `trustedRoots` named,
 ///   a credential without a delegation chain is refused unless a root
-///   issued it; false for a host that applies its own chain rule).
+///   issued it; false for a host that applies its own chain rule),
+///   `credentialRole` ("leaf", the default, or "grant": a grant checked on
+///   its own, which may leave `intent.target` out).
 ///
 /// Returns `{"valid", "reason", "passport", "replay": {"key", "expiresAt",
 /// "singleUse"}, "didLogVersions", "didLogErrors"}`, plus `"limit"` ("size"
@@ -2251,6 +2295,7 @@ fn read_request(
     input.chain_required_outside_roots =
         input.trusted_roots.is_some() && bool_member(obj, "chainRequiredOutsideRoots", true)?;
     input.grant_chain_checked_apart = bool_member(obj, "grantChainCheckedApart", false)?;
+    input.credential_role = role_member(obj)?;
 
     if let Some(set) = &logs {
         for did in obj
@@ -2349,7 +2394,8 @@ pub fn replay_identity_json(request: &Value) -> Result<Value> {
 
 /// A credential's shape, dates and proof fields, with no signature checked:
 /// `{"credential", "now", "clockSkewSeconds" (default 30),
-/// "expectedResource"}` to `{"problem"}` (null when nothing is wrong). This
+/// "expectedResource", "credentialRole" ("leaf" or "grant")}` to
+/// `{"problem"}` (null when nothing is wrong). This
 /// never says who made the credential; it is for rejecting junk early or
 /// showing a credential, never for trusting one.
 pub fn structure_only_json(request: &Value) -> Result<Value> {
@@ -2380,7 +2426,8 @@ pub fn structure_only_json(request: &Value) -> Result<Value> {
     if !credential.is_object() {
         return Ok(json!({"problem": "the credential is not a JSON object"}));
     }
-    if let Some(problem) = structure_problem(&credential, now, skew, expected) {
+    if let Some(problem) = structure_problem_as(&credential, now, skew, expected, role_member(obj)?)
+    {
         return Ok(json!({ "problem": problem }));
     }
     let issuer = issuer_did(&credential).unwrap_or_default().to_string();
