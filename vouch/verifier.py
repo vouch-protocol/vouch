@@ -1133,6 +1133,9 @@ class Verifier:
         self._max_replay_window = check_replay_window(max_replay_window)
         self._fetch_budget = fetch_budget_seconds
         self._require_trusted_issuer = require_trusted_issuer
+        # An explicitly empty map means "trust no starting point", which is
+        # not the same as leaving trusted_roots unset.
+        self._roots_given = trusted_roots is not None
 
         if trusted_roots:
             for did, key_json in trusted_roots.items():
@@ -1549,7 +1552,7 @@ class Verifier:
         moment = timefmt.resolve_now(now)
         record = self._webvh_record_for(did_webvh_record)
         roots = trusted_roots
-        if roots is None and self._trusted_roots:
+        if roots is None and (self._roots_given or self._trusted_roots):
             roots = list(self._trusted_roots)
         if replay_store is False:
             store = None

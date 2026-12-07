@@ -804,6 +804,8 @@ export interface StructureOnlyOptions {
  */
 export class Verifier {
   private trustedRootsRaw: Map<string, crypto.KeyObject>;
+  /** True when the config named trustedRoots, even as an empty map: an empty map trusts no starting point. */
+  private readonly trustedRootsGiven: boolean;
   private clockSkew: number;
   /** This verifier's did:webvh version record setting (undefined: the default record). */
   private readonly didWebvhRecord: VersionRecord | boolean | undefined;
@@ -829,6 +831,7 @@ export class Verifier {
    */
   constructor(config: VerifierConfig = {}) {
     this.trustedRootsRaw = new Map();
+    this.trustedRootsGiven = config.trustedRoots !== undefined && config.trustedRoots !== null;
     this.clockSkew = checkClockSkew(config.clockSkewSeconds ?? 30);
     webvhRecord(config.didWebvhRecord); // a bad choice fails here, not per credential
     this.didWebvhRecord = config.didWebvhRecord ?? undefined;
@@ -960,7 +963,9 @@ export class Verifier {
   ): Promise<CredentialVerificationResult> {
     const nowNs = resolveNowNs(options.now);
     let roots = options.trustedRoots;
-    if (roots === undefined && this.trustedRootsRaw.size > 0) roots = [...this.trustedRootsRaw.keys()];
+    if (roots === undefined && (this.trustedRootsGiven || this.trustedRootsRaw.size > 0)) {
+      roots = [...this.trustedRootsRaw.keys()];
+    }
     const choice = options.didWebvhRecord ?? this.didWebvhRecord;
     const webvh: WebvhSettings = {
       record: webvhRecord(choice),

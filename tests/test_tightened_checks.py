@@ -250,6 +250,21 @@ def test_an_empty_trusted_root_list_trusts_no_starting_point():
     assert outcome.reason == "delegation_chain_required"
 
 
+def test_a_verifier_built_with_an_empty_trusted_root_map_trusts_no_starting_point():
+    signer = _signer()
+    cred = signer.sign(intent=INTENT)
+
+    def check(verifier: vouch.Verifier):
+        return verifier.check_vouch_credential(
+            cred, replay_store=False, require_pinned_did_key=False
+        )
+
+    assert check(vouch.Verifier()).valid
+    outcome = check(vouch.Verifier(trusted_roots={}))
+    assert outcome.valid is False
+    assert outcome.reason == "delegation_chain_required"
+
+
 # ---------------------------------------------------------------------------
 # Session vouchers
 # ---------------------------------------------------------------------------
