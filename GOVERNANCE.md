@@ -35,7 +35,7 @@ recognition and responsibility.
 | Rung | How you get here | What you can do | Recognition |
 |------|------------------|-----------------|-------------|
 | **Newcomer** | Open your first issue or PR | Pick up a `good first issue`; ask questions in Discord | Welcomed by the bot |
-| **Contributor** | One merged PR | Keep contributing; claim issues | Listed via all-contributors; receive a signed **Vouch Verified Contributor** credential |
+| **Contributor** | One merged PR | Keep contributing; claim issues | Listed on vouch-protocol.org/contributors; receive a signed **Vouch Verified Contributor** credential |
 | **Area Owner / Committer** | 2-3 solid PRs in one area, consistent participation | Added to `CODEOWNERS` for that area; auto-requested for review; can approve PRs (merge by a Maintainer) | Named in `MAINTAINERS.md` as a Committer |
 | **Maintainer** | Sustained expertise over 3+ months; nominated by a Maintainer; approved by the Lead | Write access to specific modules; merge PRs in their area; mentor newcomers; join the release process | Listed as a Maintainer |
 | **Project Lead** | Founding / appointed | Sets direction; final arbiter; manages signing keys and infrastructure | Listed as Project Lead |

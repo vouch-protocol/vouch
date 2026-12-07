@@ -294,7 +294,7 @@ git push --force-with-lease
 
 ## Recognition
 
-All contributors are credited. Merged contributions are recognized in the project's all-contributors list, in release notes, and with a signed Vouch Verified Contributor credential. Authorship of your commits remains yours.
+All contributors are credited. Each merged contribution gets a signed Vouch Verified Contributor credential, a certificate page and a place on [vouch-protocol.org/contributors](https://vouch-protocol.org/contributors/), all automatically. Authorship of your commits remains yours.
 
 ## Questions?
 
