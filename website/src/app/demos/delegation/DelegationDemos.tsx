@@ -9,9 +9,10 @@ import fixtures from './fixtures.json';
 /**
  * Interactive demo for delegation chains and the non-expansion rule. The
  * credentials come from fixtures.json (written by generate_fixtures.py with
- * fresh throwaway keys). Every verdict on the page is computed live in the
- * browser by the Vouch Protocol core compiled to WebAssembly: grant signatures,
- * did:key resolution, the non-expansion rule, and the holder's own proof.
+ * fresh throwaway keys). Every verdict on the page is the Vouch Protocol core's
+ * own, computed live in the browser by the core compiled to WebAssembly. The
+ * step list comes from a step-by-step mirror of the core's chain rules; when the
+ * two disagree, the page shows the core's reason and marks no step.
  * Burgundy doubles as refuse, a parchment-harmonized green marks allow, and
  * both read on either theme.
  */
@@ -64,22 +65,45 @@ const REASONS: Record<string, string> = {
   delegation_signature_invalid: 'delegation_signature_invalid, a parent grant was not signed by the key it names',
   delegation_parent_mismatch: 'delegation_parent_mismatch, a grant does not name the exact grant above it',
   delegation_cycle: 'delegation_cycle, the chain hands authority back to someone already in it',
+  delegation_link_tampered: 'delegation_link_tampered, a link does not carry the signature of the grant it names',
+  verifier_budget_exceeded: 'verifier_budget_exceeded, the chain is larger than this verifier reads',
   malformed_delegation: 'malformed_delegation, a grant’s link to its parent is not written the way the protocol asks',
 };
 
 type Step = { label: string; state: 'ok' | 'fail' | 'skipped' };
 
+/** The step a chain reason belongs to, or -1 when no step on the list covers it. */
+function stepOf(reason: string): number {
+  if (reason.startsWith('scope_exceeds_parent')) return 4;
+  if (reason === 'untrusted_principal') return 1;
+  if (reason === 'delegation_parent_mismatch') return 2;
+  if (
+    reason === 'malformed_delegation' ||
+    reason === 'delegation_cycle' ||
+    reason === 'verifier_budget_exceeded' ||
+    reason.includes('subject') ||
+    reason.includes('issuer_mismatch')
+  ) {
+    return 0;
+  }
+  if (reason.startsWith('delegation_')) return 3;
+  return -1;
+}
+
+/**
+ * Marks the failing step only when the core and the mirror name the same
+ * reason (or the core refused the sender's own signature or window). When they
+ * disagree, no step is marked: the verdict and its reason are the core's.
+ */
 function stepsFor(v: Verdict): Step[] {
-  const r = v.chainReason;
   let failAt = -1;
-  if (r) {
-    if (r.startsWith('scope_exceeds_parent')) failAt = 4;
-    else if (r === 'untrusted_principal') failAt = 1;
-    else if (r === 'delegation_parent_mismatch') failAt = 2;
-    else if (r === 'malformed_delegation' || r === 'delegation_cycle' || r.includes('subject') || r.includes('issuer_mismatch')) failAt = 0;
-    else failAt = 3;
-  } else if (!v.holderValid || !v.coreAccepts) {
-    failAt = 5;
+  let unknown = false;
+  if (v.chainReason && (v.allowed || v.coreReason === v.chainReason)) {
+    failAt = stepOf(v.chainReason);
+    unknown = failAt === -1;
+  } else if (!v.allowed) {
+    if (!v.chainReason && !v.coreReason && !v.holderValid) failAt = 5;
+    else unknown = true;
   }
   const labels = [
     'each grant names the next holder, nobody appears twice, and the chain ends at the sender',
@@ -91,8 +115,20 @@ function stepsFor(v: Verdict): Step[] {
   ];
   return labels.map((label, i) => ({
     label,
-    state: failAt === -1 || i < failAt ? 'ok' : i === failAt ? 'fail' : 'skipped',
+    state: unknown ? 'skipped' : failAt === -1 || i < failAt ? 'ok' : i === failAt ? 'fail' : 'skipped',
   }));
+}
+
+/** What the page says about the verdict: always the core's reason when it refused. */
+function verdictText(v: Verdict): string {
+  if (v.allowed) {
+    return v.chainReason
+      ? `the core accepts it, though the step-by-step check here refuses it: ${REASONS[v.chainReason] ?? v.chainReason}`
+      : 'the whole chain verifies back to Alice';
+  }
+  if (v.coreReason) return REASONS[v.coreReason] ?? v.coreReason;
+  if (!v.holderValid) return 'the sender’s own signature or window failed';
+  return 'the core refused it';
 }
 
 function describeIntent(intent: Record<string, unknown>): string {
@@ -162,13 +198,7 @@ function Delegation() {
     intent: l.parentCredential?.credentialSubject?.intent ?? {},
   }));
   const verdict = outcome?.verdict;
-  const reasonText = verdict
-    ? verdict.allowed
-      ? 'the whole chain verifies back to Alice'
-      : verdict.chainReason
-        ? (REASONS[verdict.chainReason] ?? verdict.chainReason)
-        : 'the sender’s own signature or window failed'
-    : '';
+  const reasonText = verdict ? verdictText(verdict) : '';
 
   return (
     <div className={styles.demo}>
