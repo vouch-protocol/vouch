@@ -8,7 +8,11 @@
 //!
 //! 1. before any credential is verified or any key is looked up, from the
 //!    credentials' fields alone: every credential is a JSON object (else
-//!    `"credential {i} is not a JSON object"`), then the presented-chain
+//!    `"credential {i} is not a JSON object"`), then the verifier budget (the
+//!    credentials encoded together at most
+//!    [`crate::attenuation::MAX_CHAIN_BYTES`], and no more grants above the
+//!    leaf than `max_depth` when set; else `"verifier_budget_exceeded"` with
+//!    `limit` `"size"` or `"depth"`), then the presented-chain
 //!    binding rule ([`crate::grant_chain::presented_chain_problem`]: binding
 //!    fields of the right shape, credential 0 a root grant, and every later
 //!    credential that carries a digest or a non-empty `delegationChain` bound
@@ -23,6 +27,9 @@
 //!    effective capability so far (the same `capability_view` / `inherit` /
 //!    `non_expansion` rules as embedded chains, time left out), and the child's
 //!    window sits inside the parent's;
+//!    once every credential verified, no two different principals (the
+//!    issuers and the leaf's delegatee) hold the same Ed25519 key (else
+//!    `"credential {last}: delegation_cycle"`);
 //! 4. the leaf's intent meets the caller's exact `require_action`,
 //!    `require_target` and `require_resource`.
 //!
@@ -84,6 +91,10 @@ pub struct FleetOptions<'a> {
     /// URL. `None` refuses any credential that carries a status entry while
     /// `check_status` is on.
     pub status_lists: Option<&'a Map<String, Value>>,
+    /// An explicit depth budget: the most grants the chain may hold before
+    /// its leaf. `None` means no depth limit (there is no default one). The
+    /// size budget ([`attenuation::MAX_CHAIN_BYTES`]) always holds.
+    pub max_depth: Option<usize>,
 }
 
 /// The outcome of verifying a fleet chain.
@@ -97,6 +108,9 @@ pub struct FleetResult {
     pub leaf: Option<Value>,
     /// The root issuer, on success.
     pub root_did: Option<String>,
+    /// The verifier budget limit reached ("size" or "depth"), when the
+    /// reason is `verifier_budget_exceeded`.
+    pub limit: Option<&'static str>,
 }
 
 impl FleetResult {
@@ -106,18 +120,24 @@ impl FleetResult {
             reason: Some(reason),
             leaf: None,
             root_did: None,
+            limit: None,
         }
     }
 
-    /// The result as JSON: `{"ok", "reason", "leaf", "rootDid"}`.
+    /// The result as JSON: `{"ok", "reason", "leaf", "rootDid"}`, and
+    /// `"limit"` when a verifier budget was reached.
     pub fn to_json(&self) -> Value {
         crate::nesting::deep_guard!(Value::Null; self);
-        json!({
+        let mut out = json!({
             "ok": self.ok,
             "reason": self.reason,
             "leaf": self.leaf,
             "rootDid": self.root_did,
-        })
+        });
+        if let Some(limit) = self.limit {
+            out["limit"] = json!(limit);
+        }
+        out
     }
 }
 
@@ -263,6 +283,30 @@ pub fn verify_delegated_chain(credentials: &[Value], opts: &FleetOptions) -> Fle
             return FleetResult::fail(format!("credential {index} is not a JSON object"));
         }
     }
+    // The verifier's budget, before anything else is checked: the chain's
+    // encoded size, and the depth budget when the caller set one (the grants
+    // above the leaf).
+    let grants = credentials.len() - 1;
+    let limit = if opts.max_depth.is_some_and(|max| grants > max) {
+        Some("depth")
+    } else if credentials
+        .iter()
+        .map(attenuation::encoded_size)
+        .try_fold(2usize, |total, size| {
+            let total = total.saturating_add(size).saturating_add(1);
+            (total <= attenuation::MAX_CHAIN_BYTES + 1).then_some(total)
+        })
+        .is_none()
+    {
+        Some("size")
+    } else {
+        None
+    };
+    if let Some(limit) = limit {
+        let mut out = FleetResult::fail(crate::decision::REASON_BUDGET.into());
+        out.limit = Some(limit);
+        return out;
+    }
     // Every credential is bound to the one above it: checked from the
     // credentials alone, before any key is looked up.
     if let Some((index, code)) = grant_chain::presented_chain_problem(credentials) {
@@ -275,8 +319,13 @@ pub fn verify_delegated_chain(credentials: &[Value], opts: &FleetOptions) -> Fle
     let chain_opts = ChainOptions {
         trusted_roots: Some(&root_dids),
         grant_keys: Some(opts.trusted_roots),
+        max_depth: opts.max_depth,
         ..Default::default()
     };
+    // Each issuer with the key its credential was checked with, and the
+    // leaf's delegatee: two different principals with one key are one
+    // signer under two names.
+    let mut principal_keys: Vec<(String, Option<Vec<u8>>)> = Vec::new();
 
     let mut issuers: Vec<String> = Vec::with_capacity(credentials.len());
     for (index, cred) in credentials.iter().enumerate() {
@@ -357,7 +406,27 @@ pub fn verify_delegated_chain(credentials: &[Value], opts: &FleetOptions) -> Fle
                 return FleetResult::fail(format!("credential {index} ({shown}) is revoked"));
             }
         }
+        principal_keys.push((issuer.clone(), Some(key.clone())));
         issuers.push(issuer);
+    }
+    if let Some(delegatee) = credentials
+        .last()
+        .and_then(grant_chain::delegatee_of)
+        .map(String::from)
+    {
+        let key = opts
+            .trusted_roots
+            .get(&delegatee)
+            .cloned()
+            .or_else(|| crate::keys::did_key_to_ed25519(&delegatee).ok());
+        principal_keys.push((delegatee, key));
+    }
+    if grant_chain::principals_share_key(&principal_keys) {
+        return FleetResult::fail(format!(
+            "credential {}: {}",
+            credentials.len() - 1,
+            grant_chain::REASON_DELEGATION_CYCLE
+        ));
     }
 
     // Walk parent -> child links, comparing each child against its parent's
@@ -426,6 +495,7 @@ pub fn verify_delegated_chain(credentials: &[Value], opts: &FleetOptions) -> Fle
                 reason: Some(format!("leaf intent.{field} != {}", py_repr_str(expected))),
                 leaf: Some(leaf.clone()),
                 root_did: None,
+                limit: None,
             };
         }
     }
@@ -435,6 +505,7 @@ pub fn verify_delegated_chain(credentials: &[Value], opts: &FleetOptions) -> Fle
         reason: None,
         leaf: Some(leaf.clone()),
         root_did: Some(issuers[0].clone()),
+        limit: None,
     }
 }
 
@@ -543,6 +614,7 @@ mod tests {
                 require_resource: None,
                 check_status: true,
                 status_lists: None,
+                max_depth: None,
             },
         )
     }
@@ -1160,6 +1232,7 @@ mod tests {
                     require_resource: resource,
                     check_status: true,
                     status_lists: None,
+                    max_depth: None,
                 },
             )
         };
@@ -1220,6 +1293,7 @@ mod tests {
             require_resource: None,
             check_status: true,
             status_lists: None,
+            max_depth: None,
         };
         assert_eq!(
             verify_delegated_chain(&creds, &base).reason.as_deref(),

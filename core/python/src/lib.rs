@@ -219,8 +219,8 @@ fn threshold(py: Python<'_>, op: &str, request: String) -> PyResult<Py<PyString>
     let text = py
         .detach(
             move || -> std::result::Result<zeroize::Zeroizing<String>, String> {
-                let mut v: Value =
-                    serde_json::from_str(&request).map_err(|e| format!("json: {e}"))?;
+                let mut v: Value = vouch_core::authority_state::parse_json_no_duplicates(&request)
+                    .map_err(|e| format!("json: {e}"))?;
                 let out = threshold_op(&op, &v);
                 vouch_core::jcs::wipe_strings(&mut v);
                 out.map(zeroize::Zeroizing::new)

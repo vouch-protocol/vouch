@@ -554,6 +554,7 @@ pub struct FleetOptions {
     pub require_resource: Option<String>,
     pub check_status: bool,
     pub status_lists_json: Option<String>,
+    pub max_depth: Option<u32>,
 }
 
 /// The outcome of [`verify_delegated_chain`]: `leaf_json` is the leaf
@@ -563,6 +564,7 @@ pub struct FleetResult {
     pub reason: Option<String>,
     pub leaf_json: Option<String>,
     pub root_did: Option<String>,
+    pub limit: Option<String>,
 }
 
 /// The shared body of the fleet entry points: caller mistakes (a clock skew
@@ -578,6 +580,7 @@ pub(crate) fn fleet_verify(
     require: [Option<&str>; 3],
     check_status: bool,
     status_lists: Option<&serde_json::Map<String, Value>>,
+    max_depth: Option<usize>,
 ) -> Result<vouch_core::fleet::FleetResult, CoreError> {
     vouch_core::time::check_clock_skew(clock_skew_seconds)?;
     vouch_core::time::parse_protocol_time_ns(now_iso)?;
@@ -597,6 +600,7 @@ pub(crate) fn fleet_verify(
             require_resource: require[2],
             check_status,
             status_lists,
+            max_depth,
         },
     ))
 }
@@ -638,12 +642,14 @@ pub fn verify_delegated_chain(
         ],
         options.check_status,
         lists.as_ref(),
+        options.max_depth.map(|d| d as usize),
     )?;
     Ok(FleetResult {
         ok: r.ok,
         reason: r.reason,
         leaf_json: r.leaf.map(|l| l.to_string()),
         root_did: r.root_did,
+        limit: r.limit.map(String::from),
     })
 }
 

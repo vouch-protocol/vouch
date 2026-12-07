@@ -714,6 +714,7 @@ dictionary FleetOptions {
     string? require_resource;
     boolean check_status;
     string? status_lists_json;
+    u32? max_depth = null;
 };
 
 dictionary FleetResult {
@@ -721,6 +722,7 @@ dictionary FleetResult {
     string? reason;
     string? leaf_json;
     string? root_did;
+    string? limit;
 };
 
 dictionary VerifyResult {

@@ -169,6 +169,7 @@ fn presented_chains_match_reference() {
                 require_resource: None,
                 check_status: true,
                 status_lists: None,
+                max_depth: None,
             },
         )
     };
@@ -224,6 +225,7 @@ fn presented_chains_match_reference() {
                 require_resource: None,
                 check_status: true,
                 status_lists: None,
+                max_depth: None,
             },
         );
         match expected {
@@ -264,6 +266,7 @@ fn presented_chains_match_reference() {
                         require_resource: None,
                         check_status: true,
                         status_lists: None,
+                        max_depth: None,
                     },
                 );
                 assert!(!refused.ok, "fleet {name} without roots");

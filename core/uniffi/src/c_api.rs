@@ -432,8 +432,10 @@ pub extern "C" fn vouch_verify_with_keys(
 /// "revoked": [revoked device DIDs and credential ids], "requireAction",
 /// "requireTarget", "requireResource": exact leaf intent fields,
 /// "checkStatus": true (default), "statusLists": {statusListCredential URL:
-/// the list fetched from it}}; an option that is present must be well formed.
-/// Returns JSON {"ok", "reason", "leaf", "rootDid"}. Before any credential is
+/// the list fetched from it}, "maxDepth": the most grants above the leaf};
+/// an option that is present must be well formed. Returns JSON {"ok",
+/// "reason", "leaf", "rootDid"}, plus "limit" ("size" or "depth") when the
+/// reason is verifier_budget_exceeded. Before any credential is
 /// verified, a text that is not a JSON object is refused ("credential {i} is
 /// not a JSON object"), then the binding rule runs (see
 /// vouch_presented_chain_problem). The core keeps no replay state: mark the
@@ -499,6 +501,14 @@ pub extern "C" fn vouch_verify_delegated_chain(
             text("requireTarget")?,
             text("requireResource")?,
         );
+        let max_depth = match opts.get("maxDepth") {
+            None | Some(serde_json::Value::Null) => None,
+            Some(v) => Some(
+                v.as_u64()
+                    .and_then(|d| usize::try_from(d).ok())
+                    .ok_or_else(|| "options.maxDepth must be a whole number from 0".to_string())?,
+            ),
+        };
         let r = core::fleet_verify(
             &creds,
             &roots,
@@ -508,6 +518,7 @@ pub extern "C" fn vouch_verify_delegated_chain(
             [action.as_deref(), target.as_deref(), resource.as_deref()],
             check_status,
             lists,
+            max_depth,
         )
         .map_err(|e| e.to_string())?;
         Ok(r.to_json().to_string())
@@ -4959,6 +4970,28 @@ mod tests {
             empty,
             serde_json::json!({"ok": false, "reason": "empty chain", "leaf": null, "rootDid": null})
         );
+        // A depth budget is checked before anything else, and the refusal
+        // names the limit reached.
+        let two = serde_json::to_string(&["{}", "{}"]).unwrap();
+        let deep: Value = serde_json::from_str(
+            &call3(
+                vouch_verify_delegated_chain,
+                &two,
+                "{}",
+                "{\"nowIso\": \"2026-11-10T12:00:00Z\", \"maxDepth\": 0}",
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(deep["reason"], "verifier_budget_exceeded");
+        assert_eq!(deep["limit"], "depth");
+        for bad in ["-1", "1.5", "\"2\""] {
+            let opts = format!("{{\"nowIso\": \"2026-11-10T12:00:00Z\", \"maxDepth\": {bad}}}");
+            assert!(
+                call3(vouch_verify_delegated_chain, &two, "{}", &opts).is_err(),
+                "{bad}"
+            );
+        }
     }
 
     fn call2(

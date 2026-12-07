@@ -3276,8 +3276,9 @@ pub fn fleet_revocation_candidates(credentials_json: &str) -> Result<String, JsE
 /// Verify a fleet chain (credential texts, root grant first, leaf last).
 /// `trustedRootsJson` is {root DID: base64 Ed25519 key}; `optionsJson` is
 /// {"nowIso" (required), "clockSkewSeconds", "revoked", "requireAction",
-/// "requireTarget", "requireResource", "checkStatus", "statusLists"}.
-/// Returns {"ok", "reason", "leaf", "rootDid"}.
+/// "requireTarget", "requireResource", "checkStatus", "statusLists",
+/// "maxDepth"}. Returns {"ok", "reason", "leaf", "rootDid"}, plus "limit"
+/// ("size" or "depth") when the reason is verifier_budget_exceeded.
 #[wasm_bindgen(js_name = verifyDelegatedChain)]
 pub fn verify_delegated_chain(
     credentials_json: &str,
@@ -3327,6 +3328,14 @@ pub fn verify_delegated_chain(
         text("requireTarget")?,
         text("requireResource")?,
     );
+    let max_depth = match opts.get("maxDepth") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(
+            v.as_u64()
+                .and_then(|d| usize::try_from(d).ok())
+                .ok_or_else(|| JsError::new("options.maxDepth must be a whole number from 0"))?,
+        ),
+    };
     let parsed: Vec<Value> = creds
         .iter()
         .map(|c| vouch_core::authority_state::parse_json_no_duplicates(c).unwrap_or(Value::Null))
@@ -3343,6 +3352,7 @@ pub fn verify_delegated_chain(
             require_resource: resource.as_deref(),
             check_status,
             status_lists: lists,
+            max_depth,
         },
     );
     Ok(r.to_json().to_string())

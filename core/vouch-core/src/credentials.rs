@@ -63,12 +63,41 @@ pub fn is_scope_value(v: &Value) -> bool {
     }
 }
 
-/// True when `v` is a DID: "did:", a non-empty method name, ":", and a
-/// non-empty method-specific id.
+/// True when `v` is a DID in the W3C DID syntax: "did:", a method name of
+/// lowercase letters and digits, ":", and a method-specific id made of
+/// letters, digits, ".", "-", "_", percent-encoded octets and ":" that does
+/// not end with ":". A DID URL (a path, a `?query` or a `#fragment`) is not
+/// a DID, and neither is text with whitespace.
 pub fn is_did_text(v: &str) -> bool {
-    v.strip_prefix("did:")
-        .and_then(|rest| rest.split_once(':'))
-        .is_some_and(|(method, id)| !method.is_empty() && !id.is_empty())
+    let Some((method, id)) = v.strip_prefix("did:").and_then(|rest| rest.split_once(':')) else {
+        return false;
+    };
+    if method.is_empty()
+        || !method
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+    {
+        return false;
+    }
+    if id.is_empty() || id.ends_with(':') {
+        return false;
+    }
+    let bytes = id.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'%' => {
+                let hex = |j: usize| bytes.get(j).is_some_and(u8::is_ascii_hexdigit);
+                if !(hex(i + 1) && hex(i + 2)) {
+                    return false;
+                }
+                i += 3;
+            }
+            b if b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b':') => i += 1,
+            _ => return false,
+        }
+    }
+    true
 }
 
 /// The first rule of an intent (Specification 5.4.1) that `intent` breaks
@@ -168,6 +197,26 @@ pub fn sign_sub_grant(
 
 fn build_credential(opts: &BuildCredentialOptions, parent_digest: Option<&str>) -> Result<Value> {
     validate_intent(&opts.intent)?;
+    if opts
+        .intent
+        .get("delegatee")
+        .and_then(Value::as_str)
+        .is_some_and(|d| crate::grant_chain::same_principal(d, &opts.issuer_did))
+    {
+        return Err(CoreError::Json(format!(
+            "a grant cannot name its own issuer as the delegatee ({})",
+            crate::grant_chain::REASON_DELEGATION_CYCLE
+        )));
+    }
+    if let Some(chain) = opts.delegation_chain.as_ref().and_then(Value::as_array) {
+        let delegatee = opts.intent.get("delegatee").and_then(Value::as_str);
+        if crate::grant_chain::chain_loops(chain, delegatee) {
+            return Err(CoreError::Json(format!(
+                "the delegation chain names one principal twice ({})",
+                crate::grant_chain::REASON_DELEGATION_CYCLE
+            )));
+        }
+    }
     let has_chain = opts
         .delegation_chain
         .as_ref()
@@ -359,7 +408,18 @@ pub fn subject_fields_problem_as(subject: &Value, role: SubjectRole) -> Option<&
         return Some("credentialSubject.id is missing or is not a DID");
     }
     let intent = subject.get("intent")?;
-    intent_problem(intent, role)
+    if let Some(problem) = intent_problem(intent, role) {
+        return Some(problem);
+    }
+    // A grant to the credential's own subject is a loop of one.
+    let (Some(id), Some(delegatee)) = (
+        subject.get("id").and_then(Value::as_str),
+        intent.get("delegatee").and_then(Value::as_str),
+    ) else {
+        return None;
+    };
+    crate::grant_chain::same_principal(id, delegatee)
+        .then_some(crate::grant_chain::REASON_DELEGATION_CYCLE)
 }
 
 /// Refuse a credential whose envelope is not a Vouch Credential: `@context` is
@@ -705,6 +765,12 @@ fn verify_with_selected_keys(
         return Err(CoreError::Json("credential must be an object".into()));
     }
     check_envelope_as(credential, opts.credential_role)?;
+    if crate::grant_chain::grants_to_itself(credential) {
+        return Err(CoreError::Json(format!(
+            "the credential names its own issuer as the delegatee ({})",
+            crate::grant_chain::REASON_DELEGATION_CYCLE
+        )));
+    }
     check_vouch_version(credential)?;
     check_intent_resource(credential)?;
 
