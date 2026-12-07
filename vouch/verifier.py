@@ -1148,8 +1148,10 @@ class Verifier:
         self._fetch_budget = fetch_budget_seconds
         self._require_trusted_issuer = require_trusted_issuer
         # An explicitly empty map means "trust no starting point", which is
-        # not the same as leaving trusted_roots unset.
-        self._roots_given = trusted_roots is not None
+        # not the same as leaving trusted_roots unset. A map whose entries
+        # are all dropped below (keys that do not read) names no root, as in
+        # the core's trustedKeys.
+        self._roots_given = trusted_roots is not None and len(trusted_roots) == 0
 
         if trusted_roots:
             for did, key_json in trusted_roots.items():

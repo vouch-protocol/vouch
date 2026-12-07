@@ -247,7 +247,9 @@ def test_a_voucher_epoch_out_of_range_is_malformed(team, epoch):
     unsigned["credentialSubject"]["authorityEpoch"] = epoch
     v = sign_session_voucher(unsigned, a)
     ok, reason = verify_session_voucher(v, a.did, at_time=AT)
-    assert ok is False and reason.startswith("voucher_malformed:authorityEpoch")
+    # A whole number outside the 64-bit range does not read as JSON at all.
+    expected = "voucher_malformed:" + ("not plain JSON" if epoch == 2**64 else "authorityEpoch")
+    assert ok is False and reason.startswith(expected)
     r = _call(
         agent,
         v,
