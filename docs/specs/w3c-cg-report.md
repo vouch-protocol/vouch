@@ -343,9 +343,14 @@ The `intent` object describes the agent's authorized action. It MUST include:
 
 | Field | Required | Description |
 |---|---|---|
-| `action` | REQUIRED | The action being performed (e.g., `"read_database"`, `"execute_trade"`, `"submit_claim"`) |
-| `target` | REQUIRED | The semantic target of the action (e.g., `"users_table"`, `"order:42"`) |
+| `action` | REQUIRED | The action being performed (e.g., `"read_database"`, `"execute_trade"`, `"submit_claim"`): a non-empty string, or a non-empty array of non-empty strings |
+| `target` | REQUIRED (see the grant exception below) | The semantic target of the action (e.g., `"users_table"`, `"order:42"`): a non-empty string, or a non-empty array of non-empty strings |
 | `resource` | REQUIRED | A non-empty string naming the resource: a URL (e.g., `"https://api.example.com/v1/users"`), a relative name such as `"reports/q3.txt"`, a database connection string, or an MCP tool URI |
+| `delegatee` | OPTIONAL | The DID a grant hands authority to (Section 9). When present it MUST be a DID string, `did:<method>:<id>` with a non-empty method and id. An intent that names a delegatee makes the credential a grant. |
+
+A verifier MUST refuse an `action` or `target` that is not a non-empty string or a non-empty array of non-empty strings (an empty array, an array holding an empty string, a number, a boolean or an object is refused), and a `delegatee` that is present and is not a DID.
+
+**Grant exception for `target`.** A grant MAY leave `target` out, and only where it is checked in a grant role: as the signed grant of a delegation link (`parentCredential`, Section 9.2), as a grant in a grant chain or a fleet chain, or when a host checks a grant on its own and says so. A credential presented to act on MUST carry `target`, whether or not it names a delegatee; a verifier MUST refuse such a credential without one, and SHOULD say that a grant without a target is checked only in a grant role.
 
 The `resource` field is REQUIRED to support precise authorization-capability semantics (see Section 9 and [[PAD-021](https://github.com/vouch-protocol/vouch/blob/main/docs/disclosures/PAD-021-inverse-capability-protocol.md)] Inverse Capability Protocol). Implementations MUST NOT issue Vouch Credentials with vague or missing resource bindings. A verifier MUST refuse a credential whose `resource` is missing or is not a non-empty string; it does not check URI syntax. A relying party that expects a particular resource compares `resource` to it exactly.
 
@@ -664,6 +669,8 @@ Each link in a delegation chain expresses a capability across up to six dimensio
 | `parentCredential` | REQUIRED | The signed grant. Its `intent` carries `action`, `target`, `resource`, the `delegatee` (equal to `subject`), and the OPTIONAL `rate` (`limit` per `window`) and `policy`. Its `validFrom`/`validUntil` are the time dimension. |
 | `parentProofValue` | REQUIRED | Binds the link to the grant's `eddsa-jcs-2022` proof value |
 
+A verifier MUST refuse a link that lacks a required field with `malformed_delegation`, before any key is resolved: `issuer` and `subject` are strings, `intent` is an object whose `resource` is a non-empty string, and `validFrom` and `validUntil` are protocol times. The signed grant in `parentCredential` MUST be a Vouch Credential checked in a grant role (Section 5): its `@context` and `type` as Section 5.3 requires, a supported `vouchVersion`, a `credentialSubject.id` that is a DID, and an `intent` that follows Section 5.4.1, where the grant may leave `target` out. A grant that does not is refused with `malformed_delegation`, before its signature is checked.
+
 A dimension that is absent on a link is treated as inherited unchanged from the parent; it cannot be widened by omission. A dimension a non-root link writes as `null`, or with the wrong type, refuses the step, so a bound cannot be erased; a malformed parent bound refuses the step too.
 
 #### 9.2.1 Flat Form: Grant Digests and Grant Chains
@@ -717,7 +724,7 @@ To verify a delegation chain, the verifier:
 1. Before any signature is checked, refuses a chain whose encoded size (the UTF-8 length of its JCS form) exceeds the verifier's budget (the reference verifiers use 1 MiB), requires the relying party's trusted starting points (trusted roots; with none, the chain is refused with "the chain's starting point is not trusted"), and checks that every grant is bound to the grant before it (Section 9.2.1), reporting `delegation_parent_mismatch` or `malformed_delegation`. None of this needs a key, so it runs before any key is resolved or fetched.
 2. Validates the outermost Vouch Credential signature.
 3. For each link: verifies that every proof on the grant is made for `assertionMethod` by a verification method of the link's issuer and that it verifies (when the relying party requires the post-quantum profile, or the grant issuer's DID Document lists an ML-DSA-44 key under `assertionMethod`, the grant's proof set verifies in full); that `parentProofValue` binds to the grant; that the grant names a `delegatee` equal to the link's `subject`; and that the grant is within its validity window. A grant that carries `credentialStatus` is checked as Section 11.2 describes.
-4. Verifies that each link's `subject` matches the `issuer` of the next link, and that the last link's `subject` is the credential's issuer.
+4. Verifies that each link's `subject` matches the `issuer` of the next link, and that the last link's `subject` is the credential's issuer. No principal appears twice: the first grant's issuer and every link's `subject` MUST all be different DIDs, so a chain that delegates back to a DID already in it (to the root, to an earlier delegate, or to the delegator itself) is refused with `delegation_cycle`. A fleet chain (Section 9.2.1) is refused the same way when two of its credentials have one issuer, or when it ends on a grant whose `delegatee` is an issuer already in the chain, its own issuer included.
 5. Verifies that the first grant's issuer is one of the trusted roots.
 6. Verifies the **non-expansion rule** for each adjacent (parent, child) pair: the child capability MUST NOT be broader than its parent on any of {action, target, resource, time, rate, policy}. A child MAY restate any dimension unchanged or attenuate (narrow) it. Restating every dimension, that is re-delegating the same authority without narrowing, is valid and is often the intended behavior. Per dimension, "not broader" is defined as:
    - **action**: a string or a list of strings; the child's set is a subset of, or equal to, the parent's. `"*"` is an ordinary string, not a wildcard.
@@ -1145,14 +1152,20 @@ action carries a seal timestamp (`sealedAt` in the justification block, or, when
 an escrow receipt is attached, the receipt's `depositedAt`). A verifier maps the
 action's consequence tier to a freshness requirement:
 
-| Consequence tier | Fresh seal required | Reference max age |
+| Consequence tier | Fresh seal required | Max age |
 |---|---|---|
 | Routine, Low, Medium (0..2) | No | not applicable |
-| High (3) | Yes | 300 seconds |
-| Critical (4) | Yes | 60 seconds |
+| High (3) | Yes | only when the deployment sets one |
+| Critical (4) | Yes | only when the deployment sets one |
+
+A max age is opt-in, as for `intentSealMaxAge` in Section 10.7: with none set, a
+fresh seal only has to post-date the last heartbeat boundary. A deployment that
+wants one sets it per tier (for example 300 seconds for High and 60 seconds for
+Critical).
 
 For a tier that requires a fresh seal, the verifier checks that the seal was made
-after the most recent heartbeat boundary and within the tier's max age. A seal
+after the most recent heartbeat boundary and, when the deployment set a max age,
+within it. A seal
 made before the last boundary is rejected with the stable reason string
 `intent_seal_stale:sealed_at=<t>,last_pulse=<t>`; a seal within the window but
 older than the max age is rejected with `intent_seal_expired:sealed_at=<t>,max_age=<n>s`;

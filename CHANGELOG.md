@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security-relevant behaviour
 
 - The Python and TypeScript guards read `network.fetchHosts` exactly. A subdomain of a listed host, or the same host on another port, is outside the list, and a status list is fetched only from a listed host and port.
-- A SPIFFE binding that comes with a call does not count when `credential.requireSuites` names a post-quantum suite, in the Python and TypeScript guards, the same as when the policy sets `requirePostQuantum` or pins a post-quantum key.
+- A SPIFFE binding that comes with a call does not count when `credential.requireSuites` names a post-quantum suite, in the Python, TypeScript and Go guards, the same as when the policy sets `requirePostQuantum` or pins a post-quantum key.
 - On a tier whose policy sets `intentSealMaxAge`, the Python and TypeScript guards refuse a call unless its credential carries an escrow receipt for its intent that verifies under the guard's escrow key (`escrow_key` in Python, `escrowKey` in TypeScript) and was made no longer ago than the tier allows, and after the last heartbeat when the guard is told it (`last_pulse`, `lastPulse`). The reason is `intent not fresh`. A guard with no escrow key refuses every call on such a tier.
 - No tier asks for an intent seal unless the policy file sets `intentSealMaxAge` for it. The Python and TypeScript policy loaders no longer fill in 300 seconds for `sensitive` and 60 seconds for `critical`.
 - `check_agent_card(..., single_use=True)` marks the card's credential used only after every card check passed, so a refused card leaves its credential unused.
@@ -32,6 +32,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Credential text with a repeated JSON key is refused when it is verified. The authority freshness check refuses a policy flag that is not true or false.
 - The Go guard and verifier: a key resolver that fails refuses the DID, a pinned Ed25519 key that does not decode stops the guard from starting, the issuer's key is looked up only after its chain verified, the default trust thresholds are 0.5, 0.75 and 0.9 for the three tiers, and a `clockSkew` or `statusMaxAge` of zero stays zero. The Go guard enforces `intentSealMaxAge` the same way as the Python and TypeScript guards.
 - The Go sidecar remembers a first-use approval separately for credentials and for grants, and always asks before it signs content.
+- `intent.action` and `intent.target` must be a non-empty string or a non-empty list of non-empty strings, and `intent.delegatee`, when present, must be a DID. Signers refuse anything else, and verifiers refuse it too.
+- A grant may leave `intent.target` out only where it is checked as a grant: inside a delegation chain, as a grant of a grant chain or a fleet chain, or when a host checks a grant on its own and says so (`credentialRole: "grant"` in a decision request). A credential presented to act on must carry its target, even when it names a delegatee, and the refusal says why.
+- The signed grant inside a delegation link must be a complete Vouch Credential (contexts, types, `vouchVersion`, a DID subject, an intent with its action and resource), and every link must carry `intent` with its `resource`, `validFrom` and `validUntil`. Anything less is refused as `malformed_delegation`.
+- A delegation chain checked on its own (`validate_chain`, `validateDelegationChain`) is refused as `delegation_cycle` when it comes back to a principal already in it. A fleet chain is refused the same way when it ends on a grant back to an issuer already in it, its own issuer included.
+- Every verifier entry point of the Rust core (in every binding) refuses JSON that names a member twice, delegation chain checks, credential requests, did:webvh checks and decisions included.
+- A refusal for exceeding a verifier budget names the limit reached: decisions carry `limit` (`size` or `depth`) next to `verifier_budget_exceeded`, and credential requests carry `chainLimit`.
+- The standalone status list check (`status_list_rules` `validate`) takes the SLH-DSA key and `requireSuites`. A post-quantum key handed over makes that proof required on the list, and it must verify.
+- The standalone status checks take the verifier's post-quantum settings: Python `check_credential_status` and TypeScript `checkCredentialStatus` accept `require_post_quantum` / `requirePostQuantum` and `require_suites` / `requireSuites`, and Go `StatusCheckOptions` has `RequirePostQuantum`, `RequireSuites` and `IssuerSLHDSA128Key`.
+- A pinned Ed25519 key no longer hides the post-quantum keys a DID document publishes: the verifier still reads them and still requires those proofs.
+- An intent seal has no maximum age unless the deployment sets one. The core's default intent-freshness policy no longer applies 300 seconds to the high tier and 60 seconds to the critical tier; those are reference values a deployment can choose.
+- A private key file that other users can read or change is refused on POSIX systems in Python, TypeScript and Go, with a message that says to make it private with `chmod 600`. This replaces the earlier rule that used a readable file with a warning.
+- A single-use agent card in the Python A2A guard is held to `max_lifetime`, and its check is logged once.
 
 ## [4.3.0] - 2026-12-06
 
