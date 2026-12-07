@@ -89,10 +89,19 @@ function boundTo(grant: Obj): string {
   return String(member?.proofValue ?? '').slice(0, 64);
 }
 
+/** The fields a signer writes on a delegation link: the scope as written, and the grant's window. */
+function linkFields(grant: Obj): Obj {
+  return {
+    intent: (grant.credentialSubject as Obj).intent,
+    validFrom: grant.validFrom,
+    validUntil: grant.validUntil,
+  };
+}
+
 function chain(root: Key, leaf: Key, grant?: Obj, linkOver: Obj = {}): Obj {
   const g =
     grant ?? sign(unsigned(root.didKey, {}, {}, { resource: 'https://mail.example.com', delegatee: leaf.didKey }), root);
-  const link = { issuer: root.didKey, subject: leaf.didKey, intent: {}, parentProofValue: boundTo(g), parentCredential: g, ...linkOver };
+  const link = { issuer: root.didKey, subject: leaf.didKey, ...linkFields(g), parentProofValue: boundTo(g), parentCredential: g, ...linkOver };
   return sign(unsigned(leaf.didKey, {}, { delegationChain: [link] }), leaf);
 }
 
@@ -320,12 +329,12 @@ describe('D32 grant proofs', () => {
 });
 
 describe('D37 reason codes', () => {
-  it('a delegatee that is not a string is delegation_no_delegatee', async () => {
+  it('a delegatee that is not a DID string makes the grant malformed', async () => {
     const root = newKey();
     const leaf = newKey();
     const g = sign(unsigned(root.didKey, {}, {}, { resource: 'https://mail.example.com', delegatee: 7 }), root);
     const r = await verify(chain(root, leaf, g), undefined, { ...base, trustedRoots: [root.didKey] });
-    expect(r.error).toBe('delegation_no_delegatee');
+    expect(r.error).toBe('malformed_delegation');
   });
 });
 

@@ -104,6 +104,15 @@ function signedDidKey(key: Key, over: Obj = {}, subjectOver: Obj = {}, intentOve
   return sign(unsigned(key.didKey, over, subjectOver, intentOver), key, `${key.didKey}#key-1`);
 }
 
+/** The fields a signer writes on a delegation link: the scope as written, and the grant's window. */
+function linkFields(grant: Obj): Obj {
+  return {
+    intent: (grant.credentialSubject as Obj).intent,
+    validFrom: grant.validFrom,
+    validUntil: grant.validUntil,
+  };
+}
+
 /** The parentProofValue a delegation link carries: the first 64 characters of its grant's proofValue. */
 function boundTo(grant: Obj): string {
   return String((grant.proof as Obj).proofValue).slice(0, 64);
@@ -711,7 +720,7 @@ describe('a delegation grant with credentialStatus is checked too', () => {
         root,
         `${root.didKey}#key-1`
       );
-      const link = { issuer: root.didKey, subject: leafKey.didKey, intent: {}, parentProofValue: boundTo(grant), parentCredential: grant };
+      const link = { issuer: root.didKey, subject: leafKey.didKey, ...linkFields(grant), parentProofValue: boundTo(grant), parentCredential: grant };
       return sign(unsigned(leafKey.didKey, {}, { delegationChain: [link] }), leafKey, `${leafKey.didKey}#key-1`);
     };
     const o = { now: NOW, allowDidResolution: false, trustedRoots: [root.didKey], fetchStatusList };
@@ -797,7 +806,7 @@ describe('a delegation chain is checked from its root before the issuer is resol
       signer,
       `${root.didKey}#key-1`
     );
-    const link = { issuer: root.didKey, subject: leafDid, parentProofValue: boundTo(grant), parentCredential: grant };
+    const link = { issuer: root.didKey, subject: leafDid, ...linkFields(grant), parentProofValue: boundTo(grant), parentCredential: grant };
     return sign(unsigned(leafDid, {}, { delegationChain: [link] }), leafKey, leafVm);
   }
 

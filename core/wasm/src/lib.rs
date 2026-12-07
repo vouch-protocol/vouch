@@ -129,7 +129,11 @@ fn bool_arg(v: &JsValue, name: &str) -> Result<bool, JsError> {
 /// RFC 8785 canonicalization of a JSON string.
 #[wasm_bindgen]
 pub fn canonicalize(json_str: &str) -> Result<String, JsError> {
-    Ok(vouch_core::jcs::canonicalize_to_string(&parse(json_str)?))
+    // JCS reads any JSON number (an integer past 64 bits as its nearest
+    // double), so canonicalization keeps the plain reader.
+    let value: Value =
+        serde_json::from_str(json_str).map_err(|e| JsError::new(&format!("json: {e}")))?;
+    Ok(vouch_core::jcs::canonicalize_to_string(&value))
 }
 
 // --------------------------------------------------------------------------
@@ -329,8 +333,11 @@ pub fn verify_with_roots(
     clock_skew_seconds: JsValue,
     trusted_roots_json: &str,
 ) -> Result<String, JsError> {
-    let roots: Vec<String> = vouch_core::authority_state::parse_json_no_duplicates(trusted_roots_json).map_err(|e| e.to_string()).and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
-        .map_err(|_| JsError::new("trustedRoots must be a JSON array of strings"))?;
+    let roots: Vec<String> =
+        vouch_core::authority_state::parse_json_no_duplicates(trusted_roots_json)
+            .map_err(|e| e.to_string())
+            .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
+            .map_err(|_| JsError::new("trustedRoots must be a JSON array of strings"))?;
     verify_verdict(
         credential_json,
         public_b64,
@@ -362,8 +369,11 @@ pub fn verify_with_keys(
     require_post_quantum: JsValue,
     slhdsa128_public_b64: Option<String>,
 ) -> Result<String, JsError> {
-    let roots: Vec<String> = vouch_core::authority_state::parse_json_no_duplicates(trusted_roots_json).map_err(|e| e.to_string()).and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
-        .map_err(|_| JsError::new("trustedRoots must be a JSON array of strings"))?;
+    let roots: Vec<String> =
+        vouch_core::authority_state::parse_json_no_duplicates(trusted_roots_json)
+            .map_err(|e| e.to_string())
+            .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
+            .map_err(|_| JsError::new("trustedRoots must be a JSON array of strings"))?;
     verify_keys_verdict(
         credential_json,
         ed25519_public_b64,
@@ -3167,7 +3177,9 @@ pub fn attenuation_rules(request_json: &str) -> Result<String, JsError> {
 // --------------------------------------------------------------------------
 
 fn text_list(json_text: &str, what: &str) -> Result<Vec<String>, JsError> {
-    vouch_core::authority_state::parse_json_no_duplicates(json_text).map_err(|e| e.to_string()).and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
+    vouch_core::authority_state::parse_json_no_duplicates(json_text)
+        .map_err(|e| e.to_string())
+        .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
         .map_err(|_| JsError::new(&format!("{what} must be a JSON array of strings")))
 }
 
@@ -3175,12 +3187,15 @@ fn key_map(
     json_text: &str,
     what: &str,
 ) -> Result<std::collections::BTreeMap<String, Vec<u8>>, JsError> {
-    let given: std::collections::BTreeMap<String, String> = vouch_core::authority_state::parse_json_no_duplicates(json_text).map_err(|e| e.to_string()).and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
-        .map_err(|_| {
-            JsError::new(&format!(
-                "{what} must be a JSON object of DID to base64 key"
-            ))
-        })?;
+    let given: std::collections::BTreeMap<String, String> =
+        vouch_core::authority_state::parse_json_no_duplicates(json_text)
+            .map_err(|e| e.to_string())
+            .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
+            .map_err(|_| {
+                JsError::new(&format!(
+                    "{what} must be a JSON object of DID to base64 key"
+                ))
+            })?;
     let mut out = std::collections::BTreeMap::new();
     for (did, key) in given {
         out.insert(did, b64d(&key)?);

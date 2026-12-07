@@ -123,7 +123,11 @@ pub fn version() -> String {
 }
 
 pub fn canonicalize(json: String) -> Result<String, CoreError> {
-    Ok(vouch_core::jcs::canonicalize_to_string(&parse(&json)?))
+    // JCS reads any JSON number (an integer past 64 bits as its nearest
+    // double), so canonicalization keeps the plain reader.
+    let value: Value =
+        serde_json::from_str(&json).map_err(|e| CoreError::Core(format!("json: {e}")))?;
+    Ok(vouch_core::jcs::canonicalize_to_string(&value))
 }
 
 pub fn generate_ed25519() -> Result<Ed25519KeyPair, CoreError> {
