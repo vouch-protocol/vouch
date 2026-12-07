@@ -243,8 +243,28 @@ function unsafe(file: string, wantDir: boolean): string | undefined {
   return undefined;
 }
 
-/** Why the download cache (~/.vouch and ~/.vouch/bin) may not be used, or undefined. */
+/**
+ * Why the home folder may not hold the download cache, or undefined: another
+ * user can change it, and so could swap ~/.vouch for their own.
+ */
+function unsafeHome(env: NodeJS.ProcessEnv): string | undefined {
+  if (process.platform === 'win32') return undefined;
+  const home = path.dirname(path.dirname(cacheDir(env)));
+  let st: fs.Stats;
+  try {
+    st = fs.statSync(home);
+  } catch (error) {
+    return `${home} cannot be read: ${error instanceof Error ? error.message : String(error)}`;
+  }
+  if (!st.isDirectory()) return `${home} is not a directory`;
+  if (othersCanWrite(st)) return `${home} can be changed by other users`;
+  return undefined;
+}
+
+/** Why the download cache (the home folder, ~/.vouch and ~/.vouch/bin) may not be used, or undefined. */
 function unsafeCache(env: NodeJS.ProcessEnv): string | undefined {
+  const home = unsafeHome(env);
+  if (home !== undefined) return home;
   const folder = cacheDir(env);
   for (const dir of [path.dirname(folder), folder]) {
     const problem = unsafe(dir, true);
@@ -258,6 +278,10 @@ function prepareCache(env: NodeJS.ProcessEnv): string {
   const folder = cacheDir(env);
   const top = path.dirname(folder);
   fs.mkdirSync(path.dirname(top), { recursive: true });
+  const homeProblem = unsafeHome(env);
+  if (homeProblem !== undefined) {
+    throw new DownloadRefusedError(`refused to download into ${folder}: ${homeProblem}. Nothing was installed.`);
+  }
   // Each level is created, then checked before anything is made inside it,
   // so a symbolic link in place of ~/.vouch is refused before bin is made
   // through it.
@@ -444,10 +468,17 @@ function pinsFor(opts: FindOptions, v: string): Record<string, string> | undefin
   return Object.prototype.hasOwnProperty.call(pins, v) ? pins[v] : undefined;
 }
 
+/**
+ * The SHA-256 of a cached binary, read from one descriptor opened without
+ * following a link; the opened file must be a regular file no other user can
+ * change.
+ */
 function fileSha256(file: string): string {
   const hash = createHash('sha256');
-  const fd = fs.openSync(file, 'r');
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
   try {
+    const st = fs.fstatSync(fd);
+    if (!st.isFile() || othersCanWrite(st)) throw new Error(`${file} is not a regular file of this user's own`);
     const buffer = Buffer.alloc(1024 * 1024);
     for (;;) {
       const n = fs.readSync(fd, buffer, 0, buffer.length, null);

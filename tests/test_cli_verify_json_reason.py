@@ -149,3 +149,14 @@ def test_a_grant_is_checked_as_a_grant_only_with_as_grant(capsys, tmp_path):
     code, out = _verify_json(["--trust", root.did, "--as-grant", str(path)], capsys)
     assert code == 0
     assert out["valid"] is True
+
+
+def test_a_credential_that_names_a_member_twice_is_refused(capsys):
+    credential = _signed()
+    text = json.dumps(credential, separators=(",", ":"))
+    assert cli.main(["verify", "--trust", credential["issuer"], text]) == 0
+    capsys.readouterr()
+    doubled = text.replace('"action":"pay"', '"action":"delete","action":"pay"', 1)
+    assert doubled != text
+    assert cli.main(["verify", "--trust", credential["issuer"], doubled]) == 1
+    assert "repeats a member name" in capsys.readouterr().err

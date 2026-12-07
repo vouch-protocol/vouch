@@ -707,8 +707,7 @@ def _supply(source: "_KeySource", did: str, into: _Supplied, wanted: Iterable[st
         return  # a did:key that does not decode has no key
     if did in source._trusted:
         into.keys[did] = _key_text(source._trusted[did])
-        return
-    if source._resolver is not None:
+    elif source._resolver is not None:
         try:
             candidate = source._resolver(did)
         except Exception as e:  # noqa: BLE001 - an unresolvable key is a refusal
@@ -716,11 +715,20 @@ def _supply(source: "_KeySource", did: str, into: _Supplied, wanted: Iterable[st
             candidate = None
         if candidate is not None:
             into.keys[did] = _key_text(candidate)
-            return
-    if source._allow_resolution and did in wanted:
-        doc = source._document(did)
-        if doc is not None:
-            into.documents[did] = doc.raw if isinstance(doc, did_web.DIDDocument) else doc
+    # The DID document is read even when the Ed25519 key was pinned, so the
+    # post-quantum keys it publishes are still required.
+    _supply_document(source, did, into, wanted)
+
+
+def _supply_document(
+    source: "_KeySource", did: str, into: _Supplied, wanted: Iterable[str]
+) -> None:
+    """Fetch ``did``'s DID document when the core's fetch plan names it."""
+    if did in into.documents or not source._allow_resolution or did not in wanted:
+        return
+    doc = source._document(did)
+    if doc is not None:
+        into.documents[did] = doc.raw if isinstance(doc, did_web.DIDDocument) else doc
 
 
 def _needs_lookup(source: "_KeySource", did: str, into: _Supplied, wanted: Iterable[str]) -> bool:
@@ -729,9 +737,11 @@ def _needs_lookup(source: "_KeySource", did: str, into: _Supplied, wanted: Itera
         return False
     if source._ml_resolver is not None or source._slh_resolver is not None:
         return True
+    if source._allow_resolution and did in wanted:
+        return True  # its DID document is fetched, pinned or not
     if did in source._trusted:
         return False
-    return source._resolver is not None or (source._allow_resolution and did in wanted)
+    return source._resolver is not None
 
 
 def _matching_did_key(
@@ -837,13 +847,15 @@ def _parse_credential(credential: Any) -> Optional[Dict[str, Any]]:
         if credential is None:
             return None
     if isinstance(credential, (str, bytes, bytearray)):
-        from vouch.keys import _json_too_deep
+        from vouch.keys import _json_too_deep, _unique_members
         from vouch.net.ssrf import MAX_JSON_DEPTH
 
         if _json_too_deep(credential, MAX_JSON_DEPTH):
             return None
         try:
-            credential = json.loads(credential)
+            # Readers differ on which copy of a repeated member wins, so text
+            # that names a member twice is not a credential.
+            credential = json.loads(credential, object_pairs_hook=_unique_members)
         except (ValueError, RecursionError):
             return None
     return credential if isinstance(credential, dict) else None
@@ -1124,7 +1136,9 @@ class Verifier:
             cache). The log is checked in full either way.
 
         Raises:
-          ValueError: the clock skew is outside 0 to 120 seconds.
+          ValueError: the clock skew is outside 0 to 120 seconds, or a
+            ``trusted_roots`` entry names no DID or carries a key that is
+            not a JWK.
           TypeError: ``did_webvh_record`` or ``did_log_fetcher`` is not usable.
         """
         from vouch.replay import MemoryNonceTracker
@@ -1147,18 +1161,22 @@ class Verifier:
         self._max_replay_window = check_replay_window(max_replay_window)
         self._fetch_budget = fetch_budget_seconds
         self._require_trusted_issuer = require_trusted_issuer
-        # An explicitly empty map means "trust no starting point", which is
-        # not the same as leaving trusted_roots unset. A map whose entries
-        # are all dropped below (keys that do not read) names no root, as in
-        # the core's trustedKeys.
-        self._roots_given = trusted_roots is not None and len(trusted_roots) == 0
+        # Any map, even an empty one, limits the starting points to the
+        # roots it names; leaving trusted_roots unset is the only way to
+        # trust any issuer. An entry that does not read is an error, so a
+        # typo can never turn a configured map into "trust anyone".
+        self._roots_given = trusted_roots is not None
 
         if trusted_roots:
             for did, key_json in trusted_roots.items():
+                root = normalize_root(did)
                 try:
-                    self._trusted_roots[normalize_root(did)] = jwk.JWK.from_json(key_json)
+                    self._trusted_roots[root] = jwk.JWK.from_json(key_json)
                 except Exception as e:
-                    logger.warning(f"Invalid trusted root key ({type(e).__name__})")
+                    raise ValueError(
+                        f"trusted root {root[:80]!r} has a key that is not a JWK "
+                        f"({type(e).__name__})"
+                    ) from None
 
     def _get_public_key(self, did: str) -> Optional[jwk.JWK]:
         """Get public key from trusted roots or resolve from DID (legacy)."""
@@ -1754,11 +1772,15 @@ def _status_list_passes(
     allowed_issuers: Iterable[str],
     moment: datetime,
     skew: Union[int, float],
+    require_post_quantum: bool = False,
+    require_suites: Optional[List[str]] = None,
 ) -> bool:
     """Whether a freshly fetched status list passes the core's checks, so the
     shared fetcher may cache it: the list's issuer is the credential's issuer
     or one of its grant signers, and its window, every proof (with that
-    issuer's keys from this verification's key source) and its shape
+    issuer's keys from this verification's key source, each proof with a key
+    found for it), the proofs this verification requires (and those of the
+    post-quantum keys the issuer's DID document publishes) and its shape
     (type, subject, purpose, size, encodedList) check out."""
     from vouch.status.list import _issuer_id, _time_text
 
@@ -1775,13 +1797,19 @@ def _status_list_passes(
             if not data_integrity.proof_names_issuer(proof, issuer):
                 continue
             suite = proof["cryptosuite"]
-            if suite == data_integrity_hybrid.CRYPTOSUITE_MLDSA44:
+            if suite in _MLDSA:
                 ml_vm = ml_vm or vm
             elif suite == data_integrity_hybrid.CRYPTOSUITE_SLHDSA128:
                 slh_vm = slh_vm or vm
             elif suite == data_integrity_hybrid.CRYPTOSUITE_EDDSA:
                 ed_vm = ed_vm or vm
         found = source.keys(issuer, ed_vm, ml_vm, slh_vm)
+        if (
+            (ed_vm is not None and found.ed25519 is None)
+            or (ml_vm is not None and found.mldsa44 is None)
+            or (slh_vm is not None and found.slhdsa128 is None)
+        ):
+            return False  # a proof with no key to check it is refused
         ed = None
         if found.ed25519 is not None:
             ed = base64.b64encode(
@@ -1791,20 +1819,39 @@ def _status_list_passes(
         def b64(raw: Optional[bytes]) -> Optional[str]:
             return None if raw is None else base64.b64encode(raw).decode("ascii")
 
-        res = _corecall.call(
-            "status_list_rules",
-            {
-                "op": "validate",
-                "list": lst,
-                "issuer": issuer,
-                "now": _time_text(moment),
-                "clockSkewSeconds": skew,
-                "ed25519Key": ed,
-                "mldsa44Key": b64(found.mldsa44),
-                "slhdsa128Key": b64(found.slhdsa128),
-            },
-        )
-    except (_corecall.CoreError, TypeError, ValueError, RecursionError):
+        suites = list(require_suites or [])
+        pq = require_post_quantum or found.publishes_mldsa44
+        if found.publishes_slhdsa128 and data_integrity_hybrid.CRYPTOSUITE_SLHDSA128 not in suites:
+            suites.append(data_integrity_hybrid.CRYPTOSUITE_SLHDSA128)
+        if source._allow_resolution and _has_did_document(issuer):
+            # Read even when the Ed25519 key was pinned: the post-quantum keys
+            # the document publishes are required on the issuer's lists.
+            doc = source._document(issuer)
+            if isinstance(doc, dict):
+                doc = did_web.DIDDocument.from_json(doc)
+            if isinstance(doc, did_web.DIDDocument) and doc.id == issuer:
+                pq = pq or doc.publishes_mldsa44_assertion_key(issuer)
+                if (
+                    doc.publishes_slhdsa128_assertion_key(issuer)
+                    and data_integrity_hybrid.CRYPTOSUITE_SLHDSA128 not in suites
+                ):
+                    suites.append(data_integrity_hybrid.CRYPTOSUITE_SLHDSA128)
+        request: Dict[str, Any] = {
+            "op": "validate",
+            "list": lst,
+            "issuer": issuer,
+            "now": _time_text(moment),
+            "clockSkewSeconds": skew,
+            "ed25519Key": ed,
+            "mldsa44Key": b64(found.mldsa44),
+            "slhdsa128Key": b64(found.slhdsa128),
+        }
+        if pq:
+            request["requirePostQuantum"] = True
+        if suites:
+            request["requireSuites"] = suites
+        res = _corecall.call("status_list_rules", request)
+    except (_corecall.CoreError, TypeError, ValueError, KeyError, RecursionError):
         return False
     return bool(res["ok"])
 
@@ -2015,8 +2062,9 @@ def _verify_core(
         _supply(source, issuer, supplied, wanted)
     else:
         # A handed-over Ed25519 key does not turn off what the post-quantum
-        # lookups require of the issuer.
+        # lookups, or the issuer's DID document, require of the issuer.
         _supply_post_quantum(source, issuer, supplied)
+        _supply_document(source, issuer, supplied, wanted)
     decision = _ask("verify_decision", dict(supplied.into(request), checkStatus=False))
     if isinstance(decision, str):
         return _refuse(decision)
@@ -2054,30 +2102,24 @@ def _verify_core(
                     status_fetch,
                     source,
                     validate=lambda lst: _status_list_passes(
-                        lst, source, [issuer] + signers, moment, skew
+                        lst,
+                        source,
+                        [issuer] + signers,
+                        moment,
+                        skew,
+                        require_post_quantum,
+                        suites,
                     ),
                 )
                 if status_list_credential is not None:
                     fetched[url] = status_list_credential
             # A list may be signed with another key of its issuer than the
-            # one the credential used: its DID document is needed too. A
-            # grant issuer's document is fetched even when its Ed25519 key was
-            # pinned, so a post-quantum key it publishes is required on its
-            # lists.
+            # one the credential used: its DID document is needed too. The
+            # document is fetched even when the Ed25519 key was pinned, so a
+            # post-quantum key it publishes is required on its lists.
             if source._allow_resolution:
                 for did in [issuer] + signers:
-                    grant_issuer = did in signers
-                    if (
-                        _has_did_document(did)
-                        and did not in supplied.documents
-                        and (
-                            grant_issuer
-                            or (
-                                (did not in supplied.keys or explicit)
-                                and did not in source._trusted
-                            )
-                        )
-                    ):
+                    if _has_did_document(did) and did not in supplied.documents:
                         doc = source._document(did)
                         if doc is not None:
                             supplied.documents[did] = (

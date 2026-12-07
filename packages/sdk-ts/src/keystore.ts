@@ -30,6 +30,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
+import { linkOwnerProblem, privateFileProblem } from './file-mode';
 import { slhdsa128PublicKey } from './data-integrity-hybrid';
 import { mldsa44KeysMatch } from './mldsa44-check';
 import { b58decode, decode as decodeMultikey, encodeMLDSA44Public, multicodecVarint } from './multikey';
@@ -141,6 +142,12 @@ export class WrongPasswordError extends IdentityError {}
 
 /** The identity file was altered or is broken. Nothing is replaced on its own. */
 export class IdentityDamagedError extends IdentityError {}
+
+/**
+ * The identity file holds a private key that other users can read or change,
+ * or it belongs to another user. It is not used.
+ */
+export class IdentityExposedError extends IdentityError {}
 
 /** An identity file is already saved under this name. */
 export class IdentityExistsError extends IdentityError {}
@@ -385,8 +392,12 @@ export function checkEd25519Halves(privateJwk: unknown, publicJwk: unknown): voi
  */
 export function readIdentityFile(
   file: string,
-  opts: { followLinks?: boolean } = {}
+  opts: { followLinks?: boolean; ownerOnly?: boolean } = {}
 ): { data: Record<string, unknown>; raw: Buffer } {
+  if (opts.ownerOnly && opts.followLinks) {
+    const link = linkOwnerProblem(file);
+    if (link) throw new IdentityExposedError(link);
+  }
   const flags =
     fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0);
   // A path named explicitly (--key) may be a link, as Kubernetes Secret
@@ -430,6 +441,11 @@ export function readIdentityFile(
     if (!info.isFile()) throw damaged('it is not a regular file');
     if (resolved && (info.dev !== resolved.dev || info.ino !== resolved.ino)) {
       throw damaged('it was replaced while it was being read');
+    }
+    if (opts.ownerOnly) {
+      // The file holds a private key: only its owner may read or change it.
+      const problem = privateFileProblem(info);
+      if (problem) throw new IdentityExposedError(problem);
     }
     if (info.size > MAX_IDENTITY_FILE_BYTES) throw damaged('it is too large');
     const buffer = Buffer.alloc(MAX_IDENTITY_FILE_BYTES + 1);
@@ -1065,7 +1081,7 @@ export class EncryptedFileKeyStore implements KeyStore {
     const file = this.locate(did);
     if (!pathExists(file)) throw new IdentityNotFoundError(`Identity ${did} not found`);
     try {
-      return readIdentityFile(file);
+      return readIdentityFile(file, { ownerOnly: true });
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === 'ENOENT') {
         throw new IdentityNotFoundError(`Identity ${did} not found`);

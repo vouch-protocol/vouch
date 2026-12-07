@@ -176,6 +176,11 @@ class IdentityDamagedError(IdentityError):
     """The identity file was altered or is broken. Nothing is replaced on its own."""
 
 
+class IdentityExposedError(IdentityError):
+    """The identity file holds a private key that other users can read or
+    change, or it belongs to another user. It is not used."""
+
+
 class IdentityBusyError(IdentityError):
     """Another program is changing the identity file right now."""
 
@@ -522,23 +527,38 @@ def _read_whole(fd: int, limit: int) -> bytes:
     return b"".join(chunks)
 
 
-def _read_json_file(path: str, follow_links: bool = False) -> Dict[str, Any]:
+def _read_json_file(
+    path: str, follow_links: bool = False, owner_only: bool = False
+) -> Dict[str, Any]:
     """Read an identity file: a regular file of at most 1 MiB, holding UTF-8
     JSON text that is an object.
 
     Files found in the keystore are never read through a link. A path the
     user names (``follow_links``), such as a Kubernetes Secret volume where
     every file is a link, is resolved first; the file it leads to gets the
-    same checks.
+    same checks, and the link itself must belong to the current user or root
+    when ``owner_only`` is set.
+
+    With ``owner_only`` (a file read for its private key), the opened file
+    must belong to the current user and give the group and other users no
+    permission at all (POSIX; checked on the open descriptor).
 
     Raises:
       FileNotFoundError: there is no file at ``path``.
+      IdentityExposedError: ``owner_only`` and the file breaks that rule.
       IdentityDamagedError: anything else is wrong with it.
     """
     import stat
 
+    from vouch.keys.keyfile import KeyFileError, check_link_owner, check_private_stat
+
     expected: Optional[os.stat_result] = None
     target = path
+    if owner_only and follow_links:
+        try:
+            check_link_owner(path)
+        except KeyFileError as e:
+            raise IdentityExposedError(str(e)) from None
     if follow_links:
         target = os.path.realpath(path)
         expected = os.lstat(target)  # FileNotFoundError when the link leads nowhere
@@ -565,6 +585,11 @@ def _read_json_file(path: str, follow_links: bool = False) -> Dict[str, Any]:
             expected.st_ino,
         ):
             raise _damaged("it was replaced while it was being read")
+        if owner_only and os.name == "posix":
+            try:
+                check_private_stat(info)
+            except KeyFileError as e:
+                raise IdentityExposedError(str(e)) from None
         if info.st_size > _MAX_IDENTITY_FILE_BYTES:
             raise _damaged("it is too large")
         raw = _read_whole(fd, _MAX_IDENTITY_FILE_BYTES)
@@ -803,9 +828,10 @@ def load_identity_file(path: str, password: Optional[str] = None) -> KeyPair:
 
     Raises:
       FileNotFoundError: there is no file at ``path``.
-      IdentityError: locked without a password, wrong password, or damaged.
+      IdentityError: locked without a password, wrong password, or damaged,
+        or (IdentityExposedError) other users can read or change it.
     """
-    data = _read_json_file(path, follow_links=True)
+    data = _read_json_file(path, follow_links=True, owner_only=True)
     if "id" not in data:
         if data.get("kty") != "OKP" or data.get("crv") != "Ed25519" or not data.get("d"):
             raise _damaged("it is neither an identity file nor an Ed25519 private JWK")
@@ -1042,7 +1068,8 @@ class KeyManager:
         filename = self._get_filename(did)
         if not os.path.lexists(filename):
             raise FileNotFoundError(f"Identity {did} not found")
-        return _read_json_file(filename)
+        # The file holds a private key: only its owner may read or change it.
+        return _read_json_file(filename, owner_only=True)
 
     def load_identity(self, did: str, password: Optional[str] = None) -> KeyPair:
         """

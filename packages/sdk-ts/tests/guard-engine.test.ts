@@ -401,3 +401,64 @@ describe('HTTP binding without the body', () => {
     expect(ok.allowed).toBe(true);
   });
 });
+
+describe('network.fetchHosts on every fetch', () => {
+  const call = { action: 'read', resource: 'reports/q3' };
+
+  test('a pinned did:web outside fetchHosts is never fetched', async () => {
+    const agent = await Agent.create('unlisted.example', { persist: false });
+    const asked: string[] = [];
+    const policy = policyFromObject(
+      {
+        version: 1,
+        target: TARGET,
+        trust: { issuers: [agent.did], keys: { [agent.did]: await agent.signer.getPublicKeyMultikey() } },
+        checks: { revocation: false },
+        network: { fetchHosts: ['status.acme.com'], didResolution: true },
+        rules: ALL,
+      },
+      { env: {} },
+    );
+    const g = new Guard(policy, {
+      replayStore: new MemoryReplayStore(),
+      didFetch: async (url: string) => {
+        asked.push(url);
+        throw new Error('not served');
+      },
+    });
+    const d = await g.check(await agent.sign(intent()), call);
+    expect(asked).toEqual([]);
+    expect(d.allowed).toBe(true);
+  });
+
+  test.each([
+    'http://status.acme.com/list',
+    'https://user@status.acme.com/list',
+    'https://user:secret@status.acme.com/list',
+  ])('a status list URL %s is refused', async (url) => {
+    const asked: string[] = [];
+    const policy = policyFromObject(
+      {
+        version: 1,
+        target: TARGET,
+        trust: { allowAnyIssuer: true },
+        checks: { revocation: false },
+        network: { fetchHosts: ['status.acme.com'] },
+        rules: ALL,
+      },
+      { env: {} },
+    );
+    const g = new Guard(policy, {
+      replayStore: new MemoryReplayStore(),
+      statusFetch: async (u: string) => {
+        asked.push(u);
+        return {};
+      },
+    });
+    const fetcher = (g as unknown as { statusFetcher(tier: string): (u: string) => Promise<unknown> }).statusFetcher(
+      'routine',
+    );
+    await expect(fetcher(url)).rejects.toThrow(/https/);
+    expect(asked).toEqual([]);
+  });
+});

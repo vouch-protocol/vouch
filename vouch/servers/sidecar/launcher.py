@@ -258,9 +258,30 @@ def _unsafe(path: str, want_dir: bool) -> Optional[str]:
     return None
 
 
+def _unsafe_home(env: Mapping[str, str]) -> Optional[str]:
+    """Why the home folder may not hold the download cache, or None: another
+    user can change it, and so could swap ``~/.vouch`` for their own."""
+    from vouch.policy._file import _others_can_write
+
+    home = os.path.dirname(os.path.dirname(cache_dir(env)))
+    try:
+        st = os.stat(home)
+    except OSError as e:
+        return f"{home} cannot be read: {e}"
+    if not stat.S_ISDIR(st.st_mode):
+        return f"{home} is not a directory"
+    if _others_can_write(st):
+        return f"{home} can be changed by other users"
+    return None
+
+
 def _unsafe_cache(env: Mapping[str, str]) -> Optional[str]:
-    """Why the download cache (``~/.vouch`` and ``~/.vouch/bin``) may not be
-    used, or None."""
+    """Why the download cache (the home folder, ``~/.vouch`` and
+    ``~/.vouch/bin``) may not be used, or None."""
+    if os.name == "posix":
+        problem = _unsafe_home(env)
+        if problem is not None:
+            return problem
     folder = cache_dir(env)
     for path in (os.path.dirname(folder), folder):
         problem = _unsafe(path, want_dir=True)
@@ -281,6 +302,12 @@ def _prepare_cache(env: Mapping[str, str]) -> str:
         os.makedirs(os.path.dirname(top), exist_ok=True)
     except OSError as e:
         raise DownloadRefused(f"{os.path.dirname(top)} could not be created: {e}") from e
+    if os.name == "posix":
+        problem = _unsafe_home(env)
+        if problem is not None:
+            raise DownloadRefused(
+                f"refused to download into {folder}: {problem}. Nothing was installed."
+            )
     # Each level is created, then checked before anything is made inside it,
     # so a symbolic link in place of ~/.vouch is refused before bin is made
     # through it.
@@ -567,12 +594,42 @@ def _read_record(record: str) -> Optional[str]:
     return digest if _DIGEST_RE.fullmatch(digest) else None
 
 
-def _file_sha256(path: str) -> str:
+def _fd_sha256(fd: int) -> str:
+    """The SHA-256 of the whole file open at ``fd``, read from its start."""
     digest = hashlib.sha256()
-    with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(1024 * 1024), b""):
-            digest.update(chunk)
+    offset = 0
+    while True:
+        chunk = os.pread(fd, 1024 * 1024, offset)
+        if not chunk:
+            break
+        digest.update(chunk)
+        offset += len(chunk)
     return digest.hexdigest()
+
+
+#: Cached binaries that were hashed and matched, each with the descriptor the
+#: hash was read from, so the program run is the one that was checked.
+_VERIFIED: Dict[str, int] = {}
+
+
+def _open_cached(path: str) -> int:
+    """Open a cached binary without following a link, and check the file that
+    was opened: a regular file no other user can change.
+
+    Raises:
+      OSError: it cannot be opened, is a link, or breaks that rule.
+    """
+    from vouch.policy._file import _others_can_write
+
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0))
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or _others_can_write(st):
+            raise OSError(f"{path} is not a regular file of this user's own")
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
 
 
 def _checked_cache(
@@ -612,12 +669,25 @@ def _checked_cache(
         pinned = _read_record(cached + _DIGEST_SUFFIX)
     else:
         pinned = pinned_assets.get(asset_name(tag))
+    if pinned is None:
+        return None
     try:
-        ok = pinned is not None and hmac.compare_digest(_file_sha256(cached), pinned)
+        # Hashed from one descriptor, opened without following a link; the
+        # same descriptor is what main() runs where the system allows it.
+        fd = _open_cached(cached)
     except OSError:
         return None
+    try:
+        ok = hmac.compare_digest(_fd_sha256(fd), pinned)
+    except OSError:
+        ok = False
     if ok:
+        old_fd = _VERIFIED.pop(cached, None)
+        if old_fd is not None:
+            os.close(old_fd)
+        _VERIFIED[cached] = fd
         return cached
+    os.close(fd)
     against = "pinned in this package" if pinned_assets is not None else "it was checked against"
     print(
         f"vouch sidecar: the cached {cached} does not match the hash {against}; deleted it",
@@ -703,6 +773,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         # Become the sidecar, so signals and the exit status are its own.
         sys.stdout.flush()
         sys.stderr.flush()
+        fd = _VERIFIED.get(binary)
+        if fd is not None and os.execve in os.supports_fd:
+            # Run the very file whose hash was checked.
+            os.execve(fd, [binary] + args, os.environ)
         os.execv(binary, [binary] + args)
     try:
         return subprocess.call([binary] + args)

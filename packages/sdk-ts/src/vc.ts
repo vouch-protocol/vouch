@@ -92,6 +92,9 @@ export function buildVouchCredential(
   opts: BuildVouchCredentialOptions
 ): VouchCredential {
   validateIntent(opts.intent);
+  if ((opts.intent as unknown as Record<string, unknown>).delegatee === opts.issuerDid) {
+    throw new Error('Delegation refused: a grant cannot name its own issuer as the delegatee (delegation_cycle)');
+  }
   if (opts.parentGrantDigest !== undefined && opts.parentGrantDigest !== null) {
     if (typeof opts.parentGrantDigest !== 'string' || !opts.parentGrantDigest) {
       throw new Error('parentGrantDigest must be a grant digest string');

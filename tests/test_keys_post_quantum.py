@@ -1244,6 +1244,7 @@ def test_only_regular_small_utf8_files_are_read(tmp_path):
     assert km.get_public_key(did) is None
     os.remove(path)
     open(path, "wb").write(original[:-1] + b" " * (1 << 20) + b"}")
+    os.chmod(path, 0o600)  # a private key file is the owner's alone
     with pytest.raises(IdentityDamagedError, match="too large"):
         km.load_identity(did)
     open(path, "wb").write(original.replace(b'"algo"', b'"\xffalgo"'))

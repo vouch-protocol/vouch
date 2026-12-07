@@ -244,6 +244,7 @@ export {
   IdentityLockedError,
   WrongPasswordError,
   IdentityDamagedError,
+  IdentityExposedError,
   IdentityExistsError,
   IdentityNotFoundError,
 } from './keystore';

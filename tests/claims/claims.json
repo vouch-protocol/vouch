@@ -5585,11 +5585,15 @@
       "text": "Every signer Vouch Protocol ships already writes them.",
       "tests": [
         "tests/test_tightened_checks.py::test_every_shipped_signer_writes_the_required_fields",
-        "packages/sdk-ts/tests/signer-required-fields.test.ts::carries every required field and verifies"
+        "packages/sdk-ts/tests/signer-required-fields.test.ts::carries every required field and verifies",
+        "go-sidecar/signer::TestEveryGoSigningPathWritesTheRequiredFields",
+        "core/vouch-core/tests/interop_issuance.rs::issuance_matches_reference"
       ],
       "languages": [
         "python",
-        "typescript"
+        "typescript",
+        "go",
+        "rust"
       ]
     },
     {
@@ -6082,7 +6086,11 @@
         "packages/sdk-ts/tests/grant-issuer-status.test.ts::needs the post-quantum proof on its status lists",
         "packages/sdk-ts/tests/grant-issuer-status.test.ts::accepts its post-quantum status list",
         "go-sidecar/signer::TestAPinnedGrantIssuerStillHasItsPublishedKeysRequiredOnItsLists",
-        "go-sidecar/signer::TestAPinnedGrantIssuerListIsCheckedWithItsPublishedKey"
+        "go-sidecar/signer::TestAPinnedGrantIssuerListIsCheckedWithItsPublishedKey",
+        "tests/test_tightened_checks.py::test_a_pinned_grant_issuer_still_needs_the_post_quantum_proof_it_publishes",
+        "tests/test_tightened_checks.py::test_a_pinned_issuer_still_needs_the_post_quantum_proof_it_publishes",
+        "packages/sdk-ts/tests/tightened-checks.test.ts::still needs the post-quantum proof on a grant",
+        "packages/sdk-ts/tests/tightened-checks.test.ts::still needs the post-quantum proof on its own credential"
       ]
     },
     {
@@ -6367,6 +6375,115 @@
         "tests/test_flat_delegation.py::test_signer_refuses_a_grant_back_to_someone_in_the_chain",
         "packages/sdk-ts/tests/flat-delegation.test.ts::is refused at signing, and onward grants and the leaf are still issued",
         "go-sidecar/signer::TestTheSignerRefusesAGrantBackToSomeoneInTheChain"
+      ]
+    },
+    {
+      "id": "spec-390-the-reference-guards-the-python-vouch-gu",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 390,
+      "text": "The reference guards (the Python `vouch.guard` package and the TypeScript `packages/sdk-ts/src/guard` adapter) read the credential from this header only, and refuse a header larger than the policy's credential size limit (`credential.maxBytes`, 256 KiB by default).",
+      "languages": [
+        "python"
+      ],
+      "tests": [
+        "tests/test_guard_engine.py::test_a_credential_over_the_size_cap_is_refused_before_parsing",
+        "tests/test_guard_http.py::test_an_oversize_header_or_bound_body_is_413"
+      ]
+    },
+    {
+      "id": "spec-587-anyone-can-make-a-did-key-in-a-moment",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 587,
+      "text": "Anyone can make a `did:key` in a moment, so when the relying party supplies no key source, a `did:key` issuer is accepted only when the relying party named that DID (as a trusted issuer or root, or with its key); the reference verifiers refuse any other `did:key` issuer with the reason that it was not pinned or listed.",
+      "languages": [
+        "python",
+        "typescript"
+      ],
+      "tests": [
+        "tests/test_did_key_pin_rule.py::test_every_public_verifier_refuses_an_unnamed_did_key",
+        "tests/test_did_key_pin_rule.py::test_naming_another_did_does_not_pin_this_one",
+        "packages/sdk-ts/tests/verifier-hardening.test.ts::a did:key is accepted only when pinned or listed"
+      ]
+    },
+    {
+      "id": "spec-915-the-answer-is-default-deny-a-malformed-r",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 915,
+      "text": "The answer is default deny: a malformed rule document, an unusable resource or no matching rule all refuse.",
+      "languages": [
+        "python"
+      ],
+      "tests": [
+        "tests/test_policy_rules.py::test_malformed_rules_deny_everything",
+        "tests/test_policy_rules.py::test_empty_rules_deny_everything",
+        "tests/test_policy_rules.py::test_denies_on_resource_mismatch_with_a_distinct_reason"
+      ]
+    },
+    {
+      "id": "spec-1277-attacker-submits-credentials-with-extrem",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 1277,
+      "text": "Attacker submits credentials with extremely long `proof.proofValue` or pathological JCS-canonical inputs to exhaust the verifier. | Verifiers SHOULD bound the maximum credential size they accept (a dual-proof credential with a 4-entry delegation chain is about 77 KB) and SHOULD enforce a per-source verification-rate limit. The reference verifiers refuse a delegation chain whose JCS form is larger than 1 MiB (UTF-8) before checking any signature.",
+      "languages": [
+        "python"
+      ],
+      "tests": [
+        "tests/test_delegation_size_guard.py::test_the_guard_is_one_mib",
+        "tests/test_delegation_size_guard.py::test_the_full_verifiers_agree"
+      ]
+    },
+    {
+      "id": "spec-1339-as-of-release-4-0-verifiers-refuse-the-c",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 1339,
+      "text": "As of release 4.0, verifiers refuse the composite identifier `hybrid-eddsa-mldsa44-jcs-2026` with the reason that a proof uses an unsupported cryptosuite, and implementations emit proof sets only.",
+      "languages": [
+        "python",
+        "typescript"
+      ],
+      "tests": [
+        "tests/test_hybrid.py::test_a_valid_composite_credential_is_refused_by_every_verifier",
+        "tests/test_hybrid_interop.py::test_every_python_verifier_refuses_the_composite_credential",
+        "packages/sdk-ts/tests/hybrid.test.ts::a valid composite credential is refused by every verifier"
+      ]
+    },
+    {
+      "id": "spec-523-a-verifier-should-record-the-latest-vers",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 523,
+      "text": "A verifier SHOULD record the latest `versionId` it has verified for each DID and refuse a log that no longer contains it.",
+      "languages": [
+        "python"
+      ],
+      "tests": [
+        "tests/test_did_webvh_verifier.py::test_a_log_served_rolled_back_is_refused_after_the_newer_one",
+        "tests/test_did_webvh_verifier.py::test_a_rolled_back_log_cannot_drop_a_published_mldsa44_key"
+      ]
+    },
+    {
+      "id": "spec-746-this-is-the-verifier-s-local-configurabl",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 746,
+      "text": "This is the verifier's local, configurable choice and is NOT a protocol-level requirement; the reference verifiers refuse an encoded chain larger than 1 MiB before checking any signature, and apply a depth or cumulative-validity budget only when the relying party sets one.",
+      "languages": [
+        "python"
+      ],
+      "tests": [
+        "tests/test_delegation_size_guard.py::test_the_guard_is_one_mib",
+        "tests/test_delegation_size_guard.py::test_the_full_verifiers_agree",
+        "tests/test_delegation_size_guard.py::test_a_long_chain_is_not_refused_for_its_length"
+      ]
+    },
+    {
+      "id": "spec-1017-a-validator-may-be-configured-to-refuse",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 1017,
+      "text": "A validator MAY be configured to refuse a heartbeat that names none.",
+      "languages": [
+        "python"
+      ],
+      "tests": [
+        "tests/test_wave2_liveness_heartbeat.py::test_require_audience_refuses_a_heartbeat_without_one"
       ]
     }
   ]

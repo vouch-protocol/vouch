@@ -1053,7 +1053,7 @@ def _delegated(root_signer, agent_signer):
     return json.dumps(agent_signer.sign(intent=intent, parent_credential=grant))
 
 
-def test_a_pinned_root_checks_its_grants_with_the_pinned_key_and_is_never_fetched(did_web_docs):
+def test_a_pinned_root_checks_its_grants_with_the_pinned_key(did_web_docs):
     serve, fetched = did_web_docs
     real, real_kp = _web_signer("did:web:acme.com")
     other, other_kp = _web_signer("did:web:acme.com")
@@ -1065,9 +1065,10 @@ def test_a_pinned_root_checks_its_grants_with_the_pinned_key_and_is_never_fetche
             "keys": {"did:web:acme.com": real.get_public_key_multikey()},
         }
     )
+    # The pinned key decides; the document is still read for the
+    # post-quantum keys it publishes, and its other Ed25519 key is ignored.
     assert g.check(_delegated(other, agent), call()).allowed is False
     assert g.check(_delegated(real, agent), call()).allowed is True
-    assert "did:web:acme.com" not in fetched
 
 
 def test_a_roots_guard_fetches_nothing_for_an_issuer_it_does_not_trust(did_web_docs):
@@ -1111,3 +1112,58 @@ def test_required_chain_applies_to_a_root_too():
         w.company.sign({"action": "read_events", "target": TARGET, "resource": "calendar/work"})
     )
     assert g.check(cred, call()).detail == "delegation chain required"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://status.acme.com/list",
+        "HTTP://status.acme.com/list",
+        "https://user@status.acme.com/list",
+        "https://user:secret@status.acme.com/list",
+    ],
+)
+def test_a_status_list_url_must_be_https_with_no_user_name(url):
+    asked = []
+
+    def fetch(u):
+        asked.append(u)
+        return {}
+
+    g = guard(
+        {"allowAnyIssuer": True},
+        status_fetch=fetch,
+        network={"fetchHosts": ["status.acme.com"]},
+    )
+    with pytest.raises(ValueError, match="https"):
+        g._status_fetcher("routine")(url)
+    assert asked == []
+
+
+def test_a_pinned_did_web_outside_fetch_hosts_is_never_fetched(did_web_docs):
+    from vouch.status.list import build_status_list_entry
+
+    serve, fetched = did_web_docs
+    root, root_kp = _web_signer("did:web:unlisted.example")
+    serve("did:web:unlisted.example", root_kp.public_key_jwk)
+    _, agent = identity()
+    intent = {"action": "read_events", "target": TARGET, "resource": "calendar/work"}
+    grant = root.sign(
+        intent={**intent, "delegatee": agent.did},
+        valid_seconds=3600,
+        credential_status=build_status_list_entry(
+            status_list_credential="https://status.acme.com/list/1", status_list_index=0
+        ),
+    )
+    leaf = json.dumps(agent.sign(intent=intent, parent_credential=grant))
+    g = guard(
+        {
+            "roots": ["did:web:unlisted.example"],
+            "keys": {"did:web:unlisted.example": root.get_public_key_multikey()},
+        },
+        status_fetch=lambda url: {},
+        checks={"revocation": True},
+        network={"didResolution": True, "fetchHosts": ["status.acme.com"]},
+    )
+    g.check(leaf, call())
+    assert "did:web:unlisted.example" not in fetched

@@ -32,6 +32,17 @@ from vouch.keys import (
 DID = "did:web:agent.example.com"
 
 
+@pytest.fixture(autouse=True)
+def _private_files():
+    """Files written here are the owner's alone, as the tools write them: a
+    private key file others can read is refused."""
+    old = os.umask(0o077)
+    try:
+        yield
+    finally:
+        os.umask(old)
+
+
 def _seed(keys):
     d = json.loads(keys.private_key_jwk)["d"]
     return base64.urlsafe_b64decode(d + "=" * (-len(d) % 4))

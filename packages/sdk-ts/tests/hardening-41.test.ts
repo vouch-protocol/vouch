@@ -11,7 +11,12 @@ import * as os from 'os';
 import * as path from 'path';
 
 import { KeySourceError, Signer, buildVouchCredential, encodeEd25519Public, verify } from '../src';
-import { KEY_FILE_READABLE, KEY_FILE_WRITABLE, checkKeyFileMode } from '../src/keysource';
+import { KEY_FILE_READABLE, KEY_FILE_WRITABLE, checkKeyFileMode, loadPrivateKey } from '../src/keysource';
+import { EncryptedFileKeyStore, IdentityExposedError } from '../src/keystore';
+import { generateIdentity } from '../src/signer';
+import { resolveSidecarToken } from '../src/vouch-client';
+import { execFileSync } from 'child_process';
+import { vi } from 'vitest';
 
 type Obj = Record<string, unknown>;
 
@@ -89,6 +94,68 @@ describe('key file permissions', () => {
       expect(message, mode.toString(8)).toContain(KEY_FILE_READABLE);
       expect(message).toContain('chmod 600');
       expect(message).not.toContain(file);
+    }
+  });
+});
+
+describe('private key files are checked on the opened file', () => {
+  const posix = process.platform !== 'win32';
+
+  async function savedIdentity() {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vouch-keystore-'));
+    const keys = await generateIdentity();
+    const did = 'did:web:agent.example';
+    const store = new EncryptedFileKeyStore({ keyDir: dir });
+    const file = await store.save({ did, privateKeyJwk: keys.privateKeyJwk, publicKeyJwk: keys.publicKeyJwk });
+    return { store, did, file: fs.existsSync(file) ? file : path.join(dir, fs.readdirSync(dir)[0]) };
+  }
+
+  (posix ? it : it.skip)('loads a keystore identity the tools saved, and refuses one others can reach', async () => {
+    const { store, did, file } = await savedIdentity();
+    expect((await store.load(did)).did).toBe(did);
+    for (const mode of [0o644, 0o640, 0o666]) {
+      fs.chmodSync(file, mode);
+      await expect(store.load(did)).rejects.toBeInstanceOf(IdentityExposedError);
+    }
+  });
+
+  (posix ? it : it.skip)('refuses a key file that belongs to another user', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vouch-keymode-'));
+    const file = path.join(dir, 'agent.key.json');
+    fs.writeFileSync(file, '{}', { mode: 0o600 });
+    const real = process.geteuid!();
+    const spy = vi.spyOn(process, 'geteuid').mockReturnValue(real + 1);
+    try {
+      expect(() => checkKeyFileMode(file)).toThrow(/belongs to another user/);
+      expect(() => loadPrivateKey({ kind: 'file', value: file } as never)).toThrow(/belongs to another user/);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  (posix ? it : it.skip)('refuses a FIFO in place of a key file without waiting', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vouch-keymode-'));
+    const fifo = path.join(dir, 'agent.key.json');
+    execFileSync('mkfifo', ['-m', '600', fifo]);
+    expect(() => loadPrivateKey({ kind: 'file', value: fifo } as never)).toThrow(KeySourceError);
+  });
+
+  (posix ? it : it.skip)('reads the saved sidecar token only when it is private', () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'vouch-home-'));
+    fs.mkdirSync(path.join(home, '.vouch'));
+    const token = path.join(home, '.vouch', 'sidecar-token');
+    fs.writeFileSync(token, 'secret-token\n', { mode: 0o600 });
+    const savedHome = process.env.HOME;
+    process.env.HOME = home;
+    const saved = process.env.VOUCH_SIDECAR_TOKEN;
+    delete process.env.VOUCH_SIDECAR_TOKEN;
+    try {
+      expect(resolveSidecarToken()).toBe('secret-token');
+      fs.chmodSync(token, 0o644);
+      expect(() => resolveSidecarToken()).toThrow(/private file/);
+    } finally {
+      process.env.HOME = savedHome;
+      if (saved !== undefined) process.env.VOUCH_SIDECAR_TOKEN = saved;
     }
   });
 });

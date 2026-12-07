@@ -11,6 +11,7 @@
  */
 
 import * as crypto from 'crypto';
+import * as dns from 'dns';
 
 import {
   Agent,
@@ -708,6 +709,55 @@ describe('fleet chains', () => {
     // verifier refuses it first, by name).
     expect(presentedChainProblem(['x', null, 3])).toEqual([0, 'malformed_delegation']);
     expect(presentedChainProblem([{}, null])).toEqual([1, 'malformed_delegation']);
+  });
+
+  test('a grant that leaves out the target is checked in the grant role', async () => {
+    const { root, a } = parties;
+    const grant = await signAs(root, { action: 'read', resource: CAL, delegatee: a.did });
+    const leaf = await signAs(a, read(), { parentCredential: grant });
+    const result = await verifyDelegatedChain([grant, leaf], {
+      trustedRoots: { [root.did]: root.multikey },
+      replayStore: false,
+    });
+    expect(result.ok, result.reason).toBe(true);
+  });
+
+  test('a link to an issuer the grant above never named fetches nothing', async () => {
+    const { root, a } = parties;
+    const grant = await signAs(root, grantIntent(a.did), { validSeconds: 3600 });
+    const evilDid = 'did:web:evil.example';
+    const evilSigner = new Signer({
+      privateKey: crypto.generateKeyPairSync('ed25519').privateKey.export({ format: 'jwk' }) as never,
+      did: evilDid,
+    });
+    const unsigned = buildVouchCredential({
+      issuerDid: evilDid,
+      intent: read() as never,
+      validSeconds: 600,
+      credentialStatus: {
+        type: 'BitstringStatusListEntry',
+        statusPurpose: 'revocation',
+        statusListIndex: '0',
+        statusListCredential: 'https://evil.example/status/1',
+      } as never,
+    }) as unknown as Obj;
+    (unsigned.credentialSubject as Obj).parentGrantDigest = grantDigest(grant as never);
+    const evil = await evilSigner.attachProof(unsigned);
+    const fetchSpy = vi.spyOn(dns.promises, 'lookup').mockImplementation(async () => {
+      throw new Error('nothing may be fetched');
+    });
+    try {
+      const result = await verifyDelegatedChain([grant, evil], {
+        trustedRoots: { [root.did]: root.multikey },
+        allowDidResolution: true,
+        replayStore: false,
+      });
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(result.ok).toBe(false);
+      expect(result.reason).toContain('is not the delegatee');
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 
   test('a credential without a digest is read as before', async () => {

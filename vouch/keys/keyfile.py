@@ -306,49 +306,132 @@ KEY_FILE_WRITABLE = (
 )
 
 
-def check_key_file_mode(path: str) -> None:
-    """Check who else can reach a private key file (POSIX only).
+#: Why a key file owned by another user is refused.
+KEY_FILE_NOT_OWNED = (
+    "the key file belongs to another user, so it is not used; it must belong to you"
+)
+#: Why a key file reached through another user's link is refused.
+KEY_FILE_LINK_NOT_OWNED = (
+    "the key file is reached through a link that belongs to another user, so it is not used"
+)
 
-    A key file holds its keys unencrypted, so it must be readable by its owner
-    only (mode 0600 or 0400): any permission for the group or other users
-    refuses it. A file they may change is refused because someone else could
-    swap in their own key, and any other such bit because they may read it. A link is followed, as in a Kubernetes Secret volume (give the
-    volume ``defaultMode: 0400``). The messages never name the path, since a
-    mistyped ``VOUCH_KEY`` may hold the key itself. Windows is not checked.
+
+def check_private_stat(st: os.stat_result) -> None:
+    """The owner-only rule on an opened key file's ``fstat``: a regular file,
+    owned by the current user, with no permission at all for the group or
+    other users (mode 0600 or 0400). POSIX only.
 
     Raises:
-      KeyFileError: the file can be changed or read by other users.
+      KeyFileError: the file breaks the rule.
     """
-    if os.name != "posix":
-        return
-    from vouch.policy._file import _others_can_write
-
-    try:
-        st = os.stat(path)
-    except OSError:
-        return  # the read that follows reports it
     import stat
 
+    from vouch.policy._file import _others_can_write
+
     if not stat.S_ISREG(st.st_mode):
-        return  # not a key file at all: the read that follows reports it
+        raise KeyFileError("the key file is not a regular file")
+    if st.st_uid != os.geteuid():
+        raise KeyFileError(KEY_FILE_NOT_OWNED)
     mode = st.st_mode
-    # The policy file's rule: only the owner (or root) may change it; group
-    # write is allowed only on the owner's own private group.
     if mode & 0o022 or _others_can_write(st):
         raise KeyFileError(KEY_FILE_WRITABLE)
     if mode & 0o077:
         raise KeyFileError(KEY_FILE_READABLE)
 
 
+def check_link_owner(path: str) -> None:
+    """A key file named through a link: the link itself must belong to the
+    current user or to root, so nobody else can point it at another file.
+    POSIX only; nothing to check when ``path`` is not a link.
+
+    Raises:
+      KeyFileError: another user owns the link.
+    """
+    if os.name != "posix":
+        return
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return  # the open that follows reports it
+    import stat
+
+    if stat.S_ISLNK(st.st_mode) and st.st_uid not in (0, os.geteuid()):
+        raise KeyFileError(KEY_FILE_LINK_NOT_OWNED)
+
+
+def read_private_file(path: str, limit: int) -> bytes:
+    """Read a private key file under the owner-only rule.
+
+    The file is opened first (without blocking on a FIFO), and the rule is
+    checked on that open descriptor, so it cannot be swapped in between. A
+    link is followed, as in a Kubernetes Secret volume (give the volume
+    ``defaultMode: 0400``), when the link itself belongs to the current user
+    or root. At most ``limit + 1`` bytes are read. The messages never name
+    the path, since a mistyped ``VOUCH_KEY`` may hold the key itself. On
+    Windows the file is read with no check.
+
+    Raises:
+      KeyFileError: the file breaks the rule (:func:`check_private_stat`).
+      OSError: it cannot be opened or read.
+    """
+    if os.name != "posix":
+        with open(path, "rb") as handle:
+            return handle.read(limit + 1)
+    check_link_owner(path)
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0)
+    flags |= getattr(os, "O_NOCTTY", 0)
+    fd = os.open(path, flags)
+    try:
+        check_private_stat(os.fstat(fd))
+        chunks: List[bytes] = []
+        size = 0
+        while size <= limit:
+            chunk = os.read(fd, limit + 1 - size)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            size += len(chunk)
+        return b"".join(chunks)
+    finally:
+        os.close(fd)
+
+
+def check_key_file_mode(path: str) -> None:
+    """Check who else can reach a private key file (POSIX only).
+
+    The file is opened and :func:`check_private_stat` runs on the open
+    descriptor; a link at ``path`` must belong to the current user or root.
+    A reader that goes on to read the file uses :func:`read_private_file`,
+    which checks the descriptor it reads from. Windows is not checked.
+
+    Raises:
+      KeyFileError: the file can be changed or read by other users, or
+        belongs to another user.
+    """
+    if os.name != "posix":
+        return
+    check_link_owner(path)
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0)
+    try:
+        fd = os.open(path, flags | getattr(os, "O_NOCTTY", 0))
+    except OSError:
+        return  # the read that follows reports it
+    try:
+        check_private_stat(os.fstat(fd))
+    finally:
+        os.close(fd)
+
+
 def load(path: str) -> KeyFile:
     """Read a key file from disk (a link, as in a Kubernetes Secret volume, is
-    followed). A file other users can change or read is refused
-    (:func:`check_key_file_mode`)."""
-    from vouch.keys import IdentityDamagedError, _read_json_file
+    followed). A file other users can change or read, or that belongs to
+    another user, is refused (:func:`check_private_stat`)."""
+    from vouch.keys import IdentityDamagedError, IdentityExposedError, _read_json_file
 
-    check_key_file_mode(path)
     try:
-        data = _read_json_file(path, follow_links=True)
+        data = _read_json_file(path, follow_links=True, owner_only=True)
+    except IdentityExposedError as e:
+        raise KeyFileError(str(e)) from None
     except IdentityDamagedError as e:
         raise KeyFileError(f"the key file is damaged: {e}") from None
     return loads(json.dumps(data))

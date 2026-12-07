@@ -216,6 +216,12 @@ def verify_delegated_chain(
         key = trusted_roots.get(issuer)
         if index == 0 and key is None:
             return FleetResult(ok=False, reason=f"root issuer {issuer!r} is not in trusted_roots")
+        if index > 0:
+            # The grant above, already verified, must name this issuer as its
+            # delegatee before anything is resolved or fetched for it.
+            problem = _link_problem(index - 1, passports[-1], issuer, is_revoked)
+            if problem is not None:
+                return FleetResult(ok=False, reason=problem)
 
         # The embedded delegation chain starts at the fleet's root, so the
         # fleet's trusted roots are the chain's trusted starting points. The
@@ -235,6 +241,9 @@ def verify_delegated_chain(
                 replay_store=False,
                 # The fleet walk below decides which issuers it trusts.
                 require_pinned_did_key=False,
+                # Every credential above the leaf is a grant: checked in the
+                # grant role, where intent.target may be left out.
+                as_grant=index + 1 < len(credentials),
             )
         except MissingMLDSA44KeyError:
             return FleetResult(ok=False, reason=f"credential {index} needs an ML-DSA-44 key")
@@ -260,21 +269,9 @@ def verify_delegated_chain(
         parent = passports[i]
         child = passports[i + 1]
 
-        delegatee = (parent.intent or {}).get("delegatee")
-        if not delegatee:
-            return FleetResult(
-                ok=False, reason=f"link {i} (grant by {parent.issuer!r}) names no delegatee"
-            )
-        if is_revoked(delegatee):
-            return FleetResult(ok=False, reason=f"link {i}: delegatee {delegatee!r} is revoked")
-        if child.issuer != delegatee:
-            return FleetResult(
-                ok=False,
-                reason=(
-                    f"link {i}: child issuer {child.issuer!r} is not the delegatee "
-                    f"{delegatee!r} the parent authorized"
-                ),
-            )
+        problem = _link_problem(i, parent, child.issuer, is_revoked)
+        if problem is not None:
+            return FleetResult(ok=False, reason=problem)
 
         child_view = capability_view(child.raw_credential, include_time=False)
         dimension = non_expansion(effective, child_view)
@@ -307,6 +304,24 @@ def verify_delegated_chain(
     if replay_reason is not None:
         return FleetResult(ok=False, reason=replay_reason)
     return FleetResult(ok=True, leaf=leaf, root_did=passports[0].issuer)
+
+
+def _link_problem(
+    i: int, parent: CredentialPassport, child_issuer: str, is_revoked: Callable[[str], bool]
+) -> Optional[str]:
+    """Why the verified grant ``parent`` (link ``i``) does not hand authority
+    to ``child_issuer``, or None when it does."""
+    delegatee = (parent.intent or {}).get("delegatee")
+    if not delegatee:
+        return f"link {i} (grant by {parent.issuer!r}) names no delegatee"
+    if is_revoked(delegatee):
+        return f"link {i}: delegatee {delegatee!r} is revoked"
+    if child_issuer != delegatee:
+        return (
+            f"link {i}: child issuer {child_issuer!r} is not the delegatee "
+            f"{delegatee!r} the parent authorized"
+        )
+    return None
 
 
 def _mark_leaf(credential: Dict[str, Any], replay_store: Optional[Any]) -> Optional[str]:

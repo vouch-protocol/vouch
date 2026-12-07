@@ -699,8 +699,15 @@ class Guard:
         slh_keys = {did: key.slhdsa128 for did, key in pinned.items() if key.slhdsa128}
         documents = self._documents
         fetch = self._did_fetch
+        fetch_hosts = p.network.fetch_hosts
 
         def loader(did: str, timeout: float) -> Any:
+            # Every DID document fetch, a pinned DID's included, stays inside
+            # network.fetchHosts when the policy names any.
+            if fetch_hosts:
+                host = _did_web_host(did)
+                if host is None or not _host_listed(host, fetch_hosts):
+                    raise ValueError("the DID document host is not in network.fetchHosts")
             if fetch is not None:
                 from vouch.did.web import DIDDocument
 
@@ -771,6 +778,9 @@ class Guard:
                 from urllib.parse import urlsplit
 
                 parts = urlsplit(url)
+                # Only an https URL with no user name or password is fetched.
+                if parts.scheme.lower() != "https" or "@" in parts.netloc:
+                    raise ValueError("a status list URL is https with no user name or password")
                 host = (parts.hostname or "").lower()
                 if parts.port is not None:
                     host = f"{host}:{parts.port}"

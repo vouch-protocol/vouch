@@ -61,13 +61,19 @@ def report(case: str, expected: str, actual: str, detail: str) -> None:
 def verdict(credential, holder: Signer):
     """Verify the way a calendar API would: the holder's signature, its chain,
     and that the chain roots at Alice."""
-    ok, _ = Verifier.verify(
+    outcome = Verifier.verify(
         credential,
         public_key=holder.get_public_key_multikey(),
         trusted_roots=[alice.did],
         now=NOW,
     )
-    reason = verify_delegation_chain(credential, trusted_roots=[alice.did], now=NOW)
+    ok = outcome.valid
+    chain_reason = verify_delegation_chain(credential, trusted_roots=[alice.did], now=NOW)
+    # A refused chain is never allowed, and a refusal always has a reason:
+    # the chain's own, or the verifier's when the chain itself was fine.
+    assert chain_reason is None or not ok, f"allowed a chain refused for {chain_reason}"
+    reason = chain_reason or (None if ok else outcome.reason or "the credential did not verify")
+    assert ok == (reason is None), "the verdict and its reason disagree"
     return ("ALLOWED" if ok else "DENIED"), (reason or "chain verified to alice")
 
 

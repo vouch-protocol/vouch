@@ -26,6 +26,7 @@ from vouch.credential import (
     sign_session_voucher,
 )
 from vouch.crypto import data_integrity, data_integrity_hybrid, multikey
+from vouch.delegation.grants import chain_links
 from vouch.did import web as did_web
 from vouch.heartbeat.voucher import verify_session_voucher
 from vouch.status import list as status_list_module
@@ -103,13 +104,101 @@ def test_a_chain_that_comes_back_to_a_signer_is_refused():
     g3["proof"] = data_integrity.build_proof(
         g3, private_key=b._raw_priv, verification_method=b.verification_method_id()
     )
-    leaf = a.sign(intent=INTENT, parent_credential=[g1, g2, g3])
+    # The signer refuses to sign under a parent chain that already loops, so
+    # the looped leaf is built by hand for the verifier.
+    with pytest.raises(ValueError, match="delegation_cycle"):
+        a.sign(intent=INTENT, parent_credential=[g1, g2, g3])
+    leaf = _hand_signed(a, INTENT, chain_links([g1, g2, g3], INTENT), g3)
     outcome = vouch.verify(leaf, trusted_roots=[root.did], replay_store=False)
     assert outcome.valid is False
     assert outcome.reason == "delegation_cycle"
     # The same delegate without the loop verifies.
     straight = b.sign(intent=INTENT, parent_credential=[g1, g2])
     assert vouch.verify(straight, trusted_roots=[root.did], replay_store=False).valid
+
+
+def _hand_signed(signer: vouch.Signer, intent, links, parent):
+    """A credential by ``signer`` carrying ``links`` as its delegation chain,
+    built and signed without the Signer's own checks."""
+    cred = build_vouch_credential(
+        issuer_did=signer.did,
+        intent=intent,
+        delegation_chain=links,
+        valid_from=datetime.strptime(parent["validFrom"], "%Y-%m-%dT%H:%M:%SZ").replace(
+            tzinfo=timezone.utc
+        ),
+        valid_seconds=60,
+    )
+    cred["proof"] = data_integrity.build_proof(
+        cred, private_key=signer._raw_priv, verification_method=signer.verification_method_id()
+    )
+    return cred
+
+
+def _hand_grant(signer: vouch.Signer, intent, parent=None):
+    """A grant by ``signer``, named to its parent by digest, built and signed
+    without the Signer's own checks."""
+    stand_in = dict(intent, delegatee="did:web:stand-in.example")
+    cred = build_vouch_credential(
+        issuer_did=signer.did,
+        intent=stand_in,
+        parent_grant_digest=vouch.grant_digest(parent) if parent is not None else None,
+        valid_from=None
+        if parent is None
+        else datetime.strptime(parent["validFrom"], "%Y-%m-%dT%H:%M:%SZ").replace(
+            tzinfo=timezone.utc
+        ),
+        valid_seconds=60,
+    )
+    # The delegatee is set after building, so the builder's own refusals
+    # do not stop the test from making the credential it needs.
+    cred["credentialSubject"]["intent"] = dict(intent)
+    cred["proof"] = data_integrity.build_proof(
+        cred, private_key=signer._raw_priv, verification_method=signer.verification_method_id()
+    )
+    return cred
+
+
+def test_a_grant_to_its_own_issuer_is_refused_when_verified():
+    a = _signer()
+    grant = _hand_grant(a, dict(INTENT, delegatee=a.did))
+    for as_grant in (True, False):
+        outcome = vouch.verify(grant, trusted_roots=[a.did], as_grant=as_grant, replay_store=False)
+        assert outcome.valid is False
+        assert outcome.reason == "delegation_cycle"
+
+
+def test_a_grant_to_its_own_issuer_is_refused_when_signed():
+    a = _signer()
+    with pytest.raises(ValueError, match="delegation_cycle"):
+        a.sign(intent=dict(INTENT, delegatee=a.did))
+    with pytest.raises(ValueError, match="delegation_cycle"):
+        build_vouch_credential(issuer_did=a.did, intent=dict(INTENT, delegatee=a.did))
+
+
+def test_a_grant_back_to_the_root_at_the_end_of_an_embedded_chain_is_refused():
+    root, a = _signer(), _signer()
+    g1 = root.sign(intent=dict(INTENT, delegatee=a.did))
+    back = dict(INTENT, delegatee=root.did)
+    g2 = _hand_signed(a, back, chain_links([g1], back), g1)
+    outcome = vouch.verify(g2, trusted_roots=[root.did], as_grant=True, replay_store=False)
+    assert outcome.valid is False
+    assert outcome.reason == "delegation_cycle"
+
+
+def test_a_loop_already_in_the_parent_chain_is_refused_at_signing():
+    root, a, b, c = _signer(), _signer(), _signer(), _signer()
+    g1 = root.sign(intent=dict(INTENT, delegatee=a.did))
+    g2 = a.sign(intent=dict(INTENT, delegatee=b.did), parent_credential=g1)
+    g3 = _hand_grant(b, dict(INTENT, delegatee=a.did), g2)
+    for intent in (INTENT, dict(INTENT, delegatee=c.did)):
+        with pytest.raises(ValueError, match="delegation_cycle"):
+            a.sign(intent=intent, parent_credential=[g1, g2, g3])
+    with pytest.raises(ValueError, match="delegation_cycle"):
+        vouch.grant_chain([g1, g2], g3)
+    # A loop handed over as the delegation chain itself is refused too.
+    with pytest.raises(ValueError, match="delegation_cycle"):
+        a.sign(intent=INTENT, delegation_chain=chain_links([g1, g2, g3], INTENT))
 
 
 # ---------------------------------------------------------------------------
@@ -276,6 +365,7 @@ def test_a_standalone_status_check_can_require_post_quantum_list_proofs():
         )
 
     assert status(ed_only).ok is False
+    assert status(good).ok is True
 
 
 def test_a_standalone_status_check_can_require_the_slh_dsa_suite():
@@ -407,6 +497,17 @@ def test_a_verifier_built_with_an_empty_trusted_root_map_trusts_no_starting_poin
     assert outcome.reason == "delegation_chain_required"
 
 
+@pytest.mark.parametrize("bad", ["z6MkNotAJwk", "{not json", '{"kty": "nope"}'])
+def test_a_trusted_root_map_with_an_unreadable_key_is_refused_when_built(bad):
+    signer = _signer()
+    with pytest.raises(ValueError):
+        vouch.Verifier(trusted_roots={signer.did: bad})
+    # A good map with the same root still builds and trusts that root.
+    good = vouch.Verifier(trusted_roots={signer.did: signer.get_public_key_jwk()})
+    cred = signer.sign(intent=INTENT)
+    assert good.check_vouch_credential(cred, replay_store=False).valid
+
+
 # ---------------------------------------------------------------------------
 # Session vouchers
 # ---------------------------------------------------------------------------
@@ -531,3 +632,159 @@ def test_secret_bearing_calls_return_only_what_they_are_asked_for():
     assert set(round1) == {"nonces", "commitments"}
     assert share["key_package"] not in json.dumps(round1)
     assert base64.b64decode(round1["commitments"])
+
+
+def test_a_structure_check_refuses_text_that_names_a_member_twice():
+    signer = _signer()
+    text = json.dumps(signer.sign(intent=INTENT), separators=(",", ":"))
+    assert vouch.Verifier.check_structure_only(text).valid
+    doubled = text.replace('"action":"read"', '"action":"delete","action":"read"', 1)
+    assert doubled != text
+    outcome = vouch.Verifier.check_structure_only(doubled)
+    assert outcome.valid is False
+
+
+# ---------------------------------------------------------------------------
+# Status list proofs: every proof needs its key, both ML-DSA-44 suite names
+# ---------------------------------------------------------------------------
+
+
+def _ml_listed():
+    """A credential with a status entry from a signer holding an ML-DSA-44
+    key, its Ed25519-only list, and a resolver that gives the ML-DSA-44 key
+    for the signer's second method."""
+    k = vouch.generate_identity(post_quantum=True)
+    signer = vouch.Signer(
+        private_key=k.private_key_jwk, did=k.did, mldsa44_keypair=k.mldsa44_keypair()
+    )
+    lst = StatusList(status_list_id=STATUS_URL)
+    idx = lst.allocate_index()
+    cred = signer.sign(
+        intent=INTENT,
+        credential_status=build_status_list_entry(
+            status_list_credential=STATUS_URL, status_list_index=idx
+        ),
+    )
+    ed_only = signer.sign_status_list(lst, post_quantum=False)
+    pq = signer.sign_status_list(lst, post_quantum=True)
+    ml_key = multikey.encode_mldsa44_public(k.mldsa44_keypair()[0])
+
+    def resolve(issuer, vm):
+        if issuer == signer.did and vm.endswith("#key-2"):
+            return ml_key
+        return status_list_module.default_key_resolver(issuer, vm)
+
+    return signer, cred, ed_only, pq, resolve
+
+
+def _with_extra_proof(lst, **fields):
+    """``lst`` with a post-quantum proof added whose fields are ``fields``."""
+    out = json.loads(json.dumps(lst))
+    proofs = out["proof"] if isinstance(out["proof"], list) else [out["proof"]]
+    extra = dict(proofs[0], cryptosuite=MLDSA44, proofValue="z" + "1" * 60)
+    extra.update(fields)
+    out["proof"] = proofs + [extra]
+    return out
+
+
+def test_a_status_list_proof_whose_key_is_not_listed_is_refused():
+    signer, cred, ed_only, _, resolve = _ml_listed()
+    forged = _with_extra_proof(ed_only, verificationMethod=f"{signer.did}#not-in-assertion")
+
+    def status(listed):
+        return status_list_module.check_credential_status(
+            cred, fetch=lambda url: listed, key_resolver=resolve
+        )
+
+    assert status(ed_only).ok is True
+    refused = status(forged)
+    assert refused.ok is False
+    assert refused.reason == status_list_module.STATUS_UNAVAILABLE
+
+
+@pytest.mark.parametrize("suite", [MLDSA44, "mldsa44-jcs-2026"])
+def test_a_forged_ml_dsa_list_proof_is_refused_under_either_suite_name(suite):
+    signer, cred, ed_only, pq, resolve = _ml_listed()
+    forged = _with_extra_proof(ed_only, cryptosuite=suite, verificationMethod=f"{signer.did}#key-2")
+
+    def status(listed):
+        return status_list_module.check_credential_status(
+            cred, fetch=lambda url: listed, key_resolver=resolve
+        )
+
+    assert status(pq).ok is True
+    assert status(forged).ok is False
+
+
+def test_the_verifier_cache_check_applies_the_required_suites():
+    from vouch.verifier import _KeySource, _status_list_passes
+
+    signer, slh, _, good, _, ed_only = _slh_listed()
+    plain = _KeySource()
+    source = _KeySource(slhdsa128_key_resolver=lambda did: slh[0])
+    now = datetime.now(timezone.utc)
+    assert _status_list_passes(ed_only, plain, [signer.did], now, 30) is True
+    assert _status_list_passes(ed_only, plain, [signer.did], now, 30, True) is False
+    assert _status_list_passes(ed_only, plain, [signer.did], now, 30, False, [SLHDSA128]) is False
+    assert _status_list_passes(good, source, [signer.did], now, 30, False, [SLHDSA128]) is True
+
+
+def test_a_standalone_status_check_requires_the_post_quantum_keys_a_document_publishes(
+    monkeypatch,
+):
+    root, _, lst = _published_pq_root(monkeypatch)
+    idx = lst.allocate_index()
+    cred = root.sign(
+        intent=INTENT,
+        credential_status=build_status_list_entry(
+            status_list_credential=STATUS_URL, status_list_index=idx
+        ),
+    )
+
+    def status(listed):
+        return status_list_module.check_credential_status(cred, fetch=lambda url: listed)
+
+    assert status(root.sign_status_list(lst, post_quantum=True)).ok is True
+    refused = status(root.sign_status_list(lst, post_quantum=False))
+    assert refused.ok is False
+    assert refused.reason == status_list_module.STATUS_UNAVAILABLE
+
+
+# ---------------------------------------------------------------------------
+# A pinned Ed25519 key and the post-quantum keys a DID document publishes
+# ---------------------------------------------------------------------------
+
+
+def test_a_pinned_grant_issuer_still_needs_the_post_quantum_proof_it_publishes(monkeypatch):
+    root, _, _ = _published_pq_root(monkeypatch)
+    agent = _signer()
+    roots = {root.did: root.get_public_key_multikey()}
+    classical = root.sign(intent=dict(INTENT, delegatee=agent.did))
+    leaf = agent.sign(intent=INTENT, parent_credential=classical)
+    outcome = vouch.verify(leaf, trusted_roots=roots, replay_store=False)
+    assert outcome.valid is False
+    hybrid = root.sign_hybrid(dict(INTENT, delegatee=agent.did))
+    leaf = agent.sign(intent=INTENT, parent_credential=hybrid)
+    assert vouch.verify(leaf, trusted_roots=roots, replay_store=False).valid
+
+
+def test_a_pinned_issuer_still_needs_the_post_quantum_proof_it_publishes(monkeypatch):
+    root, _, _ = _published_pq_root(monkeypatch)
+    key = root.get_public_key_multikey()
+    classical = root.sign(intent=INTENT)
+    outcome = vouch.verify(classical, key, replay_store=False)
+    assert outcome.valid is False
+    hybrid = root.sign_hybrid(INTENT)
+    assert vouch.verify(hybrid, key, replay_store=False).valid
+
+
+@pytest.mark.parametrize(
+    "url", ["https://user@status.example/l", "https://user:secret@status.example/l"]
+)
+def test_a_fetch_url_with_a_user_name_is_refused(url, monkeypatch):
+    from vouch.net import ssrf
+
+    monkeypatch.setattr(ssrf, "_resolved_ips", lambda host, port: ["93.184.215.14"])
+    ssrf.validate_url("https://status.example/l")
+    with pytest.raises(ssrf.SSRFError, match="user name"):
+        ssrf.validate_url(url)

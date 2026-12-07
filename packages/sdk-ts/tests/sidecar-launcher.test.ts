@@ -513,10 +513,10 @@ describe.skipIf(process.platform === 'win32')('vouch-sidecar-ts launcher', () =>
     expect(fs.existsSync(file)).toBe(false);
   });
 
-  it.each(['top', 'bin', 'binary'])('never uses a cache other users can change (%s)', (which) => {
+  it.each(['home', 'top', 'bin', 'binary'])('never uses a cache other users can change (%s)', (which) => {
     const home = tmp('vsl-perm-');
     const file = record(fakeBinary(cache(home), 'exit 0', 'vouch-sidecar-0.8.0'));
-    const target = { top: path.dirname(cache(home)), bin: cache(home), binary: file }[which]!;
+    const target = { home, top: path.dirname(cache(home)), bin: cache(home), binary: file }[which]!;
     fs.chmodSync(target, fs.statSync(target).mode | 0o002);
     const lines: string[] = [];
     expect(() =>

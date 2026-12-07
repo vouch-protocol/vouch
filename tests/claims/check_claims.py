@@ -52,7 +52,7 @@ SPEC = "docs/specs/w3c-cg-report.md"
 CHANGELOG_WORDS = re.compile(r"\b(refus\w*|reject\w*|never|fails? closed|deleted|denies)\b", re.I)
 SPEC_NORMATIVE = re.compile(r"\bMUST\b|\bREQUIRED\b")
 SPEC_REFUSED = re.compile(
-    r"\b(is|are|stays?|remains?) refused\b|\brefuses\b|\b(is|are) rejected with\b"
+    r"\b(is|are|stays?|remains?) refused\b|\brefuses?\b|\b(is|are) rejected with\b"
     r"|\brefused (pushes|requests|calls)\b|\b(is|are) rate limited\b"
 )
 # The BCP 14 paragraph names the key words; it makes no claim.
