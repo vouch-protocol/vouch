@@ -230,8 +230,8 @@ func TestGrantPostQuantumMembers(t *testing.T) {
 		return nil, errors.New("unknown")
 	}
 	cfg := chainConfig{now: now, skew: 30, rootDIDs: []string{root.DID()}}
-	if got, _ := verifyDelegationChainCfg(cred, cfg); got != "" {
-		t.Fatalf("broken ML member, no ML key known (classical check): %q", got)
+	if got, _ := verifyDelegationChainCfg(cred, cfg); got != reasonSignatureInvalid {
+		t.Fatalf("broken ML member, no ML key known: %q", got)
 	}
 	cfg.mldsaResolver = known
 	if got, _ := verifyDelegationChainCfg(cred, cfg); got != reasonSignatureInvalid {

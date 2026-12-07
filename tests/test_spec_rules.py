@@ -244,7 +244,16 @@ def test_each_grant_of_an_embedded_chain_must_be_bound_to_the_grant_before_it():
         dict(chain[1]),
         dict(chain[0]),
     ]
-    forged = b.sign(INTENT, delegation_chain=swapped)
+    # The signer refuses a chain that names a principal twice, so the
+    # swapped chain is signed by hand.
+    with pytest.raises(ValueError, match="delegation_cycle"):
+        b.sign(INTENT, delegation_chain=swapped)
+    forged = b.sign(INTENT)
+    forged["credentialSubject"]["delegationChain"] = swapped
+    del forged["proof"]
+    forged["proof"] = data_integrity.build_proof(
+        forged, private_key=b._raw_priv, verification_method=b.verification_method_id()
+    )
     outcome = vouch.verify(forged, trusted_roots=[root.did, a.did], replay_store=False)
     assert outcome.valid is False
 

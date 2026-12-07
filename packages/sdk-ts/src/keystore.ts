@@ -146,6 +146,16 @@ export class IdentityDamagedError extends IdentityError {}
 /**
  * The identity file holds a private key that other users can read or change,
  * or it belongs to another user. It is not used.
+ *
+ * @example
+ * ```ts
+ * import { IdentityExposedError } from '@vouch-protocol-official/sdk';
+ *
+ * // openKeystore().load(did) throws this for a key file others can reach;
+ * // the fix is to make the file private (chmod 600).
+ * const refused = new IdentityExposedError('the key file can be read by other users');
+ * console.log(refused instanceof IdentityExposedError); // true
+ * ```
  */
 export class IdentityExposedError extends IdentityError {}
 

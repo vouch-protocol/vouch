@@ -788,10 +788,10 @@ def _round2_cases(case, root, a, b) -> None:
             note=f"the root grant's proof set is not one eddsa-jcs-2022 plus one mldsa44: {note}",
         )
     case(
-        "grant_proof_set_ml_member_unchecked_without_its_key",
+        "grant_proof_set_ml_member_without_its_key_is_refused",
         leaf_under(grant(lambda c: [ed(c), dict(fake_ml)])),
-        None,
-        note="no ML-DSA-44 key is known and post-quantum is not required: the Ed25519 member decides",
+        "delegation_signature_invalid",
+        note="every proof on a grant verifies with a key the verifier knows: an ML-DSA-44 member whose key is not known refuses the grant",
     )
     case(
         "grant_issuer_array",
@@ -1056,8 +1056,8 @@ def pq_vector() -> Dict[str, Any]:
             "set_bad_ml",
             {},
             False,
-            None,
-            "no ML-DSA key known and post-quantum not required: the Ed25519 member decides",
+            "delegation_signature_invalid",
+            "every proof on a grant verifies with a key the verifier knows, so an unknown ML-DSA key refuses it",
         ),
         ("set_grant_post_quantum_required", "set", known, True, None, ""),
         (

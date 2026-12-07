@@ -33,7 +33,9 @@ REPO = "vouch-protocol/vouch"
 
 @pytest.fixture
 def issuer():
-    return generate_identity(domain="vouch-protocol.com")
+    # A did:key issuer: a did:web one would have its live DID document read,
+    # and the test would depend on what that site publishes.
+    return generate_identity()
 
 
 def _mint(issuer, **kwargs):

@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
+
 	"github.com/vouch-protocol/vouch/go-sidecar/attenuation"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/jcs"
 )
@@ -425,7 +427,21 @@ func TestSignHybridUnderAGrantChain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := VerifyDelegationChain(jsonRoundTrip(t, leaf), nowISO(), 30, nil, []string{p.root.DID()}); got != "" {
+	// Every proof on a grant verifies with a key the verifier knows: with no
+	// ML-DSA-44 keys the hybrid grants are refused, and with them they pass.
+	cfg := chainConfig{now: time.Now(), skew: 30, rootDIDs: []string{p.root.DID()}}
+	if got, _ := verifyDelegationChainCfg(jsonRoundTrip(t, leaf), cfg); got != reasonSignatureInvalid {
+		t.Fatalf("hybrid grants with no ML-DSA-44 keys known: %q", got)
+	}
+	cfg.mldsaResolver = func(did string) (*mldsa44.PublicKey, error) {
+		for _, s := range []*Signer{p.root, p.a, p.b} {
+			if s.DID() == did {
+				return s.PublicKeyMLDSA44(), nil
+			}
+		}
+		return nil, errors.New("unknown")
+	}
+	if got, _ := verifyDelegationChainCfg(jsonRoundTrip(t, leaf), cfg); got != "" {
 		t.Fatalf("refused: %s", got)
 	}
 }

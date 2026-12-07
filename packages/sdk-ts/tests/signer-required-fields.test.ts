@@ -101,8 +101,9 @@ describe('an intent the signer refuses', () => {
 
   it('lets a grant leave its target out, and a list of actions through', () => {
     const agent = party();
+    const helper = party();
     expect(() =>
-      buildVouchCredential({ issuerDid: agent.did, intent: { action: ['read', 'list'], resource: R, delegatee: agent.did } as never })
+      buildVouchCredential({ issuerDid: agent.did, intent: { action: ['read', 'list'], resource: R, delegatee: helper.did } as never })
     ).not.toThrow();
     expect(() =>
       buildVouchCredential({ issuerDid: agent.did, intent: { action: 'read', resource: R } as never })

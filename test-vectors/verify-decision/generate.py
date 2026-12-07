@@ -1014,7 +1014,7 @@ def build_cases():
         trustedKeys={"agent.example": web.jwk_public},
     )
     add(
-        "trusted key with a DID that is not a root is dropped",
+        "trusted key named by something that is not a DID or a domain is refused",
         web_cred,
         trustedKeys={"https://agent.example": web.jwk_public},
         documents={web.did: web.document()},

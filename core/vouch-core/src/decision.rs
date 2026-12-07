@@ -2051,16 +2051,15 @@ pub fn trusted_roots_from_json(v: &Value) -> Result<Option<TrustedRoots>> {
 }
 
 /// The caller's trusted keys as the reference's `Verifier(trusted_roots=...)`
-/// reads them: each DID (or bare domain) normalized, each key a JWK in JSON
-/// text. An entry whose DID does not normalize, or whose key is not JWK text
-/// (a JSON object with a `kty`), is dropped, so the DID falls back to the
-/// other sources. A JWK that is not a usable Ed25519 key stays, as no key.
+/// reads them: each DID (or bare domain) normalized, each key a Multikey or a
+/// JWK. An entry whose name is neither a DID nor a domain refuses the request,
+/// so a typo in a configured map never turns into a silent fallback. A key
+/// that is not a usable Ed25519 key stays, as no key, and refuses that DID.
 fn trusted_key_map(obj: &Map<String, Value>) -> Result<BTreeMap<String, KeyEntry>> {
     let mut out = BTreeMap::new();
     for (did, v) in object_member(obj, "trustedKeys")?.into_iter().flatten() {
-        let Ok(did) = crate::did_web::normalize_root(did) else {
-            continue;
-        };
+        let did = crate::did_web::normalize_root(did)
+            .map_err(|_| bad("trustedKeys names an entry that is neither a DID nor a domain"))?;
         // Every value is the DID's only key: a Multikey, a JWK (object or
         // text), or anything else as an unusable key, which refuses the DID
         // instead of falling back to the key a did:key carries.

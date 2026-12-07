@@ -108,7 +108,7 @@ def test_a_chain_that_comes_back_to_a_signer_is_refused():
     # the looped leaf is built by hand for the verifier.
     with pytest.raises(ValueError, match="delegation_cycle"):
         a.sign(intent=INTENT, parent_credential=[g1, g2, g3])
-    leaf = _hand_signed(a, INTENT, chain_links([g1, g2, g3], INTENT), g3)
+    leaf = _hand_signed(a, INTENT, _raw_links([g1, g2, g3], INTENT), g3)
     outcome = vouch.verify(leaf, trusted_roots=[root.did], replay_store=False)
     assert outcome.valid is False
     assert outcome.reason == "delegation_cycle"
@@ -120,19 +120,39 @@ def test_a_chain_that_comes_back_to_a_signer_is_refused():
 def _hand_signed(signer: vouch.Signer, intent, links, parent):
     """A credential by ``signer`` carrying ``links`` as its delegation chain,
     built and signed without the Signer's own checks."""
+    # The builder refuses a looping chain or a grant to its own issuer, so the
+    # credential is built plain and the chain and intent are put in after.
     cred = build_vouch_credential(
         issuer_did=signer.did,
-        intent=intent,
-        delegation_chain=links,
+        intent={key: value for key, value in intent.items() if key != "delegatee"},
         valid_from=datetime.strptime(parent["validFrom"], "%Y-%m-%dT%H:%M:%SZ").replace(
             tzinfo=timezone.utc
         ),
         valid_seconds=60,
     )
+    cred["credentialSubject"]["intent"] = dict(intent)
+    cred["credentialSubject"]["delegationChain"] = links
     cred["proof"] = data_integrity.build_proof(
         cred, private_key=signer._raw_priv, verification_method=signer.verification_method_id()
     )
     return cred
+
+
+def _raw_links(grants, intent):
+    """Delegation links for ``grants``, made by hand so a looping chain can be
+    built for a verifier to refuse."""
+    return [
+        {
+            "issuer": g["issuer"],
+            "subject": g["credentialSubject"]["intent"]["delegatee"],
+            "intent": dict(intent),
+            "validFrom": g["validFrom"],
+            "validUntil": g["validUntil"],
+            "parentCredential": g,
+            "parentProofValue": g["proof"]["proofValue"],
+        }
+        for g in grants
+    ]
 
 
 def _hand_grant(signer: vouch.Signer, intent, parent=None):

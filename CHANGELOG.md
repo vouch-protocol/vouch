@@ -53,6 +53,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A delegation grant follows the same rule: every proof on it must verify with a key of its issuer, so a post-quantum proof whose key is not known refuses the grant as `delegation_signature_invalid`, in embedded chains, fleet chains and decisions alike.
 - A pinned Ed25519 key no longer hides the post-quantum keys a DID document publishes on delegation grants and on the credential itself, as well as on status lists, and the fetch plan names a pinned did:web or did:webvh DID so its document is read.
 - Every core entry point that reads JSON text refuses a member named twice, including authority-state checks, credential issuance, recovery, robotics signing for an outside key, threshold signing and SLH-DSA signing.
+- The Python and TypeScript verifiers fetch the DID document of a pinned `did:web` or `did:webvh` issuer when DID resolution is on, so the post-quantum keys it publishes are known; the Go verifier reads the log of a pinned `did:webvh` issuer.
+- `vouch verify` and the structure-only checks (`check_structure_only`, `checkStructureOnly`) refuse credential text that names a member twice.
+- The Python and TypeScript fleet chain checks confirm that each credential was delegated to its issuer before they verify or fetch anything for it, and check every credential above the last one as a grant.
+- A trusted-root map with an entry that does not read is an error: Python `Verifier(trusted_roots=...)` raises `ValueError`, and a decision request whose `trustedKeys` names something that is neither a DID nor a domain is refused. A trusted root's key may be given as an Ed25519 Multikey.
+- The Python and TypeScript guards apply `network.fetchHosts` to every DID document and log they fetch. Every guard, and the Python fetcher, refuses a status list URL that is not https or that carries a user name or password.
+- Private key files, keystore identities and the saved sidecar token are opened first and then checked, in Python, TypeScript and Go: a regular file, owned by the current user, that nobody else can read or change. A symbolic link to one must be owned by the current user or root, and a pipe in place of the file is refused without waiting.
+- The sidecar launchers refuse a home folder that other users can change, and hash the cached binary from the file they opened; the Python launcher runs that same file.
+- The Go sidecar checks a grant request before it asks for approval, and remembers a first-use approval for grants only after a grant was signed.
+- Go `VerifyWithOutcome` reports the budget limit reached (`size` or `depth`), and `WithMaxDepth` sets a depth budget.
 
 ## [4.3.0] - 2026-12-06
 

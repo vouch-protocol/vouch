@@ -289,12 +289,13 @@ describe('D32 grant proofs', () => {
   badMl.proof[1].proofValue = 'u' + Buffer.alloc(2420, 7).toString('base64url');
   const opts = { ...base, trustedRoots: [root.didKey] };
 
-  it('the ML-DSA member is checked when its key is known, and only then', async () => {
+  it('the ML-DSA member is checked with its key, and refuses the grant without one', async () => {
     const known = { ...opts, mldsa44KeyResolver: (d: string) => (d === root.didKey ? ml.publicKey : null) };
     expect((await verify(chain(root, leaf, dual), undefined, known)).isValid).toBe(true);
     expect((await verify(chain(root, leaf, badMl), undefined, known)).error).toBe('delegation_signature_invalid');
-    // Unknown key and post-quantum not required: the Ed25519 member decides.
-    expect((await verify(chain(root, leaf, badMl), undefined, opts)).isValid).toBe(true);
+    // Every proof on a grant verifies with a key the verifier knows, so an
+    // ML-DSA member whose key is not known refuses the grant.
+    expect((await verify(chain(root, leaf, badMl), undefined, opts)).error).toBe('delegation_signature_invalid');
     // Required (for the grants here): refused without the key, accepted with it.
     expect(await verifyDelegationChain(chain(root, leaf, dual), { ...opts, requirePostQuantum: true })).toBe(
       'delegation_signature_invalid'

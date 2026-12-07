@@ -11109,8 +11109,8 @@
       "expected": "delegation_signature_invalid"
     },
     {
-      "name": "grant_proof_set_ml_member_unchecked_without_its_key",
-      "note": "no ML-DSA-44 key is known and post-quantum is not required: the Ed25519 member decides",
+      "name": "grant_proof_set_ml_member_without_its_key_is_refused",
+      "note": "every proof on a grant verifies with a key the verifier knows: an ML-DSA-44 member whose key is not known refuses the grant",
       "now": "2026-11-10T12:00:00Z",
       "trustedRoots": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
@@ -11206,7 +11206,7 @@
           "proofValue": "z67UExvdEXvCbXoS3xujA6BKVN1dCzsKBjq9P86bdRx9SQ3mfZoH3DxpH1UYPDhYmDjxtvZ567PAHvmCSprnVkd8F"
         }
       },
-      "expected": null
+      "expected": "delegation_signature_invalid"
     },
     {
       "name": "grant_issuer_array",

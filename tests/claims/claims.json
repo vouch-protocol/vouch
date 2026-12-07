@@ -6219,22 +6219,6 @@
       ]
     },
     {
-      "id": "spec-349-delegatee-optional-the-did-a-grant-hands",
-      "source": "docs/specs/w3c-cg-report.md",
-      "line": 349,
-      "text": "`delegatee` | OPTIONAL | The DID a grant hands authority to (Section 9). When present it MUST be a DID string, `did:<method>:<id>` with a non-empty method and id. An intent that names a delegatee makes the credential a grant.",
-      "languages": [
-        "python",
-        "rust",
-        "typescript"
-      ],
-      "tests": [
-        "core/vouch-core/tests/verification_rules.rs::action_and_target_are_non_empty_strings_or_lists_and_a_delegatee_is_a_did",
-        "tests/test_verifier_round2.py::test_a_delegatee_that_is_not_a_did_string_makes_the_grant_malformed",
-        "packages/sdk-ts/tests/round2-rules.test.ts::a delegatee that is not a DID string makes the grant malformed"
-      ]
-    },
-    {
       "id": "spec-351-a-verifier-must-refuse-an-action-or-targ",
       "source": "docs/specs/w3c-cg-report.md",
       "line": 351,
@@ -6484,6 +6468,483 @@
       ],
       "tests": [
         "tests/test_wave2_liveness_heartbeat.py::test_require_audience_refuses_a_heartbeat_without_one"
+      ]
+    },
+    {
+      "id": "cl-48-a-credential-that-names-its-own-issuer-a",
+      "source": "CHANGELOG.md",
+      "line": 48,
+      "text": "A credential that names its own issuer as `intent.delegatee` is refused as `delegation_cycle` by every verifier, in either role, and no builder or signer makes one.",
+      "languages": [
+        "go",
+        "python",
+        "rust",
+        "typescript"
+      ],
+      "tests": [
+        "core/vouch-core/tests/verification_rules.rs::a_grant_to_its_own_issuer_is_refused_everywhere",
+        "go-sidecar/signer::TestTheVerifierRefusesAGrantToItsOwnIssuer",
+        "packages/sdk-ts/tests/tightened-checks.test.ts::refuses a grant to its own issuer, built or verified",
+        "tests/test_tightened_checks.py::test_a_grant_to_its_own_issuer_is_refused_when_signed",
+        "tests/test_tightened_checks.py::test_a_grant_to_its_own_issuer_is_refused_when_verified"
+      ]
+    },
+    {
+      "id": "cl-48-the-credential-s-own-delegatee-counts-as",
+      "source": "CHANGELOG.md",
+      "line": 48,
+      "text": "The credential's own delegatee counts as a principal of its chain, so a grant that hands authority back to its root or to an earlier delegate is refused too, and nothing is signed under a parent chain, or with a `delegationChain`, that already names one principal twice.",
+      "languages": [
+        "go",
+        "python",
+        "rust",
+        "typescript"
+      ],
+      "tests": [
+        "core/vouch-core/tests/verification_rules.rs::a_grant_that_hands_authority_back_up_its_own_chain_is_refused",
+        "core/vouch-core/tests/verification_rules.rs::nothing_is_signed_under_a_chain_that_already_loops",
+        "go-sidecar/signer::TestTheSignerRefusesToSignUnderALoopedParentChain",
+        "go-sidecar/signer::TestTheVerifierRefusesAGrantBackToItsChainsRoot",
+        "packages/sdk-ts/tests/tightened-checks.test.ts::refuses a grant back to the root at the end of an embedded chain",
+        "packages/sdk-ts/tests/tightened-checks.test.ts::refuses to sign under a parent chain that already loops",
+        "tests/test_tightened_checks.py::test_a_grant_back_to_the_root_at_the_end_of_an_embedded_chain_is_refused",
+        "tests/test_tightened_checks.py::test_a_loop_already_in_the_parent_chain_is_refused_at_signing"
+      ]
+    },
+    {
+      "id": "cl-49-intent-delegatee-and-credentialsubject-i",
+      "source": "CHANGELOG.md",
+      "line": 49,
+      "text": "`intent.delegatee` and `credentialSubject.id` must follow the W3C DID syntax: a lowercase method, and an id of letters, digits, `.`, `-`, `_`, percent-encoded octets and `:`.",
+      "languages": [
+        "go",
+        "rust"
+      ],
+      "tests": [
+        "core/vouch-core/tests/verification_rules.rs::a_did_follows_the_did_syntax",
+        "go-sidecar/signer::TestTheSignerRefusesADelegateeThatIsNotAPlainDID"
+      ]
+    },
+    {
+      "id": "cl-49-a-did-url-a-path-query-or-fragment-or-te",
+      "source": "CHANGELOG.md",
+      "line": 49,
+      "text": "A DID URL (a path, `?query` or `#fragment`) or text with whitespace is refused.",
+      "languages": [
+        "go",
+        "rust"
+      ],
+      "tests": [
+        "core/vouch-core/tests/verification_rules.rs::a_did_follows_the_did_syntax",
+        "go-sidecar/signer::TestTheSignerRefusesADelegateeThatIsNotAPlainDID"
+      ]
+    },
+    {
+      "id": "cl-50-principals-in-a-chain-are-compared-as-di",
+      "source": "CHANGELOG.md",
+      "line": 50,
+      "text": "Principals in a chain are compared as DIDs: a DID URL names its DID, and the host of a `did:web` or `did:webvh` DID is compared without regard to case.",
+      "languages": [
+        "rust"
+      ],
+      "tests": [
+        "core/vouch-core/tests/verification_rules.rs::principals_are_compared_as_dids"
+      ]
+    },
+    {
+      "id": "cl-50-a-verifier-also-refuses-a-chain-as-deleg",
+      "source": "CHANGELOG.md",
+      "line": 50,
+      "text": "A verifier also refuses a chain as `delegation_cycle` when two different principals in it have the same Ed25519 key.",
+      "languages": [
+        "rust"
+      ],
+      "tests": [
+        "core/vouch-core/tests/verification_rules.rs::two_names_for_one_key_in_a_chain_are_a_loop"
+      ]
+    },
+    {
+      "id": "cl-51-a-fleet-chain-is-held-to-the-verifier-bu",
+      "source": "CHANGELOG.md",
+      "line": 51,
+      "text": "A fleet chain is held to the verifier budget: one whose credentials together pass 1 MiB is refused as `verifier_budget_exceeded` with `limit` `size`, and one with more grants than a depth budget the caller sets (`maxDepth`) with `limit` `depth`.",
+      "languages": [
+        "go",
+        "rust"
+      ],
+      "tests": [
+        "core/vouch-core/tests/verification_rules.rs::a_fleet_chain_keeps_the_verifier_budget",
+        "go-sidecar/signer::TestFleetRefusesAChainOverTheDepthBudget",
+        "go-sidecar/signer::TestFleetRefusesAChainOverTheSizeBudget"
+      ]
+    },
+    {
+      "id": "cl-52-a-status-list-follows-the-proof-set-rule",
+      "source": "CHANGELOG.md",
+      "line": 52,
+      "text": "A status list follows the proof-set rule of a credential: every proof on it must name a key listed under the issuer's `assertionMethod` and verify.",
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ],
+      "tests": [
+        "core/vouch-core/tests/verification_rules.rs::every_proof_on_a_status_list_names_a_listed_key_and_verifies",
+        "packages/sdk-ts/tests/tightened-checks.test.ts::refuses a proof whose key the issuer does not list",
+        "tests/test_tightened_checks.py::test_a_forged_ml_dsa_list_proof_is_refused_under_either_suite_name",
+        "tests/test_tightened_checks.py::test_a_status_list_proof_whose_key_is_not_listed_is_refused"
+      ]
+    },
+    {
+      "id": "cl-52-a-post-quantum-proof-whose-key-is-not-kn",
+      "source": "CHANGELOG.md",
+      "line": 52,
+      "text": "A post-quantum proof whose key is not known refuses the list, and the standalone status list signature check makes a post-quantum key handed over required.",
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ],
+      "tests": [
+        "core/vouch-core/tests/verification_rules.rs::every_proof_on_a_status_list_names_a_listed_key_and_verifies",
+        "packages/sdk-ts/tests/tightened-checks.test.ts::a standalone check requires the post-quantum keys the issuer publishes",
+        "packages/sdk-ts/tests/tightened-checks.test.ts::refuses a proof whose key the issuer does not list",
+        "tests/test_tightened_checks.py::test_a_forged_ml_dsa_list_proof_is_refused_under_either_suite_name",
+        "tests/test_tightened_checks.py::test_a_standalone_status_check_requires_the_post_quantum_keys_a_document_publishes",
+        "tests/test_tightened_checks.py::test_a_status_list_proof_whose_key_is_not_listed_is_refused"
+      ]
+    },
+    {
+      "id": "cl-53-a-delegation-grant-follows-the-same-rule",
+      "source": "CHANGELOG.md",
+      "line": 53,
+      "text": "A delegation grant follows the same rule: every proof on it must verify with a key of its issuer, so a post-quantum proof whose key is not known refuses the grant as `delegation_signature_invalid`, in embedded chains, fleet chains and decisions alike.",
+      "languages": [
+        "go",
+        "rust",
+        "typescript"
+      ],
+      "tests": [
+        "core/vouch-core/tests/verification_rules.rs::a_grant_proof_whose_key_is_not_known_refuses_the_grant",
+        "go-sidecar/signer::TestGrantPostQuantumMembers",
+        "packages/sdk-ts/tests/round2-rules.test.ts::the ML-DSA member is checked with its key, and refuses the grant without one"
+      ]
+    },
+    {
+      "id": "cl-54-a-pinned-ed25519-key-no-longer-hides-the",
+      "source": "CHANGELOG.md",
+      "line": 54,
+      "text": "A pinned Ed25519 key no longer hides the post-quantum keys a DID document publishes on delegation grants and on the credential itself, as well as on status lists, and the fetch plan names a pinned did:web or did:webvh DID so its document is read.",
+      "languages": [
+        "go",
+        "python",
+        "rust",
+        "typescript"
+      ],
+      "tests": [
+        "core/vouch-core/tests/verification_rules.rs::a_pinned_key_does_not_hide_published_post_quantum_keys_on_grants_and_leaves",
+        "go-sidecar/signer::TestAPinnedGrantIssuerMustCarryItsPublishedPostQuantumProof",
+        "go-sidecar/signer::TestAPinnedIssuerMustCarryItsPublishedPostQuantumProof",
+        "packages/sdk-ts/tests/tightened-checks.test.ts::still needs the post-quantum proof on a grant",
+        "packages/sdk-ts/tests/tightened-checks.test.ts::still needs the post-quantum proof on its own credential",
+        "tests/test_tightened_checks.py::test_a_pinned_grant_issuer_still_needs_the_post_quantum_proof_it_publishes",
+        "tests/test_tightened_checks.py::test_a_pinned_issuer_still_needs_the_post_quantum_proof_it_publishes"
+      ]
+    },
+    {
+      "id": "cl-55-every-core-entry-point-that-reads-json-t",
+      "source": "CHANGELOG.md",
+      "line": 55,
+      "text": "Every core entry point that reads JSON text refuses a member named twice, including authority-state checks, credential issuance, recovery, robotics signing for an outside key, threshold signing and SLH-DSA signing.",
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ],
+      "tests": [
+        "core/vouch-core/tests/verification_rules.rs::every_core_entry_point_refuses_a_member_named_twice",
+        "packages/sdk-ts/tests/tightened-checks.test.ts::a structure check refuses text that names a member twice",
+        "tests/test_cli_verify_json_reason.py::test_a_credential_that_names_a_member_twice_is_refused",
+        "tests/test_tightened_checks.py::test_a_structure_check_refuses_text_that_names_a_member_twice"
+      ]
+    },
+    {
+      "id": "spec-349-delegatee-optional-the-did-a-grant-hands",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 349,
+      "text": "`delegatee` | OPTIONAL | The DID a grant hands authority to (Section 9). When present it MUST be a DID in the W3C DID syntax: `did:<method>:<method-specific-id>`, where the method is lowercase letters and digits and the id is letters, digits, `.`, `-`, `_`, percent-encoded octets and `:`, not ending in `:`. A DID URL (with a path, `?` or `#`) or text with whitespace is not a DID. It MUST NOT be the credential's own issuer. An intent that names a delegatee makes the credential a grant.",
+      "languages": [
+        "go",
+        "python",
+        "rust",
+        "typescript"
+      ],
+      "tests": [
+        "core/vouch-core/tests/verification_rules.rs::a_did_follows_the_did_syntax",
+        "core/vouch-core/tests/verification_rules.rs::a_grant_to_its_own_issuer_is_refused_everywhere",
+        "core/vouch-core/tests/verification_rules.rs::action_and_target_are_non_empty_strings_or_lists_and_a_delegatee_is_a_did",
+        "go-sidecar/signer::TestTheSignerRefusesADelegateeThatIsNotAPlainDID",
+        "go-sidecar/signer::TestTheVerifierRefusesAGrantToItsOwnIssuer",
+        "packages/sdk-ts/tests/round2-rules.test.ts::a delegatee that is not a DID string makes the grant malformed",
+        "packages/sdk-ts/tests/tightened-checks.test.ts::refuses a grant to its own issuer, built or verified",
+        "tests/test_tightened_checks.py::test_a_grant_to_its_own_issuer_is_refused_when_signed",
+        "tests/test_tightened_checks.py::test_a_grant_to_its_own_issuer_is_refused_when_verified",
+        "tests/test_verifier_round2.py::test_a_delegatee_that_is_not_a_did_string_makes_the_grant_malformed"
+      ]
+    },
+    {
+      "id": "spec-351-a-credential-whose-delegatee-is-its-own",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 351,
+      "text": "A credential whose `delegatee` is its own issuer is a grant to itself; a verifier MUST refuse it with `delegation_cycle` in every role, and a signer MUST NOT issue it.",
+      "languages": [
+        "go",
+        "python",
+        "rust",
+        "typescript"
+      ],
+      "tests": [
+        "core/vouch-core/tests/verification_rules.rs::a_grant_to_its_own_issuer_is_refused_everywhere",
+        "go-sidecar/signer::TestTheVerifierRefusesAGrantToItsOwnIssuer",
+        "packages/sdk-ts/tests/tightened-checks.test.ts::refuses a grant to its own issuer, built or verified",
+        "tests/test_tightened_checks.py::test_a_grant_to_its_own_issuer_is_refused_when_signed",
+        "tests/test_tightened_checks.py::test_a_grant_to_its_own_issuer_is_refused_when_verified"
+      ]
+    },
+    {
+      "id": "spec-727-a-signer-must-not-sign-anything-under-a",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 727,
+      "text": "A signer MUST NOT sign anything under a parent chain, or attach a `delegationChain`, that already names one principal twice.",
+      "languages": [
+        "go",
+        "python",
+        "rust",
+        "typescript"
+      ],
+      "tests": [
+        "core/vouch-core/tests/verification_rules.rs::nothing_is_signed_under_a_chain_that_already_loops",
+        "go-sidecar/signer::TestTheSignerRefusesToSignUnderALoopedParentChain",
+        "packages/sdk-ts/tests/tightened-checks.test.ts::refuses to sign under a parent chain that already loops",
+        "tests/test_tightened_checks.py::test_a_loop_already_in_the_parent_chain_is_refused_at_signing"
+      ]
+    },
+    {
+      "id": "spec-729-a-verifier-that-resolves-the-ed25519-key",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 729,
+      "text": "A verifier that resolves the Ed25519 key of each principal (the root, each grant issuer, the credential's issuer and, where it can be read, the credential's `delegatee`) MUST also refuse with `delegation_cycle` when two different principals of one chain have the same key, since they are one signer under two names.",
+      "languages": [
+        "rust"
+      ],
+      "tests": [
+        "core/vouch-core/tests/verification_rules.rs::two_names_for_one_key_in_a_chain_are_a_loop"
+      ]
+    },
+    {
+      "id": "spec-963-a-proof-that-names-a-method-not-listed-t",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 963,
+      "text": "A proof that names a method not listed there refuses the list, whether or not the verifier requires post-quantum proofs, and a post-quantum key the issuer publishes or the host hands over makes that suite's proof required on the list.",
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ],
+      "tests": [
+        "core/vouch-core/tests/verification_rules.rs::every_proof_on_a_status_list_names_a_listed_key_and_verifies",
+        "packages/sdk-ts/tests/tightened-checks.test.ts::a standalone check requires the post-quantum keys the issuer publishes",
+        "packages/sdk-ts/tests/tightened-checks.test.ts::refuses a proof whose key the issuer does not list",
+        "tests/test_tightened_checks.py::test_a_forged_ml_dsa_list_proof_is_refused_under_either_suite_name",
+        "tests/test_tightened_checks.py::test_a_standalone_status_check_requires_the_post_quantum_keys_a_document_publishes",
+        "tests/test_tightened_checks.py::test_a_status_list_proof_whose_key_is_not_listed_is_refused"
+      ]
+    },
+    {
+      "id": "cl-56-the-python-and-typescript-verifiers-fetc",
+      "source": "CHANGELOG.md",
+      "line": 56,
+      "text": "The Python and TypeScript verifiers fetch the DID document of a pinned `did:web` or `did:webvh` issuer when DID resolution is on, so the post-quantum keys it publishes are known; the Go verifier reads the log of a pinned `did:webvh` issuer.",
+      "languages": [
+        "go",
+        "python",
+        "typescript"
+      ],
+      "tests": [
+        "go-sidecar/signer::TestAPinnedGrantIssuerHasItsDocumentRead",
+        "go-sidecar/signer::TestAPinnedGrantIssuerMustCarryItsPublishedPostQuantumProof",
+        "packages/sdk-ts/tests/tightened-checks.test.ts::still needs the post-quantum proof on a grant",
+        "packages/sdk-ts/tests/tightened-checks.test.ts::still needs the post-quantum proof on its own credential",
+        "tests/test_tightened_checks.py::test_a_pinned_grant_issuer_still_needs_the_post_quantum_proof_it_publishes",
+        "tests/test_tightened_checks.py::test_a_pinned_issuer_still_needs_the_post_quantum_proof_it_publishes"
+      ]
+    },
+    {
+      "id": "cl-57-vouch-verify-and-the-structure-only-chec",
+      "source": "CHANGELOG.md",
+      "line": 57,
+      "text": "`vouch verify` and the structure-only checks (`check_structure_only`, `checkStructureOnly`) refuse credential text that names a member twice.",
+      "languages": [
+        "python",
+        "typescript"
+      ],
+      "tests": [
+        "packages/sdk-ts/tests/tightened-checks.test.ts::a structure check refuses text that names a member twice",
+        "tests/test_cli_verify_json_reason.py::test_a_credential_that_names_a_member_twice_is_refused",
+        "tests/test_tightened_checks.py::test_a_structure_check_refuses_text_that_names_a_member_twice"
+      ]
+    },
+    {
+      "id": "cl-58-the-python-and-typescript-fleet-chain-ch",
+      "source": "CHANGELOG.md",
+      "line": 58,
+      "text": "The Python and TypeScript fleet chain checks confirm that each credential was delegated to its issuer before they verify or fetch anything for it, and check every credential above the last one as a grant.",
+      "languages": [
+        "python",
+        "typescript"
+      ],
+      "tests": [
+        "packages/sdk-ts/tests/flat-delegation.test.ts::a grant that leaves out the target is checked in the grant role",
+        "packages/sdk-ts/tests/flat-delegation.test.ts::a link to an issuer the grant above never named fetches nothing",
+        "tests/test_fleet.py::test_a_fleet_link_to_an_issuer_never_delegated_to_fetches_nothing",
+        "tests/test_fleet.py::test_a_targetless_grant_in_a_fleet_chain_is_checked_as_a_grant"
+      ]
+    },
+    {
+      "id": "cl-59-a-trusted-root-map-with-an-entry-that-do",
+      "source": "CHANGELOG.md",
+      "line": 59,
+      "text": "A trusted-root map with an entry that does not read is an error: Python `Verifier(trusted_roots=...)` raises `ValueError`, and a decision request whose `trustedKeys` names something that is neither a DID nor a domain is refused.",
+      "languages": [
+        "python",
+        "rust"
+      ],
+      "tests": [
+        "core/vouch-core/tests/interop_verify_decision.rs::decisions_match_reference",
+        "tests/test_tightened_checks.py::test_a_trusted_root_map_with_an_unreadable_key_is_refused_when_built"
+      ]
+    },
+    {
+      "id": "cl-59-a-trusted-root-s-key-may-be-given-as-an",
+      "source": "CHANGELOG.md",
+      "line": 59,
+      "text": "A trusted root's key may be given as an Ed25519 Multikey.",
+      "languages": [
+        "rust"
+      ],
+      "tests": [
+        "core/vouch-core/tests/interop_verify_decision.rs::decisions_match_reference"
+      ]
+    },
+    {
+      "id": "cl-60-the-python-and-typescript-guards-apply-n",
+      "source": "CHANGELOG.md",
+      "line": 60,
+      "text": "The Python and TypeScript guards apply `network.fetchHosts` to every DID document and log they fetch.",
+      "languages": [
+        "python",
+        "typescript"
+      ],
+      "tests": [
+        "packages/sdk-ts/tests/guard-engine.test.ts::a pinned did:web outside fetchHosts is never fetched",
+        "tests/test_guard_engine.py::test_a_pinned_did_web_outside_fetch_hosts_is_never_fetched"
+      ]
+    },
+    {
+      "id": "cl-60-every-guard-and-the-python-fetcher-refus",
+      "source": "CHANGELOG.md",
+      "line": 60,
+      "text": "Every guard, and the Python fetcher, refuses a status list URL that is not https or that carries a user name or password.",
+      "languages": [
+        "go",
+        "python",
+        "typescript"
+      ],
+      "tests": [
+        "go-sidecar/signer::TestAGuardFetchesStatusListsOnlyOverPlainHTTPS",
+        "packages/sdk-ts/tests/guard-engine.test.ts::a status list URL %s is refused",
+        "tests/test_guard_engine.py::test_a_status_list_url_must_be_https_with_no_user_name",
+        "tests/test_tightened_checks.py::test_a_fetch_url_with_a_user_name_is_refused"
+      ]
+    },
+    {
+      "id": "cl-61-private-key-files-keystore-identities-an",
+      "source": "CHANGELOG.md",
+      "line": 61,
+      "text": "Private key files, keystore identities and the saved sidecar token are opened first and then checked, in Python, TypeScript and Go: a regular file, owned by the current user, that nobody else can read or change.",
+      "languages": [
+        "go",
+        "python",
+        "typescript"
+      ],
+      "tests": [
+        "go-sidecar/cmd/vouch-sidecar::TestAKeystoreIdentityOthersCanReachIsRefused",
+        "go-sidecar/cmd/vouch-sidecar::TestPrivateFilesOwnedBySomeoneElseAreRefused",
+        "packages/sdk-ts/tests/hardening-41.test.ts::loads a keystore identity the tools saved, and refuses one others can reach",
+        "packages/sdk-ts/tests/hardening-41.test.ts::reads the saved sidecar token only when it is private",
+        "packages/sdk-ts/tests/hardening-41.test.ts::refuses a key file that belongs to another user",
+        "tests/test_key_file_permissions.py::test_a_key_file_owned_by_another_user_is_refused",
+        "tests/test_key_file_permissions.py::test_a_keystore_identity_other_users_can_reach_is_refused",
+        "tests/test_key_file_permissions.py::test_the_saved_sidecar_token_is_read_only_when_private"
+      ]
+    },
+    {
+      "id": "cl-61-a-symbolic-link-to-one-must-be-owned-by",
+      "source": "CHANGELOG.md",
+      "line": 61,
+      "text": "A symbolic link to one must be owned by the current user or root, and a pipe in place of the file is refused without waiting.",
+      "languages": [
+        "go",
+        "python",
+        "typescript"
+      ],
+      "tests": [
+        "go-sidecar/cmd/vouch-sidecar::TestALinkToAKeyFileMustBeOwnedByThisUserOrRoot",
+        "go-sidecar/cmd/vouch-sidecar::TestATokenThatIsNotARegularFileIsRefusedAtOnce",
+        "packages/sdk-ts/tests/hardening-41.test.ts::refuses a FIFO in place of a key file without waiting",
+        "tests/test_key_file_permissions.py::test_a_fifo_in_place_of_a_key_file_is_refused_without_waiting",
+        "tests/test_key_file_permissions.py::test_a_link_owned_by_another_user_is_refused"
+      ]
+    },
+    {
+      "id": "cl-62-the-sidecar-launchers-refuse-a-home-fold",
+      "source": "CHANGELOG.md",
+      "line": 62,
+      "text": "The sidecar launchers refuse a home folder that other users can change, and hash the cached binary from the file they opened; the Python launcher runs that same file.",
+      "languages": [
+        "python",
+        "typescript"
+      ],
+      "tests": [
+        "packages/sdk-ts/tests/sidecar-launcher.test.ts::never uses a cache other users can change (%s)",
+        "tests/test_sidecar_launcher.py::test_a_home_other_users_can_change_holds_no_cache",
+        "tests/test_sidecar_launcher.py::test_the_cached_binary_run_is_the_file_that_was_hashed"
+      ]
+    },
+    {
+      "id": "cl-63-the-go-sidecar-checks-a-grant-request-be",
+      "source": "CHANGELOG.md",
+      "line": 63,
+      "text": "The Go sidecar checks a grant request before it asks for approval, and remembers a first-use approval for grants only after a grant was signed.",
+      "languages": [
+        "go"
+      ],
+      "tests": [
+        "go-sidecar/cmd/vouch-sidecar::TestFirstUseApprovalIsKeptOnlyAfterSigning",
+        "go-sidecar/cmd/vouch-sidecar::TestFirstUseGrantApprovalNeedsASignedGrant"
+      ]
+    },
+    {
+      "id": "cl-64-go-verifywithoutcome-reports-the-budget",
+      "source": "CHANGELOG.md",
+      "line": 64,
+      "text": "Go `VerifyWithOutcome` reports the budget limit reached (`size` or `depth`), and `WithMaxDepth` sets a depth budget.",
+      "languages": [
+        "go"
+      ],
+      "tests": [
+        "go-sidecar/signer::TestVerifyNamesTheDepthLimitItReached",
+        "go-sidecar/signer::TestVerifyNamesTheSizeLimitItReached"
       ]
     }
   ]

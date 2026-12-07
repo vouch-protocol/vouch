@@ -1043,6 +1043,21 @@ async def _in_worker(call: Callable[[], VerifyOutcome]) -> VerifyOutcome:
 # ---------------------------------------------------------------------------
 
 
+def _trusted_root_key(key: str) -> jwk.JWK:
+    """A trusted root's key, given as JWK text or as an Ed25519 Multikey."""
+    if isinstance(key, str) and key.startswith("z"):
+        import base64
+
+        from vouch.crypto import multikey
+
+        algorithm, raw = multikey.decode(key)
+        if algorithm != "Ed25519":
+            raise ValueError("the Multikey is not an Ed25519 key")
+        x = base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
+        return jwk.JWK(kty="OKP", crv="Ed25519", x=x)
+    return jwk.JWK.from_json(key)
+
+
 class Verifier:
     """
     Verifies Vouch Credentials using Ed25519 (and ML-DSA-44) public keys.
@@ -1171,11 +1186,11 @@ class Verifier:
             for did, key_json in trusted_roots.items():
                 root = normalize_root(did)
                 try:
-                    self._trusted_roots[root] = jwk.JWK.from_json(key_json)
+                    self._trusted_roots[root] = _trusted_root_key(key_json)
                 except Exception as e:
                     raise ValueError(
-                        f"trusted root {root[:80]!r} has a key that is not a JWK "
-                        f"({type(e).__name__})"
+                        f"trusted root {root[:80]!r} has a key that is neither a JWK "
+                        f"nor an Ed25519 Multikey ({type(e).__name__})"
                     ) from None
 
     def _get_public_key(self, did: str) -> Optional[jwk.JWK]:
