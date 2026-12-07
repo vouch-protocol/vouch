@@ -677,6 +677,17 @@ def test_a_download_into_a_linked_cache_is_refused(tmp_path):
     assert list(shared.iterdir()) == []
 
 
+def test_a_linked_vouch_folder_is_refused_before_anything_is_made_through_it(tmp_path):
+    shared = tmp_path / "shared"
+    shared.mkdir()
+    (tmp_path / "home").mkdir()
+    _cache(tmp_path).parent.symlink_to(shared)
+    with _release_server(_release()) as (base, asked):
+        with pytest.raises(DownloadRefused, match="is a symbolic link"):
+            download_binary(_download_env(tmp_path, base), **LINUX)
+    assert list(shared.iterdir()) == []
+
+
 def test_a_download_of_an_unpinned_version_records_its_hash(tmp_path, capsys):
     files = _release(version="9.9.8")
     with _release_server(files) as (base, _):

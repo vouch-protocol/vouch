@@ -258,11 +258,18 @@ function prepareCache(env: NodeJS.ProcessEnv): string {
   const folder = cacheDir(env);
   const top = path.dirname(folder);
   fs.mkdirSync(path.dirname(top), { recursive: true });
+  // Each level is created, then checked before anything is made inside it,
+  // so a symbolic link in place of ~/.vouch is refused before bin is made
+  // through it.
   for (const dir of [top, folder]) {
     try {
       fs.mkdirSync(dir, { mode: 0o700 });
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    }
+    const levelProblem = unsafe(dir, true);
+    if (levelProblem !== undefined) {
+      throw new DownloadRefusedError(`refused to download into ${folder}: ${levelProblem}. Nothing was installed.`);
     }
   }
   const problem = unsafeCache(env);
