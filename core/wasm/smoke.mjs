@@ -227,8 +227,18 @@ const escrowPubB64 = Buffer.from(intent.escrow_public_key_hex, 'hex').toString('
 for (const c of intent.cases) {
   const cj = JSON.stringify(c.credential);
   ok(`intent-recheck signature verifies: ${c.name}`, core.verifyProof(cj, intentPubB64) === true);
-  const reason = core.reasoningRecheckIntentFreshness(cj, c.tier, c.last_pulse, c.now, intent.clock_skew_seconds, escrowPubB64) ?? null;
+  // The vector's max ages are the reference ones, which a deployment opts into.
+  const requirement = JSON.parse(core.reasoningRules(JSON.stringify({ fn: 'referenceRequirement', tier: c.tier })));
+  const reason = JSON.parse(core.reasoningRules(JSON.stringify({
+    fn: 'recheckIntentFreshness', credential: c.credential, tier: c.tier, lastPulse: c.last_pulse,
+    now: c.now, clockSkewSeconds: intent.clock_skew_seconds, escrowPublicKey: escrowPubB64, requirement,
+  }))).reason ?? null;
   ok(`intent-recheck verdict matches: ${c.name}`, reason === c.expected_reason);
+  if (c.expected_reason?.startsWith('intent_seal_expired')) {
+    // With no max age set, the age alone refuses nothing.
+    const plain = core.reasoningRecheckIntentFreshness(cj, c.tier, c.last_pulse, c.now, intent.clock_skew_seconds, escrowPubB64) ?? null;
+    ok(`intent-recheck max age is opt-in: ${c.name}`, plain === null);
+  }
   const check = core.reasoningCheckReasonedActionAt(cj, intentPubB64, escrowPubB64, false, c.now, intent.clock_skew_seconds) ?? null;
   ok(`intent-recheck action check matches: ${c.name}`, check === (c.expected_check_reason ?? null));
 }
@@ -369,7 +379,9 @@ const chainedLeaf = core.sign(JSON.stringify({
   '@context': ['https://www.w3.org/ns/credentials/v2', 'https://vouch-protocol.com/contexts/v1'], type: ['VerifiableCredential', 'VouchCredential'],
   issuer: leafDid, validFrom: '2026-04-26T10:00:00Z', validUntil: '2026-04-26T10:05:00Z',
   credentialSubject: { id: leafDid, vouchVersion: '1.0', intent: { action: 'read', target: 't', resource: 'https://x/a/b' },
-    delegationChain: [{ issuer: webvhCreate.did, subject: leafDid, parentProofValue: webvhGrant.proof.proofValue.slice(0, 64), parentCredential: webvhGrant }] },
+    delegationChain: [{ issuer: webvhCreate.did, subject: leafDid, intent: webvhGrant.credentialSubject.intent,
+      validFrom: webvhGrant.validFrom, validUntil: webvhGrant.validUntil,
+      parentProofValue: webvhGrant.proof.proofValue.slice(0, 64), parentCredential: webvhGrant }] },
 }), seed, `${leafDid}#${leafDid.slice('did:key:'.length)}`, '2026-04-26T10:00:00Z');
 const general = (extra) => JSON.parse(core.verifyCredentialRequest(JSON.stringify({
   credential: JSON.parse(chainedLeaf), publicKey: pub, now: '2026-04-26T10:01:00Z', clockSkewSeconds: 30, ...extra,
@@ -384,6 +396,28 @@ ok('verifyCredentialRequest: a grant key never makes a trusted root',
   root100 !== undefined && general({ trustedRoots: [], grantKeys: { [webvhCreate.did]: root100 } }).chainReason === 'untrusted_principal'
   && general({ trustedRoots: [webvhCreate.did], grantKeys: { [webvhCreate.did]: root100 } }).valid === true);
 ok('verifyCredentialRequest throws on a malformed request', refuses(() => core.verifyCredentialRequest('{}')));
+
+// JSON that names a member twice is refused, never read one way or the other.
+const twice = '{"credential": {"issuer": "did:web:a", "issuer": "did:web:b"}, "now": "2026-04-26T10:00:00Z"}';
+ok('verifyDecision refuses a member named twice', refuses(() => core.verifyDecision(twice)));
+ok('verifyCredentialRequest refuses a member named twice', refuses(() => core.verifyCredentialRequest(twice)));
+ok('verifyWithDidWebvhLog refuses a member named twice', refuses(() => core.verifyWithDidWebvhLog(twice)));
+ok('verifyDidWebvhLog refuses a member named twice', refuses(() => core.verifyDidWebvhLog(twice)));
+ok('validateDelegationChain refuses a member named twice',
+  JSON.parse(core.validateDelegationChain('{"chain": [{"issuer": "did:web:r", "subject": "did:web:a", "intent": {"action": "delete", "action": "read"}}], "nowIso": "2026-04-26T10:00:00Z"}')).code === 'malformed_delegation');
+// A chain that hands authority back to a principal already in it.
+const hop = (i, s) => ({ issuer: i, subject: s, intent: { action: 'read' } });
+ok('validateDelegationChain refuses a chain that comes back to a principal',
+  JSON.parse(core.validateDelegationChain(JSON.stringify({ chain: [hop('did:web:r', 'did:web:a'), hop('did:web:a', 'did:web:b'), hop('did:web:b', 'did:web:a')], nowIso: '2026-04-26T10:00:00Z' }))).code === 'delegation_cycle');
+// A link without its required fields is malformed.
+const bareLink = JSON.parse(chainedLeaf);
+delete bareLink.credentialSubject.delegationChain[0].validUntil;
+ok('verifyCredentialRequest refuses a link without validUntil',
+  JSON.parse(core.verifyCredentialRequest(JSON.stringify({ credential: bareLink, publicKey: pub, now: '2026-04-26T10:01:00Z', trustedRoots: [webvhCreate.did], grantLogs: { [webvhCreate.did]: webvhCreate.log } }))).chainReason === 'malformed_delegation');
+// A status list check takes the verifier's required suites.
+ok('statusListRules validate refuses a list without a required suite',
+  JSON.parse(core.statusListRules(JSON.stringify({ op: 'validate', list: {}, issuer: 'did:web:a', now: '2026-04-26T10:00:00Z', requireSuites: ['slhdsa128-jcs-2024'] }))).ok === false
+  && refuses(() => core.statusListRules(JSON.stringify({ op: 'validate', list: {}, issuer: 'did:web:a', now: '2026-04-26T10:00:00Z', requireSuites: ['rsa'] }))));
 
 // Robotics: the verifiers need a clock. Without a `now`, the wrapper uses the
 // JavaScript clock, so the vector's long-expired lease is refused; an empty

@@ -4469,6 +4469,8 @@ mod tests {
                     "intent": {"action": "read", "target": "t", "resource": "https://x/a/b"},
                     "delegationChain": [
                         {"issuer": did, "subject": leaf_did,
+                         "intent": grant["credentialSubject"]["intent"],
+                         "validFrom": grant["validFrom"], "validUntil": grant["validUntil"],
                          "parentProofValue": grant["proof"]["proofValue"].as_str().unwrap()[..64],
                          "parentCredential": grant}]}
             }),
@@ -6035,6 +6037,46 @@ mod decision_abi_tests {
         assert!(call(vouch_verify_decision, "{\"now\": 1}").is_err());
         assert!(call(vouch_issue_credential, "not json").is_err());
     }
+
+    #[test]
+    fn json_naming_a_member_twice_is_refused_at_every_entry() {
+        let chain = r#"{"chain": [{"issuer":"did:web:r","subject":"did:web:a",
+            "intent":{"action":"delete","action":"read"}}], "nowIso": "2026-04-26T10:00:00Z"}"#;
+        let verdict: serde_json::Value =
+            serde_json::from_str(&call(vouch_validate_delegation_chain, chain).unwrap()).unwrap();
+        assert_eq!(verdict["code"], "malformed_delegation", "{verdict}");
+        let twice = r#"{"credential": {"issuer": "did:web:a", "issuer": "did:web:b"},
+            "now": "2026-04-26T10:00:00Z", "now": "2026-04-26T10:00:00Z"}"#;
+        for f in [
+            vouch_verify_decision as extern "C" fn(*const c_char, *mut *mut c_char) -> *mut c_char,
+            vouch_verify_credential_request,
+            vouch_verify_with_did_webvh_log,
+            vouch_verify_did_webvh_log,
+        ] {
+            let e = call(f, twice).unwrap_err();
+            assert!(e.contains("duplicate"), "{e}");
+        }
+    }
+
+    #[test]
+    fn a_status_list_check_takes_required_suites() {
+        let answer: serde_json::Value = serde_json::from_str(
+            &call(
+                vouch_status_list_rules,
+                r#"{"op": "validate", "list": {}, "issuer": "did:web:a",
+                    "now": "2026-04-26T10:00:00Z", "requireSuites": ["slhdsa128-jcs-2024"]}"#,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(answer["ok"], false);
+        assert!(call(
+            vouch_status_list_rules,
+            r#"{"op": "validate", "list": {}, "issuer": "did:web:a",
+                "now": "2026-04-26T10:00:00Z", "requireSuites": ["rsa"]}"#,
+        )
+        .is_err());
+    }
 }
 
 #[cfg(test)]
@@ -6258,7 +6300,11 @@ mod wave4_abi_tests {
                 vouch_reasoning_rules,
                 &serde_json::json!({"fn": "recheckIntentFreshness", "credential": case["credential"],
                     "tier": case["tier"], "lastPulse": case["last_pulse"], "now": case["now"],
-                    "clockSkewSeconds": 30, "escrowPublicKey": escrow})
+                    "clockSkewSeconds": 30, "escrowPublicKey": escrow,
+                    // The vector's ages are the reference ones, opted into.
+                    "requirement": one(vouch_reasoning_rules, &serde_json::json!(
+                        {"fn": "referenceRequirement", "tier": case["tier"]}).to_string())
+                        .map(|t| json(&t)).unwrap()})
                 .to_string(),
             )
             .unwrap();
