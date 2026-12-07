@@ -1053,7 +1053,7 @@ def _delegated(root_signer, agent_signer):
     return json.dumps(agent_signer.sign(intent=intent, parent_credential=grant))
 
 
-def test_a_pinned_root_checks_its_grants_with_the_pinned_key_and_is_never_fetched(did_web_docs):
+def test_a_pinned_root_checks_its_grants_with_the_pinned_key(did_web_docs):
     serve, fetched = did_web_docs
     real, real_kp = _web_signer("did:web:acme.com")
     other, other_kp = _web_signer("did:web:acme.com")
@@ -1065,9 +1065,10 @@ def test_a_pinned_root_checks_its_grants_with_the_pinned_key_and_is_never_fetche
             "keys": {"did:web:acme.com": real.get_public_key_multikey()},
         }
     )
+    # The pinned key decides; the document is still read for the
+    # post-quantum keys it publishes, and its other Ed25519 key is ignored.
     assert g.check(_delegated(other, agent), call()).allowed is False
     assert g.check(_delegated(real, agent), call()).allowed is True
-    assert "did:web:acme.com" not in fetched
 
 
 def test_a_roots_guard_fetches_nothing_for_an_issuer_it_does_not_trust(did_web_docs):

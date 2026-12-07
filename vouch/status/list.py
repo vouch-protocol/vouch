@@ -26,7 +26,7 @@ import re
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Any, Callable, Dict, List, Optional, Union
+from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 from vouch import timefmt
 from vouch._lifetime import check_valid_seconds
@@ -684,26 +684,51 @@ def default_key_resolver(issuer: str, verification_method: str) -> Any:
             return Ed25519PublicKey.from_public_bytes(ed25519_public_from_did_key(issuer))
         except (ValueError, TypeError):
             return None
-    if issuer.startswith("did:web:") or issuer.startswith("did:webvh:"):
-        from vouch.did import web as did_web, webvh as did_webvh
+    doc = _issuer_document(issuer)
+    if doc is None:
+        return None
+    try:
+        return _document_key(doc, issuer, verification_method)
+    except Exception:  # noqa: BLE001 - an unusable document means "no key"
+        return None
 
-        try:
-            if issuer.startswith("did:webvh:"):
-                # The latest state of the issuer's verified log.
-                doc = did_webvh._resolve_for_verifier(
-                    issuer, timeout=10.0, record=did_webvh.DEFAULT_RECORD
-                ).document
-            else:
-                doc = did_web.resolve_did_web_sync(issuer)
-        except Exception:  # noqa: BLE001 - unresolvable means "no key"
-            return None
-        if getattr(doc, "id", None) != issuer:
-            return None
-        try:
-            return _document_key(doc, issuer, verification_method)
-        except Exception:  # noqa: BLE001 - an unusable document means "no key"
-            return None
-    return None
+
+def _issuer_document(issuer: str) -> Any:
+    """The DID document of a did:web or did:webvh issuer (a did:webvh issuer's
+    from the latest state of its verified log), or None when it has none or
+    it cannot be read."""
+    if not (issuer.startswith("did:web:") or issuer.startswith("did:webvh:")):
+        return None
+    from vouch.did import web as did_web, webvh as did_webvh
+
+    try:
+        if issuer.startswith("did:webvh:"):
+            # The latest state of the issuer's verified log.
+            doc = did_webvh._resolve_for_verifier(
+                issuer, timeout=10.0, record=did_webvh.DEFAULT_RECORD
+            ).document
+        else:
+            doc = did_web.resolve_did_web_sync(issuer)
+    except Exception:  # noqa: BLE001 - unresolvable means "no document"
+        return None
+    return doc if getattr(doc, "id", None) == issuer else None
+
+
+def _published_requirements(
+    issuer: str, require_post_quantum: bool, require_suites: List[str]
+) -> Tuple[bool, List[str]]:
+    """The proofs a list must carry, with the post-quantum keys the issuer's
+    DID document publishes added: a published ML-DSA-44 key requires the
+    ML-DSA-44 proof, a published SLH-DSA key the SLH-DSA proof."""
+    from vouch.crypto import data_integrity_hybrid as hybrid
+
+    doc = _issuer_document(issuer)
+    if doc is None:
+        return require_post_quantum, require_suites
+    suites = list(require_suites)
+    if doc.publishes_slhdsa128_assertion_key(issuer) and hybrid.CRYPTOSUITE_SLHDSA128 not in suites:
+        suites.append(hybrid.CRYPTOSUITE_SLHDSA128)
+    return require_post_quantum or doc.publishes_mldsa44_assertion_key(issuer), suites
 
 
 def _resolve(key_resolver: KeyResolver, issuer: str, vm: str) -> Any:
@@ -740,17 +765,17 @@ def _check_list(
         request["requirePostQuantum"] = True
     if require_suites:
         request["requireSuites"] = list(require_suites)
-    missing = keys.missing
+    if keys.missing:
+        # Every proof on a list must verify with a key the issuer lists for
+        # its assertions: a proof whose key cannot be found is refused.
+        raise _Unavailable("no key to check the status list signature with")
     try:
         res = _corecall.call("status_list_rules", request)
     except (_corecall.CoreError, TypeError, ValueError, RecursionError) as exc:
         raise _Unavailable(_corecall.message(exc)) from None
     if res["ok"]:
         return
-    reason = res["reason"]
-    if missing and reason == "status list signature does not verify":
-        reason = "no key to check the status list signature with"
-    raise _Unavailable(reason)
+    raise _Unavailable(res["reason"])
 
 
 @dataclass
@@ -800,7 +825,7 @@ def _list_keys(lst: Any, issuer: Optional[str], key_resolver: KeyResolver) -> _L
             key = key_resolver(issuer, vm)
         except Exception:  # noqa: BLE001 - a failed lookup is "no key"
             key = None
-        if suite == hybrid.CRYPTOSUITE_MLDSA44:
+        if suite in (hybrid.CRYPTOSUITE_MLDSA44, hybrid.CRYPTOSUITE_MLDSA44_LEGACY):
             raw = _coerce_mldsa44(key)
             if raw is None:
                 found.missing = True
@@ -975,6 +1000,10 @@ def check_credential_status(
     ):
         raise TypeError("require_suites must be a list of cryptosuite names")
     required = (require_post_quantum is True, list(require_suites or []))
+    if key_resolver is None:
+        # Keys come from the issuer's DID document, so the post-quantum keys
+        # it publishes are required on its lists.
+        required = _published_requirements(issuer, *required)
     if fetch is not None:
         get = fetch
     else:
