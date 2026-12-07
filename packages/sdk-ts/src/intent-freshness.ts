@@ -51,6 +51,19 @@ export interface IntentFreshnessOptions {
  * The reference max age for a tier, in seconds, the same values every SDK
  * gives (300 high, 60 critical), or null for a tier that needs no fresh
  * seal. Never applied unless passed as `maxAgeSeconds`.
+ *
+ * @example
+ * ```ts
+ * import { checkIntentFreshness, referenceIntentMaxAge } from '@vouch-protocol-official/sdk';
+ *
+ * const reason = checkIntentFreshness(credential, {
+ *   tier: 'critical',
+ *   lastPulse,
+ *   agentPublicKey,
+ *   escrowPublicKey,
+ *   maxAgeSeconds: referenceIntentMaxAge('critical') ?? undefined, // 60
+ * });
+ * ```
  */
 export function referenceIntentMaxAge(tier: IntentTier): number | null {
   if (!Object.prototype.hasOwnProperty.call(INTENT_TIERS, tier)) {
