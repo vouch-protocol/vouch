@@ -114,6 +114,7 @@ fn first_repeat<'a>(principals: impl Iterator<Item = &'a str>) -> Option<usize> 
 
 /// The delegatee a credential's intent names, when it is text.
 pub fn delegatee_of(credential: &Value) -> Option<&str> {
+    crate::nesting::deep_guard!(None; credential);
     credential
         .get("credentialSubject")
         .and_then(|s| s.get("intent"))
@@ -125,7 +126,10 @@ pub fn delegatee_of(credential: &Value) -> Option<&str> {
 /// grant to itself, which is a loop of one.
 pub fn grants_to_itself(credential: &Value) -> bool {
     crate::nesting::deep_guard!(true; credential);
-    match (crate::credentials::issuer_did(credential), delegatee_of(credential)) {
+    match (
+        crate::credentials::issuer_did(credential),
+        delegatee_of(credential),
+    ) {
         (Some(issuer), Some(delegatee)) => same_principal(issuer, delegatee),
         _ => false,
     }

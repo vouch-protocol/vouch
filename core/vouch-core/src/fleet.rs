@@ -8,7 +8,11 @@
 //!
 //! 1. before any credential is verified or any key is looked up, from the
 //!    credentials' fields alone: every credential is a JSON object (else
-//!    `"credential {i} is not a JSON object"`), then the presented-chain
+//!    `"credential {i} is not a JSON object"`), then the verifier budget (the
+//!    credentials encoded together at most
+//!    [`crate::attenuation::MAX_CHAIN_BYTES`], and no more grants above the
+//!    leaf than `max_depth` when set; else `"verifier_budget_exceeded"` with
+//!    `limit` `"size"` or `"depth"`), then the presented-chain
 //!    binding rule ([`crate::grant_chain::presented_chain_problem`]: binding
 //!    fields of the right shape, credential 0 a root grant, and every later
 //!    credential that carries a digest or a non-empty `delegationChain` bound
@@ -23,6 +27,9 @@
 //!    effective capability so far (the same `capability_view` / `inherit` /
 //!    `non_expansion` rules as embedded chains, time left out), and the child's
 //!    window sits inside the parent's;
+//!    once every credential verified, no two different principals (the
+//!    issuers and the leaf's delegatee) hold the same Ed25519 key (else
+//!    `"credential {last}: delegation_cycle"`);
 //! 4. the leaf's intent meets the caller's exact `require_action`,
 //!    `require_target` and `require_resource`.
 //!

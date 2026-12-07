@@ -1129,9 +1129,7 @@ pub fn rules_json(req: &Value) -> Result<Value> {
             .unwrap_or("")
             .to_string()
     };
-    let parse = |t: &str| -> Result<Value> {
-        parse_json_no_duplicates(t)
-    };
+    let parse = |t: &str| -> Result<Value> { parse_json_no_duplicates(t) };
     match req.get("fn").and_then(Value::as_str).unwrap_or("") {
         "build" => {
             let epoch = match req.get("authorityEpoch") {

@@ -557,7 +557,10 @@ fn looping_chain() -> (Value, Vec<Value>, Value, String) {
         link(&b.did, &a.did, &g3),
     ]);
     // Built by hand: no builder signs under a chain that loops.
-    let leaf = sign(&build_unchecked_with_chain(&a.did, leaf_intent(), chain), &a);
+    let leaf = sign(
+        &build_unchecked_with_chain(&a.did, leaf_intent(), chain),
+        &a,
+    );
     let mut presented = leaf.clone();
     presented["credentialSubject"]
         .as_object_mut()
@@ -1029,7 +1032,10 @@ fn a_grant_to_its_own_issuer_is_refused_everywhere() {
         credential_status: None,
     };
     let refused = credentials::build_vouch_credential(&opts).unwrap_err();
-    assert!(refused.to_string().contains("delegation_cycle"), "{refused}");
+    assert!(
+        refused.to_string().contains("delegation_cycle"),
+        "{refused}"
+    );
     assert!(credentials::build_sub_grant(&opts, "zQm").is_err());
     let proof_opts = BuildProofOptions::new(vm(&a), CREATED);
     assert!(credentials::sign_vouch_credential(&opts, &a.seed, &proof_opts).is_err());
@@ -1051,14 +1057,8 @@ fn a_grant_to_its_own_issuer_is_refused_everywhere() {
         d.reason.as_deref(),
         Some(grant_chain::REASON_DELEGATION_CYCLE)
     );
-    let direct = credentials::verify_with_keys(
-        &grant,
-        &public(&a),
-        None,
-        NOW,
-        30,
-        &ChainOptions::default(),
-    );
+    let direct =
+        credentials::verify_with_keys(&grant, &public(&a), None, NOW, 30, &ChainOptions::default());
     assert!(direct.map_or(true, |(r, _)| !r.is_valid()));
     // A did:web issuer whose delegatee differs from it only in the case of
     // its host is the same principal.
@@ -1120,14 +1120,20 @@ fn nothing_is_signed_under_a_chain_that_already_loops() {
         ..Default::default()
     };
     let refused = issuance::prepare_credential(&leaf).unwrap_err();
-    assert!(refused.to_string().contains("delegation_cycle"), "{refused}");
+    assert!(
+        refused.to_string().contains("delegation_cycle"),
+        "{refused}"
+    );
     // An onward grant to someone new under the same chain.
     let onward = IssueRequest {
         intent: grant_intent(&c.did),
         ..leaf.clone()
     };
     let refused = issuance::prepare_credential(&onward).unwrap_err();
-    assert!(refused.to_string().contains("delegation_cycle"), "{refused}");
+    assert!(
+        refused.to_string().contains("delegation_cycle"),
+        "{refused}"
+    );
     // Extending the chain by hand.
     let refused = grant_chain::grant_chain(&json!(grants[..2]), &grants[2]).unwrap_err();
     assert!(refused.0.contains("delegation_cycle"), "{}", refused.0);
@@ -1143,7 +1149,10 @@ fn nothing_is_signed_under_a_chain_that_already_loops() {
         ..Default::default()
     };
     let refused = issuance::prepare_credential(&direct).unwrap_err();
-    assert!(refused.to_string().contains("delegation_cycle"), "{refused}");
+    assert!(
+        refused.to_string().contains("delegation_cycle"),
+        "{refused}"
+    );
     // And the builder refuses one too.
     let opts = BuildCredentialOptions {
         issuer_did: a.did.clone(),
@@ -1413,7 +1422,10 @@ fn every_proof_on_a_status_list_names_a_listed_key_and_verifies() {
     let issuer = PqIssuer::new("did:web:plain.example", 42);
     // The issuer publishes its Ed25519 key alone.
     let mut doc = issuer.document();
-    doc["verificationMethod"].as_array_mut().unwrap().truncate(1);
+    doc["verificationMethod"]
+        .as_array_mut()
+        .unwrap()
+        .truncate(1);
     doc["assertionMethod"] = json!([format!("{}#key-1", issuer.ed.did)]);
     let cred = sign(
         &build(&issuer.ed.did, leaf_intent(), None, Some(status_entry())),

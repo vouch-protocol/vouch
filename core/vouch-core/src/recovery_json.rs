@@ -33,8 +33,7 @@ fn unb64(s: &str) -> Result<Vec<u8>> {
 
 /// The shares as text, wiped when dropped (as is the parsed request).
 fn share_strings(shares_json: &str) -> Result<Zeroizing<Vec<String>>> {
-    let mut v: Value =
-        crate::authority_state::parse_json_no_duplicates(shares_json)?;
+    let mut v: Value = crate::authority_state::parse_json_no_duplicates(shares_json)?;
     let out = match v.as_array() {
         None => Err(CoreError::Json("expected a JSON array of shares".into())),
         Some(arr) => arr
@@ -100,8 +99,7 @@ pub fn split_identity(seed_b64: &str, threshold: u16, shares: u16) -> Result<Str
 /// "alg": "ML-DSA-44", "public_key": "z...", "private_key": "..."}]}`. Returns a
 /// JSON array of "vouch-recovery-2:" shares.
 pub fn split_identity_keys(identity_json: &str, threshold: u16, shares: u16) -> Result<String> {
-    let mut v: Value =
-        crate::authority_state::parse_json_no_duplicates(identity_json)?;
+    let mut v: Value = crate::authority_state::parse_json_no_duplicates(identity_json)?;
     let out = split_parsed_identity(&v, threshold, shares);
     crate::jcs::wipe_strings(&mut v);
     out
@@ -221,8 +219,7 @@ pub fn recover_identity(shares_json: &str, did: &str) -> Result<String> {
 /// * `recoverIdentity` `{shares, did?}` -> `{did, seed, public_key, keys}`.
 pub fn rules_json_text(request: String) -> Result<Value> {
     let request = zeroize::Zeroizing::new(request);
-    let mut v: Value =
-        crate::authority_state::parse_json_no_duplicates(&request)?;
+    let mut v: Value = crate::authority_state::parse_json_no_duplicates(&request)?;
     let out = rules_on(&v);
     crate::jcs::wipe_strings(&mut v);
     out

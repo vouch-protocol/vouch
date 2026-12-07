@@ -4970,6 +4970,28 @@ mod tests {
             empty,
             serde_json::json!({"ok": false, "reason": "empty chain", "leaf": null, "rootDid": null})
         );
+        // A depth budget is checked before anything else, and the refusal
+        // names the limit reached.
+        let two = serde_json::to_string(&["{}", "{}"]).unwrap();
+        let deep: Value = serde_json::from_str(
+            &call3(
+                vouch_verify_delegated_chain,
+                &two,
+                "{}",
+                "{\"nowIso\": \"2026-11-10T12:00:00Z\", \"maxDepth\": 0}",
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(deep["reason"], "verifier_budget_exceeded");
+        assert_eq!(deep["limit"], "depth");
+        for bad in ["-1", "1.5", "\"2\""] {
+            let opts = format!("{{\"nowIso\": \"2026-11-10T12:00:00Z\", \"maxDepth\": {bad}}}");
+            assert!(
+                call3(vouch_verify_delegated_chain, &two, "{}", &opts).is_err(),
+                "{bad}"
+            );
+        }
     }
 
     fn call2(

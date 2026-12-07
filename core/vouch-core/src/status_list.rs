@@ -1130,8 +1130,8 @@ mod rules_tests {
         let slh_key = json!({"slhdsa128Key": STANDARD.encode(slh.public_key())});
         assert_eq!(ask(&set, slh_key.clone())["ok"], json!(true));
         // With no SLH-DSA key known (none given or published), the member
-        // is left unchecked, as an ML-DSA-44 member is.
-        assert_eq!(ask(&set, json!({}))["ok"], json!(true));
+        // cannot be checked, so the list is refused, as a credential is.
+        assert_eq!(ask(&set, json!({}))["ok"], json!(false));
         // A changed SLH-DSA proofValue is refused once the key is known.
         let mut forged = set.clone();
         let pv = forged["proof"][1]["proofValue"]
