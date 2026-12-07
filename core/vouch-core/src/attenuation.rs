@@ -90,6 +90,9 @@ pub enum DelegationReject {
     DelegationRevoked { link_index: usize },
     /// A link's `subject` does not match the next link's `issuer`.
     SubjectIssuerMismatch { link_index: usize },
+    /// A link's subject is a principal the chain already named (the root
+    /// issuer or an earlier link's subject): the chain delegates back to it.
+    DelegationCycle { link_index: usize },
     /// The root link's issuer is not in the verifier's trusted set.
     UntrustedPrincipal,
     /// The current instant is outside the chain's effective validity window.
@@ -105,6 +108,7 @@ impl DelegationReject {
             DelegationReject::VerifierBudgetExceeded { .. } => "verifier_budget_exceeded",
             DelegationReject::DelegationRevoked { .. } => "delegation_revoked",
             DelegationReject::SubjectIssuerMismatch { .. } => "subject_issuer_mismatch",
+            DelegationReject::DelegationCycle { .. } => "delegation_cycle",
             DelegationReject::UntrustedPrincipal => "untrusted_principal",
             DelegationReject::OutsideValidityWindow => "outside_validity_window",
             DelegationReject::Malformed { .. } => "malformed_delegation",
@@ -836,6 +840,18 @@ pub fn validate_chain(
         windows.push(window(&effective).map_err(|e| malformed(e.to_string()))?);
     }
 
+    // Every principal appears once: the root issuer and each link's subject
+    // are all different DIDs, so the chain never delegates back to someone
+    // already in it.
+    let mut seen: Vec<&str> = vec![link_str(&chain[0], "issuer").unwrap_or("")];
+    for (i, link) in chain.iter().enumerate() {
+        let subject = link_str(link, "subject").unwrap_or("");
+        if seen.contains(&subject) {
+            return Err(DelegationReject::DelegationCycle { link_index: i });
+        }
+        seen.push(subject);
+    }
+
     // Effective validity window: the latest start and the earliest end.
     let eff_start = windows.iter().filter_map(|w| w.0).max();
     let eff_end = windows.iter().filter_map(|w| w.1).min();
@@ -896,7 +912,7 @@ pub fn validate_chain_json(request_json: &str) -> String {
     if let Err(e) = crate::nesting::check_text(request_json.as_bytes()) {
         return verdict_malformed(&format!("request {e}"));
     }
-    let req: Value = match serde_json::from_str(request_json) {
+    let req: Value = match crate::authority_state::parse_json_no_duplicates(request_json) {
         Ok(v) => v,
         Err(e) => return verdict_malformed(&format!("request json: {e}")),
     };
@@ -1016,7 +1032,8 @@ fn reject_to_json(r: &DelegationReject) -> Value {
             o.insert("limit".into(), json!(limit));
         }
         DelegationReject::DelegationRevoked { link_index }
-        | DelegationReject::SubjectIssuerMismatch { link_index } => {
+        | DelegationReject::SubjectIssuerMismatch { link_index }
+        | DelegationReject::DelegationCycle { link_index } => {
             o.insert("linkIndex".into(), json!(link_index));
         }
         DelegationReject::Malformed { detail } => {
@@ -1597,5 +1614,42 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(verdict["code"], json!("malformed_delegation"));
+    }
+    #[test]
+    fn a_chain_that_returns_to_a_principal_is_refused() {
+        let run = |chain: Value| -> Value {
+            serde_json::from_str(&validate_chain_json(
+                &json!({"chain": chain, "nowIso": "2026-04-26T10:00:00Z"}).to_string(),
+            ))
+            .unwrap()
+        };
+        let link = |i: &str, s: &str| json!({"issuer": i, "subject": s, "intent": {"action": "read"}});
+        let back = run(json!([
+            link("did:web:root", "did:web:a"),
+            link("did:web:a", "did:web:b"),
+            link("did:web:b", "did:web:a")
+        ]));
+        assert_eq!(back["code"], json!("delegation_cycle"), "{back}");
+        assert_eq!(back["linkIndex"], json!(2));
+        let to_root = run(json!([
+            link("did:web:root", "did:web:a"),
+            link("did:web:a", "did:web:root")
+        ]));
+        assert_eq!(to_root["code"], json!("delegation_cycle"));
+        let to_self = run(json!([link("did:web:root", "did:web:root")]));
+        assert_eq!(to_self["code"], json!("delegation_cycle"));
+        let straight = run(json!([
+            link("did:web:root", "did:web:a"),
+            link("did:web:a", "did:web:b")
+        ]));
+        assert_eq!(straight, json!({"valid": true}));
+    }
+
+    #[test]
+    fn a_request_naming_a_member_twice_is_refused() {
+        let text = r#"{"chain": [{"issuer":"did:web:r","subject":"did:web:a",
+            "intent":{"action":"delete","action":"read"}}], "nowIso": "2026-04-26T10:00:00Z"}"#;
+        let verdict: Value = serde_json::from_str(&validate_chain_json(text)).unwrap();
+        assert_eq!(verdict["code"], json!("malformed_delegation"), "{verdict}");
     }
 }

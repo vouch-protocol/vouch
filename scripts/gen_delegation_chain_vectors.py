@@ -284,7 +284,7 @@ def build() -> Dict[str, Any]:
         forged(
             a,
             {"action": "read", "target": "calendar", "resource": CAL},
-            [_link(short_grant, a.did, {"action": "read"})],
+            [_link(short_grant, a.did, {"action": "read", "target": "calendar", "resource": CAL})],
             "urn:uuid:00000000-0000-4000-8000-000000000041",
             valid_from=T0 + timedelta(hours=11),
             valid_seconds=86400,
@@ -507,10 +507,13 @@ def _hardening_cases(case, root, a, b, root_grant, cap_root) -> None:
     ):
         mid = dict(base, delegatee=b.did)
         mid[dim] = None
+        # A grant must carry its action and resource (a grant may leave only
+        # its target out), so a null one is a malformed grant.
+        required = dim in ("action", "resource")
         case(
             f"null_{dim}_on_intermediate_grant",
             two_hop(root_grant, mid, dict(base, **wide)),
-            f"scope_exceeds_parent:{dim}",
+            "malformed_delegation" if required else f"scope_exceeds_parent:{dim}",
             note=f"a's grant writes intent.{dim} = null; b then claims a {dim} root never granted",
         )
     mid = dict(base, delegatee=b.did, policy=None)
@@ -550,14 +553,14 @@ def _hardening_cases(case, root, a, b, root_grant, cap_root) -> None:
     case(
         "root_malformed_action_array",
         one_hop(bad_root({"action": ["read", 1]}), dict(base, action="delete")),
-        "scope_exceeds_parent:action",
-        note="the root grant signs action ['read', 1]",
+        "malformed_delegation",
+        note="the root grant signs action ['read', 1]: an action is a string or a list of strings",
     )
     case(
         "root_resource_array",
         one_hop(bad_root({"resource": [CAL]}), dict(base, resource="https://evil.example/")),
-        "scope_exceeds_parent:resource",
-        note="the root grant signs resource [CAL]",
+        "malformed_delegation",
+        note="the root grant signs resource [CAL]: a resource is one string",
     )
     for name, rate in (
         ("rate_unicode_digit_window", {"limit": 1, "window": "PT١H"}),
@@ -817,13 +820,13 @@ def _round2_cases(case, root, a, b) -> None:
             note=f"delegationChain given as {json.dumps(value)} is not an absent chain",
         )
 
-    # A delegatee that is not a string names no delegatee.
+    # A delegatee that is not a DID string makes the grant malformed.
     for name, delegatee in (("number", 5), ("list", None)):
         value = [a.did] if delegatee is None else delegatee
         case(
             f"grant_delegatee_{name}",
             leaf_under(grant(lambda c: ed(c), intent=dict(base, delegatee=value))),
-            "delegation_no_delegatee",
+            "malformed_delegation",
             note=f"intent.delegatee is {json.dumps(value)[:40]}",
         )
 
@@ -885,10 +888,27 @@ def _round3_cases(case, a) -> None:
     root = "did:web:root.example"
 
     def leaf(cid: str, subject: str) -> Dict[str, Any]:
+        scope = {"action": "read", "target": "calendar", "resource": CAL}
+        grant = {
+            "@context": [vc.VC_CONTEXT_V2, vc.VOUCH_CONTEXT_V1],
+            "type": ["VerifiableCredential", "VouchCredential"],
+            "issuer": root,
+            "validFrom": "2026-11-10T00:00:00Z",
+            "validUntil": "2026-11-11T00:00:00Z",
+            "credentialSubject": {
+                "id": root,
+                "vouchVersion": "1.0",
+                "intent": dict(scope, delegatee=subject),
+            },
+            "proof": {"type": "DataIntegrityProof"},
+        }
         link = {
             "issuer": root,
             "subject": subject,
-            "parentCredential": {"issuer": root, "proof": {"type": "DataIntegrityProof"}},
+            "intent": scope,
+            "validFrom": grant["validFrom"],
+            "validUntil": grant["validUntil"],
+            "parentCredential": grant,
         }
         cred = _build_vc(
             issuer_did=a.did,

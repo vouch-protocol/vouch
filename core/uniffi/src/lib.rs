@@ -30,8 +30,11 @@ impl From<vouch_core::CoreError> for CoreError {
     }
 }
 
+/// JSON text from the caller, read strictly: a key named twice in one object
+/// is refused (readers disagree on which copy wins), as are NaN and Infinity.
 fn parse(s: &str) -> Result<Value, CoreError> {
-    serde_json::from_str(s).map_err(|e| CoreError::Core(format!("json: {e}")))
+    vouch_core::authority_state::parse_json_no_duplicates(s)
+        .map_err(|e| CoreError::Core(format!("json: {e}")))
 }
 
 /// A credential's JSON text, read strictly: a key named twice in one object
@@ -2298,7 +2301,9 @@ pub fn robotics_call_limited(
     max_input_bytes: u64,
     max_items: u64,
 ) -> Result<String, CoreError> {
-    let mut request = request_json;
+    // The request can carry key material: it is wiped when dropped, on every
+    // path out of this function.
+    let request = zeroize::Zeroizing::new(request_json);
     let defaults = vouch_core::robotics_json::LogLimits::DEFAULT;
     let out = vouch_core::robotics_json::LogLimits::new(
         if max_input_bytes == 0 {
@@ -2315,8 +2320,6 @@ pub fn robotics_call_limited(
     .and_then(|limits| {
         vouch_core::robotics_call::call_limited(&name, &request, &host_now_iso(), limits)
     });
-    // Zero bytes keep the text UTF-8.
-    unsafe { request.as_bytes_mut() }.fill(0);
     Ok(out?)
 }
 pub fn robotics_build_handoff(

@@ -246,6 +246,10 @@ pub struct Decision {
     /// a host can check what the issuer's key also signs (a session voucher
     /// it must not have issued to itself, an equivocation proof).
     pub issuer_key: Option<Vec<u8>>,
+    /// The verifier budget limit the chain reached ("size" or "depth"),
+    /// only when `reason` is [`REASON_BUDGET`] (Specification 9.4: the
+    /// refusal names the specific limit).
+    pub limit: Option<&'static str>,
 }
 
 impl Decision {
@@ -256,8 +260,37 @@ impl Decision {
             passport: None,
             replay: None,
             issuer_key: None,
+            limit: None,
         }
     }
+
+    /// A refusal from the checks before any key; a budget refusal names the
+    /// limit the chain reached.
+    fn refuse_early(reason: String, input: &DecisionInput) -> Self {
+        let limit = if reason == REASON_BUDGET {
+            budget_limit(&input.credential, input.max_depth)
+        } else {
+            None
+        };
+        Self {
+            limit,
+            ..Self::refuse(reason)
+        }
+    }
+}
+
+/// The verifier budget limit a credential's delegation chain breaks ("depth"
+/// when the caller set `max_depth` and the chain has more links, "size" when
+/// its JCS form is over 1 MiB), or None.
+pub fn budget_limit(credential: &Value, max_depth: Option<usize>) -> Option<&'static str> {
+    crate::nesting::deep_guard!(None; credential);
+    let chain = credential
+        .get("credentialSubject")
+        .and_then(|s| s.get("delegationChain"))
+        .filter(|c| c.is_array())?;
+    crate::attenuation::chain_budget_exceeded(chain, max_depth)
+        .ok()
+        .flatten()
 }
 
 // ---------------------------------------------------------------------------
@@ -726,7 +759,7 @@ pub fn key_entry_from_json(v: &Value) -> KeyEntry {
         Value::String(s) if crate::nesting::check_text(s.as_bytes()).is_err() => {
             return KeyEntry::Unusable
         }
-        Value::String(s) => match serde_json::from_str::<Value>(s) {
+        Value::String(s) => match crate::authority_state::parse_json_no_duplicates(s) {
             Ok(Value::Object(o)) => o,
             _ => return KeyEntry::Unusable,
         },
@@ -1284,12 +1317,8 @@ fn chain_root(chain: &[Value]) -> Option<&str> {
 /// What the link fields alone say about a chain, before any key or document
 /// is looked up (the reference's `_chain_prefilter`).
 fn chain_prefilter(cred: &Value, chain: &[Value], root_dids: &[String]) -> Option<&'static str> {
-    for link in chain {
-        let ok = link.get("issuer").is_some_and(Value::is_string)
-            && link.get("subject").is_some_and(Value::is_string);
-        if !ok {
-            return Some(grant_chain::REASON_MALFORMED);
-        }
+    if !chain.iter().all(crate::delegation::link_fields_ok) {
+        return Some(grant_chain::REASON_MALFORMED);
     }
     for i in 1..chain.len() {
         if chain[i - 1]["subject"] != chain[i]["issuer"] {
@@ -1424,7 +1453,7 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
     let input = &at_microseconds(input)?;
     let (proofs, chain, root_dids) = match precheck(input)? {
         Ok(pre) => pre,
-        Err(reason) => return Ok(Decision::refuse(reason)),
+        Err(reason) => return Ok(Decision::refuse_early(reason, input)),
     };
     let cred = &input.credential;
     let issuer = issuer_did(cred).unwrap_or_default().to_string();
@@ -1630,6 +1659,7 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
             input.max_replay_window_seconds,
         )?),
         issuer_key: keys.ed25519.clone(),
+        limit: None,
     })
 }
 
@@ -2005,8 +2035,9 @@ fn key_map(obj: &Map<String, Value>, name: &str) -> Result<BTreeMap<String, KeyE
 ///   issued it; false for a host that applies its own chain rule).
 ///
 /// Returns `{"valid", "reason", "passport", "replay": {"key", "expiresAt",
-/// "singleUse"}, "didLogVersions", "didLogErrors"}`. Errors on a malformed
-/// request and as [`decide`] does.
+/// "singleUse"}, "didLogVersions", "didLogErrors"}`, plus `"limit"` ("size"
+/// or "depth") when the reason is `verifier_budget_exceeded`. Errors on a
+/// malformed request and as [`decide`] does.
 pub fn decide_json_with_clock(request: &Value, clock: crate::did_webvh::LogClock) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let obj = request
@@ -2018,7 +2049,7 @@ pub fn decide_json_with_clock(request: &Value, clock: crate::did_webvh::LogClock
         Some(set) => crate::did_webvh::grant_log_json(&set.outcomes()),
         None => (json!({}), json!({})),
     };
-    Ok(json!({
+    let mut out = json!({
         "valid": decision.valid,
         "reason": decision.reason,
         "passport": decision.passport,
@@ -2034,7 +2065,13 @@ pub fn decide_json_with_clock(request: &Value, clock: crate::did_webvh::LogClock
             .transpose()?,
         "didLogVersions": versions,
         "didLogErrors": errors,
-    }))
+    });
+    // A budget refusal names the limit reached, as the attenuation verdict
+    // does ({"code": "verifier_budget_exceeded", "limit": ..}).
+    if let Some(limit) = decision.limit {
+        out["limit"] = json!(limit);
+    }
+    Ok(out)
 }
 
 /// Read a decision request (see [`decide_json_with_clock`]); `extra` names
@@ -2237,7 +2274,8 @@ pub fn decide_json(request: &Value) -> Result<Value> {
 /// [`fetch_plan`] as JSON: the request is a decision request (see
 /// [`decide_json_with_clock`]) plus `"phase"`: `"documents"` (the default)
 /// or `"statusLists"`. Returns `{"refusal", "dids", "statusLists",
-/// "truncated"}`.
+/// "truncated"}`, plus `"limit"` when the refusal is
+/// `verifier_budget_exceeded`.
 pub fn fetch_plan_json_with_clock(
     request: &Value,
     clock: crate::did_webvh::LogClock,
@@ -2253,12 +2291,18 @@ pub fn fetch_plan_json_with_clock(
     };
     let (input, _logs) = read_request(obj, clock, &["phase"])?;
     let plan = fetch_plan(&input, phase)?;
-    Ok(json!({
+    let mut out = json!({
         "refusal": plan.refusal,
         "dids": plan.dids,
         "statusLists": plan.status_lists,
         "truncated": plan.truncated,
-    }))
+    });
+    if plan.refusal.as_deref() == Some(REASON_BUDGET) {
+        if let Some(limit) = budget_limit(&input.credential, input.max_depth) {
+            out["limit"] = json!(limit);
+        }
+    }
+    Ok(out)
 }
 
 /// [`fetch_plan_json_with_clock`] with did:webvh logs checked against the
@@ -2348,7 +2392,8 @@ pub fn structure_only_json(request: &Value) -> Result<Value> {
 /// `linksOnly: true` runs only the checks that need no key, and
 /// `throughLink: n` checks only the links before index n (for a host that
 /// looks grant issuers' keys up one at a time). The answer is
-/// `{"reason"}`, null when the chain is valid or absent. With no trusted
+/// `{"reason"}`, null when the chain is valid or absent (plus `"limit"`,
+/// "size" or "depth", when the reason is `verifier_budget_exceeded`). With no trusted
 /// roots a chain is "untrusted_principal". The credential's own signature,
 /// window and status are not checked.
 pub fn delegation_chain_json_with_clock(
@@ -2417,7 +2462,11 @@ pub fn delegation_chain_json_with_clock(
         crate::delegation::verify_delegation_chain_with
     };
     let reason = check(cred, &input.now, input.clock_skew_seconds, &opts);
-    Ok(json!({ "reason": reason }))
+    let mut out = json!({ "reason": reason });
+    if let Some(limit) = crate::delegation::budget_limit(cred, reason.as_deref(), &opts) {
+        out["limit"] = json!(limit);
+    }
+    Ok(out)
 }
 
 /// A trusted root as a DID (`{"root"}` to `{"did"}`): a full DID as it is,

@@ -300,13 +300,23 @@ pub fn verify_delegated_chain(credentials: &[Value], opts: &FleetOptions) -> Fle
         let Some(key) = key else {
             return failed();
         };
+        // Every credential before the leaf is a grant the next one is
+        // checked against; the leaf is the credential presented to act on.
+        let role = if index + 1 < credentials.len() {
+            credentials::SubjectRole::Grant
+        } else {
+            credentials::SubjectRole::Leaf
+        };
         let verdict = credentials::verify_with_keys(
             cred,
             &key,
             None,
             opts.now_iso,
             opts.clock_skew_seconds,
-            &chain_opts,
+            &ChainOptions {
+                credential_role: role,
+                ..chain_opts
+            },
         );
         match verdict {
             Ok((r, _)) if r.is_valid() => {}

@@ -68,8 +68,11 @@ fn now_or_host(now_iso: Option<String>) -> String {
     now_iso.unwrap_or_else(host_now_iso)
 }
 
+/// JSON text from the caller, read strictly: a key named twice in one object
+/// is refused (readers disagree on which copy wins), as are NaN and Infinity.
 fn parse(s: &str) -> Result<Value, JsError> {
-    serde_json::from_str(s).map_err(|e| JsError::new(&format!("json: {e}")))
+    vouch_core::authority_state::parse_json_no_duplicates(s)
+        .map_err(|e| JsError::new(&format!("json: {e}")))
 }
 
 /// A credential's JSON text, read strictly: a key named twice in one object
@@ -326,7 +329,7 @@ pub fn verify_with_roots(
     clock_skew_seconds: JsValue,
     trusted_roots_json: &str,
 ) -> Result<String, JsError> {
-    let roots: Vec<String> = serde_json::from_str(trusted_roots_json)
+    let roots: Vec<String> = vouch_core::authority_state::parse_json_no_duplicates(trusted_roots_json).map_err(|e| e.to_string()).and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
         .map_err(|_| JsError::new("trustedRoots must be a JSON array of strings"))?;
     verify_verdict(
         credential_json,
@@ -359,7 +362,7 @@ pub fn verify_with_keys(
     require_post_quantum: JsValue,
     slhdsa128_public_b64: Option<String>,
 ) -> Result<String, JsError> {
-    let roots: Vec<String> = serde_json::from_str(trusted_roots_json)
+    let roots: Vec<String> = vouch_core::authority_state::parse_json_no_duplicates(trusted_roots_json).map_err(|e| e.to_string()).and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
         .map_err(|_| JsError::new("trustedRoots must be a JSON array of strings"))?;
     verify_keys_verdict(
         credential_json,
@@ -3164,7 +3167,7 @@ pub fn attenuation_rules(request_json: &str) -> Result<String, JsError> {
 // --------------------------------------------------------------------------
 
 fn text_list(json_text: &str, what: &str) -> Result<Vec<String>, JsError> {
-    serde_json::from_str(json_text)
+    vouch_core::authority_state::parse_json_no_duplicates(json_text).map_err(|e| e.to_string()).and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
         .map_err(|_| JsError::new(&format!("{what} must be a JSON array of strings")))
 }
 
@@ -3172,7 +3175,7 @@ fn key_map(
     json_text: &str,
     what: &str,
 ) -> Result<std::collections::BTreeMap<String, Vec<u8>>, JsError> {
-    let given: std::collections::BTreeMap<String, String> = serde_json::from_str(json_text)
+    let given: std::collections::BTreeMap<String, String> = vouch_core::authority_state::parse_json_no_duplicates(json_text).map_err(|e| e.to_string()).and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
         .map_err(|_| {
             JsError::new(&format!(
                 "{what} must be a JSON object of DID to base64 key"

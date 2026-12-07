@@ -352,7 +352,12 @@ fn replica_failure(chain: &[Value]) -> Option<(usize, &'static str)> {
 /// - credential i >= 1 carries a non-empty `delegationChain` (an older nested
 ///   sub-grant, or a credential that embeds its chain) whose last link's
 ///   `parentCredential` is not an object JCS-equal to credential i-1:
-///   `delegation_parent_mismatch`.
+///   `delegation_parent_mismatch`;
+/// - then, once every credential is bound: a replica grant that is not
+///   followed only by the replica's own action is `replica_chain_too_long`;
+///   two credentials with one issuer, or a chain that ends on a grant whose
+///   delegatee is an issuer already in it (its own issuer included), is
+///   `delegation_cycle`.
 ///
 /// A credential with neither binding is read as before (its place in the chain
 /// is checked by the issuer and delegatee walk). A fleet verifier runs this
@@ -419,6 +424,19 @@ pub fn presented_chain_problem(credentials: &[Value]) -> Option<(usize, &'static
             return Some((i, REASON_DELEGATION_CYCLE));
         }
         seen.push(did);
+    }
+    // A chain that ends on a grant hands authority on to its delegatee, who
+    // must be someone new too: a grant back to an issuer already in the
+    // chain (or to its own issuer) is a cycle.
+    if let Some(last) = credentials.last() {
+        let delegatee = subject_of(last)
+            .and_then(|s| s.get("intent"))
+            .filter(|i| is_grant_intent(i))
+            .and_then(|i| i.get("delegatee"))
+            .and_then(Value::as_str);
+        if delegatee.is_some_and(|d| seen.contains(&d)) {
+            return Some((n - 1, REASON_DELEGATION_CYCLE));
+        }
     }
     None
 }
@@ -1232,6 +1250,31 @@ mod tests {
             chain_binding_problem(&[link(&g[0]), link(&bare), link(&bad_type)]),
             mismatch
         );
+    }
+
+    #[test]
+    fn a_presented_chain_that_grants_back_into_itself_is_a_cycle() {
+        let g1 = grant("did:web:root", "did:web:a", json!({}));
+        let back = grant(
+            "did:web:a",
+            "did:web:root",
+            json!({ "parentGrantDigest": grant_digest(&g1).unwrap() }),
+        );
+        assert_eq!(
+            presented_chain_problem(&[g1.clone(), back]),
+            Some((1, REASON_DELEGATION_CYCLE))
+        );
+        let to_self = grant("did:web:root", "did:web:root", json!({}));
+        assert_eq!(
+            presented_chain_problem(&[to_self]),
+            Some((0, REASON_DELEGATION_CYCLE))
+        );
+        let onward = grant(
+            "did:web:a",
+            "did:web:b",
+            json!({ "parentGrantDigest": grant_digest(&g1).unwrap() }),
+        );
+        assert_eq!(presented_chain_problem(&[g1, onward]), None);
     }
 
     #[test]

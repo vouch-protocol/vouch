@@ -315,7 +315,8 @@ fn call(py: Python<'_>, name: &str, request: &str) -> PyResult<String> {
     }
     let f = entry(name).ok_or_else(|| refused(format!("no core entry point named {name:?}")))?;
     py.detach(|| {
-        let request: Value = serde_json::from_str(request).map_err(|e| format!("json: {e}"))?;
+        let request: Value = vouch_core::authority_state::parse_json_no_duplicates(request)
+            .map_err(|e| format!("json: {e}"))?;
         f(&request)
             .map(|v| v.to_string())
             .map_err(|e| e.to_string())

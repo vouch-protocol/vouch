@@ -375,7 +375,7 @@ fn facade(name: &str, request_json: &str, host_now: &str, limits: rj::LogLimits)
     }
     crate::nesting::check_text(request_json.as_bytes())?;
     let req_value: Value =
-        serde_json::from_str(request_json).map_err(|e| CoreError::Json(format!("json: {e}")))?;
+        crate::authority_state::parse_json_no_duplicates(request_json).map_err(|e| CoreError::Json(format!("json: {e}")))?;
     if !req_value.is_object() {
         return Err(CoreError::Json("the request must be a JSON object".into()));
     }

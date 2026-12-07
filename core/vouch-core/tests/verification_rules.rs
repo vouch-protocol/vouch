@@ -56,6 +56,13 @@ fn build(issuer: &str, intent: Value, chain: Option<Value>, status: Option<Value
     .unwrap()
 }
 
+/// A credential with `intent` as given, past the builder's own intent rule.
+fn build_unchecked(issuer: &str, intent: Value) -> Value {
+    let mut cred = build(issuer, leaf_intent(), None, None);
+    cred["credentialSubject"]["intent"] = intent;
+    cred
+}
+
 fn sign(body: &Value, by: &Party) -> Value {
     data_integrity::sign(body, &by.seed, &BuildProofOptions::new(vm(by), CREATED)).unwrap()
 }
@@ -88,6 +95,8 @@ fn binding(grant: &Value) -> String {
 
 fn link(issuer: &str, subject: &str, grant: &Value) -> Value {
     json!({"issuer": issuer, "subject": subject,
+           "intent": grant["credentialSubject"]["intent"],
+           "validFrom": grant["validFrom"], "validUntil": grant["validUntil"],
            "parentProofValue": binding(grant), "parentCredential": grant})
 }
 
@@ -178,9 +187,10 @@ fn every_required_credential_field_is_enforced() {
 }
 
 #[test]
-fn a_grant_may_leave_its_target_out() {
-    // Issuance lets a grant (an intent with a delegatee) omit target, so the
-    // verifier does too; an action never may.
+fn a_grant_may_leave_its_target_out_only_in_a_grant_role() {
+    // Issuance lets a grant (an intent with a delegatee) omit target. Checked
+    // as a grant it verifies; presented as the credential to act on it does
+    // not, and the refusal says why.
     let root = key_party(2);
     let mut body = build(&root.did, grant_intent(&key_party(3).did), None, None);
     body["credentialSubject"]["intent"]
@@ -188,9 +198,213 @@ fn a_grant_may_leave_its_target_out() {
         .unwrap()
         .remove("target");
     let grant = sign(&body, &root);
-    assert!(credentials::verify(&grant, &public(&root), NOW, 30)
-        .unwrap()
-        .is_valid());
+    let as_grant = ChainOptions {
+        credential_role: credentials::SubjectRole::Grant,
+        ..Default::default()
+    };
+    assert!(
+        credentials::verify_with_keys(&grant, &public(&root), None, NOW, 30, &as_grant)
+            .unwrap()
+            .0
+            .is_valid()
+    );
+    let leaf = credentials::verify(&grant, &public(&root), NOW, 30).unwrap_err();
+    assert!(leaf.to_string().contains("intent.target is missing"), "{leaf}");
+    let refused = decide_with(&grant, None);
+    assert!(!refused.valid);
+    assert!(
+        refused
+            .reason
+            .as_deref()
+            .is_some_and(|r| r.starts_with("intent.target is missing: a grant")),
+        "{:?}",
+        refused.reason
+    );
+
+    // Embedded as a delegation link's grant, the target-less grant is used
+    // as a grant and the chain verifies.
+    let agent = key_party(3);
+    let chained = sign(
+        &build(
+            &agent.did,
+            leaf_intent(),
+            Some(json!([link(&root.did, &agent.did, &grant)])),
+            None,
+        ),
+        &agent,
+    );
+    let decided = decide_with(&chained, Some(vec![root.did.clone()]));
+    assert!(decided.valid, "{:?}", decided.reason);
+}
+
+#[test]
+fn action_and_target_are_non_empty_strings_or_lists_and_a_delegatee_is_a_did() {
+    let agent = key_party(20);
+    let shaped = |field: &str, value: Value| {
+        let mut intent = leaf_intent();
+        intent[field] = value;
+        sign(&build_unchecked(&agent.did, intent), &agent)
+    };
+    for (field, value) in [
+        ("action", json!([])),
+        ("action", json!([""])),
+        ("action", json!(0)),
+        ("action", json!({})),
+        ("target", json!(false)),
+        ("target", json!([])),
+        ("target", json!(["t", ""])),
+        ("target", json!(7)),
+        ("delegatee", json!("x")),
+        ("delegatee", json!("did:")),
+        ("delegatee", json!("did:web:")),
+        ("delegatee", json!("did::x")),
+        ("delegatee", Value::Null),
+    ] {
+        let cred = shaped(field, value.clone());
+        let decided = decide_with(&cred, None);
+        assert!(!decided.valid, "{field} = {value}");
+        assert!(
+            credentials::verify(&cred, &public(&agent), NOW, 30).is_err(),
+            "{field} = {value}"
+        );
+    }
+    // A leaf that names a delegatee still needs its target.
+    let mut intent = leaf_intent();
+    intent.as_object_mut().unwrap().remove("target");
+    intent["delegatee"] = json!(key_party(21).did);
+    let refused = decide_with(&sign(&build_unchecked(&agent.did, intent), &agent), None);
+    assert!(!refused.valid);
+    // Lists of non-empty strings are fine.
+    let mut intent = leaf_intent();
+    intent["action"] = json!(["read", "list"]);
+    intent["target"] = json!(["t"]);
+    let ok = decide_with(&sign(&build(&agent.did, intent.clone(), None, None), &agent), None);
+    assert!(ok.valid, "{:?}", ok.reason);
+    // Issuance holds an intent to the same shapes.
+    intent["action"] = json!([]);
+    assert!(credentials::validate_intent(&intent).is_err());
+    let mut bad_delegatee = leaf_intent();
+    bad_delegatee["delegatee"] = json!("x");
+    assert!(credentials::validate_intent(&bad_delegatee).is_err());
+    assert!(vouch_core::issuance::validate_intent(&bad_delegatee).is_err());
+}
+
+#[test]
+fn an_embedded_grant_and_its_link_carry_every_required_field() {
+    let (root, agent) = (key_party(22), key_party(23));
+    let grant_body = build(&root.did, grant_intent(&agent.did), None, None);
+    let chained = |grant_body: &Value, edit_link: &dyn Fn(&mut Value)| {
+        let grant = sign(grant_body, &root);
+        let mut l = link(&root.did, &agent.did, &grant);
+        edit_link(&mut l);
+        sign(
+            &build(&agent.did, leaf_intent(), Some(json!([l])), None),
+            &agent,
+        )
+    };
+    let roots = Some(vec![root.did.clone()]);
+    let ok = decide_with(&chained(&grant_body, &|_| {}), roots.clone());
+    assert!(ok.valid, "{:?}", ok.reason);
+    // The signed grant: envelope, version, subject id, action, resource.
+    let edits: Vec<(&str, Box<dyn Fn(&mut Value)>)> = vec![
+        ("no Vouch context", Box::new(|g: &mut Value| {
+            g["@context"] = json!(["https://www.w3.org/ns/credentials/v2"])
+        })),
+        ("no type", Box::new(|g: &mut Value| {
+            g.as_object_mut().unwrap().remove("type");
+        })),
+        ("no vouchVersion", Box::new(|g: &mut Value| {
+            g["credentialSubject"].as_object_mut().unwrap().remove("vouchVersion");
+        })),
+        ("no subject id", Box::new(|g: &mut Value| {
+            g["credentialSubject"].as_object_mut().unwrap().remove("id");
+        })),
+        ("no action", Box::new(|g: &mut Value| {
+            g["credentialSubject"]["intent"].as_object_mut().unwrap().remove("action");
+        })),
+        ("no resource", Box::new(|g: &mut Value| {
+            g["credentialSubject"]["intent"].as_object_mut().unwrap().remove("resource");
+        })),
+    ];
+    for (what, edit) in &edits {
+        let mut body = grant_body.clone();
+        edit(&mut body);
+        let refused = decide_with(&chained(&body, &|_| {}), roots.clone());
+        assert_eq!(
+            refused.reason.as_deref(),
+            Some("malformed_delegation"),
+            "grant with {what}"
+        );
+    }
+    // The link: intent with its resource, validFrom and validUntil.
+    for field in ["intent", "validFrom", "validUntil"] {
+        let refused = decide_with(
+            &chained(&grant_body, &|l: &mut Value| {
+                l.as_object_mut().unwrap().remove(field);
+            }),
+            roots.clone(),
+        );
+        assert_eq!(refused.reason.as_deref(), Some("malformed_delegation"), "{field}");
+    }
+    let refused = decide_with(
+        &chained(&grant_body, &|l: &mut Value| {
+            l["intent"].as_object_mut().unwrap().remove("resource");
+        }),
+        roots.clone(),
+    );
+    assert_eq!(refused.reason.as_deref(), Some("malformed_delegation"));
+    let refused = decide_with(
+        &chained(&grant_body, &|l: &mut Value| l["validUntil"] = json!("soon")),
+        roots,
+    );
+    assert_eq!(refused.reason.as_deref(), Some("malformed_delegation"));
+}
+
+#[test]
+fn a_budget_refusal_names_the_limit_reached() {
+    let (root, agent) = (key_party(24), key_party(25));
+    let grant = sign(&build(&root.did, grant_intent(&agent.did), None, None), &root);
+    let cred = sign(
+        &build(
+            &agent.did,
+            leaf_intent(),
+            Some(json!([link(&root.did, &agent.did, &grant)])),
+            None,
+        ),
+        &agent,
+    );
+    let answer = decision::decide_json(&json!({
+        "credential": cred, "now": NOW, "trustedRoots": [root.did], "maxDepth": 0,
+    }))
+    .unwrap();
+    assert_eq!(answer["reason"], json!(decision::REASON_BUDGET));
+    assert_eq!(answer["limit"], json!("depth"));
+    let fine = decision::decide_json(&json!({
+        "credential": cred, "now": NOW, "trustedRoots": [root.did],
+    }))
+    .unwrap();
+    assert_eq!(fine["valid"], json!(true), "{fine}");
+    assert!(fine.get("limit").is_none());
+    let mut big = cred.clone();
+    big["credentialSubject"]["delegationChain"][0]["pad"] =
+        json!("a".repeat(attenuation::MAX_CHAIN_BYTES));
+    let answer = decision::decide_json(&json!({
+        "credential": big, "now": NOW, "trustedRoots": [root.did],
+    }))
+    .unwrap();
+    assert_eq!(answer["reason"], json!(decision::REASON_BUDGET));
+    assert_eq!(answer["limit"], json!("size"));
+    let roots = vec![root.did.clone()];
+    let opts = ChainOptions {
+        trusted_roots: Some(&roots),
+        max_depth: Some(0),
+        ..Default::default()
+    };
+    let reason = delegation::verify_delegation_chain_with(&cred, NOW, 30, &opts);
+    assert_eq!(
+        delegation::budget_limit(&cred, reason.as_deref(), &opts),
+        Some("depth")
+    );
 }
 
 // ---------------------------------------------------------------------------

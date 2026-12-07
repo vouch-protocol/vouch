@@ -361,7 +361,7 @@ pub extern "C" fn vouch_verify_with_roots(
         let cred = cstr_in(credential_json)?;
         let pk = unb64(&cstr_in(public_b64)?)?;
         let now = cstr_in(now_iso)?;
-        let roots: Vec<String> = serde_json::from_str(&cstr_in(trusted_roots_json)?)
+        let roots: Vec<String> = json_text(&cstr_in(trusted_roots_json)?).and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
             .map_err(|_| "trusted_roots_json must be a JSON array of strings".to_string())?;
         verify_json(&cred, &pk, &now, clock_skew_seconds, Some(&roots))
     })
@@ -403,7 +403,7 @@ pub extern "C" fn vouch_verify_with_keys(
             None => None,
         };
         let now = cstr_in(now_iso)?;
-        let roots: Vec<String> = serde_json::from_str(&cstr_in(trusted_roots_json)?)
+        let roots: Vec<String> = json_text(&cstr_in(trusted_roots_json)?).and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
             .map_err(|_| "trusted_roots_json must be a JSON array of strings".to_string())?;
         verify_keys_json(
             &cred,
@@ -444,9 +444,9 @@ pub extern "C" fn vouch_verify_delegated_chain(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let creds: Vec<String> = serde_json::from_str(&cstr_in(credentials_json)?)
+        let creds: Vec<String> = json_text(&cstr_in(credentials_json)?).and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
             .map_err(|_| "credentials_json must be a JSON array of strings".to_string())?;
-        let given: BTreeMap<String, String> = serde_json::from_str(&cstr_in(trusted_roots_json)?)
+        let given: BTreeMap<String, String> = json_text(&cstr_in(trusted_roots_json)?).and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
             .map_err(|_| {
             "trusted_roots_json must be a JSON object of root DID to base64 key".to_string()
         })?;
@@ -454,7 +454,7 @@ pub extern "C" fn vouch_verify_delegated_chain(
         for (did, b64key) in given {
             roots.insert(did, unb64(&b64key)?);
         }
-        let opts: serde_json::Value = serde_json::from_str(&cstr_in(options_json)?)
+        let opts: serde_json::Value = json_text(&cstr_in(options_json)?).and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
             .map_err(|_| "options_json must be a JSON object".to_string())?;
         let opts = opts
             .as_object()
@@ -520,7 +520,7 @@ pub extern "C" fn vouch_fleet_revocation_candidates(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let creds: Vec<String> = serde_json::from_str(&cstr_in(credentials_json)?)
+        let creds: Vec<String> = json_text(&cstr_in(credentials_json)?).and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
             .map_err(|_| "credentials_json must be a JSON array of strings".to_string())?;
         Ok(serde_json::json!(core::fleet_revocation_candidates(creds)).to_string())
     })
@@ -550,7 +550,7 @@ pub extern "C" fn vouch_verify_with_root_keys(
         let cred = cstr_in(credential_json)?;
         let pk = unb64(&cstr_in(public_b64)?)?;
         let now = cstr_in(now_iso)?;
-        let given: BTreeMap<String, String> = serde_json::from_str(&cstr_in(root_keys_json)?)
+        let given: BTreeMap<String, String> = json_text(&cstr_in(root_keys_json)?).and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
             .map_err(|_| {
                 "root_keys_json must be a JSON object of root DID to base64 key".to_string()
             })?;
@@ -708,7 +708,7 @@ pub extern "C" fn vouch_presented_chain_problem(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
-        let creds: Vec<String> = serde_json::from_str(&cstr_in(credentials_json)?)
+        let creds: Vec<String> = json_text(&cstr_in(credentials_json)?).and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
             .map_err(|_| "credentials_json must be a JSON array of strings".to_string())?;
         Ok(core::presented_chain_problem(creds))
     })
@@ -775,7 +775,7 @@ pub extern "C" fn vouch_slhdsa128_generate(
     // copy wiped.
     guard_secret(err_out, move || {
         let request =
-            serde_json::from_str(&cstr_in(request_json)?).map_err(|e| format!("json: {e}"))?;
+            json_text(&cstr_in(request_json)?).and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string())).map_err(|e| format!("json: {e}"))?;
         vouch_core::slh::generate_json(&request)
             .map(vouch_core::jcs::secret_json_text)
             .map_err(|e| e.to_string())
@@ -5230,7 +5230,7 @@ pub extern "C" fn vouch_verify_decision(
 ) -> *mut c_char {
     guard(err_out, move || {
         let request: serde_json::Value =
-            serde_json::from_str(&cstr_in(request_json)?).map_err(|e| format!("json: {e}"))?;
+            json_text(&cstr_in(request_json)?).and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string())).map_err(|e| format!("json: {e}"))?;
         vouch_core::decision::decide_json(&request)
             .map(|v| v.to_string())
             .map_err(|e| e.to_string())
@@ -5253,7 +5253,7 @@ pub extern "C" fn vouch_verify_inputs_needed(
 ) -> *mut c_char {
     guard(err_out, move || {
         let request: serde_json::Value =
-            serde_json::from_str(&cstr_in(request_json)?).map_err(|e| format!("json: {e}"))?;
+            json_text(&cstr_in(request_json)?).and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string())).map_err(|e| format!("json: {e}"))?;
         vouch_core::decision::fetch_plan_json(&request)
             .map(|v| v.to_string())
             .map_err(|e| e.to_string())
@@ -5271,7 +5271,7 @@ pub extern "C" fn vouch_replay_identity(
 ) -> *mut c_char {
     guard(err_out, move || {
         let request: serde_json::Value =
-            serde_json::from_str(&cstr_in(request_json)?).map_err(|e| format!("json: {e}"))?;
+            json_text(&cstr_in(request_json)?).and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string())).map_err(|e| format!("json: {e}"))?;
         vouch_core::decision::replay_identity_json(&request)
             .map(|v| v.to_string())
             .map_err(|e| e.to_string())
@@ -5315,7 +5315,7 @@ fn json_entry(
 ) -> *mut c_char {
     guard(err_out, move || {
         let request: serde_json::Value =
-            serde_json::from_str(&cstr_in(request_json)?).map_err(|e| format!("json: {e}"))?;
+            json_text(&cstr_in(request_json)?).and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string())).map_err(|e| format!("json: {e}"))?;
         f(&request)
             .map(|v| v.to_string())
             .map_err(|e| e.to_string())
@@ -5689,7 +5689,7 @@ pub extern "C" fn vouch_voucher_authority_problem(
 ) -> *mut c_char {
     guard(err_out, move || {
         let subject: serde_json::Value =
-            serde_json::from_str(&cstr_in(subject_json)?).map_err(|e| format!("json: {e}"))?;
+            json_text(&cstr_in(subject_json)?).and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string())).map_err(|e| format!("json: {e}"))?;
         Ok(serde_json::json!({
             "problem": vouch_core::authority_state::voucher_authority_problem(&subject)
         })

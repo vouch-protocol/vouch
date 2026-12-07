@@ -164,7 +164,7 @@ fn parse_long_with(s: &str, limits: LogLimits) -> Result<Value> {
         )));
     }
     crate::nesting::check_text(s.as_bytes())?;
-    let v: Value = serde_json::from_str(s).map_err(|e| CoreError::Json(format!("json: {e}")))?;
+    let v: Value = crate::authority_state::parse_json_no_duplicates(s).map_err(|e| CoreError::Json(format!("json: {e}")))?;
     check_lists_capped(&v, limits.max_items)?;
     Ok(v)
 }
@@ -180,7 +180,7 @@ fn parse(s: &str) -> Result<Value> {
         )));
     }
     crate::nesting::check_text(s.as_bytes())?;
-    let v: Value = serde_json::from_str(s).map_err(|e| CoreError::Json(format!("json: {e}")))?;
+    let v: Value = crate::authority_state::parse_json_no_duplicates(s).map_err(|e| CoreError::Json(format!("json: {e}")))?;
     check_lists(&v)?;
     Ok(v)
 }

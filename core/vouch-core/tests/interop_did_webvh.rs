@@ -723,6 +723,8 @@ mod credentials_with_a_log {
     /// did:webvh root `root`, the grant signed as `signed_grant` gives it.
     fn chained(root: &str, signed_grant: Value, leaf: &(String, [u8; 32])) -> Value {
         let link = json!({"issuer": root, "subject": leaf.0,
+            "intent": signed_grant["credentialSubject"]["intent"], "validFrom": signed_grant["validFrom"],
+            "validUntil": signed_grant["validUntil"],
             "parentProofValue": proof_binding(&signed_grant), "parentCredential": signed_grant});
         let body = json!({
             "@context": ["https://www.w3.org/ns/credentials/v2", "https://vouch-protocol.com/contexts/v1"],
@@ -980,6 +982,8 @@ mod credentials_with_a_log {
         assert_ne!(issuer, root);
         let grant = classical_grant(root, issuer);
         let link = json!({"issuer": root, "subject": issuer,
+            "intent": grant["credentialSubject"]["intent"], "validFrom": grant["validFrom"],
+            "validUntil": grant["validUntil"],
             "parentProofValue": proof_binding(&grant), "parentCredential": grant});
         let mut body = credential(issuer);
         body["validFrom"] = json!("2026-04-26T10:00:00Z");

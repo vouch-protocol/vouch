@@ -140,7 +140,9 @@ pub fn did_key_mismatch(did: &str, public_key: &[u8]) -> Option<String> {
 
 /// The reference's intent rule: an object; `action` and `resource` (and
 /// `target`, unless the intent is a grant that names a delegatee) present and
-/// neither null nor ""; and `resource` a string.
+/// neither null nor ""; `resource` a string; then the shapes of
+/// [`crate::credentials::intent_problem`] (action and target non-empty strings
+/// or non-empty lists of them, a delegatee that is a DID).
 pub fn validate_intent(intent: &Value) -> Result<()> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); intent);
     let Some(obj) = intent.as_object() else {
@@ -166,6 +168,13 @@ pub fn validate_intent(intent: &Value) -> Result<()> {
         return Err(refused(
             "intent.resource must be a non-empty string naming the resource",
         ));
+    }
+    // The shapes every verifier holds the intent to: action and target are
+    // non-empty strings or lists of them, and a delegatee is a DID.
+    if let Some(problem) =
+        crate::credentials::intent_problem(intent, crate::credentials::SubjectRole::Grant)
+    {
+        return Err(refused(problem));
     }
     Ok(())
 }
