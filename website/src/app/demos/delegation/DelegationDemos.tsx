@@ -55,7 +55,7 @@ const short = (did: string) => `${did.slice(0, 16)}…${did.slice(-6)}`;
 const GROUPS: Array<{ title: string; ids: string[] }> = [
   { title: 'The sub-agent acts', ids: ['a', 'b', 'c', 'd'] },
   { title: 'The sub-agent re-delegates', ids: ['e1', 'e2'] },
-  { title: 'Chains the verifier refuses', ids: ['f', 'g', 'h'] },
+  { title: 'Chains the verifier refuses', ids: ['f', 'g', 'h', 'i'] },
 ];
 
 const REASONS: Record<string, string> = {
@@ -63,6 +63,7 @@ const REASONS: Record<string, string> = {
   'scope_exceeds_parent:policy': 'scope_exceeds_parent:policy, the spend is above the cap in the grant above it',
   delegation_signature_invalid: 'delegation_signature_invalid, a parent grant was not signed by the key it names',
   delegation_parent_mismatch: 'delegation_parent_mismatch, a grant does not name the exact grant above it',
+  delegation_cycle: 'delegation_cycle, the chain hands authority back to someone already in it',
   malformed_delegation: 'malformed_delegation, a grant’s link to its parent is not written the way the protocol asks',
 };
 
@@ -75,13 +76,13 @@ function stepsFor(v: Verdict): Step[] {
     if (r.startsWith('scope_exceeds_parent')) failAt = 4;
     else if (r === 'untrusted_principal') failAt = 1;
     else if (r === 'delegation_parent_mismatch') failAt = 2;
-    else if (r === 'malformed_delegation' || r.includes('subject') || r.includes('issuer_mismatch')) failAt = 0;
+    else if (r === 'malformed_delegation' || r === 'delegation_cycle' || r.includes('subject') || r.includes('issuer_mismatch')) failAt = 0;
     else failAt = 3;
   } else if (!v.holderValid || !v.coreAccepts) {
     failAt = 5;
   }
   const labels = [
-    'each grant names the next holder, and the chain ends at the sender',
+    'each grant names the next holder, nobody appears twice, and the chain ends at the sender',
     'the chain starts at Alice, the only root this verifier trusts',
     'every grant sits under the exact grant above it (its digest matches)',
     'every grant is signed by the key it names',

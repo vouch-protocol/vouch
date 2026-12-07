@@ -195,8 +195,21 @@ export async function verifyDelegationChain(
   const grants: Json[] = [];
 
   // From the link fields alone, before any key is looked up.
+  // Every link carries its required fields: issuer and subject, the resource it
+  // covers, and its validity window (Specification 9.2).
   for (const link of chain) {
-    if (!link || typeof link.issuer !== 'string' || typeof link.subject !== 'string') {
+    if (
+      !link ||
+      typeof link !== 'object' ||
+      typeof link.issuer !== 'string' ||
+      typeof link.subject !== 'string' ||
+      !link.intent ||
+      typeof link.intent !== 'object' ||
+      typeof link.intent.resource !== 'string' ||
+      link.intent.resource === '' ||
+      parseTime(link.validFrom) === null ||
+      parseTime(link.validUntil) === null
+    ) {
       return 'malformed_delegation';
     }
   }
@@ -204,6 +217,10 @@ export async function verifyDelegationChain(
     if (chain[i - 1].subject !== chain[i].issuer) return 'delegation_subject_issuer_mismatch';
   }
   if (chain[chain.length - 1].subject !== issuerDid(credential)) return 'delegation_subject_issuer_mismatch';
+  // Nobody appears twice: the root and each holder are all different, so the
+  // chain never hands authority back to someone already in it.
+  const principals = [chain[0].issuer, ...chain.map((link: Json) => link.subject)];
+  if (new Set(principals).size !== principals.length) return 'delegation_cycle';
   if (!trustedRoots.includes(chain[0].issuer)) return 'untrusted_principal';
   // Every grant is tied to its exact parent (only when each link carries its grant as an object).
   if (chain.every((link: Json) => link.parentCredential && typeof link.parentCredential === 'object')) {
@@ -236,7 +253,10 @@ export async function verifyDelegationChain(
 
   // Non-expansion: every grant, then the credential itself, must stay inside its parent.
   const views = [...grants, credential].map(capabilityView);
-  views[views.length - 1].subject = views[views.length - 1].issuer;
+  // The last view is the action itself: it hands authority to nobody, so it
+  // names what it acts on in place of a delegate. Naming the holder again would
+  // read as the holder delegating to itself, which the chain rule refuses.
+  views[views.length - 1].subject = 'urn:vouch:action';
   const verdict = JSON.parse(
     core.validateDelegationChain(JSON.stringify({ chain: views, nowIso, clockSkewSeconds: SKEW_SECONDS })),
   );

@@ -440,7 +440,9 @@ export function AuthorityFreshness() {
 
 export function IntentRecheck() {
   // A heartbeat pulse at 10:00:00, one-minute interval. A high-consequence tier
-  // requires a seal made after the last pulse boundary and within 300s. The
+  // requires a seal made after the last pulse boundary. This verifier also sets
+  // a maximum seal age of 300s, the reference value (the age limit applies only
+  // when a deployment sets one). The
   // verdict below is the real intent-recheck policy computation over timestamps;
   // the reason string is the one the SDK returns.
   const [inGap, setInGap] = useState(false); // false: inside the window, true: in the gap
@@ -448,7 +450,7 @@ export function IntentRecheck() {
 
   const PULSE0 = Date.parse('2026-08-02T10:00:00Z');
   const INTERVAL = 60_000;
-  const MAX_AGE = 300_000; // high tier
+  const MAX_AGE = 300_000; // the reference value for the high tier, set by this verifier
   const execMs = PULSE0 + (inGap ? 80_000 : 20_000);
   const lastPulse = PULSE0 + Math.floor((execMs - PULSE0) / INTERVAL) * INTERVAL;
   const sealedMs = resealed ? execMs : PULSE0 - 10_000;
@@ -490,7 +492,7 @@ export function IntentRecheck() {
           <div className="demo-line"><span className="k">pulse</span> {iso(lastPulse)} · interval 60s</div>
           <div className="demo-line"><span className="k">exec</span> {iso(execMs)} · tier high (fresh seal required)</div>
           <div className="demo-line"><span className="k">seal</span> {iso(sealedMs)} {resealed ? '· resealed at execution' : '· locked before the pulse'}</div>
-          <div className="demo-line"><span className="k">rule</span> seal must be after the last pulse and within 300s</div>
+          <div className="demo-line"><span className="k">rule</span> seal must be after the last pulse, and this verifier allows at most 300s</div>
         </div>
         <div className="demo-verdict mt-4" style={{ borderColor: ok ? ALLOW : DENY }}>
           <span className="demo-badge" style={{ color: ok ? ALLOW : DENY, borderColor: ok ? ALLOW : DENY }}>{ok ? 'verified' : 'rejected'}</span>

@@ -279,6 +279,41 @@ add(
     refusal=try_sign(sub_agent, read, [root_grant, other_sub]),
 )
 
+# i) the sub-agent hands the authority back to the assistant, which already
+# holds it higher up the chain. Every signature and scope checks out; the chain
+# visits the assistant twice, so it is refused as delegation_cycle.
+back = regrant({"delegatee": assistant.did})
+back_refusal = try_sign(sub_agent, back, grants)
+back_grant = vc.build_vouch_credential(
+    issuer_did=sub_agent.did,
+    intent=back,
+    valid_seconds=sub_agent.default_expiry,
+    valid_from=NOW,
+    parent_grant_digest=grant_digest(sub_grant),
+)
+back_grant["proof"] = data_integrity.build_proof(
+    back_grant,
+    private_key=sub_agent._raw_priv,
+    verification_method=sub_agent.verification_method_id(),
+)
+back_link = {
+    "issuer": sub_agent.did,
+    "subject": assistant.did,
+    "intent": dict(read),
+    "validFrom": back_grant["validFrom"],
+    "validUntil": back_grant["validUntil"],
+    "parentProofValue": back_grant["proof"]["proofValue"][:64],
+    "parentCredential": back_grant,
+}
+add(
+    "i",
+    "The sub-agent hands the grant back to the assistant",
+    assistant,
+    "DENIED",
+    hand_built(assistant, read, list(chain) + [back_link]),
+    refusal=None if back_refusal == "issued" else back_refusal,
+)
+
 fixtures = {
     "now": NOW.strftime("%Y-%m-%dT%H:%M:%SZ"),
     "root": alice.did,
