@@ -88,7 +88,21 @@ def test_a_chain_that_comes_back_to_a_signer_is_refused():
     root, a, b = _signer(), _signer(), _signer()
     g1 = root.sign(intent=dict(INTENT, delegatee=a.did))
     g2 = a.sign(intent=dict(INTENT, delegatee=b.did), parent_credential=g1)
-    g3 = b.sign(intent=dict(INTENT, delegatee=a.did), parent_credential=[g1, g2])
+    # The signer refuses to hand the grant back to a, so b builds it by hand.
+    with pytest.raises(ValueError, match="delegation_cycle"):
+        b.sign(intent=dict(INTENT, delegatee=a.did), parent_credential=[g1, g2])
+    g3 = build_vouch_credential(
+        issuer_did=b.did,
+        intent=dict(INTENT, delegatee=a.did),
+        parent_grant_digest=vouch.grant_digest(g2),
+        valid_from=datetime.strptime(g2["validFrom"], "%Y-%m-%dT%H:%M:%SZ").replace(
+            tzinfo=timezone.utc
+        ),
+        valid_seconds=60,
+    )
+    g3["proof"] = data_integrity.build_proof(
+        g3, private_key=b._raw_priv, verification_method=b.verification_method_id()
+    )
     leaf = a.sign(intent=INTENT, parent_credential=[g1, g2, g3])
     outcome = vouch.verify(leaf, trusted_roots=[root.did], replay_store=False)
     assert outcome.valid is False

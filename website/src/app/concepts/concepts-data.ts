@@ -326,7 +326,7 @@ A worker holds a grant for claim HC-001 and tries claim HC-002. It's refused.
 
 An agent in the middle of the chain is taken over and tries to grant "everything" to a friend. That's wider than its own grant, so it's refused.
 
-A chain that loops back to an agent already in it is refused too, with \`delegation_cycle\`.
+A chain that loops back to an agent already in it is refused too, with \`delegation_cycle\`. The signer will not issue a grant that makes such a loop in the first place.
 
 ## An everyday picture
 

@@ -54,15 +54,11 @@ export interface IntentFreshnessOptions {
  *
  * @example
  * ```ts
- * import { checkIntentFreshness, referenceIntentMaxAge } from '@vouch-protocol-official/sdk';
+ * import { referenceIntentMaxAge } from '@vouch-protocol-official/sdk';
  *
- * const reason = checkIntentFreshness(credential, {
- *   tier: 'critical',
- *   lastPulse,
- *   agentPublicKey,
- *   escrowPublicKey,
- *   maxAgeSeconds: referenceIntentMaxAge('critical') ?? undefined, // 60
- * });
+ * // Pass one of these as maxAgeSeconds to checkIntentFreshness to apply it.
+ * console.log(referenceIntentMaxAge('high')); // 300
+ * console.log(referenceIntentMaxAge('critical')); // 60
  * ```
  */
 export function referenceIntentMaxAge(tier: IntentTier): number | null {

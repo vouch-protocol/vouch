@@ -164,5 +164,5 @@ def test_only_a_grant_with_a_delegatee_did_may_leave_target_out(delegatee):
     signer = _signer()
     with pytest.raises(ValueError, match="target"):
         signer.sign(intent={"action": "pay", "resource": "acct/1", "delegatee": delegatee})
-    grant = signer.sign(intent={"action": "pay", "resource": "acct/1", "delegatee": signer.did})
+    grant = signer.sign(intent={"action": "pay", "resource": "acct/1", "delegatee": _signer().did})
     assert "target" not in grant["credentialSubject"]["intent"]

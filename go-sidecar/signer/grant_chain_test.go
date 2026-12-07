@@ -985,3 +985,20 @@ func TestFleetReadsACredentialWithoutADigestAsBefore(t *testing.T) {
 		t.Fatalf("refused: %s", r.Reason)
 	}
 }
+
+func TestTheSignerRefusesAGrantBackToSomeoneInTheChain(t *testing.T) {
+	p := newFlatParties(t)
+	c := newFlatChain(t, p)
+	// Back to the root, back to an earlier holder, and to the signer itself.
+	for _, back := range []string{p.root.DID(), p.a.DID(), p.b.DID()} {
+		_, err := p.b.Sign(SignOptions{Intent: grantTo(back, nil), ParentChain: c.bChain})
+		wantErrContaining(t, err, "delegation_cycle")
+		_, err = p.b.SignHybrid(SignOptions{Intent: grantTo(back, nil), ParentChain: c.bChain})
+		wantErrContaining(t, err, "delegation_cycle")
+	}
+	_, err := p.root.Sign(SignOptions{Intent: grantTo(p.root.DID(), nil)})
+	wantErrContaining(t, err, "delegation_cycle")
+	// Onward to someone new, and the leaf, are still issued.
+	mustSign(t, p.b, SignOptions{Intent: grantTo(p.c.DID(), nil), ParentChain: c.bChain})
+	mustSign(t, p.b, SignOptions{Intent: readIntent(nil), ParentChain: c.bChain})
+}

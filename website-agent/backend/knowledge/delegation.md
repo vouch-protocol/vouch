@@ -412,7 +412,7 @@ A caller can set its own budget too, such as `max_depth=`.
 
 - **`delegation_link_tampered`**: a link's `parentProofValue` doesn't match its signed grant. Usually the chain was put back together out of order.
 - **`delegation_parent_mismatch`**: a grant isn't bound to the grant before it. Either its `parentGrantDigest` doesn't match, or the first grant isn't a root grant, or an older nested grant embeds a chain that differs from the links before it. Hand the delegatee the grant chain that was built with the grant.
-- **`delegation_cycle`**: the chain comes back to a signer it already passed through (A to B and back to A). Each signer may appear in a chain once.
+- **`delegation_cycle`**: the chain comes back to a signer it already passed through (A to B and back to A). Each signer may appear in a chain once. Signers also refuse to issue a grant that would make such a loop, including a grant to themselves.
 - **`malformed_delegation`**: a link has no `parentProofValue`, or a binding field has the wrong type. That's a `parentGrantDigest` that isn't a string, a `delegationChain` that isn't a list, a digest together with a non-empty `delegationChain`, or a grant that can't be put in JCS form.
 - **`scope_exceeds_parent:<dimension>`**: a child link tried to go beyond its parent on action, target, resource, time, rate, or policy.
 - **`delegation_subject_mismatch`**: the grant names a different delegate than the link's subject. Issue grants with `to=<delegate DID>`.

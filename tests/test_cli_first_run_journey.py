@@ -523,7 +523,7 @@ def test_a_locked_identity_opens_with_either_passphrase_variable(journey):
             me.run(
                 "delegate",
                 "--to",
-                keys.did,
+                "did:key:z6Mkx",
                 "--action",
                 "read",
                 "--resource",

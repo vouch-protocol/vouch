@@ -726,3 +726,17 @@ describe('fleet chains', () => {
     expect(result.ok, result.reason).toBe(true);
   });
 });
+
+describe('a grant back to someone in the chain', () => {
+  it('is refused at signing, and onward grants and the leaf are still issued', async () => {
+    // Back to the root, back to an earlier holder, and to the signer itself.
+    for (const back of [parties.root.did, parties.a.did, parties.b.did]) {
+      await expect(signAs(parties.b, grantIntent(back), { parentCredential: bChain })).rejects.toThrow(
+        /delegation_cycle/,
+      );
+    }
+    await expect(signAs(parties.root, grantIntent(parties.root.did))).rejects.toThrow(/delegation_cycle/);
+    expect((await signAs(parties.b, grantIntent(parties.c.did), { parentCredential: bChain })).proof).toBeTruthy();
+    expect((await signAs(parties.b, read(), { parentCredential: bChain })).proof).toBeTruthy();
+  });
+});

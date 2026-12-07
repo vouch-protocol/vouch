@@ -211,9 +211,10 @@ add(
 )
 
 # g) a grant that claims to be Alice's but is signed with Mallory's key. A
-# Signer refuses to sign as a did:key with another key, so Mallory signs the
-# grant as herself and then rewrites it to name Alice.
-forged_root = mallory.sign(
+# Signer refuses to sign as a did:key with another key, so Mallory builds the
+# grant in Alice's name and signs it with her own key.
+forged_root = vc.build_vouch_credential(
+    issuer_did=alice.did,
     intent={
         "action": ["read", "update", "delete"],
         "target": "calendar",
@@ -221,12 +222,14 @@ forged_root = mallory.sign(
         "delegatee": mallory.did,
         "policy": {"maxSpend": 1000},
     },
-    valid_from=T0,
     valid_seconds=3600,
+    valid_from=T0,
 )
-forged_root["issuer"] = alice.did
-forged_root["credentialSubject"]["id"] = alice.did
-forged_root["proof"]["verificationMethod"] = root_grant["proof"]["verificationMethod"]
+forged_root["proof"] = data_integrity.build_proof(
+    forged_root,
+    private_key=mallory._raw_priv,
+    verification_method=root_grant["proof"]["verificationMethod"],
+)
 forged_leaf = mallory.sign(
     intent={"action": "delete", "target": "calendar", "resource": CALENDAR},
     parent_credential=forged_root,
