@@ -837,13 +837,15 @@ def _parse_credential(credential: Any) -> Optional[Dict[str, Any]]:
         if credential is None:
             return None
     if isinstance(credential, (str, bytes, bytearray)):
-        from vouch.keys import _json_too_deep
+        from vouch.keys import _json_too_deep, _unique_members
         from vouch.net.ssrf import MAX_JSON_DEPTH
 
         if _json_too_deep(credential, MAX_JSON_DEPTH):
             return None
         try:
-            credential = json.loads(credential)
+            # Readers differ on which copy of a repeated member wins, so text
+            # that names a member twice is not a credential.
+            credential = json.loads(credential, object_pairs_hook=_unique_members)
         except (ValueError, RecursionError):
             return None
     return credential if isinstance(credential, dict) else None

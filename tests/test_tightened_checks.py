@@ -543,3 +543,13 @@ def test_secret_bearing_calls_return_only_what_they_are_asked_for():
     assert set(round1) == {"nonces", "commitments"}
     assert share["key_package"] not in json.dumps(round1)
     assert base64.b64decode(round1["commitments"])
+
+
+def test_a_structure_check_refuses_text_that_names_a_member_twice():
+    signer = _signer()
+    text = json.dumps(signer.sign(intent=INTENT), separators=(",", ":"))
+    assert vouch.Verifier.check_structure_only(text).valid
+    doubled = text.replace('"action":"read"', '"action":"delete","action":"read"', 1)
+    assert doubled != text
+    outcome = vouch.Verifier.check_structure_only(doubled)
+    assert outcome.valid is False

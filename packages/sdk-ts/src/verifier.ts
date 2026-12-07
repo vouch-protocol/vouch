@@ -39,7 +39,7 @@ import {
   encodeMLDSA44Public,
   encodeSLHDSA128Public,
 } from './multikey';
-import { nestingTooDeep } from './pycompat';
+import { nestingTooDeep, parsePyJson } from './pycompat';
 import { MemoryReplayStore, type ReplayStore } from './replay';
 import type { JsonFetcher } from './safe-fetch';
 import { MAX_JSON_DEPTH, safeFetchBytes, safeFetchJson, DEFAULT_FETCH_MAX_BYTES } from './safe-fetch';
@@ -723,6 +723,9 @@ function parseCredential(credential: unknown): Obj | null {
   if (typeof credential === 'string') {
     if (nestingTooDeep(credential, MAX_JSON_DEPTH)) return null;
     try {
+      // Readers differ on which copy of a repeated member wins, so text that
+      // names a member twice is not a credential.
+      parsePyJson(credential, { uniqueMembers: true, maxDepth: MAX_JSON_DEPTH + 1 });
       return asObj(JSON.parse(credential));
     } catch {
       return null;

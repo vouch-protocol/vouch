@@ -1653,7 +1653,10 @@ def cmd_verify(args: argparse.Namespace) -> int:
 
     try:
         try:
-            credential = json.loads(_read_credential_argument(args.token))
+            from vouch.keys import _load_json_text
+
+            # A member named twice is refused: readers differ on which copy wins.
+            credential = _load_json_text(_read_credential_argument(args.token), unique_members=True)
         except _CredentialFileError as e:
             print(f"Error: {e}", file=sys.stderr)
             return 1

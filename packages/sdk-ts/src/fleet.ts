@@ -158,6 +158,12 @@ export async function verifyDelegatedChain(
     if (index === 0 && key === undefined) {
       return { ok: false, reason: `root issuer ${issuer} is not in trustedRoots` };
     }
+    if (index > 0) {
+      // The grant above, already verified, must name this issuer as its
+      // delegatee before anything is resolved or fetched for it.
+      const problem = linkProblem(index - 1, passports[index - 1], issuer, isRevoked);
+      if (problem !== null) return { ok: false, reason: problem };
+    }
 
     const result: CredentialVerificationResult = await verify(cred, key, {
       clockSkewSeconds: skew,
@@ -174,6 +180,9 @@ export async function verifyDelegatedChain(
       // The fleet walk itself binds each issuer: the first to a trusted root,
       // every later one to the delegatee the credential before it names.
       requirePinnedDidKey: false,
+      // Every credential above the leaf is a grant: checked in the grant
+      // role, where intent.target may be left out.
+      asGrant: index + 1 < credentials.length,
     });
     if (!result.isValid || !result.passport) {
       // The key was pinned from trustedRoots, so nothing can supply the
@@ -200,19 +209,8 @@ export async function verifyDelegatedChain(
     const parent = passports[i];
     const child = passports[i + 1];
 
-    const delegatee = (parent.intent as Record<string, unknown>)?.delegatee as string | undefined;
-    if (!delegatee) {
-      return { ok: false, reason: `link ${i} (grant by ${parent.issuer}) names no delegatee` };
-    }
-    if (isRevoked(delegatee)) {
-      return { ok: false, reason: `link ${i}: delegatee ${delegatee} is revoked` };
-    }
-    if (child.issuer !== delegatee) {
-      return {
-        ok: false,
-        reason: `link ${i}: child issuer ${child.issuer} is not the delegatee ${delegatee}`,
-      };
-    }
+    const problem = linkProblem(i, parent, child.issuer, isRevoked);
+    if (problem !== null) return { ok: false, reason: problem };
 
     // No step may be broader than the one before it on action, target,
     // resource, rate, or policy (the same rule as embedded chains).
@@ -257,6 +255,25 @@ export async function verifyDelegatedChain(
   }
 
   return { ok: true, leaf, rootDid: passports[0].issuer };
+}
+
+/**
+ * Why the verified grant `parent` (link `i`) does not hand authority to
+ * `childIssuer`, or null when it does.
+ */
+function linkProblem(
+  i: number,
+  parent: CredentialPassport,
+  childIssuer: string,
+  isRevoked: (id: string) => boolean
+): string | null {
+  const delegatee = (parent.intent as Record<string, unknown>)?.delegatee as string | undefined;
+  if (!delegatee) return `link ${i} (grant by ${parent.issuer}) names no delegatee`;
+  if (isRevoked(delegatee)) return `link ${i}: delegatee ${delegatee} is revoked`;
+  if (childIssuer !== delegatee) {
+    return `link ${i}: child issuer ${childIssuer} is not the delegatee ${delegatee}`;
+  }
+  return null;
 }
 
 /**
