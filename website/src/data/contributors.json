@@ -58,5 +58,10 @@
     "login": "sriram14-cdrom",
     "pr": 377,
     "title": "Event-triggered intent recheck (secondary seal)"
+  },
+  {
+    "login": "stan270",
+    "pr": 519,
+    "title": "chore: add Ruff pre-commit hooks"
   }
 ]
