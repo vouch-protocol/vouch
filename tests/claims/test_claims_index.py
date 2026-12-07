@@ -12,6 +12,8 @@ def test_the_extraction_finds_the_claims_it_should():
     texts = [c["text"] for c in check_claims.all_claims()]
     assert any("composite" in t for t in texts)
     assert any("delegation_chain_required" in t for t in texts)
+    # A refusal with a plural subject ("verifiers refuse") is a claim too.
+    assert any("verifiers refuse the composite identifier" in t for t in texts)
     assert len(texts) > 100
 
 
