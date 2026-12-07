@@ -1471,3 +1471,74 @@ fn every_proof_on_a_status_list_names_a_listed_key_and_verifies() {
     .unwrap();
     assert_eq!(answer["ok"], json!(true), "{answer}");
 }
+
+// ---------------------------------------------------------------------------
+// Every proof on a grant names a known key and verifies
+// ---------------------------------------------------------------------------
+
+#[test]
+fn a_grant_proof_whose_key_is_not_known_refuses_the_grant() {
+    let root_did = key_party(43).did;
+    let root = PqIssuer::new(&root_did, 43);
+    let agent = key_party(44);
+    let grant = root.sign_with(
+        &build(&root_did, grant_intent(&agent.did), None, None),
+        true,
+        false,
+    );
+    let chain = json!([link(&root_did, &agent.did, &grant)]);
+    let leaf = sign(&build(&agent.did, leaf_intent(), Some(chain), None), &agent);
+    let decide_leaf = |ml: Option<Vec<u8>>| {
+        let mut input = DecisionInput::new(leaf.clone(), NOW);
+        input.trusted_roots = Some(TrustedRoots {
+            dids: vec![root_did.clone()],
+            keys: BTreeMap::new(),
+        });
+        if let Some(k) = ml {
+            input.mldsa44_keys.insert(root_did.clone(), k);
+        }
+        decision::decide(&input).unwrap()
+    };
+    // A did:key names no ML-DSA-44 key, so the #key-2 proof cannot be checked.
+    let refused = decide_leaf(None);
+    assert_eq!(
+        refused.reason.as_deref(),
+        Some("delegation_signature_invalid")
+    );
+    let roots = vec![root_did.clone()];
+    let opts = ChainOptions {
+        trusted_roots: Some(&roots),
+        ..Default::default()
+    };
+    assert_eq!(
+        delegation::verify_delegation_chain_with(&leaf, NOW, 30, &opts),
+        Some("delegation_signature_invalid".into())
+    );
+    // With the key handed over, the same grant verifies.
+    let accepted = decide_leaf(Some(root.ml.public_key().to_vec()));
+    assert!(accepted.valid, "{:?}", accepted.reason);
+
+    // Presented as a fleet chain, the grant is refused the same way.
+    let mut presented = build(&agent.did, leaf_intent(), None, None);
+    presented["credentialSubject"][grant_chain::PARENT_GRANT_DIGEST] =
+        json!(grant_chain::grant_digest(&grant).unwrap());
+    let presented = sign(&presented, &agent);
+    let trusted: BTreeMap<String, Vec<u8>> =
+        [(root_did.clone(), public(&root.ed))].into_iter().collect();
+    let result = fleet::verify_delegated_chain(
+        &[grant, presented],
+        &fleet::FleetOptions {
+            trusted_roots: &trusted,
+            revoked: &[],
+            now_iso: NOW,
+            clock_skew_seconds: 30,
+            require_action: None,
+            require_target: None,
+            require_resource: None,
+            check_status: false,
+            status_lists: None,
+            max_depth: None,
+        },
+    );
+    assert!(!result.ok);
+}

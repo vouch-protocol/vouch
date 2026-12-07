@@ -394,11 +394,11 @@ pub(crate) fn parent_proof_binding_value(grant: &Value) -> String {
 /// present) that has not passed. The shape is one `eddsa-jcs-2022` proof, or
 /// a set of exactly one `eddsa-jcs-2022` member and one member of each
 /// post-quantum suite it carries ([`hybrid::set_members`]). The earlier
-/// composite proof is refused. The Ed25519 proof always verifies with `key`;
-/// a post-quantum member is checked whenever its key is known, and when
-/// `required` asks for anything post-quantum a single classical proof fails,
-/// every suite it names must be in the set, and every post-quantum member
-/// needs its key.
+/// composite proof is refused. The Ed25519 proof always verifies with `key`,
+/// and every post-quantum member needs its key and must verify with it (a
+/// member whose key is not known fails the grant). When `required` asks for
+/// anything post-quantum, a single classical proof fails and every suite it
+/// names must be in the set.
 #[allow(clippy::too_many_arguments)]
 fn verify_grant_proof(
     grant: &Value,
@@ -424,14 +424,13 @@ fn verify_grant_proof(
             if !required.met_by(&members.suites()) {
                 return false;
             }
-            let verdict = if required.any() {
-                hybrid::verify_set(grant, key, mldsa_key, slhdsa_key)
-            } else {
-                // Only the members whose key is known can be checked: they
-                // must verify, the Ed25519 one always.
-                hybrid::verify_set_known_keys(grant, key, mldsa_key, slhdsa_key)
-            };
-            matches!(verdict, Ok(true))
+            // Every proof present names a key of the issuer's and verifies
+            // with it: a post-quantum proof whose key is not known fails the
+            // grant, required or not.
+            matches!(
+                hybrid::verify_set(grant, key, mldsa_key, slhdsa_key),
+                Ok(true)
+            )
         }
         _ => false,
     }
@@ -1180,10 +1179,11 @@ mod tests {
             verify_delegation_chain_with(&chain_of(&dual), NOW, 30, &none),
             Some("delegation_signature_invalid".into())
         );
-        // Without the requirement the classical member is what is checked.
+        // Without the requirement the ML-DSA member still needs its key: a
+        // member that cannot be checked fails the grant.
         assert_eq!(
             verify_delegation_chain_with(&chain_of(&dual), NOW, 30, &opts_with(&roots)),
-            None
+            Some("delegation_signature_invalid".into())
         );
         // Every member must be the issuer's own: a member naming another DID fails.
         let mut foreign = dual.clone();
