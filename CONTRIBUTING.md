@@ -106,6 +106,13 @@ After you change Rust code, run the same install again to rebuild it.
 pip install -e ".[dev]"
 ```
 
+To run Ruff before each commit, install the hooks once per clone:
+
+```bash
+pip install pre-commit
+pre-commit install
+```
+
 **3a. Where things live**
 
 `import vouch` loads three modules and gives 42 names. Everything else is at its full module path, and a test (`tests/test_package_layout.py`) holds the rules:
