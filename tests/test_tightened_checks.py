@@ -186,6 +186,101 @@ def test_a_status_list_must_carry_every_required_suite_slh_dsa_included():
     assert run(both).valid
 
 
+def _slh_listed():
+    """A credential with a status entry, and its list signed with Ed25519 and
+    SLH-DSA, plus a copy whose SLH-DSA proof value is altered."""
+    slh = data_integrity_hybrid.generate_slhdsa128_keypair()
+    k = vouch.generate_identity()
+    signer = vouch.Signer(private_key=k.private_key_jwk, did=k.did, slhdsa128_keypair=slh)
+    lst = StatusList(status_list_id=STATUS_URL)
+    idx = lst.allocate_index()
+    cred = signer.sign_hybrid(
+        INTENT,
+        suites=[SLHDSA128],
+        credential_status=build_status_list_entry(
+            status_list_credential=STATUS_URL, status_list_index=idx
+        ),
+    )
+    unsigned = status_list_module.build_status_list_credential(
+        issuer_did=signer.did, status_list=lst
+    )
+    good = signer.attach_hybrid_proof(unsigned, suites=[SLHDSA128])
+    bad = json.loads(json.dumps(good))
+    slh_proof = next(p for p in bad["proof"] if p["cryptosuite"] == SLHDSA128)
+    value = slh_proof["proofValue"]
+    slh_proof["proofValue"] = value[:-4] + ("AAAA" if value[-4:] != "AAAA" else "BBBB")
+    ed_only = signer.sign_status_list(lst, post_quantum=False)
+    return signer, slh, cred, good, bad, ed_only
+
+
+def _slh_resolver(signer, slh):
+    slh_key = multikey.encode_slhdsa128_public(slh[0])
+
+    def resolve(issuer, vm):
+        if issuer == signer.did and not vm.endswith(signer.did[len("did:key:") :]):
+            return slh_key
+        return status_list_module.default_key_resolver(issuer, vm)
+
+    return resolve
+
+
+def test_a_standalone_status_check_verifies_the_slh_dsa_proof_on_a_list():
+    signer, slh, cred, good, bad, _ = _slh_listed()
+    resolve = _slh_resolver(signer, slh)
+
+    assert status_list_module.verify_status_list_signature(good, resolve) is True
+    assert status_list_module.verify_status_list_signature(bad, resolve) is False
+
+    def status(listed):
+        return status_list_module.check_credential_status(
+            cred, fetch=lambda url: listed, key_resolver=resolve
+        )
+
+    assert status(good).ok is True
+    refused = status(bad)
+    assert refused.ok is False
+    assert refused.reason == status_list_module.STATUS_UNAVAILABLE
+
+
+def test_the_verifier_cache_check_reads_an_slh_dsa_list_proof_with_its_own_key():
+    from vouch.verifier import _KeySource, _status_list_passes
+
+    signer, slh, _, good, bad, _ = _slh_listed()
+    source = _KeySource(slhdsa128_key_resolver=lambda did: slh[0])
+    now = datetime.now(timezone.utc)
+    assert _status_list_passes(good, source, [signer.did], now, 30) is True
+    assert _status_list_passes(bad, source, [signer.did], now, 30) is False
+
+
+def test_a_standalone_status_check_can_require_post_quantum_list_proofs():
+    signer, slh, cred, good, _, ed_only = _slh_listed()
+    resolve = _slh_resolver(signer, slh)
+
+    def status(listed):
+        return status_list_module.check_credential_status(
+            cred, fetch=lambda url: listed, key_resolver=resolve, require_post_quantum=True
+        )
+
+    assert status(ed_only).ok is False
+
+
+@pytest.mark.xfail(strict=True, reason="needs requireSuites in the core status list rules")
+def test_a_standalone_status_check_can_require_the_slh_dsa_suite():
+    signer, slh, cred, good, _, ed_only = _slh_listed()
+    resolve = _slh_resolver(signer, slh)
+
+    def status(listed):
+        return status_list_module.check_credential_status(
+            cred,
+            fetch=lambda url: listed,
+            key_resolver=resolve,
+            require_suites=["eddsa-jcs-2022", SLHDSA128],
+        )
+
+    assert status(good).ok is True
+    assert status(ed_only).ok is False
+
+
 def test_a_grant_issuers_published_post_quantum_key_is_required_on_its_lists(monkeypatch):
     k = vouch.generate_identity(domain="root.example", post_quantum=True)
     root = vouch.Signer(
