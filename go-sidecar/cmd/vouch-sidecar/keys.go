@@ -16,7 +16,6 @@ import (
 	"runtime"
 	"sort"
 	"strings"
-	"sync"
 	"syscall"
 
 	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
@@ -800,43 +799,31 @@ func readKeyFile(path string) (map[string]json.RawMessage, error) {
 }
 
 // keyFileReadable and keyFileWritable are the words every SDK uses for a key
-// file other users can read (a warning) or change (a refusal).
+// file other users can reach or change. Both refuse the file.
 const (
-	keyFileReadable = "the key file can be read by other users; make it private with chmod 600"
+	keyFileReadable = "the key file can be read by other users, so it is not used; make it private with chmod 600"
 	keyFileWritable = "the key file can be changed by other users, so it is not used; make it private with chmod 600"
 )
 
-var (
-	keyFileWarnedMu sync.Mutex
-	keyFileWarned   = map[string]bool{}
-)
-
-// checkKeyFileMode refuses a private key file anyone may change (someone
-// else could swap in their own key) and warns once on stderr about one
-// other users may read. Kubernetes Secret files (0400 or 0440) pass or warn.
-// Not checked on Windows, where the mode bits do not hold the access rules.
+// checkKeyFileMode refuses a private key file that grants any permission to
+// its group or to other users: one they may change (someone else could swap
+// in their own key), and one they may read or otherwise reach. Only the
+// owner's own bits may be set (0600 or 0400). Not checked on Windows, where
+// the mode bits do not hold the access rules.
 func checkKeyFileMode(path string) error {
 	if runtime.GOOS == "windows" {
 		return nil
 	}
 	info, err := os.Stat(path)
-	if err != nil {
+	if err != nil || !info.Mode().IsRegular() {
 		return nil // the read that follows reports it
 	}
 	perm := info.Mode().Perm()
-	// The policy file's rule: only the owner (or root) may change it; group
-	// write is allowed only on the owner's own private group.
-	if perm&0o002 != 0 || policy.OthersCanWrite(info) {
+	if perm&0o022 != 0 || policy.OthersCanWrite(info) {
 		return errors.New(keyFileWritable)
 	}
-	if perm&0o044 != 0 {
-		keyFileWarnedMu.Lock()
-		first := !keyFileWarned[path]
-		keyFileWarned[path] = true
-		keyFileWarnedMu.Unlock()
-		if first {
-			fmt.Fprintln(os.Stderr, "warning: "+keyFileReadable)
-		}
+	if perm&0o077 != 0 {
+		return errors.New(keyFileReadable)
 	}
 	return nil
 }
