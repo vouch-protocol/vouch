@@ -63,5 +63,10 @@
     "login": "stan270",
     "pr": 519,
     "title": "chore: add Ruff pre-commit hooks"
+  },
+  {
+    "login": "mir-ashiq",
+    "pr": 520,
+    "title": "docs: Hindi translation of the Python quickstart"
   }
 ]
