@@ -32,6 +32,16 @@ typedef char *(*vouch_fn3)(const char *, const char *, const char *, char **);
 static char *vouch_call1(vouch_fn1 f, const char *a, char **err) { return f(a, err); }
 static char *vouch_call2(vouch_fn2 f, const char *a, const char *b, char **err) { return f(a, b, err); }
 static char *vouch_call3(vouch_fn3 f, const char *a, const char *b, const char *c, char **err) { return f(a, b, c, err); }
+
+// Writes through a volatile pointer so the compiler keeps the zeroing even
+// though the buffer is freed right after.
+static void vouch_wipe_free(void *p, size_t n) {
+	volatile unsigned char *v = (volatile unsigned char *)p;
+	while (n--) {
+		*v++ = 0;
+	}
+	free(p);
+}
 */
 import "C"
 
@@ -70,6 +80,9 @@ func cText(b []byte) (*C.char, error) {
 		return nil, ErrNUL
 	}
 	p := C.malloc(C.size_t(len(b) + 1))
+	if p == nil {
+		return nil, ErrNoMemory
+	}
 	if len(b) > 0 {
 		C.memcpy(p, unsafe.Pointer(&b[0]), C.size_t(len(b)))
 	}
@@ -77,10 +90,12 @@ func cText(b []byte) (*C.char, error) {
 	return (*C.char)(p), nil
 }
 
+// ErrNoMemory is returned when C memory for an argument cannot be allocated.
+var ErrNoMemory = errors.New("vouch core: out of memory")
+
 // wipeFree overwrites a C string's bytes, then frees it.
 func wipeFree(p *C.char, n int) {
-	C.memset(unsafe.Pointer(p), 0, C.size_t(n+1))
-	C.free(unsafe.Pointer(p))
+	C.vouch_wipe_free(unsafe.Pointer(p), C.size_t(n+1))
 }
 
 // take turns a core answer into Go bytes and frees both C strings.
