@@ -1623,7 +1623,8 @@ mod tests {
             ))
             .unwrap()
         };
-        let link = |i: &str, s: &str| json!({"issuer": i, "subject": s, "intent": {"action": "read"}});
+        let link =
+            |i: &str, s: &str| json!({"issuer": i, "subject": s, "intent": {"action": "read"}});
         let back = run(json!([
             link("did:web:root", "did:web:a"),
             link("did:web:a", "did:web:b"),

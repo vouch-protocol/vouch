@@ -652,6 +652,8 @@ impl KeySource<'_> {
     /// caller's key for the DID (the only one used for it; for a did:key it
     /// must be the key the DID encodes); then the did:key itself; then the
     /// did:web or did:webvh document's assertionMethod keys the proof names.
+    /// The document's post-quantum keys are read even when the Ed25519 key
+    /// was pinned or comes from the did:key.
     fn keys(
         &self,
         did: &str,
@@ -674,6 +676,10 @@ impl KeySource<'_> {
         } else {
             None
         };
+        // A pinned Ed25519 key (or the did:key's own) settles the Ed25519
+        // key, but never hides the post-quantum keys the DID's document
+        // publishes: those are read from the document whenever it is there.
+        let mut pinned = false;
         if let Some(entry) = self.keys.get(did) {
             found.ed25519 = match entry {
                 KeyEntry::Ed25519(k) => match &own {
@@ -682,11 +688,10 @@ impl KeySource<'_> {
                 },
                 KeyEntry::Unusable => None,
             };
-            return found;
-        }
-        if let Some(k) = own {
+            pinned = true;
+        } else if let Some(k) = own {
             found.ed25519 = Some(k);
-            return found;
+            pinned = true;
         }
         if has_did_document(did) {
             let Some(doc) = self.documents.get(did) else {
@@ -696,7 +701,7 @@ impl KeySource<'_> {
                 return found;
             }
             found.publishes_mldsa44 = did_document::publishes_mldsa44_assertion_key(doc, did);
-            if let Some(vm) = ed_vm {
+            if let (Some(vm), false) = (ed_vm, pinned) {
                 found.ed25519 = did_document::assertion_key(doc, did, vm, did_document::ED25519)
                     .ok()
                     .and_then(|k| strict_ed25519(&k));

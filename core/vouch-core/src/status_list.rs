@@ -508,7 +508,10 @@ fn list_proof_ok(
         crate::hybrid::verify_set(list, ed25519_key, mldsa44_key, slhdsa128_key)
     } else {
         // Post-quantum not required: the Ed25519 member must verify, and
-        // each post-quantum member whose key is known, as for a grant.
+        // each post-quantum member whose key is known (given, or published
+        // by the issuer), ML-DSA-44 and SLH-DSA alike, as for a grant. A
+        // host that knows a post-quantum key hands it over, which makes that
+        // proof required too.
         crate::hybrid::verify_set_known_keys(list, ed25519_key, mldsa44_key, slhdsa128_key)
     };
     match verdict {
@@ -1084,7 +1087,10 @@ mod rules_tests {
     }
 
     #[test]
-    #[cfg_attr(not(feature = "std"), ignore = "needs gunzip and a random source (std)")]
+    #[cfg_attr(
+        not(feature = "std"),
+        ignore = "needs gunzip and a random source (std)"
+    )]
     fn a_post_quantum_key_given_makes_its_proof_required_and_checked() {
         use crate::hybrid::{sign_set, PqSigner};
         use crate::slh::SlhDsa128KeyPair;
@@ -1121,9 +1127,15 @@ mod rules_tests {
         };
         let slh_key = json!({"slhdsa128Key": STANDARD.encode(slh.public_key())});
         assert_eq!(ask(&set, slh_key.clone())["ok"], json!(true));
+        // With no SLH-DSA key known (none given or published), the member
+        // is left unchecked, as an ML-DSA-44 member is.
+        assert_eq!(ask(&set, json!({}))["ok"], json!(true));
         // A changed SLH-DSA proofValue is refused once the key is known.
         let mut forged = set.clone();
-        let pv = forged["proof"][1]["proofValue"].as_str().unwrap().to_string();
+        let pv = forged["proof"][1]["proofValue"]
+            .as_str()
+            .unwrap()
+            .to_string();
         let flipped = if pv.ends_with('A') { "B" } else { "A" };
         forged["proof"][1]["proofValue"] = json!(format!("{}{flipped}", &pv[..pv.len() - 1]));
         assert_eq!(ask(&forged, slh_key.clone())["ok"], json!(false));

@@ -209,7 +209,10 @@ fn a_grant_may_leave_its_target_out_only_in_a_grant_role() {
             .is_valid()
     );
     let leaf = credentials::verify(&grant, &public(&root), NOW, 30).unwrap_err();
-    assert!(leaf.to_string().contains("intent.target is missing"), "{leaf}");
+    assert!(
+        leaf.to_string().contains("intent.target is missing"),
+        "{leaf}"
+    );
     let refused = decide_with(&grant, None);
     assert!(!refused.valid);
     assert!(
@@ -278,7 +281,10 @@ fn action_and_target_are_non_empty_strings_or_lists_and_a_delegatee_is_a_did() {
     let mut intent = leaf_intent();
     intent["action"] = json!(["read", "list"]);
     intent["target"] = json!(["t"]);
-    let ok = decide_with(&sign(&build(&agent.did, intent.clone(), None, None), &agent), None);
+    let ok = decide_with(
+        &sign(&build(&agent.did, intent.clone(), None, None), &agent),
+        None,
+    );
     assert!(ok.valid, "{:?}", ok.reason);
     // Issuance holds an intent to the same shapes.
     intent["action"] = json!([]);
@@ -307,24 +313,51 @@ fn an_embedded_grant_and_its_link_carry_every_required_field() {
     assert!(ok.valid, "{:?}", ok.reason);
     // The signed grant: envelope, version, subject id, action, resource.
     let edits: Vec<(&str, Box<dyn Fn(&mut Value)>)> = vec![
-        ("no Vouch context", Box::new(|g: &mut Value| {
-            g["@context"] = json!(["https://www.w3.org/ns/credentials/v2"])
-        })),
-        ("no type", Box::new(|g: &mut Value| {
-            g.as_object_mut().unwrap().remove("type");
-        })),
-        ("no vouchVersion", Box::new(|g: &mut Value| {
-            g["credentialSubject"].as_object_mut().unwrap().remove("vouchVersion");
-        })),
-        ("no subject id", Box::new(|g: &mut Value| {
-            g["credentialSubject"].as_object_mut().unwrap().remove("id");
-        })),
-        ("no action", Box::new(|g: &mut Value| {
-            g["credentialSubject"]["intent"].as_object_mut().unwrap().remove("action");
-        })),
-        ("no resource", Box::new(|g: &mut Value| {
-            g["credentialSubject"]["intent"].as_object_mut().unwrap().remove("resource");
-        })),
+        (
+            "no Vouch context",
+            Box::new(|g: &mut Value| {
+                g["@context"] = json!(["https://www.w3.org/ns/credentials/v2"])
+            }),
+        ),
+        (
+            "no type",
+            Box::new(|g: &mut Value| {
+                g.as_object_mut().unwrap().remove("type");
+            }),
+        ),
+        (
+            "no vouchVersion",
+            Box::new(|g: &mut Value| {
+                g["credentialSubject"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("vouchVersion");
+            }),
+        ),
+        (
+            "no subject id",
+            Box::new(|g: &mut Value| {
+                g["credentialSubject"].as_object_mut().unwrap().remove("id");
+            }),
+        ),
+        (
+            "no action",
+            Box::new(|g: &mut Value| {
+                g["credentialSubject"]["intent"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("action");
+            }),
+        ),
+        (
+            "no resource",
+            Box::new(|g: &mut Value| {
+                g["credentialSubject"]["intent"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("resource");
+            }),
+        ),
     ];
     for (what, edit) in &edits {
         let mut body = grant_body.clone();
@@ -344,7 +377,11 @@ fn an_embedded_grant_and_its_link_carry_every_required_field() {
             }),
             roots.clone(),
         );
-        assert_eq!(refused.reason.as_deref(), Some("malformed_delegation"), "{field}");
+        assert_eq!(
+            refused.reason.as_deref(),
+            Some("malformed_delegation"),
+            "{field}"
+        );
     }
     let refused = decide_with(
         &chained(&grant_body, &|l: &mut Value| {
@@ -354,7 +391,9 @@ fn an_embedded_grant_and_its_link_carry_every_required_field() {
     );
     assert_eq!(refused.reason.as_deref(), Some("malformed_delegation"));
     let refused = decide_with(
-        &chained(&grant_body, &|l: &mut Value| l["validUntil"] = json!("soon")),
+        &chained(&grant_body, &|l: &mut Value| {
+            l["validUntil"] = json!("soon")
+        }),
         roots,
     );
     assert_eq!(refused.reason.as_deref(), Some("malformed_delegation"));
@@ -363,7 +402,10 @@ fn an_embedded_grant_and_its_link_carry_every_required_field() {
 #[test]
 fn a_budget_refusal_names_the_limit_reached() {
     let (root, agent) = (key_party(24), key_party(25));
-    let grant = sign(&build(&root.did, grant_intent(&agent.did), None, None), &root);
+    let grant = sign(
+        &build(&root.did, grant_intent(&agent.did), None, None),
+        &root,
+    );
     let cred = sign(
         &build(
             &agent.did,
@@ -852,28 +894,39 @@ fn a_grant_issuer_that_publishes_a_post_quantum_key_needs_it_on_its_lists() {
     );
     let chain = json!([link(&root.ed.did, &agent.did, &grant)]);
     let leaf = sign(&build(&agent.did, leaf_intent(), Some(chain), None), &agent);
-    let decide_list = |list: Value| {
-        let mut input = DecisionInput::new(leaf.clone(), NOW);
-        input.documents.insert(root.ed.did.clone(), root.document());
-        input.trusted_roots = Some(TrustedRoots {
-            dids: vec![root.ed.did.clone()],
-            keys: BTreeMap::new(),
-        });
-        input.status_lists.insert(STATUS_URL.into(), list);
-        decision::decide(&input).unwrap()
-    };
-    let body = unsigned_list(&root.ed.did, false);
-    // A clean list signed with both of the root's published keys.
-    let dual = decide_list(root.sign_with(&body, true, false));
-    assert!(dual.valid, "{:?}", dual.reason);
-    // The same clean list signed with Ed25519 alone does not decide it.
-    let ed_only = decide_list(root.sign_with(&body, false, false));
-    assert!(!ed_only.valid);
-    assert_eq!(
-        ed_only.reason.as_deref(),
-        Some("delegation_status_unavailable")
-    );
-    // And the real, PQ-signed list that revokes the grant refuses it.
-    let revoked = decide_list(root.sign_with(&unsigned_list(&root.ed.did, true), true, false));
-    assert_eq!(revoked.reason.as_deref(), Some("delegation_revoked"));
+    for pinned in [false, true] {
+        // With the root's Ed25519 key pinned, its document's post-quantum keys
+        // are still read and still required.
+        let keys: BTreeMap<String, KeyEntry> = if pinned {
+            [(root.ed.did.clone(), KeyEntry::Ed25519(public(&root.ed)))]
+                .into_iter()
+                .collect()
+        } else {
+            BTreeMap::new()
+        };
+        let decide_list = |list: Value| {
+            let mut input = DecisionInput::new(leaf.clone(), NOW);
+            input.documents.insert(root.ed.did.clone(), root.document());
+            input.trusted_roots = Some(TrustedRoots {
+                dids: vec![root.ed.did.clone()],
+                keys: keys.clone(),
+            });
+            input.status_lists.insert(STATUS_URL.into(), list);
+            decision::decide(&input).unwrap()
+        };
+        let body = unsigned_list(&root.ed.did, false);
+        // A clean list signed with both of the root's published keys.
+        let dual = decide_list(root.sign_with(&body, true, false));
+        assert!(dual.valid, "{:?}", dual.reason);
+        // The same clean list signed with Ed25519 alone does not decide it.
+        let ed_only = decide_list(root.sign_with(&body, false, false));
+        assert!(!ed_only.valid);
+        assert_eq!(
+            ed_only.reason.as_deref(),
+            Some("delegation_status_unavailable")
+        );
+        // And the real, PQ-signed list that revokes the grant refuses it.
+        let revoked = decide_list(root.sign_with(&unsigned_list(&root.ed.did, true), true, false));
+        assert_eq!(revoked.reason.as_deref(), Some("delegation_revoked"));
+    }
 }
