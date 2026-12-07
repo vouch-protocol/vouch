@@ -4,7 +4,7 @@ import "github.com/vouch-protocol/vouch/go-sidecar/signer"
 
 // GuardPolicy is what a signer.Guard decides by, from this policy: trust,
 // credential limits, the chain rule, revocation, freshness tiers, heartbeat
-// validators and the rules.
+// validators, the hosts it may fetch from and the rules.
 func (p *Policy) GuardPolicy() signer.GuardPolicy {
 	keys := map[string]signer.GuardKey{}
 	for did, k := range p.Keys {
@@ -43,6 +43,7 @@ func (p *Policy) GuardPolicy() signer.GuardPolicy {
 		ClockSkew:               signer.Seconds(p.ClockSkew),
 		RequirePostQuantum:      p.RequirePostQuantum,
 		RequireSuites:           append([]string(nil), p.RequireSuites...),
+		FetchHosts:              append([]string(nil), p.Network.FetchHosts...),
 		MaxBytes:                p.MaxBytes,
 		DefaultTier:             p.DefaultTier,
 		Tiers:                   tiers,
