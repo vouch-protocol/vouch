@@ -687,3 +687,15 @@ def test_a_pinned_issuer_still_needs_the_post_quantum_proof_it_publishes(monkeyp
     assert outcome.valid is False
     hybrid = root.sign_hybrid(INTENT)
     assert vouch.verify(hybrid, key, replay_store=False).valid
+
+
+@pytest.mark.parametrize(
+    "url", ["https://user@status.example/l", "https://user:secret@status.example/l"]
+)
+def test_a_fetch_url_with_a_user_name_is_refused(url, monkeypatch):
+    from vouch.net import ssrf
+
+    monkeypatch.setattr(ssrf, "_resolved_ips", lambda host, port: ["93.184.215.14"])
+    ssrf.validate_url("https://status.example/l")
+    with pytest.raises(ssrf.SSRFError, match="user name"):
+        ssrf.validate_url(url)

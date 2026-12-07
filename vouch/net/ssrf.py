@@ -85,6 +85,8 @@ def _checked_ips(url: str, *, allow_http: bool = False) -> List[str]:
     scheme = (parsed.scheme or "").lower()
     if scheme != "https" and not (allow_http and scheme == "http"):
         raise SSRFError(f"scheme not allowed: {scheme!r}")
+    if "@" in parsed.netloc:
+        raise SSRFError("a URL with a user name or password is not fetched")
     host = parsed.hostname
     if not host:
         raise SSRFError("URL has no host")
@@ -103,6 +105,7 @@ def validate_url(url: str, *, allow_http: bool = False) -> None:
     Validate that `url` is safe to fetch. Raises SSRFError otherwise.
 
     - Scheme must be https (http only if allow_http is explicitly set).
+    - The URL carries no user name or password.
     - The host must resolve exclusively to public, routable IP addresses.
       Every resolved address is checked to defend against a hostname that
       resolves to a mix of public and private addresses.
