@@ -794,6 +794,7 @@ The [CHANGELOG](CHANGELOG.md) has the full list and an "Upgrading to 4.0" guide 
 - [Threat Model and Security Considerations](https://github.com/vouch-protocol/vouch/blob/main/docs/THREAT_MODEL.md)
 - [Defensive Prior Art Disclosures (more than 130 PADs)](https://github.com/vouch-protocol/vouch/tree/main/docs/disclosures)
 - [FAQ and Discussions](https://github.com/vouch-protocol/vouch/discussions)
+- Other languages: Python quickstart in [Hindi](docs/translations/hi/quickstart.md)
 
 ---
 
