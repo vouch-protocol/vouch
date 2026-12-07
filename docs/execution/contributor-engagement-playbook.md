@@ -62,10 +62,9 @@ The label filter URL to share everywhere:
 
 ## 3. Recognition
 
-- **all-contributors bot** (installed; config in `.all-contributorsrc`, markers
-  in README). To credit: comment `@all-contributors please add @user for code`
-  on any issue or PR; merge the bot's PR. (The native GitHub contributors graph
-  is automatic on merge regardless.)
+- **Contributors page and GitHub graph**: the badge workflow lists each merged
+  contributor on vouch-protocol.org/contributors, and GitHub's own contributors
+  graph picks them up from their commits.
 - **Release-note credit**: name contributors in `CHANGELOG.md` / `RELEASES.md`.
 - **Vouch Verified Contributor credential** (`scripts/mint_contributor_credential.py`
   + `.github/workflows/verified-contributor.yml`): on merge, mint a signed
@@ -114,15 +113,14 @@ Sequence matters: deliver value, recognize, then a soft ask at most.
 ## 8. The flywheel
 
 Stocked, well-scoped issues -> listed on aggregators -> fast warm welcome ->
-frictionless setup -> recognition (credential + all-contributors) -> a slightly
+frictionless setup -> recognition (credential + contributors page) -> a slightly
 harder issue -> area ownership via CODEOWNERS -> maintainer. Repeat.
 
 ## 9. What is automated vs manual
 
 Automated (in-repo): welcome bot, devcontainer/Codespaces, Discord announcer,
-Verified Contributor credential, all-contributors config.
+Verified Contributor credential and the contributors page.
 
-Manual (owner actions): approve CI for first-time contributors, install the
-all-contributors app, set the `DISCORD_WEBHOOK_URL`, `VOUCH_PRIVATE_KEY`, and
-`VOUCH_DID` secrets, submit the aggregator PRs, and run the `@all-contributors`
-add command per contributor.
+Manual (owner actions): approve CI for first-time contributors, set the
+`DISCORD_WEBHOOK_URL`, `VOUCH_PRIVATE_KEY`, and `VOUCH_DID` secrets, and submit
+the aggregator PRs.
