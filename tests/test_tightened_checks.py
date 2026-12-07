@@ -281,7 +281,9 @@ def test_a_standalone_status_check_can_require_the_slh_dsa_suite():
     assert status(ed_only).ok is False
 
 
-def test_a_grant_issuers_published_post_quantum_key_is_required_on_its_lists(monkeypatch):
+def _published_pq_root(monkeypatch):
+    """A did:web root publishing Ed25519 and ML-DSA-44 keys, the leaf of an
+    agent it granted, and the root's status list."""
     k = vouch.generate_identity(domain="root.example", post_quantum=True)
     root = vouch.Signer(
         private_key=k.private_key_jwk, did=k.did, mldsa44_keypair=k.mldsa44_keypair()
@@ -318,16 +320,52 @@ def test_a_grant_issuers_published_post_quantum_key_is_required_on_its_lists(mon
         ),
     )
     leaf = agent.sign(intent=INTENT, parent_credential=grant)
+    return root, leaf, lst
+
+
+def test_a_grant_issuers_published_post_quantum_key_is_required_on_its_lists(monkeypatch):
+    root, leaf, lst = _published_pq_root(monkeypatch)
 
     def run(listed):
         return vouch.verify(
-            leaf, trusted_roots=[did], status_fetch=lambda url: listed, replay_store=False
+            leaf, trusted_roots=[root.did], status_fetch=lambda url: listed, replay_store=False
         )
 
     assert run(root.sign_status_list(lst, post_quantum=True)).valid
     classical = run(root.sign_status_list(lst, post_quantum=False))
     assert classical.valid is False
     assert classical.reason == "delegation_status_unavailable"
+
+
+def _pinned_run(root, leaf):
+    # The root's Ed25519 key is pinned; its DID document is still read for
+    # the status check.
+    roots = {root.did: root.get_public_key_multikey()}
+
+    def run(listed):
+        return vouch.verify(
+            leaf, trusted_roots=roots, status_fetch=lambda url: listed, replay_store=False
+        )
+
+    return run
+
+
+def test_a_pinned_grant_issuers_published_post_quantum_key_is_required_on_its_lists(
+    monkeypatch,
+):
+    root, leaf, lst = _published_pq_root(monkeypatch)
+    classical = _pinned_run(root, leaf)(root.sign_status_list(lst, post_quantum=False))
+    assert classical.valid is False
+    assert classical.reason == "delegation_status_unavailable"
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="needs the core to read a pinned grant issuer's published post-quantum key",
+)
+def test_a_pinned_grant_issuers_post_quantum_list_is_accepted(monkeypatch):
+    root, leaf, lst = _published_pq_root(monkeypatch)
+    assert _pinned_run(root, leaf)(root.sign_status_list(lst, post_quantum=True)).valid
 
 
 # ---------------------------------------------------------------------------

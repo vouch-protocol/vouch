@@ -1241,12 +1241,21 @@ async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Pr
       }
       // A list may be signed with another key of its issuer than the one the
       // credential used: the issuer's DID documents are then needed too, even
-      // when the credential's key was handed over.
+      // when the credential's key was handed over. A grant issuer's document
+      // is fetched even when its Ed25519 key was pinned, so a post-quantum key
+      // it publishes is required on its lists.
       Object.assign(
         documents,
         await source.fetchDocuments(
-          [issuer, ...signers].filter((did) => !(did in documents)),
+          [issuer].filter((did) => !(did in documents)),
           explicit ? {} : supplied
+        )
+      );
+      Object.assign(
+        documents,
+        await source.fetchDocuments(
+          signers.filter((did) => !(did in documents)),
+          {}
         )
       );
       decision = ask<CoreDecision>(core().verifyDecision, { ...request, documents, statusLists });

@@ -2021,14 +2021,23 @@ def _verify_core(
                 if status_list_credential is not None:
                     fetched[url] = status_list_credential
             # A list may be signed with another key of its issuer than the
-            # one the credential used: its DID document is needed too.
+            # one the credential used: its DID document is needed too. A
+            # grant issuer's document is fetched even when its Ed25519 key was
+            # pinned, so a post-quantum key it publishes is required on its
+            # lists.
             if source._allow_resolution:
                 for did in [issuer] + signers:
+                    grant_issuer = did in signers
                     if (
                         _has_did_document(did)
                         and did not in supplied.documents
-                        and (did not in supplied.keys or (explicit and did == issuer))
-                        and did not in source._trusted
+                        and (
+                            grant_issuer
+                            or (
+                                (did not in supplied.keys or explicit)
+                                and did not in source._trusted
+                            )
+                        )
                     ):
                         doc = source._document(did)
                         if doc is not None:
