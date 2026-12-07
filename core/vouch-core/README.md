@@ -12,13 +12,13 @@ cargo test -p vouch-core
 
 ### Verify a credential (`verify_credential`)
 
-Reads a signed Vouch credential JSON file, verifies it against a named issuer (defaulting to the credential's `issuer` DID, or an explicit `[trusted-issuer-did]` argument), and prints the verification result and any refusal reason:
+Reads a signed Vouch credential JSON file, verifies it against a required trusted issuer DID, and prints the verification result and any refusal reason:
 
 ```sh
-cargo run --example verify_credential -- credential.json
+cargo run --example verify_credential -- credential.json <issuer DID>
 ```
 
-You can also pass an explicit trusted issuer DID to enforce who issued the credential:
+For example:
 
 ```sh
 cargo run --example verify_credential -- credential.json did:key:z6MkgAnvkP45uNxwCKeNdt6wrYkEjpYX4f7Nrd8MQqFL8Fbn
