@@ -77,6 +77,14 @@ class VouchDecisionTest {
     }
 
     @SuppressWarnings("unchecked")
+    // The shared vector is written against the reference max seal ages
+    // (300 seconds for the high tier, 60 for critical); a deployment opts in.
+    private static String reference(int tier) {
+        if (tier == 3) return ",\"requirement\":{\"requireFreshSeal\":true,\"maxAgeSeconds\":300}";
+        if (tier == 4) return ",\"requirement\":{\"requireFreshSeal\":true,\"maxAgeSeconds\":60}";
+        return "";
+    }
+
     @Test
     void reasoningMatchesTheSharedVector() throws Exception {
         Map<String, Object> v = Json.parseObject(Files.readString(Path.of("../../test-vectors/intent-recheck/vector.json")));
@@ -85,7 +93,8 @@ class VouchDecisionTest {
             Map<String, Object> cs = (Map<String, Object>) c;
             String request = "{\"fn\":\"recheckIntentFreshness\",\"credential\":" + Json.write(cs.get("credential"))
                     + ",\"tier\":" + Json.write(cs.get("tier")) + ",\"lastPulse\":" + Json.write(cs.get("last_pulse"))
-                    + ",\"now\":" + Json.write(cs.get("now")) + ",\"clockSkewSeconds\":30,\"escrowPublicKey\":\"" + escrow + "\"}";
+                    + ",\"now\":" + Json.write(cs.get("now")) + ",\"clockSkewSeconds\":30,\"escrowPublicKey\":\"" + escrow + "\""
+                    + reference(((Number) cs.get("tier")).intValue()) + "}";
             Map<String, Object> got = Json.parseObject(Vouch.reasoningRules(request));
             assertEquals(cs.get("expected_reason"), got.get("reason"), (String) cs.get("name"));
         }

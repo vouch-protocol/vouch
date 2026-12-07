@@ -585,6 +585,7 @@ fn a_signer_refuses_a_grant_back_to_someone_in_the_chain() {
         intent,
         now: "2026-11-10T12:00:00Z".into(),
         parent_credential: parent,
+        credential_id: Some(cid(9)),
         ..Default::default()
     };
     let refusal = |r: &IssueRequest| prepare_credential(r).unwrap_err().to_string();

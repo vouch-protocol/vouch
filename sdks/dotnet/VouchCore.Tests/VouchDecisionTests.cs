@@ -95,6 +95,15 @@ public class VouchDecisionTests
         Assert.Equal(JsonValueKind.String, problem.RootElement.GetProperty("problem").ValueKind);
     }
 
+    // The shared vector is written against the reference max seal ages
+    // (300 seconds for the high tier, 60 for critical); a deployment opts in.
+    private static string Reference(int tier) => tier switch
+    {
+        3 => ",\"requirement\":{\"requireFreshSeal\":true,\"maxAgeSeconds\":300}",
+        4 => ",\"requirement\":{\"requireFreshSeal\":true,\"maxAgeSeconds\":60}",
+        _ => "",
+    };
+
     [Fact]
     public void ReasoningMatchesTheSharedVector()
     {
@@ -105,7 +114,8 @@ public class VouchDecisionTests
         {
             var request = "{\"fn\":\"recheckIntentFreshness\",\"credential\":" + c.GetProperty("credential").GetRawText() +
                 ",\"tier\":" + c.GetProperty("tier").GetRawText() + ",\"lastPulse\":" + c.GetProperty("last_pulse").GetRawText() +
-                ",\"now\":" + c.GetProperty("now").GetRawText() + ",\"clockSkewSeconds\":30,\"escrowPublicKey\":\"" + escrow + "\"}";
+                ",\"now\":" + c.GetProperty("now").GetRawText() + ",\"clockSkewSeconds\":30,\"escrowPublicKey\":\"" + escrow + "\"" +
+                Reference(c.GetProperty("tier").GetInt32()) + "}";
             using var got = JsonDocument.Parse(Vouch.ReasoningRules(request));
             Assert.Equal(c.GetProperty("expected_reason").GetRawText(), got.RootElement.GetProperty("reason").GetRawText());
         }
