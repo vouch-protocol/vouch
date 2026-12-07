@@ -1,0 +1,9 @@
+# Match the Python paths checked by the Static Analysis workflow.
+files: ^(vouch|tests|examples)/
+
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.15.17
+    hooks:
+      - id: ruff
+      - id: ruff-format
