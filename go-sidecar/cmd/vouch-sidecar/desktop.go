@@ -18,6 +18,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -305,14 +306,16 @@ func verifyContentSignature(content string, answer map[string]any) bool {
 // saving one (readable only by its owner) when there is none.
 func tokenFromFile(dir string) (string, string, error) {
 	path := filepath.Join(dir, tokenFileName)
-	if saved, err := os.ReadFile(path); err == nil {
+	saved, err := readTokenFile(path)
+	var private *privateFileError
+	switch {
+	case err == nil:
 		if token := strings.TrimSpace(string(saved)); token != "" {
-			if info, err := os.Stat(path); err == nil && info.Mode().Perm()&0o077 != 0 && runtime.GOOS != "windows" {
-				return "", "", fmt.Errorf("%s can be read by other users; make it private with chmod 600", path)
-			}
 			return token, path, nil
 		}
-	} else if !errors.Is(err, os.ErrNotExist) {
+	case errors.As(err, &private):
+		return "", "", tokenFileProblem(path, private)
+	case !errors.Is(err, os.ErrNotExist):
 		return "", "", fmt.Errorf("cannot read %s: %w", path, err)
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -332,6 +335,51 @@ func tokenFromFile(dir string) (string, string, error) {
 		return "", "", err
 	}
 	return token, path, nil
+}
+
+// maxTokenFileBytes bounds what is read from the token file.
+const maxTokenFileBytes = 4096
+
+// readTokenFile opens the token file (links on the way owned by this user
+// or root), without following a link or blocking, and checks the open file
+// before reading it: a regular file owned by this user that only its owner
+// can reach.
+func readTokenFile(path string) ([]byte, error) {
+	target, err := resolvePrivateLinks(path)
+	if err != nil {
+		return nil, err
+	}
+	file, err := os.OpenFile(target, os.O_RDONLY|noFollowFlags, 0)
+	if errors.Is(err, syscall.ELOOP) {
+		return nil, &privateFileError{problem: privateFileNotRegular}
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if err := checkOpenedPrivateFile(info); err != nil {
+		return nil, err
+	}
+	return io.ReadAll(io.LimitReader(file, maxTokenFileBytes))
+}
+
+// tokenFileProblem says why the token file at path is not used.
+func tokenFileProblem(path string, private *privateFileError) error {
+	switch private.problem {
+	case privateFileReadable:
+		return fmt.Errorf("%s can be read by other users; make it private with chmod 600", path)
+	case privateFileWritable:
+		return fmt.Errorf("%s can be changed by other users; make it private with chmod 600", path)
+	case privateFileNotOwned:
+		return fmt.Errorf("%s is owned by another user, so it is not used", path)
+	case privateFileLinkNotOwned:
+		return fmt.Errorf("the link %s is owned by another user, so it is not used", path)
+	}
+	return fmt.Errorf("%s is not a regular file, so it is not used", path)
 }
 
 // osAsker asks with the desktop's own dialog, or on the terminal when there
