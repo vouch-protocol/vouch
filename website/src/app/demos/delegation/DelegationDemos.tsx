@@ -10,9 +10,9 @@ import fixtures from './fixtures.json';
  * Interactive demo for delegation chains and the non-expansion rule. The
  * credentials come from fixtures.json (written by generate_fixtures.py with
  * fresh throwaway keys). Every verdict on the page is the Vouch Protocol core's
- * own, computed live in the browser by the core compiled to WebAssembly. The
- * step list comes from a step-by-step mirror of the core's chain rules; when the
- * two disagree, the page shows the core's reason and marks no step.
+ * own, computed live in the browser by the core compiled to WebAssembly, and a
+ * credential is allowed only when the step-by-step mirror of the core's chain
+ * rules agrees.
  * Burgundy doubles as refuse, a parchment-harmonized green marks allow, and
  * both read on either theme.
  */
@@ -91,19 +91,23 @@ function stepOf(reason: string): number {
 }
 
 /**
- * Marks the failing step only when the core and the mirror name the same
- * reason (or the core refused the sender's own signature or window). When they
- * disagree, no step is marked: the verdict and its reason are the core's.
+ * Which step to mark. When the core and the mirror refuse for the same reason,
+ * or only the mirror refuses (an older core), the mirror's step is marked. When
+ * the core refuses and the mirror does not, or they name different reasons, no
+ * step is marked and the page shows the core's reason.
  */
 function stepsFor(v: Verdict): Step[] {
   let failAt = -1;
   let unknown = false;
-  if (v.chainReason && (v.allowed || v.coreReason === v.chainReason)) {
-    failAt = stepOf(v.chainReason);
-    unknown = failAt === -1;
-  } else if (!v.allowed) {
-    if (!v.chainReason && !v.coreReason && !v.holderValid) failAt = 5;
-    else unknown = true;
+  if (!v.allowed) {
+    if (v.chainReason && (v.coreAccepts || v.coreReason === v.chainReason)) {
+      failAt = stepOf(v.chainReason);
+      unknown = failAt === -1;
+    } else if (!v.chainReason && !v.coreReason && !v.holderValid) {
+      failAt = 5;
+    } else {
+      unknown = true;
+    }
   }
   const labels = [
     'each grant names the next holder, nobody appears twice, and the chain ends at the sender',
@@ -119,13 +123,10 @@ function stepsFor(v: Verdict): Step[] {
   }));
 }
 
-/** What the page says about the verdict: always the core's reason when it refused. */
+/** What the page says about the verdict. */
 function verdictText(v: Verdict): string {
-  if (v.allowed) {
-    return v.chainReason
-      ? `the core accepts it, though the step-by-step check here refuses it: ${REASONS[v.chainReason] ?? v.chainReason}`
-      : 'the whole chain verifies back to Alice';
-  }
+  if (v.allowed) return 'the whole chain verifies back to Alice';
+  if (v.coreAccepts && v.chainReason) return REASONS[v.chainReason] ?? v.chainReason;
   if (v.coreReason) return REASONS[v.coreReason] ?? v.coreReason;
   if (!v.holderValid) return 'the sender’s own signature or window failed';
   return 'the core refused it';

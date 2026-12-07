@@ -1,7 +1,8 @@
 /*
  * Delegation chain verification for the demo, composed from the Vouch Protocol
- * WASM core. The verdict on the page is always the core's own (verifyWithRoots):
- * the core checks every grant, the chain, and the holder's credential. The
+ * WASM core. A credential is allowed only when the core (verifyWithRoots) accepts
+ * it and the step-by-step mirror finds nothing wrong, so an older published core
+ * that lacks a rule still gives the right verdict. The
  * step-by-step mirror below follows the core's chain rules in the core's order
  * (Specification 9.3, test-vectors/delegation-chain) so the page can show which
  * step failed. Where the mirror and the core disagree, the page shows the
@@ -446,7 +447,7 @@ export async function verifyDelegationChain(
 }
 
 export type Verdict = {
-  /** The core's verdict: the only thing that decides allowed or denied. */
+  /** Allowed only when the core accepts and the step-by-step mirror finds nothing wrong. */
   allowed: boolean;
   /** Reason code from the step-by-step mirror, or null when it found nothing wrong. */
   chainReason: string | null;
@@ -485,7 +486,8 @@ export async function verifyAction(
       coreReason = e instanceof Error ? e.message : String(e);
     }
   }
-  return { allowed: coreAccepts, chainReason, coreReason, holderValid, coreAccepts };
+  // Allowed only when both agree: an older core may lack a rule the mirror already holds.
+  return { allowed: coreAccepts && chainReason === null, chainReason, coreReason, holderValid, coreAccepts };
 }
 
 /** Edit the last grant in the chain after it was signed, to show the change is caught. */
