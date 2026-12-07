@@ -344,3 +344,80 @@ def test_the_leaf_action_is_used_once_and_grants_are_not_remembered():
     spliced = verify_delegated_chain([grant, elsewhere], trusted_roots=roots)
     assert not spliced.ok
     assert spliced.reason == "credential 1: delegation_parent_mismatch"
+
+
+def test_a_targetless_grant_in_a_fleet_chain_is_checked_as_a_grant():
+    """A grant may leave out intent.target; the fleet verifier checks every
+    credential above the leaf in the grant role."""
+    import vouch
+
+    root = vouch.Signer.from_keypair(vouch.generate_identity())
+    device = vouch.Signer.from_keypair(vouch.generate_identity())
+    grant = root.sign(
+        intent={"action": "read", "resource": "https://api.example/x", "delegatee": device.did}
+    )
+    leaf = device.sign(
+        intent={"action": "read", "target": "t", "resource": "https://api.example/x/1"},
+        parent_credential=grant,
+    )
+    result = verify_delegated_chain(
+        [grant, leaf], trusted_roots={root.did: root.get_public_key_jwk()}, replay_store=False
+    )
+    assert result.ok, result.reason
+
+
+def test_a_fleet_link_to_an_issuer_never_delegated_to_fetches_nothing(monkeypatch):
+    """The grant above must name the next issuer before the verifier resolves
+    that issuer's DID or fetches its status list."""
+    from datetime import datetime, timezone
+
+    import vouch
+    from vouch.credential import build_vouch_credential
+    from vouch.crypto import data_integrity
+    from vouch.did import web as did_web
+    from vouch.net import ssrf
+
+    fetched = []
+
+    def no_fetch(*args, **kwargs):
+        fetched.append(args)
+        raise AssertionError("nothing may be fetched")
+
+    monkeypatch.setattr(did_web, "resolve_did_web_sync", no_fetch)
+    monkeypatch.setattr(ssrf, "_resolved_ips", no_fetch)
+
+    root = vouch.Signer.from_keypair(vouch.generate_identity())
+    device = vouch.Signer.from_keypair(vouch.generate_identity())
+    grant = root.sign(intent={**_INTENT, "delegatee": device.did})
+    stranger = vouch.generate_identity()
+    evil = build_vouch_credential(
+        issuer_did="did:web:evil.example",
+        intent=_INTENT,
+        parent_grant_digest=vouch.grant_digest(grant),
+        valid_from=datetime.strptime(grant["validFrom"], "%Y-%m-%dT%H:%M:%SZ").replace(
+            tzinfo=timezone.utc
+        ),
+        valid_seconds=60,
+        credential_status={
+            "type": "BitstringStatusListEntry",
+            "statusPurpose": "revocation",
+            "statusListIndex": "0",
+            "statusListCredential": "https://evil.example/status/1",
+        },
+    )
+    signer = vouch.Signer.from_keypair(stranger)
+    evil["proof"] = data_integrity.build_proof(
+        evil, private_key=signer._raw_priv, verification_method="did:web:evil.example#key-1"
+    )
+    result = verify_delegated_chain(
+        [grant, evil],
+        trusted_roots={root.did: root.get_public_key_jwk()},
+        allow_did_resolution=True,
+        replay_store=False,
+    )
+    assert not result.ok
+    assert "not the delegatee" in (result.reason or "")
+    assert fetched == []
+
+
+_INTENT = {"action": "read", "target": "t", "resource": "https://api.example/x"}

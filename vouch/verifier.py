@@ -1124,7 +1124,9 @@ class Verifier:
             cache). The log is checked in full either way.
 
         Raises:
-          ValueError: the clock skew is outside 0 to 120 seconds.
+          ValueError: the clock skew is outside 0 to 120 seconds, or a
+            ``trusted_roots`` entry names no DID or carries a key that is
+            not a JWK.
           TypeError: ``did_webvh_record`` or ``did_log_fetcher`` is not usable.
         """
         from vouch.replay import MemoryNonceTracker
@@ -1147,18 +1149,22 @@ class Verifier:
         self._max_replay_window = check_replay_window(max_replay_window)
         self._fetch_budget = fetch_budget_seconds
         self._require_trusted_issuer = require_trusted_issuer
-        # An explicitly empty map means "trust no starting point", which is
-        # not the same as leaving trusted_roots unset. A map whose entries
-        # are all dropped below (keys that do not read) names no root, as in
-        # the core's trustedKeys.
-        self._roots_given = trusted_roots is not None and len(trusted_roots) == 0
+        # Any map, even an empty one, limits the starting points to the
+        # roots it names; leaving trusted_roots unset is the only way to
+        # trust any issuer. An entry that does not read is an error, so a
+        # typo can never turn a configured map into "trust anyone".
+        self._roots_given = trusted_roots is not None
 
         if trusted_roots:
             for did, key_json in trusted_roots.items():
+                root = normalize_root(did)
                 try:
-                    self._trusted_roots[normalize_root(did)] = jwk.JWK.from_json(key_json)
+                    self._trusted_roots[root] = jwk.JWK.from_json(key_json)
                 except Exception as e:
-                    logger.warning(f"Invalid trusted root key ({type(e).__name__})")
+                    raise ValueError(
+                        f"trusted root {root[:80]!r} has a key that is not a JWK "
+                        f"({type(e).__name__})"
+                    ) from None
 
     def _get_public_key(self, did: str) -> Optional[jwk.JWK]:
         """Get public key from trusted roots or resolve from DID (legacy)."""

@@ -276,6 +276,7 @@ def test_a_standalone_status_check_can_require_post_quantum_list_proofs():
         )
 
     assert status(ed_only).ok is False
+    assert status(good).ok is True
 
 
 def test_a_standalone_status_check_can_require_the_slh_dsa_suite():
@@ -405,6 +406,17 @@ def test_a_verifier_built_with_an_empty_trusted_root_map_trusts_no_starting_poin
     outcome = check(vouch.Verifier(trusted_roots={}))
     assert outcome.valid is False
     assert outcome.reason == "delegation_chain_required"
+
+
+@pytest.mark.parametrize("bad", ["z6MkNotAJwk", "{not json", '{"kty": "nope"}'])
+def test_a_trusted_root_map_with_an_unreadable_key_is_refused_when_built(bad):
+    signer = _signer()
+    with pytest.raises(ValueError):
+        vouch.Verifier(trusted_roots={signer.did: bad})
+    # A good map with the same root still builds and trusts that root.
+    good = vouch.Verifier(trusted_roots={signer.did: signer.get_public_key_jwk()})
+    cred = signer.sign(intent=INTENT)
+    assert good.check_vouch_credential(cred, replay_store=False).valid
 
 
 # ---------------------------------------------------------------------------
