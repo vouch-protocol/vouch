@@ -14,6 +14,7 @@ import sys
 import json
 import os
 import re
+import stat
 import logging
 import subprocess
 import webbrowser
@@ -208,6 +209,13 @@ def _refresh_key_file(
         )
         return None, False
     wanted = keyfile.from_key_pair(km.load_identity(did, passphrase))
+    if os.name == "posix":
+        # This identity's own key file, loosened so others can read it (but
+        # not change it): make it private again before it is read, since a
+        # readable key file is refused.
+        st = os.stat(path)
+        if st.st_uid == os.getuid() and st.st_mode & 0o044 and not st.st_mode & 0o022:
+            os.chmod(path, stat.S_IMODE(st.st_mode) & 0o700)
     try:
         current = keyfile.load(path)
     except (keyfile.KeyFileError, OSError, ValueError) as e:

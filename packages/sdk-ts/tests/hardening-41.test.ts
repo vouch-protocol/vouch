@@ -11,7 +11,7 @@ import * as os from 'os';
 import * as path from 'path';
 
 import { KeySourceError, Signer, buildVouchCredential, encodeEd25519Public, verify } from '../src';
-import { KEY_FILE_READABLE, checkKeyFileMode } from '../src/keysource';
+import { KEY_FILE_READABLE, KEY_FILE_WRITABLE, checkKeyFileMode } from '../src/keysource';
 
 type Obj = Record<string, unknown>;
 
@@ -72,21 +72,23 @@ describe('key file permissions', () => {
     return file;
   }
 
-  (posix ? it : it.skip)('refuses a file others can change and warns once on one they can read', () => {
+  (posix ? it : it.skip)('refuses a key file others can change or read, with the chmod 600 fix', () => {
     expect(() => checkKeyFileMode(keyFile(0o600))).not.toThrow();
-    expect(() => checkKeyFileMode(keyFile(0o666))).toThrow(KeySourceError);
-    const writes: string[] = [];
-    const spy = vi.spyOn(process.stderr, 'write').mockImplementation((chunk: unknown) => {
-      writes.push(String(chunk));
-      return true;
-    });
-    try {
-      const readable = keyFile(0o644);
-      checkKeyFileMode(readable);
-      checkKeyFileMode(readable);
-    } finally {
-      spy.mockRestore();
+    expect(() => checkKeyFileMode(keyFile(0o400))).not.toThrow();
+    expect(() => checkKeyFileMode(keyFile(0o666))).toThrow(KEY_FILE_WRITABLE);
+    expect(() => checkKeyFileMode(keyFile(0o620))).toThrow(KEY_FILE_WRITABLE);
+    for (const mode of [0o644, 0o640, 0o604, 0o440, 0o444, 0o610]) {
+      const file = keyFile(mode);
+      let message = '';
+      try {
+        checkKeyFileMode(file);
+      } catch (error) {
+        expect(error).toBeInstanceOf(KeySourceError);
+        message = (error as Error).message;
+      }
+      expect(message, mode.toString(8)).toContain(KEY_FILE_READABLE);
+      expect(message).toContain('chmod 600');
+      expect(message).not.toContain(file);
     }
-    expect(writes.filter((w) => w.includes(KEY_FILE_READABLE))).toHaveLength(1);
   });
 });

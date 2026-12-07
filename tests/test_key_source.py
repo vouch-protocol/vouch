@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 import importlib.util
 import json
 
@@ -67,6 +69,7 @@ def test_a_key_file_in_the_multikey_format_is_read(tmp_path):
     keys = generate_identity()
     path = tmp_path / "agent.key"
     path.write_text(keyfile.dumps(keyfile.from_key_pair(keys)))
+    os.chmod(path, 0o600)
     jwk, did = load_private_key(parse_key_spec(str(path)))
     assert did == keys.did
     assert json.loads(jwk)["x"] == json.loads(keys.public_key_jwk)["x"].rstrip("=")
@@ -78,10 +81,12 @@ def test_a_private_multikey_file_and_a_bad_file(tmp_path):
     keys = generate_identity()
     path = tmp_path / "agent.mk"
     path.write_text(private_jwk_to_multikey(keys.private_key_jwk) + "\n")
+    os.chmod(path, 0o600)
     jwk, did = load_private_key(parse_key_spec(str(path)))
     assert did is None and did_key_for(jwk).startswith("did:key:z6Mk")
     bad = tmp_path / "bad.key"
     bad.write_text('{"id": "did:web:a.example"}')
+    os.chmod(bad, 0o600)
     with pytest.raises(KeySourceError, match="is not a key file"):
         load_private_key(parse_key_spec(str(bad)))
     with pytest.raises(KeySourceError, match="cannot read"):
@@ -123,6 +128,7 @@ def test_autosign_signs_with_the_key_vouch_key_names(monkeypatch, tmp_path):
     keys = generate_identity()
     path = tmp_path / "agent.key"
     path.write_text(keyfile.dumps(keyfile.from_key_pair(keys)))
+    os.chmod(path, 0o600)
     monkeypatch.setenv("VOUCH_KEY", str(path))
     monkeypatch.delenv("VOUCH_DID", raising=False)
     reset_default_signer()
@@ -165,6 +171,7 @@ def test_raw_key_material_is_refused_without_repeating_it(secret):
 def test_a_raw_looking_value_that_is_a_real_file_is_still_a_path(tmp_path, monkeypatch):
     name = "a" * 64
     (tmp_path / name).write_text(private_jwk_to_multikey(generate_identity().private_key_jwk))
+    os.chmod((tmp_path / name), 0o600)
     monkeypatch.chdir(tmp_path)
     assert parse_key_spec(name).kind == "file"
 
@@ -176,6 +183,7 @@ def test_read_errors_never_name_the_path_or_the_text(tmp_path):
     assert str(caught.value) == "VOUCH_KEY: cannot read the key file (FileNotFoundError)"
     bad = tmp_path / "bad.key"
     bad.write_text('{"id": "did:web:secret.example", "verificationMethod": "x"}')
+    os.chmod(bad, 0o600)
     with pytest.raises(KeySourceError) as caught:
         load_private_key(parse_key_spec(str(bad)))
     assert str(bad) not in str(caught.value) and "secret.example" not in str(caught.value)

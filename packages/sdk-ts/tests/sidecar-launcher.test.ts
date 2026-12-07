@@ -536,6 +536,16 @@ describe.skipIf(process.platform === 'win32')('vouch-sidecar-ts launcher', () =>
     expect(fs.readdirSync(shared)).toEqual([]);
   });
 
+  it('refuses a linked .vouch folder before anything is made through it', async () => {
+    const home = tmp('vsl-linktop-');
+    const shared = path.join(home, 'shared');
+    fs.mkdirSync(shared);
+    fs.symlinkSync(shared, path.dirname(cache(home)));
+    const server = await releaseServer(release());
+    await expect(downloadSidecarBinary(downloadEnv(home, server.base), linux())).rejects.toThrow(/is a symbolic link/);
+    expect(fs.readdirSync(shared)).toEqual([]);
+  });
+
   it('records the hash of an unpinned download and installs it for its owner only', async () => {
     const home = tmp('vsl-recorded-');
     const server = await releaseServer(release({ version: '9.9.8' }));

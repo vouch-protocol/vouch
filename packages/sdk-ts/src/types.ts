@@ -91,6 +91,8 @@ export interface CredentialVerificationResult {
   error?: string;
   /** The issuer's Ed25519 key (Multikey) the credential verified under, when valid. */
   issuerKey?: string;
+  /** The verifier budget limit reached ("size" or "depth"), when `error` is `verifier_budget_exceeded`. */
+  limit?: string;
 }
 
 /**

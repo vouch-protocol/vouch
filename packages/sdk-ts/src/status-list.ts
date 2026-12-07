@@ -14,8 +14,9 @@ import * as crypto from 'crypto';
 
 import { core, coreMessage, toJsonText } from './core';
 import { ed25519RawPublicKey, proofNamesIssuer } from './data-integrity';
-import { MLDSA44_CRYPTOSUITE_ID } from './data-integrity-hybrid';
+import { MLDSA44_CRYPTOSUITE_ID, SLHDSA128_CRYPTOSUITE_ID } from './data-integrity-hybrid';
 import {
+  assertionKey,
   ed25519KeyFromDidKey,
   ed25519KeyFromDocument,
   mldsa44KeyFromDocument,
@@ -556,6 +557,13 @@ export interface CheckCredentialStatusOptions {
   now?: Date | string;
   /** Tolerance on the list's validity window, 0 to 120 (default 30). */
   clockSkewSeconds?: number;
+  /** Refuse a list without a verified ML-DSA-44 proof (default false). */
+  requirePostQuantum?: boolean;
+  /**
+   * Cryptosuites every list must carry a verified proof of, for example
+   * `['eddsa-jcs-2022', 'slhdsa128-jcs-2024']`.
+   */
+  requireSuites?: string[];
 }
 
 class Unavailable extends Error {}
@@ -598,8 +606,14 @@ export function defaultStatusKeyResolver(
     try {
       return ed25519KeyFromDocument(d, issuer, vm);
     } catch {
-      return mldsa44KeyFromDocument(d, issuer, vm);
+      // not an Ed25519 key: try the post-quantum kinds below
     }
+    try {
+      return mldsa44KeyFromDocument(d, issuer, vm);
+    } catch {
+      // not an ML-DSA-44 key either
+    }
+    return assertionKey(d, issuer, vm, 'SLH-DSA-SHA2-128s');
   };
 }
 
@@ -637,6 +651,19 @@ function coerceMlDsa44(key: unknown): Uint8Array | null {
   return null;
 }
 
+function coerceSlhDsa128(key: unknown): Uint8Array | null {
+  if (key instanceof Uint8Array) return key.length === 32 ? key : null;
+  if (typeof key === 'string') {
+    try {
+      const { algorithm, rawKey } = decodeMultikey(key);
+      return algorithm === 'SLH-DSA-SHA2-128s' && rawKey.length === 32 ? rawKey : null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 async function resolveKey(resolver: StatusKeyResolver, issuer: string, vm: string): Promise<unknown> {
   try {
     return await resolver(issuer, vm);
@@ -656,7 +683,8 @@ async function checkList(
   resolver: StatusKeyResolver,
   now: string,
   skew: number,
-  purpose: unknown
+  purpose: unknown,
+  required: { requirePostQuantum: boolean; requireSuites: string[] | undefined }
 ): Promise<void> {
   if (!asObj(lst)) throw new Unavailable('status list is not a JSON object');
   let needed: { issuer: string | null; proofs: Array<{ cryptosuite: string; verificationMethod: string }> };
@@ -667,6 +695,7 @@ async function checkList(
   }
   let ed: Uint8Array | null = null;
   let ml: Uint8Array | null = null;
+  let slh: Uint8Array | null = null;
   if (needed.issuer === issuer) {
     for (const p of needed.proofs) {
       if (!proofNamesIssuer(p, issuer)) continue;
@@ -675,6 +704,8 @@ async function checkList(
         if (k) ed = ed25519RawPublicKey(k);
       } else if (p.cryptosuite === MLDSA44_CRYPTOSUITE_ID && ml === null) {
         ml = coerceMlDsa44(await resolveKey(resolver, issuer, p.verificationMethod));
+      } else if (p.cryptosuite === SLHDSA128_CRYPTOSUITE_ID && slh === null) {
+        slh = coerceSlhDsa128(await resolveKey(resolver, issuer, p.verificationMethod));
       }
     }
   }
@@ -686,6 +717,9 @@ async function checkList(
       issuer,
       ed25519Key: ed ? Buffer.from(ed).toString('base64') : undefined,
       mldsa44Key: ml ? Buffer.from(ml).toString('base64') : undefined,
+      slhdsa128Key: slh ? Buffer.from(slh).toString('base64') : undefined,
+      requirePostQuantum: required.requirePostQuantum,
+      requireSuites: required.requireSuites,
       purpose: typeof purpose === 'string' ? purpose : undefined,
       now,
       clockSkewSeconds: skew,
@@ -727,6 +761,19 @@ export async function checkCredentialStatus(
   resolveNowNs(opts.now);
   const now = opts.now === undefined || opts.now === null ? new Date().toISOString() : opts.now instanceof Date ? opts.now.toISOString() : opts.now;
   const skew = checkClockSkew(opts.clockSkewSeconds ?? 30);
+  if (opts.requirePostQuantum !== undefined && typeof opts.requirePostQuantum !== 'boolean') {
+    throw new TypeError('requirePostQuantum must be true or false');
+  }
+  if (
+    opts.requireSuites !== undefined &&
+    (!Array.isArray(opts.requireSuites) || !opts.requireSuites.every((s) => typeof s === 'string'))
+  ) {
+    throw new TypeError('requireSuites must be a list of cryptosuite names');
+  }
+  const required = {
+    requirePostQuantum: opts.requirePostQuantum === true,
+    requireSuites: opts.requireSuites === undefined ? undefined : [...opts.requireSuites],
+  };
   const cred = asObj(credential);
   if (!cred) return { ok: false, reason: STATUS_UNAVAILABLE, detail: 'credential is not an object' };
   if (!('credentialStatus' in cred)) {
@@ -766,7 +813,7 @@ export async function checkCredentialStatus(
           throw new Unavailable('status list could not be fetched');
         }
         lists.set(url, lst);
-        await checkList(lst, issuer, resolver, now, skew, entry.statusPurpose);
+        await checkList(lst, issuer, resolver, now, skew, entry.statusPurpose, required);
       }
       try {
         isSet = verifyStatus({

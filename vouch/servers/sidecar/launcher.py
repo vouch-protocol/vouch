@@ -281,6 +281,9 @@ def _prepare_cache(env: Mapping[str, str]) -> str:
         os.makedirs(os.path.dirname(top), exist_ok=True)
     except OSError as e:
         raise DownloadRefused(f"{os.path.dirname(top)} could not be created: {e}") from e
+    # Each level is created, then checked before anything is made inside it,
+    # so a symbolic link in place of ~/.vouch is refused before bin is made
+    # through it.
     for path in (top, folder):
         try:
             os.mkdir(path, 0o700)
@@ -288,6 +291,11 @@ def _prepare_cache(env: Mapping[str, str]) -> str:
             pass
         except OSError as e:
             raise DownloadRefused(f"{path} could not be created: {e}") from e
+        problem = _unsafe(path, want_dir=True)
+        if problem is not None:
+            raise DownloadRefused(
+                f"refused to download into {folder}: {problem}. Nothing was installed."
+            )
     problem = _unsafe_cache(env)
     if problem is not None:
         raise DownloadRefused(

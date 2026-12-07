@@ -186,7 +186,104 @@ def test_a_status_list_must_carry_every_required_suite_slh_dsa_included():
     assert run(both).valid
 
 
-def test_a_grant_issuers_published_post_quantum_key_is_required_on_its_lists(monkeypatch):
+def _slh_listed():
+    """A credential with a status entry, and its list signed with Ed25519 and
+    SLH-DSA, plus a copy whose SLH-DSA proof value is altered."""
+    slh = data_integrity_hybrid.generate_slhdsa128_keypair()
+    k = vouch.generate_identity()
+    signer = vouch.Signer(private_key=k.private_key_jwk, did=k.did, slhdsa128_keypair=slh)
+    lst = StatusList(status_list_id=STATUS_URL)
+    idx = lst.allocate_index()
+    cred = signer.sign_hybrid(
+        INTENT,
+        suites=[SLHDSA128],
+        credential_status=build_status_list_entry(
+            status_list_credential=STATUS_URL, status_list_index=idx
+        ),
+    )
+    unsigned = status_list_module.build_status_list_credential(
+        issuer_did=signer.did, status_list=lst
+    )
+    good = signer.attach_hybrid_proof(unsigned, suites=[SLHDSA128])
+    bad = json.loads(json.dumps(good))
+    slh_proof = next(p for p in bad["proof"] if p["cryptosuite"] == SLHDSA128)
+    value = slh_proof["proofValue"]
+    slh_proof["proofValue"] = value[:-4] + ("AAAA" if value[-4:] != "AAAA" else "BBBB")
+    ed_only = signer.sign_status_list(lst, post_quantum=False)
+    return signer, slh, cred, good, bad, ed_only
+
+
+def _slh_resolver(signer, slh):
+    slh_key = multikey.encode_slhdsa128_public(slh[0])
+
+    def resolve(issuer, vm):
+        if issuer == signer.did and not vm.endswith(signer.did[len("did:key:") :]):
+            return slh_key
+        return status_list_module.default_key_resolver(issuer, vm)
+
+    return resolve
+
+
+def test_a_standalone_status_check_verifies_the_slh_dsa_proof_on_a_list():
+    signer, slh, cred, good, bad, _ = _slh_listed()
+    resolve = _slh_resolver(signer, slh)
+
+    assert status_list_module.verify_status_list_signature(good, resolve) is True
+    assert status_list_module.verify_status_list_signature(bad, resolve) is False
+
+    def status(listed):
+        return status_list_module.check_credential_status(
+            cred, fetch=lambda url: listed, key_resolver=resolve
+        )
+
+    assert status(good).ok is True
+    refused = status(bad)
+    assert refused.ok is False
+    assert refused.reason == status_list_module.STATUS_UNAVAILABLE
+
+
+def test_the_verifier_cache_check_reads_an_slh_dsa_list_proof_with_its_own_key():
+    from vouch.verifier import _KeySource, _status_list_passes
+
+    signer, slh, _, good, bad, _ = _slh_listed()
+    source = _KeySource(slhdsa128_key_resolver=lambda did: slh[0])
+    now = datetime.now(timezone.utc)
+    assert _status_list_passes(good, source, [signer.did], now, 30) is True
+    assert _status_list_passes(bad, source, [signer.did], now, 30) is False
+
+
+def test_a_standalone_status_check_can_require_post_quantum_list_proofs():
+    signer, slh, cred, good, _, ed_only = _slh_listed()
+    resolve = _slh_resolver(signer, slh)
+
+    def status(listed):
+        return status_list_module.check_credential_status(
+            cred, fetch=lambda url: listed, key_resolver=resolve, require_post_quantum=True
+        )
+
+    assert status(ed_only).ok is False
+
+
+@pytest.mark.xfail(strict=True, reason="needs requireSuites in the core status list rules")
+def test_a_standalone_status_check_can_require_the_slh_dsa_suite():
+    signer, slh, cred, good, _, ed_only = _slh_listed()
+    resolve = _slh_resolver(signer, slh)
+
+    def status(listed):
+        return status_list_module.check_credential_status(
+            cred,
+            fetch=lambda url: listed,
+            key_resolver=resolve,
+            require_suites=["eddsa-jcs-2022", SLHDSA128],
+        )
+
+    assert status(good).ok is True
+    assert status(ed_only).ok is False
+
+
+def _published_pq_root(monkeypatch):
+    """A did:web root publishing Ed25519 and ML-DSA-44 keys, the leaf of an
+    agent it granted, and the root's status list."""
     k = vouch.generate_identity(domain="root.example", post_quantum=True)
     root = vouch.Signer(
         private_key=k.private_key_jwk, did=k.did, mldsa44_keypair=k.mldsa44_keypair()
@@ -223,16 +320,52 @@ def test_a_grant_issuers_published_post_quantum_key_is_required_on_its_lists(mon
         ),
     )
     leaf = agent.sign(intent=INTENT, parent_credential=grant)
+    return root, leaf, lst
+
+
+def test_a_grant_issuers_published_post_quantum_key_is_required_on_its_lists(monkeypatch):
+    root, leaf, lst = _published_pq_root(monkeypatch)
 
     def run(listed):
         return vouch.verify(
-            leaf, trusted_roots=[did], status_fetch=lambda url: listed, replay_store=False
+            leaf, trusted_roots=[root.did], status_fetch=lambda url: listed, replay_store=False
         )
 
     assert run(root.sign_status_list(lst, post_quantum=True)).valid
     classical = run(root.sign_status_list(lst, post_quantum=False))
     assert classical.valid is False
     assert classical.reason == "delegation_status_unavailable"
+
+
+def _pinned_run(root, leaf):
+    # The root's Ed25519 key is pinned; its DID document is still read for
+    # the status check.
+    roots = {root.did: root.get_public_key_multikey()}
+
+    def run(listed):
+        return vouch.verify(
+            leaf, trusted_roots=roots, status_fetch=lambda url: listed, replay_store=False
+        )
+
+    return run
+
+
+def test_a_pinned_grant_issuers_published_post_quantum_key_is_required_on_its_lists(
+    monkeypatch,
+):
+    root, leaf, lst = _published_pq_root(monkeypatch)
+    classical = _pinned_run(root, leaf)(root.sign_status_list(lst, post_quantum=False))
+    assert classical.valid is False
+    assert classical.reason == "delegation_status_unavailable"
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="needs the core to read a pinned grant issuer's published post-quantum key",
+)
+def test_a_pinned_grant_issuers_post_quantum_list_is_accepted(monkeypatch):
+    root, leaf, lst = _published_pq_root(monkeypatch)
+    assert _pinned_run(root, leaf)(root.sign_status_list(lst, post_quantum=True)).valid
 
 
 # ---------------------------------------------------------------------------
@@ -246,6 +379,21 @@ def test_an_empty_trusted_root_list_trusts_no_starting_point():
     key = signer.get_public_key_jwk()
     assert vouch.verify(cred, key, replay_store=False).valid
     outcome = vouch.verify(cred, key, trusted_roots=[], replay_store=False)
+    assert outcome.valid is False
+    assert outcome.reason == "delegation_chain_required"
+
+
+def test_a_verifier_built_with_an_empty_trusted_root_map_trusts_no_starting_point():
+    signer = _signer()
+    cred = signer.sign(intent=INTENT)
+
+    def check(verifier: vouch.Verifier):
+        return verifier.check_vouch_credential(
+            cred, replay_store=False, require_pinned_did_key=False
+        )
+
+    assert check(vouch.Verifier()).valid
+    outcome = check(vouch.Verifier(trusted_roots={}))
     assert outcome.valid is False
     assert outcome.reason == "delegation_chain_required"
 

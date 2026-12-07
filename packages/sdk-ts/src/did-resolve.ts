@@ -175,7 +175,7 @@ export async function resolveDidWebDocument(did: string, fetchJson?: JsonFetcher
 // Keys in a DID document (the rules run in the Rust core)
 // ---------------------------------------------------------------------------
 
-export type KeyAlgorithm = 'Ed25519' | 'ML-DSA-44';
+export type KeyAlgorithm = 'Ed25519' | 'ML-DSA-44' | 'SLH-DSA-SHA2-128s';
 
 /**
  * The raw public key a proof names, when `doc` lets `did` use it for

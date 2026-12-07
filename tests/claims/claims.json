@@ -401,8 +401,8 @@
       "line": 385,
       "text": "Robotics JSON inputs over 1 MiB, or with a list over 10,000 items, are refused.",
       "tests": [
-        "tests/test_robot_issuer_binding.py::test_oversized_signed_credential_is_refused",
-        "tests/test_robot_issuer_binding.py::test_deep_nesting_returns_false"
+        "tests/test_robot_issuer_binding.py::TestMalformed::test_oversized_signed_credential_is_refused",
+        "tests/test_robot_issuer_binding.py::TestMalformed::test_deep_nesting_returns_false"
       ],
       "languages": [
         "python"
@@ -515,8 +515,8 @@
       "line": 413,
       "text": "With no key source, a did:key issuer is trusted only when the caller pins it or lists it.",
       "tests": [
-        "tests/test_robot_round2_hardening.py::test_killswitch",
-        "tests/test_robot_round2_hardening.py::test_lease",
+        "tests/test_robot_round2_hardening.py::TestH1AuthorityNeedsAKeySource::test_killswitch",
+        "tests/test_robot_round2_hardening.py::TestH1AuthorityNeedsAKeySource::test_lease",
         "tests/claims/test_claims_verify.py::test_a_fresh_did_key_given_no_key_source_is_refused"
       ],
       "languages": [
@@ -530,7 +530,7 @@
       "text": "A credential signed by a freshly made did:key and given no key source is refused.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_a_fresh_did_key_given_no_key_source_is_refused",
-        "tests/test_robot_round2_hardening.py::test_decommission"
+        "tests/test_robot_round2_hardening.py::TestH1AuthorityNeedsAKeySource::test_decommission"
       ],
       "languages": [
         "python"
@@ -786,8 +786,8 @@
       "line": 424,
       "text": "The robotics verifiers share one set of rules for who is trusted, which moment to check at, and what a malformed field means: a malformed field refuses, and never counts as absent.",
       "tests": [
-        "tests/test_robot_issuer_binding.py::test_non_credentials_return_false",
-        "tests/test_robot_issuer_binding.py::test_blackbox_chain_refuses_bool_seq_and_none",
+        "tests/test_robot_issuer_binding.py::TestMalformed::test_non_credentials_return_false",
+        "tests/test_robot_issuer_binding.py::TestMalformed::test_blackbox_chain_refuses_bool_seq_and_none",
         "tests/test_robot_round2_hardening.py::test_l3_teleop_malformed_shapes_do_not_raise"
       ],
       "languages": [
@@ -875,7 +875,7 @@
       "id": "spec-313-type-required-array-must-contain-verifiablecred",
       "source": "docs/specs/w3c-cg-report.md",
       "line": 320,
-      "text": "`type` | REQUIRED | Array | MUST contain `\"VerifiableCredential\"` and `\"VouchCredential\"`. |",
+      "text": "`type` | REQUIRED | Array | MUST contain `\"VerifiableCredential\"` and `\"VouchCredential\"`.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_type_must_name_vouch_credential"
       ],
@@ -890,7 +890,7 @@
       "id": "spec-319-when-present-a-verifier-must-check-it-unless-the",
       "source": "docs/specs/w3c-cg-report.md",
       "line": 326,
-      "text": "When present, a verifier MUST check it unless the relying party explicitly turns status checking off. |",
+      "text": "`credentialStatus` | OPTIONAL | Object or Array | BitstringStatusList reference (Section 11.2). When present, a verifier MUST check it unless the relying party explicitly turns status checking off.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_credential_status_is_checked"
       ],
@@ -905,7 +905,7 @@
       "id": "spec-328-a-verifier-must-refuse-a-credential-whose-vouchv",
       "source": "docs/specs/w3c-cg-report.md",
       "line": 335,
-      "text": "A verifier MUST refuse a credential whose `vouchVersion` is missing or is not a version it supports. |",
+      "text": "`vouchVersion` | REQUIRED | String | Protocol version. Current: `\"1.0\"`. A verifier MUST refuse a credential whose `vouchVersion` is missing or is not a version it supports.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_vouch_version_missing_or_unsupported_is_refused"
       ],
@@ -935,9 +935,10 @@
       "id": "spec-354-the-earlier-composite-identifier-hybrid-eddsa-ml",
       "source": "docs/specs/w3c-cg-report.md",
       "line": 362,
-      "text": "The earlier composite identifier `\"hybrid-eddsa-mldsa44-jcs-2026\"` is refused by the reference implementation as of release 4.0. |",
+      "text": "`cryptosuite` | REQUIRED | MUST be `\"eddsa-jcs-2022\"` for the classical proof. For the dual-proof post-quantum profile (Section 13), a second proof object in the same `proof` array uses `\"mldsa44-jcs-2024\"`. The earlier composite identifier `\"hybrid-eddsa-mldsa44-jcs-2026\"` is refused by the reference implementation as of release 4.0.",
       "tests": [
-        "tests/claims/test_claims_verify.py::test_composite_proof_is_refused_by_every_verifier"
+        "tests/claims/test_claims_verify.py::test_composite_proof_is_refused_by_every_verifier",
+        "tests/claims/test_claims_verify.py::test_every_proof_rule_refuses"
       ],
       "languages": [
         "python",
@@ -1133,7 +1134,9 @@
       "line": 959,
       "text": "A set `revocation` or `suspension` bit refuses the credential.",
       "tests": [
-        "tests/claims/test_claims_verify.py::test_credential_status_is_checked"
+        "tests/claims/test_claims_verify.py::test_credential_status_is_checked",
+        "tests/test_spec_rules.py::test_a_set_suspension_bit_refuses_and_a_clear_one_does_not",
+        "tests/test_status_list_strict.py::test_failures_are_not_cached_between_calls"
       ],
       "languages": [
         "python",
@@ -1148,7 +1151,10 @@
       "line": 959,
       "text": "Any failure to fetch or check refuses it as well (the reference implementations report `status_unavailable`); a failure is never cached.",
       "tests": [
-        "tests/claims/test_claims_verify.py::test_credential_status_is_checked"
+        "tests/test_status_list_strict.py::test_failures_are_not_cached",
+        "tests/test_status_list_strict.py::test_failures_are_not_cached_between_calls",
+        "tests/test_status_list_strict.py::test_fetcher_caches_only_what_passes_validation",
+        "tests/test_status_list_strict.py::test_default_path_caches_only_a_verified_list"
       ],
       "languages": [
         "python",
@@ -1334,7 +1340,7 @@
       "line": 1106,
       "text": "A heartbeat whose reveal does not match the last accepted commitment is refused.",
       "tests": [
-        "tests/test_canary.py::test_wrong_reveal_breaks_chain"
+        "tests/test_canary.py::TestCanaryVerifier::test_wrong_reveal_breaks_chain"
       ],
       "languages": [
         "python"
@@ -1477,7 +1483,7 @@
       "id": "spec-963-a-verifier-must-resolve-the-did-fetch-the-multik",
       "source": "docs/specs/w3c-cg-report.md",
       "line": 1233,
-      "text": "A verifier MUST resolve the DID, fetch the Multikey of the verification method the proof names, and reject any credential whose signature does not validate against it, or whose method is not the issuer's and listed under the DID's `assertionMethod` (Section 8.3). |",
+      "text": "Attacker presents a credential claiming to be issued by another agent's DID. | The credential is signed by an Ed25519 / ML-DSA-44 key whose public counterpart is published in the issuer's DID Document (Sections 4, 6). A verifier MUST resolve the DID, fetch the Multikey of the verification method the proof names, and reject any credential whose signature does not validate against it, or whose method is not the issuer's and listed under the DID's `assertionMethod` (Section 8.3).",
       "tests": [
         "tests/claims/test_claims_verify.py::test_did_document_rules",
         "tests/claims/test_claims_verify.py::test_a_credential_is_valid_only_when_its_proof_verifies"
@@ -1493,7 +1499,7 @@
       "id": "spec-972-implementations-must-reject-credentials-where-re",
       "source": "docs/specs/w3c-cg-report.md",
       "line": 1242,
-      "text": "Implementations MUST reject credentials where `resource` is missing or is not a non-empty string, and a relying party compares it to the resource being accessed. |",
+      "text": "Attacker replays a previously-issued credential against a different resource. | The REQUIRED `intent.resource` field binds the credential to a specific resource (Section 5.4.1). Implementations MUST reject credentials where `resource` is missing or is not a non-empty string, and a relying party compares it to the resource being accessed.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_resource_must_be_a_non_empty_string",
         "tests/claims/test_claims_verify.py::test_the_credential_must_name_exactly_the_call"
@@ -1509,22 +1515,9 @@
       "id": "spec-973-after-the-proof-and-the-validity-window-pass-the",
       "source": "docs/specs/w3c-cg-report.md",
       "line": 1243,
-      "text": "After the proof and the validity window pass, the verifier checks and records the credential in one atomic step, under the key SHA-256(issuer UTF-8 \\|\\| 0x00 \\|\\| SHA-256(proofValue UTF-8)) in hex, kept until `validUntil` plus the clock skew, and refuses a second presentation.",
+      "text": "Attacker replays an unmodified credential to the same resource within its validity window. | Vouch Credentials carry `validFrom` and `validUntil` (default 300 s window). A verifier SHOULD keep a replay store, and the reference verifiers keep one by default. After the proof and the validity window pass, the verifier checks and records the credential in one atomic step, under the key SHA-256(issuer UTF-8 \\ | \\ | 0x00 \\ | \\ | SHA-256(proofValue UTF-8)) in hex, kept until `validUntil` plus the clock skew, and refuses a second presentation. A store that cannot answer refuses the credential. Single use applies to credentials whose validity window is no longer than the verifier's replay window (12 hours in the reference verifiers), which covers every action credential. A longer-lived credential, such as a badge or a certificate, is meant to be presented many times, so it is neither refused nor remembered, and no entry is kept longer than the replay window. Several verifier instances share one store, which also keeps the guarantee across restarts. A relying party MAY turn replay protection off explicitly.",
       "tests": [
-        "tests/claims/test_claims_verify.py::test_a_credential_is_accepted_once_and_only_after_every_check"
-      ],
-      "languages": [
-        "python",
-        "typescript",
-        "go"
-      ]
-    },
-    {
-      "id": "spec-973-a-store-that-cannot-answer-refuses-the-credentia",
-      "source": "docs/specs/w3c-cg-report.md",
-      "line": 1243,
-      "text": "A store that cannot answer refuses the credential.",
-      "tests": [
+        "tests/claims/test_claims_verify.py::test_a_credential_is_accepted_once_and_only_after_every_check",
         "tests/claims/test_claims_verify.py::test_a_replay_store_that_cannot_answer_refuses"
       ],
       "languages": [
@@ -1537,7 +1530,7 @@
       "id": "spec-974-there-is-no-negotiation-surface-a-verifier-confi",
       "source": "docs/specs/w3c-cg-report.md",
       "line": 1244,
-      "text": "There is no negotiation surface; a verifier configured to require ML-DSA-44 (per the dual-proof policy of Section 13.2 Mode B or C) MUST reject any credential whose `proof` array does not include a valid `mldsa44-jcs-2024` proof. |",
+      "text": "Attacker downgrades the cryptosuite to a weaker algorithm. | The cryptosuite is declared explicitly in `proof.cryptosuite`. There is no negotiation surface; a verifier configured to require ML-DSA-44 (per the dual-proof policy of Section 13.2 Mode B or C) MUST reject any credential whose `proof` array does not include a valid `mldsa44-jcs-2024` proof.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_post_quantum_proof_set_rules"
       ],
@@ -1552,9 +1545,10 @@
       "id": "spec-1001-issuer-s-private-key-is-compromised-attacker-min",
       "source": "docs/specs/w3c-cg-report.md",
       "line": 1271,
-      "text": "Issuer's private key is compromised; attacker mints credentials with the agent's full authority. | (a) The DID Document MUST be updated to remove or rotate the compromised key, immediately invalidating credentials signed under it for verifiers that re-resolve.",
+      "text": "Issuer's private key is compromised; attacker mints credentials with the agent's full authority. | (a) The DID Document MUST be updated to remove or rotate the compromised key, immediately invalidating credentials signed under it for verifiers that re-resolve. (b) Under the Heartbeat Protocol (Section 11), a Session Voucher expires at its `validUntil` (two minutes by default in the reference validator), so renewal stops when heartbeats stop. (c) The canary chain (Section 11.7) refuses a heartbeat whose reveal does not match the last accepted commitment. (d) The credential's `credentialStatus` MAY be set to revoked via the BitstringStatusList mechanism for an immediate signal to caching verifiers.",
       "tests": [
-        "tests/claims/test_claims_verify.py::test_did_document_rules"
+        "tests/claims/test_claims_verify.py::test_did_document_rules",
+        "tests/test_canary.py::TestCanaryVerifier::test_wrong_reveal_breaks_chain"
       ],
       "languages": [
         "python",
@@ -1564,22 +1558,10 @@
       ]
     },
     {
-      "id": "spec-1001-c-the-canary-chain-section-11-7-refuses-a-heart",
-      "source": "docs/specs/w3c-cg-report.md",
-      "line": 1271,
-      "text": "(c) The canary chain (Section 11.7) refuses a heartbeat whose reveal does not match the last accepted commitment.",
-      "tests": [
-        "tests/test_canary.py::test_wrong_reveal_breaks_chain"
-      ],
-      "languages": [
-        "python"
-      ]
-    },
-    {
       "id": "spec-1003-verifiers-must-compare-the-request-s-effective-r",
       "source": "docs/specs/w3c-cg-report.md",
       "line": 1273,
-      "text": "Verifiers MUST compare the request's effective resource against `intent.resource` and reject when they do not match. |",
+      "text": "Attacker uses a credential issued for one resource to access a related, more-privileged resource (confused deputy). | Resource binding via the REQUIRED `intent.resource` field (Section 5.4.1). Verifiers MUST compare the request's effective resource against `intent.resource` and reject when they do not match.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_the_credential_must_name_exactly_the_call"
       ],
@@ -1594,7 +1576,7 @@
       "id": "spec-1004-quorum-policy-section-11-6-is-m-of-n-a-verifier",
       "source": "docs/specs/w3c-cg-report.md",
       "line": 1274,
-      "text": "Quorum policy (Section 11.6) is M-of-N: a verifier that expects several Validators refuses a voucher signed by fewer than M of them, and one key counts for one Validator. |",
+      "text": "Compromised intermediate validator in a heartbeat federation issues unauthorized Session Vouchers. | Each Validator signs independently with its own key. Quorum policy (Section 11.6) is M-of-N: a verifier that expects several Validators refuses a voucher signed by fewer than M of them, and one key counts for one Validator.",
       "tests": [
         "tests/claims/test_claims_heartbeat.py::test_a_voucher_needs_m_distinct_validators"
       ],
@@ -1666,7 +1648,7 @@
       "line": 1698,
       "text": "The proof's `proofPurpose` MUST be `assertionMethod` and the `verificationMethod` MUST belong to the `issuer`.",
       "tests": [
-        "tests/test_root_of_trust.py::test_tampered_recognition_rejected"
+        "tests/test_spec_rules.py::test_root_of_trust_proofs_must_be_for_assertion_by_the_issuer"
       ],
       "languages": [
         "python"
@@ -1678,7 +1660,7 @@
       "line": 1703,
       "text": "If a Root of Trust credential is supplied, it MUST verify, MUST be self-issued, and its subject MUST equal the pinned trusted root DID.",
       "tests": [
-        "tests/test_root_of_trust.py::test_self_recognition_rejected"
+        "tests/test_spec_rules.py::test_a_supplied_root_credential_must_verify_be_self_issued_and_name_the_pinned_root"
       ],
       "languages": [
         "python"
@@ -1747,7 +1729,8 @@
       "line": 1722,
       "text": "An implementation that claims support MUST implement the verification algorithm in Section 18.2 and MUST pass the interoperability vector published at `test-vectors/root-of-trust/vector.json` (Appendix C).",
       "tests": [
-        "tests/test_root_of_trust_vectors.py::test_vector_tamper_breaks_chain"
+        "tests/test_root_of_trust_vectors.py::test_vector_chain_verifies",
+        "tests/test_root_of_trust_vectors.py::test_vector_is_reproducible"
       ],
       "languages": [
         "python"
@@ -1889,8 +1872,8 @@
       "line": 226,
       "text": "OpenAI Agents SDK: a `FunctionTool` call that cannot be signed answers the model with the refusal instead of raising out of the run.",
       "tests": [
-        "tests/test_wave4_integrations.py::test_refusal_reaches_the_model_and_the_tool_does_not_run",
-        "tests/test_wave4_integrations.py::test_no_identity_under_a_grant_answers_the_model"
+        "tests/test_wave4_integrations.py::TestOpenAIAgentsRefusal::test_refusal_reaches_the_model_and_the_tool_does_not_run",
+        "tests/test_wave4_integrations.py::TestOpenAIAgentsRefusal::test_no_identity_under_a_grant_answers_the_model"
       ],
       "languages": [
         "python"
@@ -2173,8 +2156,7 @@
       "line": 691,
       "text": "**Binding rule (verifiers).** For every embedded `delegationChain`, each link's grant MUST be bound to the grant before it.",
       "tests": [
-        "tests/test_flat_delegation.py::test_a_grant_without_a_jcs_form_is_malformed_in_the_binding_rule",
-        "tests/test_grant_chain_rules.py::test_the_binding_rule_takes_any_iterable"
+        "tests/test_spec_rules.py::test_each_grant_of_an_embedded_chain_must_be_bound_to_the_grant_before_it"
       ],
       "languages": [
         "python",
@@ -2286,10 +2268,14 @@
       "line": 739,
       "text": "When a verifier rejects a chain for exceeding its budget, it MUST report `verifier_budget_exceeded` and the specific limit reached, so the delegating agent narrows earlier rather than routing around the limit.",
       "tests": [
-        "tests/test_caveats.py::test_budget_exceeded"
+        "tests/test_spec_rules.py::test_a_depth_budget_refusal_is_verifier_budget_exceeded",
+        "tests/test_spec_rules.py::test_a_budget_refusal_names_the_limit_reached",
+        "packages/sdk-ts/tests/signer-required-fields.test.ts::is verifier_budget_exceeded",
+        "packages/sdk-ts/tests/signer-required-fields.test.ts::names the limit reached"
       ],
       "languages": [
-        "python"
+        "python",
+        "typescript"
       ]
     },
     {
@@ -2298,7 +2284,7 @@
       "line": 747,
       "text": "A verifier that encounters a revoked link MUST reject the chain and all authority derived below that link, reporting `delegation_revoked`.",
       "tests": [
-        "tests/test_caveats.py::test_revoked_link_or_issuer_fails"
+        "tests/test_caveats.py::TestLinkSecurity::test_revoked_link_or_issuer_fails"
       ],
       "languages": [
         "python"
@@ -2334,7 +2320,7 @@
       "id": "spec-861-checks-requireresource-refuses-a-credential-with",
       "source": "docs/specs/w3c-cg-report.md",
       "line": 867,
-      "text": "`checks.requireResource` refuses a credential with no resource. |",
+      "text": "`rules` | What the sidecar may sign for its own DID. `checks.requireResource` refuses a credential with no resource.",
       "tests": [
         "tests/test_verify_policy.py::test_require_resource_refuses_an_unspecified_resource"
       ],
@@ -2786,9 +2772,9 @@
       "text": "A private key file that other users can change is refused, and one they can read is used with a warning, in Python, TypeScript and the Go sidecar.",
       "tests": [
         "tests/test_key_file_permissions.py::test_a_world_writable_key_file_is_refused",
-        "tests/test_key_file_permissions.py::test_a_readable_key_file_warns_once",
+        "tests/test_key_file_permissions.py::test_a_key_file_other_users_can_read_is_refused",
         "go-sidecar/cmd/vouch-sidecar::TestAKeyFileOthersCanChangeIsRefused",
-        "packages/sdk-ts/tests/hardening-41.test.ts::refuses a file others can change and warns once on one they can read"
+        "packages/sdk-ts/tests/hardening-41.test.ts::refuses a key file others can change or read, with the chmod 600 fix"
       ],
       "languages": [
         "python",
@@ -3082,8 +3068,8 @@
       "line": 255,
       "text": "The ROS 2 gate refuses an unsigned request by default, and it refuses to start with no trusted planner and no trusted operator.",
       "tests": [
-        "tests/test_ros2_action_gate.py::test_bare_unsigned_action_is_denied",
-        "tests/test_ros2_action_gate.py::test_default_gate_refuses_to_start_without_a_trusted_planner"
+        "tests/test_ros2_action_gate.py::TestSignedRequests::test_bare_unsigned_action_is_denied",
+        "tests/test_ros2_action_gate.py::TestSignedRequests::test_default_gate_refuses_to_start_without_a_trusted_planner"
       ],
       "languages": [
         "python"
@@ -3095,12 +3081,12 @@
       "line": 256,
       "text": "The ROS 2 gate refuses a request that was tampered with, expired, valid for longer than `request.max_valid_seconds`, signed for another robot or resource, or already accepted, including after a restart.",
       "tests": [
-        "tests/test_ros2_action_gate.py::test_tampered_request_would_pass_the_scope_check",
-        "tests/test_ros2_action_gate.py::test_request_valid_for_too_long_is_denied",
-        "tests/test_ros2_action_gate.py::test_request_signed_for_another_robot_is_denied",
-        "tests/test_ros2_action_gate.py::test_request_for_another_resource_is_denied",
-        "tests/test_ros2_action_gate.py::test_replay_after_restart_is_refused_with_a_black_box_log",
-        "tests/test_ros2_action_gate.py::test_selftest_cases_come_out_as_expected"
+        "tests/test_ros2_action_gate.py::TestSignedRequests::test_tampered_request_would_pass_the_scope_check",
+        "tests/test_ros2_action_gate.py::TestSignedRequests::test_request_valid_for_too_long_is_denied",
+        "tests/test_ros2_action_gate.py::TestSignedRequests::test_request_signed_for_another_robot_is_denied",
+        "tests/test_ros2_action_gate.py::TestSignedRequests::test_request_for_another_resource_is_denied",
+        "tests/test_ros2_action_gate.py::TestReplayAcrossRestarts::test_replay_after_restart_is_refused_with_a_black_box_log",
+        "tests/test_ros2_action_gate.py::TestSignedRequests::test_selftest_cases_come_out_as_expected"
       ],
       "languages": [
         "python"
@@ -3112,12 +3098,12 @@
       "line": 257,
       "text": "Under an operator's grant, the ROS 2 gate refuses a chain that does not start at a listed operator, a grant that widens the robot's scope or the grant above it, a grant valid for longer than `request.max_grant_valid_seconds`, an expired grant, and a revoked one.",
       "tests": [
-        "tests/test_ros2_action_gate.py::test_unlisted_operator_is_refused_before_anything_else",
-        "tests/test_ros2_action_gate.py::test_grant_may_not_widen_the_robot",
-        "tests/test_ros2_action_gate.py::test_sub_grant_may_not_widen_its_parent",
-        "tests/test_ros2_action_gate.py::test_selftest_cases_with_grants_come_out_as_expected",
-        "tests/test_ros2_action_gate.py::test_expired_grant_is_refused_and_the_sdk_agrees",
-        "tests/test_ros2_action_gate.py::test_revoked_grant_is_refused_when_its_list_is_on_disk"
+        "tests/test_ros2_action_gate.py::TestOperatorGrants::test_unlisted_operator_is_refused_before_anything_else",
+        "tests/test_ros2_action_gate.py::TestOperatorGrants::test_grant_may_not_widen_the_robot",
+        "tests/test_ros2_action_gate.py::TestOperatorGrants::test_sub_grant_may_not_widen_its_parent",
+        "tests/test_ros2_action_gate.py::TestOperatorGrants::test_selftest_cases_with_grants_come_out_as_expected",
+        "tests/test_ros2_action_gate.py::TestOperatorGrants::test_expired_grant_is_refused_and_the_sdk_agrees",
+        "tests/test_ros2_action_gate.py::TestOperatorGrants::test_revoked_grant_is_refused_when_its_list_is_on_disk"
       ],
       "languages": [
         "python"
@@ -3129,9 +3115,9 @@
       "line": 258,
       "text": "The ROS 2 gate sends actuators only the fields it checked, in one spelling, and puts every other key the planner sent under `extra`.",
       "tests": [
-        "tests/test_ros2_action_gate.py::test_actuators_get_the_checked_values_in_one_spelling",
-        "tests/test_ros2_action_gate.py::test_look_alike_spellings_go_under_extra",
-        "tests/test_ros2_action_gate.py::test_a_planner_cannot_set_attribution_keys"
+        "tests/test_ros2_action_gate.py::TestPayloadIsUnambiguous::test_actuators_get_the_checked_values_in_one_spelling",
+        "tests/test_ros2_action_gate.py::TestOnlyTheGateSpeaksAtTheTopLevel::test_look_alike_spellings_go_under_extra",
+        "tests/test_ros2_action_gate.py::TestOnlyTheGateSpeaksAtTheTopLevel::test_a_planner_cannot_set_attribution_keys"
       ],
       "languages": [
         "python"
@@ -3143,8 +3129,8 @@
       "line": 258,
       "text": "An action that sends both spellings of one field, or leaves out a field a limit applies to, is refused.",
       "tests": [
-        "tests/test_ros2_action_gate.py::test_both_spellings_of_one_field_are_refused",
-        "tests/test_ros2_action_gate.py::test_omitted_speed_and_zone_are_refused"
+        "tests/test_ros2_action_gate.py::TestPayloadIsUnambiguous::test_both_spellings_of_one_field_are_refused",
+        "tests/test_ros2_action_gate.py::TestMissingFieldsAreRefused::test_omitted_speed_and_zone_are_refused"
       ],
       "languages": [
         "python"
@@ -4247,7 +4233,7 @@
       "id": "spec-360-when-a-proof-carries-it-the-credential-s",
       "source": "docs/specs/w3c-cg-report.md",
       "line": 360,
-      "text": "When a proof carries it, the credential's `@context` MUST start with every value of the proof's `@context`, in the same order, or the verifier MUST refuse the proof; the proof configuration is then hashed with the proof's `@context`.",
+      "text": "`@context` | OPTIONAL | A copy of the credential's `@context`, as [VC-DI-EDDSA] describes. A signer writes it whenever the credential has an `@context`. When a proof carries it, the credential's `@context` MUST start with every value of the proof's `@context`, in the same order, or the verifier MUST refuse the proof; the proof configuration is then hashed with the proof's `@context`. A proof without it remains valid and is hashed with the credential's `@context`, as before.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_a_proof_context_must_start_the_document_context"
       ],
@@ -4262,9 +4248,10 @@
       "id": "spec-364-for-an-eddsa-jcs-2022-proof-by-a-did-key",
       "source": "docs/specs/w3c-cg-report.md",
       "line": 364,
-      "text": "For an `eddsa-jcs-2022` proof by a `did:key` issuer, a verifier MUST accept exactly two names, that one and the earlier `did:key:<multibase>#key-1`, and MUST refuse any other fragment (another key's value, any other label) and a method with no fragment.",
+      "text": "`verificationMethod` | REQUIRED | DID URL of a verification method of the issuer (e.g., `did:web:agent.example.com#key-1`). The DID before `#` MUST equal `issuer`. A `did:key` issuer names its key the way the `did:key` method does, with the key value as the fragment: `did:key:<multibase>#<multibase>`. For an `eddsa-jcs-2022` proof by a `did:key` issuer, a verifier MUST accept exactly two names, that one and the earlier `did:key:<multibase>#key-1`, and MUST refuse any other fragment (another key's value, any other label) and a method with no fragment. Post-quantum proofs keep `#key-2` (ML-DSA-44) and `#key-3` (SLH-DSA) for every DID method, `did:key` included.",
       "tests": [
-        "tests/claims/test_claims_verify.py::test_a_did_key_signer_names_its_key_by_value_or_key_1_only"
+        "tests/claims/test_claims_verify.py::test_a_did_key_signer_names_its_key_by_value_or_key_1_only",
+        "tests/claims/test_claims_verify.py::test_every_proof_rule_refuses"
       ],
       "languages": [
         "python",
@@ -4346,7 +4333,7 @@
       "text": "The Python and TypeScript guards read `network.fetchHosts` exactly.",
       "tests": [
         "tests/test_guard_engine.py::test_fetch_hosts_names_hosts_exactly_not_their_parent_domain",
-        "packages/sdk-ts/tests/guard-engine.test.ts::names hosts exactly"
+        "packages/sdk-ts/tests/guard-engine.test.ts::names hosts exactly, so %s is outside [\"acme.com\"]"
       ],
       "languages": [
         "python",
@@ -4389,7 +4376,7 @@
       "text": "On a tier whose policy sets `intentSealMaxAge`, the Python and TypeScript guards refuse a call unless its credential carries an escrow receipt for its intent that verifies under the guard's escrow key (`escrow_key` in Python, `escrowKey` in TypeScript) and was made no longer ago than the tier allows, and after the last heartbeat when the guard is told it (`last_pulse`, `lastPulse`).",
       "tests": [
         "tests/test_guard_engine.py::test_a_tier_with_an_intent_seal_age_needs_a_fresh_escrowed_seal",
-        "packages/sdk-ts/tests/hardening-r2.test.ts::the intent seal on a tier that asks for one"
+        "packages/sdk-ts/tests/hardening-r2.test.ts::refuses %s (%#)"
       ],
       "languages": [
         "python",
@@ -4403,7 +4390,7 @@
       "text": "The reason is `intent not fresh`.",
       "tests": [
         "tests/test_guard_engine.py::test_a_tier_with_an_intent_seal_age_needs_a_fresh_escrowed_seal",
-        "packages/sdk-ts/tests/hardening-r2.test.ts::the intent seal on a tier that asks for one"
+        "packages/sdk-ts/tests/hardening-r2.test.ts::refuses %s (%#)"
       ],
       "languages": [
         "python",
@@ -4417,7 +4404,7 @@
       "text": "A guard with no escrow key refuses every call on such a tier.",
       "tests": [
         "tests/test_guard_engine.py::test_a_tier_with_an_intent_seal_age_needs_a_fresh_escrowed_seal",
-        "packages/sdk-ts/tests/hardening-r2.test.ts::the intent seal on a tier that asks for one"
+        "packages/sdk-ts/tests/hardening-r2.test.ts::refuses %s (%#)"
       ],
       "languages": [
         "python",
@@ -4458,7 +4445,9 @@
       "line": 20,
       "text": "`check_agent_card(..., single_use=True)` marks the card's credential used only after every card check passed, so a refused card leaves its credential unused.",
       "tests": [
-        "tests/test_wave3_wrappers_misc.py::test_a_refused_card_leaves_its_credential_unused"
+        "tests/test_wave3_wrappers_misc.py::TestAgentCard::test_a_refused_card_leaves_its_credential_unused",
+        "tests/test_wave3_wrappers_misc.py::TestAgentCard::test_a_card_check_logs_one_final_decision",
+        "tests/test_wave3_wrappers_misc.py::TestAgentCard::test_a_single_use_card_is_held_to_the_single_use_lifetime_cap"
       ],
       "languages": [
         "python"
@@ -4489,7 +4478,9 @@
         "tests/test_sidecar_launcher.py::test_a_cache_other_users_can_change_is_never_used",
         "tests/test_sidecar_launcher.py::test_a_download_into_a_linked_cache_is_refused",
         "packages/sdk-ts/tests/sidecar-launcher.test.ts::never runs a cached binary that is a symbolic link",
-        "packages/sdk-ts/tests/sidecar-launcher.test.ts::refuses to download into a cache that is a symbolic link"
+        "packages/sdk-ts/tests/sidecar-launcher.test.ts::refuses to download into a cache that is a symbolic link",
+        "tests/test_sidecar_launcher.py::test_a_linked_vouch_folder_is_refused_before_anything_is_made_through_it",
+        "packages/sdk-ts/tests/sidecar-launcher.test.ts::refuses a linked .vouch folder before anything is made through it"
       ],
       "languages": [
         "python",
@@ -4615,13 +4606,15 @@
       "line": 234,
       "text": "A key file MUST be readable by its owner only (file permissions 0600), and it SHOULD be kept on a volume or in a secret store that only the signing process can reach.",
       "tests": [
-        "tests/test_key_file_permissions.py::test_a_readable_key_file_warns_once",
+        "tests/test_key_file_permissions.py::test_a_key_file_other_users_can_read_is_refused",
         "tests/test_key_file_permissions.py::test_a_world_writable_key_file_is_refused",
-        "tests/test_cli_pq_key_file.py::test_rewritten_key_file_is_owner_only"
+        "tests/test_cli_pq_key_file.py::test_rewritten_key_file_is_owner_only",
+        "packages/sdk-ts/tests/hardening-41.test.ts::refuses a key file others can change or read, with the chmod 600 fix"
       ],
       "languages": [
         "python",
-        "rust"
+        "rust",
+        "typescript"
       ]
     },
     {
@@ -4641,7 +4634,7 @@
       "id": "spec-318-context-required-array-must-contain-https-www-w3",
       "source": "docs/specs/w3c-cg-report.md",
       "line": 318,
-      "text": "`@context` | REQUIRED | Array | MUST contain `https://www.w3.org/ns/credentials/v2` and the Vouch context URL. |",
+      "text": "`@context` | REQUIRED | Array | MUST contain `https://www.w3.org/ns/credentials/v2` and the Vouch context URL.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_the_vouch_context_subject_id_action_target_and_proof_time_are_required"
       ],
@@ -4655,7 +4648,7 @@
       "id": "spec-321-issuer-required-did-the-did-of-the-issuing-agent",
       "source": "docs/specs/w3c-cg-report.md",
       "line": 321,
-      "text": "`issuer` | REQUIRED | DID | The DID of the issuing agent. |",
+      "text": "`issuer` | REQUIRED | DID | The DID of the issuing agent.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_every_required_member_must_be_there"
       ],
@@ -4669,7 +4662,7 @@
       "id": "spec-322-validfrom-required-protocol-time-section-8-2-tim",
       "source": "docs/specs/w3c-cg-report.md",
       "line": 322,
-      "text": "`validFrom` | REQUIRED | Protocol time (Section 8.2) | Timestamp before which the credential is not valid. |",
+      "text": "`validFrom` | REQUIRED | Protocol time (Section 8.2) | Timestamp before which the credential is not valid.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_every_required_member_must_be_there"
       ],
@@ -4683,22 +4676,9 @@
       "id": "spec-323-validuntil-required-protocol-time-section-8-2-ex",
       "source": "docs/specs/w3c-cg-report.md",
       "line": 323,
-      "text": "`validUntil` | REQUIRED | Protocol time (Section 8.2) | Expiration.",
+      "text": "`validUntil` | REQUIRED | Protocol time (Section 8.2) | Expiration. RECOMMENDED maximum: 300 seconds after `validFrom`. MUST NOT be earlier than `validFrom`.",
       "tests": [
-        "tests/claims/test_claims_verify.py::test_every_required_member_must_be_there"
-      ],
-      "languages": [
-        "python",
-        "rust",
-        "typescript"
-      ]
-    },
-    {
-      "id": "spec-323-must-not-be-earlier-than-validfrom",
-      "source": "docs/specs/w3c-cg-report.md",
-      "line": 323,
-      "text": "MUST NOT be earlier than `validFrom`. |",
-      "tests": [
+        "tests/claims/test_claims_verify.py::test_every_required_member_must_be_there",
         "tests/claims/test_claims_verify.py::test_expired_and_not_yet_valid_credentials_are_refused"
       ],
       "languages": [
@@ -4711,7 +4691,7 @@
       "id": "spec-324-credentialsubject-required-object-contains-agent",
       "source": "docs/specs/w3c-cg-report.md",
       "line": 324,
-      "text": "`credentialSubject` | REQUIRED | Object | Contains agent intent.",
+      "text": "`credentialSubject` | REQUIRED | Object | Contains agent intent. See Section 5.4.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_every_required_member_must_be_there"
       ],
@@ -4725,7 +4705,7 @@
       "id": "spec-325-proof-required-object-data-integrity-proof",
       "source": "docs/specs/w3c-cg-report.md",
       "line": 325,
-      "text": "`proof` | REQUIRED | Object | Data Integrity proof.",
+      "text": "`proof` | REQUIRED | Object | Data Integrity proof. See Section 5.5.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_a_credential_is_valid_only_when_its_proof_verifies"
       ],
@@ -4754,23 +4734,9 @@
       "id": "spec-334-id-required-did-the-did-of-the-agent-the-credent",
       "source": "docs/specs/w3c-cg-report.md",
       "line": 334,
-      "text": "`id` | REQUIRED | DID | The DID of the agent the credential describes.",
+      "text": "`id` | REQUIRED | DID | The DID of the agent the credential describes. For self-issued credentials, equal to `issuer`.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_the_vouch_context_subject_id_action_target_and_proof_time_are_required"
-      ],
-      "languages": [
-        "python",
-        "rust",
-        "typescript"
-      ]
-    },
-    {
-      "id": "spec-335-vouchversion-required-string-protocol-version",
-      "source": "docs/specs/w3c-cg-report.md",
-      "line": 335,
-      "text": "`vouchVersion` | REQUIRED | String | Protocol version.",
-      "tests": [
-        "tests/claims/test_claims_verify.py::test_vouch_version_missing_or_unsupported_is_refused"
       ],
       "languages": [
         "python",
@@ -4782,7 +4748,7 @@
       "id": "spec-336-intent-required-object-the-action-being-authoriz",
       "source": "docs/specs/w3c-cg-report.md",
       "line": 336,
-      "text": "`intent` | REQUIRED | Object | The action being authorized.",
+      "text": "`intent` | REQUIRED | Object | The action being authorized. See Section 5.4.1.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_every_required_member_must_be_there"
       ],
@@ -4810,7 +4776,7 @@
       "id": "spec-346-action-required-the-action-being-performed-e-g-r",
       "source": "docs/specs/w3c-cg-report.md",
       "line": 346,
-      "text": "`action` | REQUIRED | The action being performed (e.g., `\"read_database\"`, `\"execute_trade\"`, `\"submit_claim\"`) |",
+      "text": "`action` | REQUIRED | The action being performed (e.g., `\"read_database\"`, `\"execute_trade\"`, `\"submit_claim\"`)",
       "tests": [
         "tests/claims/test_claims_verify.py::test_the_vouch_context_subject_id_action_target_and_proof_time_are_required"
       ],
@@ -4824,7 +4790,7 @@
       "id": "spec-347-target-required-the-semantic-target-of-the-actio",
       "source": "docs/specs/w3c-cg-report.md",
       "line": 347,
-      "text": "`target` | REQUIRED | The semantic target of the action (e.g., `\"users_table\"`, `\"order:42\"`) |",
+      "text": "`target` | REQUIRED | The semantic target of the action (e.g., `\"users_table\"`, `\"order:42\"`)",
       "tests": [
         "tests/claims/test_claims_verify.py::test_the_vouch_context_subject_id_action_target_and_proof_time_are_required"
       ],
@@ -4838,7 +4804,7 @@
       "id": "spec-348-resource-required-a-non-empty-string-naming-the",
       "source": "docs/specs/w3c-cg-report.md",
       "line": 348,
-      "text": "`resource` | REQUIRED | A non-empty string naming the resource: a URL (e.g., `\"https://api.example.com/v1/users\"`), a relative name such as `\"reports/q3.txt\"`, a database connection string, or an MCP tool URI |",
+      "text": "`resource` | REQUIRED | A non-empty string naming the resource: a URL (e.g., `\"https://api.example.com/v1/users\"`), a relative name such as `\"reports/q3.txt\"`, a database connection string, or an MCP tool URI",
       "tests": [
         "tests/claims/test_claims_verify.py::test_resource_must_be_a_non_empty_string"
       ],
@@ -4854,7 +4820,8 @@
       "line": 350,
       "text": "The `resource` field is REQUIRED to support precise authorization-capability semantics (see Section 9 and [[PAD-021](https://github.com/vouch-protocol/vouch/blob/main/docs/disclosures/PAD-021-inverse-capability-protocol.md)] Inverse Capability Protocol).",
       "tests": [
-        "tests/claims/test_claims_verify.py::test_resource_must_be_a_non_empty_string"
+        "tests/claims/test_claims_verify.py::test_resource_must_be_a_non_empty_string",
+        "tests/test_spec_rules.py::test_no_credential_or_grant_is_issued_without_a_resource"
       ],
       "languages": [
         "python",
@@ -4868,8 +4835,8 @@
       "line": 350,
       "text": "Implementations MUST NOT issue Vouch Credentials with vague or missing resource bindings.",
       "tests": [
-        "tests/claims/test_claims_verify.py::test_resource_must_be_a_non_empty_string",
-        "tests/claims/test_claims_signing.py::test_a_value_with_no_json_form_is_refused"
+        "tests/test_spec_rules.py::test_no_credential_or_grant_is_issued_without_a_resource",
+        "packages/sdk-ts/tests/signer-required-fields.test.ts::is never issued without a resource (%j)"
       ],
       "languages": [
         "python",
@@ -4895,21 +4862,7 @@
       "id": "spec-361-type-required-must-be-dataintegrityproof",
       "source": "docs/specs/w3c-cg-report.md",
       "line": 361,
-      "text": "`type` | REQUIRED | MUST be `\"DataIntegrityProof\"` |",
-      "tests": [
-        "tests/claims/test_claims_verify.py::test_every_proof_rule_refuses"
-      ],
-      "languages": [
-        "python",
-        "rust",
-        "typescript"
-      ]
-    },
-    {
-      "id": "spec-362-cryptosuite-required-must-be-eddsa-jcs-2022-for",
-      "source": "docs/specs/w3c-cg-report.md",
-      "line": 362,
-      "text": "`cryptosuite` | REQUIRED | MUST be `\"eddsa-jcs-2022\"` for the classical proof.",
+      "text": "`type` | REQUIRED | MUST be `\"DataIntegrityProof\"`",
       "tests": [
         "tests/claims/test_claims_verify.py::test_every_proof_rule_refuses"
       ],
@@ -4923,37 +4876,9 @@
       "id": "spec-363-created-required-protocol-time-section-8-2",
       "source": "docs/specs/w3c-cg-report.md",
       "line": 363,
-      "text": "`created` | REQUIRED | Protocol time (Section 8.2) |",
+      "text": "`created` | REQUIRED | Protocol time (Section 8.2)",
       "tests": [
         "tests/claims/test_claims_verify.py::test_the_vouch_context_subject_id_action_target_and_proof_time_are_required"
-      ],
-      "languages": [
-        "python",
-        "rust",
-        "typescript"
-      ]
-    },
-    {
-      "id": "spec-364-verificationmethod-required-did-url-of-a-verific",
-      "source": "docs/specs/w3c-cg-report.md",
-      "line": 364,
-      "text": "`verificationMethod` | REQUIRED | DID URL of a verification method of the issuer (e.g., `did:web:agent.example.com#key-1`).",
-      "tests": [
-        "tests/claims/test_claims_verify.py::test_every_proof_rule_refuses"
-      ],
-      "languages": [
-        "python",
-        "rust",
-        "typescript"
-      ]
-    },
-    {
-      "id": "spec-364-the-did-before-must-equal-issuer",
-      "source": "docs/specs/w3c-cg-report.md",
-      "line": 364,
-      "text": "The DID before `#` MUST equal `issuer`.",
-      "tests": [
-        "tests/claims/test_claims_verify.py::test_every_proof_rule_refuses"
       ],
       "languages": [
         "python",
@@ -4965,7 +4890,7 @@
       "id": "spec-365-proofpurpose-required-must-be-assertionmethod",
       "source": "docs/specs/w3c-cg-report.md",
       "line": 365,
-      "text": "`proofPurpose` | REQUIRED | MUST be `\"assertionMethod\"` |",
+      "text": "`proofPurpose` | REQUIRED | MUST be `\"assertionMethod\"`",
       "tests": [
         "tests/claims/test_claims_verify.py::test_every_proof_rule_refuses"
       ],
@@ -4979,7 +4904,7 @@
       "id": "spec-366-proofvalue-required-multibase-encoded-signature",
       "source": "docs/specs/w3c-cg-report.md",
       "line": 366,
-      "text": "`proofValue` | REQUIRED | Multibase-encoded signature.",
+      "text": "`proofValue` | REQUIRED | Multibase-encoded signature. For `eddsa-jcs-2022`: `z` followed by base58btc that decodes to exactly 64 bytes. For `mldsa44-jcs-2024`: `u` followed by base64url without padding, in its one canonical form, that decodes to exactly 2,420 bytes.",
       "tests": [
         "tests/claims/test_claims_verify.py::test_every_required_member_must_be_there"
       ],
@@ -5165,7 +5090,8 @@
       "text": "**Explicit resource binding**: Each delegation link MUST carry a `resource` field, ensuring that capabilities are bound to specific URIs rather than abstract action names.",
       "tests": [
         "tests/test_signer_vc.py::test_delegation_chain_resource_narrowing_violation_raises",
-        "tests/test_delegation_verify.py::test_leaf_broader_than_grant_is_rejected"
+        "tests/test_delegation_verify.py::test_leaf_broader_than_grant_is_rejected",
+        "tests/test_spec_rules.py::test_a_delegation_link_without_a_required_field_is_refused"
       ],
       "languages": [
         "python",
@@ -5176,7 +5102,7 @@
       "id": "spec-661-issuer-required-did-of-the-delegator",
       "source": "docs/specs/w3c-cg-report.md",
       "line": 661,
-      "text": "`issuer` | REQUIRED | DID of the delegator |",
+      "text": "`issuer` | REQUIRED | DID of the delegator",
       "tests": [
         "tests/test_delegation_verify.py::test_forged_parent_is_rejected",
         "tests/test_delegation_verify.py::test_stolen_chain_used_by_another_agent_is_rejected"
@@ -5190,7 +5116,7 @@
       "id": "spec-662-subject-required-did-of-the-delegate-recipient-o",
       "source": "docs/specs/w3c-cg-report.md",
       "line": 662,
-      "text": "`subject` | REQUIRED | DID of the delegate (recipient of authority) |",
+      "text": "`subject` | REQUIRED | DID of the delegate (recipient of authority)",
       "tests": [
         "tests/test_delegation_verify.py::test_link_subject_must_be_the_grant_delegatee"
       ],
@@ -5203,10 +5129,11 @@
       "id": "spec-663-intent-validfrom-validuntil-required-the-scope-a",
       "source": "docs/specs/w3c-cg-report.md",
       "line": 663,
-      "text": "`intent`, `validFrom`, `validUntil` | REQUIRED | The scope as written on the link.",
+      "text": "`intent`, `validFrom`, `validUntil` | REQUIRED | The scope as written on the link. Verifiers read the scope from `parentCredential`, never from these unsigned fields.",
       "tests": [
         "tests/test_delegation_hardening.py::test_null_intent_dimension_is_refused_on_a_child",
-        "tests/test_delegation_verify.py::test_leaf_outliving_its_grant_is_rejected"
+        "tests/test_delegation_verify.py::test_leaf_outliving_its_grant_is_rejected",
+        "tests/test_spec_rules.py::test_a_delegation_link_without_a_required_field_is_refused"
       ],
       "languages": [
         "python",
@@ -5217,7 +5144,7 @@
       "id": "spec-664-parentcredential-required-the-signed-grant",
       "source": "docs/specs/w3c-cg-report.md",
       "line": 664,
-      "text": "`parentCredential` | REQUIRED | The signed grant.",
+      "text": "`parentCredential` | REQUIRED | The signed grant. Its `intent` carries `action`, `target`, `resource`, the `delegatee` (equal to `subject`), and the OPTIONAL `rate` (`limit` per `window`) and `policy`. Its `validFrom`/`validUntil` are the time dimension.",
       "tests": [
         "tests/test_delegation_verify.py::test_legacy_link_without_parent_credential_is_rejected"
       ],
@@ -5230,7 +5157,7 @@
       "id": "spec-665-parentproofvalue-required-binds-the-link-to-the",
       "source": "docs/specs/w3c-cg-report.md",
       "line": 665,
-      "text": "`parentProofValue` | REQUIRED | Binds the link to the grant's `eddsa-jcs-2022` proof value |",
+      "text": "`parentProofValue` | REQUIRED | Binds the link to the grant's `eddsa-jcs-2022` proof value",
       "tests": [
         "tests/test_delegation_verify.py::test_a_link_without_parent_proof_value_is_rejected",
         "tests/test_delegation_verify.py::test_swapped_parent_proof_binding_is_rejected"
@@ -5413,7 +5340,7 @@
       "text": "A guard with no escrow key refuses every call on such a tier.",
       "tests": [
         "tests/test_guard_engine.py::test_a_tier_with_an_intent_seal_age_needs_a_fresh_escrowed_seal",
-        "packages/sdk-ts/tests/hardening-r2.test.ts::the intent seal on a tier that asks for one"
+        "packages/sdk-ts/tests/hardening-r2.test.ts::refuses %s (%#)"
       ],
       "languages": [
         "python",
@@ -5423,71 +5350,17 @@
     {
       "id": "spec-1156-made-before-the-last-boundary-is-rejected-with-t",
       "source": "docs/specs/w3c-cg-report.md",
-      "line": 1156,
-      "text": "made before the last boundary is rejected with the stable reason string",
+      "line": 1155,
+      "text": "A seal made before the last boundary is rejected with the stable reason string `intent_seal_stale:sealed_at=<t>,last_pulse=<t>`; a seal within the window but older than the max age is rejected with `intent_seal_expired:sealed_at=<t>,max_age=<n>s`; a sensitive action carrying no seal timestamp is rejected with `intent_seal_missing:tier=<n>`.",
       "tests": [
         "tests/test_intent_recheck.py::TestIntentFreshnessMatrix::test_stale_seal_in_gap_rejects",
-        "tests/test_guard_engine.py::test_a_tier_with_an_intent_seal_age_needs_a_fresh_escrowed_seal"
-      ],
-      "languages": [
-        "python",
-        "rust"
-      ]
-    },
-    {
-      "id": "spec-1158-older-than-the-max-age-is-rejected-with-intent-s",
-      "source": "docs/specs/w3c-cg-report.md",
-      "line": 1158,
-      "text": "older than the max age is rejected with `intent_seal_expired:sealed_at=<t>,max_age=<n>s`;",
-      "tests": [
+        "tests/test_guard_engine.py::test_a_tier_with_an_intent_seal_age_needs_a_fresh_escrowed_seal",
         "tests/test_intent_recheck.py::TestIntentFreshnessMatrix::test_expired_within_window_rejects",
-        "tests/test_guard_engine.py::test_a_tier_with_an_intent_seal_age_needs_a_fresh_escrowed_seal"
+        "tests/test_intent_recheck.py::TestIntentFreshnessMatrix::test_sensitive_tier_without_seal_is_missing"
       ],
       "languages": [
         "python",
         "rust"
-      ]
-    },
-    {
-      "id": "spec-1159-a-sensitive-action-carrying-no-seal-timestamp-is",
-      "source": "docs/specs/w3c-cg-report.md",
-      "line": 1159,
-      "text": "a sensitive action carrying no seal timestamp is rejected with",
-      "tests": [
-        "tests/test_intent_recheck.py::TestIntentFreshnessMatrix::test_sensitive_tier_without_seal_is_missing",
-        "tests/test_guard_engine.py::test_a_tier_with_an_intent_seal_age_needs_a_fresh_escrowed_seal"
-      ],
-      "languages": [
-        "python",
-        "rust"
-      ]
-    },
-    {
-      "id": "spec-1242-attacker-replays-a-previously-issued-credential",
-      "source": "docs/specs/w3c-cg-report.md",
-      "line": 1242,
-      "text": "Attacker replays a previously-issued credential against a different resource. | The REQUIRED `intent.resource` field binds the credential to a specific resource (Section 5.4.1).",
-      "tests": [
-        "tests/claims/test_claims_verify.py::test_the_credential_must_name_exactly_the_call"
-      ],
-      "languages": [
-        "python",
-        "rust",
-        "typescript"
-      ]
-    },
-    {
-      "id": "spec-1273-attacker-uses-a-credential-issued-for-one-resour",
-      "source": "docs/specs/w3c-cg-report.md",
-      "line": 1273,
-      "text": "Attacker uses a credential issued for one resource to access a related, more-privileged resource (confused deputy). | Resource binding via the REQUIRED `intent.resource` field (Section 5.4.1).",
-      "tests": [
-        "tests/claims/test_claims_verify.py::test_the_credential_must_name_exactly_the_call"
-      ],
-      "languages": [
-        "python",
-        "rust",
-        "typescript"
       ]
     },
     {
@@ -5496,7 +5369,7 @@
       "line": 1316,
       "text": "Each proof in the set MUST have exactly the expected `type` and `cryptosuite`.",
       "tests": [
-        "tests/claims/test_claims_verify.py::test_post_quantum_proof_set_rules"
+        "tests/test_spec_rules.py::test_each_proof_in_a_set_must_have_the_expected_type_and_cryptosuite"
       ],
       "languages": [
         "python",
@@ -5753,10 +5626,12 @@
       "line": 24,
       "text": "Every signer Vouch Protocol ships already writes them.",
       "tests": [
-        "tests/test_tightened_checks.py::test_every_shipped_signer_writes_the_required_fields"
+        "tests/test_tightened_checks.py::test_every_shipped_signer_writes_the_required_fields",
+        "packages/sdk-ts/tests/signer-required-fields.test.ts::carries every required field and verifies"
       ],
       "languages": [
-        "python"
+        "python",
+        "typescript"
       ]
     },
     {
@@ -5828,7 +5703,9 @@
       "tests": [
         "tests/test_tightened_checks.py::test_require_suites_applies_to_the_credential_itself",
         "tests/test_verifier_hardening_41.py::test_require_suites_refuses_a_classical_grant",
-        "tests/test_tightened_checks.py::test_a_status_list_must_carry_every_required_suite_slh_dsa_included"
+        "tests/test_tightened_checks.py::test_a_status_list_must_carry_every_required_suite_slh_dsa_included",
+        "tests/test_tightened_checks.py::test_a_standalone_status_check_verifies_the_slh_dsa_proof_on_a_list",
+        "packages/sdk-ts/tests/status-list-suites.test.ts::checks the SLH-DSA proof on a list with the SLH-DSA key"
       ],
       "languages": [
         "python",
@@ -5860,7 +5737,9 @@
       "tests": [
         "tests/test_tightened_checks.py::test_an_empty_trusted_root_list_trusts_no_starting_point",
         "go-sidecar/signer::TestAnEmptyTrustedRootsListRefusesAnUnchainedIssuer",
-        "go-sidecar/signer::TestAnEmptyTrustedRootsListIsSentAsAnEmptyList"
+        "go-sidecar/signer::TestAnEmptyTrustedRootsListIsSentAsAnEmptyList",
+        "tests/test_tightened_checks.py::test_a_verifier_built_with_an_empty_trusted_root_map_trusts_no_starting_point",
+        "packages/sdk-ts/tests/verifier-settings.test.ts::trusts no starting point"
       ],
       "languages": [
         "python",
@@ -5961,6 +5840,31 @@
       "text": "The authority freshness check refuses a policy flag that is not true or false.",
       "tests": [
         "tests/test_tightened_checks.py::test_the_authority_freshness_reader_refuses_a_flag_that_is_not_a_boolean"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "spec-1022-post-authority-state-is-bounded-and-rate-limited",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 1022,
+      "text": "`POST /authority-state` | Anyone | Hands the validator an AuthorityState (Section 11.11), 8 KiB at most. It is kept only when it verifies under a trusted authority. Refused pushes are rate limited per client (429).",
+      "tests": [
+        "tests/test_wave2_h1m1.py::test_the_service_publishes_proofs_heads_and_takes_states",
+        "tests/test_wave2_h1m1.py::test_state_pushes_are_rate_limited"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "spec-1114-a-lapsed-session-stays-refused-until-a-reset",
+      "source": "docs/specs/w3c-cg-report.md",
+      "line": 1114,
+      "text": "A lapsed session, like a session whose canary chain broke, stays refused until an operator resets it.",
+      "tests": [
+        "tests/test_validator_cli.py::test_a_lapsed_session_is_kept_past_ten_intervals_until_a_reset"
       ],
       "languages": [
         "python"
