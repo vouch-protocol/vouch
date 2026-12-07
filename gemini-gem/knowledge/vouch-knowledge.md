@@ -994,7 +994,7 @@ action = sub_signer.sign(
 
 A sub-grant handed on alone is refused at signing: "this grant names a parent grant; pass the whole grant chain (a list, root first)". A single root grant (the first grant in a chain) can still be passed alone.
 
-You can check a sub-grant on its own, with `vouch verify` or `vouch.verify`:
+You can check a sub-grant on its own, with `vouch verify --as-grant` or `vouch.verify(..., as_grant=True)` (`asGrant: true` in TypeScript, `WithGrantRole()` in Go). A grant may leave its target out, so you say you are checking a grant; without the flag it is checked as a credential presented to act on, which must name its target:
 
 - It passes its signature and window checks.
 - Its `parentGrantDigest` is returned in the passport as `parent_grant_digest`.
