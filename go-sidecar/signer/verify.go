@@ -919,6 +919,26 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 			}
 		}
 		request["statusLists"] = statusLists
+		if len(lists.StatusLists) > 0 {
+			// A list may be signed with another key of its issuer than the
+			// one the credential used, and a grant issuer's lists must carry
+			// every post-quantum proof its DID document publishes a key for.
+			// So the documents are read now: every grant issuer's, even one
+			// whose Ed25519 key was handed over, and the credential issuer's
+			// unless a key source answered for it.
+			want := append([]string(nil), signers...)
+			if _, keyed := resolved[issuer]; explicit || !keyed {
+				want = append(want, issuer)
+			}
+			for _, did := range want {
+				if _, done := docs[did]; done || !documents.resolves(did) {
+					continue
+				}
+				if doc := documents.document(did); doc != nil {
+					docs[did] = doc
+				}
+			}
+		}
 		decision = coreDecision{}
 		if err := ask(core.VerifyDecision, request, &decision); err != nil {
 			return failed(err)
