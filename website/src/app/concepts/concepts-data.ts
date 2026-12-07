@@ -115,6 +115,8 @@ So the private key is the thing to protect. See [Keys and passphrases](/concepts
 
 Change one character in the credential and the check fails.
 
+A few fields must always be there: who the credential is for, the action, the target and the time it was signed. A credential missing any of them is refused, even with a good signature.
+
 ## What a signature leaves to other checks
 
 A signature proves "this key signed exactly this". Three questions are left over:
@@ -134,6 +136,8 @@ So a guard ties each credential to the exact call and lets it work once. The sec
 JSON can write the same data in many ways: keys in any order, with spaces or without. A signature covers the exact bytes, so two programs could disagree.
 
 So both sides first write the JSON in one fixed form, called JCS, and then sign or check. That's why a credential signed in Python checks in Go or Swift, unchanged.
+
+A credential that names the same field twice is refused. Two programs could each read a different value from it, so no verifier takes the chance.
 
 ## An everyday picture
 
@@ -255,6 +259,8 @@ An attacker makes a did:key and claims to be Acme's billing agent.
 
 The simple way refuses it: it has no grant from acme.com. The company way refuses it too: it has no identity from a department Acme recognised, and the check names the link that broke.
 
+Signing its own identity doesn't help either. An identity the agent issued to itself is refused, because nobody stands behind it.
+
 ## A thousand agents across ten teams
 
 One root, ten recognised teams, and each team enrols its own agents. Every verifier pins one DID.
@@ -305,10 +311,12 @@ Each step can only narrow: fewer actions, a smaller resource, less time. This is
 
 Because time narrows too, when the top grant expires, everything below it stops.
 
+Amounts narrow the same way. They're compared exactly, to the last digit, and a negative amount is refused.
+
 ## How a verifier checks a chain
 
 1. The chain must start at someone the verifier trusts.
-2. Each slip must name the one above it.
+2. Each slip must name the one above it, by its signature. A slip that names none is refused.
 3. Each signature is checked from the top down, and each slip must be no wider than its parent.
 4. Last, the agent's action must fit inside the last slip.
 
@@ -317,6 +325,8 @@ Because time narrows too, when the top grant expires, everything below it stops.
 A worker holds a grant for claim HC-001 and tries claim HC-002. It's refused.
 
 An agent in the middle of the chain is taken over and tries to grant "everything" to a friend. That's wider than its own grant, so it's refused.
+
+A chain that loops back to an agent already in it is refused too, with \`delegation_cycle\`.
 
 ## An everyday picture
 
@@ -509,7 +519,7 @@ A visitor badge that has to be re-stamped at the front desk every minute. Leave 
 
 That's about 17,000 heartbeats a second. Your options:
 
-- **Run more validators.** The catch: more services to run.
+- **Run more validators.** The catch: more services to run. A guard can ask for vouchers from several validators at once. Asking for more validators than you run is a setup mistake, and it's refused.
 - **Send heartbeats less often.** The catch: a crash or a stolen key takes longer to notice.
 - **Use the tiers.** Only critical actions ask for a live reading.
 
@@ -552,6 +562,11 @@ In the tool server, before the tool runs. The same guard sits behind MCP servers
 The credential is marked used only at the very end, so a refused call doesn't use it up.
 
 If any check fails, the call is refused with a short reason, such as \`untrusted issuer\` or \`credential does not match request\`. The tool never runs.
+
+Two checks run only where the policy file asks for them:
+
+- **Where keys may be fetched from.** A guard fetches a did:web key only from the hosts the policy lists. Each entry is matched exactly, host and port.
+- **A fresh reason for the call.** On a tier where the policy sets \`intentSealMaxAge\`, the agent's sealed reason for the call must be recent. An old one is refused with \`intent not fresh\`.
 
 ## Rules
 
@@ -710,7 +725,7 @@ A credential grows from under 1 KB to about 4 KB with ML-DSA-44. Signing stays w
 
 - **Everywhere.** The simplest. Check that your servers accept headers that large.
 - **Only for records that must last,** such as audit exports and grants.
-- **Required only at high-value endpoints,** with one line in the policy file.
+- **Required only at high-value endpoints,** with one line in the policy file. That line covers the credential itself, every grant in its chain and the status lists it's checked against.
 
 ## One small correction
 
