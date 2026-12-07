@@ -192,6 +192,7 @@ type verifyConfig struct {
 	noDidKeyPin       bool
 	webvhCache        *DIDWebVHStateCache
 	credentialText    []byte
+	asGrant           bool
 	err               error
 }
 
@@ -477,6 +478,15 @@ func WithExpectedResource(resource string) VerifyOption {
 	}
 }
 
+// WithGrantRole checks the credential as a delegation grant on its own (for
+// example a root grant a host publishes), which may leave intent.target out.
+// Without it the credential is the one presented to act on and must name its
+// target. Use it only where the caller knows it holds a grant; never decide
+// it from the credential itself.
+func WithGrantRole() VerifyOption {
+	return func(c *verifyConfig) { c.asGrant = true }
+}
+
 // VerifyWith verifies a credential: the proof (every member of a proof set,
 // each made for assertionMethod by a verification method of the issuer), the
 // vouchVersion, the validity window, the intent.resource binding, the
@@ -749,6 +759,9 @@ func verifyCredentialCfg(credential map[string]any, cfg verifyConfig) (bool, *Cr
 	}
 	if len(cfg.requireSuites) > 0 {
 		request["requireSuites"] = cfg.requireSuites
+	}
+	if cfg.asGrant {
+		request["credentialRole"] = "grant"
 	}
 	if cfg.mldsa44 != nil {
 		request["mldsa44PublicKey"] = mldsaText(cfg.mldsa44)

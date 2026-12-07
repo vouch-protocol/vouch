@@ -62,8 +62,7 @@ describe('the standalone status check', () => {
     expect((await run(true)).ok).toBe(false);
   });
 
-  // Waits on requireSuites in the core's status list rules.
-  it.fails('can name the suites every list must carry', async () => {
+  it('can name the suites every list must carry', async () => {
     const { credential, good, edOnly, keyResolver } = await listed();
     const run = (list: unknown) =>
       checkCredentialStatus(credential, {

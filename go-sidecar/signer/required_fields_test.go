@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
@@ -160,5 +161,77 @@ func TestEveryGoSigningPathWritesTheRequiredFields(t *testing.T) {
 			}
 			requireFields(t, name+" "+label+", credential under it", leaf, false)
 		}
+	}
+}
+
+// Every signing path refuses an intent whose action or target is an empty
+// list or holds an empty string, and a delegatee that is not a DID, as the
+// core does.
+func TestEveryGoSigningPathRefusesAMalformedIntent(t *testing.T) {
+	seed := make([]byte, ed25519.SeedSize)
+	if _, err := rand.Read(seed); err != nil {
+		t.Fatal(err)
+	}
+	_, mlPriv, err := mldsa44.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub := ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey)
+	did, err := DIDKeyFromEd25519(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := New(Config{DID: did, Ed25519Seed: seed, MLDSA44PrivateKey: mlPriv, DefaultExpirySeconds: 300})
+	if err != nil {
+		t.Fatal(err)
+	}
+	priv := ed25519.NewKeyFromSeed(seed)
+	backend, err := NewBackend(did, pub, func(digest []byte) []byte { return ed25519.Sign(priv, digest) }, 300)
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths := map[string]func(SignOptions) (map[string]any, error){
+		"Sign":         s.Sign,
+		"SignHybrid":   s.SignHybrid,
+		"backend Sign": backend.Sign,
+	}
+	bad := map[string]map[string]any{
+		"empty action list":        {"action": []any{}, "target": "calendar", "resource": flatCAL},
+		"empty string in action":   {"action": []any{"read", ""}, "target": "calendar", "resource": flatCAL},
+		"empty target list":        {"action": "read", "target": []any{}, "resource": flatCAL},
+		"delegatee not a DID":      {"action": "read", "resource": flatCAL, "delegatee": "agent-1"},
+		"delegatee with no id":     {"action": "read", "resource": flatCAL, "delegatee": "did:key:"},
+		"delegatee with no method": {"action": "read", "resource": flatCAL, "delegatee": "did::abc"},
+	}
+	for name, sign := range paths {
+		for label, intent := range bad {
+			if _, err := sign(SignOptions{Intent: intent}); err == nil {
+				t.Errorf("%s signed an intent with %s", name, label)
+			}
+		}
+	}
+}
+
+// A grant without a target verifies only when the caller checks it as a grant.
+func TestAGrantWithoutATargetVerifiesOnlyInTheGrantRole(t *testing.T) {
+	root := didKeySigner(t)
+	holder := didKeySigner(t)
+	grant, err := root.Sign(SignOptions{
+		Intent:       map[string]any{"action": "read", "resource": flatCAL, "delegatee": holder.DID()},
+		ValidSeconds: 3600,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ok, _, reason, err := VerifyWithReason(grant, WithTrustedRoots(root.DID()), WithoutReplayStore())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok || !strings.Contains(reason, "intent.target is missing") {
+		t.Fatalf("a grant checked as the credential presented: ok=%v reason=%q", ok, reason)
+	}
+	ok, _, reason, err = VerifyWithReason(grant, WithTrustedRoots(root.DID()), WithoutReplayStore(), WithGrantRole())
+	if err != nil || !ok {
+		t.Fatalf("a grant checked as a grant: ok=%v reason=%q err=%v", ok, reason, err)
 	}
 }

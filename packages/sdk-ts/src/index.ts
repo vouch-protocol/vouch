@@ -1044,7 +1044,7 @@ export {
 export type { KeySpec, KeyFile, LoadedKey } from './keysource';
 
 // The event-triggered intent recheck (secondary seal).
-export { checkIntentFreshness, INTENT_TIERS } from './intent-freshness';
+export { checkIntentFreshness, INTENT_TIERS, referenceIntentMaxAge } from './intent-freshness';
 export type { IntentFreshnessOptions, IntentTier } from './intent-freshness';
 
 // Replica identities: one DID per running copy of an agent.

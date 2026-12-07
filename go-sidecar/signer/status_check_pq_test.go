@@ -193,7 +193,6 @@ func TestAStatusListMustCarryPostQuantumWhenRequired(t *testing.T) {
 
 // RequireSuites refuses a list that lacks a named suite.
 func TestAStatusListMustCarryEveryRequiredSuite(t *testing.T) {
-	t.Skip("needs the core's status list validation to read requireSuites")
 	f := newPQStatusFixture(t)
 	ml := f.signed(t, true, false)
 	got := f.check(ml, StatusCheckOptions{

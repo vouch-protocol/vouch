@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"encoding/hex"
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -102,7 +103,8 @@ func TestIntentRecheckSharedVector(t *testing.T) {
 		if err != nil || check != wantCheck {
 			t.Fatalf("case %s: CheckReasonedActionAt = %q (%v), want %q", c.Name, check, err, wantCheck)
 		}
-		got, err := VerifyIntentFreshness(c.Credential, c.Tier, c.LastPulse, DefaultRequirement(c.Tier), escrowPub, c.Now, v.ClockSkewSeconds)
+		// The shared vector is written against the reference max ages.
+		got, err := VerifyIntentFreshness(c.Credential, c.Tier, c.LastPulse, ReferenceRequirement(c.Tier), escrowPub, c.Now, v.ClockSkewSeconds)
 		if err != nil {
 			t.Fatalf("case %s: verify intent freshness: %v", c.Name, err)
 		}
@@ -422,11 +424,19 @@ func TestDefaultPolicyBands(t *testing.T) {
 	if DefaultRequirement(TierRoutine).RequireFreshSeal {
 		t.Fatal("routine must not require a fresh seal")
 	}
-	if !DefaultRequirement(TierHigh).RequireFreshSeal || DefaultRequirement(TierHigh).MaxAgeSeconds != 300 {
-		t.Fatal("high tier policy wrong")
+	for _, tier := range []int{TierHigh, TierCritical} {
+		if d := DefaultRequirement(tier); !d.RequireFreshSeal || d.MaxAgeSeconds != math.MaxInt64 {
+			t.Fatalf("tier %d: a fresh seal with no max age, got %+v", tier, d)
+		}
 	}
-	if DefaultRequirement(TierCritical).MaxAgeSeconds != 60 {
-		t.Fatal("critical tier policy wrong")
+	if r := ReferenceRequirement(TierHigh); !r.RequireFreshSeal || r.MaxAgeSeconds != 300 {
+		t.Fatalf("high tier reference: %+v", r)
+	}
+	if r := ReferenceRequirement(TierCritical); !r.RequireFreshSeal || r.MaxAgeSeconds != 60 {
+		t.Fatalf("critical tier reference: %+v", r)
+	}
+	if ReferenceRequirement(TierRoutine).RequireFreshSeal {
+		t.Fatal("routine reference must not require a fresh seal")
 	}
 }
 

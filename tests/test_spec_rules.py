@@ -3,7 +3,8 @@ Specification rules, each checked directly: the Root of Trust proof and root
 credential checks, the resource a signer must bind, the type and cryptosuite
 of every proof in a proof set, the suspension bit, the binding of each grant
 in an embedded chain to the grant before it, the limit a budget refusal
-names, and the fields every delegation link carries.
+names, the fields every delegation link carries, and a grant checked on its
+own.
 """
 
 from __future__ import annotations
@@ -259,7 +260,6 @@ def test_a_depth_budget_refusal_is_verifier_budget_exceeded():
     assert (outcome.valid, outcome.reason) == (False, "verifier_budget_exceeded")
 
 
-@pytest.mark.xfail(strict=True, reason="needs the core to name the budget limit reached")
 def test_a_budget_refusal_names_the_limit_reached():
     root, _, _, leaf = _two_grants()
     outcome = vouch.verify(leaf, trusted_roots=[root.did], replay_store=False, max_depth=1)
@@ -272,7 +272,6 @@ def test_a_budget_refusal_names_the_limit_reached():
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="needs the core to require every delegation link field")
 @pytest.mark.parametrize("drop", ["intent", "intent.resource", "validFrom", "validUntil"])
 def test_a_delegation_link_without_a_required_field_is_refused(drop):
     root, agent = _signer(), _signer()
@@ -286,3 +285,56 @@ def test_a_delegation_link_without_a_required_field_is_refused(drop):
         del chain[0][drop]
     forged = agent.sign(INTENT, delegation_chain=chain)
     assert vouch.verify(forged, trusted_roots=[root.did], replay_store=False).valid is False
+
+
+# ---------------------------------------------------------------------------
+# A grant checked on its own (Section 5): only the caller says it is a grant
+# ---------------------------------------------------------------------------
+
+
+def test_a_grant_without_a_target_verifies_only_when_checked_as_a_grant():
+    root, agent = _signer(), _signer()
+    grant = root.sign({"action": "read", "resource": INTENT["resource"], "delegatee": agent.did})
+    assert "target" not in grant["credentialSubject"]["intent"]
+    as_leaf = vouch.verify(grant, trusted_roots=[root.did], replay_store=False)
+    assert as_leaf.valid is False
+    assert "intent.target is missing" in (as_leaf.reason or "")
+    as_grant = vouch.verify(grant, trusted_roots=[root.did], replay_store=False, as_grant=True)
+    assert as_grant.valid, as_grant.reason
+    outcome = vouch.Verifier.verify(
+        grant, trusted_roots=[root.did], replay_store=False, as_grant=True
+    )
+    assert outcome.valid, outcome.reason
+
+
+def test_checking_as_a_grant_still_needs_a_delegatee_or_a_target():
+    root = _signer()
+    action = root.sign(INTENT)
+    no_target = copy.deepcopy(action)
+    del no_target["credentialSubject"]["intent"]["target"]
+    forged = _resigned(root, no_target)
+    outcome = vouch.verify(forged, trusted_roots=[root.did], replay_store=False, as_grant=True)
+    assert outcome.valid is False
+    assert "intent.target is missing" in (outcome.reason or "")
+
+
+# ---------------------------------------------------------------------------
+# The intent a signer accepts (Section 5.4.1)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "intent",
+    [
+        {"action": [], "target": "t", "resource": INTENT["resource"]},
+        {"action": ["read", ""], "target": "t", "resource": INTENT["resource"]},
+        {"action": "read", "target": [], "resource": INTENT["resource"]},
+        {"action": "read", "target": ["t", ""], "resource": INTENT["resource"]},
+        {"action": "read", "resource": INTENT["resource"], "delegatee": "agent-1"},
+        {"action": "read", "resource": INTENT["resource"], "delegatee": "did:key:"},
+        {"action": "read", "resource": INTENT["resource"], "delegatee": "did::abc"},
+    ],
+)
+def test_a_signer_refuses_an_empty_scope_or_a_delegatee_that_is_not_a_did(intent):
+    with pytest.raises(ValueError, match=r"intent\."):
+        _signer().sign(intent)

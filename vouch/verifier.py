@@ -1292,6 +1292,7 @@ class Verifier:
         slhdsa128_public_key: Optional[Union[bytes, str]] = None,
         require_suites: Optional[Iterable[str]] = None,
         slhdsa128_key_resolver: Optional[Callable[[str], Any]] = None,
+        as_grant: bool = False,
     ) -> VerifyOutcome:
         """
         Verify a Verifiable Credential issued under Vouch Protocol v1.0.
@@ -1393,6 +1394,12 @@ class Verifier:
           require_pinned_did_key: A did:key issuer is accepted only when
             pinned or listed (step 4); default True. Pass False only when
             your own code decides which issuers to trust after this call.
+          as_grant: Check the credential as a delegation grant on its own
+            (for example a root grant a host publishes), which may leave
+            ``intent.target`` out. Default False: the credential is the one
+            presented to act on, and must name its target. Never decide this
+            from the credential itself; set it only where the caller knows
+            it holds a grant.
 
         Returns:
           A :class:`VerifyOutcome`: unpacks as `(is_valid, CredentialPassport
@@ -1434,6 +1441,7 @@ class Verifier:
             max_depth=max_depth,
             max_replay_window=max_replay_window,
             pin_did_key=require_pinned_did_key,
+            as_grant=as_grant,
         )
 
     @staticmethod
@@ -1892,6 +1900,7 @@ def _verify_core(
     trusted_issuers: Optional[Mapping[str, Any]] = None,
     chain_outside_roots: bool = True,
     pin_did_key: bool = False,
+    as_grant: bool = False,
 ) -> VerifyOutcome:
     """One verification. Every rule runs in the Rust core (``vouch._core``,
     the decision in core/vouch-core/src/decision.rs, the same code every
@@ -1976,6 +1985,8 @@ def _verify_core(
     suites = _required_suites(require_suites)
     if suites:
         request["requireSuites"] = suites
+    if as_grant:
+        request["credentialRole"] = "grant"
 
     # 1. Everything that needs nothing fetched.
     plan = _ask("verify_inputs_needed", dict(request, phase="documents"))
@@ -2173,6 +2184,7 @@ def verify(
     slhdsa128_public_key: Optional[Union[bytes, str]] = None,
     require_suites: Optional[Iterable[str]] = None,
     slhdsa128_key_resolver: Optional[Callable[[str], Any]] = None,
+    as_grant: bool = False,
 ) -> VerifyOutcome:
     """Verify a Vouch Credential in one line.
 
@@ -2235,6 +2247,8 @@ def verify(
         is passed, or ``key_resolver`` or ``trusted_roots`` names it (default
         True). Anyone can make a did:key, so pass False only when your own
         code decides which issuers to trust after this call.
+      as_grant: check the credential as a delegation grant on its own (a
+        grant may leave ``intent.target`` out); see :meth:`Verifier.verify`.
 
     Returns:
       ``(is_valid, CredentialPassport | None)``, with ``.reason`` when not
@@ -2322,6 +2336,7 @@ def verify(
         slhdsa128_public_key=slhdsa128_public_key,
         require_suites=require_suites,
         slhdsa128_key_resolver=slhdsa128_key_resolver,
+        as_grant=as_grant,
     )
 
 

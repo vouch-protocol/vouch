@@ -64,8 +64,24 @@ type FreshnessRequirement struct {
 
 var RequirementNone = FreshnessRequirement{RequireFreshSeal: false, MaxAgeSeconds: math.MaxInt64}
 
+// DefaultRequirement is the policy a verifier applies when its deployment
+// sets none: the high and critical tiers need a seal made after the last
+// pulse boundary, with no max age (MaxAgeSeconds is math.MaxInt64). A max age
+// is opt-in; ReferenceRequirement gives the reference values.
 func DefaultRequirement(tier int) FreshnessRequirement {
-	answer, err := reasoningObject(map[string]any{"fn": "defaultRequirement", "tier": tier}, nil)
+	return requirementFromCore("defaultRequirement", tier)
+}
+
+// ReferenceRequirement is the reference max ages a deployment may choose
+// explicitly, the values every SDK gives: 300 seconds for the high tier and
+// 60 seconds for the critical tier, each with a seal made after the last
+// pulse boundary. Lower tiers need nothing.
+func ReferenceRequirement(tier int) FreshnessRequirement {
+	return requirementFromCore("referenceRequirement", tier)
+}
+
+func requirementFromCore(fn string, tier int) FreshnessRequirement {
+	answer, err := reasoningObject(map[string]any{"fn": fn, "tier": tier}, nil)
 	if err != nil {
 		return RequirementNone
 	}

@@ -232,6 +232,14 @@ export interface VerifyOptions {
    * guard) turns it off.
    */
   chainRequiredOutsideRoots?: boolean;
+  /**
+   * Check the credential as a delegation grant on its own (for example a
+   * root grant a host publishes), which may leave `intent.target` out.
+   * Default false: the credential is the one presented to act on and must
+   * name its target. Set it only where the caller knows it holds a grant;
+   * never decide it from the credential itself.
+   */
+  asGrant?: boolean;
 }
 
 /** Default longest validity window accepted with a replay store: 12 hours. */
@@ -1176,6 +1184,7 @@ async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Pr
   if (options.requireSuites !== undefined && options.requireSuites.length > 0) {
     request.requireSuites = options.requireSuites;
   }
+  if (options.asGrant === true) request.credentialRole = 'grant';
 
   // 1. Everything that needs nothing fetched.
   const plan = ask<CorePlan>(core().verifyInputsNeeded, { ...request, phase: 'documents' });

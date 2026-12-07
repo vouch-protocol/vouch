@@ -8,7 +8,7 @@
 
 import * as crypto from 'crypto';
 
-import { Signer, encodeEd25519Public, verify } from '../src';
+import { Signer, buildVouchCredential, encodeEd25519Public, verify } from '../src';
 
 type Obj = Record<string, unknown>;
 
@@ -80,6 +80,56 @@ describe('every credential the TypeScript signer writes', () => {
   );
 });
 
+describe('an intent the signer refuses', () => {
+  const R = 'https://api.example/x';
+  const bad: Array<[string, Obj]> = [
+    ['an empty action list', { action: [], target: 't', resource: R }],
+    ['an empty string in the action list', { action: ['read', ''], target: 't', resource: R }],
+    ['an empty target list', { action: 'read', target: [], resource: R }],
+    ['an empty string in the target list', { action: 'read', target: ['t', ''], resource: R }],
+    ['a delegatee that is not a DID', { action: 'read', resource: R, delegatee: 'agent-1' }],
+    ['a delegatee DID with no id', { action: 'read', resource: R, delegatee: 'did:key:' }],
+    ['a delegatee DID with no method', { action: 'read', resource: R, delegatee: 'did::abc' }],
+  ];
+
+  it.each(bad)('is refused with %s', async (_label, intent) => {
+    const root = party();
+    expect(() => buildVouchCredential({ issuerDid: root.did, intent: intent as never })).toThrow(/intent\./);
+    await expect(root.signer.sign({ intent: intent as never })).rejects.toThrow(/intent\./);
+    await expect(root.signer.signHybrid({ intent: intent as never })).rejects.toThrow(/intent\./);
+  });
+
+  it('lets a grant leave its target out, and a list of actions through', () => {
+    const agent = party();
+    expect(() =>
+      buildVouchCredential({ issuerDid: agent.did, intent: { action: ['read', 'list'], resource: R, delegatee: agent.did } as never })
+    ).not.toThrow();
+    expect(() =>
+      buildVouchCredential({ issuerDid: agent.did, intent: { action: 'read', resource: R } as never })
+    ).toThrow(/intent\.target/);
+  });
+});
+
+describe('a grant checked on its own', () => {
+  it('verifies without a target only when the caller says it is a grant', async () => {
+    const root = party();
+    const agent = party();
+    const grant = await root.signer.sign({
+      intent: { action: 'read', resource: INTENT.resource, delegatee: agent.did } as never,
+    });
+    const opts = { trustedRoots: [root.did], replayStore: false as const };
+    const asLeaf = await verify(grant, undefined, opts);
+    expect(asLeaf.isValid).toBe(false);
+    expect(asLeaf.error).toMatch(/intent\.target is missing/);
+    expect((await verify(grant, undefined, { ...opts, asGrant: true })).isValid).toBe(true);
+    // A credential with no delegatee still needs its target as a grant.
+    const action = (await root.signer.sign({ intent: INTENT })) as unknown as Obj;
+    const subject = action.credentialSubject as Obj;
+    delete (subject.intent as Obj).target;
+    expect((await verify(action, undefined, { ...opts, asGrant: true })).isValid).toBe(false);
+  });
+});
+
 describe('a verifier budget refusal', () => {
   async function deep() {
     const root = party();
@@ -96,8 +146,7 @@ describe('a verifier budget refusal', () => {
     expect([r.isValid, r.error]).toEqual([false, 'verifier_budget_exceeded']);
   });
 
-  // Waits on the core naming the budget limit reached.
-  it.fails('names the limit reached', async () => {
+  it('names the limit reached', async () => {
     expect((await deep()).limit).toBe('depth');
   });
 });

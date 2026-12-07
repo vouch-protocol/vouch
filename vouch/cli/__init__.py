@@ -1795,6 +1795,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
             trusted_roots=trusted_roots,
             replay_store=False,
             did_log_fetcher=did_log_fetcher if local_logs else None,
+            as_grant=bool(getattr(args, "as_grant", False)),
         )
         valid, passport = outcome
         issuer = _credential_issuer(credential)
@@ -4176,6 +4177,14 @@ def main(argv: "list[str] | None" = None) -> int:
         help=(
             "A did:webvh log file (did.jsonl) to read instead of fetching it, for example "
             "before it is hosted (repeatable). The log is still checked"
+        ),
+    )
+    p_verify.add_argument(
+        "--as-grant",
+        action="store_true",
+        help=(
+            "Check the credential as a delegation grant on its own, which may leave "
+            "intent.target out (for example a root grant you publish)"
         ),
     )
     p_verify.add_argument("--json", action="store_true", help="Output as JSON")

@@ -264,7 +264,6 @@ def test_a_standalone_status_check_can_require_post_quantum_list_proofs():
     assert status(ed_only).ok is False
 
 
-@pytest.mark.xfail(strict=True, reason="needs requireSuites in the core status list rules")
 def test_a_standalone_status_check_can_require_the_slh_dsa_suite():
     signer, slh, cred, good, _, ed_only = _slh_listed()
     resolve = _slh_resolver(signer, slh)
@@ -359,10 +358,6 @@ def test_a_pinned_grant_issuers_published_post_quantum_key_is_required_on_its_li
     assert classical.reason == "delegation_status_unavailable"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="needs the core to read a pinned grant issuer's published post-quantum key",
-)
 def test_a_pinned_grant_issuers_post_quantum_list_is_accepted(monkeypatch):
     root, leaf, lst = _published_pq_root(monkeypatch)
     assert _pinned_run(root, leaf)(root.sign_status_list(lst, post_quantum=True)).valid

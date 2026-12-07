@@ -71,8 +71,7 @@ describe('a pinned grant issuer that publishes a post-quantum key', () => {
     expect(r.error).toBe('delegation_status_unavailable');
   });
 
-  // Waits on the core reading a pinned grant issuer's published post-quantum key.
-  it.fails('accepts its post-quantum status list', async () => {
+  it('accepts its post-quantum status list', async () => {
     const { run, pq } = await setup();
     expect((await run(pq)).isValid).toBe(true);
   });

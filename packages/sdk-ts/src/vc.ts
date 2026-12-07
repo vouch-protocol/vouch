@@ -143,18 +143,58 @@ export function buildVouchCredential(
   return vc;
 }
 
+/** A non-empty string, or a non-empty list of non-empty strings. */
+function isScopeValue(v: unknown): boolean {
+  if (typeof v === 'string') return v.length > 0;
+  return Array.isArray(v) && v.length > 0 && v.every((i) => typeof i === 'string' && i.length > 0);
+}
+
+/** `did:<method>:<id>` with a non-empty method and id. */
+function isDidText(v: string): boolean {
+  if (!v.startsWith('did:')) return false;
+  const rest = v.slice(4);
+  const colon = rest.indexOf(':');
+  return colon > 0 && colon < rest.length - 1;
+}
+
+/**
+ * The rules the Rust core applies before signing (Specification 5.4.1):
+ * `action` and `target` are a non-empty string or a non-empty list of
+ * non-empty strings, `delegatee`, when present, is a DID, a grant (an intent
+ * that names a delegatee) may leave `target` out, and `resource` is a
+ * non-empty string.
+ */
 function validateIntent(intent: Intent): void {
-  if (!intent || typeof intent !== 'object') {
+  if (!intent || typeof intent !== 'object' || Array.isArray(intent)) {
     throw new TypeError('intent must be an object');
   }
-  for (const required of ['action', 'target', 'resource'] as const) {
-    const v = intent[required];
-    if (v === undefined || v === null || v === '') {
-      throw new Error(
-        `intent.${required} is REQUIRED (Specification §5.4.1), ` +
+  const fields = intent as unknown as Record<string, unknown>;
+  const missing = (name: string): Error =>
+    new Error(
+      `intent.${name} is REQUIRED (Specification §5.4.1), ` +
         'Vouch credentials MUST bind to a concrete resource'
-      );
-    }
+    );
+  const action = fields.action;
+  if (action === undefined || action === null || action === '') throw missing('action');
+  if (!isScopeValue(action)) {
+    throw new Error('intent.action must be a non-empty string or a non-empty list of non-empty strings');
+  }
+  const hasDelegatee = Object.prototype.hasOwnProperty.call(fields, 'delegatee');
+  if (hasDelegatee && !(typeof fields.delegatee === 'string' && isDidText(fields.delegatee))) {
+    throw new Error('intent.delegatee is not a DID');
+  }
+  const target = fields.target;
+  if (target === undefined || target === null) {
+    if (!hasDelegatee) throw missing('target');
+  } else if (target === '') {
+    throw missing('target');
+  } else if (!isScopeValue(target)) {
+    throw new Error('intent.target must be a non-empty string or a non-empty list of non-empty strings');
+  }
+  const resource = fields.resource;
+  if (resource === undefined || resource === null || resource === '') throw missing('resource');
+  if (typeof resource !== 'string') {
+    throw new Error('intent.resource is REQUIRED and must be a non-empty string');
   }
 }
 

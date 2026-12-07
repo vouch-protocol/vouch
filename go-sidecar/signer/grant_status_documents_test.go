@@ -118,7 +118,6 @@ func TestAPinnedGrantIssuerIsNotFetchedWithoutStatus(t *testing.T) {
 // A grant issuer whose Ed25519 key alone is pinned has its lists checked
 // with the post-quantum key its DID document publishes.
 func TestAPinnedGrantIssuerListIsCheckedWithItsPublishedKey(t *testing.T) {
-	t.Skip("needs the core to read a pinned DID's published post-quantum keys for its status lists")
 	cred, root, list := grantStatusCase(t, true)
 	pinned := map[string]ed25519.PublicKey{root.signer.DID(): root.signer.PublicKeyEd25519()}
 	ok, _, reason, err := VerifyWithReason(cred,
