@@ -1134,7 +1134,9 @@
       "line": 959,
       "text": "A set `revocation` or `suspension` bit refuses the credential.",
       "tests": [
-        "tests/claims/test_claims_verify.py::test_credential_status_is_checked"
+        "tests/claims/test_claims_verify.py::test_credential_status_is_checked",
+        "tests/test_spec_rules.py::test_a_set_suspension_bit_refuses_and_a_clear_one_does_not",
+        "tests/test_status_list_strict.py::test_failures_are_not_cached_between_calls"
       ],
       "languages": [
         "python",
@@ -1149,7 +1151,10 @@
       "line": 959,
       "text": "Any failure to fetch or check refuses it as well (the reference implementations report `status_unavailable`); a failure is never cached.",
       "tests": [
-        "tests/claims/test_claims_verify.py::test_credential_status_is_checked"
+        "tests/test_status_list_strict.py::test_failures_are_not_cached",
+        "tests/test_status_list_strict.py::test_failures_are_not_cached_between_calls",
+        "tests/test_status_list_strict.py::test_fetcher_caches_only_what_passes_validation",
+        "tests/test_status_list_strict.py::test_default_path_caches_only_a_verified_list"
       ],
       "languages": [
         "python",
@@ -1643,7 +1648,7 @@
       "line": 1698,
       "text": "The proof's `proofPurpose` MUST be `assertionMethod` and the `verificationMethod` MUST belong to the `issuer`.",
       "tests": [
-        "tests/test_root_of_trust.py::test_tampered_recognition_rejected"
+        "tests/test_spec_rules.py::test_root_of_trust_proofs_must_be_for_assertion_by_the_issuer"
       ],
       "languages": [
         "python"
@@ -1655,7 +1660,7 @@
       "line": 1703,
       "text": "If a Root of Trust credential is supplied, it MUST verify, MUST be self-issued, and its subject MUST equal the pinned trusted root DID.",
       "tests": [
-        "tests/test_root_of_trust.py::test_self_recognition_rejected"
+        "tests/test_spec_rules.py::test_a_supplied_root_credential_must_verify_be_self_issued_and_name_the_pinned_root"
       ],
       "languages": [
         "python"
@@ -1724,7 +1729,8 @@
       "line": 1722,
       "text": "An implementation that claims support MUST implement the verification algorithm in Section 18.2 and MUST pass the interoperability vector published at `test-vectors/root-of-trust/vector.json` (Appendix C).",
       "tests": [
-        "tests/test_root_of_trust_vectors.py::test_vector_tamper_breaks_chain"
+        "tests/test_root_of_trust_vectors.py::test_vector_chain_verifies",
+        "tests/test_root_of_trust_vectors.py::test_vector_is_reproducible"
       ],
       "languages": [
         "python"
@@ -2150,8 +2156,7 @@
       "line": 691,
       "text": "**Binding rule (verifiers).** For every embedded `delegationChain`, each link's grant MUST be bound to the grant before it.",
       "tests": [
-        "tests/test_flat_delegation.py::test_a_grant_without_a_jcs_form_is_malformed_in_the_binding_rule",
-        "tests/test_grant_chain_rules.py::test_the_binding_rule_takes_any_iterable"
+        "tests/test_spec_rules.py::test_each_grant_of_an_embedded_chain_must_be_bound_to_the_grant_before_it"
       ],
       "languages": [
         "python",
@@ -2263,10 +2268,14 @@
       "line": 739,
       "text": "When a verifier rejects a chain for exceeding its budget, it MUST report `verifier_budget_exceeded` and the specific limit reached, so the delegating agent narrows earlier rather than routing around the limit.",
       "tests": [
-        "tests/test_caveats.py::TestChainAndAccumulation::test_budget_exceeded"
+        "tests/test_spec_rules.py::test_a_depth_budget_refusal_is_verifier_budget_exceeded",
+        "tests/test_spec_rules.py::test_a_budget_refusal_names_the_limit_reached",
+        "packages/sdk-ts/tests/signer-required-fields.test.ts::is verifier_budget_exceeded",
+        "packages/sdk-ts/tests/signer-required-fields.test.ts::names the limit reached"
       ],
       "languages": [
-        "python"
+        "python",
+        "typescript"
       ]
     },
     {
@@ -4436,7 +4445,9 @@
       "line": 20,
       "text": "`check_agent_card(..., single_use=True)` marks the card's credential used only after every card check passed, so a refused card leaves its credential unused.",
       "tests": [
-        "tests/test_wave3_wrappers_misc.py::TestAgentCard::test_a_refused_card_leaves_its_credential_unused"
+        "tests/test_wave3_wrappers_misc.py::TestAgentCard::test_a_refused_card_leaves_its_credential_unused",
+        "tests/test_wave3_wrappers_misc.py::TestAgentCard::test_a_card_check_logs_one_final_decision",
+        "tests/test_wave3_wrappers_misc.py::TestAgentCard::test_a_single_use_card_is_held_to_the_single_use_lifetime_cap"
       ],
       "languages": [
         "python"
@@ -4467,7 +4478,9 @@
         "tests/test_sidecar_launcher.py::test_a_cache_other_users_can_change_is_never_used",
         "tests/test_sidecar_launcher.py::test_a_download_into_a_linked_cache_is_refused",
         "packages/sdk-ts/tests/sidecar-launcher.test.ts::never runs a cached binary that is a symbolic link",
-        "packages/sdk-ts/tests/sidecar-launcher.test.ts::refuses to download into a cache that is a symbolic link"
+        "packages/sdk-ts/tests/sidecar-launcher.test.ts::refuses to download into a cache that is a symbolic link",
+        "tests/test_sidecar_launcher.py::test_a_linked_vouch_folder_is_refused_before_anything_is_made_through_it",
+        "packages/sdk-ts/tests/sidecar-launcher.test.ts::refuses a linked .vouch folder before anything is made through it"
       ],
       "languages": [
         "python",
@@ -4595,11 +4608,13 @@
       "tests": [
         "tests/test_key_file_permissions.py::test_a_key_file_other_users_can_read_is_refused",
         "tests/test_key_file_permissions.py::test_a_world_writable_key_file_is_refused",
-        "tests/test_cli_pq_key_file.py::test_rewritten_key_file_is_owner_only"
+        "tests/test_cli_pq_key_file.py::test_rewritten_key_file_is_owner_only",
+        "packages/sdk-ts/tests/hardening-41.test.ts::refuses a key file others can change or read, with the chmod 600 fix"
       ],
       "languages": [
         "python",
-        "rust"
+        "rust",
+        "typescript"
       ]
     },
     {
@@ -4805,7 +4820,8 @@
       "line": 350,
       "text": "The `resource` field is REQUIRED to support precise authorization-capability semantics (see Section 9 and [[PAD-021](https://github.com/vouch-protocol/vouch/blob/main/docs/disclosures/PAD-021-inverse-capability-protocol.md)] Inverse Capability Protocol).",
       "tests": [
-        "tests/claims/test_claims_verify.py::test_resource_must_be_a_non_empty_string"
+        "tests/claims/test_claims_verify.py::test_resource_must_be_a_non_empty_string",
+        "tests/test_spec_rules.py::test_no_credential_or_grant_is_issued_without_a_resource"
       ],
       "languages": [
         "python",
@@ -4819,8 +4835,8 @@
       "line": 350,
       "text": "Implementations MUST NOT issue Vouch Credentials with vague or missing resource bindings.",
       "tests": [
-        "tests/claims/test_claims_verify.py::test_resource_must_be_a_non_empty_string",
-        "tests/claims/test_claims_signing.py::test_a_value_with_no_json_form_is_refused"
+        "tests/test_spec_rules.py::test_no_credential_or_grant_is_issued_without_a_resource",
+        "packages/sdk-ts/tests/signer-required-fields.test.ts::is never issued without a resource (%j)"
       ],
       "languages": [
         "python",
@@ -5074,7 +5090,8 @@
       "text": "**Explicit resource binding**: Each delegation link MUST carry a `resource` field, ensuring that capabilities are bound to specific URIs rather than abstract action names.",
       "tests": [
         "tests/test_signer_vc.py::test_delegation_chain_resource_narrowing_violation_raises",
-        "tests/test_delegation_verify.py::test_leaf_broader_than_grant_is_rejected"
+        "tests/test_delegation_verify.py::test_leaf_broader_than_grant_is_rejected",
+        "tests/test_spec_rules.py::test_a_delegation_link_without_a_required_field_is_refused"
       ],
       "languages": [
         "python",
@@ -5115,7 +5132,8 @@
       "text": "`intent`, `validFrom`, `validUntil` | REQUIRED | The scope as written on the link. Verifiers read the scope from `parentCredential`, never from these unsigned fields.",
       "tests": [
         "tests/test_delegation_hardening.py::test_null_intent_dimension_is_refused_on_a_child",
-        "tests/test_delegation_verify.py::test_leaf_outliving_its_grant_is_rejected"
+        "tests/test_delegation_verify.py::test_leaf_outliving_its_grant_is_rejected",
+        "tests/test_spec_rules.py::test_a_delegation_link_without_a_required_field_is_refused"
       ],
       "languages": [
         "python",
@@ -5351,7 +5369,7 @@
       "line": 1316,
       "text": "Each proof in the set MUST have exactly the expected `type` and `cryptosuite`.",
       "tests": [
-        "tests/claims/test_claims_verify.py::test_post_quantum_proof_set_rules"
+        "tests/test_spec_rules.py::test_each_proof_in_a_set_must_have_the_expected_type_and_cryptosuite"
       ],
       "languages": [
         "python",
@@ -5608,10 +5626,12 @@
       "line": 24,
       "text": "Every signer Vouch Protocol ships already writes them.",
       "tests": [
-        "tests/test_tightened_checks.py::test_every_shipped_signer_writes_the_required_fields"
+        "tests/test_tightened_checks.py::test_every_shipped_signer_writes_the_required_fields",
+        "packages/sdk-ts/tests/signer-required-fields.test.ts::carries every required field and verifies"
       ],
       "languages": [
-        "python"
+        "python",
+        "typescript"
       ]
     },
     {
@@ -5683,7 +5703,9 @@
       "tests": [
         "tests/test_tightened_checks.py::test_require_suites_applies_to_the_credential_itself",
         "tests/test_verifier_hardening_41.py::test_require_suites_refuses_a_classical_grant",
-        "tests/test_tightened_checks.py::test_a_status_list_must_carry_every_required_suite_slh_dsa_included"
+        "tests/test_tightened_checks.py::test_a_status_list_must_carry_every_required_suite_slh_dsa_included",
+        "tests/test_tightened_checks.py::test_a_standalone_status_check_verifies_the_slh_dsa_proof_on_a_list",
+        "packages/sdk-ts/tests/status-list-suites.test.ts::checks the SLH-DSA proof on a list with the SLH-DSA key"
       ],
       "languages": [
         "python",
@@ -5715,7 +5737,9 @@
       "tests": [
         "tests/test_tightened_checks.py::test_an_empty_trusted_root_list_trusts_no_starting_point",
         "go-sidecar/signer::TestAnEmptyTrustedRootsListRefusesAnUnchainedIssuer",
-        "go-sidecar/signer::TestAnEmptyTrustedRootsListIsSentAsAnEmptyList"
+        "go-sidecar/signer::TestAnEmptyTrustedRootsListIsSentAsAnEmptyList",
+        "tests/test_tightened_checks.py::test_a_verifier_built_with_an_empty_trusted_root_map_trusts_no_starting_point",
+        "packages/sdk-ts/tests/verifier-settings.test.ts::trusts no starting point"
       ],
       "languages": [
         "python",
