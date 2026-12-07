@@ -31,3 +31,82 @@ export function othersCanWrite(st: fs.Stats): boolean {
   }
   return false;
 }
+
+/** Why a key file owned by another user is refused. */
+export const KEY_FILE_NOT_OWNED = 'the key file belongs to another user, so it is not used; it must belong to you';
+/** Why a key file reached through another user's link is refused. */
+export const KEY_FILE_LINK_NOT_OWNED =
+  'the key file is reached through a link that belongs to another user, so it is not used';
+/** Why a key file other users can read is refused. */
+export const KEY_FILE_READABLE =
+  'the key file can be read by other users, so it is not used; make it private with chmod 600';
+/** Why a key file other users can change is refused. */
+export const KEY_FILE_WRITABLE =
+  'the key file can be changed by other users, so it is not used; make it private with chmod 600';
+
+/**
+ * The owner-only rule on an opened key file's `fstat`, or null when it holds:
+ * a regular file, owned by the current user, with no permission at all for
+ * the group or other users (mode 0600 or 0400). Always null on Windows.
+ */
+export function privateFileProblem(st: fs.Stats): string | null {
+  if (process.platform === 'win32') return null;
+  if (!st.isFile()) return 'the key file is not a regular file';
+  const uid = typeof process.geteuid === 'function' ? process.geteuid() : undefined;
+  if (uid !== undefined && st.uid !== uid) return KEY_FILE_NOT_OWNED;
+  if (st.mode & 0o022 || othersCanWrite(st)) return KEY_FILE_WRITABLE;
+  if (st.mode & 0o077) return KEY_FILE_READABLE;
+  return null;
+}
+
+/**
+ * A key file named through a link: the link itself must belong to the
+ * current user or root, so nobody else can point it at another file. Null
+ * when it does, when `file` is not a link, and on Windows.
+ */
+export function linkOwnerProblem(file: string): string | null {
+  if (process.platform === 'win32') return null;
+  let st: fs.Stats;
+  try {
+    st = fs.lstatSync(file);
+  } catch {
+    return null; // the open that follows reports it
+  }
+  const uid = typeof process.geteuid === 'function' ? process.geteuid() : undefined;
+  if (st.isSymbolicLink() && uid !== undefined && st.uid !== uid && st.uid !== 0) return KEY_FILE_LINK_NOT_OWNED;
+  return null;
+}
+
+/** Thrown by {@link readPrivateFile} when a file breaks the owner-only rule. */
+export class PrivateFileError extends Error {}
+
+/**
+ * Read a private file (a key file, a token) under the owner-only rule. The
+ * file is opened first, without blocking on a FIFO, and the rule is checked on
+ * that open descriptor, so it cannot be swapped in between. A link is
+ * followed when the link itself belongs to the current user or root. At most
+ * `limit + 1` bytes are read. On Windows the file is read with no check.
+ *
+ * @throws PrivateFileError the file breaks the rule.
+ * @throws NodeJS.ErrnoException it cannot be opened or read.
+ */
+export function readPrivateFile(file: string, limit: number): Buffer {
+  const link = linkOwnerProblem(file);
+  if (link) throw new PrivateFileError(link);
+  const flags = fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0) | (fs.constants.O_NOCTTY ?? 0);
+  const fd = fs.openSync(file, process.platform === 'win32' ? 'r' : flags);
+  try {
+    const problem = privateFileProblem(fs.fstatSync(fd));
+    if (problem) throw new PrivateFileError(problem);
+    const buffer = Buffer.alloc(limit + 1);
+    let length = 0;
+    while (length < buffer.length) {
+      const got = fs.readSync(fd, buffer, length, buffer.length - length, null);
+      if (got === 0) break;
+      length += got;
+    }
+    return buffer.subarray(0, length);
+  } finally {
+    fs.closeSync(fd);
+  }
+}

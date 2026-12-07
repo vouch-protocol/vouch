@@ -83,6 +83,9 @@ function nodeModule(name: string): any {
 /**
  * Find the sidecar token: the explicit value, VOUCH_SIDECAR_TOKEN, then
  * (Node.js only) ~/.vouch/sidecar-token. undefined when there is none.
+ *
+ * @throws SidecarError the saved token file is not a private file of the
+ *   user's own (POSIX), so it is not used.
  */
 export function resolveSidecarToken(explicit?: string): string | undefined {
   const given = explicit?.trim();
@@ -90,16 +93,43 @@ export function resolveSidecarToken(explicit?: string): string | undefined {
   if (!isNode) return undefined;
   const env = globalThis.process.env?.VOUCH_SIDECAR_TOKEN?.trim();
   if (env) return env;
+  const fs = nodeModule('fs');
+  const os = nodeModule('os');
+  const path = nodeModule('path');
+  if (!fs || !os || !path) return undefined;
+  const file = path.join(os.homedir(), '.vouch', 'sidecar-token');
+  const posix = globalThis.process.platform !== 'win32';
+  const uid = typeof globalThis.process.geteuid === 'function' ? globalThis.process.geteuid() : undefined;
+  let fd: number;
   try {
-    const fs = nodeModule('fs');
-    const os = nodeModule('os');
-    const path = nodeModule('path');
-    const saved = fs.readFileSync(path.join(os.homedir(), '.vouch', 'sidecar-token'), 'utf8').trim();
+    if (posix) {
+      // The token is a secret: a link to it must be the user's own (or root's).
+      const link = fs.lstatSync(file);
+      if (link.isSymbolicLink() && uid !== undefined && link.uid !== uid && link.uid !== 0) {
+        throw new SidecarError(0, `${TOKEN_FILE} is reached through another user's link, so it is not used`);
+      }
+    }
+    fd = fs.openSync(file, posix ? fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0) : 'r');
+  } catch (e) {
+    if (e instanceof SidecarError) throw e;
+    return undefined; // no saved token
+  }
+  try {
+    // Checked on the opened file: a regular file, the user's own, private.
+    const st = fs.fstatSync(fd);
+    if (posix && (!st.isFile() || (uid !== undefined && st.uid !== uid) || st.mode & 0o077)) {
+      throw new SidecarError(0, `${TOKEN_FILE} must be a private file of yours (chmod 600), so it is not used`);
+    }
+    const buffer = Buffer.alloc(4097);
+    const size = fs.readSync(fd, buffer, 0, buffer.length, null);
+    const saved = buffer.subarray(0, Math.min(size, 4096)).toString('utf8').trim();
     return saved || undefined;
-  } catch {
-    return undefined;
+  } finally {
+    fs.closeSync(fd);
   }
 }
+
+const TOKEN_FILE = '~/.vouch/sidecar-token';
 
 /**
  * A client for the signing sidecar: it asks the sidecar to sign, so the key never enters this process.

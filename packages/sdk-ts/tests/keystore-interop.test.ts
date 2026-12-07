@@ -31,6 +31,17 @@ import { encodeMLDSA44Public } from '../src/multikey';
 import { parsePyJson, PyFloat, pyB64Decode, pyJsonDumps } from '../src/pycompat';
 import { generateIdentity } from '../src/signer';
 
+// Files written here are the owner's alone, as the tools write them: a
+// private key file others can read is refused.
+let savedUmask = 0;
+beforeAll(() => {
+  savedUmask = process.umask(0o077);
+});
+afterAll(() => {
+  process.umask(savedUmask);
+});
+
+
 const FIXTURES = path.join(__dirname, 'fixtures', 'keystore');
 
 function fixture<T = Record<string, unknown>>(name: string): T {
