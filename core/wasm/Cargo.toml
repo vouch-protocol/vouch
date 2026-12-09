@@ -15,7 +15,7 @@ crate-type = ["cdylib", "rlib"]
 vouch-core = { path = "../vouch-core", version = "4.3.0" }
 
 wasm-bindgen = "0.2"
-serde_json = { version = "1", features = ["preserve_order", "float_roundtrip", "raw_value"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 base64 = "0.22"
 
 # WASM-compatible RNG: routes getrandom (used by Ed25519 and ML-DSA keygen) to
