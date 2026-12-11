@@ -367,6 +367,22 @@ mod tests {
     }
 
     #[test]
+    fn member_names_are_never_special() {
+        // Every name is an ordinary member, including names a JSON library
+        // might use internally, so the canonical form reads back unchanged.
+        let text = r#"{"b":1,"$serde_json::private::RawValue":"[2]"}"#;
+        let v = parse_deep(text).unwrap();
+        let canonical = canonicalize_to_string(&v);
+        assert_eq!(
+            canonical,
+            r#"{"$serde_json::private::RawValue":"[2]","b":1}"#
+        );
+        let again = parse_deep(&canonical).unwrap();
+        assert_eq!(again, v);
+        assert_eq!(canonicalize_to_string(&again), canonical);
+    }
+
+    #[test]
     fn negative_zero_normalized() {
         assert_eq!(canonicalize_to_string(&json!({"n": -0})), "{\"n\":0}");
     }

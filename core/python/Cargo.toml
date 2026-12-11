@@ -18,7 +18,7 @@ vouch-core = { path = "../vouch-core", version = "4.3.0" }
 pyo3 = { version = "0.30", features = ["abi3-py39", "extension-module"] }
 # unbounded_depth: JCS of a value nested deeper than serde_json's default
 # limit of 128 (the Python side caps the depth before it calls).
-serde_json = { version = "1", features = ["preserve_order", "float_roundtrip", "raw_value", "unbounded_depth"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip", "unbounded_depth"] }
 base64 = "0.22"
 # Wipes requests that hold secrets (threshold key shares and nonces).
 zeroize = "1"

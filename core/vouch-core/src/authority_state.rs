@@ -158,21 +158,23 @@ fn epoch_of(v: &Value) -> Option<i64> {
 /// `read_authority_epoch`, as the reference refuses any float epoch. Text with
 /// no epoch literal passes here and is refused by the later shape check.
 pub fn check_epoch_literal(credential_text: &str) -> Result<()> {
-    use serde_json::value::RawValue;
-    type Raw = crate::collections::HashMap<String, Box<RawValue>>;
     let json_err = |e: serde_json::Error| CoreError::Json(e.to_string());
     crate::nesting::check_text(credential_text.as_bytes())?;
-    let top: Raw = serde_json::from_str(credential_text).map_err(json_err)?;
-    let Some(subject) = top.get("credentialSubject") else {
+    // Read the whole text first, so the scan below only ever sees valid JSON.
+    let top: Value = serde_json::from_str(credential_text).map_err(json_err)?;
+    if !top.is_object() {
+        return Err(CoreError::Json("a credential must be a JSON object".into()));
+    }
+    let Some(subject) = member_text(credential_text, "credentialSubject")? else {
         return Ok(());
     };
-    let Ok(subject) = serde_json::from_str::<Raw>(subject.get()) else {
+    if !subject.starts_with('{') {
+        return Ok(());
+    }
+    let Some(epoch) = member_text(subject, "authorityEpoch")? else {
         return Ok(());
     };
-    let Some(epoch) = subject.get("authorityEpoch") else {
-        return Ok(());
-    };
-    let lit = epoch.get().trim();
+    let lit = epoch.trim();
     let digits = lit.strip_prefix('-').unwrap_or(lit);
     let is_int = !digits.is_empty()
         && digits.bytes().all(|b| b.is_ascii_digit())
@@ -183,6 +185,100 @@ pub fn check_epoch_literal(credential_text: &str) -> Result<()> {
         ));
     }
     Ok(())
+}
+
+/// The JSON text of the member named `key` in the object that `text` holds,
+/// or `None` when it has no such member (the last one wins when a name
+/// repeats). `text` is one valid JSON object, possibly with spaces around it.
+/// Member names are compared after their escapes are decoded, and the scan
+/// uses no recursion.
+fn member_text<'a>(text: &'a str, key: &str) -> Result<Option<&'a str>> {
+    let bad = || CoreError::Json("malformed JSON object".into());
+    let b = text.as_bytes();
+    let mut i = skip_ws(b, 0);
+    if b.get(i) != Some(&b'{') {
+        return Err(bad());
+    }
+    i = skip_ws(b, i + 1);
+    let mut found = None;
+    if b.get(i) == Some(&b'}') {
+        return Ok(None);
+    }
+    loop {
+        let name_end = skip_json_value(b, i).ok_or_else(bad)?;
+        let name: String =
+            serde_json::from_str(&text[i..name_end]).map_err(|e| CoreError::Json(e.to_string()))?;
+        i = skip_ws(b, name_end);
+        if b.get(i) != Some(&b':') {
+            return Err(bad());
+        }
+        let start = skip_ws(b, i + 1);
+        let end = skip_json_value(b, start).ok_or_else(bad)?;
+        if name == key {
+            found = Some(&text[start..end]);
+        }
+        i = skip_ws(b, end);
+        match b.get(i) {
+            Some(b',') => i = skip_ws(b, i + 1),
+            Some(b'}') => return Ok(found),
+            _ => return Err(bad()),
+        }
+    }
+}
+
+fn skip_ws(b: &[u8], mut i: usize) -> usize {
+    while matches!(b.get(i), Some(b' ' | b'\t' | b'\n' | b'\r')) {
+        i += 1;
+    }
+    i
+}
+
+/// The index just past the JSON value that starts at `i`, or `None` when the
+/// text ends first. Strings honour escapes; objects and lists are skipped by
+/// counting brackets outside strings.
+fn skip_json_value(b: &[u8], i: usize) -> Option<usize> {
+    let skip_string = |mut j: usize| -> Option<usize> {
+        j += 1;
+        loop {
+            match *b.get(j)? {
+                b'\\' => j += 2,
+                b'"' => return Some(j + 1),
+                _ => j += 1,
+            }
+        }
+    };
+    match *b.get(i)? {
+        b'"' => skip_string(i),
+        b'{' | b'[' => {
+            let mut depth = 0usize;
+            let mut j = i;
+            loop {
+                match *b.get(j)? {
+                    b'"' => {
+                        j = skip_string(j)?;
+                        continue;
+                    }
+                    b'{' | b'[' => depth += 1,
+                    b'}' | b']' => {
+                        depth -= 1;
+                        if depth == 0 {
+                            return Some(j + 1);
+                        }
+                    }
+                    _ => {}
+                }
+                j += 1;
+            }
+        }
+        _ => {
+            let mut j = i;
+            while j < b.len() && !matches!(b[j], b',' | b'}' | b']' | b' ' | b'\t' | b'\n' | b'\r')
+            {
+                j += 1;
+            }
+            (j > i).then_some(j)
+        }
+    }
 }
 
 /// The issuer DID as the reference reads it for an AuthorityState: a non-empty
@@ -1613,6 +1709,44 @@ mod tests {
         for bad in ["-0.0", "0.0", "5.0", "1e2", "1E2", "-0e0", "5.5", "01"] {
             assert!(check_epoch_literal(&text(bad)).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn epoch_literal_is_found_however_the_text_is_written() {
+        // Escaped names, spacing, strings holding brackets and quotes, nested
+        // members with the same name, and a repeated name (the last one wins).
+        let bad = [
+            r#" { "credentialSubject" : { "authorityEpoch" : 5.0 } } "#,
+            r#"{"credentialSubject":{"authorityEpoch":1e2}}"#,
+            r#"{"x":"}{\"[","credentialSubject":{"n":{"authorityEpoch":1},"authorityEpoch":-0.0}}"#,
+            r#"{"credentialSubject":{"authorityEpoch":1,"authorityEpoch":2.5}}"#,
+        ];
+        for t in bad {
+            assert!(check_epoch_literal(t).is_err(), "{t}");
+        }
+        let ok = [
+            r#"{"credentialSubject":{"n":{"authorityEpoch":1.5},"authorityEpoch":3}}"#,
+            r#"{"credentialSubject":{"authorityEpoch":2.5,"authorityEpoch":2}}"#,
+            r#"{"credentialSubject":"not an object"}"#,
+            r#"{"credentialSubject":{}}"#,
+        ];
+        for t in ok {
+            assert!(check_epoch_literal(t).is_ok(), "{t}");
+        }
+        assert!(check_epoch_literal("[1]").is_err());
+        assert!(check_epoch_literal(r#"{"credentialSubject":{"#).is_err());
+    }
+
+    #[test]
+    fn every_member_name_is_read_as_written() {
+        let text = r#"{"$serde_json::private::RawValue":"{\"authorityEpoch\":1.5}"}"#;
+        let v: Value = serde_json::from_str(text).unwrap();
+        assert_eq!(
+            v["$serde_json::private::RawValue"],
+            json!("{\"authorityEpoch\":1.5}")
+        );
+        let wrapped = format!(r#"{{"credentialSubject":{text}}}"#);
+        assert!(check_epoch_literal(&wrapped).is_ok());
     }
 
     #[test]

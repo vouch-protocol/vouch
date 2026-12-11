@@ -50,8 +50,9 @@ serde = { version = "1", default-features = false, features = ["alloc", "derive"
 # root of trust request is read with the reference's nesting allowance (512
 # levels, checked before parsing), above the reader's default of 128. The same
 # feature core/python already turns on. The no_std build keeps the reader's
-# 128-level limit under its own 32-level check.
-serde_json = { version = "1.0.154", default-features = false, features = ["alloc", "float_roundtrip", "raw_value"] }
+# 128-level limit under its own 32-level check. raw_value stays off in every
+# crate that links the core, so every JSON object is read exactly as written.
+serde_json = { version = "1.0.154", default-features = false, features = ["alloc", "float_roundtrip"] }
 # ECMAScript-compliant float formatting (RFC 8785 number serialization), so JCS
 # matches JavaScript's Number.prototype.toString byte-for-byte.
 ryu-js = "1"

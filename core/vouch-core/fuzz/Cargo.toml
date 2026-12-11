@@ -11,7 +11,7 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4"
-serde_json = { version = "1", features = ["preserve_order", "float_roundtrip", "raw_value"] }
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }
 vouch-core = { path = ".." }
 vouch-core-uniffi = { path = "../../uniffi" }
 
