@@ -1,6 +1,7 @@
 package signer_test
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"testing"
 
@@ -176,4 +177,69 @@ func newTestSigner(t *testing.T) *signer.TestSigner {
 		t.Fatalf("NewTestSigner() failed: %v", err)
 	}
 	return s
+}
+
+// TestDecryptVault_MalformedNonceAndTag checks that a vault whose nonce or
+// tag has the wrong length is refused with an error and never panics. The
+// KEM ciphertext stays valid, so each case reaches the AES-GCM step.
+func TestDecryptVault_MalformedNonceAndTag(t *testing.T) {
+	s := newTestSigner(t)
+
+	recipientDK, recipientPubB64, err := signer.GenerateTestKEMKeyPair()
+	if err != nil {
+		t.Fatalf("GenerateKEMKeyPair() failed: %v", err)
+	}
+
+	out, err := s.SignToken(signer.SignRequest{
+		Payload:               map[string]any{"action": "confidential_briefing"},
+		Sensitive:             true,
+		RecipientKEMPublicKey: recipientPubB64,
+	})
+	if err != nil {
+		t.Fatalf("Sign() failed: %v", err)
+	}
+
+	var good signer.SensitiveVault
+	if err := json.Unmarshal(out, &good); err != nil {
+		t.Fatalf("output is not a SensitiveVault: %v", err)
+	}
+
+	// Control: the untouched vault still decrypts.
+	if _, err := signer.DecryptVault(&good, recipientDK); err != nil {
+		t.Fatalf("DecryptVault() on a valid vault failed: %v", err)
+	}
+
+	b64 := base64.URLEncoding.WithPadding(base64.NoPadding).EncodeToString
+	cases := []struct {
+		name  string
+		nonce string
+		tag   string
+	}{
+		{"empty nonce", "", good.Tag},
+		{"short nonce", b64(make([]byte, 8)), good.Tag},
+		{"one byte short nonce", b64(make([]byte, 11)), good.Tag},
+		{"one byte long nonce", b64(make([]byte, 13)), good.Tag},
+		{"oversized nonce", b64(make([]byte, 64)), good.Tag},
+		{"empty tag", good.Nonce, ""},
+		{"short tag", good.Nonce, b64(make([]byte, 12))},
+		{"oversized tag", good.Nonce, b64(make([]byte, 32))},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			v := good
+			v.Nonce = tc.nonce
+			v.Tag = tc.tag
+
+			defer func() {
+				if r := recover(); r != nil {
+					t.Fatalf("DecryptVault() panicked: %v", r)
+				}
+			}()
+
+			if _, err := signer.DecryptVault(&v, recipientDK); err == nil {
+				t.Fatal("expected an error for a malformed vault, got nil")
+			}
+		})
+	}
 }

@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The sidecar launchers (`vouch sidecar` and `vouch-sidecar-ts`) never follow an https download to plain http, not even to this machine, and refuse a version or a pinned hash with anything after it.
 - The sidecar launchers never use a download cache (`~/.vouch` or `~/.vouch/bin`) or a cached binary that is a symbolic link or that other users can change. A cached binary of a version with no pinned hash is hashed again before every run, against the hash recorded when it was downloaded, and one with no record is never run.
 - The TypeScript SDK refuses `undefined` inside a list when it signs or verifies, where it wrote `null` before.
+- The Go `signer.DecryptVault` refuses a vault whose nonce is not 12 bytes or whose tag is not 16 bytes with an error, where a nonce of the wrong length made it panic (#524).
 - A credential must carry everything the specification marks as required: the Vouch Protocol context in `@context`, a DID in `credentialSubject.id`, `intent.action`, `intent.target` (a grant may leave the target out) and `proof.created`. Every signer Vouch Protocol ships already writes them.
 - A delegation link must carry `parentProofValue`; a link without it is refused as `malformed_delegation`. A chain that comes back to a signer it already passed through is refused as `delegation_cycle`.
 - A presented fleet chain that continues past a replica grant is refused as `replica_chain_too_long`.

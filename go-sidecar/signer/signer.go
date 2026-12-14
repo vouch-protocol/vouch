@@ -501,9 +501,6 @@ func DecryptVault(vault *SensitiveVault, recipientDK *mlkem.DecapsulationKey768)
 		return nil, fmt.Errorf("invalid tag: %w", err)
 	}
 
-	// Reconstruct sealed data (ciphertext + tag) for GCM Open
-	sealed := append(ciphertextBytes, tag...)
-
 	// Decrypt
 	block, err := aes.NewCipher(aesKey[:])
 	if err != nil {
@@ -513,6 +510,22 @@ func DecryptVault(vault *SensitiveVault, recipientDK *mlkem.DecapsulationKey768)
 	if err != nil {
 		return nil, fmt.Errorf("GCM init failed: %w", err)
 	}
+
+	// Check the lengths before Open: GCM panics on a nonce of the wrong
+	// length, and a tag of any length but the GCM overhead would let the
+	// same sealed bytes be split between ciphertext and tag in more than
+	// one way.
+	if len(nonce) != gcm.NonceSize() {
+		return nil, fmt.Errorf("invalid nonce: %d bytes, want %d", len(nonce), gcm.NonceSize())
+	}
+	if len(tag) != gcm.Overhead() {
+		return nil, fmt.Errorf("invalid tag: %d bytes, want %d", len(tag), gcm.Overhead())
+	}
+
+	// Reconstruct sealed data (ciphertext + tag) for GCM Open
+	sealed := make([]byte, 0, len(ciphertextBytes)+len(tag))
+	sealed = append(sealed, ciphertextBytes...)
+	sealed = append(sealed, tag...)
 
 	plaintext, err := gcm.Open(nil, nonce, sealed, nil)
 	if err != nil {
