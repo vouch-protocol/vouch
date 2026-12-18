@@ -27,11 +27,20 @@ type TrustedAuthorities = Record<string, crypto.KeyObject | Uint8Array | string 
  *
  * @example
  * ```ts
- * import { AuthorityEpochs, Guard } from '@vouch-protocol/sdk';
+ * import { Agent, AuthorityEpochs, Guard, policyFromObject } from '@vouch-protocol-official/sdk';
  *
- * const epochs = new AuthorityEpochs([authorityDid]);
- * epochs.publish(signedAuthorityState);
- * const guard = new Guard(policy, { authoritySource: epochs.authoritySource });
+ * const authority = await Agent.create(undefined, { persist: false });
+ * const epochs = new AuthorityEpochs([authority.did]);
+ * const guard = new Guard(
+ *   policyFromObject({
+ *     version: 1,
+ *     target: 'ledger',
+ *     trust: { issuers: [authority.did] },
+ *     rules: [{ did: authority.did, allow: [{ action: 'pay', resource: '**' }] }],
+ *   }),
+ *   { authoritySource: epochs.authoritySource },
+ * );
+ * console.log(typeof guard.check, epochs.epoch(authority.did)); // function undefined
  * ```
  */
 export class AuthorityEpochs implements EpochSource {
