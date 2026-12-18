@@ -21,6 +21,19 @@ import type { EpochSource } from './guard/epochs';
 
 type TrustedAuthorities = Record<string, crypto.KeyObject | Uint8Array | string | Record<string, unknown> | null> | readonly string[];
 
+/**
+ * In-memory reference authority epoch store for `Guard` grant-epoch and
+ * session-voucher checks.
+ *
+ * @example
+ * ```ts
+ * import { AuthorityEpochs, Guard } from '@vouch-protocol/sdk';
+ *
+ * const epochs = new AuthorityEpochs([authorityDid]);
+ * epochs.publish(signedAuthorityState);
+ * const guard = new Guard(policy, { authoritySource: epochs.authoritySource });
+ * ```
+ */
 export class AuthorityEpochs implements EpochSource {
   private readonly trusted: TrustedAuthorities;
   private readonly highest = new Map<string, number>();
