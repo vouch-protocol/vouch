@@ -143,6 +143,18 @@
     "meaning": "The credential's resource is not the resource these call arguments make.",
     "fix": "Sign with the resource call_resource (callResource in TypeScript) gives for exactly these arguments."
   },
+  "intent.amount does not match the amount this call spends": {
+    "meaning": "The tool told the guard what this call really spends, and the credential's intent.amount is missing or is a different number.",
+    "fix": "Sign with intent.amount set to exactly the amount the call spends."
+  },
+  "the call's amount is not a finite number the guard can compare": {
+    "meaning": "The tool passed the guard an amount that is not a finite number of at most 2^53 - 1 in size (a boolean, text, NaN or infinity, for example).",
+    "fix": "Pass the amount the call spends as a plain number."
+  },
+  "a delegating grant is not under its delegate's current authority epoch": {
+    "meaning": "A grant in the delegation chain records an authority epoch (intent.delegateeEpoch) that is not the one this guard knows for its delegate: the grant ended when the epoch moved on, it was issued under an epoch the guard has not learned yet, or it records none.",
+    "fix": "Ask the issuer for a grant under the delegate's current epoch. If the grant is new, make sure the authority published the delegate's new state to this guard first."
+  },
   "scope exceeds the delegating grant": {
     "meaning": "The credential asks for more than its grant gives: another action, a wider resource, or a longer time.",
     "fix": "Sign inside what the grant allows."

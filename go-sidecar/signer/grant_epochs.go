@@ -1,0 +1,184 @@
+package signer
+
+import (
+	"crypto/ed25519"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Grant epochs: a grant ends when its delegate's authority epoch moves on
+// (vouch/guard/_epochs.py is the reference).
+//
+// A grant may record the authority epoch its delegate held when it was
+// issued, as intent.delegateeEpoch: a whole number from 0 to 2^53 - 1. A
+// guard given an epoch source (WithGuardEpochs) accepts a delegated call only
+// when the grant that delegates to the caller records an epoch equal to the
+// one the source knows for the caller, and every earlier grant that records
+// one equals the one it knows for that grant's delegate. Strict equality: a
+// grant behind the known epoch has ended, and one ahead of it is refused
+// until the guard learns the new epoch. A missing or malformed epoch, an
+// unknown delegate and a source that cannot answer are refused too, before
+// anything is marked used. The Go guard has no authority source, so the
+// check is on only when an epoch source is given.
+
+// GrantEpochKey is where a grant records its delegate's authority epoch:
+// intent.delegateeEpoch.
+const GrantEpochKey = "delegateeEpoch"
+
+// MaxGrantEpoch is the largest epoch, held exactly by every JSON reader.
+const MaxGrantEpoch int64 = 1<<53 - 1
+
+// GuardEpochSource answers the epoch a guard knows for a DID: known false
+// when it knows none, an error when it cannot answer.
+type GuardEpochSource interface {
+	Epoch(did string) (epoch int64, known bool, err error)
+}
+
+// WithGuardEpochs checks grant epochs against source on every tier.
+func WithGuardEpochs(source GuardEpochSource) GuardOption {
+	return func(g *Guard) { g.epochs = source }
+}
+
+// grantEpochValue reads an epoch: a whole number from 0 to 2^53 - 1 (3.0
+// reads as 3, as it does for every JSON reader).
+func grantEpochValue(value any) (int64, bool) {
+	var f float64
+	switch v := value.(type) {
+	case float64:
+		f = v
+	case json.Number:
+		if n, err := strconv.ParseInt(string(v), 10, 64); err == nil {
+			return n, n >= 0 && n <= MaxGrantEpoch
+		}
+		parsed, err := strconv.ParseFloat(string(v), 64)
+		if err != nil {
+			return 0, false
+		}
+		f = parsed
+	case int:
+		return int64(v), v >= 0 && int64(v) <= MaxGrantEpoch
+	case int64:
+		return v, v >= 0 && v <= MaxGrantEpoch
+	default:
+		return 0, false
+	}
+	if math.IsNaN(f) || math.IsInf(f, 0) || f != math.Trunc(f) || f < 0 || f > float64(MaxGrantEpoch) {
+		return 0, false
+	}
+	return int64(f), true
+}
+
+func grantEpochNote(code string, parts ...string) string {
+	if len(parts) == 0 {
+		return code
+	}
+	return code + ":" + strings.Join(parts, ",")
+}
+
+func errorTypeName(err error) string {
+	name := fmt.Sprintf("%T", err)
+	name = strings.TrimLeft(name, "*")
+	if i := strings.LastIndex(name, "."); i >= 0 {
+		name = name[i+1:]
+	}
+	return name
+}
+
+// grantEpochRefusal is "" when every grant's recorded epoch holds, else the
+// refusal note. links are the verified chain, root first; the last grant is
+// checked first and must record an epoch, an earlier one is checked when it
+// records one, and its note names it (link=<index>).
+func grantEpochRefusal(links []DelegationLink, source GuardEpochSource) string {
+	last := len(links) - 1
+	for index := last; index >= 0; index-- {
+		var where []string
+		if index != last {
+			where = []string{fmt.Sprintf("link=%d", index)}
+		}
+		raw, present := links[index].Intent[GrantEpochKey]
+		if !present {
+			if index == last {
+				return "grant_epoch_missing"
+			}
+			continue
+		}
+		recorded, ok := grantEpochValue(raw)
+		if !ok {
+			return grantEpochNote("grant_epoch_malformed", where...)
+		}
+		subject := links[index].Subject
+		if subject == "" {
+			return grantEpochNote("authority_epoch_unknown", where...)
+		}
+		current, known, err := source.Epoch(subject)
+		if err != nil {
+			return grantEpochNote("epoch_source_failed", append(where, errorTypeName(err))...)
+		}
+		if !known || current < 0 || current > MaxGrantEpoch {
+			return grantEpochNote("authority_epoch_unknown", where...)
+		}
+		state := fmt.Sprintf("grant=%d", recorded)
+		now := fmt.Sprintf("current=%d", current)
+		if recorded < current {
+			return grantEpochNote("grant_epoch_stale", append(where, state, now)...)
+		}
+		if recorded > current {
+			return grantEpochNote("grant_epoch_ahead", append(where, state, now)...)
+		}
+	}
+	return ""
+}
+
+// AuthorityEpochs is a reference epoch source, kept in memory: the highest
+// epoch verified for each DID, from the AuthorityStates its trusted
+// authorities publish. Give it to a guard with WithGuardEpochs. To end a
+// delegate's grants, the authority signs the delegate's next state and
+// publishes it to every guard before it issues any grant under the new epoch.
+type AuthorityEpochs struct {
+	mu      sync.Mutex
+	trusted map[string]ed25519.PublicKey
+	highest map[string]int64
+	now     func() time.Time
+}
+
+// NewAuthorityEpochs keeps the epochs trusted ({authority DID: key})
+// authorities publish. It refuses an empty map.
+func NewAuthorityEpochs(trusted map[string]ed25519.PublicKey) (*AuthorityEpochs, error) {
+	keys, err := TrustedAuthorityKeys(trusted, nil)
+	if err != nil {
+		return nil, err
+	}
+	return &AuthorityEpochs{trusted: keys, highest: map[string]int64{}, now: time.Now}, nil
+}
+
+// Publish verifies state under a trusted authority and keeps it. It returns
+// the subject's highest epoch, which never goes down.
+func (a *AuthorityEpochs) Publish(state map[string]any) (int64, error) {
+	passport, err := VerifyAuthorityStateBound(state, AuthorityBinding{Trusted: a.trusted}, formatProtocolTime(a.now()), 30)
+	if err != nil {
+		return 0, err
+	}
+	if passport == nil {
+		return 0, errors.New("the authority state does not verify under a trusted authority")
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if current, seen := a.highest[passport.SubjectDID]; !seen || passport.AuthorityEpoch > current {
+		a.highest[passport.SubjectDID] = passport.AuthorityEpoch
+	}
+	return a.highest[passport.SubjectDID], nil
+}
+
+// Epoch is the highest epoch verified for did; known is false when none was.
+func (a *AuthorityEpochs) Epoch(did string) (int64, bool, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	epoch, known := a.highest[did]
+	return epoch, known, nil
+}

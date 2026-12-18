@@ -173,6 +173,7 @@ export {
   CREDENTIAL_ARG,
   CREDENTIAL_META_KEY,
   SESSION_VOUCHER_META_KEY,
+  GRANT_EPOCH_KEY,
 } from './guard/index';
 export type {
   AuthorityFacts,
@@ -184,7 +185,10 @@ export type {
   RequireOptions,
   CheckRequestOptions,
   PeerCertificateOptions,
+  EpochSource,
 } from './guard/index';
+// A reference epoch source, kept in memory: the highest epoch per DID from published AuthorityStates.
+export { AuthorityEpochs } from './authority-epochs';
 // The SPIFFE bridge: an mTLS peer's SPIFFE ID, a signed binding to an agent DID, and the guard's check.
 export {
   SpiffeBindings,

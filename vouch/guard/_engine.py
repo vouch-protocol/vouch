@@ -39,16 +39,18 @@ import asyncio
 import ipaddress
 import json
 import logging
+import math
 import threading
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Callable, Container, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Callable, Container, Dict, Iterable, List, Optional, Tuple, Union
 
 from vouch.exceptions import PolicyError
 from vouch.policy import MAX_LIFETIME_LIMIT, Policy, replay_store_for
 
+from vouch.guard._epochs import SourceEpochs, grant_epoch_refusal
 from vouch.guard._freshness import AuthoritySource, freshness_refusal, intent_refusal
 
 logger = logging.getLogger("vouch.guard")
@@ -101,6 +103,10 @@ DETAIL_STORE_UNAVAILABLE = "replay store unavailable"
 DETAIL_GRANT = "a delegation grant is not a call credential"
 DETAIL_NOT_CANONICAL = "arguments cannot be canonicalized"
 DETAIL_RESOURCE = "intent.resource does not match these arguments"
+DETAIL_AMOUNT = "intent.amount does not match the amount this call spends"
+DETAIL_CALL_AMOUNT = "the call's amount is not a finite number the guard can compare"
+# Detail under "authority not fresh".
+DETAIL_GRANT_EPOCH = "a delegating grant is not under its delegate's current authority epoch"
 
 #: Every reason a guard can give (the rules' reasons included).
 REASONS = (
@@ -166,6 +172,12 @@ class Call:
         a guard given ``spiffe=``.
       spiffe_binding: a ``VouchSpiffeBinding`` that came with the call. Used
         only by a guard whose bindings accept presented ones.
+      amount: what this call really spends, read by the tool from its own
+        arguments. When set, the credential's ``intent.amount`` must equal it,
+        so an agent cannot state a small amount and spend a large one. A
+        number (not a bool) that is finite and at most 2**53 - 1 either way;
+        anything else refuses the call. None (the default) compares nothing;
+        a spend cap in the grant still needs the amount stated.
 
     Example:
       ```python
@@ -195,6 +207,7 @@ class Call:
     resource_error: Optional[str] = None
     peer_spiffe_id: Optional[str] = None
     spiffe_binding: Optional[Any] = field(default=None, repr=False, compare=False)
+    amount: Optional[Union[int, float]] = None
 
 
 @dataclass(frozen=True)
@@ -284,6 +297,18 @@ class Guard:
         refused (``intent not fresh``).
       last_pulse: ``issuer DID -> protocol time or None``, the caller's last
         heartbeat pulse. With it, a seal made before that pulse is stale.
+      epochs: the authority epochs this guard knows, anything with
+        ``epoch(did) -> int or None`` (such as
+        :class:`vouch.status.authority.AuthorityEpochs`). A delegated call is
+        then accepted only when its grants hold their delegates' current
+        epochs (``intent.delegateeEpoch``; :mod:`vouch.guard._epochs`), on
+        every tier. The check is always on, with no way to turn it off, when
+        the ``authority_source`` serves epochs: it has an ``epoch`` method
+        (used as ``epochs``), or the policy writes a tier that checks the
+        epoch (then ``epochs`` is the ``last_seen_epoch`` the source gives
+        for a DID asked with no voucher). Otherwise it runs only when
+        ``epochs`` is given, so a guard that verifies offline with nothing
+        live needs nothing.
 
     Raises:
       PolicyError: the policy cannot protect anything as written.
@@ -319,6 +344,7 @@ class Guard:
         spiffe: Optional[Any] = None,
         escrow_key: Any = None,
         last_pulse: Optional[Callable[[str], Optional[str]]] = None,
+        epochs: Optional[Any] = None,
     ) -> None:
         self._escrow_key = escrow_key
         self._last_pulse = last_pulse
@@ -335,6 +361,18 @@ class Guard:
                 raise PolicyError("Guard takes a vouch.policy.Policy, a policy file path or a dict")
             policy = resolve_policy(policy)
         _check_policy(policy, authority_source)
+        if epochs is not None and not callable(getattr(epochs, "epoch", None)):
+            raise PolicyError(
+                "epochs answers epoch(did), as vouch.status.authority.AuthorityEpochs does"
+            )
+        if epochs is None and authority_source is not None:
+            # A source that serves epochs means grant epochs are checked, with
+            # no opt-out: it answers epoch(did), or a tier checks the epoch.
+            if callable(getattr(authority_source, "epoch", None)):
+                epochs = authority_source
+            elif _checks_epochs(policy):
+                epochs = SourceEpochs(authority_source)
+        self._epochs = epochs
         self._policy = policy
         self._status_fetch = status_fetch
         self._did_fetch = did_fetch
@@ -600,6 +638,22 @@ class Guard:
             )
         if problem2 is not None:
             return _deny(problem2[0], passport=passport, issuer=printable, note=problem2[1])
+        # Grant epochs, on every tier: each grant that records its delegate's
+        # epoch (the last one always) holds the epoch this guard knows.
+        if self._epochs is not None and passport.delegation_chain:
+            links = [
+                (getattr(link, "subject", None), getattr(link, "intent", None))
+                for link in passport.delegation_chain
+            ]
+            epoch_note = grant_epoch_refusal(links, self._epochs.epoch)
+            if epoch_note is not None:
+                return _deny(
+                    REASON_AUTHORITY,
+                    DETAIL_GRANT_EPOCH,
+                    passport=passport,
+                    issuer=printable,
+                    note=epoch_note,
+                )
         if self._registry is not None:
             problem3 = _registry_refusal(self._registry, passport)
             if problem3 is not None:
@@ -969,6 +1023,15 @@ def _check_policy(policy: Policy, authority_source: Optional[AuthoritySource]) -
             )
 
 
+def _checks_epochs(policy: Policy) -> bool:
+    """True when the policy writes a tier whose authority rule checks the
+    epoch."""
+    return any(
+        t.authority is not None and t.authority.enforce_epoch
+        for t in policy.freshness.tiers.values()
+    )
+
+
 def _validator_keys(policy: Policy) -> Dict[str, Any]:
     """``{validator DID: key}`` for the trusted validators: a pinned key, or
     the key a did:key carries."""
@@ -1056,7 +1119,30 @@ def _intent_mismatch(intent: Any, call: Call, target: Optional[str]) -> Optional
         )
     if intent.get("resource") != call.resource:
         return _deny(REASON_MISMATCH, DETAIL_RESOURCE)
+    if call.amount is not None:
+        spends = _comparable_amount(call.amount)
+        if spends is None:
+            return _deny(REASON_MISMATCH, DETAIL_CALL_AMOUNT)
+        if _comparable_amount(intent.get("amount")) != spends:
+            return _deny(REASON_MISMATCH, DETAIL_AMOUNT)
     return None
+
+
+#: The largest integer every language holds exactly (2**53 - 1).
+_MAX_SAFE_AMOUNT = 9_007_199_254_740_991
+
+
+def _comparable_amount(value: Any) -> Optional[float]:
+    """``value`` as a float when it is an amount every guard compares the same
+    way: an int or a float (never a bool), finite, and at most 2**53 - 1 in
+    size, where a double holds every integer exactly. Else None."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if abs(value) > _MAX_SAFE_AMOUNT:
+        return None
+    return float(value)
 
 
 def _parse_credential(raw: Any, max_bytes: int) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:

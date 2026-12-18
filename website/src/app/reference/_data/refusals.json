@@ -160,6 +160,22 @@
       "description": "The detail under a guard reason (Decision.detail), saying more about why.",
       "reasons": [
         {
+          "reason": "intent.amount does not match the amount this call spends",
+          "meaning": "The tool told the guard what this call really spends, and the credential's intent.amount is missing or is a different number.",
+          "fix": "Sign with intent.amount set to exactly the amount the call spends.",
+          "sources": [
+            "vouch/guard/_engine.py"
+          ]
+        },
+        {
+          "reason": "the call's amount is not a finite number the guard can compare",
+          "meaning": "The tool passed the guard an amount that is not a finite number of at most 2^53 - 1 in size (a boolean, text, NaN or infinity, for example).",
+          "fix": "Pass the amount the call spends as a plain number.",
+          "sources": [
+            "vouch/guard/_engine.py"
+          ]
+        },
+        {
           "reason": "delegation chain required",
           "meaning": "The issuer is not a trusted root, and a chain from a root is required (checks.chain, or trust.roots set).",
           "fix": "Sign under a grant chain that starts at one of trust.roots.",
@@ -187,6 +203,14 @@
           "reason": "a delegation grant is not a call credential",
           "meaning": "The credential is a grant (it names a delegatee), and a grant hands authority on. It does not make a call.",
           "fix": "Sign a call credential under the grant, and send that.",
+          "sources": [
+            "vouch/guard/_engine.py"
+          ]
+        },
+        {
+          "reason": "a delegating grant is not under its delegate's current authority epoch",
+          "meaning": "A grant in the delegation chain records an authority epoch (intent.delegateeEpoch) that is not the one this guard knows for its delegate: the grant ended when the epoch moved on, it was issued under an epoch the guard has not learned yet, or it records none.",
+          "fix": "Ask the issuer for a grant under the delegate's current epoch. If the grant is new, make sure the authority published the delegate's new state to this guard first.",
           "sources": [
             "vouch/guard/_engine.py"
           ]

@@ -429,6 +429,54 @@ def build() -> Dict[str, Any]:
         "scope_exceeds_parent:policy",
         note="a's grant omits the policy, so the root's cap of 50 still binds b",
     )
+    # Under a cap an action states what it spends. A grant states nothing: it
+    # hands the cap on.
+    unstated = {"action": "read", "target": "calendar", "resource": CAL}
+    case(
+        "spend_unstated_under_cap",
+        forged(
+            b,
+            dict(unstated),
+            _nested_chain(b, cap_a, dict(unstated)),
+            "urn:uuid:00000000-0000-4000-8000-000000000088",
+        ),
+        "scope_exceeds_parent:policy",
+        note="b's action states no amount under a cap of 20",
+    )
+    case(
+        "spend_unstated_under_inherited_cap",
+        forged(
+            b,
+            dict(unstated),
+            [_link(cap_root, a.did, open_grant), _link(open_a, b.did, dict(unstated))],
+            "urn:uuid:00000000-0000-4000-8000-000000000089",
+        ),
+        "scope_exceeds_parent:policy",
+        note="a's grant omits the policy, and b's action states no amount under the root's cap",
+    )
+    case(
+        "spend_null_under_cap",
+        forged(
+            b,
+            dict(unstated, amount=None),
+            _nested_chain(b, cap_a, dict(unstated, amount=None)),
+            "urn:uuid:00000000-0000-4000-8000-00000000008a",
+        ),
+        "scope_exceeds_parent:policy",
+        note="b's action writes the amount as null",
+    )
+    hand_on = dict(unstated, delegatee=mallory.did)
+    case(
+        "sub_grant_under_cap_states_no_amount",
+        forged(
+            b,
+            dict(hand_on),
+            _nested_chain(b, cap_a, dict(hand_on)),
+            "urn:uuid:00000000-0000-4000-8000-00000000008b",
+        ),
+        None,
+        note="b hands its authority on with no amount: a grant hands the cap on",
+    )
 
     case(
         "expired_grant",
@@ -1746,6 +1794,32 @@ def flat_vector() -> Dict[str, Any]:
         'the root grant\'s issuer is an object, {"id": <root>}: the fleet reads its string id '
         "as the issuer, the same as an issuer string",
     )
+
+    # Under a spend cap an action states what it spends. Made after every case
+    # above, so their ids and proofs stay as they were.
+    g1_cap = _build(root, dict(_grant_intent(a.did), policy={"maxSpend": 20}), cid())
+    g2_cap = _issue_under(a, _grant_intent(b.did), cid(), g1_cap)
+    for name, intent, expected, note in (
+        (
+            "spend_unstated_under_inherited_cap",
+            _leaf_intent(),
+            "scope_exceeds_parent:policy",
+            "the root grant caps spending at 20 and a's sub-grant writes no policy: b's action "
+            "states no amount",
+        ),
+        (
+            "spend_stated_under_inherited_cap",
+            dict(_leaf_intent(), amount=20),
+            None,
+            "b's action states 20 under the inherited cap of 20",
+        ),
+    ):
+        case(
+            name,
+            _build(b, intent, cid(), chain=_plain_links([g1_cap, g2_cap], intent)),
+            expected,
+            note,
+        )
 
     return {
         "description": (

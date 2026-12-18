@@ -5,7 +5,8 @@ Delegation that can only narrow.
 Alice grants her assistant read and update on her calendar, with a spend cap of
 $50. The assistant re-delegates to a sub-agent: read only, cap $20. Every case
 below is decided by the verifier from the credential alone: the signed grants
-travel inside the delegation chain, so no policy server is consulted.
+travel inside the delegation chain, so no policy server is consulted. Under
+a spend cap every action states what it spends (``amount``), zero for a read.
 
 Where a case is DENIED, two things are shown: the honest signer refuses to
 issue the wider credential, and a credential built by hand to get around the
@@ -123,7 +124,7 @@ print("  assistant -> sub-agent   read only, maxSpend $20")
 # The sub-agent is handed the grant chain: Alice's grant, then the assistant's.
 sub_chain = grant_chain(root_grant, sub_grant)
 chain = sub_agent.sign(
-    intent={"action": "read", "target": "calendar", "resource": CALENDAR},
+    intent={"action": "read", "target": "calendar", "resource": CALENDAR, "amount": 0},
     parent_credential=sub_chain,
     valid_from=NOW,
 )["credentialSubject"]["delegationChain"]
@@ -132,7 +133,7 @@ print("\nSub-agent actions")
 
 # a) read
 leaf = sub_agent.sign(
-    intent={"action": "read", "target": "calendar", "resource": CALENDAR + "/events"},
+    intent={"action": "read", "target": "calendar", "resource": CALENDAR + "/events", "amount": 0},
     parent_credential=sub_chain,
     valid_from=NOW,
 )
@@ -149,7 +150,7 @@ actual, why = verdict(leaf, sub_agent)
 report("b) spend $15 (cap $20)", "ALLOWED", actual, why)
 
 # c) update: outside the sub-agent's grant
-update = {"action": "update", "target": "calendar", "resource": CALENDAR}
+update = {"action": "update", "target": "calendar", "resource": CALENDAR, "amount": 0}
 refused = try_sign(sub_agent, update, sub_chain)
 actual, why = verdict(hand_built(sub_agent, update, chain), sub_agent)
 report(
@@ -187,7 +188,7 @@ for case, extra, act in (
     # grandchild acts under it.
     links = copy.deepcopy(chain)
     wide_grant = sub_agent.sign(intent=wide, delegation_chain=links, valid_from=NOW)
-    g_intent = {"action": "read", "target": "calendar", "resource": CALENDAR}
+    g_intent = {"action": "read", "target": "calendar", "resource": CALENDAR, "amount": 0}
     g_intent.update(act)
     link = {
         "issuer": sub_agent.did,
@@ -214,7 +215,7 @@ def tamper(links):
     ]
 
 
-read_intent = {"action": "read", "target": "calendar", "resource": CALENDAR}
+read_intent = {"action": "read", "target": "calendar", "resource": CALENDAR, "amount": 0}
 actual, why = verdict(hand_built(sub_agent, read_intent, chain, mutate=tamper), sub_agent)
 report("f) tampered parent (alice's grant edited)", "DENIED", actual, why)
 
@@ -239,7 +240,7 @@ forged_root["proof"] = data_integrity.build_proof(
     verification_method=root_grant["proof"]["verificationMethod"],
 )
 forged_leaf = mallory.sign(
-    intent={"action": "delete", "target": "calendar", "resource": CALENDAR},
+    intent={"action": "delete", "target": "calendar", "resource": CALENDAR, "amount": 0},
     parent_credential=forged_root,
     valid_from=NOW,
 )

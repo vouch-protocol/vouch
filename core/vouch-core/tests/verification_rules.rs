@@ -702,6 +702,76 @@ fn policy_bounds_and_spend_compare_exactly() {
     assert!(attenuation::non_expansion(&view(json!({"maxSpend": 10}), None), &fraction).is_ok());
 }
 
+#[test]
+fn an_action_under_a_spend_cap_states_its_amount() {
+    use vouch_core::delegation::capability_view;
+    let cap = json!({"intent": {"action": "pay"}, "policy": {"maxSpend": 100}});
+    let credential =
+        |intent: Value| json!({"issuer": "did:web:b", "credentialSubject": {"intent": intent}});
+    let action = |extra: Value| {
+        let mut intent = json!({"action": "pay"});
+        for (k, v) in extra.as_object().unwrap() {
+            intent[k] = v.clone();
+        }
+        capability_view(&credential(intent), false)
+    };
+    // An action (it names no delegatee) with no amount under the cap.
+    assert_eq!(
+        attenuation::non_expansion(&cap, &action(json!({}))),
+        Err(attenuation::Dimension::Policy)
+    );
+    // A delegatee that names nobody does not make it a grant.
+    for nobody in [json!(""), Value::Null, json!(7), json!(["did:web:c"])] {
+        assert!(attenuation::is_action_view(&action(
+            json!({"delegatee": nobody.clone()})
+        )));
+        assert_eq!(
+            attenuation::non_expansion(&cap, &action(json!({"delegatee": nobody}))),
+            Err(attenuation::Dimension::Policy)
+        );
+    }
+    // A stated amount from zero up to the cap passes.
+    for ok in [json!(0), json!(100), json!(99.5)] {
+        assert_eq!(
+            attenuation::non_expansion(&cap, &action(json!({"amount": ok}))),
+            Ok(())
+        );
+    }
+    // A grant states no amount: it hands the cap on.
+    let grant = action(json!({"delegatee": "did:web:c"}));
+    assert!(!attenuation::is_action_view(&grant));
+    assert_eq!(attenuation::non_expansion(&cap, &grant), Ok(()));
+    // No cap: no amount needed. Another policy key asks for none either.
+    let open = json!({"intent": {"action": "pay"}, "policy": {"minHeartbeatAgeSeconds": 300}});
+    assert_eq!(
+        attenuation::non_expansion(&open, &action(json!({}))),
+        Ok(())
+    );
+    assert_eq!(
+        attenuation::non_expansion(&json!({"intent": {"action": "pay"}}), &action(json!({}))),
+        Ok(())
+    );
+    // A cap that cannot be compared refuses every action, stated or not.
+    let odd = json!({"intent": {"action": "pay"}, "policy": {"maxSpend": "lots"}});
+    assert!(attenuation::non_expansion(&odd, &action(json!({}))).is_err());
+    assert!(attenuation::non_expansion(&odd, &action(json!({"amount": 1}))).is_err());
+    // An inherited cap binds the action: the middle grant writes no policy.
+    let middle = capability_view(
+        &credential(json!({"action": "pay", "delegatee": "did:web:b"})),
+        false,
+    );
+    let views = [cap.clone(), middle, action(json!({}))];
+    assert_eq!(
+        attenuation::first_broader_step(&views),
+        Err(attenuation::Dimension::Policy)
+    );
+    // A view with no subject key states no role: dimensions only, as before.
+    assert_eq!(
+        attenuation::non_expansion(&cap, &json!({"intent": {"action": "pay"}})),
+        Ok(())
+    );
+}
+
 // ---------------------------------------------------------------------------
 // Required suites on the credential itself
 // ---------------------------------------------------------------------------

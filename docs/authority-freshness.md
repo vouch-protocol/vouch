@@ -209,3 +209,90 @@ a higher tier in. Tiers are set under `freshness.tiers` in the policy
 `requireLiveCosign`). When the voucher records a verified state (the validator did
 this for a state it trusted), the guard reads its epoch and status from it, and
 `AuthorityFacts` only needs `last_seen_epoch`.
+
+## 8. What a guard checks once it has an authority source
+
+Giving a guard an authority source turns the tier checks on, with the reference
+values in `vouch/status/authority.py` (`AUTHORITY_FRESHNESS_POLICY`) for any tier
+the policy does not write out:
+
+- A `critical` call needs a live co-sign. The `critical` default is
+  `FreshnessRule(enforce_epoch=True, require_live_cosign=True)`, so with an
+  authority source and no `freshness.tiers.critical` written, every critical
+  call is refused (`live_cosign_required`) until the host supplies a co-sign
+  that verified (`AuthorityFacts.live_cosign_ok`).
+- A `sensitive` or `critical` call needs a session voucher that records an
+  AuthorityState the source can hand back, and the state must verify under a
+  trusted authority. Without one the call is refused (`authority_state_missing`).
+  With `AuthorityEpochs` as the source, that means the authority published the
+  caller's state to this guard before the call, and the validator minted the
+  voucher under that state.
+- To relax a tier, write it out: for example
+  `"critical": {"authority": {"enforceEpoch": true, "requireLiveCosign": false}}`.
+
+Epoch checking is therefore on as soon as a guard has a source that knows
+epochs, for the tiers that check them. A guard with no authority source checks
+none of this, which suits a verifier that runs offline with nothing live.
+
+## 9. Grant epochs: ending a delegate's grants at once
+
+The epoch above freshens a session. A grant can carry an epoch too. A grant
+records the authority epoch its delegate holds when the grant is issued, as
+`intent.delegateeEpoch` (`vouch.guard.GRANT_EPOCH_KEY`). It is part of the
+signed intent, so it cannot be edited without breaking the grant.
+
+A guard that knows its callers' epochs accepts a delegated call only when the
+grant that delegates to the caller records exactly the epoch the guard knows for
+the caller. An earlier grant in the chain that records an epoch is held to the
+same rule for its own delegate. Strict equality means:
+
+- **Behind** (`grant_epoch_stale`): the delegate's epoch moved on, so the grant
+  has ended. Raising a worker's epoch ends every grant it holds, at once, at
+  every guard that has learned the new epoch.
+- **Ahead** (`grant_epoch_ahead`): the guard has not learned the new epoch yet.
+  The call is refused before anything is marked used, so the same call runs
+  once the guard catches up.
+- **Missing, malformed or unknown** (`grant_epoch_missing`,
+  `grant_epoch_malformed`, `authority_epoch_unknown`), or a source that cannot
+  answer (`epoch_source_failed:<error>`): refused.
+
+The refusal is `authority not fresh` with the detail `a delegating grant is not
+under its delegate's current authority epoch`, on every tier.
+
+When it runs:
+
+- `Guard(policy, epochs=...)` turns it on for any guard. `epochs` answers
+  `epoch(did)`; `AuthorityEpochs` is a reference source kept in memory.
+- A guard whose authority source serves epochs checks grant epochs always, with
+  no setting to turn it off. `AuthorityEpochs` is such a source, and so is any
+  source when the policy writes a tier with `enforceEpoch`.
+- A guard with neither checks no grant epochs, so a stateless tool needs no
+  live state.
+
+```python
+from vouch.guard import Guard
+from vouch.status.authority import AuthorityEpochs, sign_authority_state
+
+epochs = AuthorityEpochs({authority.did: authority.get_public_key_multikey()})
+epochs.publish(sign_authority_state(authority, 0, subject_did=worker.did))
+guard = Guard(policy, authority_source=epochs)  # grant epochs always on
+
+# The issuer writes the worker's epoch into each grant it gives the worker:
+# intent={..., "delegatee": worker.did, "delegateeEpoch": 0}
+
+# To end every grant the worker holds, publish its next state to every guard:
+epochs.publish(sign_authority_state(authority, 1, subject_did=worker.did))
+```
+
+The order on the issuing side matters. The issuer publishes the next state to
+every guard first, and issues no grant under the new epoch until every guard
+took it. If a publication fails, the issuer issues no grants until a retry
+succeeds. A guard that has not learned the new epoch refuses grants issued
+under it, so a late or lost publication fails closed. One limit remains: a
+guard that never hears of the new epoch keeps accepting the old grants, each
+still bounded by its own validity window and single use.
+
+The TypeScript guard has the same rule (`GuardOptions.epochs`, and
+`AuthorityEpochs`). The Go guard checks grant epochs when given
+`WithGuardEpochs`, with `NewAuthorityEpochs` as its reference source. Every
+implementation runs the shared vector in `test-vectors/grant-epoch/`.
