@@ -98,6 +98,21 @@
 
             </li>
             <li>
+                    <a class="class" href="#AuthorityEpochs">AuthorityEpochs</a>
+                            <ul class="memberlist">
+                        <li>
+                                <a class="function" href="#AuthorityEpochs.__init__">AuthorityEpochs</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#AuthorityEpochs.publish">publish</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#AuthorityEpochs.epoch">epoch</a>
+                        </li>
+                </ul>
+
+            </li>
+            <li>
                     <a class="class" href="#FreshnessRule">FreshnessRule</a>
                             <ul class="memberlist">
                         <li>
@@ -246,7 +261,7 @@ in <code><a href="list.html">vouch.status.list</a></code> (<code>routine</code>,
 has one consequence vocabulary, not two.</li>
 </ul>
 
-<p>This module ships three pieces:</p>
+<p>This module ships four pieces:</p>
 
 <ol>
 <li>The <code>AuthorityState</code> credential: <code><a href="#build_authority_state">build_authority_state</a></code> /
@@ -261,6 +276,10 @@ any cached epoch at all. It requires a live M-of-N co-sign
 (<code><a href="#verify_live_authority_cosign">verify_live_authority_cosign</a></code>) produced at action time via
 <code><a href="../identity/threshold.html">vouch.identity.threshold</a></code>, so the authority's current state is read at the moment of
 the action.</li>
+<li>A reference epoch source: <code><a href="#AuthorityEpochs">AuthorityEpochs</a></code>. It keeps the highest epoch
+verified for each DID from the AuthorityStates its trusted authorities
+publish, and serves a guard both as its authority source and as the epochs
+its grant-epoch check compares (<code><a href="../../vouch.html#Guard">vouch.guard.Guard</a>(authority_source=...)</code>).</li>
 </ol>
 
 <p>What is enforced locally vs. what needs a live check:</p>
@@ -518,6 +537,94 @@ is a local comparison.</li>
     <a class="headerlink" href="#AuthorityStatePassport.is_active"></a>
     
     
+
+                            </div>
+                </section>
+                <section id="AuthorityEpochs">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">AuthorityEpochs</span>:
+
+        
+    </div>
+    <a class="headerlink" href="#AuthorityEpochs"></a>
+    
+            <div class="docstring"><p>A reference epoch source, kept in memory: the highest epoch verified
+for each DID, from the AuthorityStates its trusted authorities publish.</p>
+
+<p>Give it to a guard as its authority source
+(<code>Guard(policy, authority_source=epochs)</code>). The guard's tiers then
+compare a session voucher's epoch with the highest one here, and its
+grant-epoch check compares each grant's <code>intent.delegateeEpoch</code> with
+<code><a href="#AuthorityEpochs.epoch">epoch()</a></code> (strict equality). To end a delegate's grants, the
+authority signs the delegate's next state (<code><a href="#sign_authority_state">sign_authority_state()</a></code>)
+and publishes it to every guard before it issues any grant under the new
+epoch.</p>
+
+<h6 id="arguments">Arguments:</h6>
+
+<ul>
+<li><strong>trusted_authorities:</strong>  <code>{authority DID: key}</code>, the authorities whose
+states count (see <code><a href="#trusted_authority_keys">trusted_authority_keys()</a></code>).</li>
+</ul>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  <code>trusted_authorities</code> is empty or holds an unusable key.</li>
+</ul>
+</div>
+
+
+                            <div id="AuthorityEpochs.__init__" class="classattr">
+                                <div class="attr function">
+            
+        <span class="name">AuthorityEpochs</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">trusted_authorities</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span></span>)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#AuthorityEpochs.__init__"></a>
+    
+    
+
+                            </div>
+                            <div id="AuthorityEpochs.publish" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">publish</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">state</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span></span><span class="return-annotation">) -> <span class="nb">int</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#AuthorityEpochs.publish"></a>
+    
+            <div class="docstring"><p>Verify <code>state</code> under a trusted authority and keep it. Returns its
+subject's highest epoch, which never goes down: an older state, sent
+again, changes nothing.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  the state does not verify under a trusted authority.</li>
+</ul>
+</div>
+
+
+                            </div>
+                            <div id="AuthorityEpochs.epoch" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">epoch</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">did</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#AuthorityEpochs.epoch"></a>
+    
+            <div class="docstring"><p>The highest epoch verified for <code>did</code>, or None when none was.</p>
+</div>
+
 
                             </div>
                 </section>
