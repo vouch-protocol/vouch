@@ -39,6 +39,7 @@ const (
 	GuardReasonNoSession              = "no live session"
 	GuardReasonLowTrust               = "trust below threshold"
 	GuardReasonIntentNotFresh         = "intent not fresh"
+	GuardReasonAuthorityNotFresh      = "authority not fresh"
 
 	GuardDetailNotJSON          = "not valid JSON"
 	GuardDetailTooDeep          = "nested too deeply"
@@ -56,6 +57,9 @@ const (
 	GuardDetailStoreUnavailable = "replay store unavailable"
 	GuardDetailGrant            = "a delegation grant is not a call credential"
 	GuardDetailResource         = "intent.resource does not match these arguments"
+	GuardDetailAmount           = "intent.amount does not match the amount this call spends"
+	GuardDetailCallAmount       = "the call's amount is not a finite number the guard can compare"
+	GuardDetailGrantEpoch       = "a delegating grant is not under its delegate's current authority epoch"
 	guardMaxNesting             = 64
 )
 
@@ -219,6 +223,13 @@ type GuardCall struct {
 	// SpiffeBinding is a VouchSpiffeBinding that came with the call. Used
 	// only by a peer check that accepts presented bindings.
 	SpiffeBinding any
+	// Amount is what this call really spends, read by the tool from its own
+	// arguments. When set, the credential's intent.amount must equal it, so
+	// an agent cannot state a small amount and spend a large one. A finite
+	// number of at most 2^53 - 1 in size either way; anything else refuses
+	// the call. Nil compares nothing; a spend cap in the grant still needs
+	// the amount stated.
+	Amount *float64
 }
 
 // PeerCheck is an extra check on who is calling, run after the credential
@@ -314,6 +325,7 @@ type Guard struct {
 
 	escrowKey ed25519.PublicKey
 	lastPulse func(issuer string) string
+	epochs    GuardEpochSource
 }
 
 // ErrGuardPolicy is a policy a guard cannot protect anything with.
@@ -524,6 +536,14 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 	if note := g.sealRefusal(tier, credential, passport.Issuer); note != "" {
 		return GuardDecision{Reason: GuardReasonIntentNotFresh, Note: note, Issuer: shown, Passport: passport}
 	}
+	// Grant epochs, on every tier, when the guard was given an epoch source:
+	// each grant that records its delegate's epoch (the last one always)
+	// holds the epoch the source knows.
+	if g.epochs != nil && len(passport.DelegationChain) > 0 {
+		if note := grantEpochRefusal(passport.DelegationChain, g.epochs); note != "" {
+			return GuardDecision{Reason: GuardReasonAuthorityNotFresh, Detail: GuardDetailGrantEpoch, Note: note, Issuer: shown, Passport: passport}
+		}
+	}
 	if g.peer != nil {
 		// The caller's workload must be the one the verified issuer bound
 		// itself to (spiffe.Bindings).
@@ -607,6 +627,33 @@ func (g *Guard) issuerAccepted(claimed string, credential map[string]any) bool {
 		containsDID(p.Roots, claimed) || p.AllowAnyIssuer
 }
 
+// guardMaxSafeAmount is the largest integer every language holds exactly
+// (2^53 - 1).
+const guardMaxSafeAmount = 9007199254740991
+
+// comparableAmount is value as a float64 when it is an amount every guard
+// compares the same way: a JSON number (never a bool), finite, and at most
+// 2^53 - 1 in size, where a float64 holds every integer exactly.
+func comparableAmount(value any) (float64, bool) {
+	var f float64
+	switch v := value.(type) {
+	case float64:
+		f = v
+	case json.Number:
+		parsed, err := strconv.ParseFloat(string(v), 64)
+		if err != nil {
+			return 0, false
+		}
+		f = parsed
+	default:
+		return 0, false
+	}
+	if math.IsNaN(f) || math.IsInf(f, 0) || math.Abs(f) > guardMaxSafeAmount {
+		return 0, false
+	}
+	return f, true
+}
+
 func hasDelegationChain(credential map[string]any) bool {
 	subject, _ := credential["credentialSubject"].(map[string]any)
 	chain, _ := subject["delegationChain"].([]any)
@@ -631,6 +678,15 @@ func (g *Guard) claimRefusal(rawIntent, validFrom, validUntil any, issuer string
 	}
 	if r, ok := intent["resource"].(string); !ok || r != call.Resource {
 		return guardDeny(GuardReasonMismatch, GuardDetailResource), true
+	}
+	if call.Amount != nil {
+		spends, ok := comparableAmount(*call.Amount)
+		if !ok {
+			return guardDeny(GuardReasonMismatch, GuardDetailCallAmount), true
+		}
+		if stated, ok := comparableAmount(intent["amount"]); !ok || stated != spends {
+			return guardDeny(GuardReasonMismatch, GuardDetailAmount), true
+		}
 	}
 	from, errFrom := timefmt.ParseAny(validFrom)
 	until, errUntil := timefmt.ParseAny(validUntil)

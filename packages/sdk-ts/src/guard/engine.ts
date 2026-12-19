@@ -43,6 +43,7 @@ import {
   type Policy,
 } from '../policy';
 import { type ReplayStore } from '../replay';
+import { type EpochSource, grantEpochRefusal, sourceEpochs } from './epochs';
 import { safeFetchBytes, safeFetchJson, type JsonFetcher } from '../safe-fetch';
 import { DID_WEBVH_ACCEPT, type DidLogFetcher } from '../did-webvh';
 import { type SpiffeBindings } from '../spiffe';
@@ -108,6 +109,10 @@ export const DETAIL_STORE_UNAVAILABLE = 'replay store unavailable';
 export const DETAIL_GRANT = 'a delegation grant is not a call credential';
 export const DETAIL_NOT_CANONICAL = 'arguments cannot be canonicalized';
 export const DETAIL_RESOURCE = 'intent.resource does not match these arguments';
+export const DETAIL_AMOUNT = 'intent.amount does not match the amount this call spends';
+export const DETAIL_CALL_AMOUNT = "the call's amount is not a finite number the guard can compare";
+// Detail under "authority not fresh".
+export const DETAIL_GRANT_EPOCH = "a delegating grant is not under its delegate's current authority epoch";
 
 const FIXED_DETAILS = new Set([
   DETAIL_NOT_JSON,
@@ -127,6 +132,9 @@ const FIXED_DETAILS = new Set([
   DETAIL_GRANT,
   DETAIL_NOT_CANONICAL,
   DETAIL_RESOURCE,
+  DETAIL_AMOUNT,
+  DETAIL_CALL_AMOUNT,
+  DETAIL_GRANT_EPOCH,
 ]);
 
 /** Every reason a guard can give (the rules' reasons included). */
@@ -196,6 +204,15 @@ export interface Call {
   logResource?: string;
   /** Set by an adapter that could not compute the resource (the error's name, for the log). */
   resourceError?: string;
+  /**
+   * What this call really spends, read by the tool from its own arguments.
+   * When set, the credential's intent.amount must equal it, so an agent
+   * cannot state a small amount and spend a large one. A finite number of at
+   * most 2^53 - 1 in size either way; anything else refuses the call.
+   * Undefined (or null) compares nothing; a spend cap in the grant still
+   * needs the amount stated.
+   */
+  amount?: number;
 }
 
 /** The guard's answer. `reason` and `detail` are fixed strings. */
@@ -264,6 +281,18 @@ export interface GuardOptions {
   escrowKey?: string | Record<string, unknown> | Uint8Array;
   /** The caller's last heartbeat pulse, a protocol time; with it, a seal made before that pulse is stale. */
   lastPulse?: (issuer: string) => string | undefined;
+  /**
+   * The authority epochs this guard knows (`epoch(did)`, such as
+   * `AuthorityEpochs`). A delegated call is then accepted only when its
+   * grants hold their delegates' current epochs (`intent.delegateeEpoch`;
+   * ./epochs), on every tier. The check is always on, with no way to turn it
+   * off, when the `authoritySource` serves epochs: it has an `epoch` method
+   * (as `AuthorityEpochs.authoritySource` does), or the policy writes a tier
+   * that checks the epoch (then the `lastSeenEpoch` it gives for a DID asked
+   * with no voucher is used). Otherwise it runs only when `epochs` is given,
+   * so a guard that verifies offline with nothing live needs nothing.
+   */
+  epochs?: EpochSource;
   now?: () => Date;
   /**
    * Where the one line per decision goes. Left out or `true`: stderr, as
@@ -393,10 +422,13 @@ export class Guard {
   private readonly named: Set<string>;
   /** The trusted heartbeat validators' keys, `{DID: Multikey}`. */
   private readonly validators: Record<string, string>;
+  /** Where grant epochs are checked against, or undefined when they are not. */
+  private readonly epochs: EpochSource | undefined;
 
   /** @throws PolicyError the policy cannot protect anything as written. */
   constructor(policy: Policy, options: GuardOptions = {}) {
     checkPolicy(policy, options.authoritySource);
+    this.epochs = guardEpochs(policy, options);
     this.validators = validatorKeys(policy);
     this.policy = policy;
     this.options = options;
@@ -574,6 +606,20 @@ export class Guard {
       (await this.freshness(tier, call, passport, issuerKey)) ??
       this.intentRefusal(tier, credential, passport.issuer as string);
     if (fresh) return deny(fresh[0], undefined, { passport, issuer: shown, note: fresh[1] });
+
+    // Grant epochs, on every tier: each grant that records its delegate's
+    // epoch (the last one always) holds the epoch this guard knows.
+    const grantLinks = (passport.delegationChain ?? []) as Array<{ subject?: unknown; intent?: unknown }>;
+    if (this.epochs && grantLinks.length > 0) {
+      const source = this.epochs;
+      const epochNote = await grantEpochRefusal(
+        grantLinks.map((link) => [link.subject, link.intent] as const),
+        (did) => source.epoch(did),
+      );
+      if (epochNote !== undefined) {
+        return deny(REASON_AUTHORITY, DETAIL_GRANT_EPOCH, { passport, issuer: shown, note: epochNote });
+      }
+    }
 
     // 8b. The caller's mTLS workload must be the one the verified issuer
     // bound itself to.
@@ -901,6 +947,26 @@ function loggable(value: unknown, limit = 160): string {
 }
 
 /** The policy errors a guard is built against. */
+/** The epochs a guard checks grants against (see `GuardOptions.epochs`). */
+function guardEpochs(policy: Policy, options: GuardOptions): EpochSource | undefined {
+  const given = options.epochs;
+  if (given !== undefined) {
+    if (given === null || typeof (given as { epoch?: unknown }).epoch !== 'function') {
+      throw new PolicyError('epochs answers epoch(did), as AuthorityEpochs does');
+    }
+    return given;
+  }
+  const source = options.authoritySource;
+  if (!source) return undefined;
+  if (typeof (source as unknown as { epoch?: unknown }).epoch === 'function') {
+    return source as unknown as EpochSource;
+  }
+  for (const [, tier] of policy.freshness.tiers) {
+    if (tier.authority && tier.authority.enforceEpoch) return sourceEpochs(source);
+  }
+  return undefined;
+}
+
 function checkPolicy(policy: Policy, authoritySource: AuthoritySource | undefined): void {
   const trust = policy.trust;
   if (!(trust.issuers.length || trust.keys.size || trust.roots.length || trust.allowAnyIssuer)) {
@@ -1003,7 +1069,23 @@ function intentMismatch(intent: unknown, call: Call, target: string | undefined)
     return deny(REASON_MISMATCH, `intent.target is ${short(fields.target)}, this server is ${target === undefined ? 'None' : pyRepr(target)}`);
   }
   if (fields.resource !== call.resource) return deny(REASON_MISMATCH, DETAIL_RESOURCE);
+  if (call.amount !== undefined && call.amount !== null) {
+    const spends = comparableAmount(call.amount);
+    if (spends === undefined) return deny(REASON_MISMATCH, DETAIL_CALL_AMOUNT);
+    if (comparableAmount(fields.amount) !== spends) return deny(REASON_MISMATCH, DETAIL_AMOUNT);
+  }
   return undefined;
+}
+
+/**
+ * `value` when it is an amount every guard compares the same way: a finite
+ * number (never a boolean) of at most 2^53 - 1 in size, where a double holds
+ * every integer exactly. Otherwise undefined.
+ */
+function comparableAmount(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
+  if (Math.abs(value) > Number.MAX_SAFE_INTEGER) return undefined;
+  return value === 0 ? 0 : value;
 }
 
 /** A Python-style repr of a string (so details match the Python engine). */

@@ -23,7 +23,7 @@ The freshness of an action is treated as a function of three inputs, not one:
   in `vouch.status.list` (`routine`, `sensitive`, `critical`), so a deployment
   has one consequence vocabulary, not two.
 
-This module ships three pieces:
+This module ships four pieces:
 
 1. The `AuthorityState` credential: `build_authority_state` /
    `verify_authority_state`. It carries `authorityEpoch` and `status`, signed by
@@ -37,6 +37,10 @@ This module ships three pieces:
    (`verify_live_authority_cosign`) produced at action time via
    `vouch.identity.threshold`, so the authority's current state is read at the moment of
    the action.
+4. A reference epoch source: `AuthorityEpochs`. It keeps the highest epoch
+   verified for each DID from the AuthorityStates its trusted authorities
+   publish, and serves a guard both as its authority source and as the epochs
+   its grant-epoch check compares (`vouch.guard.Guard(authority_source=...)`).
 
 What is enforced locally vs. what needs a live check:
 
@@ -55,7 +59,8 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any, Dict, Optional, Tuple, Union
+import threading
+from typing import Any, Dict, Mapping, Optional, Tuple, Union
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
@@ -801,6 +806,75 @@ def _b58encode(data: bytes) -> str:
     return _enc(data)
 
 
+class AuthorityEpochs:
+    """A reference epoch source, kept in memory: the highest epoch verified
+    for each DID, from the AuthorityStates its trusted authorities publish.
+
+    Give it to a guard as its authority source
+    (``Guard(policy, authority_source=epochs)``). The guard's tiers then
+    compare a session voucher's epoch with the highest one here, and its
+    grant-epoch check compares each grant's ``intent.delegateeEpoch`` with
+    :meth:`epoch` (strict equality). To end a delegate's grants, the
+    authority signs the delegate's next state (:func:`sign_authority_state`)
+    and publishes it to every guard before it issues any grant under the new
+    epoch.
+
+    Args:
+      trusted_authorities: ``{authority DID: key}``, the authorities whose
+        states count (see :func:`trusted_authority_keys`).
+
+    Raises:
+      ValueError: ``trusted_authorities`` is empty or holds an unusable key.
+    """
+
+    def __init__(self, trusted_authorities: Mapping[str, Any]) -> None:
+        self._trusted = dict(trusted_authorities)
+        trusted_authority_keys(self._trusted)  # refuses an empty or unusable map
+        self._highest: Dict[str, int] = {}
+        self._states: Dict[str, Dict[str, Any]] = {}
+        self._lock = threading.Lock()
+
+    def publish(self, state: Dict[str, Any]) -> int:
+        """Verify ``state`` under a trusted authority and keep it. Returns its
+        subject's highest epoch, which never goes down: an older state, sent
+        again, changes nothing.
+
+        Raises:
+          ValueError: the state does not verify under a trusted authority.
+        """
+        ok, passport = verify_authority_state(state, trusted_authorities=self._trusted)
+        if not ok or passport is None:
+            raise ValueError("the authority state does not verify under a trusted authority")
+        digest = authority_state_digest(state)
+        with self._lock:
+            self._states[digest] = state
+            subject = passport.subject_did
+            highest = max(self._highest.get(subject, 0), passport.authority_epoch)
+            self._highest[subject] = highest
+            return highest
+
+    def epoch(self, did: str) -> Optional[int]:
+        """The highest epoch verified for ``did``, or None when none was."""
+        with self._lock:
+            return self._highest.get(did)
+
+    def __call__(self, issuer: str, voucher: Any) -> Any:
+        """The guard's authority facts for ``issuer``: its highest epoch, the
+        state the voucher records (by ``authorityStateDigest``), and the
+        trusted authorities."""
+        from vouch.guard._freshness import AuthorityFacts
+
+        subject = voucher.get("credentialSubject") if isinstance(voucher, dict) else None
+        digest = subject.get("authorityStateDigest") if isinstance(subject, dict) else None
+        with self._lock:
+            state = self._states.get(digest) if isinstance(digest, str) else None
+            return AuthorityFacts(
+                last_seen_epoch=self._highest.get(issuer),
+                state=state,
+                trusted_authorities=self._trusted,
+            )
+
+
 __all__ = [
     "AUTHORITY_STATE_TYPE",
     "MAX_AUTHORITY_EPOCH",
@@ -814,6 +888,7 @@ __all__ = [
     "DEFAULT_COSIGN_MAX_AGE_SECONDS",
     "AuthorityStateError",
     "AuthorityStatePassport",
+    "AuthorityEpochs",
     "FreshnessRule",
     "AUTHORITY_FRESHNESS_POLICY",
     "AuthorityFreshnessVerdict",

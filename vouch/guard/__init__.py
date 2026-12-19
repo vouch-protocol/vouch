@@ -21,6 +21,7 @@ from vouch.exceptions import PolicyError, Refused
 from vouch.policy import Policy, load_policy
 
 from vouch.guard._engine import REASONS, Call, Decision, Guard
+from vouch.guard._epochs import GRANT_EPOCH_KEY
 from vouch.guard._freshness import AuthorityFacts, AuthoritySource
 from vouch.guard._resource import (
     BODY_BOUND_METHODS,
@@ -41,6 +42,7 @@ __all__ = [
     "Refused",
     "AuthorityFacts",
     "AuthoritySource",
+    "GRANT_EPOCH_KEY",
     "load_policy",
     "require",
     "require_all",

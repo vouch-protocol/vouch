@@ -1,0 +1,244 @@
+/**
+ * Grant epochs at the guard (tests/test_grant_epochs.py is the reference).
+ *
+ * A grant records the authority epoch its delegate held when it was issued
+ * (`intent.delegateeEpoch`). A guard that knows the delegate's epochs accepts
+ * a delegated call only when they are equal, and a refused call marks
+ * nothing used.
+ */
+
+import * as crypto from 'crypto';
+import { readFileSync } from 'fs';
+import { resolve } from 'path';
+
+import {
+  Agent,
+  AuthorityEpochs,
+  GRANT_EPOCH_KEY,
+  Guard,
+  MemoryReplayStore,
+  PolicyError,
+  encodeEd25519Public,
+  grantChain,
+  policyFromObject,
+  signAuthorityState,
+} from '../src';
+import { ed25519RawPublicKey } from '../src/data-integrity';
+import { DETAIL_GRANT_EPOCH } from '../src/guard/engine';
+import { grantEpochRefusal } from '../src/guard/epochs';
+
+type Obj = Record<string, unknown>;
+const TOOL = 'tool-call';
+const PAY = { action: 'pay', target: 't' };
+
+interface VectorCase {
+  name: string;
+  links: Array<{ subject: unknown; intent: unknown }>;
+  epochs: Record<string, unknown>;
+  source_fails: boolean;
+  expected?: string | null;
+  expected_code?: string;
+}
+
+const vector = JSON.parse(
+  readFileSync(resolve(__dirname, '../../../test-vectors/grant-epoch/vector.json'), 'utf8'),
+) as { cases: VectorCase[] };
+
+describe('the shared grant-epoch vector', () => {
+  test.each(vector.cases.map((c) => [c.name, c] as const))('%s', async (_name, c) => {
+    const note = await grantEpochRefusal(
+      c.links.map((link) => [link.subject, link.intent] as const),
+      (did) => {
+        if (c.source_fails) throw new Error('down');
+        return Object.prototype.hasOwnProperty.call(c.epochs, did) ? c.epochs[did] : undefined;
+      },
+    );
+    if (c.expected_code !== undefined) expect(note?.split(':')[0]).toBe(c.expected_code);
+    else expect(note ?? null).toBe(c.expected ?? null);
+  });
+});
+
+function authorityKey() {
+  const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
+  const did = `did:key:${encodeEd25519Public(ed25519RawPublicKey(publicKey)!)}`;
+  return { did, priv: privateKey };
+}
+
+async function world() {
+  const owner = await Agent.create(undefined, { persist: false });
+  const gov = await Agent.create(undefined, { persist: false });
+  const worker = await Agent.create(undefined, { persist: false });
+  const authority = authorityKey();
+  const standing = await owner.sign({
+    intent: { ...PAY, resource: TOOL, delegatee: gov.did },
+    validSeconds: 3600,
+  } as never);
+  const epochs = new AuthorityEpochs([authority.did]);
+  const iso = (d: Date) => d.toISOString().replace(/\.\d{3}Z$/, 'Z');
+  const publish = (epoch: number, subject = worker.did) =>
+    epochs.publish(
+      signAuthorityState(
+        {
+          issuerDid: authority.did,
+          credentialId: `urn:uuid:${crypto.randomUUID()}`,
+          authorityEpoch: epoch,
+          status: 'active',
+          validFrom: iso(new Date(Date.now() - 1000)),
+          validUntil: iso(new Date(Date.now() + 300_000)),
+          subjectDid: subject,
+        },
+        { privateKey: authority.priv, verificationMethod: `${authority.did}#key-1` },
+      ),
+    );
+  const task = async (epoch?: unknown) => {
+    const intent: Obj = { ...PAY, resource: TOOL, delegatee: worker.did };
+    if (epoch !== undefined) intent[GRANT_EPOCH_KEY] = epoch;
+    const grant = await gov.sign({ intent, parentCredential: standing, validSeconds: 600 } as never);
+    return grantChain(standing as never, grant as never);
+  };
+  const call = async (chain: unknown, name = 'x') =>
+    worker.sign({ intent: { ...PAY, resource: `${TOOL}/${name}` }, parentCredential: chain } as never);
+  const guard = (options: Obj = {}, tiers?: Obj) =>
+    new Guard(
+      policyFromObject(
+        {
+          version: 1,
+          target: 't',
+          trust: { roots: [owner.did] },
+          checks: { chain: 'required', revocation: false },
+          rules: [{ did: '*', allow: [{ action: 'pay', resource: `${TOOL}/**` }] }],
+          ...(tiers ? { freshness: { tiers } } : {}),
+        },
+        { env: {} },
+      ),
+      { replayStore: new MemoryReplayStore(), ...options },
+    );
+  const check = (g: Guard, credential: unknown, name = 'x') => g.check(credential, { action: 'pay', resource: `${TOOL}/${name}` });
+  return { owner, gov, worker, epochs, publish, task, call, guard, check };
+}
+
+describe('grant epochs at the guard', () => {
+  test('a guard with nothing live does not check them', async () => {
+    const w = await world();
+    const g = w.guard();
+    expect((await w.check(g, await w.call(await w.task()))).allowed).toBe(true);
+  });
+
+  test('epochs given refuses a grant that records none', async () => {
+    const w = await world();
+    w.publish(0);
+    const d = await w.check(w.guard({ epochs: w.epochs }), await w.call(await w.task()));
+    expect([d.allowed, d.reason, d.detail, d.note]).toEqual([false, 'authority not fresh', DETAIL_GRANT_EPOCH, 'grant_epoch_missing']);
+  });
+
+  test('an authority source that serves epochs turns it on with no opt-out', async () => {
+    const w = await world();
+    w.publish(0);
+    const g = w.guard({ authoritySource: w.epochs.authoritySource });
+    expect((await w.check(g, await w.call(await w.task()))).note).toBe('grant_epoch_missing');
+    expect((await w.check(g, await w.call(await w.task(0), 'y'), 'y')).allowed).toBe(true);
+  });
+
+  test('a source without epoch is used when a tier checks the epoch, and not otherwise', async () => {
+    const w = await world();
+    const source = (issuer: string) => ({ lastSeenEpoch: issuer === w.worker.did ? 2 : null });
+    const tiers = { critical: { authority: { enforceEpoch: true, requireLiveCosign: false } } };
+    const on = w.guard({ authoritySource: source }, tiers);
+    expect((await w.check(on, await w.call(await w.task(1)))).note).toBe('grant_epoch_stale:grant=1,current=2');
+    expect((await w.check(on, await w.call(await w.task(2), 'y'), 'y')).allowed).toBe(true);
+    const off = w.guard({ authoritySource: () => ({}) });
+    expect((await w.check(off, await w.call(await w.task()))).allowed).toBe(true);
+  });
+
+  test('epochs must answer epoch', async () => {
+    const w = await world();
+    expect(() => w.guard({ epochs: (() => 0) as never })).toThrow(PolicyError);
+  });
+
+  test.each([
+    [0, undefined],
+    [1, 'grant_epoch_ahead:grant=1,current=0'],
+    ['0', 'grant_epoch_malformed'],
+    [true, 'grant_epoch_malformed'],
+    [-1, 'grant_epoch_malformed'],
+    [0.5, 'grant_epoch_malformed'],
+    [null, 'grant_epoch_malformed'],
+    [2 ** 53, 'grant_epoch_malformed'],
+  ])('only the known epoch passes: %j', async (recorded, note) => {
+    const w = await world();
+    w.publish(0);
+    const d = await w.check(w.guard({ epochs: w.epochs }), await w.call(await w.task(recorded)));
+    expect(d.allowed).toBe(note === undefined);
+    expect(d.note).toBe(note);
+  });
+
+  test('a cancel ends every older grant, and an old state never reopens it', async () => {
+    const w = await world();
+    w.publish(0);
+    const g = w.guard({ epochs: w.epochs });
+    const old = [await w.task(0), await w.task(0)];
+    expect((await w.check(g, await w.call(old[0], 'a'), 'a')).allowed).toBe(true);
+    expect(w.publish(1)).toBe(1);
+    expect(w.publish(0)).toBe(1);
+    for (const [i, chain] of old.entries()) {
+      const d = await w.check(g, await w.call(chain, `b${i}`), `b${i}`);
+      expect(d.note).toBe('grant_epoch_stale:grant=0,current=1');
+    }
+    expect((await w.check(g, await w.call(await w.task(1), 'c'), 'c')).allowed).toBe(true);
+  });
+
+  test('an unknown worker, and a source that cannot answer, are refused', async () => {
+    const w = await world();
+    expect((await w.check(w.guard({ epochs: w.epochs }), await w.call(await w.task(0)))).note).toBe('authority_epoch_unknown');
+    const down = { epoch: () => { throw new TypeError('unreachable'); } };
+    expect((await w.check(w.guard({ epochs: down }), await w.call(await w.task(0)))).note).toBe('epoch_source_failed:TypeError');
+  });
+
+  test('the epoch cannot be edited after signing', async () => {
+    const w = await world();
+    w.publish(0);
+    const credential = JSON.parse(JSON.stringify(await w.call(await w.task(1)))) as Obj;
+    const chain = (credential.credentialSubject as Obj).delegationChain as Obj[];
+    (((chain[chain.length - 1].parentCredential as Obj).credentialSubject as Obj).intent as Obj)[GRANT_EPOCH_KEY] = 0;
+    const d = await w.check(w.guard({ epochs: w.epochs }), credential);
+    expect(d.allowed).toBe(false);
+    expect(d.reason).not.toBe('authority not fresh');
+  });
+
+  test('a refused ahead call uses nothing and runs once the guard catches up', async () => {
+    const w = await world();
+    w.publish(0);
+    const g = w.guard({ epochs: w.epochs });
+    const credential = await w.call(await w.task(1));
+    expect((await w.check(g, credential)).note).toBe('grant_epoch_ahead:grant=1,current=0');
+    w.publish(1);
+    expect((await w.check(g, credential)).allowed).toBe(true);
+    expect((await w.check(g, credential)).reason).toBe('credential already used');
+  });
+
+  test('the reference source refuses an untrusted state and answers the guard', async () => {
+    const w = await world();
+    expect(w.publish(2)).toBe(2);
+    expect(w.epochs.epoch(w.worker.did)).toBe(2);
+    expect(w.epochs.epoch(w.owner.did)).toBeUndefined();
+    const stranger = authorityKey();
+    expect(() =>
+      w.epochs.publish(
+        signAuthorityState(
+          {
+            issuerDid: stranger.did,
+            credentialId: `urn:uuid:${crypto.randomUUID()}`,
+            authorityEpoch: 9,
+            status: 'active',
+            validFrom: new Date(Date.now() - 1000).toISOString().replace(/\.\d{3}Z$/, 'Z'),
+            validUntil: new Date(Date.now() + 300_000).toISOString().replace(/\.\d{3}Z$/, 'Z'),
+            subjectDid: w.worker.did,
+          },
+          { privateKey: stranger.priv, verificationMethod: `${stranger.did}#key-1` },
+        ),
+      ),
+    ).toThrow();
+    expect(w.epochs.epoch(w.worker.did)).toBe(2);
+    expect(() => new AuthorityEpochs([])).toThrow();
+  });
+});

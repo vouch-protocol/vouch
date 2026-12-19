@@ -25,6 +25,9 @@
 //!   `child.limit <= parent.limit` and `child.limit * ceil(parent.window /
 //!   child.window) <= parent.limit` ([`rate_within`]).
 //! * Every number in a budget or a rate is an integer of the right range.
+//! * Under an effective `policy.maxSpend`, an action (a view whose subject
+//!   names nobody, [`is_action_view`]) states `intent.amount`, a number from
+//!   zero up to the cap. A grant states none and hands the cap on.
 //! * Times follow the one strict grammar in [`crate::time`], compared to the
 //!   nanosecond.
 //! * There is no fixed depth limit; a caller may set `maxDepth`. An encoded
@@ -658,28 +661,51 @@ pub fn non_expansion(parent: &Value, child: &Value) -> core::result::Result<(), 
         }
     }
 
-    // spend: an action's intent.amount stays within the parent's maxSpend.
+    // spend: under the parent's maxSpend, an action states its intent.amount
+    // and it stays within the cap (Specification 9.3).
     if let Some(cap) = p_pol
         .and_then(|p| p.as_object())
         .and_then(|p| p.get("maxSpend"))
     {
-        if let Some(amount) = c_intent.get("amount") {
-            // A number from zero up to the cap, compared exactly. A negative
-            // amount is never within a spend cap.
-            let (Value::Number(a), Value::Number(c)) = (amount, cap) else {
-                return Err(Dimension::Policy);
-            };
-            let zero = serde_json::Number::from(0u8);
-            let non_negative =
-                compare_numbers(a, &zero).is_some_and(|o| o != core::cmp::Ordering::Less);
-            let within = compare_numbers(a, c).is_some_and(|o| o != core::cmp::Ordering::Greater);
-            if !(non_negative && within) {
-                return Err(Dimension::Policy);
+        match c_intent.get("amount") {
+            Some(amount) => {
+                // A number from zero up to the cap, compared exactly. A
+                // negative amount is never within a spend cap.
+                let (Value::Number(a), Value::Number(c)) = (amount, cap) else {
+                    return Err(Dimension::Policy);
+                };
+                let zero = serde_json::Number::from(0u8);
+                let non_negative =
+                    compare_numbers(a, &zero).is_some_and(|o| o != core::cmp::Ordering::Less);
+                let within =
+                    compare_numbers(a, c).is_some_and(|o| o != core::cmp::Ordering::Greater);
+                if !(non_negative && within) {
+                    return Err(Dimension::Policy);
+                }
             }
+            // An action that states no amount cannot be shown to sit inside
+            // the cap. A grant states none: it hands the cap on.
+            None if is_action_view(child) => return Err(Dimension::Policy),
+            None => {}
         }
     }
 
     Ok(())
+}
+
+/// True when `view` is an action: its `subject` is present and names nobody
+/// (null, an empty string, or anything but a string), as
+/// [`crate::delegation::capability_view`] writes it for a credential whose
+/// intent names no delegatee. A grant's view names its delegatee. A view with
+/// no `subject` key at all states no role, and only its dimensions are
+/// compared.
+pub fn is_action_view(view: &Value) -> bool {
+    crate::nesting::deep_guard!(true; view); // too deep to read: an action, the stricter side
+    match view.get("subject") {
+        None => false,
+        Some(Value::String(s)) => s.is_empty(),
+        Some(_) => true,
+    }
 }
 
 /// The child's effective capability: any dimension it omits is inherited

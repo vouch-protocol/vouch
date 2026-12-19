@@ -2,7 +2,8 @@
 """
 Generate fixtures.json for the delegation chain demo.
 
-The story is the one in examples/ccg_demo/01_delegation.py. Every key is
+The story is the one in examples/ccg_demo/01_delegation.py. Under a spend cap
+every action states what it spends (``amount``), zero for a read. Every key is
 generated fresh by this script and held in memory only (never printed or
 written out). The output holds only public data: DIDs and signed credentials.
 The browser verifies all of it live with the WASM core, so nothing in the
@@ -57,8 +58,21 @@ def try_sign(signer: Signer, intent, parent) -> str:
 
 
 def hand_built(signer: Signer, intent, chain):
-    """A credential a dishonest holder signs itself, skipping the signer's checks."""
-    return signer.sign(intent=intent, delegation_chain=copy.deepcopy(chain), valid_from=NOW)
+    """A credential a dishonest holder signs itself, skipping the signer's checks
+    (the builder's chain checks too: the chain goes in after it is built)."""
+    credential = vc.build_vouch_credential(
+        issuer_did=signer.did,
+        intent=intent,
+        valid_seconds=signer.default_expiry,
+        valid_from=NOW,
+    )
+    credential["credentialSubject"]["delegationChain"] = copy.deepcopy(chain)
+    credential["proof"] = data_integrity.build_proof(
+        credential,
+        private_key=signer._raw_priv,
+        verification_method=signer.verification_method_id(),
+    )
+    return credential
 
 
 root_grant = alice.sign(
@@ -88,7 +102,7 @@ sub_grant = assistant.sign(
 # assistant's grant is bare and names Alice's grant by a digest.
 grants = grant_chain(root_grant, sub_grant)
 chain = sub_agent.sign(
-    intent={"action": "read", "target": "calendar", "resource": CALENDAR},
+    intent={"action": "read", "target": "calendar", "resource": CALENDAR, "amount": 0},
     parent_credential=grants,
     valid_from=NOW,
 )["credentialSubject"]["delegationChain"]
@@ -111,7 +125,7 @@ def add(case_id, label, holder, expected, credential, refusal=None, tamper=None)
 
 
 def sub_agent_leaf(extra):
-    intent = {"action": "read", "target": "calendar", "resource": CALENDAR}
+    intent = {"action": "read", "target": "calendar", "resource": CALENDAR, "amount": 0}
     intent.update(extra)
     return sub_agent.sign(intent=intent, parent_credential=grants, valid_from=NOW)
 
@@ -125,7 +139,7 @@ add(
 )
 add("b", "Spend $15 (cap is $20)", sub_agent, "ALLOWED", sub_agent_leaf({"amount": 15}))
 
-update = {"action": "update", "target": "calendar", "resource": CALENDAR}
+update = {"action": "update", "target": "calendar", "resource": CALENDAR, "amount": 0}
 add(
     "c",
     "Update the calendar (granted read only)",
@@ -183,7 +197,7 @@ for case_id, label, extra, act in (
         private_key=sub_agent._raw_priv,
         verification_method=sub_agent.verification_method_id(),
     )
-    g_intent = {"action": "read", "target": "calendar", "resource": CALENDAR}
+    g_intent = {"action": "read", "target": "calendar", "resource": CALENDAR, "amount": 0}
     g_intent.update(act)
     link = {
         "issuer": sub_agent.did,
@@ -231,7 +245,7 @@ forged_root["proof"] = data_integrity.build_proof(
     verification_method=root_grant["proof"]["verificationMethod"],
 )
 forged_leaf = mallory.sign(
-    intent={"action": "delete", "target": "calendar", "resource": CALENDAR},
+    intent={"action": "delete", "target": "calendar", "resource": CALENDAR, "amount": 0},
     parent_credential=forged_root,
     valid_from=NOW,
 )
@@ -267,12 +281,12 @@ other_sub = assistant.sign(
     valid_seconds=3600,
 )
 other_chain = sub_agent.sign(
-    intent={"action": "read", "target": "calendar", "resource": CALENDAR},
+    intent={"action": "read", "target": "calendar", "resource": CALENDAR, "amount": 0},
     parent_credential=grant_chain(other_root, other_sub),
     valid_from=NOW,
 )["credentialSubject"]["delegationChain"]
 moved = [chain[0], other_chain[1]]
-read = {"action": "read", "target": "calendar", "resource": CALENDAR}
+read = {"action": "read", "target": "calendar", "resource": CALENDAR, "amount": 0}
 add(
     "h",
     "A grant moved under another parent",
