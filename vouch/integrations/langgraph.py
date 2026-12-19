@@ -120,7 +120,14 @@ def sign_node(
 
             wrapper = sync_wrapper
 
-        mark_signed(wrapper, func)
+        settings = {
+            "action": node_action,
+            "signer": signer,
+            "on_signed": on_signed,
+            "default_target": lambda _: "langgraph:node",
+            "default_resource": lambda _: "langgraph:node",
+        }
+        mark_signed(wrapper, func, settings=settings)
         return wrapper
 
     if fn is not None:

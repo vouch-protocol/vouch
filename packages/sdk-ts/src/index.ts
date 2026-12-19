@@ -28,6 +28,8 @@
 // Cryptographic SDK (v1.0+)
 // ---------------------------------------------------------------------------
 
+export { checkParentGrants, knownGrantKeys } from './parent-check';
+export type { GrantCheck, GrantKey, GrantKeySet, GrantKeySource, UncheckedGrant } from './parent-check';
 export { Signer, delegationLinks, generateDidKeyIdentity, generateIdentity, sign } from './signer';
 export {
   Verifier,
@@ -173,6 +175,11 @@ export {
   CREDENTIAL_ARG,
   CREDENTIAL_META_KEY,
   SESSION_VOUCHER_META_KEY,
+  INTENT_META_KEY,
+  checkResource,
+  resourceProblem,
+  checkAmount,
+  callSpend,
   GRANT_EPOCH_KEY,
 } from './guard/index';
 export type {
@@ -185,6 +192,8 @@ export type {
   RequireOptions,
   CheckRequestOptions,
   PeerCertificateOptions,
+  Resource,
+  Amount,
   EpochSource,
 } from './guard/index';
 // A reference epoch source, kept in memory: the highest epoch per DID from published AuthorityStates.

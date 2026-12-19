@@ -127,10 +127,34 @@ def issue(request: Dict[str, Any]) -> Dict[str, Any]:
                 valid_from=timefmt.parse_protocol_time(valid_from) if valid_from else None,
                 credential_id=req.get("credentialId"),
                 credential_status=req.get("credentialStatus"),
+                **_known_keys(req),
             )
     except (ValueError, TypeError) as e:
         return {"error": str(e)}
     return {"credential": credential}
+
+
+def _known_keys(req: Dict[str, Any]) -> Dict[str, Any]:
+    """What the request has at hand to check its parent grants with, as the
+    Signer takes it."""
+    from types import SimpleNamespace
+
+    maps = {
+        name: req.get(member) or {}
+        for name, member in (
+            ("ed25519", "resolvedKeys"),
+            ("mldsa44", "mldsa44Keys"),
+            ("slhdsa128", "slhdsa128Keys"),
+        )
+    }
+    out: Dict[str, Any] = {}
+    if any(maps.values()):
+        out["key_resolver"] = lambda did: SimpleNamespace(
+            **{name: keys.get(did) for name, keys in maps.items()}
+        )
+    if req.get("documents"):
+        out["documents"] = req["documents"]
+    return out
 
 
 class Party:
@@ -143,7 +167,8 @@ class Party:
             .public_key()
             .public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
         )
-        self.did = did or "did:key:" + multikey.encode_ed25519_public(pub)
+        self.multikey = multikey.encode_ed25519_public(pub)
+        self.did = did or "did:key:" + self.multikey
         self.seed_b64 = base64.b64encode(self.seed).decode()
 
 
@@ -296,6 +321,170 @@ def build_cases():
     add("a sub-grant alone is refused as a parent", agent, parentCredential=g2)
     add("grants out of order", agent, parentCredential=[g2, g1])
 
+    # The proofs of the grants above are checked before anything is signed
+    # under them, with the keys at hand.
+    def changed(g, **intent):
+        out = copy.deepcopy(g)
+        out["credentialSubject"]["intent"].update(intent)
+        return out
+
+    def with_proof(g, proof):
+        return dict(copy.deepcopy(g), proof=copy.deepcopy(proof))
+
+    def under(name, parent, **request):
+        add(name, agent, parentCredential=parent, **request)
+
+    other_grant = grant_from(root, dict(grant_intent, action="list"), "2026-05-01T11:30:00Z", 3600)
+    junk = dict(grant["proof"], proofValue="z" + "1" * 88)
+    under("parent grant widened after signing", changed(grant, resource="https://"))
+    under("parent grant with a junk proofValue", with_proof(grant, junk))
+    under("parent grant with another grant's proof", with_proof(grant, other_grant["proof"]))
+    under(
+        "parent grant with no vouchVersion is malformed",
+        {
+            **copy.deepcopy(grant),
+            "credentialSubject": {
+                k: v for k, v in grant["credentialSubject"].items() if k != "vouchVersion"
+            },
+        },
+    )
+    under(
+        "root grant of a chain with another grant's proof",
+        [with_proof(g1, grant["proof"]), g2],
+    )
+    under("second grant of a chain with a junk proofValue", [g1, with_proof(g2, junk)])
+    tomorrow = grant_from(root, grant_intent, "2026-05-02T12:00:00Z", 3600)
+    under("a grant that starts tomorrow", tomorrow)
+
+    def pq_grant(party, intent=grant_intent):
+        r = issue(
+            {
+                "issuer": party.did,
+                "intent": intent,
+                "now": NOW,
+                "credentialId": CID + "-pq",
+                "ed25519Seed": party.seed_b64,
+                "validFrom": "2026-05-01T11:30:00Z",
+                "validSeconds": 3600,
+                "postQuantum": True,
+                "mldsa44PublicKey": base64.b64encode(ml_pub).decode(),
+                "mldsa44SecretKey": base64.b64encode(ml_sec).decode(),
+            }
+        )
+        return r["credential"]
+
+    def damaged_pq(g):
+        out = copy.deepcopy(g)
+        for p in out["proof"]:
+            if p["cryptosuite"] == "mldsa44-jcs-2024":
+                value = p["proofValue"]
+                p["proofValue"] = value[:-9] + ("A" if value[-9] != "A" else "B") + value[-8:]
+        return out
+
+    def ed25519_only(g):
+        return with_proof(g, next(p for p in g["proof"] if p["cryptosuite"] == "eddsa-jcs-2022"))
+
+    from vouch.crypto import multikey as mk
+
+    ml_key = mk.encode_mldsa44_public(ml_pub)
+    company = Party(5, did="did:web:company.example")
+
+    def document(party, *, post_quantum=False, fragment="key-1", **extra):
+        methods = (
+            [("key-1", party.multikey)] if fragment == "key-1" else [(fragment, party.multikey)]
+        )
+        if post_quantum:
+            methods.append(("key-2", ml_key))
+        return dict(
+            {
+                "@context": [
+                    "https://www.w3.org/ns/did/v1",
+                    "https://w3id.org/security/multikey/v1",
+                ],
+                "id": party.did,
+                "verificationMethod": [
+                    {
+                        "id": f"{party.did}#{name}",
+                        "type": "Multikey",
+                        "controller": party.did,
+                        "publicKeyMultibase": key,
+                    }
+                    for name, key in methods
+                ],
+                "assertionMethod": [f"{party.did}#{name}" for name, _ in methods],
+            },
+            **extra,
+        )
+
+    web_grant = grant_from(company, grant_intent, "2026-05-01T11:30:00Z", 3600)
+    web_bad = changed(web_grant, resource="https://")
+    own = {company.did: document(company)}
+    both = {company.did: document(company, post_quantum=True)}
+    under("did:web grant, its key not at hand", web_grant)
+    under("did:web grant changed, its key not at hand", web_bad)
+    under(
+        "did:web grant, its key handed over",
+        web_grant,
+        resolvedKeys={company.did: company.multikey},
+    )
+    under(
+        "did:web grant changed, its key handed over",
+        web_bad,
+        resolvedKeys={company.did: company.multikey},
+    )
+    under(
+        "did:web grant, another key handed over",
+        web_grant,
+        resolvedKeys={company.did: root.multikey},
+    )
+    under(
+        "did:web grant, an unusable key handed over",
+        web_grant,
+        resolvedKeys={company.did: "not a key"},
+    )
+    under("did:web grant, its document handed over", web_grant, documents=own)
+    under("did:web grant changed, its document handed over", web_bad, documents=own)
+    under(
+        "did:web grant, a document that does not list the proof's key",
+        web_grant,
+        documents={company.did: document(company, fragment="key-9")},
+    )
+    under(
+        "did:web grant, a document of another DID",
+        web_grant,
+        documents={company.did: document(company, id="did:web:other.example")},
+    )
+    under("did:web grant with one proof, a document that lists two keys", web_grant, documents=both)
+    web_pq = pq_grant(company)
+    under("did:web grant with both proofs, a document that lists two keys", web_pq, documents=both)
+    under("did:web grant, its ML-DSA-44 proof damaged", damaged_pq(web_pq), documents=both)
+    under("did:web grant with both proofs, a document that lists one key", web_pq, documents=own)
+    under("did:web grant with both proofs, no key at hand", web_pq)
+    key_pq = pq_grant(root)
+    pinned = {"mldsa44Keys": {root.did: ml_key}}
+    under("did:key grant with both proofs, no ML-DSA-44 key at hand", key_pq)
+    under("did:key grant with both proofs, its ML-DSA-44 key handed over", key_pq, **pinned)
+    under("did:key grant, its ML-DSA-44 proof damaged, no key at hand", damaged_pq(key_pq))
+    under(
+        "did:key grant, its ML-DSA-44 proof damaged, its key handed over",
+        damaged_pq(key_pq),
+        **pinned,
+    )
+    under(
+        "did:key grant, its ML-DSA-44 proof removed, its key handed over",
+        ed25519_only(key_pq),
+        **pinned,
+    )
+    under(
+        "did:key grant, its Ed25519 proof damaged, no ML-DSA-44 key at hand",
+        changed(key_pq, action="list"),
+    )
+    under(
+        "did:key grant, another key handed over for it",
+        grant,
+        resolvedKeys={root.did: mid.multikey},
+    )
+
     pq = {
         "postQuantum": True,
         "mldsa44PublicKey": base64.b64encode(ml_pub).decode(),
@@ -309,6 +498,37 @@ def build_cases():
     return cases
 
 
+#: The members of a request that the parent check reads.
+CHECK_MEMBERS = (
+    "parentCredential",
+    "now",
+    "documents",
+    "resolvedKeys",
+    "mldsa44Keys",
+    "slhdsa128Keys",
+)
+
+
+def parent_checks(cases: list) -> list:
+    """For every case that signs under a parent: what checking that parent by
+    itself answers (``vouch.delegation.grants.check_parent_grants``)."""
+    from vouch._corecall import call
+
+    checks = []
+    for case in cases:
+        request = {m: case["request"][m] for m in CHECK_MEMBERS if m in case["request"]}
+        if not isinstance(request.get("parentCredential"), (dict, list)):
+            continue
+        checks.append(
+            {
+                "name": case["name"],
+                "request": request,
+                "expect": call("check_parent_grants", request),
+            }
+        )
+    return checks
+
+
 def main() -> None:
     cases = build_cases()
     names = [c["name"] for c in cases]
@@ -320,10 +540,12 @@ def main() -> None:
             "vouch.signer.Signer signs (sign, or sign_hybrid for postQuantum) with its clock "
             "fixed at now, or the refusal it raises. One eddsa-jcs-2022 proof is compared byte "
             "for byte; for a post-quantum proof set, the ML-DSA-44 proofValue is randomized, so "
-            "it is verified instead of compared."
+            "it is verified instead of compared. parentChecks holds, for every request with a "
+            "parent, what checking the signatures of that parent by itself answers."
         ),
         "version": "1.0",
         "cases": cases,
+        "parentChecks": parent_checks(cases),
     }
     OUT.write_text(json.dumps(vector, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"wrote {len(cases)} cases to {OUT}")

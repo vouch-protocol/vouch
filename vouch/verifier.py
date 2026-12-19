@@ -47,7 +47,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from jwcrypto import jwk
 
-from vouch import _corecall
+from vouch import _corecall, _forksafe
 from vouch.crypto import data_integrity, data_integrity_hybrid, multikey
 from vouch.did import web as did_web, webvh as did_webvh
 from vouch import timefmt
@@ -105,6 +105,12 @@ _ROOT_PLACEHOLDER = "<root DID>"
 _SHOWABLE_DID = re.compile(r"did:[a-z0-9]+:[A-Za-z0-9._:%-]{1,200}")
 
 
+def showable_did(did: Any) -> bool:
+    """True for a DID made of plain characters and not too long, which is safe
+    to print and to put in a command someone may paste into a shell."""
+    return isinstance(did, str) and _SHOWABLE_DID.fullmatch(did) is not None
+
+
 def untrusted_root_reason(root: Optional[str], *, roots_given: bool) -> str:
     """The refusal for a delegation chain whose starting point is not trusted.
 
@@ -117,8 +123,8 @@ def untrusted_root_reason(root: Optional[str], *, roots_given: bool) -> str:
       roots_given: True when trusted roots were known but did not name it.
     """
     template = REASON_START_NOT_LISTED if roots_given else REASON_UNTRUSTED_START
-    if isinstance(root, str) and _SHOWABLE_DID.fullmatch(root):
-        return template.replace(_ROOT_PLACEHOLDER, root)
+    if showable_did(root):
+        return template.replace(_ROOT_PLACEHOLDER, str(root))
     return template
 
 
@@ -181,6 +187,7 @@ class VerifyOutcome(tuple):
     reason: Optional[str]
     issuer_key: Optional[Ed25519PublicKey]
     limit: Optional[str]
+    cause: Optional[str]
 
     def __new__(
         cls,
@@ -189,11 +196,13 @@ class VerifyOutcome(tuple):
         reason: Optional[str] = None,
         issuer_key: Optional[Ed25519PublicKey] = None,
         limit: Optional[str] = None,
+        cause: Optional[str] = None,
     ) -> "VerifyOutcome":
         outcome = tuple.__new__(cls, (bool(valid), passport))
         outcome.reason = reason
         outcome.issuer_key = issuer_key
         outcome.limit = limit
+        outcome.cause = cause
         return outcome
 
     @property
@@ -207,17 +216,23 @@ class VerifyOutcome(tuple):
         return self[1]
 
 
-def _refuse(reason: str, limit: Optional[str] = None) -> VerifyOutcome:
+def _refuse(reason: str, limit: Optional[str] = None, cause: Optional[str] = None) -> VerifyOutcome:
     """A refusal; ``limit`` names the verifier budget limit reached (for
-    ``verifier_budget_exceeded``)."""
-    logger.debug("Credential refused: %s", reason)
-    return VerifyOutcome(False, None, reason, limit=limit)
+    ``verifier_budget_exceeded``), ``cause`` which proof a grant or a status
+    list was refused over."""
+    logger.debug("Credential refused: %s%s", reason, f" ({cause})" if cause else "")
+    return VerifyOutcome(False, None, reason, limit=limit, cause=cause)
 
 
 def _refusal_of(answer: Dict[str, Any], reason: str) -> VerifyOutcome:
-    """The refusal a core answer gives, with the budget limit it names."""
-    limit = answer.get("limit")
-    return _refuse(reason, limit if isinstance(limit, str) else None)
+    """The refusal a core answer gives, with the budget limit and the cause it
+    names."""
+    limit, cause = answer.get("limit"), answer.get("cause")
+    return _refuse(
+        reason,
+        limit if isinstance(limit, str) else None,
+        cause if isinstance(cause, str) else None,
+    )
 
 
 @dataclass
@@ -954,6 +969,14 @@ REASON_REPLAYED = "this credential was already used"
 
 _process_store_lock = threading.Lock()
 _process_store: Optional[Any] = None
+
+
+@_forksafe.on_fork
+def _after_fork() -> None:
+    global _process_store_lock, _async_pool_lock, _async_pool
+    _process_store_lock = threading.Lock()
+    _async_pool_lock = threading.Lock()
+    _async_pool = None  # its threads are the parent's
 
 
 def default_replay_store() -> Any:

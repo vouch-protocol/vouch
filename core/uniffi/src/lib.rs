@@ -2535,6 +2535,12 @@ pub fn issue_credential(request_json: String) -> Result<String, CoreError> {
     Ok(vouch_core::issuance::issue_json_text(request_json)?.to_string())
 }
 
+/// Check the proofs of a parent grant or grant chain with the keys at hand
+/// (see `vouch_check_parent_grants`).
+pub fn check_parent_grants(request_json: String) -> Result<String, CoreError> {
+    Ok(vouch_core::issuance::check_parent_grants_json(&parse(&request_json)?)?.to_string())
+}
+
 /// AuthorityState rules, {"fn": "build" | "verify" | "readEpoch" |
 /// "readStatus" | "freshnessRule", ...}.
 pub fn authority_state_rules(request_json: String) -> Result<String, CoreError> {

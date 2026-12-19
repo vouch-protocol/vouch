@@ -79,7 +79,9 @@ describe('building a guard', () => {
     expect(REASONS).toContain('credential does not match request');
     expect(REASONS).toContain('no live session');
     expect(REASONS).toContain('intent not fresh');
-    expect(REASONS.length).toBe(23);
+    expect(REASONS).toContain('credential not readable');
+    expect(REASONS).toContain('request body too large');
+    expect(REASONS.length).toBe(25);
   });
 });
 
@@ -124,15 +126,48 @@ describe('the decision', () => {
     expect(t.detail).toBe("intent.target is 'mail', this server is 'files'");
   });
 
+  test('a policy with no target says so, when it wraps a handler and when it is asked', async () => {
+    const agent = await Agent.create(undefined, { persist: false });
+    const policy = policyFromObject(
+      { version: 1, trust: { issuers: [agent.did] }, checks: { revocation: false }, rules: ALL },
+      { env: {} },
+    );
+    const g = new Guard(policy, { replayStore: new MemoryReplayStore() });
+    expect(() => requireGuard(g, async () => 'ran')).toThrow('the policy does not say what callers sign for');
+    const d = await g.check(await agent.sign(intent()), { action: 'read', resource: 'reports/q3' });
+    expect([d.allowed, d.detail]).toEqual([false, 'the policy has no target, the name callers sign for']);
+  });
+
   test('unreadable credentials get fixed details', async () => {
     const g = guard({ allowAnyIssuer: true });
     const call = { action: 'read', resource: 'reports/q3' };
-    expect((await g.check(undefined, call)).reason).toBe('no credential');
-    expect((await g.check('not json', call)).detail).toBe('not valid JSON');
-    expect((await g.check('[1]', call)).detail).toBe('credential must be a JSON object');
-    expect((await g.check('['.repeat(200) + ']'.repeat(200), call)).detail).toBe('nested too deeply');
+    for (const none of [undefined, null, '']) {
+      const d = await g.check(none, call);
+      expect([d.reason, d.detail]).toEqual(['no credential', undefined]);
+    }
+    for (const [sent, detail] of [
+      ['not json', 'not valid JSON'],
+      ['[1]', 'credential must be a JSON object'],
+      [[], 'credential must be a JSON object'],
+      [0, 'credential must be a JSON object'],
+      ['['.repeat(200) + ']'.repeat(200), 'nested too deeply'],
+      ['x'.repeat(300_000), 'credential too large'],
+      // The same limits and the same words in Python, TypeScript and Go.
+      ['{"a":'.repeat(65) + '1' + '}'.repeat(65), 'nested too deeply'],
+      ['{"issuer": NaN}', 'not valid JSON'],
+      ['{"a": 1e400}', 'not valid JSON'],
+      [`{"a": 1${'0'.repeat(400)}}`, 'not valid JSON'],
+      [`{"a": 1${'0'.repeat(5000)}}`, 'not valid JSON'],
+      [{ a: Infinity }, 'credential must be a JSON object'],
+      [{ a: 1n }, 'credential must be a JSON object'],
+      [{ padding: 'x'.repeat(300_000) }, 'credential too large'],
+    ]) {
+      const d = await g.check(sent, call);
+      expect([d.reason, d.detail]).toEqual(['credential not readable', detail]);
+    }
     expect((await g.check({}, call)).detail).toBe('no issuer');
-    expect((await g.check('x'.repeat(300_000), call)).detail).toBe('credential too large');
+    expect((await g.check('{"issuer": ["did:key:z6Mk"]}', call)).detail).toBe('no issuer');
+    expect((await g.check('{"a":'.repeat(64) + '1' + '}'.repeat(64), call)).detail).toBe('no issuer');
   });
 
   test('a forged signature from a trusted issuer does not verify', async () => {
@@ -309,6 +344,45 @@ describe('web-standard Request', () => {
     expect(statusFor(changed)).toBe(403);
     const none = await checkRequest(g, new Request('https://api.example/charge', { method: 'POST', body }), { action: 'charge' });
     expect(statusFor(none)).toBe(401);
+    const url = 'https://api.example/charge';
+    const small = guard({ issuers: [agent.did] }, { credential: { maxBytes: 2048 } });
+    const longHeader = await checkRequest(small, new Request(url, { method: 'POST', body, headers: { 'Vouch-Credential': 'a'.repeat(5000) } }), {
+      action: 'charge',
+    });
+    expect([statusFor(longHeader), longHeader.reason, longHeader.detail]).toEqual([413, 'credential not readable', 'credential too large']);
+    const longBody = await checkRequest(small, new Request(url, { method: 'POST', body: 'a'.repeat(5000) }), { action: 'charge' });
+    expect([statusFor(longBody), longBody.reason, longBody.detail]).toEqual([413, 'request body too large', undefined]);
+    // A body that never ends is read up to the limit and no further.
+    let given = 0;
+    const endless = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        given += 1;
+        controller.enqueue(new Uint8Array(1024));
+      },
+    });
+    const streamed = new Request(url, { method: 'POST', body: endless, duplex: 'half' } as RequestInit);
+    expect((await checkRequest(small, streamed, { action: 'charge' })).reason).toBe('request body too large');
+    expect(given).toBeLessThan(10);
+    const damaged = await checkRequest(g, new Request(url, { method: 'POST', body, headers: { 'Vouch-Credential': '{nope' } }), { action: 'charge' });
+    expect([statusFor(damaged), damaged.reason, damaged.detail]).toEqual([401, 'credential not readable', 'not valid JSON']);
+  });
+
+  test("a resource template is filled from the route's parameters", async () => {
+    const agent = await Agent.create(undefined, { persist: false });
+    const g = guard({ issuers: [agent.did] });
+    const get = async (signedFor: string, options: Partial<Parameters<typeof checkRequest>[2]>) => {
+      const credential = JSON.stringify(await agent.sign(intent('read', signedFor)));
+      const request = new Request('https://api.example/reports/q3', { headers: { 'Vouch-Credential': credential } });
+      return (await checkRequest(g, request, { action: 'read', ...options })).allowed;
+    };
+    const resource = 'reports/{name}';
+    expect(await get('reports/q3', { resource, params: { name: 'q3' } })).toBe(true);
+    expect(await get('reports/q3', { resource, params: { name: 'q4' } })).toBe(false);
+    expect(await get('reports//etc/passwd', { resource, params: { name: '/etc/passwd' } })).toBe(false);
+    expect(await get('reports', { resource: 'reports' })).toBe(true);
+    await expect(get('reports/q3', { resource })).rejects.toThrow('params: c.req.param() in Hono');
+    await expect(get('reports/q3', { resource, params: { nam: 'q3' } })).rejects.toThrow('names {name}');
+    await expect(get('reports/q3', { resource: 'reports/{name', params: {} })).rejects.toThrow('resource template');
   });
 });
 

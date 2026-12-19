@@ -580,7 +580,7 @@ func TestStartupWithoutAPolicyFileExitsNonZero(t *testing.T) {
 	}
 	line := strings.TrimSpace(out[strings.LastIndex(strings.TrimSpace(out), "\n")+1:])
 	if !strings.HasPrefix(line, "vouch-sidecar: no policy file") || !strings.Contains(line, "VOUCH_POLICY") ||
-		!strings.Contains(line, "`vouch policy init`") {
+		!strings.Contains(line, "vouch policy init") {
 		t.Fatalf("the refusal should be one line naming VOUCH_POLICY and vouch policy init: %q", out)
 	}
 }

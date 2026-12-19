@@ -351,6 +351,7 @@ call."*
 | Server exits and lists problems in the policy, or says no policy was found | Missing or broken `vouch-policy.json` | That is the design: it refuses to start unprotected. `vouch policy check` lists the problems |
 | `files` server not visible in Claude | `PYTHONPATH` missing | Set it to the repo root in the config |
 | `no credential` on every call | The client is not sending the credential | Send it in the request's `_meta` under `com.vouch-protocol/credential` (`vouch.guard.CREDENTIAL_META_KEY`), or pass the optional `credential` argument |
+| `credential not readable` | A credential was sent, and it was damaged on the way | The log's detail says how, for example `not valid JSON`. Send the signed object as it is, or its exact JSON text |
 | `credential already used` | Each credential works once | Sign a new credential for every call |
 
 ## What each scene proves

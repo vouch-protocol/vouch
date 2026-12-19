@@ -4,7 +4,9 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { Guard, requireGuard } from '../index';
 
 import {
   PolicyError,
@@ -107,7 +109,9 @@ describe('the search order', () => {
   it('refuses a missing VOUCH_POLICY file instead of falling through', () => {
     process.chdir(dir);
     write('vouch-policy.json', JSON.stringify(base()));
-    expect(() => loadPolicy(undefined, { env: { VOUCH_POLICY: path.join(dir, 'typo.json') } })).toThrow(/cannot read the policy file \(ENOENT\)/);
+    expect(() => loadPolicy(undefined, { env: { VOUCH_POLICY: path.join(dir, 'typo.json') } })).toThrow(
+      /typo\.json: there is no such file\. To make it: pip install vouch-protocol, then vouch policy init '?[^ ]*typo\.json'? --root yourcompany\.com/,
+    );
   });
 
   it('names every place when there is no policy, and only the CLI reads $VOUCH_DIR', () => {
@@ -119,6 +123,38 @@ describe('the search order', () => {
     expect(() => loadPolicy(undefined, { env: { VOUCH_DIR: home } })).toThrow(/no policy file/);
     expect(loadPolicy(undefined, { env: { VOUCH_DIR: home }, cli: true }).target).toBe('personal');
     expect(cliPolicyPath({ VOUCH_DIR: home })).toBe(path.join(home, 'policy.json'));
+  });
+
+  it('says which line of the file is not JSON or YAML', () => {
+    const at = (name: string, text: string) => {
+      try {
+        loadPolicy(write(name, text), { env: {} });
+      } catch (error) {
+        return /not valid (\w+ \(near line \d+\))$/.exec((error as Error).message)?.[1];
+      }
+      return 'loaded';
+    };
+    expect(at('a.json', '{\n  "version": 1,\n  "target" "a"\n}')).toBe('JSON (near line 3)');
+    expect(at('b.json', '{\n  "version": 1\n')).toBe('JSON (near line 3)');
+    expect(at('c.yaml', 'version: 1\ntarget: [a\nrules: }\n')).toMatch(/^YAML \(near line [23]\)$/);
+  });
+
+  it('a Guard finds the policy file by itself', () => {
+    process.chdir(dir);
+    vi.stubEnv('VOUCH_POLICY', '');
+    expect(() => new Guard()).toThrow(/no policy file.*pip install vouch-protocol, then vouch policy init --root/);
+    write('vouch-policy.json', JSON.stringify(base()));
+    expect(new Guard().policy.target).toBe('t');
+    expect(new Guard(path.join(dir, 'vouch-policy.json')).policy.target).toBe('t');
+    expect(new Guard(base()).policy.target).toBe('t');
+    for (const wrong of [null, 5, true]) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      expect(() => new Guard(wrong as any)).toThrow(PolicyError);
+    }
+    const rules = [{ did: '*', allow: [{ action: '*', target: '*', resource: '**' }] }];
+    const noTarget = new Guard({ version: 1, trust: { roots: ['did:web:a.example'] }, rules });
+    expect(() => requireGuard(noTarget, () => 1)).toThrow(/\(the name of your service\) to it$/);
+    vi.unstubAllEnvs();
   });
 
   it('resolves a Policy, a path or a document', () => {
@@ -137,7 +173,10 @@ describe('reading the file', () => {
 
   it.skipIf(process.platform === 'win32')('refuses a file other users can change', () => {
     const file = write('p.json', JSON.stringify(base()), 0o666);
-    expect(() => loadPolicy(file, { env: {} })).toThrow(/can be changed by other users/);
+    expect(() => loadPolicy(file, { env: {} })).toThrow(`can be changed by other users (to fix it, run: chmod go-w ${file})`);
+    const odd = write("my server's policy.json", JSON.stringify(base()));
+    fs.chmodSync(odd, 0o606);
+    expect(() => loadPolicy(odd, { env: {} })).toThrow(`chmod go-w '${odd.replace("'", `'"'"'`)}'`);
   });
 
   it('refuses a directory', () => {
@@ -192,7 +231,7 @@ describe('the document', () => {
       lines = (error as Error).message.split('\n');
     }
     expect(lines).toContain('vouch-policy.json: /version: unsupported version 2; this loader reads version 1');
-    expect(lines).toContain('vouch-policy.json: : unknown key "resourse"');
+    expect(lines).toContain('vouch-policy.json: unknown key "resourse"');
     expect(lines).toContain('vouch-policy.json: /trust/issuers/0: is not a DID');
     expect(lines).toContain('vouch-policy.json: /rules/0/did: must be a DID or "*"');
     expect(lines).toContain('vouch-policy.json: /rules/0/allow/0: unknown key "resourse"');
@@ -271,7 +310,15 @@ describe('component checks', () => {
       /the signer has no rules for its own DID did:web:s.example/,
     );
     checkSigner(policyFromObject({ version: 1, signing: { allowAnyAction: true } }, { env: {} }), 'did:web:s.example');
-    checkSigner(policyFromObject(base(), { env: {} }), 'did:web:anyone.example');
+  });
+
+  it('does not count a "*" rule for a signer that "trust" does not accept as a caller', () => {
+    const policy = policyFromObject(base(), { env: {} });
+    expect(() => checkSigner(policy, 'did:web:anyone.example')).toThrow(
+      /the signer has no rules for its own DID did:web:anyone\.example \(a "\*" rule is for the callers in "trust".*"did": "did:web:anyone\.example"/,
+    );
+    const trusted = base({ trust: { issuers: ['did:web:anyone.example'] } });
+    checkSigner(policyFromObject(trusted, { env: {} }), 'did:web:anyone.example');
   });
 });
 

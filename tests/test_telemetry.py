@@ -150,7 +150,7 @@ def test_guard_detail_is_traced_when_fixed(spans):
     g = guard({"issuers": [did]})
     assert not g.check("{not json", Call("read_events", "calendar/work")).allowed
     (span,) = named(spans, "vouch.guard")
-    assert span.attributes["vouch.refusal.reason"] == "no credential"
+    assert span.attributes["vouch.refusal.reason"] == "credential not readable"
     assert span.attributes["vouch.refusal.detail"] == "not valid JSON"
 
 

@@ -31,6 +31,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Optional, Union
 
+from vouch import _forksafe
+
 logger = logging.getLogger(__name__)
 
 
@@ -218,6 +220,10 @@ class MemoryNonceTracker(NonceTrackerInterface):
         self._lock = threading.Lock()
         self._last_cleanup = time.time()
         self._stats = {"tracked": 0, "replays_blocked": 0, "evicted": 0, "refused_full": 0}
+        _forksafe.track(self)
+
+    def _after_fork(self) -> None:
+        self._lock = threading.Lock()
 
     def check_and_mark_sync(
         self, key: str, expires_at: Union[int, float], now: Optional[float] = None

@@ -116,7 +116,7 @@ const agent = await Agent.create();
 const tools = signAiSdkTools({ getWeather }, { signer: agent, target: 'weather-api' });
 ```
 
-A call that cannot be signed answers the model with the reason, or throws with `onRefused: 'throw'`. Under a grant that caps spend, `amount` names what each call spends. The tool gets its credential as `vouchCredential` in its call options.
+A call that cannot be signed answers the model with the reason, or throws with `onRefused: 'throw'`. `company.delegate({ ..., maxSpend: 100 })` caps what one call may spend, and `amount` then names what each call spends. The tool gets its credential as `vouchCredential` in its call options.
 
 ## Signing Mastra tools
 
@@ -187,9 +187,9 @@ const policy = policyFromObject({
   trust: { issuers: ['did:key:z6Mk...'] },
   rules: [{ did: 'did:key:z6Mk...', allow: [{ action: 'writeFile', resource: '**' }] }],
 });
-// or: loadPolicy() reads ./vouch-policy.json, or the file VOUCH_POLICY names (Node only)
 
 const guard = new Guard(policy);
+// or: new Guard() reads ./vouch-policy.json, or the file VOUCH_POLICY names (Node only)
 
 const writeFile = requireGuard(
   guard,
@@ -199,9 +199,11 @@ const writeFile = requireGuard(
 await writeFile({ path: '/x', credential: signed });   // a refusal throws Refused
 ```
 
+Add `resource: 'reports/{path}'` to those options to say what a call acts on, filled in from its arguments. A grant for `reports` then covers the handler, and a rule can match `reports/**`. The signature covers only what the template names, so name every argument that matters. Without it, a credential is for exactly one set of arguments.
+
 The credential comes in the handler's `credential` argument (removed before the handler runs). Each credential must name exactly this call, come from a trusted issuer and live no longer than `credential.maxLifetime` (1 hour by default), and it is accepted once. A refusal throws `Refused`, and its `decision.reason` is one of the fixed reasons.
 
-For HTTP, `checkRequest(guard, request, { action })` takes a web-standard `Request`, reads the `Vouch-Credential` header, binds POST, PUT and PATCH bodies (and a DELETE body) by default, with a resource of `METHOD url#sha256:<hex>` (`bindBody: false` gives `METHOD url`), and `refusalResponse(decision, action)` gives the matching 401, 403, 413 or 503. `requireAll(guard, handlers)` guards a list with one replay store. For MCP servers use `@vouch-protocol-official/mcp-guard` (`guardServer`, `McpServer`). A guard throws when it is built with a policy that cannot protect anything, and the policy file's sections are described in the main README.
+For HTTP, `checkRequest(guard, request, { action })` takes a web-standard `Request`, reads the `Vouch-Credential` header, binds POST, PUT and PATCH bodies (and a DELETE body) by default, with a resource of `METHOD url#sha256:<hex>` (`bindBody: false` gives `METHOD url`). With `resource: 'reports/{name}'` and `params` (the route's path parameters: `c.req.param()` in Hono, `req.params` in Express) a grant for `reports` covers the route. `amount: 'total'` holds a spending cap in the caller's grant to what the request spends. It reads `total` from `params`, else from the JSON body (from the query, for a GET). If the handler of a POST reads it from the query, write `amount: 'query:total'`. `refusalResponse(decision, action)` gives the matching 401, 403, 413 or 503. `requireAll(guard, handlers)` guards a list with one replay store. For MCP servers use `@vouch-protocol-official/mcp-guard` (`guardServer`, `McpServer`). A guard throws when it is built with a policy that cannot protect anything, and the policy file's sections are described in the main README.
 
 ### The SPIFFE bridge
 
@@ -304,7 +306,7 @@ docker run ghcr.io/vouch-protocol/sidecar:latest        # the container image
 cd go-sidecar && bash build-native.sh && go build ./cmd/vouch-sidecar   # from source: Rust, Go and a C compiler
 ```
 
-The sidecar will not start without a policy file (`--policy`, or `VOUCH_POLICY`, or `./vouch-policy.json`; `vouch policy init` writes one). The policy's `rules` say what the sidecar may sign for its own DID, its `signing` section sets the validity window (5 minutes by default; a longer limit, up to 12 hours, is set with `maxValidity`), the post-quantum proof and consent, and its `network` section sets the browser origins and host names it answers. Which key it signs with:
+The sidecar will not start without a policy file (`--policy`, or `VOUCH_POLICY`, or `./vouch-policy.json`; `vouch policy init --signer --action ACTION` writes one). The policy's `rules` say what the sidecar may sign for its own DID (a `"*"` rule is for the callers `trust` accepts, and counts for the sidecar when it is one of them or signs under a grant that starts at a root), its `signing` section sets the validity window (5 minutes by default; a longer limit, up to 12 hours, is set with `maxValidity`), the post-quantum proof and consent, and its `network` section sets the browser origins and host names it answers. Which key it signs with:
 
 - By default, the identity `vouch init` saved in `~/.vouch/keys`: the only one there, or the one you name with `--did` (or `VOUCH_DID`).
 - `--key` (or `VOUCH_KEY`) names a Multikey key file, `keyring:<did>`, `kms:aws:<key>`, `kms:gcp:<key version>`, the key itself, or `ephemeral`. A key file from an earlier release is converted once with `vouch keys convert`.

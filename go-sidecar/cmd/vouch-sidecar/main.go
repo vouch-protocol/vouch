@@ -29,7 +29,8 @@
 //	vouch-sidecar --key keyring:did:key:z6Mk...
 //
 // The policy file is required: --policy, else VOUCH_POLICY, else
-// ./vouch-policy.json (`vouch policy init` writes one). Its rules say what
+// ./vouch-policy.json (`vouch policy init --signer --action ACTION` writes
+// one). Its rules say what
 // this sidecar signs; it refuses to start without rules for its own DID,
 // unless signing.allowAnyAction is set. Its signing section sets the validity
 // window (defaultValidity, maxValidity), the post-quantum proof set (hybrid)
@@ -110,7 +111,7 @@ func main() {
 	sensitive := flag.Bool("s", false, "Sensitive mode. Not available in this release: the sidecar does not start with it")
 	flag.BoolVar(sensitive, "sensitive", false, "Sensitive mode. Not available in this release: the sidecar does not start with it")
 	policyPath := flag.String("policy", "", "The policy `file` (or VOUCH_POLICY, else ./vouch-policy.json; "+
-		"'vouch policy init' writes one). Required. Its rules say what this sidecar signs; its signing section sets "+
+		"'vouch policy init --signer --action ACTION' writes one). Required. Its rules say what this sidecar signs; its signing section sets "+
 		"the validity window, the post-quantum proof and consent; its network section the browser origins and host names")
 	flag.Parse()
 

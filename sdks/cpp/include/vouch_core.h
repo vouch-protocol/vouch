@@ -121,8 +121,10 @@ char *vouch_verify_with_keys(const char *credential_json,
  * "revoked": [revoked device DIDs and credential ids], "requireAction",
  * "requireTarget", "requireResource": exact leaf intent fields,
  * "checkStatus": true (default), "statusLists": {statusListCredential URL:
- * the list fetched from it}}; an option that is present must be well formed.
- * Returns JSON {"ok", "reason", "leaf", "rootDid"}. Before any credential is
+ * the list fetched from it}, "maxDepth": the most grants above the leaf};
+ * an option that is present must be well formed. Returns JSON {"ok",
+ * "reason", "leaf", "rootDid"}, plus "limit" ("size" or "depth") when the
+ * reason is verifier_budget_exceeded. Before any credential is
  * verified, a text that is not a JSON object is refused ("credential {i} is
  * not a JSON object"), then the binding rule runs (see
  * vouch_presented_chain_problem). The core keeps no replay state: mark the
@@ -2066,10 +2068,19 @@ char *vouch_lineage_rules(const char *request_json, char **err_out);
 
 /**
  * The delegation links for signing an intent under a parent grant or grant
- * chain: {"parentCredential", "intent", "signerDid"} to the links. NULL
- * (with *err_out set) with the reference's refusal.
+ * chain: {"parentCredential", "intent", "signerDid", "now", and the keys at
+ * hand as for vouch_check_parent_grants} to the links. NULL (with *err_out
+ * set) with the reference's refusal.
  */
 char *vouch_delegation_links(const char *request_json, char **err_out);
+
+/**
+ * Check the proofs of a parent grant or grant chain with the keys at hand,
+ * as signing under it does: {"parentCredential", "now", "documents"?,
+ * "resolvedKeys"?, "mldsa44Keys"?, "slhdsa128Keys"?} to {"refusal",
+ * "unchecked": [{"did", "what", "grantDigest"}]}. Nothing is fetched.
+ */
+char *vouch_check_parent_grants(const char *request_json, char **err_out);
 
 /**
  * The grant chain rules (see vouch_core::grant_chain::rules_json):

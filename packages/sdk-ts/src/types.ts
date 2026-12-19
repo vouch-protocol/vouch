@@ -3,6 +3,7 @@
  */
 
 import type { VouchCredential, Intent, DelegationLink } from './vc';
+import type { GrantKeySource } from './parent-check';
 import type { DidLogFetcher, VersionRecord } from './did-webvh';
 
 export type { VouchCredential, Intent, DelegationLink };
@@ -93,6 +94,11 @@ export interface CredentialVerificationResult {
   issuerKey?: string;
   /** The verifier budget limit reached ("size" or "depth"), when `error` is `verifier_budget_exceeded`. */
   limit?: string;
+  /**
+   * For a log: which proof a grant or a status list was refused over, "a proof whose key is
+   * not known" or "a post-quantum proof is missing". `error` is the same with and without it.
+   */
+  cause?: string;
 }
 
 /**
@@ -168,6 +174,8 @@ export interface SignOptions {
   target?: string;
   /** Intent resource (alternative to intent.resource). */
   resource?: string;
+  /** What the action spends (alternative to intent.amount), for a grant that caps spending. 0 when it spends nothing. */
+  amount?: number;
   /** Override the default validity window in seconds. */
   validSeconds?: number;
   /** Optional self-reported reputation score in [0, 100]. */
@@ -187,6 +195,15 @@ export interface SignOptions {
    * §9.4).
    */
   parentCredential?: VouchCredential | VouchCredential[];
+  /**
+   * Answers a grant issuer's DID with its key, to check the parent grants'
+   * signatures with (a did:key needs none). A grant that does not verify is
+   * refused. One whose key is not at hand is signed under, with one warning:
+   * signing fetches nothing.
+   */
+  keyResolver?: GrantKeySource['keyResolver'];
+  /** DID documents of grant issuers, by DID, for the same check. */
+  documents?: GrantKeySource['documents'];
   /** Pre-built delegation chain to attach (advanced). */
   delegationChain?: DelegationLink[];
   /**

@@ -231,6 +231,12 @@ func defaultKeystoreDir() string {
 	return filepath.Join(home, ".vouch", "keys")
 }
 
+// isFolder says whether path is a folder, or a link to one.
+func isFolder(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
+}
+
 // identityFromKeystore loads the identity for did, or the only identity in the
 // keystore when did is empty. A locked identity is opened with passphrase, or
 // with what ask returns when passphrase is empty.
@@ -241,8 +247,9 @@ func identityFromKeystore(dir, did, passphrase string, ask func(string) (string,
 	// As in the reference: something in the keystore's place that is not a
 	// folder (a file, a link that leads nowhere or loops) is said so. A
 	// folder that is not there yet holds no identity.
-	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
-		if _, err := os.Lstat(dir); err == nil {
+	if !isFolder(dir) {
+		// Looked at once more: another process may have made it since.
+		if _, err := os.Lstat(dir); err == nil && !isFolder(dir) {
 			return identity{}, fmt.Errorf(
 				"cannot use the keystore %s: it is not a folder, or it is a link that loops or leads nowhere", dir,
 			)

@@ -368,7 +368,7 @@ def test_the_memory_stores_work_across_event_loops_and_threads():
 
     remote = _in_a_thread(HTTPRevocationStore)
 
-    async def none(domain):
+    def none(domain):
         return []
 
     remote._fetch_revocations = none

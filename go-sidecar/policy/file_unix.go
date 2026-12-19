@@ -23,8 +23,7 @@ func othersCanWrite(info os.FileInfo) bool {
 	if !ok {
 		return true
 	}
-	uid := uint32(os.Geteuid())
-	if st.Uid != uid && st.Uid != 0 {
+	if ownedByAnother(info) {
 		return true
 	}
 	mode := info.Mode().Perm()
@@ -90,3 +89,10 @@ func groupHasOthers(gid uint32, me string) bool {
 // root) can change it, by the rule the policy file is held to. The sidecar
 // holds its private key file to the same rule.
 func OthersCanWrite(info os.FileInfo) bool { return othersCanWrite(info) }
+
+// ownedByAnother reports whether the file belongs to a user other than this
+// one and root.
+func ownedByAnother(info os.FileInfo) bool {
+	st, ok := info.Sys().(*syscall.Stat_t)
+	return ok && st.Uid != uint32(os.Geteuid()) && st.Uid != 0
+}

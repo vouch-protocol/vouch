@@ -156,8 +156,14 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             " and it can only be narrower than yours."
         ),
         "--valid-for DURATION": (
-            "Use it to keep a grant short. The default is one hour: ask for 30m for a quick task,"
-            " or 8h for a work day. When it ends the delegatee has to ask again."
+            "Use it to choose how long the grant works. The default is one hour: ask for 30m for a "
+            "quick task, 8h for a work day or 30d for a month. When it ends the delegatee has to "
+            "ask again."
+        ),
+        "--max-spend AMOUNT": (
+            "Use it when the agent spends something, such as money. 100 means no single action "
+            "under the grant may spend more than 100. The server has to know which argument holds "
+            'the amount: amount="total" on the tool.'
         ),
         "--out FILE": (
             "Use it when you hand the grant over as a file, to a sub-agent's container or a "
@@ -187,11 +193,6 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         "--did-log FILE": (
             "Use it when you check a did:webvh identity that is not hosted yet, or while offline:"
             " read the log from a file instead of fetching it. The log is still checked."
-        ),
-        "--as-grant": (
-            "Use it when the file is a grant you want to check on its own, for example a root "
-            "grant you publish. A grant may leave its target out; without the flag it is checked"
-            " as a credential presented to act on."
         ),
         "--json": (
             "Use it when a script reads the answer: a CI step or a gateway. You get JSON to "
@@ -257,10 +258,51 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "also prints the policy as JSON, after the checks."
         ),
     },
+    "trust": {
+        "--policy FILE": (
+            "Leave it out when you run this in your server's folder: the policy there is found by "
+            "itself. Use it for a policy file that is somewhere else."
+        ),
+        "--yes": (
+            "Use it when the command stopped to show you that others named in the policy are "
+            "affected too, and you want that. It prints the exact command to run."
+        ),
+    },
+    "untrust": {
+        "--policy FILE": (
+            "Leave it out when you run this in your server's folder: the policy there is found by "
+            "itself. Use it for a policy file that is somewhere else."
+        ),
+        "--yes": (
+            "Use it when the command stopped to show you that others named in the policy are "
+            "affected too, and you want that. It prints the exact command to run."
+        ),
+    },
     "policy init": {
+        "--did DID": (
+            "Use it with --signer when the policy is for an identity other than the one "
+            "'vouch whoami' prints here: one on another machine, or one of several saved here."
+        ),
+        "--root DOMAIN": (
+            "Use it to say whose agents may call your server. It is all most servers need: an "
+            "agent with a grant from that company may then do what its grant allows, and no more."
+        ),
+        "--action ACTION": (
+            "Use it when this server should allow less than a grant might, for example only "
+            "read. Leave it out to let each grant decide."
+        ),
+        "--resource RESOURCE": (
+            "Use it when this server should only open one part of what it has, for example "
+            "reports. Leave it out to let each grant decide."
+        ),
         "--target TARGET": (
-            "Use it when the policy is for one named service, for example api.acme.com. It goes "
-            "into the starter rules, so you do not edit it in by hand."
+            "Use it for an HTTP API, which has no name of its own: callers sign for this name. "
+            "An MCP server already has a name, so leave it out there."
+        ),
+        "--signer": (
+            "Use it on the machine that signs, for vouch sidecar or vouch mcp-signer. It writes "
+            "a rule for the identity saved there, and --action says what that may sign. Run it "
+            "again with another action to add that one."
         ),
         "--force": (
             "Use it when you want to start over. It replaces the file that is already there, so "
@@ -773,9 +815,9 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         ),
         "-s, -sensitive": "Leave it off. This release refuses to start with it and prints why.",
         "-policy file": (
-            "Use it to say which rules this sidecar signs under. It is required: run 'vouch "
-            "policy init' to make a starter file, then point here. Edit the file to change what "
-            "the sidecar signs."
+            "Use it when the policy file is not ./vouch-policy.json in this folder. A policy is "
+            "required: 'vouch policy init --signer --action ACTION' writes one that says what "
+            "this sidecar signs."
         ),
     },
     "keys convert": {

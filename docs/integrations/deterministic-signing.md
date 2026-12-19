@@ -203,8 +203,8 @@ The production counterpart to `sign_tools()`. Instead of hand-writing header
 parsing + `verify` + 401 in every endpoint, write a policy that says who may call
 and what they may do, and put one guard in front of the service.
 
-`vouch-policy.json` (`vouch policy init` writes a starter, `vouch policy check`
-lists its problems):
+`vouch-policy.json` (`vouch policy init --root yourcompany.com` writes one, `vouch
+policy check` lists its problems):
 
 ```json
 {
@@ -223,11 +223,10 @@ Then, in FastAPI (`pip install "vouch-protocol[fastapi]"`):
 from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI
-from vouch import Guard, load_policy
 from vouch.guard.fastapi import RouteGuard
 
 app = FastAPI()
-route_guard = RouteGuard(Guard(load_policy()))      # ./vouch-policy.json, or the file VOUCH_POLICY names
+route_guard = RouteGuard()      # ./vouch-policy.json, or the file VOUCH_POLICY names
 
 @app.get("/invoices/{invoice_id}")
 async def charge(passport: Annotated[Any, Depends(route_guard(action="charge"))]):
@@ -263,12 +262,11 @@ adapter, so a plain function, an MCP server, the Hasura webhook, an A2A card and
 OpenAI tool call all take the same guard:
 
 ```python
-from vouch import Guard, load_policy
-from vouch.guard import Refused, require
+from vouch.guard import Guard, Refused, require
 
-guard = Guard(load_policy())
+guard = Guard()
 
-@require(guard, resource=lambda args: args["invoice_id"])
+@require(guard, resource="{invoice_id}")
 def charge(invoice_id: str):
     ...
 
@@ -320,6 +318,7 @@ request's `_meta` under `com.vouch-protocol/credential`; in LangChain and
 LangGraph, `SignEachCall(session, target=...)` does that for every tool call, or
 `SignEachCall(connections=...)` with `MultiServerMCPClient`. It needs
 `langchain-mcp-adapters>=0.3,<0.4`, and its `target=` and `resource=` must match
-the server policy's `target` and `resource=` function (a server's `resource=`
-function is not published). See
+the server policy's `target` and the tool's `resource=` template, which the server
+shows in the tool's description (`use_published_resource=True` takes it from there,
+for a server you trust to describe its own tools). See
 `claude-skill/skills/vouch-protocol/reference/integrations.md`.

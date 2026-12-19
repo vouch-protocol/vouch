@@ -42,6 +42,7 @@ from typing import Any, Optional, Sequence
 
 from pydantic_ai.toolsets import AbstractToolset, FunctionToolset, WrapperToolset
 
+from vouch._wrapped import function_is_signed, handing_over
 from vouch.autosign import AmountField, IntentField, OnSigned
 from vouch.integrations._toolsign import (
     ActionField,
@@ -66,13 +67,27 @@ class VouchToolset(WrapperToolset[Any]):
     signing: CallSigner
 
     async def call_tool(self, name: str, tool_args: dict, ctx: Any, tool: Any) -> Any:
+        function = _function_of(tool)
         try:
-            self.signing.sign(name, tool_args)
+            try:
+                signed_already = function_is_signed(function, self.signing.has_options)
+            except ValueError as e:  # a signed function added to the toolset later
+                raise SigningRefusedError(f"{name} was not run: {e}") from e
+            if not signed_already:
+                self.signing.over(function).sign(name, tool_args)
         except SigningRefusedError as e:
             # The tool does not run. The refusal is the tool's answer, so the
             # model sees why and the run goes on.
             return self.signing.refused(e)
-        return await self.wrapped.call_tool(name, tool_args, ctx, tool)
+        with handing_over(None if signed_already else function):
+            return await self.wrapped.call_tool(name, tool_args, ctx, tool)
+
+
+def _function_of(tool: Any) -> Any:
+    """The function a toolset's tool runs, or None when it is not made from
+    one (or this Pydantic AI release keeps it elsewhere)."""
+    tool = getattr(tool, "source_tool", tool)  # a combined toolset's tool
+    return getattr(getattr(getattr(tool, "call_func", None), "__self__", None), "function", None)
 
 
 def sign_toolset(
@@ -119,6 +134,13 @@ def sign_toolset(
         on_refused=on_refused,
         post_quantum=post_quantum,
     )
+    if isinstance(toolset, VouchToolset):  # signed already: each call is signed once
+        if not signing.has_options:
+            return toolset
+        signing, toolset = signing.over(toolset.signing), toolset.wrapped
+    held = getattr(toolset, "tools", None)
+    for tool in held.values() if isinstance(held, dict) else ():
+        function_is_signed(getattr(tool, "function", None), signing.has_options)
     return VouchToolset(wrapped=toolset, signing=signing)
 
 

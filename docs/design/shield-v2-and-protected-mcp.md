@@ -268,7 +268,8 @@ Every one of these denies, and every one logs:
 | Rule matched action+target, resource glob did not | `"resource outside scope"` |
 | Nothing matched | `"no matching rule"` |
 | Resource fails normalisation | `"invalid resource"` |
-| Credential missing or unparseable | `"no credential"` |
+| No credential was sent | `"no credential"` |
+| A credential was sent and cannot be read | `"credential not readable"` |
 | Verification fails | verifier's reason |
 | Credential intent ≠ the actual request | `"credential does not match request"` |
 
@@ -338,7 +339,7 @@ rather than drifting.
 
 ### 7.1 Per-call order
 
-1. Locate the credential (the `credential` argument; missing → `"no credential"`).
+1. Locate the credential (the `credential` argument; missing → `"no credential"`, unreadable → `"credential not readable"`).
 2. `Verifier.check_vouch_credential` - proof, issuer binding, purpose, temporal
    window. Plus revocation when `credentialStatus` is present.
 3. Issuer ∈ the policy's `trust` (issuers, keys, or a chain from a root) → else `"untrusted issuer"`.

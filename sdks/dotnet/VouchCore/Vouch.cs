@@ -69,6 +69,7 @@ public static class Vouch
     [DllImport(Lib)] private static extern IntPtr vouch_verify_decision([MarshalAs(UnmanagedType.LPUTF8Str)] string requestJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_verify_inputs_needed([MarshalAs(UnmanagedType.LPUTF8Str)] string requestJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_issue_credential([MarshalAs(UnmanagedType.LPUTF8Str)] string requestJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_check_parent_grants([MarshalAs(UnmanagedType.LPUTF8Str)] string requestJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_replay_identity([MarshalAs(UnmanagedType.LPUTF8Str)] string requestJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_authority_state_rules([MarshalAs(UnmanagedType.LPUTF8Str)] string requestJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_evaluate_authority_freshness([MarshalAs(UnmanagedType.LPUTF8Str)] string requestJson, out IntPtr err);
@@ -328,6 +329,13 @@ public static class Vouch
     /// "postQuantum", ...}). Returns the signed credential.</summary>
     public static string IssueCredential(string requestJson)
         => Take(vouch_issue_credential(requestJson, out var err), err);
+
+    /// <summary>Check the signatures of a parent grant or grant chain with the keys at hand, as
+    /// <see cref="IssueCredential"/> does before it signs under one: {"parentCredential", "now",
+    /// "documents", "resolvedKeys", "mldsa44Keys", "slhdsa128Keys"}. Returns JSON {"refusal",
+    /// "unchecked"}; nothing is fetched.</summary>
+    public static string CheckParentGrants(string requestJson)
+        => Take(vouch_check_parent_grants(requestJson, out var err), err);
 
     /// <summary>The replay key and keep-until of a credential that has verified: {"credential",
     /// "now", "clockSkewSeconds", "maxReplayWindowSeconds"} to {"key", "expiresAt", "singleUse"}.</summary>

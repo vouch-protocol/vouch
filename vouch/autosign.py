@@ -37,12 +37,13 @@ import math
 import json
 import logging
 import os
-import re
 import sys
 import warnings
 from contextvars import ContextVar
-from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple, Union
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple, Union
 
+from vouch import _wrapped
+from vouch._template import TemplateError, field_names, fill_template, plain_number
 from vouch.keys import (
     IdentityDamagedError,
     IdentityError,
@@ -420,6 +421,7 @@ def sign_intent(
     *,
     target: str = "unspecified",
     resource: str = "unspecified",
+    amount: Optional[Union[int, float]] = None,
     signer: Optional[Signer] = None,
     extra: Optional[Dict[str, Any]] = None,
     parent: Optional[ParentCredential] = None,
@@ -433,6 +435,9 @@ def sign_intent(
     three intent fields required by Specification §5.4.1 (``action``,
     ``target``, ``resource``) are always populated, defaulting to sensible
     placeholders so a caller can sign with just an action.
+
+    ``amount`` states what the action spends (``intent.amount``), for a grant
+    that caps spending. Give 0 for an action that spends nothing.
 
     Pass ``parent`` (a delegation grant credential from :func:`delegate`, or
     the grant chain a delegatee was handed) to chain this credential under it;
@@ -473,8 +478,10 @@ def sign_intent(
         "target": target,
         "resource": resource,
     }
+    if amount is not None:
+        intent["amount"] = plain_number(amount)
     if extra:
-        # Keep the three required fields authoritative; fold in extras alongside.
+        # Keep the named fields authoritative; fold in extras alongside.
         for k, v in extra.items():
             intent.setdefault(k, v)
 
@@ -597,6 +604,7 @@ def check_amount(value: Any, what: str = "amount") -> Union[int, float]:
     Raises:
       ValueError: it is not one.
     """
+    value = plain_number(value)
     if (
         isinstance(value, bool)
         or not isinstance(value, (int, float))
@@ -648,6 +656,60 @@ def call_amount(
     return check_amount(value)
 
 
+def _parameters(
+    func: Callable[..., Any], skip: Iterable[str]
+) -> Optional[Dict[str, inspect.Parameter]]:
+    """The arguments of ``func`` that are signed for, by name. None when Python
+    cannot say what it takes."""
+    try:
+        parameters = inspect.signature(func).parameters
+    except (TypeError, ValueError):
+        return None
+    return {n: p for n, p in parameters.items() if n not in {*skip, INJECT_CREDENTIAL_KW}}
+
+
+def _check_names(
+    template: Optional[str],
+    amount: Optional[AmountField],
+    func: Callable[..., Any],
+    skip: Iterable[str],
+    name: str,
+) -> None:
+    """Say, when a function is made to sign, what none of its calls could ever
+    fill: a name it has no argument for, or two fields with nothing between
+    them.
+
+    Raises:
+      ValueError: ``template`` or ``amount`` is such a one.
+    """
+    named = {}
+    if template is not None:
+        fields = field_names(template)
+        fill_template(template, dict.fromkeys(fields, "\ue000"))
+        named = {field: f"the template {template!r} names {{{field}}}" for field in fields}
+    if isinstance(amount, str):
+        named[amount] = f"amount={amount!r} names an argument"
+    takes = _parameters(func, skip)
+    if takes is None or any(p.kind == inspect.Parameter.VAR_KEYWORD for p in takes.values()):
+        return
+    for field, says in named.items():
+        if field not in takes:
+            raise ValueError(
+                f"{name}: {says}, which is not one of the arguments "
+                f"({', '.join(takes) or 'there are none'})"
+            )
+
+
+def with_own_defaults(
+    func: Callable[..., Any], arguments: Dict[str, Any], skip: Iterable[str] = ()
+) -> Dict[str, Any]:
+    """``arguments`` and the default of each one the call leaves out, which is
+    what ``func`` runs with."""
+    left_out = {*arguments, *skip, INJECT_CREDENTIAL_KW}
+    defaults = _wrapped.own_defaults(func).items()
+    return {**arguments, **{name: value for name, value in defaults if name not in left_out}}
+
+
 def call_arguments(
     func: Callable[..., Any],
     args: Sequence[Any],
@@ -664,6 +726,9 @@ def call_arguments(
     ``skip`` (plus ``vouch_credential``) are dropped. When the call does not
     fit the signature, the keyword arguments are kept as given and the
     positional ones go under ``"args"``; the call itself then fails as usual.
+
+    Raises:
+      ValueError: one name has two values, by position and in ``**kwargs``.
     """
     dropped = set(skip)
     dropped.add(INJECT_CREDENTIAL_KW)
@@ -684,6 +749,9 @@ def call_arguments(
         for name, value in bound.arguments.items():
             kind = params[name].kind
             if kind == inspect.Parameter.VAR_KEYWORD:
+                twice = [k for k in value if k in out]
+                if twice:
+                    raise ValueError(f"the call passes {twice[0]!r} by position and by keyword")
                 out.update(value)
             elif kind == inspect.Parameter.VAR_POSITIONAL:
                 if value:
@@ -693,30 +761,6 @@ def call_arguments(
     for name in dropped:
         out.pop(name, None)
     return out
-
-
-_TEMPLATE_FIELD = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
-
-
-def fill_template(template: str, arguments: Dict[str, Any]) -> str:
-    """Fill ``{name}`` fields in ``template`` from a call's arguments.
-
-    Only plain ``{name}`` fields are filled, each with ``str()`` of the named
-    argument, so a template can never reach into an argument's attributes.
-
-    Raises:
-      ValueError: the template names an argument the call does not pass.
-    """
-
-    def fill(match: "re.Match[str]") -> str:
-        name = match.group(1)
-        if name not in arguments:
-            raise ValueError(
-                f"the template {template!r} names {{{name}}}, which this call does not pass"
-            )
-        return str(arguments[name])
-
-    return _TEMPLATE_FIELD.sub(fill, template)
 
 
 def _intent_field(spec: Optional[IntentField], arguments: Dict[str, Any]) -> Optional[str]:
@@ -831,6 +875,11 @@ def signed(
     unsigned. With ``parent`` (a delegation grant), a call that cannot be
     signed under the grant is not run: :class:`SigningRefusedError` is raised.
 
+    Each call is signed once. Signing a signed function again changes the
+    settings you give and keeps every other one, the grant and the signer
+    included. Only a signed function inside another decorator is refused new
+    settings (``ValueError``): sign it once, on the outside.
+
     Example:
       ```python
       from vouch import Agent, current_credential, signed
@@ -846,81 +895,20 @@ def signed(
       ```
     """
 
+    given = {
+        "action": action,
+        "target": target,
+        "resource": resource,
+        "signer": signer,
+        "parent": parent,
+        "on_signed": on_signed,
+        "valid_seconds": valid_seconds,
+        "skip_arguments": tuple(skip_arguments),
+        "amount": amount,
+    }
+
     def decorate(func: Callable) -> Callable:
-        wants_injection = _accepts_kwarg(func, INJECT_CREDENTIAL_KW)
-        resolved_action = action or getattr(func, "__name__", None) or "tool_call"
-        granted = _parent_intent(parent)
-        skipped = tuple(skip_arguments)
-
-        def sign_call(args: tuple, kwargs: Dict[str, Any]) -> Tuple[tuple, Dict[str, Any]]:
-            # Nothing signed yet for this call: no earlier credential may stand in for it.
-            _current_credential.set(None)
-            cred: Optional[Dict[str, Any]] = None
-            try:
-                arguments = call_arguments(func, args, kwargs, skip=skipped)
-                eff_target = (
-                    _intent_field(target, arguments)
-                    or granted.get("target")
-                    or _derive_target(arguments)
-                    or "agent:tool-call"
-                )
-                eff_resource = _intent_field(resource, arguments) or _derive_resource(
-                    arguments, resolved_action
-                )
-                spend = call_amount(amount, arguments, parent)
-                cred = sign_intent(
-                    resolved_action,
-                    target=eff_target,
-                    resource=eff_resource,
-                    signer=signer,
-                    parent=parent,
-                    valid_seconds=valid_seconds,
-                    extra=None if spend is None else {"amount": spend},
-                )
-            except Exception as e:
-                if parent is not None:
-                    hint = (
-                        ""
-                        if resource is not None
-                        else ". Pass resource= (for example 'invoices/{invoice_id}') to say "
-                        "which resource this call acts on"
-                    )
-                    raise SigningRefusedError(
-                        f"{resolved_action} was not run: it cannot be signed under the grant "
-                        f"({e}){hint}"
-                    ) from e
-                logger.warning("Vouch autosign failed for %s: %s", resolved_action, e)
-                cred = None
-            if cred is None and parent is not None:
-                raise SigningRefusedError(
-                    f"{resolved_action} was not run: there is no identity to sign it under "
-                    f"the grant ({identity_problem() or NO_IDENTITY_PROBLEM})"
-                )
-            if cred is not None and on_signed is not None:
-                on_signed(cred)
-            if wants_injection:
-                return _set_injected(func, args, kwargs, cred)
-            return args, kwargs
-
-        if is_async_callable(func):
-
-            @functools.wraps(func)
-            async def async_wrapper(*args, **kwargs):
-                args, kwargs = sign_call(args, kwargs)
-                return await func(*args, **kwargs)
-
-            wrapper: Callable = async_wrapper
-        else:
-
-            @functools.wraps(func)
-            def sync_wrapper(*args, **kwargs):
-                args, kwargs = sign_call(args, kwargs)
-                return func(*args, **kwargs)
-
-            wrapper = sync_wrapper
-
-        mark_signed(wrapper, func)
-        return wrapper
+        return sign_function(func, given)
 
     # Support both @signed and @signed(...)
     if fn is not None and callable(fn):
@@ -928,11 +916,188 @@ def signed(
     return decorate
 
 
-def mark_signed(wrapper: Any, original: Any) -> None:
-    """Mark ``wrapper`` as a Vouch Protocol signing wrapper of ``original``."""
+#: The settings of one signing wrapper: the keywords of :func:`signed`.
+_SETTINGS = (
+    "action",
+    "target",
+    "resource",
+    "signer",
+    "parent",
+    "on_signed",
+    "valid_seconds",
+    "skip_arguments",
+    "amount",
+)
+
+
+def with_earlier(given: Mapping[str, Any], earlier: Mapping[str, Any]) -> Dict[str, Any]:
+    """The settings to sign a tool with: the ones ``given`` now and, for every
+    other one, what it was signed with before. A grant, a signer or a spending
+    cap that is already on a tool is never dropped by giving another setting."""
+    return {**earlier, **{name: v for name, v in given.items() if has_options(v)}}
+
+
+def settings_action(settings: Mapping[str, Any], tool_name: str) -> str:
+    """The intent's action under ``settings``: what they name (a string, or a
+    function of the tool's name), else ``tool_name``."""
+    action = settings.get("action")
+    if not action:
+        return tool_name
+    return action if isinstance(action, str) else action(settings.get("tool_name") or tool_name)
+
+
+def sign_function(
+    func: Callable,
+    given: Mapping[str, Any],
+    *,
+    options: Optional[bool] = None,
+    default_action: Optional[str] = None,
+    also_skip: Iterable[str] = (),
+) -> Callable:
+    """What :func:`signed` does with one function and the settings ``given``.
+
+    ``options`` says whether any of them counts as a new setting (default:
+    any that is given), ``default_action`` is the action when neither they nor
+    an earlier signature name one, and ``also_skip`` names arguments the
+    framework itself passes."""
+    for name in given:
+        if name not in _SETTINGS:
+            raise TypeError(f"signing got an unexpected keyword argument {name!r}")
+    if options is None:
+        options = has_options(*given.values())
+    settings = with_earlier(given, _wrapped.settings_of(func))
+    kept, func = func, to_wrap(func, options)
+    if func is None:
+        return kept  # signed already, and nothing new to sign it with
+    wants_injection = _accepts_kwarg(func, INJECT_CREDENTIAL_KW)
+    own_name = default_action or getattr(func, "__name__", None) or "tool_call"
+    resolved_action = settings_action(settings, own_name)
+    target, resource = settings.get("target"), settings.get("resource")
+    signer, parent = settings.get("signer"), settings.get("parent")
+    on_signed, amount = settings.get("on_signed"), settings.get("amount")
+    valid_seconds = settings.get("valid_seconds")
+    required = parent is not None or bool(settings.get("required"))
+    granted = _parent_intent(parent)
+    skipped = tuple(dict.fromkeys((*settings.get("skip_arguments", ()), *also_skip)))
+    under = " under the grant" if parent is not None else ""
+
+    def default_target(arguments: Dict[str, Any]) -> str:
+        return _derive_target(arguments) or "agent:tool-call"
+
+    def default_resource(arguments: Dict[str, Any]) -> str:
+        return _derive_resource(arguments, resolved_action)
+
+    default_target = settings.get("default_target", default_target)
+    default_resource = settings.get("default_resource", default_resource)
+    for template in (target, resource):
+        _check_names(
+            template if isinstance(template, str) else None, amount, func, skipped, resolved_action
+        )
+
+    def field(spec: Optional[IntentField], filled: Dict[str, Any]) -> Optional[str]:
+        try:
+            return _intent_field(spec, filled)
+        except TemplateError as exc:
+            if required:
+                raise
+            # No grant to stay inside, and the function runs either way: sign
+            # the call as it would be signed with no template.
+            logger.warning("Vouch: %s is signed without its template: %s", resolved_action, exc)
+            return None
+
+    def sign_call(args: tuple, kwargs: Dict[str, Any]) -> Tuple[tuple, Dict[str, Any]]:
+        if _wrapped.signed_outside(wrapper):  # by the tool made from this function
+            if wants_injection:
+                return _set_injected(func, args, kwargs, _current_credential.get())
+            return args, kwargs
+        # Nothing signed yet for this call: no earlier credential may stand in for it.
+        _current_credential.set(None)
+        cred: Optional[Dict[str, Any]] = None
+        try:
+            arguments = call_arguments(func, args, kwargs, skip=skipped)
+            filled = with_own_defaults(func, arguments, skipped)
+            eff_target = field(target, filled) or granted.get("target") or default_target(arguments)
+            eff_resource = field(resource, filled) or default_resource(arguments)
+            spend = call_amount(amount, filled, parent)
+            cred = sign_intent(
+                resolved_action,
+                target=eff_target,
+                resource=eff_resource,
+                signer=signer,
+                parent=parent,
+                valid_seconds=valid_seconds,
+                extra=None if spend is None else {"amount": spend},
+                post_quantum=bool(settings.get("post_quantum")),
+            )
+        except Exception as e:
+            if required:
+                hint = (
+                    ""
+                    if resource is not None or parent is None
+                    else ". Pass resource= (for example 'invoices/{invoice_id}') to say "
+                    "which resource this call acts on"
+                )
+                raise SigningRefusedError(
+                    f"{resolved_action} was not run: it cannot be signed{under} ({e}){hint}"
+                ) from e
+            # One line, whatever the error quotes.
+            why = "".join(c if c.isprintable() else ascii(c)[1:-1] for c in str(e)[:1000])
+            logger.warning("Vouch autosign failed for %s: %s", resolved_action, why)
+            cred = None
+        if cred is None and required:
+            raise SigningRefusedError(
+                f"{resolved_action} was not run: there is no identity to sign it{under} "
+                f"({identity_problem() or NO_IDENTITY_PROBLEM})"
+            )
+        if cred is not None and on_signed is not None:
+            on_signed(cred)
+        if wants_injection:
+            return _set_injected(func, args, kwargs, cred)
+        return args, kwargs
+
+    if is_async_callable(func):
+
+        @functools.wraps(func)
+        async def async_wrapper(*args, **kwargs):
+            args, kwargs = sign_call(args, kwargs)
+            return await func(*args, **kwargs)
+
+        wrapper: Callable = async_wrapper
+    else:
+
+        @functools.wraps(func)
+        def sync_wrapper(*args, **kwargs):
+            args, kwargs = sign_call(args, kwargs)
+            return func(*args, **kwargs)
+
+        wrapper = sync_wrapper
+
+    settings.update(
+        action=resolved_action,
+        skip_arguments=skipped,
+        default_target=default_target,
+        default_resource=default_resource,
+    )
+    mark_signed(wrapper, func, gives_way=True, settings=settings)
+    return wrapper
+
+
+def mark_signed(
+    wrapper: Any,
+    original: Any,
+    gives_way: bool = False,
+    settings: Optional[Mapping[str, Any]] = None,
+) -> None:
+    """Mark ``wrapper`` as a Vouch Protocol signing wrapper of ``original``
+    (None: one that another signing call must not take off). ``gives_way``:
+    it asks :func:`vouch._wrapped.signed_outside` before it signs.
+    ``settings``: what it signs with (see :func:`vouch._wrapped.settings_of`)."""
+    _wrapped.mark(
+        wrapper, _wrapped.SIGNED, original, gives_way=gives_way, settings=dict(settings or {})
+    )
     wrapper.__vouch_signed__ = True
-    wrapper.__vouch_original__ = original
-    wrapper.__wrapped__ = original
+    if original is not None:
+        wrapper.__wrapped__ = original
 
 
 def has_options(*values: Any, **named: Any) -> bool:
@@ -940,24 +1105,7 @@ def has_options(*values: Any, **named: Any) -> bool:
     return any(v not in (None, "", (), []) for v in list(values) + list(named.values()))
 
 
-def to_wrap(fn: Any, options: bool) -> Optional[Any]:
-    """What to sign-wrap for ``fn``, or None to keep ``fn`` as it is.
-
-    A function that is not signed yet is wrapped. One that is already signed is
-    kept when no options are given (sign_tools is idempotent). When options are
-    given (a grant, a signer, an intent field, a hook), they must apply, so the
-    signing wrapper is replaced: the original function is wrapped again with
-    them. A tool made by an autosign()-ed decorator then still honours
-    ``parent=``.
-    """
-    if not getattr(fn, "__vouch_signed__", False):
-        return fn
-    if not options:
-        return None
-    original = getattr(fn, "__vouch_original__", None)
-    if original is not None and getattr(fn, "__wrapped__", None) is original:
-        return original
-    return fn
+to_wrap = _wrapped.to_sign
 
 
 def _accepts_kwarg(func: Callable, name: str) -> bool:
@@ -1049,6 +1197,11 @@ def install_decorator_autosign(
 
         def finish(result: Any) -> Any:
             if is_tool(result):
+                # A tool made from a signed function keeps its own signer and
+                # grant: what is given here is for the tools nobody signed.
+                made_from = (getattr(result, name, None) for name in ("func", "coroutine"))
+                if any(_wrapped.is_signed(fn) for fn in made_from if fn is not None):
+                    return result
                 return wrap_tool(result)
             if callable(result) and not inspect.isclass(result):
                 # A factory call: the result is the real decorator.
@@ -1065,18 +1218,21 @@ def install_decorator_autosign(
 
     else:
 
+        def signed_once(func: Callable) -> Callable:
+            return func if _wrapped.is_signed(func) else signed(func, signer=signer)
+
         @functools.wraps(original)
         def patched(*args, **kwargs):
             # Bare use: the decorator is applied directly to the function.
             if len(args) == 1 and not kwargs and callable(args[0]):
-                return original(signed(args[0], signer=signer))
+                return original(signed_once(args[0]))
 
             # Factory use: calling the decorator returns the real decorator, which
             # we wrap so it sign-wraps the function it receives.
             decorator = original(*args, **kwargs)
 
             def wrapping(func):
-                return decorator(signed(func, signer=signer))
+                return decorator(signed_once(func))
 
             return wrapping
 
@@ -1116,7 +1272,7 @@ def install_callable_arg_autosign(
         if (
             len(args_list) > arg_index
             and callable(args_list[arg_index])
-            and not getattr(args_list[arg_index], "__vouch_signed__", False)
+            and not _wrapped.is_signed(args_list[arg_index])
         ):
             name = kwargs.get(action_kwarg) if action_kwarg else None
             args_list[arg_index] = signed(
@@ -1202,18 +1358,13 @@ def sign_tools(
       print(current_credential()["credentialSubject"]["intent"]["action"])  # read_report
       ```
     """
-    options = has_options(signer, parent, **signed_kwargs)
     out: List[Any] = []
     for tool in tools:
         adapter = _framework_protect(tool)
         if adapter is not None:
             out.append(adapter([tool], signer=signer, parent=parent, **signed_kwargs)[0])
-            continue
-        target = to_wrap(tool, options)
-        if target is None:
-            out.append(tool)  # already wrapped - idempotent
-        elif callable(target):
-            out.append(signed(target, signer=signer, parent=parent, **signed_kwargs))
+        elif callable(tool):
+            out.append(signed(tool, signer=signer, parent=parent, **signed_kwargs))
         else:
             raise TypeError(
                 f"vouch sign_tools() cannot sign a {type(tool).__name__}: it is not a function "

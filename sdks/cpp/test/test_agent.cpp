@@ -393,6 +393,20 @@ int main() {
     check(threw, "an SLH-DSA secret key that does not hold its public key throws");
   }
 
+  // A parent grant is checked with the keys at hand, as signing under it does.
+  {
+    bool threw = false;
+    try {
+      vouch::check_parent_grants("not json");
+    } catch (const vouch::VouchError&) {
+      threw = true;
+    }
+    check(threw, "a parent check that is not JSON throws");
+    const std::string bare =
+        vouch::check_parent_grants("{\"parentCredential\":{\"issuer\":\"did:web:a.example\"},\"now\":\"2026-01-01T00:00:00Z\"}");
+    check(bare.find("Delegation refused: the parent grant") != std::string::npos, "a grant with no proof is refused");
+  }
+
   if (failures == 0) {
     std::printf("ALL C++ AGENT TESTS PASSED\n");
     return 0;

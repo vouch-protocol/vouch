@@ -99,7 +99,9 @@ def _wait_for_health(url: str, process: subprocess.Popen, seconds: float = 30.0)
         except (urllib.error.URLError, OSError):
             pass
         time.sleep(0.2)
-    raise AssertionError("the sidecar did not answer /health in time")
+    process.terminate()
+    out = process.communicate(timeout=10)[0]
+    raise AssertionError(f"the sidecar did not answer /health in time:\n{out}")
 
 
 def _load(path: Path, name: str) -> dict:

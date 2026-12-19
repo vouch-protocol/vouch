@@ -124,7 +124,7 @@ func TestSigningDefaultsAndSection(t *testing.T) {
 
 func TestSignerNeedsRulesForItsDID(t *testing.T) {
 	p, _ := Parse([]byte(`{"version": 1}`), "x", noEnv)
-	if err := p.CheckSigner("did:web:s.example"); err == nil || err.Error() != "the signer has no rules for its own DID did:web:s.example; add rules or set signing.allowAnyAction" {
+	if err := p.CheckSigner("did:web:s.example"); err == nil || err.Error() != `the signer has no rules for its own DID did:web:s.example. Add what it may sign to "rules", for example {"did": "did:web:s.example", "allow": [{"action": "read_report", "target": "files", "resource": "reports/**"}]}` {
 		t.Fatalf("got %v", err)
 	}
 	p, _ = Parse([]byte(`{"version": 1, "signing": {"allowAnyAction": true}}`), "x", noEnv)
@@ -178,8 +178,19 @@ func TestFileRules(t *testing.T) {
 	}
 	for _, mode := range []os.FileMode{0o602, 0o666} {
 		_, err := Load(write(t, "w.json", body, mode))
-		if err == nil || !strings.HasSuffix(err.Error(), ": policy file can be changed by other users") {
+		if err == nil || !strings.Contains(err.Error(), ": policy file can be changed by other users (to fix it, run: chmod go-w ") {
 			t.Errorf("mode %o: %v", mode, err)
+		}
+	}
+	if got := ShellQuote("/srv/my server's/p.json"); got != `'/srv/my server'"'"'s/p.json'` {
+		t.Errorf("quoted as %s", got)
+	}
+	for text, line := range map[string]string{
+		"{\n  \"version\": 1,\n  \"target\" \"a\"\n}": "3", "{\n  \"version\": 1\n": "3", "": "1", "{\"a\": \"\\": "1",
+	} {
+		_, err := Load(write(t, "bad.json", text, 0o600))
+		if err == nil || !strings.HasSuffix(err.Error(), ": not valid JSON (near line "+line+")") {
+			t.Errorf("%q: %v", text, err)
 		}
 	}
 	big := `{"version": 1, "description": "` + strings.Repeat("x", MaxPolicyBytes) + `"}`
@@ -197,7 +208,8 @@ func TestFileRules(t *testing.T) {
 		}
 	}
 	missing := filepath.Join(t.TempDir(), "missing.json")
-	if _, err := Load(missing); err == nil || err.Error() != missing+": cannot read the policy file (FileNotFoundError)" {
+	if _, err := Load(missing); err == nil || err.Error() != missing+": there is no such file. To make it: "+
+		"pip install vouch-protocol, then vouch policy init "+ShellQuote(missing)+" --root yourcompany.com" {
 		t.Errorf("missing: %v", err)
 	}
 }
@@ -275,6 +287,22 @@ func TestRuleMatching(t *testing.T) {
 			t.Errorf("%v: got %q", c, got)
 		}
 	}
+	// A grant for a resource covers everything under it, at any depth.
+	for resource, want := range map[string]bool{
+		"reports": true, "reports/2026": true, "public/a": false, "reports/../public": false, "..": false, "other": false,
+	} {
+		if got := rs.CoversEverythingUnder("did:web:a", "read", "files", resource); got != want {
+			t.Errorf("everything under %s: got %v", resource, got)
+		}
+	}
+	if rs.CoversEverythingUnder("did:web:a", "write", "files", "reports") || rs.CoversEverythingUnder("did:web:b", "read", "files", "reports") {
+		t.Error("another action, or another DID's rule")
+	}
+	everything := &RuleSet{byDID: map[string][]Rule{Any: {{Action: Any, Target: Any, Resource: "**"}}}}
+	if !everything.CoversEverythingUnder("did:web:b", "read", "files", "x") {
+		t.Error("** covers everything")
+	}
+
 	empty := &RuleSet{byDID: map[string][]Rule{}}
 	if empty.Check("did:web:a", "read", "files", "x").Reason != ReasonUnknownDID {
 		t.Error("no rules: unknown did")

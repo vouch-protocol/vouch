@@ -3150,11 +3150,21 @@ pub fn lineage_is_canary_value(value_json: &str) -> Result<bool, JsError> {
 }
 
 /// The delegation links for signing an intent under a parent grant or grant
-/// chain: {"parentCredential", "intent", "signerDid"} to the links; throws
-/// with the reference's refusal.
+/// chain: {"parentCredential", "intent", "signerDid", "now", and the keys at
+/// hand as for checkParentGrants} to the links; throws with the reference's
+/// refusal.
 #[wasm_bindgen(js_name = delegationLinks)]
 pub fn delegation_links(request_json: &str) -> Result<String, JsError> {
     json_call(request_json, vouch_core::issuance::delegation_links_json)
+}
+
+/// Check the proofs of a parent grant or grant chain with the keys at hand,
+/// as signing under it does: {"parentCredential", "now", "documents"?,
+/// "resolvedKeys"?, "mldsa44Keys"?, "slhdsa128Keys"?} to {"refusal",
+/// "unchecked": [{"did", "what", "grantDigest"}]}. Nothing is fetched.
+#[wasm_bindgen(js_name = checkParentGrants)]
+pub fn check_parent_grants(request_json: &str) -> Result<String, JsError> {
+    json_call(request_json, vouch_core::issuance::check_parent_grants_json)
 }
 
 /// The grant chain rules (see vouch_core::grant_chain::rules_json):

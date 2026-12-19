@@ -30,9 +30,10 @@ See :mod:`vouch.autosign` for the framework-agnostic core.
 import functools
 import inspect
 from contextvars import ContextVar
-from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from vouch import Signer
+from vouch._wrapped import settings_of
 from vouch.autosign import (  # noqa: F401
     OnSigned,
     SigningRefusedError,
@@ -41,10 +42,12 @@ from vouch.autosign import (  # noqa: F401
     install_decorator_autosign,
     sign_intent,
     has_options,
+    sign_function,
     signed,
     to_wrap,
 )
 from vouch.autosign import sign_tools as _protect_callables
+from vouch.integrations._toolclass import put_on_tool, signed_methods, unsigned_class
 from vouch.signer import ParentCredential
 
 # Arguments LangChain itself passes to a tool's function, which are not part
@@ -89,17 +92,14 @@ def _is_mcp_adapter_tool(tool: Any) -> bool:
     ).endswith("call_tool")
 
 
-def _hand_back_to_caller(tool: Any) -> OnSigned:
-    """Make the tool publish its credential to the code that runs it.
+def _hand_back_to_caller(base: type) -> Tuple[OnSigned, Dict[str, Callable[..., Any]]]:
+    """How a tool publishes its credential to the code that runs it.
 
-    ``tool.invoke``, ``tool.ainvoke``, ``tool.run`` and ``tool.arun`` are
-    wrapped, once, so that after each call :func:`current_credential` in the
-    caller's context is the credential signed for that call, or None. Returns
-    the function that records a credential signed for this tool.
+    ``invoke``, ``ainvoke``, ``run`` and ``arun`` of the tool class ``base``,
+    wrapped so that after each call :func:`current_credential` in the caller's
+    context is the credential signed for that call, or None; and the function
+    that records a credential signed for this tool.
     """
-    record = getattr(tool, "__vouch_hand_back__", None)
-    if record is not None:
-        return record
     key = object()
 
     def record(credential: Dict[str, Any]) -> None:
@@ -122,10 +122,10 @@ def _hand_back_to_caller(tool: Any) -> OnSigned:
 
     def sync(method: Callable[..., Any]) -> Callable[..., Any]:
         @functools.wraps(method)
-        def handing_back(*args: Any, **kwargs: Any) -> Any:
+        def handing_back(self: Any, *args: Any, **kwargs: Any) -> Any:
             slot, token = enter()
             try:
-                return method(*args, **kwargs)
+                return method(self, *args, **kwargs)
             finally:
                 leave(slot, token)
 
@@ -133,21 +133,18 @@ def _hand_back_to_caller(tool: Any) -> OnSigned:
 
     def asynchronous(method: Callable[..., Any]) -> Callable[..., Any]:
         @functools.wraps(method)
-        async def handing_back(*args: Any, **kwargs: Any) -> Any:
+        async def handing_back(self: Any, *args: Any, **kwargs: Any) -> Any:
             slot, token = enter()
             try:
-                return await method(*args, **kwargs)
+                return await method(self, *args, **kwargs)
             finally:
                 leave(slot, token)
 
         return handing_back
 
-    for name in ("invoke", "run"):
-        _set(tool, name, sync(getattr(tool, name)))
-    for name in ("ainvoke", "arun"):
-        _set(tool, name, asynchronous(getattr(tool, name)))
-    _set(tool, "__vouch_hand_back__", record)
-    return record
+    methods = {name: sync(getattr(base, name)) for name in ("invoke", "run")}
+    methods.update({name: asynchronous(getattr(base, name)) for name in ("ainvoke", "arun")})
+    return record, methods
 
 
 def _also_recording(record: OnSigned, on_signed: Optional[OnSigned]) -> OnSigned:
@@ -169,50 +166,49 @@ def _sign_tool(
 ) -> None:
     """Sign every way a LangChain tool can run, in place."""
     options = has_options(signer, parent, action, **signed_kwargs)
-    record = _hand_back_to_caller(tool)
-    signed_kwargs = dict(signed_kwargs)
-    signed_kwargs["on_signed"] = _also_recording(record, signed_kwargs.get("on_signed"))
+    record, hand_back = _hand_back_to_caller(unsigned_class(tool))
     if _is_mcp_adapter_tool(tool):
         if to_wrap(tool.coroutine, options) is None:
             return
-        from vouch.integrations.langchain.mcp import sign_adapter_tool
+        from vouch.integrations.langchain.mcp import earlier_on_signed, sign_adapter_tool
 
+        theirs = signed_kwargs.get("on_signed") or earlier_on_signed(tool)
+        signed_kwargs = {**signed_kwargs, "on_signed": _also_recording(record, theirs)}
         sign_adapter_tool(tool, signer=signer, parent=parent, action=action, **signed_kwargs)
+        put_on_tool(tool, hand_back)
         return
 
-    name = action or getattr(tool, "name", None)
-
-    def wrap(fn: Callable[..., Any]) -> Callable[..., Any]:
-        return signed(
+    def wrap(fn: Callable[..., Any], skip: Tuple[str, ...] = ()) -> Callable[..., Any]:
+        given = {**signed_kwargs, "action": action, "signer": signer, "parent": parent}
+        theirs = given.get("on_signed") or settings_of(fn).get("on_signed")
+        given["on_signed"] = _also_recording(record, theirs)
+        return sign_function(
             fn,
-            action=name,
-            signer=signer,
-            parent=parent,
-            skip_arguments=_PLUMBING,
-            **signed_kwargs,
+            given,
+            options=options,
+            default_action=getattr(tool, "name", None),
+            also_skip=_PLUMBING + skip,
         )
 
     fields = getattr(type(tool), "model_fields", None) or {}
     if "func" in fields or "coroutine" in fields:
         # StructuredTool and Tool: the functions the tool was made from.
+        functions = {}
         for attr in ("func", "coroutine"):
             fn = getattr(tool, attr, None)
-            target = to_wrap(fn, options) if callable(fn) else None
-            if target is not None:
-                _set(tool, attr, wrap(target))
+            if callable(fn) and to_wrap(fn, options) is not None:
+                functions[attr] = wrap(fn)
+        for attr, fn in functions.items():
+            _set(tool, attr, fn)
+        if functions:
+            put_on_tool(tool, hand_back)
         return
 
     # A BaseTool subclass: its own _run, and _arun when it has one. The
     # default _arun runs _run, which is then signed once.
-    base = _base_tool_class()
-    cls = type(tool)
-    for attr in ("_run", "_arun"):
-        if getattr(cls, attr, None) is getattr(base, attr, None):
-            continue
-        fn = getattr(tool, attr, None)
-        target = to_wrap(fn, options) if callable(fn) else None
-        if target is not None:
-            _set(tool, attr, wrap(target))
+    methods = signed_methods(tool, _base_tool_class(), wrap, options)
+    if methods or any(attr in vars(tool) for attr in ("_run", "_arun")):
+        put_on_tool(tool, {**hand_back, **methods})
 
 
 def sign_tools(

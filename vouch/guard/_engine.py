@@ -36,17 +36,34 @@ logged, only a digest.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import ipaddress
 import json
 import logging
 import math
+import os
 import threading
+import time
 from collections import OrderedDict
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
-from typing import Any, Callable, Container, Dict, Iterable, List, Optional, Tuple, Union
+from typing import (
+    Any,
+    Callable,
+    Container,
+    Dict,
+    Iterable,
+    List,
+    Mapping,
+    Optional,
+    Set,
+    Tuple,
+    Union,
+)
 
+from vouch import _forksafe
+from vouch._template import TemplateError
 from vouch.exceptions import PolicyError
 from vouch.policy import MAX_LIFETIME_LIMIT, Policy, replay_store_for
 
@@ -65,7 +82,11 @@ __all__ = [
 # -- the refusal vocabulary (shared with the TypeScript engine) ----------------
 
 REASON_NO_CREDENTIAL = "no credential"
+REASON_NOT_READABLE = "credential not readable"
+REASON_BODY_TOO_LARGE = "request body too large"
 REASON_UNTRUSTED_ISSUER = "untrusted issuer"
+#: Follows the issuer's DID when the policy trusts roots and the caller has no grant.
+NO_GRANT = ", with no grant from a trusted root"
 REASON_DID_NOT_VERIFY = "credential did not verify"
 REASON_MISMATCH = "credential does not match request"
 REASON_ALREADY_USED = "credential already used"
@@ -83,7 +104,7 @@ REASON_LOW_TRUST = "trust below threshold"
 REASON_AUTHORITY = "authority not fresh"
 REASON_INTENT = "intent not fresh"
 
-# Details under "no credential".
+# Details under "credential not readable".
 DETAIL_NOT_JSON = "not valid JSON"
 DETAIL_TOO_DEEP = "nested too deeply"
 DETAIL_NOT_OBJECT = "credential must be a JSON object"
@@ -102,7 +123,14 @@ DETAIL_STORE_UNAVAILABLE = "replay store unavailable"
 # Details under "credential does not match request".
 DETAIL_GRANT = "a delegation grant is not a call credential"
 DETAIL_NOT_CANONICAL = "arguments cannot be canonicalized"
+DETAIL_TEMPLATE = "an argument does not fit the resource template"
 DETAIL_RESOURCE = "intent.resource does not match these arguments"
+# Detail under "tool is not protected".
+DETAIL_NO_TARGET = "the policy has no target, the name callers sign for"
+DETAIL_OWN_CREDENTIAL = (
+    "the tool has a `credential` argument of its own, and the guard reads the caller's "
+    "credential there: remove the tool's argument or give it another name"
+)
 DETAIL_AMOUNT = "intent.amount does not match the amount this call spends"
 DETAIL_CALL_AMOUNT = "the call's amount is not a finite number the guard can compare"
 # Detail under "authority not fresh".
@@ -111,6 +139,8 @@ DETAIL_GRANT_EPOCH = "a delegating grant is not under its delegate's current aut
 #: Every reason a guard can give (the rules' reasons included).
 REASONS = (
     REASON_NO_CREDENTIAL,
+    REASON_NOT_READABLE,
+    REASON_BODY_TOO_LARGE,
     REASON_UNTRUSTED_ISSUER,
     REASON_DID_NOT_VERIFY,
     REASON_MISMATCH,
@@ -157,6 +187,8 @@ class Call:
     Attributes:
       action: the tool name, the route's action, ``operate`` for a card.
       resource: the string the credential's ``intent.resource`` must equal.
+      resource_as_sent: a second text for the same call that counts too: its
+        arguments as the caller sent them, before defaults were filled in.
       target: the target the credential must name; None means the policy's.
       transport: ``mcp``, ``http``, ``function``, ``hasura``, ``a2a`` or ``openai``.
       consume: mark the credential used when allowed (False only for
@@ -177,7 +209,9 @@ class Call:
         so an agent cannot state a small amount and spend a large one. A
         number (not a bool) that is finite and at most 2**53 - 1 either way;
         anything else refuses the call. None (the default) compares nothing;
-        a spend cap in the grant still needs the amount stated.
+        a spend cap in the grant still needs the amount stated. Or a
+        function that gives the number, which the guard calls only for a
+        credential that passed every other check.
 
     Example:
       ```python
@@ -207,7 +241,8 @@ class Call:
     resource_error: Optional[str] = None
     peer_spiffe_id: Optional[str] = None
     spiffe_binding: Optional[Any] = field(default=None, repr=False, compare=False)
-    amount: Optional[Union[int, float]] = None
+    resource_as_sent: Optional[str] = None
+    amount: Union[None, int, float, Callable[[], Union[int, float]]] = None
 
 
 @dataclass(frozen=True)
@@ -282,8 +317,13 @@ class Guard:
         ``is_revoked(did)``, sync or async, such as
         ``vouch.status.registry.RevocationRegistry``), asked for the verified
         issuer and every DID in its chain before the credential is marked
-        used. "Revoked" refuses as ``credential revoked``; no answer as
-        ``revocation status unavailable``.
+        used. "Revoked" refuses as ``credential revoked``; no answer within
+        ``network.fetchBudget``, or anything but True or False, as
+        ``revocation status unavailable``. The check waits for the answer on
+        its own thread. A Redis store needs a blocking client with a
+        ``socket_timeout``; what that client, or a store of your own written
+        as a plain function, spends on one question is limited by its own
+        settings.
       spiffe: optional ``vouch.identity.spiffe.SpiffeBindings``. With it, a
         verified credential is accepted only when the call's
         ``peer_spiffe_id`` (the caller's mTLS SPIFFE ID) is the one a valid
@@ -333,7 +373,7 @@ class Guard:
 
     def __init__(
         self,
-        policy: Policy,
+        policy: Union[Policy, str, "os.PathLike[str]", Mapping[str, Any], None] = None,
         *,
         replay_store: Optional[Any] = None,
         status_fetch: Optional[Callable[[str], Dict[str, Any]]] = None,
@@ -352,12 +392,9 @@ class Guard:
             raise PolicyError("spiffe must be a vouch.identity.spiffe.SpiffeBindings")
         self._spiffe = spiffe
         if not isinstance(policy, Policy):
-            import os as _os
-            from collections.abc import Mapping as _Mapping
-
             from vouch.policy import resolve_policy
 
-            if not isinstance(policy, (str, _os.PathLike, _Mapping)):
+            if policy is not None and not isinstance(policy, (str, os.PathLike, Mapping)):
                 raise PolicyError("Guard takes a vouch.policy.Policy, a policy file path or a dict")
             policy = resolve_policy(policy)
         _check_policy(policy, authority_source)
@@ -378,7 +415,14 @@ class Guard:
         self._did_fetch = did_fetch
         self._authority_source = authority_source
         self._clock = clock
+        if revocation_registry is not None:
+            from vouch.status.registry import guard_problem
+
+            problem = guard_problem(revocation_registry)
+            if problem is not None:
+                raise PolicyError(problem)
         self._registry = revocation_registry
+        self._uncounted: Set[str] = set()
         if replay_store is None:
             replay_store = replay_store_for(policy)
         if replay_store is None:
@@ -402,6 +446,26 @@ class Guard:
         trust = policy.trust
         self._pinned = frozenset(trust.keys)
         self._named = frozenset(set(trust.issuers) | set(trust.keys) | set(trust.roots))
+        _forksafe.track(self)
+
+    def _after_fork(self) -> None:
+        """In a forked child: the pool's threads and the checks in progress
+        are the parent's."""
+        net = self._policy.network
+        self._executor = None
+        self._executor_lock = threading.Lock()
+        self._slots = _CheckSlots(net.max_pending, net.per_host_limit())
+
+    def _needs_target(self) -> None:
+        """For an adapter whose calls carry no target of their own: without
+        one in the policy it would refuse every call, so it says so at once."""
+        if self._policy.target is None:
+            source = self._policy.source
+            where = "it" if source.startswith("<") else source
+            raise PolicyError(
+                'the policy does not say what callers sign for: add "target": "billing-api" '
+                f"(the name of your service) to {where}"
+            )
 
     @property
     def policy(self) -> Policy:
@@ -493,7 +557,12 @@ class Guard:
             return decision
         try:
             loop = asyncio.get_running_loop()
-            return await loop.run_in_executor(self._pool(), self.check, credential, call)
+            # With the caller's context variables: a revocation store may read
+            # the tenant of the current request from one.
+            context = contextvars.copy_context()
+            return await loop.run_in_executor(
+                self._pool(), context.run, self.check, credential, call
+            )
         finally:
             self._slots.give_back(hosts)
 
@@ -526,7 +595,7 @@ class Guard:
         # 1. Read the credential.
         credential, problem = _parse_credential(raw, p.credential.max_bytes)
         if credential is None:
-            return _deny(REASON_NO_CREDENTIAL, problem)
+            return _deny(REASON_NOT_READABLE if problem else REASON_NO_CREDENTIAL, problem)
         # The core decides on the text as it was received, never on this
         # reading of it (a member named twice reads differently).
         text = _received_text(raw)
@@ -537,15 +606,29 @@ class Guard:
             return _deny(REASON_DID_NOT_VERIFY, DETAIL_NO_ISSUER)
         printable = _printable(claimed)
         if not self._issuer_accepted(claimed, credential):
-            return _deny(REASON_UNTRUSTED_ISSUER, printable, issuer=printable)
+            detail = printable
+            if printable is not None and p.trust.roots:
+                # What is missing is a grant, not a line in this server's policy.
+                detail = f"{printable}{NO_GRANT}"
+            return _deny(REASON_UNTRUSTED_ISSUER, detail, issuer=printable)
 
         # 3. The claimed intent is this call.
         if call.resource_error is not None or not isinstance(call.resource, str):
-            return _deny(
-                REASON_MISMATCH, DETAIL_NOT_CANONICAL, issuer=printable, note=call.resource_error
-            )
+            kind, _, why = str(call.resource_error).partition(": ")
+            detail = DETAIL_NOT_CANONICAL
+            if kind == TemplateError.__name__:
+                detail = f"{DETAIL_TEMPLATE}: {why}" if why else DETAIL_TEMPLATE
+            return _deny(REASON_MISMATCH, detail, issuer=printable, note=kind)
         subject = credential.get("credentialSubject")
         claimed_intent = subject.get("intent") if isinstance(subject, dict) else None
+        if (
+            call.resource_as_sent is not None
+            and isinstance(claimed_intent, dict)
+            and claimed_intent.get("resource") == call.resource_as_sent
+        ):
+            # Signed for the arguments as they were sent: from here on, that
+            # is the one text everything is checked against.
+            call = replace(call, resource=call.resource_as_sent)
         refusal = _intent_mismatch(claimed_intent, call, target)
         # 4. Lifetime and chain, on the claimed values.
         if refusal is None:
@@ -655,7 +738,7 @@ class Guard:
                     note=epoch_note,
                 )
         if self._registry is not None:
-            problem3 = _registry_refusal(self._registry, passport)
+            problem3 = _registry_refusal(self._registry, passport, p.network.fetch_budget)
             if problem3 is not None:
                 return _deny(problem3[0], passport=passport, issuer=printable, note=problem3[1])
         if self._spiffe is not None:
@@ -679,6 +762,15 @@ class Guard:
             if problem4 is not None:
                 return _deny(REASON_UNTRUSTED_ISSUER, problem4, passport=passport, issuer=printable)
 
+        if call.amount is None:
+            self._say_uncounted(call, credential)
+        elif callable(call.amount):
+            try:
+                refusal = _amount_mismatch(passport.intent, call.amount())
+            except Exception as exc:  # noqa: BLE001 - it cannot say: refused
+                refusal = _deny(REASON_MISMATCH, DETAIL_CALL_AMOUNT, note=type(exc).__name__)
+            if refusal is not None:
+                return _with(refusal, issuer=printable, passport=passport)
         allowed = Decision(True, passport=passport, rule_id=rules.rule_id, issuer=printable)
         if then is not None:
             refusal = then(allowed)
@@ -695,6 +787,22 @@ class Guard:
         return allowed
 
     # -- the parts -----------------------------------------------------------
+
+    def _say_uncounted(self, call: Call, credential: Dict[str, Any]) -> None:
+        """Tell the owner, once for each action, that a grant caps what a call
+        spends and nothing tells this guard what that is."""
+        if call.action in self._uncounted or len(self._uncounted) >= 1000:
+            return
+        links = (credential.get("credentialSubject") or {}).get("delegationChain") or []
+        if any(_caps_spending(link) for link in links):
+            self._uncounted.add(call.action)
+            logger.warning(
+                "Vouch Protocol: a grant caps what %s may spend, and this guard is not told what "
+                "a call spends, so it takes the caller's word. Name the argument that holds it: "
+                "amount=%r",
+                _printable(call.action) or "a call",
+                "amount",
+            )
 
     def _issuer_accepted(self, claimed: str, credential: Dict[str, Any]) -> bool:
         trust = self._policy.trust
@@ -808,7 +916,9 @@ class Guard:
             replica = replica_chain_problem(None, credential)
             if replica is not None:
                 refusal = _with(refusal, note=replica)
-            return refusal, None, None
+            # Which proof a grant or a status list was refused over, for the
+            # log only.
+            return _with(refusal, note=getattr(outcome, "cause", None)), None, None
         if passport.iss != claimed:
             return _deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED), None, None
         # The key the signature was checked with, for equivocation proofs.
@@ -879,24 +989,32 @@ class Guard:
         verdict = "ALLOW" if decision.allowed else "DENY "
         detail = ""
         if not decision.allowed:
-            detail = (decision.reason or "") + (f" ({decision.detail})" if decision.detail else "")
+            # Each on its own, so that a long detail never hides the reason.
+            detail = _loggable(decision.reason or "")
+            if decision.detail:
+                detail += f" ({_loggable(_cut(decision.detail))})"
             if decision.note:
-                detail += f" [{decision.note}]"
+                detail += f" [{_loggable(_cut(decision.note))}]"
         shown = call.log_resource
         if shown is None:
             r = call.resource
             shown = r if isinstance(r, str) and len(r) <= 128 and r.isprintable() else "-"
-        # The action, the claimed issuer and the detail come from the caller
-        # or the credential: a newline in one would forge a log line.
+        # The action, the claimed issuer, a request's path and the detail come
+        # from the caller or the credential: a newline in one would forge a log
+        # line.
         logger.log(
             logging.INFO if decision.allowed else logging.WARNING,
             "%s  %s  %s  %s  %s",
             verdict,
             _loggable(decision.issuer) if decision.issuer else "-",
             _loggable(call.action),
-            shown,
-            _loggable(detail) if detail else "",
+            _loggable(_cut(shown, 300), 300),
+            detail,
         )
+
+
+def _cut(value: str, limit: int = 160) -> str:
+    return value if len(value) <= limit else value[: limit - 3] + "..."
 
 
 def _loggable(value: Any, limit: int = 160) -> str:
@@ -928,12 +1046,16 @@ def _span_start(call: Call) -> Dict[str, Any]:
 def _span_decision(op: Any, decision: Decision) -> None:
     """The decision on the guard's span: the fixed reason, the detail only
     when it is one of the fixed details (an untrusted issuer's detail is the
-    DID it claimed), and the verified issuer only when allowed."""
+    DID it claimed) or starts with the one for a template, and the verified
+    issuer only when allowed."""
     from vouch import telemetry
 
     if not telemetry.enabled():
         return
-    detail = decision.detail if decision.detail in _fixed_details() else None
+    detail = decision.detail
+    if detail is not None and detail.startswith(DETAIL_TEMPLATE + ": "):
+        detail = DETAIL_TEMPLATE
+    detail = detail if detail in _fixed_details() else None
     op.decision(decision.allowed, decision.reason, detail)
     if not decision.allowed:
         # Only a partner the operator named (enable(record_refused_issuers=...)).
@@ -949,29 +1071,26 @@ def _span_decision(op: Any, decision: Decision) -> None:
             )
 
 
-def _registry_refusal(registry: Any, passport: Any) -> Optional[Tuple[str, str]]:
+def _registry_refusal(registry: Any, passport: Any, budget: float) -> Optional[Tuple[str, str]]:
     """Ask a DID revocation registry about the issuer and every DID in its
-    chain: None, or (reason, note)."""
-    import inspect
+    chain, within ``budget`` seconds: None, or (reason, note)."""
+    from vouch.status.registry import ask_is_revoked
 
     dids = [passport.iss]
     for link in passport.delegation_chain or []:
         for did in (getattr(link, "issuer", None), getattr(link, "subject", None)):
             if isinstance(did, str) and did and did not in dids:
                 dids.append(did)
+    deadline = time.monotonic() + budget
+
+    def left() -> float:
+        return deadline - time.monotonic()
+
     try:
         for did in dids:
-            answer = registry.is_revoked(did)
-            if inspect.isawaitable(answer):
-                try:
-                    asyncio.get_running_loop()
-                except RuntimeError:
-                    answer = asyncio.run(_awaited(answer))
-                else:
-                    close = getattr(answer, "close", None)
-                    if callable(close):
-                        close()
-                    return REASON_STATUS_UNAVAILABLE, "revocation_unavailable"
+            if left() <= 0:
+                return REASON_STATUS_UNAVAILABLE, "revocation_unavailable:budget"
+            answer = ask_is_revoked(registry, did, left)
             if answer is True:
                 return REASON_REVOKED, "issuer_revoked"
             if answer is not False:
@@ -981,10 +1100,6 @@ def _registry_refusal(registry: Any, passport: Any) -> Optional[Tuple[str, str]]
     return None
 
 
-async def _awaited(answer: Any) -> Any:
-    return await answer
-
-
 # -- configuration -------------------------------------------------------------
 
 
@@ -992,8 +1107,9 @@ def _check_policy(policy: Policy, authority_source: Optional[AuthoritySource]) -
     trust = policy.trust
     if not (trust.issuers or trust.keys or trust.roots or trust.allow_any_issuer):
         raise PolicyError(
-            "the guard needs to know who may call it: set trust.issuers, trust.keys or "
-            "trust.roots, or trust.allowAnyIssuer for an open endpoint"
+            "the guard needs to know who may call it, and the policy trusts nobody yet: run "
+            "vouch trust yourcompany.com (or set trust.issuers, trust.keys or trust.roots, or "
+            "trust.allowAnyIssuer for an open endpoint)"
         )
     if not policy.rules.ok:
         raise PolicyError(f"the rules did not load: {policy.rules.malformed_reason}")
@@ -1100,6 +1216,14 @@ def _verify_refusal(reason: Optional[str]) -> Decision:
     return _deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED)
 
 
+def _caps_spending(link: Any) -> bool:
+    """True when the grant in a verified delegation link sets ``maxSpend``."""
+    policy: Any = link
+    for name in ("parentCredential", "credentialSubject", "intent", "policy"):
+        policy = policy.get(name) if isinstance(policy, dict) else None
+    return isinstance(policy, dict) and policy.get("maxSpend") is not None
+
+
 def _intent_mismatch(intent: Any, call: Call, target: Optional[str]) -> Optional[Decision]:
     """A refusal when ``intent`` is not exactly this call, else None."""
     intent = intent if isinstance(intent, dict) else {}
@@ -1112,20 +1236,47 @@ def _intent_mismatch(intent: Any, call: Call, target: Optional[str]) -> Optional
             REASON_MISMATCH,
             f"intent.action is {_short(intent.get('action'))}, called {call.action!r}",
         )
-    if target is None or intent.get("target") != target:
+    if target is None:
+        return _deny(REASON_MISMATCH, DETAIL_NO_TARGET)
+    if intent.get("target") != target:
         return _deny(
             REASON_MISMATCH,
             f"intent.target is {_short(intent.get('target'))}, this server is {target!r}",
         )
     if intent.get("resource") != call.resource:
         return _deny(REASON_MISMATCH, DETAIL_RESOURCE)
-    if call.amount is not None:
-        spends = _comparable_amount(call.amount)
-        if spends is None:
-            return _deny(REASON_MISMATCH, DETAIL_CALL_AMOUNT)
-        if _comparable_amount(intent.get("amount")) != spends:
-            return _deny(REASON_MISMATCH, DETAIL_AMOUNT)
+    if call.amount is None or callable(call.amount):
+        return None
+    return _amount_mismatch(intent, call.amount)
+
+
+def _amount_mismatch(intent: Dict[str, Any], amount: Any) -> Optional[Decision]:
+    """A refusal when ``intent`` does not state what this call spends, else None."""
+    spends = _comparable_amount(amount)
+    if spends is None:
+        return _deny(REASON_MISMATCH, DETAIL_CALL_AMOUNT)
+    if _comparable_amount(intent.get("amount")) != spends:
+        return _deny(REASON_MISMATCH, DETAIL_AMOUNT)
     return None
+
+
+#: The deepest a credential may nest, the same in every language.
+_MAX_CREDENTIAL_NESTING = 64
+
+
+def _finite(text: str) -> float:
+    """A JSON number. One too large for a double has no canonical form, so it
+    is refused like NaN, which is not JSON at all."""
+    value = float(text)
+    if not math.isfinite(value):
+        raise ValueError("not a finite number")
+    return value
+
+
+def _json_int(text: str) -> int:
+    if len(text) > 300:
+        _finite(text)
+    return int(text)
 
 
 #: The largest integer every language holds exactly (2**53 - 1).
@@ -1146,9 +1297,10 @@ def _comparable_amount(value: Any) -> Optional[float]:
 
 
 def _parse_credential(raw: Any, max_bytes: int) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
-    """``(credential, None)``, or ``(None, fixed detail)``."""
+    """``(credential, None)``, ``(None, None)`` when none was sent, or
+    ``(None, fixed detail)`` when what was sent cannot be used."""
     from vouch.keys import _json_too_deep
-    from vouch._limits import MAX_NESTING, too_deep
+    from vouch._limits import too_deep
 
     if raw is None or (isinstance(raw, (str, bytes, bytearray)) and len(raw) == 0):
         return None, None
@@ -1162,15 +1314,23 @@ def _parse_credential(raw: Any, max_bytes: int) -> Tuple[Optional[Dict[str, Any]
     if isinstance(raw, str):
         if len(raw.encode("utf-8", "surrogatepass")) > max_bytes:
             return None, DETAIL_TOO_LARGE
-        if _json_too_deep(raw, MAX_NESTING):
+        if _json_too_deep(raw, _MAX_CREDENTIAL_NESTING):
             return None, DETAIL_TOO_DEEP
         try:
-            credential = json.loads(raw)
+            credential = json.loads(
+                raw, parse_constant=_finite, parse_float=_finite, parse_int=_json_int
+            )
         except (ValueError, RecursionError):
             return None, DETAIL_NOT_JSON
     elif isinstance(raw, dict):
-        if too_deep(raw):
+        if too_deep(raw, _MAX_CREDENTIAL_NESTING):
             return None, DETAIL_TOO_DEEP
+        try:
+            text = json.dumps(raw, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+        except (TypeError, ValueError, RecursionError):
+            return None, DETAIL_NOT_OBJECT
+        if len(text.encode("utf-8", "surrogatepass")) > max_bytes:
+            return None, DETAIL_TOO_LARGE
         credential = raw
     else:
         return None, DETAIL_NOT_OBJECT
@@ -1234,8 +1394,12 @@ def _claimed_issuer(credential: Dict[str, Any]) -> Optional[str]:
 
 
 def _short(value: Any) -> str:
-    """A bounded repr of an unverified value, for a refusal detail."""
-    text = repr(value)
+    """A bounded repr of an unverified value, for a refusal detail: a list or
+    an object as JSON, as the other languages show it."""
+    if isinstance(value, (dict, list)):
+        text = json.dumps(value, separators=(",", ":"), ensure_ascii=False, default=str)
+    else:
+        text = repr(value)
     return text if len(text) <= 80 else text[:77] + "..."
 
 
@@ -1267,6 +1431,10 @@ class DidDocumentCache:
         self._max = int(max_entries)
         self._lock = threading.Lock()
         self._entries: "OrderedDict[str, Tuple[Any, float]]" = OrderedDict()
+        _forksafe.track(self)
+
+    def _after_fork(self) -> None:
+        self._lock = threading.Lock()
 
     def __len__(self) -> int:
         return len(self._entries)
@@ -1278,8 +1446,6 @@ class DidDocumentCache:
         Raises:
           Exception: whatever the fetch raises (nothing is kept then).
         """
-        import time
-
         from vouch.did import web as did_web
 
         now = time.monotonic()

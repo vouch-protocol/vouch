@@ -9,18 +9,24 @@ from __future__ import annotations
 
 import hashlib
 import inspect
-from typing import Any, Callable, Dict, Optional
+import math
+from typing import Any, Callable, Dict, Iterable, Optional, Union
 
+from vouch._template import Resource, TemplateError, fill_template, plain_number
 from vouch.crypto import jcs
 
 __all__ = [
     "CREDENTIAL_ARG",
     "CREDENTIAL_META_KEY",
+    "INTENT_META_KEY",
     "SESSION_VOUCHER_META_KEY",
     "BODY_BOUND_METHODS",
     "call_resource",
+    "call_spend",
+    "check_amount_setting",
     "http_resource",
     "json_ready",
+    "resource_problem",
 ]
 
 #: The argument (or keyword) that carries the credential when the transport
@@ -30,6 +36,10 @@ CREDENTIAL_ARG = "credential"
 #: The key in an MCP request's ``_meta`` that carries the credential, out of
 #: the model's sight. Read before the argument.
 CREDENTIAL_META_KEY = "com.vouch-protocol/credential"
+
+#: The key in a tool's ``_meta``, in an MCP tool listing, that says what to
+#: sign for a call to it: ``{"resource": "reports/{path}"}``.
+INTENT_META_KEY = "com.vouch-protocol/intent"
 
 #: The key in an MCP request's ``_meta`` that carries a SessionVoucher.
 SESSION_VOUCHER_META_KEY = "com.vouch-protocol/session-voucher"
@@ -43,9 +53,7 @@ BODY_BOUND_METHODS = ("POST", "PUT", "PATCH", "DELETE")
 _BODY_BOUND_WHEN_PRESENT = ("DELETE",)
 
 
-def call_resource(
-    args: Dict[str, Any], resource_fn: Optional[Callable[[Dict[str, Any]], str]] = None
-) -> str:
+def call_resource(args: Dict[str, Any], resource: Optional[Resource] = None) -> str:
     """The resource string a call with ``args`` binds to.
 
     By default, the JCS canonicalisation of the whole argument dict (the
@@ -54,21 +62,75 @@ def call_resource(
     client sends: a pydantic model as its JSON dump, a datetime as ISO 8601
     text, a set as a sorted list.
 
-    A ``resource_fn`` deliberately loosens that binding to a path-like string
-    (so a delegation grant can narrow it and a rule glob can match it). It
-    receives the arguments as the function does.
+    ``resource`` says what the call acts on instead, as a path a delegation
+    grant can cover and a rule can match: a template such as
+    ``"reports/{path}"``, filled from the arguments, or a function of them.
 
     Raises:
-      ValueError: ``resource_fn`` did not return a non-empty string.
+      TemplateError: the arguments do not fit the template (a ValueError).
+      ValueError: the result is not a non-empty string.
       Exception: the arguments have no JSON form (JCS refuses them).
     """
     payload = {k: v for k, v in args.items() if k != CREDENTIAL_ARG}
-    if resource_fn is not None:
-        value = resource_fn(payload)
+    if resource is not None:
+        is_template = isinstance(resource, str)
+        value = fill_template(resource, payload) if is_template else resource(payload)  # type: ignore[arg-type, operator]
+        if is_template and not value:
+            raise TemplateError("the template gives no text for these arguments")
         if not isinstance(value, str) or not value:
-            raise ValueError("resource= callable must return a non-empty string")
+            raise ValueError("resource= must give a non-empty string")
         return value
     return jcs.canonicalize_str(json_ready(payload))
+
+
+def resource_problem(exc: BaseException) -> str:
+    """``Call.resource_error`` for a resource that could not be computed: why,
+    when the arguments do not fit a template, else the error's name."""
+    if isinstance(exc, TemplateError):
+        return f"TemplateError: {exc}"
+    return type(exc).__name__
+
+
+#: What ``amount=`` takes on a guarded function or tool: the argument that
+#: holds what a call spends, or a function of the arguments.
+Amount = Union[str, Callable[[Dict[str, Any]], Any]]
+
+
+def check_amount_setting(amount: Any, names: Optional[Iterable[str]], tool: str) -> None:
+    """Refuse an ``amount=`` that could not work, when it is given.
+
+    Args:
+      amount: the argument's name, or a function of the arguments.
+      names: the arguments the tool takes, or None when they are not known.
+      tool: the tool's name, for the message.
+
+    Raises:
+      TypeError: neither a name nor a function.
+      ValueError: the tool has no argument of that name.
+    """
+    if amount is None or callable(amount):
+        return
+    if not isinstance(amount, str) or not amount:
+        raise TypeError(
+            f"'{tool}': amount= takes the name of the argument that holds what a call spends, "
+            "or a function of the arguments"
+        )
+    if names is not None and amount not in set(names):
+        raise ValueError(f"'{tool}': amount= names '{amount}', which is not one of its arguments")
+
+
+def call_spend(args: Dict[str, Any], amount: Optional[Amount]) -> Optional[Union[int, float]]:
+    """What a call with ``args`` spends, for ``Call.amount``: None when
+    ``amount=`` is not set, and NaN, which the guard refuses, when the
+    arguments do not say it as a number."""
+    if amount is None:
+        return None
+    payload = {k: v for k, v in args.items() if k != CREDENTIAL_ARG}
+    try:
+        value = plain_number(amount(payload) if callable(amount) else payload.get(amount))
+    except Exception:  # noqa: BLE001 - the arguments do not fit: refused
+        return math.nan
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) else math.nan
 
 
 def http_resource(method: str, url: str, body: Optional[bytes] = None) -> str:

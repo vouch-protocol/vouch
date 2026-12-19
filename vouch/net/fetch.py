@@ -28,7 +28,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable, Dict, Optional
 
 from vouch.net import ssrf
-from vouch import timefmt
+from vouch import _forksafe, timefmt
 
 DEFAULT_CACHE_TTL_SECONDS = 300  # 5 minutes
 DEFAULT_MAX_CACHE_ENTRIES = 1024
@@ -93,6 +93,12 @@ class StatusListFetcher:
     transport: Optional[Transport] = None
     _cache: Dict[str, _CacheEntry] = field(default_factory=dict, init=False, repr=False)
     _lock: Any = field(default_factory=threading.Lock, init=False, repr=False)
+
+    def __post_init__(self) -> None:
+        _forksafe.track(self)
+
+    def _after_fork(self) -> None:
+        self._lock = threading.Lock()
 
     def get(
         self,
@@ -226,6 +232,12 @@ def _parse_body(body: bytes) -> Dict[str, Any]:
 
 _default_lock = threading.Lock()
 _default_instance: Optional[StatusListFetcher] = None
+
+
+@_forksafe.on_fork
+def _after_fork() -> None:
+    global _default_lock
+    _default_lock = threading.Lock()
 
 
 def default_fetcher() -> StatusListFetcher:

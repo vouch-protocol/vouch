@@ -88,6 +88,20 @@ function hasControlChars(value: string): boolean {
 }
 
 /**
+ * True when the path part holds a `.` or `..` segment that only shows once a
+ * server decodes it, such as `%2e%2e/`, `..%2f` or `..\`.
+ */
+function hidesAClimb(value: string): boolean {
+  return value
+    .split(/[?#]/, 1)[0]
+    .split('/')
+    .some((segment) => {
+      const shown = segment.replace(/\\|%2[ef]|%5c/gi, (m) => (m.toLowerCase() === '%2e' ? '.' : '/'));
+      return shown !== segment && shown.split('/').some((piece) => piece === '.' || piece === '..');
+    });
+}
+
+/**
  * Normalise a resource string for matching, or return null if unusable.
  *
  * Lexical only: no filesystem access and no symlink resolution, because this is
@@ -96,11 +110,12 @@ function hasControlChars(value: string): boolean {
  * symlinks are outside what this can see.
  *
  * Returns null (meaning "invalid, deny") for a non-string, an empty string,
- * control characters, or a path that climbs above its root.
+ * control characters, a path that climbs above its root, or a `.` or `..`
+ * segment written so that only a server that decodes it would see it.
  */
 export function normalizeResource(value: unknown): string | null {
   if (typeof value !== 'string' || value.length === 0) return null;
-  if (hasControlChars(value)) return null;
+  if (hasControlChars(value) || hidesAClimb(value)) return null;
 
   const parts: string[] = [];
   for (const segment of value.split('/')) {

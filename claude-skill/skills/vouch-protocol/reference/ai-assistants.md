@@ -173,7 +173,7 @@ The signing key stays in the server's process, so the model only ever sees signe
 ```bash
 pip install vouch-mcp-signer   # the MCP server
 vouch init -y                  # an identity in ~/.vouch
-vouch policy init              # ./vouch-policy.json: what this agent may sign
+vouch policy init ~/.vouch/policy.json --signer --action send_email   # what it may sign
 gemini extensions install https://github.com/vouch-protocol/vouch --path gemini-extension
 ```
 

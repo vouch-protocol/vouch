@@ -139,4 +139,5 @@ The framework integrations ship in the main package, one extra for each:
 optional delegation back to a human principal, for example
 `from vouch.integrations.langchain import sign_tools`. The MCP signer is
 `pip install vouch-mcp-signer` (or the `mcp-signer` extra). Guards read one
-policy file, `vouch-policy.json`; `vouch policy init` writes a starter.
+policy file, `vouch-policy.json`; `vouch policy init --root yourcompany.com`
+writes one that works as it is.

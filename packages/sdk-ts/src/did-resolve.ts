@@ -158,6 +158,17 @@ export function didWebToUrl(did: string): string {
  * is the DID.
  */
 export async function resolveDidWebDocument(did: string, fetchJson?: JsonFetcher): Promise<Obj> {
+  const doc = await fetchDidWebDocument(did, fetchJson);
+  if (doc.id !== did) throw new DidResolutionError("the DID document's id is not the DID");
+  return doc;
+}
+
+/**
+ * Fetch a did:web DID document as it is, whatever `id` it has. Only for the
+ * verifier, which hands it to the core: the core refuses a credential whose
+ * issuer's document names another DID, so the document must reach it.
+ */
+export async function fetchDidWebDocument(did: string, fetchJson?: JsonFetcher): Promise<Obj> {
   const url = didWebToUrl(did);
   let doc: unknown;
   try {
@@ -167,7 +178,6 @@ export async function resolveDidWebDocument(did: string, fetchJson?: JsonFetcher
   }
   const o = asObj(doc);
   if (!o) throw new DidResolutionError('the DID document is not a JSON object');
-  if (o.id !== did) throw new DidResolutionError("the DID document's id is not the DID");
   return o;
 }
 

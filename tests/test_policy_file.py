@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import stat
 import sys
 
@@ -164,7 +165,9 @@ def test_json_comes_before_yaml_in_the_working_directory(tmp_path, monkeypatch):
 def test_a_missing_vouch_policy_file_is_an_error_not_a_fall_through(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     write(tmp_path, "vouch-policy.json", json.dumps(base()))
-    with pytest.raises(PolicyError, match=r"cannot read the policy file \(FileNotFoundError\)"):
+    with pytest.raises(
+        PolicyError, match=r"typo\.json: there is no such file\. To make it: vouch policy init "
+    ):
         load_policy(env={"VOUCH_POLICY": str(tmp_path / "typo.json")})
 
 
@@ -223,7 +226,8 @@ def test_a_file_over_one_mebibyte_is_refused(tmp_path):
 @pytest.mark.parametrize("mode", [0o602, 0o666, 0o646])
 def test_a_file_other_users_can_change_is_refused(tmp_path, mode):
     path = write(tmp_path, "p.json", json.dumps(base()), mode=mode)
-    with pytest.raises(PolicyError, match="can be changed by other users"):
+    fix = rf"can be changed by other users \(to fix it, run: chmod go-w {re.escape(path)}\)"
+    with pytest.raises(PolicyError, match=fix):
         load_policy(path, env={})
 
 
@@ -254,6 +258,18 @@ def test_a_directory_is_not_a_policy_file(tmp_path):
 def test_text_that_is_not_strict_json_is_refused(tmp_path, body, message):
     with pytest.raises(PolicyError, match=message):
         load_policy(write(tmp_path, "p.json", body), env={})
+
+
+def test_a_file_that_is_not_json_or_yaml_says_which_line(tmp_path):
+    def near(name, text):
+        with pytest.raises(PolicyError) as caught:
+            load_policy(write(tmp_path, name, text), env={})
+        return str(caught.value).rpartition(": not valid ")[2]
+
+    assert near("a.json", '{\n  "version": 1,\n  "target" "a"\n}') == "JSON (near line 3)"
+    assert near("b.json", '{\n  "version": 1\n') == "JSON (near line 3)"
+    pytest.importorskip("yaml")
+    assert near("c.yaml", "version: 1\ntarget: [a\nrules: }\n") == "YAML (near line 3)"
 
 
 def test_duplicate_keys_are_named_by_pointer(tmp_path):
@@ -329,7 +345,7 @@ def test_every_error_is_collected_and_each_names_source_and_pointer():
     assert (
         "vouch-policy.json: /version: unsupported version 2; this loader reads version 1" in lines
     )
-    assert 'vouch-policy.json: : unknown key "resourse"' in lines
+    assert 'vouch-policy.json: unknown key "resourse"' in lines
     assert "vouch-policy.json: /trust/issuers/0: is not a DID" in lines
     assert any("/credential/maxLifetime: must be a duration" in line for line in lines)
     assert 'vouch-policy.json: /rules/0/did: must be a DID or "*"' in lines
@@ -662,7 +678,7 @@ def test_each_cross_field_rule(document, pointer, message):
 
 def test_messages_cut_long_values_to_80_characters():
     lines = errors_of(base(**{"x" * 200: 1}))
-    assert lines == ['<memory>: : unknown key "' + "x" * 77 + '..."']
+    assert lines == ['<memory>: unknown key "' + "x" * 77 + '..."']
 
 
 def test_intent_seal_null_means_no_requirement():
@@ -747,7 +763,53 @@ def test_a_signer_needs_rules_for_its_own_did_or_allow_any_action():
     check_signer(Policy.from_dict(named, env={}), "did:web:s.example")
     with pytest.raises(PolicyError):
         check_signer(Policy.from_dict(named, env={}), "did:web:other.example")
-    check_signer(Policy.from_dict(base(), env={}), "did:web:anyone.example")
+    # A "*" rule is for the callers trust names, so it lets nobody else sign.
+    star = Policy.from_dict(base(), env={})
+    with pytest.raises(PolicyError, match="this DID is not one") as refused:
+        check_signer(star, "did:web:anyone.example")
+    check_signer(star, star.trust.issuers[0])
+    # What the message says to add is what it takes.
+    example = json.loads(str(refused.value).split("for example ")[1])
+    check_signer(Policy.from_dict(base(rules=[example]), env={}), "did:web:anyone.example")
+
+
+def test_a_star_rule_is_for_callers_and_not_for_the_signer():
+    """A signer is held to what trust would accept from it as a caller."""
+    root, own = "did:web:root.example", "did:web:s.example"
+    everything = {"did": "*", "allow": [{"action": "*", "resource": "**"}]}
+
+    def may(policy, did=own, under=None):
+        rules = policy.signer_rules(did, root=under)
+        return rules.check(did, "wire_money", "t", "x").allow
+
+    rooted = Policy.from_dict(base(trust={"roots": [root]}, rules=[everything]), env={})
+    assert not may(rooted)
+    assert not may(rooted, under="did:web:stranger.example")
+    assert not may(rooted, under="*")
+    assert may(rooted, under=root)
+    assert may(rooted, did=root)
+    assert rooted.rules.check("did:web:caller.example", "wire_money", "t", "x").allow
+
+    named = {"did": own, "allow": [{"action": "wire_money", "resource": "x"}]}
+    both = Policy.from_dict(base(trust={"roots": [root]}, rules=[everything, named]), env={})
+    assert may(both)
+    assert not both.signer_rules(own).check(own, "read", "t", "x").allow
+    # Without roots it counts for the callers trust names, and no one else.
+    for trust, yes in (
+        ({}, False),
+        ({"issuers": [root]}, False),
+        ({"issuers": [own]}, True),
+        ({"keys": {own: "z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"}}, True),
+        ({"allowAnyIssuer": True}, True),
+        ({"roots": [own]}, True),
+        ({"roots": [root], "acceptDelegates": False}, False),
+    ):
+        policy = Policy.from_dict(base(trust=trust, rules=[everything]), env={})
+        assert may(policy) is yes, trust
+        assert policy.signer_may_sign(own) is yes, trust
+    assert not may(policy, under=root)  # it takes no grants
+    assert rooted.signer_may_sign(own)  # it may, under a grant
+    assert rooted.rules_naming("*").by_did == {}
 
 
 def test_the_validator_needs_its_section():

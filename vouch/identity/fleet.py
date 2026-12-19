@@ -92,6 +92,11 @@ def enroll_device(
     )
 
 
+#: In ``trusted_roots`` of :func:`verify_delegated_chain`: this root is
+#: trusted, and its key is read from its DID.
+KEY_FROM_DID = object()
+
+
 @dataclass
 class FleetResult:
     """Outcome of verifying a delegated device chain."""
@@ -113,6 +118,7 @@ def verify_delegated_chain(
     require_resource: Optional[str] = None,
     check_status: bool = True,
     replay_store: Optional[Any] = None,
+    grants_only: bool = False,
 ) -> FleetResult:
     """Verify a delegation chain from a trusted root down to a leaf action.
 
@@ -168,6 +174,9 @@ def verify_delegated_chain(
       check_status: check every credential's credentialStatus (default on).
         Offline (``allow_did_resolution=False``) a credential that carries one
         is refused unless this is False.
+      grants_only: the last credential is a grant too, as in the chain
+        ``vouch delegate --parent`` writes, so it may leave ``intent.target``
+        out. Nothing is remembered for it.
       replay_store: where the leaf action is remembered so it is used once,
         after every other check passes (by default the process-wide in-memory
         store; False turns it off). The grants are standing authority and are
@@ -201,7 +210,7 @@ def verify_delegated_chain(
     def resolve_key(did: str) -> Any:
         """Keys for grants embedded in a credential's own chain: the trusted
         roots first, then did:key / did:web resolution as configured."""
-        if did in trusted_roots:
+        if did in trusted_roots and trusted_roots[did] is not KEY_FROM_DID:
             return trusted_roots[did]
         return resolver_verifier._resolve_credential_public_key(did)
 
@@ -216,6 +225,8 @@ def verify_delegated_chain(
         key = trusted_roots.get(issuer)
         if index == 0 and key is None:
             return FleetResult(ok=False, reason=f"root issuer {issuer!r} is not in trusted_roots")
+        if key is KEY_FROM_DID:
+            key = None
         if index > 0:
             # The grant above, already verified, must name this issuer as its
             # delegatee before anything is resolved or fetched for it.
@@ -243,7 +254,7 @@ def verify_delegated_chain(
                 require_pinned_did_key=False,
                 # Every credential above the leaf is a grant: checked in the
                 # grant role, where intent.target may be left out.
-                as_grant=index + 1 < len(credentials),
+                as_grant=grants_only or index + 1 < len(credentials),
             )
         except MissingMLDSA44KeyError:
             return FleetResult(ok=False, reason=f"credential {index} needs an ML-DSA-44 key")
@@ -299,6 +310,8 @@ def verify_delegated_chain(
         if expected is not None and intent.get(field) != expected:
             return FleetResult(ok=False, leaf=leaf, reason=f"leaf intent.{field} != {expected!r}")
 
+    if grants_only:
+        return FleetResult(ok=True, leaf=leaf, root_did=passports[0].issuer)
     # Every check passed: remember the leaf action, so it is used once.
     replay_reason = _mark_leaf(leaf.raw_credential, replay_store)
     if replay_reason is not None:

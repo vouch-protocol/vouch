@@ -450,7 +450,7 @@ console.log(signed.proof.proofValue); // z-base58-encoded Ed25519 signature
                 code: `// The Go sidecar holds the key and signs over localhost HTTP,
 // so the signing key never enters your agent's process.
 // Start it with: VOUCH_KEY=ephemeral vouch-sidecar --did did:web:agent.example.com --policy vouch-policy.json --port 8877
-// (the policy's rules say which actions this DID may sign: vouch policy init writes a starter)
+// (the policy's rules say which actions this DID may sign: vouch policy init --signer writes one)
 package main
 
 import (

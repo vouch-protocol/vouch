@@ -198,8 +198,9 @@ sidecar's own DID sign this one action:
 }
 ```
 
-`vouch policy init` writes a starter file you can edit. `vouch policy check`
-tells you if a file is right.
+With a saved identity (`vouch init`), `vouch policy init --signer --action
+submit_claim` writes one for you. `vouch policy check` tells you if a file
+is right.
 
 **2. Get the binary and run it.** `VOUCH_KEY=ephemeral` gives it a throwaway key
 for this run. It finds `./vouch-policy.json` on its own.

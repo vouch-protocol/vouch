@@ -338,8 +338,9 @@ Key files use one format: JSON with an \`id\` and a \`verificationMethod\` list 
 The guards, the MCP signer, the validator, the sidecar and the media server all read it. Each one looks for it in this order: the path you pass, then \`VOUCH_POLICY\`, then \`./vouch-policy.json\`.
 
 \`\`\`bash
-vouch policy init vouch-policy.json --target files   # write a starter
-vouch policy check vouch-policy.json                 # check it and print what will apply
+vouch policy init --root yourcompany.com     # for a server: whose agents may call
+vouch policy init --signer --action ACTION   # for a signer: what it may sign
+vouch policy check                           # check it and list every problem
 \`\`\`
 
 Its main parts are \`trust\` (whose credentials you accept), \`credential\` (how long one may live), \`checks\`, \`rules\` (which DID may do which action on which resource), \`freshness\`, \`network\`, \`heartbeat\` and \`signing\`.
@@ -388,7 +389,9 @@ One guard engine runs behind MCP servers, FastAPI routes, the Hasura webhook, Op
         q: 'If I trust a root, do I have to list every agent it delegates to?',
         a: `No. Name the root in \`trust.roots\`. An agent that carries a valid grant chain from that root is then accepted, within what its grant allows. You don't keep a second list of agents.
 
-This is on by default once roots are set (the setting is \`trust.acceptDelegates\`). Each grant in the chain is checked from the root down, and a grant can only narrow the one above it.`,
+This is on by default once roots are set (the setting is \`trust.acceptDelegates\`). Each grant in the chain is checked from the root down, and a grant can only narrow the one above it.
+
+To start, run \`vouch policy init --root yourcompany.com\`. To add another company later, run \`vouch trust partner.com\`.`,
         helpLinks: [{ label: 'Guards and policy rules', href: '/help/#guard-engine' }],
       },
       {
@@ -558,19 +561,34 @@ import { McpServer } from '@vouch-protocol-official/mcp-guard';
 
 The client sends its credential in the request's \`_meta\`, under \`com.vouch-protocol/credential\`, so the model never sees it. In Python this needs \`pip install "vouch-protocol[mcp]"\`.
 
-The server reads the policy file and won't start without one. A tool can opt out on purpose with \`@mcp.tool(unprotected=True)\`.`,
+The server reads the policy file and won't start without one. This writes one that works as it is:
+
+\`\`\`bash
+vouch policy init --root yourcompany.com
+\`\`\`
+
+Any agent holding a grant from your company may then call, and may do what its grant allows. The server tells each agent that connects what a call needs. A tool can opt out on purpose with \`@mcp.tool(unprotected=True)\`.
+
+A grant usually names a folder or a table, such as \`reports\`. Tell the server what each call acts on, and such a grant covers the tool:
+
+\`\`\`python
+@mcp.tool(resource="reports/{path}")
+def read_file(path: str) -> str:
+    ...
+\`\`\`
+
+The server shows that template to the agents that connect, so they know what to sign. The signature covers what the template names, so name every argument that matters. For a tool that spends, \`amount="amount"\` names the argument that holds the amount.`,
         helpLinks: [{ label: 'A protected MCP server', href: '/help/#protected-mcp-server' }],
       },
       {
         q: 'How do I protect a web API?',
-        a: `Build a \`RouteGuard\` from your policy file and add it as a FastAPI dependency:
+        a: `Add a \`RouteGuard\` as a FastAPI dependency. It reads your policy file by itself:
 
 \`\`\`python
 from fastapi import Depends, FastAPI
-from vouch import Guard, load_policy
 from vouch.guard.fastapi import RouteGuard
 
-route_guard = RouteGuard(Guard(load_policy()))
+route_guard = RouteGuard()
 app = FastAPI()
 
 @app.post("/charge")
@@ -589,7 +607,9 @@ TypeScript has the same guard, and the Hasura webhook takes the same policy.`,
         q: 'Can I cap what an agent spends, or how often it calls?',
         a: `Yes, both.
 
-**Spending**: give the agent a signed budget credential, with limits per payment and per day. Check every payment with a \`BudgetVerifier\`. It checks and records in one step, so two payments at the same moment can't both use the same headroom.
+**One call**: a grant can say how much a single call may spend: \`vouch delegate --to AGENT_DID --action pay --resource pay --max-spend 100\`. On the server, name the argument that holds the amount, with \`@mcp.tool(resource="pay/{to}", amount="amount")\`. The agent signs the amount, and the server refuses a call that spends another one.
+
+**Per day**: give the agent a signed budget credential, with limits per payment and per day. Check every payment with a \`BudgetVerifier\`. It checks and records in one step, so two payments at the same moment can't both use the same headroom.
 
 **Call rate**: a rate limiter caps how many calls one DID can make in a window. \`MemoryRateLimiter\` serves one process. \`RedisRateLimiter\` serves many, and says no when Redis can't be reached.`,
         helpLinks: [{ label: 'Budgets and rate limits', href: '/help/#budgets' }],
@@ -980,8 +1000,8 @@ Signing and verifying work the same way, so it's a 4.3. Signed output changed, s
         a: `Get the binary, write a policy file, and start it:
 
 \`\`\`bash
-vouch policy init
-vouch-sidecar --did did:web:agent.example.com --policy vouch-policy.json --port 8877
+vouch policy init --signer --action transfer   # what it may sign
+vouch-sidecar --port 8877
 \`\`\`
 
 There are three ways to get it:
@@ -1129,7 +1149,7 @@ A Vouch Protocol credential is a standard Verifiable Credential with one additio
 3. **Outside the validity window**: the credential expired, or isn't valid yet.
 4. **Already used**: the verifier accepted this credential before. Sign a fresh one per call.
 5. **Revoked, or status unavailable**: the status bit is set, or the status list couldn't be fetched and checked.
-6. **Untrusted chain start**: the credential carries a delegation chain, and either no trusted root was given or the chain starts somewhere else. \`vouch trust <DID>\` saves a root for the command line.`,
+6. **Untrusted chain start**: the credential carries a delegation chain, and either no trusted root was given or the chain starts somewhere else. \`vouch trust <DID>\` saves a root in the policy in use.`,
       },
       {
         q: 'Vouch Protocol says my key file can be read by other users. What do I do?',
@@ -1142,6 +1162,35 @@ chmod 600 path/to/key.json
 \`\`\`
 
 On Kubernetes, set \`defaultMode: 0400\` on the Secret that holds the key. Windows is not affected.`,
+      },
+      {
+        q: 'My call is refused with "credential not readable". What is wrong?',
+        a: `Your client did send a credential, and it was damaged on the way. The detail says how:
+
+- \`not valid JSON\`: a character was lost or changed, often because the text was cut short or retyped.
+- \`nested too deeply\` or \`credential too large\`: something other than a credential was sent.
+
+Send the signed object exactly as you got it. New spacing is fine, a changed character is not.
+
+\`no credential\` is different: nothing was sent, so look at where the client puts it.`,
+        helpLinks: [{ label: 'Guards and policy rules', href: '/help/#guard-engine' }],
+      },
+      {
+        q: 'Signing stops with "the parent grant\'s signature does not verify". Why?',
+        a: `The grant you are signing under was changed after it was signed, or someone else signed it. A server would refuse it, so your signer tells you first.
+
+Ask the person who gave you the grant for a fresh copy. \`vouch verify grant.json\` checks one before you use it.`,
+        helpLinks: [{ label: 'Delegation chains', href: '/help/#delegation-chains' }],
+      },
+      {
+        q: 'A grant worked before I upgraded to 4.4 and is refused now. Why?',
+        a: `Look at the guard's log line. It ends with the cause:
+
+- \`[a proof whose key is not known]\`: the grant or the status list carries a post-quantum proof, and its issuer doesn't publish that key. Sign it again with Ed25519 alone: \`sign\` for a grant, \`sign_status_list(lst)\` for a list.
+- \`[a post-quantum proof is missing]\`: its issuer publishes a post-quantum key. Sign it with that key too: \`sign_hybrid\` for a grant, \`sign_status_list(lst, post_quantum=True)\` for a list.
+
+Earlier versions skipped a proof they couldn't check. From 4.4 on, every proof on a grant counts. Grants made by \`vouch delegate\` carry one Ed25519 proof, so they work as they are.`,
+        helpLinks: [{ label: 'Delegation chains', href: '/help/#delegation-chains' }],
       },
       {
         q: 'vouch.verify refuses my did:key credential. Why?',

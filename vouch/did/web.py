@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 
 import httpx
 
+from vouch import _forksafe
 from vouch.net import ssrf
 
 
@@ -522,6 +523,13 @@ async def resolve_did_web(
 _FETCH_WORKERS = 8
 _fetch_pool_lock = threading.Lock()
 _fetch_pool_instance: Optional[concurrent.futures.ThreadPoolExecutor] = None
+
+
+@_forksafe.on_fork
+def _after_fork() -> None:
+    global _fetch_pool_lock, _fetch_pool_instance
+    _fetch_pool_lock = threading.Lock()
+    _fetch_pool_instance = None  # its threads are the parent's
 
 
 def _fetch_pool() -> concurrent.futures.ThreadPoolExecutor:

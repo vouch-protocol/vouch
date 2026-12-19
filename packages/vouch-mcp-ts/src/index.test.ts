@@ -246,7 +246,7 @@ describe('verification', () => {
 
     const result = await call(s, 'read_file', { path: 'reports/q3.txt', credential: 'not json' });
     expect(result.status).toBe('refused');
-    expect(result.payload?.reason).toBe('no credential');
+    expect(result.payload?.reason).toBe('credential not readable');
     expect(spy).toEqual([]);
   });
 });
@@ -437,7 +437,7 @@ describe('configuration', () => {
     const before = process.env.VOUCH_POLICY;
     process.env.VOUCH_POLICY = join(dir, 'missing.json');
     try {
-      expect(() => new McpServer({ name: 'files', version: '1.0.0' })).toThrow(/missing\.json: cannot read the policy file \(ENOENT\)/);
+      expect(() => new McpServer({ name: 'files', version: '1.0.0' })).toThrow(/missing\.json: there is no such file\. To make it: pip install vouch-protocol, then vouch policy init/);
     } finally {
       if (before === undefined) delete process.env.VOUCH_POLICY;
       else process.env.VOUCH_POLICY = before;

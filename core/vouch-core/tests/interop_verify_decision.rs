@@ -9,18 +9,18 @@ use std::fs;
 
 use vouch_core::decision::{decide_json, MISSING_MLDSA44_KEY};
 
-fn vector() -> Value {
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../test-vectors/verify-decision/vector.json"
+fn vector(folder: &str) -> Value {
+    let path = format!(
+        "{}/../../test-vectors/{folder}/vector.json",
+        env!("CARGO_MANIFEST_DIR")
     );
-    serde_json::from_str(&fs::read_to_string(path).expect("read verify-decision vector"))
-        .expect("parse verify-decision vector")
+    serde_json::from_str(&fs::read_to_string(path).expect("read the vector"))
+        .expect("parse the vector")
 }
 
 #[test]
 fn decisions_match_reference() {
-    let v = vector();
+    let v = vector("verify-decision");
     let cases = v["cases"].as_array().expect("cases");
     assert!(cases.len() > 50);
     let mut failures = Vec::new();
@@ -55,7 +55,7 @@ fn decisions_match_reference() {
                     assert_eq!(got["valid"], false, "{name}: must fail closed");
                     continue;
                 }
-                for k in ["valid", "reason", "passport"] {
+                for k in ["valid", "reason", "cause", "passport"] {
                     if got[k] != expect[k] {
                         failures.push(format!("{name}: {k} {} != {}", got[k], expect[k]));
                     }
@@ -77,10 +77,36 @@ fn decisions_match_reference() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
+/// What the published 4.3.0 packages issued (credentials, grants, sub-grants
+/// and status lists) is accepted or refused as the changelog's upgrade
+/// section says.
+#[test]
+fn artifacts_of_release_4_3_0() {
+    let v = vector("compat-4.3.0");
+    let cases = v["cases"].as_array().expect("cases");
+    assert_eq!(cases.len(), 48);
+    for case in cases {
+        let (name, expect) = (case["name"].as_str().unwrap(), &case["expect"]);
+        let got = match decide_json(&case["request"]) {
+            Ok(got) => got,
+            Err(e) if common::needs_std(&e.to_string()) => continue,
+            Err(e) => panic!("{name}: {e}"),
+        };
+        // Status lists are gzip-compressed, and gzip is in the std build only.
+        if !cfg!(feature = "std") && case["request"].get("statusLists").is_some() {
+            assert_eq!(got["valid"], false, "{name}: must fail closed");
+            continue;
+        }
+        for k in ["valid", "reason", "cause"] {
+            assert_eq!(got[k], expect[k], "{name}: {k}");
+        }
+    }
+}
+
 #[test]
 fn fetch_plan_names_only_what_the_decision_needs() {
     use vouch_core::decision::fetch_plan_json;
-    let v = vector();
+    let v = vector("verify-decision");
     let case = |name: &str| {
         v["cases"]
             .as_array()
@@ -144,7 +170,7 @@ fn fetch_plan_names_only_what_the_decision_needs() {
 
 #[test]
 fn replay_identity_matches_reference() {
-    let v = vector();
+    let v = vector("verify-decision");
     let mut checked = 0;
     for case in v["cases"].as_array().unwrap() {
         let expect = &case["expect"]["replay"];

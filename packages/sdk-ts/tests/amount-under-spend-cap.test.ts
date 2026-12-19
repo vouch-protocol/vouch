@@ -97,7 +97,7 @@ describe('every verifier: an action under a cap states its amount', () => {
 
   test('the signer refuses an action with no amount under a cap', async () => {
     const w = await capped();
-    await expect(w.b.sign({ intent: { ...PAY }, parentCredential: w.grants } as never)).rejects.toThrow(/policy/);
+    await expect(w.b.sign({ intent: { ...PAY }, parentCredential: w.grants } as never)).rejects.toThrow(/must state what it spends/);
     const ok = await w.b.sign({ intent: { ...PAY, amount: 15 }, parentCredential: w.grants } as never);
     expect(await w.verdict(ok as never)).toBeNull();
   });

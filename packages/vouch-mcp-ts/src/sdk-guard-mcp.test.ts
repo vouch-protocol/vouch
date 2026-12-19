@@ -12,7 +12,7 @@ import { Agent, Guard, MemoryReplayStore, callResource, policyFromObject } from 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
-import { guardServer } from './index.js';
+import { McpServer, guardServer } from './index.js';
 
 function text(result: unknown): string {
   const content = (result as { content?: Array<{ text?: string }> }).content ?? [];
@@ -118,8 +118,26 @@ describe('guardServer on an MCP SDK server', () => {
     const agent = await Agent.create(undefined, { persist: false });
     const server = new BaseMcpServer({ name: 'tools', version: '1.0.0' });
     server.registerTool('w', { inputSchema: { x: z.string() } }, async () => ({ content: [{ type: 'text' as const, text: 'ran' }] }));
-    guardServer(server, { guard: guardFor(agent.did) });
-    expect(guardServer(server, { guard: guardFor(agent.did) })).toBe(server);
+    const guard = guardFor(agent.did);
+    for (const again of [{ guard }, { guard }, { policy: guard.policy }, {}]) expect(guardServer(server, again)).toBe(server);
+    expect(guardServer(server.server)).toBe(server.server);
+    // Settings that would not count are never dropped without a word.
+    const others = [{ guard: guardFor(agent.did) }, { policy: guardFor('did:web:other.example').policy }, { resource: { w: 'w' } }, { amount: { w: 'x' } }];
+    for (const other of others) expect(() => guardServer(server, other)).toThrow('guarded already');
+    // The same settings again are fine, also when they are written out again.
+    const named = () => ({ policy: guard.policy, resource: { w: 'w/{x}' }, amount: { w: 'x' } });
+    const twice = guardServer(new BaseMcpServer({ name: 'tools', version: '1.0.0' }), named());
+    expect(guardServer(twice, named())).toBe(twice);
+    expect(() => guardServer(twice, { ...named(), amount: { w: 'y' } })).toThrow('guarded already');
+    const written = (maxLifetime: string) =>
+      policyFromObject({
+        version: 1, target: 'tools', trust: { issuers: [agent.did] }, credential: { maxLifetime },
+        rules: [{ did: agent.did, allow: [{ action: '*', resource: '**' }] }],
+      });
+    const own = new McpServer({ name: 'tools', version: '1.0.0' }, { policy: written('1h') });
+    expect(guardServer(own, { policy: written('1h') })).toBe(own);
+    expect(() => guardServer(own, { policy: written('1m') })).toThrow('guarded already');
+    expect(() => guardServer(new McpServer({ name: 'x', version: '1' }, { guard }), { resource: { w: 'w' } })).toThrow('guarded already');
     const client = await connect(server);
     const credential = await agent.sign({ action: 'w', target: 'tools', resource: callResource({ x: 'a' }) });
     expect((await client.callTool({ name: 'w', arguments: { x: 'a', credential } })).isError).toBeFalsy();

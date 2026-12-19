@@ -1,0 +1,266 @@
+"""Telling our own wrappers from everything that wraps them.
+
+A wrapper we make (one that signs each call, or one that checks each call)
+carries a mark: a weak reference to itself. ``functools.wraps``, ``wrapt`` and
+tool copies carry attributes along, the mark included, so on anything but our
+own wrapper the mark points at some other object. Compared by identity, that
+tells the two apart: :func:`own_mark` finds a mark only on the wrapper we made,
+and :func:`find_inside` finds one of our wrappers further in.
+
+The rule built on it: never remove anything a developer put on. Only a wrapper
+of our own is ever taken off, and only to put a new one of the same kind in
+its place. One of ours with something around it is refused with ``ValueError``.
+"""
+
+import contextlib
+import functools
+import inspect
+import weakref
+from contextvars import ContextVar
+from typing import Any, Callable, Dict, Iterable, Iterator, List, Optional
+
+#: Signs each call before the tool runs.
+SIGNED = "signed"
+#: Checks each call: made by a guarded server's ``tool()`` or ``add_tool()``.
+REGISTERED = "registered"
+#: Checks each call: made by ``vouch.guard.require``.
+REQUIRED = "required"
+
+_KINDS = (SIGNED, REGISTERED, REQUIRED)
+_MOST_LAYERS = 256
+
+
+class Mark:
+    """What we know about a wrapper we made."""
+
+    __slots__ = ("_wrapper", "original", "facts")
+
+    def __init__(self, wrapper: Any, original: Any, facts: Dict[str, Any]) -> None:
+        self._wrapper = weakref.ref(wrapper)
+        #: What it was put around; None when it must not be taken off.
+        self.original = original
+        self.facts = facts
+
+    def wrapper(self) -> Any:
+        """The wrapper, or None once it is gone."""
+        return self._wrapper()
+
+
+def _attribute(kind: str) -> str:
+    return f"__vouch_{kind}_mark__"
+
+
+def mark(wrapper: Any, kind: str, original: Any, **facts: Any) -> None:
+    """Mark ``wrapper`` as ours. ``facts`` must not hold the wrapper itself,
+    which would keep it alive for good."""
+    setattr(wrapper, _attribute(kind), Mark(wrapper, original, facts))
+
+
+def _read(obj: Any, name: str) -> Any:
+    try:
+        return getattr(obj, name, None)
+    except Exception:  # noqa: BLE001 - a property that fails has nothing to say
+        return None
+
+
+def _mark_on(obj: Any, kind: str) -> Optional[Mark]:
+    found = _read(obj, _attribute(kind))
+    return found if isinstance(found, Mark) else None
+
+
+def own_mark(obj: Any, kind: str) -> Optional[Mark]:
+    """The mark of ``obj`` when ``obj`` itself is a wrapper of this kind (or a
+    method that is one), else None."""
+    found = _mark_on(obj, kind)
+    if found is None:
+        return None
+    wrapper = found.wrapper()
+    if wrapper is None:
+        return None
+    if wrapper is obj or (inspect.ismethod(obj) and wrapper is obj.__func__):
+        return found
+    return None
+
+
+def settings_of(obj: Any) -> Dict[str, Any]:
+    """What our signing wrapper ``obj`` signs with, by the names of
+    ``signed``'s parameters; empty for anything else. ``default_target`` and
+    ``default_resource`` are the functions of the call's arguments it uses
+    when no target or resource was given, and ``required`` says that it runs
+    no call it could not sign."""
+    found = own_mark(obj, SIGNED)
+    return dict(found.facts.get("settings") or {}) if found is not None else {}
+
+
+def original_of(obj: Any, found: Mark) -> Any:
+    """What our wrapper ``obj`` was put around, bound as ``obj`` is."""
+    if inspect.ismethod(obj) and inspect.isfunction(found.original):
+        return found.original.__get__(obj.__self__)
+    return found.original
+
+
+def _inner(obj: Any) -> List[Any]:
+    """Everything one step further in than ``obj``."""
+    out: List[Any] = []
+    if inspect.ismethod(obj):
+        out.append(obj.__func__)
+    elif isinstance(obj, (functools.partial, functools.partialmethod)):
+        out.append(obj.func)
+    elif callable(obj) and not inspect.isroutine(obj) and not inspect.isclass(obj):
+        call = type(obj).__call__
+        if inspect.isfunction(call):
+            out.append(call)
+    out.append(_read(obj, "__wrapped__"))
+    for kind in _KINDS:
+        found = _mark_on(obj, kind)
+        if found is not None:
+            wrapper = found.wrapper()
+            out.append(found.original if wrapper is obj else wrapper)
+    return [x for x in out if x is not None]
+
+
+def find_inside(obj: Any, kinds: Iterable[str], include_self: bool = False) -> Any:
+    """One of our wrappers of these kinds somewhere inside ``obj``, or None."""
+    kinds = tuple(kinds)
+    seen = {id(obj)}
+    waiting = [obj]
+    looked = 0
+    while waiting and looked < _MOST_LAYERS:
+        layer = waiting.pop()
+        looked += 1
+        if (include_self or layer is not obj) and any(own_mark(layer, k) for k in kinds):
+            return layer
+        for deeper in _inner(layer):
+            if id(deeper) not in seen:
+                seen.add(id(deeper))
+                waiting.append(deeper)
+    return None
+
+
+def is_signed(obj: Any) -> bool:
+    """True when a call of ``obj`` is signed already, by it or inside it."""
+    return find_inside(obj, (SIGNED,), include_self=True) is not None
+
+
+ALREADY_SIGNED_INSIDE = (
+    "this function is signed already, inside another decorator; leave that signing decorator "
+    "out, because this one signs every call"
+)
+
+
+def to_sign(fn: Any, options: bool) -> Optional[Callable[..., Any]]:
+    """What to put a signing wrapper around for ``fn``, or None to keep ``fn``
+    as it is.
+
+    A function that is not signed yet is wrapped. One that is signed stays as
+    it is when no ``options`` are given. With options (a grant, a signer, an
+    intent field, a hook) our own signing wrapper is replaced, so each call is
+    signed once and with them. The caller keeps every setting that was not
+    given again (:func:`settings_of`).
+
+    Raises:
+      ValueError: options are given, and the signing wrapper is inside
+        something else. Signing outside it as well would sign twice, and the
+        tool would see the inner credential, made without these options.
+    """
+    own = own_mark(fn, SIGNED)
+    if own is None:
+        if not is_signed(fn):
+            return fn
+        if not options:
+            return None
+        raise ValueError(ALREADY_SIGNED_INSIDE)
+    if not options:
+        return None
+    if own.original is None:
+        raise ValueError(ALREADY_SIGNED_INSIDE)
+    original = original_of(fn, own)
+    if is_signed(original):
+        raise ValueError(ALREADY_SIGNED_INSIDE)
+    return original
+
+
+class _HandOver:
+    """One call whose credential is signed, on its way to the signing wrapper
+    inside the tool. Shared by every copy of the context, so it is good for
+    one call and never outlives the one that made it."""
+
+    __slots__ = ("wrapper", "waiting")
+
+    def __init__(self, wrapper: Any) -> None:
+        self.wrapper = wrapper
+        self.waiting = True
+
+
+_hand_over: "ContextVar[Optional[_HandOver]]" = ContextVar("vouch_hand_over", default=None)
+
+
+@contextlib.contextmanager
+def handing_over(fn: Any) -> Iterator[None]:
+    """While a framework's tool runs: the call is signed already, so the
+    signing wrapper ``fn`` the tool was made from passes that credential on in
+    place of signing with its own settings. Does nothing for any other ``fn``."""
+    own = own_mark(fn, SIGNED)
+    if own is None:
+        yield
+        return
+    handed = _HandOver(own.wrapper())
+    _hand_over.set(handed)
+    try:
+        yield
+    finally:
+        handed.waiting = False
+
+
+def signed_outside(wrapper: Any) -> bool:
+    """Called by a signing wrapper: True when the tool around it signed this
+    call, and the current credential is the one to use."""
+    handed = _hand_over.get()
+    if handed is None or not handed.waiting or handed.wrapper is not wrapper:
+        return False
+    handed.waiting = False
+    return True
+
+
+def function_is_signed(fn: Any, options: bool) -> bool:
+    """For an adapter that signs a framework's whole tool: True when the
+    function ``fn`` inside the tool is signed already and there are no
+    ``options``, so the tool stays as it is. With options the adapter signs
+    the tool and runs it under :func:`handing_over`.
+
+    Raises:
+      ValueError: there are options, and ``fn`` is a signed function inside
+        another decorator, or one whose signing does more than sign.
+    """
+    if not is_signed(fn):
+        return False
+    if not options:
+        return True
+    own = own_mark(fn, SIGNED)
+    if own is None or not own.facts.get("gives_way") or is_signed(original_of(fn, own)):
+        raise ValueError(ALREADY_SIGNED_INSIDE)
+    return False
+
+
+def own_defaults(func: Any) -> Dict[str, Any]:
+    """The default of each argument ``func`` runs with. A decorator that shows
+    the arguments of the function inside it (``functools.wraps``) may have
+    defaults of its own, and those are the ones that count. One that takes
+    neither an argument nor ``*args`` or ``**kwargs`` gives it a value of its
+    own, which nobody can see, so such an argument has no default here."""
+    layers = [func]
+    while len(layers) < _MOST_LAYERS and _read(layers[-1], "__wrapped__") is not None:
+        layers.append(_read(layers[-1], "__wrapped__"))
+    found: Dict[str, Any] = {}
+    for layer in reversed(layers):
+        try:
+            parameters = inspect.signature(layer, follow_wrapped=False).parameters
+        except (TypeError, ValueError):
+            continue
+        if not any(p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD) for p in parameters.values()):
+            found = {name: value for name, value in found.items() if name in parameters}
+        for name, parameter in parameters.items():
+            found.pop(name, None)
+            if parameter.default is not inspect.Parameter.empty:
+                found[name] = parameter.default
+    return found

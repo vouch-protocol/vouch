@@ -256,6 +256,11 @@ pub struct Decision {
     /// only when `reason` is [`REASON_BUDGET`] (Specification 9.4: the
     /// refusal names the specific limit).
     pub limit: Option<&'static str>,
+    /// Why a grant's or a status list's proofs were refused, when it is which
+    /// proofs it carries ([`hybrid::CAUSE_KEY_NOT_KNOWN`],
+    /// [`hybrid::CAUSE_PROOF_MISSING`]). For the host's log: `reason` is the
+    /// same with and without it.
+    pub cause: Option<&'static str>,
 }
 
 impl Decision {
@@ -267,6 +272,7 @@ impl Decision {
             replay: None,
             issuer_key: None,
             limit: None,
+            cause: None,
         }
     }
 
@@ -1153,6 +1159,10 @@ fn list_requirement(input: &DecisionInput, issuer_requires: hybrid::Required) ->
     required
 }
 
+/// A status refusal: its reason, and the cause for the log when it is which
+/// proofs the list carries.
+type StatusRefusal = (&'static str, Option<&'static str>);
+
 /// The status reason for one credential (the verifier's own credential, or
 /// a grant), or None when its status is good. `known` carries the keys and
 /// proofs already found for the verifier's own credential.
@@ -1166,11 +1176,11 @@ fn status_reason(
     source: &KeySource,
     input: &DecisionInput,
     issuer_requires: hybrid::Required,
-) -> Result<Option<String>> {
+) -> Result<Option<StatusRefusal>> {
     let Some(raw) = checked.get("credentialStatus") else {
         return Ok(None);
     };
-    let unavailable = || Ok(Some(status_list::STATUS_UNAVAILABLE.to_string()));
+    let unavailable = || Ok(Some((status_list::STATUS_UNAVAILABLE, None)));
     let entries: Vec<&Value> = match raw {
         Value::Object(_) => vec![raw],
         Value::Array(items) => items.iter().collect(),
@@ -1199,7 +1209,7 @@ fn status_reason(
             list_requirement(input, issuer_requires),
         )?;
         if !result.ok {
-            return Ok(Some(result.reason.to_string()));
+            return Ok(Some((result.reason, result.proof_cause())));
         }
     }
     Ok(None)
@@ -1543,11 +1553,13 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
             max_depth: input.max_depth,
             ..Default::default()
         };
-        if let Some(reason) = crate::delegation::verify_delegation_chain_with(
+        let mut cause = None;
+        if let Some(reason) = crate::delegation::verify_delegation_chain_noting(
             cred,
             &input.now,
             input.clock_skew_seconds,
             &opts,
+            &mut cause,
         ) {
             if reason == "untrusted_principal" {
                 return Ok(Decision::refuse(untrusted_root_reason(
@@ -1555,7 +1567,10 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
                     true,
                 )));
             }
-            return Ok(Decision::refuse(reason));
+            return Ok(Decision {
+                cause,
+                ..Decision::refuse(reason)
+            });
         }
         grants = chain.iter().map(|l| &l["parentCredential"]).collect();
         for grant in &grants {
@@ -1688,9 +1703,13 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
     // The credential's own status, then every grant's, each against a list
     // signed by that credential's issuer.
     if input.check_status {
-        if let Some(reason) = status_reason(cred, Some((&proofs, &keys)), &source, input, required)?
+        if let Some((reason, cause)) =
+            status_reason(cred, Some((&proofs, &keys)), &source, input, required)?
         {
-            return Ok(Decision::refuse(reason));
+            return Ok(Decision {
+                cause,
+                ..Decision::refuse(reason)
+            });
         }
         for grant in &grants {
             // A grant issuer whose post-quantum key is known (pinned, from
@@ -1711,8 +1730,13 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
                     )))
                 }
             };
-            if let Some(reason) = status_reason(grant, None, &source, input, grant_requires)? {
-                return Ok(Decision::refuse(format!("delegation_{reason}")));
+            if let Some((reason, cause)) =
+                status_reason(grant, None, &source, input, grant_requires)?
+            {
+                return Ok(Decision {
+                    cause,
+                    ..Decision::refuse(format!("delegation_{reason}"))
+                });
             }
         }
     }
@@ -1729,6 +1753,7 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
         )?),
         issuer_key: keys.ed25519.clone(),
         limit: None,
+        cause: None,
     })
 }
 
@@ -1758,6 +1783,9 @@ pub struct FetchPlan {
     /// signatures or the chain refuse it). The host fetches nothing and
     /// gives this refusal.
     pub refusal: Option<String>,
+    /// For the host's log: why a grant's proofs were refused, as [`decide`]
+    /// gives it.
+    pub cause: Option<&'static str>,
     /// DIDs whose DID document (did:web) or log (did:webvh) to fetch.
     pub dids: Vec<String>,
     /// Status list URLs to fetch.
@@ -1862,6 +1890,7 @@ pub fn fetch_plan(input: &DecisionInput, phase: FetchPhase) -> Result<FetchPlan>
             let decision = decide(&without_status)?;
             if !decision.valid {
                 plan.refusal = decision.reason;
+                plan.cause = decision.cause;
                 return Ok(plan);
             }
             if !input.check_status {
@@ -2080,6 +2109,65 @@ fn key_map(obj: &Map<String, Value>, name: &str) -> Result<BTreeMap<String, KeyE
         .unwrap_or_default())
 }
 
+/// Post-quantum keys by DID. A lookup that answered nothing (null) is left
+/// out. Any other answer that is not a Multikey of the suite is an unusable
+/// key (an empty one): its proof is still required, and nothing checks it, so
+/// what the DID signed is refused.
+fn pq_key_map(
+    obj: &Map<String, Value>,
+    name: &str,
+    read: fn(&Value) -> Option<Vec<u8>>,
+) -> Result<BTreeMap<String, Vec<u8>>> {
+    Ok(object_member(obj, name)?
+        .into_iter()
+        .flatten()
+        .filter(|(_, v)| !v.is_null())
+        .map(|(did, v)| (did.clone(), read(v).unwrap_or_default()))
+        .collect())
+}
+
+/// `documents`: did:web and did:webvh DID documents by DID (null: none).
+fn document_map(obj: &Map<String, Value>) -> Result<BTreeMap<String, Value>> {
+    let mut out = BTreeMap::new();
+    for (did, doc) in object_member(obj, "documents")?.into_iter().flatten() {
+        if !has_did_document(did) {
+            return Err(bad(
+                "documents holds a DID that is not did:web or did:webvh",
+            ));
+        }
+        if !doc.is_null() {
+            out.insert(did.clone(), doc.clone());
+        }
+    }
+    Ok(out)
+}
+
+/// The members a signing request checks its parent grants with.
+pub(crate) const KNOWN_KEY_MEMBERS: [&str; 4] =
+    ["documents", "resolvedKeys", "mldsa44Keys", "slhdsa128Keys"];
+
+/// Read [`KNOWN_KEY_MEMBERS`], with the meaning they have in a decision
+/// request.
+pub(crate) fn known_grant_keys(
+    obj: &Map<String, Value>,
+) -> Result<crate::delegation::KnownGrantKeys> {
+    Ok(crate::delegation::KnownGrantKeys {
+        ed25519: key_map(obj, "resolvedKeys")?
+            .into_iter()
+            .map(|(did, entry)| {
+                let raw = match entry {
+                    KeyEntry::Ed25519(k) => k,
+                    KeyEntry::Unusable => Vec::new(),
+                };
+                (did, raw)
+            })
+            .collect(),
+        mldsa44: pq_key_map(obj, "mldsa44Keys", mldsa44_key_from_json)?,
+        slhdsa128: pq_key_map(obj, "slhdsa128Keys", slhdsa128_key_from_json)?,
+        documents: document_map(obj)?,
+    })
+}
+
 /// [`decide`] as one JSON request, for the bindings. The did:webvh logs in
 /// the request are checked against `clock` unless it gives `logNow`.
 ///
@@ -2117,7 +2205,8 @@ fn key_map(obj: &Map<String, Value>, name: &str) -> Result<BTreeMap<String, KeyE
 ///
 /// Returns `{"valid", "reason", "passport", "replay": {"key", "expiresAt",
 /// "singleUse"}, "didLogVersions", "didLogErrors"}`, plus `"limit"` ("size"
-/// or "depth") when the reason is `verifier_budget_exceeded`. Errors on a
+/// or "depth") when the reason is `verifier_budget_exceeded`, and `"cause"`
+/// ([`Decision::cause`]) when there is one. Errors on a
 /// malformed request and as [`decide`] does.
 pub fn decide_json_with_clock(request: &Value, clock: crate::did_webvh::LogClock) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
@@ -2151,6 +2240,9 @@ pub fn decide_json_with_clock(request: &Value, clock: crate::did_webvh::LogClock
     // does ({"code": "verifier_budget_exceeded", "limit": ..}).
     if let Some(limit) = decision.limit {
         out["limit"] = json!(limit);
+    }
+    if let Some(cause) = decision.cause {
+        out["cause"] = json!(cause);
     }
     Ok(out)
 }
@@ -2195,40 +2287,9 @@ fn read_request(
     input.slhdsa128_public_key = present(obj, "slhdsa128PublicKey").map(slhdsa128_key_from_json);
     input.trusted_keys = trusted_key_map(obj)?;
     input.resolved_keys = key_map(obj, "resolvedKeys")?;
-    if let Some(m) = object_member(obj, "mldsa44Keys")? {
-        for (did, v) in m {
-            // A lookup that answered nothing (null) is left out. Any other
-            // answer that is not an ML-DSA-44 Multikey is an unusable key:
-            // its proof is still required, and nothing checks it, so the
-            // credential is refused.
-            if !v.is_null() {
-                let k = mldsa44_key_from_json(v).unwrap_or_default();
-                input.mldsa44_keys.insert(did.clone(), k);
-            }
-        }
-    }
-    if let Some(m) = object_member(obj, "slhdsa128Keys")? {
-        for (did, v) in m {
-            // As for ML-DSA-44: null is no answer, anything else that is
-            // not an SLH-DSA-SHA2-128s Multikey is an unusable key.
-            if !v.is_null() {
-                let k = slhdsa128_key_from_json(v).unwrap_or_default();
-                input.slhdsa128_keys.insert(did.clone(), k);
-            }
-        }
-    }
-    if let Some(m) = object_member(obj, "documents")? {
-        for (did, doc) in m {
-            if !has_did_document(did) {
-                return Err(bad(
-                    "documents holds a DID that is not did:web or did:webvh",
-                ));
-            }
-            if !doc.is_null() {
-                input.documents.insert(did.clone(), doc.clone());
-            }
-        }
-    }
+    input.mldsa44_keys = pq_key_map(obj, "mldsa44Keys", mldsa44_key_from_json)?;
+    input.slhdsa128_keys = pq_key_map(obj, "slhdsa128Keys", slhdsa128_key_from_json)?;
+    input.documents = document_map(obj)?;
     // did:webvh logs: each is verified in full, and its latest state is the
     // DID's document.
     let clock = match present(obj, "logNow") {
@@ -2357,7 +2418,7 @@ pub fn decide_json(request: &Value) -> Result<Value> {
 /// [`decide_json_with_clock`]) plus `"phase"`: `"documents"` (the default)
 /// or `"statusLists"`. Returns `{"refusal", "dids", "statusLists",
 /// "truncated"}`, plus `"limit"` when the refusal is
-/// `verifier_budget_exceeded`.
+/// `verifier_budget_exceeded`, and `"cause"` as in a decision.
 pub fn fetch_plan_json_with_clock(
     request: &Value,
     clock: crate::did_webvh::LogClock,
@@ -2383,6 +2444,9 @@ pub fn fetch_plan_json_with_clock(
         if let Some(limit) = budget_limit(&input.credential, input.max_depth) {
             out["limit"] = json!(limit);
         }
+    }
+    if let Some(cause) = plan.cause {
+        out["cause"] = json!(cause);
     }
     Ok(out)
 }
@@ -2477,7 +2541,8 @@ pub fn structure_only_json(request: &Value) -> Result<Value> {
 /// `throughLink: n` checks only the links before index n (for a host that
 /// looks grant issuers' keys up one at a time). The answer is
 /// `{"reason"}`, null when the chain is valid or absent (plus `"limit"`,
-/// "size" or "depth", when the reason is `verifier_budget_exceeded`). With no trusted
+/// "size" or "depth", when the reason is `verifier_budget_exceeded`, and
+/// `"cause"` as in a decision). With no trusted
 /// roots a chain is "untrusted_principal". The credential's own signature,
 /// window and status are not checked.
 pub fn delegation_chain_json_with_clock(
@@ -2540,13 +2605,22 @@ pub fn delegation_chain_json_with_clock(
     };
     // `linksOnly`: only the checks that need no key, so a host asks for no
     // key and fetches nothing for a chain these refuse.
-    let check = if links_only {
-        crate::delegation::chain_links_problem
+    let mut cause = None;
+    let reason = if links_only {
+        crate::delegation::chain_links_problem(cred, &input.now, input.clock_skew_seconds, &opts)
     } else {
-        crate::delegation::verify_delegation_chain_with
+        crate::delegation::verify_delegation_chain_noting(
+            cred,
+            &input.now,
+            input.clock_skew_seconds,
+            &opts,
+            &mut cause,
+        )
     };
-    let reason = check(cred, &input.now, input.clock_skew_seconds, &opts);
     let mut out = json!({ "reason": reason });
+    if let Some(cause) = cause {
+        out["cause"] = json!(cause);
+    }
     if let Some(limit) = crate::delegation::budget_limit(cred, reason.as_deref(), &opts) {
         out["limit"] = json!(limit);
     }

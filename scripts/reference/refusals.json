@@ -1,7 +1,15 @@
 {
   "no credential": {
-    "meaning": "The call came without a credential, or what came is not a credential the guard can read (the detail says which).",
+    "meaning": "The call came without a credential.",
     "fix": "Send the credential in the Vouch-Credential header (or the credential argument or metadata field the adapter reads), as one JSON object."
+  },
+  "credential not readable": {
+    "meaning": "A credential came with the call, and the guard cannot use it. The detail says why: it is not valid JSON, not one JSON object, nested too deeply, or larger than credential.maxBytes.",
+    "fix": "Send the credential exactly as it was signed, as one JSON object. If it is too large, raise credential.maxBytes in the policy."
+  },
+  "request body too large": {
+    "meaning": "The HTTP request's body is larger than credential.maxBytes, so the guard did not read it.",
+    "fix": "Send a smaller body, or raise credential.maxBytes in the policy."
   },
   "untrusted issuer": {
     "meaning": "The credential's issuer is not one the policy trusts: not in trust.issuers or trust.keys, and not a delegate of a trusted root.",
@@ -126,6 +134,10 @@
   "arguments cannot be canonicalized": {
     "meaning": "The function's arguments cannot be turned into canonical JSON, so the guard cannot work out the resource.",
     "fix": "Pass arguments JSON can carry: text, numbers, booleans, lists and objects with text keys."
+  },
+  "an argument does not fit the resource template": {
+    "meaning": "The tool says what a call acts on with a template such as `reports/{path}`, and an argument it names is missing or null, is a list or an object, holds a path or web address of its own, or holds the character that divides two fields.",
+    "fix": "Send the argument the template names as text, a number, or true or false, such as `q3` for `reports/{path}`."
   },
   "not valid JSON": {
     "meaning": "The credential is not valid JSON.",
@@ -625,7 +637,11 @@
   },
   "status list proof does not carry the post-quantum proof the verifier requires": {
     "meaning": "The verifier requires post-quantum proofs, and the status list was signed with Ed25519 alone, so it does not decide revocation.",
-    "fix": "Sign the status list with a proof set (sign_status_list does this when the issuer holds an ML-DSA-44 key), and give the verifier the issuer's ML-DSA-44 key."
+    "fix": "Sign the status list with post_quantum=True, and give the verifier the issuer's ML-DSA-44 key. Do this for every issuer whose post-quantum key a verifier knows (published, pinned or looked up) or whose verifiers require post-quantum proofs. Other issuers sign the list with the Ed25519 proof alone, the default."
+  },
+  "status list carries a proof whose key is not known": {
+    "meaning": "The status list carries a post-quantum proof, and the verifier knows no key of its issuer to check it with. A proof that cannot be checked is never ignored, so the list does not decide revocation.",
+    "fix": "Sign the list with Ed25519 alone (the default). To keep the post-quantum proof, publish its key in the issuer's DID document, or pin it in trust.keys."
   },
   "statusPurpose must be revocation, suspension or message": {
     "meaning": "A status entry or status list names a statusPurpose that is not revocation, suspension or message.",
@@ -794,5 +810,17 @@
   "delegation_cycle": {
     "meaning": "The delegation chain names the same DID twice: it delegates back to someone already in the chain.",
     "fix": "Issue a chain in which every delegate is a different DID, each grant going to a new principal."
+  },
+  "the policy has no target, the name callers sign for": {
+    "meaning": "The guard was asked about a call, and its policy has no target. Only an MCP server may leave it out, because it uses its own name.",
+    "fix": "Set target at the top of vouch-policy.json, to the name callers sign for."
+  },
+  "the tool has a `credential` argument of its own, and the guard reads the caller's credential there: remove the tool's argument or give it another name": {
+    "meaning": "The MCP tool has an argument called credential. The guard reads the caller's credential from that name, so the two would clash.",
+    "fix": "Remove the tool's credential argument, or give it another name."
+  },
+  "no key to check the status list signature with": {
+    "meaning": "The verifier does not know the key of the status list's issuer, so it cannot check who signed the list.",
+    "fix": "Publish the issuer's key in its DID document, or give the verifier the key (trust.keys in the policy, or the key argument of the call)."
   }
 }

@@ -11,6 +11,7 @@ import (
 	neturl "net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -26,6 +27,7 @@ import (
 // (vouch/guard/_engine.py) and the TypeScript SDK's.
 const (
 	GuardReasonNoCredential           = "no credential"
+	GuardReasonNotReadable            = "credential not readable"
 	GuardReasonUntrustedIssuer        = "untrusted issuer"
 	GuardReasonDidNotVerify           = "credential did not verify"
 	GuardReasonMismatch               = "credential does not match request"
@@ -46,6 +48,7 @@ const (
 	GuardDetailNotObject        = "credential must be a JSON object"
 	GuardDetailTooLarge         = "credential too large"
 	GuardDetailNoIssuer         = "no issuer"
+	GuardDetailNoTarget         = "the policy has no target, the name callers sign for"
 	GuardDetailFailed           = "signature, issuer binding, or validity window failed"
 	GuardDetailChainRequired    = "delegation chain required"
 	GuardDetailChainUntrusted   = "delegation chain is not trusted"
@@ -326,6 +329,10 @@ type Guard struct {
 	escrowKey ed25519.PublicKey
 	lastPulse func(issuer string) string
 	epochs    GuardEpochSource
+
+	// The actions sayUncounted has spoken of.
+	uncounted     map[string]bool
+	uncountedLock sync.Mutex
 }
 
 // ErrGuardPolicy is a policy a guard cannot protect anything with.
@@ -336,8 +343,9 @@ var ErrGuardPolicy = errors.New("guard policy")
 // tier that needs a session with no validators).
 func NewGuard(p GuardPolicy, opts ...GuardOption) (*Guard, error) {
 	if len(p.Issuers) == 0 && len(p.Keys) == 0 && len(p.Roots) == 0 && !p.AllowAnyIssuer {
-		return nil, fmt.Errorf("%w: the guard needs to know who may call it: set trust.issuers, trust.keys or "+
-			"trust.roots, or trust.allowAnyIssuer for an open endpoint", ErrGuardPolicy)
+		return nil, fmt.Errorf("%w: the guard needs to know who may call it, and the policy trusts nobody yet: run "+
+			"vouch trust yourcompany.com (or set trust.issuers, trust.keys or trust.roots, or trust.allowAnyIssuer "+
+			"for an open endpoint)", ErrGuardPolicy)
 	}
 	if p.Rules == nil {
 		return nil, fmt.Errorf("%w: the guard has no rules, so it would refuse every call", ErrGuardPolicy)
@@ -448,11 +456,14 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 	// 1. Read the credential.
 	credential, text, problem := g.parse(raw)
 	if credential == nil {
-		return guardDeny(GuardReasonNoCredential, problem)
+		if problem != "" {
+			return guardDeny(GuardReasonNotReadable, problem)
+		}
+		return guardDeny(GuardReasonNoCredential, "")
 	}
 
 	// 2. The claimed issuer, before anything is fetched.
-	claimed := strictIssuerOf(credential)
+	claimed, _ := credential["issuer"].(string)
 	if obj, ok := credential["issuer"].(map[string]any); ok {
 		claimed, _ = obj["id"].(string)
 	}
@@ -461,7 +472,12 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 	}
 	shown := printableDID(claimed)
 	if !g.issuerAccepted(claimed, credential) {
-		d := guardDeny(GuardReasonUntrustedIssuer, shown)
+		detail := shown
+		if shown != "" && len(g.policy.Roots) > 0 {
+			// What is missing is a grant, not a line in this server's policy.
+			detail += ", with no grant from a trusted root"
+		}
+		d := guardDeny(GuardReasonUntrustedIssuer, detail)
 		d.Issuer = shown
 		return d
 	}
@@ -574,16 +590,53 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 	}
 
 	// 10. Allow.
+	if call.Amount == nil {
+		g.sayUncounted(call.Action, credential)
+	}
 	return GuardDecision{Allowed: true, Issuer: shown, RuleID: ruleID, Passport: passport}
 }
 
+// sayUncounted tells the owner, once for each action, that a grant caps what a
+// call spends and nothing tells this guard what that is.
+func (g *Guard) sayUncounted(action string, credential map[string]any) {
+	subject, _ := credential["credentialSubject"].(map[string]any)
+	chain, _ := subject["delegationChain"].([]any)
+	capped := false
+	for _, link := range chain {
+		policy, _ := link.(map[string]any)
+		for _, name := range []string{"parentCredential", "credentialSubject", "intent", "policy"} {
+			policy, _ = policy[name].(map[string]any)
+		}
+		capped = capped || policy["maxSpend"] != nil
+	}
+	if !capped {
+		return
+	}
+	g.uncountedLock.Lock()
+	defer g.uncountedLock.Unlock()
+	if g.uncounted[action] || len(g.uncounted) >= 1000 {
+		return
+	}
+	if g.uncounted == nil {
+		g.uncounted = map[string]bool{}
+	}
+	g.uncounted[action] = true
+	log.Printf("Vouch Protocol: a grant caps what %q may spend, and this guard is not told what a call spends, so it "+
+		"takes the caller's word. Set GuardCall.Amount to what the call spends", action)
+}
+
 // parse reads the credential and returns it with the JSON text it came from.
+// No credential and no detail: none was sent. A detail: what was sent cannot
+// be used.
 func (g *Guard) parse(raw any) (map[string]any, []byte, string) {
 	var text []byte
 	switch v := raw.(type) {
 	case nil:
 		return nil, nil, ""
 	case map[string]any:
+		if v == nil {
+			return nil, nil, ""
+		}
 		encoded, err := json.Marshal(v)
 		if err != nil {
 			return nil, nil, GuardDetailNotObject
@@ -669,12 +722,11 @@ func (g *Guard) claimRefusal(rawIntent, validFrom, validUntil any, issuer string
 	if a, _ := intent["action"].(string); a != call.Action || intent["action"] == nil {
 		return guardDeny(GuardReasonMismatch, fmt.Sprintf("intent.action is %s, called %s", shortRepr(intent["action"]), pyQuote(call.Action))), true
 	}
-	if t, _ := intent["target"].(string); target == "" || t != target || intent["target"] == nil {
-		shownTarget := "None"
-		if target != "" {
-			shownTarget = pyQuote(target)
-		}
-		return guardDeny(GuardReasonMismatch, fmt.Sprintf("intent.target is %s, this server is %s", shortRepr(intent["target"]), shownTarget)), true
+	if target == "" {
+		return guardDeny(GuardReasonMismatch, GuardDetailNoTarget), true
+	}
+	if t, _ := intent["target"].(string); t != target {
+		return guardDeny(GuardReasonMismatch, fmt.Sprintf("intent.target is %s, this server is %s", shortRepr(intent["target"]), pyQuote(target))), true
 	}
 	if r, ok := intent["resource"].(string); !ok || r != call.Resource {
 		return guardDeny(GuardReasonMismatch, GuardDetailResource), true
@@ -840,7 +892,8 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 		}
 		opts = append(opts, WithStatusFetcher(fetch))
 	}
-	ok, passport, reason, err := VerifyWithReason(credential, opts...)
+	outcome, err := VerifyWithOutcome(credential, opts...)
+	ok, passport, reason := outcome.Valid, outcome.Passport, outcome.Reason
 	if err != nil && reason == "" {
 		d := guardDeny(GuardReasonDidNotVerify, GuardDetailFailed)
 		d.Note = "error"
@@ -848,6 +901,9 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 	}
 	if !ok || passport == nil {
 		d := guardVerifyRefusal(reason)
+		// Which proof a grant or a status list was refused over, for the log
+		// only.
+		d.Note = outcome.Cause
 		return &d, nil
 	}
 	if passport.Issuer != claimed {
@@ -1088,10 +1144,10 @@ func (g *Guard) log(decision GuardDecision, call GuardCall) {
 		verdict = "DENY "
 		detail = decision.Reason
 		if decision.Detail != "" {
-			detail += " (" + decision.Detail + ")"
+			detail += " (" + loggable(decision.Detail) + ")"
 		}
 		if decision.Note != "" {
-			detail += " [" + decision.Note + "]"
+			detail += " [" + loggable(decision.Note) + "]"
 		}
 	}
 	issuer := decision.Issuer
@@ -1102,7 +1158,7 @@ func (g *Guard) log(decision GuardDecision, call GuardCall) {
 	if len(shown) > 128 || !printableASCII(shown) {
 		shown = "-"
 	}
-	line := strings.TrimRight(fmt.Sprintf("%s  %s  %s  %s  %s", verdict, issuer, call.Action, shown, detail), " ")
+	line := strings.TrimRight(fmt.Sprintf("%s  %s  %s  %s  %s", verdict, loggable(issuer), loggable(call.Action), shown, detail), " ")
 	if g.logf != nil {
 		func() {
 			defer func() { _ = recover() }()
@@ -1111,6 +1167,20 @@ func (g *Guard) log(decision GuardDecision, call GuardCall) {
 		return
 	}
 	log.Print(line)
+}
+
+// loggable is a caller's text for a log line, cut when it is long. Text with a
+// newline or a control code in it, which could forge a line, is left out.
+func loggable(text string) string {
+	for _, r := range text {
+		if !unicode.IsPrint(r) {
+			return "<unprintable>"
+		}
+	}
+	if runes := []rune(text); len(runes) > 160 {
+		return string(runes[:157]) + "..."
+	}
+	return text
 }
 
 func printableASCII(s string) bool {

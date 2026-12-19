@@ -1,0 +1,722 @@
+{
+  "description": "What a resource template on a guarded tool gives for a call's arguments, shared by every Vouch Protocol implementation. Only {name} is a field: a letter or underscore, then letters, digits and underscores. A string goes in as it is, a number or a boolean as RFC 8785 JSON, and nothing filled in is read as a template again. A null text means the call is refused: an argument is missing or null, is a list or an object, names a place of its own after a '/' (an absolute path, a drive letter or a web address), has a '.' or '..' part, leaves an empty part before a '/', or holds the character that divides its field from the next one. A part ends at '/', '\\\\', '?', '#' or ';', or at the percent-encoded form of a slash; white space around it and control characters in it do not count, and '%2e' is a '.'. For each case compute text from template and arguments. Each entry of badTemplates is refused when a tool is registered with it.",
+  "version": "1.0",
+  "cases": [
+    {
+      "name": "a string as it is",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": "q3"
+      },
+      "text": "reports/q3"
+    },
+    {
+      "name": "a string with slashes",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": "2026/q3.txt"
+      },
+      "text": "reports/2026/q3.txt"
+    },
+    {
+      "name": "dot segments in the middle",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": "../payroll"
+      },
+      "text": null
+    },
+    {
+      "name": "an empty string",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": ""
+      },
+      "text": "reports/"
+    },
+    {
+      "name": "a string that looks like a field is not filled again",
+      "template": "{a}/{b}",
+      "arguments": {
+        "a": "{b}",
+        "b": "x"
+      },
+      "text": "{b}/x"
+    },
+    {
+      "name": "a string with replacement patterns",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": "$&$1\\1\\g<0>$$"
+      },
+      "text": "reports/$&$1\\1\\g<0>$$"
+    },
+    {
+      "name": "a string in another script",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": "café 文件 😀"
+      },
+      "text": "reports/café 文件 😀"
+    },
+    {
+      "name": "two fields",
+      "template": "{project}/{env}/db",
+      "arguments": {
+        "project": "shop",
+        "env": "prod"
+      },
+      "text": "shop/prod/db"
+    },
+    {
+      "name": "the same field twice",
+      "template": "{a}-{a}",
+      "arguments": {
+        "a": "x"
+      },
+      "text": "x-x"
+    },
+    {
+      "name": "a whole number",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": 3
+      },
+      "text": "reports/3"
+    },
+    {
+      "name": "a number with a fraction",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": 0.5
+      },
+      "text": "reports/0.5"
+    },
+    {
+      "name": "a decimal that is whole",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": 7.0
+      },
+      "text": "reports/7"
+    },
+    {
+      "name": "a small number",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": 1e-07
+      },
+      "text": "reports/1e-7"
+    },
+    {
+      "name": "a large number",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": 1e+21
+      },
+      "text": "reports/1e+21"
+    },
+    {
+      "name": "true",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": true
+      },
+      "text": "reports/true"
+    },
+    {
+      "name": "false",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": false
+      },
+      "text": "reports/false"
+    },
+    {
+      "name": "zero",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": 0
+      },
+      "text": "reports/0"
+    },
+    {
+      "name": "no fields",
+      "template": "reports",
+      "arguments": {
+        "path": "q3"
+      },
+      "text": "reports"
+    },
+    {
+      "name": "a name with an underscore and digits",
+      "template": "{_a1}",
+      "arguments": {
+        "_a1": "x"
+      },
+      "text": "x"
+    },
+    {
+      "name": "other arguments do not matter",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": "q3",
+        "limit": 5
+      },
+      "text": "reports/q3"
+    },
+    {
+      "name": "the argument is missing",
+      "template": "reports/{path}",
+      "arguments": {
+        "file": "q3"
+      },
+      "text": null
+    },
+    {
+      "name": "the argument is null",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": null
+      },
+      "text": null
+    },
+    {
+      "name": "a name every object has",
+      "template": "{constructor}",
+      "arguments": {},
+      "text": null
+    },
+    {
+      "name": "a list",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": [
+          "q3"
+        ]
+      },
+      "text": null
+    },
+    {
+      "name": "a list that holds a climb",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": [
+          "../secret"
+        ]
+      },
+      "text": null
+    },
+    {
+      "name": "an object",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": {
+          "path": "q3"
+        }
+      },
+      "text": null
+    },
+    {
+      "name": "a list on its own",
+      "template": "{paths}",
+      "arguments": {
+        "paths": [
+          "a"
+        ]
+      },
+      "text": null
+    },
+    {
+      "name": "an absolute path under a folder",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": "/etc/passwd"
+      },
+      "text": null
+    },
+    {
+      "name": "an absolute path with nothing in front",
+      "template": "{path}",
+      "arguments": {
+        "path": "/etc/passwd"
+      },
+      "text": "/etc/passwd"
+    },
+    {
+      "name": "an absolute path after text that is no folder",
+      "template": "file:{path}",
+      "arguments": {
+        "path": "/etc/passwd"
+      },
+      "text": "file:/etc/passwd"
+    },
+    {
+      "name": "two slashes under a folder",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": "//other.example/x"
+      },
+      "text": null
+    },
+    {
+      "name": "a leading backslash under a folder",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": "\\windows"
+      },
+      "text": null
+    },
+    {
+      "name": "a space before a slash under a folder",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": " /etc/passwd"
+      },
+      "text": null
+    },
+    {
+      "name": "a drive letter under a folder",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": "C:/secret"
+      },
+      "text": null
+    },
+    {
+      "name": "a drive letter without a slash",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": "c:secret"
+      },
+      "text": null
+    },
+    {
+      "name": "a web address under a folder",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": "https://other.example/x"
+      },
+      "text": null
+    },
+    {
+      "name": "a web address in capitals",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": "HTTPS:other.example"
+      },
+      "text": null
+    },
+    {
+      "name": "another scheme under a folder",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": "s3://bucket/x"
+      },
+      "text": null
+    },
+    {
+      "name": "a web address on its own",
+      "template": "{url}",
+      "arguments": {
+        "url": "https://api.example/x"
+      },
+      "text": "https://api.example/x"
+    },
+    {
+      "name": "a DID under a folder",
+      "template": "agents/{did}",
+      "arguments": {
+        "did": "did:key:z6Mk"
+      },
+      "text": "agents/did:key:z6Mk"
+    },
+    {
+      "name": "a time under a folder",
+      "template": "logs/{at}",
+      "arguments": {
+        "at": "12:30"
+      },
+      "text": "logs/12:30"
+    },
+    {
+      "name": "a climb inside a value",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": "a/../../x"
+      },
+      "text": null
+    },
+    {
+      "name": "the last field may hold the divider",
+      "template": "{project}/{path}",
+      "arguments": {
+        "project": "shop",
+        "path": "docs/a"
+      },
+      "text": "shop/docs/a"
+    },
+    {
+      "name": "an earlier field may not hold the divider",
+      "template": "{folder}/{person}",
+      "arguments": {
+        "folder": "reports/team",
+        "person": "bob"
+      },
+      "text": null
+    },
+    {
+      "name": "an earlier field may not hold a dash divider",
+      "template": "{a}-{b}",
+      "arguments": {
+        "a": "x-y",
+        "b": "z"
+      },
+      "text": null
+    },
+    {
+      "name": "a later field may hold a dash divider",
+      "template": "{a}-{b}",
+      "arguments": {
+        "a": "x",
+        "b": "y-z"
+      },
+      "text": "x-y-z"
+    },
+    {
+      "name": "an earlier field may hold another character",
+      "template": "{a}: {b}",
+      "arguments": {
+        "a": "x/y",
+        "b": "z"
+      },
+      "text": "x/y: z"
+    },
+    {
+      "name": "only the first character of a longer divider counts",
+      "template": "{a} - {b}",
+      "arguments": {
+        "a": "x y",
+        "b": "z"
+      },
+      "text": null
+    },
+    {
+      "name": "a field and a fixed end",
+      "template": "{env}/db",
+      "arguments": {
+        "env": "prod"
+      },
+      "text": "prod/db"
+    },
+    {
+      "name": "an empty field before a slash",
+      "template": "{env}/db",
+      "arguments": {
+        "env": ""
+      },
+      "text": null
+    },
+    {
+      "name": "a field that ends in the slash after it",
+      "template": "{env}/db",
+      "arguments": {
+        "env": "prod/"
+      },
+      "text": null
+    },
+    {
+      "name": "a host may not hold a path",
+      "template": "https://{host}/{path}",
+      "arguments": {
+        "host": "a.example/x",
+        "path": "y"
+      },
+      "text": null
+    },
+    {
+      "name": "a climb at the start",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": "../secret"
+      },
+      "text": null
+    },
+    {
+      "name": "the folder above",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": ".."
+      },
+      "text": null
+    },
+    {
+      "name": "the folder itself",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": "."
+      },
+      "text": null
+    },
+    {
+      "name": "a path that starts at the folder itself",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": "./q3"
+      },
+      "text": null
+    },
+    {
+      "name": "a climb after a question mark",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": "x?/../../secret"
+      },
+      "text": null
+    },
+    {
+      "name": "a climb after a hash",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": "#/../../secret"
+      },
+      "text": null
+    },
+    {
+      "name": "a climb before a question mark",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": "..?all=1"
+      },
+      "text": null
+    },
+    {
+      "name": "a climb behind a space",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": " ../admin"
+      },
+      "text": null
+    },
+    {
+      "name": "a climb with a space after it",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": ".. "
+      },
+      "text": null
+    },
+    {
+      "name": "a climb behind a no-break space",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": " ../secret"
+      },
+      "text": null
+    },
+    {
+      "name": "an absolute path behind a no-break space",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": " /etc/passwd"
+      },
+      "text": null
+    },
+    {
+      "name": "a climb written in percent signs",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": "%2e%2E/secret"
+      },
+      "text": null
+    },
+    {
+      "name": "a climb with a percent-encoded slash",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": "a%2f..%2fsecret"
+      },
+      "text": null
+    },
+    {
+      "name": "a climb encoded twice",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": "%252e%252e/secret"
+      },
+      "text": null
+    },
+    {
+      "name": "a climb behind a backslash",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": "a\\..\\secret"
+      },
+      "text": null
+    },
+    {
+      "name": "a climb behind a backslash, then a slash",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": ".\\/.."
+      },
+      "text": null
+    },
+    {
+      "name": "a climb split by a tab",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": ".\t./secret"
+      },
+      "text": null
+    },
+    {
+      "name": "a climb before a semicolon",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": "..;/secret"
+      },
+      "text": null
+    },
+    {
+      "name": "a climb with nothing in front",
+      "template": "{path}",
+      "arguments": {
+        "path": "a/../../b"
+      },
+      "text": null
+    },
+    {
+      "name": "a name that starts with a dot",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": ".well-known/x"
+      },
+      "text": "reports/.well-known/x"
+    },
+    {
+      "name": "a name with two dots in it",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": "v1..v2/notes.txt"
+      },
+      "text": "reports/v1..v2/notes.txt"
+    },
+    {
+      "name": "three dots are a name",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": ".../x"
+      },
+      "text": "reports/.../x"
+    },
+    {
+      "name": "a question with a dot at its end",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": "what is this? yes."
+      },
+      "text": "reports/what is this? yes."
+    },
+    {
+      "name": "a space inside a name",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": "my report.txt"
+      },
+      "text": "reports/my report.txt"
+    },
+    {
+      "name": "a percent sign that hides nothing",
+      "template": "reports/{path}",
+      "arguments": {
+        "path": "100%25 done"
+      },
+      "text": "reports/100%25 done"
+    },
+    {
+      "name": "two values that make a .. part with the template's own dots",
+      "template": "reports/{from}..{to}",
+      "arguments": {
+        "from": "",
+        "to": "?"
+      },
+      "text": null
+    },
+    {
+      "name": "an empty value that leaves a . part of the template's own",
+      "template": "reports/{name}./x",
+      "arguments": {
+        "name": ""
+      },
+      "text": null
+    },
+    {
+      "name": "a value that makes a percent-written .. part",
+      "template": "reports/{a}%2e.{b}",
+      "arguments": {
+        "a": "",
+        "b": ""
+      },
+      "text": null
+    },
+    {
+      "name": "a range with the template's own dots",
+      "template": "reports/{from}..{to}",
+      "arguments": {
+        "from": "1",
+        "to": "9"
+      },
+      "text": "reports/1..9"
+    },
+    {
+      "name": "a template that says .. itself",
+      "template": "../shared/{name}",
+      "arguments": {
+        "name": "x"
+      },
+      "text": "../shared/x"
+    },
+    {
+      "name": "another .. beside the one a template says",
+      "template": "../{from}..{to}",
+      "arguments": {
+        "from": "",
+        "to": ""
+      },
+      "text": null
+    },
+    {
+      "name": "a .. beside the . a template says",
+      "template": "./r/{from}..{to}",
+      "arguments": {
+        "from": "",
+        "to": ""
+      },
+      "text": null
+    },
+    {
+      "name": "a range beside the . a template says",
+      "template": "./r/{from}..{to}",
+      "arguments": {
+        "from": "1",
+        "to": "9"
+      },
+      "text": "./r/1..9"
+    }
+  ],
+  "badTemplates": [
+    "",
+    "{path",
+    "path}",
+    "{}",
+    "{0}",
+    "{path.parent}",
+    "{path!r}",
+    "{a b}",
+    "{{path}}",
+    "{café}",
+    "{a}{b}",
+    "x/{a}{b}/y"
+  ]
+}

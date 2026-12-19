@@ -30,6 +30,7 @@ import {
   SLHDSA128_CRYPTOSUITE_ID,
 } from './data-integrity-hybrid';
 import { PARENT_NOT_PLAIN_JSON } from './grant-chain';
+import { knownGrantKeys, sayUnchecked } from './parent-check';
 import {
   b58encode,
   decode as decodeMultikey,
@@ -417,15 +418,20 @@ export class Signer {
   private async signCore(opts: SignOptions): Promise<VouchCredential> {
     if (!this.signFunc) {
       // The key is here: the core signs with it, as the reference signs.
-      return issue({ ...this.issueRequest(opts), ed25519Seed: await this.seed() }) as unknown as VouchCredential;
+      const request = await this.issueRequest(opts);
+      const credential = issue({ ...request, ed25519Seed: await this.seed() });
+      sayUnchecked(request);
+      return credential as unknown as VouchCredential;
     }
     // The key is elsewhere: the core prepares, the backend signs.
-    const prepared = issue({ ...this.issueRequest(opts), prepare: true });
+    const request = await this.issueRequest(opts);
+    const prepared = issue({ ...request, prepare: true });
     const input = new Uint8Array(Buffer.from(prepared.signingInput as string, 'base64'));
     const signature = this.signFunc
       ? this.signFunc(input)
       : new Uint8Array(crypto.sign(null, input, await this.rawPrivateKeyPromise));
     const proof = { ...(prepared.proof as Record<string, unknown>), proofValue: 'z' + b58encode(signature) };
+    sayUnchecked(request);
     return { ...(prepared.credential as Record<string, unknown>), proof } as unknown as VouchCredential;
   }
 
@@ -437,7 +443,7 @@ export class Signer {
   }
 
   /** The core's issuance request for `opts` (no key in it). */
-  private issueRequest(opts: SignOptions): Record<string, unknown> {
+  private async issueRequest(opts: SignOptions): Promise<Record<string, unknown>> {
     checkValidSeconds(opts.validSeconds);
     const request: Record<string, unknown> = {
       issuer: this.did,
@@ -452,6 +458,7 @@ export class Signer {
     if (opts.delegationChain !== undefined) request.delegationChain = opts.delegationChain;
     if (opts.parentCredential !== undefined && opts.parentCredential !== null) {
       request.parentCredential = plainParent(opts.parentCredential);
+      Object.assign(request, await knownGrantKeys(request.parentCredential, opts));
     }
     return request;
   }
@@ -509,7 +516,7 @@ export class Signer {
     }
     const chosen = this.postQuantumSuites(opts.postQuantumSuites);
     const request: Record<string, unknown> = {
-      ...this.issueRequest(opts),
+      ...(await this.issueRequest(opts)),
       ed25519Seed: await this.seed(),
       postQuantum: true,
     };
@@ -521,7 +528,9 @@ export class Signer {
     if (chosen.includes(SLHDSA128_CRYPTOSUITE_ID)) {
       request.slhdsa128SecretKey = Buffer.from(this.slhdsa128SecretKey!).toString('base64');
     }
-    return issue(request) as unknown as VouchCredential;
+    const credential = issue(request);
+    sayUnchecked(request);
+    return credential as unknown as VouchCredential;
   }
 
   /** True when this signer holds an SLH-DSA-SHA2-128s key. */
@@ -613,6 +622,10 @@ export class Signer {
  * embeds its grant (`parentCredential`) so a verifier can check the grant's
  * signature, the linkage, and narrowing from the credential alone.
  *
+ * Every grant's signature must verify, for each issuer whose key is at hand:
+ * a did:key is its own key, and `known` is `await knownGrantKeys(parent,
+ * { keyResolver, documents })` for any other issuer.
+ *
  * @throws Error the parent is unsigned, names no delegatee or a different
  *   one, is a grant that names a parent grant without its ancestors, is a
  *   chain whose grants do not follow on from each other, are not bound to
@@ -625,9 +638,16 @@ export class Signer {
 export function delegationLinks(
   parentCredential: unknown,
   currentIntent: Intent,
-  agentDid: string
+  agentDid: string,
+  known: Record<string, unknown> = {}
 ): DelegationLink[] {
-  const body = toJsonText({ parentCredential: plainParent(parentCredential), intent: currentIntent, signerDid: agentDid });
+  const body = toJsonText({
+    parentCredential: plainParent(parentCredential),
+    intent: currentIntent,
+    signerDid: agentDid,
+    now: protocolTime(new Date()),
+    ...known,
+  });
   let text: string;
   try {
     text = core().delegationLinks(body);
@@ -736,6 +756,7 @@ function mergeIntent(opts: SignOptions): Intent {
   if (opts.action !== undefined) merged.action = opts.action;
   if (opts.target !== undefined) merged.target = opts.target;
   if (opts.resource !== undefined) merged.resource = opts.resource;
+  if (opts.amount !== undefined) merged.amount = opts.amount;
   return merged as Intent;
 }
 

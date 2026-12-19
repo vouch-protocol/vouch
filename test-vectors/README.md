@@ -15,7 +15,9 @@ There are two families of vectors in this directory:
   `bitstring-status-list/`, `audit-trail/`, `robotics/`, `did-webvh/`,
   `heartbeat-equivocation/` (session lineage: when two signed openings prove a
   key is held twice), `authority-state/`, `http-resource/` (the resource
-  string an HTTP request binds to: method, URL and body digest).
+  string an HTTP request binds to: method, URL and body digest),
+  `resource-template/` (what a template such as `reports/{path}` gives for the
+  arguments of a tool call).
 - **Runtime-module vectors** (this document), produced by one shared harness at
   [`scripts/gen_runtime_vectors.py`](../scripts/gen_runtime_vectors.py): one
   folder per runtime module that the ports in issues #94 through #105 implement.
@@ -80,6 +82,16 @@ randomized).
   `parentCredential` is JCS-equal to the credential before it. Anything else
   is `delegation_parent_mismatch`; a credential with neither binding is read
   as before.
+
+## Artifacts of earlier releases
+
+`compat-4.3.0/` holds what the published 4.3.0 packages issued: credentials,
+grants, sub-grants and status lists, with one proof and with both. The programs
+in `compat-4.3.0/make/` made them with the Python, TypeScript and Go packages of
+that release, and their output is kept as it was. `compat-4.3.0/generate.py`
+arranges it into verifier requests, each with the answer the "Upgrading to 4.4"
+section of [`CHANGELOG.md`](../CHANGELOG.md) gives for it. It signs nothing, so
+it always writes the same file. Every language runs it.
 
 ## Vector format
 

@@ -21,6 +21,7 @@ import pytest
 
 from vouch import Signer, generate_identity, grant_chain
 from vouch.crypto import multikey
+from vouch.delegation.grants import chain_links
 from vouch.verifier import Verifier, verify_delegation_chain
 
 CAL = "https://calendar.example.com/team"
@@ -150,10 +151,11 @@ def test_forged_parent_is_rejected(parties):
             "proofValue": "z" + "1" * 86,
         },
     }
-    cred = mallory.sign(
-        intent={"action": "wire_funds", "target": "bank", "resource": "x/everything"},
-        parent_credential=fake_parent,
-    )
+    intent = {"action": "wire_funds", "target": "bank", "resource": "x/everything"}
+    with pytest.raises(ValueError, match="the parent grant's signature does not verify"):
+        mallory.sign(intent=intent, parent_credential=fake_parent)
+    # Mallory skips the signer's check and puts the link together alone.
+    cred = mallory.sign(intent=intent, delegation_chain=chain_links([fake_parent], intent))
     assert (
         verify_delegation_chain(cred, trusted_roots=[parties["root"].did])
         == "delegation_signature_invalid"

@@ -352,6 +352,7 @@ mod tests {
         "FleetOptions",
         "FleetResult",
         "IssueRequest",
+        "KnownGrantKeys",
         "MintRobotIdentity",
         "MotionCollector",
         "Proofs",

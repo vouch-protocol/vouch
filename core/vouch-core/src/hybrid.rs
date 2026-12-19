@@ -152,6 +152,13 @@ pub fn proof_suites(credential: &Value) -> Vec<Suite> {
 pub const REASON_REQUIRED_SUITE_MISSING: &str =
     "the credential's proofs do not include a required cryptosuite";
 
+/// The cause a host logs beside a grant's or a status list's refusal: one of
+/// its proofs names a key nobody handed over, pinned or published.
+pub const CAUSE_KEY_NOT_KNOWN: &str = "a proof whose key is not known";
+/// The cause a host logs beside a grant's or a status list's refusal: it lacks
+/// a post-quantum proof the verifier requires of its issuer.
+pub const CAUSE_PROOF_MISSING: &str = "a post-quantum proof is missing";
+
 /// What a verifier requires of a credential's proofs beyond the Ed25519
 /// proof, which is always required.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

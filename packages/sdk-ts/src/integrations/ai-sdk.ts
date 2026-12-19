@@ -22,6 +22,7 @@
  */
 
 import { callResource } from '../guard/engine';
+import { fillTemplate } from '../template';
 import type { SignOptions, VouchCredential } from '../types';
 
 /** Anything that signs an intent: an `Agent` or a `Signer`. */
@@ -87,19 +88,7 @@ export function aiSdkRefusalText(error: Error): string {
 }
 
 const DEFAULT_TARGET = 'ai-sdk:tool';
-const TEMPLATE_FIELD = /\{([A-Za-z_][A-Za-z0-9_]*)\}/g;
 const SIGNED = Symbol.for('vouch-protocol.ai-sdk.signed');
-
-/** Fill `{name}` fields from the input; a field the input lacks is an error. */
-export function fillTemplate(template: string, input: Record<string, unknown>): string {
-  return template.replace(TEMPLATE_FIELD, (_, name: string) => {
-    if (!Object.prototype.hasOwnProperty.call(input, name)) {
-      throw new Error(`the template '${template}' names {${name}}, which this call does not pass`);
-    }
-    const value = input[name];
-    return typeof value === 'string' ? value : JSON.stringify(value);
-  });
-}
 
 function field(spec: AiSdkIntentField | undefined, input: Record<string, unknown>): string | undefined {
   if (spec === undefined) return undefined;

@@ -277,12 +277,16 @@ export class Agent {
    * chain it was handed) as `parentCredential`. The result is a sub-grant that
    * names its parent grant by digest; hand the delegatee
    * `grantChain(parentCredential, subGrant)`.
+   *
+   * `maxSpend` is the most one action under the grant may spend. The delegatee
+   * then states what each action spends, as `amount` on `sign`.
    */
   async delegate(opts: {
     action: string;
     target: string;
     resource: string;
     to?: string;
+    maxSpend?: number;
     validSeconds?: number;
     reputationScore?: number;
     parentCredential?: VouchCredential | VouchCredential[];
@@ -293,6 +297,12 @@ export class Agent {
       resource: opts.resource,
     };
     if (opts.to) intent.delegatee = opts.to;
+    if (opts.maxSpend !== undefined) {
+      if (typeof opts.maxSpend !== 'number' || !Number.isFinite(opts.maxSpend) || opts.maxSpend < 0) {
+        throw new TypeError('maxSpend must be a finite number of zero or more');
+      }
+      intent.policy = { maxSpend: opts.maxSpend };
+    }
     return this.signerInstance.sign({
       intent: intent as never,
       validSeconds: opts.validSeconds,

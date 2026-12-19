@@ -7,8 +7,24 @@
       "reasons": [
         {
           "reason": "no credential",
-          "meaning": "The call came without a credential, or what came is not a credential the guard can read (the detail says which).",
+          "meaning": "The call came without a credential.",
           "fix": "Send the credential in the Vouch-Credential header (or the credential argument or metadata field the adapter reads), as one JSON object.",
+          "sources": [
+            "vouch/guard/_engine.py"
+          ]
+        },
+        {
+          "reason": "credential not readable",
+          "meaning": "A credential came with the call, and the guard cannot use it. The detail says why: it is not valid JSON, not one JSON object, nested too deeply, or larger than credential.maxBytes.",
+          "fix": "Send the credential exactly as it was signed, as one JSON object. If it is too large, raise credential.maxBytes in the policy.",
+          "sources": [
+            "vouch/guard/_engine.py"
+          ]
+        },
+        {
+          "reason": "request body too large",
+          "meaning": "The HTTP request's body is larger than credential.maxBytes, so the guard did not read it.",
+          "fix": "Send a smaller body, or raise credential.maxBytes in the policy.",
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -280,6 +296,22 @@
           ]
         },
         {
+          "reason": "the policy has no target, the name callers sign for",
+          "meaning": "The guard was asked about a call, and its policy has no target. Only an MCP server may leave it out, because it uses its own name.",
+          "fix": "Set target at the top of vouch-policy.json, to the name callers sign for.",
+          "sources": [
+            "vouch/guard/_engine.py"
+          ]
+        },
+        {
+          "reason": "the tool has a `credential` argument of its own, and the guard reads the caller's credential there: remove the tool's argument or give it another name",
+          "meaning": "The MCP tool has an argument called credential. The guard reads the caller's credential from that name, so the two would clash.",
+          "fix": "Remove the tool's credential argument, or give it another name.",
+          "sources": [
+            "vouch/guard/_engine.py"
+          ]
+        },
+        {
           "reason": "intent.resource does not match these arguments",
           "meaning": "The credential's resource is not the resource these call arguments make.",
           "fix": "Sign with the resource call_resource (callResource in TypeScript) gives for exactly these arguments.",
@@ -299,6 +331,14 @@
           "reason": "replay store unavailable",
           "meaning": "The guard could not reach its replay store (network.replayStore), so it cannot tell whether the credential was used.",
           "fix": "Check the Redis or socket the replay store names is up, then try again.",
+          "sources": [
+            "vouch/guard/_engine.py"
+          ]
+        },
+        {
+          "reason": "an argument does not fit the resource template",
+          "meaning": "The tool says what a call acts on with a template such as `reports/{path}`, and an argument it names is missing or null, is a list or an object, holds a path or web address of its own, or holds the character that divides two fields.",
+          "fix": "Send the argument the template names as text, a number, or true or false, such as `q3` for `reports/{path}`.",
           "sources": [
             "vouch/guard/_engine.py"
           ]
@@ -1079,6 +1119,30 @@
           ]
         },
         {
+          "reason": "no key to check the status list signature with",
+          "meaning": "The verifier does not know the key of the status list's issuer, so it cannot check who signed the list.",
+          "fix": "Publish the issuer's key in its DID document, or give the verifier the key (trust.keys in the policy, or the key argument of the call).",
+          "sources": [
+            "core/vouch-core/src/status_list.rs"
+          ]
+        },
+        {
+          "reason": "status list carries a proof whose key is not known",
+          "meaning": "The status list carries a post-quantum proof, and the verifier knows no key of its issuer to check it with. A proof that cannot be checked is never ignored, so the list does not decide revocation.",
+          "fix": "Sign the list with Ed25519 alone (the default). To keep the post-quantum proof, publish its key in the issuer's DID document, or pin it in trust.keys.",
+          "sources": [
+            "core/vouch-core/src/status_list.rs"
+          ]
+        },
+        {
+          "reason": "status list proof does not carry the post-quantum proof the verifier requires",
+          "meaning": "The verifier requires post-quantum proofs, and the status list was signed with Ed25519 alone, so it does not decide revocation.",
+          "fix": "Sign the status list with post_quantum=True, and give the verifier the issuer's ML-DSA-44 key. Do this for every issuer whose post-quantum key a verifier knows (published, pinned or looked up) or whose verifiers require post-quantum proofs. Other issuers sign the list with the Ed25519 proof alone, the default.",
+          "sources": [
+            "core/vouch-core/src/status_list.rs"
+          ]
+        },
+        {
           "reason": "status list has no usable proof",
           "meaning": "The status list is not signed with a proof the verifier reads.",
           "fix": "Publish a status list signed by the issuer (build_status_list_credential).",
@@ -1130,14 +1194,6 @@
           "reason": "status list proof expires before it is created",
           "meaning": "The status list's proof has its times the wrong way round.",
           "fix": "Sign the status list again.",
-          "sources": [
-            "core/vouch-core/src/status_list.rs"
-          ]
-        },
-        {
-          "reason": "status list proof does not carry the post-quantum proof the verifier requires",
-          "meaning": "The verifier requires post-quantum proofs, and the status list was signed with Ed25519 alone, so it does not decide revocation.",
-          "fix": "Sign the status list with a proof set (sign_status_list does this when the issuer holds an ML-DSA-44 key), and give the verifier the issuer's ML-DSA-44 key.",
           "sources": [
             "core/vouch-core/src/status_list.rs"
           ]

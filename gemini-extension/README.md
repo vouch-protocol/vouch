@@ -33,16 +33,15 @@ the signed credentials.
 ```bash
 pip install vouch-mcp-signer   # the MCP server, with vouch-protocol
 vouch init -y                  # saves an identity in ~/.vouch and prints its key file
-vouch policy init ~/.vouch/policy.json   # your own policy: what this agent may sign
+vouch policy init ~/.vouch/policy.json --signer --action send_email   # what this agent may sign
 ```
 
 The server will not start without a policy file. With the policy setting
 left empty it reads your own policy, `policy.json` in the Vouch Protocol
 folder (`~/.vouch` by default). A `vouch-policy.json` inside the workspace is
 never read unless you name it in the setting, because a cloned repository
-could carry one. Put the DID from
-`vouch whoami` in its rules, and list the actions the agent may sign. While
-you try things out, `"signing": {"allowAnyAction": true}` lets it sign
+could carry one. List every action the agent may sign: `--action
+send_email,read_calendar`. While you try things out, `"signing": {"allowAnyAction": true}` lets it sign
 anything. `vouch policy check` prints every problem in a file.
 
 ## Install in Antigravity CLI

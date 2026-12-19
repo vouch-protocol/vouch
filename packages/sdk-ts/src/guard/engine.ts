@@ -39,6 +39,7 @@ import {
   chainRoots,
   delegatesAccepted,
   PolicyError,
+  resolvePolicy,
   tierOf,
   type Policy,
 } from '../policy';
@@ -47,6 +48,7 @@ import { type EpochSource, grantEpochRefusal, sourceEpochs } from './epochs';
 import { safeFetchBytes, safeFetchJson, type JsonFetcher } from '../safe-fetch';
 import { DID_WEBVH_ACCEPT, type DidLogFetcher } from '../did-webvh';
 import { type SpiffeBindings } from '../spiffe';
+import { fillTemplate, type Resource } from '../template';
 import {
   ATTR_ACTION,
   ATTR_CREDENTIAL_ID,
@@ -69,6 +71,8 @@ import { Verifier, defaultReplayStore, replayIdentity } from '../verifier';
 const DID_WEBVH_MAX_LOG_BYTES = 1024 * 1024;
 
 export const REASON_NO_CREDENTIAL = 'no credential';
+export const REASON_NOT_READABLE = 'credential not readable';
+export const REASON_BODY_TOO_LARGE = 'request body too large';
 export const REASON_UNTRUSTED_ISSUER = 'untrusted issuer';
 export const REASON_DID_NOT_VERIFY = 'credential did not verify';
 export const REASON_MISMATCH = 'credential does not match request';
@@ -108,11 +112,19 @@ export const DETAIL_LIFETIME = 'validity window is longer than this server accep
 export const DETAIL_STORE_UNAVAILABLE = 'replay store unavailable';
 export const DETAIL_GRANT = 'a delegation grant is not a call credential';
 export const DETAIL_NOT_CANONICAL = 'arguments cannot be canonicalized';
+export const DETAIL_NO_TARGET = 'the policy has no target, the name callers sign for';
+export const DETAIL_TEMPLATE = 'an argument does not fit the resource template';
 export const DETAIL_RESOURCE = 'intent.resource does not match these arguments';
 export const DETAIL_AMOUNT = 'intent.amount does not match the amount this call spends';
 export const DETAIL_CALL_AMOUNT = "the call's amount is not a finite number the guard can compare";
 // Detail under "authority not fresh".
 export const DETAIL_GRANT_EPOCH = "a delegating grant is not under its delegate's current authority epoch";
+
+/** A detail for a trace: a fixed one, or the fixed start of the one for a template. */
+function fixedDetail(detail: string | undefined): string | undefined {
+  const start = detail?.startsWith(`${DETAIL_TEMPLATE}: `) ? DETAIL_TEMPLATE : detail;
+  return FIXED_DETAILS.has(start ?? '') ? start : undefined;
+}
 
 const FIXED_DETAILS = new Set([
   DETAIL_NOT_JSON,
@@ -131,6 +143,7 @@ const FIXED_DETAILS = new Set([
   DETAIL_STORE_UNAVAILABLE,
   DETAIL_GRANT,
   DETAIL_NOT_CANONICAL,
+  DETAIL_TEMPLATE,
   DETAIL_RESOURCE,
   DETAIL_AMOUNT,
   DETAIL_CALL_AMOUNT,
@@ -140,6 +153,8 @@ const FIXED_DETAILS = new Set([
 /** Every reason a guard can give (the rules' reasons included). */
 export const REASONS: readonly string[] = [
   REASON_NO_CREDENTIAL,
+  REASON_NOT_READABLE,
+  REASON_BODY_TOO_LARGE,
   REASON_UNTRUSTED_ISSUER,
   REASON_DID_NOT_VERIFY,
   REASON_MISMATCH,
@@ -178,7 +193,7 @@ const STATUS_REFUSALS: Record<string, string> = {
   'this credential was already used': REASON_ALREADY_USED,
 };
 
-const MAX_NESTING = 128;
+const MAX_NESTING = 64;
 
 /** One call, as the guard sees it. */
 export interface Call {
@@ -186,6 +201,11 @@ export interface Call {
   action: string;
   /** The string the credential's intent.resource must equal. */
   resource: string;
+  /**
+   * A second text for the same call that counts too: its arguments as the
+   * caller sent them, before defaults were filled in.
+   */
+  resourceAsSent?: string;
   /** The target the credential must name; undefined means the policy's. */
   target?: string;
   transport?: string;
@@ -314,7 +334,9 @@ export function refusalPayload(decision: Decision, name: string): Record<string,
 
 /**
  * The resource string a call with `args` binds to: by default the JCS of the
- * arguments (the `credential` key left out), else `resourceFn` of them.
+ * arguments (the `credential` key left out). `resource` says what the call acts
+ * on instead, as a path a grant can cover and a rule can match: a template such
+ * as `reports/{path}`, filled from the arguments, or a function of them.
  *
  * @example
  * ```ts
@@ -325,16 +347,16 @@ export function refusalPayload(decision: Decision, name: string): Record<string,
  */
 export function callResource(
   args: Record<string, unknown>,
-  resourceFn?: (args: Record<string, unknown>) => string,
+  resource?: Resource,
 ): string {
   const payload: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(args)) {
     if (key !== 'credential') payload[key] = value;
   }
-  if (resourceFn) {
-    const value = resourceFn(payload);
+  if (resource !== undefined) {
+    const value = typeof resource === 'string' ? fillTemplate(resource, payload) : resource(payload);
     if (typeof value !== 'string' || value.length === 0) {
-      throw new Error('the resource callback must return a non-empty string');
+      throw new Error('resource must give a non-empty string');
     }
     return value;
   }
@@ -418,6 +440,8 @@ export class Guard {
   private readonly store: ReplayStore;
   private readonly options: GuardOptions;
   private pending = 0;
+  /** The actions whose spending cap rests on the caller's word, said once each. */
+  private readonly uncounted = new Set<string>();
   private readonly perHost = new Map<string, number>();
   private readonly named: Set<string>;
   /** The trusted heartbeat validators' keys, `{DID: Multikey}`. */
@@ -425,8 +449,13 @@ export class Guard {
   /** Where grant epochs are checked against, or undefined when they are not. */
   private readonly epochs: EpochSource | undefined;
 
-  /** @throws PolicyError the policy cannot protect anything as written. */
-  constructor(policy: Policy, options: GuardOptions = {}) {
+  /**
+   * @param given a Policy, a policy file, or a policy as an object. Left out:
+   *   the file `VOUCH_POLICY` names, else `./vouch-policy.json`.
+   * @throws PolicyError the policy cannot protect anything as written.
+   */
+  constructor(given?: Policy | string | Record<string, unknown>, options: GuardOptions = {}) {
+    const policy = resolvePolicy(given);
     checkPolicy(policy, options.authoritySource);
     this.epochs = guardEpochs(policy, options);
     this.validators = validatorKeys(policy);
@@ -478,7 +507,7 @@ export class Guard {
         const decision = await this.checkCore(credential, call);
         // The detail only when it is one of the fixed ones (an untrusted
         // issuer's detail is the DID it claimed); the issuer only when allowed.
-        op.decision(decision.allowed, decision.reason, FIXED_DETAILS.has(decision.detail ?? '') ? decision.detail : undefined);
+        op.decision(decision.allowed, decision.reason, fixedDetail(decision.detail));
         // Only a partner the operator named (enableTelemetry(..., { recordRefusedIssuers })).
         if (!decision.allowed) op.set(ATTR_REFUSED_ISSUER, refusedIssuer(decision.issuer));
         if (decision.allowed) {
@@ -550,21 +579,30 @@ export class Guard {
     // The core decides on the text as it was received, never on JSON.parse's
     // reading of it (a member named twice, a rounded number).
     const text = typeof raw === 'string' ? raw : undefined;
-    if (!credential) return deny(REASON_NO_CREDENTIAL, problem);
+    if (!credential) return deny(problem ? REASON_NOT_READABLE : REASON_NO_CREDENTIAL, problem);
 
     // 2. The claimed issuer, before anything is fetched.
     const claimed = claimedIssuer(credential);
     if (claimed === undefined) return deny(REASON_DID_NOT_VERIFY, DETAIL_NO_ISSUER);
     const shown = printable(claimed);
     if (!this.issuerAccepted(claimed, credential)) {
-      return deny(REASON_UNTRUSTED_ISSUER, shown, { issuer: shown });
+      // With roots, what is missing is a grant, not a line in this server's policy.
+      const detail = shown && p.trust.roots.length > 0 ? `${shown}, with no grant from a trusted root` : shown;
+      return deny(REASON_UNTRUSTED_ISSUER, detail, { issuer: shown });
     }
 
     // 3. and 4. The claimed intent, lifetime and chain.
     if (call.resourceError !== undefined || typeof call.resource !== 'string') {
-      return deny(REASON_MISMATCH, DETAIL_NOT_CANONICAL, { issuer: shown, note: call.resourceError });
+      const [kind, ...why] = String(call.resourceError).split(': ');
+      const detail = kind === 'TemplateError' ? [DETAIL_TEMPLATE, ...why].join(': ') : DETAIL_NOT_CANONICAL;
+      return deny(REASON_MISMATCH, detail, { issuer: shown, note: kind });
     }
     const subject = asObj(credential.credentialSubject);
+    if (call.resourceAsSent !== undefined && asObj(subject?.intent)?.resource === call.resourceAsSent) {
+      // Signed for the arguments as they were sent: from here on, that is the
+      // one text everything is checked against.
+      call = { ...call, resource: call.resourceAsSent };
+    }
     let refusal =
       intentMismatch(subject?.intent, call, target) ??
       this.lifetimeRefusal(credential.validFrom, credential.validUntil, call, false) ??
@@ -667,7 +705,24 @@ export class Guard {
     }
 
     // 10. Allow.
+    if (call.amount === undefined) this.sayUncounted(call, credential);
     return { allowed: true, passport, ruleId: rules.ruleId, issuer: shown };
+  }
+
+  /**
+   * Tell the owner, once for each action, that a grant caps what a call spends
+   * and nothing tells this guard what that is.
+   */
+  private sayUncounted(call: Call, credential: Record<string, unknown>): void {
+    if (this.uncounted.has(call.action) || this.uncounted.size >= 1000) return;
+    const chain = asObj(credential.credentialSubject)?.delegationChain;
+    if (!Array.isArray(chain) || !chain.some(capsSpending)) return;
+    this.uncounted.add(call.action);
+    // eslint-disable-next-line no-console
+    console.error(
+      `Vouch Protocol: a grant caps what ${printable(call.action) ?? 'a call'} may spend, and this guard is not told ` +
+        "what a call spends, so it takes the caller's word. Name the argument that holds it: amount: 'amount'",
+    );
   }
 
   private issuerAccepted(claimed: string, credential: Record<string, unknown>): boolean {
@@ -739,7 +794,8 @@ export class Guard {
     if (!result.isValid || !result.passport) {
       let refusal = verifyRefusal(result.error);
       if (result.error === REASON_REPLICA_CHAIN_TOO_LONG) refusal = withExtra(refusal, { note: REASON_REPLICA_CHAIN_TOO_LONG });
-      return [refusal, undefined, undefined];
+      // Which proof a grant or a status list was refused over, for the log only.
+      return [withExtra(refusal, { note: result.cause }), undefined, undefined];
     }
     const passport = result.passport as unknown as Record<string, unknown>;
     if (passport.issuer !== claimed) return [deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED), undefined, undefined];
@@ -914,8 +970,10 @@ export class Guard {
     const verdict = decision.allowed ? 'ALLOW' : 'DENY ';
     let detail = '';
     if (!decision.allowed) {
-      detail = `${decision.reason ?? ''}${decision.detail ? ` (${decision.detail})` : ''}`;
-      if (decision.note) detail += ` [${decision.note}]`;
+      // Each on its own, so that a long detail never hides the reason.
+      detail = loggable(decision.reason ?? '');
+      if (decision.detail) detail += ` (${loggable(cut(decision.detail))})`;
+      if (decision.note) detail += ` [${loggable(cut(decision.note))}]`;
     }
     let shown = call.logResource;
     if (shown === undefined) {
@@ -925,7 +983,7 @@ export class Guard {
     // The action, the claimed issuer and the detail come from the caller or the
     // credential: a newline in one would forge a log line.
     const line =
-      `${verdict}  ${decision.issuer ? loggable(decision.issuer) : '-'}  ${loggable(call.action)}  ${shown}  ${detail ? loggable(detail) : ''}`.trimEnd();
+      `${verdict}  ${decision.issuer ? loggable(decision.issuer) : '-'}  ${loggable(call.action)}  ${shown}  ${detail}`.trimEnd();
     if (typeof sink === 'function') {
       try {
         sink(line, decision);
@@ -938,6 +996,8 @@ export class Guard {
     console.error(line);
   }
 }
+
+const cut = (value: string, limit = 160): string => (value.length <= limit ? value : `${value.slice(0, limit - 3)}...`);
 
 /** `value` when it is plain printable text of at most `limit` characters, else a stand-in. */
 function loggable(value: unknown, limit = 160): string {
@@ -971,7 +1031,8 @@ function checkPolicy(policy: Policy, authoritySource: AuthoritySource | undefine
   const trust = policy.trust;
   if (!(trust.issuers.length || trust.keys.size || trust.roots.length || trust.allowAnyIssuer)) {
     throw new PolicyError(
-      'the guard needs to know who may call it: set trust.issuers, trust.keys or trust.roots, or trust.allowAnyIssuer for an open endpoint',
+      'the guard needs to know who may call it, and the policy trusts nobody yet: run vouch trust yourcompany.com ' +
+        '(or set trust.issuers, trust.keys or trust.roots, or trust.allowAnyIssuer for an open endpoint)',
     );
   }
   if (!policy.rules.ok) throw new PolicyError(`the rules did not load: ${policy.rules.malformedReason}`);
@@ -1065,8 +1126,9 @@ function intentMismatch(intent: unknown, call: Call, target: string | undefined)
   if (fields.action !== call.action) {
     return deny(REASON_MISMATCH, `intent.action is ${short(fields.action)}, called ${pyRepr(call.action)}`);
   }
-  if (target === undefined || fields.target !== target) {
-    return deny(REASON_MISMATCH, `intent.target is ${short(fields.target)}, this server is ${target === undefined ? 'None' : pyRepr(target)}`);
+  if (target === undefined) return deny(REASON_MISMATCH, DETAIL_NO_TARGET);
+  if (fields.target !== target) {
+    return deny(REASON_MISMATCH, `intent.target is ${short(fields.target)}, this server is ${pyRepr(target)}`);
   }
   if (fields.resource !== call.resource) return deny(REASON_MISMATCH, DETAIL_RESOURCE);
   if (call.amount !== undefined && call.amount !== null) {
@@ -1116,6 +1178,13 @@ function asObj(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
 }
 
+/** True when the grant in a verified delegation link sets `maxSpend`. */
+function capsSpending(link: unknown): boolean {
+  const subject = asObj(asObj(asObj(link)?.parentCredential)?.credentialSubject);
+  const cap = asObj(asObj(subject?.intent)?.policy)?.maxSpend;
+  return cap !== undefined && cap !== null;
+}
+
 function hasChain(credential: Record<string, unknown>): boolean {
   const chain = asObj(credential.credentialSubject)?.delegationChain;
   return Array.isArray(chain) && chain.length > 0;
@@ -1132,6 +1201,7 @@ function printable(value: string): string | undefined {
 }
 
 /** `[credential, undefined]` or `[undefined, fixed detail]`. */
+/** The credential; or neither, when none was sent; or a fixed detail, when what was sent cannot be used. */
 function parseCredential(raw: unknown, maxBytes: number): [Record<string, unknown> | undefined, string | undefined] {
   if (raw === undefined || raw === null || raw === '') return [undefined, undefined];
   let value: unknown = raw;
@@ -1143,8 +1213,17 @@ function parseCredential(raw: unknown, maxBytes: number): [Record<string, unknow
     } catch {
       return [undefined, DETAIL_NOT_JSON];
     }
+    if (!allFinite(value)) return [undefined, DETAIL_NOT_JSON];
   } else if (typeof raw === 'object') {
     if (valueTooDeep(raw, MAX_NESTING)) return [undefined, DETAIL_TOO_DEEP];
+    let text: string | undefined;
+    try {
+      text = allFinite(raw) ? JSON.stringify(raw) : undefined;
+    } catch {
+      text = undefined;
+    }
+    if (text === undefined) return [undefined, DETAIL_NOT_OBJECT];
+    if (Buffer.byteLength(text, 'utf8') > maxBytes) return [undefined, DETAIL_TOO_LARGE];
   } else {
     return [undefined, DETAIL_NOT_OBJECT];
   }
@@ -1168,6 +1247,19 @@ function textTooDeep(text: string, limit: number): boolean {
     } else if (ch === 0x5d || ch === 0x7d) depth--;
   }
   return false;
+}
+
+/** False when a number in it is too large for a double: it has no canonical form. */
+function allFinite(value: unknown): boolean {
+  const stack: unknown[] = [value];
+  while (stack.length > 0) {
+    const node = stack.pop();
+    if (typeof node === 'number' && !Number.isFinite(node)) return false;
+    if (node !== null && typeof node === 'object') {
+      for (const child of Array.isArray(node) ? node : Object.values(node)) stack.push(child);
+    }
+  }
+  return true;
 }
 
 function valueTooDeep(value: unknown, limit: number): boolean {

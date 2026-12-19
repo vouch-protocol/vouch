@@ -104,13 +104,12 @@ Revoke the whole DID when a private key is stolen or an agent is retired.
 Every credential issued under that DID stops being valid.
 
 ```python
-import redis.asyncio as redis
+import redis
 from vouch import RevocationRegistry
 from vouch.status.registry import RedisRevocationStore
 
-registry = RevocationRegistry(
-    local_store=RedisRevocationStore(redis.from_url("redis://prod:6379")),
-)
+client = redis.from_url("redis://prod:6379", socket_timeout=2, socket_connect_timeout=2)
+registry = RevocationRegistry(local_store=RedisRevocationStore(client))
 
 await registry.revoke(
     did="did:web:compromised-agent.example.com",
@@ -150,6 +149,12 @@ guard = Guard(policy, revocation_registry=registry)   # policy: a Policy from lo
 Backends (where the list is stored): `MemoryRevocationStore`,
 `RedisRevocationStore`, plus an abstract `RevocationStoreInterface` for custom
 backends.
+
+A guard asks the list in plain blocking calls, so give it a `redis.Redis` client
+with a `socket_timeout`. With an async client, or one with no timeout, the guard
+does not start, and its message has the line to write. In a custom backend,
+`is_revoked` may be a plain function or an async one, and it answers `True` or
+`False`. Any other answer refuses the call.
 
 The reference validator server (`vouch.servers.validator.server`) offers
 `POST /revoke`, and accepts it only from an authorized caller:
@@ -221,12 +226,13 @@ published = signer.sign_status_list(status_list)
 - `valid_seconds` (30 days by default),
 - `valid_from`,
 - `credential_id` (the list's URL by default), and
-- `post_quantum=True` for a proof set.
+- `post_quantum=True` for an issuer that publishes a post-quantum key (the list
+  then gets one proof for each post-quantum key the signer holds, or the ones
+  `suites=` names).
 
-Be careful with `post_quantum=True`. For a did:key issuer, a credential with a
-single classical proof then reads `status_unavailable`. So use
-`post_quantum=True` only when the issuer signs its credentials with both
-proofs.
+Leave `post_quantum` out for a did:key, and for a did:web whose document lists
+the Ed25519 key only. The list and the grants of one issuer always use the same
+form of proof.
 
 `vouch.verify` and `check_credential_status` accept the result.
 

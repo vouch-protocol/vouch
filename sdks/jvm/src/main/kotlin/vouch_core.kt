@@ -1253,6 +1253,8 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -1281,6 +1283,8 @@ internal interface UniffiLib : Library {
     fun uniffi_vouch_core_uniffi_fn_func_check_attached_authority_state(`stateJson`: RustBuffer.ByValue,`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_check_credential_status(`credentialJson`: RustBuffer.ByValue,`statusListsJson`: RustBuffer.ByValue,`issuerPublicKey`: RustBuffer.ByValue,`issuerMldsa44PublicKey`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,`clockSkewSeconds`: Long,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_vouch_core_uniffi_fn_func_check_parent_grants(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_decode_multikey(`multikey`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1936,6 +1940,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_check_credential_status(
     ): Short
+    fun uniffi_vouch_core_uniffi_checksum_func_check_parent_grants(
+    ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_decode_multikey(
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_did_key_from_ed25519(
@@ -2500,6 +2506,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_check_credential_status() != 44978.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_check_parent_grants() != 59515.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_decode_multikey() != 44008.toShort()) {
@@ -3367,6 +3376,29 @@ public object FfiConverterUShort: FfiConverter<UShort, Short> {
 /**
  * @suppress
  */
+public object FfiConverterUInt: FfiConverter<UInt, Int> {
+    override fun lift(value: Int): UInt {
+        return value.toUInt()
+    }
+
+    override fun read(buf: ByteBuffer): UInt {
+        return lift(buf.getInt())
+    }
+
+    override fun lower(value: UInt): Int {
+        return value.toInt()
+    }
+
+    override fun allocationSize(value: UInt) = 4UL
+
+    override fun write(value: UInt, buf: ByteBuffer) {
+        buf.putInt(value.toInt())
+    }
+}
+
+/**
+ * @suppress
+ */
 public object FfiConverterULong: FfiConverter<ULong, Long> {
     override fun lift(value: Long): ULong {
         return value.toULong()
@@ -3591,7 +3623,8 @@ data class FleetOptions (
     var `requireTarget`: kotlin.String?, 
     var `requireResource`: kotlin.String?, 
     var `checkStatus`: kotlin.Boolean, 
-    var `statusListsJson`: kotlin.String?
+    var `statusListsJson`: kotlin.String?, 
+    var `maxDepth`: kotlin.UInt? = null
 ) {
     
     companion object
@@ -3611,6 +3644,7 @@ public object FfiConverterTypeFleetOptions: FfiConverterRustBuffer<FleetOptions>
             FfiConverterOptionalString.read(buf),
             FfiConverterBoolean.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalUInt.read(buf),
         )
     }
 
@@ -3622,7 +3656,8 @@ public object FfiConverterTypeFleetOptions: FfiConverterRustBuffer<FleetOptions>
             FfiConverterOptionalString.allocationSize(value.`requireTarget`) +
             FfiConverterOptionalString.allocationSize(value.`requireResource`) +
             FfiConverterBoolean.allocationSize(value.`checkStatus`) +
-            FfiConverterOptionalString.allocationSize(value.`statusListsJson`)
+            FfiConverterOptionalString.allocationSize(value.`statusListsJson`) +
+            FfiConverterOptionalUInt.allocationSize(value.`maxDepth`)
     )
 
     override fun write(value: FleetOptions, buf: ByteBuffer) {
@@ -3634,6 +3669,7 @@ public object FfiConverterTypeFleetOptions: FfiConverterRustBuffer<FleetOptions>
             FfiConverterOptionalString.write(value.`requireResource`, buf)
             FfiConverterBoolean.write(value.`checkStatus`, buf)
             FfiConverterOptionalString.write(value.`statusListsJson`, buf)
+            FfiConverterOptionalUInt.write(value.`maxDepth`, buf)
     }
 }
 
@@ -3643,7 +3679,8 @@ data class FleetResult (
     var `ok`: kotlin.Boolean, 
     var `reason`: kotlin.String?, 
     var `leafJson`: kotlin.String?, 
-    var `rootDid`: kotlin.String?
+    var `rootDid`: kotlin.String?, 
+    var `limit`: kotlin.String?
 ) {
     
     companion object
@@ -3659,6 +3696,7 @@ public object FfiConverterTypeFleetResult: FfiConverterRustBuffer<FleetResult> {
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
         )
     }
 
@@ -3666,7 +3704,8 @@ public object FfiConverterTypeFleetResult: FfiConverterRustBuffer<FleetResult> {
             FfiConverterBoolean.allocationSize(value.`ok`) +
             FfiConverterOptionalString.allocationSize(value.`reason`) +
             FfiConverterOptionalString.allocationSize(value.`leafJson`) +
-            FfiConverterOptionalString.allocationSize(value.`rootDid`)
+            FfiConverterOptionalString.allocationSize(value.`rootDid`) +
+            FfiConverterOptionalString.allocationSize(value.`limit`)
     )
 
     override fun write(value: FleetResult, buf: ByteBuffer) {
@@ -3674,6 +3713,7 @@ public object FfiConverterTypeFleetResult: FfiConverterRustBuffer<FleetResult> {
             FfiConverterOptionalString.write(value.`reason`, buf)
             FfiConverterOptionalString.write(value.`leafJson`, buf)
             FfiConverterOptionalString.write(value.`rootDid`, buf)
+            FfiConverterOptionalString.write(value.`limit`, buf)
     }
 }
 
@@ -3829,6 +3869,38 @@ public object FfiConverterTypeCoreError : FfiConverterRustBuffer<CoreException> 
         }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
     }
 
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalUInt: FfiConverterRustBuffer<kotlin.UInt?> {
+    override fun read(buf: ByteBuffer): kotlin.UInt? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterUInt.read(buf)
+    }
+
+    override fun allocationSize(value: kotlin.UInt?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterUInt.allocationSize(value)
+        }
+    }
+
+    override fun write(value: kotlin.UInt?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterUInt.write(value, buf)
+        }
+    }
 }
 
 
@@ -4058,6 +4130,16 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     uniffiRustCallWithError(CoreException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_check_credential_status(
         FfiConverterString.lower(`credentialJson`),FfiConverterString.lower(`statusListsJson`),FfiConverterOptionalByteArray.lower(`issuerPublicKey`),FfiConverterOptionalByteArray.lower(`issuerMldsa44PublicKey`),FfiConverterString.lower(`nowIso`),FfiConverterLong.lower(`clockSkewSeconds`),_status)
+}
+    )
+    }
+    
+
+    @Throws(CoreException::class) fun `checkParentGrants`(`requestJson`: kotlin.String): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCallWithError(CoreException) { _status ->
+    UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_check_parent_grants(
+        FfiConverterString.lower(`requestJson`),_status)
 }
     )
     }

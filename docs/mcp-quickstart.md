@@ -33,7 +33,13 @@ If your MCP client cannot read `~/.vouch/keys` (it runs on another machine or in
 
 ### Step 3: Write a policy file
 
-The server signs only what its policy's rules allow, and it will not start without a policy. `vouch policy init` writes a starter, and `vouch policy check` prints every problem in one. A policy lists who the server trusts and, for each DID, the actions it may take. Save this as `vouch-policy.json`, with your own DID from `vouch whoami` in place of the placeholder:
+The server signs only what its policy's rules allow, and it will not start without a policy. This writes one, and lets the server sign those two actions and nothing else:
+
+```bash
+vouch policy init --signer --action read,send_email
+```
+
+It prints the line that starts the server. `vouch policy check` prints every problem in a policy. The file lists, for each DID, the actions it may take. `trust` says whose credentials the server's `verify` tool accepts. A fuller one:
 
 ```json
 {

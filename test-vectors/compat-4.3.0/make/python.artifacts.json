@@ -1,0 +1,1090 @@
+{
+  "producer": "vouch-protocol 4.3.0 (PyPI)",
+  "made": "2026-12-18T23:25:31Z",
+  "company": {
+    "did": "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE",
+    "ed25519": "z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE",
+    "mldsa44": "z4sdikDZSeDCYopRajG5sLeDUKfqAkxhsj2VbYkEpEP2iQvnj4k9MwFBDsztYeiGgvSxuN3yqs28KWZ5rrKXPhXykEiihvXbNeqqqMHWqQ21gmimNNYrtxLgg7NtGvbFSTK9yvwz4ScVZ2BKmFN8VoKLVLJUnhAReXe1K2YRf4FrFaMtneCYQjm4hrJGdRk254ySVW9UWuJeRT9YknAkxFMMyvCk9YmxGg4tJFGMwfRALwmaqcsb7Q5HZQ9CyT1AXQwSVZMiYbcu518ppwi48M3cEGWfFa22qYJj1gMyA7bWAwZeooiAMjY7THAY6GM2mtxkwfLBaUGJ3VqQXHX6qNJUV11r8hiNxGXr56QdBzf5kMG6TqUZmrn5UHbfPxyoNBx7nEzeh5toh3BkggnohdrnD6wneKyeYfy8sLqecf5Mk1p9kh9aMhUVNMnRnwBw3CWqX8ndERRFhL4q9qDVaksCsV9MEHczskeoy8tRhGycmn51KRHwAT2JxBuDKc8Nb3V9ZG7NgerRprEXiRRgLmTHvEzERBzYpU5eX5ZuiEewAdf3dMeBfAYmWSr1nQvEwJEQpckp5VciKb5f4CWy6fDydio7QVArCoDKVvUvc8FPtmFR9cZV5KWyf5M6wqwgf7qN2M1gZn6RCoZHCeS8US5XyhZnRPE1Qvmx3R8VoQWAb8tDyPGYNQJfUT54VFkWTmosMBsfR7gA3ZoekpekzjmA3L6yTUXRtnDpoibTEboSXRBwTqzMPWLNZbtPCNmPhLYpWv3Eb975CLMkVXb13voPXAjBE91azSv7ZPUN5RbdTWYk6Q83FWt9kqBCZ8qKF13xzbqQ8aqJTg9CW5CozJCLz5fYQxyD7t1f6hR1jdaVAjZMiB5XSt2ogXaVEokkqQkaVULTPbqTqKAmZYgQBp8PwCvBbSCVVenC8nDyzDGbQgawspqnYjqK8ergizyg4QQw8bjDwqkhKqZiiLxs64d7T64R8At4V4jHEEY9CY9FuVRvefgTbUeZ64SuW3nCHzKWvZT8KnAQxenUNS6E7cPrxJTW9feaow7GpYY63hUj3wD52KaSPwRh6mhKaayfJANiV3B4gRuwjsAejhQ4NjxKMsWeZwerGg1ZUkgW4iESDnzbm8QBosTku49CTUSdm1AMmXqXqP86jjxXgV3ECsGjCz6gDf6uvS9fuJazBGrsXxihLSNpzouFcMKu9q8h95d4u5k5HfoXkJwAUiVpJMne6ccj52nh8h4uFDfXVz5PXeUWdKozfE9W2Yg7eVMvo4zf9fvgPbyzW59Xk5YhYnmA3XXnwosAMhYdCypfuVXW3F7NPLgpTavBg9WDvNtrjMgfM3QhFcDbwXJZT9ga2rM6dBDTTj9iV8KAamwYyqCE5sQAXA78tAxhVXSyo3Fa6jNhuA7Sdwv9TmqRHDe3baQ1a44dZs1niKoZMvqoXoLsMhbJrMdLYU8ukjZxY1HgNBjA1vXVcqGw8xKvDvQjsKwTS3afft5oBfmnzFweJ27ubciv1oQmGeuSki2Zt8xR7Xybd7vhDd6Hos87ip1UTWvCVsbzmdMXeyJfyppscz2BE6XCfdF4YAup2sz18mB2J5NrPoKc3tm5zS4KMzaouZUQWqeTJHzji68KW8eimUsN286tUEhaYSdqSPa5cBcDPXVVJtgqS2hg5JS3g22Qp8SMmTwQxcDRvKSjiY5FxXkjp5t4G7jG98iTL6WjqnKVTqzYZieGyqJEEQthovW8L6qJj8wyaYDSEaqWUqrA8Sa4WZwfJMTxDnA1Az5K9kp6PRFe"
+  },
+  "web": {
+    "did": "did:web:company.example",
+    "ed25519": "z6Mkfx2DRKHmGMtMucJu122eYGkQuUKUBEF8KpgQAEzZYhJn",
+    "mldsa44": "z4sdpLrfekz4VKYPu1TKw3tHeju43yfoesRvXNBd6uM688JFuJVPdkGH5Acac8peCS6tu2XPMHXAXH2Lt1jvynRPewhqKFHfoVsQ1Z7MiC9qfFwFDG15soSQB8e3UUqXKCBVv369UmQPtUbiY7s1pgpVizPpmQ9KU1K55EojP2826akCLnWyhcabFsCgjv8tYLDhMwLmL7CDEDk2PiJeFyPaHZmenEwqsGasaPy2MexasFwFifuXygsAZLieojBenUoGEutDKXbVcyM4PqJce1Da6Y8aK3GndasmWZ2V9XC8UM4KsxYzoEk3rMTDcwh43yD5L8RCDoqnjqhTQ8iKAvpAZZnjo9Zunf3X4sND6a9SGGjzJpKoBKL95iZVLoX2KU9GTDgzSivHMh1Vy8b1HZjQaycRNYjD6fT6nWnMuxVktTRfkvGWAbMRvmrD7MF5qukWTHLmyKCi6qss7nz4YDPsxDQ7Prf2SoL2x81T8QGLTmt8bJEVNZp6VwEaeH3PL3BSdwJXrcJ6D4M8h7FpdkR1mTLZwNABvUsE6eSk99cX1aj9hoq5PvrMhT1VNKxhRE4yLR4q9Z8jVmANJieTkM3oX3ZcqRXbJENDr7yT2TunHMy4tFURnwLC9UugYJoT8zrPKJxK1oaZA2kUAa8e9oUDVkDKhC4zvsAYfmRxPSDujbiEjQdXA21PrzCoLJ8QaKEipHwtL4uL2kPnaoeATUkarThg89Fetd5erPxSp3eVqjxX7PXTK1GdV5mpjpyNBAq9BEDAfggQ5SQAYPMA5YCHG1r5YNYDp4cvM38VZVDTMFVJMef64VM5TzqqSusgXhyMSfRdLavgGK8F78bsa6hWJ9Qz6s5Pr4TCARjHCVcSV3TTToMRhJXr8YysZD9JbBHTEMRpVdAA5MAbEk1qP7wm5deJ9Np5wEj2YudF83L8zcoSw7KKyV8FoN8j2FLUXLgxZz5yZ466koR85SAZkwdPfC6kej9HEv51LLBCWtrhadubMYN2VstNEHxQs1wDFQZZn3GbRAfxiHHUvzAC1mrigdsveiWr5E47dtZF91HKwpMgqqy4yfuUtmjX3i39r28rTyzgbvnEdwnU7No6Hw8cz5nqG5Kvujfvfcgzy4vheBX3DHpMhf9UFcngFsZnMJAjjV114v3TLsVKj11PrTjYcfJDsHUxNt4gYstMkBeHKP1KRfmBtGSwJT6ZXQVJnAp28p2R9ZZRFmUVtq2AsnQHdZF6ec1M1nn7UfTEEFu2psWjgkwAuwN5rAFX75fivFkAZ4CWMRwDturwzsz8d95B2GhUViAU8VpfyBPRPTASD6qthHmMNvbGqcQT7eqNs5Q66c6Ett6K6ALj118tAWUyD1dxknVkUq3vFsUHTXEe7VCTqHaLRZtk2yGYBTwXZkvec4T6182pwXsfcrsT16Zx7oykmk8zk6PKk7DzksD85SUbTxSEtr2bQaUFGzKdTL2ehau34aVgzfAgZN6pXEL7nJ1pEWy1tsWiY31F1BtKeVV9eKjukv32LkwfbV7KpGBrZjUUJKTiHuVsUvdCyEXMJVeZAoX72gA7g3MupTmsTyqJGzgBbuvAdZdyHgE7cdjP6FC6DiDddzkRoEaqZqryTFUHPA25YbZQ7MBZQ3WCnxpi22zWP4yU6EwpLbXA9vCUvj9xHpHNFTyHhv9j5eaRLbHPcnnhw1LsKojR71ABhdKDejV8mAL53GArxA1MJVyKgk8waNbwEoNTe2G3hRaHpvhzi4NrqA2WEBce6EgeDyNvYap27qb9sqxTEJA68nG1"
+  },
+  "agent": {
+    "did": "did:key:z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd",
+    "ed25519": "z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd",
+    "mldsa44": "z4sdmfDajw7P7zuuMavGcivowQFQB9jNtaSwkin4pN4ByPfQP6gD38nanHNzGAiso5QBwQKWvJ3p4whCWcdZ51sfps5aweVAm43xq5zJx1B3fLmrEJZqe82279ws2Tp57mPdxsotnMgKawiLs3GJRpqbnbsJ58SNJgcSYgxeK8MNsxCL2Moe4h12XKNnfHovbmWJTzPS9sPwp6k1u872g3HdwwsuyJacVTup45kRVgMEVNxQ6RK6KbiEuW5uwJen3VgA7Ffu4CS5C5KZHxEVdbvWrB4x2MBKdKdXRaoQ5wRmCabgTWAkxDmepN9xTea8fUshnLnEgRBhF466em3mRnhWNMfmfsowj147RMwMourqR4bJpjbk6ANxcuHSKZPG4HzytpT3uNYCEyxXPFNieBbiTCJ8sPpoepzodth6cP6gJJCvU1BsnvStpq9q2zxuKSuGLkZt2V1svCoFbGsUKT9AVTywKCr1q4zAXRfbyGDFmQfXUUY9ZPQj5jTbb7Y58GNXzzwZtwtQv1TAGY8QNy3bHAGD99RdqAt6MDNujszjg587oyDbY2TQhm1rnYUqkS3vhBivRfxV5iMeshSyaKQQC9sETJG9VecF1FLcorRTfGnEQUcZ6r4Y1vxPkVnpFL5VBfaBD8a25rsvYzQdQvEP3XDDHZjA8cpUDLgZjxEK97WGtSyPv5N3dZKe9wpXcyJJpFYFsWsxxZ4KezLamAqpSbpHL1K9jHsxkyjzYeftFymuWdUbsn2mv3iSHLayy74Zigt9YStLPdo3aYgtQawv1zXwykTuKvKpWSxHmmmJScatehZHJrd4KJZVgZ13JeExwePNDe6JsjeKjQFS9Gghuh1nJXk3VDrud6ZA7DgX2p3DxYrMcSBi6kFSniGgkGcGSRKqp8xZg8nkbwM4pxh7uon35xS2vuaB4Pr28iGToemkhM1h8QK5DxfEZfUGxLXpJowvJzTXCktbF7eNVLyqkQ2TysMc1QizEdcucgSnseKpdACkHEEEf21iJZ2tvaLktvReCKUZnoUfrgNnGTciXzinvyYdeJ44KZDgLfMu53Zb1V7XzVGHNG17UMrzwk3Yttyzp64AArcg8vbBvZiFHnMbyBqpenFzSMjYMviS2fCamcuXQmKayj6tgeEWb3SnQDFDdYqc72wdbcPfyX6xsfRqh1yTTJUCEL9YCJM5XYtK3BHfZFMsraFAqYKQ3jK2febPpPT3Nmd3aLjhKBBMLb9FbkasJgUCDY1n8daWS2xCtZZitHXDghksgmXZ6QkGCziCUP9AdYrj2sWHGAEgjNmBE74tFBd2rjvhucWndFwTJ6WhiuGtvAsacRYD2sDFt4Lk3RxzXnL1BKGsKZNKmtXdDSi7dpE6LYwyXZrtPb22jeLW4WUT51n9HRjm9mqBQutuc4uTd6QMESGpA3SuqKEVS1XW1XcssAmNrK7UhqP5uQRL7WMk72yScDvs8pEaxT57WARFMg4rDxuuiqfDN2KDBNpAQNKgzwA9ozALrkobFTeAe2DKQqj8aa39SAz6vj51Ds4cvjLmfo6S44nK3A7aaZgLZRw3vBydsSSWtawGQb9nGFDzs8PqFHgiNMjFDnS6KYnjuk2kTzXpXaBrVCiejk5gXQdCZ7LgUXWkT3bmoFavyT44KmrFrp4PsjNThCTfMGck4YVU55XwvYKNwEeCQHXoTxwfstAxwKSv9iWdNtRVW6KQUucsvb7SSY3NgdQ4LazxLDKbgjkAYMXDNGRZyLzgqnGQ88nCZRoWsFpgzUBhBAi1shWgtRDXJFiZ"
+  },
+  "credentials": {
+    "call": {
+      "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+      ],
+      "id": "urn:uuid:fce18575-0bf5-4a16-b293-548af21b098a",
+      "type": [
+        "VerifiableCredential",
+        "VouchCredential"
+      ],
+      "issuer": "did:key:z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd",
+      "validFrom": "2026-12-18T23:25:31Z",
+      "validUntil": "2026-12-18T23:30:31Z",
+      "credentialSubject": {
+        "id": "did:key:z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd",
+        "vouchVersion": "1.0",
+        "intent": {
+          "action": "read",
+          "target": "files",
+          "resource": "reports/q3"
+        }
+      },
+      "proof": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": "DataIntegrityProof",
+        "cryptosuite": "eddsa-jcs-2022",
+        "created": "2026-12-18T23:25:31Z",
+        "verificationMethod": "did:key:z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd#z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "z5e6XPR2TuxvKfL1smGTVQamLmmxj6exLQDRXQpYKLLByHTFekYzoD98VEGr813muHfpx8Cfj6nMvWYjdTpsPriQA"
+      }
+    },
+    "callBoth": {
+      "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+      ],
+      "id": "urn:uuid:0ab16252-58f8-4e56-80ce-f67931bffed4",
+      "type": [
+        "VerifiableCredential",
+        "VouchCredential"
+      ],
+      "issuer": "did:key:z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd",
+      "validFrom": "2026-12-18T23:25:31Z",
+      "validUntil": "2026-12-18T23:30:31Z",
+      "credentialSubject": {
+        "id": "did:key:z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd",
+        "vouchVersion": "1.0",
+        "intent": {
+          "action": "read",
+          "target": "files",
+          "resource": "reports/q3"
+        }
+      },
+      "proof": [
+        {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-18T23:25:31Z",
+          "verificationMethod": "did:key:z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd#z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z4Bxza1Nb7q6Td7SwYhqSr9LCi6gW8e9KeBRwj5m1Pv2SSprrTS8UHvz6Zcqpng3M8UEswayoZ61VNE4XAAxXy9cv"
+        },
+        {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "mldsa44-jcs-2024",
+          "created": "2026-12-18T23:25:31Z",
+          "verificationMethod": "did:key:z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd#key-2",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "umz3Kk41JfLx-yPEhFD8KF2kJZ4ysUoAB57p6J5JM37T5ShxJtcjLN2DA6o35PZXOZFcezh9hPnxXjdKxwoCSl7Wo9HqN5Qief0pczeATc4gD2RXQpxV0eONS-I5r3szF6bJUlUt9l6DhxHluG7hM2DiE0920xd2UXiyQz-FSz5uRGeRhvO-QHZVmCeDUgUQUPttYT4zpQoeIp4XwGypCrFoQXpgtzbFq9H2mw7xdwmlAyEaq29Nfpi-8jqC7XAjtC79F9sIWMdOdHQriY76cxdQqm9N9TW7_GEV1nCjRIXGMEgpuQyUh-vC5HFfC81ZIqofOqxbN2uC0pPBKwyjjz3Z3JW-Du6LGwcG6n2bmXXqEWaCeyeaR0tFlnaqtgdABHd8buQXN4hHpe0LirJsmlTdtNVGiCOpfVTLMvrx04c5W6WWsyNfUrZ1s0gvFS0JHuNdLgc499LcF8qTi_bvOYOJCYEcT9FfssjX2MMP1hW5ohvMV66Dpj8Q5B8gBObPbOxb60-WHaRtOimcoz-Ypp8ff__SzeX0YYTstoe1VQeCqEFaW4h5Gdgk283JnICVLBIuerR6bQercA3QL-ehLYRyG_28yENv-5kdzCCqlPYDCVby4HZqqSKHz1Z3ZvS3lKvwA6Y-R8Q3whXSuwRwV1WB80dy-cHYzXLD_ltEYyaLaX1C8VMRG00-xvQwhBDDcmpl-lXq-zQY1Pr-cIwhpa18PWjkLkwWvQtJqVY9CfyMK0UTM92hqPLuD53X65R-sfDKk6MZBKCQHeyMptpOM7j7AHnJt7qerVOfNNCZP1jAX9z5LC06Z8fSZqsILvucTgAhmcxuJN1ZYmRpWMUogr-uOMfor7zK6U-V7vDBPSO5dHe38OReSB2ZZtaMziLJtb6ieCrFMdDHALZJM-OeAk09crowKqY0q6shs26Ivo8YXpHYVDqf4gAA4fbTugJp47JHoA33QU6ghIQUM7W5Mf77J4lsjmGYfjwkSmzin5k0Q7jIc2fiNiTh2NvBEcixivUhAQVsnIw8dk2CeuVamAKWphmJtZdf0gwux65fJZa4FncfE47aID_HNdj1UtcB3rlMu-3X4zgZ9FbZu0-6mSZxHe2JkP590fu3g1bugrKNaOzB_Vc3j0UBiGljrAfAteNpcVFO-lAAuPGQGIQpfe1cpBVrzVGlyKEJZAqP00506Q0KKAVy1gzAE6Nk1p1IxGobwekf4_V3G9a8gBD_rpRPBFhLNL03sIueRctOhjEY-zZFdnEO-5K5YjPMSQpxhjayG3ovMRGp4QKCeFlli_b4lLhDLFDWAPufGaY36T_EmF9pmK8P_MZAuilyGzf2E2w2vm3hK3d5gUZhqxBpkwYJwT44e1KEBxB3CAzgcJs85OUjW4HCx-k9ySq2Vo1RJimJENT1ZT3s3DNY1PxasR1vJk9qHT5ZBqbZ9tDIPxM_OZqI0xkYMOikXGkvET0qpxeggaURT1XMiDgXRwtjS3gSlZTclNoeTDSaHy7RU9BHU9RzfGqYq7-X7-4HUFFrkVOqqc5CCk27gxNtFwGtEteaZVb0uxGLzjQznZWXAAGlepHGf2TRQ6yPbXe71gIgaAY6b2S14NByTb8G7e4rJDYAnOt9_BSWpLW6lhIj88NCMvO1G-yDhU-PKrlX7BXCE1zU6n1YZgAOYuPol9ZGc3ai7QXhkDOKxhpjyI7eRXBRDpfpZPtgqbvmZ49LdV2uRULXacjkiSVA2oA3c0jHm4N6AvTBQjB50Q5uDiMqN2_-N4ZfGw4OASLDKUIyZrOtRf0EoQ4aiEnFKXTxHw_hzl9D9IH-tKnunYJ0lvi81gYxZfRCneYvFgSINeQ53UCwc9cIXns_9Y8QykdRDJWYXu4xuKQM9AinDKYpxGyMoMP42OnkyqDqkkJV5oIL8ZiZgBkfM6KU-MPa_BExshnBszfV8c8sJCkJA4iLuwfzY25X9LeVc2Ug_4drohoB9NTzeFND6BD30JusCyZPDlysxYKs_9FTsBkndf9HrypVWRdPVv31kBeZhqEosddbJI3g9Lf9Wyn4nTkGnf7xAJIvIHZIUm54SA568FTsCdvkzQRRPs0wHNQa-XTeCnyE5sm7bbYkh43Y3W74BkfDya_8TDa7Fa_lE8m0JvPfJJ5ce3wF8S_G5Cri-A5rhiflagLRDlXXmFLoAMu89VGJkkt6sgaO4c59yUJKWmdLMOqhWZk-EPEw9xRxazXsQsJv68HzgJG6r02WfPmegDTQ1H4d1eu1bwbEhc7R2iDFk0Q4TsBGcx9oNG1sj-GgUuJMScuPQ8oUkFFcbr0UebuXN5BXwZcPDk8rB5kmhKoLuMDoLhgECmOMtjouT5wCR8dfHcsvmZ-FsoWA8_S4Yl-YaTiyK5kLNnDW8GT7CNgngLywrZFRru5xlIL98zgq3lgVwlcVmgWyESKrttUKLV8kuvFKGEc_YwrnUMWTmYQqSChTQSbDbl_pPCKLNTsDxYE0F1dDDn14zocNqZ2luc_de1ACUaTN4lc7qzA6Xyj3h1AH4K_2RYZJ_rliNKDikqAgvQliQxd7T8ciFk57QlYC_vQUbZPYEvwweDWp5VLTCitgk8fCRPQpqLwrd0hvyIKg7RiCoekYryyi6j_iaXf2eZPZ9SlJ8VQqq6IhmU8nQIjo4Wqw5MLHSWJCmoE1D968yER2YqjLoDvhP--HJiRwPz5-D6vkY7WqMtROMvknP6pmq5pPyIPV60WNhwox1_Q7K7ejwNcX5Le4LH01z7-qoug2CCRGULhghVSRPFNx3iBDP564XC135ln4WQwpM8U-PyT2gk9utlwLE5WGNHPtCILHvqnhDnAKCQKmNJJghvldHKuqtsEN-aMcErhhgvMWk6REh57nSPqg9WiISinskDwoxaQo-0bPtbmslibDywyU_TsMm0imdiGnjhbDGnQsdRRWYBF0c-Bir8LU75ZJ_wjasGAKezYt_4nkUvyN2EUl1KzvYpE7T3tp_Rz2lQO6HIbAPK7A-RMEnvE1bnP9tom1Lfzyy0e1xEhybac4hicc6-rl0GRE_GBW8UihgFd1M2FoyW20Ko8EfaKEtWi2zTN9066hZhlMVtQdYpOpLoJWx6GUEUFRncXmBhIuOmajaAQkbSXN6e4uSoa6v3uYGJzRsfpWfotj3-wMcIipbbXR7haW4v8_Y3PT3_QAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA0bJjg"
+        }
+      ]
+    },
+    "keyGrant": {
+      "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+      ],
+      "id": "urn:uuid:98ee5c2a-f5d9-4227-ab16-7b0cd4610698",
+      "type": [
+        "VerifiableCredential",
+        "VouchCredential"
+      ],
+      "issuer": "did:key:z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd",
+      "validFrom": "2026-12-18T23:25:31Z",
+      "validUntil": "2026-12-18T23:30:31Z",
+      "credentialSubject": {
+        "id": "did:key:z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd",
+        "vouchVersion": "1.0",
+        "intent": {
+          "action": "read",
+          "target": "files",
+          "resource": "reports/q3"
+        },
+        "delegationChain": [
+          {
+            "issuer": "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE",
+            "subject": "did:key:z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd",
+            "intent": {
+              "action": "read",
+              "target": "files",
+              "resource": "reports/q3"
+            },
+            "validFrom": "2026-12-18T23:25:31Z",
+            "validUntil": "2026-12-19T23:25:31Z",
+            "parentProofValue": "z56iz83Ni8QCnk7LXHQZP9XYZqUuFpzB5yEwmtz927hwQGTAzr7KNUcEz7cnbeg8",
+            "parentCredential": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1"
+              ],
+              "id": "urn:uuid:26fe53af-5e9d-42b0-b9c2-58efd19c6925",
+              "type": [
+                "VerifiableCredential",
+                "VouchCredential"
+              ],
+              "issuer": "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE",
+              "validFrom": "2026-12-18T23:25:31Z",
+              "validUntil": "2026-12-19T23:25:31Z",
+              "credentialSubject": {
+                "id": "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE",
+                "vouchVersion": "1.0",
+                "intent": {
+                  "action": "read",
+                  "target": "files",
+                  "resource": "reports",
+                  "delegatee": "did:key:z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd"
+                }
+              },
+              "proof": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1"
+                ],
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-18T23:25:31Z",
+                "verificationMethod": "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE#z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z56iz83Ni8QCnk7LXHQZP9XYZqUuFpzB5yEwmtz927hwQGTAzr7KNUcEz7cnbeg8ktduUaMrr8WHhw7cHLm4NeFWD"
+              }
+            }
+          }
+        ]
+      },
+      "proof": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": "DataIntegrityProof",
+        "cryptosuite": "eddsa-jcs-2022",
+        "created": "2026-12-18T23:25:31Z",
+        "verificationMethod": "did:key:z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd#z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "z3j8qTpoe1DbecUY2A6LtzNhcUdTjYQDSdqf7SGucE49ARYMBULRNA7F8h2gFPwHwaEBZ2N4y1orHb1DHPXyHjaZT"
+      }
+    },
+    "keySubGrant": {
+      "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+      ],
+      "id": "urn:uuid:1588ac7c-e845-402e-9465-9692e238680e",
+      "type": [
+        "VerifiableCredential",
+        "VouchCredential"
+      ],
+      "issuer": "did:key:z6MkhxuC2PC3JwViduAQ248yj7rL93ALzCFMMSQ7oZ1PeMgx",
+      "validFrom": "2026-12-18T23:25:31Z",
+      "validUntil": "2026-12-18T23:30:31Z",
+      "credentialSubject": {
+        "id": "did:key:z6MkhxuC2PC3JwViduAQ248yj7rL93ALzCFMMSQ7oZ1PeMgx",
+        "vouchVersion": "1.0",
+        "intent": {
+          "action": "read",
+          "target": "files",
+          "resource": "reports/q3"
+        },
+        "delegationChain": [
+          {
+            "issuer": "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE",
+            "subject": "did:key:z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd",
+            "intent": {
+              "action": "read",
+              "target": "files",
+              "resource": "reports/q3",
+              "delegatee": "did:key:z6MkhxuC2PC3JwViduAQ248yj7rL93ALzCFMMSQ7oZ1PeMgx"
+            },
+            "validFrom": "2026-12-18T23:25:31Z",
+            "validUntil": "2026-12-19T23:25:31Z",
+            "parentProofValue": "z56iz83Ni8QCnk7LXHQZP9XYZqUuFpzB5yEwmtz927hwQGTAzr7KNUcEz7cnbeg8",
+            "parentCredential": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1"
+              ],
+              "id": "urn:uuid:26fe53af-5e9d-42b0-b9c2-58efd19c6925",
+              "type": [
+                "VerifiableCredential",
+                "VouchCredential"
+              ],
+              "issuer": "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE",
+              "validFrom": "2026-12-18T23:25:31Z",
+              "validUntil": "2026-12-19T23:25:31Z",
+              "credentialSubject": {
+                "id": "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE",
+                "vouchVersion": "1.0",
+                "intent": {
+                  "action": "read",
+                  "target": "files",
+                  "resource": "reports",
+                  "delegatee": "did:key:z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd"
+                }
+              },
+              "proof": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1"
+                ],
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-18T23:25:31Z",
+                "verificationMethod": "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE#z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z56iz83Ni8QCnk7LXHQZP9XYZqUuFpzB5yEwmtz927hwQGTAzr7KNUcEz7cnbeg8ktduUaMrr8WHhw7cHLm4NeFWD"
+              }
+            }
+          },
+          {
+            "issuer": "did:key:z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd",
+            "subject": "did:key:z6MkhxuC2PC3JwViduAQ248yj7rL93ALzCFMMSQ7oZ1PeMgx",
+            "intent": {
+              "action": "read",
+              "target": "files",
+              "resource": "reports/q3"
+            },
+            "validFrom": "2026-12-18T23:25:31Z",
+            "validUntil": "2026-12-19T23:25:30Z",
+            "parentProofValue": "z57jh7ndGLdd4aoY4CpWwhbyCG4wL7BLnhPemnzWbnSy9tDdpdQsQrXViHWxdebH",
+            "parentCredential": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1"
+              ],
+              "id": "urn:uuid:f1d43c1e-aec0-48ec-9836-715b084da230",
+              "type": [
+                "VerifiableCredential",
+                "VouchCredential"
+              ],
+              "issuer": "did:key:z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd",
+              "validFrom": "2026-12-18T23:25:31Z",
+              "validUntil": "2026-12-19T23:25:30Z",
+              "credentialSubject": {
+                "id": "did:key:z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd",
+                "vouchVersion": "1.0",
+                "intent": {
+                  "action": "read",
+                  "target": "files",
+                  "resource": "reports/q3",
+                  "delegatee": "did:key:z6MkhxuC2PC3JwViduAQ248yj7rL93ALzCFMMSQ7oZ1PeMgx"
+                },
+                "parentGrantDigest": "uEiDLKVLUMFDLuVMfVi20_mUfxFuG25sJeC6nN7hGjOKSpw"
+              },
+              "proof": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1"
+                ],
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-18T23:25:31Z",
+                "verificationMethod": "did:key:z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd#z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z57jh7ndGLdd4aoY4CpWwhbyCG4wL7BLnhPemnzWbnSy9tDdpdQsQrXViHWxdebHs3VRQdjRKBqU6ABCZ6buiTvo4"
+              }
+            }
+          }
+        ]
+      },
+      "proof": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": "DataIntegrityProof",
+        "cryptosuite": "eddsa-jcs-2022",
+        "created": "2026-12-18T23:25:31Z",
+        "verificationMethod": "did:key:z6MkhxuC2PC3JwViduAQ248yj7rL93ALzCFMMSQ7oZ1PeMgx#z6MkhxuC2PC3JwViduAQ248yj7rL93ALzCFMMSQ7oZ1PeMgx",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "z4rWx978hhNY81DJUwoTm8ab9HCuBNNbNoRkVF3waTg5cbXXxJTVCufaBjCzffn3B8LvBwjeqsTh1BAJXfd5SwN3e"
+      }
+    },
+    "keyGrantBoth": {
+      "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+      ],
+      "id": "urn:uuid:d1d8a58e-9ddb-4bca-a494-eb21e148dc3c",
+      "type": [
+        "VerifiableCredential",
+        "VouchCredential"
+      ],
+      "issuer": "did:key:z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd",
+      "validFrom": "2026-12-18T23:25:31Z",
+      "validUntil": "2026-12-18T23:30:31Z",
+      "credentialSubject": {
+        "id": "did:key:z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd",
+        "vouchVersion": "1.0",
+        "intent": {
+          "action": "read",
+          "target": "files",
+          "resource": "reports/q3"
+        },
+        "delegationChain": [
+          {
+            "issuer": "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE",
+            "subject": "did:key:z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd",
+            "intent": {
+              "action": "read",
+              "target": "files",
+              "resource": "reports/q3"
+            },
+            "validFrom": "2026-12-18T23:25:31Z",
+            "validUntil": "2026-12-19T23:25:31Z",
+            "parentProofValue": "zAyJcdUjsLfnE5ivt8wdobZwEriWCnQ9ckKiyY2zzDViqrVbmdpzPs5S6ej8qdLf",
+            "parentCredential": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1"
+              ],
+              "id": "urn:uuid:7f582a7d-f244-4b33-87ff-64a52c58fbb6",
+              "type": [
+                "VerifiableCredential",
+                "VouchCredential"
+              ],
+              "issuer": "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE",
+              "validFrom": "2026-12-18T23:25:31Z",
+              "validUntil": "2026-12-19T23:25:31Z",
+              "credentialSubject": {
+                "id": "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE",
+                "vouchVersion": "1.0",
+                "intent": {
+                  "action": "read",
+                  "target": "files",
+                  "resource": "reports",
+                  "delegatee": "did:key:z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd"
+                }
+              },
+              "proof": [
+                {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-12-18T23:25:31Z",
+                  "verificationMethod": "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE#z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "zAyJcdUjsLfnE5ivt8wdobZwEriWCnQ9ckKiyY2zzDViqrVbmdpzPs5S6ej8qdLf1w3PNfK99xQPvBGqH5nB88rN"
+                },
+                {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "mldsa44-jcs-2024",
+                  "created": "2026-12-18T23:25:31Z",
+                  "verificationMethod": "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE#key-2",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "uoQpkBy1XKKx4exG6OTtGcTFYFKAQc07q7n-2W2zWNq0AApfQpfGnfX1IGX70xmLZvEx8gkIrEIxh8_AtUkMeZFfBNw2HuOC-deau4aJ7IBfsvwz3_lbOpRdLFqyeDES-lg3kmb7B28NKSKW9vGQcVbNeiZMotINU2QeOZmTPZms5Gv_uQnwG6pzBqTsuawE43B-rU3-_EMrirG43SOfFmQAVw4zGCmkGdK0ijN8BLwCF0wZ_GI1dKTAQgSgSSOJ3x9_K48aZZgp2uB1-LsmVsM_jwrrIVj6dlDQCs_jP2U4L2kO4woswFPsPaB7BaevKuTRWN00DXi1Tyfun1YDYFg6RokAfx-r_GPm83_1d6-kVZre9habtEqS1Ud2c_x0YaCcTOYY0g4WV_WiITeyUqZHPOBBbhERg7vJOssZ8EuRYa9Lf8nT0D_UBDdsA8W7SY8L3_YHoteBd6QwShIRQVRb9N9HLGMFCzFGgI0zceKSgsnYDZhVZ_UJAWqBjVy3sdz2N0Sx8u4B31Zg-Svg0CK1F-Nmj05XKPPZE7ilbjT_WuYk391q0PtavzfHD50tLsrrmhIbM5m2clAhh1pYLkFa-8yCx3zDJcAb4GLQLtM2VqkWgUAJGLCV7OYWOLECWNgi4z7hBGUVtWBvjFzszoC98rVI5x1IFPcGbQHqWhDvQhm6qtBjMXx0oD5Y28LYsars_Q3PQyeqejjokGCl74FLR30LXGPXDBYDy0xHVYLjGh-_NkX5vPefKquJFtj_d4aK7xFOZwtlsmlYnCoHmOLTfuai0jKciQ7is6mX889v9sohusTRpJV_ddWSPOronLcJfZK1q670usJyR3iW_hpia9BeEK2_Yom7NCu9HyZV8HSAHn8FSCWyvWahtTbabYmIgPe5ZgUhHiRA5CMCzbhDElPRnrVt5R-ueJ65DDo8w0gkSwFr8xHUWPFg93nfEOwjOZWcPARDJaRrZSixHdlQkT6sDt-MJy5afs1E5ijzvZzdvd8V-yAGPoj7oj8rcw4psx_eLOLj25R8_doPJvFdzPtIDHsApeS3c9Av4kEelhmepzRCcX8wLpgsXmDw7faBXihdkKYuVjO0KznbeLELkuLQN7uSHrSgx3_uL-rY5cYKY__T9V-Jr2scVjOTFR6I3ztTY9rmqTlY43RJ10eTlvQKFUd-r4gAMJwHfnN520NDG0__9tiZ74zQZSg6sKgaAgowQVqhTfOEOoelme7x6zBnN7kdWoTk0gS09fjv8mrU81Tf42ZZiJGJNpwEdeBaOaBnWuYD3gG9rlDIgLMS7u5VrjDJzdgHtWhLBiICUtZykf2ZN1jkOGmGTm62NYDvO5WQ4XuKbDhQGXaPSTc87qrunjxQqbkh2Irj_nG9kOImeODUdPkSALQ4zwb_uKNgU6hMlS9hldYsuOQ-JXptTOFmRQ2gD-WIWmPLQ5rctG-Pm5awUs4LnVJNkKhFZ3itjIuHJtnz-69bkoDBPfr30JfmP5QJH7OXqApSoZapUEHrSvRAoxy0ZwDRYanZKOIuoRWjgmDXXYtsQxb-Fw9YNm9vllluX6C3nYhQb5r8mYynTkVecj9SXh367lzZwy_Em2bxRsJ1O1o8pZmzAXiTGq8243isxsexWstHIc6WUtVUlUg8O9d6B6EUZsS4flYHw4pDIFVrYs5FZUotemGZVCY9ir2brGCzkeRU1ZMPfp3mSPVAjT3HrCV_Sx0icWGu-IreC1kb8MRPs9Av34sxKW80Ckhp-YhcJjLE1qq5QVZl-eB4Kif9p0bT4Jh7MyTvFq7EFeXmvcR0pZBj8waazum9ZRDCAYm9tRKfLmk7CU4JLtxlsb1VnZWr-2lPA7yxSMUrd_x7rw2b0LMaIRZ0pRqe334IvGXBCaNcmkG1g5munkKjDe72Dz7HHLzr92x0v_8vri5IYl1tO_AmqCmM9E1Yr_ih9NdoqCpJfdoLIRFLeKJfysG0vsFvF_0cn34_UiwHGtrvMRCQYBXcgipfJP_v1A12jvdkCKwmChC6N-vIaekdp5Chl77jaFBfQU12A0ZU6Vn-We2sN0Z_inar3F550QtmV450GJ1t2gX5sIltPmiWABJvem0bnondKOyuST05vswKMi1e_VUyjgo0nd7ueCexGYRo88ADcVTpW0DwlEahFpx72PvbCAKYVvSAEsWtDcFKKFub1cvNzCLCn59KRpz0JDVyCLUtQXxyUgpAhYZMf8gDqd0OK7JD_o02jbHG9_yTFrtis-qAQzzfy9FeYaFjC7CIaatn9mdyQ04FnaX13A1JW7S6ZjKti53pqAI8ZY4sLFDtxPh59BVsyNF-t61KOE3da8Y8gPw88fKQkW3BRNtb_fl6yZHL34sW-Oaj1qe2IfjrbRFnAtgPEm2aAQO9JEWTBDPmddAHDIoloZVqRM6kdQ_K5Zu14SVbgaeCB_SDxUZlzOvR6ZzQReUZX2QvE9VcDvzPZb6VY4mEqljCQ7no-FcUPd8M8E1-mIbw534iAqFGV93Ow_acy7y2ROxdYpDRKXobZEWEhO5Ohdk0LTntidzZUzbt0FPVl9FDQ2Sul04EXKOyGiLS7FLF9-5NadtM9wR7yFBwmFQslNb57y7jtQ_FMBiG-fQ8Vx3u-mrQH9geexB_9cXBplh9ruQWQh7xZub5Lft-sfA_3nEgW321kwl_fcP2mmuZcdGsmRohf9oKikowqryiWyC_i0HTp3-OwspEPDJlmhHwj58IjVv8E9XPVypLzC7T-_GwyZKVu9HlUpHg16za5E2-UbrTvVWwJ_CYCysdGKq2xqTJCyW7UMsppapyvhC1iyp_O56kozaEpZmm3p9uKYUodeQjnkQkcwnAzypuxsXzHA1DCMidmKm2pDt6iuA2g8HWAK3B9rn6V41FtuEE56ML6SpQVIfPOUhEeYB4HaWkpZmbJq-XM1-ZZq7wkNJquC7Q-D-XUlqBQzNbiKBWAj37a2fJuAqujWFdrAxbFjq9CWAse0n_TofPVH0gJaKZPTP88hmeht6fqUQ5g13FtvPo-azi-Cu-i7SgCB5Y81By4NBS11_Cb2sbHTqcxAVybyvZAEeMFr7ScOhBECgRPWToua2Na2KzpPf626MIFGCM3PURfdYeVqa6zx8jLCw4UPXZ5ent9nKutsLPDyMnh5u_2BQwWHiNDR2F-n7vY9PX2-QULHjJITU5iY2hufYSUp6ux2O_6AAAAAAAAABAlNUk"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "proof": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": "DataIntegrityProof",
+        "cryptosuite": "eddsa-jcs-2022",
+        "created": "2026-12-18T23:25:31Z",
+        "verificationMethod": "did:key:z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd#z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "z2sMbZKKGAuY8dZ8WcHyxVU7kAC68Ya3hCoxBLm7ckGC7hFNo2cG2Thfrqt86Lpair5us8dytdZhQZXs3erxiNLnv"
+      }
+    },
+    "keyStatus": {
+      "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+      ],
+      "id": "urn:uuid:24b8bbfd-66ce-4a4d-b39e-aafa2b984acc",
+      "type": [
+        "VerifiableCredential",
+        "VouchCredential"
+      ],
+      "issuer": "did:key:z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd",
+      "validFrom": "2026-12-18T23:25:31Z",
+      "validUntil": "2026-12-18T23:30:31Z",
+      "credentialSubject": {
+        "id": "did:key:z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd",
+        "vouchVersion": "1.0",
+        "intent": {
+          "action": "read",
+          "target": "files",
+          "resource": "reports/q3"
+        },
+        "delegationChain": [
+          {
+            "issuer": "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE",
+            "subject": "did:key:z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd",
+            "intent": {
+              "action": "read",
+              "target": "files",
+              "resource": "reports/q3"
+            },
+            "validFrom": "2026-12-18T23:25:31Z",
+            "validUntil": "2026-12-19T23:25:31Z",
+            "parentProofValue": "z46KEuALJzsgmSLjZXRK77e134Y4Ni2g1eV9Q8kq4pc5WqftPZf6mqE8hQGsX1Lj",
+            "parentCredential": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1"
+              ],
+              "id": "urn:uuid:c9736a70-8af3-43aa-94fc-21d5cf3eafe0",
+              "type": [
+                "VerifiableCredential",
+                "VouchCredential"
+              ],
+              "issuer": "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE",
+              "validFrom": "2026-12-18T23:25:31Z",
+              "validUntil": "2026-12-19T23:25:31Z",
+              "credentialSubject": {
+                "id": "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE",
+                "vouchVersion": "1.0",
+                "intent": {
+                  "action": "read",
+                  "target": "files",
+                  "resource": "reports",
+                  "delegatee": "did:key:z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd"
+                }
+              },
+              "credentialStatus": {
+                "id": "https://company.example/status/agents#0",
+                "type": "BitstringStatusListEntry",
+                "statusPurpose": "revocation",
+                "statusListIndex": "0",
+                "statusListCredential": "https://company.example/status/agents"
+              },
+              "proof": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1"
+                ],
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-18T23:25:31Z",
+                "verificationMethod": "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE#z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z46KEuALJzsgmSLjZXRK77e134Y4Ni2g1eV9Q8kq4pc5WqftPZf6mqE8hQGsX1LjZavbgaozXau1jJXPFLExENM9m"
+              }
+            }
+          }
+        ]
+      },
+      "proof": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": "DataIntegrityProof",
+        "cryptosuite": "eddsa-jcs-2022",
+        "created": "2026-12-18T23:25:31Z",
+        "verificationMethod": "did:key:z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd#z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "z3pYTytho1SY73fv56DFVR7CQrbfF4ACwb1rDEcPCT4G4e1qWRRJ86FReAgW2LYxc5TfzmEs28LHnvRx1hJX3BsUm"
+      }
+    },
+    "keyStatusBoth": {
+      "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+      ],
+      "id": "urn:uuid:c6d45bd1-8278-435f-9504-26fd942ee4cc",
+      "type": [
+        "VerifiableCredential",
+        "VouchCredential"
+      ],
+      "issuer": "did:key:z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd",
+      "validFrom": "2026-12-18T23:25:31Z",
+      "validUntil": "2026-12-18T23:30:31Z",
+      "credentialSubject": {
+        "id": "did:key:z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd",
+        "vouchVersion": "1.0",
+        "intent": {
+          "action": "read",
+          "target": "files",
+          "resource": "reports/q3"
+        },
+        "delegationChain": [
+          {
+            "issuer": "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE",
+            "subject": "did:key:z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd",
+            "intent": {
+              "action": "read",
+              "target": "files",
+              "resource": "reports/q3"
+            },
+            "validFrom": "2026-12-18T23:25:31Z",
+            "validUntil": "2026-12-19T23:25:31Z",
+            "parentProofValue": "z4wev9uEXbdDUVMP6uiUpqmM63ugD62bJyjRWKGn4m1FwnLJgvqLQJTgHpqnpiVd",
+            "parentCredential": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1"
+              ],
+              "id": "urn:uuid:995e8407-0077-43b5-9743-b54fe083f48a",
+              "type": [
+                "VerifiableCredential",
+                "VouchCredential"
+              ],
+              "issuer": "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE",
+              "validFrom": "2026-12-18T23:25:31Z",
+              "validUntil": "2026-12-19T23:25:31Z",
+              "credentialSubject": {
+                "id": "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE",
+                "vouchVersion": "1.0",
+                "intent": {
+                  "action": "read",
+                  "target": "files",
+                  "resource": "reports",
+                  "delegatee": "did:key:z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd"
+                }
+              },
+              "credentialStatus": {
+                "id": "https://company.example/status/agents#0",
+                "type": "BitstringStatusListEntry",
+                "statusPurpose": "revocation",
+                "statusListIndex": "0",
+                "statusListCredential": "https://company.example/status/agents"
+              },
+              "proof": [
+                {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-12-18T23:25:31Z",
+                  "verificationMethod": "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE#z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z4wev9uEXbdDUVMP6uiUpqmM63ugD62bJyjRWKGn4m1FwnLJgvqLQJTgHpqnpiVdaxqtvsZoxqV6uscLyPnKq8Cym"
+                },
+                {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "mldsa44-jcs-2024",
+                  "created": "2026-12-18T23:25:31Z",
+                  "verificationMethod": "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE#key-2",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "un32uTfv4-PRQkDyFXIpZ8vgK3VKHVej2Al9jikSvRHiBWMpvAPWfTcwnvSxTdrrYed2Xzb8BSSTbASJU1pz_grrltP1SahrvRZxXUek9j-xuvoBSTQ0covtAQKx4o9nC2CG30f0a-PVHJ1gjYDqXI2yRlcKdrUuhmlopxCjpdvjNCFrLzLqk81OK7W5ha0AU79GtUM3PcwUsxHezhWCvsSAXD2-klbf_YYW-2v57NvZdrkmZD6fqqk9k65nZP8SY8U9_3Mc0av38B204VeFzY0zbsPzTKCW5Bwkx1wUt6DEsLg2IUwiTsb4crvFNIqcoPiA_CalG6YZfrWlLvdIKp7zssPZ0LlIUiIDKRmBPe_lUMrXfKJOMu3H_zZNuNNJLlKp3RNj8NuOlMj3g3_4uP8EB5ys-8b4w5MpOHvqE0UyKanqL1YABpuRamV4wpVQ2YhYnVg5uraqgMzs_B8XCGIf-TSmES3xgQS6T3l8Wj_ILXqd0vmwUrN0qRKsLyp0TJ_Q8LFltaT1US0PlVrOVWCoKUdYVtSRfL4DLU6edlZANodsL7FE-sF26dIqIKTixOhQ5AMA-ey8JOr8UCId94LW1y9r6pPIecSJ_2__wszjs1ujvCX-d1-_FVvx36gmSA-PC2VCpmq_mzii7Uw6qBncN9DQ7qYyVKzP2exi95Jn4xMkal7E1Qtu3Y5DxufH6F6UplXYMQE0q7JPTricE2LDH0eWUTzqZT2SR4jhh2iRjVtM--EfJSv7cdB7sEI-qH1ZX0i8pviaVbfg4SwymZirC9vGxa56_EjaJ-ZcfuYhopCtw-lXMGSoca24McZVmFepEJaxVYZaU4Hg70znGL4UUQpqok6VDm_ioJhCgNA9qBIpSCjdmEekrOJGdymA-qljLYqZAOg3e1Fq7ts6XU08dAHnHZQizA2NuKD0b-TE3PpyUaa4U48-bRryQU8emTZGPmuvtO75r24yRL_A0vb1LL2NU2rpZxSkXYH5C5VYoA1J0bLeQoaROhmeGpUr9Il5INi7DwKwJRis7ZkwkDwbd2B053pc9DU67w1QLUoeXxM6TXq3G_uGiY8N5MtCwYsA1tuBuDWBRGFSKP9gugKsEonHX059nPWOabXIMooiTitfKZSq0AC4mQevtVfQwLyX7eKaVUPIB6JLjmi8T1r3_dWPqQS3Ag1AcER9T4GwFUNvS33BvN0wBmg3qGbbIwqcDugLoaREJuLtT-tEUEQGGHK4Ipw3lyuuO6Jm1xrevkvkr1Ovs_Ceufm2vTH1rne-dIQ_amJ81lTJCi_DEDTCvbLHS0I4T1qruw2O9vXKkBx-8lbukpb9bxUoA7p1lFznQu7W4Ojrz5T0-A1dji2pUjhb0bq0T-YEPmvBvJvdxbJiwUrrCq7CuFVvYwFzV6n0wZOuoFoGTlv-ZWL8jXWUEFVVBQkFBNh_YK1UIYB-KTByMwByCXboh0bXU1cCDpqp5fE4TNPnznpQSL3NSpRr67n-1KYPC_zQAyXsyDCw90Ua3_zRBJHm-CNeKb55g8dyteJ_3jy7ActQnMYlPxt-zNMjU3HMHQlvTxVDTd7TNNSWWOmtpOc1kYJ51HMln3aHX7Erth0Syi3isQb3-NqQX04Oo2uH1Ez3ALvQpIpgFbnwwUAWSBccXntDwpDOXX4DwOp7BBCoBcpz7broCZhMBvlpctZ6yvcjRrPOgK92YJVcXF5ZcyBdwTcAwdKfLvVastCo40i7_NpoOFly8zRtqD9n-zpgmD0J8NJ--ca5XPDxKOSQj6oTQ3GGb2xfSwH_FyURSTUU1av5tMjSrgs8F2XeJgSLqJIwRuLeO3rNEIdNBjf7zysQCL4dXKl4irSVKZcQE6qTeXpri89yKGHfxFZlBCIgmH__UfcVbhsw5SjYJNJ8_iYAwwHnsuD3xXl_YzTCXg6A5HnpT0gS6EN8vSdvKqohbNqFrJo278ARfVwqn1Cq4oU8rjTdm4yK2AyhdCvP2FiOHwK626keSni5CT1uZqqz60tuVdTbDCwHiduh28z87ikz45j0poHT40Dptz0vHL9aHz64VHcvk4KIR7D8T_pVL8NCsC0-fdcRnJK7Jn8smwyjTiTtHqHnBmHebpmkJfYDnmVJ4XoX12vUUg4Mj50xCxT1A8Gy2AmAWDs9p9KILT-J9TYXWNZHyRoebhLOiJKGi2b8mMFO-qw_5E8uSlMZBnZqNKJMnci7i-f2klOgpMxDZFn3nuYlMLnLrev9Hji4iCucE2t8Xq8wpN2fKSoMpockD7hE2cEWL4uyRYKNwRMvAfrhAXZKwWT3EaO2S27wsjlJgfInQagrwEuAqOnSMrFBmL8DK0jtHey3k2oY4ZysNvekquL697V0CWELnoXom4tEMvSem8z7fvuOavjEYOpNmUVsqHv8pUtkfNwAjFyxEWC_MKJK3RD3CaMjKlER7bITJhUSAM4iyZu9w0ICj9sOcfYEkFrItMQ2VGVu417lmt6NtJf9Riy7ef_mS801D7Twx0Jp4e8QzMtX3WNXrpWsuFKNgUUR071gpjE7IILkNFxtxRhf6_xzlJ6w-AFsshp5oLm8TLxuv0MdAIyNsljhblozfxn88i66TPKeUYAJ0J4fxeoMb3v-9mGwFSY3uutAW972UGyMZqtP5PPRuKsLYXDrL0JSO2r7JscAUmen-LXXSTDdHYLC7HI5nmB3KLxJ7E_xs87veUTNKS5rj6LP8bJKxjtyz4ynj2QB_6jok0sF4vi5ewqZY90hleaknLnWTp9CiG2Lm0OIzequSLrwbpH877iEK1lGM1TjUFmTEjHohsqTVmCzClfrUhorqh5do5o9hzfXF20SDSTx7QzA-l0tYdyYluDQqEReGPGfGB2P5wBKgNQFZNC7LDpbuK5YGWLnyyxKgsjJKc8HwwGU_nAts9cXQN0QYnWQ6SEUJmfBd6H0Gcv7gPcobghZ3VOD53g8McPFSOYyHPDYwkL5zpW1FCiJzhK7Ivf8W7NZCEFG_Wcw7bMzKlBYJfHb2jqNd5RsMOdF5skysajoG0OZSmgH9O6iMNa7i5rOImGPCIvCAKTcZZbuiLycwOJGEmGVZn5VuxrybSvHN6zMEQzsbn4AvqawDHCY5QUdVjKOmydTV4OrtCQoeSk16hYaUm7K9ydry8_oXGyAzN0NSpayztcPM1uTn8PMAExkbXnGCg4qu4gAAAAAAAAAAAAAAAAAAAAAAABAhMz4"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "proof": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": "DataIntegrityProof",
+        "cryptosuite": "eddsa-jcs-2022",
+        "created": "2026-12-18T23:25:31Z",
+        "verificationMethod": "did:key:z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd#z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "z5QpK8FtkrGy8K5Lg77xgWHzWPV1gV6nrKV8LmgVAmX5zCdrcFtUDSL6Pqd3QR9nfks2ur36ejdtGXhf5vwopX9CD"
+      }
+    },
+    "webGrant": {
+      "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+      ],
+      "id": "urn:uuid:ceca2377-92be-47f0-acf1-6ab24b7eebb9",
+      "type": [
+        "VerifiableCredential",
+        "VouchCredential"
+      ],
+      "issuer": "did:key:z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd",
+      "validFrom": "2026-12-18T23:25:31Z",
+      "validUntil": "2026-12-18T23:30:31Z",
+      "credentialSubject": {
+        "id": "did:key:z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd",
+        "vouchVersion": "1.0",
+        "intent": {
+          "action": "read",
+          "target": "files",
+          "resource": "reports/q3"
+        },
+        "delegationChain": [
+          {
+            "issuer": "did:web:company.example",
+            "subject": "did:key:z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd",
+            "intent": {
+              "action": "read",
+              "target": "files",
+              "resource": "reports/q3"
+            },
+            "validFrom": "2026-12-18T23:25:31Z",
+            "validUntil": "2026-12-19T23:25:31Z",
+            "parentProofValue": "z2k7FPCbVwpKqYcgnDz2zbd1szu9uhSE4wmXU9TbuWCUJkr2uD8pXsutveXCqXtq",
+            "parentCredential": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1"
+              ],
+              "id": "urn:uuid:7b07f65d-9e0e-4cad-87e4-b7bcc2afd469",
+              "type": [
+                "VerifiableCredential",
+                "VouchCredential"
+              ],
+              "issuer": "did:web:company.example",
+              "validFrom": "2026-12-18T23:25:31Z",
+              "validUntil": "2026-12-19T23:25:31Z",
+              "credentialSubject": {
+                "id": "did:web:company.example",
+                "vouchVersion": "1.0",
+                "intent": {
+                  "action": "read",
+                  "target": "files",
+                  "resource": "reports",
+                  "delegatee": "did:key:z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd"
+                }
+              },
+              "proof": {
+                "@context": [
+                  "https://www.w3.org/ns/credentials/v2",
+                  "https://vouch-protocol.com/contexts/v1"
+                ],
+                "type": "DataIntegrityProof",
+                "cryptosuite": "eddsa-jcs-2022",
+                "created": "2026-12-18T23:25:31Z",
+                "verificationMethod": "did:web:company.example#key-1",
+                "proofPurpose": "assertionMethod",
+                "proofValue": "z2k7FPCbVwpKqYcgnDz2zbd1szu9uhSE4wmXU9TbuWCUJkr2uD8pXsutveXCqXtq44oHZhxSNxYnvRGoABJN5mU8f"
+              }
+            }
+          }
+        ]
+      },
+      "proof": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": "DataIntegrityProof",
+        "cryptosuite": "eddsa-jcs-2022",
+        "created": "2026-12-18T23:25:31Z",
+        "verificationMethod": "did:key:z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd#z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "zxx4TeKZSpEDHCVUdjqpf21mp4TAVAthWmwiFac6BLKyoNLzY71A7nWrv3ZWr98hYCLCS9QzRHjnh9udnfFGA4Vg"
+      }
+    },
+    "webGrantBoth": {
+      "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+      ],
+      "id": "urn:uuid:6716ccae-8bdc-4f1f-a59b-fbcffe27a29a",
+      "type": [
+        "VerifiableCredential",
+        "VouchCredential"
+      ],
+      "issuer": "did:key:z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd",
+      "validFrom": "2026-12-18T23:25:31Z",
+      "validUntil": "2026-12-18T23:30:31Z",
+      "credentialSubject": {
+        "id": "did:key:z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd",
+        "vouchVersion": "1.0",
+        "intent": {
+          "action": "read",
+          "target": "files",
+          "resource": "reports/q3"
+        },
+        "delegationChain": [
+          {
+            "issuer": "did:web:company.example",
+            "subject": "did:key:z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd",
+            "intent": {
+              "action": "read",
+              "target": "files",
+              "resource": "reports/q3"
+            },
+            "validFrom": "2026-12-18T23:25:31Z",
+            "validUntil": "2026-12-19T23:25:31Z",
+            "parentProofValue": "z5wayjPggc9odANT4KX3Cup4gbeYcEbYT81UrnFukDS3GPYNqWEUrFY8w1pzxcet",
+            "parentCredential": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1"
+              ],
+              "id": "urn:uuid:88a66e10-d26d-42ce-9bf6-b14f3ade8f55",
+              "type": [
+                "VerifiableCredential",
+                "VouchCredential"
+              ],
+              "issuer": "did:web:company.example",
+              "validFrom": "2026-12-18T23:25:31Z",
+              "validUntil": "2026-12-19T23:25:31Z",
+              "credentialSubject": {
+                "id": "did:web:company.example",
+                "vouchVersion": "1.0",
+                "intent": {
+                  "action": "read",
+                  "target": "files",
+                  "resource": "reports",
+                  "delegatee": "did:key:z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd"
+                }
+              },
+              "proof": [
+                {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-12-18T23:25:31Z",
+                  "verificationMethod": "did:web:company.example#key-1",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z5wayjPggc9odANT4KX3Cup4gbeYcEbYT81UrnFukDS3GPYNqWEUrFY8w1pzxcethXY67UE6bNVjSf3x95LximHQ2"
+                },
+                {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "mldsa44-jcs-2024",
+                  "created": "2026-12-18T23:25:31Z",
+                  "verificationMethod": "did:web:company.example#key-2",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "uAbHkpzF86mVv8VkoVtrk4kts7v7l8n3hhv7QqMS9skj0JP6Ur1-JpoCp8XCCy4mjnBjJ8uY6JkegSgSSpQgHOqRyaRdBn698OFgx9219Dn8eZfJzZRvr-PTxaC7MxdqGmHzxwVbjgXTuEUC6o_M3Wu8ybtZuqVXdhgCieiqS7f7rPMhU9gfeMph06GROskoxRY7ZhH-_GgTNJkG8nNkzCB2VrmRACDc65TDiSEERoEJsUqWtxsbpZ4Upsp-cIWKc5TbRh_owMy4mA5fEUDVXF5XTNiRFHdxYCdchEJwm0PfDEv45F6LoD2RM_0DV6bQAtveEBxANOkod5xhPiLEDZzCxW6VYTz0DXWIh0DP8Q0Huo0KK0uI5SCuC94HwH_ZPpdMmcbMRET1cMz3IVHp_kHPDsxpNStuAzxcR8-7vKo5uxE8sQalspwlxFnsqN2h1xCbNnj0USIxJ1ribXFcuBJJW8SDcnlna_R-iwEcvpeSd14IdTBlz56QrU47LBkx2IAJ7dl_N8CPoUESCJHozw5meJS9EXgBY3gstewaVmL0BlCjXbEC-3WrNoyPA-uYvHNWjI7JMCxZc9glFzO0LS-4llQ4WGoXxpPtbUfFhiwFES-B7Ydx9SW7e1Ly-FKwY5xV4TWlsEsbk88O6U5i1u6shcuX5bN0SM8cH23j51YL0VA6VPgG421rewLvq6KO_0Mvkga5lnbdyrgCuaTRZ-uYBCH9omonoENeEwRDtoESHpk_GUn11ELVdvdvDMTN3bxLK_x5bZe3PAN2rnt7IoM8cTL6epr-A7zWtciE4xrRzuL_8HnI-G6a2AsUBeQxVsQLG2-qV3SNY7tGuVpNszgZnjPCYmWX5HDodh3mPCf28_oLsgped-flRQlZSBPgKY84Jy8wX8qHyxTVOrQyKFfdPTA2PrtPzDd5dCC5iEm7-iAlmfSbkVTb0aRuoOVk6a832dqkr1ZuuNPVGDDwI40S2I61SmnR7sebgGyS442oa6gY1twn-CLHWfc6yIV8I2XcllI-c6vb15X7mK4AjBly5cQjTWc9gi8uZU7VW0EC_O0x2AVAN00dFk8kmZph7Voo9wvOgcqdgmmoYSgQoHNXZwvyAVlrEEqJxG9Lxh0uQWgkhAfNVZNX0j0wzYXEk4rRv4ASIucnZElKBzdBdn0ZKHpS-JaaSJL6cFZkaUpqoqlqvQiAwQCk3CTjrTr0jLKERJZBxQEzmGSQTbx2OU70g6TlMmBaZL38KiKEJpGc-ue6T3CG9fROEgM7SVAv_vc4RT7arTF-qMut8s4NucrYCancQE7JkWKpGmzU7tny45QTP-Cf-qNKkvY3U-2UQpE6GA0Bi3Hbqd-GQQPqpYLjtyuIB3jRDJ2_yULt0UOU88ewASUO9iwAlzUr_p9PJ2oI9X8pgRzYF6bYinS9ZnjXcfzao4XCYFrMyOcQzqaU-LWfeChTJBAovoYAdG0rrT7MqXh5Zmy_JiZznbAd3mab1YSBjPZSSharfgLpBgmU7v33h29VKdk7s-6XaEytwIuplwaE_G3VjWbPunC4cFYH9Mg0Zu-p7NOcg9ekMCSB3NZz5pwm5bykN0k1j-tSVFd3ziQ-gw1uj5GqE24zLHWIDMXXHjwM8hRDg1DbHOJzKVZ2y828nDA63CK0_e0YRt0nCwXvfFlJsjLozlXxL4Mhve5BM8o9gpgs2PeIt159uwNhEswDANxml7pxBN8hSInG4mzhX_UqjwOyQoE0dERkqMopnsWR05ujDUe2uMpGdCFy53bRR7UGVTBB_P8KJgQWpMGL0L7wTPfYkq_V8Im3sIXfXPvRVFmhD0L60GhC1lLcM5v125eGSqMhq26hOUk5CPRLN1MAlros-4LWXaDkXvaANdlrGUvJR527uTP-3OVvXp1Fzqj0st55aeHEzWvYGq9JDr7VYNnWkJqhTfPf4kZ3eyRRtLpTbSf_Wd7FZCt3tr1z77BPjKbWlZrimUVeZA66Jxlo9m3JF5tGXT7lHihV09wsQ2_tlj1UoDpLrFQzK6UeH0qAAqPwAFrrwELA3FzcantQEKvX-ARJe7raL_Jl13GsWAG6IECx_54XQVuwbErMF6OHowWbK6nIlHspKSAuYwMXF-QHvnRNiDCfclnQq0t9Up5gaKoHVuujcbWH0jLeuz5HebSK5MqzYjO9u8i9WQeSjBb9LMuJ_bj4tQR3KRcNQU_OJ8iwDifswf9H-K6qtvoIvQgR4eInnS5AEloC6x-c2X2cznvkCL4c--6smlAPEShU6SV226de-yYevMcVOwBI4S41j1LBRCZSLAzZWMXoAZF-pwpCugBcvEZcyvt2l0qtivyK8wf8u2XHchI5-qezBA879rptB7moBOmWe7ewPWg31nj5-GLIQFwKllq6JCz3Nez7tkjE7sisaoU3WPwjjV55w1p3XFL10i71-3z5qKuaEmVWD15xT6mMtxgg_O6PCPBjdgsvCBCn9Km5Q8bvfAcHT0BRPVMBTM_9IheWIU6XywDBzu-lLgWtroKywXvuuWFuq0rru02wJ5icAziJmyKBRM6WQJcjL26hRnbqRqSVB0mDoIvJtD9THnk-8nisP4lbyg2qAjH2vUQfgkNXHr6QxOETyYU6kpHQ35QzybI2q0bd0edOhLkMXQrsG4VadRFfkqf3Tgxcpl8DyKiWkM5efyzW40sxNvGQp6pdfdbLnb7KStObkX_GQ66j9pTCAOWEL1QF-puMO-ePqsaOWQGZPWoZinI--ImDvkblQ7ubKdAVbq93aliZ2Xe6WquyHrj21TASHGYNyRj7gir_4ACgtppZca9PbHvFAczy-r_GFoEOQY1Jf1UmnD1pS7WeEA7BsI-_TXKEYuU2Et2teCvM3Ct8pXAn3PtPa4SrFTbpDAd8Vapac4yLLlHvZJkzgCPW0omQECo74NodxQCCnDVQqQqGZ-wq2Nc-b6_Xh0pDsfJY89a_im3Mv5fupgct45k0M18Vdu_jWy6cNV1MddvnCnLldyVSnSA-p63msWxfwKhg3o445LR7_Byx3HI3JWuIkntbbrW4kQIRxb6mWFQykERMzB8aA6r-Ztb9VwnWU-VolwGeI6Gep8DvdhYtwDj7kYfsICRMYHC8yOTxQgpCbn6C_xMfT4eXuAUpQWl5ncYCdp8fZ5-7w9Dc8Xl9lbHiMrrG0tcHGyc3V2OrrAwoYRXGlss74AAAAAAAAAAAAAAAAABYmOkM"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "proof": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": "DataIntegrityProof",
+        "cryptosuite": "eddsa-jcs-2022",
+        "created": "2026-12-18T23:25:31Z",
+        "verificationMethod": "did:key:z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd#z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "z21oeMSGXoa7QpodXL6WChzgxiDzc4tVpqb2iHVGuRK3Sajhg86tzCpo4zQunJEZ6Xa1jJkfNBzNL2X1gxBHwX7Tw"
+      }
+    },
+    "webStatusBoth": {
+      "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+      ],
+      "id": "urn:uuid:016c882a-5911-4657-8e81-c6c90014f9a2",
+      "type": [
+        "VerifiableCredential",
+        "VouchCredential"
+      ],
+      "issuer": "did:key:z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd",
+      "validFrom": "2026-12-18T23:25:31Z",
+      "validUntil": "2026-12-18T23:30:31Z",
+      "credentialSubject": {
+        "id": "did:key:z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd",
+        "vouchVersion": "1.0",
+        "intent": {
+          "action": "read",
+          "target": "files",
+          "resource": "reports/q3"
+        },
+        "delegationChain": [
+          {
+            "issuer": "did:web:company.example",
+            "subject": "did:key:z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd",
+            "intent": {
+              "action": "read",
+              "target": "files",
+              "resource": "reports/q3"
+            },
+            "validFrom": "2026-12-18T23:25:31Z",
+            "validUntil": "2026-12-19T23:25:31Z",
+            "parentProofValue": "z2yzcUtRHiXiZgHwxVuaY1zrdv5v4j4eAA6WXhrRskd8dHjQ3evBxgYvtWAs7hGn",
+            "parentCredential": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1"
+              ],
+              "id": "urn:uuid:00926d90-63a3-46bb-9948-796e733045f2",
+              "type": [
+                "VerifiableCredential",
+                "VouchCredential"
+              ],
+              "issuer": "did:web:company.example",
+              "validFrom": "2026-12-18T23:25:31Z",
+              "validUntil": "2026-12-19T23:25:31Z",
+              "credentialSubject": {
+                "id": "did:web:company.example",
+                "vouchVersion": "1.0",
+                "intent": {
+                  "action": "read",
+                  "target": "files",
+                  "resource": "reports",
+                  "delegatee": "did:key:z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd"
+                }
+              },
+              "credentialStatus": {
+                "id": "https://company.example/status/agents#0",
+                "type": "BitstringStatusListEntry",
+                "statusPurpose": "revocation",
+                "statusListIndex": "0",
+                "statusListCredential": "https://company.example/status/agents"
+              },
+              "proof": [
+                {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "eddsa-jcs-2022",
+                  "created": "2026-12-18T23:25:31Z",
+                  "verificationMethod": "did:web:company.example#key-1",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "z2yzcUtRHiXiZgHwxVuaY1zrdv5v4j4eAA6WXhrRskd8dHjQ3evBxgYvtWAs7hGnVffEqgy5dpyJq6HuQm6zkViQe"
+                },
+                {
+                  "@context": [
+                    "https://www.w3.org/ns/credentials/v2",
+                    "https://vouch-protocol.com/contexts/v1"
+                  ],
+                  "type": "DataIntegrityProof",
+                  "cryptosuite": "mldsa44-jcs-2024",
+                  "created": "2026-12-18T23:25:31Z",
+                  "verificationMethod": "did:web:company.example#key-2",
+                  "proofPurpose": "assertionMethod",
+                  "proofValue": "uibj_ieZ3leqd0KJY8oKQgBEfnrVVWqSrJ2WSGhj59c4xdiMdQPR_GCsKYlC5_pc5Z6_CpeU1UFbMxWYItj0qVFJPmdHXGRFenXugfQT4j0L85lvHVqQxvAJIahX65ycVs7ckX0Xhba0NKj2AY_Z0ZMhXVp7nkgLaUPNCQx251XLMVUMwPvvXixliL9AdHE_YkQs1ZsLcEvaquQylQH-hBDxnjmKAj0H3TOKr9wAk2pQFg2kL-IvM2eOH9yY82-eb-RCyjz095XzuAcBgAdUMLgdQr96vfnzBrqrgq7wcgoVgbP6c4sbJlF8AdvVG7_wseCEbnw4soxCuuSQ3RlRZbHeutKNMBFjhHA-OGnUYIG46YxG5rggQSxKsTobm5eyauZbZIkS4fNbpWdNgOZXsWs4YudD9dinxvhZV_Q3YJnSILjaHoqQ0yZc-sNWamr2mM5YeJwLSM3uKoTf88uee61ZF4zUf152QWM4aAVONsw6r7zv0gyDXpyU7jLCw3pYIsdMi6sORbQe2elrqA8_q3Mde3rooPsyMRa3732WqIxG1LU6P7nblxFmqSo-U3Y2G2lbPvwV4QYjLa2pMLyurMvLD9ZeUQil2uaCWZRK-tR3ASrkZjYkynXLaQ71fYcHGIgFhm3Tg7X8POmNsMgI1UH-Kb35ygVq14Mv_84xvmPOQvYAxfdkiBQP5sTLy6hlTNa5Jj_AGMFcHLrPNxEgDFUS49dDMtXXTdhUsPq4hVH_ZM8NSIt0WGOl49qFPEEkVDqE2DQ3vX7eVAeTHGolXgl22wGCrZGnlSxZ8S0mRRGZw_vs4dgB5ZyggWD8bwdQi8ySLoS3C3Kimzgw0MME4JDl6tHdfvk3m3VmEqqXKg6URDZXjxy608qfmlrNaVy8hlXH2EdlKElKZRKB8s3v6VIAmPDnm-8gdHqzVZayxIZxazCSfrBwgI9UAZF_3hIZOzm4Sntf8QeUubOk4TgiAtGobzdS8CWCMLv26BNsUM2B5bYOuQg94Zs3GiMHVpbkRGRctxy9aRfZsYYtmcv5vnjd3NeLHhAPvxWeKRqTmE-uqTcuUfP-OrVb56HY2RJuieS6Q6CQkWrbEaNg-ZQQUuN--54QDsxTWq0oLqwQoHWWjN-O2TolaDkcr6YXeFDtRF5upydE1PWFue4pfMmR2oi9wBXliu19jrXmatfHpOxMj6nEtptGVQh_8l73Vos3eqLZRPRqHXeJrFGqmbCYPL_2dSy3oJXtVuxkMny1CmVD0y0DF2o3eMeneoWJq7yxLa-UIdPCUS-0sgdpavF7gdALljDwW22upnU3GK3CZ-NTktGIMQsHbkb9zS29TvLNL1GltDwOQTiEOQaWcoW_pLxC0Axv5lINcC9P66btxufpyxD5dNRHhgv6KuA1SS9RfZV7UEOZIfwxI-Rb505ErtQpryDNS1AUmguNuaWqFBzn_uEYDY7LaCfjfHntEvkHkkdYgFjiyn-teU8_il2NK8iwhQn-bIhpebYOUZwmvNRw7wDk1-G4ZD902Nso5Ic12ZIbYtu7P0EuoFJglGdTjaxw8hp_Q3OKqFnEWm67dGIoQkk_8rjiUFCB8h78nh-n0eJL2XIACt5R6bo1KLpsBtY-Z8JF9ymGVrxSn2yXAbP-tH0J8s73XqgHzTT7GqBRRllzZnRN9G-pZ44T7a_4kYhz-XUiYYa-vPo_5F6rTmfgyiqAPnVVLZcqn3KA-xxxbX4cBfoXg4MG63Equh0mFWtkrU_qQXnDraJPm6OA_UOxir2KQx8oozssmBmYB0bi5EZWR927wj1E6BWSP-fSd9M-Qqf1xkHS1CJYLD84XaEOw58g9NpTvQaRn_ZHZYmXdyW--rFnEoLkiROJUAUY3pMdvqzjabc801S1UdGLpD9rt-YxJ7nrM8FcKYJJeGctt-kM-ROrdFCMXz0AhTvuKSncVcYJ7_twZ5v6Jb-VSz-sP3rrSviYnsjO4evs7axqpqg-JnuzjnTeo_NfCRyK1Dg4zWeTjP7uP48nOh-iJpoBR7TfHDKObI4kci1kj3SwzL9IMIMqrRnxfjqd9RUSkcGvG4GrVl7O8GvgaHjk3h7le1yJwV1KrrL0dS0mUjeQXNhB05_UK9ccVK3AFr9fy3uoBZwPZU7aFNPKHXuxEgQdxx4JGYYV5PRDR-jNeUcsAUfSMbc-UnL2oi6NmPFnjL5DJqJ2DhGQ3nDS1szWCU7bmNe0l7nU-Bg7Typ6WaNYdWivUXRe71B-sc-KCuLstXdBuEFCfriT89gqK66Yfk6icsmkNnC6RTq53h8-dZ-P9-GzroR8UECW8aHwbFs4SxaF2aGvPQXTe4U8RRj3wjU6pbdTLXFSPiAEuPpKyW7VjemLRErCxrjC8SmTZs1G4Gi1Afci4n-HGyOoGF-g9iAAADVHitH_ReLKKiBWJzibldDrMVBKAf-C6UeCqOkkwecJAJ4a71b_qQRe_-EpRwNWxoTgrJCEmA-VsJExFzAxTkOqCveJIsJdiar5fAkZQSz-B3W97xN6Peeq5Nm6UPzQhTGm2rEuBKQCbsWatzLBc3PQBnFqB_kpQpM4F53Me8KTMHkH_AzUpiR-XiRUFth2aKnQXwBRcmPlOk1Ea3qBCokQNdTtByA96Asw3omQpqDM0x072tH5hgmDqf9DZjHvRTa7Zth4hCWDBhbb814yw6LDsnICs-UHkNscOGzsCcGsyC3ulyvdOeaeMNAi08zb0TD8Hvvu38DO7vKKLiMLf-iqaQ-IufQqyW0FT11vE92pRlK3mAtUApYodR9JgDmmPAXSxu1hVSUFSGXuM4L9T9eabkwtghh-WJIYQdj81yrHHg-kSZd7dj8uCqZ0c6LlacXaVzLGavy4BxT-ZDm-z9Arzzp8DoFEXXNa1Tc7nd12kP8UtlLbeL-NBJ6xORiM2NpZsvcd5tUw2CZsl096r1cRMhaVvuQu6ZWtni70c8TWKqt-Uh8By9GcZQaJQTHIUaUXNAq5r20fxNOQRxLariyqKV9JDdFaYBTWci9x__70H67fcKZMlwCqwJEnshG69AbK-hmSGk-rPanbMq3scC4W57F8x0dtcjqgGV0jA542iq7yiF_KsIBjwd3yX8U8IDA45PD9BV15_uLvC7O4cKixUYmdyeZusx-ENEilMZ3x-kqirrrDHyODjECxEXW52jI2VncDDxc3sAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA8bKzo"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "proof": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2",
+          "https://vouch-protocol.com/contexts/v1"
+        ],
+        "type": "DataIntegrityProof",
+        "cryptosuite": "eddsa-jcs-2022",
+        "created": "2026-12-18T23:25:31Z",
+        "verificationMethod": "did:key:z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd#z6Mkk9r9bDELAdzhmcaMa5RKAPDNNY2SZF5EYHu63Ht6YQDd",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "z3X2a82FwS48hf1nBzzmVtat5vgdSV9ttFzUbCWgtb1Nh9bjjNs5NucUynx4sT4obySjD7NS8nGzmFfWLPHMd2yKq"
+      }
+    }
+  },
+  "lists": {
+    "key": {
+      "@context": [
+        "https://www.w3.org/ns/credentials/v2"
+      ],
+      "id": "https://company.example/status/agents",
+      "type": [
+        "VerifiableCredential",
+        "BitstringStatusListCredential"
+      ],
+      "issuer": "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE",
+      "validFrom": "2026-12-18T23:25:31Z",
+      "validUntil": "2027-01-17T23:25:31Z",
+      "credentialSubject": {
+        "id": "https://company.example/status/agents#list",
+        "type": "BitstringStatusList",
+        "statusPurpose": "revocation",
+        "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+      },
+      "proof": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2"
+        ],
+        "type": "DataIntegrityProof",
+        "cryptosuite": "eddsa-jcs-2022",
+        "created": "2026-12-18T23:25:31Z",
+        "verificationMethod": "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE#z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "z25zW7MFnPNNLnHmXjg6ZeDdQiF2utgPxduV7e3zPAPccQ32j45CvnK8uXUnHWxi6K5GM4pSkrcgG1DE6f6kyVuy6"
+      }
+    },
+    "keyCancelled": {
+      "@context": [
+        "https://www.w3.org/ns/credentials/v2"
+      ],
+      "id": "https://company.example/status/agents",
+      "type": [
+        "VerifiableCredential",
+        "BitstringStatusListCredential"
+      ],
+      "issuer": "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE",
+      "validFrom": "2026-12-18T23:25:31Z",
+      "validUntil": "2027-01-17T23:25:31Z",
+      "credentialSubject": {
+        "id": "https://company.example/status/agents#list",
+        "type": "BitstringStatusList",
+        "statusPurpose": "revocation",
+        "encodedList": "uH4sIAAAAAAAC_-3BIQEAAAACIKc73RkWoAEAAAAAAAAAAAAAAAAAAADeBuRZQ2cAQAAA"
+      },
+      "proof": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2"
+        ],
+        "type": "DataIntegrityProof",
+        "cryptosuite": "eddsa-jcs-2022",
+        "created": "2026-12-18T23:25:31Z",
+        "verificationMethod": "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE#z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "z7cdFmfs5Se8nRdAeDuxVRNbghX6PeX3Xi1B9dRFsYqaY6nRDbrLVmsyGrwscAzbXhuBoD9z3AnNeioZguMZD29m"
+      }
+    },
+    "keyBoth": {
+      "@context": [
+        "https://www.w3.org/ns/credentials/v2"
+      ],
+      "id": "https://company.example/status/agents",
+      "type": [
+        "VerifiableCredential",
+        "BitstringStatusListCredential"
+      ],
+      "issuer": "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE",
+      "validFrom": "2026-12-18T23:25:31Z",
+      "validUntil": "2027-01-17T23:25:31Z",
+      "credentialSubject": {
+        "id": "https://company.example/status/agents#list",
+        "type": "BitstringStatusList",
+        "statusPurpose": "revocation",
+        "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+      },
+      "proof": [
+        {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-18T23:25:31Z",
+          "verificationMethod": "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE#z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z25zW7MFnPNNLnHmXjg6ZeDdQiF2utgPxduV7e3zPAPccQ32j45CvnK8uXUnHWxi6K5GM4pSkrcgG1DE6f6kyVuy6"
+        },
+        {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "mldsa44-jcs-2024",
+          "created": "2026-12-18T23:25:31Z",
+          "verificationMethod": "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE#key-2",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "uP8t1ubk1NM1iKaWvO5x8NErRoEbOeGvHruHNXJroLJmSY8zhlU2OIEDdmkY8mrB0slG0KNTh8xj6hxJaJrDjuXidOePjn1JcNmgdnvUGuDEdhYeVrap4wrN6nme7ltm-_s2TWlzsKSvLOHmrckGarPBT5d87AGksJX-wqVWSUR0T6HBAghEw3thVcr6aNBUxbAJg1FzzgMDUqIwSO5dZdUG_436y2T_VHrZVh-NhviE-4daHz9yujW7478pc_iI_kp2vS9D02ebQojhu5TY0bRccT3uHcXHRSwu2PMMQ7Ylo4Nr7DHt5O-UWo_KU1Jh1o5EuEM8zVq_5xpF9mp623prVgTrTfp49VMkSVnwWjqWDNSmWa-pOKjMYVPIU4g7UjUEt6Vt4gZDuu3PSxtW2AaxV8Twt-DHWlW_uUny2C3-s1VnLyuX-4NBHjL-5xfylvfUh-TMKQj94-tDZ2jfv5Lp7cXm9i0hTpnQfUT28XfNiiDZGQOCfKE2GVyxA1mhWDppzCQ3gxiS5Pl-orDsKuKukIVrpoKw706Vgt5Re1eXAM6NFw_Q0mJbGWgRCYUJL9aKlK0ZkCt-yHqGZ3vxay8sKoNn2yOQzWE3T93MJLFB0aRa6UEYzQTq8g_IMEh2n4GJj4bG-VgGPIpS7AeB8aY0nTbACxqjnJckKjZmjZA5YpAPp-ORi5BEWWxY_PVex1ISz-xDX1-XcuDGbXptQAVK95T5bHvv5qFCzbayTjhN6KxZmScj2kZPxMbGet5PHgmZQ0-B5EYDOd0oZwDynzPKz8p5F7h-_heE1LDRn37c5coEiwSEjVJq8ngNzjfRwn4EOvDzQ9BAz8AzQg19dHGdNCe3yjc35rlyEdkbfEzugB4oksQTjEwXiD1U1vQ-zOd3nLwWvXnN4g0BmgW57zf6GaxnzoqYX9qpn2F1juZ6JAWch1fOnUaEHoQClInk40vlAiL38ixR96P1xvKxS3UtiDN_0oeKTFIRjP88QCQkSb7RQB5zF_V6zaL-m9aq3v6F47hql-7-ax1r8K_z1p5MzyGS0XqAZAT2W6yznL6Sf0HV6r6S9MWLPvyxX-WLKYhu3xJgASouB_nfTltDkIVaZLUL3t8ITgCWit6R_O-xqnZD5N2v0UvIXcMntzftAkztOBeAhoqFzVUFvZln0Ugkt7e-PyHVLDJrMWZhxm8q5ND7HAB9gTRKaD-IjbPXzkU9xUOoBlsKVyYli5stmgMovU7LEmXhbSOVDMTyvUBkXg7WPEGWwGPAVv8SF06p9Pdin-8KDwNoFJnqJVLqjPQtLwNjxewAdB4M_9pPNE0_FO_2nzZcimrI26In_aHe88DAnTS0wMwFdXg0SKv8NrmbB8oeJp9Q0f9QUgo9i2CWaze78SBY6WokJIPCrYYBsUIPDBIRlfyHhs1xgc4tY43oRW1eaUN4hc6H7xKS-ffaI9BW2J44i_4CsByDyIv_uhR__ZEAcPulb96_ybUlWdQ40PUHYSPR0GRafbXx0D1Rr5yqsHA8owfADgK-t7aGHC6jYRLfuiMmrWqws2nVF0PDZIfU565qqj8zOrfP0V94TzcGuZBVQIuujzwsBexeLkAQ5iLGLkiawBOr7nGU3IosPGM1-Jqkt-6bve7Lam4JGi24NbWGleVwAacWZLC57Uq8skdlXN_4eP1vtcnvLChjTUdmZjqmAoxH6PB15KVIl2drC3xinw45ooc_qLdh_t7mGfoLWxSHyp50wS__lI5KY6sYg5W-3h4D-jLUN4RBb0I37Xp3beYNNofh4V720CESmb48g9yOcdJpg9pm1TH0XQB0ucewbN0jbr0OPdMT5L65BqXV38Z-J2ObdmDLIHUy9nw1T_Ys8wkLBcCKqMoYWKsoPFtPVmaUx97ORa8CGn_nOXUsRmT-ePBupFk-tV4pvtQ1AIzMBQ-wHZdf45-r57SZUIN2_OeHcr2-EJiwTPZw5L0ypIlWahEUGYH24t79sqRATWsYtXy2qsa8QXDXwKqQ534tkW5udxdcGtQWxHsYfrV23cnhBQwK1icNHDJh4qZADYlZUHthzKcjgoYCvEhWMlZS1xgaGnXELI_-62kBsrZIFLbL-ZJZ-nxTyYoYHm6MU2G70PMNgmBpnRDMbRtaXtRKCm4XyPwYgoZUKggQjpvY_KyWGPR5QPE2I6ORsPBX1UATOkqH_3335zWRjyBSbW4byZ8RfaOMLsnV8-vGwRYhQaCEGI18OtJc0ZAFKRLipSwXXJpBvjEaEy0cVcEUXnVLSk7CJi4OnAaWayV_uA9cifUzhJd5gk6JQ4SKZ-RGQAQMm2T0wyHP9LyyOTRBb6vZGgdFUe7ppwQfIo2b_pTnt_hysmRwKVjwrgrCxSR_BOe8oVLEXi3uGkVxqkIRYEgcj5JYQ3uku0xbdcmItEpiHolWdWSKBj26SaGlE0VVEKCMKAJtQQcv8GAB0CPI5ztZjlDpVDwCnIaanKoo7Qmg_5pTgbcO48S8P4hBmj1W0D1HvBcKLUf3-uCfufAUFXTyuwpZ8Pu6MCYrlkJs4TrtOlPZkPMGEOjXZ6S0q8Y_VoQT3jc1gXlfFDyXFB5reJPgpGK_St9aeEp_Ca1C63kQMehsuovEXs5REg3Az3y16rlDDw_YyrAx-gA3IxtPluo3GcfP8QOBfvwuu1zitspWVwk6s0WHagl1XTnsUKaYh4Or1RlPlrAB0g5XQHYokE2Pb1hX6_Yl3nC8V8OJQbL7eRxFH3c8w_j-aPeniUfklU-cibSwXmlR4WSjIox2AuKFYLZiQjQJyS0ohL32Rt-RA72kXvkT4JgvKoZVfjdDqBckVBC_b2iHvuhWW5ip9IRvE0C1wwJN_pIjXjSjdNbyMtgqFDKIxfl2BbKkejhwa_d7tHwUKxsdGOch0p6QnP5piSKdGssIzcKUyLGPa4zevkNlLDRDXlKGGF5lPNdFlTPhxU-hjPXsSkYww1ToxcDGXAXkoaCbWfB4UxU1Okv320425_WcgQbCd-VnrSxgVmSLauNH1D_HtEurq4YQrvzbOdWzZndyEsdaiabH9QU54UXD389Pkeci6arHuj-tK6cq2vizGmRGvyZRJwZAZOyCC4FD9KEJoPdcCFBYeIipLaXudoKjv8A4kO0t8ipCYpb3e4eXo8PX3AgsrYHyBhYmhsr8DIycuMT9DU1pdfZKeqautxM7S7wAAAAAAAAAAAAAAAAAAAAAAAA4fKj4"
+        }
+      ]
+    },
+    "web": {
+      "@context": [
+        "https://www.w3.org/ns/credentials/v2"
+      ],
+      "id": "https://company.example/status/agents",
+      "type": [
+        "VerifiableCredential",
+        "BitstringStatusListCredential"
+      ],
+      "issuer": "did:web:company.example",
+      "validFrom": "2026-12-18T23:25:31Z",
+      "validUntil": "2027-01-17T23:25:31Z",
+      "credentialSubject": {
+        "id": "https://company.example/status/agents#list",
+        "type": "BitstringStatusList",
+        "statusPurpose": "revocation",
+        "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+      },
+      "proof": {
+        "@context": [
+          "https://www.w3.org/ns/credentials/v2"
+        ],
+        "type": "DataIntegrityProof",
+        "cryptosuite": "eddsa-jcs-2022",
+        "created": "2026-12-18T23:25:31Z",
+        "verificationMethod": "did:web:company.example#key-1",
+        "proofPurpose": "assertionMethod",
+        "proofValue": "z3mu1f7tC5DqtV5hDPZqcZzQ9cUnDtAodjzAeV3rQrM8k9GENd5Pu2cAXaQy2yaxYv6GB8vV2GfG6j3f6NEmbJpdw"
+      }
+    },
+    "webBoth": {
+      "@context": [
+        "https://www.w3.org/ns/credentials/v2"
+      ],
+      "id": "https://company.example/status/agents",
+      "type": [
+        "VerifiableCredential",
+        "BitstringStatusListCredential"
+      ],
+      "issuer": "did:web:company.example",
+      "validFrom": "2026-12-18T23:25:31Z",
+      "validUntil": "2027-01-17T23:25:31Z",
+      "credentialSubject": {
+        "id": "https://company.example/status/agents#list",
+        "type": "BitstringStatusList",
+        "statusPurpose": "revocation",
+        "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+      },
+      "proof": [
+        {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "eddsa-jcs-2022",
+          "created": "2026-12-18T23:25:31Z",
+          "verificationMethod": "did:web:company.example#key-1",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "z3mu1f7tC5DqtV5hDPZqcZzQ9cUnDtAodjzAeV3rQrM8k9GENd5Pu2cAXaQy2yaxYv6GB8vV2GfG6j3f6NEmbJpdw"
+        },
+        {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2"
+          ],
+          "type": "DataIntegrityProof",
+          "cryptosuite": "mldsa44-jcs-2024",
+          "created": "2026-12-18T23:25:31Z",
+          "verificationMethod": "did:web:company.example#key-2",
+          "proofPurpose": "assertionMethod",
+          "proofValue": "uuyGi8RnYSExvha8Wsn07HtYZ7a1sQ_4z7DIYbbV_jhPaARLQxd2lVXsOLp_OCLI6BYqbb6X0lYMu3mh-ZYrmhckiLuodFv3QSJlz9atXuYKGv8sa_g5uGA_5JnJkP4HqagMObHsZbMUab5PTeo6RkB2xK6WwXarenWvIvwc6RXJ7WHFCGkwv6nbIqQi5oNa4HRmm3ekZM4_lvp5Ss1Kh22LbWJYlMMUm4Y8SwZNRxa7Ny4mjweW-H2gCJieBNFxOovFmSu2Dnumwf4CGQATfN29b48nxv6qrLaosfzbyo31242jwepPN6WAqoJu-weIn_lfX1BzPOlcZMwBCDjHXrG2YujpixVomCtTObjpqzQa19-E_v5jiSw3UFdOtRNuYtGAbgKex_ufsAFxbsNmZYw0NU35__Q0ASdO7LD56hEk85ug7XpRh2VT0vA9NxvJfwcx0o6AvjnqU8WLrdiObV-1FERINUHYf3eVM1Jt2OnvPs2SeWbLG63aAEJyuUbON6AMet4pbEiX5FkwOYUw7686ez4mmwP9c5yBmhbs6NojPHHsQ1TUzjfpPdRZPUvEoWm1Or4JNJUWngFVptpRKwkUlztUtOp-YIsCRfcPVPXBxWaDdv-H0yQiu_M0z--1zFzuMEU-LPN76AmPKhjDVMWOYM5kXJifXl_-PsA9Gn8brbBaQ2By0JGXsarImxZ-7Z69qRA3Z5i4vqzton_YA24KOE2VAo1a7HwwURxhbNSqtH5laqRyPwq8ORC2Nuo2iK5vRBU4QVXjrH6Y5_RUcj_KfzvkhHsYckEFRJfvOqElvli4By3tR1_6Sdsj4NoYCQttPs1zRHNRCwlbNKYWUbl5rA_hf0GdOvS9Ec95GsTyUbUisiuL0ETKHRtf4d2KEhPxUs1JSskF73436mcFhJgZbe4vUAvubY4cd68aq93UqJoc9BBSZ0WpE8EL3TRfytRFPzyE2zlrWFIZIqfn8m9q7eZ2lU2aAm5Xt8h5lvejlyOtr0s2_5pcFdOFaJQgSFsbKf8qe0BZGr2v1a2tcpCUTuWj5cG_joXiwlMhzRY-j5r3QKfQKRHrZtLkprtbCbbZbbLUTRLgibr4GFgUVL5I8uchCrzI37SHYSLYAKNU6DrUhvzPv7ufvz5TTUvPK-15k62-WOo8AG_j7due_TY-kkW4EtJmHqGiAbp2n_mcruf26nq7Uhnwke1dhrHiqT29dF152tI_qYvFHYTN2vNFXEFDf3XW6UhOvGtoH_H7OfdyuMyJEOViNZ4CBPuNI1xCPpcxdd5mp0abCnc60_0d88ysv04ksHsBVSW19oxtg4zPw16hOYYeqER3gpPxidDpB5-J0bICGBuL30ZOl9xp8n-Mqr6rHPGN0_ilzOYJevtO8y1-Fuqn1ZeWn-_Qe-Gw3O1YoVW4Br75rRt6WuPF4BR7bCxZq5mAW0AVACdagsgCxXieT_WldBq7Mx1S7MvyPwk0NbnRRfioyKaS283kDAI82ECs5-8iRFxUpaVkk8O1Kl0KLPZG6Ec0eUJnjJgXQFce3NZ2HuogsldQK_JPxEKFaiiAW-8ZziEQFJsuxVuKwQRkXbaWCu-nGYsl1yvvdRuKmv9WnqiOAMvPAzHitEdV_1PlZQr_fSjLOBIh1B5q_24hO81vlTbi95n6Bc_b1JfkTQJIRGsht1uUh3-i0c5Y-xUr8mueYxVrIBP54DIOIvMKJIrtzM4X0HnVTS9asBjn3ZMNKbzx9NL53aj5ZixlbVKeYbj51fi7RVMhLwkVLlQy6Jc4F8zqRF5vk9IzPxiguwqDQMZvgUt8AfZRcbuZs-HAboixvZ4769X-OsiDYZarFc4oSjqBw-Gl9nTrwX5mr9W4JrGQYtuotJc2d7SzV8NpjlHPf-hTRhO5fs0JcWY9GgyGcjq-nbZZvEqDr4C63k7vqNtCpXWwsIQv3KeyVnng1p3uxbOMp2mfae3_y7_RdXZqz2ZRETIt9YFEmBikTUnm3AaapX1l6lnvHiKJpy6GhSOpAuFBi054cy2nYD8scGI0KEYHVIDqBAzxKCA_voL8wSxNKJ2QyL4l2FscZg75AKIiCG-FzyU3ayiSCBRhQlBTmS7cK3YxjNt2ITem4JyCcY93mgUB06PK0M0mMe4wKhHRj_iW6Bq81VEcYBRRj7Geob7y6DsFZVDz25Jga8gKGbccNWFlILPCFd5xR7elbASmNgZ3ZcRn6AzZW6jrrB6Gz2vKOPcBExwYWkPvHlQ33djg6I1xBa7cjMLqZmK8cYFV_Je9NPodjTbne7xq1R72f7IYqbr8G0ASXYIVpTLaAJUqAclUolrwPzQso5bUqGe3nD9517Gt4PpZJ515Qts3DasEq0nQ882ycTeG2QFcDO2BsbTWz6ZYNwX0P6-FVzyOiSacp6h_13clmUZ4OEEF_3ukbZQUYDKLAzExlw9efmIcIW4faw0GbuxvRTSXeHTjWHW5x_Re3A0EbmDCf5Ctt_zVn18R9lCOxIgVl5YwRYhBriWzNL8i6YPIEzGLl1-QA1u22ygBlRlgyBrFBH7kmEjQdH-zwyqlPU8ZUcgQoWuZdzCIAzvLA-Rpt8T6JYMmOP_pkR1aKgHpY_ID-iYwVEol2-2DKT_8ic5vhuhTF1s6fCdzQ8b0FRuOWHHui1hRFDl0XD6e5tslLe9DSxNk6zVicT3WXKH-6iXAPvcSOq-oY6dKZ0Bwf047Rq-vi1pWT0q2dkaDAh_xF8jgvFu0Id0WOJiSF58ka4HMzhrDMaD_75rvtGsYyfPZ7BCpwMTUqvbco1Vpx5yn43KQBIjDkAR_FKk1MRX8WjaP0lc5ifnFql55qMdFWFkNxUzvJ9xtbx35G9GcbqmZyd5GGJB_7-n2F9rbJqqagk5FreIRlcbgpYRYx23g0Nz7XtjqNngNgsvoFxE6QpylrQMl4WS5ueBy7JTAuVIN0vw3-a_-uMZkohGtBXyG9qoC-nftVLSpmbdStBUR53se-DGNvP7D4LNFdTMMh3gJoOp2hCZ14Umu_kYh8HYKENzAb3PHNoEnMXzGS7ptXLiuEXVjCcy8l6nLeBvTQRbh78l7K66HJZTX8nM61gGoUF756wthtm-EM9GsmX9EaMTZQgZOXobvG1O4FCRIkMjc-RXF9hIWeoMHRCRYaISYqXF5mi5Cjs-Tm8vb-ISkrXl-ErsDQ1t3o6e34AAAAAAAAAAAAAAAAAAAAAAAAAAwcLj0"
+        }
+      ]
+    }
+  }
+}

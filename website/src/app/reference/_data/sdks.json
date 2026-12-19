@@ -211,6 +211,10 @@
               "summary": "Issue a Vouch Protocol credential as the reference Signer does ({\"issuer\", \"intent\", \"now\", \"validSeconds\", \"parentCredential\", \"verificationMethod\", \"ed25519Seed\" (base64), \"postQuantum\", ...}). Returns the signed credential."
             },
             {
+              "signature": "public static string CheckParentGrants(string requestJson)",
+              "summary": "Check the signatures of a parent grant or grant chain with the keys at hand, as `IssueCredential` does before it signs under one: {\"parentCredential\", \"now\", \"documents\", \"resolvedKeys\", \"mldsa44Keys\", \"slhdsa128Keys\"}. Returns JSON {\"refusal\", \"unchecked\"}; nothing is fetched."
+            },
+            {
               "signature": "public static string ReplayIdentity(string requestJson)",
               "summary": "The replay key and keep-until of a credential that has verified: {\"credential\", \"now\", \"clockSkewSeconds\", \"maxReplayWindowSeconds\"} to {\"key\", \"expiresAt\", \"singleUse\"}."
             },
@@ -1182,7 +1186,7 @@
           "file": "sdks/dotnet/VouchCore/VouchRobotics.cs"
         }
       ],
-      "memberCount": 281,
+      "memberCount": 282,
       "undocumented": 15
     },
     {
@@ -1390,6 +1394,10 @@
             {
               "signature": "public static String issueCredential(String requestJson)",
               "summary": "Issue a Vouch Protocol credential as the reference Signer does; returns the signed credential."
+            },
+            {
+              "signature": "public static String checkParentGrants(String requestJson)",
+              "summary": "Check the signatures of a parent grant or grant chain with the keys at hand, as issueCredential does before it signs under one; returns {\"refusal\", \"unchecked\"}. Nothing is fetched."
             },
             {
               "signature": "public static String replayIdentity(String requestJson)",
@@ -2415,7 +2423,7 @@
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/VouchRobotics.java"
         }
       ],
-      "memberCount": 295,
+      "memberCount": 296,
       "undocumented": 16
     },
     {
@@ -2603,6 +2611,10 @@
             {
               "signature": "public static func issueCredential(_ requestJson: String) throws -> String",
               "summary": "Issue a Vouch Protocol credential as the reference Signer does."
+            },
+            {
+              "signature": "public static func checkParentGrants(_ requestJson: String) throws -> String",
+              "summary": "Check the signatures of a parent grant or grant chain with the keys at hand, as `issueCredential` does before it signs under one: {\"refusal\", \"unchecked\"}. Nothing is fetched."
             },
             {
               "signature": "public static func authorityStateRules(_ requestJson: String) throws -> String",
@@ -3547,7 +3559,7 @@
           "file": "sdks/swift/Sources/VouchCore/VouchRobotics.swift"
         }
       ],
-      "memberCount": 268,
+      "memberCount": 269,
       "undocumented": 20
     }
   ]

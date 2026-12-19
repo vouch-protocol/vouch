@@ -32,7 +32,7 @@ import * as crypto from 'crypto';
 import { core, coreJson, coreMessage, toJsonText } from './core';
 import { CRYPTOSUITE_ID, ed25519PublicKeyFromRaw, ed25519RawPublicKey, isStrictEd25519PublicKeyObject } from './data-integrity';
 import { DEFAULT_WEBVH_RECORD, DID_WEBVH_ACCEPT, isDidWebvh, resolveDidWebvhForVerifier, type DidLogFetcher, type VersionRecord } from './did-webvh';
-import { resolveDidWebDocument } from './did-resolve';
+import { fetchDidWebDocument } from './did-resolve';
 import {
   decode as decodeMultikey,
   encodeEd25519Public,
@@ -351,8 +351,10 @@ export async function rememberOnce(
 function refuse(error: string, answer?: unknown): CredentialVerificationResult {
   const out: CredentialVerificationResult = { isValid: false, passport: null, error };
   // A budget refusal names the limit reached ("size" or "depth").
-  const limit = answer && typeof answer === 'object' ? (answer as { limit?: unknown }).limit : undefined;
+  const { limit, cause } = (answer && typeof answer === 'object' ? answer : {}) as { limit?: unknown; cause?: unknown };
   if (typeof limit === 'string') out.limit = limit;
+  // Which proof a grant or a status list was refused over.
+  if (typeof cause === 'string') out.cause = cause;
   return out;
 }
 
@@ -489,7 +491,7 @@ function hasDidDocument(did: string): boolean {
 /** A key the caller supplied, as the core reads keys: a Multikey, or "unusable". */
 const UNUSABLE_KEY = 'unusable';
 
-function keyText(supplied: PublicKeyInput): unknown {
+export function keyText(supplied: PublicKeyInput): unknown {
   // A Multikey or a JWK (object or text) goes to the core as it is, which
   // reads it as the reference does; a key object goes as its Multikey.
   if (typeof supplied === 'string') return supplied;
@@ -501,12 +503,12 @@ function keyText(supplied: PublicKeyInput): unknown {
   return supplied && typeof supplied === 'object' ? supplied : UNUSABLE_KEY;
 }
 
-function slhdsaText(key: Uint8Array | string): string {
+export function slhdsaText(key: Uint8Array | string): string {
   if (key instanceof Uint8Array) return key.length === 32 ? encodeSLHDSA128Public(key) : UNUSABLE_KEY;
   return typeof key === 'string' ? key : UNUSABLE_KEY;
 }
 
-function mldsaText(key: Uint8Array | string): string {
+export function mldsaText(key: Uint8Array | string): string {
   if (key instanceof Uint8Array) return key.length === 1312 ? encodeMLDSA44Public(key) : UNUSABLE_KEY;
   return typeof key === 'string' ? key : UNUSABLE_KEY;
 }
@@ -556,9 +558,10 @@ class KeySource {
   }
 
   /**
-   * The DID document of a did:web DID, or the latest state of a did:webvh
-   * DID's verified log (a deactivated DID has none). Null when it cannot be
-   * found or is refused, or when the fetch time is spent.
+   * The DID document of a did:web DID as received (the core refuses one that
+   * names another DID), or the latest state of a did:webvh DID's verified log
+   * (a deactivated DID has none). Null when it cannot be found, or when the
+   * fetch time is spent.
    */
   document(did: string): Promise<Obj | null> {
     let doc = this.documents.get(did);
@@ -572,8 +575,8 @@ class KeySource {
             fetch: this.fetchLog,
             keep: this.webvh.fetchLog === undefined,
           }).then((resolution) => resolution.document)
-        : resolveDidWebDocument(did, this.fetchDoc);
-      doc = found.then((d) => (d && (d as Obj).id === did ? (d as Obj) : null)).catch(() => null);
+        : fetchDidWebDocument(did, this.fetchDoc);
+      doc = found.then((d) => (d as Obj | null) ?? null).catch(() => null);
       this.documents.set(did, doc);
     }
     return doc;

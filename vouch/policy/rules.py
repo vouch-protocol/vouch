@@ -124,6 +124,23 @@ def _has_control_chars(value: str) -> bool:
     return any(ord(c) < 0x20 or 0x7F <= ord(c) <= 0x9F for c in value)
 
 
+#: What a server may read as a ``/`` or a ``.`` once it has the resource: a
+#: backslash, and the percent-encoded forms.
+_DISGUISED = re.compile(r"\\|%2[ef]|%5c", re.IGNORECASE)
+_DISGUISED_AS = {"%2e": ".", "%2f": "/", "%5c": "/", "\\": "/"}
+
+
+def _hides_a_climb(value: str) -> bool:
+    """True when the path part holds a ``.`` or ``..`` segment that only shows
+    once a server decodes it, such as ``%2e%2e/``, ``..%2f`` or ``..\\``."""
+    path = re.split(r"[?#]", value, maxsplit=1)[0]
+    for segment in path.split("/"):
+        shown = _DISGUISED.sub(lambda m: _DISGUISED_AS[m.group(0).lower()], segment)
+        if shown != segment and any(piece in (".", "..") for piece in shown.split("/")):
+            return True
+    return False
+
+
 def normalize_resource(value: Any) -> Optional[str]:
     """Normalise a resource string for matching, or return None if unusable.
 
@@ -133,11 +150,12 @@ def normalize_resource(value: Any) -> Optional[str]:
     symlinks are outside what this can see.
 
     Returns None (meaning "invalid, deny") for a non-string, an empty string,
-    control characters, or a path that climbs above its root.
+    control characters, a path that climbs above its root, or a ``.`` or ``..``
+    segment written so that only a server that decodes it would see it.
     """
     if not isinstance(value, str) or not value:
         return None
-    if _has_control_chars(value):
+    if _has_control_chars(value) or _hides_a_climb(value):
         return None
 
     parts: List[str] = []

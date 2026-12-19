@@ -116,7 +116,10 @@ EXAMPLES: Dict[str, List[Example]] = {
     ],
     "trust": [
         Example(
-            "vouch trust acme.com", "Trust delegation chains that start at did:web:acme.com.", True
+            "vouch trust acme.com",
+            "Trust delegation chains that start at did:web:acme.com. In a folder with a "
+            "vouch-policy.json, that file is changed; anywhere else, your own policy.",
+            True,
         ),
         Example("vouch trust", "List the roots you trust.", True),
     ],
@@ -127,9 +130,23 @@ EXAMPLES: Dict[str, List[Example]] = {
     ],
     "policy init": [
         Example(
-            "vouch policy init --target billing-api",
-            "Write a starter vouch-policy.json for the service billing-api.",
+            "vouch policy init --root yourcompany.com",
+            "Write a policy that works at once: anyone with a grant from yourcompany.com may "
+            "call, and may do what the grant allows.",
             True,
+        ),
+        Example(
+            "vouch policy init --root yourcompany.com --action read --resource reports",
+            "The same, and only to read reports and anything under reports/.",
+        ),
+        Example(
+            "vouch policy init --root yourcompany.com --target billing-api",
+            "The same for an HTTP API: callers sign for the name billing-api.",
+        ),
+        Example(
+            "vouch policy init --signer --action read,send_email",
+            "Write the policy of a signer: this machine's own identity may sign those two actions "
+            "and nothing else.",
         ),
     ],
     "policy check": [

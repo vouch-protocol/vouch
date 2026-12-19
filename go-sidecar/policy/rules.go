@@ -50,10 +50,35 @@ func hasControlChars(s string) bool {
 	return false
 }
 
+// disguised turns what a server may read as a "/" or a "." once it has the
+// resource into that character: a backslash and the percent-encoded forms.
+var disguised = strings.NewReplacer("\\", "/", "%2e", ".", "%2E", ".", "%2f", "/", "%2F", "/", "%5c", "/", "%5C", "/")
+
+// hidesAClimb is true when the path part holds a "." or ".." segment that only
+// shows once a server decodes it, such as "%2e%2e/", "..%2f" or "..\".
+func hidesAClimb(value string) bool {
+	if i := strings.IndexAny(value, "?#"); i >= 0 {
+		value = value[:i]
+	}
+	for _, seg := range strings.Split(value, "/") {
+		shown := disguised.Replace(seg)
+		if shown == seg {
+			continue
+		}
+		for _, piece := range strings.Split(shown, "/") {
+			if piece == "." || piece == ".." {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // NormalizeResource normalises a resource for matching, or returns false when
-// it is unusable (empty, control characters, or climbing above its root).
+// it is unusable: empty, control characters, climbing above its root, or a "."
+// or ".." segment written so that only a server that decodes it would see it.
 func NormalizeResource(value string) (string, bool) {
-	if value == "" || hasControlChars(value) {
+	if value == "" || hasControlChars(value) || hidesAClimb(value) {
 		return "", false
 	}
 	var parts []string
@@ -142,6 +167,41 @@ func matchSegments(pattern, resource []string) bool {
 // ResourceMatches reports whether a normalised resource matches a pattern.
 func ResourceMatches(pattern, resource string) bool {
 	return matchSegments(strings.Split(pattern, "/"), strings.Split(resource, "/"))
+}
+
+// CoversEverythingUnder reports whether one rule for the DID (or for "*")
+// allows the resource and everything under it, at any depth. A grant for "r"
+// covers "r/a/b" too, so the pattern must end in "**" after a part that
+// matches r or a parent of it. "r/*" is one level only.
+func (rs *RuleSet) CoversEverythingUnder(did, action, target, resource string) bool {
+	normalised, ok := NormalizeResource(resource)
+	if !ok {
+		return false
+	}
+	segments := strings.Split(normalised, "/")
+	rules := append([]Rule{}, rs.byDID[Any]...)
+	if did != Any {
+		rules = append(rules, rs.byDID[did]...)
+	}
+	for _, rule := range rules {
+		if !((rule.Action == Any || rule.Action == action) && (rule.Target == Any || rule.Target == target)) {
+			continue
+		}
+		pattern := strings.Split(rule.Resource, "/")
+		if pattern[len(pattern)-1] != "**" {
+			continue
+		}
+		head := pattern[:len(pattern)-1]
+		if len(head) == 0 {
+			return true
+		}
+		for depth := 1; depth <= len(segments); depth++ {
+			if matchSegments(head, segments[:depth]) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Check decides one call: the caller's block and the "*" block are both

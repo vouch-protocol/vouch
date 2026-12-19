@@ -59,6 +59,36 @@ func sameJSON(a, b any) bool {
 	return reflect.DeepEqual(x, y)
 }
 
+// What the published 4.3.0 packages issued is accepted or refused as the
+// changelog's upgrade section says.
+func TestArtifactsOfRelease430(t *testing.T) {
+	var v struct {
+		Cases []struct {
+			Name    string         `json:"name"`
+			Request map[string]any `json:"request"`
+			Expect  map[string]any `json:"expect"`
+		} `json:"cases"`
+	}
+	loadVector(t, "compat-4.3.0/vector.json", &v)
+	if len(v.Cases) != 48 {
+		t.Fatalf("%d cases", len(v.Cases))
+	}
+	for _, c := range v.Cases {
+		t.Run(c.Name, func(t *testing.T) {
+			answer, err := call1raw(fnVerifyDecision, requestText(t, c.Request), false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := decodeNumbers(t, answer).(map[string]any)
+			for _, k := range []string{"valid", "reason", "cause"} {
+				if !sameJSON(got[k], c.Expect[k]) {
+					t.Fatalf("%s = %v, want %v", k, got[k], c.Expect[k])
+				}
+			}
+		})
+	}
+}
+
 func TestVerifyDecisionVector(t *testing.T) {
 	var v struct {
 		Cases []struct {
@@ -88,7 +118,7 @@ func TestVerifyDecisionVector(t *testing.T) {
 				t.Fatalf("answered %s, want error %s", answer, wantErr)
 			}
 			got := decodeNumbers(t, answer).(map[string]any)
-			for _, k := range []string{"valid", "reason", "passport"} {
+			for _, k := range []string{"valid", "reason", "cause", "passport"} {
 				if !sameJSON(got[k], c.Expect[k]) {
 					t.Fatalf("%s = %v, want %v", k, got[k], c.Expect[k])
 				}
@@ -161,6 +191,31 @@ func TestIssuanceVector(t *testing.T) {
 			}
 			if !sameJSON(got, want) {
 				t.Fatalf("credential differs:\n got %s", answer)
+			}
+		})
+	}
+}
+
+func TestParentChecksVector(t *testing.T) {
+	var v struct {
+		ParentChecks []struct {
+			Name    string         `json:"name"`
+			Request map[string]any `json:"request"`
+			Expect  any            `json:"expect"`
+		} `json:"parentChecks"`
+	}
+	loadVector(t, "issuance/vector.json", &v)
+	if len(v.ParentChecks) < 30 {
+		t.Fatalf("only %d parents", len(v.ParentChecks))
+	}
+	for _, c := range v.ParentChecks {
+		t.Run(c.Name, func(t *testing.T) {
+			answer, err := CheckParentGrants(c.Request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !sameJSON(decodeNumbers(t, answer), c.Expect) {
+				t.Fatalf("got %s, want %v", answer, c.Expect)
 			}
 		})
 	}

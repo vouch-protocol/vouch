@@ -9,7 +9,10 @@ package signer_test
 // credential whose intent.amount is missing or different.
 
 import (
+	"bytes"
+	"log"
 	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -232,5 +235,31 @@ func TestAFleetLeafWithNoAmountUnderACapIsRefused(t *testing.T) {
 	chain = append(append([]map[string]any{}, w.grants...), honest)
 	if r := signer.VerifyDelegatedChain(chain, signer.VerifyDelegatedChainOptions{TrustedRoots: roots}); !r.OK {
 		t.Fatalf("an honest fleet leaf: %s", r.Reason)
+	}
+}
+
+// A guard that is not told what a call spends says so, once for each action.
+func TestAGuardSaysWhenACapRestsOnTheCallersWord(t *testing.T) {
+	var out bytes.Buffer
+	was := log.Writer()
+	log.SetOutput(&out)
+	defer log.SetOutput(was)
+	const said = `a grant caps what "pay" may spend`
+	capped, open := newCapped(t, 100, nil), newCapped(t, nil, nil)
+	check := func(w cappedWorld, amount *float64) {
+		t.Helper()
+		if d := w.guard.Check(w.raw(t, payIntent(map[string]any{"amount": 5})), spendCall(amount)); !d.Allowed {
+			t.Fatalf("refused: %+v", d)
+		}
+	}
+	check(capped, amt(5))
+	check(open, nil)
+	if strings.Contains(out.String(), said) {
+		t.Fatalf("said for a counted or an uncapped call: %s", out.String())
+	}
+	check(capped, nil)
+	check(capped, nil)
+	if n := strings.Count(out.String(), said); n != 1 {
+		t.Fatalf("said %d times: %s", n, out.String())
 	}
 }

@@ -130,14 +130,25 @@ def test_every_guard_shares_the_process_replay_store_by_default():
     [
         (None, ("no credential", None)),
         ("", ("no credential", None)),
-        ("not json", ("no credential", "not valid JSON")),
-        ("[1, 2]", ("no credential", "credential must be a JSON object")),
-        ("[" * 200 + "]" * 200, ("no credential", "nested too deeply")),
-        (0, ("no credential", "credential must be a JSON object")),
-        (False, ("no credential", "credential must be a JSON object")),
-        ([], ("no credential", "credential must be a JSON object")),
+        ("not json", ("credential not readable", "not valid JSON")),
+        ("[1, 2]", ("credential not readable", "credential must be a JSON object")),
+        ("[" * 200 + "]" * 200, ("credential not readable", "nested too deeply")),
+        (0, ("credential not readable", "credential must be a JSON object")),
+        (False, ("credential not readable", "credential must be a JSON object")),
+        ([], ("credential not readable", "credential must be a JSON object")),
         ({}, ("credential did not verify", "no issuer")),
         ('{"issuer": 7}', ("credential did not verify", "no issuer")),
+        ('{"issuer": ["did:key:z6Mk"]}', ("credential did not verify", "no issuer")),
+        # The same limits and the same words in Python, TypeScript and Go.
+        ('{"a":' * 64 + "1" + "}" * 64, ("credential did not verify", "no issuer")),
+        ('{"a":' * 65 + "1" + "}" * 65, ("credential not readable", "nested too deeply")),
+        ('{"issuer": NaN}', ("credential not readable", "not valid JSON")),
+        ('{"a": -Infinity}', ("credential not readable", "not valid JSON")),
+        ('{"a": 1e400}', ("credential not readable", "not valid JSON")),
+        ('{"a": 1' + "0" * 400 + "}", ("credential not readable", "not valid JSON")),
+        ('{"a": 1' + "0" * 5000 + "}", ("credential not readable", "not valid JSON")),
+        ({"a": float("inf")}, ("credential not readable", "credential must be a JSON object")),
+        ({"a": object()}, ("credential not readable", "credential must be a JSON object")),
     ],
 )
 def test_unreadable_credentials_get_fixed_details(raw, expected):
@@ -152,8 +163,12 @@ def test_a_credential_over_the_size_cap_is_refused_before_parsing():
     g = guard({"issuers": [did]}, credential={"maxBytes": 1024})
     padded = signer.sign({"action": "read_events", "target": TARGET, "resource": "calendar/work"})
     padded["padding"] = "x" * 2000
-    decision = g.check(json.dumps(padded), call())
-    assert (decision.reason, decision.detail) == ("no credential", "credential too large")
+    for sent in (json.dumps(padded), padded):  # as text, and as the object itself
+        decision = g.check(sent, call())
+        assert (decision.reason, decision.detail) == (
+            "credential not readable",
+            "credential too large",
+        )
 
 
 def test_deeply_nested_dict_credentials_are_refused_cleanly():
@@ -164,7 +179,7 @@ def test_deeply_nested_dict_credentials_are_refused_cleanly():
         node["a"] = {}
         node = node["a"]
     decision = guard({"issuers": [did]}).check(deep, call())
-    assert (decision.reason, decision.detail) == ("no credential", "nested too deeply")
+    assert (decision.reason, decision.detail) == ("credential not readable", "nested too deeply")
 
 
 # ---------------------------------------------------------------------------
@@ -177,7 +192,10 @@ def test_an_untrusted_issuer_is_refused_with_its_did_and_nothing_fetched():
     stranger_did, stranger = identity()
     g = w.guard()
     decision = g.check(signed(stranger), call())
-    assert (decision.reason, decision.detail) == ("untrusted issuer", stranger_did)
+    assert (decision.reason, decision.detail) == (
+        "untrusted issuer",
+        f"{stranger_did}, with no grant from a trusted root",
+    )
     assert w.fetches == 0
 
 
@@ -887,7 +905,7 @@ def test_refusal_payload_shape():
     decision = guard({"issuers": [did]}).check("nope", call())
     assert decision.refusal("t") == {
         "error": "refused",
-        "reason": "no credential",
+        "reason": "credential not readable",
         "tool": "t",
         "detail": "not valid JSON",
     }
@@ -1167,3 +1185,32 @@ def test_a_pinned_did_web_outside_fetch_hosts_is_never_fetched(did_web_docs):
     )
     g.check(leaf, call())
     assert "did:web:unlisted.example" not in fetched
+
+
+@pytest.mark.parametrize(
+    "both, pinned, cause",
+    [
+        (True, False, "a proof whose key is not known"),
+        (False, True, "a post-quantum proof is missing"),
+    ],
+)
+def test_the_log_names_which_proof_of_a_grant_was_refused(caplog, both, pinned, cause):
+    (_, root), (_, agent) = identity(), identity()
+    sign = root.sign_hybrid if both else root.sign
+    grant = sign({"action": "read", "target": TARGET, "resource": "db", "delegatee": agent.did})
+    trust = {"roots": [root.did]}
+    if pinned:
+        trust["keys"] = {
+            root.did: {
+                "ed25519": root.get_public_key_multikey(),
+                "mldsa44": root.public_key_mldsa44_multikey(),
+            }
+        }
+    g = guard(trust)
+    cred = agent.sign(action="read", target=TARGET, resource="db/x", parent_credential=grant)
+    with caplog.at_level(logging.WARNING, logger="vouch.guard"):
+        decision = g.check(cred, Call(action="read", resource="db/x"))
+    assert decision.reason == "credential did not verify"
+    assert f"[{cause}]" in caplog.text
+    # The caller learns nothing more than before.
+    assert cause not in decision.refusal_text("read") and "proof" not in (decision.detail or "")

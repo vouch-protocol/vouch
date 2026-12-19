@@ -78,6 +78,7 @@ describe('verify-decision vector, through the core', () => {
       expect(c.expect.error, 'expected an error').toBeUndefined();
       expect(got.valid).toBe(c.expect.valid);
       expect(got.reason).toBe(c.expect.reason);
+      expect(got.cause).toBe(c.expect.cause);
       expect(got.passport).toEqual(c.expect.passport);
       const replay = got.replay as Obj | null;
       const want = c.expect.replay as Obj | null;
@@ -87,6 +88,19 @@ describe('verify-decision vector, through the core', () => {
         expect(replay!.singleUse).toBe(want.singleUse);
         expect(replay!.expiresAt).toBe(want.expiresAt);
       }
+    });
+  }
+});
+
+describe('what the published 4.3.0 packages issued', () => {
+  const COMPAT = load<{ cases: DecisionCase[] }>('compat-4.3.0/vector.json');
+  test('three producers, sixteen cases each', () => {
+    expect(COMPAT.cases.length).toBe(48);
+  });
+  for (const c of COMPAT.cases) {
+    test(c.name, () => {
+      const got = JSON.parse(core().verifyDecision(JSON.stringify(c.request))) as Obj;
+      expect([got.valid, got.reason, got.cause]).toEqual([c.expect.valid, c.expect.reason, c.expect.cause]);
     });
   }
 });
@@ -212,6 +226,16 @@ function withoutMlProofValue(cred: Obj): Obj {
 // here as a float (the WASM smoke test skips it for the same reason).
 const NOT_FROM_JS = new Set(['validSeconds whole float is refused']);
 
+describe('parent checks, through the core', () => {
+  const checks = (ISSUANCE as unknown as { parentChecks: Array<{ name: string; request: Obj; expect: Obj }> }).parentChecks;
+  test('there are enough of them', () => expect(checks.length).toBeGreaterThan(30));
+  for (const c of checks) {
+    test(c.name, () => {
+      expect(JSON.parse(core().checkParentGrants(JSON.stringify(c.request)))).toEqual(c.expect);
+    });
+  }
+});
+
 describe('issuance vector, through the core', () => {
   for (const c of ISSUANCE.cases.filter((x) => !NOT_FROM_JS.has(x.name))) {
     test(c.name, () => {
@@ -279,6 +303,10 @@ describe('issuance vector, through Signer.sign', () => {
       if (r.reputationScore !== undefined) opts.reputationScore = r.reputationScore;
       if (r.parentCredential !== undefined) opts.parentCredential = r.parentCredential;
       if (r.delegationChain !== undefined) opts.delegationChain = r.delegationChain;
+      if (r.documents !== undefined) opts.documents = r.documents;
+      const ed = (r.resolvedKeys ?? {}) as Obj;
+      const ml = (r.mldsa44Keys ?? {}) as Obj;
+      opts.keyResolver = (did: string) => ({ ed25519: ed[did], mldsa44: ml[did] });
       let got: unknown;
       try {
         got = await signer.sign(opts as never);

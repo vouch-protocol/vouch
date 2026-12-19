@@ -727,6 +727,12 @@ inline std::string check_structure_only(const std::string& request_json) {
   return detail::json_call(vouch_check_structure_only, request_json);
 }
 
+// Check the proofs of a parent grant or grant chain with the keys at hand, as
+// signing under it does: {"refusal", "unchecked": [...]}. Nothing is fetched.
+inline std::string check_parent_grants(const std::string& request_json) {
+  return detail::json_call(vouch_check_parent_grants, request_json);
+}
+
 // The delegation links for signing an intent under a parent grant or grant chain.
 inline std::string delegation_links(const std::string& request_json) {
   return detail::json_call(vouch_delegation_links, request_json);

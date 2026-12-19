@@ -39,9 +39,10 @@ from __future__ import annotations
 
 import functools
 import json
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from vouch import Signer
+from vouch._wrapped import function_is_signed, handing_over, settings_of, signed_outside
 from vouch.autosign import (
     NO_IDENTITY_PROBLEM,
     AmountField,
@@ -51,6 +52,7 @@ from vouch.autosign import (
     _intent_field,
     _parent_intent,
     call_amount,
+    with_own_defaults,
     call_arguments,
     has_options,
     identity_problem,
@@ -58,6 +60,8 @@ from vouch.autosign import (
     mark_signed,
     sign_intent,
     to_wrap,
+    settings_action,
+    with_earlier,
 )
 from vouch.guard._tool_calls import _extract, _json_safe, _parse_args  # noqa: F401
 from vouch.signer import ParentCredential
@@ -123,14 +127,29 @@ def signed_tool(
         def read_day(user: str, day: str) -> str: ...
     """
 
+    given = {
+        "signer": signer,
+        "action": action,
+        "target": target,
+        "resource": resource,
+        "on_signed": on_signed,
+        "parent": parent,
+        "amount": amount,
+    }
+
     def decorate(func: Callable[..., Any]) -> Callable[..., Any]:
-        tool_action = action or getattr(func, "__name__", "tool")
+        kept, func = func, to_wrap(func, has_options(*given.values()))
+        if func is None:
+            return kept  # signed already, and nothing new to sign it with
+        settings = _settings(given, kept, getattr(func, "__name__", "tool"))
 
         def sign_call(args: tuple, kwargs: Dict[str, Any]) -> None:
+            if signed_outside(wrapper):  # by the tool made from this function
+                return
             arguments = {
                 k: v for k, v in call_arguments(func, args, kwargs).items() if not _is_context(v)
             }
-            _sign(tool_action, target, resource, signer, parent, on_signed, arguments, amount)
+            _sign(settings, arguments, with_own_defaults(func, {}))
 
         if is_async_callable(func):
 
@@ -149,7 +168,7 @@ def signed_tool(
 
             wrapper = sync_wrapper
 
-        mark_signed(wrapper, func)
+        mark_signed(wrapper, func, gives_way=True, settings=settings)
         return wrapper
 
     if fn is not None:
@@ -157,52 +176,69 @@ def signed_tool(
     return decorate
 
 
+def _settings(given: Mapping[str, Any], signed_by: Any, name: str) -> Dict[str, Any]:
+    """What to sign a tool called ``name`` with: the settings ``given`` now,
+    and for the others what ``signed_by`` (a signing wrapper) signs with."""
+    settings = with_earlier(given, settings_of(signed_by))
+    action = settings["action"] = settings_action(settings, name)
+    settings.setdefault("default_target", lambda _: _TARGET)
+    settings.setdefault("default_resource", lambda _: f"{_TARGET}:{action}")
+    return settings
+
+
 def _sign(
-    action: str,
-    target: Optional[IntentField],
-    resource: Optional[IntentField],
-    signer: Optional[Signer],
-    parent: Optional[ParentCredential],
-    on_signed: Optional[OnSigned],
-    arguments: Any,
-    amount: Optional[AmountField] = None,
+    settings: Mapping[str, Any], arguments: Any, defaults: Optional[Mapping[str, Any]] = None
 ) -> None:
     """Sign one tool call; under a grant, refuse a call that cannot be signed.
 
-    ``target`` and ``resource`` are filled from the call's arguments (a
+    The target and the resource are filled from the call's arguments (a
     template or a function), else the granted target (else ``openai:tool``)
     and ``openai:tool:<action>``."""
+    action, parent = settings["action"], settings.get("parent")
+    resource, on_signed = settings.get("resource"), settings.get("on_signed")
+    required = parent is not None or bool(settings.get("required"))
+    under = " under the grant" if parent is not None else ""
+    if isinstance(arguments, dict):
+        skipped = settings.get("skip_arguments") or ()
+        arguments = {k: v for k, v in arguments.items() if k not in skipped}
     named = arguments if isinstance(arguments, dict) else {}
+    filled = {**(defaults or {}), **named}
     try:
-        eff_target = _intent_field(target, named) or _parent_intent(parent).get("target") or _TARGET
-        eff_resource = _intent_field(resource, named) or f"{_TARGET}:{action}"
+        eff_target = (
+            _intent_field(settings.get("target"), filled)
+            or _parent_intent(parent).get("target")
+            or settings["default_target"](named)
+        )
+        eff_resource = _intent_field(resource, filled) or settings["default_resource"](named)
         extra: Dict[str, Any] = {"arguments": _json_safe(named) if named else arguments}
-        spend = call_amount(amount, named, parent)
+        spend = call_amount(settings.get("amount"), filled, parent)
         if spend is not None:
             extra["amount"] = spend
         credential = sign_intent(
             action,
             target=eff_target,
             resource=eff_resource,
-            signer=signer,
+            signer=settings.get("signer"),
             parent=parent,
+            valid_seconds=settings.get("valid_seconds"),
             extra=extra,
+            post_quantum=bool(settings.get("post_quantum")),
         )
     except ValueError as e:
-        if parent is None:
+        if not required:
             raise
         hint = (
             ""
-            if resource is not None
+            if resource is not None or parent is None
             else ". Pass resource= (for example 'calendar:{user}/{day}') to say which "
             "resource this call acts on"
         )
         raise SigningRefusedError(
-            f"{action} was not run: it cannot be signed under the grant ({e}){hint}"
+            f"{action} was not run: it cannot be signed{under} ({e}){hint}"
         ) from e
-    if credential is None and parent is not None:
+    if credential is None and required:
         raise SigningRefusedError(
-            f"{action} was not run: there is no identity to sign it under the grant "
+            f"{action} was not run: there is no identity to sign it{under} "
             f"({identity_problem() or NO_IDENTITY_PROBLEM})"
         )
     if credential is not None and on_signed is not None:
@@ -219,9 +255,9 @@ def sign_tools(
 
     Each plain callable is wrapped with :func:`signed_tool`. An Agents SDK
     ``FunctionTool`` is signed in place: the model's JSON arguments are signed
-    under the tool's name before the SDK runs it. Anything already signed is
-    returned unchanged. Anything else raises ``TypeError``, so a tool is never
-    passed through unsigned.
+    under the tool's name before the SDK runs it. A tool that is signed
+    already keeps every setting you do not give here. Anything else raises
+    ``TypeError``, so a tool is never passed through unsigned.
 
     Example::
 
@@ -235,8 +271,7 @@ def sign_tools(
         if _is_function_tool(t):
             out.append(_sign_function_tool(t, options, signer=signer, **signed_kwargs))
         elif callable(t):
-            target = to_wrap(t, options)
-            out.append(t if target is None else signed_tool(target, signer=signer, **signed_kwargs))
+            out.append(signed_tool(t, signer=signer, **signed_kwargs))
         else:
             raise TypeError(
                 f"vouch sign_tools() cannot sign a {type(t).__name__}: pass the tool's function, "
@@ -269,26 +304,34 @@ def _sign_function_tool(
     invoke = to_wrap(tool.on_invoke_tool, options)
     if invoke is None:
         return tool
-    if not options:
-        try:
-            if getattr(tool.__wrapped__, "__vouch_signed__", False):
-                return tool  # made with function_tool(signed_tool(fn)): signed already
-        except AttributeError:
-            pass
-    name = action or tool.name
+    # What function_tool() was given. The SDK forgets it once a tool is signed.
+    before = settings_of(tool.on_invoke_tool)
+    function = before.get("function") or getattr(tool, "__wrapped__", None)
+    if function_is_signed(function, options):
+        return tool
+    given = {
+        "signer": signer,
+        "action": action,
+        "target": target,
+        "resource": resource,
+        "on_signed": on_signed,
+        "parent": parent,
+        "amount": amount,
+    }
+    signed_by = tool.on_invoke_tool if invoke is not tool.on_invoke_tool else function
+    settings = {**_settings(given, signed_by, tool.name), "function": function}
 
     async def on_invoke_tool(ctx: Any, input_json: str) -> Any:
         try:
-            _sign(
-                name, target, resource, signer, parent, on_signed, _parse_args(input_json), amount
-            )
+            _sign(settings, _parse_args(input_json))
         except (SigningRefusedError, ValueError) as e:
             # The tool does not run. The refusal goes back to the model as the
             # tool's answer, so the run carries on and the model can adjust.
             return refusal_text(e)
-        return await invoke(ctx, input_json)
+        with handing_over(function):
+            return await invoke(ctx, input_json)
 
-    mark_signed(on_invoke_tool, invoke)
+    mark_signed(on_invoke_tool, invoke, settings=settings)
     tool.on_invoke_tool = on_invoke_tool
     return tool
 

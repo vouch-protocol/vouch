@@ -24,7 +24,7 @@ deterministically in code.
 
 **Q: How do I verify on the receiving side?**
 A: `vouch.verify(credential)` in one line (it auto-resolves the issuer key), or
-for a FastAPI service put `RouteGuard(Guard(load_policy()))` in front of each
+for a FastAPI service put `RouteGuard()` in front of each
 route. The policy file names who may call (`trust.issuers`, `trust.keys` or
 `trust.roots`) and what each caller may do, and the guard rejects unsigned or
 wrong-intent callers before your handler runs.

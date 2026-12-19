@@ -5532,8 +5532,9 @@ pub extern "C" fn vouch_lineage_rules(
 }
 
 /// The delegation links for signing an intent under a parent grant or grant
-/// chain: {"parentCredential", "intent", "signerDid"} to the links. NULL
-/// (with *err_out set) with the reference's refusal.
+/// chain: {"parentCredential", "intent", "signerDid", "now", and the keys at
+/// hand as for vouch_check_parent_grants} to the links. NULL (with *err_out
+/// set) with the reference's refusal.
 #[no_mangle]
 pub extern "C" fn vouch_delegation_links(
     request_json: *const c_char,
@@ -5543,6 +5544,22 @@ pub extern "C" fn vouch_delegation_links(
         request_json,
         err_out,
         vouch_core::issuance::delegation_links_json,
+    )
+}
+
+/// Check the proofs of a parent grant or grant chain with the keys at hand,
+/// as signing under it does: {"parentCredential", "now", "documents"?,
+/// "resolvedKeys"?, "mldsa44Keys"?, "slhdsa128Keys"?} to {"refusal",
+/// "unchecked": [{"did", "what", "grantDigest"}]}. Nothing is fetched.
+#[no_mangle]
+pub extern "C" fn vouch_check_parent_grants(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    json_entry(
+        request_json,
+        err_out,
+        vouch_core::issuance::check_parent_grants_json,
     )
 }
 

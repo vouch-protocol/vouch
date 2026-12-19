@@ -137,7 +137,7 @@ class CallGate:
             credential = _credential_from(ctx)
             refusal = self._decide(tool, resource, arguments, credential)
         except Exception:  # noqa: BLE001 - anything unreadable is a refusal
-            refusal = "credential could not be read"
+            refusal = "credential not readable"
         caller = _issuer(credential) if isinstance(credential, dict) else None
         if refusal is None:
             self._log("ALLOW", tool, resource, f"signed by {_short(caller)} under the grant")
@@ -150,8 +150,10 @@ class CallGate:
     ) -> Optional[str]:
         """None when the call may run, else the reason it may not."""
         # 1. A credential came with the call.
-        if not isinstance(credential, dict):
+        if credential is None:
             return "no credential"
+        if not isinstance(credential, dict):
+            return "credential not readable"
 
         # 2. It acts under a grant from a trusted company.
         grants = _grants_of(credential)

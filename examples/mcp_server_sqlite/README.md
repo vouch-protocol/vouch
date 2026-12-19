@@ -11,7 +11,7 @@ This example exists to show that `vouch.guard.mcp.FastMCP` does not know or care
 a resource is. Here the policy unit is a **table name**:
 
 ```python
-@mcp.tool(resource=lambda args: args["table"])
+@mcp.tool(resource="{table}")
 def run_query(table: str, where: str = "1=1") -> list[dict]: ...
 ```
 

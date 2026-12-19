@@ -55,11 +55,11 @@ class SetupError(ValueError):
 # Durations
 # ---------------------------------------------------------------------------
 
-_DURATION_PART = re.compile(r"(\d+)([hms])")
+_DURATION_PART = re.compile(r"(\d+)([dhms])")
 
 
 def parse_duration(text: str) -> int:
-    """Turn ``"90"``, ``"90s"``, ``"5m"`` or ``"1h30m"`` into whole seconds.
+    """Turn ``"90"``, ``"90s"``, ``"5m"``, ``"1h30m"`` or ``"30d"`` into whole seconds.
 
     Raises:
       SetupError: the text is not a duration.
@@ -69,8 +69,8 @@ def parse_duration(text: str) -> int:
         return int(raw)
     parts = _DURATION_PART.findall(raw)
     if not parts or "".join(n + unit for n, unit in parts) != raw:
-        raise SetupError(f"{text!r} is not a duration. Use a form such as 30s, 5m or 1h")
-    scale = {"h": 3600, "m": 60, "s": 1}
+        raise SetupError(f"{text!r} is not a duration. Use a form such as 30s, 5m, 1h or 30d")
+    scale = {"d": 86400, "h": 3600, "m": 60, "s": 1}
     return sum(int(n) * scale[unit] for n, unit in parts)
 
 

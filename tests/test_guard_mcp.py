@@ -155,9 +155,9 @@ def test_a_credential_in_meta_is_read_first(files):
 @pytest.mark.parametrize(
     "value, expected",
     [
-        (0, ("no credential", "credential must be a JSON object")),
-        (False, ("no credential", "credential must be a JSON object")),
-        ([], ("no credential", "credential must be a JSON object")),
+        (0, ("credential not readable", "credential must be a JSON object")),
+        (False, ("credential not readable", "credential must be a JSON object")),
+        ([], ("credential not readable", "credential must be a JSON object")),
         ({}, ("credential did not verify", "no issuer")),
     ],
 )
@@ -229,7 +229,7 @@ def test_rules_denial_and_traversal_never_reach_the_body(files):
     assert server.ran == []
 
 
-def test_strict_binding_ties_a_credential_to_every_argument_defaults_included():
+def test_a_credential_is_for_every_argument_as_sent_or_with_defaults():
     did, signer = identity()
     server = FastMCP("files", guard=make_guard(did))
     ran = []
@@ -239,16 +239,18 @@ def test_strict_binding_ties_a_credential_to_every_argument_defaults_included():
         ran.append((table, where, limit))
         return "rows"
 
-    without_defaults = signed_args(signer, "query", {"table": "users"})
-    _, payload = direct(server, "query", table="users", credential=without_defaults)
-    assert payload["reason"] == "credential does not match request"
+    as_sent = signed_args(signer, "query", {"table": "users"})
+    for other in ({"limit": 99}, {"limit": 10}, {"where": "1=1"}, {"more": 1}):
+        _, payload = direct(server, "query", table="users", credential=as_sent, **other)
+        assert payload["reason"] == "credential does not match request"
+    assert direct(server, "query", table="users", credential=as_sent)[0] == "ok"
     full = signed_args(signer, "query", {"table": "users", "where": "true", "limit": 10})
     assert direct(server, "query", table="users", credential=full)[0] == "ok"
     other_where = signed_args(signer, "query", {"table": "users", "where": "1=1", "limit": 10})
     assert direct(server, "query", table="users", credential=other_where)[1]["reason"] == (
         "credential does not match request"
     )
-    assert ran == [("users", "true", 10)]
+    assert ran == [("users", "true", 10)] * 2
 
 
 class Item(BaseModel):
@@ -705,8 +707,18 @@ def test_guard_server_twice_checks_each_call_once():
     did, signer = identity()
     ran: list = []
     server = _lowlevel(ran)
-    guard_server(server, guard=make_guard(did))
-    guard_server(server, guard=make_guard(did))
+    guard = make_guard(did)
+    for again in ({"guard": guard}, {"guard": guard}, {"policy": guard.policy}, {}):
+        assert guard_server(server, **again) is server
+    # Settings that would not count are never dropped without a word.
+    for other in (
+        {"guard": make_guard(did)},
+        {"policy": make_guard(identity()[0]).policy},
+        {"resource": {"delete_all": "delete_all"}},
+        {"amount": {"delete_all": "folder"}},
+    ):
+        with pytest.raises(ValueError, match="guarded already"):
+            guard_server(server, **other)
     cred = signed_args(signer, "delete_all", {"folder": "x"})
     result = over_mcp(server, "delete_all", {"folder": "x"}, meta={META_KEY: cred})
     assert not result.isError, text(result)
@@ -759,7 +771,38 @@ def test_guard_server_guards_a_plain_object_through_its_call_tool():
 def test_guard_server_on_fastmcp_is_a_no_op():
     did, _ = identity()
     server = FastMCP("files", guard=make_guard(did))
-    assert guard_server(server, guard=make_guard(did)) is server
+    assert guard_server(server) is server
+    assert guard_server(server, guard=server.vouch_guard) is server
+    with pytest.raises(ValueError, match="guarded already"):
+        guard_server(server, guard=make_guard(did))
+    with pytest.raises(ValueError, match="Say resource= and amount= on the tool"):
+        guard_server(server, resource={"read": "reports/{path}"})
+
+
+def test_guarding_a_server_twice_the_same_way_is_a_no_op(tmp_path, monkeypatch):
+    file = tmp_path / "vouch-policy.json"
+    rules = [{"did": "*", "allow": [{"action": "*", "resource": "**"}]}]
+    trust = {"issuers": [identity()[0]]}
+    document = {"version": 1, "target": TARGET, "trust": trust, "rules": rules}
+    file.write_text(json.dumps(document))
+    for given in (str(file), document):
+        server = SdkFastMCP("files")
+        settings = {"policy": given, "resource": {"read": "reports/{path}"}}
+        for _ in range(2):
+            assert guard_server(server, **settings) is server
+        assert guard_server(server) is server
+        stricter = {**document, "credential": {"maxLifetime": "1m"}}
+        others = {"policy": stricter}, {"resource": {"read": "{path}"}}
+        for other in (*others, {"amount": {"read": "n"}}):
+            with pytest.raises(ValueError, match="guarded already"):
+                guard_server(server, **{**settings, **other})
+    own = FastMCP("files", policy=str(file))
+    for same in (str(file), str(file.resolve()), json.loads(file.read_text())):
+        assert guard_server(own, policy=same) is own
+    # A file that says something else by now is not the policy in force.
+    file.write_text(json.dumps(stricter))
+    with pytest.raises(ValueError, match="guarded already"):
+        guard_server(own, policy=str(file))
 
 
 # ---------------------------------------------------------------------------

@@ -121,10 +121,10 @@ func TestGuardRefusalsInTheReferenceWords(t *testing.T) {
 		reason, detail string
 	}{
 		{"nothing", nil, call("read", "a"), signer.GuardReasonNoCredential, ""},
-		{"not JSON", "{nope", call("read", "a"), signer.GuardReasonNoCredential, signer.GuardDetailNotJSON},
-		{"a list", "[1]", call("read", "a"), signer.GuardReasonNoCredential, signer.GuardDetailNotObject},
-		{"too deep", strings.Repeat("[", 80) + strings.Repeat("]", 80), call("read", "a"), signer.GuardReasonNoCredential, signer.GuardDetailTooDeep},
-		{"too large", `{"x":"` + strings.Repeat("a", 300000) + `"}`, call("read", "a"), signer.GuardReasonNoCredential, signer.GuardDetailTooLarge},
+		{"not JSON", "{nope", call("read", "a"), signer.GuardReasonNotReadable, signer.GuardDetailNotJSON},
+		{"a list", "[1]", call("read", "a"), signer.GuardReasonNotReadable, signer.GuardDetailNotObject},
+		{"too deep", strings.Repeat("[", 80) + strings.Repeat("]", 80), call("read", "a"), signer.GuardReasonNotReadable, signer.GuardDetailTooDeep},
+		{"too large", `{"x":"` + strings.Repeat("a", 300000) + `"}`, call("read", "a"), signer.GuardReasonNotReadable, signer.GuardDetailTooLarge},
 		{"no issuer", `{"credentialSubject":{}}`, call("read", "a"), signer.GuardReasonDidNotVerify, signer.GuardDetailNoIssuer},
 		{"stranger", credential(t, stranger, "read", "a"), call("read", "a"), signer.GuardReasonUntrustedIssuer, stranger.did},
 		{"other action", credential(t, agent, "write", "a"), call("read", "a"), signer.GuardReasonMismatch, "intent.action is 'write', called 'read'"},
@@ -320,6 +320,21 @@ func TestGuardBuildRefusesAPolicyThatProtectsNothing(t *testing.T) {
 	p := loadPolicy(t, map[string]any{"trust": map[string]any{"issuers": []any{"did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"}}, "signing": map[string]any{"allowAnyAction": true}})
 	if _, err := p.Guard(); err == nil {
 		t.Fatal("a policy without rules gave a guard")
+	}
+}
+
+// A call names the server it is for, so a guard that does not know its own
+// name refuses every call, and says what the policy lacks.
+func TestGuardWithoutATargetSaysWhatThePolicyLacks(t *testing.T) {
+	agent := newParty(t)
+	g, err := loadPolicy(t, map[string]any{"trust": map[string]any{"issuers": []any{agent.did}}, "rules": allowAll, "checks": map[string]any{"revocation": false}}).Guard(
+		signer.WithGuardReplayStore(signer.NewMemoryReplayStore(0)), signer.WithGuardLog(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := g.Check(credential(t, agent, "read", "a"), call("read", "a"))
+	if d.Allowed || d.Reason != signer.GuardReasonMismatch || d.Detail != "the policy has no target, the name callers sign for" {
+		t.Fatalf("%+v", d)
 	}
 }
 
