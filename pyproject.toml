@@ -57,6 +57,7 @@ robotics = []
 pacing = []
 budgets = []
 reasoning = []
+governor = []
 reputation = []
 reputation-kafka = ["kafka-python>=2.0.0"]
 media = [
@@ -178,7 +179,7 @@ dev = [
 
 # Every extra above except openvla and dev
 all = [
-    "vouch-protocol[robotics,pacing,budgets,reasoning,reputation,reputation-kafka,media,transport,a2a,mcp,fastapi,hasura,sidecar,mcp-signer,validator,media-server,yaml,redis,metrics,tracing,spiffe,aws,gcp,langchain,langgraph,crewai,autogen,adk,vertex,openai,goose,mlflow,safetensors,n8n,streamlit,agent-framework,pydantic-ai,strands,llama-index,claude-agent-sdk]"
+    "vouch-protocol[robotics,pacing,budgets,reasoning,governor,reputation,reputation-kafka,media,transport,a2a,mcp,fastapi,hasura,sidecar,mcp-signer,validator,media-server,yaml,redis,metrics,tracing,spiffe,aws,gcp,langchain,langgraph,crewai,autogen,adk,vertex,openai,goose,mlflow,safetensors,n8n,streamlit,agent-framework,pydantic-ai,strands,llama-index,claude-agent-sdk]"
 ]
 
 [project.urls]
