@@ -328,6 +328,9 @@ no digest. Verifiers report it as <code>malformed_delegation</code>.</p>
 <p><code>"u" + base64url_nopad(0x12 0x20 || SHA-256(JCS(grant)))</code>, over the
 whole grant object, its proof (or proof set) included.</p>
 
+<p>A revoked list holds another digest, of the grant without its proof: write
+it with <code>vouch revoke grant.json</code>.</p>
+
 <h6 id="arguments">Arguments:</h6>
 
 <ul>

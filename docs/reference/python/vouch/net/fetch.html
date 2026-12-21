@@ -35,6 +35,9 @@
                     <a class="variable" href="#DEFAULT_CACHE_TTL_SECONDS">DEFAULT_CACHE_TTL_SECONDS</a>
             </li>
             <li>
+                    <a class="variable" href="#DEFAULT_MAX_CACHE_BYTES">DEFAULT_MAX_CACHE_BYTES</a>
+            </li>
+            <li>
                     <a class="variable" href="#DEFAULT_MAX_CACHE_ENTRIES">DEFAULT_MAX_CACHE_ENTRIES</a>
             </li>
             <li>
@@ -63,6 +66,9 @@
                         </li>
                         <li>
                                 <a class="variable" href="#StatusListFetcher.transport">transport</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#StatusListFetcher.max_cache_bytes">max_cache_bytes</a>
                         </li>
                         <li>
                                 <a class="function" href="#StatusListFetcher.get">get</a>
@@ -130,6 +136,18 @@ shared cache (Redis, CDN).</p>
     
 
                 </section>
+                <section id="DEFAULT_MAX_CACHE_BYTES">
+                    <div class="attr variable">
+            <span class="name">DEFAULT_MAX_CACHE_BYTES</span>        =
+<span class="default_value">67108864</span>
+
+        
+    </div>
+    <a class="headerlink" href="#DEFAULT_MAX_CACHE_BYTES"></a>
+    
+    
+
+                </section>
                 <section id="DEFAULT_MAX_CACHE_ENTRIES">
                     <div class="attr variable">
             <span class="name">DEFAULT_MAX_CACHE_ENTRIES</span>        =
@@ -184,6 +202,8 @@ Default 300 (5 minutes). A list is never served past its own
 DNS lookup to the last byte. Default 10.</li>
 <li><strong>max_response_bytes:</strong>  Reject responses larger than this. Default 5 MiB.</li>
 <li><strong>max_cache_entries:</strong>  The most URLs kept in the cache. Default 1024.</li>
+<li><strong>max_cache_bytes:</strong>  The most the kept lists may hold together, as they were
+sent. Default 64 MiB.</li>
 <li><strong>transport:</strong>  <code>(url, timeout_seconds, max_bytes) -&gt; body bytes</code> of a 200
 answer, raising on anything else. Defaults to
 <code><a href="ssrf.html#fetch_bytes">vouch.net.ssrf.fetch_bytes()</a></code> with redirects refused; tests replace
@@ -195,7 +215,7 @@ it.</li>
                             <div id="StatusListFetcher.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">StatusListFetcher</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">cache_ttl_seconds</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mi">300</span>,</span><span class="param">	<span class="n">timeout_seconds</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">10.0</span>,</span><span class="param">	<span class="n">max_response_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">5242880</span>,</span><span class="param">	<span class="n">max_cache_entries</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1024</span>,</span><span class="param">	<span class="n">transport</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">float</span><span class="p">,</span> <span class="nb">int</span><span class="p">],</span> <span class="nb">bytes</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">StatusListFetcher</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">cache_ttl_seconds</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mi">300</span>,</span><span class="param">	<span class="n">timeout_seconds</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">10.0</span>,</span><span class="param">	<span class="n">max_response_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">5242880</span>,</span><span class="param">	<span class="n">max_cache_entries</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1024</span>,</span><span class="param">	<span class="n">transport</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">float</span><span class="p">,</span> <span class="nb">int</span><span class="p">],</span> <span class="nb">bytes</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">max_cache_bytes</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">67108864</span></span>)</span>
 
         
     </div>
@@ -264,11 +284,23 @@ it.</li>
     
 
                             </div>
+                            <div id="StatusListFetcher.max_cache_bytes" class="classattr">
+                                <div class="attr variable">
+            <span class="name">max_cache_bytes</span><span class="annotation">: int</span>        =
+<span class="default_value">67108864</span>
+
+        
+    </div>
+    <a class="headerlink" href="#StatusListFetcher.max_cache_bytes"></a>
+    
+    
+
+                            </div>
                             <div id="StatusListFetcher.get" class="classattr">
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">get</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">url</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">force_refresh</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">validate</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="nb">bool</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">timeout</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">get</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">url</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">force_refresh</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">validate</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="nb">bool</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">usable</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="nb">bool</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">timeout</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -287,6 +319,9 @@ the case where the cached list is stale.</li>
 cached. When it returns False (or raises), the list is returned
 but not cached, so only lists that passed the caller's checks
 (signature, issuer, window) are ever served from the cache.</li>
+<li><strong>usable:</strong>  Optional check run on a cached list. When it returns False
+(the list is too old for this caller, say), the list is fetched
+again.</li>
 <li><strong>timeout:</strong>  Optional seconds this fetch may take at most (a verifier's
 remaining fetch budget); the smaller of it and <code><a href="#StatusListFetcher.timeout_seconds">timeout_seconds</a></code>
 applies. Zero or less refuses without fetching.</li>

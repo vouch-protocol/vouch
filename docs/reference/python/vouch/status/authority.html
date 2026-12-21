@@ -562,6 +562,10 @@ authority signs the delegate's next state (<code><a href="#sign_authority_state"
 and publishes it to every guard before it issues any grant under the new
 epoch.</p>
 
+<p>What an authority on the guard's revoked list published does not count
+there. That holds inside a source of your own too: a subclass, or a
+function that asks these epochs and adds to the answer.</p>
+
 <h6 id="arguments">Arguments:</h6>
 
 <ul>
@@ -593,7 +597,7 @@ states count (see <code><a href="#trusted_authority_keys">trusted_authority_keys
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">publish</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">state</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span></span><span class="return-annotation">) -> <span class="nb">int</span>:</span></span>
+        <span class="name">publish</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">state</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -601,7 +605,8 @@ states count (see <code><a href="#trusted_authority_keys">trusted_authority_keys
     
             <div class="docstring"><p>Verify <code>state</code> under a trusted authority and keep it. Returns its
 subject's highest epoch, which never goes down: an older state, sent
-again, changes nothing.</p>
+again, changes nothing. (None only while a guard asks, when no
+authority that counts there said one.)</p>
 
 <h6 id="raises">Raises:</h6>
 

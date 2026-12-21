@@ -74,6 +74,9 @@
                                 <a class="variable" href="#Policy.source">source</a>
                         </li>
                         <li>
+                                <a class="variable" href="#Policy.file">file</a>
+                        </li>
+                        <li>
                                 <a class="function" href="#Policy.chain_required">chain_required</a>
                         </li>
                         <li>
@@ -189,6 +192,9 @@
                         </li>
                         <li>
                                 <a class="variable" href="#ChecksPolicy.require_resource">require_resource</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#ChecksPolicy.revoked_list">revoked_list</a>
                         </li>
                 </ul>
 
@@ -542,7 +548,7 @@ typo never widens what is allowed. A Policy is immutable.</p>
                             <div id="Policy.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">Policy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">version</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">trust</span><span class="p">:</span> <span class="n"><a href="#TrustPolicy">TrustPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n"><a href="#CredentialPolicy">CredentialPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">checks</span><span class="p">:</span> <span class="n"><a href="#ChecksPolicy">ChecksPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">rules</span><span class="p">:</span> <span class="n"><a href="policy/rules.html#RuleSet">vouch.policy.rules.RuleSet</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">freshness</span><span class="p">:</span> <span class="n"><a href="#FreshnessPolicy">FreshnessPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">network</span><span class="p">:</span> <span class="n"><a href="#NetworkPolicy">NetworkPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">heartbeat</span><span class="p">:</span> <span class="n"><a href="#HeartbeatPolicy">HeartbeatPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">signing</span><span class="p">:</span> <span class="n"><a href="#SigningPolicy">SigningPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">robotics</span><span class="p">:</span> <span class="n"><a href="#RoboticsPolicy">RoboticsPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">source</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'&lt;memory&gt;'</span></span>)</span>
+        <span class="name">Policy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">version</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">trust</span><span class="p">:</span> <span class="n"><a href="#TrustPolicy">TrustPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n"><a href="#CredentialPolicy">CredentialPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">checks</span><span class="p">:</span> <span class="n"><a href="#ChecksPolicy">ChecksPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">rules</span><span class="p">:</span> <span class="n"><a href="policy/rules.html#RuleSet">vouch.policy.rules.RuleSet</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">freshness</span><span class="p">:</span> <span class="n"><a href="#FreshnessPolicy">FreshnessPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">network</span><span class="p">:</span> <span class="n"><a href="#NetworkPolicy">NetworkPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">heartbeat</span><span class="p">:</span> <span class="n"><a href="#HeartbeatPolicy">HeartbeatPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">signing</span><span class="p">:</span> <span class="n"><a href="#SigningPolicy">SigningPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">robotics</span><span class="p">:</span> <span class="n"><a href="#RoboticsPolicy">RoboticsPolicy</a></span> <span class="o">=</span> <span class="o">&lt;</span><span class="n">factory</span><span class="o">&gt;</span>,</span><span class="param">	<span class="n">source</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'&lt;memory&gt;'</span>,</span><span class="param">	<span class="n">file</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -682,6 +688,18 @@ typo never widens what is allowed. A Policy is immutable.</p>
         
     </div>
     <a class="headerlink" href="#Policy.source"></a>
+    
+    
+
+                            </div>
+                            <div id="Policy.file" class="classattr">
+                                <div class="attr variable">
+            <span class="name">file</span><span class="annotation">: Optional[str]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Policy.file"></a>
     
     
 
@@ -1157,7 +1175,7 @@ issuer's credentials must carry that suite's post-quantum proof too.</p>
                             <div id="ChecksPolicy.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">ChecksPolicy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">revocation</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">chain</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'auto'</span>,</span><span class="param">	<span class="n">require_resource</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span>)</span>
+        <span class="name">ChecksPolicy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">revocation</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">chain</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'auto'</span>,</span><span class="param">	<span class="n">require_resource</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">revoked_list</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -1198,6 +1216,18 @@ issuer's credentials must carry that suite's post-quantum proof too.</p>
         
     </div>
     <a class="headerlink" href="#ChecksPolicy.require_resource"></a>
+    
+    
+
+                            </div>
+                            <div id="ChecksPolicy.revoked_list" class="classattr">
+                                <div class="attr variable">
+            <span class="name">revoked_list</span><span class="annotation">: Optional[str]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#ChecksPolicy.revoked_list"></a>
     
     
 
