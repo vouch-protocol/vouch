@@ -45,7 +45,9 @@ func (p *Policy) RevokedList() *RevokedList {
 		return nil
 	}
 	l := &RevokedList{named: p.RevokedListFile}
-	if p.Source != "" && !strings.HasPrefix(p.Source, "<") {
+	if p.file != "" {
+		l.policyFile = p.file
+	} else if p.Source != "" && !strings.HasPrefix(p.Source, "<") {
 		l.policyFile = p.Source
 		if full, err := filepath.Abs(p.Source); err == nil {
 			l.policyFile = full

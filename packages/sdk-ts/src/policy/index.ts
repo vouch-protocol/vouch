@@ -118,6 +118,11 @@ export interface Policy {
   signing: SigningPolicy;
   robotics: RoboticsPolicy;
   source: string;
+  /**
+   * The whole path of the file it was loaded from, also when the program has since gone to another folder. Undefined
+   * for a policy built in code.
+   */
+  file?: string;
 }
 
 /** Limits for the robotics log checks and fork check (see `robotics` in vouch-policy.json). */
@@ -1121,10 +1126,7 @@ export function loadPolicy(
     yaml: lower.endsWith('.yaml') || lower.endsWith('.yml'),
     yamlParse: options.yamlParse,
   });
-  const policy = policyFromObject(document, { source: found, env, problems });
-  // The whole path: a program may go to another folder before it asks for the
-  // files the policy names.
-  return { ...policy, source: path.resolve(found) };
+  return { ...policyFromObject(document, { source: found, env, problems }), file: path.resolve(found) };
 }
 
 /** A Policy from what a component was given: a Policy, a path, a document, or nothing (the search order). */

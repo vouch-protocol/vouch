@@ -46,7 +46,7 @@ export class RevokedList {
    * no list, which has no folder to look in.
    */
   static of(policy: Policy): RevokedList | undefined {
-    const file = policy.source.startsWith('<') ? undefined : path.resolve(policy.source);
+    const file = policy.file ?? (policy.source.startsWith('<') ? undefined : path.resolve(policy.source));
     const named = policy.checks.revokedList;
     return file === undefined && named === undefined ? undefined : new RevokedList(file, named);
   }

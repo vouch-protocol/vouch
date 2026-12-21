@@ -350,6 +350,9 @@ class Policy:
     signing: SigningPolicy = field(default_factory=SigningPolicy)
     robotics: RoboticsPolicy = field(default_factory=RoboticsPolicy)
     source: str = "<memory>"
+    #: The whole path of the file it was loaded from, also when the program
+    #: has since gone to another folder. None for a policy built in code.
+    file: Optional[str] = field(default=None, compare=False, repr=False)
 
     def chain_required(self) -> bool:
         """True when every credential, a root's own included, must carry a
@@ -1452,9 +1455,7 @@ def load_policy(
         raise PolicyError(no_policy_message(cli=cli))
     document, problems = read_policy_document(file)
     policy = Policy.from_dict(document, source=file, env=source_env, _problems=problems)
-    # The whole path: a program may go to another folder before it asks for
-    # the files the policy names.
-    return replace(policy, source=os.path.abspath(file))
+    return replace(policy, file=os.path.abspath(file))
 
 
 def resolve_policy(

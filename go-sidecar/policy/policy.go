@@ -134,6 +134,9 @@ type Policy struct {
 	Signing       Signing
 	Robotics      Robotics
 	Source        string
+	// file is the whole path of the file Load read, also when the program has
+	// since gone to another folder.
+	file string
 
 	// Keys is trust.keys: a pinned key per DID.
 	Keys map[string]PinnedKey
@@ -268,10 +271,8 @@ func Load(path string) (*Policy, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The whole path: a program may go to another folder before it asks for
-	// the files the policy names.
 	if full, err := filepath.Abs(file); err == nil {
-		p.Source = full
+		p.file = full
 	}
 	return p, nil
 }

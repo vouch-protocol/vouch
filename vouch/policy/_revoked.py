@@ -65,7 +65,7 @@ class RevokedList:
     def of(cls, policy: Policy) -> Optional["RevokedList"]:
         """The list of ``policy``: None for one that was built in code and
         names no list, which has no folder to look in."""
-        file = None if policy.source.startswith("<") else policy.source
+        file = policy.file or (None if policy.source.startswith("<") else policy.source)
         named = policy.checks.revoked_list
         return None if file is None and named is None else cls(file, named)
 

@@ -157,7 +157,8 @@ describe('a guard', () => {
 
   test('a policy keeps its whole path, so a program may go to another folder', () => {
     const file = policyFile();
-    expect(loadPolicy(path.relative(process.cwd(), file)).source).toBe(file);
+    const named = path.relative(process.cwd(), file);
+    expect(loadPolicy(named)).toMatchObject({ source: named, file });
   });
 
   test('says when a container has the file and not its folder', () => {
