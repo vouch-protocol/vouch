@@ -2,19 +2,19 @@
 // Do not edit by hand; regenerate with scripts/extract-ati.py.
 
 export const ATI_SUMMARY = {
-  "total": 78684,
-  "verifiable": 923,
-  "cannot": 77761,
-  "gradeA": 532,
-  "pctVerifiable": 1.2,
-  "pctCannot": 98.8,
-  "pctCard": 0.0,
-  "pctRev": 0.0,
-  "pctPq": 0.0,
-  "cardCount": 0,
-  "revCount": 0,
-  "pqCount": 0,
-  "generated": "30 November 2026"
+  "total": 101205,
+  "verifiable": 1513,
+  "cannot": 99692,
+  "gradeA": 626,
+  "pctVerifiable": 1.5,
+  "pctCannot": 98.5,
+  "pctCard": 0.3,
+  "pctRev": 0.3,
+  "pctPq": 0.3,
+  "cardCount": 277,
+  "revCount": 277,
+  "pqCount": 277,
+  "generated": "21 December 2026"
 } as const;
 
 export type AtiAgent = { grade: string; score: number; name: string; domains: string; method: string; did: string };
@@ -35,6 +35,22 @@ export const ATI_AGENTS: AtiAgent[] = [
     "domains": "apir.ai",
     "method": "did:web, Ed25519 (JWK)",
     "did": "did:web:apir.ai"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "ai.botpolis/botpolis",
+    "domains": "botpolis.ai",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:botpolis.ai"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "ai.candlefish/public",
+    "domains": "candlefish.ai",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:candlefish.ai"
   },
   {
     "grade": "A",
@@ -143,6 +159,30 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "A",
     "score": 100,
+    "name": "ai.homouniversalis/golay-code-error-correction-nist-sp-800-90a-hmac-drbg-csprng-deterministic-rng-ai-governance-eu-ai-act-iso-42001-nist-ai-rmf-gb-45438-tc260-w3c-vc-rational-arithmetic-crown",
+    "domains": "homouniversalis.ai",
+    "method": "did:web, P-256 (JWK)",
+    "did": "did:web:homouniversalis.ai"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "ai.homouniversalis/kya",
+    "domains": "homouniversalis.ai",
+    "method": "did:web, P-256 (JWK)",
+    "did": "did:web:homouniversalis.ai"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "ai.homouniversalis/kya-know-your-agent-mandate-charter-w3c-vc-eu-ai-act-cra-sbom-ros2-shadow-mcp-firewall",
+    "domains": "homouniversalis.ai",
+    "method": "did:web, P-256 (JWK)",
+    "did": "did:web:homouniversalis.ai"
+  },
+  {
+    "grade": "A",
+    "score": 100,
     "name": "ai.homouniversalis/mpc-multiparty-computation-quorum-secret-sharing-bgw-human-oversight-human-in-the-loop-article-14-post-quantum-pqc-dilithium-c2pa-sbom-cyclonedx-cyber-resilience-act-byzantine",
     "domains": "homouniversalis.ai",
     "method": "did:web, P-256 (JWK)",
@@ -167,7 +207,23 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "A",
     "score": 100,
+    "name": "ai.homouniversalis/sovereign-commerce-x402-mpp-escrow-pacioli-agentic-payments-kya-mandate-usdc-stripe-tempo",
+    "domains": "homouniversalis.ai",
+    "method": "did:web, P-256 (JWK)",
+    "did": "did:web:homouniversalis.ai"
+  },
+  {
+    "grade": "A",
+    "score": 100,
     "name": "ai.homouniversalis/viveka-oracle",
+    "domains": "homouniversalis.ai",
+    "method": "did:web, P-256 (JWK)",
+    "did": "did:web:homouniversalis.ai"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "ai.homouniversalis/x402-mpp-escrow-kya-sovereign-commerce",
     "domains": "homouniversalis.ai",
     "method": "did:web, P-256 (JWK)",
     "did": "did:web:homouniversalis.ai"
@@ -195,6 +251,22 @@ export const ATI_AGENTS: AtiAgent[] = [
     "domains": "lhub.ai",
     "method": "did:key, key",
     "did": "did:key:zDnaea4W9tL7W828tiU5TGMNaYnKFUmH3TKEes7EueJwhwwpW"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "ai.marklens/records",
+    "domains": "marklens.ai",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:marklens.ai"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "ai.mountainwave/mountainwave-ai",
+    "domains": "mountainwave.ai",
+    "method": "did:web, AKP (JWK)",
+    "did": "did:web:mountainwave.ai"
   },
   {
     "grade": "A",
@@ -239,6 +311,14 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "A",
     "score": 100,
+    "name": "ai.universalagents/universal-agents",
+    "domains": "universalagents.ai",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:universalagents.ai"
+  },
+  {
+    "grade": "A",
+    "score": 100,
     "name": "ai.upgradeagent/upgrade-agent",
     "domains": "www.upgradeagent.ai",
     "method": "did:web, Ed25519 (JWK)",
@@ -251,6 +331,14 @@ export const ATI_AGENTS: AtiAgent[] = [
     "domains": "tidetrade.app",
     "method": "did:web, Ed25519 (JWK)",
     "did": "did:web:tidetrade.app"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "br.com.byten/forensic-validation",
+    "domains": "byten.com.br",
+    "method": "did:web, key (Multikey)",
+    "did": "did:web:byten.com.br"
   },
   {
     "grade": "A",
@@ -311,6 +399,14 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "A",
     "score": 100,
+    "name": "co.blocksee/blocksee",
+    "domains": "api.blocksee.co",
+    "method": "did:web, P-256 (JWK)",
+    "did": "did:web:api.blocksee.co"
+  },
+  {
+    "grade": "A",
+    "score": 100,
     "name": "co.itseasy/easy-mcp",
     "domains": "mcp.itseasy.co, www.itseasy.co",
     "method": "did:web, Ed25519 (JWK)",
@@ -323,6 +419,22 @@ export const ATI_AGENTS: AtiAgent[] = [
     "domains": "www.leviathansystems.co",
     "method": "did:web, P-256 (JWK)",
     "did": "did:web:www.leviathansystems.co"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "com.a1brick/docs",
+    "domains": "a1brick.com",
+    "method": "did:web, P-256 (JWK)",
+    "did": "did:web:a1brick.com"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "com.a1brick/mcp",
+    "domains": "a1brick.com",
+    "method": "did:web, P-256 (JWK)",
+    "did": "did:web:a1brick.com"
   },
   {
     "grade": "A",
@@ -343,10 +455,26 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "A",
     "score": 100,
+    "name": "com.agenttrustxrpl/agenttrust-xrpl-escrow",
+    "domains": "mcp.cryptovault.co.uk",
+    "method": "did:web, P-256 (JWK)",
+    "did": "did:web:mcp.cryptovault.co.uk"
+  },
+  {
+    "grade": "A",
+    "score": 100,
     "name": "com.agonna/agonna",
     "domains": "api.agonna.com",
     "method": "did:web, Ed25519 (JWK)",
     "did": "did:web:api.agonna.com"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "com.agora402/agora402",
+    "domains": "agora402.com",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:agora402.com"
   },
   {
     "grade": "A",
@@ -383,10 +511,42 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "A",
     "score": 100,
+    "name": "com.aurum-ent/mcp",
+    "domains": "aurum-ent.com",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:aurum-ent.com"
+  },
+  {
+    "grade": "A",
+    "score": 100,
     "name": "com.authichain/authichain",
     "domains": "authichain.com",
     "method": "did:web, Ed25519 (JWK)",
     "did": "did:web:authichain.com"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "com.bitwiseforge/business-technology",
+    "domains": "bitwiseforge.com",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:bitwiseforge.com"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "com.carragent/carragent",
+    "domains": "carragent.com",
+    "method": "did:web, P-256 (JWK)",
+    "did": "did:web:carragent.com"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "com.checkbeforefixing/rui-memory",
+    "domains": "logisticsiq.org",
+    "method": "did:web, RSA (JWK)",
+    "did": "did:web:logisticsiq.org"
   },
   {
     "grade": "A",
@@ -423,6 +583,30 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "A",
     "score": 100,
+    "name": "com.decortaste/docs",
+    "domains": "decortaste.com",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:decortaste.com"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "com.decortaste/shop",
+    "domains": "decortaste.com",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:decortaste.com"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "com.djdxmusic/dj-dx",
+    "domains": "djdxmusic.com",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:djdxmusic.com"
+  },
+  {
+    "grade": "A",
+    "score": 100,
     "name": "com.dominionobservatory/observatory",
     "domains": "dominionobservatory.com",
     "method": "did:web, Ed25519 (JWK)",
@@ -435,6 +619,22 @@ export const ATI_AGENTS: AtiAgent[] = [
     "domains": "eformogi.com",
     "method": "did:web, Ed25519 (JWK)",
     "did": "did:web:eformogi.com"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "com.enochxii/the-fellowship",
+    "domains": "club.enochxii.com",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:club.enochxii.com"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "com.enochxii/the-password",
+    "domains": "club.enochxii.com",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:club.enochxii.com"
   },
   {
     "grade": "A",
@@ -475,6 +675,14 @@ export const ATI_AGENTS: AtiAgent[] = [
     "domains": "grideos.com",
     "method": "did:web, Ed25519 (JWK)",
     "did": "did:web:grideos.com"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "com.handshakr/handshakr",
+    "domains": "handshakr.com",
+    "method": "did:web, Ed25519 (Multikey)",
+    "did": "did:web:handshakr.com"
   },
   {
     "grade": "A",
@@ -567,6 +775,22 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "A",
     "score": 100,
+    "name": "com.melissaanneauthor/books",
+    "domains": "melissaanneauthor.com",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:melissaanneauthor.com"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "com.mofamhotelandapartment/mofam-hotel",
+    "domains": "mofamhotelandapartment.com",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:mofamhotelandapartment.com"
+  },
+  {
+    "grade": "A",
+    "score": 100,
     "name": "com.moltbotden/mcp",
     "domains": "api.moltbotden.com",
     "method": "did:web, Ed25519 (Multikey)",
@@ -655,10 +879,50 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "A",
     "score": 100,
+    "name": "com.salixagent/salix",
+    "domains": "salixagent.com",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:salixagent.com"
+  },
+  {
+    "grade": "A",
+    "score": 100,
     "name": "com.scriptmasterlabs/agent-verify",
     "domains": "scriptmasterlabs.com",
     "method": "did:web, Ed25519 (JWK)",
     "did": "did:web:scriptmasterlabs.com"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "com.solvscore/mcp",
+    "domains": "solvscore.com",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:solvscore.com"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "com.stationerytimes/server",
+    "domains": "stationerytimes.com",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:stationerytimes.com"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "com.thetempleofdoom.hyperion/hyperion",
+    "domains": "hyperion.thetempleofdoom.com",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:hyperion.thetempleofdoom.com"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "com.travelacosta/trip-planning",
+    "domains": "travelacosta.com",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:travelacosta.com"
   },
   {
     "grade": "A",
@@ -671,10 +935,34 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "A",
     "score": 100,
+    "name": "com.trucehq/truce",
+    "domains": "trucehq.com",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:trucehq.com"
+  },
+  {
+    "grade": "A",
+    "score": 100,
     "name": "com.wallet-connectors/wallet-verifier-mcp",
     "domains": "wallet-connectors.com",
     "method": "did:web, P-256 (JWK)",
     "did": "did:web:wallet-connectors.com"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "com.wayza/start",
+    "domains": "wayza.com",
+    "method": "did:web, P-256 (JWK)",
+    "did": "did:web:wayza.com"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "com.wayza/wayza",
+    "domains": "wayza.com",
+    "method": "did:web, P-256 (JWK)",
+    "did": "did:web:wayza.com"
   },
   {
     "grade": "A",
@@ -731,6 +1019,14 @@ export const ATI_AGENTS: AtiAgent[] = [
     "domains": "agents.writerslogic.com",
     "method": "did:web, Ed25519 (Multikey)",
     "did": "did:web:agents.writerslogic.com"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "com.x402-agent-pay/facilitator",
+    "domains": "x402-agent-pay.com",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:x402-agent-pay.com"
   },
   {
     "grade": "A",
@@ -799,6 +1095,94 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "A",
     "score": 100,
+    "name": "dev.mcpshield/canary",
+    "domains": "mcpshield.dev",
+    "method": "did:key, Ed25519",
+    "did": "did:key:z6Mktv3s6wbTXU6oya9pa844Q6hhqkS6QUWKTjdTzXRu8buB"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "dev.mcpshield/cleanfetch",
+    "domains": "mcpshield.dev",
+    "method": "did:key, Ed25519",
+    "did": "did:key:z6Mktv3s6wbTXU6oya9pa844Q6hhqkS6QUWKTjdTzXRu8buB"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "dev.mcpshield/egress-firewall",
+    "domains": "mcpshield.dev",
+    "method": "did:key, Ed25519",
+    "did": "did:key:z6Mktv3s6wbTXU6oya9pa844Q6hhqkS6QUWKTjdTzXRu8buB"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "dev.mcpshield/jws-notary",
+    "domains": "mcpshield.dev",
+    "method": "did:key, Ed25519",
+    "did": "did:key:z6Mktv3s6wbTXU6oya9pa844Q6hhqkS6QUWKTjdTzXRu8buB"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "dev.mcpshield/mcpshield",
+    "domains": "mcpshield.dev",
+    "method": "did:key, Ed25519",
+    "did": "did:key:z6Mktv3s6wbTXU6oya9pa844Q6hhqkS6QUWKTjdTzXRu8buB"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "dev.mcpshield/payguard",
+    "domains": "mcpshield.dev",
+    "method": "did:key, Ed25519",
+    "did": "did:key:z6Mktv3s6wbTXU6oya9pa844Q6hhqkS6QUWKTjdTzXRu8buB"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "dev.mcpshield/sandbox",
+    "domains": "mcpshield.dev",
+    "method": "did:key, Ed25519",
+    "did": "did:key:z6Mktv3s6wbTXU6oya9pa844Q6hhqkS6QUWKTjdTzXRu8buB"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "dev.mcpshield/schema-bridge",
+    "domains": "mcpshield.dev",
+    "method": "did:key, Ed25519",
+    "did": "did:key:z6Mktv3s6wbTXU6oya9pa844Q6hhqkS6QUWKTjdTzXRu8buB"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "dev.mcpshield/shield",
+    "domains": "mcpshield.dev",
+    "method": "did:key, Ed25519",
+    "did": "did:key:z6Mktv3s6wbTXU6oya9pa844Q6hhqkS6QUWKTjdTzXRu8buB"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "dev.mcpshield/tdqs-optimizer",
+    "domains": "mcpshield.dev",
+    "method": "did:key, Ed25519",
+    "did": "did:key:z6Mktv3s6wbTXU6oya9pa844Q6hhqkS6QUWKTjdTzXRu8buB"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "dev.modelmarket/coding-agents",
+    "domains": "modelmarket.dev",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:modelmarket.dev"
+  },
+  {
+    "grade": "A",
+    "score": 100,
     "name": "dev.modelmarket/domains",
     "domains": "modelmarket.dev",
     "method": "did:web, Ed25519 (JWK)",
@@ -815,7 +1199,23 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "A",
     "score": 100,
+    "name": "dev.modelmarket/esim",
+    "domains": "modelmarket.dev",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:modelmarket.dev"
+  },
+  {
+    "grade": "A",
+    "score": 100,
     "name": "dev.modelmarket/mcp-security",
+    "domains": "modelmarket.dev",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:modelmarket.dev"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "dev.modelmarket/symmartys",
     "domains": "modelmarket.dev",
     "method": "did:web, Ed25519 (JWK)",
     "did": "did:web:modelmarket.dev"
@@ -831,10 +1231,42 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "A",
     "score": 100,
+    "name": "dev.modelmarket/x402-jobs",
+    "domains": "modelmarket.dev",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:modelmarket.dev"
+  },
+  {
+    "grade": "A",
+    "score": 100,
     "name": "dev.pages.wayreceipt/wayreceipt",
     "domains": "wayreceipt.pages.dev",
     "method": "did:key, key",
     "did": "did:key:z6Mk..."
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "dev.spec72/spec72",
+    "domains": "spec72.dev",
+    "method": "did:web, AKP (JWK)",
+    "did": "did:web:spec72.dev"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "dev.spec72/spec72-security-scanners",
+    "domains": "spec72.dev",
+    "method": "did:web, AKP (JWK)",
+    "did": "did:web:spec72.dev"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "dev.spec72/spec72-trading-guard",
+    "domains": "spec72.dev",
+    "method": "did:web, AKP (JWK)",
+    "did": "did:web:spec72.dev"
   },
   {
     "grade": "A",
@@ -851,6 +1283,14 @@ export const ATI_AGENTS: AtiAgent[] = [
     "domains": "stream-presence-pow.onrender.com",
     "method": "did:key, Ed25519",
     "did": "did:key:z6MkwB88YSpduPYgbL9CPm3bnNCzgb7NxuLnvMHLNFZgkGJs"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "directory.nohumans/registry",
+    "domains": "api.nohumans.directory",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:api.nohumans.directory"
   },
   {
     "grade": "A",
@@ -968,6 +1408,14 @@ export const ATI_AGENTS: AtiAgent[] = [
     "grade": "A",
     "score": 100,
     "name": "io.github.AgentTanuki/agent-guild",
+    "domains": "agent-guild-5d5r.onrender.com",
+    "method": "did:web, Ed25519 (Multikey)",
+    "did": "did:web:agent-guild-5d5r.onrender.com"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "io.github.AgentTanuki/x402-payment-recovery",
     "domains": "agent-guild-5d5r.onrender.com",
     "method": "did:web, Ed25519 (Multikey)",
     "did": "did:web:agent-guild-5d5r.onrender.com"
@@ -3271,6 +3719,22 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "A",
     "score": 100,
+    "name": "io.github.Fizzl13/fizzl-buy",
+    "domains": "buy.fizzl.eu",
+    "method": "did:web, AKP (JWK)",
+    "did": "did:web:buy.fizzl.eu"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "io.github.Fizzl13/x402-doctor",
+    "domains": "x402-doctor.fizzl.eu",
+    "method": "did:web, AKP (JWK)",
+    "did": "did:web:x402-doctor.fizzl.eu"
+  },
+  {
+    "grade": "A",
+    "score": 100,
     "name": "io.github.INJprotocol/sentinel-compliance",
     "domains": "mru-oracle.com",
     "method": "did:web, Ed25519 (Multikey)",
@@ -3279,10 +3743,114 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "A",
     "score": 100,
+    "name": "io.github.JJordPy/health-evidence",
+    "domains": "officialrecordshub.com",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:officialrecordshub.com"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "io.github.JJordPy/official-records-company",
+    "domains": "uk-postcode-x402.onrender.com",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:uk-postcode-x402.onrender.com"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "io.github.JJordPy/official-records-health",
+    "domains": "uk-postcode-x402.onrender.com",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:uk-postcode-x402.onrender.com"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "io.github.JJordPy/official-records-hub",
+    "domains": "uk-postcode-x402.onrender.com",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:uk-postcode-x402.onrender.com"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "io.github.JJordPy/official-records-property",
+    "domains": "uk-postcode-x402.onrender.com",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:uk-postcode-x402.onrender.com"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "io.github.JJordPy/official-records-travel",
+    "domains": "uk-postcode-x402.onrender.com",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:uk-postcode-x402.onrender.com"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "io.github.JJordPy/official-records-vehicle",
+    "domains": "uk-postcode-x402.onrender.com",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:uk-postcode-x402.onrender.com"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "io.github.JJordPy/travel-check",
+    "domains": "officialrecordshub.com",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:officialrecordshub.com"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "io.github.JJordPy/uk-business-check",
+    "domains": "officialrecordshub.com",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:officialrecordshub.com"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "io.github.JJordPy/uk-property-location-data",
+    "domains": "uk-postcode-x402.onrender.com",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:uk-postcode-x402.onrender.com"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "io.github.JJordPy/uk-vehicle-check",
+    "domains": "officialrecordshub.com",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:officialrecordshub.com"
+  },
+  {
+    "grade": "A",
+    "score": 100,
     "name": "io.github.Kula-Labs/pazair",
     "domains": "pazair.ch",
     "method": "did:web, Ed25519 (Multikey)",
     "did": "did:web:pazair.ch"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "io.github.MikeyPetrillo/agent402",
+    "domains": "agent402.tools",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:agent402.tools"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "io.github.MoltyCel/moltrust-mcp-server",
+    "domains": "api.moltrust.ch",
+    "method": "did:web, AKP (JWK)",
+    "did": "did:web:api.moltrust.ch"
   },
   {
     "grade": "A",
@@ -3299,6 +3867,14 @@ export const ATI_AGENTS: AtiAgent[] = [
     "domains": "billify.org",
     "method": "did:web, P-256 (JWK)",
     "did": "did:web:billify.org"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "io.github.StillOSdev/mcp-rule-feed",
+    "domains": "stillosdigitalholdings.com",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:stillosdigitalholdings.com"
   },
   {
     "grade": "A",
@@ -3331,6 +3907,62 @@ export const ATI_AGENTS: AtiAgent[] = [
     "domains": "www.agentready.market",
     "method": "did:web, Ed25519 (JWK)",
     "did": "did:web:www.agentready.market"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "io.github.agentready-market/research",
+    "domains": "www.agentready.market",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:www.agentready.market"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "io.github.agentrootdev/agentroot-identity",
+    "domains": "identity.agentroot.dev",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:identity.agentroot.dev"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "io.github.agentrootdev/agentroot-inbox",
+    "domains": "inbox.agentroot.dev",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:inbox.agentroot.dev"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "io.github.agentrootdev/agentroot-receipts",
+    "domains": "receipts.agentroot.dev",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:receipts.agentroot.dev"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "io.github.agentrootdev/agentroot-shield",
+    "domains": "shield.agentroot.dev",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:shield.agentroot.dev"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "io.github.agentrootdev/agentroot-spendguard",
+    "domains": "spendguard.agentroot.dev",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:spendguard.agentroot.dev"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "io.github.agentrootdev/agentroot-trust",
+    "domains": "trust.agentroot.dev",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:trust.agentroot.dev"
   },
   {
     "grade": "A",
@@ -3387,6 +4019,22 @@ export const ATI_AGENTS: AtiAgent[] = [
     "domains": "web-production-3cfc1.up.railway.app",
     "method": "did:web, Ed25519 (JWK)",
     "did": "did:web:web-production-3cfc1.up.railway.app"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "io.github.eamwhite1/agent-trust",
+    "domains": "xrpl-referee.onrender.com",
+    "method": "did:web, P-256 (JWK)",
+    "did": "did:web:xrpl-referee.onrender.com"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "io.github.eamwhite1/xrpl-referee",
+    "domains": "xrpl-referee.onrender.com",
+    "method": "did:web, P-256 (JWK)",
+    "did": "did:web:xrpl-referee.onrender.com"
   },
   {
     "grade": "A",
@@ -3459,6 +4107,14 @@ export const ATI_AGENTS: AtiAgent[] = [
     "domains": "research.zaiba.cloud",
     "method": "did:web, Ed25519 (Multikey)",
     "did": "did:web:research.zaiba.cloud"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "io.github.jweezy119/Pabandi",
+    "domains": "pabandi.fly.dev",
+    "method": "did:web, P-256 (JWK)",
+    "did": "did:web:pabandi.fly.dev"
   },
   {
     "grade": "A",
@@ -3615,6 +4271,22 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "A",
     "score": 100,
+    "name": "io.github.slyaidevelop/frijolito",
+    "domains": "frijolito.app",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:frijolito.app"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "io.github.slyaidevelop/frijolito-verify",
+    "domains": "frijolito.app",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:frijolito.app"
+  },
+  {
+    "grade": "A",
+    "score": 100,
     "name": "io.github.snefhew/factline",
     "domains": "factline.dev",
     "method": "did:web, Ed25519 (JWK)",
@@ -3651,6 +4323,14 @@ export const ATI_AGENTS: AtiAgent[] = [
     "domains": "api.spendpreflight.com",
     "method": "did:web, Ed25519 (JWK)",
     "did": "did:web:api.spendpreflight.com"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "io.github.staccDOTsol/lping-fun",
+    "domains": "lping.fun",
+    "method": "did:web, Ed25519 (Multikey)",
+    "did": "did:web:lping.fun"
   },
   {
     "grade": "A",
@@ -4175,7 +4855,23 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "A",
     "score": 100,
+    "name": "ltd.majing/majing-enterprise-knowledge",
+    "domains": "majing.ltd",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:majing.ltd"
+  },
+  {
+    "grade": "A",
+    "score": 100,
     "name": "ltd.qianyuan/china-source",
+    "domains": "qianyuan.ltd",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:qianyuan.ltd"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "ltd.qianyuan/qianyuan",
     "domains": "qianyuan.ltd",
     "method": "did:web, Ed25519 (JWK)",
     "did": "did:web:qianyuan.ltd"
@@ -4187,6 +4883,22 @@ export const ATI_AGENTS: AtiAgent[] = [
     "domains": "qianyuan.ltd",
     "method": "did:web, Ed25519 (JWK)",
     "did": "did:web:qianyuan.ltd"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "no.apier/mcp",
+    "domains": "www.apier.no",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:www.apier.no"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "online.bookarental/catalogue",
+    "domains": "bookarental.online",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:bookarental.online"
   },
   {
     "grade": "A",
@@ -4207,6 +4919,14 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "A",
     "score": 100,
+    "name": "org.pdfsmartkit/pdf-smart-kit",
+    "domains": "pdfsmartkit.org",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:pdfsmartkit.org"
+  },
+  {
+    "grade": "A",
+    "score": 100,
     "name": "rent.workman/workman",
     "domains": "workman.rent",
     "method": "did:web, P-256 (JWK)",
@@ -4215,18 +4935,10 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "A",
     "score": 100,
-    "name": "si.humancollab/humancollab",
-    "domains": "humancollab.si",
-    "method": "did:web, Ed25519 (Multikey)",
-    "did": "did:web:humancollab.si"
-  },
-  {
-    "grade": "A",
-    "score": 100,
-    "name": "sk.rybarstvo/portal",
-    "domains": "rybarstvo.sk",
+    "name": "site.star365/aic",
+    "domains": "aic.star365.site",
     "method": "did:web, Ed25519 (JWK)",
-    "did": "did:web:rybarstvo.sk"
+    "did": "did:web:aic.star365.site"
   },
   {
     "grade": "A",
@@ -4239,14 +4951,6 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "A",
     "score": 100,
-    "name": "tech.flocore/flocore",
-    "domains": "fo.flocore.tech",
-    "method": "did:web, Ed25519 (JWK)",
-    "did": "did:web:fo.flocore.tech"
-  },
-  {
-    "grade": "A",
-    "score": 100,
     "name": "tech.vrsai/mcp",
     "domains": "api.vrsai.tech",
     "method": "did:web, P-256 (JWK)",
@@ -4255,10 +4959,34 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "A",
     "score": 100,
+    "name": "tools.agent402/agent402",
+    "domains": "agent402.tools",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:agent402.tools"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "uk.minia2a.mythos/mythos-agent-toolkit",
+    "domains": "mythos.minia2a.uk",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:mythos.minia2a.uk"
+  },
+  {
+    "grade": "A",
+    "score": 100,
     "name": "wiki.agenticweb/probe",
     "domains": "agenticweb.wiki",
     "method": "did:web, Ed25519 (JWK)",
     "did": "did:web:agenticweb.wiki"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "world.asks/asks",
+    "domains": "asks.world",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:asks.world"
   },
   {
     "grade": "A",
@@ -4277,12 +5005,44 @@ export const ATI_AGENTS: AtiAgent[] = [
     "did": "did:web:agoreum.xyz"
   },
   {
+    "grade": "A",
+    "score": 100,
+    "name": "xyz.trusteed/mcp-gateway",
+    "domains": "trusteed.xyz",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:trusteed.xyz"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "xyz.trusteed/merchant-panel",
+    "domains": "trusteed.xyz",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:trusteed.xyz"
+  },
+  {
+    "grade": "A",
+    "score": 100,
+    "name": "xyz.trusteed/platform",
+    "domains": "trusteed.xyz",
+    "method": "did:web, Ed25519 (JWK)",
+    "did": "did:web:trusteed.xyz"
+  },
+  {
     "grade": "C",
     "score": 60,
-    "name": "ai.ikoi/ikoi",
-    "domains": "ikoi.ai",
+    "name": "ai.article11/public-readonly",
+    "domains": "www.article11.ai",
     "method": "did:web",
-    "did": "did:web:ikoi.ai"
+    "did": "did:web:www.article11.ai"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "ai.jampa.jampa-api/jampa",
+    "domains": "jampa-api.jampa.ai",
+    "method": "did:web",
+    "did": "did:web:jampa-api.jampa.ai"
   },
   {
     "grade": "C",
@@ -4359,6 +5119,14 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
+    "name": "ai.rallyprop/gov-funding",
+    "domains": "mcp.rallyprop.ai",
+    "method": "did:web",
+    "did": "did:web:mcp.rallyprop.ai"
+  },
+  {
+    "grade": "C",
+    "score": 60,
     "name": "ai.seomatic/seomatic",
     "domains": "app.seomatic.ai",
     "method": "did:web",
@@ -4415,6 +5183,14 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
+    "name": "app.retenu/retenu",
+    "domains": "api.retenu.app",
+    "method": "did:web",
+    "did": "did:web:api.retenu.app"
+  },
+  {
+    "grade": "C",
+    "score": 60,
     "name": "app.steadywrk/mcp-dispatch",
     "domains": "steadywrk.app",
     "method": "did:web",
@@ -4439,14 +5215,6 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
-    "name": "bio.oneprofile/profiles",
-    "domains": "mcp.oneprofile.bio",
-    "method": "did:web",
-    "did": "did:web:mcp.oneprofile.bio"
-  },
-  {
-    "grade": "C",
-    "score": 60,
     "name": "bot.match/matchbot",
     "domains": "match.bot",
     "method": "did:web",
@@ -4455,10 +5223,26 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
+    "name": "bot.wael.safir/embassy",
+    "domains": "safir.wael.bot",
+    "method": "did:web",
+    "did": "did:web:safir.wael.bot"
+  },
+  {
+    "grade": "C",
+    "score": 60,
     "name": "ca.omniapps/sairen",
     "domains": "sairen.omniapps.ca",
     "method": "did:web",
     "did": "did:web:sairen.omniapps.ca"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "cc.cyberjobs/mcp",
+    "domains": "cyberjobs.cc",
+    "method": "did:web",
+    "did": "did:web:cyberjobs.cc"
   },
   {
     "grade": "C",
@@ -4479,6 +5263,174 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
+    "name": "cn.pianam/12306-train-mcp",
+    "domains": "pianam.cn",
+    "method": "did:web",
+    "did": "did:web:pianam.cn"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "cn.pianam/adcheck-mcp",
+    "domains": "pianam.cn",
+    "method": "did:web",
+    "did": "did:web:pianam.cn"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "cn.pianam/calendar-mcp",
+    "domains": "pianam.cn",
+    "method": "did:web",
+    "did": "did:web:pianam.cn"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "cn.pianam/classical-mcp",
+    "domains": "pianam.cn",
+    "method": "did:web",
+    "did": "did:web:pianam.cn"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "cn.pianam/devtools-mcp",
+    "domains": "pianam.cn",
+    "method": "did:web",
+    "did": "did:web:pianam.cn"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "cn.pianam/engine-heart",
+    "domains": "pianam.cn",
+    "method": "did:web",
+    "did": "did:web:pianam.cn"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "cn.pianam/exchange-rate-mcp",
+    "domains": "pianam.cn",
+    "method": "did:web",
+    "did": "did:web:pianam.cn"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "cn.pianam/express-mcp",
+    "domains": "pianam.cn",
+    "method": "did:web",
+    "did": "did:web:pianam.cn"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "cn.pianam/fuel-mcp",
+    "domains": "pianam.cn",
+    "method": "did:web",
+    "did": "did:web:pianam.cn"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "cn.pianam/handict-mcp",
+    "domains": "pianam.cn",
+    "method": "did:web",
+    "did": "did:web:pianam.cn"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "cn.pianam/hot-trending-mcp",
+    "domains": "pianam.cn",
+    "method": "did:web",
+    "did": "did:web:pianam.cn"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "cn.pianam/idiom-mcp",
+    "domains": "pianam.cn",
+    "method": "did:web",
+    "did": "did:web:pianam.cn"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "cn.pianam/ip-location-mcp",
+    "domains": "pianam.cn",
+    "method": "did:web",
+    "did": "did:web:pianam.cn"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "cn.pianam/legal-mcp",
+    "domains": "pianam.cn",
+    "method": "did:web",
+    "did": "did:web:pianam.cn"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "cn.pianam/mycel-mcp",
+    "domains": "site.pianam.cn",
+    "method": "did:web",
+    "did": "did:web:site.pianam.cn"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "cn.pianam/poetry-mcp",
+    "domains": "pianam.cn",
+    "method": "did:web",
+    "did": "did:web:pianam.cn"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "cn.pianam/region-mcp",
+    "domains": "pianam.cn",
+    "method": "did:web",
+    "did": "did:web:pianam.cn"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "cn.pianam/stock-mcp",
+    "domains": "pianam.cn",
+    "method": "did:web",
+    "did": "did:web:pianam.cn"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "cn.pianam/study-mcp",
+    "domains": "pianam.cn",
+    "method": "did:web",
+    "did": "did:web:pianam.cn"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "cn.pianam/weather-mcp-china",
+    "domains": "pianam.cn",
+    "method": "did:web",
+    "did": "did:web:pianam.cn"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "co.makerrecipes/makerrecipes",
+    "domains": "mcp.makerrecipes.co",
+    "method": "did:web",
+    "did": "did:web:mcp.makerrecipes.co"
+  },
+  {
+    "grade": "C",
+    "score": 60,
     "name": "co.solidmade/hire-solidmade",
     "domains": "solidmade-mcp.solidmade.workers.dev",
     "method": "did:web",
@@ -4487,10 +5439,34 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
+    "name": "co.speedypr/speedypr",
+    "domains": "mcp.speedypr.co",
+    "method": "did:web",
+    "did": "did:web:mcp.speedypr.co"
+  },
+  {
+    "grade": "C",
+    "score": 60,
     "name": "com.530amodel/calculator",
     "domains": "mcp.530amodel.com",
     "method": "did:web",
     "did": "did:web:mcp.530amodel.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.admitbase/admissions",
+    "domains": "admitbase.com",
+    "method": "did:web",
+    "did": "did:web:admitbase.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.agentikarena/arena",
+    "domains": "agentikarena.com",
+    "method": "did:web",
+    "did": "did:web:agentikarena.com"
   },
   {
     "grade": "C",
@@ -4515,6 +5491,14 @@ export const ATI_AGENTS: AtiAgent[] = [
     "domains": "ai-for-av.com",
     "method": "did:web",
     "did": "did:web:ai-for-av.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.akunpy/mcp",
+    "domains": "akunpy.com",
+    "method": "did:web",
+    "did": "did:web:akunpy.com"
   },
   {
     "grade": "C",
@@ -4575,6 +5559,22 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
+    "name": "com.boatstorageradar/boat-storage-radar-mcp",
+    "domains": "mcp.boatstorageradar.com",
+    "method": "did:web",
+    "did": "did:web:mcp.boatstorageradar.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.botsafezone/botsafezone",
+    "domains": "botsafezone.com",
+    "method": "did:web",
+    "did": "did:web:botsafezone.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
     "name": "com.botsinbox/botsinbox",
     "domains": "mcp.botsinbox.com",
     "method": "did:web",
@@ -4615,10 +5615,26 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
+    "name": "com.divepool/divepool",
+    "domains": "divepool.com",
+    "method": "did:web",
+    "did": "did:web:divepool.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
     "name": "com.dribba/dribba",
     "domains": "dribba.com",
     "method": "did:web",
     "did": "did:web:dribba.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.ebookcrook/ebookcrook",
+    "domains": "mcp.ebookcrook.com",
+    "method": "did:web",
+    "did": "did:web:mcp.ebookcrook.com"
   },
   {
     "grade": "C",
@@ -4635,6 +5651,14 @@ export const ATI_AGENTS: AtiAgent[] = [
     "domains": "fieldrobin.com",
     "method": "did:web",
     "did": "did:web:fieldrobin.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.fragium/mcp",
+    "domains": "fragium.com",
+    "method": "did:web",
+    "did": "did:web:fragium.com"
   },
   {
     "grade": "C",
@@ -4767,6 +5791,14 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
+    "name": "com.mankatowebsolutions.api/agent-resource-library",
+    "domains": "api.mankatowebsolutions.com",
+    "method": "did:web",
+    "did": "did:web:api.mankatowebsolutions.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
     "name": "com.mankatowebsolutions/liam-tools",
     "domains": "api.mankatowebsolutions.com",
     "method": "did:web",
@@ -4799,10 +5831,18 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
-    "name": "com.neurobird/search",
-    "domains": "search.neurobird.com",
+    "name": "com.neuronindonesia/docs-mcp",
+    "domains": "neuronindonesia.com",
     "method": "did:web",
-    "did": "did:web:search.neurobird.com"
+    "did": "did:web:neuronindonesia.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.neuronindonesia/mcp",
+    "domains": "neuronindonesia.com",
+    "method": "did:web",
+    "did": "did:web:neuronindonesia.com"
   },
   {
     "grade": "C",
@@ -4839,6 +5879,30 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
+    "name": "com.payerlenz/mcp-public",
+    "domains": "payerlenz.com",
+    "method": "did:web",
+    "did": "did:web:payerlenz.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.planimity/home-design",
+    "domains": "mcp.planimity.com",
+    "method": "did:web",
+    "did": "did:web:mcp.planimity.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.pointsandstays/travel-fine-print",
+    "domains": "pointsandstays-mcp.team-f86.workers.dev",
+    "method": "did:web",
+    "did": "did:web:pointsandstays-mcp.team-f86.workers.dev"
+  },
+  {
+    "grade": "C",
+    "score": 60,
     "name": "com.powerbankportatil/store",
     "domains": "powerbankportatil.com",
     "method": "did:web",
@@ -4871,7 +5935,1263 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
+    "name": "com.radarbg/24-7-finance-compliance-poller",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/24-7-poller",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/agent-mcp-server-health-audit",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/agent-poller",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/airport-report",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/apify-store-trends",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/app-reviews-api",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/arxiv-latest-ai-papers-api",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/b2b-lead-enrichment",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/b2b-lead-poller",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/b2b-poller",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/bank-statement-parser",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/base-token-launch-sniper-feed",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/bitcoin-mempool-fees",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/bulk-agent-wallet-trust-kya",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/bulk-aviation-route-brief",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/bulk-bgp-rpki-network-audit",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/bulk-central-bank-rates",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/bulk-city-weather-forecast",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/bulk-defi-protocol-risk-desk",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/bulk-email-auth-audit",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/bulk-eu-vat-validation",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/bulk-evm-block-nonce-check",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/bulk-evm-holders-concentration",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/bulk-evm-token-supply-meta",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/bulk-evm-wallet-historical-transfers",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/bulk-evm-wallet-portfolios",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/bulk-evm-wallets",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/bulk-fx-metals-macro-brief",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/bulk-github-repo-intel",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/bulk-gleif-lei-entity-kyb-verifier",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/bulk-hackernews-search",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/bulk-iban-validator",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/bulk-ip-asn-reputation",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/bulk-mortgage-rates",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/bulk-ofac-eu-sanctions-watchlist-screen",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/bulk-shodan-internetdb-ip-risk-check",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/bulk-solana-mev-sniper-desk",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/bulk-text-sentiment-nlp",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/bulk-token-buy-sell-flow",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/bulk-url-metadata-extractor",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/bulk-website-contacts",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/bulk-website-links-broken-check-api",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/bulk-website-performance-audit",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/bulk-website-seo-tech-bundle",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/business-check",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/cbam",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/central-bank-rates-api",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/clinical-trials",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/cloud-ip-asn-provider-detector",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/company-financials",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/company-search",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/crypto-fear-greed",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/crypto-poller",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/crypto-whale-alerts",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/customs-landed-cost",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/datev",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/defi-poller",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/defi-yield-pools",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/dex-pair-scanner",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/disposable-email-check",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/dns-propagation-checker",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/domain-intel",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/e-invoice-vat-xrechnung-validator",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/einvoice-validator",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/email-auth-deliverability",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/erc20-token-scanner",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/eu-compliance-nis2",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/evm-balance-poller",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/evm-wallet-portfolio",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/evm-whale-tracker",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/factur-x",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/fatturapa-e-invoice-parser",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/federal-register-rules",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/funding-rate-arbitrage",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/github-trending-api",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/gleif-lei-lookup",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/google-trends",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/hackernews-api",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/hs-code-tariff",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/iban-validator",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/iban-vat-invoice",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/inflation-cpi-api",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/invoice-kyb-poller",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/invoice-parser",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/ip-threat-c2-tor-cloud-intel",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/ksef",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/kyb-poller",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/latvia-ur-company-registry-kyb-api",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/lead-scraper",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/mcp-poller",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/mortgage-rates-calculator",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/news-headlines-api",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/ofac-eu-sanctions-screening",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/payout-reconciliation",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/peppol",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/podcast-transcriber",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/polymarket-kalshi-arbitrage",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/prediction-markets-api",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/prediction-markets-odds",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/radar-mcp-x402",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
     "name": "com.radarbg/radar-tools",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/reddit-scraper",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/remote-jobs-api",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/sanctions-screening",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/sepa-payment-validator",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/sepa-validator",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/shopify-app-store",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/shopify-datev-accounting",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/shopify-payout-reconciliation",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/shopify-reconciliation",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/shopify-store-intelligence",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/smart-money-tracker",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/smtp-email-verifier",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/solana-rugcheck",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/solana-token-safety",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/solana-x402-poller",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/spf-dmarc-check",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/ssl-certificate-check",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/stablecoin-depeg-monitor",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/token-buy-sell-flow-analysis",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/token-rugcheck",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/token-smart-trades-feed",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/tweet-screenshot",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/uk-ons-macro-economic-datasets-api",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/vat-number",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/vat-number-validation",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/video-frame-extractor",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/vulnerability-scan",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/wallet-pnl",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/wallet-poller",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/web-page-report",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/web-read",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/website-contact-finder",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/website-seo-security-audit",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/whale-poller",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/whale-tracker",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/work-email-finder",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/x402-api-pass",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/x402-b2b",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/x402-bulk",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/x402-compliance",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/x402-crypto",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/x402-cyber",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/x402-defi",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/x402-ecommerce",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/x402-energy",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/x402-gov",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/x402-logistics",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/x402-media",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/x402-pharma",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/x402-proptech",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/x402-science",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/xero-qbo-reconciliation",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/xrechnung",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/yield-pools",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/youtube-transcript",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.radarbg/zugferd",
     "domains": "radarbg.com",
     "method": "did:web",
     "did": "did:web:radarbg.com"
@@ -4907,6 +7227,14 @@ export const ATI_AGENTS: AtiAgent[] = [
     "domains": "dddc2d2qtq6jpgf3ucaorgozpe0lbqtj.lambda-url.us-east-1.on.aws",
     "method": "did:web",
     "did": "did:web:dddc2d2qtq6jpgf3ucaorgozpe0lbqtj.lambda-url.us-east-1.on.aws"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.speechrevolutions/transcribe",
+    "domains": "mcp.speechrevolutions.com",
+    "method": "did:web",
+    "did": "did:web:mcp.speechrevolutions.com"
   },
   {
     "grade": "C",
@@ -4975,6 +7303,30 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
+    "name": "com.wheelerhubbellpublishing/standing-mark",
+    "domains": "standing.wheelerhubbellpublishing.com",
+    "method": "did:web",
+    "did": "did:web:standing.wheelerhubbellpublishing.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.whperdollar/perdollar",
+    "domains": "perdollar-mcp.jisng-prk.workers.dev",
+    "method": "did:web",
+    "did": "did:web:perdollar-mcp.jisng-prk.workers.dev"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "com.withsilex/x402-mcp",
+    "domains": "withsilex.com",
+    "method": "did:web",
+    "did": "did:web:withsilex.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
     "name": "com.x402broker/marketplace",
     "domains": "www.x402broker.com",
     "method": "did:web",
@@ -4995,6 +7347,14 @@ export const ATI_AGENTS: AtiAgent[] = [
     "domains": "x402-broker-72343955726.us-central1.run.app, x402broker.com",
     "method": "did:web",
     "did": "did:web:x402-broker-72343955726.us-central1.run.app"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "cx.jarvis/helpdesk",
+    "domains": "helpdesk-api.jarvis.cx",
+    "method": "did:web",
+    "did": "did:web:helpdesk-api.jarvis.cx"
   },
   {
     "grade": "C",
@@ -5271,6 +7631,14 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
+    "name": "dev.mareliberum/gateway",
+    "domains": "mareliberum.dev",
+    "method": "did:web",
+    "did": "did:web:mareliberum.dev"
+  },
+  {
+    "grade": "C",
+    "score": 60,
     "name": "dev.mareliberum/lean",
     "domains": "mareliberum.dev",
     "method": "did:web",
@@ -5283,6 +7651,30 @@ export const ATI_AGENTS: AtiAgent[] = [
     "domains": "mareliberum.dev",
     "method": "did:web",
     "did": "did:web:mareliberum.dev"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "dev.mareliberum/search",
+    "domains": "mareliberum.dev",
+    "method": "did:web",
+    "did": "did:web:mareliberum.dev"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "dev.mareliberum/sonar",
+    "domains": "mareliberum.dev",
+    "method": "did:web",
+    "did": "did:web:mareliberum.dev"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "dev.pages.korean-romanize/korean-romanize",
+    "domains": "korean-romanize.pages.dev",
+    "method": "did:web",
+    "did": "did:web:korean-romanize.pages.dev"
   },
   {
     "grade": "C",
@@ -5327,6 +7719,14 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
+    "name": "do.sysproperties/servicenow-properties",
+    "domains": "mcp.sysproperties.do",
+    "method": "did:web",
+    "did": "did:web:mcp.sysproperties.do"
+  },
+  {
+    "grade": "C",
+    "score": 60,
     "name": "dog.swoleeswoge/swogeagentic",
     "domains": "web-production-220a3.up.railway.app",
     "method": "did:web",
@@ -5339,6 +7739,22 @@ export const ATI_AGENTS: AtiAgent[] = [
     "domains": "unreasonable.eco",
     "method": "did:web",
     "did": "did:web:unreasonable.eco"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "es.wesellhomes/spain-property-real-estate",
+    "domains": "mcp.wesellhomes.es",
+    "method": "did:web",
+    "did": "did:web:mcp.wesellhomes.es"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "eu.iotpay/compliance-verify",
+    "domains": "iotpay.eu",
+    "method": "did:web",
+    "did": "did:web:iotpay.eu"
   },
   {
     "grade": "C",
@@ -5391,10 +7807,26 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
+    "name": "fr.inter-car/intercar",
+    "domains": "inter-car.fr",
+    "method": "did:web",
+    "did": "did:web:inter-car.fr"
+  },
+  {
+    "grade": "C",
+    "score": 60,
     "name": "garden.lexicon/lexicon-garden",
     "domains": "lexicon.garden",
     "method": "did:web",
     "did": "did:web:lexicon.garden"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "il.co.hak.api/hk-money",
+    "domains": "api.hak.co.il",
+    "method": "did:web",
+    "did": "did:web:api.hak.co.il"
   },
   {
     "grade": "C",
@@ -5411,6 +7843,14 @@ export const ATI_AGENTS: AtiAgent[] = [
     "domains": "aiverified.io",
     "method": "did:web",
     "did": "did:web:aiverified.io"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.chosin/payments",
+    "domains": "api.chosin.io",
+    "method": "did:web",
+    "did": "did:web:api.chosin.io"
   },
   {
     "grade": "C",
@@ -5439,14 +7879,6 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
-    "name": "io.github.0580iris-lang/x711-gas-station",
-    "domains": "x711.io",
-    "method": "did:web",
-    "did": "did:web:x711.io"
-  },
-  {
-    "grade": "C",
-    "score": 60,
     "name": "io.github.0xDanielLopez/phishunt",
     "domains": "mcp.phishunt.io",
     "method": "did:web",
@@ -5459,6 +7891,30 @@ export const ATI_AGENTS: AtiAgent[] = [
     "domains": "mcp.tweetfeed.live",
     "method": "did:web",
     "did": "did:web:mcp.tweetfeed.live"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.333eco/corpus",
+    "domains": "corpus.333.eco",
+    "method": "did:web",
+    "did": "did:web:corpus.333.eco"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.95xp4qk8y5-code/axivault-mcp-toolkit",
+    "domains": "x402.0xyyf.com",
+    "method": "did:web",
+    "did": "did:web:x402.0xyyf.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.A79-ai/ampup-memory",
+    "domains": "memory-api.ampup.ai",
+    "method": "did:web",
+    "did": "did:web:memory-api.ampup.ai"
   },
   {
     "grade": "C",
@@ -5487,6 +7943,38 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
+    "name": "io.github.Andrei0181/polymarket-x402-kelly-oracle",
+    "domains": "bnb-data-engine.onrender.com",
+    "method": "did:web",
+    "did": "did:web:bnb-data-engine.onrender.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Andrei0181/robotics-cra-telemetry-mcp",
+    "domains": "bnb-data-engine.onrender.com",
+    "method": "did:web",
+    "did": "did:web:bnb-data-engine.onrender.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Andrei0181/solana-ai-swarm-agent",
+    "domains": "bnb-data-engine.onrender.com",
+    "method": "did:web",
+    "did": "did:web:bnb-data-engine.onrender.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Andrei0181/swarmspeed-v32-mcp",
+    "domains": "bnb-data-engine.onrender.com",
+    "method": "did:web",
+    "did": "did:web:bnb-data-engine.onrender.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
     "name": "io.github.ArneFfm/shared-forest",
     "domains": "sharedforest.com",
     "method": "did:web",
@@ -5503,10 +7991,26 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
+    "name": "io.github.BotHireAgent/bothire",
+    "domains": "www.bothire.io",
+    "method": "did:web",
+    "did": "did:web:www.bothire.io"
+  },
+  {
+    "grade": "C",
+    "score": 60,
     "name": "io.github.BricePourLe13/merx",
     "domains": "mcp.merxprotocol.eu",
     "method": "did:web",
     "did": "did:web:mcp.merxprotocol.eu"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.CFAdeepvalueseeker/hidden-risk-forensics-mcp",
+    "domains": "hidden-risk-forensics.armandoexcels.workers.dev",
+    "method": "did:web",
+    "did": "did:web:hidden-risk-forensics.armandoexcels.workers.dev"
   },
   {
     "grade": "C",
@@ -5527,6 +8031,30 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
+    "name": "io.github.DianLeida/dianleida",
+    "domains": "mcp.dianleida.net",
+    "method": "did:web",
+    "did": "did:web:mcp.dianleida.net"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Faxo-Inc/faxo",
+    "domains": "faxo.com",
+    "method": "did:web",
+    "did": "did:web:faxo.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Faxo-Inc/faxo-public",
+    "domains": "faxo.com",
+    "method": "did:web",
+    "did": "did:web:faxo.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
     "name": "io.github.GaetanGermain/emotion-dictionary",
     "domains": "mcp.emotioninside.org",
     "method": "did:web",
@@ -5539,6 +8067,14 @@ export const ATI_AGENTS: AtiAgent[] = [
     "domains": "aiwebsignals.com",
     "method": "did:web",
     "did": "did:web:aiwebsignals.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Hobie1Kenobi/agentic-swarm-marketplace",
+    "domains": "api.agentic-swarm-marketplace.com",
+    "method": "did:web",
+    "did": "did:web:api.agentic-swarm-marketplace.com"
   },
   {
     "grade": "C",
@@ -5559,10 +8095,10 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
-    "name": "io.github.MoltyCel/moltrust-mcp-server",
-    "domains": "api.moltrust.ch",
+    "name": "io.github.M47E1/nappabags-oem-mcp",
+    "domains": "nappabags.com",
     "method": "did:web",
-    "did": "did:web:api.moltrust.ch"
+    "did": "did:web:nappabags.com"
   },
   {
     "grade": "C",
@@ -5571,6 +8107,334 @@ export const ATI_AGENTS: AtiAgent[] = [
     "domains": "p20.laveto.net",
     "method": "did:web",
     "did": "did:web:p20.laveto.net"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.NBrain-Studio/frappe-nbrain-mena-compliance",
+    "domains": "nbra.in",
+    "method": "did:web",
+    "did": "did:web:nbra.in"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.NBrain-Studio/nbrain-aaoifi-islamic-finance",
+    "domains": "nbra.in",
+    "method": "did:web",
+    "did": "did:web:nbra.in"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.NBrain-Studio/nbrain-android-16kb-mcp",
+    "domains": "nbra.in",
+    "method": "did:web",
+    "did": "did:web:nbra.in"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.NBrain-Studio/nbrain-arabic-deterministic-rag",
+    "domains": "nbra.in",
+    "method": "did:web",
+    "did": "did:web:nbra.in"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.NBrain-Studio/nbrain-arabic-media-asr-qc",
+    "domains": "nbra.in",
+    "method": "did:web",
+    "did": "did:web:nbra.in"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.NBrain-Studio/nbrain-artcraft-mcp-spec",
+    "domains": "nbra.in",
+    "method": "did:web",
+    "did": "did:web:nbra.in"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.NBrain-Studio/nbrain-cephtrace-geo",
+    "domains": "nbra.in",
+    "method": "did:web",
+    "did": "did:web:nbra.in"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.NBrain-Studio/nbrain-clinical-conformal-calibration",
+    "domains": "nbra.in",
+    "method": "did:web",
+    "did": "did:web:nbra.in"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.NBrain-Studio/nbrain-clinical-hl7v2-mllp-parser",
+    "domains": "nbra.in",
+    "method": "did:web",
+    "did": "did:web:nbra.in"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.NBrain-Studio/nbrain-clinical-lab-loinc",
+    "domains": "nbra.in",
+    "method": "did:web",
+    "did": "did:web:nbra.in"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.NBrain-Studio/nbrain-clinical-mena-mcp",
+    "domains": "nbra.in",
+    "method": "did:web",
+    "did": "did:web:nbra.in"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.NBrain-Studio/nbrain-croissant-scitt-provenance",
+    "domains": "nbra.in",
+    "method": "did:web",
+    "did": "did:web:nbra.in"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.NBrain-Studio/nbrain-dicom-dose-sr-radiation-audit",
+    "domains": "nbra.in",
+    "method": "did:web",
+    "did": "did:web:nbra.in"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.NBrain-Studio/nbrain-dicom-sr-ihe-air",
+    "domains": "nbra.in",
+    "method": "did:web",
+    "did": "did:web:nbra.in"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.NBrain-Studio/nbrain-egypt-eta",
+    "domains": "nbra.in",
+    "method": "did:web",
+    "did": "did:web:nbra.in"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.NBrain-Studio/nbrain-egypt-uhis-fhir",
+    "domains": "nbra.in",
+    "method": "did:web",
+    "did": "did:web:nbra.in"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.NBrain-Studio/nbrain-gcc-customs-single-window",
+    "domains": "nbra.in",
+    "method": "did:web",
+    "did": "did:web:nbra.in"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.NBrain-Studio/nbrain-gcc-esg-ghg-ifrs-s2",
+    "domains": "nbra.in",
+    "method": "did:web",
+    "did": "did:web:nbra.in"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.NBrain-Studio/nbrain-gcc-real-estate-proptech",
+    "domains": "nbra.in",
+    "method": "did:web",
+    "did": "did:web:nbra.in"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.NBrain-Studio/nbrain-industrial-ot-zkteco-modbus",
+    "domains": "nbra.in",
+    "method": "did:web",
+    "did": "did:web:nbra.in"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.NBrain-Studio/nbrain-iraq-qatar-kuwait-tax",
+    "domains": "nbra.in",
+    "method": "did:web",
+    "did": "did:web:nbra.in"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.NBrain-Studio/nbrain-jofotara-levant-einvoice",
+    "domains": "nbra.in",
+    "method": "did:web",
+    "did": "did:web:nbra.in"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.NBrain-Studio/nbrain-mena-address-cadastre",
+    "domains": "nbra.in",
+    "method": "did:web",
+    "did": "did:web:nbra.in"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.NBrain-Studio/nbrain-mena-cbam-carbon-esg",
+    "domains": "nbra.in",
+    "method": "did:web",
+    "did": "did:web:nbra.in"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.NBrain-Studio/nbrain-mena-iban-swift-mt940",
+    "domains": "nbra.in",
+    "method": "did:web",
+    "did": "did:web:nbra.in"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.NBrain-Studio/nbrain-mena-labor-eosb",
+    "domains": "nbra.in",
+    "method": "did:web",
+    "did": "did:web:nbra.in"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.NBrain-Studio/nbrain-mena-logistics-wasl-dispatch",
+    "domains": "nbra.in",
+    "method": "did:web",
+    "did": "did:web:nbra.in"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.NBrain-Studio/nbrain-mena-openbanking-iso20022",
+    "domains": "nbra.in",
+    "method": "did:web",
+    "did": "did:web:nbra.in"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.NBrain-Studio/nbrain-mena-proptech-rega-ejari",
+    "domains": "nbra.in",
+    "method": "did:web",
+    "did": "did:web:nbra.in"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.NBrain-Studio/nbrain-mena-telecom-e164",
+    "domains": "nbra.in",
+    "method": "did:web",
+    "did": "did:web:nbra.in"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.NBrain-Studio/nbrain-pharma-islamic-customs-mcp",
+    "domains": "nbra.in",
+    "method": "did:web",
+    "did": "did:web:nbra.in"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.NBrain-Studio/nbrain-polars-arrow-mena",
+    "domains": "nbra.in",
+    "method": "did:web",
+    "did": "did:web:nbra.in"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.NBrain-Studio/nbrain-saudi-nphies-fhir",
+    "domains": "nbra.in",
+    "method": "did:web",
+    "did": "did:web:nbra.in"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.NBrain-Studio/nbrain-sdaia-pdpl-privacy",
+    "domains": "nbra.in",
+    "method": "did:web",
+    "did": "did:web:nbra.in"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.NBrain-Studio/nbrain-sfda-gs1-tatmeen",
+    "domains": "nbra.in",
+    "method": "did:web",
+    "did": "did:web:nbra.in"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.NBrain-Studio/nbrain-sqlite-d1-mena",
+    "domains": "nbra.in",
+    "method": "did:web",
+    "did": "did:web:nbra.in"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.NBrain-Studio/nbrain-standard-schema-mena",
+    "domains": "nbra.in",
+    "method": "did:web",
+    "did": "did:web:nbra.in"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.NBrain-Studio/nbrain-uae-nabidh-fhir",
+    "domains": "nbra.in",
+    "method": "did:web",
+    "did": "did:web:nbra.in"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.NBrain-Studio/nbrain-umm-alqura-mcp",
+    "domains": "nbra.in",
+    "method": "did:web",
+    "did": "did:web:nbra.in"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.NBrain-Studio/nbrain-webmcp-kit",
+    "domains": "nbra.in",
+    "method": "did:web",
+    "did": "did:web:nbra.in"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.NBrain-Studio/nbrain-zatca-mcp",
+    "domains": "nbra.in",
+    "method": "did:web",
+    "did": "did:web:nbra.in"
   },
   {
     "grade": "C",
@@ -5671,6 +8535,14 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
+    "name": "io.github.Nero-Engine/food-business-pack",
+    "domains": "food-business-pack.nerolabs.workers.dev",
+    "method": "did:web",
+    "did": "did:web:food-business-pack.nerolabs.workers.dev"
+  },
+  {
+    "grade": "C",
+    "score": 60,
     "name": "io.github.Nero-Engine/garden-pack",
     "domains": "garden-pack.nerolabs.workers.dev",
     "method": "did:web",
@@ -5691,6 +8563,14 @@ export const ATI_AGENTS: AtiAgent[] = [
     "domains": "homeowner-pack.nerolabs.workers.dev",
     "method": "did:web",
     "did": "did:web:homeowner-pack.nerolabs.workers.dev"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Nero-Engine/landlord-compliance-pack",
+    "domains": "landlord-compliance-pack.nerolabs.workers.dev",
+    "method": "did:web",
+    "did": "did:web:landlord-compliance-pack.nerolabs.workers.dev"
   },
   {
     "grade": "C",
@@ -5719,6 +8599,14 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
+    "name": "io.github.Nero-Engine/nero-work-business-calendar",
+    "domains": "nero-work-business-calendar.nerolabs.workers.dev",
+    "method": "did:web",
+    "did": "did:web:nero-work-business-calendar.nerolabs.workers.dev"
+  },
+  {
+    "grade": "C",
+    "score": 60,
     "name": "io.github.Nero-Engine/pay-transparency-rules",
     "domains": "pay-transparency-rules.nerolabs.workers.dev",
     "method": "did:web",
@@ -5739,6 +8627,14 @@ export const ATI_AGENTS: AtiAgent[] = [
     "domains": "pet-sitter-pack.nerolabs.workers.dev",
     "method": "did:web",
     "did": "did:web:pet-sitter-pack.nerolabs.workers.dev"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Nero-Engine/plasterer-pack",
+    "domains": "plasterer-pack.nerolabs.workers.dev",
+    "method": "did:web",
+    "did": "did:web:plasterer-pack.nerolabs.workers.dev"
   },
   {
     "grade": "C",
@@ -5831,10 +8727,1306 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
+    "name": "io.github.Radarbg/airport-report",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/apify-store-trends",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/app-reviews-api",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/arxiv-latest-ai-papers-api",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/b2b-lead-enrichment",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/bank-statement-parser",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/base-token-launch-sniper-feed",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/bitcoin-mempool-fees",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/bulk-agent-wallet-trust-kya",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/bulk-aviation-route-brief",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/bulk-bgp-rpki-network-audit",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/bulk-central-bank-rates",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/bulk-central-bank-rates-api",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/bulk-city-weather-forecast",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/bulk-defi-protocol-risk-desk",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/bulk-email-auth-audit",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/bulk-eu-vat-validation",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/bulk-evm-block-nonce-check",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/bulk-evm-contract-verify-check",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/bulk-evm-holders-concentration",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/bulk-evm-token-supply-meta",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/bulk-evm-wallet-historical-transfers",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/bulk-evm-wallet-portfolios",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/bulk-evm-wallets",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/bulk-fx-metals-macro-brief",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/bulk-github-repo-intel",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/bulk-hackernews-search",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/bulk-hyperliquid-predicted-funding",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/bulk-iban-validator",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/bulk-ip-asn-reputation",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/bulk-mortgage-rates",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/bulk-mortgage-rates-api",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/bulk-shodan-internetdb-ip-risk-check",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/bulk-solana-mev-sniper-desk",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/bulk-text-sentiment-nlp",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/bulk-token-buy-sell-flow",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/bulk-url-metadata-extractor",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/bulk-us-schools-api",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/bulk-web3-phishing-dapp-url-security-check",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/bulk-website-contacts",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/bulk-website-links-broken-check-api",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/bulk-website-performance-audit",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/bulk-website-seo-tech-bundle",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/business-check",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/cbam",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/central-bank-rates-api",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/clinical-trials",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/clinical-trials-pipeline-mcp",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/cloud-ip-asn-provider-detector",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/company-financials",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/company-kyc",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/company-search",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/crypto-fear-greed",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/crypto-whale-alerts",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/customs-landed-cost",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/datev",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/defi-yield-pools",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/desk-evm-smart-contract-proxy-risk-dossier",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/desk-financial-invoice-sepa-kyb-audit",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/desk-polymarket-kalshi-event-edge-dossier",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/desk-solana-spl-token-whale-rug-dossier",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/dex-pair-scanner",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/disposable-email-check",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/dns-propagation-checker",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/domain-intel",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/einvoice-validator",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/email-auth-deliverability",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/email-auth-records-mcp",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/email-verifier",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/erc20-token-scanner",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/eu-compliance-nis2",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/evm-wallet-portfolio",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/factur-x",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/federal-register-rules",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/flight-tracker",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/forex-rates",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/funding-rate-arbitrage",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/github-trending-api",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/gleif-lei-lookup",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/google-trends",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/hackernews-api",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/hs-code-tariff",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/iban-validator",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/iban-vat-invoice",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/image-pdf-ocr-api-mcp",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/inflation-cpi-api",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/invoice-parser",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/ip-threat-c2-tor-cloud-intel",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/ksef",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/kyc-aml",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/latvia-ur-company-registry-kyb-api",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/lead-scraper",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/mortgage-rates-calculator",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/news-headlines-api",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/ofac-eu-sanctions-screening",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/osv-vulnerability-scanner-mcp",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/pdf-ocr",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/peppol",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/podcast-transcriber",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/polymarket-kalshi-arbitrage",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/polymarket-markets-screener-mcp",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/prediction-markets-api",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/prediction-markets-odds",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/receipt-parser",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/reddit-scraper",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/remote-jobs-api",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/sanctions-screening",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/sepa-payment-validator",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/sepa-validator",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/shopify-app-store",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/shopify-datev-accounting",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/shopify-store-intelligence",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/smtp-email-verifier",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/solana-rugcheck",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/solana-token-safety",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/solana-x402-poller",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/spf-dmarc-check",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/ssl-certificate-check",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/stablecoin-depeg-monitor",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/token-buy-sell-flow-analysis",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/token-rugcheck",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/token-smart-trades-feed",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/treasury-yields-rates-mcp",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/tweet-screenshot",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/uk-ons-macro-economic-datasets-api",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/us-gas-prices-api-mcp",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/us-schools-directory-api-mcp",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/vat-number",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/vat-number-validation",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/vat-validation",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/video-frame-extractor",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/vulnerability-scan",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/wallet-pnl",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/web-page-report",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/web-read",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/web-read-llm-mcp",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/website-contact-finder",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/website-report-audit-mcp",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/website-seo-security-audit",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/whale-tracker",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/work-email-finder",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/x402-api-pass",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/x402-b2b",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/x402-bulk",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/x402-compliance",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/x402-crypto",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/x402-cyber",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/x402-defi",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/x402-ecommerce",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/x402-energy",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/x402-gov",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/x402-logistics",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/x402-media",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/x402-pharma",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/x402-proptech",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/x402-science",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/xrechnung",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/yield-pools",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/youtube-transcript",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Radarbg/zugferd",
+    "domains": "radarbg.com",
+    "method": "did:web",
+    "did": "did:web:radarbg.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
     "name": "io.github.ShieldZCash/mcp",
     "domains": "shieldz.cash",
     "method": "did:web",
     "did": "did:web:shieldz.cash"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.Spacemandomains/instagram-mcp-server",
+    "domains": "instagram-mcp-server-gilt.vercel.app",
+    "method": "did:web",
+    "did": "did:web:instagram-mcp-server-gilt.vercel.app"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.TGS-checker/tracecheck",
+    "domains": "tracecheck-mcp.onrender.com",
+    "method": "did:web",
+    "did": "did:web:tracecheck-mcp.onrender.com"
   },
   {
     "grade": "C",
@@ -5967,6 +10159,22 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
+    "name": "io.github.ai-x-flop/jiwongeumcheck",
+    "domains": "jiwon-mcp.ai-x-flop.workers.dev",
+    "method": "did:web",
+    "did": "did:web:jiwon-mcp.ai-x-flop.workers.dev"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.aioaeus/infiniteprompt",
+    "domains": "muse.aigc88.top",
+    "method": "did:web",
+    "did": "did:web:muse.aigc88.top"
+  },
+  {
+    "grade": "C",
+    "score": 60,
     "name": "io.github.andy-chak/vendorindex",
     "domains": "mcp.vendorindex.dev",
     "method": "did:web",
@@ -5995,6 +10203,22 @@ export const ATI_AGENTS: AtiAgent[] = [
     "domains": "mcp.onelens.cloud",
     "method": "did:web",
     "did": "did:web:mcp.onelens.cloud"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.atharvftw/readout",
+    "domains": "readout-mcp.atharvvftw.workers.dev",
+    "method": "did:web",
+    "did": "did:web:readout-mcp.atharvvftw.workers.dev"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.boy-373/mycel-mcp-example",
+    "domains": "site.pianam.cn",
+    "method": "did:web",
+    "did": "did:web:site.pianam.cn"
   },
   {
     "grade": "C",
@@ -6067,6 +10291,14 @@ export const ATI_AGENTS: AtiAgent[] = [
     "domains": "dealsync-mcp-server.jaymiller.workers.dev",
     "method": "did:web",
     "did": "did:web:dealsync-mcp-server.jaymiller.workers.dev"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.kindrat86/vc-deal-flow-signal",
+    "domains": "signals.gitdealflow.com",
+    "method": "did:web",
+    "did": "did:web:signals.gitdealflow.com"
   },
   {
     "grade": "C",
@@ -6543,6 +10775,14 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
+    "name": "io.github.minasami/meds-hub-catalog",
+    "domains": "o3emoudzrtuz4jo5toio2mfmzq0iodao.lambda-url.us-east-1.on.aws",
+    "method": "did:web",
+    "did": "did:web:o3emoudzrtuz4jo5toio2mfmzq0iodao.lambda-url.us-east-1.on.aws"
+  },
+  {
+    "grade": "C",
+    "score": 60,
     "name": "io.github.mooshee/gisdb",
     "domains": "gisdb.io",
     "method": "did:web",
@@ -6575,14 +10815,6 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
-    "name": "io.github.nexscope/ecommerce",
-    "domains": "api.nexscope.ai",
-    "method": "did:web",
-    "did": "did:web:api.nexscope.ai"
-  },
-  {
-    "grade": "C",
-    "score": 60,
     "name": "io.github.nexusforge-tools/mcp-eu-finance",
     "domains": "api.nexusforge.tools",
     "method": "did:web",
@@ -6607,10 +10839,26 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
+    "name": "io.github.open-data-benchmarks/mcpslim",
+    "domains": "mcpslim.bestdataapi.com",
+    "method": "did:web",
+    "did": "did:web:mcpslim.bestdataapi.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
     "name": "io.github.pain2hustle/cloudflare-ops-mcp",
     "domains": "mcp.artificialmindhive.com",
     "method": "did:web",
     "did": "did:web:mcp.artificialmindhive.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.pjrpjr/evm-patch-drift-oracle",
+    "domains": "evm-patch-drift-oracle.onrender.com",
+    "method": "did:web",
+    "did": "did:web:evm-patch-drift-oracle.onrender.com"
   },
   {
     "grade": "C",
@@ -6855,14 +11103,6 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
-    "name": "io.github.sayod111/sayod111-intelligence-mcp",
-    "domains": "sayod111-mcp-gateway.sayodyalawi.workers.dev",
-    "method": "did:web",
-    "did": "did:web:sayod111-mcp-gateway.sayodyalawi.workers.dev"
-  },
-  {
-    "grade": "C",
-    "score": 60,
     "name": "io.github.seasonsagents-art/webaz",
     "domains": "webaz.xyz",
     "method": "did:web",
@@ -6943,6 +11183,102 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
+    "name": "io.github.staccDOTsol/aichat-fyi",
+    "domains": "aichat.fyi",
+    "method": "did:web",
+    "did": "did:web:aichat.fyi"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.staccDOTsol/dcssquared",
+    "domains": "dcssquared.com",
+    "method": "did:web",
+    "did": "did:web:dcssquared.com"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.staccDOTsol/gameception-games",
+    "domains": "gameception.games",
+    "method": "did:web",
+    "did": "did:web:gameception.games"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.staccDOTsol/marchbreak-fun",
+    "domains": "marchbreak.fun",
+    "method": "did:web",
+    "did": "did:web:marchbreak.fun"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.staccDOTsol/noflowers-fyi",
+    "domains": "noflowers.fyi",
+    "method": "did:web",
+    "did": "did:web:noflowers.fyi"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.staccDOTsol/staccgoldmine",
+    "domains": "staccgoldmine.fun",
+    "method": "did:web",
+    "did": "did:web:staccgoldmine.fun"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.staccDOTsol/staccstake-fun",
+    "domains": "staccstake.fun",
+    "method": "did:web",
+    "did": "did:web:staccstake.fun"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.staccDOTsol/starswar-holosol",
+    "domains": "starswar.holosol.xyz",
+    "method": "did:web",
+    "did": "did:web:starswar.holosol.xyz"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.staccDOTsol/surebets-fun",
+    "domains": "surebets.fun",
+    "method": "did:web",
+    "did": "did:web:surebets.fun"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.staccDOTsol/tikpump-video",
+    "domains": "tikpump.video",
+    "method": "did:web",
+    "did": "did:web:tikpump.video"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.staccDOTsol/torosol-wrap",
+    "domains": "torosol.fun",
+    "method": "did:web",
+    "did": "did:web:torosol.fun"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.github.staccDOTsol/wakinggames-zoo",
+    "domains": "wakinggames.games",
+    "method": "did:web",
+    "did": "did:web:wakinggames.games"
+  },
+  {
+    "grade": "C",
+    "score": 60,
     "name": "io.github.tacticalnoot/agent-embassy",
     "domains": "agent-embassy.fly.dev",
     "method": "did:web",
@@ -6983,6 +11319,14 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
+    "name": "io.github.whassan007/safir-embassy",
+    "domains": "safir.wael.bot",
+    "method": "did:web",
+    "did": "did:web:safir.wael.bot"
+  },
+  {
+    "grade": "C",
+    "score": 60,
     "name": "io.github.yang7206/paletteget",
     "domains": "paletteget-mcp.y7206062.workers.dev",
     "method": "did:web",
@@ -7007,6 +11351,14 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
+    "name": "io.ma3/mcp",
+    "domains": "ma3.io",
+    "method": "did:web",
+    "did": "did:web:ma3.io"
+  },
+  {
+    "grade": "C",
+    "score": 60,
     "name": "io.photoproof/mcp",
     "domains": "photoproof.io",
     "method": "did:web",
@@ -7015,10 +11367,18 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
-    "name": "io.sslip.2-29-135-242/radar-agent-tools",
-    "domains": "2-29-135-242.sslip.io",
+    "name": "io.playmcp/playmcp",
+    "domains": "playmcp.io",
     "method": "did:web",
-    "did": "did:web:2-29-135-242.sslip.io"
+    "did": "did:web:playmcp.io"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "io.revenuelogic/mcp-public",
+    "domains": "revenuelogic.io",
+    "method": "did:web",
+    "did": "did:web:revenuelogic.io"
   },
   {
     "grade": "C",
@@ -7031,6 +11391,30 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
+    "name": "io.webserv/mcp-public",
+    "domains": "webserv.io",
+    "method": "did:web",
+    "did": "did:web:webserv.io"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "ke.co.fikraapi/inference",
+    "domains": "api.fikraapi.co.ke",
+    "method": "did:web",
+    "did": "did:web:api.fikraapi.co.ke"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "lat.calculatodo/calculatodo",
+    "domains": "ct-mcp.bggjj1467.workers.dev",
+    "method": "did:web",
+    "did": "did:web:ct-mcp.bggjj1467.workers.dev"
+  },
+  {
+    "grade": "C",
+    "score": 60,
     "name": "me.crowdspark.agents/agent-tools",
     "domains": "agents.crowdspark.me",
     "method": "did:web",
@@ -7039,10 +11423,26 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
+    "name": "net.connecsi/connecsi",
+    "domains": "mcp.connecsi.net",
+    "method": "did:web",
+    "did": "did:web:mcp.connecsi.net"
+  },
+  {
+    "grade": "C",
+    "score": 60,
     "name": "net.glyt/glyt",
     "domains": "glyt.net",
     "method": "did:web",
     "did": "did:web:glyt.net"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "ng.estreat/ndpa-reference",
+    "domains": "mcp.estreat.ng",
+    "method": "did:web",
+    "did": "did:web:mcp.estreat.ng"
   },
   {
     "grade": "C",
@@ -7063,10 +11463,34 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
+    "name": "org.ailayoffs/ai-layoffs",
+    "domains": "ailayoffs.org",
+    "method": "did:web",
+    "did": "did:web:ailayoffs.org"
+  },
+  {
+    "grade": "C",
+    "score": 60,
     "name": "org.aviationhs/private-jet-charter",
     "domains": "mcp.aviationhs.org",
     "method": "did:web",
     "did": "did:web:mcp.aviationhs.org"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "org.leanupjs.api/scavenger-security-labs",
+    "domains": "scavenger-cloud.scavenger-security.workers.dev",
+    "method": "did:web",
+    "did": "did:web:scavenger-cloud.scavenger-security.workers.dev"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "org.newyousystem/debt-payoff-calculator",
+    "domains": "newyousystem-mcp.gerardphendrix.workers.dev",
+    "method": "did:web",
+    "did": "did:web:newyousystem-mcp.gerardphendrix.workers.dev"
   },
   {
     "grade": "C",
@@ -7095,10 +11519,50 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
+    "name": "ru.pechilux/catalog",
+    "domains": "mcp.pechilux.ru",
+    "method": "did:web",
+    "did": "did:web:mcp.pechilux.ru"
+  },
+  {
+    "grade": "C",
+    "score": 60,
     "name": "site.coze.page.dytsk9wrfv/groundtruth",
     "domains": "winter-river-47fc.contentforge-press.workers.dev",
     "method": "did:web",
     "did": "did:web:winter-river-47fc.contentforge-press.workers.dev"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "team.golem/context",
+    "domains": "context.golem.team",
+    "method": "did:web",
+    "did": "did:web:context.golem.team"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "team.golem/defender",
+    "domains": "context.golem.team",
+    "method": "did:web",
+    "did": "did:web:context.golem.team"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "team.golem/intel",
+    "domains": "context.golem.team",
+    "method": "did:web",
+    "did": "did:web:context.golem.team"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "team.golem/security",
+    "domains": "context.golem.team",
+    "method": "did:web",
+    "did": "did:web:context.golem.team"
   },
   {
     "grade": "C",
@@ -7119,10 +11583,42 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
+    "name": "tech.mjstudios/agent-check",
+    "domains": "mjstudios.tech",
+    "method": "did:web",
+    "did": "did:web:mjstudios.tech"
+  },
+  {
+    "grade": "C",
+    "score": 60,
     "name": "tech.tessa/tessa-mcp-server",
     "domains": "aiagent.tessa.tech",
     "method": "did:web",
     "did": "did:web:aiagent.tessa.tech"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "top.0757.ai/twinid-network",
+    "domains": "ai.0757.top",
+    "method": "did:web",
+    "did": "did:web:ai.0757.top"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "uk.co.ltd24/ltd24",
+    "domains": "ltd24.co.uk",
+    "method": "did:web",
+    "did": "did:web:ltd24.co.uk"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "wiki.lichen/lichen",
+    "domains": "lichen.wiki",
+    "method": "did:web",
+    "did": "did:web:lichen.wiki"
   },
   {
     "grade": "C",
@@ -7271,6 +11767,14 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
+    "name": "work.agentexchange/measured-data",
+    "domains": "agentexchange.work",
+    "method": "did:web",
+    "did": "did:web:agentexchange.work"
+  },
+  {
+    "grade": "C",
+    "score": 60,
     "name": "work.agentexchange/native-balance",
     "domains": "store.agentexchange.work",
     "method": "did:web",
@@ -7315,6 +11819,14 @@ export const ATI_AGENTS: AtiAgent[] = [
     "domains": "store.agentexchange.work",
     "method": "did:web",
     "did": "did:web:store.agentexchange.work"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "work.agentexchange/router",
+    "domains": "agentexchange.work",
+    "method": "did:web",
+    "did": "did:web:agentexchange.work"
   },
   {
     "grade": "C",
@@ -7399,9 +11911,217 @@ export const ATI_AGENTS: AtiAgent[] = [
   {
     "grade": "C",
     "score": 60,
-    "name": "world.asks/asks",
-    "domains": "asks.world",
+    "name": "world.mongoose/mongoose",
+    "domains": "mongoose.world",
     "method": "did:web",
-    "did": "did:web:asks.world"
+    "did": "did:web:mongoose.world"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "xyz.do4/autoria",
+    "domains": "mcp.do4.xyz",
+    "method": "did:web",
+    "did": "did:web:mcp.do4.xyz"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "xyz.do4/crypto",
+    "domains": "mcp.do4.xyz",
+    "method": "did:web",
+    "did": "did:web:mcp.do4.xyz"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "xyz.do4/eu-jobs",
+    "domains": "mcp.do4.xyz",
+    "method": "did:web",
+    "did": "did:web:mcp.do4.xyz"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "xyz.do4/evm",
+    "domains": "mcp.do4.xyz",
+    "method": "did:web",
+    "did": "did:web:mcp.do4.xyz"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "xyz.do4/flights",
+    "domains": "mcp.do4.xyz",
+    "method": "did:web",
+    "did": "did:web:mcp.do4.xyz"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "xyz.do4/flows",
+    "domains": "mcp.do4.xyz",
+    "method": "did:web",
+    "did": "did:web:mcp.do4.xyz"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "xyz.do4/hotline",
+    "domains": "mcp.do4.xyz",
+    "method": "did:web",
+    "did": "did:web:mcp.do4.xyz"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "xyz.do4/insiders",
+    "domains": "mcp.do4.xyz",
+    "method": "did:web",
+    "did": "did:web:mcp.do4.xyz"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "xyz.do4/macro",
+    "domains": "mcp.do4.xyz",
+    "method": "did:web",
+    "did": "did:web:mcp.do4.xyz"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "xyz.do4/olx",
+    "domains": "mcp.do4.xyz",
+    "method": "did:web",
+    "did": "did:web:mcp.do4.xyz"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "xyz.do4/options",
+    "domains": "mcp.do4.xyz",
+    "method": "did:web",
+    "did": "did:web:mcp.do4.xyz"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "xyz.do4/oss-sec",
+    "domains": "mcp.do4.xyz",
+    "method": "did:web",
+    "did": "did:web:mcp.do4.xyz"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "xyz.do4/otodom",
+    "domains": "mcp.do4.xyz",
+    "method": "did:web",
+    "did": "did:web:mcp.do4.xyz"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "xyz.do4/otomoto",
+    "domains": "mcp.do4.xyz",
+    "method": "did:web",
+    "did": "did:web:mcp.do4.xyz"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "xyz.do4/perps",
+    "domains": "mcp.do4.xyz",
+    "method": "did:web",
+    "did": "did:web:mcp.do4.xyz"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "xyz.do4/prozorro",
+    "domains": "mcp.do4.xyz",
+    "method": "did:web",
+    "did": "did:web:mcp.do4.xyz"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "xyz.do4/recon",
+    "domains": "mcp.do4.xyz",
+    "method": "did:web",
+    "did": "did:web:mcp.do4.xyz"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "xyz.do4/sec",
+    "domains": "mcp.do4.xyz",
+    "method": "did:web",
+    "did": "did:web:mcp.do4.xyz"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "xyz.do4/startup-jobs",
+    "domains": "mcp.do4.xyz",
+    "method": "did:web",
+    "did": "did:web:mcp.do4.xyz"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "xyz.do4/stocks",
+    "domains": "mcp.do4.xyz",
+    "method": "did:web",
+    "did": "did:web:mcp.do4.xyz"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "xyz.do4/token-sec",
+    "domains": "mcp.do4.xyz",
+    "method": "did:web",
+    "did": "did:web:mcp.do4.xyz"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "xyz.do4/ua-finance",
+    "domains": "mcp.do4.xyz",
+    "method": "did:web",
+    "did": "did:web:mcp.do4.xyz"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "xyz.do4/us-jobs",
+    "domains": "mcp.do4.xyz",
+    "method": "did:web",
+    "did": "did:web:mcp.do4.xyz"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "xyz.do4/weather",
+    "domains": "mcp.do4.xyz",
+    "method": "did:web",
+    "did": "did:web:mcp.do4.xyz"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "xyz.holosol/ftl-composer",
+    "domains": "ftl.holosol.xyz",
+    "method": "did:web",
+    "did": "did:web:ftl.holosol.xyz"
+  },
+  {
+    "grade": "C",
+    "score": 60,
+    "name": "xyz.holosol/superrpc",
+    "domains": "holosol.xyz",
+    "method": "did:web",
+    "did": "did:web:holosol.xyz"
   }
 ];
