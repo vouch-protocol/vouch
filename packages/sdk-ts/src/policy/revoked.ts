@@ -30,6 +30,9 @@ const seen = new Set<string>();
 /** What the log was last told about a list. */
 const told = new Map<string, string | undefined>();
 
+/** The text of each list that was last found good, so it is not checked again. */
+const good = new Map<string, string>();
+
 const MOUNTS = '/proc/self/mountinfo';
 
 /**
@@ -108,24 +111,33 @@ export class RevokedList {
   }
 
   /**
-   * {@link read} for a call: text that is no list, which refuses the call,
-   * when the list cannot be read. The log says why, once.
+   * {@link read} for a call: `''`, which refuses the call, when the list
+   * cannot be read or is damaged. The log says why, once.
    */
   text(): string | undefined {
+    const file = this.path;
     let text: string | undefined;
     let problem: string | undefined;
     try {
       text = this.read();
+      if (text !== undefined && text !== good.get(file)) {
+        this.checked(text);
+        good.set(file, text);
+      }
     } catch (error) {
       text = '';
       problem = (error as Error).message;
     }
-    const file = this.path;
     if (problem !== told.get(file)) {
       told.set(file, problem);
       if (problem !== undefined) console.error(`vouch: ${problem}`);
     }
     return text;
+  }
+
+  /** What {@link text} last found wrong with the list. */
+  get problem(): string | undefined {
+    return told.get(this.path);
   }
 
   /**
@@ -164,7 +176,10 @@ export class RevokedList {
 
   private entries(): Array<{ did?: string; grant?: string }> {
     const text = this.read();
-    if (text === undefined) return [];
+    return text === undefined ? [] : this.checked(text);
+  }
+
+  private checked(text: string): Array<{ did?: string; grant?: string }> {
     const answer = JSON.parse(core().grantChainRules(JSON.stringify({ fn: 'readRevokedList', text }))) as {
       ok?: Array<{ did?: string; grant?: string }>;
       error?: string;

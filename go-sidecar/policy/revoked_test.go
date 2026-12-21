@@ -402,6 +402,9 @@ func TestARevokedListThatCannotBeUsedRefusesEveryCallAndStopsAStart(t *testing.T
 	w := newRevokedWorld(t)
 	g, err := w.guard()
 	must(t, g, err)
+	var said bytes.Buffer
+	log.SetOutput(&said)
+	defer log.SetOutput(os.Stderr)
 	for name, broken := range map[string]func() error{
 		"text":  func() error { return os.WriteFile(w.list(), []byte("x"), 0o600) },
 		"entry": func() error { return os.WriteFile(w.list(), []byte(`{"version":1,"revoked":[{"tool":"x"}]}`), 0o600) },
@@ -422,8 +425,15 @@ func TestARevokedListThatCannotBeUsedRefusesEveryCallAndStopsAStart(t *testing.T
 		if err := broken(); err != nil {
 			t.Fatal(err)
 		}
-		if got := w.ask(g, w.call(w.grant)); got != saidUnusable {
-			t.Errorf("%s: %s", name, got)
+		said.Reset()
+		for range 2 {
+			if got := w.ask(g, w.call(w.grant)); got != saidUnusable {
+				t.Errorf("%s: %s", name, got)
+			}
+		}
+		// The log names the file, once.
+		if got := strings.Count(said.String(), "Vouch Protocol: "+w.list()); got != 1 {
+			t.Errorf("%s: said %d times: %s", name, got, said.String())
 		}
 		if _, err := w.guard(); err == nil {
 			t.Errorf("%s: the guard started", name)

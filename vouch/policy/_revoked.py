@@ -49,6 +49,9 @@ _SEEN: Set[str] = set()
 #: What the log was last told about a list.
 _TOLD: Dict[str, Optional[str]] = {}
 
+#: The text of each list that was last found good, so it is not checked again.
+_GOOD: Dict[str, str] = {}
+
 _MOUNTS = "/proc/self/mountinfo"
 
 
@@ -100,18 +103,26 @@ class RevokedList:
             raise PolicyError(f"{path}: the revoked list is not UTF-8 text") from None
 
     def text(self) -> Optional[str]:
-        """:meth:`read` for a call: text that is no list, which refuses the
-        call, when the list cannot be read. The log says why, once."""
+        """:meth:`read` for a call: ``""``, which refuses the call, when the
+        list cannot be read or is damaged. The log says why, once."""
+        path = self.path
         try:
             text, problem = self.read(), None
+            if text is not None and text != _GOOD.get(path):
+                _entries(text, path)
+                _GOOD[path] = text
         except PolicyError as e:
             text, problem = "", str(e)
-        path = self.path
         if problem != _TOLD.get(path):
             _TOLD[path] = problem
             if problem is not None:
                 logger.error("%s", problem)
         return text
+
+    @property
+    def problem(self) -> Optional[str]:
+        """What :meth:`text` last found wrong with the list."""
+        return _TOLD.get(self.path)
 
     def at_start(self) -> int:
         """How many agents and grants the list names, for a server that

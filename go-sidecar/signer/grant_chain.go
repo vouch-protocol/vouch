@@ -137,6 +137,9 @@ func errNotPlainJSON(kind string) error { return &notPlainJSON{kind: kind} }
 // "uEiCJcGBDXiN3XLgg5yQXBbX0UV019vMoX1n9_Ttuka1VAQ" ("u" and 46 base64url
 // characters).
 //
+// A revoked list holds another digest, of the grant without its proof: write
+// it with "vouch revoke grant.json".
+//
 // It returns an error wrapping ErrGrantDigest when the grant is nil (not a
 // JSON object) or has no JCS form.
 func GrantDigest(grant map[string]any) (string, error) {

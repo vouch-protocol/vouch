@@ -969,6 +969,8 @@ class Guard:
             # Which proof a grant or a status list was refused over, for the
             # log only.
             entry = getattr(outcome, "revoked_entry", None)
+            if listed == "" and self._revoked is not None:
+                entry = self._revoked.problem or entry
             note = f"revoked_list:{entry}" if entry else getattr(outcome, "cause", None)
             return _with(refusal, note=note), None, None
         if passport.iss != claimed:

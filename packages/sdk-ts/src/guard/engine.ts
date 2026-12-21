@@ -843,7 +843,8 @@ export class Guard {
       let refusal = verifyRefusal(result.error);
       if (result.error === REASON_REPLICA_CHAIN_TOO_LONG) refusal = withExtra(refusal, { note: REASON_REPLICA_CHAIN_TOO_LONG });
       // Which proof a grant or a status list was refused over, for the log only.
-      const note = result.revokedEntry ? `revoked_list:${result.revokedEntry}` : result.cause;
+      const entry = (listed === '' ? this.revoked?.problem : undefined) ?? result.revokedEntry;
+      const note = entry ? `revoked_list:${entry}` : result.cause;
       return [withExtra(refusal, { note }), undefined, undefined];
     }
     const passport = result.passport as unknown as Record<string, unknown>;
@@ -1368,7 +1369,8 @@ function thatCounts<T extends AuthoritySource | EpochSource | undefined>(source:
   const within = async (ask: () => unknown) => {
     let asking = true;
     try {
-      return await epochsLeftOut().run((did) => asking && isRevoked(did), ask);
+      // A promise that is made only when somebody waits for it asks in here too.
+      return await epochsLeftOut().run((did) => asking && isRevoked(did), async () => await ask());
     } finally {
       asking = false; // work the source left running is asked for no call
     }

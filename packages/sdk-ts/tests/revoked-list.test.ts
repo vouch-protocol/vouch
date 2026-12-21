@@ -164,6 +164,9 @@ describe('a guard', () => {
     expect((await ask(guard))[0]).toBe(true);
     fs.rmSync(list);
     for (let i = 0; i < 3; i += 1) expect(await ask(guard)).toEqual(UNUSABLE);
+    expect((await guard.check(await agent.sign({ intent, parentCredential: grant } as never), call)).note).toContain(
+      `revoked_list:${list}: the revoked list is not there`,
+    );
     expect(errors.filter((line) => line.includes('is not there') && line.includes(list))).toHaveLength(1);
     // The policy may name it before anybody read it.
     const named = policyFile({ revokedList: 'ours.json' });
@@ -255,8 +258,12 @@ describe('a guard', () => {
     ];
     for (const breakIt of broken) {
       fs.rmSync(list, { recursive: true, force: true });
+      errors.length = 0;
       breakIt();
       expect(await ask(guard), breakIt.toString()).toEqual(UNUSABLE);
+      expect(await ask(guard), breakIt.toString()).toEqual(UNUSABLE);
+      // The log names the file.
+      expect(errors, breakIt.toString()).toEqual([expect.stringContaining(list)]);
       expect(() => guardOf(file), breakIt.toString()).toThrow(PolicyError);
     }
   });

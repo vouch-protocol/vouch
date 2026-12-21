@@ -28,7 +28,7 @@ import {
 } from '../src';
 import { ed25519RawPublicKey } from '../src/data-integrity';
 import { DETAIL_GRANT_EPOCH } from '../src/guard/engine';
-import { epochsLeftOut, grantEpochRefusal, sourceEpochs } from '../src/guard/epochs';
+import { type EpochSource, epochsLeftOut, grantEpochRefusal, sourceEpochs } from '../src/guard/epochs';
 import { RevokedList } from '../src/policy/revoked';
 
 type Obj = Record<string, unknown>;
@@ -301,8 +301,13 @@ describe('grant epochs at the guard', () => {
       await new Promise((done) => setTimeout(done, 1));
       return { ...(await plain.authoritySource(issuer, voucher)), liveCosignOk: true };
     };
+    // One that asks only when somebody waits for its answer.
+    const lazy = {
+      epoch: (did: string) => ({ then: (done: (epoch?: number) => void) => done(plain.epoch(did)) }),
+    } as unknown as EpochSource;
     const sources = [
       { epochs: plain },
+      { epochs: lazy },
       { authoritySource: plain.authoritySource },
       { epochs: sourceEpochs(asksIt) },
       { epochs: own },

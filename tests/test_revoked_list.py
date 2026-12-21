@@ -256,8 +256,11 @@ def test_a_list_that_goes_missing_refuses_every_call(world, run, caplog):
     assert guard.check(world.by_agent(), world.call).allowed
     os.remove(LIST)
     for _ in range(3):
-        assert verdict(guard.check(world.by_agent(), world.call)) == UNUSABLE
-    told = [r for r in caplog.records if "is not there" in r.getMessage()]
+        refused = guard.check(world.by_agent(), world.call)
+        assert verdict(refused) == UNUSABLE and "the revoked list is not there" in refused.note
+    told = [
+        r for r in caplog.records if r.name == "vouch.policy" and "is not there" in r.getMessage()
+    ]
     assert len(told) == 1 and str(world.folder / LIST) in told[0].getMessage()
     # The policy names it, so a server does not start without it either.
     with pytest.raises(PolicyError, match="is not there"):
@@ -273,11 +276,28 @@ def test_a_list_the_policy_does_not_name_counts_once_it_was_read(world):
     assert verdict(guard.check(world.by_agent(), world.call)) == UNUSABLE
 
 
+def test_a_list_is_checked_again_only_when_it_changed(world, run, monkeypatch):
+    from vouch.policy import _revoked
+
+    real, checked = _revoked._entries, []
+    monkeypatch.setattr(_revoked, "_entries", lambda *a: checked.append(a) or real(*a))
+    assert run("revoke", identity()[0])[0] == 0
+    guard = world.guard()
+    checked.clear()
+    for _ in range(3):
+        assert guard.check(world.by_agent(), world.call).allowed
+    assert len(checked) <= 1
+    assert run("revoke", world.agent)[0] == 0
+    assert guard.check(world.by_agent(), world.call).reason == "credential revoked"
+
+
 @posix
 @pytest.mark.parametrize(
     "broken", ["text", "half", "unknown", "folder", "pipe", "open", "big", "link"]
 )
-def test_a_list_that_cannot_be_used_refuses_every_call_and_stops_a_start(world, run, broken):
+def test_a_list_that_cannot_be_used_refuses_every_call_and_stops_a_start(
+    world, run, broken, caplog
+):
     guard = world.guard()
     assert run("revoke", identity()[0])[0] == 0
     good = Path(LIST).read_text()
@@ -294,7 +314,14 @@ def test_a_list_that_cannot_be_used_refuses_every_call_and_stops_a_start(world, 
         entry = '{"version": 1, "revoked": [{"tool": "x"}]}'
         text = {"text": "x", "half": good[:-4], "unknown": entry, "big": good + " " * 2**20}
         Path(LIST).write_text(text[broken])
-    assert verdict(guard.check(world.by_agent(), world.call)) == UNUSABLE
+    caplog.clear()
+    for _ in range(2):
+        refused = guard.check(world.by_agent(), world.call)
+        assert verdict(refused) == UNUSABLE and refused.note.startswith("revoked_list:/")
+    # The log names the file, once.
+    told = [r.getMessage() for r in caplog.records if r.name == "vouch.policy"]
+    assert len(told) == 1 and told[0].startswith(str(world.folder / LIST))
+    assert refused.note == f"revoked_list:{told[0]}"
     with pytest.raises(PolicyError):
         world.guard()
     # The command changes nothing in a list it does not understand.

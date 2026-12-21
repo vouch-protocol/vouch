@@ -34,8 +34,9 @@ type RevokedList struct {
 }
 
 // revokedSeen holds the lists this process has read and the policies they were
-// read for, and revokedTold what the log was last told about each list.
-var revokedSeen, revokedTold sync.Map
+// read for, revokedTold what the log was last told about each list, and
+// revokedGood the text of each that was last found good.
+var revokedSeen, revokedTold, revokedGood sync.Map
 
 var mountInfo = "/proc/self/mountinfo"
 
@@ -84,10 +85,10 @@ func (l *RevokedList) Path() string {
 }
 
 // Read returns the list's text, and whether there is a list. It is an error
-// when there was one and it is gone, or when it cannot be read; the log says
-// so, once.
+// when there was one and it is gone, when it cannot be read, or when it is
+// damaged; the log says so, once.
 func (l *RevokedList) Read() (text string, listed bool, err error) {
-	text, listed, err = l.read()
+	text, listed, err = l.checked()
 	path, problem := l.Path(), ""
 	if err != nil {
 		problem = err.Error()
@@ -96,6 +97,24 @@ func (l *RevokedList) Read() (text string, listed bool, err error) {
 		log.Printf("Vouch Protocol: %s", problem)
 	}
 	return text, listed, err
+}
+
+// checked is read, and an error for a list that is damaged. A text is checked
+// once.
+func (l *RevokedList) checked() (text string, listed bool, err error) {
+	text, listed, err = l.read()
+	if err != nil || !listed {
+		return text, listed, err
+	}
+	path := l.Path()
+	if good, known := revokedGood.Load(path); known && good == text {
+		return text, true, nil
+	}
+	if _, _, err := signer.RevokedMatch(text); err != nil {
+		return "", true, newError(fmt.Sprintf("%s: the revoked list cannot be used: %v", path, err))
+	}
+	revokedGood.Store(path, text)
+	return text, true, nil
 }
 
 func (l *RevokedList) read() (text string, listed bool, err error) {
@@ -162,12 +181,9 @@ func (l *RevokedList) Check() error {
 		return nil
 	}
 	l.sayMountedAlone()
-	text, listed, err := l.read()
+	text, listed, err := l.checked()
 	if err != nil || !listed {
 		return err
-	}
-	if _, _, err := signer.RevokedMatch(text); err != nil {
-		return newError(fmt.Sprintf("%s: the revoked list cannot be used: %v", l.Path(), err))
 	}
 	l.sayStillThere(text)
 	return nil

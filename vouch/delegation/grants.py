@@ -138,6 +138,9 @@ def grant_digest(grant: Dict[str, Any]) -> str:
     ``"u" + base64url_nopad(0x12 0x20 || SHA-256(JCS(grant)))``, over the
     whole grant object, its proof (or proof set) included.
 
+    A revoked list holds another digest, of the grant without its proof: write
+    it with ``vouch revoke grant.json``.
+
     Args:
       grant: the signed grant, as a dict.
 
