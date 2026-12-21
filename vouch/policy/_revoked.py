@@ -224,6 +224,7 @@ def words(reason: Optional[str], entry: Optional[str]) -> Optional[str]:
         "revoked_here:agent": f"this server revoked the agent, or one above it{named}",
         "revoked_here:grant": f"this server revoked the grant{named}",
         "revoked_list_unavailable": "this server's revoked list cannot be used",
+        "malformed_credential": "the credential is malformed",
     }.get(reason or "")
 
 
@@ -236,7 +237,11 @@ def refused_by(text: Optional[str], *credentials: Any) -> Optional[Tuple[str, st
     try:
         found = _rule("revokedMatch", text=text, credentials=list(credentials))
     except ValueError as e:
-        return "revoked_list_unavailable", str(e)
+        try:
+            _rule("readRevokedList", text=text)
+        except ValueError:
+            return "revoked_list_unavailable", str(e)
+        return "malformed_credential", ""  # no fault of the list
     return None if found is None else (found[0], found[1])
 
 

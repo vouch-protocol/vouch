@@ -111,7 +111,7 @@ You'll see its tools. These are the ones most people use:
 - **attribute** - Attribute authorship from a signed attribution manifest
 - **evaluate_freshness** - Bounded-staleness revocation gate for offline/DTN use
 - **verify_disconnected_edge** - Authenticate a disconnected-edge (DTN) credential
-- **check_revocation** - Check a trusted issuer's credential against the status list the issuer signed (anything it cannot check is UNAVAILABLE, never ACTIVE)
+- **check_revocation** - Check whether a credential, a grant or a whole grant chain was taken back, by the status lists their issuers signed (anything it cannot check is UNAVAILABLE, never ACTIVE)
 - **check_intent_freshness** - Verify a reasoned action's signature, then whether its escrow-witnessed seal is fresh enough for its tier
 
 There are more, for sessions, for revoking and for robots. [The full list](../packages/vouch-mcp-signer/README.md#tools) says what each one takes.

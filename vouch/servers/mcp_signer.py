@@ -25,7 +25,7 @@ Tools:
     sign        Issue a credential authorizing one action (PQC optional).
     verify  Verify a credential someone else presented.
     create_session     Issue a trust-decaying session voucher (Heartbeat).
-    check_revocation   Check a credential's BitstringStatusList entry.
+    check_revocation   Check whether a credential or a grant chain was taken back.
     get_identity       Return this agent's DID.
     evaluate_freshness Bounded-staleness revocation gate for offline/DTN use.
     verify_disconnected_edge  Authenticate a disconnected-edge (DTN) credential.
@@ -88,7 +88,7 @@ import shlex
 import stat
 import sys
 import threading
-from typing import Annotated, Any, Dict, Iterator, List, Optional
+from typing import Annotated, Any, Dict, Iterator, List, Optional, Tuple
 
 # The official MCP Python SDK renamed its high-level server class for the
 # 2026-07-28 protocol revision: mcp>=2.0 ships ``mcp.server.MCPServer``
@@ -561,6 +561,29 @@ def _grant_start(parent: Any) -> "tuple[Optional[str], Optional[str]]":
     if (first.get("credentialSubject") or {}).get("delegationChain"):
         return None, "the first grant names a chain above it; pass the whole chain, root first"
     return _claimed_issuer(first), None
+
+
+def _stopped_here(*judged: Any) -> Optional[Tuple[str, str]]:
+    """``(code, words)`` when this server's operator stopped one of ``judged``
+    (``vouch revoke``), else None. Each is a credential or a DID."""
+    revoked = RevokedList.of(_policy())
+    if revoked is None:
+        return None
+    named = [{"issuer": one} if isinstance(one, str) else one for one in judged if one]
+    found = refused_by(revoked.text(), *named)
+    return None if found is None else (found[0], words(*found) or found[0])
+
+
+def _why_refused(outcome: Any) -> Optional[str]:
+    """Why a credential did not verify, for the assistant that asked. The words
+    are ours alone: a reason that names what the credential says of itself, in
+    a command to run, is cut short."""
+    reason = getattr(outcome, "reason", None)
+    if not reason:
+        return None
+    said = words(reason, getattr(outcome, "revoked_entry", None)) or reason
+    start = "the chain's starting point is not trusted"
+    return start if said.startswith(start) else said
 
 
 def _revoked_refusal(did: str, parent: Any = None) -> Optional[str]:
@@ -1095,9 +1118,8 @@ def verify(
 
     is_valid, passport = outcome
     if not is_valid or passport is None:
-        reason = getattr(outcome, "reason", None)
-        if reason:
-            said = words(reason, getattr(outcome, "revoked_entry", None)) or reason
+        said = _why_refused(outcome)
+        if said:
             return f"REJECTED: {said}{note}"
         return f"REJECTED: signature, validity window, or schema check failed.{note}"
 
@@ -1381,90 +1403,158 @@ def _session_values_problem(decay_lambda: object, initial_trust: object) -> Opti
 
 @mcp.tool()
 def check_revocation(credential_json: JsonText) -> str:
-    """Check whether a credential has been revoked via its status list.
+    """Check whether a credential, a grant or a grant chain was taken back.
 
-    Reads the credential's BitstringStatusList entry (credentialStatus) and,
-    only for an issuer this server trusts (the policy's trust section, the trusted
-    roots, or this server itself), verifies the credential, fetches the status
-    list through the guarded fetcher, checks that the list is signed by the
-    credential's issuer and is inside its validity window, and reads the bit.
-    Anything that cannot be checked is reported as UNAVAILABLE, never ACTIVE.
+    Reads the BitstringStatusList entries (credentialStatus) of the credential
+    and of every grant above it and, only when it starts at an issuer this
+    server trusts (the policy's trust section, the trusted roots, or this
+    server itself), verifies all of them, fetches the status lists through the
+    guarded fetcher, checks that each list is signed by the right issuer and is
+    inside its validity window, and reads the bits. Anything that cannot be
+    checked is reported as UNAVAILABLE, never ACTIVE.
 
     Args:
-        credential_json: The credential as a JSON string.
+        credential_json: The credential as a JSON string. A grant that was
+            given under another grant comes as its whole chain: a JSON list,
+            the first grant first, as ``delegate`` returns it.
 
     Returns:
         'ACTIVE', 'REVOKED', 'SUSPENDED', 'UNAVAILABLE', 'UNTRUSTED ISSUER',
-        'INVALID', or a note that the credential is not individually revocable
+        'INVALID', or a note that nothing in it is individually revocable
         (no credentialStatus attached).
     """
     try:
-        credential = _load_json(credential_json)
+        given = _load_json(credential_json)
     except json.JSONDecodeError:
         return "Error: not valid JSON"
-    if not isinstance(credential, dict):
-        return "Error: the credential must be a JSON object"
+    chain = given if isinstance(given, list) else [given]
+    if not chain or not all(isinstance(one, dict) for one in chain):
+        return "Error: the credential must be a JSON object, or a list of grants"
 
-    listed = RevokedList.of(_policy())
-    found = None if listed is None else refused_by(listed.text(), credential)
-    if found is not None:
-        answer = "UNAVAILABLE" if found[0] == "revoked_list_unavailable" else "REVOKED"
-        return f"{answer}: {words(*found)}."
+    stopped = _stopped_here(*chain)
+    if stopped is not None:
+        answers = {"revoked_list_unavailable": "UNAVAILABLE", "malformed_credential": "INVALID"}
+        return f"{answers.get(stopped[0], 'REVOKED')}: {stopped[1]}."
 
-    if "credentialStatus" not in credential:
+    first = _statement(chain[0])
+    if len(chain) == 1 and first.get("parentGrantDigest") is not None:
+        return (
+            "UNAVAILABLE: this grant was given under another grant, which may have been taken "
+            "back. Pass the whole grant chain, the first grant first."
+        )
+    if not any("credentialStatus" in one for one in _with_grants_above(chain)):
         return "NOT REVOCABLE: credential has no credentialStatus entry."
 
     # Trust first: nothing is fetched for an issuer this server does not trust.
-    issuer = _claimed_issuer(credential)
+    issuer = _chain_start(chain[0])
     if issuer is None or issuer not in _tool_trusted_issuers():
         return (
             "UNTRUSTED ISSUER: this server only checks credentials from issuers in "
             "trust.issuers or trust.roots in the policy."
         )
-
     try:
-        import dataclasses
-
-        from vouch import verify as verify_credential
-
-        policy = _verify_policy()
-        # This tool exists to read the status, so the status check is on
-        # here whatever checks.revocation says; every other policy setting
-        # (pinned keys, DID resolution, credential limits) applies.
-        checks = dataclasses.replace(policy.checks, revocation=True)
-        limits = policy.credential
-        subject = credential.get("credentialSubject")
-        grant = is_grant_intent(subject.get("intent") if isinstance(subject, dict) else None)
-        if grant:
-            # A grant is no call: it may last long and leave out what it is for.
-            checks = dataclasses.replace(checks, require_resource=False, chain="auto")
-            limits = dataclasses.replace(limits, max_lifetime=float("inf"))
-        policy = dataclasses.replace(policy, checks=checks, credential=limits)
-        outcome = verify_credential(
-            credential_json if isinstance(credential_json, str) else credential,
-            as_grant=grant,
-            key_resolver=_own_key_resolver(),
-            policy=policy,
-            check_status=True,
-            status_fetch=_status_fetch,
-            # Reading the status does not use the credential up.
-            replay_store=False,
-        )
+        if len(chain) > 1:
+            broken = _broken_chain(chain)
+            if broken is not None:
+                return f"INVALID: {broken}, so its status was not trusted."
+        outcomes = [_with_status(one, under=bool(n)) for n, one in enumerate(chain)]
     except Exception:  # noqa: BLE001 - fixed answer; never echo what was fetched
         return "UNAVAILABLE: revocation status could not be checked."
-    is_valid, _passport = outcome
-    if is_valid:
+    bad = [(n, one) for n, one in enumerate(outcomes, 1) if not one[0]]
+    if not bad:
         return "ACTIVE"
-    reason = getattr(outcome, "reason", None)
-    if reason == "revoked":
-        return "REVOKED"
-    if reason == "suspended":
-        return "SUSPENDED"
-    if reason == "status_unavailable":
-        return "UNAVAILABLE: revocation status could not be checked."
-    said = words(reason, getattr(outcome, "revoked_entry", None)) if reason else None
-    why = f" ({said or reason})" if reason else ""
-    return f"INVALID: the credential did not verify{why}, so its status was not trusted."
+    # Taken back says more than anything else that is wrong with it.
+    for ending, answer in (("revoked", "REVOKED"), ("suspended", "SUSPENDED")):
+        for number, outcome in bad:
+            if (getattr(outcome, "reason", None) or "") in (ending, f"delegation_{ending}"):
+                return f"{answer}: grant {number} of {len(chain)}" if len(chain) > 1 else answer
+    for _, outcome in bad:
+        reason = getattr(outcome, "reason", None) or ""
+        if reason not in ("status_unavailable", "delegation_status_unavailable"):
+            why = _why_refused(outcome)
+            why = f" ({why})" if why else ""
+            return f"INVALID: the credential did not verify{why}, so its status was not trusted."
+    return "UNAVAILABLE: revocation status could not be checked."
+
+
+def _statement(credential: Dict[str, Any]) -> Dict[str, Any]:
+    subject = credential.get("credentialSubject")
+    return subject if isinstance(subject, dict) else {}
+
+
+def _links(credential: Dict[str, Any]) -> List[Any]:
+    chain = _statement(credential).get("delegationChain")
+    return chain if isinstance(chain, list) else []
+
+
+def _with_grants_above(chain: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The credentials, and the grants they carry in their own chains."""
+    held = [link.get("parentCredential") for one in chain for link in _dicts(_links(one))]
+    return [*chain, *_dicts(held)]
+
+
+def _dicts(values: List[Any]) -> List[Dict[str, Any]]:
+    return [value for value in values if isinstance(value, dict)]
+
+
+def _chain_start(credential: Dict[str, Any]) -> Optional[str]:
+    """Whose authority a credential starts from: the first issuer of the chain
+    it carries when the policy lets such callers in, else its own issuer."""
+    links = _links(credential)
+    issuer = _claimed_issuer(credential)
+    if links and issuer not in _tool_trusted_issuers() and _policy().trust.delegates_accepted:
+        return _claimed_issuer(links[0])
+    return issuer
+
+
+def _broken_chain(chain: List[Dict[str, Any]]) -> Optional[str]:
+    """Why these grants are not one chain, from the first one down, or None.
+    Fixed words: the grants were not verified yet."""
+    from vouch.delegation.grants import check_grant_chain
+
+    for grant in chain:
+        if not is_grant_intent(_statement(grant).get("intent")):
+            return "a grant chain holds grants only"
+    try:
+        check_grant_chain(chain, _statement(chain[-1])["intent"])
+    except (ValueError, TypeError):
+        return "these grants are not one chain, each given under the one before it"
+    return None
+
+
+def _with_status(credential: Dict[str, Any], *, under: bool) -> Any:
+    """Verify one credential under this server's policy, its status included.
+    ``under`` marks a grant below the first one of a chain: it was given by the
+    receiver of the grant before it, whom no policy has to name."""
+    import dataclasses
+
+    from vouch import verify as verify_credential
+    from vouch.policy import TrustPolicy
+
+    policy = _verify_policy()
+    # These checks exist to read the status, so the status check is on here
+    # whatever checks.revocation says; every other policy setting (pinned
+    # keys, DID resolution, credential limits) applies.
+    checks = dataclasses.replace(policy.checks, revocation=True)
+    limits, trust = policy.credential, policy.trust
+    grant = is_grant_intent(_statement(credential).get("intent"))
+    if grant:
+        # A grant is no call: it may last long and leave out what it is for.
+        checks = dataclasses.replace(checks, require_resource=False, chain="auto")
+        limits = dataclasses.replace(limits, max_lifetime=float("inf"))
+    if under:
+        trust = TrustPolicy(keys=trust.keys, allow_any_issuer=True)
+    policy = dataclasses.replace(policy, checks=checks, credential=limits, trust=trust)
+    return verify_credential(
+        credential,
+        as_grant=grant,
+        key_resolver=_own_key_resolver(),
+        policy=policy,
+        check_status=True,
+        status_fetch=_status_fetch,
+        # Reading the status does not use the credential up.
+        replay_store=False,
+    )
 
 
 @mcp.tool()
@@ -1559,6 +1649,10 @@ def evaluate_freshness(
             snapshot, note = None, "the snapshot's issuer is not trusted, so it was not used"
         elif not verify_status_list_signature(snapshot, now=now):
             snapshot, note = None, "the snapshot is not signed by its issuer, so it was not used"
+        else:
+            stopped = _stopped_here(snapshot)
+            if stopped is not None:
+                snapshot, note = None, f"{stopped[1]}, so the snapshot was not used"
 
     verdict = _eval(tier=tier, snapshot=snapshot, now=now)
     mark = "ALLOW" if verdict.allow else "DENY"
@@ -1662,10 +1756,9 @@ def check_intent_freshness(
     # an issuer this server does not trust.
     if issuer not in _tool_trusted_issuers():
         return _untrusted_issuer(issuer)
-    listed = RevokedList.of(_policy())
-    found = None if listed is None else refused_by(listed.text(), credential)
-    if found is not None:
-        return f"REJECTED: {words(*found)}"
+    stopped = _stopped_here(credential)
+    if stopped is not None:
+        return f"REJECTED: {stopped[1]}"
     # The agent's key comes from the issuer, never from the caller: the
     # caller's key counts only for a did:key that encodes exactly that key.
     agent_key, key_note = _verify_key(issuer, public_key)
@@ -1857,6 +1950,9 @@ def verify_disconnected_edge(
     res = verify_robotics_credential(credential, keys, edge_type, window=WINDOW_IF_PRESENT)
     if not res.ok:
         return f"REJECTED: {res.reason}"
+    stopped = _stopped_here(credential)
+    if stopped is not None:
+        return f"REJECTED: {stopped[1]}"
 
     verdict = (
         "VERIFIED\n"
@@ -2323,9 +2419,11 @@ def check_trust(
     )
     if not voucher_ok:
         return f"DENY\n  reason:    {voucher_reason}{clock}"
-    revoked = _revoked_refusal(voucher["credentialSubject"]["id"])
-    if revoked is not None:
-        return f"DENY\n  reason:    {json.loads(revoked)['reason']}{clock}"
+    # A voucher may name several validators as its issuers.
+    signed_by = voucher["issuer"] if isinstance(voucher["issuer"], list) else [voucher["issuer"]]
+    stopped = _stopped_here(voucher["credentialSubject"]["id"], *signed_by)
+    if stopped is not None:
+        return f"DENY\n  reason:    {stopped[1]}{clock}"
 
     try:
         result = evaluate_trust(voucher, threshold=threshold, at_time=at_time)
@@ -2840,6 +2938,9 @@ def verify_authority_state(
 
     if not is_valid or passport is None:
         return "REJECTED: signature, issuer binding, validity window, or state shape check failed."
+    stopped = _stopped_here(passport.subject_did, credential)
+    if stopped is not None:
+        return f"REJECTED: {stopped[1]}"
 
     verdict = (
         "VERIFIED\n"
@@ -3072,6 +3173,9 @@ def robot_check_action(
             "REJECTED: the scope credential does not verify (signature, issuer, date, "
             "robot, or a malformed or unknown scope field)."
         )
+    stopped = _stopped_here(_statement(credential).get("id"), credential)
+    if stopped is not None:
+        return f"DENY: {stopped[1]}"
 
     try:
         raw = json.loads(action_json, parse_constant=_no_constants)
@@ -3205,6 +3309,9 @@ def robot_verify_conformance_attestation(
             "INVALID: the attestation does not verify (wrong key or issuer, out of date, "
             "tampered report, or wrong type)."
         )
+    stopped = _stopped_here(attestation)
+    if stopped is not None:
+        return f"INVALID: {stopped[1]}."
     verdict = "conforms" if subject.get("conforms") else "does not conform"
     return (
         f"VALID: {subject.get('id')} {verdict} to {subject.get('regime')} "
@@ -3281,6 +3388,9 @@ def robot_verify_credential(
     label = next(
         (t for t in types if isinstance(t, str) and t != "VerifiableCredential"), "credential"
     )
+    stopped = _stopped_here(credential) if ok else None
+    if stopped is not None:
+        return f"INVALID: {stopped[1]}."
     if ok:
         return (
             f"VALID: the {label} was signed by its issuer {issuer_id(credential.get('issuer'))} "

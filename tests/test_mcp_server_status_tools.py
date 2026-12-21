@@ -5,13 +5,14 @@ from __future__ import annotations
 import base64
 import copy
 import json
+import types
 from datetime import datetime, timedelta, timezone
 
 import pytest
 
 pytest.importorskip("mcp", reason="MCP SDK not installed")
 
-from vouch import Signer
+from vouch import Signer, verifier
 from vouch.crypto import data_integrity, multikey
 from vouch.profiles import reasoning
 from vouch.status import list as sl
@@ -54,8 +55,8 @@ class _Host:
         return copy.deepcopy(self.body)
 
 
-def _list(signer, did, bits=(7,)):
-    lst = sl.StatusList(status_list_id=URL)
+def _list(signer, did, bits=(7,), url=URL):
+    lst = sl.StatusList(status_list_id=url)
     for b in bits:
         lst.revoke(b)
     doc = sl.build_status_list_credential(issuer_did=did, status_list=lst)
@@ -137,6 +138,174 @@ def test_a_grant_is_checked_as_a_grant(own, monkeypatch):
         credential_status=entry,
     )
     assert "maxLifetime" in notary.check_revocation(json.dumps(long))
+
+
+@pytest.fixture
+def handed_on(own, monkeypatch):
+    """The owner gives this server's agent a grant, which hands a part of it to
+    a helper. Both grants can be taken back."""
+    from vouch import grant_chain
+
+    _, me, signer = own
+    (_, boss, owner), (_, helper, hand) = _did_key_identity(), _did_key_identity()
+    signers = {f"{URL}/0": (owner, boss), f"{URL}/1": (signer, me)}
+    lists = {url: _Host(_list(*who, url=url)) for url, who in signers.items()}
+    monkeypatch.setattr(sl, "_default_fetch", lambda url, **k: lists[url](url, **k))
+    entry = sl.build_status_list_entry
+
+    def grants(first=5, second=5):
+        intent = {"action": "read", "target": "files", "resource": "reports"}
+        above = owner.sign(
+            {**intent, "delegatee": me},
+            valid_seconds=86400,
+            credential_status=entry(status_list_credential=f"{URL}/0", status_list_index=first),
+        )
+        below = signer.sign(
+            {**intent, "delegatee": helper},
+            valid_seconds=7200,
+            parent_credential=above,
+            credential_status=entry(status_list_credential=f"{URL}/1", status_list_index=second),
+        )
+        chain = grant_chain(above, below)
+        return chain, hand.sign(intent, parent_credential=chain)
+
+    grants.owner, grants.boss, grants.me = owner, boss, me
+    return grants
+
+
+@pytest.mark.parametrize("own_too", [False, True])
+def test_a_grant_chain_is_only_as_good_as_every_grant_in_it(handed_on, own_too):
+    roots = [handed_on.boss] + ([handed_on.me] if own_too else [])
+    notary._amend_policy(trust={"roots": roots})
+    chain, call = handed_on()
+    assert notary.check_revocation(json.dumps(chain)) == "ACTIVE"
+    assert notary.check_revocation(json.dumps(call)) == "ACTIVE"
+    # The last grant alone does not say what became of the one above it.
+    said = notary.check_revocation(json.dumps(chain[-1]))
+    assert said.startswith("UNAVAILABLE") and "whole grant chain" in said
+    for number, taken in ((1, {"first": 7}), (2, {"second": 7})):
+        chain, call = handed_on(**taken)
+        assert notary.check_revocation(json.dumps(chain)) == f"REVOKED: grant {number} of 2"
+        assert notary.check_revocation(json.dumps(call)) == "REVOKED"
+
+
+def test_grants_that_are_no_chain(handed_on):
+    notary._amend_policy(trust={"roots": [handed_on.boss]})
+    chain, call = handed_on()
+    other, _ = handed_on()
+    changed = copy.deepcopy(chain)
+    changed[1]["credentialSubject"]["intent"]["resource"] = "reports/2026"
+    for wrong in (chain[::-1], [chain[0], other[1]], [chain[0], call], [*chain, chain[1]], changed):
+        said = notary.check_revocation(json.dumps(wrong))
+        assert said.startswith(("INVALID", "UNTRUSTED ISSUER")), said
+    assert notary.check_revocation(json.dumps(changed)).startswith("INVALID")
+    for wrong in ([], [1], [chain]):
+        assert notary.check_revocation(json.dumps(wrong)).startswith("Error")
+    notary._amend_policy(trust={"roots": ["did:web:another.example"]})
+    assert notary.check_revocation(json.dumps(chain)).startswith("UNTRUSTED ISSUER")
+    assert notary.check_revocation(json.dumps(call)).startswith("UNTRUSTED ISSUER")
+
+
+def test_a_refusal_names_nothing_the_sender_chose(own):
+    """An assistant may run a command it reads."""
+    _, me, _ = own
+    notary._amend_policy(trust={"roots": [me]})
+    entry = sl.build_status_list_entry(status_list_credential=URL, status_list_index=5)
+    _, theirs, stranger = _did_key_identity()
+    chained = {"action": "read", "target": "files", "resource": "reports", "delegatee": me}
+    made_up = stranger.sign(
+        {k: v for k, v in chained.items() if k != "delegatee"}, credential_status=entry
+    )
+    link = {"issuer": theirs, "subject": me, "intent": chained}
+    made_up["credentialSubject"]["delegationChain"] = [
+        {**link, "parentCredential": stranger.sign(chained)}
+    ]
+    made_up["issuer"] = me
+    made_up["proof"]["verificationMethod"] = f"{me}#key-1"
+    for said in (notary.check_revocation(json.dumps(made_up)), notary.verify(json.dumps(made_up))):
+        assert said.startswith(("INVALID", "REJECTED")), said
+        assert theirs not in said and "vouch trust" not in said
+    for given in (False, True):
+        reason = verifier.untrusted_root_reason(theirs, roots_given=given)
+        assert "vouch trust" in reason
+        said = notary._why_refused(types.SimpleNamespace(reason=reason))
+        assert said == "the chain's starting point is not trusted"
+
+
+def test_who_was_stopped_here_is_stopped_in_every_check(own, tmp_path, monkeypatch):
+    """`vouch revoke` counts in each tool that judges somebody's credential."""
+    from vouch.credential import build_session_voucher, sign_session_voucher
+    from vouch.profiles.robotics import (
+        build_conformance_attestation,
+        build_physical_scope_credential,
+        check_conformance,
+    )
+    from vouch.status.authority import sign_authority_state
+
+    keys, boss, owner = _did_key_identity()
+    robot, listed = "did:web:robot.example", tmp_path / "revoked.json"
+    scope = json.dumps(build_physical_scope_credential(owner, subject_did=robot, max_speed_mps=1.0))
+    snapshot = json.dumps(_list(owner, boss))
+    state = json.dumps(sign_authority_state(owner, 4, subject_did=robot))
+    report = check_conformance([], "iso-10218")
+    attested = json.dumps(build_conformance_attestation(owner, robot_did=robot, report=report))
+    edge = {
+        "@context": ["https://www.w3.org/ns/credentials/v2"],
+        "type": ["VerifiableCredential", "FreshnessToken"],
+        "issuer": boss,
+        "credentialSubject": {"id": robot, "epoch": 3},
+    }
+    edge["proof"] = data_integrity.build_proof(
+        edge, owner._raw_priv, owner.verification_method_id()
+    )
+    session = build_session_voucher(
+        subject_did=robot,
+        validator_dids=[boss],
+        decay_lambda=0.001,
+        initial_trust=1.0,
+        max_ttl_seconds=3600,
+        scope=["agent_actions"],
+        valid_seconds=600,
+    )
+    voucher = json.dumps(sign_session_voucher(session, owner))
+    key, multi = keys.public_key_jwk, owner.get_public_key_multikey()
+    checks = {
+        "scope": lambda: notary.robot_check_action(scope, '{"speedMps": 0.5}', key),
+        "signature": lambda: notary.robot_verify_credential(scope, key),
+        "snapshot": lambda: notary.evaluate_freshness("critical", snapshot),
+        "state": lambda: notary.verify_authority_state(state, multi),
+        "attested": lambda: notary.robot_verify_conformance_attestation(attested, key),
+        "edge": lambda: notary.verify_disconnected_edge(json.dumps(edge), multi),
+        "session": lambda: notary.check_trust(voucher, validator_public_key=multi),
+    }
+
+    def stop(*dids):
+        entries = [{"did": did} for did in dids]
+        listed.write_text(json.dumps({"version": 1, "revoked": entries}))
+        listed.chmod(0o600)
+        notary._amend_policy(trust={"issuers": [boss]}, checks={"revokedList": str(listed)})
+        good = ("ALLOW", "VALID", "VERIFIED")
+        return {name for name, check in checks.items() if not check().startswith(good)}
+
+    assert stop("did:web:another.example") == set()
+    assert stop(boss) == set(checks)
+    assert stop(robot) == {"scope", "state", "session"}
+    assert "this server revoked the agent" in checks["scope"]()
+
+
+@pytest.mark.parametrize("odd", ['"\\ud800"', "NaN", "9" * 400])
+def test_a_malformed_credential_is_no_fault_of_the_revoked_list(own, tmp_path, odd):
+    _, _, signer = own
+    listed = tmp_path / "revoked.json"
+    listed.write_text('{"version": 1, "revoked": []}')
+    listed.chmod(0o600)
+    notary._amend_policy(checks={"revokedList": str(listed)})
+    text = json.dumps(signer.sign(action="read", target="files", resource="r"))
+    text = text[:-1] + f', "x": {odd}}}'
+    said = notary.check_revocation(text)
+    assert "revoked list" not in said and not said.startswith("ACTIVE"), said
+    listed.write_text("{}")
+    assert notary.check_revocation(text).startswith("UNAVAILABLE: this server's revoked list")
 
 
 def test_not_revocable_and_bad_json(own):

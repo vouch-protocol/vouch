@@ -30,6 +30,17 @@ func TestSignsNothingForWhoIsRevoked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	desk := localHandler(t, newTestSigner(t), serverConfig{
+		policy: pol, token: "tok", allowedOrigins: map[string]bool{extOrigin: true},
+		consent: &consentPolicy{mode: consentAlways, ask: &fakeAsker{answer: true}},
+	})
+	text := func() (int, string) {
+		rec := do(t, desk, http.MethodPost, "/sign/content", `{"content":"x"}`, fromOrigin(extOrigin, "tok"))
+		return rec.Code, rec.Body.String()
+	}
+	if code, said := text(); code != http.StatusOK {
+		t.Fatal(code, said)
+	}
 	h := localHandler(t, p.agent, serverConfig{policy: pol})
 	held := readGrant(t, p.root, testDID, nil)
 	ask := func(delegatee string) (int, string) {
@@ -51,6 +62,9 @@ func TestSignsNothingForWhoIsRevoked(t *testing.T) {
 		code, said := ask(c.to)
 		if code != http.StatusForbidden || !strings.Contains(said, "this server revoked the agent, or one above it") {
 			t.Errorf("%s: %d %s", c.revoked, code, said)
+		}
+		if code, said := text(); (code == http.StatusForbidden) != (c.revoked == testDID) {
+			t.Errorf("a text, with %s revoked: %d %s", c.revoked, code, said)
 		}
 	}
 	if code, said := ask(""); code != http.StatusOK {

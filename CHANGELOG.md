@@ -128,8 +128,8 @@ Eleven more things to know before you upgrade:
 - Key material passed through the C ABI, UniFFI and the Python extension (key generation, SLH-DSA public keys, authority-state signing and threshold signing shares) is wiped after use.
 - An identity file that is damaged, or that you may not open, is named by every command that needs it, and by the signers and the sidecar. `vouch init` makes no new identity beside it until you move that file away.
 - The first start of the Python sidecar no longer hangs for a minute when one of the download server's addresses is down. After five seconds it goes on to the next one.
-- Sign a status list again, put it on your web server, and a Python guard uses it at the next call when the copy it kept is too old for that call, or was signed with a key you have replaced since. On 4.3.0 it could go on saying no for up to five minutes. The TypeScript and Go guards did this already.
-- The MCP signer's `check_revocation` takes a grant too. It used to call a grant invalid when it lasts longer than an hour or names no target.
+- Sign a status list again, put it on your web server, and a Python guard uses it at the next call when the copy it kept is too old for that call. On 4.3.0 it could go on saying no for up to five minutes. The TypeScript and Go guards did this already.
+- The MCP signer's `check_revocation` takes a grant, or a whole grant chain, and looks at every grant in it. It used to call a grant invalid when it lasts longer than an hour or names no target.
 
 ### Removed
 
