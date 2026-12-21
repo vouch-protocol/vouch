@@ -233,10 +233,10 @@ the policy does not write out:
   its grants, stop that agent yourself.
 - In Python and TypeScript that also holds inside a source of your own: a
   subclass of `AuthorityEpochs`, or a function that asks one and adds to the
-  answer. A source that keeps its epochs somewhere else needs a method
-  `without_revoked(is_revoked)` (`withoutRevoked` in TypeScript). It returns
-  the source without what an authority said for which `is_revoked(did)` is
-  true.
+  answer. A source that keeps its epochs somewhere else, or keeps an answer for
+  a while, needs a method `without_revoked(is_revoked)` (`withoutRevoked` in
+  TypeScript). It returns the source without what an authority said for which
+  `is_revoked(did)` is true.
 - In Go, a source you wrote yourself answers for itself.
 - To relax a tier, write it out: for example
   `"critical": {"authority": {"enforceEpoch": true, "requireLiveCosign": false}}`.

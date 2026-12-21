@@ -1356,18 +1356,26 @@ function didWebHost(did: unknown, pinned: { has(did: string): boolean }): string
 
 /**
  * An authority or epoch source without what an authority on this server's own
- * revoked list (`listed`) said. Every `AuthorityEpochs` it asks leaves that
+ * revoked list (`listed`, undefined when it has none) said. Every `AuthorityEpochs` it asks leaves that
  * out. A source that keeps its epochs elsewhere can have a method
  * `withoutRevoked(isRevoked)` that returns it without them.
  */
 function thatCounts<T extends AuthoritySource | EpochSource | undefined>(source: T, listed: string | undefined): T {
-  if (!source || listed === undefined) return source;
-  const isRevoked = (did: string) => listNames(listed, [did]);
-  const without = (source as Partial<EpochSource>).withoutRevoked;
+  if (!source) return source;
+  const isRevoked = (did: string) => listed !== undefined && listNames(listed, [did]);
+  const without = listed === undefined ? undefined : (source as Partial<EpochSource>).withoutRevoked;
   const asked = typeof without === 'function' ? without.call(source, isRevoked) : source;
+  const within = async (ask: () => unknown) => {
+    let asking = true;
+    try {
+      return await epochsLeftOut().run((did) => asking && isRevoked(did), ask);
+    } finally {
+      asking = false; // work the source left running is asked for no call
+    }
+  };
   return Object.assign(
-    (issuer: string, voucher: unknown) => epochsLeftOut.run(isRevoked, () => (asked as AuthoritySource)(issuer, voucher)),
-    { epoch: (did: string) => epochsLeftOut.run(isRevoked, () => (asked as EpochSource).epoch(did)) },
+    (issuer: string, voucher: unknown) => within(() => (asked as AuthoritySource)(issuer, voucher)),
+    { epoch: (did: string) => within(() => (asked as EpochSource).epoch(did)) },
   ) as unknown as T;
 }
 

@@ -256,7 +256,7 @@ describe('grant epochs at the guard', () => {
     revoke('did:web:x.example');
     expect(await ask()).toEqual(['allowed', 'allowed']);
     // The highest epoch is the highest that counts.
-    expect(epochsLeftOut.run((did) => did === w.authority.did, () => w.epochs.epoch(w.worker.did))).toBeUndefined();
+    expect(epochsLeftOut().run((did) => did === w.authority.did, () => w.epochs.epoch(w.worker.did))).toBeUndefined();
     expect(w.epochs.epoch(w.worker.did)).toBe(5);
 
     // The list is read once for a call: never half of one reading and half of
@@ -321,6 +321,22 @@ describe('grant epochs at the guard', () => {
       expect([await note(chain), await note(third)]).toEqual(['grant_epoch_ahead:grant=5,current=3', 'allowed']);
     }
     expect(plain.epoch(w.worker.did)).toBe(5); // only while that guard asks
+
+    // It holds for one question of one guard: not for a guard inside a source,
+    // which goes by its own list, nor for work that a source leaves running.
+    const inner = w.guard({ epochs: plain });
+    let later: Promise<unknown> | undefined;
+    const inside: unknown[] = [];
+    const busy = {
+      epoch: async (did: string) => {
+        later = new Promise((done) => setTimeout(() => done(plain.epoch(did)), 20));
+        inside.push((await w.check(inner, await w.call(chain))).allowed);
+        return plain.epoch(did);
+      },
+    };
+    const outer = new Guard(loadPolicy(file, { env: {} }), { replayStore: new MemoryReplayStore(), epochs: busy });
+    expect((await w.check(outer, await w.call(third))).allowed).toBe(true);
+    expect([inside, await later]).toEqual([[true], 5]);
     revoke('did:web:x.example');
 
     // And one that is only a function can leave an authority out.
@@ -337,6 +353,24 @@ describe('grant epochs at the guard', () => {
     expect((await w.check(guard, await w.call(chain))).allowed).toBe(true);
     revoke(w.authority.did);
     expect((await w.check(guard, await w.call(chain))).note).toBe('grant_epoch_ahead:grant=5,current=3');
+  });
+
+  test('with no store for a question, a source that answers at once is still filtered', () => {
+    const key = Symbol.for('vouch-protocol.epochs-left-out');
+    const kept = epochsLeftOut();
+    const found = vi.spyOn(process as never, 'getBuiltinModule' as never).mockImplementation((() => ({})) as never);
+    delete (globalThis as Record<symbol, unknown>)[key];
+    try {
+      const store = epochsLeftOut();
+      const [one, two] = [() => true, () => false];
+      expect(store).not.toBe(kept);
+      expect(store.run(one, () => [store.getStore(), store.run(two, () => store.getStore()), store.getStore()])).toEqual([one, two, one]);
+      expect(() => store.run(one, () => { throw new Error('x'); })).toThrow('x');
+      expect(store.getStore()).toBeUndefined();
+    } finally {
+      found.mockRestore();
+      (globalThis as Record<symbol, unknown>)[key] = kept;
+    }
   });
 
   test('the reference source refuses an untrusted state and answers the guard', async () => {

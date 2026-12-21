@@ -2637,7 +2637,9 @@ def check_trust(
     # A stopped validator does not count, and the others still do. This answer
     # rests on the one whose key was given, when it can be told who that is.
     counted = [did for did in signed_by if isinstance(did, str) and _is_key_of(did, key)]
-    stopped = _stopped_here(subject_did, *(counted or signed_by))
+    # Nor does a voucher made on the word of a stopped authority.
+    authority = voucher["credentialSubject"].get("authorityIssuer")
+    stopped = _stopped_here(subject_did, authority, *(counted or signed_by))
     if stopped is not None:
         return f"DENY\n  reason:    {stopped[1]}{clock}"
 

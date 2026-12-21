@@ -847,10 +847,11 @@ class AuthorityEpochs:
         self._states: Dict[str, Dict[str, Any]] = {}
         self._lock = threading.Lock()
 
-    def publish(self, state: Dict[str, Any]) -> int:
+    def publish(self, state: Dict[str, Any]) -> Optional[int]:
         """Verify ``state`` under a trusted authority and keep it. Returns its
         subject's highest epoch, which never goes down: an older state, sent
-        again, changes nothing.
+        again, changes nothing. (None only while a guard asks, when no
+        authority that counts there said one.)
 
         Raises:
           ValueError: the state does not verify under a trusted authority.
@@ -864,10 +865,13 @@ class AuthorityEpochs:
             said = self._highest.setdefault(passport.subject_did, {})
             by = passport.issuer_did
             said[by] = max(said.get(by, 0), passport.authority_epoch)
-            return max(said.values())
+        return self._that_counts(passport.subject_did)
 
     def epoch(self, did: str) -> Optional[int]:
         """The highest epoch verified for ``did``, or None when none was."""
+        return self._that_counts(did)
+
+    def _that_counts(self, did: str) -> Optional[int]:
         left_out = epochs_left_out.get()
         with self._lock:
             said = dict(self._highest.get(did, {}))

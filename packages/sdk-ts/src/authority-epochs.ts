@@ -71,7 +71,8 @@ export class AuthorityEpochs implements EpochSource {
 
   /**
    * Verify `state` under a trusted authority and keep it. Returns its
-   * subject's highest epoch, which never goes down.
+   * subject's highest epoch, which never goes down. (Nothing only while a
+   * guard asks, when no authority that counts there said one.)
    * @throws Error the state does not verify under a trusted authority.
    */
   publish(state: unknown): number {
@@ -82,12 +83,16 @@ export class AuthorityEpochs implements EpochSource {
     const said = this.highest.get(passport.subjectDid) ?? new Map<string, number>();
     said.set(passport.issuerDid, Math.max(said.get(passport.issuerDid) ?? 0, passport.authorityEpoch));
     this.highest.set(passport.subjectDid, said);
-    return Math.max(...said.values());
+    return this.thatCounts(passport.subjectDid) as number;
   }
 
   /** The highest epoch verified for `did`, or undefined when none was. */
   epoch(did: string): number | undefined {
-    const leftOut = epochsLeftOut.getStore();
+    return this.thatCounts(did);
+  }
+
+  private thatCounts(did: string): number | undefined {
+    const leftOut = epochsLeftOut().getStore();
     const counts = [...(this.highest.get(did) ?? [])].filter(([by]) => !leftOut?.(by)).map(([, said]) => said);
     return counts.length ? Math.max(...counts) : undefined;
   }

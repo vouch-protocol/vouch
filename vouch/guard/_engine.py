@@ -1151,14 +1151,19 @@ def _registry_refusal(registry: Any, passport: Any, budget: float) -> Optional[T
 
 class _ThatCounts:
     """An authority or epoch source without what an authority on this server's
-    own revoked list (``listed``) said. Every ``AuthorityEpochs`` it asks
-    leaves that out. A source that keeps its epochs elsewhere can have a
-    method ``without_revoked(is_revoked)`` that returns it without them."""
+    own revoked list (``listed``, None when it has none) said. Every
+    ``AuthorityEpochs`` it asks leaves that out. A source that keeps its
+    epochs elsewhere can have a method ``without_revoked(is_revoked)`` that
+    returns it without them."""
 
-    def __init__(self, source: Any, listed: str) -> None:
-        self._is_revoked = lambda did: refused_by(listed, {"issuer": did}) is not None
+    def __init__(self, source: Any, listed: Optional[str]) -> None:
+        self._listed = listed
         without = getattr(source, "without_revoked", None)
-        self._source = without(self._is_revoked) if callable(without) else source
+        has_it = listed is not None and callable(without)
+        self._source = without(self._is_revoked) if has_it else source
+
+    def _is_revoked(self, did: str) -> bool:
+        return self._listed is not None and refused_by(self._listed, {"issuer": did}) is not None
 
     def __call__(self, issuer: str, voucher: Any) -> Any:
         return self._ask(self._source, issuer, voucher)
@@ -1167,16 +1172,18 @@ class _ThatCounts:
         return self._ask(self._source.epoch, did)
 
     def _ask(self, question: Callable[..., Any], *about: Any) -> Any:
-        before = epochs_left_out.set(self._is_revoked)
+        asking = True
+        before = epochs_left_out.set(lambda did: asking and self._is_revoked(did))
         try:
             return question(*about)
         finally:
             epochs_left_out.reset(before)
+            asking = False  # work the source left running is asked for no call
 
 
 def that_counts(source: Any, listed: Optional[str]) -> Any:
     """``source``, for one call that is decided on the revoked list ``listed``."""
-    return source if source is None or listed is None else _ThatCounts(source, listed)
+    return None if source is None else _ThatCounts(source, listed)
 
 
 def _check_policy(policy: Policy, authority_source: Optional[AuthoritySource]) -> None:

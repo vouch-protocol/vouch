@@ -8,6 +8,7 @@ checked too: a refused call marks nothing used and runs no adapter hook.
 
 from __future__ import annotations
 
+import contextvars
 import copy
 import json
 from dataclasses import replace
@@ -167,6 +168,52 @@ def test_a_stopped_authority_does_not_count_inside_a_source_of_your_own(tmp_path
     assert {s.ask(guard, s.chain(3)) for guard in guards} == {"allowed"}
     # Only while that guard asks.
     assert epochs.epoch(s.w.worker.did) == 9 and asks_it(s.w.worker.did, None).live_cosign_ok
+
+
+def test_who_is_left_out_holds_for_one_question_of_one_guard(tmp_path):
+    s = Stopping(tmp_path)
+    epochs = AuthorityEpochs(s.trusted)
+    epochs.publish(s.state(s.authority, 9))
+    third = s.state(s.other, 3)
+    stopped = s.authority.did
+
+    # What publish answers follows the list of the guard that asks.
+    class Fetches:
+        def epoch(self, did):
+            return epochs.publish(third)
+
+    guard = s.guard(epochs=Fetches())
+    s.stop(stopped)
+    assert s.ask(guard, s.chain(3)) == "allowed"
+    assert epochs.publish(third) == 9
+
+    # A guard inside a source goes by its own list, and this one has none.
+    inner, said = s.w.guard(epochs=epochs), []
+
+    class AsksAnother:
+        def epoch(self, did):
+            said.append((_check(inner, s.w.call(s.chain(9))), epochs.epoch(did)))
+            return said[-1][1]
+
+    guard = s.guard(epochs=AsksAnother())
+    assert s.ask(guard, s.chain(3)) == "allowed"
+    assert [(inside.allowed, epoch) for inside, epoch in said] == [(True, 3)]
+
+    # Work that a source leaves running is asked for no call.
+    left = []
+
+    class LeavesWork:
+        def epoch(self, did):
+            left.append(contextvars.copy_context())
+            if len(left) > 1:
+                raise KeyError(did)
+            return epochs.epoch(did)
+
+    guard = s.guard(epochs=LeavesWork())
+    assert s.ask(guard, s.chain(3)) == "allowed"
+    assert s.ask(guard, s.chain(3)) == "epoch_source_failed:KeyError"
+    assert [one.run(epochs.epoch, s.w.worker.did) for one in left] == [9, 9]
+    assert epochs.epoch(s.w.worker.did) == 9
 
 
 def test_a_source_that_learns_of_epochs_elsewhere_too_is_asked_as_it_is(tmp_path):
