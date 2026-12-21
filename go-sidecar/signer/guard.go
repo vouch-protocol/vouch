@@ -855,7 +855,8 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 		opts = append(opts, WithPublicKey(key))
 	}
 	if roots := g.chainRoots(); len(roots) > 0 {
-		opts = append(opts, WithTrustedRoots(roots...))
+		// Who needs a chain at all is decided by claimRefusal, as in every SDK.
+		opts = append(opts, WithTrustedRoots(roots...), WithChainOutsideRoots())
 	}
 	ml, slh := g.pinnedPostQuantum()
 	opts = append(opts,

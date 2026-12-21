@@ -244,6 +244,8 @@ def test_a_pinned_did_web_is_never_fetched(monkeypatch):
 def test_allow_any_issuer_accepts_a_fresh_did_key():
     did, signer = identity()
     assert guard({"allowAnyIssuer": True}).check(signed(signer), call()).allowed
+    listed = guard({"allowAnyIssuer": True, "issuers": ["did:web:other.example"]})
+    assert listed.check(signed(signer), call()).allowed
 
 
 # ---------------------------------------------------------------------------

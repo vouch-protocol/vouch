@@ -352,3 +352,29 @@ func TestATierIntentSealMaxAgeIsEnforced(t *testing.T) {
 		}
 	}
 }
+
+// Where any issuer may call, one may do so on its own, also when others are
+// listed for their grants. Once there are roots, it needs a chain from one.
+func TestAnyIssuerMayCallOnItsOwnUntilThereAreRoots(t *testing.T) {
+	s, other := didKeySigner(t), didKeySigner(t).DID()
+	open := GuardPolicy{Target: "files", AllowAnyIssuer: true, Rules: allowRules("")}
+	listed, rooted := open, open
+	listed.Issuers, rooted.Roots = []string{other}, []string{other}
+	for _, tc := range []struct {
+		name   string
+		policy GuardPolicy
+		detail string
+	}{{"open", open, ""}, {"with issuers", listed, ""}, {"with roots", rooted, GuardDetailChainRequired}} {
+		g, err := NewGuard(tc.policy, WithGuardReplayStore(NewMemoryReplayStore(10)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		cred, err := s.Sign(SignOptions{Intent: map[string]any{"action": "read", "target": "files", "resource": "db/x"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d := g.Check(cred, GuardCall{Action: "read", Resource: "db/x"}); d.Allowed != (tc.detail == "") || d.Detail != tc.detail {
+			t.Errorf("%s: %+v", tc.name, d)
+		}
+	}
+}

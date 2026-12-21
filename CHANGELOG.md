@@ -84,6 +84,7 @@ Eleven more things to know before you upgrade:
 - A plain MCP tool no longer holds up the server's event loop while its credential is checked.
 - With `VOUCH_DIR` set, the sidecar and the TypeScript SDK find your identity in that folder, where `vouch init` saved it. They used to look in `~/.vouch` only.
 - `vouch run` keeps the folder that `VOUCH_DIR` names, and the key file that `VOUCH_KEY` names, out of the agent's reach.
+- With `trust.allowAnyIssuer`, the Go guard lets a caller in without a grant also when the policy lists `issuers`, as Python and TypeScript do.
 - Guards and signing wrappers never remove what a developer put on a tool. A decorator goes on the function first, then the guard or the signature: a function that is already guarded inside another wrapper is refused when it is registered, and one that is already signed inside a decorator is refused new settings. A tool made from a signed function takes new settings by itself.
 - Signing a signed tool again changes the settings you give and keeps every other one, so a grant, a signer or a spending cap that is on a tool stays on it.
 - A credential may nest at most 64 levels in Python, TypeScript and Go. The limit on its size counts the JSON text, also when it comes as an object.
