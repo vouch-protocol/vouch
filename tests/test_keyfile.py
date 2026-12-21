@@ -187,6 +187,16 @@ def test_convert_an_identity_file_and_a_bare_jwk(keystore, tmp_path, capsys):
     )
     assert keyfile.load(str(tmp_path / "k2.json")).did == DID
     assert "no passphrase" not in capsys.readouterr().out  # it had none to lose
+    # A passphrase given for an identity that has none: it may have been replaced.
+    KeyManager().save_identity(generate_identity("open.example.com"))
+    os.environ["VOUCH_KEY_PASSPHRASE"] = "pw"
+    try:
+        convert = ["keys", "convert", "--from-keystore", "did:web:open.example.com"]
+        assert cli.main(convert + ["--out", str(tmp_path / "k4.json")]) == 1
+    finally:
+        del os.environ["VOUCH_KEY_PASSPHRASE"]
+    assert "not locked" in capsys.readouterr().err
+    assert not (tmp_path / "k4.json").exists()
     # A DID that contradicts the identity file is refused.
     assert (
         cli.main(

@@ -558,12 +558,19 @@ func linkProblem(path string) error {
 	if err != nil || info.Mode()&os.ModeSymlink == 0 {
 		return nil
 	}
-	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	// What it leads to is opened only when it is a regular file: opening a
+	// device or a FIFO can have effects.
+	target, err := os.Stat(path)
+	if err == nil && target.Mode().IsRegular() {
+		var file *os.File
+		if file, err = os.Open(path); err == nil {
+			file.Close()
+		}
+	}
 	if err != nil {
 		return fmt.Errorf("the identity file %s is a link that leads to no file that can be opened. "+
 			"Put the file itself in its place, or remove the link", path)
 	}
-	file.Close()
 	return fmt.Errorf("the identity file %s is a link, and links are not followed there. "+
 		"Put the file itself in its place, or convert it with `vouch keys convert <file> --out <key file>` "+
 		"and set VOUCH_KEY to the new file, which has no passphrase", path)

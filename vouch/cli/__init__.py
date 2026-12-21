@@ -3740,7 +3740,7 @@ class _SignerHere(NamedTuple):
 def _settings_of_this_shell(did: str) -> Optional[_SignerHere]:
     """What a signer has to be told to sign as ``did``: which folder, which key
     and which identity. None when this computer has no key for it."""
-    from vouch.keys import keystore_problem
+    from vouch.keys import keystore_problem, with_key_advice
     from vouch.keys.source import KeySourceError, did_key_for, key_spec, load_private_key
 
     settings: Dict[str, str] = {}
@@ -3794,7 +3794,7 @@ def _settings_of_this_shell(did: str) -> Optional[_SignerHere]:
 
     problem = km.damaged() if km and did in held else keystore_problem(did)
     if problem is not None:
-        raise KeySourceError(problem)
+        raise KeySourceError(with_key_advice(problem))
     if did not in held:
         return None
     if list(held) != [did] or shell_did not in (None, did):
@@ -5271,7 +5271,7 @@ def _media_signing_identity(args: argparse.Namespace) -> Optional[Tuple[str, str
         or bool(os.environ.get("VOUCH_DID"))
     )
     if not named:
-        from vouch.keys import generate_identity, keystore_problem
+        from vouch.keys import generate_identity, keystore_problem, with_key_advice
 
         try:
             have_saved = bool(_saved_dids(KeyManager()))
@@ -5279,7 +5279,7 @@ def _media_signing_identity(args: argparse.Namespace) -> Optional[Tuple[str, str
             have_saved = False
         problem = None if have_saved else keystore_problem()
         if problem is not None:
-            print(f"Error: {problem}", file=sys.stderr)
+            print(f"Error: {with_key_advice(problem)}", file=sys.stderr)
             return None
         if not have_saved:
             keys = generate_identity()
@@ -5992,16 +5992,20 @@ def cmd_keys_convert(args: argparse.Namespace) -> int:
     locked = False
 
     def opened(load: Any, name: str) -> Any:
-        """An identity, opened with the passphrase when it has one."""
+        """An identity, opened with the passphrase when it has one.
+
+        A passphrase in the environment for an identity that has none is
+        refused: the identity may have been replaced.
+        """
         nonlocal locked
+        given = passphrase_from_env()
         try:
-            return load(None)
+            pair = load(given)
         except IdentityLockedError:
             locked = True
-        try:
-            return load(passphrase_from_env())
-        except IdentityLockedError:
             return load(ask(name))
+        locked = given is not None  # it opened with a passphrase, so it had one
+        return pair
 
     try:
         if args.from_bridge_keyring:

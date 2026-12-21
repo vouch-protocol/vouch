@@ -243,6 +243,39 @@ func TestALinkAmongTheSavedIdentitiesIsNamed(t *testing.T) {
 	}
 }
 
+// A link named for the DID is never opened when it leads to a FIFO: opening
+// one can have effects, and with nobody writing it would wait for ever.
+func TestALinkToAFIFOIsNamedWithoutOpeningIt(t *testing.T) {
+	outside, store := t.TempDir(), t.TempDir()
+	fifo := filepath.Join(outside, "fifo")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Skip(err)
+	}
+	link := filepath.Join(store, "did-web-a.example.json")
+	if err := os.Symlink(fifo, link); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- linkProblem(link) }()
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), link+" is a link, and links are not followed there") {
+			t.Error(err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the FIFO was opened")
+	}
+	if err := linkProblem(filepath.Join(store, "nowhere.json")); err != nil {
+		t.Error("not a link:", err)
+	}
+	if err := os.Symlink(filepath.Join(outside, "gone"), filepath.Join(store, "gone.json")); err != nil {
+		t.Fatal(err)
+	}
+	if err := linkProblem(filepath.Join(store, "gone.json")); err == nil || !strings.Contains(err.Error(), "leads to no file that can be opened") {
+		t.Error(err)
+	}
+}
+
 // A link that hides no identity stops nothing; one that may hide one is named.
 func TestALinkThatHidesNoIdentityIsPassedOver(t *testing.T) {
 	outside, store := t.TempDir(), t.TempDir()

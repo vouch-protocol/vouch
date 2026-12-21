@@ -367,18 +367,23 @@ def test_init_with_a_linked_identity_says_only_what_helps(tmp_path, monkeypatch,
         code = cli.cmd_init(SimpleNamespace(domain=domain, env=False, yes=True, did=None))
         err = capsys.readouterr().err
         assert code == 1 and err.startswith("❌ Error: the identity file "), err
-        assert code == 1 and err.startswith("❌ Error: the identity file "), err
         assert (
             "is a link, and links are not followed there. Put the file itself in its place" in err
         )
         assert "VOUCH_KEY" not in err and "move that away" not in err and "generating" not in err
     assert len(list(folder.iterdir())) == 1
-    # A command that reads VOUCH_KEY also says how to sign with it as it is.
-    code = cli.main(["sign", "hello"])
-    assert (
-        code == 1
-        and "set VOUCH_KEY to the new file, which has no passphrase" in capsys.readouterr().err
-    )
+    # Every command that reads VOUCH_KEY also says how to sign with it as it is.
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "i.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    for command in (
+        ["sign", "hello"],
+        ["media", "sign", "i.png"],
+        ["policy", "init", "--signer", "--action", "read", "--did", "did:web:a.example", "p.json"],
+        ["policy", "init", "--signer", "--action", "read", "p2.json"],
+    ):
+        code = cli.main(command)
+        err = capsys.readouterr().err
+        assert code == 1 and "to the new file, which has no passphrase" in err, (command, err)
     # One that leads nowhere says how to go on.
     (tmp_path / "real" / "did-web-a.example.json").unlink()
     assert cli.cmd_init(SimpleNamespace(domain=None, env=False, yes=True, did=None)) == 1
@@ -486,6 +491,14 @@ def test_the_saved_sidecar_token_is_read_only_when_private(tmp_path, monkeypatch
     with caplog.at_level("WARNING"):  # a sidecar that needs a token says so itself
         assert SidecarClient().token is None
     assert "cannot be opened, so no token is sent: give it to your user" in caplog.text
+    # A home folder that is no folder is never taken to be the current one.
+    monkeypatch.chdir(tmp_path)
+    token.chmod(0o600)
+    for home in ("", ".", "rel"):
+        (tmp_path / "rel").mkdir(exist_ok=True)
+        monkeypatch.setenv("HOME", home)
+        assert SidecarClient().token is None, home
+    monkeypatch.setenv("HOME", str(tmp_path))
     # In a home folder that is somebody else's there is none of ours.
     token.parent.chmod(0)
     try:

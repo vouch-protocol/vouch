@@ -63,7 +63,10 @@ def _saved_token() -> Optional[str]:
     """
     from vouch.keys.keyfile import KeyFileError, read_private_file
 
-    path = os.path.join(os.path.expanduser("~"), ".vouch", "sidecar-token")
+    home = os.path.expanduser("~")
+    if not os.path.isabs(home):
+        return None  # no home folder: the current one is never taken for it
+    path = os.path.join(home, ".vouch", "sidecar-token")
     try:
         raw = read_private_file(path, 4096)
     except FileNotFoundError:
