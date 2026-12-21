@@ -88,6 +88,7 @@ import shlex
 import stat
 import sys
 import threading
+import time
 from typing import Annotated, Any, Dict, Iterator, List, Optional, Tuple
 
 # The official MCP Python SDK renamed its high-level server class for the
@@ -718,19 +719,22 @@ def _claimed_issuer(credential: object) -> Optional[str]:
 
 
 def _load_json(text: str):
-    """``json.loads`` that refuses deeply nested text before parsing it.
+    """``json.loads`` that refuses deeply nested text before parsing it, and a
+    name given twice in one object: another reader could take the other one.
 
     Raises:
-        json.JSONDecodeError: the text is not JSON, or nests too deeply for the
-            verify code to walk.
+        json.JSONDecodeError: the text is not JSON, nests too deeply for the
+            verify code to walk, or gives a name twice.
     """
-    from vouch.keys import _json_too_deep
+    from vouch.keys import _json_too_deep, _RepeatedMember, _unique_members
     from vouch._limits import MAX_NESTING
 
     if _json_too_deep(text, MAX_NESTING):
         raise json.JSONDecodeError("nested too deeply", text if isinstance(text, str) else "", 0)
     try:
-        return json.loads(text)
+        return json.loads(text, object_pairs_hook=_unique_members)
+    except _RepeatedMember:
+        raise json.JSONDecodeError("a name is given twice", "", 0) from None
     except RecursionError:
         raise json.JSONDecodeError("nested too deeply", "", 0) from None
 
@@ -1289,7 +1293,9 @@ def _verify_trusts(issuer: Optional[str], credential: dict, explicit: str) -> bo
 
 
 def _untrusted_issuer(issuer: Optional[str]) -> str:
-    shown = issuer if issuer and len(issuer) <= 256 and issuer.isprintable() else "(unnamed)"
+    from vouch.verifier import shown_did
+
+    shown = shown_did(issuer) if issuer else "(unnamed)"
     return (
         f"UNTRUSTED ISSUER: {shown} is not a trusted issuer here, so the credential was "
         "not checked. Add it to trust.issuers in the policy (or trust.roots) to accept it."
@@ -1425,8 +1431,8 @@ def check_revocation(credential_json: JsonText) -> str:
     """
     try:
         given = _load_json(credential_json)
-    except json.JSONDecodeError:
-        return "Error: not valid JSON"
+    except json.JSONDecodeError as e:
+        return f"Error: not valid JSON ({e})"
     chain = given if isinstance(given, list) else [given]
     if not chain or not all(isinstance(one, dict) for one in chain):
         return "Error: the credential must be a JSON object, or a list of grants"
@@ -1442,9 +1448,6 @@ def check_revocation(credential_json: JsonText) -> str:
             "UNAVAILABLE: this grant was given under another grant, which may have been taken "
             "back. Pass the whole grant chain, the first grant first."
         )
-    if not any("credentialStatus" in one for one in _with_grants_above(chain)):
-        return "NOT REVOCABLE: credential has no credentialStatus entry."
-
     # Trust first: nothing is fetched for an issuer this server does not trust.
     issuer = _chain_start(chain[0])
     if issuer is None or issuer not in _tool_trusted_issuers():
@@ -1452,29 +1455,50 @@ def check_revocation(credential_json: JsonText) -> str:
             "UNTRUSTED ISSUER: this server only checks credentials from issuers in "
             "trust.issuers or trust.roots in the policy."
         )
-    try:
-        if len(chain) > 1:
-            broken = _broken_chain(chain)
-            if broken is not None:
-                return f"INVALID: {broken}, so its status was not trusted."
-        outcomes = [_with_status(one, under=bool(n)) for n, one in enumerate(chain)]
-    except Exception:  # noqa: BLE001 - fixed answer; never echo what was fetched
-        return "UNAVAILABLE: revocation status could not be checked."
-    bad = [(n, one) for n, one in enumerate(outcomes, 1) if not one[0]]
-    if not bad:
-        return "ACTIVE"
-    # Taken back says more than anything else that is wrong with it.
-    for ending, answer in (("revoked", "REVOKED"), ("suspended", "SUSPENDED")):
-        for number, outcome in bad:
-            if (getattr(outcome, "reason", None) or "") in (ending, f"delegation_{ending}"):
-                return f"{answer}: grant {number} of {len(chain)}" if len(chain) > 1 else answer
-    for _, outcome in bad:
-        reason = getattr(outcome, "reason", None) or ""
-        if reason not in ("status_unavailable", "delegation_status_unavailable"):
+    broken = _broken_chain(chain) if len(chain) > 1 else None
+    if broken is not None:
+        return f"INVALID: {broken}, so its status was not trusted."
+
+    # The first grant first. One that does not verify ends it: nobody vouches
+    # for what is below it, so nothing is looked up for that.
+    ends = time.monotonic() + _policy().network.fetch_budget
+    found = []
+    for number, one in enumerate(chain, 1):
+        try:
+            outcome = _with_status(
+                one, start=issuer if number > 1 else None, budget=ends - time.monotonic()
+            )
+        except Exception:  # noqa: BLE001 - fixed answer; never echo what was fetched
+            found.append("UNAVAILABLE")
+            break
+        if outcome[0]:
+            continue
+        answer = _STATUS_ANSWERS.get((outcome.reason or "").replace("delegation_", "", 1))
+        if answer is None:
             why = _why_refused(outcome)
             why = f" ({why})" if why else ""
             return f"INVALID: the credential did not verify{why}, so its status was not trusted."
-    return "UNAVAILABLE: revocation status could not be checked."
+        found.append(f"{answer}: grant {number} of {len(chain)}" if len(chain) > 1 else answer)
+        if answer == "REVOKED":
+            break
+    for answer in ("REVOKED", "SUSPENDED"):
+        said = next((one for one in found if one.startswith(answer)), None)
+        if said is not None:
+            return said
+    if found:
+        return "UNAVAILABLE: revocation status could not be checked."
+    if not any(one.get("credentialStatus") for one in _with_grants_above(chain)):
+        return "NOT REVOCABLE: it verified, but it has no credentialStatus entry to look up."
+    return "ACTIVE"
+
+
+#: What a refusal over a status, the credential's or a grant's above it, is
+#: called.
+_STATUS_ANSWERS = {
+    "revoked": "REVOKED",
+    "suspended": "SUSPENDED",
+    "status_unavailable": "UNAVAILABLE",
+}
 
 
 def _statement(credential: Dict[str, Any]) -> Dict[str, Any]:
@@ -1515,17 +1539,22 @@ def _broken_chain(chain: List[Dict[str, Any]]) -> Optional[str]:
     for grant in chain:
         if not is_grant_intent(_statement(grant).get("intent")):
             return "a grant chain holds grants only"
+    # What the last receiver may do. A grant that ends at a replica is a whole
+    # chain, and only handing it on is not allowed.
+    intent = {k: v for k, v in _statement(chain[-1])["intent"].items() if k != "delegatee"}
     try:
-        check_grant_chain(chain, _statement(chain[-1])["intent"])
+        check_grant_chain(chain, intent)
     except (ValueError, TypeError):
         return "these grants are not one chain, each given under the one before it"
     return None
 
 
-def _with_status(credential: Dict[str, Any], *, under: bool) -> Any:
-    """Verify one credential under this server's policy, its status included.
-    ``under`` marks a grant below the first one of a chain: it was given by the
-    receiver of the grant before it, whom no policy has to name."""
+def _with_status(credential: Dict[str, Any], *, start: Optional[str], budget: float) -> Any:
+    """Verify one credential under this server's policy, its status included,
+    with ``budget`` seconds left to fetch in. ``start`` is given for a grant
+    below the first one of a chain, and says where that chain starts: such a
+    grant was given by the receiver of the grant before it, whom no policy has
+    to name."""
     import dataclasses
 
     from vouch import verify as verify_credential
@@ -1542,7 +1571,7 @@ def _with_status(credential: Dict[str, Any], *, under: bool) -> Any:
         # A grant is no call: it may last long and leave out what it is for.
         checks = dataclasses.replace(checks, require_resource=False, chain="auto")
         limits = dataclasses.replace(limits, max_lifetime=float("inf"))
-    if under:
+    if start is not None:
         trust = TrustPolicy(keys=trust.keys, allow_any_issuer=True)
     policy = dataclasses.replace(policy, checks=checks, credential=limits, trust=trust)
     return verify_credential(
@@ -1552,6 +1581,8 @@ def _with_status(credential: Dict[str, Any], *, under: bool) -> Any:
         policy=policy,
         check_status=True,
         status_fetch=_status_fetch,
+        fetch_budget_seconds=max(0.0, budget),
+        trusted_roots=None if start is None else [start, _claimed_issuer(credential)],
         # Reading the status does not use the credential up.
         replay_store=False,
     )
@@ -3366,6 +3397,7 @@ def robot_verify_credential(
     """
     from vouch.profiles.robotics import verify_robot_credential
     from vouch.profiles.robotics._verify import issuer_id
+    from vouch.verifier import shown_did
 
     try:
         credential = _load_json(credential_json)
@@ -3380,26 +3412,26 @@ def robot_verify_credential(
     except Exception as e:
         return f"Error verifying credential: {e}"
 
-    types = credential.get("type") or []
-    if isinstance(types, str):
-        types = [types]
-    if not isinstance(types, list):
-        types = []
-    label = next(
-        (t for t in types if isinstance(t, str) and t != "VerifiableCredential"), "credential"
-    )
-    stopped = _stopped_here(credential) if ok else None
+    if not ok:
+        return (
+            "INVALID: the credential does not verify as signed by its issuer under the supplied "
+            "key(s), or is out of date."
+        )
+    stopped = _stopped_here(credential)
     if stopped is not None:
         return f"INVALID: {stopped[1]}."
-    if ok:
-        return (
-            f"VALID: the {label} was signed by its issuer {issuer_id(credential.get('issuer'))} "
-            "and is in date."
-        )
-    return (
-        f"INVALID: the {label} does not verify as signed by its issuer under the supplied "
-        "key(s), or is out of date."
+    types = credential.get("type") or []
+    names = [types] if isinstance(types, str) else types if isinstance(types, list) else []
+    label = next(
+        (
+            t
+            for t in names
+            if t != "VerifiableCredential" and re.fullmatch(r"[A-Za-z0-9]{1,64}", str(t))
+        ),
+        "credential",
     )
+    issuer = shown_did(issuer_id(credential.get("issuer")))
+    return f"VALID: the {label} was signed by its issuer {issuer} and is in date."
 
 
 #: What the server logs when its HTTP transport listens beyond this machine.
